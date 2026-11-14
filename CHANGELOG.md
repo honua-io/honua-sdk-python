@@ -13,6 +13,9 @@ The 0.1.x line introduces a unified, type-safe query facade -- `client.source(So
 
 ## Unreleased
 
+- Data plane: Arrow IPC and GeoParquet query tables via the optional `arrow` extra,
+  with CRS-preserving GeoPandas conversion.
+
 Track in-flight changes in the open release-please PR:
 - [honua-sdk](https://github.com/honua-io/honua-sdk-python/pulls?q=is%3Apr+is%3Aopen+label%3A%22autorelease%3A+pending%22+%22python-sdk%22)
 - [honua-admin](https://github.com/honua-io/honua-sdk-python/pulls?q=is%3Apr+is%3Aopen+label%3A%22autorelease%3A+pending%22+%22python-admin%22)

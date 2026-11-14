@@ -8,11 +8,12 @@ import copy
 import logging
 import warnings
 from collections.abc import Iterator, Mapping, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Unpack
 
 import httpx
 
 from . import _endpoints
+from ._columnar import ColumnarQueryOptions
 from ._http import (
     _apply_sensitive_auth_headers,
     _build_sensitive_auth_headers,
@@ -66,6 +67,8 @@ from .models import (
 _LOGGER = logging.getLogger("honua_sdk.client")
 
 if TYPE_CHECKING:
+    import pyarrow as pa
+
     from .auth import AuthProvider
     from .geocoding import HonuaGeocodingClient
     from .geoprocessing import HonuaGeoprocessing
@@ -1176,6 +1179,52 @@ class HonuaClient:
                 source=query.source,
                 protocol=normalized_protocol,
             )
+
+    def query_arrow(
+        self,
+        service_id: str | ServiceAddress,
+        layer_id: int,
+        **options: Unpack[ColumnarQueryOptions],
+    ) -> "pa.Table":
+        """Query an Arrow IPC table; requires ``honua-sdk[arrow]``."""
+        from ._columnar import decode_arrow
+
+        return decode_arrow(self._query_columnar((service_id, layer_id), "arrow", options))
+
+    def query_parquet(
+        self,
+        service_id: str | ServiceAddress,
+        layer_id: int,
+        **options: Unpack[ColumnarQueryOptions],
+    ) -> "pa.Table":
+        """Query a GeoParquet table; requires ``honua-sdk[arrow]``."""
+        from ._columnar import decode_parquet
+
+        return decode_parquet(self._query_columnar((service_id, layer_id), "parquet", options))
+
+    def _query_columnar(
+        self,
+        target: tuple[str | ServiceAddress, int],
+        response_format: str,
+        options: ColumnarQueryOptions,
+    ) -> bytes:
+        from ._columnar import require_arrow
+
+        require_arrow()
+        prep = _endpoints.build_query_features_request(
+            *target, where=options.get("where", "1=1"), out_fields=options.get("out_fields", "*"),
+            return_geometry=options.get("return_geometry", True),
+            extra_params={**(options.get("extra_params") or {}), "f": response_format},
+            base_url=str(self._base_url),
+        )
+        response = self._request(
+            prep.method, prep.path, params=prep.params,
+            timeout=options.get("timeout"), extra_headers=options.get("extra_headers"),
+        )
+        if "json" in response.headers.get("content-type", "").lower():
+            _endpoints.parse_json_response_body(response)
+            raise ValueError("Expected a columnar response, received JSON")
+        return response.content
 
     def query_features(
         self,

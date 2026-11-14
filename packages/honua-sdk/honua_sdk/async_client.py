@@ -6,12 +6,13 @@ import copy
 import logging
 import warnings
 from collections.abc import AsyncIterator, Mapping, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Unpack
 
 import httpx
 
 from . import _endpoints
 from ._async_retry import AsyncNonClosingTransport, AsyncRetryTransport
+from ._columnar import ColumnarQueryOptions
 from ._http import (
     _apply_sensitive_auth_headers_async,
     _build_sensitive_auth_headers,
@@ -64,6 +65,8 @@ from .models import (
 _LOGGER = logging.getLogger("honua_sdk.client")
 
 if TYPE_CHECKING:
+    import pyarrow as pa
+
     from .async_geocoding import AsyncHonuaGeocodingClient
     from .auth import AuthProvider
     from .geoprocessing import AsyncHonuaGeoprocessing
@@ -1175,6 +1178,52 @@ class AsyncHonuaClient:
                 source=query.source,
                 protocol=normalized_protocol,
             )
+
+    async def query_arrow(
+        self,
+        service_id: str | ServiceAddress,
+        layer_id: int,
+        **options: Unpack[ColumnarQueryOptions],
+    ) -> "pa.Table":
+        """Query an Arrow IPC table; requires ``honua-sdk[arrow]``."""
+        from ._columnar import decode_arrow
+
+        return decode_arrow(await self._query_columnar((service_id, layer_id), "arrow", options))
+
+    async def query_parquet(
+        self,
+        service_id: str | ServiceAddress,
+        layer_id: int,
+        **options: Unpack[ColumnarQueryOptions],
+    ) -> "pa.Table":
+        """Query a GeoParquet table; requires ``honua-sdk[arrow]``."""
+        from ._columnar import decode_parquet
+
+        return decode_parquet(await self._query_columnar((service_id, layer_id), "parquet", options))
+
+    async def _query_columnar(
+        self,
+        target: tuple[str | ServiceAddress, int],
+        response_format: str,
+        options: ColumnarQueryOptions,
+    ) -> bytes:
+        from ._columnar import require_arrow
+
+        require_arrow()
+        prep = _endpoints.build_query_features_request(
+            *target, where=options.get("where", "1=1"), out_fields=options.get("out_fields", "*"),
+            return_geometry=options.get("return_geometry", True),
+            extra_params={**(options.get("extra_params") or {}), "f": response_format},
+            base_url=str(self._base_url),
+        )
+        response = await self._request(
+            prep.method, prep.path, params=prep.params,
+            timeout=options.get("timeout"), extra_headers=options.get("extra_headers"),
+        )
+        if "json" in response.headers.get("content-type", "").lower():
+            _endpoints.parse_json_response_body(response)
+            raise ValueError("Expected a columnar response, received JSON")
+        return response.content
 
     async def query_features(
         self,

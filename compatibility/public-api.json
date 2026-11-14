@@ -4559,6 +4559,11 @@
               "kind": "method",
               "signature": "(self, source: 'str | FeatureQuery', *, protocol: 'QueryProtocol | None' = None, layer_id: 'int | None' = None, where: 'str | None' = None, filter: 'str | None' = None, bbox: 'str | Sequence[int | float] | None' = None, spatial_filter: 'Mapping[str, Any] | None' = None, fields: 'str | Sequence[str] | None' = None, return_geometry: 'bool | None' = None, out_statistics: 'Sequence[Mapping[str, Any]] | None' = None, group_by: 'str | Sequence[str] | None' = None, return_distinct_values: 'bool | None' = None, return_count_only: 'bool | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, max_pages: 'int | None' = 100, extra_params: 'Mapping[str, Any] | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'FeatureQueryResult'"
             },
+            "query_arrow": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, service_id: 'str | ServiceAddress', layer_id: 'int', **options: 'Unpack[ColumnarQueryOptions]') -> \"'pa.Table'\""
+            },
             "query_feature_set": {
               "async": true,
               "kind": "method",
@@ -4573,6 +4578,11 @@
               "async": true,
               "kind": "method",
               "signature": "(self, service_id: 'str | ServiceAddress', layer_id: 'int', *, where: 'str' = '1=1', out_fields: 'str | Sequence[str]' = '*', return_geometry: 'bool' = True, page_size: 'int' = 1000, limit: 'int | None' = None, max_pages: 'int' = 100, extra_params: 'Mapping[str, Any] | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[Feature]'"
+            },
+            "query_parquet": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, service_id: 'str | ServiceAddress', layer_id: 'int', **options: 'Unpack[ColumnarQueryOptions]') -> \"'pa.Table'\""
             },
             "readiness": {
               "async": true,
@@ -5464,6 +5474,10 @@
               "kind": "method",
               "signature": "(self, source: 'str | FeatureQuery', *, protocol: 'QueryProtocol | None' = None, layer_id: 'int | None' = None, where: 'str | None' = None, filter: 'str | None' = None, bbox: 'str | Sequence[int | float] | None' = None, spatial_filter: 'Mapping[str, Any] | None' = None, fields: 'str | Sequence[str] | None' = None, return_geometry: 'bool | None' = None, out_statistics: 'Sequence[Mapping[str, Any]] | None' = None, group_by: 'str | Sequence[str] | None' = None, return_distinct_values: 'bool | None' = None, return_count_only: 'bool | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, max_pages: 'int | None' = 100, extra_params: 'Mapping[str, Any] | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'FeatureQueryResult'"
             },
+            "query_arrow": {
+              "kind": "method",
+              "signature": "(self, service_id: 'str | ServiceAddress', layer_id: 'int', **options: 'Unpack[ColumnarQueryOptions]') -> \"'pa.Table'\""
+            },
             "query_feature_set": {
               "kind": "method",
               "signature": "(self, service_id: 'str | ServiceAddress', layer_id: 'int', *, where: 'str' = '1=1', out_fields: 'str | Sequence[str]' = '*', return_geometry: 'bool' = True, extra_params: 'Mapping[str, Any] | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'FeatureSet'"
@@ -5475,6 +5489,10 @@
             "query_features_all": {
               "kind": "method",
               "signature": "(self, service_id: 'str | ServiceAddress', layer_id: 'int', *, where: 'str' = '1=1', out_fields: 'str | Sequence[str]' = '*', return_geometry: 'bool' = True, page_size: 'int' = 1000, limit: 'int | None' = None, max_pages: 'int' = 100, extra_params: 'Mapping[str, Any] | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[Feature]'"
+            },
+            "query_parquet": {
+              "kind": "method",
+              "signature": "(self, service_id: 'str | ServiceAddress', layer_id: 'int', **options: 'Unpack[ColumnarQueryOptions]') -> \"'pa.Table'\""
             },
             "readiness": {
               "kind": "method",

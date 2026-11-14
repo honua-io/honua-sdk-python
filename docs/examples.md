@@ -56,3 +56,5 @@ pytest tests/test_geospatial_etl_example.py tests/test_python_analyst_demos.py
 For cloud validation, set the environment variables above and run the
 scripts manually against a fixture service before attaching artifacts
 to issue or PR notes.
+
+Columnar warehouse queries: [Arrow and GeoParquet results](columnar-results.md).

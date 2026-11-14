@@ -662,3 +662,42 @@ def _json_safe_value(value: Any) -> Any:  # noqa: PLR0911 -- value type dispatch
         except (TypeError, ValueError):
             pass
     return value
+
+
+def to_geodataframe(table: Any, *, source: str = "arrow") -> gpd.GeoDataFrame:
+    """Convert an Arrow/GeoParquet table, preserving its declared geometry CRS."""
+    _ensure_deps()
+    if source != "arrow":
+        raise ValueError("source must be 'arrow' for a pyarrow.Table")
+    if hasattr(gpd.GeoDataFrame, "from_arrow") and any(
+        (field.metadata or {}).get(b"ARROW:extension:name") == b"geoarrow.wkb"
+        for field in table.schema
+    ):
+        return gpd.GeoDataFrame.from_arrow(table)
+    return _wkb_table_to_geodataframe(table)
+
+
+def _wkb_table_to_geodataframe(table: Any) -> gpd.GeoDataFrame:
+    import json
+
+    metadata = table.schema.metadata or {}
+    if b"geo" in metadata:
+        geo = json.loads(metadata[b"geo"])
+        name = geo["primary_column"]
+        column = geo["columns"][name]
+        if column["encoding"] != "WKB":
+            raise ValueError("Only WKB geometry encoding is supported")
+        crs = column.get("crs", "OGC:CRS84")
+    else:
+        fields = [field for field in table.schema
+                  if (field.metadata or {}).get(b"ARROW:extension:name") == b"geoarrow.wkb"]
+        if not fields:
+            raise ValueError("Table has no GeoArrow or GeoParquet geometry metadata")
+        name = fields[0].name
+        extension = json.loads((fields[0].metadata or {}).get(
+            b"ARROW:extension:metadata", b"{}"))
+        crs = extension.get("crs")
+    geometry = gpd.GeoSeries.from_wkb(table[name].to_pylist(), crs=crs)
+    frame = table.drop([name]).to_pandas()
+    frame[name] = geometry
+    return gpd.GeoDataFrame(frame, geometry=name, crs=crs)

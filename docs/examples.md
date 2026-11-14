@@ -36,6 +36,17 @@ at an equivalent writable or readable fixture; demos that write data
 filter their own slice (e.g. the ETL demo's `uid LIKE 'demo-etl-%'`
 target filter).
 
+## Scene catalog and root tileset
+
+The [scene catalog example](https://github.com/honua-io/honua-sdk-python/blob/trunk/examples/scene_catalog.py)
+uses the installed scene client to list scenes, get metadata, resolve a tileset
+URL and download the root tileset JSON. It prints the root bounding volume and
+immediate child count without rendering. Run `python examples/scene_catalog.py --offline`
+for a synthetic fixture with no network access. For live use, explicitly set
+`HONUA_BASE_URL` and optionally `HONUA_API_KEY`; no public demo URL is assumed.
+See the [scene catalog instructions](https://github.com/honua-io/honua-sdk-python/blob/trunk/examples/README.md#scene-catalog)
+for installation and scene selection. Offline output is not live certification evidence.
+
 ## Optional STAC and imagery
 
 STAC calls are included in the

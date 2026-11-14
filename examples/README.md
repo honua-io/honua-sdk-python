@@ -15,7 +15,7 @@ below preserve compatibility and coexistence coverage.
 
 All demos that call Honua use the same environment variables:
 
-- `HONUA_BASE_URL`: Honua deployment URL. Defaults to `http://localhost:8080` for local demos.
+- `HONUA_BASE_URL`: Honua deployment URL. Defaults to `http://localhost:8080` for local demos, except the scene catalog, which requires an explicit URL in live mode.
 - `HONUA_API_KEY`: optional API key for deployments that require API-key auth.
 - `HONUA_SERVICE_ID`: FeatureServer service id. Defaults to `test_service`.
 - `HONUA_LAYER_ID`: FeatureServer layer id. Defaults to `0`.
@@ -35,7 +35,29 @@ The checked-in examples target the seeded `test_service` layer used by local Hon
 | FastAPI spatial service | App developer exposing async Honua-backed API routes | `fastapi`, `uvicorn` | `uvicorn examples.fastapi_spatial_service:create_app --factory --reload` | local `/features` and `/summary` routes |
 | Async feature service | App developer fronting Honua with a pooled async client | `fastapi`, `uvicorn` | `uvicorn examples.async_feature_service.service:create_app --factory --reload` | local `/services` and `/features` routes |
 | Protocol clients | SDK developer checking protocol wrappers | core SDK, optional `honua-sdk[grpc]` and `honua-sdk[geopandas]` | `python examples/protocol_clients.py` | printed protocol response examples |
+| Scene catalog | Developer discovering 3D Tiles scenes and inspecting root metadata | core SDK | `python examples/scene_catalog.py --offline` | printed scene list, URL and root summary; synthetic offline fixture |
 | Geoprocessing job lifecycle | Developer submitting one registered OGC process and collecting its result | core SDK | `python examples/geoprocessing_job_lifecycle.py --process-id <id> --inputs-json <json>` | job receipt and result JSON |
+
+## Scene catalog
+
+Install the core SDK (`python -m pip install ./packages/honua-sdk` from the repository
+root), then run the synthetic offline example:
+
+```bash
+python examples/scene_catalog.py --offline
+```
+
+This uses the installed `SceneClient` with an HTTP mock transport and the bundled
+`data/scene_catalog.json` fixture. It lists scenes, fetches metadata, resolves a
+3D Tiles URL, downloads the root tileset through the SDK scene route, and prints
+its bounding volume and immediate child count. It performs no rendering or tile
+content downloads. Synthetic output is not live deployment or certification evidence.
+
+For a live scene-enabled deployment, set `HONUA_BASE_URL` and optionally
+`HONUA_API_KEY`, then run `python examples/scene_catalog.py`. Use `--scene-id <id>`
+to select a particular scene; otherwise the first 3D Tiles scene is used. No public
+demo endpoint is assumed. The displayed URL omits credentials, query and fragment;
+the SDK retains authentication for requests. I3S inspection is outside this example.
 
 ## Validation
 

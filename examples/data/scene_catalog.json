@@ -1,0 +1,31 @@
+{
+  "/api/scenes": {
+    "scenes": [
+      {"id": "synthetic-city", "name": "Synthetic city", "capabilities": ["3d-tiles"]}
+    ]
+  },
+  "/api/scenes/synthetic-city": {
+    "id": "synthetic-city",
+    "name": "Synthetic city",
+    "description": "Invented offline example, not deployment or certification evidence.",
+    "capabilities": ["3d-tiles"],
+    "tilesetUrl": "https://offline.invalid/api/scenes/synthetic-city/tileset.json"
+  },
+  "/api/scenes/synthetic-city/resolve": {
+    "sceneId": "synthetic-city",
+    "capabilities": ["3d-tiles"],
+    "tilesetUrl": "https://offline.invalid/api/scenes/synthetic-city/tileset.json?token=synthetic-secret#private"
+  },
+  "/api/scenes/synthetic-city/tileset.json": {
+    "asset": {"version": "1.1"},
+    "geometricError": 100,
+    "root": {
+      "boundingVolume": {"region": [-0.01, 0.5, 0.01, 0.51, 0, 100]},
+      "geometricError": 100,
+      "refine": "ADD",
+      "children": [
+        {"boundingVolume": {"region": [-0.01, 0.5, 0.01, 0.51, 0, 50]}, "geometricError": 0}
+      ]
+    }
+  }
+}

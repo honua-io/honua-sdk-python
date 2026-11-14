@@ -9,14 +9,14 @@
     "name": "Synthetic city",
     "description": "Invented offline example, not deployment or certification evidence.",
     "capabilities": ["3d-tiles"],
-    "tilesetUrl": "https://offline.invalid/api/scenes/synthetic-city/tileset.json"
+    "tilesetUrl": "https://offline.invalid/scenes/synthetic-city/tileset.json"
   },
   "/api/scenes/synthetic-city/resolve": {
     "sceneId": "synthetic-city",
     "capabilities": ["3d-tiles"],
-    "tilesetUrl": "https://offline.invalid/api/scenes/synthetic-city/tileset.json?token=synthetic-secret#private"
+    "tilesetUrl": "https://offline.invalid/scenes/synthetic-city/tileset.json?token=synthetic-secret#private"
   },
-  "/api/scenes/synthetic-city/tileset.json": {
+  "/scenes/synthetic-city/tileset.json": {
     "asset": {"version": "1.1"},
     "geometricError": 100,
     "root": {

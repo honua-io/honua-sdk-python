@@ -97,7 +97,9 @@ class TerminalFailureReceipt:
     protocol_metadata: ProtocolMetadata
 
 
-_SENSITIVE_METADATA = frozenset({"authorization", "cookie", "proxy-authorization", "set-cookie", "x-api-key"})
+_SENSITIVE_METADATA = frozenset(
+    {"authorization", "cookie", "proxy-authorization", "set-cookie", "x-api-key", "x-honua-token"}
+)
 
 
 def _sanitize_headers(values: Mapping[str, str] | None) -> dict[str, str]:

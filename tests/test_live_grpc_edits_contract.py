@@ -147,6 +147,18 @@ def test_config_refuses_plaintext_for_non_loopback_target(
         module.load_grpc_edit_config()
 
 
+def test_config_accepts_dns_scheme_loopback_plaintext_target(
+    clean_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = _load_module()
+    monkeypatch.setenv("HONUA_GRPC_EDIT_TARGET", "dns:///localhost:5001")
+    monkeypatch.setenv("HONUA_GRPC_EDIT_SERVICE", "test_service")
+    monkeypatch.setenv("HONUA_GRPC_EDIT_API_KEY", "secret-key")
+    monkeypatch.setenv("HONUA_GRPC_USE_TLS", "false")
+    config = module.load_grpc_edit_config()
+    assert config is not None and config.target == "dns:///localhost:5001" and not config.use_tls
+
+
 @pytest.mark.parametrize("raw_tls", ["maybe", "tls", "2"])
 def test_config_rejects_invalid_use_tls_value(
     clean_env: None, monkeypatch: pytest.MonkeyPatch, raw_tls: str

@@ -154,20 +154,23 @@ class _ParsedAccessEnvelope:
         )
 
 
-def _mapping_value(mapping: Mapping[str, Any], *names: str) -> Any:
+def _get_mapping_value(element: Any, *names: str) -> Any:
+    if not isinstance(element, Mapping):
+        return None
     lowered: dict[str, Any] | None = None
     for name in names:
-        if name in mapping:
-            return mapping[name]
+        if name in element:
+            return element[name]
         if lowered is None:
-            lowered = {str(k).lower(): v for k, v in mapping.items()}
-        if name.lower() in lowered:
-            return lowered[name.lower()]
+            lowered = {str(k).lower(): v for k, v in element.items()}
+        candidate = lowered.get(name.lower())
+        if candidate is not None:
+            return candidate
     return None
 
 
 def _require_non_empty_str(mapping: Mapping[str, Any], field_name: str, error_cls: type[HonuaError]) -> str:
-    value = _mapping_value(mapping, field_name)
+    value = _get_mapping_value(mapping, field_name)
     if isinstance(value, str) and value.strip():
         return value.strip()
     raise error_cls(f"Scene access envelope is missing required field '{field_name}'.")
@@ -197,7 +200,7 @@ def _parse_transports(raw: Any, error_cls: type[HonuaError]) -> tuple[HonuaScene
             continue
         if _TOKEN_PLACEHOLDER not in template:
             raise error_cls("Scene credential transport valueTemplate must contain '{token}'.")
-        preferred_raw = _mapping_value(item, "preferred")
+        preferred_raw = _get_mapping_value(item, "preferred")
         parsed.append(
             HonuaSceneCredentialTransport(
                 kind=kind,
@@ -222,7 +225,7 @@ def _parse_asset_scopes(raw: Any, error_cls: type[HonuaError]) -> tuple[HonuaSce
             raise error_cls("Scene access envelope assetScopes entries must be objects.")
         scheme = _require_non_empty_str(item, "scheme", error_cls).lower()
         host = _normalize_idna_host(_require_non_empty_str(item, "host", error_cls))
-        port = _mapping_value(item, "port")
+        port = _get_mapping_value(item, "port")
         prefix = _require_non_empty_str(item, "pathPrefix", error_cls)
         if (
             scheme not in _ALLOWED_SCHEMES
@@ -242,13 +245,13 @@ def parse_access_envelope_payload(payload: Mapping[str, Any], error_cls: type[Ho
     version = _require_non_empty_str(payload, "contractVersion", error_cls)
     if version != SCENE_ACCESS_ENVELOPE_CONTRACT_VERSION:
         raise error_cls(f"Unsupported scene access-envelope contractVersion {version!r}.")
-    methods_raw = _mapping_value(payload, "allowedMethods")
+    methods_raw = _get_mapping_value(payload, "allowedMethods")
     if not isinstance(methods_raw, Sequence) or isinstance(methods_raw, (str, bytes)) or not methods_raw:
         raise error_cls("Scene access envelope must specify allowedMethods.")
     methods = tuple(m.strip().upper() for m in methods_raw if isinstance(m, str) and m.strip())
     if not methods:
         raise error_cls("Scene access envelope allowedMethods must contain valid HTTP methods.")
-    raw_transports = _mapping_value(payload, "transports", "credentialTransports")
+    raw_transports = _get_mapping_value(payload, "transports", "credentialTransports")
     return _ParsedAccessEnvelope(
         {
             "scene_id": _require_non_empty_str(payload, "sceneId", error_cls),
@@ -258,7 +261,7 @@ def parse_access_envelope_payload(payload: Mapping[str, Any], error_cls: type[Ho
             "allowed_methods": methods,
             "contract_version": version,
             "transports": _parse_transports(raw_transports, error_cls),
-            "asset_scopes": _parse_asset_scopes(_mapping_value(payload, "assetScopes"), error_cls),
+            "asset_scopes": _parse_asset_scopes(_get_mapping_value(payload, "assetScopes"), error_cls),
         }
     )
 
@@ -267,15 +270,15 @@ def _parse_access_session_affordance(
     endpoint: Mapping[str, Any],
     error_cls: type[HonuaError],
 ) -> HonuaSceneAccessSessionAffordance | None:
-    raw = _mapping_value(endpoint, "accessSession")
+    raw = _get_mapping_value(endpoint, "accessSession")
     if raw is None:
         return None
     if not isinstance(raw, Mapping):
         raise error_cls("Scene endpoint accessSession must be an object.")
     if any(str(key).lower() in _FORBIDDEN_AFFORDANCE_KEYS for key in raw):
         raise error_cls("Scene endpoint accessSession must not carry credentials.")
-    href = _mapping_value(raw, "href")
-    method = _mapping_value(raw, "method")
+    href = _get_mapping_value(raw, "href")
+    method = _get_mapping_value(raw, "method")
     if not isinstance(href, str) or not href.strip() or not isinstance(method, str) or not method.strip():
         raise error_cls("Scene endpoint accessSession must include explicit href and method.")
     try:

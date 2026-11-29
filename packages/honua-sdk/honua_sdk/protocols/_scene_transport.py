@@ -52,6 +52,34 @@ def _unwrap_async_transport(host_client: Any) -> httpx.AsyncBaseTransport:
     return httpx.AsyncHTTPTransport()
 
 
+def _send_session_request_sync(http_client: httpx.Client, request: httpx.Request) -> httpx.Response:
+    if http_client.is_closed:
+        raise RuntimeError("Cannot send a request, as the client has been closed.")
+    transport = http_client._transport_for_url(request.url)
+    response = transport.handle_request(request)
+    response.request = request
+    response.default_encoding = http_client._default_encoding
+    try:
+        response.read()
+    finally:
+        response.close()
+    return response
+
+
+async def _send_session_request_async(http_client: httpx.AsyncClient, request: httpx.Request) -> httpx.Response:
+    if http_client.is_closed:
+        raise RuntimeError("Cannot send a request, as the client has been closed.")
+    transport = http_client._transport_for_url(request.url)
+    response = await transport.handle_async_request(request)
+    response.request = request
+    response.default_encoding = http_client._default_encoding
+    try:
+        await response.aread()
+    finally:
+        await response.aclose()
+    return response
+
+
 def _redact_json_value(value: Any, secret: str) -> Any:
     if isinstance(value, str):
         return redact_sensitive_text(value, secret)

@@ -8,6 +8,7 @@ import importlib.util
 import json
 import logging
 import pickle
+import traceback
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -220,7 +221,7 @@ def _redaction_handler(request: httpx.Request) -> httpx.Response:
 
 
 def test_session_non_serializable_redacted_and_cache_safe(caplog: pytest.LogCaptureFixture) -> None:
-    with caplog.at_level(logging.DEBUG, logger="honua_sdk"):
+    with caplog.at_level(logging.DEBUG):
         with HonuaClient("https://maps.example.test", api_key=_HOST_API_KEY, transport=httpx.MockTransport(_redaction_handler)) as cli:
             res = cli.scenes().resolve_scene("protected-campus")
             res_json = json.dumps(dataclasses.asdict(res), default=str)
@@ -232,12 +233,20 @@ def test_session_non_serializable_redacted_and_cache_safe(caplog: pytest.LogCapt
                 for fn in (json.dumps, pickle.dumps, copy.copy, copy.deepcopy, dataclasses.asdict):
                     with pytest.raises(TypeError):
                         fn(session)
+                assert session.fetch("https://maps.example.test/scenes/protected-campus/tiles/0.b3dm").content == b"ok"
                 cache_key = session.canonical_cache_key(
                     f"https://maps.example.test/scenes/protected-campus/tiles/0.b3dm?token={_SECRET_TOKEN}&v=1"
                 )
                 assert cache_key == "https://maps.example.test/scenes/protected-campus/tiles/0.b3dm?v=1"
 
     assert all(_SECRET_TOKEN not in r.getMessage() and "token=" not in r.getMessage() for r in caplog.records)
+
+
+def _assert_scrubbed_traceback(exc: BaseException) -> None:
+    formatted = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+    assert _SECRET_TOKEN not in formatted
+    assert "During handling of the above exception" not in formatted
+    assert exc.__cause__ is None and exc.__suppress_context__ is True
 
 
 def test_exceptions_scrub_tokens_and_substituted_query_urls() -> None:
@@ -261,10 +270,30 @@ def test_exceptions_scrub_tokens_and_substituted_query_urls() -> None:
             with pytest.raises(HonuaTimeoutError) as to_err:
                 session.fetch("https://maps.example.test/scenes/protected-campus/timeout")
             assert _SECRET_TOKEN not in str(to_err.value) and _SECRET_TOKEN not in str(getattr(to_err.value, "url", ""))
+            _assert_scrubbed_traceback(to_err.value)
 
             with pytest.raises(HonuaTransportError) as tr_err:
                 session.fetch("https://maps.example.test/scenes/protected-campus/transport")
             assert _SECRET_TOKEN not in str(tr_err.value)
+            _assert_scrubbed_traceback(tr_err.value)
+
+
+@pytest.mark.anyio
+async def test_async_query_session_logs_and_tracebacks_never_leak_token(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.DEBUG):
+        async with AsyncHonuaClient("https://maps.example.test", transport=httpx.MockTransport(_redaction_handler)) as cli:
+            res = await cli.scenes().resolve_scene("protected-campus")
+            opts = SceneAccessSessionOptions(transport_kind="query", clock=lambda: _FIXTURE_CLOCK)
+            async with await cli.scenes().acquire_access_session(res, opts) as session:
+                assert (await session.fetch("https://maps.example.test/scenes/protected-campus/tiles/0.b3dm")).content == b"ok"
+                with pytest.raises(HonuaTimeoutError) as to_err:
+                    await session.fetch("https://maps.example.test/scenes/protected-campus/timeout")
+                _assert_scrubbed_traceback(to_err.value)
+                with pytest.raises(HonuaTransportError) as tr_err:
+                    await session.fetch("https://maps.example.test/scenes/protected-campus/transport")
+                _assert_scrubbed_traceback(tr_err.value)
+
+    assert all(_SECRET_TOKEN not in r.getMessage() and "token=" not in r.getMessage() for r in caplog.records)
 
 
 def test_offline_package_and_helpers_strip_sensitive_data() -> None:

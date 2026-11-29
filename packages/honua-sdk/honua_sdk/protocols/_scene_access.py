@@ -38,6 +38,8 @@ from ._scene_transport import (
     _sanitize_binary_response,
     _sanitize_http_error,
     _sanitize_transport_error,
+    _send_session_request_async,
+    _send_session_request_sync,
 )
 
 SceneRequestHook: TypeAlias = Callable[[httpx.Request], None]
@@ -309,9 +311,9 @@ class SceneAccessSession(_BaseSceneAccessSession):
             request = self._http_client.build_request(method, current_url, headers=safe_headers, timeout=opts.timeout)
             self.apply_to_request(request)
             try:
-                response: httpx.Response = self._http_client.send(request, follow_redirects=False)
+                response = _send_session_request_sync(self._http_client, request)
             except httpx.HTTPError as exc:
-                raise _sanitize_transport_error(exc, self._secret_token) from exc
+                raise _sanitize_transport_error(exc, self._secret_token) from None
             redirect, result = self._evaluate_hop((method, current_url), response)
             if result is not None:
                 return result
@@ -359,9 +361,9 @@ class AsyncSceneAccessSession(_BaseSceneAccessSession):
             request = self._http_client.build_request(method, current_url, headers=safe_headers, timeout=opts.timeout)
             self.apply_to_request(request)
             try:
-                response: httpx.Response = await self._http_client.send(request, follow_redirects=False)
+                response = await _send_session_request_async(self._http_client, request)
             except httpx.HTTPError as exc:
-                raise _sanitize_transport_error(exc, self._secret_token) from exc
+                raise _sanitize_transport_error(exc, self._secret_token) from None
             redirect, result = self._evaluate_hop((method, current_url), response)
             if result is not None:
                 return result

@@ -511,18 +511,7 @@ class HonuaScenePackageValidationResult:
 
 
 def _get_value(element: Any, *names: str) -> Any:
-    if not isinstance(element, Mapping):
-        return None
-    lowered: dict[str, Any] | None = None
-    for name in names:
-        if name in element:
-            return element[name]
-        if lowered is None:
-            lowered = {str(k).lower(): v for k, v in element.items()}
-        candidate = lowered.get(name.lower())
-        if candidate is not None:
-            return candidate
-    return None
+    return _sc._get_mapping_value(element, *names)
 
 
 def _get_str(element: Any, *names: str) -> str | None:

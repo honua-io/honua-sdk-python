@@ -336,43 +336,59 @@ def test_dissolve_accepts_explicit_default_options(_isolated_audit_dir: Path) ->
     assert proc.calls  # job submitted -- explicit defaults are not rejected.
 
 
-# management.CalculateField / Copy / CopyFeatures are unsupported stubs.
-#
-# honua-server classifies data-management.calculate-field and
-# data-management.copy-features as CanServe=false: they are never projected as
-# standalone OGC API processes (only reachable as steps inside a
-# honua-geoprocessing analysis plan), so a one-shot POST .../execution 404s on
-# every server version. The shim refuses them client-side without touching the
-# transport.
+# management.Copy / CopyFeatures -> data-management.copy-features
 
 
-def test_calculate_field_raises_unsupported(_isolated_audit_dir: Path) -> None:
-    proc = _FakeProcessesClient()
+class _CopyProcessesClient(_FakeProcessesClient):
+    """Returns a ``data-management.copy-features`` persisted-layer descriptor."""
+
+    def job_results(self, job_id: str) -> dict:
+        self.results_fetches.append(job_id)
+        source_id = self.calls[-1][1]["inputs"]["sourceLayerId"]
+        return {
+            "outputFeatureLayer": {
+                "mediaType": "application/json",
+                "value": {
+                    "processId": "data-management.copy-features",
+                    "sourceLayerId": source_id,
+                    "layerId": 42,
+                    "featureCount": 5,
+                    "srid": 4326,
+                    "operationId": job_id,
+                },
+            }
+        }
+
+
+def test_copy_projects_source_layer_id_and_target_name(_isolated_audit_dir: Path) -> None:
+    proc = _CopyProcessesClient()
     _configure(proc)
 
-    with pytest.raises(honua_gp.HonuaGpUnsupportedError):
-        honua_gp.management.CalculateField(
-            "honua://services/segments/5", "speed", "miles / hours", where_clause="miles > 0"
-        )
-    assert proc.calls == []
+    result = honua_gp.management.Copy("honua://services/stage/4", "published")
+
+    assert result[0] == "published"
+    process_id, payload = proc.calls[0]
+    assert process_id == "data-management.copy-features"
+    assert payload["inputs"] == {"sourceLayerId": 4, "targetLayerName": "published"}
+    alias = honua_gp.get_session().get_layer("published")
+    assert alias is not None
+    assert alias.source == "honua://services/stage/42"
+    assert alias.output is None
 
 
-def test_copy_raises_unsupported(_isolated_audit_dir: Path) -> None:
-    proc = _FakeProcessesClient()
+def test_copy_features_alias_projects_where_clause(_isolated_audit_dir: Path) -> None:
+    proc = _CopyProcessesClient()
     _configure(proc)
 
-    with pytest.raises(honua_gp.HonuaGpUnsupportedError):
-        honua_gp.management.Copy("honua://services/stage/4", "published")
-    assert proc.calls == []
+    honua_gp.management.CopyFeatures("honua://services/stage/0", "out", where_clause="STATUS = 'OPEN'")
 
-
-def test_copy_features_alias_raises_unsupported(_isolated_audit_dir: Path) -> None:
-    proc = _FakeProcessesClient()
-    _configure(proc)
-
-    with pytest.raises(honua_gp.HonuaGpUnsupportedError):
-        honua_gp.management.CopyFeatures("honua://services/stage/0", "out")
-    assert proc.calls == []
+    process_id, payload = proc.calls[0]
+    assert process_id == "data-management.copy-features"
+    assert payload["inputs"] == {
+        "sourceLayerId": 0,
+        "targetLayerName": "out",
+        "where": "STATUS = 'OPEN'",
+    }
 
 
 # management.Project -> conversion.feature-project

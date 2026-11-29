@@ -45,7 +45,13 @@ from ._errors import (
     HonuaGpConfigurationError,
     HonuaGpResolveError,
 )
-from ._output_artifact import OutputArtifact, read_output_artifact
+from ._management_projectors import MANAGEMENT_PROJECTORS
+from ._output_artifact import (
+    OutputArtifact,
+    read_output_artifact,
+    read_persisted_layer_output,
+)
+from ._overlay_projectors import ANALYSIS_OVERLAY_PROJECTORS
 from ._process_jobs import JobOutcome, submit_and_wait
 from ._resolve import descriptor_mapping, resolve, resolve_layer_id
 from ._session import HonuaSession, LayerAlias, get_session
@@ -172,6 +178,10 @@ class _ProjectedCall:
     """Audit view of ``inputs`` when the payload carries encoded geometries."""
     group_values: dict[str, dict[str, Any]] | None = None
     """``geometry.dissolve`` group key -> the dissolve field values it stands for."""
+    in_place_output: bool = False
+    """True for tools (Near / Append / CalculateField) that update an existing layer name in-session."""
+    persisted_layer_output: bool = False
+    """True for tools (Copy / CopyFeatures) that materialize a persisted server layer descriptor."""
 
 
 _HONUA_LAYER_URI = re.compile(r"^honua://services/(?P<service>[^/]+)/(?P<layer>\d+)$")
@@ -251,13 +261,40 @@ def _reserve_output(name: Any, *, session: HonuaSession, projected: _ProjectedCa
 def _mark_requested_output(bound: Mapping[str, Any], session: HonuaSession) -> None:
     """Keep a requested output name with no prior alias unresolvable until its job succeeds."""
 
-    name = bound.get("out_feature_class") or bound.get("out_dataset")
+    name = (
+        bound.get("out_feature_class")
+        or bound.get("out_dataset")
+        or bound.get("out_data")
+        or bound.get("output")
+    )
     if isinstance(name, str) and name and session.get_layer(name) is None:
         session.mark_unbound_output(
             name,
             f"{name!r} is the output of a GP tool whose job has not completed successfully, "
             "so it is not bound to any dataset.",
         )
+
+
+def _bind_persisted_output(
+    projected: _ProjectedCall, *, session: HonuaSession, result_bundle: tuple[Any, tuple[str, str, str | None]]
+) -> None:
+    results, meta = result_bundle
+    persisted = read_persisted_layer_output(results, meta=meta)
+    output_name = projected.output_name
+    if not isinstance(output_name, str) or not output_name:
+        return
+    match = _HONUA_LAYER_URI.match(projected.origin or "")
+    ws = session.workspace or ""
+    ws_parts = [p for p in ws[len("honua://services/") :].split("/") if p] if ws.startswith("honua://services/") else []
+    service_id = match["service"] if match is not None else (ws_parts[0] if ws_parts else "default")
+    session.register_layer(
+        LayerAlias(
+            name=output_name,
+            source=f"honua://services/{service_id}/{persisted.layer_id}",
+            workspace=f"honua://services/{service_id}",
+            kind="layer",
+        )
+    )
 
 
 def _bind_output(
@@ -268,32 +305,23 @@ def _bind_output(
     outcome: JobOutcome,
     compat_anchor: str | None,
 ) -> None:
-    """Bind the reserved output name to the job's real result on success.
+    """Bind the reserved output name to the job's real result on success."""
 
-    Validates the FeatureLayer output the terminal-success job returned
-    (:func:`honua_gp._output_artifact.read_output_artifact`) and only then
-    registers the alias, so ``Result[0]`` / ``getOutput(0)`` / ``str(result)``
-    and every later read of that name use that result. A missing or
-    unreadable output is a typed :class:`ExecuteError`, never a successful
-    ``Result``.
-    """
-
-    artifact = read_output_artifact(
-        outcome.results,
-        function=qualified,
-        # A synchronous execution has no job id; keep each bound result distinct.
-        job_id=outcome.job_id or f"inline-{uuid.uuid4().hex}",
-        compat_anchor=compat_anchor,
-    )
+    job_id = outcome.job_id or f"inline-{uuid.uuid4().hex}"
+    if projected.persisted_layer_output:
+        _bind_persisted_output(
+            projected, session=session, result_bundle=(outcome.results, (qualified, job_id, compat_anchor))
+        )
+        return
+    artifact = read_output_artifact(outcome.results, function=qualified, job_id=job_id, compat_anchor=compat_anchor)
     artifact = replace(artifact, origin=projected.origin)
     if projected.group_values:
         artifact = _with_group_values(artifact, projected.group_values, compat_anchor=compat_anchor)
     output_name = projected.output_name
     if not isinstance(output_name, str) or not output_name:
         return
-    session.register_layer(
-        LayerAlias(name=output_name, source=artifact.source, kind="gp-output", output=artifact)
-    )
+    alias = LayerAlias(name=output_name, source=artifact.source, kind="gp-output", output=artifact)
+    (session.replace_layer if projected.in_place_output else session.register_layer)(alias)
 
 
 # Parameter-semantics validation
@@ -795,6 +823,8 @@ _PROJECTORS = {
     "analysis.SpatialJoin": _project_spatial_join,
     "management.Dissolve": _project_dissolve,
     "management.Project": _project_project,
+    **ANALYSIS_OVERLAY_PROJECTORS,
+    **MANAGEMENT_PROJECTORS,
 }
 
 

@@ -87,22 +87,25 @@ def _decode_data_uri(href: str) -> Any:
         return None
 
 
-def read_output_artifact(
+@dataclass(frozen=True)
+class PersistedLayerOutput:
+    """A completed job's persisted server-layer descriptor (e.g. ``data-management.copy-features``)."""
+
+    function: str
+    job_id: str
+    output_id: str
+    layer_id: int
+    source_layer_id: int | None = None
+    feature_count: int | None = None
+    srid: int | None = None
+
+
+def _extract_output_member(
     results: Any,
     *,
-    function: str,
-    job_id: str,
-    compat_anchor: str | None = None,
-) -> OutputArtifact:
-    """Validate a successful job's results document and return its FeatureLayer output.
-
-    ``missing_output``: no outputs, no FeatureLayer output, or an output with no
-    value. ``unreadable_output``: an ambiguous FeatureLayer output, a
-    by-reference href that is not a GeoJSON data URI, a value that is not a
-    FeatureCollection, or a collection whose ``featureCount`` disagrees with
-    the features it carries. An empty FeatureCollection is a valid output.
-    """
-
+    meta: tuple[str, str, str | None],
+) -> tuple[str, Any]:
+    function, job_id, compat_anchor = meta
     outputs = _outputs_map(results)
     if not outputs:
         raise _failure(function, job_id, "missing_output", "its results document carried no outputs", compat_anchor)
@@ -121,19 +124,73 @@ def read_output_artifact(
         output_id = candidates[0]
 
     member = outputs[output_id]
-    collection: Any = None
+    payload: Any = None
     if isinstance(member, Mapping):
-        collection = member.get("value")
+        payload = member.get("value")
         href = member.get("href")
-        if collection is None and isinstance(href, str):
-            collection = _decode_data_uri(href)
-            if collection is None:
+        if payload is None and isinstance(href, str):
+            payload = _decode_data_uri(href)
+            if payload is None:
                 raise _failure(
                     function, job_id, "unreadable_output",
                     f"its {output_id} output is a by-reference href honua_gp cannot read", compat_anchor,
                 )
-    if collection is None:
+    if payload is None:
         raise _failure(function, job_id, "missing_output", f"its {output_id} output carried no value", compat_anchor)
+    return output_id, payload
+
+
+def read_persisted_layer_output(
+    results: Any,
+    *,
+    meta: tuple[str, str, str | None],
+) -> PersistedLayerOutput:
+    """Validate a ``data-management.copy-features`` persisted-layer descriptor."""
+
+    function, job_id, compat_anchor = meta
+    output_id, payload = _extract_output_member(results, meta=meta)
+    if not isinstance(payload, Mapping):
+        raise _failure(
+            function, job_id, "unreadable_output",
+            f"its {output_id} output is not a persisted-layer descriptor", compat_anchor,
+        )
+    layer_id = payload.get("layerId")
+    if not isinstance(layer_id, int) or isinstance(layer_id, bool) or layer_id < 0:
+        raise _failure(
+            function, job_id, "unreadable_output",
+            f"its {output_id} output carries no valid integer layerId", compat_anchor,
+        )
+    source_layer_id = payload.get("sourceLayerId")
+    feature_count = payload.get("featureCount")
+    srid = payload.get("srid")
+    return PersistedLayerOutput(
+        function=function,
+        job_id=job_id,
+        output_id=output_id,
+        layer_id=layer_id,
+        source_layer_id=source_layer_id if isinstance(source_layer_id, int) and not isinstance(source_layer_id, bool) else None,
+        feature_count=feature_count if isinstance(feature_count, int) and not isinstance(feature_count, bool) else None,
+        srid=srid if isinstance(srid, int) and not isinstance(srid, bool) and srid > 0 else None,
+    )
+
+
+def read_output_artifact(
+    results: Any,
+    *,
+    function: str,
+    job_id: str,
+    compat_anchor: str | None = None,
+) -> OutputArtifact:
+    """Validate a successful job's results document and return its FeatureLayer output.
+
+    ``missing_output``: no outputs, no FeatureLayer output, or an output with no
+    value. ``unreadable_output``: an ambiguous FeatureLayer output, a
+    by-reference href that is not a GeoJSON data URI, a value that is not a
+    FeatureCollection, or a collection whose ``featureCount`` disagrees with
+    the features it carries. An empty FeatureCollection is a valid output.
+    """
+
+    output_id, collection = _extract_output_member(results, meta=(function, job_id, compat_anchor))
 
     features = collection.get("features") if isinstance(collection, Mapping) else None
     if (
@@ -243,6 +300,8 @@ __all__ = [
     "OutputArtifact",
     "OutputArtifactSource",
     "OutputQueryResult",
+    "PersistedLayerOutput",
     "output_source_for",
     "read_output_artifact",
+    "read_persisted_layer_output",
 ]

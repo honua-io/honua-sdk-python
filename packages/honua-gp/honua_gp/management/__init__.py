@@ -9,23 +9,24 @@ Mapped functions split across backends:
   ``honua_sdk.HonuaClient.feature_server(...).schema(layer_id)`` -- the
   FeatureServer layer-metadata endpoint, parsed into a typed
   ``honua_sdk.models.LayerSchema``).
-* ``process``: CalculateField, Dissolve, Copy / CopyFeatures, Project --
-  projected onto honua-server's layer-aware processes
-  (``data-management.calculate-field`` / ``generalization.dissolve`` /
-  ``data-management.copy-features`` / ``conversion.feature-project``) by
+* ``process``: CalculateField, Dissolve, Copy / CopyFeatures, Project, Append,
+  Merge -- projected onto honua-server's OGC-callable processes
+  (``transform.computed-field`` / ``generalization.dissolve`` /
+  ``data-management.copy-features`` / ``conversion.feature-project`` /
+  ``data-management.append`` / ``overlay.merge``) by
   :mod:`honua_gp._process_tools` and run as async OGC API Processes jobs.
 
 The remaining stubs:
 
 * ``Delete`` -- the scripting API deletes a whole dataset; honua-server's
-  ``data-management.delete-features`` only deletes features matching a filter
-  inside a layer, so the semantics differ and faking it would do the wrong
-  thing.
+  ``data-management.delete-features`` is protocol-only and only deletes features
+  matching a filter inside a layer, so the semantics differ and faking it would
+  do the wrong thing.
 * The schema-mutating entries (AddField, DeleteField, Rename) -- the real
   ``HonuaAdminClient`` does not yet expose per-layer schema mutation, so we
   surface the gap explicitly. (Describe / ListFields are schema *reads*,
   which the FeatureServer layer-metadata endpoint does support -- see above.)
-* Append, Merge, CreateFeatureclass, CreateTable, Sort, SelectLayerByLocation
+* CreateFeatureclass, CreateTable, Sort, SelectLayerByLocation
   -- no catalog op maps cleanly today.
 """
 
@@ -324,35 +325,30 @@ def GetCount(in_rows: Any) -> int:
         return count
 
 
-# Process-backed tools (layer-aware projection adapter)
-# Dissolve / Project project their scripting-API signatures onto honua-server's
-# layer-aware processes (generalization.dissolve, conversion.feature-project)
-# via ``honua_gp._process_tools.run_layer_process``: the input feature class /
-# layer alias resolves to a numeric ``layerId``, the remaining scripting-API params map
-# onto the process's typed inputs, and the call submits + polls an async OGC
-# API Processes job before returning a scripting-API-style ``Result``.
+# Process-backed tools (projection adapter)
+# Dissolve / Project / Copy (CopyFeatures) project their scripting-API
+# signatures onto honua-server's layer-aware processes
+# (generalization.dissolve, conversion.feature-project,
+# data-management.copy-features), while Merge / Append / CalculateField
+# project onto honua-server's managed FeatureCollection processes
+# (overlay.merge, data-management.append, transform.computed-field) via
+# ``honua_gp._process_tools.run_layer_process``.
 #
-# ``CalculateField`` / ``Copy`` / ``CopyFeatures`` are stubs: their honua-server
-# targets (data-management.calculate-field / data-management.copy-features) are
-# classified CanServe=false and are never projected as standalone OGC API
-# processes -- they are only reachable as steps inside a honua-geoprocessing
-# analysis plan, so a one-shot POST .../execution 404s on every server version.
-# ``Delete`` likewise stays a stub: Delete removes an entire dataset,
-# while honua-server's data-management.delete-features only deletes features
-# matching a filter *inside* a layer. The semantics differ, so faking any of
-# these would silently do the wrong thing.
+# ``Delete`` stays a stub: Delete removes an entire dataset, while
+# honua-server's data-management.delete-features is protocol-only and only
+# deletes features matching a filter *inside* a layer.
 
 
-def CalculateField(*args: Any, **kwargs: Any) -> Any:
-    raise_unsupported("management.CalculateField", args=args, kwargs=kwargs)
+def CalculateField(*args: Any, **kwargs: Any) -> Result:
+    return run_layer_process("management.CalculateField", *args, **kwargs)
 
 
 def Dissolve(*args: Any, **kwargs: Any) -> Result:
     return run_layer_process("management.Dissolve", *args, **kwargs)
 
 
-def Copy(*args: Any, **kwargs: Any) -> Any:
-    raise_unsupported("management.Copy", args=args, kwargs=kwargs)
+def Copy(*args: Any, **kwargs: Any) -> Result:
+    return run_layer_process("management.Copy", *args, **kwargs)
 
 
 # Alias for `management.CopyFeatures`, which the scanner also calls "Copy".
@@ -365,6 +361,14 @@ def Delete(*args: Any, **kwargs: Any) -> Any:
 
 def Project(*args: Any, **kwargs: Any) -> Result:
     return run_layer_process("management.Project", *args, **kwargs)
+
+
+def Append(*args: Any, **kwargs: Any) -> Result:
+    return run_layer_process("management.Append", *args, **kwargs)
+
+
+def Merge(*args: Any, **kwargs: Any) -> Result:
+    return run_layer_process("management.Merge", *args, **kwargs)
 
 
 # Raster tools that live in the *management* toolbox of the real scripting API
@@ -717,14 +721,6 @@ def Rename(*args: Any, **kwargs: Any) -> Any:
 
 def SelectLayerByLocation(*args: Any, **kwargs: Any) -> Any:
     raise_unsupported("management.SelectLayerByLocation", args=args, kwargs=kwargs)
-
-
-def Append(*args: Any, **kwargs: Any) -> Any:
-    raise_unsupported("management.Append", args=args, kwargs=kwargs)
-
-
-def Merge(*args: Any, **kwargs: Any) -> Any:
-    raise_unsupported("management.Merge", args=args, kwargs=kwargs)
 
 
 def CreateFeatureclass(*args: Any, **kwargs: Any) -> Any:

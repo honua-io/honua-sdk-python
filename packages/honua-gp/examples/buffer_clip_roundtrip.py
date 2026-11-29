@@ -1,12 +1,11 @@
 """End-to-end parity demo: scripting-API calls run through ``honua_gp``.
 
-``analysis.Buffer`` is now end-to-end supported: the layer-aware projection
-adapter (``honua_gp._process_tools``) maps its scripting-API signature onto
-honua-server's ``analytics.buffer-aggregate`` process, submits an async OGC
-API Processes job, polls it to completion, and returns a scripting-API-style
-``Result``. ``analysis.Clip`` stays a stub -- honua-server only exposes the
-single-WKB ``geometry.clip`` op, with no layer-aware counterpart -- so it
-raises ``HonuaGpUnsupportedError`` and the compatibility matrix lists it.
+``analysis.Buffer`` and ``analysis.Clip`` are both process-backed via the
+projection adapter (``honua_gp._process_tools``): ``Buffer`` maps onto
+honua-server's ``analytics.buffer-aggregate`` process and ``Clip`` maps onto
+honua-server's layer-aware ``overlay.clip`` process, each submitting an async
+OGC API Processes job, polling to completion, and returning a scripting-API-style
+``Result``.
 
 The demo exercises the supported surface end-to-end: layer aliases, attribute
 selection, row counts, update cursors, and a layer-aware Buffer job.

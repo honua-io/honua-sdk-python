@@ -123,6 +123,47 @@ def feature_layer_fingerprint(result: Any) -> dict[str, Any]:
     return fingerprint
 
 
+def copy_features_fingerprint(result: Any) -> dict[str, Any]:
+    """Normalize a ``data-management.copy-features`` persisted-layer Result.
+
+    Records ``output_keys``, ``source_layer_id``, ``feature_count``, ``srid``,
+    and ``has_layer_id`` (boolean) without freezing the auto-incremented target
+    ``layerId`` so repeated runs against a fresh seed stay deterministic.
+    """
+
+    outputs = getattr(result, "outputs", None)
+    if not isinstance(outputs, Mapping):
+        return {
+            "output_keys": [],
+            "source_layer_id": None,
+            "feature_count": None,
+            "srid": None,
+            "has_layer_id": False,
+        }
+    fingerprint: dict[str, Any] = {
+        "output_keys": sorted(str(key) for key in outputs),
+        "source_layer_id": None,
+        "feature_count": None,
+        "srid": None,
+        "has_layer_id": False,
+    }
+    for value in outputs.values():
+        if not isinstance(value, Mapping):
+            continue
+        payload = value.get("value")
+        if payload is None and isinstance(value.get("href"), str):
+            payload = _decode_feature_layer_href(value["href"])
+        if not isinstance(payload, Mapping):
+            continue
+        layer_id = payload.get("layerId")
+        fingerprint["has_layer_id"] = isinstance(layer_id, int) and not isinstance(layer_id, bool) and layer_id >= 0
+        fingerprint["source_layer_id"] = payload.get("sourceLayerId")
+        fingerprint["feature_count"] = payload.get("featureCount")
+        fingerprint["srid"] = payload.get("srid")
+        break
+    return fingerprint
+
+
 def schema_fingerprint(fields: Any, *, shape_type: Any = None, oid_field: Any = None, srid: Any = None) -> dict[str, Any]:
     """Normalize a Describe/ListFields result into a seed-stable fingerprint.
 
@@ -209,6 +250,7 @@ def edited_object_ids(result: Any, operation: str) -> set[str]:
 
 __all__ = [
     "apply_edits_fingerprint",
+    "copy_features_fingerprint",
     "edited_object_ids",
     "emit_response",
     "feature_layer_fingerprint",

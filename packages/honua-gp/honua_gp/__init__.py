@@ -114,9 +114,11 @@ _SUFFIX_ALIASES: dict[str, Any] = {
     "Clip_analysis": analysis.Clip,
     "Erase_analysis": analysis.Erase,
     "Intersect_analysis": analysis.Intersect,
+    "Near_analysis": analysis.Near,
     "SpatialJoin_analysis": analysis.SpatialJoin,
     "Union_analysis": analysis.Union,
     # management.*
+    "Append_management": management.Append,
     "CalculateField_management": management.CalculateField,
     "Copy_management": management.Copy,
     "CopyFeatures_management": management.CopyFeatures,
@@ -125,6 +127,7 @@ _SUFFIX_ALIASES: dict[str, Any] = {
     "GetCount_management": management.GetCount,
     "MakeFeatureLayer_management": management.MakeFeatureLayer,
     "MakeTableView_management": management.MakeTableView,
+    "Merge_management": management.Merge,
     "Project_management": management.Project,
     "SelectLayerByAttribute_management": management.SelectLayerByAttribute,
 }

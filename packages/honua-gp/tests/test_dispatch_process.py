@@ -38,15 +38,14 @@ def _audit_lines(audit_root: Path) -> list[dict]:
 # Downgraded entries raise HonuaGpUnsupportedError and write one audit line.
 
 
-# Overlay tools (Clip/Intersect/Union/Erase) only have single-WKB
-# geometry.* counterparts, not layer-aware ones, so they stay stubs. Delete
-# stays a stub because Delete removes a dataset while honua-server's
-# delete-features only deletes filtered features inside a layer.
+# Remaining honest stubs with no single-call OGC-callable server counterpart.
+# Delete stays a stub because Delete removes a dataset while honua-server's
+# delete-features is protocol-only and only deletes filtered features inside a layer.
 _DOWNGRADED = [
-    ("analysis.Clip", lambda: honua_gp.analysis.Clip("roads", "study", "clip")),
-    ("analysis.Intersect", lambda: honua_gp.analysis.Intersect(["roads", "parcels"], "out")),
-    ("analysis.Union", lambda: honua_gp.analysis.Union(["a", "b"], "out")),
-    ("analysis.Erase", lambda: honua_gp.analysis.Erase("roads", "water", "out")),
+    ("analysis.NearestNeighbor", lambda: honua_gp.analysis.NearestNeighbor("points")),
+    ("analysis.SummarizeWithin", lambda: honua_gp.analysis.SummarizeWithin("zones", "points", "out")),
+    ("analysis.SymmetricalDifference", lambda: honua_gp.analysis.SymmetricalDifference("a", "b", "out")),
+    ("analysis.Identity", lambda: honua_gp.analysis.Identity("a", "b", "out")),
     ("management.Delete", lambda: honua_gp.management.Delete("a")),
 ]
 
@@ -55,18 +54,16 @@ _DOWNGRADED = [
 def test_downgraded_process_entries_raise_unsupported(
     _isolated_audit_dir: Path, qualified: str, invoke,
 ) -> None:
-    """The overlay tools (Clip/Intersect/Union/Erase) have no layer-aware
-    honua-server process -- only single-WKB ``geometry.*`` ops -- and Delete
-    has different semantics from delete-features, so each must stay an honest
-    stub that raises ``HonuaGpUnsupportedError`` and writes a JSONL audit
-    line with ``status="error"`` / ``error_kind="unsupported"`` plus a
-    tracking ticket."""
+    """Tools without a single-call OGC-callable server process must stay
+    honest stubs that raise ``HonuaGpUnsupportedError`` and write a JSONL
+    audit line with ``status="error"`` / ``error_kind="unsupported"`` plus a
+    real GitHub issue tracking URL."""
 
     with pytest.raises(honua_gp.HonuaGpUnsupportedError) as info:
         invoke()
     err = info.value
     assert err.function == qualified
-    assert err.tracking and err.tracking.startswith("honua-server#")
+    assert err.tracking and err.tracking.startswith("https://github.com/honua-io/")
     assert err.replacement_hint, f"{qualified} stub must carry a replacement hint"
 
     lines = _audit_lines(_isolated_audit_dir)
@@ -326,9 +323,9 @@ def test_dispatch_process_path_map_does_not_rewrite_non_source_params(
 
 def test_stub_raises_unsupported_with_anchor_and_hint() -> None:
     with pytest.raises(honua_gp.HonuaGpUnsupportedError) as info:
-        honua_gp.analysis.Near("points", "roads")
+        honua_gp.analysis.PointDistance("points", "roads", "out")
     err = info.value
-    assert err.function == "analysis.Near"
+    assert err.function == "analysis.PointDistance"
     assert "compatibility-matrix" in (err.compat_anchor or "")
     assert err.replacement_hint and "Source.query" in err.replacement_hint
-    assert err.tracking and err.tracking.startswith("honua-server#")
+    assert err.tracking and err.tracking.startswith("https://github.com/honua-io/")

@@ -52,9 +52,18 @@ class _StubSource:
     def __init__(self, name: str) -> None:
         self.name = name
         self._features = [
-            _StubFeature(attributes={"OBJECTID": 1, "STATUS": "OPEN", "name": f"{name}/A"}),
-            _StubFeature(attributes={"OBJECTID": 2, "STATUS": "CLOSED", "name": f"{name}/B"}),
-            _StubFeature(attributes={"OBJECTID": 3, "STATUS": "OPEN", "name": f"{name}/C"}),
+            _StubFeature(
+                attributes={"OBJECTID": 1, "STATUS": "OPEN", "name": f"{name}/A", "feature_count": 1},
+                geometry={"x": -122.49, "y": 37.71},
+            ),
+            _StubFeature(
+                attributes={"OBJECTID": 2, "STATUS": "CLOSED", "name": f"{name}/B", "feature_count": 2},
+                geometry={"x": -122.46, "y": 37.73},
+            ),
+            _StubFeature(
+                attributes={"OBJECTID": 3, "STATUS": "OPEN", "name": f"{name}/C", "feature_count": 3},
+                geometry={"x": -122.40, "y": 37.77},
+            ),
         ]
 
     def query(self, where: str | None = None, **_: Any) -> _StubResult:
@@ -101,15 +110,18 @@ class _StubProcessesClient:
     def __init__(self) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.raw_calls: list[dict[str, Any]] = []
+        self._jobs: dict[str, tuple[str, dict[str, Any]]] = {}
         self._next_job = 0
 
     def execute(self, process_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         self.calls.append((process_id, payload))
         self.raw_calls.append({"process_id": process_id, "payload": payload})
         self._next_job += 1
+        job_id = f"stub-job-{self._next_job}"
+        self._jobs[job_id] = (process_id, payload)
         return {
             "processID": process_id,
-            "jobID": f"stub-job-{self._next_job}",
+            "jobID": job_id,
             "status": "accepted",
         }
 
@@ -117,6 +129,23 @@ class _StubProcessesClient:
         return {"jobID": job_id, "status": "successful"}
 
     def job_results(self, job_id: str) -> dict[str, Any]:
+        process_id, payload = self._jobs.get(job_id, ("", {}))
+        if process_id == "data-management.copy-features":
+            inputs = payload.get("inputs", {})
+            source_id = inputs.get("sourceLayerId", 0)
+            return {
+                "outputFeatureLayer": {
+                    "mediaType": "application/json",
+                    "value": {
+                        "processId": "data-management.copy-features",
+                        "sourceLayerId": source_id,
+                        "layerId": 100 + self._next_job,
+                        "featureCount": 3,
+                        "srid": 4326,
+                        "operationId": job_id,
+                    },
+                }
+            }
         # honua-server returns the FeatureLayer output by value, keyed by output id.
         return {
             "outputFeatureLayer": {
@@ -206,6 +235,30 @@ class _StubFeatureServer:
                     "nullable": True,
                 },
                 {"name": "name", "type": "esriFieldTypeString", "alias": "Name", "length": 50, "nullable": True},
+            ],
+        },
+        ("test_service", 0): {
+            "id": 0,
+            "name": "roads",
+            "objectIdField": "objectid",
+            "geometryType": "esriGeometryPoint",
+            "spatialReference": {"wkid": 4326, "latestWkid": 4326},
+            "fields": [
+                {"name": "objectid", "type": "esriFieldTypeOID", "alias": "objectid", "nullable": False},
+                {"name": "name", "type": "esriFieldTypeString", "alias": "Name", "length": 64, "nullable": True},
+                {"name": "status", "type": "esriFieldTypeString", "alias": "Status", "length": 32, "nullable": True},
+                {"name": "feature_count", "type": "esriFieldTypeInteger", "alias": "Count", "nullable": True},
+            ],
+        },
+        ("test_service", 1): {
+            "id": 1,
+            "name": "Join Layer",
+            "objectIdField": "objectid",
+            "geometryType": "esriGeometryPoint",
+            "spatialReference": {"wkid": 4326, "latestWkid": 4326},
+            "fields": [
+                {"name": "objectid", "type": "esriFieldTypeOID", "alias": "objectid", "nullable": False},
+                {"name": "zone", "type": "esriFieldTypeString", "alias": "Zone", "length": 64, "nullable": True},
             ],
         },
     }
@@ -309,3 +362,17 @@ def install_stub() -> None:
 
 def stub_active() -> bool:
     return os.environ.get("HONUA_GP_EVAL_USE_STUB", "1") == "1"
+
+
+def bootstrap_eval_session(workspace: str = "honua://services/test_service") -> Any:
+    """Configure ``honua_gp`` for stub or live eval runs and set workspace."""
+
+    import honua_gp as gp
+
+    if stub_active():
+        install_stub()
+    else:
+        gp.configure_from_env()
+    gp.env.workspace = workspace
+    gp.env.overwriteOutput = True
+    return gp

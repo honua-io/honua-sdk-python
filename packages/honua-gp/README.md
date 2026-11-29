@@ -31,10 +31,41 @@ redacted before the record is written.
 
 The `honua-gp matrix` command renders or checks the compatibility matrix.
 
+## Buffer_analysis end-to-end
+
+Process-backed tools submit asynchronous OGC API Processes jobs, wait for
+completion, and bind their outputs so downstream tools and cursors chain
+directly:
+
+```python
+import honua_gp as gp
+
+gp.configure(base_url="https://honua.example.com", api_key="...")
+gp.env.overwriteOutput = True
+
+buffered = gp.Buffer_analysis(
+    "honua://services/transport/0",
+    "roads_buffer",
+    "25 Meters",
+    dissolve_option="NONE",
+)
+clipped = gp.analysis.Clip(
+    buffered[0],
+    "honua://services/transport/1",
+    "roads_clipped",
+)
+dissolved = gp.management.Dissolve(clipped[0], "roads_dissolved")
+
+print("result:", dissolved[0], "job:", dissolved.job_id, "count:", gp.management.GetCount(dissolved[0]))
+with gp.da.SearchCursor(dissolved[0], ["SHAPE@JSON"]) as cursor:
+    for (shape_json,) in cursor:
+        print(shape_json)
+```
+
 ## Status
 
-The manifest contains 13 supported entries and 16 partial entries
-(29 supported/partial) + 35 stubs.
+The manifest contains 13 supported entries and 25 partial entries
+(38 supported/partial) + 26 stubs.
 
 ## Distribution
 

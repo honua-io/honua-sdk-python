@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import honua_gp
 from honua_gp._compat import COMPAT
 
 _README_PATH = Path(honua_gp.__file__).resolve().parent.parent / "README.md"
+_GITHUB_ISSUE_URL_RE = re.compile(r"^https://github\.com/honua-io/[A-Za-z0-9_.-]+/issues/\d+$")
 
 
 def test_manifest_covers_all_functions_across_families() -> None:
@@ -39,6 +41,10 @@ def test_stub_entries_carry_replacement_hint_and_tracking() -> None:
         if entry.status == "stub":
             assert entry.replacement_hint, f"{name}: stub missing replacement_hint"
             assert entry.tracking, f"{name}: stub missing tracking"
+            assert _GITHUB_ISSUE_URL_RE.fullmatch(entry.tracking), (
+                f"{name}: stub tracking {entry.tracking!r} must be a real GitHub issue URL, "
+                "not a pseudo-id like 'honua-server#...'."
+            )
 
 
 def test_public_top_level_reexports_exist() -> None:
@@ -129,11 +135,21 @@ def test_process_backed_entries_match_honua_server_catalog() -> None:
         "data-management.copy-features": {
             "sourceLayerId", "targetLayerName", "where", "objectIds",
         },
+        "data-management.append": {"input", "append", "fieldMap"},
         "data-management.delete-features": {"layerId", "where", "objectIds"},
         "data-management.calculate-field": {
             "layerId", "fieldName", "expression", "where", "objectIds",
         },
         "conversion.feature-project": {"layerId", "targetSrid"},
+        "overlay.clip": {"input", "clip"},
+        "overlay.intersect": {"input", "overlay"},
+        "overlay.union": {"input", "overlay"},
+        "overlay.erase": {"input", "erase"},
+        "overlay.merge": {"input", "merge"},
+        "proximity.near": {"input", "near", "nearIdField", "searchRadius"},
+        "transform.computed-field": {
+            "input", "target", "op", "expression", "fields", "separator", "left", "right", "value",
+        },
     }
 
     process_entries = [
@@ -315,8 +331,17 @@ def test_readme_only_lists_true_stubs_as_raising() -> None:
     readme = _README_PATH.read_text(encoding="utf-8")
     promoted = [
         "analysis.Buffer",
+        "analysis.Clip",
+        "analysis.Intersect",
+        "analysis.Union",
+        "analysis.Erase",
+        "analysis.Near",
         "analysis.SpatialJoin",
+        "management.Append",
+        "management.CalculateField",
+        "management.Copy",
         "management.Dissolve",
+        "management.Merge",
         "management.Project",
     ]
     for name in promoted:
@@ -327,18 +352,15 @@ def test_readme_only_lists_true_stubs_as_raising() -> None:
         assert f"``{func}`` / ``Clip``" not in readme, (
             f"README still lists {name} among the ops that raise"
         )
-    # The raising list in the Quickstart enumerates the genuine process stubs.
-    # CalculateField / Copy join the geometry-only stubs: honua-server never
-    # projects data-management.calculate-field / data-management.copy-features
-    # as standalone OGC processes (CanServe=false), so a one-shot call 404s.
+    # Remaining genuine stubs in the manifest.
     raising_stubs = (
-        "analysis.Clip",
-        "analysis.Intersect",
-        "analysis.Union",
-        "analysis.Erase",
+        "analysis.NearestNeighbor",
+        "analysis.TabulateIntersection",
+        "analysis.SummarizeWithin",
         "management.Delete",
-        "management.CalculateField",
-        "management.Copy",
+        "management.AddField",
+        "management.DeleteField",
+        "management.Sort",
     )
     for name in raising_stubs:
         assert COMPAT[name].status == "stub", f"{name} should be a stub in COMPAT"

@@ -1,5 +1,5 @@
 """Generated Admin REST OpenAPI operation catalog."""
-# AUTO-GENERATED from config/admin-client.v1.json by scripts/gen_admin_raw.py — do not edit by hand.
+# AUTO-GENERATED from compatibility/admin-client.v1.json by scripts/gen_admin_raw.py — do not edit by hand.
 # Source: honua-io/honua-server@786dc6e3094dab77dd2a8c98d297524e97bd3980/docs/developer/api-specs/admin-api.json
 # SHA-256: 9c882e79efe9a87a05096ea369eb30d577993bd79b4026f367ad1e9f46b44d6f; operations: 456
 # Regenerate with: python scripts/gen_admin_raw.py

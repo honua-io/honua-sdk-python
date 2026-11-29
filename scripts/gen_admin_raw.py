@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate ``honua_admin.raw.generated.operations`` from the pinned Admin OpenAPI spec.
 
-Reads ``config/admin-client.v1.json`` (the same pinned ``admin-api.json``
+Reads ``compatibility/admin-client.v1.json`` (the same pinned ``admin-api.json``
 contract as ``honua-sdk-js``), verifies its SHA-256 digest and operation count,
 and writes the typed operation catalog consumed by ``honua_admin.raw``.
 
@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_MANIFEST_PATH = ROOT / "config" / "admin-client.v1.json"
+DEFAULT_MANIFEST_PATH = ROOT / "compatibility" / "admin-client.v1.json"
 DEFAULT_OUTPUT_PATH = ROOT / "packages" / "honua-admin" / "honua_admin" / "raw" / "generated" / "operations.py"
 MIN_OPERATION_COUNT = 396
 HTTP_METHODS = frozenset({"delete", "get", "head", "options", "patch", "post", "put", "trace"})
@@ -116,7 +116,7 @@ def load_spec_text(manifest: SourceManifest, *, spec_path: Path | None = None) -
     if digest != manifest.spec_sha256:
         raise ValueError(
             f"Pinned admin OpenAPI digest mismatch: expected {manifest.spec_sha256}, received {digest}. "
-            "Advance config/admin-client.v1.json deliberately; never generate from an unreviewed contract."
+            "Advance compatibility/admin-client.v1.json deliberately; never generate from an unreviewed contract."
         )
     return raw
 
@@ -205,7 +205,7 @@ def _render_entry(op: CollectedOperation) -> list[str]:
 def _render_header(manifest: SourceManifest, count: int) -> list[str]:
     return [
         '"""Generated Admin REST OpenAPI operation catalog."""',
-        "# AUTO-GENERATED from config/admin-client.v1.json by scripts/gen_admin_raw.py — do not edit by hand.",
+        "# AUTO-GENERATED from compatibility/admin-client.v1.json by scripts/gen_admin_raw.py — do not edit by hand.",
         f"# Source: {manifest.server_repository}@{manifest.server_sha}/{manifest.spec_path}",
         f"# SHA-256: {manifest.spec_sha256}; operations: {count}",
         "# Regenerate with: python scripts/gen_admin_raw.py",

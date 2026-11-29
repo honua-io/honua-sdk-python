@@ -2,17 +2,12 @@
 
 ## Unreleased
 
-### Features
-
-- Add `honua_admin.raw` (`RawAdminClient`, `AsyncRawAdminClient`, `RawRequest`, `RawResponse`, `ADMIN_OPERATIONS`, and `admin.raw` on both clients) generated from the pinned `admin-api.json` OpenAPI contract so every Admin REST operation is reachable from Python with CI drift verification.
-
 ### Bug fixes
 
 - Allow the paired SDK 0.3 release in the Admin dependency range so both packages can be installed together.
 
 ### Breaking changes
 
-- Remove the 7 dead client methods (`get_manifest`, `apply_manifest`, `list_metadata_resources`, `get_metadata_resource`, `create_metadata_resource`, `update_metadata_resource`, `delete_metadata_resource`) from `HonuaAdminClient` and `AsyncHonuaAdminClient`; those server endpoints were removed in `honua-server#1035`. Use `honua_admin.raw` (`admin.raw.call(...)`) for raw Admin OpenAPI operations.
 - Replace `layer unpublish` with `layer disable` in `honua-admin` and in `honua` when this admin package is installed. The command disables serving and retains the Layer definition; `layer enable` restores serving. Update scripts to use `disable`. The `datasource` command path remains unchanged and manages Connections.
 
 ## [0.3.3](https://github.com/honua-io/honua-sdk-python/compare/python-admin-v0.3.2...python-admin-v0.3.3) (2026-11-23)

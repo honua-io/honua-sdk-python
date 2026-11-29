@@ -27,10 +27,12 @@ Two process shapes are addressable:
 
 .. note::
 
-   Catalog-*layer-id* input was deferred server-side, so this client supports
-   **inline FeatureCollection** input now; it does not build catalog-layer-ref
-   input. For a durable, authored multi-node workflow (the replacement for the
-   dropped GeoETL pipeline endpoints) see :mod:`honua_sdk.workflow`.
+   Vector catalog layers (``layerId`` with typed selection/filter and output CRS
+   handles), inline GeoJSON FeatureCollections, query-result ids, and upstream
+   artifact/stream references are all modelled by :class:`LayerReference`.
+   Governed catalog persistence uses :class:`LayerDestination` with
+   ``sink.honua-layer``. For a durable, authored multi-node workflow see
+   :mod:`honua_sdk.workflow`.
 
 Both the synchronous (:class:`HonuaGeoprocessing`) and asynchronous
 (:class:`AsyncHonuaGeoprocessing`) clients are provided with full parity and
@@ -41,22 +43,63 @@ reuse the bound :class:`~honua_sdk.client.HonuaClient` /
 from __future__ import annotations
 
 import base64
-import binascii
 import json
 import logging
 import time
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Any, Literal, TypeGuard, cast
-from urllib.parse import parse_qsl, unquote, urlsplit
+from typing import TYPE_CHECKING, Any, cast
+from urllib.parse import unquote, urlsplit
 
 import httpx
 
 from ._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
-from ._http import _encode_path_segment, _ensure_same_origin_continuation
-from .errors import HonuaError
+from ._geoprocessing_lifecycle import (
+    MAX_IDEMPOTENCY_KEY_LENGTH,
+    CommittedSinkReceipt,
+    DismissOutcome,
+    DismissState,
+    ExecutionOptions,
+    GeoprocessingTimeoutError,
+    SubmissionOptions,
+    WaitOptions,
+    decode_json_payload,
+    fetch_result_href_async,
+    fetch_result_href_sync,
+    normalize_approved_origins,
+    parse_dismiss_response,
+    parse_job_failure_receipt,
+    validate_idempotency_key,
+)
+from ._geoprocessing_models import (
+    FEATURE_STREAM_PREFIX,
+    ArtifactReference,
+    CrsReference,
+    LayerReference,
+    LayerReferenceKind,
+    LayerSelection,
+    LoadMode,
+    encode_geojson_data_uri,
+)
+from ._geoprocessing_results import (
+    LayerDestination,
+    RasterReference,
+    RasterReferenceKind,
+    _data_uri_bytes,
+    _feature_collection_from_output,
+    _feature_collection_from_results,
+    _inline_committed_sink_receipt,
+    _is_feature_collection,
+    _output_json_bytes,
+    _primary_output_member,
+    _sniff_output_member,
+    build_sink_inputs,
+    results_kind,
+)
+from ._http import _encode_path_segment
+from .errors import HonuaError, TerminalFailureReceipt
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     import geopandas as gpd
@@ -64,11 +107,45 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     import xarray
 
 JsonObject = dict[str, Any]
-LayerReferenceKind = Literal["inlineGeoJson", "queryResult"]
-RasterReferenceKind = Literal["source", "layerId", "rasterId"]
+
+__all__ = [
+    "CANONICAL_PROCESS_ID",
+    "FEATURE_STREAM_PREFIX",
+    "LAYER_SCOPE_PROCESS_IDS",
+    "MAX_IDEMPOTENCY_KEY_LENGTH",
+    "RASTER_SCOPE_PROCESS_IDS",
+    "SINK_HONUA_LAYER_PROCESS_ID",
+    "TERMINAL_JOB_STATUSES",
+    "ArtifactReference",
+    "AsyncHonuaGeoprocessing",
+    "CommittedSinkReceipt",
+    "CrsReference",
+    "DismissOutcome",
+    "DismissState",
+    "ExecutionOptions",
+    "GeoprocessingJob",
+    "GeoprocessingJobError",
+    "GeoprocessingTimeoutError",
+    "HonuaGeoprocessing",
+    "JsonObject",
+    "LayerDestination",
+    "LayerReference",
+    "LayerReferenceKind",
+    "LayerSelection",
+    "LoadMode",
+    "RasterReference",
+    "RasterReferenceKind",
+    "SubmissionOptions",
+    "WaitOptions",
+    "encode_geojson_data_uri",
+    "results_kind",
+]
 
 #: Canonical process id that accepts a multi-step analysis ``plan`` input.
 CANONICAL_PROCESS_ID = "honua-geoprocessing"
+
+#: Canonical governed catalog-layer sink process id.
+SINK_HONUA_LAYER_PROCESS_ID = "sink.honua-layer"
 
 #: OGC job statuses that are terminal (no further transition will occur).
 TERMINAL_JOB_STATUSES: frozenset[str] = frozenset({"successful", "failed", "dismissed"})
@@ -144,144 +221,18 @@ RASTER_SCOPE_PROCESS_IDS: frozenset[str] = frozenset(
 class GeoprocessingJobError(HonuaError):
     """Raised when a geoprocessing job reaches a non-successful terminal state."""
 
-    def __init__(self, job: "GeoprocessingJob") -> None:
+    def __init__(
+        self,
+        job: "GeoprocessingJob",
+        *,
+        receipt: TerminalFailureReceipt | None = None,
+    ) -> None:
         self.job = job
+        self.job_id = job.job_id
+        self.status = job.status
+        self.receipt = receipt if receipt is not None else parse_job_failure_receipt(job.raw)
         message = job.message or f"Geoprocessing job {job.job_id!r} ended with status {job.status!r}."
         super().__init__(message)
-
-
-@dataclass(frozen=True)
-class LayerReference:
-    """A reference to the input feature collection a vector GP process runs on.
-
-    Exactly one carrier is populated according to :attr:`kind`. Use the
-    classmethod constructors rather than building this by hand:
-
-    * :meth:`from_geojson` -- an inline GeoJSON ``FeatureCollection`` (the
-      supported input shape today).
-    * :meth:`from_query_result` -- a previously materialized query-result id.
-
-    Catalog-layer-id input was deferred server-side and is intentionally not
-    modelled here.
-    """
-
-    kind: LayerReferenceKind
-    inline_geojson: Mapping[str, Any] | None = None
-    query_result_id: str | None = None
-    where: str | None = None
-
-    @classmethod
-    def from_geojson(cls, feature_collection: Mapping[str, Any]) -> "LayerReference":
-        """Build a reference from an inline GeoJSON ``FeatureCollection``."""
-        return cls(kind="inlineGeoJson", inline_geojson=feature_collection)
-
-    @classmethod
-    def from_query_result(cls, query_result_id: str, *, where: str | None = None) -> "LayerReference":
-        """Build a reference to a previously materialized query-result id."""
-        return cls(kind="queryResult", query_result_id=str(query_result_id), where=where)
-
-    def to_inputs(self) -> JsonObject:
-        """Project this reference onto the OGC Processes ``inputs`` keys.
-
-        The server's vector executor reads ``inputGeoJson`` (an inline
-        FeatureCollection serialized as a string) or ``queryResultId`` (plus an
-        optional ``where`` filter) from the canonical step-input bag.
-        """
-        inputs: JsonObject = {}
-        if self.kind == "inlineGeoJson":
-            if self.inline_geojson is None:
-                raise ValueError("inlineGeoJson layer reference requires a feature collection.")
-            inputs["inputGeoJson"] = json.dumps(self.inline_geojson, separators=(",", ":"))
-        elif self.kind == "queryResult":
-            if not self.query_result_id:
-                raise ValueError("queryResult layer reference requires a query-result id.")
-            inputs["queryResultId"] = self.query_result_id
-        else:  # pragma: no cover - guarded by the Literal type
-            raise ValueError(f"Unknown layer reference kind: {self.kind!r}")
-        if self.where:
-            inputs["where"] = self.where
-        return inputs
-
-
-@dataclass(frozen=True)
-class RasterReference:
-    """A reference to the raster a raster/surface GP process runs on.
-
-    A raster input reaches the GDAL worker as **one flat string parameter** in
-    the process ``inputs`` bag; exactly one carrier is populated according to
-    :attr:`kind`. Use the classmethod constructors rather than building this by
-    hand:
-
-    * :meth:`from_geotiff_bytes` -- inline GeoTIFF bytes, base64-encoded and
-      emitted as ``source`` (this is literally what the GDAL worker reads at
-      execution time).
-    * :meth:`from_layer_id` -- a catalog raster layer id, emitted as ``layerId``
-      (resolved server-side into a ``source`` before the job reaches the worker).
-    * :meth:`from_raster_id` -- a registered raster id, emitted as ``rasterId``
-      (same server-side pre-resolution as ``layerId``).
-
-    The three carriers are mutually exclusive; exactly one must be populated.
-    """
-
-    kind: RasterReferenceKind
-    source_base64: str | None = None
-    layer_id: str | None = None
-    raster_id: str | None = None
-
-    def __post_init__(self) -> None:
-        populated = [
-            name
-            for name, value in (
-                ("source_base64", self.source_base64),
-                ("layer_id", self.layer_id),
-                ("raster_id", self.raster_id),
-            )
-            if value is not None
-        ]
-        if len(populated) != 1:
-            raise ValueError(
-                "RasterReference requires exactly one of source_base64/layer_id/raster_id "
-                f"to be populated; got {populated!r}. Use the classmethod constructors."
-            )
-
-    @classmethod
-    def from_geotiff_bytes(cls, data: bytes) -> "RasterReference":
-        """Build a reference from inline GeoTIFF ``data`` (base64-encoded ``source``)."""
-        if not isinstance(data, (bytes, bytearray)):
-            raise TypeError("from_geotiff_bytes expects GeoTIFF bytes.")
-        encoded = base64.b64encode(bytes(data)).decode("ascii")
-        return cls(kind="source", source_base64=encoded)
-
-    @classmethod
-    def from_layer_id(cls, layer_id: str) -> "RasterReference":
-        """Build a reference to a catalog raster layer id (emitted as ``layerId``)."""
-        return cls(kind="layerId", layer_id=str(layer_id))
-
-    @classmethod
-    def from_raster_id(cls, raster_id: str) -> "RasterReference":
-        """Build a reference to a registered raster id (emitted as ``rasterId``)."""
-        return cls(kind="rasterId", raster_id=str(raster_id))
-
-    def to_inputs(self) -> JsonObject:
-        """Project this reference onto its single OGC Processes ``inputs`` key.
-
-        The GDAL worker reads ``source`` (inline base64 GeoTIFF); ``layerId`` /
-        ``rasterId`` are resolved into a ``source`` server-side before the job
-        reaches the worker.
-        """
-        if self.kind == "source":
-            if not self.source_base64:
-                raise ValueError("source raster reference requires base64-encoded GeoTIFF bytes.")
-            return {"source": self.source_base64}
-        if self.kind == "layerId":
-            if not self.layer_id:
-                raise ValueError("layerId raster reference requires a catalog raster layer id.")
-            return {"layerId": self.layer_id}
-        if self.kind == "rasterId":
-            if not self.raster_id:
-                raise ValueError("rasterId raster reference requires a registered raster id.")
-            return {"rasterId": self.raster_id}
-        raise ValueError(f"Unknown raster reference kind: {self.kind!r}")  # pragma: no cover
 
 
 @dataclass(frozen=True)
@@ -336,9 +287,26 @@ class GeoprocessingJob:
         """Whether the job finished successfully."""
         return self.status == "successful"
 
+    @property
+    def is_dismissed(self) -> bool:
+        """Whether the job reached confirmed terminal ``dismissed`` status."""
+        return self.status == "dismissed"
 
-def _execute_payload(inputs: Mapping[str, Any], *, response_mode: str | None) -> JsonObject:
+    @property
+    def is_failed(self) -> bool:
+        """Whether the job reached terminal ``failed`` status."""
+        return self.status == "failed"
+
+
+def _execute_payload(
+    inputs: Mapping[str, Any],
+    *,
+    response_mode: str | None,
+    outputs: Mapping[str, Any] | None = None,
+) -> JsonObject:
     payload: JsonObject = {"inputs": dict(inputs)}
+    if outputs is not None:
+        payload["outputs"] = dict(outputs)
     if response_mode is not None:
         payload["response"] = response_mode
     return payload
@@ -427,185 +395,8 @@ def _default_plan_id(process_id: str) -> str:
     return f"raster-{process_id}-{uuid.uuid4().hex[:12]}"
 
 
-def _data_uri_bytes(uri: str) -> bytes | None:
-    """Decode a ``data:`` URI to bytes, or ``None`` when ``uri`` is not a data URI.
-
-    Handles both ``;base64`` and plain (percent-encoded) payloads. Honua's GDAL
-    worker publishes scalar/table/vector artifacts as
-    ``data:<content-type>;base64,<payload>`` (see ``GdalDataUri.Build``).
-    """
-    if not uri.startswith("data:"):
-        return None
-    header, _, data = uri.partition(",")
-    if ";base64" in header:
-        try:
-            return base64.b64decode(data, validate=True)
-        except (binascii.Error, ValueError) as exc:
-            raise HonuaError(f"Output data URI is not valid base64: {exc}") from exc
-    return unquote(data).encode("utf-8")
-
-
-def _output_json_bytes(member: Mapping[str, Any]) -> bytes | None:
-    """Return the JSON payload bytes carried inline by an output ``member``.
-
-    Reads an inline ``value`` (a ``data:`` URI or a raw JSON string) or a
-    ``data:`` ``href``. Returns ``None`` when the payload is only reachable via a
-    fetchable (``http(s)``) ``href`` -- the caller fetches that through the bound
-    client so base URL, auth, and retry policy apply -- or is carried as a raw
-    (non-string) ``value`` the caller can use as-is.
-    """
-    value = member.get("value")
-    if isinstance(value, str):
-        decoded = _data_uri_bytes(value)
-        if decoded is not None:
-            return decoded
-        stripped = value.strip()
-        if stripped[:1] in ("{", "["):
-            return value.encode("utf-8")
-        return None
-    href = member.get("href")
-    if isinstance(href, str) and href:
-        return _data_uri_bytes(href)
-    return None
-
-
-def _output_members(results: Mapping[str, Any]) -> tuple[Mapping[str, Any], ...]:
-    """Yield candidate output members from a results document.
-
-    Handles the same shape variability the other selectors do: the document may
-    itself be a member, an outputs map keyed by output id, or an outputs map
-    whose members wrap the real payload under a ``value`` key.
-    """
-    members: list[Mapping[str, Any]] = []
-    if _looks_output_member(results):
-        members.append(results)
-    for member in results.values():
-        if isinstance(member, Mapping):
-            if _looks_output_member(member):
-                members.append(member)
-            wrapped = member.get("value")
-            if isinstance(wrapped, Mapping) and _looks_output_member(wrapped):
-                members.append(wrapped)
-    return tuple(members)
-
-
-def _looks_output_member(value: Any) -> bool:
-    """Whether ``value`` looks like an OGC results output member (carries ``kind``)."""
-    return isinstance(value, Mapping) and "kind" in value
-
-
-def _primary_output_member(results: Mapping[str, Any]) -> Mapping[str, Any] | None:
-    """Return the first output member carrying a ``kind`` field, if any."""
-    members = _output_members(results)
-    return members[0] if members else None
-
-
-def _sniff_output_member(results: Mapping[str, Any]) -> Mapping[str, Any] | None:
-    """Best-effort member lookup for outputs that carry no Honua ``kind`` tag.
-
-    :func:`_primary_output_member` requires a declared ``kind`` (Honua's
-    ``ArtifactKind`` metadata) and is the authoritative selector when present.
-    Some Table/Scalar outputs carry no ``kind`` at all -- just a plain OGC
-    ``value``/``href`` in the normal outputs-map shape, e.g.
-    ``{"out": {"value": {...}}}`` -- and still need to be found. This mirrors
-    the same kind-agnostic document-shape tolerance
-    :func:`_feature_collection_from_results` / ``find_raster_output`` already
-    apply: the whole document (a bare member) or the first nested member
-    carrying ``value``/``href`` is used, without requiring ``kind``.
-    """
-    if "value" in results or "href" in results:
-        return results
-    for member in results.values():
-        if isinstance(member, Mapping) and ("value" in member or "href" in member):
-            return member
-    return None
-
-
-def results_kind(results: Mapping[str, Any]) -> str | None:
-    """Return the ``kind`` of a results document's primary output, if declared.
-
-    Reads ``outputs.*.kind`` (one of Honua's ``ArtifactKind`` values --
-    ``Raster``, ``FeatureLayer``, ``Table``, ``Scalar``) from the OGC Processes
-    results document returned by ``GET /ogc/processes/jobs/{id}/results``,
-    tolerating the same document-shape variability the raster/feature selectors
-    handle (bare member, outputs map, or ``value``-wrapped member). Returns
-    ``None`` when no output declares a ``kind`` (for example a bare pass-through
-    ``FeatureCollection``), in which case consumption falls back to sniffing.
-    """
-    member = _primary_output_member(results)
-    if member is None:
-        return None
-    kind = member.get("kind")
-    return kind if isinstance(kind, str) else None
-
-
-def _is_feature_collection(value: Any) -> TypeGuard[Mapping[str, Any]]:
-    """Whether ``value`` looks like a GeoJSON ``FeatureCollection``."""
-    return (
-        isinstance(value, Mapping)
-        and value.get("type") == "FeatureCollection"
-        and isinstance(value.get("features"), list)
-    )
-
-
-def _feature_collection_from_results(results: Mapping[str, Any]) -> JsonObject:
-    """Select the FeatureCollection output from an OGC Processes results document.
-
-    :meth:`HonuaGeoprocessing.results` returns the document-mode outputs map
-    fetched from ``GET /ogc/processes/jobs/{id}/results`` -- not a bare
-    FeatureCollection. The output is keyed by output id and, depending on
-    server response mode, the FeatureCollection may be:
-
-    * the whole document (a bare ``FeatureCollection`` passed through),
-    * an outputs map with a single FeatureCollection-valued member, or
-    * an OGC ``raw``/``value`` wrapped member where the FeatureCollection sits
-      under a ``value`` key.
-
-    The first FeatureCollection found is returned. A :class:`HonuaError` is
-    raised when no FeatureCollection output is present so the failure is clear
-    rather than yielding an empty GeoDataFrame.
-    """
-    if _is_feature_collection(results):
-        return cast(JsonObject, dict(results))
-
-    for member in results.values():
-        if _is_feature_collection(member):
-            return cast(JsonObject, dict(member))
-        if isinstance(member, Mapping):
-            wrapped = member.get("value")
-            if _is_feature_collection(wrapped):
-                return cast(JsonObject, dict(wrapped))
-
-    raise HonuaError(
-        "Geoprocessing results document does not contain a FeatureCollection output; "
-        f"got output keys {sorted(results)!r}. "
-        "execute_dataframe requires a feature-collection-out process."
-    )
-
-
-def _feature_collection_from_output(results: Mapping[str, Any]) -> JsonObject | None:
-    """Best-effort, pure attempt to find a FeatureCollection in a results document.
-
-    Tries the declared-kind output member's JSON payload first (the
-    ``FeatureLayer`` shape published as a base64/``data:`` URI -- see
-    :func:`_output_json_bytes` -- for example ``surface.contour``'s output),
-    then falls back to :func:`_feature_collection_from_results` (the plain
-    inline-FeatureCollection vector-process shape). Returns ``None`` rather than
-    raising when neither is found, so a caller can decide what to do next (fetch
-    a live href, fall back to another kind, ...) -- and, notably, without
-    needing geopandas: this is pure selection logic only, no conversion.
-    """
-    member = _primary_output_member(results)
-    if member is not None:
-        data = _output_json_bytes(member)
-        if data is not None:
-            parsed = json.loads(data)
-            if _is_feature_collection(parsed):
-                return cast(JsonObject, parsed)
-    try:
-        return _feature_collection_from_results(results)
-    except HonuaError:
-        return None
+def _dismiss_outcome_from_response(job_id: str, response: httpx.Response) -> DismissOutcome:
+    return parse_dismiss_response(job_id, response, GeoprocessingJob.from_status_info)
 
 
 def _async_prefer_header(respond_async: bool) -> dict[str, str] | None:
@@ -696,54 +487,17 @@ _OUTPUT_CRS_PARAM_KEYS = frozenset({
 })
 
 
-def _strip_base_path_prefix(path: str, base_url: httpx.URL) -> str:
-    """Strip *base_url*'s path prefix so sub-path deployments do not double-prefix."""
-    prefix = base_url.path.rstrip("/")
-    if prefix and (path == prefix or path.startswith(f"{prefix}/")):
-        return path[len(prefix) :] or "/"
-    return path
-
-
-def _href_path_and_params(href: str, base_url: httpx.URL) -> tuple[str, dict[str, str]]:
-    """Return a same-origin path and query for a result ``href``.
-
-    A relative href stays on the bound client. An absolute href is fetched
-    only when its scheme, host, and port match ``base_url``. A foreign origin
-    is refused: the host is not stripped and replayed against the configured
-    server, and the client's credentials are not sent to another host.
-    Any leading ``base_url`` path prefix is stripped because the client's
-    ``_request`` joins ``base_url.path`` onto relative paths.
-    """
-    parsed = urlsplit(href)
-    if parsed.netloc and not parsed.scheme:
-        raise HonuaError("Refusing a protocol-relative geoprocessing result href.")
-    if parsed.scheme or parsed.netloc:
-        _ensure_same_origin_continuation(httpx.URL(href), base_url)
-        path = parsed.path or "/"
-    else:
-        path = parsed.path or href
-    path = _strip_base_path_prefix(path, base_url)
-    return path, dict(parse_qsl(parsed.query, keep_blank_values=True))
-
-
 def _results_to_dataframe(
     result: Mapping[str, Any],
     *,
     source_crs: Any,
     parameters: Mapping[str, Any] | None,
 ) -> "gpd.GeoDataFrame":
-    """Build the GeoDataFrame for a geoprocessing result with the right output CRS.
-
-    The frame is labelled with the payload-declared CRS (``crs``,
-    ``coordRefSys``, or ``honua:spatialReference``) and then reprojected back
-    to ``source_crs`` so a projected-in / projected-out round trip preserves
-    coordinates, unless ``parameters`` asked the process for an output CRS.
-    """
+    """Build the GeoDataFrame for a geoprocessing result with the right output CRS."""
     from .geopandas import _crs_from_spatial_reference, ogc_features_to_geodataframe
 
     feature_collection = _feature_collection_from_results(result)
     out = ogc_features_to_geodataframe(feature_collection)
-
     honua_sr = feature_collection.get("honua:spatialReference")
     if (
         feature_collection.get("crs") is None
@@ -753,13 +507,9 @@ def _results_to_dataframe(
         payload_crs = _crs_from_spatial_reference(dict(honua_sr))
         if payload_crs is not None:
             out = out.set_crs(payload_crs, allow_override=True)
-
     has_param_crs = bool(
         parameters
-        and any(
-            str(key).lower() in _OUTPUT_CRS_PARAM_KEYS and value is not None
-            for key, value in parameters.items()
-        )
+        and any(str(key).lower() in _OUTPUT_CRS_PARAM_KEYS and value is not None for key, value in parameters.items())
     )
     if not has_param_crs and source_crs is not None and out.crs is not None:
         return out.to_crs(source_crs)
@@ -771,8 +521,22 @@ class HonuaGeoprocessing:
 
     root = "/ogc/processes"
 
-    def __init__(self, client: SupportsSyncRequest) -> None:
+    def __init__(
+        self,
+        client: SupportsSyncRequest,
+        *,
+        approved_artifact_origins: Sequence[str] = (),
+    ) -> None:
         self.client = client
+        self._approved_artifact_origins = normalize_approved_origins(approved_artifact_origins)
+
+    def with_approved_artifact_origins(self, origins: Sequence[str]) -> "HonuaGeoprocessing":
+        """Return a client that also honors signed artifact URLs on *origins*.
+
+        Approved off-origin downloads never forward Honua credentials and refuse
+        HTTP redirects.
+        """
+        return HonuaGeoprocessing(self.client, approved_artifact_origins=origins)
 
     # -- discovery ---------------------------------------------------------
 
@@ -785,6 +549,28 @@ class HonuaGeoprocessing:
         return self.client._request_json("GET", _process_path(self.root, process_id))
 
     # -- raw execution -----------------------------------------------------
+
+    def submit_request(
+        self,
+        process_id: str,
+        inputs: Mapping[str, Any],
+        options: SubmissionOptions | None = None,
+    ) -> GeoprocessingJob:
+        """Submit a process with explicit inputs and typed :class:`SubmissionOptions`."""
+        opts = options or SubmissionOptions()
+        payload = _execute_payload(
+            inputs,
+            response_mode=opts.response_mode,
+            outputs=opts.outputs,
+        )
+        response = self.client._request(
+            "POST",
+            _execution_path(self.root, process_id),
+            json_body=payload,
+            headers=_async_prefer_header(opts.respond_async),
+            idempotency_key=validate_idempotency_key(opts.idempotency_key),
+        )
+        return _job_from_response(response)
 
     def submit_inputs(
         self,
@@ -801,14 +587,11 @@ class HonuaGeoprocessing:
         (:meth:`submit_geometry`), and the plan helper (:meth:`submit_plan`)
         build on top of it.
         """
-        payload = _execute_payload(inputs, response_mode=response_mode)
-        response = self.client._request(
-            "POST",
-            _execution_path(self.root, process_id),
-            json_body=payload,
-            headers=_async_prefer_header(respond_async),
+        return self.submit_request(
+            process_id,
+            inputs,
+            SubmissionOptions(response_mode=response_mode, respond_async=respond_async),
         )
-        return _job_from_response(response)
 
     def submit_raw(
         self,
@@ -955,13 +738,10 @@ class HonuaGeoprocessing:
             return inline
         href = raster_href(member)
         if href:
-            # honua-server publishes rasters as a ``data:`` URI in ``href``
-            # (GdalDataUri.Build), so decode that inline rather than fetching.
             data_uri = _data_uri_bytes(href)
             if data_uri is not None:
                 return data_uri
-            path, params = _href_path_and_params(href, self.client._base_url)
-            return self.client._request("GET", path, params=params).content
+            return fetch_result_href_sync(self.client, href, self._approved_artifact_origins)
         raise HonuaError("Raster output has neither an inline value nor an href to fetch.")
 
     def result_to_rasterio(self, results: Mapping[str, Any]) -> "rasterio.io.DatasetReader":
@@ -1075,14 +855,13 @@ class HonuaGeoprocessing:
         if data is None:
             href = member.get("href")
             if isinstance(href, str) and href and not href.startswith("data:"):
-                path, params = _href_path_and_params(href, self.client._base_url)
-                data = self.client._request("GET", path, params=params).content
+                data = fetch_result_href_sync(self.client, href, self._approved_artifact_origins)
         if data is None:
             value = member.get("value")
             if isinstance(value, (dict, list)):
                 return value
             raise HonuaError("Table/Scalar output has no decodable JSON payload.")
-        return json.loads(data)
+        return decode_json_payload(data, "JSON output")
 
     def _result_feature_collection(self, results: Mapping[str, Any]) -> JsonObject:
         """Select a results document's FeatureCollection output.
@@ -1095,17 +874,31 @@ class HonuaGeoprocessing:
         found = _feature_collection_from_output(results)
         if found is not None:
             return found
-        member = _primary_output_member(results)
+        member = _primary_output_member(results) or _sniff_output_member(results)
         href = member.get("href") if member is not None else None
         if isinstance(href, str) and href and not href.startswith("data:"):
-            path, params = _href_path_and_params(href, self.client._base_url)
-            parsed = json.loads(self.client._request("GET", path, params=params).content)
+            raw = fetch_result_href_sync(self.client, href, self._approved_artifact_origins)
+            parsed = decode_json_payload(raw, "feature collection")
             if _is_feature_collection(parsed):
                 return cast(JsonObject, parsed)
         raise HonuaError(
             "Geoprocessing results document does not contain a FeatureCollection output; "
             f"got output keys {sorted(results)!r}."
         )
+
+    def result_feature_collection(self, results: Mapping[str, Any]) -> JsonObject:
+        """Retrieve and validate the GeoJSON ``FeatureCollection`` from *results*."""
+        return self._result_feature_collection(results)
+
+    def result_committed_sink(self, results: Mapping[str, Any]) -> CommittedSinkReceipt:
+        """Decode a :class:`CommittedSinkReceipt` from a sink results document."""
+        inline = _inline_committed_sink_receipt(results)
+        if inline is not None:
+            return inline
+        payload = self._result_json_value(results)
+        if isinstance(payload, Mapping):
+            return CommittedSinkReceipt.from_payload(payload)
+        raise HonuaError("Geoprocessing result does not contain a committed sink receipt.")
 
     def _result_geodataframe(self, results: Mapping[str, Any]) -> "gpd.GeoDataFrame":
         """Parse a ``FeatureLayer`` output to a GeoDataFrame (requires geopandas)."""
@@ -1117,24 +910,18 @@ class HonuaGeoprocessing:
         """Route a results document to the Python object matching its output kind.
 
         * ``Raster`` -> :class:`xarray.DataArray` (via :meth:`result_to_xarray`).
-        * ``FeatureLayer`` -> a :class:`geopandas.GeoDataFrame`.
+        * ``FeatureLayer`` -> :class:`CommittedSinkReceipt` when carrying a sink
+          commit receipt, otherwise a :class:`geopandas.GeoDataFrame`.
         * ``Table`` / ``Scalar`` -> the parsed JSON value (``dict`` / ``list``).
         * undeclared kind -> sniffed, in priority order: raster, then feature
-          collection (via the pure :func:`_feature_collection_from_output`, so
-          geopandas is only touched once a FeatureCollection payload is actually
-          found), then a plain JSON value.
-
-        Lets a caller consume :meth:`execute_raster_process` output without
-        knowing in advance which kind a given ``process_id`` produces (xarray for
-        ``surface.slope``, a GeoDataFrame for ``surface.contour``, a list-of-dicts
-        for ``raster.zonal-statistics``). Raster/feature routing requires the
-        corresponding optional extra (``raster`` / ``geopandas``).
+          collection, then a plain JSON value.
         """
         kind = results_kind(results)
         if kind == "Raster":
             return self.result_to_xarray(results)
         if kind == "FeatureLayer":
-            return self._result_geodataframe(results)
+            receipt = _inline_committed_sink_receipt(results)
+            return receipt if receipt is not None else self._result_geodataframe(results)
         if kind in ("Table", "Scalar"):
             return self._result_json_value(results)
         if kind is not None:
@@ -1151,17 +938,48 @@ class HonuaGeoprocessing:
             return self._result_geodataframe(results)
         return self._result_json_value(results)
 
-    # -- canonical multi-step plan ----------------------------------------
+    # -- canonical multi-step plan & governed persistence -----------------
 
-    def submit_plan(self, plan: Mapping[str, Any], *, respond_async: bool = True) -> GeoprocessingJob:
-        """Submit a multi-step analysis ``plan`` to the canonical process.
+    def submit_plan(
+        self,
+        plan: Mapping[str, Any],
+        *,
+        respond_async: bool = True,
+        idempotency_key: str | None = None,
+    ) -> GeoprocessingJob:
+        """Submit a multi-step analysis ``plan`` to the canonical process."""
+        return self.submit_request(
+            CANONICAL_PROCESS_ID,
+            _plan_inputs(plan),
+            SubmissionOptions(respond_async=respond_async, idempotency_key=idempotency_key),
+        )
 
-        ``plan`` is the analysis-plan document (``{"planId", "steps", ...}``)
-        understood by the ``honua-geoprocessing`` canonical process; each step
-        names a ``kind`` (``geoprocess`` / ``queryFeatures`` / ...), an optional
-        ``processId``, string ``inputs``, and ``dependsOn`` edges.
-        """
-        return self.submit_inputs(CANONICAL_PROCESS_ID, _plan_inputs(plan), respond_async=respond_async)
+    def submit_persist_layer(
+        self,
+        source: LayerReference | ArtifactReference,
+        destination: LayerDestination,
+        options: SubmissionOptions | None = None,
+    ) -> GeoprocessingJob:
+        """Submit ``sink.honua-layer`` to persist *source* into *destination*."""
+        return self.submit_request(
+            SINK_HONUA_LAYER_PROCESS_ID,
+            build_sink_inputs(source, destination),
+            options,
+        )
+
+    def persist_layer(
+        self,
+        source: LayerReference | ArtifactReference,
+        destination: LayerDestination,
+        options: ExecutionOptions | None = None,
+    ) -> CommittedSinkReceipt:
+        """Persist *source* into *destination* and return its :class:`CommittedSinkReceipt`."""
+        opts = options or ExecutionOptions()
+        job = self.submit_persist_layer(source, destination, opts.submission)
+        terminal = self.wait_for_job(job, opts.wait)
+        if opts.raise_on_failure and not terminal.succeeded:
+            raise GeoprocessingJobError(terminal)
+        return self.result_committed_sink(self.results(terminal))
 
     def execute_plan(
         self,
@@ -1199,22 +1017,62 @@ class HonuaGeoprocessing:
         """List submitted jobs."""
         return self.client._request_json("GET", f"{self.root}/jobs")
 
+    def dismiss_job(self, job_id: str) -> DismissOutcome:
+        """Request job cancellation and return its truthful :class:`DismissOutcome`.
+
+        Distinguishes a requested cancellation (HTTP 202 / non-terminal status)
+        from a confirmed terminal ``dismissed`` state (HTTP 200).
+        """
+        response = self.client._request("DELETE", _job_path(self.root, job_id))
+        return _dismiss_outcome_from_response(job_id, response)
+
     def dismiss(self, job_id: str) -> None:
         """Dismiss (cancel/forget) a job."""
-        self.client._request_json("DELETE", _job_path(self.root, job_id))
+        self.dismiss_job(job_id)
 
-    def _safe_dismiss(self, job_id: str) -> None:
-        """Best-effort :meth:`dismiss`; never raises (cleanup-only path)."""
+    def _safe_dismiss(self, job_id: str) -> DismissOutcome | None:
+        """Best-effort :meth:`dismiss_job`; never raises (cleanup-only path)."""
         if not job_id:
-            return
+            return None
         try:
-            self.dismiss(job_id)
-        except Exception:
+            return self.dismiss_job(job_id)
+        except (HonuaError, httpx.HTTPError, ValueError):
             _LOGGER.debug(
                 "Failed to dismiss geoprocessing job %r during cleanup.",
                 job_id,
                 exc_info=True,
             )
+            return None
+
+    def wait_for_job(
+        self,
+        job: GeoprocessingJob | str,
+        options: WaitOptions | None = None,
+    ) -> GeoprocessingJob:
+        """Poll a job until it reaches a terminal status or *options.timeout* expires.
+
+        Raises :class:`GeoprocessingTimeoutError` carrying recoverable ``job_id``,
+        last observed ``job``, and any ``dismiss_outcome`` when the client deadline
+        elapses. When ``options.dismiss_on_timeout`` is ``False`` (the default),
+        the job keeps running so callers can reconnect by ``exc.job_id``.
+        """
+        opts = options or WaitOptions()
+        job_id = job.job_id if isinstance(job, GeoprocessingJob) else str(job)
+        current = job if isinstance(job, GeoprocessingJob) else self.job(job_id)
+        deadline = None if opts.timeout is None else time.monotonic() + opts.timeout
+        poll_delay = _initial_poll_delay(opts.poll_interval)
+        while not current.is_terminal:
+            sleep_delay = poll_delay
+            if deadline is not None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    outcome = self._safe_dismiss(job_id) if opts.dismiss_on_timeout else None
+                    raise GeoprocessingTimeoutError(current, opts, outcome)
+                sleep_delay = min(sleep_delay, remaining)
+            time.sleep(sleep_delay)
+            current = self.job(job_id)
+            poll_delay = _next_poll_delay(poll_delay)
+        return current
 
     def wait(
         self,
@@ -1225,28 +1083,15 @@ class HonuaGeoprocessing:
     ) -> GeoprocessingJob:
         """Poll a job until it reaches a terminal status (or ``timeout``).
 
-        On timeout the pending server job is best-effort dismissed before the
-        :class:`TimeoutError` propagates so it is not left orphaned.
+        On timeout the pending server job is best-effort dismissed before
+        :class:`GeoprocessingTimeoutError` (a :class:`TimeoutError` subclass)
+        propagates so it is not left orphaned. Use :meth:`wait_for_job` with
+        ``WaitOptions(dismiss_on_timeout=False)`` when reconnecting later.
         """
-        job_id = job.job_id if isinstance(job, GeoprocessingJob) else str(job)
-        current = job if isinstance(job, GeoprocessingJob) else self.job(job_id)
-        deadline = None if timeout is None else time.monotonic() + timeout
-        poll_delay = _initial_poll_delay(poll_interval)
-        while not current.is_terminal:
-            sleep_delay = poll_delay
-            if deadline is not None:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    self._safe_dismiss(job_id)
-                    raise TimeoutError(
-                        f"Geoprocessing job {job_id!r} did not reach a terminal status within {timeout}s "
-                        f"(last status: {current.status!r})."
-                    )
-                sleep_delay = min(sleep_delay, remaining)
-            time.sleep(sleep_delay)
-            current = self.job(job_id)
-            poll_delay = _next_poll_delay(poll_delay)
-        return current
+        return self.wait_for_job(
+            job,
+            WaitOptions(poll_interval=poll_interval, timeout=timeout, dismiss_on_timeout=True),
+        )
 
 
 class AsyncHonuaGeoprocessing:
@@ -1254,8 +1099,22 @@ class AsyncHonuaGeoprocessing:
 
     root = "/ogc/processes"
 
-    def __init__(self, client: SupportsAsyncRequest) -> None:
+    def __init__(
+        self,
+        client: SupportsAsyncRequest,
+        *,
+        approved_artifact_origins: Sequence[str] = (),
+    ) -> None:
         self.client = client
+        self._approved_artifact_origins = normalize_approved_origins(approved_artifact_origins)
+
+    def with_approved_artifact_origins(self, origins: Sequence[str]) -> "AsyncHonuaGeoprocessing":
+        """Return an async client that also honors signed artifact URLs on *origins*.
+
+        Approved off-origin downloads never forward Honua credentials and refuse
+        HTTP redirects.
+        """
+        return AsyncHonuaGeoprocessing(self.client, approved_artifact_origins=origins)
 
     # -- discovery ---------------------------------------------------------
 
@@ -1269,6 +1128,28 @@ class AsyncHonuaGeoprocessing:
 
     # -- raw execution -----------------------------------------------------
 
+    async def submit_request(
+        self,
+        process_id: str,
+        inputs: Mapping[str, Any],
+        options: SubmissionOptions | None = None,
+    ) -> GeoprocessingJob:
+        """Submit a process with explicit inputs and typed :class:`SubmissionOptions`."""
+        opts = options or SubmissionOptions()
+        payload = _execute_payload(
+            inputs,
+            response_mode=opts.response_mode,
+            outputs=opts.outputs,
+        )
+        response = await self.client._request(
+            "POST",
+            _execution_path(self.root, process_id),
+            json_body=payload,
+            headers=_async_prefer_header(opts.respond_async),
+            idempotency_key=validate_idempotency_key(opts.idempotency_key),
+        )
+        return _job_from_response(response)
+
     async def submit_inputs(
         self,
         process_id: str,
@@ -1278,14 +1159,11 @@ class AsyncHonuaGeoprocessing:
         respond_async: bool = True,
     ) -> GeoprocessingJob:
         """Submit a process with an explicit ``inputs`` bag and return the job."""
-        payload = _execute_payload(inputs, response_mode=response_mode)
-        response = await self.client._request(
-            "POST",
-            _execution_path(self.root, process_id),
-            json_body=payload,
-            headers=_async_prefer_header(respond_async),
+        return await self.submit_request(
+            process_id,
+            inputs,
+            SubmissionOptions(response_mode=response_mode, respond_async=respond_async),
         )
-        return _job_from_response(response)
 
     async def submit_raw(
         self,
@@ -1397,14 +1275,10 @@ class AsyncHonuaGeoprocessing:
             return inline
         href = raster_href(member)
         if href:
-            # honua-server publishes rasters as a ``data:`` URI in ``href``
-            # (GdalDataUri.Build), so decode that inline rather than fetching.
             data_uri = _data_uri_bytes(href)
             if data_uri is not None:
                 return data_uri
-            path, params = _href_path_and_params(href, self.client._base_url)
-            response = await self.client._request("GET", path, params=params)
-            return response.content
+            return await fetch_result_href_async(self.client, href, self._approved_artifact_origins)
         raise HonuaError("Raster output has neither an inline value nor an href to fetch.")
 
     async def result_to_rasterio(self, results: Mapping[str, Any]) -> "rasterio.io.DatasetReader":
@@ -1507,15 +1381,13 @@ class AsyncHonuaGeoprocessing:
         if data is None:
             href = member.get("href")
             if isinstance(href, str) and href and not href.startswith("data:"):
-                path, params = _href_path_and_params(href, self.client._base_url)
-                response = await self.client._request("GET", path, params=params)
-                data = response.content
+                data = await fetch_result_href_async(self.client, href, self._approved_artifact_origins)
         if data is None:
             value = member.get("value")
             if isinstance(value, (dict, list)):
                 return value
             raise HonuaError("Table/Scalar output has no decodable JSON payload.")
-        return json.loads(data)
+        return decode_json_payload(data, "JSON output")
 
     async def _result_feature_collection(self, results: Mapping[str, Any]) -> JsonObject:
         """Select a results document's FeatureCollection output.
@@ -1528,18 +1400,31 @@ class AsyncHonuaGeoprocessing:
         found = _feature_collection_from_output(results)
         if found is not None:
             return found
-        member = _primary_output_member(results)
+        member = _primary_output_member(results) or _sniff_output_member(results)
         href = member.get("href") if member is not None else None
         if isinstance(href, str) and href and not href.startswith("data:"):
-            path, params = _href_path_and_params(href, self.client._base_url)
-            response = await self.client._request("GET", path, params=params)
-            parsed = json.loads(response.content)
+            raw = await fetch_result_href_async(self.client, href, self._approved_artifact_origins)
+            parsed = decode_json_payload(raw, "feature collection")
             if _is_feature_collection(parsed):
                 return cast(JsonObject, parsed)
         raise HonuaError(
             "Geoprocessing results document does not contain a FeatureCollection output; "
             f"got output keys {sorted(results)!r}."
         )
+
+    async def result_feature_collection(self, results: Mapping[str, Any]) -> JsonObject:
+        """Retrieve and validate the GeoJSON ``FeatureCollection`` from *results*."""
+        return await self._result_feature_collection(results)
+
+    async def result_committed_sink(self, results: Mapping[str, Any]) -> CommittedSinkReceipt:
+        """Decode a :class:`CommittedSinkReceipt` from a sink results document."""
+        inline = _inline_committed_sink_receipt(results)
+        if inline is not None:
+            return inline
+        payload = await self._result_json_value(results)
+        if isinstance(payload, Mapping):
+            return CommittedSinkReceipt.from_payload(payload)
+        raise HonuaError("Geoprocessing result does not contain a committed sink receipt.")
 
     async def _result_geodataframe(self, results: Mapping[str, Any]) -> "gpd.GeoDataFrame":
         """Parse a ``FeatureLayer`` output to a GeoDataFrame (requires geopandas)."""
@@ -1551,16 +1436,16 @@ class AsyncHonuaGeoprocessing:
         """Route a results document to the Python object matching its output kind.
 
         Async twin of :meth:`HonuaGeoprocessing.consume_result`: ``Raster`` ->
-        :class:`xarray.DataArray`, ``FeatureLayer`` -> GeoDataFrame,
-        ``Table``/``Scalar`` -> parsed JSON, undeclared kind -> sniffed (raster,
-        then feature collection via the pure :func:`_feature_collection_from_output`,
-        then a plain JSON value).
+        :class:`xarray.DataArray`, ``FeatureLayer`` -> :class:`CommittedSinkReceipt`
+        or GeoDataFrame, ``Table``/``Scalar`` -> parsed JSON, undeclared kind ->
+        sniffed.
         """
         kind = results_kind(results)
         if kind == "Raster":
             return await self.result_to_xarray(results)
         if kind == "FeatureLayer":
-            return await self._result_geodataframe(results)
+            receipt = _inline_committed_sink_receipt(results)
+            return receipt if receipt is not None else await self._result_geodataframe(results)
         if kind in ("Table", "Scalar"):
             return await self._result_json_value(results)
         if kind is not None:
@@ -1577,13 +1462,48 @@ class AsyncHonuaGeoprocessing:
             return await self._result_geodataframe(results)
         return await self._result_json_value(results)
 
-    # -- canonical multi-step plan ----------------------------------------
+    # -- canonical multi-step plan & governed persistence -----------------
 
-    async def submit_plan(self, plan: Mapping[str, Any], *, respond_async: bool = True) -> GeoprocessingJob:
+    async def submit_plan(
+        self,
+        plan: Mapping[str, Any],
+        *,
+        respond_async: bool = True,
+        idempotency_key: str | None = None,
+    ) -> GeoprocessingJob:
         """Submit a multi-step analysis ``plan`` to the canonical process."""
-        return await self.submit_inputs(
-            CANONICAL_PROCESS_ID, _plan_inputs(plan), respond_async=respond_async
+        return await self.submit_request(
+            CANONICAL_PROCESS_ID,
+            _plan_inputs(plan),
+            SubmissionOptions(respond_async=respond_async, idempotency_key=idempotency_key),
         )
+
+    async def submit_persist_layer(
+        self,
+        source: LayerReference | ArtifactReference,
+        destination: LayerDestination,
+        options: SubmissionOptions | None = None,
+    ) -> GeoprocessingJob:
+        """Submit ``sink.honua-layer`` to persist *source* into *destination*."""
+        return await self.submit_request(
+            SINK_HONUA_LAYER_PROCESS_ID,
+            build_sink_inputs(source, destination),
+            options,
+        )
+
+    async def persist_layer(
+        self,
+        source: LayerReference | ArtifactReference,
+        destination: LayerDestination,
+        options: ExecutionOptions | None = None,
+    ) -> CommittedSinkReceipt:
+        """Persist *source* into *destination* and return its :class:`CommittedSinkReceipt`."""
+        opts = options or ExecutionOptions()
+        job = await self.submit_persist_layer(source, destination, opts.submission)
+        terminal = await self.wait_for_job(job, opts.wait)
+        if opts.raise_on_failure and not terminal.succeeded:
+            raise GeoprocessingJobError(terminal)
+        return await self.result_committed_sink(await self.results(terminal))
 
     async def execute_plan(
         self,
@@ -1621,22 +1541,65 @@ class AsyncHonuaGeoprocessing:
         """List submitted jobs."""
         return await self.client._request_json("GET", f"{self.root}/jobs")
 
+    async def dismiss_job(self, job_id: str) -> DismissOutcome:
+        """Request job cancellation and return its truthful :class:`DismissOutcome`."""
+        response = await self.client._request("DELETE", _job_path(self.root, job_id))
+        return _dismiss_outcome_from_response(job_id, response)
+
     async def dismiss(self, job_id: str) -> None:
         """Dismiss (cancel/forget) a job."""
-        await self.client._request_json("DELETE", _job_path(self.root, job_id))
+        await self.dismiss_job(job_id)
 
-    async def _safe_dismiss(self, job_id: str) -> None:
-        """Best-effort :meth:`dismiss`; never raises (cleanup-only path)."""
+    async def _safe_dismiss(self, job_id: str) -> DismissOutcome | None:
+        """Best-effort :meth:`dismiss_job`; never raises (cleanup-only path)."""
         if not job_id:
-            return
+            return None
         try:
-            await self.dismiss(job_id)
-        except Exception:
+            return await self.dismiss_job(job_id)
+        except (HonuaError, httpx.HTTPError, ValueError):
             _LOGGER.debug(
                 "Failed to dismiss geoprocessing job %r during cleanup.",
                 job_id,
                 exc_info=True,
             )
+            return None
+
+    async def wait_for_job(
+        self,
+        job: GeoprocessingJob | str,
+        options: WaitOptions | None = None,
+    ) -> GeoprocessingJob:
+        """Poll a job until it reaches a terminal status or *options.timeout* expires.
+
+        Raises :class:`GeoprocessingTimeoutError` carrying recoverable ``job_id``,
+        last observed ``job``, and any ``dismiss_outcome``. Best-effort dismisses
+        when the awaiting task is cancelled or ``options.dismiss_on_timeout`` is True.
+        """
+        import asyncio
+
+        opts = options or WaitOptions()
+        job_id = job.job_id if isinstance(job, GeoprocessingJob) else str(job)
+        current = job if isinstance(job, GeoprocessingJob) else await self.job(job_id)
+        deadline = None if opts.timeout is None else time.monotonic() + opts.timeout
+        poll_delay = _initial_poll_delay(opts.poll_interval)
+        try:
+            while not current.is_terminal:
+                sleep_delay = poll_delay
+                if deadline is not None:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        outcome = (
+                            await self._safe_dismiss(job_id) if opts.dismiss_on_timeout else None
+                        )
+                        raise GeoprocessingTimeoutError(current, opts, outcome)
+                    sleep_delay = min(sleep_delay, remaining)
+                await asyncio.sleep(sleep_delay)
+                current = await self.job(job_id)
+                poll_delay = _next_poll_delay(poll_delay)
+        except asyncio.CancelledError:
+            await self._safe_dismiss(job_id)
+            raise
+        return current
 
     async def wait(
         self,
@@ -1648,31 +1611,9 @@ class AsyncHonuaGeoprocessing:
         """Poll a job until it reaches a terminal status (or ``timeout``).
 
         On timeout — or when the awaiting task is cancelled — the pending server
-        job is best-effort dismissed before the exception propagates so it is
-        not left orphaned.
+        job is best-effort dismissed before the exception propagates.
         """
-        import asyncio
-
-        job_id = job.job_id if isinstance(job, GeoprocessingJob) else str(job)
-        current = job if isinstance(job, GeoprocessingJob) else await self.job(job_id)
-        deadline = None if timeout is None else time.monotonic() + timeout
-        poll_delay = _initial_poll_delay(poll_interval)
-        try:
-            while not current.is_terminal:
-                sleep_delay = poll_delay
-                if deadline is not None:
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        await self._safe_dismiss(job_id)
-                        raise TimeoutError(
-                            f"Geoprocessing job {job_id!r} did not reach a terminal status within {timeout}s "
-                            f"(last status: {current.status!r})."
-                        )
-                    sleep_delay = min(sleep_delay, remaining)
-                await asyncio.sleep(sleep_delay)
-                current = await self.job(job_id)
-                poll_delay = _next_poll_delay(poll_delay)
-        except asyncio.CancelledError:
-            await self._safe_dismiss(job_id)
-            raise
-        return current
+        return await self.wait_for_job(
+            job,
+            WaitOptions(poll_interval=poll_interval, timeout=timeout, dismiss_on_timeout=True),
+        )

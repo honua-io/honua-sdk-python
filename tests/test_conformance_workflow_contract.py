@@ -41,8 +41,8 @@ def test_conformance_uses_candidate_on_pr_and_public_wheel_elsewhere() -> None:
     assert "pip install --upgrade" not in workflow
 
     assert "if: ${{ github.event_name != 'pull_request' }}" in workflow
-    assert 'HONUA_SDK_PUBLIC_VERSION: "0.1.18"' in workflow
-    assert 'HONUA_SDK_PUBLIC_WHEEL: "honua_sdk-0.1.18-py3-none-any.whl"' in workflow
+    assert 'HONUA_SDK_PUBLIC_VERSION: "0.3.3"' in workflow
+    assert 'HONUA_SDK_PUBLIC_WHEEL: "honua_sdk-0.3.3-py3-none-any.whl"' in workflow
     assert "python -m pip download" in workflow
     assert '"honua-sdk==${HONUA_SDK_PUBLIC_VERSION}"' in workflow
     assert "--only-binary=:all:" in workflow
@@ -60,8 +60,8 @@ def test_grpc_listener_is_published_from_the_same_candidate_container():
     assert 'port honua 5001' in workflow
     assert 'HONUA_GRPC_TARGET=localhost:${grpc_port##*:}' in workflow
     assert 'image_revision}" != "${seed_revision}' in workflow
-    assert 'HONUA_SDK_PUBLIC_SOURCE_SHA: "361978e86e816a35d93ee527b029a0c8f6e97efa"' in workflow
-    assert '11d5c0074a8c3065b2ca2777a33efab6672dd1f03e0d664abc5f9f964727b033' in workflow
+    assert 'HONUA_SDK_PUBLIC_SOURCE_SHA: "21a9ecb952e43ecc1450384e595259b1912f27b3"' in workflow
+    assert '81da261feb5dbb3de986fe233f31ef33953456c109542ef9e5df223ca30db441' in workflow
 
 
 def test_explicitly_requested_certification_does_not_skip_missing_prerequisites():
@@ -447,3 +447,20 @@ def test_release_dispatch_concurrency_is_scoped_to_its_run() -> None:
         "&& format('release-{0}', github.run_id) || github.ref }}\n"
         "  cancel-in-progress: true\n"
     ) in workflow
+
+
+def test_conformance_workflow_wires_live_grpc_edits_against_candidate() -> None:
+    step_block, _ = _step("Run shared-fixture conformance suite")
+
+    assert "HONUA_GRPC_EDIT_TARGET: ${{ env.HONUA_GRPC_TARGET }}" in step_block
+    assert "HONUA_GRPC_EDIT_SERVICE: ${{ env.HONUA_SERVICE_ID }}" in step_block
+    assert "HONUA_GRPC_EDIT_LAYER_ID: ${{ env.HONUA_LAYER_ID }}" in step_block
+    assert "HONUA_GRPC_EDIT_API_KEY: ${{ env.HONUA_API_KEY }}" in step_block
+    assert 'HONUA_GRPC_USE_TLS: "false"' in step_block
+    assert '-m "integration and conformance"' in step_block
+
+    edits_test = (Path(__file__).resolve().parents[1] / "tests/conformance/test_live_grpc_edits.py").read_text(
+        encoding="utf-8"
+    )
+    assert "pytest.mark.integration" in edits_test
+    assert "pytest.mark.conformance" in edits_test

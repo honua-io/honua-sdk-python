@@ -83,10 +83,10 @@ env:
   # A governed nightly dispatch (nightly_dispatch_id) supplies this identity as
   # sdk_package* / sdk_source_sha inputs instead: the run is the trunk harness
   # certifying that exact published package. Release uses the immutable manifest.
-  HONUA_SDK_PUBLIC_VERSION: "0.1.18"
-  HONUA_SDK_PUBLIC_WHEEL: "honua_sdk-0.1.18-py3-none-any.whl"
-  HONUA_SDK_PUBLIC_WHEEL_SHA256: "11d5c0074a8c3065b2ca2777a33efab6672dd1f03e0d664abc5f9f964727b033"
-  HONUA_SDK_PUBLIC_SOURCE_SHA: "361978e86e816a35d93ee527b029a0c8f6e97efa"
+  HONUA_SDK_PUBLIC_VERSION: "0.3.3"
+  HONUA_SDK_PUBLIC_WHEEL: "honua_sdk-0.3.3-py3-none-any.whl"
+  HONUA_SDK_PUBLIC_WHEEL_SHA256: "81da261feb5dbb3de986fe233f31ef33953456c109542ef9e5df223ca30db441"
+  HONUA_SDK_PUBLIC_SOURCE_SHA: "21a9ecb952e43ecc1450384e595259b1912f27b3"
   # Current nightly image and its exact embedded source revision. Update these as
   # one identity so scheduled evidence never joins a candidate to unrelated seed
   # fixtures. Release dispatches continue to override both explicitly.
@@ -453,6 +453,11 @@ jobs:
         env:
           HONUA_NIGHTLY_DISPATCH_ID: ${{ github.event.inputs.nightly_dispatch_id || '' }}
           HONUA_CONFORMANCE_SUMMARY_PATH: conformance-summary.md
+          HONUA_GRPC_EDIT_TARGET: ${{ env.HONUA_GRPC_TARGET }}
+          HONUA_GRPC_EDIT_SERVICE: ${{ env.HONUA_SERVICE_ID }}
+          HONUA_GRPC_EDIT_LAYER_ID: ${{ env.HONUA_LAYER_ID }}
+          HONUA_GRPC_EDIT_API_KEY: ${{ env.HONUA_API_KEY }}
+          HONUA_GRPC_USE_TLS: "false"
           # Only a release-tier dispatch can produce a governed fragment. PR, push and nightly-tier
           # runs use the Development rehearsal grant, whose auth_policy_revision is
           # development-grant-rehearsal-v1 and by design never matches a governed cell, so

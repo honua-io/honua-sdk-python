@@ -229,6 +229,42 @@ async with AsyncHonuaClient("https://honua.example") as client:
         print(feature.object_id)
 ```
 
+## Columnar results (Arrow/Parquet)
+
+Honua FeatureServer layers serve provider-neutral GeoArrow IPC streams (`f=arrow`) and GeoParquet 1.1.0 files (`f=parquet`) for any backing store — PostGIS or cloud data warehouses (BigQuery, Snowflake, DuckDB, Databricks) — without any warehouse-specific SDK API.
+
+Install the optional `arrow` extra (add `geopandas` to convert directly to a `GeoDataFrame`):
+
+```bash
+pip install "honua-sdk[arrow]"
+pip install "honua-sdk[arrow,geopandas]"
+```
+
+Use `query_arrow()` to decode `f=arrow` directly into a `pyarrow.Table`, or `query_parquet()` to decode `f=parquet` into a `pyarrow.Table` (pass `as_table=False` for raw GeoParquet bytes without installing `pyarrow`). Convert columnar results via the Arrow fast path with `to_geodataframe(..., source="arrow")` (uses `geopandas.GeoDataFrame.from_arrow` when available and falls back to vectorized WKB decoding while preserving CRS metadata):
+
+```python
+from honua_sdk import HonuaClient
+from honua_sdk.geopandas import to_geodataframe
+
+with HonuaClient("https://honua.example") as client:
+    # Warehouse-backed parcel analytics via GeoArrow IPC (f=arrow)
+    table = client.query_arrow(
+        "warehouse_parcels",
+        0,
+        where="assessed_value > 100000",
+        out_fields=["objectid", "parcel_id", "assessed_value"],
+        out_sr=4326,
+    )
+    gdf = to_geodataframe(table, source="arrow")
+    print(gdf.crs, len(gdf))
+
+    # GeoParquet 1.1.0 (f=parquet): decoded pyarrow.Table or raw bytes
+    pq_table = client.query_parquet("warehouse_parcels", 0, where="1=1", out_sr=3857)
+    raw_parquet = client.query_parquet("warehouse_parcels", 0, where="1=1", as_table=False)
+```
+
+The `Source` facade also exposes the Arrow/Parquet fast path via `source.to_geodataframe(Query(...), source="arrow")` (and `await async_source.to_geodataframe(..., source="arrow")`). Both `HonuaClient` and `AsyncHonuaClient` raise a clear `ImportError` naming `honua-sdk[arrow]` when `pyarrow` is not installed.
+
 ## Edits
 
 `apply_edits()` returns raw JSON. `apply_edits_result()` wraps add, update, and

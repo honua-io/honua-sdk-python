@@ -136,6 +136,26 @@ COVERAGE: tuple[CoverageEntry, ...] = (
         ),
     ),
     CoverageEntry(
+        key="format.geoarrow",
+        status="covered",
+        entrypoints=(
+            "honua_sdk.HonuaClient.query_arrow",
+            "honua_sdk.AsyncHonuaClient.query_arrow",
+            "honua_sdk.arrow.decode_arrow_ipc",
+            "honua_sdk.geopandas.arrow_to_geodataframe",
+        ),
+    ),
+    CoverageEntry(
+        key="format.geoparquet",
+        status="covered",
+        entrypoints=(
+            "honua_sdk.HonuaClient.query_parquet",
+            "honua_sdk.AsyncHonuaClient.query_parquet",
+            "honua_sdk.arrow.decode_parquet",
+            "honua_sdk.geopandas.parquet_to_geodataframe",
+        ),
+    ),
+    CoverageEntry(
         key="editing.featureserver-edits",
         status="covered",
         entrypoints=(

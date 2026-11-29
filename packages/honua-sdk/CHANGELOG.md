@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add `query_arrow()` (`f=arrow` GeoArrow IPC stream) and `query_parquet()` (`f=parquet` GeoParquet 1.1.0, returning a `pyarrow.Table` or raw `bytes` with `as_table=False`) on `HonuaClient` and `AsyncHonuaClient`, behind the optional `honua-sdk[arrow]` extra, plus `to_geodataframe(..., source="arrow")` / `arrow_to_geodataframe()` / `parquet_to_geodataframe()` GeoPandas fast paths (#199).
 - Add synchronous and asynchronous native gRPC feature edits with typed batch and per-feature errors; preserve auth, rollback, cancellation and explicit unsupported-RPC failures (#400).
 
 ## Unreleased

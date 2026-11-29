@@ -45,12 +45,21 @@ runnable imagery scoring pipeline is intentionally gated until the
 server fixture publishes stable scene metadata, asset keys, cloud-cover
 field, and item count.
 
+## 3D scene catalog
+
+[`examples/scene_catalog.py`](https://github.com/honua-io/honua-sdk-python/blob/trunk/examples/scene_catalog.py)
+lists scenes through `SceneClient`, resolves a scene's tileset URL, inspects
+the root bounding volume and child count in `tileset.json`, and supports an
+optional `--i3s` flag for the `SceneServer` layer document. Pass `--offline` to
+run against the checked-in recorded fixture without network access; see the
+[3D scenes guide](scenes.md) for usage details.
+
 ## Validation
 
 Run the focused example tests from the repository root:
 
 ```bash
-pytest tests/test_geospatial_etl_example.py tests/test_python_analyst_demos.py
+pytest tests/test_geospatial_etl_example.py tests/test_python_analyst_demos.py tests/examples/test_scene_catalog_example.py
 ```
 
 For cloud validation, set the environment variables above and run the

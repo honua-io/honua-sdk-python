@@ -36,13 +36,14 @@ The checked-in examples target the seeded `test_service` layer used by local Hon
 | Async feature service | App developer fronting Honua with a pooled async client | `fastapi`, `uvicorn` | `uvicorn examples.async_feature_service.service:create_app --factory --reload` | local `/services` and `/features` routes |
 | Protocol clients | SDK developer checking protocol wrappers | core SDK, optional `honua-sdk[grpc]` and `honua-sdk[geopandas]` | `python examples/protocol_clients.py` | printed protocol response examples |
 | Geoprocessing job lifecycle | Developer submitting one registered OGC process and collecting its result | core SDK | `python examples/geoprocessing_job_lifecycle.py --process-id <id> --inputs-json <json>` | job receipt and result JSON |
+| Scene catalog | Developer inspecting 3D scene catalogs, `tileset.json` roots, and optional I3S SceneServer layers | core SDK | `python examples/scene_catalog.py --offline` (or live via `HONUA_BASE_URL`) | printed scene list, resolved tileset URL, root bounding volume, child count, optional I3S layer JSON |
 
 ## Validation
 
 Run the focused example tests from the repo root:
 
 ```bash
-pytest tests/test_geospatial_etl_example.py tests/test_python_analyst_demos.py tests/test_spatial_analysis_example.py
+pytest tests/test_geospatial_etl_example.py tests/test_python_analyst_demos.py tests/test_spatial_analysis_example.py tests/examples/test_scene_catalog_example.py
 ```
 
 The spatial-analysis walkthrough is notebook-first. Its logic lives in the

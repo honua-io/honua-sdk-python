@@ -1,0 +1,184 @@
+{
+  "base_url": "https://demo.honua.io",
+  "list_scenes": {
+    "scenes": [
+      {
+        "id": "downtown-honolulu",
+        "name": "Downtown Honolulu",
+        "description": "3D Tiles buildings and terrain sample for downtown Honolulu.",
+        "tilesetUrl": "https://demo.honua.io/scenes/downtown-honolulu/tileset.json",
+        "terrainUrl": "https://demo.honua.io/scenes/downtown-honolulu/terrain",
+        "bbox": [-157.875, 21.29, -157.835, 21.325],
+        "capabilities": ["3d-tiles", "terrain", "i3s"],
+        "attribution": ["City and County of Honolulu"],
+        "auth": {
+          "requiresAuthentication": false,
+          "schemes": []
+        },
+        "updatedAt": "2026-08-16T00:00:00Z"
+      }
+    ]
+  },
+  "scenes": {
+    "downtown-honolulu": {
+      "metadata": {
+        "id": "downtown-honolulu",
+        "name": "Downtown Honolulu",
+        "description": "3D Tiles buildings and terrain sample for downtown Honolulu.",
+        "center": {
+          "latitude": 21.3069,
+          "longitude": -157.8583,
+          "height": 1200.0
+        },
+        "bounds": {
+          "west": -157.875,
+          "south": 21.29,
+          "east": -157.835,
+          "north": 21.325,
+          "minHeight": 0.0,
+          "maxHeight": 240.0
+        },
+        "tileset": {
+          "url": "https://demo.honua.io/scenes/downtown-honolulu/tileset.json",
+          "format": "3d-tiles",
+          "mediaType": "application/json",
+          "requiresAuthentication": false
+        },
+        "terrain": {
+          "url": "https://demo.honua.io/scenes/downtown-honolulu/terrain",
+          "format": "quantized-mesh",
+          "requiresAuthentication": false
+        },
+        "capabilities": {
+          "3d-tiles": true,
+          "terrain": true,
+          "i3s": true
+        },
+        "attribution": ["City and County of Honolulu"],
+        "links": [
+          {
+            "rel": "self",
+            "href": "https://demo.honua.io/api/scenes/downtown-honolulu",
+            "type": "application/json",
+            "title": "Scene metadata"
+          }
+        ],
+        "updatedAt": "2026-08-16T00:00:00Z"
+      },
+      "resolve": {
+        "sceneId": "downtown-honolulu",
+        "tilesetUrl": "https://demo.honua.io/scenes/downtown-honolulu/tileset.json",
+        "terrainUrl": "https://demo.honua.io/scenes/downtown-honolulu/terrain",
+        "capabilities": ["3d-tiles", "terrain", "i3s"],
+        "auth": {
+          "requiresAuthentication": false,
+          "schemes": []
+        },
+        "access": {
+          "mode": "public",
+          "corsMode": "open",
+          "cache": {
+            "public": true,
+            "maxAgeSeconds": 300
+          }
+        },
+        "endpoints": [
+          {
+            "kind": "3d-tiles",
+            "url": "https://demo.honua.io/scenes/downtown-honolulu/tileset.json",
+            "format": "3d-tiles",
+            "mediaType": "application/json",
+            "requiresAuthentication": false
+          },
+          {
+            "kind": "terrain",
+            "url": "https://demo.honua.io/scenes/downtown-honolulu/terrain",
+            "format": "quantized-mesh",
+            "requiresAuthentication": false
+          },
+          {
+            "kind": "i3s",
+            "url": "https://demo.honua.io/scenes/downtown-honolulu/SceneServer/layers/0",
+            "format": "i3s",
+            "mediaType": "application/json",
+            "requiresAuthentication": false
+          }
+        ]
+      },
+      "tileset": {
+        "asset": {
+          "version": "1.1"
+        },
+        "geometricError": 512.0,
+        "root": {
+          "boundingVolume": {
+            "region": [-2.75544, 0.37158, -2.75474, 0.37219, 0.0, 240.0]
+          },
+          "geometricError": 128.0,
+          "refine": "ADD",
+          "content": {
+            "uri": "tiles/root.glb"
+          },
+          "children": [
+            {
+              "boundingVolume": {
+                "region": [-2.75544, 0.37158, -2.75509, 0.37189, 0.0, 180.0]
+              },
+              "geometricError": 32.0,
+              "content": {
+                "uri": "tiles/0.glb"
+              }
+            },
+            {
+              "boundingVolume": {
+                "region": [-2.75509, 0.37189, -2.75474, 0.37219, 0.0, 240.0]
+              },
+              "geometricError": 32.0,
+              "content": {
+                "uri": "tiles/1.glb"
+              }
+            }
+          ]
+        }
+      },
+      "i3s_layer": {
+        "id": 0,
+        "layerType": "3DObject",
+        "name": "Downtown Honolulu",
+        "description": "I3S 3D Object scene layer descriptor for downtown Honolulu.",
+        "version": "1.7",
+        "capabilities": ["View", "Query"],
+        "spatialReference": {
+          "wkid": 4326,
+          "latestWkid": 4326
+        },
+        "fullExtent": {
+          "xmin": -157.875,
+          "ymin": 21.29,
+          "xmax": -157.835,
+          "ymax": 21.325,
+          "zmin": 0.0,
+          "zmax": 240.0
+        },
+        "heightModelInfo": {
+          "heightModel": "ellipsoidal",
+          "vertCRS": "WGS84",
+          "heightUnit": "meter"
+        },
+        "store": {
+          "id": "downtown-honolulu",
+          "profile": "meshpyramids",
+          "version": "1.7",
+          "rootNode": "./nodes/root",
+          "indexCRS": "http://www.opengis.net/def/crs/EPSG/0/4326",
+          "vertexCRS": "http://www.opengis.net/def/crs/EPSG/0/4326"
+        },
+        "nodePages": {
+          "nodesPerPage": 64,
+          "rootIndex": 0,
+          "lodSelectionMetricType": "maxScreenThresholdSQ"
+        }
+      }
+    }
+  }
+}

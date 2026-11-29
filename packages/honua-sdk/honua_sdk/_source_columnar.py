@@ -46,7 +46,8 @@ def build_columnar_source_call(
     query_kwargs: Mapping[str, Any],
 ) -> tuple[str | ServiceAddress, int, str, dict[str, Any]]:
     """Build ``(service_ref, layer_id, where, options)`` for ``query_arrow`` / ``query_parquet``."""
-    from .source import _coerce_query, _extra_params_for_query, _query_layer_id
+    from ._query import feature_server_extra_params
+    from .source import _coerce_query, _feature_query_for_source, _query_layer_id
 
     if descriptor.protocol != _FEATURE_SERVICE_PROTOCOL:
         raise ValueError(
@@ -57,14 +58,15 @@ def build_columnar_source_call(
     timeout = kw.pop("timeout", None)
     extra_headers = kw.pop("extra_headers", None)
     resolved = _coerce_query(query, **kw)
+    feature_query = _feature_query_for_source(descriptor, resolved)
     service_ref = _service_reference(
         descriptor.locator.service_id or descriptor.id,
         descriptor.locator.url,
         descriptor.protocol,
     )
     layer_id = _query_layer_id(descriptor) or 0
-    where = resolved.where or "1=1"
-    extra_params = _extra_params_for_query(descriptor.protocol, resolved)
+    where = feature_query.where or "1=1"
+    extra_params = feature_server_extra_params(feature_query)
     if resolved.limit is not None:
         extra_params.setdefault("resultRecordCount", resolved.limit)
     options: dict[str, Any] = {

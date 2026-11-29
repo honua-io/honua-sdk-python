@@ -265,6 +265,8 @@ with HonuaClient("https://honua.example") as client:
 
 The `Source` facade also exposes the Arrow/Parquet fast path via `source.to_geodataframe(Query(...), source="arrow")` (and `await async_source.to_geodataframe(..., source="arrow")`). Both `HonuaClient` and `AsyncHonuaClient` raise a clear `ImportError` naming `honua-sdk[arrow]` when `pyarrow` is not installed.
 
+Columnar query formats are optional server capabilities (`format.geoarrow` for `f=arrow` and `format.geoparquet` for `f=parquet`) tracked in `compatibility/sdk-coverage.v1.json`. Because callers opt into them explicitly rather than requiring them for core SDK operation, they do not raise the base server floor in `release/sdk-capability-baseline.json`; inspect `client.capabilities()` when negotiating format support at runtime.
+
 ## Edits
 
 `apply_edits()` returns raw JSON. `apply_edits_result()` wraps add, update, and

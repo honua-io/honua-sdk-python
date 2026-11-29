@@ -133,7 +133,8 @@ def _encode_body(
         if not isinstance(request.body, Mapping):
             raise ValueError("multipart/form-data body must be a mapping or passed via `files`/`data`.")
         return {"data": {key: _format_query_scalar(val) for key, val in request.body.items() if val is not None}}
-    if "json" in selected.lower():
+    lowered_selected = selected.lower()
+    if "json" in lowered_selected and "ndjson" not in lowered_selected:
         if request.content_type is not None and not _has_header(headers, "Content-Type"):
             headers["Content-Type"] = selected
         return {"json_body": request.body}
@@ -164,9 +165,9 @@ def decode_response(response: httpx.Response) -> Any:
     """Decode a raw Admin API HTTP response by status code and media type."""
     if response.status_code == _HTTP_NO_CONTENT or not response.content:
         return None
-    content_type = response.headers.get("content-type", "").lower()
-    if "json" in content_type:
-        return response.json()
-    if content_type.startswith("text/") or "xml" in content_type or "ndjson" in content_type:
+    media_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if "ndjson" in media_type or media_type.startswith("text/") or "xml" in media_type:
         return response.text
+    if "json" in media_type:
+        return response.json()
     return response.content

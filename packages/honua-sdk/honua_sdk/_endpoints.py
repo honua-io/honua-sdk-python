@@ -192,36 +192,30 @@ def build_columnar_query_request(
 ) -> PreparedRequest:
     """Build a FeatureServer ``query`` GET request for ``f=arrow`` or ``f=parquet``."""
     response_format = str(options["response_format"])
-    where = str(options.get("where", "1=1"))
-    out_fields = options.get("out_fields", "*")
-    return_geometry = bool(options.get("return_geometry", True))
+    merged_extra: dict[str, Any] = {}
     out_sr = options.get("out_sr")
-    extra_params = options.get("extra_params")
-    base_url = options.get("base_url")
-
-    if isinstance(out_fields, Sequence) and not isinstance(out_fields, str):
-        out_fields_value = ",".join(str(value) for value in out_fields)
-    else:
-        out_fields_value = str(out_fields)
-
-    params: dict[str, Any] = {
-        "where": where,
-        "outFields": out_fields_value,
-        "returnGeometry": _bool_text(return_geometry),
-    }
     if out_sr is not None:
-        params["outSR"] = str(out_sr)
+        merged_extra["outSR"] = str(out_sr)
+    extra_params = options.get("extra_params")
     if extra_params:
-        params.update(extra_params)
-    params["f"] = response_format
+        merged_extra.update(extra_params)
+    merged_extra["f"] = response_format
 
+    base = build_query_features_request(
+        service_id,
+        layer_id,
+        base_url=options.get("base_url"),
+        where=str(options.get("where", "1=1")),
+        out_fields=options.get("out_fields", "*"),
+        return_geometry=bool(options.get("return_geometry", True)),
+        extra_params=merged_extra,
+    )
     accept = _COLUMNAR_ACCEPT_HEADERS.get(response_format)
     headers = {"Accept": accept} if accept is not None else None
-
     return PreparedRequest(
-        method="GET",
-        path=f"{_service_path(service_id, 'FeatureServer', base_url)}/{layer_id}/query",
-        params=params,
+        method=base.method,
+        path=base.path,
+        params=base.params,
         headers=headers,
     )
 

@@ -140,6 +140,35 @@ def test_sync_raw_response_decoding_variants() -> None:
     assert res_bin.data == b"%PDF-1.7"
 
 
+def test_sync_raw_decodes_ndjson_as_text_and_preserves_json_variants() -> None:
+    ndjson_payload = '{"id":1,"action":"login"}\n{"id":2,"action":"export"}\n'
+    responses = [
+        httpx.Response(200, text=ndjson_payload, headers={"Content-Type": "application/x-ndjson"}),
+        httpx.Response(200, text=ndjson_payload, headers={"Content-Type": "application/x-ndjson; charset=utf-8"}),
+        httpx.Response(200, json={"type": "FeatureCollection", "features": []}, headers={"Content-Type": "application/geo+json"}),
+    ]
+    iterator = iter(responses)
+    seen_requests: list[tuple[str, bytes]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_requests.append((request.headers.get("content-type", ""), request.content))
+        return next(iterator)
+
+    options = RawClientOptions(transport=httpx.MockTransport(handler), max_retries=0)
+    with RawAdminClient("https://example.test", options=options) as raw:
+        res_ndjson = raw.call("exportObservabilityAudit")
+        res_ndjson_charset = raw.call("exportObservabilityAudit")
+        res_geojson = raw.call(
+            "createConnection",
+            RawRequest(body=ndjson_payload, content_type="application/x-ndjson"),
+        )
+
+    assert res_ndjson.data == ndjson_payload
+    assert res_ndjson_charset.data == ndjson_payload
+    assert res_geojson.data == {"type": "FeatureCollection", "features": []}
+    assert seen_requests[2] == ("application/x-ndjson", ndjson_payload.encode("utf-8"))
+
+
 def test_sync_raw_request_body_variants() -> None:
     seen: list[tuple[str, bytes]] = []
 

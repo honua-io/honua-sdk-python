@@ -17,6 +17,7 @@ from honua_sdk import (
     SourceDescriptor,
     SourceLocator,
 )
+from honua_sdk._source_columnar import build_columnar_source_call
 from honua_sdk.arrow import decode_arrow_ipc, decode_parquet
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures" / "columnar"
@@ -264,3 +265,98 @@ async def test_async_source_to_geodataframe_arrow_and_parquet() -> None:
     assert len(gdf_arrow) == 3
     assert gdf_parquet.crs.to_epsg() == 4326
     assert len(gdf_parquet) == 2
+
+
+def test_build_columnar_source_call_preserves_bbox_and_rejects_cql() -> None:
+    descriptor = SourceDescriptor(
+        id="parcels",
+        protocol="geoservices-feature-service",
+        locator=SourceLocator(service_id="parcels", layer_id=2),
+    )
+
+    _, layer_id, where, bbox_opts = build_columnar_source_call(
+        descriptor,
+        Query(where="assessed_value > 0", bbox=[-158.0, 21.2, -157.7, 21.4]),
+        {"limit": 50},
+    )
+    assert layer_id == 2
+    assert where == "assessed_value > 0"
+    bbox_extra = bbox_opts["extra_params"]
+    assert json.loads(bbox_extra["geometry"]) == {
+        "xmin": -158.0,
+        "ymin": 21.2,
+        "xmax": -157.7,
+        "ymax": 21.4,
+        "spatialReference": {"wkid": 4326},
+    }
+    assert bbox_extra["geometryType"] == "esriGeometryEnvelope"
+    assert bbox_extra["spatialRel"] == "esriSpatialRelIntersects"
+    assert bbox_extra["inSR"] == 4326
+    assert bbox_extra["resultRecordCount"] == 50
+
+    with pytest.raises(ValueError, match="cql_filter"):
+        build_columnar_source_call(descriptor, Query(cql_filter="zone = 'R1'"), {})
+
+
+def test_build_columnar_source_call_preserves_spatial_filter_and_aggregation() -> None:
+    descriptor = SourceDescriptor(
+        id="parcels",
+        protocol="geoservices-feature-service",
+        locator=SourceLocator(service_id="parcels", layer_id=2),
+    )
+    _, _, _, spatial_opts = build_columnar_source_call(
+        descriptor,
+        Query(
+            spatial_filter={
+                "geometry": {"type": "Point", "coordinates": [-157.85, 21.3]},
+                "relationship": "within-distance",
+                "distance": 500,
+                "units": "meters",
+            },
+            aggregation={
+                "out_statistics": [
+                    {"statistic_type": "sum", "on_statistic_field": "assessed_value", "out_statistic_field_name": "total"}
+                ],
+                "group_by": ["zone"],
+            },
+        ),
+        {},
+    )
+    spatial_extra = spatial_opts["extra_params"]
+    assert spatial_extra["geometryType"] == "esriGeometryPoint"
+    assert spatial_extra["spatialRel"] == "esriSpatialRelIntersects"
+    assert spatial_extra["distance"] == 500
+    assert spatial_extra["units"] == "esriSRUnit_Meter"
+    assert json.loads(spatial_extra["outStatistics"]) == [
+        {"statisticType": "sum", "onStatisticField": "assessed_value", "outStatisticFieldName": "total"}
+    ]
+    assert spatial_extra["groupByFieldsForStatistics"] == "zone"
+
+
+def test_source_to_geodataframe_columnar_sends_bbox_query_params() -> None:
+    pytest.importorskip("pyarrow")
+    pytest.importorskip("geopandas")
+
+    arrow_bytes = ARROW_FIXTURE.read_bytes()
+    captured: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.append(request)
+        return httpx.Response(200, content=arrow_bytes, headers={"content-type": "application/vnd.apache.arrow.stream"})
+
+    with HonuaClient("https://honua.example", transport=httpx.MockTransport(handler)) as client:
+        src = client.source(
+            SourceDescriptor(
+                id="parcels",
+                protocol="geoservices-feature-service",
+                locator=SourceLocator(service_id="parcels", layer_id=0),
+            )
+        )
+        gdf = src.to_geodataframe(Query(bbox=[-158.0, 21.2, -157.7, 21.4]), source="arrow")
+
+    assert len(gdf) == 3
+    assert captured[0].url.params["f"] == "arrow"
+    assert captured[0].url.params["geometryType"] == "esriGeometryEnvelope"
+    assert captured[0].url.params["spatialRel"] == "esriSpatialRelIntersects"
+    assert captured[0].url.params["inSR"] == "4326"
+    assert json.loads(captured[0].url.params["geometry"])["xmin"] == -158.0

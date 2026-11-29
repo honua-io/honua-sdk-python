@@ -17,6 +17,7 @@ from honua_sdk import (
 )
 from honua_sdk._endpoints import (
     build_columnar_query_request,
+    build_query_features_request,
     check_binary_response_for_error,
     validate_columnar_options,
 )
@@ -69,6 +70,36 @@ def test_build_columnar_query_request_parquet_with_folder_service_address() -> N
         "f": "parquet",
     }
     assert prep.headers == {"Accept": "application/vnd.apache.parquet"}
+
+
+def test_build_columnar_query_request_shares_base_feature_query_encoding() -> None:
+    addr = ServiceAddress("/rest/services/Warehouse/Parcels/FeatureServer")
+    base = build_query_features_request(
+        addr,
+        1,
+        base_url="https://honua.example",
+        where="status = 'active'",
+        out_fields=("objectid", "name"),
+        return_geometry=False,
+        extra_params={"resultOffset": 10, "outSR": "4326"},
+    )
+    columnar = build_columnar_query_request(
+        addr,
+        1,
+        options={
+            "response_format": "arrow",
+            "base_url": "https://honua.example",
+            "where": "status = 'active'",
+            "out_fields": ("objectid", "name"),
+            "return_geometry": False,
+            "out_sr": 3857,
+            "extra_params": {"resultOffset": 10, "outSR": "4326", "f": "json"},
+        },
+    )
+    assert columnar.method == base.method
+    assert columnar.path == base.path
+    assert columnar.params == {**(base.params or {}), "f": "arrow"}
+    assert columnar.headers == {"Accept": "application/vnd.apache.arrow.stream"}
 
 
 def test_validate_columnar_options_rejects_unknown_kwargs() -> None:

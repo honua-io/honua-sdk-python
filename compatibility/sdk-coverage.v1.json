@@ -10,7 +10,9 @@
       "sinceVersion": "unreleased (per-capability first release unverified)",
       "entrypoints": [
         "honua_admin.AsyncHonuaAdminClient",
-        "honua_admin.HonuaAdminClient"
+        "honua_admin.HonuaAdminClient",
+        "honua_admin.raw.AsyncRawAdminClient",
+        "honua_admin.raw.RawAdminClient"
       ]
     },
     {

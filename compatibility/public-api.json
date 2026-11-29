@@ -451,11 +451,6 @@
         "AsyncHonuaAdminClient": {
           "kind": "class",
           "methods": {
-            "apply_manifest": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self, request: 'ManifestApplyRequest', *, idempotency_key: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'ManifestApplyResult'"
-            },
             "approve_proposal": {
               "async": true,
               "kind": "method",
@@ -485,11 +480,6 @@
               "kind": "method",
               "signature": "(self, name: 'str', *, if_match: 'str', title: 'str | None' = None, namespace: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'tuple[Folder, str | None]'"
             },
-            "create_metadata_resource": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self, resource: 'MetadataResource', *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'MetadataResource'"
-            },
             "delete_connection": {
               "async": true,
               "kind": "method",
@@ -499,11 +489,6 @@
               "async": true,
               "kind": "method",
               "signature": "(self, folder_id: 'str', *, if_match: 'str', namespace: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'str | None'"
-            },
-            "delete_metadata_resource": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self, kind: 'str', ns: 'str', name: 'str', *, if_match: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'None'"
             },
             "discover_tables": {
               "async": true,
@@ -534,16 +519,6 @@
               "async": true,
               "kind": "method",
               "signature": "(self, layer_id: 'int', *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'LayerStyleResponse'"
-            },
-            "get_manifest": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self, namespace: 'str | None' = None, *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'MetadataManifest'"
-            },
-            "get_metadata_resource": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self, kind: 'str', ns: 'str', name: 'str', *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'tuple[MetadataResource, str | None]'"
             },
             "get_proposal": {
               "async": true,
@@ -590,11 +565,6 @@
               "kind": "method",
               "signature": "(self, conn_id: 'str', query: 'LayerListQuery | None' = None, *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'PublishedLayerPage'"
             },
-            "list_metadata_resources": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self, kind: 'str | None' = None, namespace: 'str | None' = None, *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[MetadataResource]'"
-            },
             "list_proposals": {
               "async": true,
               "kind": "method",
@@ -624,6 +594,9 @@
               "async": true,
               "kind": "method",
               "signature": "(self, conn_id: 'str', request: 'PublishLayerRequest', *, idempotency_key: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'PublishedLayerSummary'"
+            },
+            "raw": {
+              "kind": "property"
             },
             "reject_proposal": {
               "async": true,
@@ -684,11 +657,6 @@
               "async": true,
               "kind": "method",
               "signature": "(self, name: 'str', *, max_image_width: 'int | None' = None, max_image_height: 'int | None' = None, default_image_width: 'int | None' = None, default_image_height: 'int | None' = None, default_dpi: 'int | None' = None, default_format: 'str | None' = None, default_transparent: 'bool | None' = None, max_features_per_layer: 'int | None' = None, extra_settings: 'Mapping[str, Any] | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'ServiceSettingsResponse'"
-            },
-            "update_metadata_resource": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self, kind: 'str', ns: 'str', name: 'str', resource: 'MetadataResource', *, if_match: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'MetadataResource'"
             },
             "update_protocols": {
               "async": true,
@@ -1009,10 +977,6 @@
         "HonuaAdminClient": {
           "kind": "class",
           "methods": {
-            "apply_manifest": {
-              "kind": "method",
-              "signature": "(self, request: 'ManifestApplyRequest', *, idempotency_key: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'ManifestApplyResult'"
-            },
             "approve_proposal": {
               "kind": "method",
               "signature": "(self, id: 'str', *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'OperationProposalDetail'"
@@ -1037,10 +1001,6 @@
               "kind": "method",
               "signature": "(self, name: 'str', *, if_match: 'str', title: 'str | None' = None, namespace: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'tuple[Folder, str | None]'"
             },
-            "create_metadata_resource": {
-              "kind": "method",
-              "signature": "(self, resource: 'MetadataResource', *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'MetadataResource'"
-            },
             "delete_connection": {
               "kind": "method",
               "signature": "(self, id: 'str', *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'None'"
@@ -1048,10 +1008,6 @@
             "delete_folder": {
               "kind": "method",
               "signature": "(self, folder_id: 'str', *, if_match: 'str', namespace: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'str | None'"
-            },
-            "delete_metadata_resource": {
-              "kind": "method",
-              "signature": "(self, kind: 'str', ns: 'str', name: 'str', *, if_match: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'None'"
             },
             "discover_tables": {
               "kind": "method",
@@ -1076,14 +1032,6 @@
             "get_layer_style": {
               "kind": "method",
               "signature": "(self, layer_id: 'int', *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'LayerStyleResponse'"
-            },
-            "get_manifest": {
-              "kind": "method",
-              "signature": "(self, namespace: 'str | None' = None, *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'MetadataManifest'"
-            },
-            "get_metadata_resource": {
-              "kind": "method",
-              "signature": "(self, kind: 'str', ns: 'str', name: 'str', *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'tuple[MetadataResource, str | None]'"
             },
             "get_proposal": {
               "kind": "method",
@@ -1121,10 +1069,6 @@
               "kind": "method",
               "signature": "(self, conn_id: 'str', query: 'LayerListQuery | None' = None, *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'PublishedLayerPage'"
             },
-            "list_metadata_resources": {
-              "kind": "method",
-              "signature": "(self, kind: 'str | None' = None, namespace: 'str | None' = None, *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[MetadataResource]'"
-            },
             "list_proposals": {
               "kind": "method",
               "signature": "(self, *, status: 'str | None' = None, kind: 'str | None' = None, requested_by: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[OperationProposalSummary]'"
@@ -1148,6 +1092,9 @@
             "publish_layer": {
               "kind": "method",
               "signature": "(self, conn_id: 'str', request: 'PublishLayerRequest', *, idempotency_key: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'PublishedLayerSummary'"
+            },
+            "raw": {
+              "kind": "property"
             },
             "reject_proposal": {
               "kind": "method",
@@ -1196,10 +1143,6 @@
             "update_mapserver_settings": {
               "kind": "method",
               "signature": "(self, name: 'str', *, max_image_width: 'int | None' = None, max_image_height: 'int | None' = None, default_image_width: 'int | None' = None, default_image_height: 'int | None' = None, default_dpi: 'int | None' = None, default_format: 'str | None' = None, default_transparent: 'bool | None' = None, max_features_per_layer: 'int | None' = None, extra_settings: 'Mapping[str, Any] | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'ServiceSettingsResponse'"
-            },
-            "update_metadata_resource": {
-              "kind": "method",
-              "signature": "(self, kind: 'str', ns: 'str', name: 'str', resource: 'MetadataResource', *, if_match: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'MetadataResource'"
             },
             "update_protocols": {
               "kind": "method",

@@ -357,7 +357,12 @@ COVERAGE: tuple[CoverageEntry, ...] = (
     CoverageEntry(
         key="admin.control-plane",
         status="covered",
-        entrypoints=("honua_admin.AsyncHonuaAdminClient", "honua_admin.HonuaAdminClient"),
+        entrypoints=(
+            "honua_admin.AsyncHonuaAdminClient",
+            "honua_admin.HonuaAdminClient",
+            "honua_admin.raw.AsyncRawAdminClient",
+            "honua_admin.raw.RawAdminClient",
+        ),
     ),
     CoverageEntry(
         key="styling.ogc-api-styles",

@@ -5,8 +5,8 @@
 Admin / control-plane client for
 [Honua Server](https://github.com/honua-io/honua-server), the multi-protocol
 geospatial server behind [Honua](https://honua.io) -- inspect and configure
-services, connections, layers, styles, and metadata resources from Python,
-and manage server state declaratively through manifests. Sync
+services, connections, layers, folders, and styles from Python, and invoke any
+pinned Admin OpenAPI operation through `honua_admin.raw`. Sync
 (`HonuaAdminClient`) and async (`AsyncHonuaAdminClient`) clients included.
 
 > **Status: Alpha (`0.x`).** APIs may change before 1.0. Breaking changes to
@@ -33,10 +33,10 @@ and manage server state declaratively through manifests. Sync
 - **Styles**: OGC Styles API (`list_styles()`, `get_stylesheet()`,
   `update_style()`) and per-layer styles (`get_layer_style()`,
   `update_layer_style()`).
-- **Metadata resources**: typed CRUD over the server's metadata catalog.
-- **Manifests as declarative state**: `get_manifest()` exports the server's
-  metadata state; `apply_manifest()` applies a manifest with dry-run and
-  prune options and idempotency-key support.
+- **Full OpenAPI parity (`honua_admin.raw`)**: generated operation catalog
+  (`ADMIN_OPERATIONS`) and raw sync/async clients (`admin.raw.call(...)`,
+  `RawAdminClient`, `AsyncRawAdminClient`) covering every operation in the
+  pinned `admin-api.json` contract.
 - Reuses `honua-sdk`'s retry transport, auth providers, and
   `HonuaHttpError` envelopes, so data-plane and control-plane code share one
   error-handling surface.

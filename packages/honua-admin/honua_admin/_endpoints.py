@@ -14,7 +14,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Protocol, TypeVar
 
 import httpx
-from honua_sdk.http import build_idempotency_headers
+from honua_sdk.http import build_idempotency_headers, merge_request_headers
 
 IMPORT_UPLOAD_PATH = "/api/v1/admin/import/upload"
 SERVICE_ACCESS_POLICY_PATH = "/api/v1/admin/services/{name}/access-policy"
@@ -107,13 +107,72 @@ def unwrap_envelope(response: httpx.Response) -> Any:
     return payload
 
 
+def assert_no_multipart_content_type(
+    client_headers: httpx.Headers,
+    merged_headers: Mapping[str, str] | None,
+) -> None:
+    """Reject explicit Content-Type headers on multipart uploads."""
+    if "Content-Type" in client_headers or any(
+        key.lower() == "content-type" for key in merged_headers or {}
+    ):
+        raise ValueError("Do not set Content-Type for multipart uploads; httpx generates the boundary.")
+
+
+def apply_request_overrides(
+    request_kwargs: dict[str, Any],
+    timeout: float | httpx.Timeout | None,
+    defaults: tuple[float | None, int | None],
+) -> None:
+    """Attach per-call and ``with_options`` timeout and retry-budget overrides."""
+    default_timeout, default_max_retries = defaults
+    if timeout is not None:
+        request_kwargs["timeout"] = (
+            timeout if isinstance(timeout, httpx.Timeout) else httpx.Timeout(timeout)
+        )
+    elif default_timeout is not None:
+        request_kwargs["timeout"] = httpx.Timeout(default_timeout)
+    if default_max_retries is not None:
+        request_kwargs["extensions"] = {"honua_max_retries": default_max_retries}
+
+
+def build_raw_request_kwargs(
+    method: str,
+    url: httpx.URL,
+    options: Mapping[str, Any],
+) -> tuple[dict[str, Any], Mapping[str, str] | None]:
+    """Assemble ``httpx`` request kwargs and merged headers for a raw admin call."""
+    merged_headers = merge_request_headers(
+        options.get("headers"),
+        None,
+        options.get("idempotency_key"),
+    )
+    request_kwargs: dict[str, Any] = {
+        "method": method,
+        "url": url,
+        "params": options.get("params"),
+        "headers": merged_headers,
+    }
+    if options.get("json_body") is not None:
+        request_kwargs["json"] = options["json_body"]
+    elif options.get("content") is not None:
+        request_kwargs["content"] = options["content"]
+    if options.get("files") is not None:
+        request_kwargs["files"] = options["files"]
+    if options.get("data") is not None:
+        request_kwargs["data"] = options["data"]
+    return request_kwargs, merged_headers
+
+
 __all__ = [
     "DEFAULT_CATALOG_PAGE",
     "DEFAULT_CATALOG_PAGE_SIZE",
     "MAX_CATALOG_NAME_QUERY_LENGTH",
     "MAX_CATALOG_PAGE_SIZE",
     "admin_catalog_params",
+    "apply_request_overrides",
+    "assert_no_multipart_content_type",
     "build_idempotency_headers",
+    "build_raw_request_kwargs",
     "is_last_catalog_page",
     "unwrap_envelope",
 ]

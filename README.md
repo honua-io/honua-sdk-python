@@ -228,10 +228,11 @@ with HonuaAdminClient("https://your-honua-server.com", api_key=os.environ["HONUA
     if not compatibility.supported:
         raise RuntimeError("; ".join(compatibility.reasons))
 
-    features = admin.get_capability_flags()
-    if features.manifest_apply:
-        manifest = admin.get_manifest()
-        print(f"Manifest resources: {len(manifest.resources)}")
+    services = admin.list_services()
+    print(f"Services: {len(services)}")
+
+    raw_response = admin.raw.call("getConnections")
+    print(f"Raw status: {raw_response.status_code}")
 ```
 
 > **Protocol IDs.** Docs and examples use the canonical cross-SDK protocol ids

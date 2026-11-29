@@ -64,7 +64,7 @@ def test_golden_contract_fixtures_match_manifest_and_contain_no_real_credentials
     assert manifest["contractVersion"] == SCENE_ACCESS_ENVELOPE_CONTRACT_VERSION
     assert len(manifest["files"]) == 6
     for filename, meta in manifest["files"].items():
-        raw = (CONTRACTS_DIR / filename).read_bytes()
+        raw = (CONTRACTS_DIR / filename).read_bytes().replace(b"\r\n", b"\n")
         assert hashlib.sha256(raw).hexdigest() == meta["sha256"]
         assert len(raw) == meta["bytes"]
         text = raw.decode("utf-8")

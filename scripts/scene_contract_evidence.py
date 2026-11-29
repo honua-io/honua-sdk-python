@@ -1,11 +1,10 @@
-"""Emit non-promoting installed-SDK scene contract evidence for honua-server#3381.
+"""Emit non-promoting installed-SDK scene contract evidence.
 
-Verifies the installed ``honua-sdk`` distribution against the exact pinned
-golden scene contract fixtures from ``honua-io/honua-server`` and emits a
+Verifies the installed ``honua-sdk`` distribution against the pinned golden
+scene contract fixtures from ``honua-io/honua-server`` and emits a
 machine-readable JSON evidence receipt. This evidence is explicitly
-non-promoting: ``scene.catalog`` promotion remains deferred on
-``honua-io/geospatial-grpc#90``, ``honua-io/honua-server#3437``, and the
-coordinating ``honua-io/honua-server#3381`` lane.
+non-promoting until the coordinating cross-SDK scene lane and canonical gRPC
+scene delivery are present.
 """
 
 from __future__ import annotations
@@ -45,7 +44,7 @@ def _load_fixtures(fixtures_dir: Path) -> tuple[dict[str, Any], dict[str, dict[s
     manifest = json.loads((fixtures_dir / "MANIFEST.json").read_text(encoding="utf-8"))
     fixtures: dict[str, dict[str, Any]] = {}
     for name, meta in manifest["files"].items():
-        raw = (fixtures_dir / name).read_bytes()
+        raw = (fixtures_dir / name).read_bytes().replace(b"\r\n", b"\n")
         digest = hashlib.sha256(raw).hexdigest()
         if digest != meta["sha256"]:
             raise ValueError(f"Fixture {name} SHA-256 mismatch: expected {meta['sha256']}, got {digest}.")

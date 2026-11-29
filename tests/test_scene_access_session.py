@@ -206,28 +206,23 @@ def test_sync_session_refresh_hook_and_redirect_edge_cases() -> None:
 
 
 def _public_and_async_error_handler(request: httpx.Request) -> httpx.Response:
-    if request.url.path == "/api/scenes/protected-campus/resolve":
-        return httpx.Response(200, json=_load_contract("scene-resolve-protected.v1.json"))
-    if request.url.path == "/scenes/protected-campus/access-envelope":
-        return httpx.Response(200, json=_envelope())
-    if request.url.path == "/scenes/public/redirect":
-        return httpx.Response(303, headers={"Location": "/scenes/public/final.json"})
-    if request.url.path == "/scenes/public/final.json":
-        return httpx.Response(200, json={"asset": {"version": "1.1"}})
-    if request.url.path in {"/scenes/public/loop", "/scenes/protected-campus/loop"}:
-        return httpx.Response(302, headers={"Location": request.url.path})
-    if request.url.path == "/scenes/public/fail":
-        return httpx.Response(503, text="down")
     if request.url.path in {"/scenes/public/boom", "/scenes/protected-campus/boom"}:
         raise httpx.ConnectError(f"boom {_SECRET_TOKEN}", request=request)
-    if request.url.path == "/scenes/protected-campus/hop1":
-        return httpx.Response(302, headers={"Location": "https://evil.example.test/hop2"})
     if request.url.host == "evil.example.test":
         assert "x-honua-token" not in {k.lower() for k in request.headers}
         return httpx.Response(200, json={"external": True})
-    if request.url.path == "/scenes/protected-campus/fail":
-        return httpx.Response(403, json={"message": f"denied {_SECRET_TOKEN}"})
-    return httpx.Response(404)
+    routes: dict[str, httpx.Response] = {
+        "/api/scenes/protected-campus/resolve": httpx.Response(200, json=_load_contract("scene-resolve-protected.v1.json")),
+        "/scenes/protected-campus/access-envelope": httpx.Response(200, json=_envelope()),
+        "/scenes/public/redirect": httpx.Response(303, headers={"Location": "/scenes/public/final.json"}),
+        "/scenes/public/final.json": httpx.Response(200, json={"asset": {"version": "1.1"}}),
+        "/scenes/public/loop": httpx.Response(302, headers={"Location": "/scenes/public/loop"}),
+        "/scenes/protected-campus/loop": httpx.Response(302, headers={"Location": "/scenes/protected-campus/loop"}),
+        "/scenes/public/fail": httpx.Response(503, text="down"),
+        "/scenes/protected-campus/hop1": httpx.Response(302, headers={"Location": "https://evil.example.test/hop2"}),
+        "/scenes/protected-campus/fail": httpx.Response(403, json={"message": f"denied {_SECRET_TOKEN}"}),
+    }
+    return routes.get(request.url.path, httpx.Response(404))
 
 
 @pytest.mark.anyio

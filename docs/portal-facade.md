@@ -66,8 +66,9 @@ async with AsyncHonuaClient("https://honua.example") as client:
 
 ## Error handling and security defaults
 
+- The Portal facade is an opt-in server surface (off by default; endpoints return `404` when disabled) that relies on the optional server capabilities `identity.portal-sharing` and `identity.portal-token`. Because it is optional and negotiated at runtime, it does not raise the SDK's base `release/sdk-capability-baseline.json` floor.
 - Protocol error envelopes (`{"error": {"code", "message", "details"}}`) returned with HTTP 200 or 4xx/5xx map onto `HonuaHttpError`, with auth/token codes (`401`, `403`, `498`, `499`) raising `HonuaAuthError` and `429` raising `HonuaRateLimitError`.
-- Sending credentials (including `generate_token` or a pre-supplied `token=`) over plain `http://` to a non-loopback host is refused unless `PortalClientConfig(allow_insecure_http=True)` or `HONUA_ALLOW_INSECURE_HTTP=1` is set.
+- Sending credentials (including `generate_token`, a pre-supplied `token=`, or per-request `PortalRequestOptions(token=...)` / `PortalSearchOptions(token=...)`) over plain `http://` to a non-loopback host is refused unless `PortalClientConfig(allow_insecure_http=True)` or `HONUA_ALLOW_INSECURE_HTTP=1` is set.
 - `open_feature_service` enforces same-origin validation against the configured Portal authority so tokens are never forwarded to an untrusted host.
 
 ## Live proof against `portal-compat.yaml`

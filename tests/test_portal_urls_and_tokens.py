@@ -15,6 +15,8 @@ from honua_sdk import (
     HonuaPortalClient,
     HonuaRateLimitError,
     PortalClientConfig,
+    PortalRequestOptions,
+    PortalSearchOptions,
     PortalTokenOptions,
     normalize_portal_url,
     resolve_feature_service_url,
@@ -179,6 +181,12 @@ def test_insecure_http_refused_for_credentials_unless_opted_in() -> None:
     with HonuaPortalClient("http://remote.example") as portal:
         with pytest.raises(ValueError, match="plain HTTP"):
             portal.generate_token("alice", "pw")
+        with pytest.raises(ValueError, match="plain HTTP"):
+            portal.portal_self(request=PortalRequestOptions(token="per-call-secret"))
+        with pytest.raises(ValueError, match="plain HTTP"):
+            portal.search(PortalSearchOptions(q="roads", token="per-call-secret"))
+        with pytest.raises(ValueError, match="plain HTTP"):
+            portal.portal_self(request=PortalRequestOptions(extra_headers={"Authorization": "Bearer hdr"}))
 
     _, transport = record_transport(
         {"/sharing/rest/generateToken": lambda _: json_response({"token": "dev-tok", "expires": 1_800_000_000_000})}

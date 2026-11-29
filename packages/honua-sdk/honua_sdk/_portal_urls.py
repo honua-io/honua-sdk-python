@@ -14,8 +14,8 @@ from ._endpoints import parse_json_response_body
 from ._http import (
     _build_http_error,
     _encode_path_segment,
+    _ensure_same_origin_continuation,
     _ensure_secure_credential_transport,
-    _extract_trusted_authority,
     _has_control_character,
     _normalize_base_url,
     _validate_external_client_auth_configuration,
@@ -33,8 +33,7 @@ from ._portal_models import (
     PortalTokenOptions,
     _opt_str,
 )
-from .auth import AuthProvider, StaticAuthProvider
-from .errors import HonuaError
+from .auth import SENSITIVE_AUTH_HEADER_NAMES, AuthProvider, StaticAuthProvider
 from .models import ServiceAddress
 
 _SHARING_REST_SUFFIX = "/sharing/rest"
@@ -124,16 +123,6 @@ def resolve_feature_service_url(url: str, *, portal_root_url: str | None = None)
     )
 
 
-def _ensure_trusted_service_origin(service_url: str, trusted_authority: tuple[str, str, int | None]) -> None:
-    target_url = httpx.URL(service_url)
-    if _extract_trusted_authority(target_url) == trusted_authority:
-        return
-    raise HonuaError(
-        f"Refusing to open Feature Service URL on {target_url.scheme}://{target_url.netloc.decode('ascii')} "
-        "outside the Portal client's configured origin."
-    )
-
-
 def _build_token_form(
     username: str,
     password: str,
@@ -170,6 +159,10 @@ def _build_search_params(options: PortalSearchOptions) -> dict[str, Any]:
     return params
 
 
+def _has_sensitive_headers(headers: Mapping[str, str] | None) -> bool:
+    return headers is not None and any(name.lower() in SENSITIVE_AUTH_HEADER_NAMES for name in headers)
+
+
 def _build_portal_request_kwargs(
     sharing_rest_base: httpx.URL,
     spec: _PortalHttpRequest,
@@ -181,13 +174,14 @@ def _build_portal_request_kwargs(
         effective_token = req_opts.token or held_token
         if effective_token:
             headers = {"Authorization": f"Bearer {effective_token}"}
+    merged_headers = merge_request_headers(headers, req_opts.extra_headers, None)
     raw_path = join_base_path(sharing_rest_base, spec.endpoint)
     url = sharing_rest_base.copy_with(raw_path=encode_request_path(raw_path))
     kwargs: dict[str, Any] = {
         "method": spec.method,
         "url": url,
         "params": spec.params,
-        "headers": merge_request_headers(headers, req_opts.extra_headers, None),
+        "headers": merged_headers,
     }
     if spec.data is not None:
         kwargs["data"] = spec.data
@@ -232,7 +226,6 @@ class _PortalClientBase:
         self._root_url = root_url
         self._sharing_rest_url = sharing_rest_url
         self._sharing_rest_base = httpx.URL(_normalize_base_url(sharing_rest_url))
-        self._trusted_authority = _extract_trusted_authority(self._sharing_rest_base)
         self._token: str | None = token or None
         self._credential: PortalTokenCredential | None = None
         self._config = cfg
@@ -335,9 +328,19 @@ class _PortalClientBase:
         if not resolved_item.url:
             raise ValueError(f"Portal item {resolved_item.id!r} has no service URL.")
         service_ref = resolve_feature_service_url(resolved_item.url, portal_root_url=self._root_url)
-        _ensure_trusted_service_origin(service_ref.service_url, self._trusted_authority)
+        _ensure_same_origin_continuation(httpx.URL(service_ref.service_url), self._sharing_rest_base)
         effective_token = (request.token if request and request.token else None) or self._token
         return service_ref, effective_token
+
+    def _build_request_kwargs(self, spec: _PortalHttpRequest) -> dict[str, Any]:
+        kwargs = _build_portal_request_kwargs(self._sharing_rest_base, spec, self._token)
+        if _has_sensitive_headers(kwargs.get("headers")):
+            _ensure_secure_credential_transport(
+                self._sharing_rest_url,
+                has_credentials=True,
+                allow_insecure_http=self._config.allow_insecure_http,
+            )
+        return kwargs
 
     def _service_client_auth(self, effective_token: str | None) -> tuple[str | None, AuthProvider | None]:
         if effective_token is not None:

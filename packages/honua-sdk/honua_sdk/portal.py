@@ -16,6 +16,7 @@ from ._auth_refresh import build_auth_refresh_hook
 from ._http import (
     _apply_sensitive_auth_headers,
     _build_sensitive_auth_headers,
+    _extract_trusted_authority,
     _to_http_error,
     _to_transport_error,
 )
@@ -88,7 +89,7 @@ class HonuaPortalClient(_pu._PortalClientBase):
         return transport
 
     def _build_owned_client(self) -> httpx.Client:
-        trusted_authority = self._trusted_authority
+        trusted_authority = _extract_trusted_authority(self._sharing_rest_base)
         auth_headers = _build_sensitive_auth_headers(api_key=self._config.api_key, bearer_token=None)
         auth_provider = self._config.auth_provider
 
@@ -218,6 +219,8 @@ class HonuaPortalClient(_pu._PortalClientBase):
         if effective_token is None and self._parent_client is not None:
             override = None if base_url.rstrip("/") == str(self._parent_client._base_url).rstrip("/") else base_url
             return self._parent_client.with_options(base_url=override)
+        if effective_token is None and not self._owns_client:
+            return HonuaClient(base_url, client=self._client)
 
         api_key, auth_provider = self._service_client_auth(effective_token)
         transport: httpx.BaseTransport | None = (
@@ -235,7 +238,7 @@ class HonuaPortalClient(_pu._PortalClientBase):
         )
 
     def _request_json(self, spec: _pu._PortalHttpRequest) -> dict[str, Any]:
-        kwargs = _pu._build_portal_request_kwargs(self._sharing_rest_base, spec, self._token)
+        kwargs = self._build_request_kwargs(spec)
         try:
             response = self._client.request(**kwargs)
         except httpx.HTTPError as exc:

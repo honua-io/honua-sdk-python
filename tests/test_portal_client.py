@@ -152,9 +152,9 @@ def test_open_feature_service_refuses_cross_origin_and_missing_url() -> None:
     with HonuaPortalClient("https://honua.example", token="secret-tok") as portal:
         foreign = PortalItem(id="evil-1", url="https://evil.example/rest/services/roads/FeatureServer")
         downgrade = PortalItem(id="downgrade-1", url="http://honua.example/rest/services/roads/FeatureServer")
-        with pytest.raises(HonuaError, match="outside the Portal client's configured origin"):
+        with pytest.raises(HonuaError, match="outside the client's configured origin"):
             portal.open_feature_service(foreign)
-        with pytest.raises(HonuaError, match="outside the Portal client's configured origin"):
+        with pytest.raises(HonuaError, match="outside the client's configured origin"):
             portal.open_feature_service(downgrade)
         with pytest.raises(ValueError, match="no service URL"):
             portal.open_feature_service(PortalItem(id="empty-1", url=None))
@@ -305,3 +305,27 @@ async def test_parent_client_subpath_service_url_cloning() -> None:
         with sync_parent.portal().open_feature_service(item) as opened:
             opened.feature_server.query(0)
     assert len(recorded) == 2
+
+
+@pytest.mark.anyio
+async def test_external_httpx_session_preserved_when_opening_feature_service() -> None:
+    routes: dict[str, HandlerFn] = {
+        "/sharing/rest/content/items/ext-1": lambda _: json_response(sample_portal_item({"id": "ext-1"})),
+        "/rest/services/portal_public/FeatureServer/0/query": lambda _: json_response({"features": []}),
+    }
+    recorded, transport = record_transport(routes)
+    headers = {"Authorization": "Bearer ext-session-tok"}
+    with httpx.Client(base_url="https://honua.example", headers=headers, transport=transport) as ext_sync:
+        with HonuaPortalClient("https://honua.example", config=PortalClientConfig(client=ext_sync)) as portal:
+            with portal.open_feature_service("ext-1") as opened:
+                opened.feature_server.query(0)
+        assert not ext_sync.is_closed
+
+    async with httpx.AsyncClient(base_url="https://honua.example", headers=headers, transport=transport) as ext_async:
+        async with AsyncHonuaPortalClient("https://honua.example", config=PortalClientConfig(client=ext_async)) as portal:
+            async with await portal.open_feature_service("ext-1") as opened:
+                await opened.feature_server.query(0)
+        assert not ext_async.is_closed
+
+    assert len(recorded) == 4
+    assert all(req.headers["authorization"] == "Bearer ext-session-tok" for req in recorded)

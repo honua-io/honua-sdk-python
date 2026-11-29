@@ -318,7 +318,7 @@ class LayerReference:
 
     @classmethod
     def from_query_result(cls, query_result_id: str, *, where: str | None = None) -> "LayerReference":
-        """Build a reference to a previously materialized query-result id."""
+        """Build a reference to a materialized query-result id."""
         return cls(kind="queryResult", query_result_id=str(query_result_id), where=where)
 
     @classmethod

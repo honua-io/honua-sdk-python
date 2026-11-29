@@ -18,6 +18,7 @@ from shapely.ops import unary_union
 
 from examples.geoprocessing_vector_chain import (
     VectorChainConfig,
+    _build_parser,
     run_vector_chain,
     run_vector_chain_async,
 )
@@ -55,11 +56,32 @@ class _MockVectorServer:
 
     source_features: list[dict[str, Any]]
     timeout_first_buffer_poll: bool = True
+    spill_intermediates: bool = False
     seen_requests: list[tuple[str, str]] = field(default_factory=list)
     seen_idempotency_keys: dict[str, str] = field(default_factory=dict)
     buffer_poll_count: int = 0
     jobs: dict[str, dict[str, Any]] = field(default_factory=dict)
+    spilled_streams: dict[str, dict[str, Any]] = field(default_factory=dict)
     persisted_layers: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+
+    def _emit_feature_layer(self, art_id: str, fc: dict[str, Any]) -> dict[str, Any]:
+        if self.spill_intermediates:
+            uri = f"honua-feature-stream:{art_id}"
+            self.spilled_streams[uri] = fc
+            return {"outputFeatureLayer": {"id": art_id, "kind": "FeatureLayer", "href": uri}}
+        return {
+            "outputFeatureLayer": {
+                "id": art_id,
+                "kind": "FeatureLayer",
+                "type": "application/geo+json",
+                "href": encode_geojson_data_uri(fc),
+            }
+        }
+
+    def _read_input_fc(self, raw_input: str) -> dict[str, Any]:
+        if raw_input.startswith("honua-feature-stream:"):
+            return self.spilled_streams[raw_input]
+        return dict(_decode_data_uri_json(raw_input))
 
     def _run_buffer(self, inputs: Mapping[str, Any]) -> dict[str, Any]:
         assert inputs["layerId"] == "10"
@@ -76,18 +98,10 @@ class _MockVectorServer:
                 continue
             geom = shape(feat["geometry"]).buffer(distance, quad_segs=16)
             buffered.append({"type": "Feature", "properties": props, "geometry": mapping(geom)})
-        fc = {"type": "FeatureCollection", "features": buffered}
-        return {
-            "outputFeatureLayer": {
-                "id": "buf-art",
-                "kind": "FeatureLayer",
-                "type": "application/geo+json",
-                "href": encode_geojson_data_uri(fc),
-            }
-        }
+        return self._emit_feature_layer("buf-art", {"type": "FeatureCollection", "features": buffered})
 
     def _run_clip(self, inputs: Mapping[str, Any]) -> dict[str, Any]:
-        in_fc = _decode_data_uri_json(inputs["input"])
+        in_fc = self._read_input_fc(inputs["input"])
         clip_fc = _decode_data_uri_json(inputs["clip"])
         clip_region = unary_union([shape(f["geometry"]) for f in clip_fc["features"]])
         clipped: list[dict[str, Any]] = []
@@ -97,18 +111,10 @@ class _MockVectorServer:
                 clipped.append(
                     {"type": "Feature", "properties": dict(feat["properties"]), "geometry": mapping(inter)}
                 )
-        fc = {"type": "FeatureCollection", "features": clipped}
-        return {
-            "outputFeatureLayer": {
-                "id": "clip-art",
-                "kind": "FeatureLayer",
-                "type": "application/geo+json",
-                "href": encode_geojson_data_uri(fc),
-            }
-        }
+        return self._emit_feature_layer("clip-art", {"type": "FeatureCollection", "features": clipped})
 
     def _run_dissolve(self, inputs: Mapping[str, Any]) -> dict[str, Any]:
-        in_fc = _decode_data_uri_json(inputs["input"])
+        in_fc = self._read_input_fc(inputs["input"])
         group_field = inputs.get("groupByFields", "zone")
         grouped: dict[str, list[dict[str, Any]]] = {}
         for feat in in_fc["features"]:
@@ -124,18 +130,10 @@ class _MockVectorServer:
                     "geometry": mapping(merged),
                 }
             )
-        fc = {"type": "FeatureCollection", "features": dissolved}
-        return {
-            "outputFeatureLayer": {
-                "id": "dissolve-art",
-                "kind": "FeatureLayer",
-                "type": "application/geo+json",
-                "href": encode_geojson_data_uri(fc),
-            }
-        }
+        return self._emit_feature_layer("dissolve-art", {"type": "FeatureCollection", "features": dissolved})
 
     def _run_sink(self, inputs: Mapping[str, Any], job_id: str) -> dict[str, Any]:
-        in_fc = _decode_data_uri_json(inputs["input"])
+        in_fc = self._read_input_fc(inputs["input"])
         layer_name = str(inputs["layer"])
         self.persisted_layers[layer_name] = list(in_fc["features"])
         receipt = {
@@ -336,3 +334,38 @@ async def test_async_vector_chain_buffer_clip_dissolve_persist_and_reopen() -> N
     server = _MockVectorServer(source_features=source_features)
     summary = await run_vector_chain_async(config, transport=httpx.MockTransport(server.handle))
     _assert_vector_chain_semantics(summary, server)
+
+
+@pytest.mark.anyio
+async def test_vector_chain_spilled_streams_and_distinct_idempotency_prefixes() -> None:
+    source_features, config_a = _seed_chain_config()
+    _, config_b = _seed_chain_config()
+    assert config_a.idempotency_prefix != config_b.idempotency_prefix
+    parsed = _build_parser().parse_args(
+        [
+            "--source-layer-id",
+            "10",
+            "--clip-aoi-json",
+            json.dumps({"type": "FeatureCollection", "features": []}),
+            "--destination-layer",
+            "out",
+            "--reopen-service-id",
+            "out",
+            "--idempotency-prefix",
+            "replay-42",
+        ]
+    )
+    assert parsed.idempotency_prefix == "replay-42"
+
+    sync_server = _MockVectorServer(source_features=source_features, spill_intermediates=True)
+    sync_summary = run_vector_chain(config_a, transport=httpx.MockTransport(sync_server.handle))
+    assert sync_summary.dissolved_features is None
+    assert sync_summary.sink_receipt.committed is True
+    assert sync_summary.sink_receipt.features_written == 2
+    assert sync_summary.reopened_feature_count == 2
+
+    async_server = _MockVectorServer(source_features=source_features, spill_intermediates=True)
+    async_summary = await run_vector_chain_async(config_b, transport=httpx.MockTransport(async_server.handle))
+    assert async_summary.dissolved_features is None
+    assert async_summary.sink_receipt.committed is True
+    assert async_summary.reopened_feature_count == 2

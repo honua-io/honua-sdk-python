@@ -13,6 +13,7 @@ import argparse
 import asyncio
 import json
 import os
+import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -21,6 +22,7 @@ import httpx
 
 from honua_sdk import AsyncHonuaClient, HonuaClient, Query, SourceDescriptor, SourceLocator
 from honua_sdk.geoprocessing import (
+    ArtifactReference,
     AsyncHonuaGeoprocessing,
     CommittedSinkReceipt,
     CrsReference,
@@ -45,6 +47,10 @@ REQUIRED_PROCESSES: tuple[str, ...] = (
 )
 
 
+def _default_idempotency_prefix() -> str:
+    return f"vector-chain-{uuid.uuid4().hex[:12]}"
+
+
 @dataclass(frozen=True)
 class VectorChainConfig:
     """Configuration for a Buffer -> Clip -> Dissolve -> Persist workflow."""
@@ -61,7 +67,7 @@ class VectorChainConfig:
     buffer_distance: float = 100.0
     buffer_unit: str = "meters"
     group_by_fields: tuple[str, ...] = ("zone",)
-    idempotency_prefix: str = "vector-chain"
+    idempotency_prefix: str = field(default_factory=_default_idempotency_prefix)
     poll_interval: float = 0.5
     initial_poll_timeout: float = 30.0
     reconnect_timeout: float = 120.0
@@ -79,7 +85,7 @@ class VectorChainSummary:
     clip_job_id: str
     dissolve_job_id: str
     sink_receipt: CommittedSinkReceipt
-    dissolved_features: dict[str, Any]
+    dissolved_features: dict[str, Any] | None
     reopened_feature_count: int
 
 
@@ -233,6 +239,10 @@ async def _run_step_async(
     return terminal, await gp.results(terminal)
 
 
+def _is_feature_stream_result(results: Mapping[str, Any]) -> bool:
+    return ArtifactReference.from_results(results).is_feature_stream
+
+
 def run_vector_chain(
     config: VectorChainConfig,
     *,
@@ -251,7 +261,6 @@ def run_vector_chain(
         )
         buf_term, reconnected = _wait_with_reconnect_sync(gp, buf_job, config)
         buf_res = gp.results(_ensure_succeeded(buf_term))
-        gp.result_feature_collection(buf_res)
         wait_opts = _step_wait(config)
         clip_term, clip_res = _run_step_sync(
             gp, "overlay.clip", (_clip_inputs(buf_res, config), f"{config.idempotency_prefix}-clip", wait_opts)
@@ -261,7 +270,7 @@ def run_vector_chain(
             "analytics.buffer-aggregate-managed",
             (_dissolve_inputs(clip_res, config), f"{config.idempotency_prefix}-dissolve", wait_opts),
         )
-        dissolved_fc = gp.result_feature_collection(dis_res)
+        dissolved_fc = None if _is_feature_stream_result(dis_res) else gp.result_feature_collection(dis_res)
         receipt = gp.persist_layer(LayerReference.from_result(dis_res), config.destination, _sink_exec_options(config))
         reopened = client.source(_reopen_descriptor(config)).query(Query(where="1=1"))
         return VectorChainSummary(
@@ -287,7 +296,6 @@ async def run_vector_chain_async(
         )
         buf_term, reconnected = await _wait_with_reconnect_async(gp, buf_job, config)
         buf_res = await gp.results(_ensure_succeeded(buf_term))
-        await gp.result_feature_collection(buf_res)
         wait_opts = _step_wait(config)
         clip_term, clip_res = await _run_step_async(
             gp, "overlay.clip", (_clip_inputs(buf_res, config), f"{config.idempotency_prefix}-clip", wait_opts)
@@ -297,7 +305,7 @@ async def run_vector_chain_async(
             "analytics.buffer-aggregate-managed",
             (_dissolve_inputs(clip_res, config), f"{config.idempotency_prefix}-dissolve", wait_opts),
         )
-        dissolved_fc = await gp.result_feature_collection(dis_res)
+        dissolved_fc = None if _is_feature_stream_result(dis_res) else await gp.result_feature_collection(dis_res)
         receipt = await gp.persist_layer(
             LayerReference.from_result(dis_res), config.destination, _sink_exec_options(config)
         )
@@ -325,6 +333,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--reopen-service-id", required=True)
     parser.add_argument("--reopen-layer-id", type=int, default=0)
     parser.add_argument("--distance", type=float, default=100.0)
+    parser.add_argument("--idempotency-prefix", default=None)
     parser.add_argument("--async-mode", action="store_true")
     return parser
 
@@ -341,6 +350,7 @@ def main() -> int:
         api_key=args.api_key,
         working_crs=CrsReference.from_epsg(args.destination_srid),
         buffer_distance=args.distance,
+        idempotency_prefix=args.idempotency_prefix or _default_idempotency_prefix(),
     )
     summary = asyncio.run(run_vector_chain_async(config)) if args.async_mode else run_vector_chain(config)
     print(

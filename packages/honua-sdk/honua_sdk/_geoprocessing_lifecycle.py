@@ -13,7 +13,7 @@ import httpx
 
 from ._async_retry import AsyncNonClosingTransport
 from ._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
-from ._geoprocessing_models import is_feature_stream_uri
+from ._geoprocessing_models import _is_strict_int, is_feature_stream_uri
 from ._http import (
     _ensure_same_origin_continuation,
     _extract_trusted_authority,
@@ -31,10 +31,6 @@ DismissState = Literal["requested", "confirmed"]
 TrustedOrigin = tuple[str, str, int | None]
 
 MAX_IDEMPOTENCY_KEY_LENGTH = 512
-
-
-def _is_strict_int(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
 
 
 def validate_idempotency_key(key: str | None) -> str | None:

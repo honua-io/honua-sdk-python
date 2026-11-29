@@ -280,3 +280,29 @@ def _inline_committed_sink_receipt(results: Mapping[str, Any]) -> CommittedSinkR
     if is_committed_sink_payload(results):
         return CommittedSinkReceipt.from_payload(results)
     return None
+
+
+def _fetchable_output_href(results: Mapping[str, Any]) -> str | None:
+    """Return a non-data-URI ``href`` from the primary or sniffed output member."""
+    member = _primary_output_member(results) or _sniff_output_member(results)
+    href = member.get("href") if member is not None else None
+    if isinstance(href, str) and href and not href.startswith("data:"):
+        return href
+    return None
+
+
+def _missing_feature_collection_error(results: Mapping[str, Any]) -> HonuaError:
+    return HonuaError(
+        "Geoprocessing results document does not contain a FeatureCollection output; "
+        f"got output keys {sorted(results)!r}."
+    )
+
+
+def _decode_fetched_feature_layer(raw: bytes, results: Mapping[str, Any]) -> CommittedSinkReceipt | JsonObject:
+    """Decode a fetched ``FeatureLayer`` artifact as a sink receipt or FeatureCollection."""
+    parsed = decode_json_payload(raw, "feature layer output")
+    if is_committed_sink_payload(parsed):
+        return CommittedSinkReceipt.from_payload(parsed)
+    if _is_feature_collection(parsed):
+        return cast(JsonObject, parsed)
+    raise _missing_feature_collection_error(results)

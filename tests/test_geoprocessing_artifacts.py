@@ -10,6 +10,7 @@ import pytest
 from honua_sdk import AsyncHonuaClient, HonuaClient
 from honua_sdk.errors import FailureKind, HonuaAuthError, HonuaError, HonuaHttpError, HonuaTransportError
 from honua_sdk.geoprocessing import (
+    CommittedSinkReceipt,
     ExecutionOptions,
     GeoprocessingJobError,
     LayerDestination,
@@ -193,6 +194,14 @@ async def test_sink_receipt_remote_fetch_and_sync_failed_sink() -> None:
         assert gp.result_committed_sink(
             {"out": {"kind": "Table", "href": "https://api.example.test/artifacts/receipt.json"}}
         ).committed
+        consumed_sync = gp.consume_result(
+            {"out": {"kind": "FeatureLayer", "href": "https://api.example.test/artifacts/receipt.json"}}
+        )
+        assert isinstance(consumed_sync, CommittedSinkReceipt) and consumed_sync.features_written == 1
+        with pytest.raises(HonuaError, match="FeatureCollection"):
+            gp.consume_result(
+                {"out": {"kind": "FeatureLayer", "href": "https://api.example.test/artifacts/list.json"}}
+            )
         with pytest.raises(HonuaError, match="committed sink receipt"):
             gp.result_committed_sink(
                 {"out": {"kind": "Table", "href": "https://api.example.test/artifacts/list.json"}}
@@ -213,6 +222,14 @@ async def test_sink_receipt_remote_fetch_and_sync_failed_sink() -> None:
                 {"out": {"kind": "Table", "href": "https://api.example.test/artifacts/receipt.json"}}
             )
         ).committed
+        consumed_async = await agp.consume_result(
+            {"out": {"kind": "FeatureLayer", "href": "https://api.example.test/artifacts/receipt.json"}}
+        )
+        assert isinstance(consumed_async, CommittedSinkReceipt) and consumed_async.features_written == 1
+        with pytest.raises(HonuaError, match="FeatureCollection"):
+            await agp.consume_result(
+                {"out": {"kind": "FeatureLayer", "href": "https://api.example.test/artifacts/list.json"}}
+            )
         with pytest.raises(HonuaError, match="committed sink receipt"):
             await agp.result_committed_sink(
                 {"out": {"kind": "Table", "href": "https://api.example.test/artifacts/list.json"}}

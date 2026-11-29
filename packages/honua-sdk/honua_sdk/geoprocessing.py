@@ -88,10 +88,13 @@ from ._geoprocessing_results import (
     RasterReference,
     RasterReferenceKind,
     _data_uri_bytes,
+    _decode_fetched_feature_layer,
     _feature_collection_from_output,
     _feature_collection_from_results,
+    _fetchable_output_href,
     _inline_committed_sink_receipt,
     _is_feature_collection,
+    _missing_feature_collection_error,
     _output_json_bytes,
     _primary_output_member,
     _sniff_output_member,
@@ -906,6 +909,28 @@ class HonuaGeoprocessing:
 
         return ogc_features_to_geodataframe(self._result_feature_collection(results))
 
+    def _consume_feature_layer(self, results: Mapping[str, Any]) -> Any:
+        receipt = _inline_committed_sink_receipt(results)
+        if receipt is not None:
+            return receipt
+        found = _feature_collection_from_output(results)
+        if found is not None:
+            from .geopandas import ogc_features_to_geodataframe
+
+            return ogc_features_to_geodataframe(found)
+        href = _fetchable_output_href(results)
+        if href is None:
+            raise _missing_feature_collection_error(results)
+        decoded = _decode_fetched_feature_layer(
+            fetch_result_href_sync(self.client, href, self._approved_artifact_origins),
+            results,
+        )
+        if isinstance(decoded, CommittedSinkReceipt):
+            return decoded
+        from .geopandas import ogc_features_to_geodataframe
+
+        return ogc_features_to_geodataframe(decoded)
+
     def consume_result(self, results: Mapping[str, Any]) -> Any:
         """Route a results document to the Python object matching its output kind.
 
@@ -920,8 +945,7 @@ class HonuaGeoprocessing:
         if kind == "Raster":
             return self.result_to_xarray(results)
         if kind == "FeatureLayer":
-            receipt = _inline_committed_sink_receipt(results)
-            return receipt if receipt is not None else self._result_geodataframe(results)
+            return self._consume_feature_layer(results)
         if kind in ("Table", "Scalar"):
             return self._result_json_value(results)
         if kind is not None:
@@ -1128,6 +1152,21 @@ class AsyncHonuaGeoprocessing:
 
     # -- raw execution -----------------------------------------------------
 
+    async def submit_inputs(
+        self,
+        process_id: str,
+        inputs: Mapping[str, Any],
+        *,
+        response_mode: str | None = "document",
+        respond_async: bool = True,
+    ) -> GeoprocessingJob:
+        """Submit a process with an explicit ``inputs`` bag and return the job."""
+        return await self.submit_request(
+            process_id,
+            inputs,
+            SubmissionOptions(response_mode=response_mode, respond_async=respond_async),
+        )
+
     async def submit_request(
         self,
         process_id: str,
@@ -1149,21 +1188,6 @@ class AsyncHonuaGeoprocessing:
             idempotency_key=validate_idempotency_key(opts.idempotency_key),
         )
         return _job_from_response(response)
-
-    async def submit_inputs(
-        self,
-        process_id: str,
-        inputs: Mapping[str, Any],
-        *,
-        response_mode: str | None = "document",
-        respond_async: bool = True,
-    ) -> GeoprocessingJob:
-        """Submit a process with an explicit ``inputs`` bag and return the job."""
-        return await self.submit_request(
-            process_id,
-            inputs,
-            SubmissionOptions(response_mode=response_mode, respond_async=respond_async),
-        )
 
     async def submit_raw(
         self,
@@ -1432,6 +1456,28 @@ class AsyncHonuaGeoprocessing:
 
         return ogc_features_to_geodataframe(await self._result_feature_collection(results))
 
+    async def _consume_feature_layer(self, results: Mapping[str, Any]) -> Any:
+        receipt = _inline_committed_sink_receipt(results)
+        if receipt is not None:
+            return receipt
+        found = _feature_collection_from_output(results)
+        if found is not None:
+            from .geopandas import ogc_features_to_geodataframe
+
+            return ogc_features_to_geodataframe(found)
+        href = _fetchable_output_href(results)
+        if href is None:
+            raise _missing_feature_collection_error(results)
+        decoded = _decode_fetched_feature_layer(
+            await fetch_result_href_async(self.client, href, self._approved_artifact_origins),
+            results,
+        )
+        if isinstance(decoded, CommittedSinkReceipt):
+            return decoded
+        from .geopandas import ogc_features_to_geodataframe
+
+        return ogc_features_to_geodataframe(decoded)
+
     async def consume_result(self, results: Mapping[str, Any]) -> Any:
         """Route a results document to the Python object matching its output kind.
 
@@ -1444,8 +1490,7 @@ class AsyncHonuaGeoprocessing:
         if kind == "Raster":
             return await self.result_to_xarray(results)
         if kind == "FeatureLayer":
-            receipt = _inline_committed_sink_receipt(results)
-            return receipt if receipt is not None else await self._result_geodataframe(results)
+            return await self._consume_feature_layer(results)
         if kind in ("Table", "Scalar"):
             return await self._result_json_value(results)
         if kind is not None:

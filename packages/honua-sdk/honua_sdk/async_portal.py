@@ -1,0 +1,250 @@
+"""Asynchronous HTTP client for Honua Portal ``/sharing/rest`` facade APIs."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Any
+
+import httpx
+
+from . import _portal_models as _pm
+from . import _portal_urls as _pu
+from ._async_retry import AsyncNonClosingTransport, AsyncRetryTransport
+from ._auth_refresh import build_auth_refresh_hook_async
+from ._http import (
+    _apply_sensitive_auth_headers_async,
+    _build_sensitive_auth_headers,
+    _to_http_error,
+    _to_transport_error,
+)
+from .async_client import AsyncHonuaClient
+from .models import ServiceAddress
+from .protocols._base import _iter_page_indices
+
+if TYPE_CHECKING:
+    from .protocols import AsyncGeoServicesFeatureServerClient
+
+
+@dataclass(frozen=True)
+class AsyncPortalFeatureService:
+    """Authenticated GeoServices FeatureServer handle resolved from a Portal item."""
+
+    item: _pm.PortalItem
+    base_url: str
+    service_id: str
+    service_url: str
+    service_address: ServiceAddress
+    layer_id: "int | None"
+    client: "AsyncHonuaClient"
+    feature_server: "AsyncGeoServicesFeatureServerClient"
+
+    async def __aenter__(self) -> "AsyncPortalFeatureService":
+        return self
+
+    async def __aexit__(self, exc_type: object, exc: object, tb: object) -> None:
+        await self.close()
+
+    async def close(self) -> None:
+        """Close the underlying data-plane client."""
+        await self.client.close()
+
+
+class AsyncHonuaPortalClient(_pu._PortalClientBase):
+    """Asynchronous client for repointing workflows to a Honua ``/sharing/rest`` facade."""
+
+    def __init__(
+        self,
+        portal_url: str,
+        *,
+        token: str | None = None,
+        config: _pm.PortalClientConfig | None = None,
+    ) -> None:
+        cfg = self._init_portal_state(portal_url, token=token, config=config)
+        self._parent_client: AsyncHonuaClient | None = None
+        self._transport: httpx.AsyncBaseTransport | None = self._extract_transport(cfg.transport)
+        if cfg.client is not None:
+            if not isinstance(cfg.client, httpx.AsyncClient):
+                raise TypeError("AsyncHonuaPortalClient requires an httpx.AsyncClient instance.")
+            self._client = cfg.client
+            return
+        self._client = self._build_owned_client()
+
+    @classmethod
+    def _from_honua_client(cls, parent: AsyncHonuaClient, *, token: str | None = None) -> "AsyncHonuaPortalClient":
+        instance = cls(str(parent._base_url), token=token, config=cls._parent_client_config(parent))
+        instance._parent_client = parent
+        instance._transport = parent._init_transport
+        return instance
+
+    @staticmethod
+    def _extract_transport(transport: object) -> httpx.AsyncBaseTransport | None:
+        if transport is None:
+            return None
+        if not isinstance(transport, httpx.AsyncBaseTransport):
+            raise TypeError("AsyncHonuaPortalClient requires an httpx.AsyncBaseTransport.")
+        return transport
+
+    def _build_owned_client(self) -> httpx.AsyncClient:
+        trusted_authority = self._trusted_authority
+        auth_headers = _build_sensitive_auth_headers(api_key=self._config.api_key, bearer_token=None)
+        auth_provider = self._config.auth_provider
+
+        async def _request_hook(request: httpx.Request) -> None:
+            await _apply_sensitive_auth_headers_async(
+                request,
+                trusted_authority=trusted_authority,
+                auth_headers=auth_headers,
+                auth_provider=auth_provider,
+            )
+
+        retry_transport = AsyncRetryTransport(
+            self._transport or httpx.AsyncHTTPTransport(),
+            max_retries=self._config.max_retries,
+        )
+        retry_transport.set_auth_refresh(build_auth_refresh_hook_async(trusted_authority, auth_provider))
+        return httpx.AsyncClient(
+            base_url=self._sharing_rest_base,
+            timeout=self._config.timeout,
+            follow_redirects=self._config.follow_redirects,
+            transport=retry_transport,
+            event_hooks={"request": [_request_hook]},
+        )
+
+    async def __aenter__(self) -> "AsyncHonuaPortalClient":
+        return self
+
+    async def __aexit__(self, exc_type: object, exc: object, tb: object) -> None:
+        await self.close()
+
+    async def close(self) -> None:
+        """Close the underlying HTTP client if owned by this instance."""
+        if self._owns_client:
+            await self._client.aclose()
+
+    async def generate_token(
+        self,
+        username: str,
+        password: str,
+        *,
+        options: _pm.PortalTokenOptions | None = None,
+    ) -> _pm.PortalTokenCredential:
+        """Exchange credentials for a Portal token via ``POST /sharing/rest/generateToken``."""
+        req = self._prepare_token_request(username, password, options)
+        return self._store_credential(await self._request_json(req))
+
+    async def info(self, *, request: _pm.PortalRequestOptions | None = None) -> _pm.PortalInfo:
+        """Fetch discovery metadata from ``GET /sharing/rest/info``."""
+        req = _pu._PortalHttpRequest("GET", "/info", params={"f": "json"}, request=request, attach_token=False)
+        return _pm.PortalInfo.from_dict(await self._request_json(req))
+
+    async def portal_self(self, *, request: _pm.PortalRequestOptions | None = None) -> _pm.PortalSelf:
+        """Fetch portal identity and caller block from ``GET /sharing/rest/portals/self``."""
+        req = _pu._PortalHttpRequest("GET", "/portals/self", params={"f": "json"}, request=request)
+        return _pm.PortalSelf.from_dict(await self._request_json(req))
+
+    async def search(
+        self,
+        query: str | _pm.PortalSearchOptions | None = None,
+        *,
+        start: int = 1,
+        num: int = 25,
+    ) -> _pm.PortalSearchResult:
+        """Fetch one page from ``GET /sharing/rest/search``."""
+        req = self._prepare_search_request(query, start=start, num=num)
+        return _pm.PortalSearchResult.from_dict(await self._request_json(req))
+
+    async def search_pages(
+        self,
+        query: str | _pm.PortalSearchOptions | None = None,
+        *,
+        page_size: int = 25,
+        max_pages: int | None = 100,
+    ) -> AsyncIterator[_pm.PortalSearchResult]:
+        """Yield pages from ``/sharing/rest/search`` following ``nextStart`` until ``-1``."""
+        base_opts = self._prepare_search_base(query, page_size=page_size)
+        current_start = base_opts.start
+        for _ in _iter_page_indices(max_pages):
+            page = await self.search(replace(base_opts, start=current_start))
+            yield page
+            if not page.has_next or page.next_start <= current_start:
+                return
+            current_start = page.next_start
+
+    async def search_all(
+        self,
+        query: str | _pm.PortalSearchOptions | None = None,
+        *,
+        page_size: int = 25,
+        max_pages: int | None = 100,
+    ) -> AsyncIterator[_pm.PortalItem]:
+        """Iterate every item across paged ``/sharing/rest/search`` responses."""
+        async for page in self.search_pages(query, page_size=page_size, max_pages=max_pages):
+            for entry in page.results:
+                yield entry
+
+    async def item(self, item_id: str, *, request: _pm.PortalRequestOptions | None = None) -> _pm.PortalItem:
+        """Fetch a single item by id from ``GET /sharing/rest/content/items/{id}``."""
+        return _pm.PortalItem.from_dict(await self._request_json(self._prepare_item_request(item_id, request)))
+
+    async def item_data(self, item_id: str, *, request: _pm.PortalRequestOptions | None = None) -> dict[str, Any]:
+        """Fetch an item's data document from ``GET /sharing/rest/content/items/{id}/data``."""
+        return await self._request_json(self._prepare_item_data_request(item_id, request))
+
+    async def open_feature_service(
+        self,
+        item_or_id: str | _pm.PortalItem,
+        *,
+        layer_id: int | None = None,
+        request: _pm.PortalRequestOptions | None = None,
+    ) -> AsyncPortalFeatureService:
+        """Resolve a Feature Service item URL to a GeoServices client carrying the Portal token."""
+        resolved_item = await self.item(item_or_id, request=request) if isinstance(item_or_id, str) else item_or_id
+        service_ref, effective_token = self._resolve_item_target(resolved_item, request)
+        client = self._build_service_client(service_ref.base_url, effective_token)
+        return AsyncPortalFeatureService(
+            item=resolved_item,
+            base_url=service_ref.base_url,
+            service_id=service_ref.service_id,
+            service_url=service_ref.service_url,
+            service_address=service_ref.service_address,
+            layer_id=layer_id if layer_id is not None else service_ref.layer_id,
+            client=client,
+            feature_server=client.feature_server(service_ref.service_address),
+        )
+
+    def _build_service_client(self, base_url: str, effective_token: str | None) -> AsyncHonuaClient:
+        if effective_token is None and self._parent_client is not None:
+            override = None if base_url.rstrip("/") == str(self._parent_client._base_url).rstrip("/") else base_url
+            return self._parent_client.with_options(base_url=override)
+
+        api_key, auth_provider = self._service_client_auth(effective_token)
+        transport: httpx.AsyncBaseTransport | None = (
+            AsyncNonClosingTransport(self._transport) if self._transport is not None else None
+        )
+        return AsyncHonuaClient(
+            base_url,
+            timeout=self._config.timeout,
+            api_key=api_key,
+            auth_provider=auth_provider,
+            follow_redirects=self._config.follow_redirects,
+            transport=transport,
+            max_retries=self._config.max_retries,
+            allow_insecure_http=self._config.allow_insecure_http,
+        )
+
+    async def _request_json(self, spec: _pu._PortalHttpRequest) -> dict[str, Any]:
+        kwargs = _pu._build_portal_request_kwargs(self._sharing_rest_base, spec, self._token)
+        try:
+            response = await self._client.request(**kwargs)
+        except httpx.HTTPError as exc:
+            raise _to_transport_error(exc) from exc
+        if not response.is_success:
+            raise _to_http_error(response)
+        return _pu._parse_portal_json(response)
+
+
+__all__ = [
+    "AsyncHonuaPortalClient",
+    "AsyncPortalFeatureService",
+]

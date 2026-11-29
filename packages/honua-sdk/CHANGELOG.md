@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add asynchronous (`AsyncHonuaPortalClient`) and generated synchronous (`HonuaPortalClient`) Portal `/sharing/rest` facade repoint clients (plus `HonuaClient.portal()` / `AsyncHonuaClient.portal()`), supporting root or `/sharing/rest` URL normalization, `generate_token` (`expires` preserved as Unix milliseconds), `info`, `portal_self`, paged `search` / `search_pages` / `search_all`, `item` / `item_data`, and `open_feature_service` with Portal token propagation into GeoServices FeatureServer requests (#168).
 - Add synchronous and asynchronous native gRPC feature edits with typed batch and per-feature errors; preserve auth, rollback, cancellation and explicit unsupported-RPC failures (#400).
 
 ## Unreleased

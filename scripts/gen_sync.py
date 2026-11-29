@@ -81,9 +81,12 @@ class Rule:
 
 
 def _rule(
-    pattern: str, replacement: str | Callable[[Match[str]], str]
+    pattern: str,
+    replacement: str | Callable[[Match[str]], str],
+    *,
+    flags: int = 0,
 ) -> Rule:
-    return Rule(re.compile(pattern), replacement)
+    return Rule(re.compile(pattern, flags), replacement)
 
 
 # Ordered, exhaustive sync/async replacement table.
@@ -145,6 +148,14 @@ _COMMON_RULES: tuple[Rule, ...] = (
     _rule(r"\basync def\b", "def"),
     _rule(r"\basync with\b", "with"),
     _rule(r"\basync for\b", "for"),
+    # Collapse single-variable ``for x in y: yield x`` (required inside async
+    # generators where ``yield from`` is a syntax error) into idiomatic sync
+    # ``yield from y`` so generated sync modules satisfy UP028.
+    _rule(
+        r"^([ \t]+)for ([A-Za-z_]\w*) in ([^\n:]+):\n\1[ \t]+yield \2$",
+        r"\1yield from \3",
+        flags=re.MULTILINE,
+    ),
     # Any *remaining* bare "async <lower-word>" adjective in prose (no leading
     # article) — e.g. "async iterator"/"async generator". Runs AFTER the
     # ``async def``/``with``/``for`` keyword rules above so it only ever fires
@@ -221,7 +232,9 @@ _COMMON_RULES: tuple[Rule, ...] = (
     #
     # Async-only sibling modules collapse onto their sync equivalents.
     _rule(r"\b_async_retry\b", "_retry"),
+    _rule(r"\basync_client\b", "client"),
     _rule(r"\basync_geocoding\b", "geocoding"),
+    _rule(r"\basync_portal\b", "portal"),
     # The gRPC client class embeds ``Async`` mid-identifier
     # (``HonuaGrpcAsyncClient``), so the generic ``\bAsync`` strip below — which
     # requires a word boundary immediately before ``Async`` — never fires on it.
@@ -261,6 +274,10 @@ TARGETS: tuple[Target, ...] = (
     Target(
         source=ROOT / "packages/honua-sdk/honua_sdk/async_geocoding.py",
         dest=ROOT / "packages/honua-sdk/honua_sdk/geocoding.py",
+    ),
+    Target(
+        source=ROOT / "packages/honua-sdk/honua_sdk/async_portal.py",
+        dest=ROOT / "packages/honua-sdk/honua_sdk/portal.py",
     ),
     Target(
         source=ROOT / "packages/honua-sdk/honua_sdk/_async_retry.py",

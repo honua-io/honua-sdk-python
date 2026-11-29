@@ -73,6 +73,11 @@
         "returns": "AsyncOgcTilesClient",
         "signature": "(self) -> \"'AsyncOgcTilesClient'\""
       },
+      "portal": {
+        "parameters": "(self, *, token: 'str | None' = None)",
+        "returns": "AsyncHonuaPortalClient",
+        "signature": "(self, *, token: 'str | None' = None) -> \"'AsyncHonuaPortalClient'\""
+      },
       "scenes": {
         "parameters": "(self)",
         "returns": "AsyncSceneClient",
@@ -169,6 +174,11 @@
         "parameters": "(self)",
         "returns": "OgcTilesClient",
         "signature": "(self) -> \"'OgcTilesClient'\""
+      },
+      "portal": {
+        "parameters": "(self, *, token: 'str | None' = None)",
+        "returns": "HonuaPortalClient",
+        "signature": "(self, *, token: 'str | None' = None) -> \"'HonuaPortalClient'\""
       },
       "scenes": {
         "parameters": "(self)",

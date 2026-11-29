@@ -68,6 +68,7 @@ _LOGGER = logging.getLogger("honua_sdk.client")
 
 if TYPE_CHECKING:
     from .async_geocoding import AsyncHonuaGeocodingClient
+    from .async_portal import AsyncHonuaPortalClient
     from .auth import AuthProvider
     from .geoprocessing import AsyncHonuaGeoprocessing
     from .gp_diagnostics import AsyncGpDiagnostics
@@ -610,6 +611,19 @@ class AsyncHonuaClient:
         from .async_geocoding import AsyncHonuaGeocodingClient
 
         return AsyncHonuaGeocodingClient(str(self._base_url), locator_name=locator, client=self._client)
+
+    def portal(self, *, token: str | None = None) -> "AsyncHonuaPortalClient":
+        """Return an async Portal ``/sharing/rest`` facade wrapper reusing this client's session.
+
+        Args:
+            token: Optional pre-obtained Portal token to attach to authenticated calls.
+
+        Returns:
+            An :class:`AsyncHonuaPortalClient` bound to this client's base URL and session.
+        """
+        from .async_portal import AsyncHonuaPortalClient
+
+        return AsyncHonuaPortalClient._from_honua_client(self, token=token)
 
     def feature_server(self, service_id: str | ServiceAddress) -> "AsyncGeoServicesFeatureServerClient":
         """Return an async GeoServices FeatureServer wrapper for a service.

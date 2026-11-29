@@ -76,6 +76,7 @@ if TYPE_CHECKING:
     from .grpc import HonuaGrpcClient
     from .models import SourceDescriptor
     from .ogc import HonuaOgcFeatures
+    from .portal import HonuaPortalClient
     from .protocols import (
         GeoServicesFeatureServerClient,
         GeoServicesGeometryServerClient,
@@ -611,6 +612,19 @@ class HonuaClient:
         from .geocoding import HonuaGeocodingClient
 
         return HonuaGeocodingClient(str(self._base_url), locator_name=locator, client=self._client)
+
+    def portal(self, *, token: str | None = None) -> "HonuaPortalClient":
+        """Return a Portal ``/sharing/rest`` facade wrapper reusing this client's session.
+
+        Args:
+            token: Optional pre-obtained Portal token to attach to authenticated calls.
+
+        Returns:
+            An :class:`HonuaPortalClient` bound to this client's base URL and session.
+        """
+        from .portal import HonuaPortalClient
+
+        return HonuaPortalClient._from_honua_client(self, token=token)
 
     def feature_server(self, service_id: str | ServiceAddress) -> "GeoServicesFeatureServerClient":
         """Return a GeoServices FeatureServer wrapper for a service.

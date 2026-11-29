@@ -235,10 +235,16 @@ def test_snapshot_omits_untouched_capabilities() -> None:
     keys = {entry["key"] for entry in snapshot["capabilities"]}
 
     # Capabilities this SDK does not touch must not
-    # appear at all, e.g. identity/alerts/channels/dr/ai/routing/caching
+    # appear at all, e.g. alerts/channels/dr/ai/routing/caching
     # protocols this client has no surface for.
-    for untouched_prefix in ("identity.", "alerts.", "channels.", "dr.", "ai.", "routing.", "caching.", "fieldops."):
+    for untouched_prefix in ("alerts.", "channels.", "dr.", "ai.", "routing.", "caching.", "fieldops."):
         assert not any(key.startswith(untouched_prefix) for key in keys), untouched_prefix
+    assert "identity.portal-token" in keys
+    assert "identity.portal-sharing" in keys
+    assert not any(
+        key.startswith("identity.") and key not in {"identity.portal-token", "identity.portal-sharing"}
+        for key in keys
+    )
 
 
 def test_snapshot_every_entry_has_the_honest_since_version() -> None:

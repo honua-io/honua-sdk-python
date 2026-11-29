@@ -160,32 +160,6 @@ _SPECS: dict[str, dict[str, Any]] = {
         "output_params": ("output",),
         "source_params": ("inputs",),
     },
-    "management.Copy": {
-        "process_id": "data-management.copy-features",
-        "notes": (
-            "Projects management.Copy / management.CopyFeatures onto honua-server's "
-            "layer-aware data-management.copy-features process: in_features (or "
-            "in_data) -> sourceLayerId, out_feature_class (or out_data) -> "
-            "targetLayerName, and layer selection / where_clause -> where. Runs as "
-            "an async OGC API Processes job that persists a new schema-preserving "
-            "server layer and binds the output alias to honua://services/<svc>/<layerId>. "
-            "Deviation: input must be a server catalog layer (inline GP outputs are "
-            "rejected); config_keyword, spatial_grid_1/2/3, data_type, and "
-            "associated_data raise HonuaGpConfigurationError if set."
-        ),
-        "append_inline_note": False,
-        "param_map": {
-            "in_features": "sourceLayerId",
-            "out_feature_class": "targetLayerName",
-            "where_clause": "where",
-        },
-        "positional_params": (
-            "in_features", "out_feature_class", "config_keyword",
-            "spatial_grid_1", "spatial_grid_2", "spatial_grid_3", "where_clause",
-        ),
-        "output_params": ("out_feature_class",),
-        "source_params": ("in_features",),
-    },
 }
 
 

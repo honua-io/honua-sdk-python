@@ -15,8 +15,11 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from ._errors import HonuaGpConfigurationError
-from ._geojson import materialize_feature_collection
+from ._geojson import ensure_compatible_crs, materialize_feature_collection
+from ._projector_helpers import reject_flag, reject_if_set, reject_token, reserve_output
 from ._session import HonuaSession
+
+_BINARY_OVERLAY_INPUTS = 2
 
 
 def audit_collection_tag(where: str | None) -> str:
@@ -26,7 +29,7 @@ def audit_collection_tag(where: str | None) -> str:
 
 
 def extract_two_layers(value: Any, *, tool: str) -> tuple[Any, Any]:
-    if isinstance(value, (str, bytes)) or not isinstance(value, Sequence) or len(value) != 2:
+    if isinstance(value, (str, bytes)) or not isinstance(value, Sequence) or len(value) != _BINARY_OVERLAY_INPUTS:
         raise HonuaGpConfigurationError(
             f"{tool} requires a 2-element sequence of input layers; got {value!r}."
         )
@@ -50,66 +53,23 @@ def extract_single_source(value: Any, *, tool: str) -> Any:
     return value
 
 
-def reject_if_set(label: str, value: Any, *, reason: str) -> None:
-    if value is None:
-        return
-    if isinstance(value, str) and not value.strip():
-        return
-    if isinstance(value, (list, tuple, dict)) and len(value) == 0:
-        return
-    raise HonuaGpConfigurationError(f"{label}={value!r} is not supported by the shim; {reason}")
-
-
-def reject_token(label: str, value: Any, *, spec: tuple[tuple[str, ...], str]) -> None:
-    allowed, reason = spec
-    if value is None:
-        return
-    if isinstance(value, str) and value.strip().upper() in allowed:
-        return
-    raise HonuaGpConfigurationError(f"{label}={value!r} is not supported by the shim; {reason}")
-
-
-def reject_flag(label: str, value: Any, *, expected: tuple[str, str, str]) -> None:
-    default_kind, true_token, false_token = expected
-    if value is None:
-        return
-    default_bool = default_kind == "true"
-    if isinstance(value, bool):
-        is_default = value is default_bool
-    elif isinstance(value, str):
-        token = value.strip().upper()
-        is_default = (token == true_token and default_bool) or (token == false_token and not default_bool)
-    else:
-        is_default = False
-    if not is_default:
-        raise HonuaGpConfigurationError(f"{label}={value!r} is not supported by the shim.")
-
-
-def reserve_output(name: Any, *, session: HonuaSession, projected: Any) -> None:
-    if not isinstance(name, str) or not name:
-        return
-    if not session.overwrite_output and session.get_layer(name) is not None:
-        raise HonuaGpConfigurationError(
-            f"Layer alias {name!r} already exists; set env.overwriteOutput = True to replace."
-        )
-    projected.output_name = name
-
-
 def _bind_two_collections(
-    pair: tuple[tuple[str, Any], tuple[str, Any]],
+    spec: tuple[str, tuple[str, Any], tuple[str, Any]],
     *,
     session: HonuaSession,
     projected: Any,
 ) -> None:
-    (first_key, first_ref), (second_key, second_ref) = pair
+    tool, (first_key, first_ref), (second_key, second_ref) = spec
     first_layer = materialize_feature_collection(first_ref, session=session)
     second_layer = materialize_feature_collection(second_ref, session=session)
+    common_srid = ensure_compatible_crs(first_layer, second_layer, tool=tool)
     projected.inputs = {first_key: first_layer.collection, second_key: second_layer.collection}
     projected.audit_inputs = {
         first_key: audit_collection_tag(first_layer.where),
         second_key: audit_collection_tag(second_layer.where),
     }
     projected.origin = first_layer.origin
+    projected.srid = common_srid
 
 
 def _parse_near_radius(value: Any) -> float | None:
@@ -158,7 +118,7 @@ def project_clip(bound: Mapping[str, Any], *, session: HonuaSession, projected: 
     )
     reserve_output(bound.get("out_feature_class"), session=session, projected=projected)
     _bind_two_collections(
-        (("input", bound.get("in_features")), ("clip", bound.get("clip_features"))),
+        ("analysis.Clip", ("input", bound.get("in_features")), ("clip", bound.get("clip_features"))),
         session=session,
         projected=projected,
     )
@@ -179,7 +139,11 @@ def project_intersect(bound: Mapping[str, Any], *, session: HonuaSession, projec
     )
     first, second = extract_two_layers(bound.get("in_features"), tool="analysis.Intersect")
     reserve_output(bound.get("out_feature_class"), session=session, projected=projected)
-    _bind_two_collections((("input", first), ("overlay", second)), session=session, projected=projected)
+    _bind_two_collections(
+        ("analysis.Intersect", ("input", first), ("overlay", second)),
+        session=session,
+        projected=projected,
+    )
 
 
 def project_union(bound: Mapping[str, Any], *, session: HonuaSession, projected: Any) -> None:
@@ -191,10 +155,18 @@ def project_union(bound: Mapping[str, Any], *, session: HonuaSession, projected:
         "analysis.Union cluster_tolerance", bound.get("cluster_tolerance"),
         reason="cluster tolerance is not modelled by overlay.union.",
     )
-    reject_flag("analysis.Union gaps", bound.get("gaps"), expected=("true", "GAPS", "NO_GAPS"))
+    reject_flag(
+        "analysis.Union gaps",
+        bound.get("gaps"),
+        expected=("true", "GAPS", "NO_GAPS", "overlay.union always preserves gap handling."),
+    )
     first, second = extract_two_layers(bound.get("in_features"), tool="analysis.Union")
     reserve_output(bound.get("out_feature_class"), session=session, projected=projected)
-    _bind_two_collections((("input", first), ("overlay", second)), session=session, projected=projected)
+    _bind_two_collections(
+        ("analysis.Union", ("input", first), ("overlay", second)),
+        session=session,
+        projected=projected,
+    )
 
 
 def project_erase(bound: Mapping[str, Any], *, session: HonuaSession, projected: Any) -> None:
@@ -204,15 +176,23 @@ def project_erase(bound: Mapping[str, Any], *, session: HonuaSession, projected:
     )
     reserve_output(bound.get("out_feature_class"), session=session, projected=projected)
     _bind_two_collections(
-        (("input", bound.get("in_features")), ("erase", bound.get("erase_features"))),
+        ("analysis.Erase", ("input", bound.get("in_features")), ("erase", bound.get("erase_features"))),
         session=session,
         projected=projected,
     )
 
 
 def project_near(bound: Mapping[str, Any], *, session: HonuaSession, projected: Any) -> None:
-    reject_flag("analysis.Near location", bound.get("location"), expected=("false", "LOCATION", "NO_LOCATION"))
-    reject_flag("analysis.Near angle", bound.get("angle"), expected=("false", "ANGLE", "NO_ANGLE"))
+    reject_flag(
+        "analysis.Near location",
+        bound.get("location"),
+        expected=("false", "LOCATION", "NO_LOCATION", "proximity.near emits NEAR_FID and NEAR_DIST only."),
+    )
+    reject_flag(
+        "analysis.Near angle",
+        bound.get("angle"),
+        expected=("false", "ANGLE", "NO_ANGLE", "proximity.near emits NEAR_FID and NEAR_DIST only."),
+    )
     reject_token(
         "analysis.Near method", bound.get("method"),
         spec=(("PLANAR",), "proximity.near computes planar CRS-unit distances; GEODESIC is not modelled."),
@@ -228,7 +208,11 @@ def project_near(bound: Mapping[str, Any], *, session: HonuaSession, projected: 
     radius = _parse_near_radius(bound.get("search_radius"))
     in_target = bound.get("in_features")
     near_source = extract_single_source(bound.get("near_features"), tool="analysis.Near")
-    _bind_two_collections((("input", in_target), ("near", near_source)), session=session, projected=projected)
+    _bind_two_collections(
+        ("analysis.Near", ("input", in_target), ("near", near_source)),
+        session=session,
+        projected=projected,
+    )
     if radius is not None:
         projected.inputs["searchRadius"] = radius
         projected.audit_inputs["searchRadius"] = radius
@@ -249,8 +233,4 @@ __all__ = [
     "audit_collection_tag",
     "extract_single_source",
     "extract_two_layers",
-    "reject_flag",
-    "reject_if_set",
-    "reject_token",
-    "reserve_output",
 ]

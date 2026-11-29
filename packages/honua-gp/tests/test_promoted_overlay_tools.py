@@ -1,4 +1,4 @@
-"""Unit tests for promoted analysis overlay/proximity tools and Buffer->Clip->Dissolve (#196)."""
+"""Unit tests for promoted analysis overlay/proximity tools and Buffer->Clip->Dissolve chaining."""
 
 from __future__ import annotations
 
@@ -82,6 +82,15 @@ def test_clip_rejects_cluster_tolerance(_isolated_audit_dir: Path) -> None:
     _, proc = setup_session(SAMPLE_LAYERS)
     with pytest.raises(honua_gp.HonuaGpConfigurationError, match="cluster_tolerance"):
         honua_gp.analysis.Clip(ROADS_URI, STUDY_URI, "out", cluster_tolerance="1 Meter")
+    assert proc.calls == []
+
+
+def test_overlay_and_near_reject_mismatched_input_srids(_isolated_audit_dir: Path) -> None:
+    _, proc = setup_session(SAMPLE_LAYERS, layer_srids={0: 3857, 1: 4326})
+    with pytest.raises(honua_gp.HonuaGpConfigurationError, match="mismatched spatial references"):
+        honua_gp.analysis.Clip(ROADS_URI, STUDY_URI, "clip_mismatch")
+    with pytest.raises(honua_gp.HonuaGpConfigurationError, match="mismatched spatial references"):
+        honua_gp.analysis.Near(ROADS_URI, STUDY_URI)
     assert proc.calls == []
 
 

@@ -1,0 +1,8 @@
+{
+  "expected_failure": true,
+  "plumbing": {
+    "audit_lines": 1,
+    "stdout_contains": "expected_failure_copy_then_calculate_field"
+  },
+  "schema_version": 2
+}

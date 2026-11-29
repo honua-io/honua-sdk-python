@@ -32,7 +32,6 @@ from __future__ import annotations
 
 import json
 import math
-import re
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -46,14 +45,31 @@ from ._errors import (
     HonuaGpResolveError,
 )
 from ._management_projectors import MANAGEMENT_PROJECTORS
-from ._output_artifact import (
-    OutputArtifact,
-    read_output_artifact,
-    read_persisted_layer_output,
-)
+from ._output_artifact import OutputArtifact, read_output_artifact
 from ._overlay_projectors import ANALYSIS_OVERLAY_PROJECTORS
 from ._process_jobs import JobOutcome, submit_and_wait
-from ._resolve import descriptor_mapping, resolve, resolve_layer_id
+from ._projector_helpers import (
+    combine_where as _combine_where,
+)
+from ._projector_helpers import (
+    layer_origin as _layer_origin,
+)
+from ._projector_helpers import (
+    layer_srid as _layer_srid,
+)
+from ._projector_helpers import (
+    reject_flag as _reject_flag,
+)
+from ._projector_helpers import (
+    reject_if_set as _reject_if_set,
+)
+from ._projector_helpers import (
+    reject_token as _reject_token,
+)
+from ._projector_helpers import (
+    reserve_output as _reserve_output,
+)
+from ._resolve import resolve_layer_id
 from ._session import HonuaSession, LayerAlias, get_session
 from ._wkb import WkbEncodingError, geojson_to_base64_wkb, position_count
 
@@ -180,37 +196,8 @@ class _ProjectedCall:
     """``geometry.dissolve`` group key -> the dissolve field values it stands for."""
     in_place_output: bool = False
     """True for tools (Near / Append / CalculateField) that update an existing layer name in-session."""
-    persisted_layer_output: bool = False
-    """True for tools (Copy / CopyFeatures) that materialize a persisted server layer descriptor."""
-
-
-_HONUA_LAYER_URI = re.compile(r"^honua://services/(?P<service>[^/]+)/(?P<layer>\d+)$")
-
-
-def _layer_origin(value: Any, *, session: HonuaSession) -> str | None:
-    """Return the ``honua://services/<service>/<layer>`` a tool input resolves to, if any."""
-
-    try:
-        locator = descriptor_mapping(resolve(value, session=session), session=session).get("locator") or {}
-    except HonuaGpResolveError:
-        return None
-    service_id = locator.get("serviceId")
-    layer_id = locator.get("layerId")
-    if isinstance(service_id, str) and service_id and isinstance(layer_id, int) and not isinstance(layer_id, bool):
-        return f"honua://services/{service_id}/{layer_id}"
-    return None
-
-
-def _layer_srid(origin: str | None, *, session: HonuaSession) -> int | None:
-    """Read the spatial reference of the layer a job read from its FeatureServer metadata."""
-
-    match = _HONUA_LAYER_URI.match(origin or "")
-    client = session.client()
-    if match is None or not hasattr(client, "feature_server"):
-        return None
-    schema = client.feature_server(match["service"]).schema(int(match["layer"]))
-    srid = getattr(schema, "srid", None)
-    return srid if isinstance(srid, int) and not isinstance(srid, bool) and srid > 0 else None
+    srid: int | None = None
+    """Common input SRID carried onto inline GeoJSON outputs when server results omit SRID."""
 
 
 def _with_group_values(
@@ -236,28 +223,6 @@ def _with_group_values(
     return replace(artifact, features=tuple(features))
 
 
-def _reserve_output(name: Any, *, session: HonuaSession, projected: _ProjectedCall) -> None:
-    """Reserve the GP tool's named output ahead of job submission.
-
-    Mirrors the scripting API's fail-fast duplicate-output check (``env.overwriteOutput``)
-    so a call that would collide with an existing alias never submits a job
-    at all -- but, unlike the old behaviour, this does **not** publish a
-    usable alias yet. The name is only bound to a real backing artifact by
-    :func:`_bind_output` once the job has actually succeeded; until then a
-    ``MakeFeatureLayer`` / ``GetCount`` / cursor / GP call against this name
-    keeps its prior alias if it had one, and otherwise fails to resolve --
-    never an imaginary dataset or the workspace's layer 0.
-    """
-
-    if not isinstance(name, str) or not name:
-        return
-    if not session.overwrite_output and session.get_layer(name) is not None:
-        raise HonuaGpConfigurationError(
-            f"Layer alias {name!r} already exists; set env.overwriteOutput = True to replace."
-        )
-    projected.output_name = name
-
-
 def _mark_requested_output(bound: Mapping[str, Any], session: HonuaSession) -> None:
     """Keep a requested output name with no prior alias unresolvable until its job succeeds."""
 
@@ -275,28 +240,6 @@ def _mark_requested_output(bound: Mapping[str, Any], session: HonuaSession) -> N
         )
 
 
-def _bind_persisted_output(
-    projected: _ProjectedCall, *, session: HonuaSession, result_bundle: tuple[Any, tuple[str, str, str | None]]
-) -> None:
-    results, meta = result_bundle
-    persisted = read_persisted_layer_output(results, meta=meta)
-    output_name = projected.output_name
-    if not isinstance(output_name, str) or not output_name:
-        return
-    match = _HONUA_LAYER_URI.match(projected.origin or "")
-    ws = session.workspace or ""
-    ws_parts = [p for p in ws[len("honua://services/") :].split("/") if p] if ws.startswith("honua://services/") else []
-    service_id = match["service"] if match is not None else (ws_parts[0] if ws_parts else "default")
-    session.register_layer(
-        LayerAlias(
-            name=output_name,
-            source=f"honua://services/{service_id}/{persisted.layer_id}",
-            workspace=f"honua://services/{service_id}",
-            kind="layer",
-        )
-    )
-
-
 def _bind_output(
     qualified: str,
     projected: _ProjectedCall,
@@ -308,13 +251,8 @@ def _bind_output(
     """Bind the reserved output name to the job's real result on success."""
 
     job_id = outcome.job_id or f"inline-{uuid.uuid4().hex}"
-    if projected.persisted_layer_output:
-        _bind_persisted_output(
-            projected, session=session, result_bundle=(outcome.results, (qualified, job_id, compat_anchor))
-        )
-        return
     artifact = read_output_artifact(outcome.results, function=qualified, job_id=job_id, compat_anchor=compat_anchor)
-    artifact = replace(artifact, origin=projected.origin)
+    artifact = replace(artifact, origin=projected.origin, srid=artifact.srid or projected.srid)
     if projected.group_values:
         artifact = _with_group_values(artifact, projected.group_values, compat_anchor=compat_anchor)
     output_name = projected.output_name
@@ -334,128 +272,100 @@ def _bind_output(
 # submission) unless it is the scripting-API default the shim already implements.
 
 
-def _reject_nondefault_token(tool: str, param: str, value: Any, *default_tokens: str, reason: str) -> None:
-    if value is None:
-        return
-    if isinstance(value, str) and value.strip().upper() in default_tokens:
-        return
-    raise HonuaGpConfigurationError(
-        f"{tool} {param}={value!r} is not supported by the shim; {reason}"
-    )
-
-
-def _reject_if_set(tool: str, param: str, value: Any, *, reason: str) -> None:
-    if value is None:
-        return
-    if isinstance(value, str) and not value.strip():
-        return
-    if isinstance(value, (list, tuple, dict)) and len(value) == 0:
-        return
-    raise HonuaGpConfigurationError(
-        f"{tool} {param}={value!r} is not supported by the shim; {reason}"
-    )
-
-
-def _reject_nondefault_flag(
-    tool: str, param: str, value: Any, *, default: bool, true_token: str, false_token: str, reason: str
-) -> None:
-    if value is None:
-        return
-    if isinstance(value, bool):
-        is_default = value == default
-    elif isinstance(value, str):
-        token = value.strip().upper()
-        if token == true_token:
-            is_default = default is True
-        elif token == false_token:
-            is_default = default is False
-        else:
-            is_default = False
-    else:
-        is_default = False
-    if not is_default:
-        raise HonuaGpConfigurationError(
-            f"{tool} {param}={value!r} is not supported by the shim; {reason}"
-        )
-
-
 def _validate_buffer_options(bound: Mapping[str, Any]) -> None:
-    _reject_nondefault_token(
-        "analysis.Buffer", "line_side", bound.get("line_side"), "FULL",
-        reason="honua-server's analytics.buffer-aggregate always buffers symmetrically; "
-        "LEFT/RIGHT/OUTSIDE_ONLY are not modelled.",
+    _reject_token(
+        "analysis.Buffer line_side", bound.get("line_side"),
+        spec=(
+            ("FULL",),
+            "honua-server's analytics.buffer-aggregate always buffers symmetrically; "
+            "LEFT/RIGHT/OUTSIDE_ONLY are not modelled.",
+        ),
     )
-    _reject_nondefault_token(
-        "analysis.Buffer", "line_end_type", bound.get("line_end_type"), "ROUND",
-        reason="honua-server always emits round buffer ends; FLAT is not modelled.",
+    _reject_token(
+        "analysis.Buffer line_end_type", bound.get("line_end_type"),
+        spec=(("ROUND",), "honua-server always emits round buffer ends; FLAT is not modelled."),
     )
-    _reject_nondefault_token(
-        "analysis.Buffer", "method", bound.get("method"), "PLANAR",
-        reason="honua-server's buffer process is planar-only; GEODESIC is not modelled.",
+    _reject_token(
+        "analysis.Buffer method", bound.get("method"),
+        spec=(("PLANAR",), "honua-server's buffer process is planar-only; GEODESIC is not modelled."),
     )
 
 
 def _validate_spatial_join_options(bound: Mapping[str, Any]) -> None:
-    _reject_nondefault_token(
-        "analysis.SpatialJoin", "join_operation", bound.get("join_operation"), "JOIN_ONE_TO_ONE",
-        reason="honua-server's analytics.spatial-join always emits one output row per join match; "
-        "JOIN_ONE_TO_MANY cardinality is not modelled.",
+    _reject_token(
+        "analysis.SpatialJoin join_operation", bound.get("join_operation"),
+        spec=(
+            ("JOIN_ONE_TO_ONE",),
+            "honua-server's analytics.spatial-join always emits one output row per join match; "
+            "JOIN_ONE_TO_MANY cardinality is not modelled.",
+        ),
     )
-    _reject_nondefault_token(
-        "analysis.SpatialJoin", "join_type", bound.get("join_type"), "KEEP_ALL",
-        reason="honua-server's analytics.spatial-join does not drop unmatched target features; "
-        "KEEP_COMMON is not modelled.",
+    _reject_token(
+        "analysis.SpatialJoin join_type", bound.get("join_type"),
+        spec=(
+            ("KEEP_ALL",),
+            "honua-server's analytics.spatial-join does not drop unmatched target features; "
+            "KEEP_COMMON is not modelled.",
+        ),
     )
     _reject_if_set(
-        "analysis.SpatialJoin", "field_mapping", bound.get("field_mapping"),
+        "analysis.SpatialJoin field_mapping", bound.get("field_mapping"),
         reason="custom field mapping/merge rules are not modelled by analytics.spatial-join.",
     )
     _reject_if_set(
-        "analysis.SpatialJoin", "distance_field_name", bound.get("distance_field_name"),
+        "analysis.SpatialJoin distance_field_name", bound.get("distance_field_name"),
         reason="the join distance is not written back as an output field by analytics.spatial-join.",
     )
 
 
 def _validate_dissolve_options(bound: Mapping[str, Any]) -> None:
     _reject_if_set(
-        "management.Dissolve", "statistics_fields", bound.get("statistics_fields"),
+        "management.Dissolve statistics_fields", bound.get("statistics_fields"),
         reason="per-group statistics aggregation is not modelled by generalization.dissolve.",
     )
-    _reject_nondefault_flag(
-        "management.Dissolve", "multi_part", bound.get("multi_part"),
-        default=True, true_token="MULTI_PART", false_token="SINGLE_PART",
-        reason="honua-server's generalization.dissolve always emits multi-part output; "
-        "SINGLE_PART is not modelled.",
+    _reject_flag(
+        "management.Dissolve multi_part", bound.get("multi_part"),
+        expected=(
+            "true", "MULTI_PART", "SINGLE_PART",
+            "honua-server's generalization.dissolve always emits multi-part output; "
+            "SINGLE_PART is not modelled.",
+        ),
     )
-    _reject_nondefault_flag(
-        "management.Dissolve", "unsplit_lines", bound.get("unsplit_lines"),
-        default=False, true_token="UNSPLIT_LINES", false_token="DISSOLVE_LINES",
-        reason="line-unsplitting is not modelled by generalization.dissolve.",
+    _reject_flag(
+        "management.Dissolve unsplit_lines", bound.get("unsplit_lines"),
+        expected=(
+            "false", "UNSPLIT_LINES", "DISSOLVE_LINES",
+            "line-unsplitting is not modelled by generalization.dissolve.",
+        ),
     )
 
 
 def _validate_project_options(bound: Mapping[str, Any]) -> None:
     _reject_if_set(
-        "management.Project", "transform_method", bound.get("transform_method"),
+        "management.Project transform_method", bound.get("transform_method"),
         reason="geographic (datum) transformations are not modelled by conversion.feature-project.",
     )
     _reject_if_set(
-        "management.Project", "in_coor_system", bound.get("in_coor_system"),
+        "management.Project in_coor_system", bound.get("in_coor_system"),
         reason="overriding the input spatial reference is not modelled by conversion.feature-project.",
     )
-    _reject_nondefault_flag(
-        "management.Project", "preserve_shape", bound.get("preserve_shape"),
-        default=False, true_token="PRESERVE_SHAPE", false_token="NO_PRESERVE_SHAPE",
-        reason="shape-preserving transformation is not modelled by conversion.feature-project.",
+    _reject_flag(
+        "management.Project preserve_shape", bound.get("preserve_shape"),
+        expected=(
+            "false", "PRESERVE_SHAPE", "NO_PRESERVE_SHAPE",
+            "shape-preserving transformation is not modelled by conversion.feature-project.",
+        ),
     )
     _reject_if_set(
-        "management.Project", "max_deviation", bound.get("max_deviation"),
+        "management.Project max_deviation", bound.get("max_deviation"),
         reason="shape-preservation deviation tolerance is not modelled by conversion.feature-project.",
     )
-    _reject_nondefault_flag(
-        "management.Project", "vertical", bound.get("vertical"),
-        default=False, true_token="VERTICAL", false_token="NO_VERTICAL",
-        reason="vertical (Z-value) transformation is not modelled by conversion.feature-project.",
+    _reject_flag(
+        "management.Project vertical", bound.get("vertical"),
+        expected=(
+            "false", "VERTICAL", "NO_VERTICAL",
+            "vertical (Z-value) transformation is not modelled by conversion.feature-project.",
+        ),
     )
 
 
@@ -513,13 +423,6 @@ def _selection_where(
             "cannot filter that input, so the tool would run on every feature. Clear the selection first."
         )
     return where
-
-
-def _combine_where(*clauses: Any) -> str | None:
-    parts = [clause for clause in clauses if isinstance(clause, str) and clause.strip()]
-    if len(parts) <= 1:
-        return parts[0] if parts else None
-    return " AND ".join(f"({part})" for part in parts)
 
 
 # Per-tool projections (scripting-API signature -> process inputs)
@@ -698,7 +601,7 @@ def _project_dissolve_output(
     name = bound.get("in_features")
     _selection_where(name, session=session, tool=tool, param="in_features", filterable=False)
     _reject_if_set(
-        tool, "where_clause", bound.get("where_clause"),
+        f"{tool} where_clause", bound.get("where_clause"),
         reason="honua_gp does not evaluate SQL against a GP job result.",
     )
     if not artifact.features:

@@ -481,9 +481,9 @@ def test_calculate_field_dispatches_computed_field(stub_clients) -> None:
 
     client, _ = stub_clients
     result = honua_gp.management.CalculateField(
-        "honua://services/segments/2", "scaled_speed", "speed * 1.1", where_clause="speed > 0"
+        "honua://services/test_service/0", "scaled_speed", "speed * 1.1", where_clause="speed > 0"
     )
-    assert result[0] == "honua://services/segments/2"
+    assert result[0] == "honua://services/test_service/0"
     process_id, payload = client.ogc_processes().calls[-1]
     assert process_id == "transform.computed-field"
     assert payload["inputs"]["target"] == "scaled_speed"

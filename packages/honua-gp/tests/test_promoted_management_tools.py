@@ -1,4 +1,4 @@
-"""Unit tests for promoted management tools: Merge, Append, Copy, CalculateField (#196)."""
+"""Unit tests for promoted management tools: Merge, Append, and CalculateField."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from honua_gp._geojson import parse_field_map
 
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _promoted_fakes import ROADS_URI, SAMPLE_LAYERS, STUDY_URI, copy_result, fc_result, setup_session
+from _promoted_fakes import ROADS_URI, SAMPLE_LAYERS, STUDY_URI, fc_result, setup_session
 
 
 @pytest.fixture(autouse=True)
@@ -76,42 +76,35 @@ def test_append_maps_target_source_field_map_and_expression(_isolated_audit_dir:
         honua_gp.management.Append([STUDY_URI], ROADS_URI, "TEST")
 
 
-def test_copy_persists_new_layer_and_rejects_bad_descriptor(_isolated_audit_dir: Path) -> None:
-    copied_uri = "honua://services/test_service/77"
-    layers = {**SAMPLE_LAYERS, copied_uri: SAMPLE_LAYERS[ROADS_URI]}
-    _, proc = setup_session(layers, copy_result(0, 77, feature_count=2))
-
-    result = honua_gp.management.Copy(ROADS_URI, "roads_backup")
-
-    assert result[0] == "roads_backup"
-    process_id, payload = proc.calls[0]
-    assert process_id == "data-management.copy-features"
-    assert payload["inputs"] == {"sourceLayerId": 0, "targetLayerName": "roads_backup"}
-    assert honua_gp.management.GetCount("roads_backup") == 2
-
-    setup_session(layers, {"outputFeatureLayer": {"mediaType": "application/json", "value": {"featureCount": 2}}})
-    with pytest.raises(honua_gp.ExecuteError) as info:
-        honua_gp.management.Copy(ROADS_URI, "bad_copy")
-    assert info.value.error_kind == "unreadable_output"
-    assert honua_gp.get_session().get_layer("bad_copy") is None
+def test_merge_and_append_reject_mismatched_srids(_isolated_audit_dir: Path) -> None:
+    _, proc = setup_session(SAMPLE_LAYERS, layer_srids={0: 3857, 1: 4326})
+    with pytest.raises(honua_gp.HonuaGpConfigurationError, match="mismatched spatial references"):
+        honua_gp.management.Merge([ROADS_URI, STUDY_URI], "merged_mismatch")
+    with pytest.raises(honua_gp.HonuaGpConfigurationError, match="mismatched spatial references"):
+        honua_gp.management.Append([STUDY_URI], ROADS_URI, "NO_TEST")
+    assert proc.calls == []
 
 
-def test_calculate_field_translates_bang_syntax_and_validates(_isolated_audit_dir: Path) -> None:
+def test_calculate_field_translates_bang_syntax_and_preserves_quoted_literals(_isolated_audit_dir: Path) -> None:
     computed = [
         {"type": "Feature", "geometry": {"type": "Point", "coordinates": [0, 0]}, "properties": {"doubled": 10}},
     ]
-    _, proc = setup_session(SAMPLE_LAYERS, fc_result(computed))
+    _, proc = setup_session(SAMPLE_LAYERS, fc_result(computed), fc_result(computed), fc_result(computed))
     honua_gp.env.overwriteOutput = False
 
     result = honua_gp.management.CalculateField(ROADS_URI, "doubled", "!count! * 2")
-
     assert result[0] == ROADS_URI
-    process_id, payload = proc.calls[0]
-    assert process_id == "transform.computed-field"
-    assert payload["inputs"]["target"] == "doubled"
-    assert payload["inputs"]["expression"] == "count * 2"
+    assert proc.calls[0][0] == "transform.computed-field"
+    assert proc.calls[0][1]["inputs"]["target"] == "doubled"
+    assert proc.calls[0][1]["inputs"]["expression"] == "count * 2"
     with honua_gp.da.SearchCursor(ROADS_URI, ["doubled"]) as cursor:
         assert list(cursor) == [(10,)]
+
+    honua_gp.management.CalculateField(ROADS_URI, "label", "'label !name!'")
+    assert proc.calls[1][1]["inputs"]["expression"] == "'label !name!'"
+
+    honua_gp.management.CalculateField(ROADS_URI, "label", '"tag !keep! " + !name!')
+    assert proc.calls[2][1]["inputs"]["expression"] == '"tag !keep! " + name'
 
     with pytest.raises(honua_gp.HonuaGpConfigurationError, match="code_block"):
         honua_gp.management.CalculateField(ROADS_URI, "doubled", "1", code_block="def f(): return 1")

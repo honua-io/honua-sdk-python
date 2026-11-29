@@ -1,4 +1,4 @@
-"""Chained Buffer -> Clip -> Dissolve GP workflow over bound outputs (#196)."""
+"""Chained Buffer -> Clip -> Dissolve GP workflow over bound outputs."""
 
 from eval._stub import bootstrap_eval_session
 

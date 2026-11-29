@@ -347,8 +347,8 @@ def Dissolve(*args: Any, **kwargs: Any) -> Result:
     return run_layer_process("management.Dissolve", *args, **kwargs)
 
 
-def Copy(*args: Any, **kwargs: Any) -> Result:
-    return run_layer_process("management.Copy", *args, **kwargs)
+def Copy(*args: Any, **kwargs: Any) -> Any:
+    raise_unsupported("management.Copy", args=args, kwargs=kwargs)
 
 
 # Alias for `management.CopyFeatures`, which the scanner also calls "Copy".

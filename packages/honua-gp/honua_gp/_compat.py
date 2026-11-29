@@ -411,7 +411,25 @@ COMPAT: dict[str, FunctionEntry] = {
         output_params=("out_feature_class",),
         source_params=("in_features",),
     ),
-    "management.Copy": _PROMOTED["management.Copy"],
+    "management.Copy": FunctionEntry(
+        backend="not_implemented",
+        status="stub",
+        notes=(
+            "honua-server's BuiltInProcessCatalog exposes data-management.copy-features "
+            "(sourceLayerId, targetLayerName, where, objectIds), but live smoke testing "
+            "against the pinned client-compat server baseline fails with "
+            "'copy-features failed: InvalidOperationException' on shared-table catalog "
+            "layers. Kept as an explicit stub rather than overclaiming a failing migration "
+            "target until server-side copy execution succeeds across published layers."
+        ),
+        replacement_hint=(
+            "Read features with honua_sdk.Source.iter_features(...) and write them to a "
+            "target layer via apply_edits, or submit data-management.copy-features directly "
+            "through honua_sdk.protocols.OgcProcessesClient on deployments where copy-features "
+            "succeeds for your target storage binding."
+        ),
+        tracking=_SERVER_GP_EPIC_URL,
+    ),
     "management.Delete": FunctionEntry(
         backend="not_implemented",
         status="stub",

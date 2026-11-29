@@ -129,23 +129,6 @@ class _StubProcessesClient:
         return {"jobID": job_id, "status": "successful"}
 
     def job_results(self, job_id: str) -> dict[str, Any]:
-        process_id, payload = self._jobs.get(job_id, ("", {}))
-        if process_id == "data-management.copy-features":
-            inputs = payload.get("inputs", {})
-            source_id = inputs.get("sourceLayerId", 0)
-            return {
-                "outputFeatureLayer": {
-                    "mediaType": "application/json",
-                    "value": {
-                        "processId": "data-management.copy-features",
-                        "sourceLayerId": source_id,
-                        "layerId": 100 + self._next_job,
-                        "featureCount": 3,
-                        "srid": 4326,
-                        "operationId": job_id,
-                    },
-                }
-            }
         # honua-server returns the FeatureLayer output by value, keyed by output id.
         return {
             "outputFeatureLayer": {

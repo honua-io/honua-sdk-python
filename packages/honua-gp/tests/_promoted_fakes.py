@@ -41,17 +41,25 @@ class FakeSource:
 
 
 class FakeFeatureServer:
-    def __init__(self, srid: int = 4326) -> None:
+    def __init__(self, srid: int = 4326, layer_srids: dict[int, int] | None = None) -> None:
         self._srid = srid
+        self._layer_srids = layer_srids or {}
 
     def schema(self, layer_id: int) -> Any:
-        return type("_Schema", (), {"srid": self._srid, "layer_id": layer_id})()
+        return type("_Schema", (), {"srid": self._layer_srids.get(layer_id, self._srid), "layer_id": layer_id})()
 
 
 class FakeClient:
-    def __init__(self, layers: dict[str, list[dict[str, Any]]], *, srid: int = 4326) -> None:
+    def __init__(
+        self,
+        layers: dict[str, list[dict[str, Any]]],
+        *,
+        srid: int = 4326,
+        layer_srids: dict[int, int] | None = None,
+    ) -> None:
         self._layers = layers
         self._srid = srid
+        self._layer_srids = layer_srids or {}
         self.queries: list[dict[str, Any]] = []
         self.descriptors: list[dict[str, Any]] = []
 
@@ -61,7 +69,7 @@ class FakeClient:
         return FakeSource(self._layers.get(str(desc.get("id") or ""), []), self.queries)
 
     def feature_server(self, service_id: str) -> FakeFeatureServer:
-        return FakeFeatureServer(self._srid)
+        return FakeFeatureServer(self._srid, self._layer_srids)
 
 
 class ScriptedProcesses:
@@ -98,28 +106,13 @@ def fc_result(features: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def copy_result(source_layer_id: int, layer_id: int, feature_count: int = 3) -> dict[str, Any]:
-    return {
-        "outputFeatureLayer": {
-            "mediaType": "application/json",
-            "value": {
-                "processId": "data-management.copy-features",
-                "sourceLayerId": source_layer_id,
-                "layerId": layer_id,
-                "featureCount": feature_count,
-                "srid": 4326,
-                "operationId": "op-1",
-            },
-        }
-    }
-
-
 def setup_session(
     layers: dict[str, list[dict[str, Any]]],
     *results: dict[str, Any],
     terminal_status: str = "successful",
+    layer_srids: dict[int, int] | None = None,
 ) -> tuple[FakeClient, ScriptedProcesses]:
-    client = FakeClient(layers)
+    client = FakeClient(layers, layer_srids=layer_srids)
     proc = ScriptedProcesses(*results, terminal_status=terminal_status)
     honua_gp.configure(client=client, processes_client=proc)
     honua_gp.env.workspace = "honua://services/test_service"

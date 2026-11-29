@@ -15,9 +15,13 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from ._errors import HonuaGpConfigurationError, HonuaGpResolveError
+from ._errors import HonuaGpConfigurationError
+from ._projector_helpers import combine_where, layer_srid, origin_from_descriptor
 from ._resolve import descriptor_mapping, resolve
 from ._session import HonuaSession
+
+_DIMENSIONS_2D = 2
+_DIMENSIONS_3D = 3
 
 
 @dataclass(frozen=True)
@@ -43,7 +47,7 @@ def _ring_signed_area(ring: Sequence[Sequence[Any]]) -> float:
 def _vertex(point: Sequence[Any], *, dimensions: int) -> list[float]:
     x = float(point[0])
     y = float(point[1])
-    if dimensions >= 3 and len(point) >= 3 and point[2] is not None:
+    if dimensions >= _DIMENSIONS_3D and len(point) >= _DIMENSIONS_3D and point[2] is not None:
         return [x, y, float(point[2])]
     return [x, y]
 
@@ -65,16 +69,15 @@ def _geoservices_rings_to_geojson(
 
 
 def _geoservices_to_geojson(geom: Mapping[str, Any]) -> dict[str, Any] | None:
-    dimensions = 3 if geom.get("hasZ") else 2
+    dimensions = _DIMENSIONS_3D if geom.get("hasZ") else _DIMENSIONS_2D
     if "x" in geom and "y" in geom:
         x, y = geom.get("x"), geom.get("y")
         if x is None or y is None:
             return None
-        point_dims = 3 if (dimensions == 3 or (geom.get("z") is not None and geom.get("hasZ") is not False)) else 2
-        return {
-            "type": "Point",
-            "coordinates": _vertex([x, y, geom.get("z")] if point_dims == 3 else [x, y], dimensions=point_dims),
-        }
+        has_z_coord = geom.get("z") is not None and geom.get("hasZ") is not False
+        point_dims = _DIMENSIONS_3D if (dimensions == _DIMENSIONS_3D or has_z_coord) else _DIMENSIONS_2D
+        raw_point = [x, y, geom.get("z")] if point_dims == _DIMENSIONS_3D else [x, y]
+        return {"type": "Point", "coordinates": _vertex(raw_point, dimensions=point_dims)}
     if "points" in geom:
         points = geom.get("points") or []
         if not points:
@@ -138,25 +141,31 @@ def feature_to_geojson(feature: Any) -> dict[str, Any]:
     return {"type": "Feature", "geometry": geometry, "properties": properties}
 
 
-def _origin_from_descriptor(descriptor: Mapping[str, Any]) -> str | None:
-    locator = descriptor.get("locator") or {}
-    service_id = locator.get("serviceId")
-    layer_id = locator.get("layerId")
-    if (
-        isinstance(service_id, str)
-        and service_id
-        and isinstance(layer_id, int)
-        and not isinstance(layer_id, bool)
-    ):
-        return f"honua://services/{service_id}/{layer_id}"
+def _srid_from_rows(rows: Sequence[Any]) -> int | None:
+    for row in rows:
+        geom = row.get("geometry") if isinstance(row, Mapping) else getattr(row, "geometry", None)
+        if not isinstance(geom, Mapping):
+            continue
+        sr = geom.get("spatialReference")
+        if not isinstance(sr, Mapping):
+            continue
+        candidate = sr.get("latestWkid") or sr.get("wkid")
+        if isinstance(candidate, int) and not isinstance(candidate, bool) and candidate > 0:
+            return candidate
     return None
 
 
-def _combine_where_clauses(first: str | None, second: str | None) -> str | None:
-    parts = [clause for clause in (first, second) if isinstance(clause, str) and clause.strip()]
-    if len(parts) <= 1:
-        return parts[0] if parts else None
-    return " AND ".join(f"({part})" for part in parts)
+def ensure_compatible_crs(
+    first: MaterializedLayer, second: MaterializedLayer, *, tool: str
+) -> int | None:
+    """Reject mismatched input SRIDs before submitting a binary overlay/proximity job."""
+
+    if first.srid is not None and second.srid is not None and first.srid != second.srid:
+        raise HonuaGpConfigurationError(
+            f"{tool} inputs have mismatched spatial references (EPSG:{first.srid} vs EPSG:{second.srid}); "
+            "project both layers to a common coordinate system with management.Project before running this tool."
+        )
+    return first.srid if first.srid is not None else second.srid
 
 
 def materialize_feature_collection(
@@ -169,34 +178,72 @@ def materialize_feature_collection(
 
     alias = session.get_layer(value) if isinstance(value, str) else None
     if alias is not None and alias.output is not None:
-        effective_where = _combine_where_clauses(alias.where, where)
+        effective_where = combine_where(alias.where, where)
         if effective_where:
             raise HonuaGpConfigurationError(
                 f"Cannot apply SQL filter {effective_where!r} to {value!r}: "
                 "honua_gp does not evaluate SQL against a GP job result."
             )
         features = [feature_to_geojson(item) for item in alias.output.features]
+        srid = alias.output.srid or layer_srid(alias.output.origin, session=session)
         return MaterializedLayer(
             collection={"type": "FeatureCollection", "features": features},
             origin=alias.output.origin,
-            srid=alias.output.srid,
+            srid=srid,
         )
 
     resolved = resolve(alias.name if alias is not None else value, session=session)
     descriptor = descriptor_mapping(resolved, session=session)
-    effective_where = _combine_where_clauses(alias.where if alias is not None else None, where)
+    effective_where = combine_where(alias.where if alias is not None else None, where)
 
     client = session.client()
     if not hasattr(client, "source"):
         raise HonuaGpConfigurationError("Configured Honua client does not expose Source facade.")
     source = client.source(descriptor)
-    rows = source.iter_features(where=effective_where) if effective_where else source.iter_features()
+    rows = list(source.iter_features(where=effective_where) if effective_where else source.iter_features())
+    origin = origin_from_descriptor(descriptor)
+    srid = layer_srid(origin, session=session) or _srid_from_rows(rows)
     features = [feature_to_geojson(row) for row in rows]
     return MaterializedLayer(
         collection={"type": "FeatureCollection", "features": features},
-        origin=_origin_from_descriptor(descriptor),
+        origin=origin,
+        srid=srid,
         where=effective_where,
     )
+
+
+def _parse_field_map_mapping(value: Mapping[Any, Any]) -> str | None:
+    if not value:
+        return None
+    pairs: list[str] = []
+    for src, dst in value.items():
+        src_text = str(src).strip()
+        dst_text = str(dst).strip()
+        if not src_text or not dst_text:
+            raise HonuaGpConfigurationError(
+                f"management.Append field_mapping entry {src!r}:{dst!r} must have non-empty field names."
+            )
+        pairs.append(f"{src_text}:{dst_text}")
+    return ";".join(pairs)
+
+
+def _parse_field_map_string(value: str) -> str | None:
+    text = value.strip()
+    if not text:
+        return None
+    entries = [part.strip() for part in text.split(";") if part.strip()]
+    for entry in entries:
+        if ":" not in entry:
+            raise HonuaGpConfigurationError(
+                f"management.Append field_mapping={value!r} must be a dict or "
+                "semicolon-separated 'source:target' pairs; desktop FieldMappings objects are not supported."
+            )
+        src, dst = entry.split(":", 1)
+        if not src.strip() or not dst.strip():
+            raise HonuaGpConfigurationError(
+                f"management.Append field_mapping entry {entry!r} must have non-empty source and target names."
+            )
+    return ";".join(entries)
 
 
 def parse_field_map(value: Any) -> str | None:
@@ -205,59 +252,17 @@ def parse_field_map(value: Any) -> str | None:
     if value is None:
         return None
     if isinstance(value, Mapping):
-        if not value:
-            return None
-        pairs: list[str] = []
-        for src, dst in value.items():
-            src_text = str(src).strip()
-            dst_text = str(dst).strip()
-            if not src_text or not dst_text:
-                raise HonuaGpConfigurationError(
-                    f"management.Append field_mapping entry {src!r}:{dst!r} must have non-empty field names."
-                )
-            pairs.append(f"{src_text}:{dst_text}")
-        return ";".join(pairs)
+        return _parse_field_map_mapping(value)
     if isinstance(value, str):
-        text = value.strip()
-        if not text:
-            return None
-        entries = [part.strip() for part in text.split(";") if part.strip()]
-        for entry in entries:
-            if ":" not in entry:
-                raise HonuaGpConfigurationError(
-                    f"management.Append field_mapping={value!r} must be a dict or "
-                    "semicolon-separated 'source:target' pairs; desktop FieldMappings objects are not supported."
-                )
-            src, dst = entry.split(":", 1)
-            if not src.strip() or not dst.strip():
-                raise HonuaGpConfigurationError(
-                    f"management.Append field_mapping entry {entry!r} must have non-empty source and target names."
-                )
-        return ";".join(entries)
+        return _parse_field_map_string(value)
     raise HonuaGpConfigurationError(
         f"management.Append field_mapping={value!r} must be a dict or semicolon-separated 'source:target' string."
     )
 
 
-def extract_target_layer_name(value: Any) -> str:
-    """Extract a non-empty target layer name for ``data-management.copy-features``."""
-
-    if not isinstance(value, str) or not value.strip():
-        raise HonuaGpConfigurationError(
-            f"management.Copy requires a non-empty target layer name; got {value!r}."
-        )
-    normalized = value.strip().replace("\\", "/")
-    parts = [part for part in normalized.split("/") if part]
-    if not parts:
-        raise HonuaGpConfigurationError(
-            f"management.Copy requires a non-empty target layer name; got {value!r}."
-        )
-    return parts[-1]
-
-
 __all__ = [
     "MaterializedLayer",
-    "extract_target_layer_name",
+    "ensure_compatible_crs",
     "feature_to_geojson",
     "geometry_to_geojson",
     "materialize_feature_collection",

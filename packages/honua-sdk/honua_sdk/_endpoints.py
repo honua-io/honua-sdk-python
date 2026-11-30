@@ -128,6 +128,9 @@ def build_query_features_request(  # noqa: PLR0913 - mirrors the public client s
     )
 
 
+DEFAULT_MAX_COLUMNAR_BYTES = 256 * 1024 * 1024
+
+
 class ColumnarQueryOptions(TypedDict, total=False):
     """Optional keyword arguments accepted by ``query_arrow`` and ``query_parquet``."""
 
@@ -137,6 +140,7 @@ class ColumnarQueryOptions(TypedDict, total=False):
     extra_params: "Mapping[str, Any] | None"
     timeout: "float | httpx.Timeout | None"
     extra_headers: "Mapping[str, str] | None"
+    max_response_bytes: "int | None"
 
 
 class ParquetQueryOptions(ColumnarQueryOptions, total=False):
@@ -146,13 +150,31 @@ class ParquetQueryOptions(ColumnarQueryOptions, total=False):
 
 
 _COLUMNAR_OPTION_KEYS = frozenset(
-    {"out_fields", "return_geometry", "out_sr", "extra_params", "timeout", "extra_headers"}
+    {
+        "out_fields",
+        "return_geometry",
+        "out_sr",
+        "extra_params",
+        "timeout",
+        "extra_headers",
+        "max_response_bytes",
+    }
 )
 _PARQUET_OPTION_KEYS = _COLUMNAR_OPTION_KEYS | {"as_table"}
 _COLUMNAR_ACCEPT_HEADERS: dict[str, str] = {
     "arrow": "application/vnd.apache.arrow.stream",
     "parquet": "application/vnd.apache.parquet",
 }
+
+
+def resolve_columnar_max_bytes(options: Mapping[str, Any]) -> int:
+    """Validate and return the byte limit for a columnar Arrow/Parquet response."""
+    raw = options.get("max_response_bytes")
+    if raw is None:
+        return DEFAULT_MAX_COLUMNAR_BYTES
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw < 1:
+        raise ValueError("max_response_bytes must be a positive integer.")
+    return raw
 
 
 def validate_columnar_options(

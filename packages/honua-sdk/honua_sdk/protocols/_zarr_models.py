@@ -209,20 +209,31 @@ _V3_DTYPE_KIND_WIDTH: Mapping[str, tuple[str, int]] = {
     "uint32": ("u", 4),
     "int64": ("i", 8),
     "uint64": ("u", 8),
+    "float16": ("f", 2),
     "float32": ("f", 4),
     "float64": ("f", 8),
+}
+_NUMERIC_V2_KIND_WIDTHS: Mapping[str, frozenset[int]] = {
+    "b": frozenset({1}),
+    "i": frozenset({1, 2, 4, 8}),
+    "u": frozenset({1, 2, 4, 8}),
+    "f": frozenset({2, 4, 8}),
 }
 
 
 def _resolve_numpy_dtype(dtype: str, byte_order: Literal["little", "big"]) -> str:
     spec = _V3_DTYPE_KIND_WIDTH.get(dtype)
-    if spec is None:
-        return dtype
-    kind, width = spec
-    if width == 1:
-        return f"|{kind}1"
-    prefix = ">" if byte_order == "big" else "<"
-    return f"{prefix}{kind}{width}"
+    if spec is not None:
+        kind, width = spec
+        if width == 1:
+            return f"|{kind}1"
+        prefix = ">" if byte_order == "big" else "<"
+        return f"{prefix}{kind}{width}"
+    if len(dtype) == _V2_DTYPE_LEN and dtype[0] in {"<", ">", "|", "="} and dtype[2].isdigit():
+        kind, width = dtype[1], int(dtype[2])
+        if (dtype[0] != "|" or width == 1) and width in _NUMERIC_V2_KIND_WIDTHS.get(kind, frozenset()):
+            return dtype
+    raise HonuaZarrError("unsupported-dtype", f"Unsupported Zarr numeric dtype: {dtype!r}.")
 
 
 def decode_zarr_chunk_numpy(chunk: ZarrChunkData) -> Any:
@@ -237,9 +248,14 @@ def decode_zarr_chunk_numpy(chunk: ZarrChunkData) -> Any:
     if not chunk.dtype:
         raise HonuaZarrError("invalid-request", "Chunk metadata must include a dtype to decode with NumPy.")
     resolved_dtype = _resolve_numpy_dtype(chunk.dtype, chunk.byte_order)
-    array = np.frombuffer(chunk.content, dtype=np.dtype(resolved_dtype))
+    try:
+        array = np.frombuffer(chunk.content, dtype=np.dtype(resolved_dtype))
+    except (TypeError, ValueError) as exc:
+        raise HonuaZarrError("invalid-response", f"Failed to decode Zarr chunk buffer as {resolved_dtype!r}.") from exc
     if chunk.shape is None:
         return array
+    if any(isinstance(dim, bool) or not isinstance(dim, int) or dim < 0 for dim in chunk.shape):
+        raise HonuaZarrError("invalid-response", f"Invalid Zarr chunk shape: {chunk.shape!r}.")
     if array.size != math.prod(chunk.shape):
         raise HonuaZarrError(
             "invalid-response",

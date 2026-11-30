@@ -15,6 +15,7 @@ from . import _cog_transport as _ctr
 from . import _cog_window as _cw
 from ._client_protocol import SupportsSyncRequest
 from ._http import _to_transport_error
+from ._stream_bounds import _read_error_body
 from .errors import HonuaCogError
 from .protocols._base import BinaryResponse
 
@@ -96,9 +97,14 @@ class CogSession(_ctr._CogSessionBase):
             raise HonuaCogError("invalid-candidate", "Direct HTTP Range reads require a COG URL session.")
         meta, headers = self._tracker.prepare_range(purpose, offset, length)
         try:
-            with self._http_client.stream("GET", self._url, headers=headers) as response:
+            with self._http_client.stream(
+                "GET",
+                self._url,
+                headers=headers,
+                extensions={"honua_stream_bounded": True},
+            ) as response:
                 if _ctr.is_http_error_status(response.status_code):
-                    response.read()
+                    _read_error_body(response)
                 self._tracker.validate_response_head(meta, response)
                 chunks = bytearray()
                 for chunk in response.iter_bytes():

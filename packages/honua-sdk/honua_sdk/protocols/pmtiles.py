@@ -14,6 +14,7 @@ from honua_sdk._http import (
     encode_request_path,
     join_base_path,
 )
+from honua_sdk._stream_bounds import _read_error_body, _read_error_body_async
 
 from ._base import _AsyncProtocol, _SyncProtocol
 from ._pmtiles_codec import (
@@ -98,13 +99,20 @@ def _stream_request_kwargs(client: Any, path: str, byte_range: PmtilesByteRange)
         url = parsed
     else:
         url = base_url.copy_with(raw_path=encode_request_path(join_base_path(base_url, path)))
-    kwargs: dict[str, Any] = {"method": "GET", "url": url, "headers": range_headers(byte_range)}
+    extensions: dict[str, Any] = {"honua_stream_bounded": True}
+    opt_retries = getattr(client, "_options_max_retries", None)
+    if opt_retries is not None:
+        extensions["honua_max_retries"] = opt_retries
+    kwargs: dict[str, Any] = {
+        "method": "GET",
+        "url": url,
+        "headers": range_headers(byte_range),
+        "follow_redirects": False,
+        "extensions": extensions,
+    }
     opt_timeout = getattr(client, "_options_timeout", None)
     if opt_timeout is not None:
         kwargs["timeout"] = httpx.Timeout(opt_timeout)
-    opt_retries = getattr(client, "_options_max_retries", None)
-    if opt_retries is not None:
-        kwargs["extensions"] = {"honua_max_retries": opt_retries}
     return kwargs
 
 
@@ -160,7 +168,7 @@ class PmtilesClient(_SyncProtocol):
         try:
             with http_client.stream(**_stream_request_kwargs(self.client, path, byte_range)) as resp:
                 if not (_HTTP_SUCCESS_MIN <= resp.status_code < _HTTP_SUCCESS_MAX):
-                    resp.read()
+                    _read_error_body(resp)
                     raise _to_http_error(resp)
                 meta, cap = _stream_header_and_cap(byte_range, resp, budget)
                 buf = bytearray()
@@ -263,7 +271,7 @@ class AsyncPmtilesClient(_AsyncProtocol):
         try:
             async with http_client.stream(**_stream_request_kwargs(self.client, path, byte_range)) as resp:
                 if not (_HTTP_SUCCESS_MIN <= resp.status_code < _HTTP_SUCCESS_MAX):
-                    await resp.aread()
+                    await _read_error_body_async(resp)
                     raise _to_http_error(resp)
                 meta, cap = _stream_header_and_cap(byte_range, resp, budget)
                 buf = bytearray()

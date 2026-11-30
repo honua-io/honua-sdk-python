@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 _EndpointT = TypeVar("_EndpointT")
 
 SCENE_ACCESS_ENVELOPE_CONTRACT_VERSION = "2026-08-v1"
+DEFAULT_MAX_SCENE_ASSET_BYTES = 64 * 1024 * 1024
 _TOKEN_PLACEHOLDER = "{token}"  # noqa: S105 -- template placeholder, not a secret
 _FORBIDDEN_AFFORDANCE_KEYS = frozenset({"token", "headers", "cookie", "authorization"})
 
@@ -112,6 +113,11 @@ class SceneAccessFetchOptions:
     headers: Mapping[str, str] | None = None
     timeout: float | httpx.Timeout | None = None
     max_redirects: int = 10
+    max_response_bytes: int = DEFAULT_MAX_SCENE_ASSET_BYTES
+
+    def __post_init__(self) -> None:
+        if isinstance(self.max_response_bytes, bool) or self.max_response_bytes < 1:
+            raise ValueError("max_response_bytes must be a positive integer.")
 
 
 @dataclass(frozen=True)

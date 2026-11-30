@@ -14,6 +14,7 @@ from .errors import (
     HonuaCogUnsupportedError,
     HonuaHttpError,
     HonuaRasterBudgetError,
+    HonuaRasterConcurrencyError,
     HonuaWcsExceptionError,
     RasterBudgetDetails,
     RasterPromotionHint,
@@ -39,6 +40,11 @@ _OWS_TEXT_RE = re.compile(
     r"<(?:[\w.-]+:)?ExceptionText\b[^>]*>([\s\S]*?)</(?:[\w.-]+:)?ExceptionText>",
     re.IGNORECASE,
 )
+_SERVICE_EXCEPTION_RE = re.compile(
+    r"<(?:[\w.-]+:)?ServiceException\b([^>]*)>([\s\S]*?)</(?:[\w.-]+:)?ServiceException>",
+    re.IGNORECASE,
+)
+_SERVICE_EXCEPTION_EMPTY_RE = re.compile(r"<(?:[\w.-]+:)?ServiceException\b([^>]*)/?>", re.IGNORECASE)
 _XML_ATTR_RE = re.compile(r"""(\b[A-Za-z_][\w.-]*)\s*=\s*["']([^"']*)["']""")
 _XML_TAG_RE = re.compile(r"<[^>]+>")
 _BREACH_DETAIL_RE = re.compile(r"dimension=([^;\s]+);\s*requested=(\d+);\s*limit=(\d+)")
@@ -103,11 +109,28 @@ def strip_xml_tags(value: str) -> str:
     return unescape(_XML_TAG_RE.sub("", value).strip())
 
 
+def _parse_service_exception(xml_text: str) -> ParsedOwsException | None:
+    match = _SERVICE_EXCEPTION_RE.search(xml_text)
+    if match is not None:
+        attrs = parse_xml_attributes(match.group(1))
+        code = attrs.get("code") or attrs.get("exceptioncode") or "NoApplicableCode"
+        locator = _optional_str(attrs.get("locator"))
+        message = strip_xml_tags(match.group(2)) or f"WCS request failed with {code}."
+        return ParsedOwsException(code=code, locator=locator, message=message)
+    empty_match = _SERVICE_EXCEPTION_EMPTY_RE.search(xml_text)
+    if empty_match is None:
+        return None
+    attrs = parse_xml_attributes(empty_match.group(1))
+    code = attrs.get("code") or attrs.get("exceptioncode") or "NoApplicableCode"
+    locator = _optional_str(attrs.get("locator"))
+    return ParsedOwsException(code=code, locator=locator, message=f"WCS request failed with {code}.")
+
+
 def parse_ows_exception(xml_text: str) -> ParsedOwsException | None:
-    """Extract OWS ``Exception`` code, locator, and text from an XML payload."""
+    """Extract OWS ``Exception`` or WCS 1.x ``ServiceException`` fields from an XML payload."""
     match = _OWS_EXCEPTION_RE.search(xml_text)
     if match is None:
-        return None
+        return _parse_service_exception(xml_text)
     attrs = parse_xml_attributes(match.group(1))
     code = attrs.get("exceptioncode") or "NoApplicableCode"
     locator = _optional_str(attrs.get("locator"))
@@ -159,6 +182,16 @@ def _parse_geoservices_details(
     return (dimension, requested, limit, promotion)
 
 
+def _make_raster_budget_error(
+    status_code: int,
+    message: str,
+    details: RasterBudgetDetails,
+) -> HonuaRasterBudgetError:
+    if status_code == _HTTP_TOO_MANY_REQUESTS:
+        return HonuaRasterConcurrencyError(status_code, message, budget=details)
+    return HonuaRasterBudgetError(status_code, message, budget=details)
+
+
 def _budget_from_problem(ctx: HttpErrorContext, body: Mapping[str, Any]) -> HonuaRasterBudgetError:
     retry_after = ctx.retry_after
     body_retry = _optional_int(body.get("retryAfterSeconds"))
@@ -179,7 +212,7 @@ def _budget_from_problem(ctx: HttpErrorContext, body: Mapping[str, Any]) -> Honu
         retry_after=retry_after,
         receipt=ctx.receipt,
     )
-    return HonuaRasterBudgetError(ctx.status_code, ctx.message, budget=details)
+    return _make_raster_budget_error(ctx.status_code, ctx.message, details)
 
 
 def _budget_from_geoservices(ctx: HttpErrorContext, error_map: Mapping[str, Any]) -> HonuaRasterBudgetError | None:
@@ -200,7 +233,7 @@ def _budget_from_geoservices(ctx: HttpErrorContext, error_map: Mapping[str, Any]
         retry_after=ctx.retry_after,
         receipt=ctx.receipt,
     )
-    return HonuaRasterBudgetError(ctx.status_code, ctx.message, budget=details)
+    return _make_raster_budget_error(ctx.status_code, ctx.message, details)
 
 
 def _budget_from_ows(ctx: HttpErrorContext, parsed: ParsedOwsException) -> HonuaRasterBudgetError:
@@ -216,7 +249,7 @@ def _budget_from_ows(ctx: HttpErrorContext, parsed: ParsedOwsException) -> Honua
         retry_after=ctx.retry_after,
         receipt=ctx.receipt,
     )
-    return HonuaRasterBudgetError(ctx.status_code, parsed.message, budget=details)
+    return _make_raster_budget_error(ctx.status_code, parsed.message, details)
 
 
 def _cog_unsupported_from_problem(ctx: HttpErrorContext, body: Mapping[str, Any]) -> HonuaCogUnsupportedError | None:

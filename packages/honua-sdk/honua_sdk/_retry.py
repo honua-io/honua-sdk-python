@@ -29,12 +29,14 @@ from ._retry_core import (
     compute_backoff,
     compute_delay,
     is_auth_challenge_response,
+    is_stream_bounded_request,
     needs_envelope_inspection,
     normalize_retry_methods,
     retry_trigger_label,
     should_retry_method,
     should_retry_response,
 )
+from ._stream_bounds import _read_envelope_bounded, _read_error_body
 
 __all__ = [
     "NonClosingTransport",
@@ -163,8 +165,8 @@ class RetryTransport(httpx.BaseTransport):
                 self._wait_after_transport_error(exc, state)
                 continue
 
-            if needs_envelope_inspection(response):
-                response.read()
+            if not is_stream_bounded_request(request) and needs_envelope_inspection(response):
+                _read_envelope_bounded(response)
 
             if not state.auth_refreshed and self._try_auth_refresh(request, response):
                 state.auth_refreshed = True
@@ -188,7 +190,7 @@ class RetryTransport(httpx.BaseTransport):
             return False
         # Release the challenge response before refreshing credentials so a failing
         # refresh callback never leaks a pooled connection or deadlocks a shared pool.
-        response.read()
+        _read_error_body(response)
         response.close()
         if not self._auth_refresh(request):
             return False
@@ -221,11 +223,11 @@ class RetryTransport(httpx.BaseTransport):
             state.budget,
             delay,
         )
-        # Read and close the unsuccessful response BEFORE sleeping so the
+        # Read (bounded) and close the unsuccessful response BEFORE sleeping so the
         # underlying connection is returned to the pool during the backoff
         # window. Holding it across the sleep would tie up pooled capacity
         # under a 429/503 storm exactly when the server is already degraded.
-        response.read()
+        _read_error_body(response)
         response.close()
         time.sleep(delay)
         state.remaining -= 1

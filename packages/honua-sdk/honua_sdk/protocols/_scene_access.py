@@ -325,7 +325,9 @@ class SceneAccessSession(_BaseSceneAccessSession):
             else:
                 self._strip_request_credentials(request)
             try:
-                response = _send_session_request_sync(self._http_client, request)
+                response = _send_session_request_sync(
+                    self._http_client, request, max_bytes=opts.max_response_bytes
+                )
             except httpx.HTTPError as exc:
                 raise _sanitize_transport_error(exc, self._secret_token) from None
             redirect, result = self._evaluate_hop((method, current_url), response)
@@ -378,7 +380,9 @@ class AsyncSceneAccessSession(_BaseSceneAccessSession):
             else:
                 self._strip_request_credentials(request)
             try:
-                response = await _send_session_request_async(self._http_client, request)
+                response = await _send_session_request_async(
+                    self._http_client, request, max_bytes=opts.max_response_bytes
+                )
             except httpx.HTTPError as exc:
                 raise _sanitize_transport_error(exc, self._secret_token) from None
             redirect, result = self._evaluate_hop((method, current_url), response)

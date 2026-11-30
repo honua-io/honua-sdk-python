@@ -122,3 +122,23 @@ def test_parse_expires_at_valid_iso_with_z() -> None:
     parsed = _parse_expires_at("2026-01-01T00:00:00Z")
     assert parsed is not None
     assert parsed.tzinfo is not None
+
+
+def test_auth_rejects_bool_inf_nan_and_uses_anyio_lock() -> None:
+    import anyio
+
+    from honua_sdk.auth import AsyncRefreshableBearerTokenProvider, _coerce_token
+
+    for bad_val in (True, False, float("inf"), float("-inf"), float("nan")):
+        with pytest.raises(ValueError, match="finite number"):
+            BearerToken.from_expires_in("tok", bad_val)  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="finite number"):
+            _coerce_token({"access_token": "tok", "expires_in": bad_val})
+        with pytest.raises(ValueError, match="finite number"):
+            RefreshableBearerTokenProvider(lambda: "tok", refresh_window_seconds=bad_val)  # type: ignore[arg-type]
+
+    async def _refresh() -> str:
+        return "async-tok"
+
+    async_provider = AsyncRefreshableBearerTokenProvider(_refresh)
+    assert isinstance(async_provider._lock, anyio.Lock)

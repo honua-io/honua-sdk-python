@@ -42,6 +42,7 @@ __all__ = [
     "HonuaGrpcError",
     "HonuaHttpError",
     "HonuaRasterBudgetError",
+    "HonuaRasterConcurrencyError",
     "HonuaRateLimitError",
     "HonuaTimeoutError",
     "HonuaTransportError",
@@ -631,6 +632,14 @@ class HonuaRasterBudgetError(HonuaHttpError):
         self.code = info.code
         self.exception_code = info.exception_code
         self.retry_after = self.receipt.retry_after_seconds
+
+
+class HonuaRasterConcurrencyError(HonuaRasterBudgetError, HonuaRateLimitError):
+    """HTTP 429 raised when a raster request exceeds concurrency limits.
+
+    Subclasses both :class:`HonuaRasterBudgetError` and
+    :class:`HonuaRateLimitError`, so callers catching either receive it.
+    """
 
 
 class HonuaCogError(HonuaError):

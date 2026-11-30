@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-import asyncio
+import math
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from threading import RLock
 from typing import Any, Protocol, runtime_checkable
+
+import anyio
 
 SENSITIVE_AUTH_HEADER_NAMES = frozenset({"authorization", "x-api-key"})
 
@@ -79,10 +81,11 @@ class BearerToken:
         token_type: str = "Bearer",  # noqa: S107 -- OAuth2 token_type label, not a secret
         now: datetime | None = None,
     ) -> "BearerToken":
+        seconds = _validate_finite_seconds(expires_in_seconds, "expires_in_seconds")
         base = now or datetime.now(UTC)
         return cls(
             access_token=access_token,
-            expires_at=base + timedelta(seconds=float(expires_in_seconds)),
+            expires_at=base + timedelta(seconds=seconds),
             token_type=token_type,
         )
 
@@ -154,13 +157,14 @@ class RefreshableBearerTokenProvider:
         refresh_window_seconds: int | float = 60,
         revoke: Callable[[BearerToken], None] | None = None,
     ) -> None:
-        if refresh_window_seconds < 0:
+        window_seconds = _validate_finite_seconds(refresh_window_seconds, "refresh_window_seconds")
+        if window_seconds < 0:
             raise ValueError("refresh_window_seconds must be non-negative.")
         self._refresh = refresh
         self._store = token_store or InMemoryTokenStore(initial_token)
         if token_store is not None and initial_token is not None:
             token_store.set(_coerce_token(initial_token))
-        self._refresh_window = timedelta(seconds=float(refresh_window_seconds))
+        self._refresh_window = timedelta(seconds=window_seconds)
         self._revoke = revoke
         self._lock = RLock()
 
@@ -199,7 +203,7 @@ class AsyncRefreshableBearerTokenProvider:
 
     Awaits an async ``refresh`` callback so the async client can renew an
     expiring bearer token without blocking the event loop. The token cache is
-    guarded by an :class:`asyncio.Lock`, so concurrent requests that arrive
+    guarded by an :class:`anyio.Lock`, so concurrent requests that arrive
     while a refresh is in flight wait for the single refresh rather than each
     firing their own.
     """
@@ -213,15 +217,16 @@ class AsyncRefreshableBearerTokenProvider:
         refresh_window_seconds: int | float = 60,
         revoke: Callable[[BearerToken], Awaitable[None]] | None = None,
     ) -> None:
-        if refresh_window_seconds < 0:
+        window_seconds = _validate_finite_seconds(refresh_window_seconds, "refresh_window_seconds")
+        if window_seconds < 0:
             raise ValueError("refresh_window_seconds must be non-negative.")
         self._refresh = refresh
         self._store = token_store or InMemoryTokenStore(initial_token)
         if token_store is not None and initial_token is not None:
             token_store.set(_coerce_token(initial_token))
-        self._refresh_window = timedelta(seconds=float(refresh_window_seconds))
+        self._refresh_window = timedelta(seconds=window_seconds)
         self._revoke = revoke
-        self._lock = asyncio.Lock()
+        self._lock = anyio.Lock()
 
     async def auth_headers_async(self) -> Mapping[str, str]:
         token = await self.get_token()
@@ -280,6 +285,15 @@ def _first_present(value: Mapping[str, Any], *keys: str) -> Any:
     return None
 
 
+def _validate_finite_seconds(value: Any, field_name: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise ValueError(f"{field_name} must be a finite number.")
+    parsed = float(value)
+    if not math.isfinite(parsed):
+        raise ValueError(f"{field_name} must be a finite number.")
+    return parsed
+
+
 def _coerce_token(value: BearerToken | Mapping[str, Any] | str) -> BearerToken:
     if isinstance(value, BearerToken):
         return value
@@ -303,9 +317,7 @@ def _coerce_token(value: BearerToken | Mapping[str, Any] | str) -> BearerToken:
     # concrete expiry) is not discarded by ``or``-style falsy coercion.
     expires_at = _first_present(value, "expires_at", "expiresAt")
     if expires_at is None and value.get("expires_in") is not None:
-        expires_in = value["expires_in"]
-        if not isinstance(expires_in, int | float):
-            raise ValueError("Token mapping expires_in must be numeric.")
+        expires_in = _validate_finite_seconds(value["expires_in"], "Token mapping expires_in")
         return BearerToken.from_expires_in(access_token, expires_in, token_type=token_type)
 
     return BearerToken(
@@ -320,8 +332,9 @@ def _parse_expires_at(value: Any) -> datetime | None:
         return None
     if isinstance(value, datetime):
         return _normalize_datetime(value)
-    if isinstance(value, int | float):
-        return datetime.fromtimestamp(float(value), tz=UTC)
+    if not isinstance(value, bool) and isinstance(value, int | float):
+        ts = _validate_finite_seconds(value, "expires_at")
+        return datetime.fromtimestamp(ts, tz=UTC)
     if isinstance(value, str):
         normalized = value.replace("Z", "+00:00")
         try:

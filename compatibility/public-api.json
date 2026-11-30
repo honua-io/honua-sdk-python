@@ -4376,6 +4376,7 @@
         "HonuaHttpError",
         "HonuaPortalClient",
         "HonuaRasterBudgetError",
+        "HonuaRasterConcurrencyError",
         "HonuaRateLimitError",
         "HonuaTimeoutError",
         "HonuaTransportError",
@@ -6049,6 +6050,12 @@
           "kind": "class",
           "module": "honua_sdk.errors",
           "qualname": "HonuaRasterBudgetError",
+          "signature": "(status_code: 'int', message: 'str', *, budget: 'RasterBudgetDetails | None' = None) -> 'None'"
+        },
+        "HonuaRasterConcurrencyError": {
+          "kind": "class",
+          "module": "honua_sdk.errors",
+          "qualname": "HonuaRasterConcurrencyError",
           "signature": "(status_code: 'int', message: 'str', *, budget: 'RasterBudgetDetails | None' = None) -> 'None'"
         },
         "HonuaRateLimitError": {

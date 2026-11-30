@@ -12,9 +12,16 @@ import httpx
 from honua_sdk._async_retry import AsyncNonClosingTransport
 from honua_sdk._http import _to_http_error, _to_transport_error
 from honua_sdk._retry import NonClosingTransport
+from honua_sdk._stream_bounds import (
+    _read_bounded,
+    _read_bounded_async,
+    _read_error_body,
+    _read_error_body_async,
+)
 from honua_sdk.errors import HonuaAuthError, HonuaError, HonuaHttpError, HonuaRateLimitError, HonuaTransportError
 
 from ._base import BinaryResponse, JsonObject
+from ._scene_contracts import DEFAULT_MAX_SCENE_ASSET_BYTES
 from ._scene_scope import (
     canonicalize_scene_request_url,
     canonicalize_scene_url,
@@ -54,7 +61,12 @@ def _unwrap_async_transport(host_client: Any) -> httpx.AsyncBaseTransport:
     return httpx.AsyncHTTPTransport()
 
 
-def _send_session_request_sync(http_client: httpx.Client, request: httpx.Request) -> httpx.Response:
+def _send_session_request_sync(
+    http_client: httpx.Client,
+    request: httpx.Request,
+    *,
+    max_bytes: int = DEFAULT_MAX_SCENE_ASSET_BYTES,
+) -> httpx.Response:
     if http_client.is_closed:
         raise RuntimeError("Cannot send a request, as the client has been closed.")
     transport = http_client._transport_for_url(request.url)
@@ -62,13 +74,21 @@ def _send_session_request_sync(http_client: httpx.Client, request: httpx.Request
     response.request = request
     response.default_encoding = http_client._default_encoding
     try:
-        response.read()
+        if HTTP_SUCCESS_MIN <= response.status_code < HTTP_SUCCESS_MAX:
+            _read_bounded(response, max_bytes)
+        else:
+            _read_error_body(response)
     finally:
         response.close()
     return response
 
 
-async def _send_session_request_async(http_client: httpx.AsyncClient, request: httpx.Request) -> httpx.Response:
+async def _send_session_request_async(
+    http_client: httpx.AsyncClient,
+    request: httpx.Request,
+    *,
+    max_bytes: int = DEFAULT_MAX_SCENE_ASSET_BYTES,
+) -> httpx.Response:
     if http_client.is_closed:
         raise RuntimeError("Cannot send a request, as the client has been closed.")
     transport = http_client._transport_for_url(request.url)
@@ -76,7 +96,10 @@ async def _send_session_request_async(http_client: httpx.AsyncClient, request: h
     response.request = request
     response.default_encoding = http_client._default_encoding
     try:
-        await response.aread()
+        if HTTP_SUCCESS_MIN <= response.status_code < HTTP_SUCCESS_MAX:
+            await _read_bounded_async(response, max_bytes)
+        else:
+            await _read_error_body_async(response)
     finally:
         await response.aclose()
     return response
@@ -214,13 +237,13 @@ def _evaluate_public_hop(
 
 def _fetch_public_endpoint_sync(host_client: Any, url: str, config: Mapping[str, Any]) -> BinaryResponse:
     error_cls: type[HonuaError] = config["error_cls"]
-    timeout = config["fetch_options"].timeout
+    opts = config["fetch_options"]
     method, current_url, safe_headers, max_hops = _prepare_public_fetch(url, config)
     with httpx.Client(transport=_unwrap_sync_transport(host_client), follow_redirects=False) as http_client:
         for _ in range(max_hops):
-            request = http_client.build_request(method, current_url, headers=safe_headers, timeout=timeout)
+            request = http_client.build_request(method, current_url, headers=safe_headers, timeout=opts.timeout)
             try:
-                response = http_client.send(request, follow_redirects=False)
+                response = _send_session_request_sync(http_client, request, max_bytes=opts.max_response_bytes)
             except httpx.HTTPError as exc:
                 raise _to_transport_error(exc) from exc
             redirect, result = _evaluate_public_hop((method, current_url), response, error_cls)
@@ -234,16 +257,16 @@ def _fetch_public_endpoint_sync(host_client: Any, url: str, config: Mapping[str,
 
 async def _fetch_public_endpoint_async(host_client: Any, url: str, config: Mapping[str, Any]) -> BinaryResponse:
     error_cls: type[HonuaError] = config["error_cls"]
-    timeout = config["fetch_options"].timeout
+    opts = config["fetch_options"]
     method, current_url, safe_headers, max_hops = _prepare_public_fetch(url, config)
     async with httpx.AsyncClient(
         transport=_unwrap_async_transport(host_client),
         follow_redirects=False,
     ) as http_client:
         for _ in range(max_hops):
-            request = http_client.build_request(method, current_url, headers=safe_headers, timeout=timeout)
+            request = http_client.build_request(method, current_url, headers=safe_headers, timeout=opts.timeout)
             try:
-                response = await http_client.send(request, follow_redirects=False)
+                response = await _send_session_request_async(http_client, request, max_bytes=opts.max_response_bytes)
             except httpx.HTTPError as exc:
                 raise _to_transport_error(exc) from exc
             redirect, result = _evaluate_public_hop((method, current_url), response, error_cls)

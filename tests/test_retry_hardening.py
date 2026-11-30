@@ -470,3 +470,124 @@ def test_async_with_options_shares_transport_and_overrides_timeout() -> None:
             assert (await original.readiness()) == {"ok": True}
 
     asyncio.run(_run())
+
+
+def test_retry_transport_skips_eager_json_buffering_for_bounded_and_large_streams() -> None:
+    events: list[str] = []
+
+    class _TrackingStream(httpx.SyncByteStream):
+        def __iter__(self) -> Any:
+            events.append("stream_read")
+            yield b'{"ok":true}'
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        headers = {"Content-Type": "application/json"}
+        if request.url.path == "/huge":
+            headers["Content-Length"] = str(200_000)
+        return httpx.Response(200, headers=headers, stream=_TrackingStream())
+
+    transport = RetryTransport(httpx.MockTransport(_handler), max_retries=1)
+    resp_bounded = transport.handle_request(
+        httpx.Request("GET", "https://example.test/zarr", extensions={"honua_stream_bounded": True})
+    )
+    resp_huge = transport.handle_request(httpx.Request("GET", "https://example.test/huge"))
+    assert events == []
+    assert resp_bounded.read() == b'{"ok":true}'
+    assert resp_huge.read() == b'{"ok":true}'
+    assert events == ["stream_read", "stream_read"]
+
+
+@pytest.mark.anyio
+async def test_http_bounded_readers_stream_sync_and_async() -> None:
+    from honua_sdk._stream_bounds import _read_bounded, _read_bounded_async, _read_error_body, _read_error_body_async
+    from honua_sdk.errors import HonuaError
+
+    class _SyncChunks(httpx.SyncByteStream):
+        def __iter__(self) -> Any:
+            yield b"aaaa"
+            yield b"bbbb"
+
+    class _AsyncChunks(httpx.AsyncByteStream):
+        async def __aiter__(self) -> Any:
+            yield b"aaaa"
+            yield b"bbbb"
+
+    assert _read_bounded(httpx.Response(200, stream=_SyncChunks()), 8) == b"aaaabbbb"
+    assert await _read_bounded_async(httpx.Response(200, stream=_AsyncChunks()), 8) == b"aaaabbbb"
+    with pytest.raises(HonuaError, match="exceeded 4-byte limit"):
+        _read_bounded(httpx.Response(200, stream=_SyncChunks()), 4)
+    with pytest.raises(HonuaError, match="exceeded 4-byte limit"):
+        await _read_bounded_async(httpx.Response(200, stream=_AsyncChunks()), 4)
+    with pytest.raises(HonuaError, match="Content-Length=99"):
+        _read_bounded(httpx.Response(200, headers={"Content-Length": "99"}, stream=_SyncChunks()), 8)
+    assert _read_error_body(httpx.Response(500, stream=_SyncChunks()), 5) == b"aaaab"
+    assert await _read_error_body_async(httpx.Response(500, stream=_AsyncChunks()), 5) == b"aaaab"
+
+
+def test_read_envelope_bounded_replays_large_and_gzip_streams_sync() -> None:
+    import gzip
+
+    from honua_sdk._stream_bounds import _read_envelope_bounded
+
+    closed: list[bool] = []
+
+    class _ChunkStream(httpx.SyncByteStream):
+        def __init__(self, chunks: list[bytes]) -> None:
+            self._chunks = chunks
+
+        def __iter__(self) -> Any:
+            yield from self._chunks
+
+        def close(self) -> None:
+            closed.append(True)
+
+    large_plain = httpx.Response(200, stream=_ChunkStream([b"1234", b"5678", b"90"]))
+    _read_envelope_bounded(large_plain, max_bytes=6)
+    assert not hasattr(large_plain, "_content")
+    assert not large_plain.is_stream_consumed
+    assert large_plain.read() == b"1234567890"
+    assert closed == [True]
+
+    gz_small = gzip.compress(b'{"error":{"code":498}}')
+    resp_gz = httpx.Response(200, headers={"Content-Encoding": "gzip"}, stream=_ChunkStream([gz_small]))
+    _read_envelope_bounded(resp_gz, max_bytes=128)
+    assert resp_gz.content == b'{"error":{"code":498}}'
+
+    gz_bomb = gzip.compress(b"x" * 200)
+    resp_bomb = httpx.Response(200, headers={"Content-Encoding": "gzip"}, stream=_ChunkStream([gz_bomb]))
+    _read_envelope_bounded(resp_bomb, max_bytes=64)
+    assert not hasattr(resp_bomb, "_content")
+    assert resp_bomb.read() == b"x" * 200
+
+
+@pytest.mark.anyio
+async def test_read_envelope_bounded_replays_large_and_gzip_streams_async() -> None:
+    import gzip
+
+    from honua_sdk._stream_bounds import _read_envelope_bounded_async
+
+    closed: list[bool] = []
+
+    class _AsyncChunkStream(httpx.AsyncByteStream):
+        def __init__(self, chunks: list[bytes]) -> None:
+            self._chunks = chunks
+
+        async def __aiter__(self) -> Any:
+            for c in self._chunks:
+                yield c
+
+        async def aclose(self) -> None:
+            closed.append(True)
+
+    large_plain = httpx.Response(200, stream=_AsyncChunkStream([b"abcd", b"efgh", b"ij"]))
+    await _read_envelope_bounded_async(large_plain, max_bytes=6)
+    assert not hasattr(large_plain, "_content")
+    assert not large_plain.is_stream_consumed
+    assert await large_plain.aread() == b"abcdefghij"
+    assert closed == [True]
+
+    gz_payload = gzip.compress(b"z" * 200)
+    resp_gz = httpx.Response(200, headers={"Content-Encoding": "gzip"}, stream=_AsyncChunkStream([gz_payload]))
+    await _read_envelope_bounded_async(resp_gz, max_bytes=64)
+    assert not hasattr(resp_gz, "_content")
+    assert await resp_gz.aread() == b"z" * 200

@@ -35,6 +35,7 @@ AsyncAuthRefreshHook: TypeAlias = Callable[[httpx.Request], Awaitable[bool]]
 
 _HTTP_OK = 200
 _HTTP_UNAUTHORIZED = 401
+_MAX_ENVELOPE_INSPECTION_BYTES = 65_536
 _DEFAULT_RETRY_STATUSES: frozenset[int] = frozenset({429, 502, 503, 504})
 _GEOSERVICES_RETRY_CODES: frozenset[int] = frozenset({429, 503})
 _GEOSERVICES_AUTH_CHALLENGE_CODES: frozenset[int] = frozenset({401, 498, 499})
@@ -132,24 +133,54 @@ def _is_json_content_type(response: httpx.Response) -> bool:
     return media_type in ("application/json", "text/json") or media_type.endswith("+json")
 
 
+def is_stream_bounded_request(request: httpx.Request) -> bool:
+    """Return whether *request* opts out of eager HTTP 200 JSON envelope buffering."""
+    return bool(request.extensions.get("honua_stream_bounded", False))
+
+
+def _exceeds_envelope_inspection_cap(response: httpx.Response) -> bool:
+    raw_len = response.headers.get("content-length")
+    if raw_len is None:
+        return False
+    try:
+        declared = int(raw_len.strip())
+    except ValueError:
+        return False
+    return declared > _MAX_ENVELOPE_INSPECTION_BYTES
+
+
 def needs_envelope_inspection(response: httpx.Response) -> bool:
     """Return whether an HTTP 200 response should be buffered to inspect for an error envelope."""
     if response.status_code != _HTTP_OK:
         return False
+    req = getattr(response, "_request", None)
+    if isinstance(req, httpx.Request) and is_stream_bounded_request(req):
+        return False
+    if _exceeds_envelope_inspection_cap(response):
+        return False
     return _is_json_content_type(response) or parse_retryable_header(response) is True
 
 
-def extract_geoservices_error(response: httpx.Response) -> Mapping[str, Any] | None:
-    """Return the ``error`` mapping from an HTTP 200 GeoServices error envelope, if any."""
-    if not needs_envelope_inspection(response) or not response.content:
+def _read_buffered_json_mapping(response: httpx.Response) -> Mapping[str, Any] | None:
+    try:
+        raw_content = response.content
+    except httpx.ResponseNotRead:
+        return None
+    if not raw_content:
         return None
     try:
         payload = response.json()
     except ValueError:
         return None
-    if not isinstance(payload, Mapping):
+    return payload if isinstance(payload, Mapping) else None
+
+
+def extract_geoservices_error(response: httpx.Response) -> Mapping[str, Any] | None:
+    """Return the ``error`` mapping from an HTTP 200 GeoServices error envelope, if any."""
+    if not needs_envelope_inspection(response):
         return None
-    error = payload.get("error")
+    payload = _read_buffered_json_mapping(response)
+    error = payload.get("error") if payload is not None else None
     if not isinstance(error, Mapping):
         return None
     code = error.get("code")
@@ -266,6 +297,7 @@ __all__ = [
     "compute_delay",
     "extract_geoservices_error",
     "is_auth_challenge_response",
+    "is_stream_bounded_request",
     "needs_envelope_inspection",
     "normalize_retry_methods",
     "parse_retryable_header",

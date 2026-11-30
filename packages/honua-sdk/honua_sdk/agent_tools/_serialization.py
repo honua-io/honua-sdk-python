@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -295,14 +296,38 @@ def optional_str_list(args: Mapping[str, Any], key: str) -> list[str] | None:
     return list(value)
 
 
+def optional_positive_int(args: Mapping[str, Any], key: str, default: int) -> int:
+    """Extract an optional integer >= 1 argument (falling back to *default* when omitted or None)."""
+    value = args.get(key)
+    if value is None:
+        return default
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(f"Argument {key!r} must be an integer >= 1.")
+    return value
+
+
+def optional_positive_finite_float(args: Mapping[str, Any], key: str, default: float) -> float:
+    """Extract an optional finite float > 0 argument (falling back to *default* when omitted or None)."""
+    value = args.get(key)
+    if value is None:
+        return default
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise ValueError(f"Argument {key!r} must be a positive finite number.")
+    parsed = float(value)
+    if not math.isfinite(parsed) or parsed <= 0.0:
+        raise ValueError(f"Argument {key!r} must be a positive finite number.")
+    return parsed
+
+
 def query_feature_kwargs(args: Mapping[str, Any], max_features: int) -> tuple[str, int, dict[str, Any]]:
     """Parse ``honua_query_features`` arguments into client keyword arguments."""
     service_id = require_str(args, "service_id")
     layer_id = require_int(args, "layer_id")
-    where = str(args.get("where", "1=1"))
+    raw_where = args.get("where")
+    where = "1=1" if raw_where is None else str(raw_where)
     out_fields = optional_str_list(args, "out_fields") or ["*"]
     return_geometry = bool(args.get("return_geometry", False))
-    limit = int(args.get("limit", max_features))
+    limit = optional_positive_int(args, "limit", max_features)
     extra_params: dict[str, Any] = {"resultRecordCount": min(limit, max_features)}
     if args.get("offset") is not None:
         extra_params["resultOffset"] = require_int(args, "offset")
@@ -335,7 +360,7 @@ def parse_gp_execute_args(args: Mapping[str, Any]) -> tuple[str, dict[str, Any],
     raw_inputs = args.get("inputs")
     if not isinstance(raw_inputs, Mapping):
         raise ValueError("Argument 'inputs' must be a JSON object.")
-    timeout = float(args.get("timeout_seconds", _DEFAULT_GP_TIMEOUT))
+    timeout = optional_positive_finite_float(args, "timeout_seconds", _DEFAULT_GP_TIMEOUT)
     raw_key = args.get("idempotency_key")
     key = str(raw_key) if isinstance(raw_key, str) else None
     return process_id, dict(raw_inputs), SubmissionOptions(idempotency_key=key), timeout

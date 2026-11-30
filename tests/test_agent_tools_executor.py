@@ -292,3 +292,66 @@ async def test_toolkit_validation_edge_cases_and_client_mode_checks() -> None:
         async_no_admin = await toolkit.ainvoke("honua_admin_search_coordinate_systems_v1")
         assert async_no_admin.ok is False
 
+
+def test_admin_client_origin_validation_and_header_injection_blocks() -> None:
+    transport = httpx.MockTransport(_mock_handler)
+    admin_filter = AdminToolFilter(operation_ids=frozenset({"SearchCoordinateSystemsV1"}))
+    with (
+        HonuaClient(BASE_URL, transport=transport) as data_client,
+        RawAdminClient("http://127.0.0.1:9000", options=RawClientOptions(transport=transport)) as local_admin,
+        RawAdminClient(BASE_URL, options=RawClientOptions(transport=transport)) as public_admin,
+    ):
+        ssrf_toolkit = HonuaAgentToolkit(
+            data_client,
+            ToolkitOptions(admin_client=local_admin, admin_filter=admin_filter),
+        )
+        blocked = ssrf_toolkit.invoke("honua_admin_search_coordinate_systems_v1", {})
+        assert blocked.ok is False and blocked.error is not None
+        assert blocked.error.code == SafetyViolationCode.SSRF_BLOCKED.value
+
+        toolkit = HonuaAgentToolkit(
+            data_client,
+            ToolkitOptions(admin_client=public_admin, admin_filter=admin_filter),
+        )
+        for bad_headers in (
+            {"Authorization": "Bearer evil"},
+            {"X-API-Key": "evil"},
+            {"Cookie": "session=evil"},
+            {"Proxy-Authorization": "Basic evil"},
+            {"Host": "internal.service"},
+            {"X-Trace": "line1\r\nInjected: 1"},
+        ):
+            res = toolkit.invoke("honua_admin_search_coordinate_systems_v1", {"headers": bad_headers})
+            assert res.ok is False and res.error is not None
+            assert res.error.code == SafetyViolationCode.INVALID_ARGUMENT.value
+
+        ok_res = toolkit.invoke("honua_admin_search_coordinate_systems_v1", {"headers": {"X-Custom-Tag": "ok"}})
+        assert ok_res.ok is True
+
+
+def test_explicit_none_and_numeric_bounds_validation() -> None:
+    transport = httpx.MockTransport(_mock_handler)
+    policy = AgentSafetyPolicy(allow_mutations=True, confirmation_token="tok")
+    with HonuaClient(BASE_URL, transport=transport) as client:
+        toolkit = HonuaAgentToolkit(client, ToolkitOptions(policy=policy))
+        assert toolkit.invoke("honua_query_features", {"service_id": "maui-parcels", "layer_id": 1, "limit": None}).ok is True
+        assert toolkit.invoke("honua_portal_search", {"query": "maui", "start": None, "num": None}).ok is True
+        assert toolkit.invoke(
+            "honua_gp_execute",
+            {"process_id": "geometry.buffer", "inputs": {}, "timeout_seconds": None, "confirmation_token": "tok"},
+        ).ok is True
+
+        for bad_start in (0, -2, True):
+            res = toolkit.invoke("honua_portal_search", {"query": "maui", "start": bad_start})
+            assert res.ok is False and res.error is not None
+            assert res.error.code == "invalid_arguments"
+
+        for bad_timeout in (True, 0, -1.5, float("nan"), float("inf")):
+            res = toolkit.invoke(
+                "honua_gp_execute",
+                {"process_id": "geometry.buffer", "inputs": {}, "timeout_seconds": bad_timeout, "confirmation_token": "tok"},
+            )
+            assert res.ok is False and res.error is not None
+            assert res.error.code == "invalid_arguments"
+
+

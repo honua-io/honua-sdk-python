@@ -18,13 +18,20 @@ from ._admin_bridge import (
     invoke_admin_operation_async,
     invoke_admin_operation_sync,
 )
-from ._safety import AgentSafetyPolicy, sanitize_data
+from ._safety import (
+    AgentSafetyPolicy,
+    AgentSafetyViolation,
+    SafetyViolationCode,
+    SafetyViolationInfo,
+    sanitize_data,
+)
 from ._schemas import ToolRegistry, ToolSpec, default_tool_registry
 from ._serialization import (
     DispatchOutcome,
     ToolErrorDetail,
     ToolResult,
     cap_features_payload,
+    optional_positive_int,
     optional_str_list,
     parse_gp_execute_args,
     query_feature_kwargs,
@@ -85,9 +92,10 @@ def _sync_resolve_scene(client: HonuaClient, args: Mapping[str, Any], max_featur
 
 
 def _sync_sharing_search(client: HonuaClient, args: Mapping[str, Any], max_features: int) -> DispatchOutcome:
-    num = min(int(args.get("num", _DEFAULT_SEARCH_NUM)), max_features)
+    start = optional_positive_int(args, "start", 1)
+    num = min(optional_positive_int(args, "num", _DEFAULT_SEARCH_NUM), max_features)
     with client.portal() as sharing:
-        page = sharing.search(require_str(args, "query"), start=int(args.get("start", 1)), num=num)
+        page = sharing.search(require_str(args, "query"), start=start, num=num)
     return serialize_search_result(page, max_features)
 
 
@@ -161,9 +169,10 @@ async def _async_resolve_scene(
 async def _async_sharing_search(
     client: AsyncHonuaClient, args: Mapping[str, Any], max_features: int
 ) -> DispatchOutcome:
-    num = min(int(args.get("num", _DEFAULT_SEARCH_NUM)), max_features)
+    start = optional_positive_int(args, "start", 1)
+    num = min(optional_positive_int(args, "num", _DEFAULT_SEARCH_NUM), max_features)
     async with client.portal() as sharing:
-        page = await sharing.search(require_str(args, "query"), start=int(args.get("start", 1)), num=num)
+        page = await sharing.search(require_str(args, "query"), start=start, num=num)
     return serialize_search_result(page, max_features)
 
 
@@ -296,8 +305,24 @@ class HonuaAgentToolkit:
         args_mapping: Mapping[str, Any] = {} if arguments is None else arguments
         if not isinstance(args_mapping, Mapping):
             raise TypeError("Tool arguments must be a mapping.")
-        self._policy.validate_origin(str(self._client._base_url), tool_name)
+        self._policy.validate_origin(self._target_origin_url(tool_name), tool_name)
         return self._policy.authorize(spec, args_mapping)
+
+    def _target_origin_url(self, tool_name: str) -> str:
+        if tool_name not in self._admin_ops or self._admin_client is None:
+            return str(self._client._base_url)
+        inner = getattr(self._admin_client, "_admin", None)
+        base_url = getattr(inner, "_base_url", None) or getattr(self._admin_client, "_base_url", None)
+        if base_url is None:
+            raise AgentSafetyViolation(
+                SafetyViolationInfo(
+                    code=SafetyViolationCode.ORIGIN_NOT_ALLOWED,
+                    tool_name=tool_name,
+                    message="Unable to determine target origin from configured admin_client.",
+                    guidance="Use RawAdminClient or AsyncRawAdminClient bound to an explicit https:// base URL.",
+                )
+            )
+        return str(base_url)
 
     def _finalize_success(self, tool_name: str, outcome: DispatchOutcome) -> ToolResult:
         sanitized = sanitize_data(outcome.data)

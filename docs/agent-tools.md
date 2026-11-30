@@ -108,13 +108,16 @@ directly from `honua_admin.raw.ADMIN_OPERATIONS`. Mutating operations are
 excluded unless `AdminToolFilter(include_mutating=True)` is explicitly set:
 
 ```python
-from honua_admin.raw import RawAdminClient
+from honua_admin.raw import RawAdminClient, RawClientOptions
 from honua_sdk import HonuaClient
 from honua_sdk.agent_tools import AdminToolFilter, HonuaAgentToolkit, ToolkitOptions
 
 with (
     HonuaClient("https://demo.honua.io") as data_client,
-    RawAdminClient("https://demo.honua.io", api_key="<admin-key>") as admin_client,
+    RawAdminClient(
+        "https://demo.honua.io",
+        options=RawClientOptions(api_key="<admin-key>"),
+    ) as admin_client,
 ):
     toolkit = HonuaAgentToolkit(
         data_client,

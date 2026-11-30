@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, cast
 
-from ._safety import ToolEffect
+from ._safety import AgentSafetyViolation, SafetyViolationCode, SafetyViolationInfo, ToolEffect
 from ._schemas import ToolSpec
 
 _ADMIN_OPERATIONS: Mapping[Any, Any] | None = None
@@ -29,6 +29,23 @@ except ImportError:  # pragma: no cover - optional sibling package
 
 _PATH_PARAM_RE = re.compile(r"\{([^{}]+)\}")
 _CAMEL_BOUNDARY_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
+_MIN_PRINTABLE_ORD = 0x20
+_FORBIDDEN_ADMIN_HEADERS = frozenset(
+    {
+        "authorization",
+        "proxy-authorization",
+        "x-api-key",
+        "x-honua-token",
+        "cookie",
+        "set-cookie",
+        "host",
+        "x-forwarded-host",
+        "x-forwarded-for",
+        "forwarded",
+        "content-length",
+        "transfer-encoding",
+    }
+)
 DEFAULT_ADMIN_TOOL_PREFIX = "honua_admin_"
 
 
@@ -167,17 +184,38 @@ def build_admin_operation_map(
     return mapping
 
 
-def _build_raw_request(arguments: Mapping[str, Any]) -> Any:
+def _validate_admin_headers(raw_headers: Any, operation_id: str) -> dict[str, str] | None:
+    if raw_headers is None:
+        return None
+    if not isinstance(raw_headers, Mapping):
+        raise ValueError("Argument 'headers' must be a mapping of strings.")
+    cleaned: dict[str, str] = {}
+    for raw_key, raw_val in raw_headers.items():
+        key = str(raw_key)
+        val = str(raw_val)
+        if key.strip().lower() in _FORBIDDEN_ADMIN_HEADERS or any(ord(ch) < _MIN_PRINTABLE_ORD for ch in key + val):
+            raise AgentSafetyViolation(
+                SafetyViolationInfo(
+                    code=SafetyViolationCode.INVALID_ARGUMENT,
+                    tool_name=operation_id,
+                    message=f"Header {key!r} cannot be overridden by agent tool arguments.",
+                    guidance="Configure credentials and host routing on RawAdminClient rather than tool headers.",
+                )
+            )
+        cleaned[key] = val
+    return cleaned or None
+
+
+def _build_raw_request(operation_id: str, arguments: Mapping[str, Any]) -> Any:
     _require_admin_catalog()
     path_params = arguments.get("path_params")
     query_params = arguments.get("query_params")
-    headers = arguments.get("headers")
     idempotency_key = arguments.get("idempotency_key")
     return _RAW_REQUEST_CLS(
         path=dict(path_params) if isinstance(path_params, Mapping) else None,
         query=dict(query_params) if isinstance(query_params, Mapping) else None,
         body=arguments.get("body"),
-        headers={str(k): str(v) for k, v in headers.items()} if isinstance(headers, Mapping) else None,
+        headers=_validate_admin_headers(arguments.get("headers"), operation_id),
         idempotency_key=str(idempotency_key) if isinstance(idempotency_key, str) else None,
     )
 
@@ -198,7 +236,7 @@ def invoke_admin_operation_sync(
     """Execute one mapped ``honua_admin.raw`` operation synchronously."""
     if inspect.iscoroutinefunction(admin_client.call):
         raise TypeError("Sync invoke() requires a synchronous RawAdminClient; use ainvoke() for AsyncRawAdminClient.")
-    response = admin_client.call(operation_id, _build_raw_request(arguments))
+    response = admin_client.call(operation_id, _build_raw_request(operation_id, arguments))
     return _format_raw_response(response)
 
 
@@ -210,5 +248,5 @@ async def invoke_admin_operation_async(
     """Execute one mapped ``honua_admin.raw`` operation asynchronously."""
     if not inspect.iscoroutinefunction(admin_client.call):
         raise TypeError("Async ainvoke() requires an AsyncRawAdminClient; use invoke() for RawAdminClient.")
-    response = await admin_client.call(operation_id, _build_raw_request(arguments))
+    response = await admin_client.call(operation_id, _build_raw_request(operation_id, arguments))
     return _format_raw_response(response)

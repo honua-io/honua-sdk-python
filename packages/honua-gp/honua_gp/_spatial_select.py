@@ -11,7 +11,10 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:  # pragma: no cover
+    from .management import Selection
 
 from honua_sdk.errors import HonuaError
 
@@ -237,12 +240,17 @@ def _format_oid_literal(oid: Any) -> str:
     return "'" + str(oid).replace("'", "''") + "'"
 
 
-def _oid_where_clause(oid_field: str, matched_oids: set[Any], *, invert: bool) -> str:
+def _oid_in_clause(oid_field: str, matched_oids: set[Any]) -> str:
     if not matched_oids:
-        return "1 = 1" if invert else "1 = 0"
+        return "1 = 0"
     ordered = sorted(matched_oids, key=lambda val: (isinstance(val, str), val))
-    clause = f"{oid_field} IN ({', '.join(_format_oid_literal(oid) for oid in ordered)})"
-    return f"NOT ({clause})" if invert else clause
+    return f"{oid_field} IN ({', '.join(_format_oid_literal(oid) for oid in ordered)})"
+
+
+def _inverted_oid_clause(oid_field: str, matched_oids: set[Any]) -> str:
+    if not matched_oids:
+        return "1 = 1"
+    return f"NOT ({_oid_in_clause(oid_field, matched_oids)})"
 
 
 def _collect_matched_oids(
@@ -297,11 +305,13 @@ def _compute_candidate_where(
     oid_field = _resolve_oid_field(source)
     query_spec = _SpatialQuerySpec(relationship=relationship, distance_spec=distance_spec, oid_field=oid_field)
     matched = _collect_matched_oids(source, select_geoms, query_spec)
-    spatial_where = _oid_where_clause(oid_field, matched, invert=spec.invert)
+    spatial_where = (
+        _inverted_oid_clause(oid_field, matched) if spec.invert else _oid_in_clause(oid_field, matched)
+    )
     return _apply_selection(alias.where, spec.selection_type, spatial_where)
 
 
-def select_layer_by_location(*args: Any, **kwargs: Any) -> Any:
+def select_layer_by_location(*args: Any, **kwargs: Any) -> Selection:
     """Execute ``management.SelectLayerByLocation`` and return a :class:`Selection`."""
 
     from .management import Selection, _layer_count

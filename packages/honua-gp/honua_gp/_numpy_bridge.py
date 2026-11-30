@@ -69,7 +69,9 @@ def _require_numpy(qualified: str) -> Any:
     return np
 
 
-def _normalize_fields(raw_fields: Any, *, qualified: str, allow_geometry: bool) -> tuple[str, ...]:
+def _normalize_fields(
+    raw_fields: Any, *, qualified: str, allowed_shape_tokens: frozenset[str]
+) -> tuple[str, ...]:
     if isinstance(raw_fields, str):
         items = [raw_fields]
     elif isinstance(raw_fields, Sequence) and not isinstance(raw_fields, (bytes, bytearray)):
@@ -87,14 +89,14 @@ def _normalize_fields(raw_fields: Any, *, qualified: str, allow_geometry: bool) 
         upper = name.upper()
         if not upper.startswith("SHAPE@"):
             continue
-        if not allow_geometry:
+        if not allowed_shape_tokens:
             raise HonuaGpConfigurationError(
                 f"{qualified} does not support geometry token {name!r}; use da.FeatureClassToNumPyArray."
             )
-        if upper not in _SUPPORTED_SHAPE_TOKENS:
+        if upper not in allowed_shape_tokens:
             raise HonuaGpConfigurationError(
                 f"{qualified} geometry token {name!r} is not supported; "
-                f"supported tokens: {sorted(_SUPPORTED_SHAPE_TOKENS)}."
+                f"supported tokens: {sorted(allowed_shape_tokens)}."
             )
     return tuple(cleaned)
 
@@ -105,7 +107,8 @@ def _bind_export_args(qualified: str, args: Sequence[Any], kwargs: Mapping[str, 
     bound = bind_named_args(qualified, param_order, (args, kwargs))
     if "in_table" not in bound or "field_names" not in bound:
         raise HonuaGpConfigurationError(f"{qualified} requires in_table and field_names arguments.")
-    fields = _normalize_fields(bound["field_names"], qualified=qualified, allow_geometry=allow_geometry)
+    allowed_tokens = _SUPPORTED_SHAPE_TOKENS if allow_geometry else frozenset()
+    fields = _normalize_fields(bound["field_names"], qualified=qualified, allowed_shape_tokens=allowed_tokens)
     return _ExportSpec(
         qualified=qualified,
         in_table=str(bound["in_table"]),
@@ -134,8 +137,10 @@ def _geometry_xy(geometry: Any) -> tuple[float, float] | None:
     if geojson is None:
         return None
     if geojson.get("type") == "Point":
-        coords = geojson.get("coordinates") or ()
-        return (float(coords[0]), float(coords[1])) if len(coords) >= _XY_DIM else None
+        coords = geojson.get("coordinates")
+        if isinstance(coords, Sequence) and not isinstance(coords, (str, bytes)) and len(coords) >= _XY_DIM:
+            return float(coords[0]), float(coords[1])
+        return None
     pts = _iter_coords(geojson.get("coordinates"))
     if not pts:
         return None

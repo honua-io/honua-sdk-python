@@ -9,9 +9,11 @@
         "AdminCompatibilityFeatureFlags",
         "AdminCompatibilityMetadata",
         "AdminControlPlaneApiCompatibility",
+        "AdminJobDiagnostics",
         "AdminMetadataSchemaCompatibility",
         "AdminServiceSummary",
         "AdminVersionResponse",
+        "AsyncAdminJobDiagnostics",
         "AsyncHonuaAdminClient",
         "BackgroundImportResponse",
         "ColumnInfo",
@@ -22,6 +24,7 @@
         "FolderMetadata",
         "HonuaAdminClient",
         "ImportResult",
+        "JobDiagnostics",
         "KeyRotationResult",
         "LayerListQuery",
         "LayerStyleResponse",
@@ -344,6 +347,12 @@
           "qualname": "AdminControlPlaneApiCompatibility",
           "signature": "(major: 'int' = 0, base_path: 'str' = '', deprecated: 'bool' = False) -> None"
         },
+        "AdminJobDiagnostics": {
+          "kind": "class",
+          "module": "honua_admin._job_diagnostics",
+          "qualname": "AdminJobDiagnostics",
+          "signature": "(admin: \"'HonuaAdminClient'\") -> 'None'"
+        },
         "AdminMetadataSchemaCompatibility": {
           "fields": [
             {
@@ -448,6 +457,12 @@
           "qualname": "AdminVersionResponse",
           "signature": "(version: 'str', metadata_api_version: 'str', server_time: 'str | None') -> None"
         },
+        "AsyncAdminJobDiagnostics": {
+          "kind": "class",
+          "module": "honua_admin._job_diagnostics",
+          "qualname": "AsyncAdminJobDiagnostics",
+          "signature": "(admin: \"'AsyncHonuaAdminClient'\") -> 'None'"
+        },
         "AsyncHonuaAdminClient": {
           "kind": "class",
           "methods": {
@@ -544,6 +559,10 @@
               "async": true,
               "kind": "method",
               "signature": "(self, *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'AdminVersionResponse'"
+            },
+            "job_diagnostics": {
+              "kind": "method",
+              "signature": "(self) -> \"'AsyncAdminJobDiagnostics'\""
             },
             "list_connections": {
               "async": true,
@@ -1053,6 +1072,10 @@
               "kind": "method",
               "signature": "(self, *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'AdminVersionResponse'"
             },
+            "job_diagnostics": {
+              "kind": "method",
+              "signature": "(self) -> \"'AdminJobDiagnostics'\""
+            },
             "list_connections": {
               "kind": "method",
               "signature": "(self, *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[SecureConnectionSummary]'"
@@ -1268,6 +1291,44 @@
           "module": "honua_admin._models",
           "qualname": "ImportResult",
           "signature": "(success: 'bool', table_name: 'str', format: 'str | int', feature_count: 'int' = 0, physical_table_name: 'str | None' = None, schema: 'str | None' = None, source_kind: 'str' = 'file', source_url: 'str | None' = None, upload_id: 'str | None' = None, cloud_file_id: 'str | None' = None, detected_srid: 'int | None' = None, error_message: 'str | None' = None, error_code: 'str | None' = None, validation_errors: 'list[dict[str, Any]]' = <factory>, repaired_geometry_count: 'int' = 0, duration: 'str | None' = None, warnings: 'list[str]' = <factory>) -> None"
+        },
+        "JobDiagnostics": {
+          "kind": "class",
+          "methods": {
+            "artifacts": {
+              "kind": "property"
+            },
+            "attempt": {
+              "kind": "property"
+            },
+            "events": {
+              "kind": "property"
+            },
+            "evidence": {
+              "kind": "property"
+            },
+            "failure": {
+              "kind": "property"
+            },
+            "job_id": {
+              "kind": "property"
+            },
+            "lifecycle": {
+              "kind": "property"
+            },
+            "release": {
+              "kind": "property"
+            },
+            "schema": {
+              "kind": "property"
+            },
+            "worker": {
+              "kind": "property"
+            }
+          },
+          "module": "honua_sdk.gp_diagnostics",
+          "qualname": "JobDiagnostics",
+          "signature": "(document: 'Mapping[str, Any]') -> 'None'"
         },
         "KeyRotationResult": {
           "fields": [
@@ -4561,6 +4622,10 @@
               "kind": "method",
               "signature": "(self, source: 'str | FeatureQuery', *, protocol: 'QueryProtocol | None' = None, layer_id: 'int | None' = None, where: 'str | None' = None, filter: 'str | None' = None, bbox: 'str | Sequence[int | float] | None' = None, spatial_filter: 'Mapping[str, Any] | None' = None, fields: 'str | Sequence[str] | None' = None, return_geometry: 'bool | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, max_pages: 'int | None' = 100, extra_params: 'Mapping[str, Any] | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'AsyncIterator[QueryFeature]'"
             },
+            "job_diagnostics": {
+              "kind": "method",
+              "signature": "(self) -> \"'AsyncGpDiagnostics'\""
+            },
             "list_service_summaries": {
               "async": true,
               "kind": "method",
@@ -5685,6 +5750,10 @@
             "iter_query": {
               "kind": "method",
               "signature": "(self, source: 'str | FeatureQuery', *, protocol: 'QueryProtocol | None' = None, layer_id: 'int | None' = None, where: 'str | None' = None, filter: 'str | None' = None, bbox: 'str | Sequence[int | float] | None' = None, spatial_filter: 'Mapping[str, Any] | None' = None, fields: 'str | Sequence[str] | None' = None, return_geometry: 'bool | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, max_pages: 'int | None' = 100, extra_params: 'Mapping[str, Any] | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'Iterator[QueryFeature]'"
+            },
+            "job_diagnostics": {
+              "kind": "method",
+              "signature": "(self) -> \"'GpDiagnostics'\""
             },
             "list_service_summaries": {
               "kind": "method",

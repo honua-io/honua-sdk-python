@@ -1,10 +1,10 @@
 """Run a sync or async Buffer -> Clip -> Dissolve -> Persist geoprocessing chain.
 
-Demonstrates the installed-wheel OGC API Processes lifecycle: discover and
-describe processes, authenticate with an API key, submit with an
-``Idempotency-Key``, bound polling and reconnect by ``job_id`` on client
-timeout, chain feature-collection outputs across dependent processes, persist
-through governed ``sink.honua-layer``, and reopen/query the persisted layer.
+Demonstrates the installed-wheel OGC API Processes lifecycle: typed process
+discovery (``list_processes`` / ``describe_process``), fluent vector chaining
+(``gp.chain(...).buffer(...).clip(...).dissolve(...).persist(...).run()``),
+``Idempotency-Key`` submission, bounded polling with reconnect by ``job_id`` on
+client timeout, governed ``sink.honua-layer`` persistence, and read-back.
 """
 
 from __future__ import annotations
@@ -21,12 +21,16 @@ from typing import Any
 import httpx
 
 from honua_sdk import AsyncHonuaClient, HonuaClient, Query, SourceDescriptor, SourceLocator
+from honua_sdk._geoprocessing_fluent import build_buffer_inputs
 from honua_sdk.geoprocessing import (
     ArtifactReference,
     AsyncHonuaGeoprocessing,
+    BufferOptions,
+    ChainOptions,
+    ChainRunResult,
     CommittedSinkReceipt,
     CrsReference,
-    ExecutionOptions,
+    DissolveOptions,
     GeoprocessingJob,
     GeoprocessingJobError,
     GeoprocessingTimeoutError,
@@ -34,9 +38,9 @@ from honua_sdk.geoprocessing import (
     LayerDestination,
     LayerReference,
     LayerSelection,
+    ProcessSummary,
     SubmissionOptions,
     WaitOptions,
-    encode_geojson_data_uri,
 )
 
 REQUIRED_PROCESSES: tuple[str, ...] = (
@@ -101,51 +105,23 @@ def _client_kwargs(config: VectorChainConfig, transport: Any) -> dict[str, Any]:
 
 
 def _step_wait(config: VectorChainConfig) -> WaitOptions:
-    return WaitOptions(
-        poll_interval=config.poll_interval,
-        timeout=config.reconnect_timeout,
-        dismiss_on_timeout=False,
-    )
+    return WaitOptions(poll_interval=config.poll_interval, timeout=config.reconnect_timeout, dismiss_on_timeout=False)
 
 
 def _initial_wait(config: VectorChainConfig) -> WaitOptions:
-    return WaitOptions(
-        poll_interval=config.poll_interval,
-        timeout=config.initial_poll_timeout,
-        dismiss_on_timeout=False,
+    return WaitOptions(poll_interval=config.poll_interval, timeout=config.initial_poll_timeout, dismiss_on_timeout=False)
+
+
+def _source_layer(config: VectorChainConfig) -> LayerReference:
+    return LayerReference.from_catalog_layer(
+        config.source_layer_id, selection=config.selection, output_crs=config.working_crs
     )
 
 
-def _buffer_inputs(config: VectorChainConfig) -> dict[str, Any]:
-    source = LayerReference.from_catalog_layer(
-        config.source_layer_id,
-        selection=config.selection,
-        output_crs=config.working_crs,
+def _chain_options(config: VectorChainConfig) -> ChainOptions:
+    return ChainOptions(
+        crs=config.working_crs, wait=_step_wait(config), idempotency_prefix=config.idempotency_prefix
     )
-    return {
-        **source.to_inputs(),
-        "distance": str(config.buffer_distance),
-        "unit": config.buffer_unit,
-        "dissolve": "false",
-    }
-
-
-def _clip_inputs(buffer_results: Mapping[str, Any], config: VectorChainConfig) -> dict[str, Any]:
-    buffered = LayerReference.from_result(buffer_results, crs=config.working_crs)
-    return {**buffered.to_inputs(), "clip": encode_geojson_data_uri(config.clip_aoi)}
-
-
-def _dissolve_inputs(clip_results: Mapping[str, Any], config: VectorChainConfig) -> dict[str, Any]:
-    clipped = LayerReference.from_result(clip_results, crs=config.working_crs)
-    inputs: dict[str, Any] = {
-        **clipped.to_inputs(),
-        "distance": "0",
-        "unit": config.buffer_unit,
-        "dissolve": "true",
-    }
-    if config.group_by_fields:
-        inputs["groupByFields"] = ",".join(config.group_by_fields)
-    return inputs
 
 
 def _reopen_descriptor(config: VectorChainConfig) -> SourceDescriptor:
@@ -156,12 +132,8 @@ def _reopen_descriptor(config: VectorChainConfig) -> SourceDescriptor:
     )
 
 
-def _validate_process_listing(listing: Mapping[str, Any]) -> tuple[str, ...]:
-    ids = tuple(
-        str(proc["id"])
-        for proc in listing.get("processes", [])
-        if isinstance(proc, Mapping) and proc.get("id")
-    )
+def _validate_process_summaries(summaries: list[ProcessSummary]) -> tuple[str, ...]:
+    ids = tuple(proc.id for proc in summaries)
     missing = [pid for pid in REQUIRED_PROCESSES if pid not in ids]
     if missing:
         raise RuntimeError(f"Server is missing required GP processes: {missing!r}")
@@ -174,31 +146,22 @@ def _ensure_succeeded(terminal: GeoprocessingJob) -> GeoprocessingJob:
     return terminal
 
 
-def _sink_exec_options(config: VectorChainConfig) -> ExecutionOptions:
-    return ExecutionOptions(
-        submission=SubmissionOptions(idempotency_key=f"{config.idempotency_prefix}-sink"),
-        wait=_step_wait(config),
-    )
-
-
 def _discover_sync(gp: HonuaGeoprocessing) -> tuple[str, ...]:
-    ids = _validate_process_listing(gp.processes())
+    ids = _validate_process_summaries(gp.list_processes())
     for pid in REQUIRED_PROCESSES:
-        gp.describe(pid)
+        gp.describe_process(pid)
     return ids
 
 
 async def _discover_async(gp: AsyncHonuaGeoprocessing) -> tuple[str, ...]:
-    ids = _validate_process_listing(await gp.processes())
+    ids = _validate_process_summaries(await gp.list_processes())
     for pid in REQUIRED_PROCESSES:
-        await gp.describe(pid)
+        await gp.describe_process(pid)
     return ids
 
 
 def _wait_with_reconnect_sync(
-    gp: HonuaGeoprocessing,
-    job: GeoprocessingJob,
-    config: VectorChainConfig,
+    gp: HonuaGeoprocessing, job: GeoprocessingJob, config: VectorChainConfig
 ) -> tuple[GeoprocessingJob, bool]:
     try:
         return gp.wait_for_job(job, _initial_wait(config)), False
@@ -207,9 +170,7 @@ def _wait_with_reconnect_sync(
 
 
 async def _wait_with_reconnect_async(
-    gp: AsyncHonuaGeoprocessing,
-    job: GeoprocessingJob,
-    config: VectorChainConfig,
+    gp: AsyncHonuaGeoprocessing, job: GeoprocessingJob, config: VectorChainConfig
 ) -> tuple[GeoprocessingJob, bool]:
     try:
         return await gp.wait_for_job(job, _initial_wait(config)), False
@@ -217,30 +178,38 @@ async def _wait_with_reconnect_async(
         return await gp.wait_for_job(await gp.job(exc.job_id), _step_wait(config)), True
 
 
-def _run_step_sync(
-    gp: HonuaGeoprocessing,
-    process_id: str,
-    step_request: tuple[Mapping[str, Any], str, WaitOptions],
-) -> tuple[GeoprocessingJob, dict[str, Any]]:
-    inputs, key, wait_opts = step_request
-    job = gp.submit_request(process_id, inputs, SubmissionOptions(idempotency_key=key))
-    terminal = _ensure_succeeded(gp.wait_for_job(job, wait_opts))
-    return terminal, gp.results(terminal)
-
-
-async def _run_step_async(
-    gp: AsyncHonuaGeoprocessing,
-    process_id: str,
-    step_request: tuple[Mapping[str, Any], str, WaitOptions],
-) -> tuple[GeoprocessingJob, dict[str, Any]]:
-    inputs, key, wait_opts = step_request
-    job = await gp.submit_request(process_id, inputs, SubmissionOptions(idempotency_key=key))
-    terminal = _ensure_succeeded(await gp.wait_for_job(job, wait_opts))
-    return terminal, await gp.results(terminal)
-
-
 def _is_feature_stream_result(results: Mapping[str, Any]) -> bool:
     return ArtifactReference.from_results(results).is_feature_stream
+
+
+def _require_sink_receipt(result: ChainRunResult) -> CommittedSinkReceipt:
+    if result.sink_receipt is None:
+        raise RuntimeError("Persisted geoprocessing chain did not return a CommittedSinkReceipt.")
+    return result.sink_receipt
+
+
+def run_fluent_vector_chain(gp: HonuaGeoprocessing, config: VectorChainConfig) -> ChainRunResult:
+    """Concise fluent Buffer -> Clip -> Dissolve -> Persist chain with typed arguments."""
+    return (
+        gp.chain(_source_layer(config), _chain_options(config))
+        .buffer(config.buffer_distance, unit=config.buffer_unit)
+        .clip(config.clip_aoi)
+        .dissolve(fields=config.group_by_fields, options=DissolveOptions(unit=config.buffer_unit))
+        .persist(config.destination)
+        .run()
+    )
+
+
+async def run_fluent_vector_chain_async(gp: AsyncHonuaGeoprocessing, config: VectorChainConfig) -> ChainRunResult:
+    """Async twin of :func:`run_fluent_vector_chain`."""
+    return await (
+        gp.chain(_source_layer(config), _chain_options(config))
+        .buffer(config.buffer_distance, unit=config.buffer_unit)
+        .clip(config.clip_aoi)
+        .dissolve(fields=config.group_by_fields, options=DissolveOptions(unit=config.buffer_unit))
+        .persist(config.destination)
+        .run()
+    )
 
 
 def run_vector_chain(
@@ -248,33 +217,42 @@ def run_vector_chain(
     *,
     transport: httpx.BaseTransport | None = None,
 ) -> VectorChainSummary:
-    """Execute Buffer -> Clip -> Dissolve -> Persist synchronously and reopen output."""
+    """Execute Buffer (with timeout reconnect) -> Clip -> Dissolve -> Persist and reopen output."""
     with HonuaClient(config.base_url, **_client_kwargs(config, transport)) as client:
         gp = client.geoprocessing()
         if config.approved_artifact_origins:
             gp = gp.with_approved_artifact_origins(config.approved_artifact_origins)
         discovered = _discover_sync(gp)
+        buf_inputs = build_buffer_inputs(
+            _source_layer(config), config.buffer_distance, BufferOptions(unit=config.buffer_unit)
+        )
         buf_job = gp.submit_request(
             "analytics.buffer-aggregate",
-            _buffer_inputs(config),
+            buf_inputs,
             SubmissionOptions(idempotency_key=f"{config.idempotency_prefix}-buffer"),
         )
         buf_term, reconnected = _wait_with_reconnect_sync(gp, buf_job, config)
         buf_res = gp.results(_ensure_succeeded(buf_term))
-        wait_opts = _step_wait(config)
-        clip_term, clip_res = _run_step_sync(
-            gp, "overlay.clip", (_clip_inputs(buf_res, config), f"{config.idempotency_prefix}-clip", wait_opts)
+        chain_result = (
+            gp.chain(LayerReference.from_result(buf_res, crs=config.working_crs), _chain_options(config))
+            .clip(config.clip_aoi)
+            .dissolve(fields=config.group_by_fields, options=DissolveOptions(unit=config.buffer_unit))
+            .persist(config.destination)
+            .run()
         )
-        dis_term, dis_res = _run_step_sync(
-            gp,
-            "analytics.buffer-aggregate-managed",
-            (_dissolve_inputs(clip_res, config), f"{config.idempotency_prefix}-dissolve", wait_opts),
-        )
-        dissolved_fc = None if _is_feature_stream_result(dis_res) else gp.result_feature_collection(dis_res)
-        receipt = gp.persist_layer(LayerReference.from_result(dis_res), config.destination, _sink_exec_options(config))
+        clip_step, dis_step = chain_result.steps[0], chain_result.steps[1]
+        dissolved_fc = None if _is_feature_stream_result(dis_step.results) else gp.result_feature_collection(dis_step.results)
+        receipt = _require_sink_receipt(chain_result)
         reopened = client.source(_reopen_descriptor(config)).query(Query(where="1=1"))
         return VectorChainSummary(
-            discovered, buf_term.job_id, reconnected, clip_term.job_id, dis_term.job_id, receipt, dissolved_fc, len(reopened.features)
+            discovered,
+            buf_term.job_id,
+            reconnected,
+            clip_step.job.job_id,
+            dis_step.job.job_id,
+            receipt,
+            dissolved_fc,
+            len(reopened.features),
         )
 
 
@@ -289,29 +267,38 @@ async def run_vector_chain_async(
         if config.approved_artifact_origins:
             gp = gp.with_approved_artifact_origins(config.approved_artifact_origins)
         discovered = await _discover_async(gp)
+        buf_inputs = build_buffer_inputs(
+            _source_layer(config), config.buffer_distance, BufferOptions(unit=config.buffer_unit)
+        )
         buf_job = await gp.submit_request(
             "analytics.buffer-aggregate",
-            _buffer_inputs(config),
+            buf_inputs,
             SubmissionOptions(idempotency_key=f"{config.idempotency_prefix}-buffer"),
         )
         buf_term, reconnected = await _wait_with_reconnect_async(gp, buf_job, config)
         buf_res = await gp.results(_ensure_succeeded(buf_term))
-        wait_opts = _step_wait(config)
-        clip_term, clip_res = await _run_step_async(
-            gp, "overlay.clip", (_clip_inputs(buf_res, config), f"{config.idempotency_prefix}-clip", wait_opts)
+        chain_result = await (
+            gp.chain(LayerReference.from_result(buf_res, crs=config.working_crs), _chain_options(config))
+            .clip(config.clip_aoi)
+            .dissolve(fields=config.group_by_fields, options=DissolveOptions(unit=config.buffer_unit))
+            .persist(config.destination)
+            .run()
         )
-        dis_term, dis_res = await _run_step_async(
-            gp,
-            "analytics.buffer-aggregate-managed",
-            (_dissolve_inputs(clip_res, config), f"{config.idempotency_prefix}-dissolve", wait_opts),
+        clip_step, dis_step = chain_result.steps[0], chain_result.steps[1]
+        dissolved_fc = (
+            None if _is_feature_stream_result(dis_step.results) else await gp.result_feature_collection(dis_step.results)
         )
-        dissolved_fc = None if _is_feature_stream_result(dis_res) else await gp.result_feature_collection(dis_res)
-        receipt = await gp.persist_layer(
-            LayerReference.from_result(dis_res), config.destination, _sink_exec_options(config)
-        )
+        receipt = _require_sink_receipt(chain_result)
         reopened = await client.source(_reopen_descriptor(config)).query(Query(where="1=1"))
         return VectorChainSummary(
-            discovered, buf_term.job_id, reconnected, clip_term.job_id, dis_term.job_id, receipt, dissolved_fc, len(reopened.features)
+            discovered,
+            buf_term.job_id,
+            reconnected,
+            clip_step.job.job_id,
+            dis_step.job.job_id,
+            receipt,
+            dissolved_fc,
+            len(reopened.features),
         )
 
 

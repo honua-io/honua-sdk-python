@@ -40,6 +40,7 @@ from honua_sdk.errors import HonuaError
 
 from . import _scene_contracts as _sc
 from . import _scene_dispatch as _sd
+from . import _scene_open as _so
 from . import _scene_scope as _ss
 from . import _scene_transport as _st
 from ._base import (
@@ -52,6 +53,8 @@ from ._base import (
 )
 from ._scene_access import AsyncSceneAccessSession, SceneAccessSession
 from ._scene_contracts import HonuaSceneAccessSessionAffordance, SceneAccessSessionOptions, SceneEndpointFetchOptions
+from ._scene_open import AsyncOpenedScene, OpenedScene, OpenSceneOptions
+from ._typed_responses import TilesetDocument
 
 # Well-known constants (mirrors HonuaSceneCapabilities / *Modes / *AssetTypes)
 
@@ -1989,6 +1992,17 @@ class SceneClient(_SyncProtocol):
             "GET", _tileset_path(resolved), timeout=timeout, extra_headers=extra_headers
         )
 
+    def get_tileset_document(
+        self,
+        scene_id: str,
+        *,
+        timeout: float | httpx.Timeout | None = None,
+        extra_headers: Mapping[str, str] | None = None,
+    ) -> TilesetDocument:
+        """Fetch a scene's root ``tileset.json`` as a typed :class:`TilesetDocument`."""
+        payload = self.get_tileset(scene_id, timeout=timeout, extra_headers=extra_headers)
+        return TilesetDocument.from_dict(payload, contents=enumerate_tileset_contents(payload))
+
     def fetch_tile(
         self,
         scene_id: str,
@@ -2102,6 +2116,11 @@ class SceneClient(_SyncProtocol):
 
     def fetch_endpoint_json(self, endpoint: HonuaSceneEndpoint, options: SceneEndpointFetchOptions | None = None) -> JsonObject:
         return _st._parse_json_document(self.fetch_endpoint_asset(endpoint, options).content, HonuaSceneError)
+
+    def open_scene(self, scene_id: str, options: OpenSceneOptions | None = None) -> OpenedScene:
+        """Resolve *scene_id*, acquire a scoped session when needed, and return an :class:`OpenedScene`."""
+        cfg = {"options": options, "endpoint_cls": HonuaSceneEndpoint, "error_cls": HonuaSceneError, "enumerate_contents": enumerate_tileset_contents}
+        return _so.open_scene_sync(self, scene_id, cfg)
 
 
 class ElevationClient(_SyncProtocol):
@@ -2223,6 +2242,17 @@ class AsyncSceneClient(_AsyncProtocol):
             "GET", _tileset_path(resolved), timeout=timeout, extra_headers=extra_headers
         )
 
+    async def get_tileset_document(
+        self,
+        scene_id: str,
+        *,
+        timeout: float | httpx.Timeout | None = None,
+        extra_headers: Mapping[str, str] | None = None,
+    ) -> TilesetDocument:
+        """Fetch a scene's root ``tileset.json`` as a typed :class:`TilesetDocument`."""
+        payload = await self.get_tileset(scene_id, timeout=timeout, extra_headers=extra_headers)
+        return TilesetDocument.from_dict(payload, contents=enumerate_tileset_contents(payload))
+
     async def fetch_tile(
         self,
         scene_id: str,
@@ -2324,6 +2354,11 @@ class AsyncSceneClient(_AsyncProtocol):
 
     async def fetch_endpoint_json(self, endpoint: HonuaSceneEndpoint, options: SceneEndpointFetchOptions | None = None) -> JsonObject:
         return _st._parse_json_document((await self.fetch_endpoint_asset(endpoint, options)).content, HonuaSceneError)
+
+    async def open_scene(self, scene_id: str, options: OpenSceneOptions | None = None) -> AsyncOpenedScene:
+        """Resolve *scene_id*, acquire a scoped session when needed, and return an :class:`AsyncOpenedScene`."""
+        cfg = {"options": options, "endpoint_cls": HonuaSceneEndpoint, "error_cls": HonuaSceneError, "enumerate_contents": enumerate_tileset_contents}
+        return await _so.open_scene_async(self, scene_id, cfg)
 
 
 class AsyncElevationClient(_AsyncProtocol):

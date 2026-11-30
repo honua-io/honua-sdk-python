@@ -340,19 +340,34 @@ COMPAT: dict[str, FunctionEntry] = {
         },
     ),
     "management.SelectLayerByLocation": FunctionEntry(
-        backend="not_implemented",
-        status="stub",
+        backend="source",
+        status="partial",
         notes=(
-            "Spatial selection by relationship to another layer. honua-server "
-            "has no native spatial-select process that mutates a layer's OID "
-            "selection set directly."
+            "Spatial selection by relationship to another layer or geometry via "
+            "Honua FeatureServer spatial-filter queries (geometry, geometryType, "
+            "spatialRel, inSR, distance, units). Evaluates INTERSECT, "
+            "WITHIN_A_DISTANCE, CONTAINS, COMPLETELY_CONTAINS, WITHIN, "
+            "COMPLETELY_WITHIN, BOUNDARY_TOUCHES, CROSSED_BY_THE_OUTLINE_OF, "
+            "OVERLAPS, ARE_IDENTICAL_TO, and ENVELOPE_INTERSECTS (mapping "
+            "asymmetric target-subject CONTAINS/WITHIN to Honua's filter-subject "
+            "spatialRel), supports search_distance (Meters/Kilometers/Feet/Miles/"
+            "Yards/NauticalMiles) and invert_spatial_relationship, and commits "
+            "the matched OID set as a SQL where clause on the in-process layer "
+            "alias so downstream GetCount, cursors, and GP tools honour it. "
+            "Partial: SWITCH_SELECTION raises HonuaGpUnsupportedError (matching "
+            "SelectLayerByAttribute), inline GP job outputs cannot be selected "
+            "as in_layer (though they may be used as select_features), and "
+            "desktop-only overlap types (HAVE_THEIR_CENTER_IN, CLOSEST, ...) "
+            "raise HonuaGpConfigurationError."
         ),
-        replacement_hint=(
-            "Use honua_gp.analysis.SpatialJoin or honua_gp.analysis.Intersect to "
-            "identify matching feature OIDs, then call "
-            "honua_gp.management.SelectLayerByAttribute with OBJECTID IN (...)."
-        ),
-        tracking=_SERVER_GP_EPIC_URL,
+        param_map={
+            "in_layer": "layer_name",
+            "overlap_type": "overlap_type",
+            "select_features": "select_features",
+            "search_distance": "search_distance",
+            "selection_type": "selection_type",
+            "invert_spatial_relationship": "invert_spatial_relationship",
+        },
     ),
     "management.CalculateField": _PROMOTED["management.CalculateField"],
     "management.AddField": FunctionEntry(
@@ -620,18 +635,26 @@ COMPAT: dict[str, FunctionEntry] = {
         tracking=_SDK_GP_ISSUE_URL,
     ),
     "da.TableToNumPyArray": FunctionEntry(
-        backend="not_implemented",
-        status="stub",
-        notes="Materializes table rows as a NumPy structured array.",
-        replacement_hint="Use honua_sdk.Source.query(...).features and convert with numpy.array client-side.",
-        tracking=_SDK_GP_ISSUE_URL,
+        backend="source",
+        status="partial",
+        notes=(
+            "Materializes table rows via Source.iter_features into a structured numpy.ndarray, "
+            "honouring layer selections, where_clause, skip_nulls, null_value (scalar or mapping), "
+            "OID@, and '*'. Partial: requires optional 'numpy' (`pip install honua-gp[numpy]`); "
+            "geometry tokens (SHAPE@*) raise HonuaGpConfigurationError."
+        ),
+        param_map={"in_table": "layer_name", "field_names": "fields", "where_clause": "where", "skip_nulls": "skip_nulls", "null_value": "null_value"},
     ),
     "da.FeatureClassToNumPyArray": FunctionEntry(
-        backend="not_implemented",
-        status="stub",
-        notes="Materializes feature class rows as a NumPy structured array.",
-        replacement_hint="Use honua_sdk.Source.query(...).features and convert with numpy.array client-side.",
-        tracking=_SDK_GP_ISSUE_URL,
+        backend="source",
+        status="partial",
+        notes=(
+            "Materializes feature class rows via Source.iter_features into a structured numpy.ndarray, "
+            "honouring layer selections, where_clause, spatial_reference, skip_nulls, null_value, "
+            "OID@, '*', and SHAPE@X/SHAPE@Y/SHAPE@XY/SHAPE@JSON/SHAPE@. Partial: requires optional "
+            "'numpy' (`pip install honua-gp[numpy]`); explode_to_points=True raises HonuaGpUnsupportedError."
+        ),
+        param_map={"in_table": "layer_name", "field_names": "fields", "where_clause": "where", "spatial_reference": "spatial_reference", "explode_to_points": "explode_to_points", "skip_nulls": "skip_nulls", "null_value": "null_value"},
     ),
     "da.NumPyArrayToTable": FunctionEntry(
         backend="not_implemented",

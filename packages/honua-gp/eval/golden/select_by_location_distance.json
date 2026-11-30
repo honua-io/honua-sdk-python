@@ -1,0 +1,12 @@
+{
+  "expected_failure": false,
+  "plumbing": {
+    "audit_lines": 3,
+    "stdout_contains": "select_by_location_distance ok"
+  },
+  "response": {
+    "count": 3,
+    "selection_count": 3
+  },
+  "schema_version": 2
+}

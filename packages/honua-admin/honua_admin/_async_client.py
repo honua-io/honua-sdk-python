@@ -74,6 +74,7 @@ from ._models import (
 )
 
 if TYPE_CHECKING:
+    from ._job_diagnostics import AsyncAdminJobDiagnostics
     from .raw._async_client import AsyncRawAdminClient
 
 
@@ -2019,6 +2020,12 @@ class AsyncHonuaAdminClient:
         if isinstance(data, dict):
             return data
         return {}
+
+    def job_diagnostics(self) -> "AsyncAdminJobDiagnostics":
+        """Return an async control-plane job diagnostics reader for ``/api/v1/admin/jobs/{jobId}/diagnostics``."""
+        from ._job_diagnostics import AsyncAdminJobDiagnostics
+
+        return AsyncAdminJobDiagnostics(self)
 
 def _json_object(response: httpx.Response) -> dict[str, Any]:
     """Parse an unenveloped OGC JSON response body as an object.

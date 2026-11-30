@@ -64,10 +64,23 @@ from ._scene_contracts import (
     SceneAccessSessionOptions,
     SceneEndpointFetchOptions,
 )
+from ._scene_open import (
+    AsyncOpenedScene,
+    OpenedScene,
+    OpenSceneOptions,
+)
 from ._scene_scope import (
     HonuaSceneAssetScope,
     is_url_in_asset_scope,
     resolve_nested_scene_url,
+)
+from ._typed_responses import (
+    FeatureServerLayerRef,
+    FeatureServerMetadata,
+    FeatureServerTableRef,
+    ProcessDescription,
+    ProcessSummary,
+    TilesetDocument,
 )
 from .coverages import (
     DEFAULT_COVERAGE_MAX_BYTES,
@@ -186,6 +199,7 @@ __all__ = [
     "AsyncOgcRecordsClient",
     "AsyncOgcRecordsCollectionClient",
     "AsyncOgcTilesClient",
+    "AsyncOpenedScene",
     "AsyncSceneAccessSession",
     "AsyncSceneClient",
     "AsyncStacClient",
@@ -217,6 +231,9 @@ __all__ = [
     "ElevationSourceMetadata",
     "ElevationValue",
     "FeatureId",
+    "FeatureServerLayerRef",
+    "FeatureServerMetadata",
+    "FeatureServerTableRef",
     "GeoServicesFeatureServerClient",
     "GeoServicesGeometryServerClient",
     "GeoServicesImageServerClient",
@@ -266,13 +283,18 @@ __all__ = [
     "OgcRecordsClient",
     "OgcRecordsCollectionClient",
     "OgcTilesClient",
+    "OpenSceneOptions",
+    "OpenedScene",
     "Params",
+    "ProcessDescription",
+    "ProcessSummary",
     "SceneAccessFetchOptions",
     "SceneAccessSession",
     "SceneAccessSessionOptions",
     "SceneClient",
     "SceneEndpointFetchOptions",
     "StacClient",
+    "TilesetDocument",
     "UpdateAttachmentResult",
     "WcsCapabilities",
     "WcsCapabilitiesRequest",

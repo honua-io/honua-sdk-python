@@ -86,11 +86,7 @@ def coerce_overlay_input(overlay: OverlayInput) -> str:
     if isinstance(overlay, ArtifactReference):
         return overlay.to_input_value()
     if isinstance(overlay, LayerReference):
-        if overlay.kind == "inlineGeoJson" and overlay.inline_geojson is not None:
-            return encode_geojson_data_uri(overlay.inline_geojson)
-        if overlay.kind == "artifactRef" and overlay.artifact_ref is not None:
-            return overlay.artifact_ref.to_input_value()
-        raise ValueError("Overlay LayerReference must be an inlineGeoJson or artifactRef handle.")
+        return overlay.to_input_uri(process_id="Overlay LayerReference")
     if isinstance(overlay, Mapping):
         if overlay.get("type") == "FeatureCollection":
             return encode_geojson_data_uri(overlay)

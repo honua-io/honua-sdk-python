@@ -89,6 +89,34 @@ def test_rfc7807_problem_json_413_and_429_map_to_raster_budget_error() -> None:
         assert plain429.value.retry_after == 3.0
 
 
+def _non_raster_413_handler(request: httpx.Request) -> httpx.Response:
+    path = str(request.url)
+    if "json-413" in path:
+        return httpx.Response(413, json={"detail": "Upload attachment exceeds 10 MB limit."})
+    if "gs-nonraster-413" in path:
+        return httpx.Response(
+            413,
+            json={"error": {"code": 413, "message": "Attachment too large.", "details": ["maxSize=10MB"]}},
+        )
+    if "retry-body-only" in path:
+        return httpx.Response(
+            429,
+            headers={"Content-Type": "application/problem+json"},
+            json={
+                "type": "https://honua.io/problems/raster-concurrency-exceeded",
+                "status": 429,
+                "detail": "Raster concurrency limit reached.",
+                "code": "RASTER_CONCURRENCY_EXCEEDED",
+                "surface": "ogc-coverages",
+                "dimension": "maxConcurrentPerTenant",
+                "requested": 9,
+                "limit": 8,
+                "retryAfterSeconds": 9,
+            },
+        )
+    return httpx.Response(413, text="<html>413 Request Entity Too Large</html>")
+
+
 def _envelope_handler(request: httpx.Request) -> httpx.Response:
     path = str(request.url)
     if "/wcs" in path:
@@ -127,30 +155,7 @@ def _envelope_handler(request: httpx.Request) -> httpx.Response:
                 }
             },
         )
-    if "json-413" in path:
-        return httpx.Response(413, json={"detail": "Upload attachment exceeds 10 MB limit."})
-    if "gs-nonraster-413" in path:
-        return httpx.Response(
-            413,
-            json={"error": {"code": 413, "message": "Attachment too large.", "details": ["maxSize=10MB"]}},
-        )
-    if "retry-body-only" in path:
-        return httpx.Response(
-            429,
-            headers={"Content-Type": "application/problem+json"},
-            json={
-                "type": "https://honua.io/problems/raster-concurrency-exceeded",
-                "status": 429,
-                "detail": "Raster concurrency limit reached.",
-                "code": "RASTER_CONCURRENCY_EXCEEDED",
-                "surface": "ogc-coverages",
-                "dimension": "maxConcurrentPerTenant",
-                "requested": 9,
-                "limit": 8,
-                "retryAfterSeconds": 9,
-            },
-        )
-    return httpx.Response(413, text="<html>413 Request Entity Too Large</html>")
+    return _non_raster_413_handler(request)
 
 
 def test_wcs_ows_429_and_geoservices_413_429_envelopes_map_to_raster_budget_error() -> None:

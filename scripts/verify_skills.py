@@ -152,12 +152,12 @@ def _build_skill_summary(skill_name: str, desc: str, entry: Any) -> AdmittedSkil
 
 
 def _validate_admitted_skill(
-    skill_name: str, config: GateConfig, live_pins: set[tuple[str, str]]
-) -> tuple[AdmittedSkillSummary | None, list[str]]:
+    skill_name: str, config: GateConfig
+) -> tuple[AdmittedSkillSummary | None, set[tuple[str, str]], list[str]]:
     rel_file = f"skills/{skill_name}/SKILL.md"
     skill_path = config.root / rel_file
     if not skill_path.is_file():
-        return None, [f"skills/{skill_name}: missing SKILL.md"]
+        return None, set(), [f"skills/{skill_name}: missing SKILL.md"]
     raw_bytes = skill_path.read_bytes()
     actual_sha = hashlib.sha256(raw_bytes).hexdigest()
     entry = config.manifest["admittedSkills"][skill_name]
@@ -170,16 +170,15 @@ def _validate_admitted_skill(
     fields, body, fm_errors = parse_frontmatter(raw_bytes.decode("utf-8"), rel_file)
     errors.extend(fm_errors)
     if fields is None:
-        return None, errors
+        return None, set(), errors
     desc, meta_errors = _validate_frontmatter(fields, skill_name, config)
     ctx = SkillContext(root=config.root, rel_file=rel_file, body=body)
     pins, ver_errors = check_package_versions(ctx, config.versions)
     errors.extend([*meta_errors, *check_references(ctx), *check_public_api_surface(ctx, config.public_exports), *ver_errors])
     errors.extend(check_no_credentials(body, rel_file))
-    live_pins.update(pins)
     if isinstance(entry, dict) and isinstance(entry.get("sdkPackage"), str) and isinstance(entry.get("sdkVersion"), str):
-        live_pins.add((entry["sdkPackage"], entry["sdkVersion"]))
-    return _build_skill_summary(skill_name, desc, entry), errors
+        pins.add((entry["sdkPackage"], entry["sdkVersion"]))
+    return _build_skill_summary(skill_name, desc, entry), pins, errors
 
 
 def render_skills_block(summaries: list[AdmittedSkillSummary], release: str) -> str:
@@ -262,7 +261,8 @@ def _validate_skills_dir(config: GateConfig) -> tuple[list[AdmittedSkillSummary]
                 "and record evidence in skills/evidence-manifest.json before admitting"
             )
             continue
-        summary, skill_errors = _validate_admitted_skill(name, config, live_pins)
+        summary, skill_pins, skill_errors = _validate_admitted_skill(name, config)
+        live_pins.update(skill_pins)
         errors.extend(skill_errors)
         if summary is not None:
             summaries.append(summary)
@@ -290,10 +290,14 @@ def verify_repository(root: Path, mode: str = "check") -> tuple[int, list[str], 
     if mode == "write-readme":
         readme_path = skills_dir / "README.md"
         if readme_path.is_file():
-            updated = replace_managed_block(
-                readme_path.read_text(encoding="utf-8"), render_skills_block(summaries, manifest["release"])
-            )
-            readme_path.write_text(updated, encoding="utf-8")
+            try:
+                updated = replace_managed_block(
+                    readme_path.read_text(encoding="utf-8"), render_skills_block(summaries, manifest["release"])
+                )
+            except ValueError:
+                updated = None
+            if updated is not None:
+                readme_path.write_text(updated, encoding="utf-8")
     errors.extend(_check_readme(root, summaries, manifest["release"]))
     if os.environ.get("HONUA_SKILLS_REGISTRY_LIVE_ENABLED") == "true":
         errors.extend(check_pypi_registry(live_pins))

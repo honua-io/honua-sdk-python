@@ -51,7 +51,10 @@ REPO_PATH_RE = re.compile(
 ROOT_FILE_RE = re.compile(
     r"\b(README\.md|INSTALL\.md|pyproject\.toml|\.release-please-manifest\.json|mkdocs\.yml|CHANGELOG\.md)\b"
 )
-RAW_HTTP_RE = re.compile(r"\bcurl(?:\.exe)?\b", re.IGNORECASE)
+RAW_HTTP_RE = re.compile(
+    r"\b(?:curl(?:\.exe)?|wget(?:\.exe)?|Invoke-WebRequest|Invoke-RestMethod)\b",
+    re.IGNORECASE,
+)
 PRIVATE_IMPORT_RE = re.compile(r"\b(?:honua_sdk|honua_admin)(?:\.[A-Za-z0-9_]+)*\._[A-Za-z0-9_]+")
 SOURCE_PATH_IMPORT_RE = re.compile(r"\bpackages/honua-(?:sdk|admin)/honua_(?:sdk|admin)/")
 PYTHON_FENCE_RE = re.compile(r"```(?:python|py)\b[^\n]*\n(.*?)```", re.DOTALL)

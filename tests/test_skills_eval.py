@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 from typing import Any
@@ -35,7 +36,10 @@ def test_preregistration_file_is_valid() -> None:
     errors = grader.validate_preregistration(grader.DEFAULT_PREREG, REPO_ROOT)
     assert errors == []
     prereg = grader.load_preregistration()
-    assert grader.resolve_sdk_version(prereg, REPO_ROOT) == "0.3.3"
+    manifest = json.loads((REPO_ROOT / ".release-please-manifest.json").read_text(encoding="utf-8"))
+    resolved = grader.resolve_sdk_version(prereg, REPO_ROOT)
+    assert resolved == manifest[prereg["sdk"]["manifestKey"]]
+    assert grader.SEMVER_RE.match(resolved)
 
 
 def test_compare_fingerprints_ignores_timestamp_and_catches_drift() -> None:

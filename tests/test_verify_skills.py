@@ -197,3 +197,11 @@ def test_stale_readme_table_is_rejected(tmp_path: Path) -> None:
     code, errors, _ = verify_skills.verify_repository(root)
     assert code == 1
     assert any("managed skills table is stale" in err for err in errors)
+
+
+def test_write_readme_handles_missing_markers_without_raising(tmp_path: Path) -> None:
+    root = _seed_repo(tmp_path)
+    (root / "skills" / "README.md").write_text("# Skills without markers\n", encoding="utf-8")
+    code, errors, _ = verify_skills.verify_repository(root, mode="write-readme")
+    assert code == 1
+    assert any("missing" in err and verify_skills.README_START in err for err in errors)

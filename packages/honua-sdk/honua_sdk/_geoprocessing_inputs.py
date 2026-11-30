@@ -146,10 +146,8 @@ def build_overlay_primary_inputs(layer: LayerReference) -> JsonObject:
     """Build primary layer inputs for ``overlay.*`` processes, encoding inline GeoJSON as ``input`` data URI."""
     inputs = layer.to_inputs()
     if layer.kind == "inlineGeoJson":
-        if layer.inline_geojson is None:
-            raise ValueError("inlineGeoJson layer reference requires a feature collection.")
         inputs.pop("inputGeoJson", None)
-        inputs["input"] = encode_geojson_data_uri(layer.inline_geojson)
+        inputs["input"] = coerce_overlay_input(layer)
     return inputs
 
 

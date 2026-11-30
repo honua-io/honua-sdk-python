@@ -26,6 +26,7 @@
 * [Repoint Portal /sharing/rest workflows](portal-facade.md)
 * [Inspect 3D scenes with SceneClient](scenes.md)
 * [When something does not work](troubleshooting.md)
+* [Use Zarr, Routing, and PMTiles protocol clients](zarr-routing-pmtiles.md)
 
 ## Concepts
 

@@ -392,10 +392,13 @@ TWIN_TARGETS: tuple[Twin, ...] = (
         _SDK_ROOT / "protocols/scenes.py",
         (("AsyncSceneClient", "SceneClient"), ("AsyncElevationClient", "ElevationClient")),
     ),
+    Twin(_SDK_ROOT / "protocols/pmtiles.py", (("AsyncPmtilesClient", "PmtilesClient"),)),
+    Twin(_SDK_ROOT / "protocols/routing.py", (("AsyncRoutingClient", "RoutingClient"),)),
     Twin(_SDK_ROOT / "protocols/stac.py", (("AsyncStacClient", "StacClient"),)),
     Twin(_SDK_ROOT / "protocols/wfs.py", (("AsyncWfsClient", "WfsClient"),)),
     Twin(_SDK_ROOT / "protocols/wms.py", (("AsyncWmsClient", "WmsClient"),)),
     Twin(_SDK_ROOT / "protocols/wmts.py", (("AsyncWmtsClient", "WmtsClient"),)),
+    Twin(_SDK_ROOT / "protocols/zarr.py", (("AsyncZarrClient", "ZarrClient"),)),
 )
 
 

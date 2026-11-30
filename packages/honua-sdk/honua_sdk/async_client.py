@@ -89,11 +89,14 @@ if TYPE_CHECKING:
         AsyncOgcProcessesClient,
         AsyncOgcRecordsClient,
         AsyncOgcTilesClient,
+        AsyncPmtilesClient,
+        AsyncRoutingClient,
         AsyncSceneClient,
         AsyncStacClient,
         AsyncWfsClient,
         AsyncWmsClient,
         AsyncWmtsClient,
+        AsyncZarrClient,
     )
     from .protocols.scenes import AsyncElevationClient
     from .source import AsyncSource
@@ -851,6 +854,24 @@ class AsyncHonuaClient:
         from .protocols import AsyncODataClient
 
         return AsyncODataClient(self)
+
+    def zarr(self) -> "AsyncZarrClient":
+        """Return an async Zarr store, datacube tile, and chunk wrapper."""
+        from .protocols import AsyncZarrClient
+
+        return AsyncZarrClient(self)
+
+    def routing(self, service_id: str | ServiceAddress = "Routing") -> "AsyncRoutingClient":
+        """Return an async network routing (NAServer) wrapper."""
+        from .protocols import AsyncRoutingClient
+
+        return AsyncRoutingClient(self, service_id)
+
+    def pmtiles(self) -> "AsyncPmtilesClient":
+        """Return an async bounded PMTiles v3 and TileJSON wrapper."""
+        from .protocols import AsyncPmtilesClient
+
+        return AsyncPmtilesClient(self)
 
     def grpc(
         self,

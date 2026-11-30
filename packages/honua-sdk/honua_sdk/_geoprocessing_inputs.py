@@ -142,8 +142,17 @@ def build_dissolve_inputs(
     return inputs
 
 
+def build_overlay_primary_inputs(layer: LayerReference) -> JsonObject:
+    """Build primary layer inputs for ``overlay.*`` processes, encoding inline GeoJSON as ``input`` data URI."""
+    inputs = layer.to_inputs()
+    if layer.kind == "inlineGeoJson":
+        inputs.pop("inputGeoJson", None)
+        inputs["input"] = coerce_overlay_input(layer)
+    return inputs
+
+
 def build_overlay_inputs(layer: LayerInput, overlay_key: str, overlay: OverlayInput) -> JsonObject:
     """Build wire inputs for binary vector overlay processes (clip/intersect/union/erase)."""
-    inputs = coerce_layer_input(layer).to_inputs()
+    inputs = build_overlay_primary_inputs(coerce_layer_input(layer))
     inputs[overlay_key] = coerce_overlay_input(overlay)
     return inputs

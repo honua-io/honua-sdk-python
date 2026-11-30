@@ -60,6 +60,7 @@ class _MockFluentGpServer:
         inputs = json.loads(request.content)["inputs"]
         self.calls.append((pid, inputs, request.headers.get("Idempotency-Key")))
         job_id = f"job-{len(self.jobs) + 1}"
+        result: dict[str, Any]
         if pid == "sink.honua-layer":
             receipt = {
                 "processId": "sink.honua-layer",
@@ -72,6 +73,8 @@ class _MockFluentGpServer:
                 "featuresRejected": 0,
             }
             result = {"outputFeatureLayer": {"kind": "FeatureLayer", "href": _data_uri(receipt, "application/json")}}
+        elif pid == "stats.summary":
+            result = {"totalArea": 42.5, "count": 7}
         else:
             result = {"outputFeatureLayer": {"kind": "FeatureLayer", "href": _data_uri(SAMPLE_FC)}}
         self.jobs[job_id] = (pid, result)
@@ -357,3 +360,63 @@ async def test_example_fluent_vector_chain_helpers_sync_and_async() -> None:
     async with AsyncHonuaClient("https://gp.example.test", transport=httpx.MockTransport(async_server.handle)) as client:
         async_out = await run_fluent_vector_chain_async(client.geoprocessing(), config)
     assert async_out.sink_receipt is not None and async_out.sink_receipt.committed is True and len(async_out.steps) == 4
+
+
+def _decode_geojson_data_uri(uri: str) -> dict[str, Any]:
+    prefix = "data:application/geo+json;base64,"
+    assert uri.startswith(prefix)
+    decoded: dict[str, Any] = json.loads(base64.b64decode(uri[len(prefix) :]).decode("utf-8"))
+    return decoded
+
+
+@pytest.mark.anyio
+async def test_overlay_inline_geojson_uses_input_data_uri_sync_and_async() -> None:
+    fast = ExecutionOptions(wait=WaitOptions(poll_interval=0.0, timeout=5.0))
+    chain_opts = ChainOptions(wait=WaitOptions(poll_interval=0.0))
+    crs_layer = LayerReference.from_geojson(SAMPLE_FC, crs=CrsReference.from_epsg(4326))
+    server = _MockFluentGpServer()
+    with HonuaClient("https://gp.example.test", transport=httpx.MockTransport(server.handle)) as client:
+        gp = client.geoprocessing()
+        gp.clip(crs_layer, SAMPLE_FC, fast)
+        gp.intersect(SAMPLE_FC, SAMPLE_FC, fast)
+        gp.union(SAMPLE_FC, SAMPLE_FC, fast)
+        gp.erase(SAMPLE_FC, SAMPLE_FC, fast)
+        gp.chain(SAMPLE_FC, chain_opts).clip(SAMPLE_FC).run()
+
+    assert len(server.calls) == 5
+    for _, inputs, _ in server.calls:
+        assert "inputGeoJson" not in inputs
+        assert _decode_geojson_data_uri(inputs["input"]) == SAMPLE_FC
+    assert server.calls[0][1]["sourceCrs"] == "EPSG:4326"
+
+    async_server = _MockFluentGpServer()
+    async with AsyncHonuaClient("https://gp.example.test", transport=httpx.MockTransport(async_server.handle)) as client:
+        gp_async = client.geoprocessing()
+        await gp_async.erase(SAMPLE_FC, SAMPLE_FC, fast)
+        await gp_async.chain(SAMPLE_FC, chain_opts).intersect(SAMPLE_FC).run()
+
+    for _, inputs, _ in async_server.calls:
+        assert "inputGeoJson" not in inputs
+        assert _decode_geojson_data_uri(inputs["input"]) == SAMPLE_FC
+
+
+@pytest.mark.anyio
+async def test_chain_final_non_layer_step_sync_and_async() -> None:
+    opts = ChainOptions(wait=WaitOptions(poll_interval=0.0))
+    sync_server = _MockFluentGpServer()
+    with HonuaClient("https://gp.example.test", transport=httpx.MockTransport(sync_server.handle)) as client:
+        gp = client.geoprocessing()
+        res = gp.chain(1, opts).buffer(25.0).step("stats.summary", {"metric": "area"}).run()
+        assert res.results == {"totalArea": 42.5, "count": 7}
+        assert res.sink_receipt is None and len(res.steps) == 2
+        with pytest.raises(HonuaError):
+            gp.chain(1, opts).step("stats.summary").buffer(25.0).run()
+
+    async_server = _MockFluentGpServer()
+    async with AsyncHonuaClient("https://gp.example.test", transport=httpx.MockTransport(async_server.handle)) as client:
+        gp_async = client.geoprocessing()
+        res_async = await gp_async.chain(1, opts).buffer(25.0).step("stats.summary", {"metric": "area"}).run()
+        assert res_async.results == {"totalArea": 42.5, "count": 7}
+        assert res_async.sink_receipt is None and len(res_async.steps) == 2
+        with pytest.raises(HonuaError):
+            await gp_async.chain(1, opts).step("stats.summary").buffer(25.0).run()

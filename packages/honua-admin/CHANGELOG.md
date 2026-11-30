@@ -10,6 +10,13 @@
 
 - Replace `layer unpublish` with `layer disable` in `honua-admin` and in `honua` when this admin package is installed. The command disables serving and retains the Layer definition; `layer enable` restores serving. Update scripts to use `disable`. The `datasource` command path remains unchanged and manages Connections.
 
+## [0.4.1](https://github.com/honua-io/honua-sdk-python/compare/python-admin-v0.4.0...python-admin-v0.4.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **admin:** redact PostgreSQL connection URLs and cookie values in audit logs ([#472](https://github.com/honua-io/honua-sdk-python/issues/472)) ([23bfa5f](https://github.com/honua-io/honua-sdk-python/commit/23bfa5f974f2aa9a8089aab5d1e765b42ba7a05d))
+
 ## [0.4.0](https://github.com/honua-io/honua-sdk-python/compare/python-admin-v0.3.3...python-admin-v0.4.0) (2026-11-30)
 
 

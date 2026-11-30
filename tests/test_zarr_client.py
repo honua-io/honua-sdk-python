@@ -351,3 +351,34 @@ def test_zarr_codec_v3_endianness_and_chunk_keys() -> None:
         parse_array_metadata({"zarr_format": 4})
     with pytest.raises(HonuaZarrError, match="node_type"):
         parse_array_metadata({"zarr_format": 3, "node_type": "group"})
+
+
+def test_zarr_stream_bounded_no_redirect_truncated_and_dtype_allowlist(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen_extensions: list[dict[str, Any]] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        seen_extensions.append(dict(request.extensions))
+        if request.url.path.endswith("zarr.json"):
+            return httpx.Response(302, headers={"Location": "https://evil.example/zarr.json"})
+        return httpx.Response(500, content=b"E" * 100_000)
+
+    with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(_handler), follow_redirects=True) as client:
+        with pytest.raises(HonuaHttpError) as redir_err:
+            client.zarr().read_array_metadata("/api/v1/datacubes/42/raw", "temp", zarr_format=3)
+        assert redir_err.value.status_code == 302
+        with pytest.raises(HonuaHttpError) as err500:
+            client.zarr().read_chunk("/api/v1/datacubes/42/raw", ZarrChunkRequest((0, 0), "temp"))
+        assert len(str(err500.value.body)) <= 65_536
+    assert all(ext.get("honua_stream_bounded") is True for ext in seen_extensions)
+
+    for codec, payload in (("zlib", zlib.compress(b"hello")[:-4]), ("gzip", gzip.compress(b"hello")[:-4])):
+        with pytest.raises(HonuaZarrError) as trunc_err:
+            decompress_chunk_bytes(payload, codec, 100)
+        assert trunc_err.value.code == "invalid-response"
+
+    fake_np = types.SimpleNamespace(dtype=lambda d: d, frombuffer=lambda buf, dtype=None: buf)
+    monkeypatch.setitem(sys.modules, "numpy", fake_np)
+    for bad_dtype in ("|O", "bogus", "<S10", "|f4"):
+        with pytest.raises(HonuaZarrError) as dt_err:
+            decode_zarr_chunk_numpy(ZarrChunkData(content=b"\x00" * 4, coords=(0,), dtype=bad_dtype))
+        assert dt_err.value.code == "unsupported-dtype"

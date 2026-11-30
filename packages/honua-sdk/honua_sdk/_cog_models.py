@@ -150,6 +150,7 @@ class CogMetadata:
     overviews: tuple[CogOverviewLevel, ...]
     etag: str | None = None
     size_bytes: int | None = None
+    byte_order: str = "<"
 
 
 @dataclass(frozen=True, slots=True)

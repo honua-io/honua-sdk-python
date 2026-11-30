@@ -304,3 +304,18 @@ def test_access_envelope_validation_rejects_bad_version_and_malformed_shapes(ove
         res = client.scenes().resolve_scene("protected-campus")
         with pytest.raises(HonuaSceneError):
             client.scenes().acquire_access_session(res)
+
+
+def test_scene_fetch_options_enforces_max_response_bytes() -> None:
+    from honua_sdk import HonuaError
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"S" * 128)
+
+    with HonuaClient("https://maps.example.test", transport=httpx.MockTransport(handler)) as client:
+        ep = HonuaSceneEndpoint(kind="3d-tiles", url="https://maps.example.test/scenes/public/big.b3dm")
+        opts = SceneEndpointFetchOptions(fetch_options=SceneAccessFetchOptions(max_response_bytes=32))
+        with pytest.raises(HonuaError, match="exceeded 32-byte limit"):
+            client.scenes().fetch_endpoint_asset(ep, opts)
+        with pytest.raises(ValueError, match="positive integer"):
+            SceneAccessFetchOptions(max_response_bytes=0)

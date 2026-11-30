@@ -201,3 +201,50 @@ def test_non_raster_413_stays_plain_http_error_and_retry_after_body_fallback_pre
             client._request("GET", "/retry-body-only")
         assert body_retry.value.retry_after == 9.0
         assert body_retry.value.receipt.retry_after_seconds == 9.0
+
+
+def test_http_429_raster_concurrency_also_matches_rate_limit_error() -> None:
+    with HonuaClient("https://honua.example", transport=httpx.MockTransport(_problem_handler), max_retries=0) as client:
+        with pytest.raises(HonuaRateLimitError) as err429:
+            client._request("GET", "/ogc/coverages/collections/concurrency/coverage")
+        assert isinstance(err429.value, HonuaRasterBudgetError)
+        assert err429.value.retry_after == 7.0
+
+        with pytest.raises(HonuaRasterBudgetError) as err413:
+            client._request("GET", "/ogc/coverages/collections/1/coverage")
+        assert not isinstance(err413.value, HonuaRateLimitError)
+
+
+def test_wcs10_service_exception_xml_maps_to_budget_and_wcs_errors() -> None:
+    from honua_sdk.errors import HonuaWcsExceptionError
+
+    xml_429 = (
+        '<?xml version="1.0" encoding="utf-8"?>'
+        '<ogc:ServiceExceptionReport xmlns:ogc="http://www.opengis.net/ogc" version="1.2.0">'
+        '<ogc:ServiceException code="InvalidParameterValue" locator="maxConcurrentGlobal">'
+        "Raster concurrency limit reached. (parameter: maxConcurrentGlobal)"
+        "</ogc:ServiceException></ogc:ServiceExceptionReport>"
+    )
+    xml_400 = (
+        '<ServiceExceptionReport version="1.2.0">'
+        '<ServiceException code="CoverageNotDefined" locator="COVERAGE">Unknown coverage</ServiceException>'
+        "</ServiceExceptionReport>"
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "429" in request.url.path:
+            return httpx.Response(429, text=xml_429, headers={"Content-Type": "application/xml", "Retry-After": "6"})
+        return httpx.Response(400, text=xml_400, headers={"Content-Type": "application/xml"})
+
+    with HonuaClient("https://honua.example", transport=httpx.MockTransport(handler), max_retries=0) as client:
+        with pytest.raises(HonuaRateLimitError) as wcs429:
+            client._request("GET", "/wcs10/429")
+        assert isinstance(wcs429.value, HonuaRasterBudgetError)
+        assert (wcs429.value.dimension, wcs429.value.exception_code, wcs429.value.retry_after) == (
+            "maxConcurrentGlobal",
+            "InvalidParameterValue",
+            6.0,
+        )
+        with pytest.raises(HonuaWcsExceptionError) as wcs400:
+            client._request("GET", "/wcs10/400")
+        assert (wcs400.value.exception_code, wcs400.value.locator) == ("CoverageNotDefined", "COVERAGE")

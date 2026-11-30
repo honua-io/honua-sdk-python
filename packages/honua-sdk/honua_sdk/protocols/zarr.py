@@ -9,6 +9,8 @@ import httpx
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from honua_sdk._http import (
     _ensure_same_origin_continuation,
+    _read_error_body,
+    _read_error_body_async,
     _to_http_error,
     _to_transport_error,
     encode_request_path,
@@ -90,13 +92,20 @@ def _zarr_stream_kwargs(client: Any, path: str, accept: str) -> dict[str, Any]:
         url = parsed
     else:
         url = base_url.copy_with(raw_path=encode_request_path(join_base_path(base_url, path)))
-    kwargs: dict[str, Any] = {"method": "GET", "url": url, "headers": {"Accept": accept}}
+    extensions: dict[str, Any] = {"honua_stream_bounded": True}
+    opt_retries = getattr(client, "_options_max_retries", None)
+    if opt_retries is not None:
+        extensions["honua_max_retries"] = opt_retries
+    kwargs: dict[str, Any] = {
+        "method": "GET",
+        "url": url,
+        "headers": {"Accept": accept},
+        "follow_redirects": False,
+        "extensions": extensions,
+    }
     opt_timeout = getattr(client, "_options_timeout", None)
     if opt_timeout is not None:
         kwargs["timeout"] = httpx.Timeout(opt_timeout)
-    opt_retries = getattr(client, "_options_max_retries", None)
-    if opt_retries is not None:
-        kwargs["extensions"] = {"honua_max_retries": opt_retries}
     return kwargs
 
 
@@ -132,7 +141,7 @@ class ZarrClient(_SyncProtocol):
         try:
             with http_client.stream(**_zarr_stream_kwargs(self.client, path, accept)) as resp:
                 if not (_HTTP_SUCCESS_MIN <= resp.status_code < _HTTP_SUCCESS_MAX):
-                    resp.read()
+                    _read_error_body(resp)
                     raise _to_http_error(resp)
                 status, hdrs, url = _stream_meta(resp, limit)
                 buf = bytearray()
@@ -222,7 +231,7 @@ class AsyncZarrClient(_AsyncProtocol):
         try:
             async with http_client.stream(**_zarr_stream_kwargs(self.client, path, accept)) as resp:
                 if not (_HTTP_SUCCESS_MIN <= resp.status_code < _HTTP_SUCCESS_MAX):
-                    await resp.aread()
+                    await _read_error_body_async(resp)
                     raise _to_http_error(resp)
                 status, hdrs, url = _stream_meta(resp, limit)
                 buf = bytearray()

@@ -470,3 +470,55 @@ def test_async_with_options_shares_transport_and_overrides_timeout() -> None:
             assert (await original.readiness()) == {"ok": True}
 
     asyncio.run(_run())
+
+
+def test_retry_transport_skips_eager_json_buffering_for_bounded_and_large_streams() -> None:
+    events: list[str] = []
+
+    class _TrackingStream(httpx.SyncByteStream):
+        def __iter__(self) -> Any:
+            events.append("stream_read")
+            yield b'{"ok":true}'
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        headers = {"Content-Type": "application/json"}
+        if request.url.path == "/huge":
+            headers["Content-Length"] = str(200_000)
+        return httpx.Response(200, headers=headers, stream=_TrackingStream())
+
+    transport = RetryTransport(httpx.MockTransport(_handler), max_retries=1)
+    resp_bounded = transport.handle_request(
+        httpx.Request("GET", "https://example.test/zarr", extensions={"honua_stream_bounded": True})
+    )
+    resp_huge = transport.handle_request(httpx.Request("GET", "https://example.test/huge"))
+    assert events == []
+    assert resp_bounded.read() == b'{"ok":true}'
+    assert resp_huge.read() == b'{"ok":true}'
+    assert events == ["stream_read", "stream_read"]
+
+
+@pytest.mark.anyio
+async def test_http_bounded_readers_stream_sync_and_async() -> None:
+    from honua_sdk._http import _read_bounded, _read_bounded_async, _read_error_body, _read_error_body_async
+    from honua_sdk.errors import HonuaError
+
+    class _SyncChunks(httpx.SyncByteStream):
+        def __iter__(self) -> Any:
+            yield b"aaaa"
+            yield b"bbbb"
+
+    class _AsyncChunks(httpx.AsyncByteStream):
+        async def __aiter__(self) -> Any:
+            yield b"aaaa"
+            yield b"bbbb"
+
+    assert _read_bounded(httpx.Response(200, stream=_SyncChunks()), 8) == b"aaaabbbb"
+    assert await _read_bounded_async(httpx.Response(200, stream=_AsyncChunks()), 8) == b"aaaabbbb"
+    with pytest.raises(HonuaError, match="exceeded 4-byte limit"):
+        _read_bounded(httpx.Response(200, stream=_SyncChunks()), 4)
+    with pytest.raises(HonuaError, match="exceeded 4-byte limit"):
+        await _read_bounded_async(httpx.Response(200, stream=_AsyncChunks()), 4)
+    with pytest.raises(HonuaError, match="Content-Length=99"):
+        _read_bounded(httpx.Response(200, headers={"Content-Length": "99"}, stream=_SyncChunks()), 8)
+    assert _read_error_body(httpx.Response(500, stream=_SyncChunks()), 5) == b"aaaab"
+    assert await _read_error_body_async(httpx.Response(500, stream=_AsyncChunks()), 5) == b"aaaab"

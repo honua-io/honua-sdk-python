@@ -191,10 +191,14 @@ def decompress_internal(raw: bytes, compression: PmtilesCompression, budget: Tra
     decomp = zlib.decompressobj(16 + zlib.MAX_WBITS)
     try:
         out = decomp.decompress(raw, remaining + 1)
+        if len(out) <= remaining:
+            out += decomp.flush(remaining + 1 - len(out))
     except zlib.error as exc:
         raise HonuaPmtilesError("invalid-archive", "Failed to gzip-decompress PMTiles internal section.") from exc
     if len(out) > remaining or decomp.unconsumed_tail:
         raise HonuaPmtilesError("budget-exceeded", "Decompressed PMTiles internal section exceeded ceiling.")
+    if not decomp.eof:
+        raise HonuaPmtilesError("invalid-archive", "Truncated gzip stream in PMTiles internal section.")
     budget.add_decompressed(len(out))
     return out
 

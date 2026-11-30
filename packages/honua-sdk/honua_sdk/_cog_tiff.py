@@ -322,7 +322,7 @@ def _resolve_pixel_type(header: TiffHeader, primary: Mapping[int, tuple[object, 
         )
     if header.byte_order == ">" and bits > _BITS_PER_BYTE:
         raise HonuaCogError(
-            "unsupported-sample-type",
+            "unsupported-format",
             "Big-endian multi-byte COG samples are not supported for direct client-side decoding.",
         )
     return (bits, sample_format, pixel_type)
@@ -360,4 +360,5 @@ def parse_ifd_chain(buf: bytes, *, size_bytes: int | None = None, etag: str | No
         overviews=_build_overviews(ifds),
         etag=etag,
         size_bytes=size_bytes,
+        byte_order=header.byte_order,
     )

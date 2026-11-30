@@ -34,6 +34,18 @@ _TAG_STRIP_OFFSETS = 273
 _TIFF_SHORT = 3
 _TIFF_INLINE_BYTES = 4
 _NDIM_3D = 3
+_JPEG_SOF_MARKERS = frozenset({0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF})
+_JPEG_STANDALONE_MARKERS = frozenset({0x01, 0xD0, 0xD1, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6, 0xD7, 0xD8})
+_JPEG_MIN_SOF_LEN = 7
+_JPEG_END_MARKERS = frozenset({0xD9, 0xDA})
+_WEBP_HEADER_MIN = 20
+_WEBP_VP8X_MIN = 30
+_WEBP_VP8_MIN = 30
+_WEBP_VP8L_MIN = 25
+_WEBP_VP8_MAGIC = b"\x9d\x01\x2a"
+_WEBP_VP8L_SIG = 0x2F
+_JPEG_MARKER_PREFIX = 0xFF
+_MIN_SEG_LEN = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,6 +78,8 @@ def _decompress_deflate_bounded(compressed: bytes, max_bytes: int) -> bytes:
             "byte-limit-exceeded",
             f"Decompressed COG tile exceeds expected tile buffer ({max_bytes} bytes).",
         )
+    if not decompressor.eof:
+        raise HonuaCogError("decoder-failed", "Truncated DEFLATE COG tile stream.")
     return raw
 
 
@@ -76,6 +90,88 @@ def _check_decoded_size(raw: bytes, max_bytes: int, comp: str) -> bytes:
             f"Decompressed {comp} COG tile ({len(raw)} bytes) exceeds expected tile buffer ({max_bytes} bytes).",
         )
     return raw
+
+
+def _call_bounded_imagecodecs_bytes(fn: Any, compressed: bytes, bound: tuple[int, str]) -> bytes:
+    max_bytes, comp = bound
+    out_buf = bytearray(max_bytes + 1)
+    try:
+        decoded = fn(compressed, out=out_buf)
+    except TypeError as exc:
+        raise HonuaCogError(
+            "unsupported-format",
+            f"Optional {comp} decoder cannot enforce bounded output size ({max_bytes} bytes).",
+        ) from exc
+    except _DECODER_ERRORS as exc:
+        detail = str(exc).lower()
+        if "small" in detail or "overflow" in detail or "buffer" in detail:
+            raise HonuaCogError(
+                "byte-limit-exceeded",
+                f"Decompressed {comp} COG tile exceeds expected tile buffer ({max_bytes} bytes).",
+            ) from exc
+        raise HonuaCogError("decoder-failed", f"Failed to decompress {comp} COG tile: {exc}") from exc
+    raw = bytes(decoded) if decoded is not None else bytes(out_buf)
+    return _check_decoded_size(raw, max_bytes, comp)
+
+
+def _parse_jpeg_dimensions(data: bytes) -> tuple[int, int] | None:
+    if len(data) < _MIN_SEG_LEN or data[0] != _JPEG_MARKER_PREFIX or data[1] != 0xD8:  # noqa: PLR2004
+        return None
+    pos = 2
+    end = len(data)
+    while pos + 1 < end:
+        while pos < end and data[pos] != _JPEG_MARKER_PREFIX:
+            pos += 1
+        while pos < end and data[pos] == _JPEG_MARKER_PREFIX:
+            pos += 1
+        if pos >= end:
+            break
+        marker = data[pos]
+        pos += 1
+        if marker in _JPEG_END_MARKERS:
+            break
+        if marker in _JPEG_STANDALONE_MARKERS:
+            continue
+        if pos + 2 > end:
+            break
+        seg_len = struct.unpack_from(">H", data, pos)[0]
+        if seg_len < _MIN_SEG_LEN or pos + seg_len > end:
+            break
+        if marker in _JPEG_SOF_MARKERS and seg_len >= _JPEG_MIN_SOF_LEN:
+            height, width = struct.unpack_from(">HH", data, pos + 3)
+            return (int(width), int(height))
+        pos += seg_len
+    return None
+
+
+def _parse_webp_dimensions(data: bytes) -> tuple[int, int] | None:
+    if len(data) < _WEBP_HEADER_MIN or data[:4] != b"RIFF" or data[8:12] != b"WEBP":
+        return None
+    fourcc = data[12:16]
+    if fourcc == b"VP8X" and len(data) >= _WEBP_VP8X_MIN:
+        width = int.from_bytes(data[24:27], "little") + 1
+        height = int.from_bytes(data[27:30], "little") + 1
+        return (width, height)
+    if fourcc == b"VP8 " and len(data) >= _WEBP_VP8_MIN and data[23:26] == _WEBP_VP8_MAGIC:
+        raw_w, raw_h = struct.unpack_from("<HH", data, 26)
+        return (int(raw_w & 0x3FFF), int(raw_h & 0x3FFF))
+    if fourcc == b"VP8L" and len(data) >= _WEBP_VP8L_MIN and data[20] == _WEBP_VP8L_SIG:
+        bits = struct.unpack_from("<I", data, 21)[0]
+        return (int((bits & 0x3FFF) + 1), int(((bits >> 14) & 0x3FFF) + 1))
+    return None
+
+
+def _validate_image_header(compressed: bytes, comp: str, spec: TileDecodeSpec) -> None:
+    dims = _parse_jpeg_dimensions(compressed) if comp == "JPEG" else _parse_webp_dimensions(compressed)
+    if dims is None:
+        raise HonuaCogError("decoder-failed", f"Invalid or truncated {comp} COG tile header.")
+    width, height = dims
+    if width <= 0 or height <= 0 or width * height > spec.tile_width * spec.tile_height:
+        raise HonuaCogError(
+            "byte-limit-exceeded",
+            f"Decoded {comp} tile dimensions ({width}x{height}) exceed "
+            f"tile shape ({spec.tile_width}x{spec.tile_height}).",
+        )
 
 
 def _decode_zstd_optional(compressed: bytes, max_bytes: int) -> bytes | None:
@@ -91,11 +187,7 @@ def _decode_zstd_optional(compressed: bytes, max_bytes: int) -> bytes | None:
 
     imagecodecs = _try_import("imagecodecs")
     if imagecodecs is not None and hasattr(imagecodecs, "zstd_decode"):
-        try:
-            raw = bytes(imagecodecs.zstd_decode(compressed))
-        except _DECODER_ERRORS as exc:
-            raise HonuaCogError("decoder-failed", f"Failed to decompress ZSTD COG tile: {exc}") from exc
-        return _check_decoded_size(raw, max_bytes, "ZSTD")
+        return _call_bounded_imagecodecs_bytes(imagecodecs.zstd_decode, compressed, (max_bytes, "ZSTD"))
     return None
 
 
@@ -106,17 +198,14 @@ def _decode_lzw_optional(compressed: bytes, max_bytes: int) -> bytes | None:
     fn = getattr(imagecodecs, "tiff_lzw_decode", None) or getattr(imagecodecs, "lzw_decode", None)
     if fn is None:
         return None
-    try:
-        raw = bytes(fn(compressed))
-    except _DECODER_ERRORS as exc:
-        raise HonuaCogError("decoder-failed", f"Failed to decompress LZW COG tile: {exc}") from exc
-    return _check_decoded_size(raw, max_bytes, "LZW")
+    return _call_bounded_imagecodecs_bytes(fn, compressed, (max_bytes, "LZW"))
 
 
 def _decode_image_optional(compressed: bytes, comp: str, spec: TileDecodeSpec) -> bytes | None:
     imagecodecs = _try_import("imagecodecs")
     fn_name = "jpeg_decode" if comp == "JPEG" else "webp_decode"
     if imagecodecs is not None and hasattr(imagecodecs, fn_name):
+        _validate_image_header(compressed, comp, spec)
         try:
             arr = getattr(imagecodecs, fn_name)(compressed)
             raw = arr.tobytes() if hasattr(arr, "tobytes") else bytes(arr)

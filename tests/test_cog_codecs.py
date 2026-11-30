@@ -139,6 +139,17 @@ def test_optional_codec_missing_gives_actionable_install_hint(monkeypatch: pytes
         assert err.value.code == "unsupported-format"
 
 
+def _mini_jpeg(width: int, height: int) -> bytes:
+    sof0 = struct.pack(">BHHB", 8, height, width, 1) + b"\x01\x11\x00"
+    return b"\xff\xd8\xff\xc0" + struct.pack(">H", len(sof0) + 2) + sof0 + b"\xff\xd9"
+
+
+def _mini_webp_vp8l(width: int, height: int) -> bytes:
+    bits = ((width - 1) & 0x3FFF) | (((height - 1) & 0x3FFF) << 14)
+    vp8l = b"\x2f" + struct.pack("<I", bits)
+    return b"RIFF" + struct.pack("<I", 4 + 8 + len(vp8l)) + b"WEBP" + b"VP8L" + struct.pack("<I", len(vp8l)) + vp8l
+
+
 def test_optional_zstd_lzw_jpeg_webp_and_rasterio_delegation(monkeypatch: pytest.MonkeyPatch) -> None:
     expected_payload = bytes(range(1, 9))
 
@@ -147,9 +158,13 @@ def test_optional_zstd_lzw_jpeg_webp_and_rasterio_delegation(monkeypatch: pytest
             data = stream.read()
             return io.BytesIO(b"\x00" * 100 if data == b"bomb" else expected_payload)
 
+    def _lzw(_b: bytes, *, out: bytearray | None = None) -> bytes:
+        assert out is not None and len(out) == 9
+        return expected_payload
+
     fake_zstd = types.SimpleNamespace(ZstdDecompressor=_FakeZstdDecompressor, ZstdError=ValueError)
     fake_ic = types.SimpleNamespace(
-        tiff_lzw_decode=lambda _b: expected_payload,
+        tiff_lzw_decode=_lzw,
         jpeg_decode=lambda _b: expected_payload,
         webp_decode=lambda _b: expected_payload,
     )
@@ -158,15 +173,106 @@ def test_optional_zstd_lzw_jpeg_webp_and_rasterio_delegation(monkeypatch: pytest
         return {"zstandard": fake_zstd, "imagecodecs": fake_ic}.get(name)
 
     monkeypatch.setattr("honua_sdk._cog_codecs._try_import", _fake_try_import)
-
-    for comp in ("ZSTD", "LZW", "JPEG", "WEBP"):
+    payloads = {"ZSTD": b"ok", "LZW": b"ok", "JPEG": _mini_jpeg(4, 2), "WEBP": _mini_webp_vp8l(4, 2)}
+    for comp, raw in payloads.items():
         meta = _make_meta(compression=comp, pixel_type="uint8", bits_per_sample=8, band_count=1, predictor=1)
-        assert decode_tile_bytes(b"ok", meta, (4, 2)) == expected_payload
+        assert decode_tile_bytes(raw, meta, (4, 2)) == expected_payload
 
     zstd_meta = _make_meta(compression="ZSTD", pixel_type="uint8", bits_per_sample=8, band_count=1, predictor=1)
     with pytest.raises(HonuaCogError) as bomb_err:
         decode_tile_bytes(b"bomb", zstd_meta, (4, 2))
     assert bomb_err.value.code == "byte-limit-exceeded"
+
+
+def test_imagecodecs_bounded_zstd_lzw_and_fail_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen_out_lens: list[int] = []
+
+    def _bounded(_b: bytes, *, out: bytearray) -> bytes:
+        seen_out_lens.append(len(out))
+        return bytes(range(8))
+
+    fake_ic = types.SimpleNamespace(zstd_decode=_bounded, tiff_lzw_decode=lambda _b: b"unbounded")
+    monkeypatch.setattr("honua_sdk._cog_codecs._try_import", lambda n: fake_ic if n == "imagecodecs" else None)
+
+    zstd_meta = _make_meta("ZSTD", "uint8")
+    assert decode_tile_bytes(b"z", zstd_meta, (4, 2)) == bytes(range(8))
+    assert seen_out_lens == [9]
+
+    lzw_meta = _make_meta("LZW", "uint8")
+    with pytest.raises(HonuaCogError) as err:
+        decode_tile_bytes(b"lzw", lzw_meta, (4, 2))
+    assert err.value.code == "unsupported-format"
+
+
+def test_imagecodecs_jpeg_webp_header_validation_blocks_before_decode(monkeypatch: pytest.MonkeyPatch) -> None:
+    def _must_not_run(_b: bytes) -> bytes:
+        raise AssertionError("pixel decoder must not run on invalid or oversized header")
+
+    fake_ic = types.SimpleNamespace(jpeg_decode=_must_not_run, webp_decode=_must_not_run)
+    monkeypatch.setattr("honua_sdk._cog_codecs._try_import", lambda n: fake_ic if n == "imagecodecs" else None)
+
+    jpeg_meta = _make_meta("JPEG", "uint8")
+    webp_meta = _make_meta("WEBP", "uint8")
+    with pytest.raises(HonuaCogError) as big_jpg:
+        decode_tile_bytes(_mini_jpeg(64, 64), jpeg_meta, (4, 2))
+    assert big_jpg.value.code == "byte-limit-exceeded"
+    with pytest.raises(HonuaCogError) as bad_jpg:
+        decode_tile_bytes(b"not-a-jpeg", jpeg_meta, (4, 2))
+    assert bad_jpg.value.code == "decoder-failed"
+    with pytest.raises(HonuaCogError) as big_webp:
+        decode_tile_bytes(_mini_webp_vp8l(64, 64), webp_meta, (4, 2))
+    assert big_webp.value.code == "byte-limit-exceeded"
+    with pytest.raises(HonuaCogError) as bad_webp:
+        decode_tile_bytes(b"not-a-webp", webp_meta, (4, 2))
+    assert bad_webp.value.code == "decoder-failed"
+
+
+def test_deflate_truncated_and_big_endian_cog_tiles_rejected() -> None:
+    meta = _make_meta("DEFLATE", "uint8")
+    truncated = zlib.compress(bytes(range(8)))[:-4]
+    with pytest.raises(HonuaCogError) as trunc_err:
+        decode_tile_bytes(truncated, meta, (4, 2))
+    assert trunc_err.value.code == "decoder-failed"
+
+    be_meta = _make_meta("NONE", "uint8", byte_order=">")
+    with pytest.raises(HonuaCogError) as be_err:
+        decode_tile_bytes(bytes(8), be_meta, (4, 2))
+    assert be_err.value.code == "unsupported-format"
+
+
+def test_imagecodecs_overflow_error_and_webp_vp8_vp8x_and_jpeg_app0(monkeypatch: pytest.MonkeyPatch) -> None:
+    def _overflow(_b: bytes, *, out: bytearray) -> bytes:
+        raise ValueError("destination buffer too small")
+
+    def _corrupt(_b: bytes, *, out: bytearray) -> bytes:
+        raise RuntimeError("corrupt frame")
+
+    fake_ic = types.SimpleNamespace(
+        zstd_decode=_overflow,
+        tiff_lzw_decode=_corrupt,
+        jpeg_decode=lambda _b: bytes(8),
+        webp_decode=lambda _b: bytes(8),
+    )
+    monkeypatch.setattr("honua_sdk._cog_codecs._try_import", lambda n: fake_ic if n == "imagecodecs" else None)
+
+    with pytest.raises(HonuaCogError) as ov:
+        decode_tile_bytes(b"z", _make_meta("ZSTD", "uint8"), (4, 2))
+    assert ov.value.code == "byte-limit-exceeded"
+    with pytest.raises(HonuaCogError) as cor:
+        decode_tile_bytes(b"l", _make_meta("LZW", "uint8"), (4, 2))
+    assert cor.value.code == "decoder-failed"
+
+    app0 = b"\xff\xe0\x00\x04\x00\x00"
+    jpg_with_app0 = b"\xff\xd8" + app0 + _mini_jpeg(4, 2)[2:]
+    assert decode_tile_bytes(jpg_with_app0, _make_meta("JPEG", "uint8"), (4, 2)) == bytes(8)
+
+    vp8x_payload = b"\x00" * 4 + (3).to_bytes(3, "little") + (1).to_bytes(3, "little")
+    vp8x = b"RIFF" + struct.pack("<I", 4 + 8 + len(vp8x_payload)) + b"WEBP" + b"VP8X" + struct.pack("<I", len(vp8x_payload)) + vp8x_payload
+    assert decode_tile_bytes(vp8x, _make_meta("WEBP", "uint8"), (4, 2)) == bytes(8)
+
+    vp8_payload = b"\x00\x00\x00\x9d\x01\x2a" + struct.pack("<HH", 4, 2)
+    vp8 = b"RIFF" + struct.pack("<I", 4 + 8 + len(vp8_payload)) + b"WEBP" + b"VP8 " + struct.pack("<I", len(vp8_payload)) + vp8_payload
+    assert decode_tile_bytes(vp8, _make_meta("WEBP", "uint8"), (4, 2)) == bytes(8)
 
 
 def test_optional_pil_image_fallback(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -15,6 +15,7 @@ from dataclasses import dataclass
 
 import httpx
 
+from ._http import _read_error_body_async
 from ._retry_core import (
     _DEFAULT_INITIAL_BACKOFF,
     _DEFAULT_MAX_BACKOFF,
@@ -27,6 +28,7 @@ from ._retry_core import (
     compute_backoff,
     compute_delay,
     is_auth_challenge_response,
+    is_stream_bounded_request,
     needs_envelope_inspection,
     normalize_retry_methods,
     retry_trigger_label,
@@ -161,7 +163,7 @@ class AsyncRetryTransport(httpx.AsyncBaseTransport):
                 await self._wait_after_transport_error(exc, state)
                 continue
 
-            if needs_envelope_inspection(response):
+            if not is_stream_bounded_request(request) and needs_envelope_inspection(response):
                 await response.aread()
 
             if not state.auth_refreshed and await self._try_auth_refresh(request, response):
@@ -186,7 +188,7 @@ class AsyncRetryTransport(httpx.AsyncBaseTransport):
             return False
         # Release the challenge response before refreshing credentials so a failing
         # refresh callback never leaks a pooled connection or deadlocks a shared pool.
-        await response.aread()
+        await _read_error_body_async(response)
         await response.aclose()
         if not await self._auth_refresh(request):
             return False
@@ -219,11 +221,11 @@ class AsyncRetryTransport(httpx.AsyncBaseTransport):
             state.budget,
             delay,
         )
-        # Read and close the unsuccessful response BEFORE sleeping so the
+        # Read (bounded) and close the unsuccessful response BEFORE sleeping so the
         # underlying connection is returned to the pool during the backoff
         # window. Holding it across the sleep would tie up pooled capacity
         # under a 429/503 storm exactly when the server is already degraded.
-        await response.aread()
+        await _read_error_body_async(response)
         await response.aclose()
         await asyncio.sleep(delay)
         state.remaining -= 1

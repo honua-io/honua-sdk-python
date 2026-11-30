@@ -633,6 +633,14 @@ class HonuaRasterBudgetError(HonuaHttpError):
         self.retry_after = self.receipt.retry_after_seconds
 
 
+class HonuaRasterConcurrencyError(HonuaRasterBudgetError, HonuaRateLimitError):
+    """HTTP 429 raised when a raster request exceeds concurrency limits.
+
+    Subclasses both :class:`HonuaRasterBudgetError` and
+    :class:`HonuaRateLimitError`, so callers catching either receive it.
+    """
+
+
 class HonuaCogError(HonuaError):
     """Fail-closed client-side error from bounded direct-COG inspection or range reads."""
 

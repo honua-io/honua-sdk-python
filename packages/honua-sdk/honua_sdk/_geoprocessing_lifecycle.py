@@ -18,8 +18,14 @@ from ._http import (
     _ensure_same_origin_continuation,
     _extract_trusted_authority,
     _is_loopback_host,
+    _read_bounded,
+    _read_bounded_async,
+    _read_error_body,
+    _read_error_body_async,
     _to_http_error,
     _to_transport_error,
+    encode_request_path,
+    join_base_path,
 )
 from ._retry import NonClosingTransport
 from .errors import HonuaError, TerminalFailureReceipt, _http_failure_receipt
@@ -31,6 +37,19 @@ DismissState = Literal["requested", "confirmed"]
 TrustedOrigin = tuple[str, str, int | None]
 
 MAX_IDEMPOTENCY_KEY_LENGTH = 512
+DEFAULT_MAX_ARTIFACT_BYTES = 128 * 1024 * 1024
+
+
+@dataclass(frozen=True, slots=True)
+class ArtifactFetchOptions:
+    """Origin allowlist and response byte ceiling for geoprocessing artifact downloads."""
+
+    approved_origins: frozenset[TrustedOrigin] = frozenset()
+    max_bytes: int = DEFAULT_MAX_ARTIFACT_BYTES
+
+    def __post_init__(self) -> None:
+        if isinstance(self.max_bytes, bool) or self.max_bytes < 1:
+            raise ValueError("max_bytes must be a positive integer.")
 
 
 def validate_idempotency_key(key: str | None) -> str | None:
@@ -120,64 +139,147 @@ def _is_approved_off_origin(
     return False  # pragma: no cover
 
 
-def _check_approved_artifact_response(response: httpx.Response) -> bytes:
+def _check_artifact_head_sync(response: httpx.Response, max_bytes: int) -> bytes:
     if response.is_redirect:
         raise HonuaError(
             f"Refusing redirect ({response.status_code}) from approved geoprocessing artifact URL."
         )
     if not response.is_success:
+        _read_error_body(response)
         raise _to_http_error(response)
-    return response.content
+    return _read_bounded(response, max_bytes)
 
 
-def _fetch_approved_artifact_sync(client: SupportsSyncRequest, href: str) -> bytes:
+async def _check_artifact_head_async(response: httpx.Response, max_bytes: int) -> bytes:
+    if response.is_redirect:
+        raise HonuaError(
+            f"Refusing redirect ({response.status_code}) from approved geoprocessing artifact URL."
+        )
+    if not response.is_success:
+        await _read_error_body_async(response)
+        raise _to_http_error(response)
+    return await _read_bounded_async(response, max_bytes)
+
+
+def _fetch_approved_artifact_sync(
+    client: SupportsSyncRequest,
+    href: str,
+    *,
+    max_bytes: int = DEFAULT_MAX_ARTIFACT_BYTES,
+) -> bytes:
     raw_transport = getattr(client, "_init_transport", None)
     transport = NonClosingTransport(raw_transport) if raw_transport is not None else None
     timeout = getattr(client, "_init_timeout", 30.0)
     try:
-        with httpx.Client(transport=transport, timeout=timeout, follow_redirects=False) as anon:
-            response = anon.get(href)
+        with (
+            httpx.Client(transport=transport, timeout=timeout, follow_redirects=False) as anon,
+            anon.stream("GET", href, extensions={"honua_stream_bounded": True}) as response,
+        ):
+            return _check_artifact_head_sync(response, max_bytes)
     except httpx.HTTPError as exc:
         raise _to_transport_error(exc) from exc
-    return _check_approved_artifact_response(response)
 
 
-async def _fetch_approved_artifact_async(client: SupportsAsyncRequest, href: str) -> bytes:
+async def _fetch_approved_artifact_async(
+    client: SupportsAsyncRequest,
+    href: str,
+    *,
+    max_bytes: int = DEFAULT_MAX_ARTIFACT_BYTES,
+) -> bytes:
     raw_transport = getattr(client, "_init_transport", None)
     transport = AsyncNonClosingTransport(raw_transport) if raw_transport is not None else None
     timeout = getattr(client, "_init_timeout", 30.0)
     try:
-        async with httpx.AsyncClient(
-            transport=transport, timeout=timeout, follow_redirects=False
-        ) as anon:
-            response = await anon.get(href)
+        async with (
+            httpx.AsyncClient(transport=transport, timeout=timeout, follow_redirects=False) as anon,
+            anon.stream("GET", href, extensions={"honua_stream_bounded": True}) as response,
+        ):
+            return await _check_artifact_head_async(response, max_bytes)
     except httpx.HTTPError as exc:
         raise _to_transport_error(exc) from exc
-    return _check_approved_artifact_response(response)
+
+
+def _same_origin_artifact_stream_kwargs(
+    client: Any,
+    path: str,
+    params: Mapping[str, str] | None,
+) -> dict[str, Any]:
+    base_url: httpx.URL = client._base_url
+    url = base_url.copy_with(raw_path=encode_request_path(join_base_path(base_url, path)))
+    extensions: dict[str, Any] = {"honua_stream_bounded": True}
+    opt_retries = getattr(client, "_options_max_retries", None)
+    if opt_retries is not None:
+        extensions["honua_max_retries"] = opt_retries
+    kwargs: dict[str, Any] = {
+        "method": "GET",
+        "url": url,
+        "params": params,
+        "follow_redirects": False,
+        "extensions": extensions,
+    }
+    opt_timeout = getattr(client, "_options_timeout", None)
+    if opt_timeout is not None:
+        kwargs["timeout"] = httpx.Timeout(opt_timeout)
+    return kwargs
+
+
+def _resolve_artifact_fetch_options(
+    policy: frozenset[TrustedOrigin] | ArtifactFetchOptions,
+) -> tuple[frozenset[TrustedOrigin], int]:
+    if isinstance(policy, ArtifactFetchOptions):
+        return policy.approved_origins, policy.max_bytes
+    return policy, DEFAULT_MAX_ARTIFACT_BYTES
 
 
 def fetch_result_href_sync(
     client: SupportsSyncRequest,
     href: str,
-    approved_origins: frozenset[TrustedOrigin],
+    approved_origins: frozenset[TrustedOrigin] | ArtifactFetchOptions,
 ) -> bytes:
     """Fetch a same-origin or explicitly approved off-origin signed artifact URL."""
-    if _is_approved_off_origin(href, client._base_url, approved_origins):
-        return _fetch_approved_artifact_sync(client, href)
+    origins, max_bytes = _resolve_artifact_fetch_options(approved_origins)
+    if _is_approved_off_origin(href, client._base_url, origins):
+        return _fetch_approved_artifact_sync(client, href, max_bytes=max_bytes)
     path, params = href_path_and_params(href, client._base_url)
-    return client._request("GET", path, params=params).content
+    http_client = getattr(client, "_client", None)
+    if isinstance(http_client, httpx.Client):
+        try:
+            with http_client.stream(**_same_origin_artifact_stream_kwargs(client, path, params)) as response:
+                if not response.is_success:
+                    _read_error_body(response)
+                    raise _to_http_error(response)
+                return _read_bounded(response, max_bytes)
+        except httpx.HTTPError as exc:
+            raise _to_transport_error(exc) from exc
+    content = client._request("GET", path, params=params).content
+    if len(content) > max_bytes:
+        raise HonuaError(f"Response exceeded {max_bytes}-byte limit.")
+    return content
 
 
 async def fetch_result_href_async(
     client: SupportsAsyncRequest,
     href: str,
-    approved_origins: frozenset[TrustedOrigin],
+    approved_origins: frozenset[TrustedOrigin] | ArtifactFetchOptions,
 ) -> bytes:
     """Async twin of :func:`fetch_result_href_sync`."""
-    if _is_approved_off_origin(href, client._base_url, approved_origins):
-        return await _fetch_approved_artifact_async(client, href)
+    origins, max_bytes = _resolve_artifact_fetch_options(approved_origins)
+    if _is_approved_off_origin(href, client._base_url, origins):
+        return await _fetch_approved_artifact_async(client, href, max_bytes=max_bytes)
     path, params = href_path_and_params(href, client._base_url)
+    http_client = getattr(client, "_client", None)
+    if isinstance(http_client, httpx.AsyncClient):
+        try:
+            async with http_client.stream(**_same_origin_artifact_stream_kwargs(client, path, params)) as response:
+                if not response.is_success:
+                    await _read_error_body_async(response)
+                    raise _to_http_error(response)
+                return await _read_bounded_async(response, max_bytes)
+        except httpx.HTTPError as exc:
+            raise _to_transport_error(exc) from exc
     response = await client._request("GET", path, params=params)
+    if len(response.content) > max_bytes:
+        raise HonuaError(f"Response exceeded {max_bytes}-byte limit.")
     return response.content
 
 

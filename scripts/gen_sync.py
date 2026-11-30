@@ -230,6 +230,8 @@ _COMMON_RULES: tuple[Rule, ...] = (
         "refresh_auth_headers",
     ),
     _rule(r"\bcollect_query_pages_async\b", "collect_query_pages"),
+    _rule(r"\b_read_bounded_async\b", "_read_bounded"),
+    _rule(r"\b_read_error_body_async\b", "_read_error_body"),
     #
     # Async-only sibling modules collapse onto their sync equivalents.
     _rule(r"\b_async_client\b", "_client"),

@@ -342,3 +342,31 @@ async def test_async_pmtiles_streaming_abort_and_http_error() -> None:
         assert consumed["chunks"] == 1
         with pytest.raises(Exception, match="404"):
             await client.pmtiles().header("missing.pmtiles")
+
+
+def test_pmtiles_stream_disables_redirects_bounds_errors_and_rejects_truncated_gzip() -> None:
+    import gzip
+
+    from honua_sdk.protocols._pmtiles_codec import decompress_internal
+    from honua_sdk.protocols._pmtiles_models import TransferBudget
+
+    seen_extensions: list[dict[str, Any]] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        seen_extensions.append(dict(request.extensions))
+        if request.url.path.endswith("redirect.pmtiles"):
+            return httpx.Response(302, headers={"Location": "https://evil.example/a.pmtiles"})
+        return httpx.Response(500, content=b"E" * 100_000)
+
+    with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(_handler), follow_redirects=True) as client:
+        with pytest.raises(Exception, match="302"):
+            client.pmtiles().header("redirect.pmtiles")
+        with pytest.raises(Exception) as err500:
+            client.pmtiles().header("err.pmtiles")
+        assert len(str(getattr(err500.value, "body", ""))) <= 65_536
+    assert all(ext.get("honua_stream_bounded") is True for ext in seen_extensions)
+
+    truncated = gzip.compress(b'{"name":"demo"}')[:-4]
+    with pytest.raises(HonuaPmtilesError) as trunc_err:
+        decompress_internal(truncated, "gzip", TransferBudget(PmtilesLimits()))
+    assert trunc_err.value.code == "invalid-archive"

@@ -234,3 +234,15 @@ async def test_sink_receipt_remote_fetch_and_sync_failed_sink() -> None:
             await agp.result_committed_sink(
                 {"out": {"kind": "Table", "href": "https://api.example.test/artifacts/list.json"}}
             )
+
+
+def test_artifact_fetch_options_enforces_max_bytes() -> None:
+    from honua_sdk._geoprocessing_lifecycle import ArtifactFetchOptions, fetch_result_href_sync
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"A" * 256)
+
+    with HonuaClient("https://api.example.test", transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(HonuaError, match="exceeded 64-byte limit"):
+            fetch_result_href_sync(client, "/artifacts/big.bin", ArtifactFetchOptions(max_bytes=64))
+        assert len(fetch_result_href_sync(client, "/artifacts/big.bin", ArtifactFetchOptions(max_bytes=256))) == 256

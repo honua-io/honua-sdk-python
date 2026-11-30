@@ -147,6 +147,11 @@ def decode_tile_bytes(
     tile_shape: tuple[int, int],
 ) -> bytes:
     """Decompress and un-predict a single COG tile into chunky raw sample bytes."""
+    if metadata.byte_order != "<":
+        raise HonuaCogError(
+            "unsupported-format",
+            "Big-endian (MM) COG tiles are not supported for direct client-side decoding.",
+        )
     if metadata.planar_configuration != _CHUNKY_PLANAR_CONFIG:
         raise HonuaCogError(
             "unsupported-format",

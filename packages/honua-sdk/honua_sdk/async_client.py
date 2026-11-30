@@ -24,6 +24,8 @@ from ._http import (
     _extract_trusted_authority,
     _insecure_http_opted_in_by_env,
     _normalize_base_url,
+    _read_bounded_async,
+    _read_error_body_async,
     _to_http_error,
     _to_transport_error,
     _validate_auth_configuration,
@@ -1490,10 +1492,36 @@ class AsyncHonuaClient:
         self, service_id: str | ServiceAddress, layer_id: int, options: Mapping[str, Any]
     ) -> httpx.Response:
         prep = _endpoints.prepare_columnar_query_request(service_id, layer_id, options=options)
-        response = await self._request(
-            prep.method, prep.path, params=prep.params, headers=prep.headers,
-            timeout=options.get("timeout"), extra_headers=options.get("extra_headers"),
-        )
+        max_bytes = _endpoints.resolve_columnar_max_bytes(options)
+        parsed_path = httpx.URL(prep.path)
+        if parsed_path.is_absolute_url:
+            _ensure_same_origin_continuation(parsed_path, self._base_url)
+            url = parsed_path
+        else:
+            url = self._base_url.copy_with(raw_path=encode_request_path(join_base_path(self._base_url, prep.path)))
+        extensions: dict[str, Any] = {"honua_stream_bounded": True}
+        if self._options_max_retries is not None:
+            extensions["honua_max_retries"] = self._options_max_retries
+        kwargs: dict[str, Any] = {
+            "method": prep.method,
+            "url": url,
+            "params": prep.params,
+            "headers": merge_request_headers(prep.headers, options.get("extra_headers"), None),
+            "extensions": extensions,
+        }
+        timeout = options.get("timeout")
+        if timeout is not None:
+            kwargs["timeout"] = timeout if isinstance(timeout, httpx.Timeout) else httpx.Timeout(timeout)
+        elif self._options_timeout is not None:
+            kwargs["timeout"] = httpx.Timeout(self._options_timeout)
+        try:
+            async with self._client.stream(**kwargs) as response:
+                if not 200 <= response.status_code < 300:
+                    await _read_error_body_async(response)
+                    raise _to_http_error(response)
+                await _read_bounded_async(response, max_bytes)
+        except httpx.HTTPError as exc:
+            raise _to_transport_error(exc) from exc
         _endpoints.check_binary_response_for_error(response)
         return response
 

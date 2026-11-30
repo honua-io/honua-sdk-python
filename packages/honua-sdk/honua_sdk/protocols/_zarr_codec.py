@@ -261,10 +261,14 @@ def decompress_chunk_bytes(raw_bytes: bytes, compressor: str | None, limit: int)
     decomp = zlib.decompressobj() if codec == "zlib" else zlib.decompressobj(16 + zlib.MAX_WBITS)
     try:
         output = decomp.decompress(raw_bytes, limit + 1)
+        if len(output) <= limit:
+            output += decomp.flush(limit + 1 - len(output))
     except zlib.error as exc:
         raise HonuaZarrError("invalid-response", f"Failed to decompress {codec} Zarr chunk.") from exc
     if len(output) > limit or decomp.unconsumed_tail:
         raise HonuaZarrError("response-too-large", f"Decompressed Zarr chunk exceeded {limit}-byte ceiling.")
+    if not decomp.eof:
+        raise HonuaZarrError("invalid-response", f"Truncated {codec} Zarr chunk stream.")
     return output
 
 

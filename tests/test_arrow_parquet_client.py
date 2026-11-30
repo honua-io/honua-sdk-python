@@ -351,3 +351,20 @@ async def test_async_client_query_arrow_and_parquet_fixtures() -> None:
     assert arrow_table.num_rows == 3
     assert isinstance(parquet_table, pa.Table)
     assert parquet_table.num_rows == 2
+
+
+def test_columnar_query_enforces_max_response_bytes() -> None:
+    from honua_sdk.errors import HonuaError
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            content=b"X" * 128,
+            headers={"content-type": "application/vnd.apache.parquet"},
+        )
+
+    with HonuaClient("https://honua.example", transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(HonuaError, match="exceeded 32-byte limit"):
+            client.query_parquet("points", 0, as_table=False, max_response_bytes=32)
+        with pytest.raises(ValueError, match="positive integer"):
+            client.query_parquet("points", 0, as_table=False, max_response_bytes=0)

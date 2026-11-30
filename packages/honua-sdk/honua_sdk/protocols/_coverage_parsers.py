@@ -1,16 +1,25 @@
-"""Response parsers for OGC API Coverages metadata and WCS 2.0 XML documents."""
+"""Response parsers and bounded streaming download helpers for OGC Coverages and WCS 2.0."""
 
 from __future__ import annotations
 
 import math
 import re
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from html import unescape
 from typing import Any
 
 import httpx
 
-from honua_sdk._raster_errors import parse_ows_exception
+from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
+from honua_sdk._http import (
+    _ensure_same_origin_continuation,
+    _to_http_error,
+    _to_transport_error,
+    encode_request_path,
+    join_base_path,
+)
+from honua_sdk._raster_errors import parse_ows_exception, parse_xml_attributes, strip_xml_tags
 from honua_sdk.errors import HonuaError, HonuaWcsExceptionError, WcsExceptionDetails
 
 from ._base import FeatureId
@@ -25,8 +34,6 @@ from ._coverage_models import (
     WcsCoverageDescription,
 )
 
-_XML_TAG_RE = re.compile(r"<[^>]+>")
-_XML_ATTR_RE = re.compile(r"""(\b[A-Za-z_][\w.-]*)\s*=\s*["']([^"']*)["']""")
 _WCS_DESC_RE = re.compile(
     r"<(?:[\w.-]+:)?CoverageDescription\b[\s\S]*?</(?:[\w.-]+:)?CoverageDescription>",
     re.IGNORECASE,
@@ -37,6 +44,15 @@ _WCS_FIELD_RE = re.compile(
 )
 _WCS_CAP_VERSION_RE = re.compile(r"""<(?:[\w.-]+:)?Capabilities\b[^>]*\bversion=["']([^"']+)["']""", re.IGNORECASE)
 _WCS_ENVELOPE_RE = re.compile(r"<(?:[\w.-]+:)?Envelope\b([^>]*)>", re.IGNORECASE)
+
+
+@dataclass(frozen=True, slots=True)
+class CoverageFetchSpec:
+    """Validated query, media type, and byte cap for a bounded coverage download."""
+
+    params: Mapping[str, Any]
+    accept: str
+    max_response_bytes: int
 
 
 def _as_scalar(value: object) -> CoverageScalar | None:
@@ -140,11 +156,7 @@ def _xml_element_values(xml_text: str, local_name: str) -> list[str]:
         rf"<(?:[\w.-]+:)?{local_name}\b[^>]*>([\s\S]*?)</(?:[\w.-]+:)?{local_name}>",
         re.IGNORECASE,
     )
-    return [unescape(_XML_TAG_RE.sub("", m.group(1)).strip()) for m in pattern.finditer(xml_text)]
-
-
-def _xml_attrs(attr_text: str) -> dict[str, str]:
-    return {name.lower(): unescape(val) for name, val in _XML_ATTR_RE.findall(attr_text)}
+    return [strip_xml_tags(m.group(1)) for m in pattern.finditer(xml_text)]
 
 
 def _parse_scalar_token(token: str) -> CoverageScalar:
@@ -167,7 +179,7 @@ def parse_wcs_capabilities(xml_text: str) -> WcsCapabilities:
     version = ver_match.group(1) if ver_match is not None else "2.0.1"
     titles = _xml_element_values(xml_text, "Title")
     op_matches = re.finditer(r"<(?:[\w.-]+:)?Operation\b([^>]*)>", xml_text, re.IGNORECASE)
-    operations = _unique_tuple([_xml_attrs(m.group(1)).get("name", "") for m in op_matches])
+    operations = _unique_tuple([parse_xml_attributes(m.group(1)).get("name", "") for m in op_matches])
     coverage_ids = _unique_tuple(_xml_element_values(xml_text, "CoverageId"))
     formats = _unique_tuple(_xml_element_values(xml_text, "formatSupported"))
     crs_values = _unique_tuple(_xml_element_values(xml_text, "crsSupported"))
@@ -187,7 +199,7 @@ def _parse_description_block(block: str) -> WcsCoverageDescription:
     if not ids or not ids[0]:
         raise HonuaError("WCS DescribeCoverage omitted CoverageId.")
     env_match = _WCS_ENVELOPE_RE.search(block)
-    env_attrs = _xml_attrs(env_match.group(1)) if env_match is not None else {}
+    env_attrs = parse_xml_attributes(env_match.group(1)) if env_match is not None else {}
     axis_labels = tuple(env_attrs.get("axislabels", "").split())
     lows = _xml_element_values(block, "lowerCorner")
     highs = _xml_element_values(block, "upperCorner")
@@ -242,19 +254,33 @@ def check_wcs_xml_response(response: httpx.Response) -> str:
     return xml_text
 
 
-def build_coverage_result(
-    response: httpx.Response,
-    expected_accept: str,
-    max_response_bytes: int,
-) -> CoverageResult:
-    """Validate a binary coverage response and return a :class:`CoverageResult`."""
-    content = response.content
-    if len(content) > max_response_bytes:
+def _validate_declared_coverage_size(response: httpx.Response, max_response_bytes: int) -> None:
+    raw_len = response.headers.get("content-length")
+    if raw_len is None:
+        return
+    try:
+        declared = int(raw_len.strip())
+    except ValueError:
+        raise HonuaError(f"Coverage response has invalid Content-Length header: {raw_len!r}.") from None
+    if declared < 0:
+        raise HonuaError(f"Coverage response has negative Content-Length header: {raw_len!r}.")
+    if declared > max_response_bytes:
         raise HonuaError(
-            f"Coverage response ({len(content)} bytes) exceeds max_response_bytes ({max_response_bytes})."
+            f"Coverage response ({declared} bytes) exceeds max_response_bytes ({max_response_bytes})."
         )
-    raw_ct = response.headers.get("content-type", expected_accept)
-    content_type = raw_ct.split(";", 1)[0].strip().lower() or expected_accept
+
+
+def _finalize_coverage_bytes(
+    response: httpx.Response,
+    content: bytes,
+    spec: CoverageFetchSpec,
+) -> CoverageResult:
+    if len(content) > spec.max_response_bytes:
+        raise HonuaError(
+            f"Coverage response ({len(content)} bytes) exceeds max_response_bytes ({spec.max_response_bytes})."
+        )
+    raw_ct = response.headers.get("content-type", spec.accept)
+    content_type = raw_ct.split(";", 1)[0].strip().lower() or spec.accept
     if "xml" in content_type:
         xml_text = content.decode("utf-8", errors="replace")
         parsed = parse_ows_exception(xml_text)
@@ -278,3 +304,76 @@ def build_coverage_result(
         status_code=response.status_code,
         headers=dict(response.headers),
     )
+
+
+def build_coverage_result(
+    response: httpx.Response,
+    expected_accept: str,
+    max_response_bytes: int,
+) -> CoverageResult:
+    """Validate an already-read binary coverage response and return a :class:`CoverageResult`."""
+    spec = CoverageFetchSpec(params={}, accept=expected_accept, max_response_bytes=max_response_bytes)
+    return _finalize_coverage_bytes(response, response.content, spec)
+
+
+def _build_stream_kwargs(client: Any, path: str, spec: CoverageFetchSpec) -> dict[str, Any]:
+    parsed = httpx.URL(path)
+    if parsed.is_absolute_url:
+        _ensure_same_origin_continuation(parsed, client._base_url)
+        url = parsed
+    else:
+        url = client._base_url.copy_with(raw_path=encode_request_path(join_base_path(client._base_url, path)))
+    kwargs: dict[str, Any] = {"url": url, "params": spec.params, "headers": {"Accept": spec.accept}}
+    options_timeout = getattr(client, "_options_timeout", None)
+    if options_timeout is not None:
+        kwargs["timeout"] = httpx.Timeout(options_timeout)
+    options_retries = getattr(client, "_options_max_retries", None)
+    if options_retries is not None:
+        kwargs["extensions"] = {"honua_max_retries": options_retries}
+    return kwargs
+
+
+def _append_bounded_chunk(chunks: bytearray, chunk: bytes, max_bytes: int) -> None:
+    chunks.extend(chunk)
+    if len(chunks) > max_bytes:
+        raise HonuaError(f"Coverage response exceeded max_response_bytes ({max_bytes}).")
+
+
+def fetch_coverage_sync(client: SupportsSyncRequest, path: str, spec: CoverageFetchSpec) -> CoverageResult:
+    """Stream a coverage download synchronously while enforcing ``max_response_bytes`` incrementally."""
+    http_client = getattr(client, "_client", None)
+    if not isinstance(http_client, httpx.Client):
+        resp = client._request("GET", path, params=spec.params, extra_headers={"Accept": spec.accept})
+        return _finalize_coverage_bytes(resp, resp.content, spec)
+    try:
+        with http_client.stream("GET", **_build_stream_kwargs(client, path, spec)) as response:
+            if not response.is_success:
+                response.read()
+                raise _to_http_error(response)
+            _validate_declared_coverage_size(response, spec.max_response_bytes)
+            chunks = bytearray()
+            for chunk in response.iter_bytes():
+                _append_bounded_chunk(chunks, chunk, spec.max_response_bytes)
+            return _finalize_coverage_bytes(response, bytes(chunks), spec)
+    except httpx.HTTPError as exc:
+        raise _to_transport_error(exc) from exc
+
+
+async def fetch_coverage_async(client: SupportsAsyncRequest, path: str, spec: CoverageFetchSpec) -> CoverageResult:
+    """Stream a coverage download asynchronously while enforcing ``max_response_bytes`` incrementally."""
+    http_client = getattr(client, "_client", None)
+    if not isinstance(http_client, httpx.AsyncClient):
+        resp = await client._request("GET", path, params=spec.params, extra_headers={"Accept": spec.accept})
+        return _finalize_coverage_bytes(resp, resp.content, spec)
+    try:
+        async with http_client.stream("GET", **_build_stream_kwargs(client, path, spec)) as response:
+            if not response.is_success:
+                await response.aread()
+                raise _to_http_error(response)
+            _validate_declared_coverage_size(response, spec.max_response_bytes)
+            chunks = bytearray()
+            async for chunk in response.aiter_bytes():
+                _append_bounded_chunk(chunks, chunk, spec.max_response_bytes)
+            return _finalize_coverage_bytes(response, bytes(chunks), spec)
+    except httpx.HTTPError as exc:
+        raise _to_transport_error(exc) from exc

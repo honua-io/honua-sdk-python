@@ -320,3 +320,35 @@ async def test_async_managed_cog_client_tile_route() -> None:
             CogTileRequest(z=4, x=1, y=2, tile_matrix_set="GoogleMapsCompatible", output_format="jpg"),
         )
         assert data == b"\xff\xd8\xff"
+
+
+def test_decode_tile_rejects_deflate_zip_bomb_and_unsupported_predictor() -> None:
+    data = (FIXTURES / "cog_roster_z12_deflate.tif").read_bytes()
+    log: list[dict[str, Any]] = []
+    with CogSession.open("https://cdn.example/roster.tif", options=CogSessionOptions(transport=_range_transport(data, log))) as s:
+        meta = s.inspect()
+    bomb = zlib.compress(b"\x00" * 2_000_000)
+    with pytest.raises(HonuaCogError) as bomb_err:
+        decode_tile_bytes(bomb, meta, (4, 4))
+    assert bomb_err.value.code == "byte-limit-exceeded"
+
+    fp_meta = replace(meta, predictor=3)
+    with pytest.raises(HonuaCogError) as pred_err:
+        decode_tile_bytes(zlib.compress(b"\x00" * (4 * 4)), fp_meta, (4, 4))
+    assert pred_err.value.code == "unsupported-format"
+
+
+def test_read_window_checks_retained_tile_decoded_budget_before_fetching_tiles() -> None:
+    data = (FIXTURES / "cog_roster_z12_deflate.tif").read_bytes()
+    log: list[dict[str, Any]] = []
+    transport = _range_transport(data, log)
+    opts = CogSessionOptions(limits=CogTransferLimits(max_decoded_bytes=16_384), transport=transport)
+    with CogSession.open("https://cdn.example/roster.tif", options=opts) as session:
+        meta = session.inspect()
+        assert meta.bounds is not None
+        minx, miny, maxx, maxy = meta.bounds
+        requests_after_inspect = len(log)
+        with pytest.raises(HonuaCogError) as err:
+            session.read_window((minx, miny, maxx, maxy), (32, 32))
+        assert err.value.code == "byte-limit-exceeded"
+        assert len(log) == requests_after_inspect

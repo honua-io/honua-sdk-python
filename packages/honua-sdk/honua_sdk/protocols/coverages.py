@@ -24,8 +24,10 @@ from ._coverage_models import (
     WcsGetCoverageRequest,
 )
 from ._coverage_parsers import (
-    build_coverage_result,
+    CoverageFetchSpec,
     check_wcs_xml_response,
+    fetch_coverage_async,
+    fetch_coverage_sync,
     parse_wcs_capabilities,
     parse_wcs_coverage_descriptions,
 )
@@ -87,8 +89,7 @@ class WcsClient(_SyncProtocol):
     def get_coverage(self, coverage_id: str, request: WcsGetCoverageRequest) -> CoverageResult:
         """Fetch a bounded WCS 2.0.1 coverage (GeoTIFF, PNG, or JPEG)."""
         params, accept, max_bytes = build_wcs_get_coverage_query(coverage_id, request, self.version)
-        response = self.client._request("GET", self.path, params=params, extra_headers={"Accept": accept})
-        return build_coverage_result(response, accept, max_bytes)
+        return fetch_coverage_sync(self.client, self.path, CoverageFetchSpec(params, accept, max_bytes))
 
 
 class AsyncWcsClient(_AsyncProtocol):
@@ -137,8 +138,7 @@ class AsyncWcsClient(_AsyncProtocol):
     async def get_coverage(self, coverage_id: str, request: WcsGetCoverageRequest) -> CoverageResult:
         """Fetch a bounded WCS 2.0.1 coverage (GeoTIFF, PNG, or JPEG)."""
         params, accept, max_bytes = build_wcs_get_coverage_query(coverage_id, request, self.version)
-        response = await self.client._request("GET", self.path, params=params, extra_headers={"Accept": accept})
-        return build_coverage_result(response, accept, max_bytes)
+        return await fetch_coverage_async(self.client, self.path, CoverageFetchSpec(params, accept, max_bytes))
 
 
 __all__ = [

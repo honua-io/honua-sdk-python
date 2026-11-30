@@ -324,3 +324,59 @@ async def test_async_coverages_and_wcs_parity() -> None:
         assert descs[0].coverage_id == "maui_dem"
         wcs_res = await wcs.get_coverage("maui_dem", WcsGetCoverageRequest(scale_extent=(CoverageAxisSubset("x", 0, 64),)))
         assert wcs_res.content == fixtures["geotiff"]
+
+
+class _CountingSyncStream(httpx.SyncByteStream):
+    def __init__(self, chunks: list[bytes], emitted: list[int]) -> None:
+        self._chunks = chunks
+        self._emitted = emitted
+
+    def __iter__(self) -> Any:
+        for chunk in self._chunks:
+            self._emitted.append(len(chunk))
+            yield chunk
+
+
+class _CountingAsyncStream(httpx.AsyncByteStream):
+    def __init__(self, chunks: list[bytes], emitted: list[int]) -> None:
+        self._chunks = chunks
+        self._emitted = emitted
+
+    async def __aiter__(self) -> Any:
+        for chunk in self._chunks:
+            self._emitted.append(len(chunk))
+            yield chunk
+
+
+def test_coverage_streaming_enforces_max_response_bytes_sync() -> None:
+    emitted: list[int] = []
+    chunks = [b"a" * 32, b"b" * 32, b"c" * 32, b"d" * 32]
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if "declared" in str(req.url):
+            headers = {"Content-Type": "image/tiff", "Content-Length": "9999"}
+            return httpx.Response(200, headers=headers, stream=_CountingSyncStream(chunks, emitted))
+        return httpx.Response(200, headers={"Content-Type": "image/tiff"}, stream=_CountingSyncStream(chunks, emitted))
+
+    with HonuaClient("https://honua.example", transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(HonuaError, match="9999 bytes.*max_response_bytes"):
+            client.ogc_coverages().get_coverage("declared", CoverageRequest(allow_full_coverage=True, max_response_bytes=64))
+        assert emitted == []
+
+        with pytest.raises(HonuaError, match="max_response_bytes"):
+            client.wcs("imagery").get_coverage("chunked", WcsGetCoverageRequest(allow_full_coverage=True, max_response_bytes=50))
+        assert len(emitted) == 2
+
+
+@pytest.mark.anyio
+async def test_coverage_streaming_enforces_max_response_bytes_async() -> None:
+    emitted: list[int] = []
+    chunks = [b"a" * 32, b"b" * 32, b"c" * 32, b"d" * 32]
+
+    def handler(_req: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={"Content-Type": "image/tiff"}, stream=_CountingAsyncStream(chunks, emitted))
+
+    async with AsyncHonuaClient("https://honua.example", transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(HonuaError, match="max_response_bytes"):
+            await client.ogc_coverages().get_coverage("1", CoverageRequest(allow_full_coverage=True, max_response_bytes=50))
+        assert len(emitted) == 2

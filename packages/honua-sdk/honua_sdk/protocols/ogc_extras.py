@@ -30,7 +30,13 @@ from ._base import (
     _SyncProtocol,
 )
 from ._coverage_models import CoverageDomainSet, CoverageRangeType, CoverageRequest, CoverageResult
-from ._coverage_parsers import build_coverage_result, normalize_coverage_domain_set, normalize_coverage_range_type
+from ._coverage_parsers import (
+    CoverageFetchSpec,
+    fetch_coverage_async,
+    fetch_coverage_sync,
+    normalize_coverage_domain_set,
+    normalize_coverage_range_type,
+)
 from ._coverage_query import build_ogc_coverage_query
 
 
@@ -202,8 +208,8 @@ class OgcCoveragesClient(_SyncProtocol):
 
     def get_coverage(self, collection_id: FeatureId, request: CoverageRequest) -> CoverageResult:
         params, accept, max_bytes = build_ogc_coverage_query(request)
-        response = self.client._request("GET", f"{_ogc_collection_path(self.root, collection_id)}/coverage", params=params, extra_headers={"Accept": accept})
-        return build_coverage_result(response, accept, max_bytes)
+        path = f"{_ogc_collection_path(self.root, collection_id)}/coverage"
+        return fetch_coverage_sync(self.client, path, CoverageFetchSpec(params, accept, max_bytes))
 
     def coverage(
         self,
@@ -400,8 +406,8 @@ class AsyncOgcCoveragesClient(_AsyncProtocol):
 
     async def get_coverage(self, collection_id: FeatureId, request: CoverageRequest) -> CoverageResult:
         params, accept, max_bytes = build_ogc_coverage_query(request)
-        response = await self.client._request("GET", f"{_ogc_collection_path(self.root, collection_id)}/coverage", params=params, extra_headers={"Accept": accept})
-        return build_coverage_result(response, accept, max_bytes)
+        path = f"{_ogc_collection_path(self.root, collection_id)}/coverage"
+        return await fetch_coverage_async(self.client, path, CoverageFetchSpec(params, accept, max_bytes))
 
     async def coverage(
         self,

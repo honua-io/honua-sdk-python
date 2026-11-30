@@ -93,18 +93,27 @@ def _parse_promotion_mapping(raw: object) -> RasterPromotionHint | None:
     return RasterPromotionHint(process_id=process_id, submit_url=submit_url, guidance=guidance)
 
 
+def parse_xml_attributes(attr_text: str) -> dict[str, str]:
+    """Parse XML tag attributes into a lowercased, entity-decoded dict."""
+    return {name.lower(): unescape(val) for name, val in _XML_ATTR_RE.findall(attr_text)}
+
+
+def strip_xml_tags(value: str) -> str:
+    """Remove XML tags and decode entities from an element's text content."""
+    return unescape(_XML_TAG_RE.sub("", value).strip())
+
+
 def parse_ows_exception(xml_text: str) -> ParsedOwsException | None:
     """Extract OWS ``Exception`` code, locator, and text from an XML payload."""
     match = _OWS_EXCEPTION_RE.search(xml_text)
     if match is None:
         return None
-    attrs = {name.lower(): unescape(val) for name, val in _XML_ATTR_RE.findall(match.group(1))}
+    attrs = parse_xml_attributes(match.group(1))
     code = attrs.get("exceptioncode") or "NoApplicableCode"
     locator = _optional_str(attrs.get("locator"))
     text_match = _OWS_TEXT_RE.search(xml_text)
     if text_match is not None:
-        stripped = _XML_TAG_RE.sub("", text_match.group(1)).strip()
-        message = unescape(stripped) or f"WCS request failed with {code}."
+        message = strip_xml_tags(text_match.group(1)) or f"WCS request failed with {code}."
     else:
         message = f"WCS request failed with {code}."
     return ParsedOwsException(code=code, locator=locator, message=message)

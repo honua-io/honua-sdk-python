@@ -135,8 +135,8 @@ class AsyncCogSession(_ctr._CogSessionBase):
         bounds = _ctr.normalize_bbox(bbox)
         out_size = _ctr.normalize_window_size(size, self._tracker.limits)
         metadata = await self.inspect()
-        _ctr.validate_decoded_window_budget(out_size, metadata, self._tracker.limits)
         plan = _cw.plan_window_read(metadata, bounds, out_size)
+        _ctr.validate_decoded_window_budget(plan, metadata, self._tracker.limits)
         decoded_tiles: dict[tuple[int, int], bytes] = {}
         tile_shape = (plan.overview.tile_width, plan.overview.tile_height)
         for target in plan.tiles:

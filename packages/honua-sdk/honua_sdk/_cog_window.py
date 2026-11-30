@@ -140,7 +140,35 @@ def _undo_horizontal_predictor(raw: bytearray, tile_width: int, metadata: CogMet
     raise HonuaCogError("unsupported-format", f"Horizontal predictor is not supported for {metadata.pixel_type}.")
 
 
-def decode_tile_bytes(compressed: bytes, metadata: CogMetadata, tile_shape: tuple[int, int]) -> bytes:
+def _decompress_bounded(compressed: bytes, comp: str, max_bytes: int) -> bytes:
+    if comp == "NONE":
+        return bytes(compressed[:max_bytes])
+    if comp == "DEFLATE":
+        try:
+            decompressor = zlib.decompressobj()
+            raw = decompressor.decompress(compressed, max_length=max_bytes + 1)
+            if len(raw) <= max_bytes:
+                raw += decompressor.flush(max_bytes + 1 - len(raw))
+        except zlib.error as exc:
+            raise HonuaCogError("decoder-failed", f"Failed to decompress DEFLATE COG tile: {exc}") from exc
+        if len(raw) > max_bytes or decompressor.unconsumed_tail:
+            raise HonuaCogError(
+                "byte-limit-exceeded",
+                f"Decompressed COG tile exceeds expected tile buffer ({max_bytes} bytes).",
+            )
+        return raw
+    raise HonuaCogError(
+        "unsupported-format",
+        f"Direct client-side COG tile decoding supports NONE and DEFLATE; got {comp!r}. "
+        "Use the server tile route or durable GDAL promotion for other codecs.",
+    )
+
+
+def decode_tile_bytes(
+    compressed: bytes,
+    metadata: CogMetadata,
+    tile_shape: tuple[int, int],
+) -> bytes:
     """Decompress and un-predict a single COG tile into chunky raw sample bytes."""
     if metadata.planar_configuration != _CHUNKY_PLANAR_CONFIG:
         raise HonuaCogError(
@@ -148,32 +176,22 @@ def decode_tile_bytes(compressed: bytes, metadata: CogMetadata, tile_shape: tupl
             f"Direct client-side COG decoding requires chunky (PlanarConfiguration=1) tiles; "
             f"got PlanarConfiguration={metadata.planar_configuration}.",
         )
-    comp = metadata.compression.upper()
-    if comp == "NONE":
-        raw = bytes(compressed)
-    elif comp == "DEFLATE":
-        try:
-            raw = zlib.decompress(compressed)
-        except zlib.error as exc:
-            raise HonuaCogError("decoder-failed", f"Failed to decompress DEFLATE COG tile: {exc}") from exc
-    else:
+    if metadata.predictor not in (0, 1, _HORIZONTAL_PREDICTOR):
         raise HonuaCogError(
             "unsupported-format",
-            f"Direct client-side COG tile decoding supports NONE and DEFLATE; got {comp!r}. "
-            "Use the server tile route or durable GDAL promotion for other codecs.",
+            f"Direct client-side COG decoding supports predictor 1 and 2 only; got predictor={metadata.predictor}.",
         )
-
     tile_w, tile_h = tile_shape
     expected = tile_w * tile_h * metadata.band_count * _PIXEL_BYTE_WIDTH[metadata.pixel_type]
+    raw = _decompress_bounded(compressed, metadata.compression.upper(), expected)
     if len(raw) < expected:
         raise HonuaCogError(
             "decoder-failed",
             f"Decoded COG tile is shorter than expected ({len(raw)} < {expected} bytes).",
         )
-    buf = raw[:expected]
     if metadata.predictor == _HORIZONTAL_PREDICTOR:
-        return _undo_horizontal_predictor(bytearray(buf), tile_w, metadata)
-    return buf
+        return _undo_horizontal_predictor(bytearray(raw), tile_w, metadata)
+    return raw
 
 
 def assemble_window(

@@ -122,16 +122,22 @@ def normalize_window_size(size: tuple[int, int], limits: CogTransferLimits) -> t
 
 
 def validate_decoded_window_budget(
-    size: tuple[int, int],
+    plan: Any,
     metadata: CogMetadata,
     limits: CogTransferLimits,
 ) -> None:
-    """Fail closed when the decoded output buffer would exceed ``max_decoded_bytes``."""
-    decoded_bytes = size[0] * size[1] * metadata.band_count * _PIXEL_BYTES.get(metadata.pixel_type, 8)
-    if decoded_bytes > limits.max_decoded_bytes:
+    """Fail closed when output pixels plus retained decoded tiles would exceed ``max_decoded_bytes``."""
+    elem_bytes = _PIXEL_BYTES.get(metadata.pixel_type, 8)
+    out_w, out_h = plan.output_size
+    output_bytes = out_w * out_h * metadata.band_count * elem_bytes
+    tile_bytes = plan.overview.tile_width * plan.overview.tile_height * metadata.band_count * elem_bytes
+    retained_bytes = len(plan.tiles) * tile_bytes
+    total_decoded = output_bytes + retained_bytes
+    if total_decoded > limits.max_decoded_bytes:
         raise HonuaCogError(
             "byte-limit-exceeded",
-            f"Decoded window ({decoded_bytes} bytes) exceeds max_decoded_bytes ({limits.max_decoded_bytes}).",
+            f"Decoded window and source tiles ({total_decoded} bytes) exceed "
+            f"max_decoded_bytes ({limits.max_decoded_bytes}).",
         )
 
 

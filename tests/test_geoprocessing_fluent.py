@@ -31,7 +31,14 @@ from honua_sdk.geoprocessing import (
     WaitOptions,
 )
 from honua_sdk._geoprocessing_fluent import _AsyncFluentGeoprocessingMixin, _SyncFluentGeoprocessingMixin
-from honua_sdk._geoprocessing_inputs import coerce_layer_input, coerce_overlay_input, format_fields, format_number
+from honua_sdk._geoprocessing_inputs import (
+    build_buffer_inputs,
+    build_dissolve_inputs,
+    coerce_layer_input,
+    coerce_overlay_input,
+    format_fields,
+    format_number,
+)
 
 SAMPLE_FC: dict[str, Any] = {
     "type": "FeatureCollection",
@@ -271,7 +278,7 @@ async def test_fluent_chain_async_and_failure_handling() -> None:
     failing = _MockFluentGpServer(fail_process="overlay.clip")
     async with AsyncHonuaClient("https://gp.example.test", transport=httpx.MockTransport(failing.handle)) as client:
         with pytest.raises(GeoprocessingJobError):
-            await client.geoprocessing().chain(1, ChainOptions(wait=WaitOptions(poll_interval=0.0))).clip(SAMPLE_FC).run()
+            await client.geoprocessing().chain(SAMPLE_FC, ChainOptions(wait=WaitOptions(poll_interval=0.0))).clip(SAMPLE_FC).run()
 
 
 def test_chain_rejects_conflicting_crs_between_layer_and_options() -> None:
@@ -420,3 +427,161 @@ async def test_chain_final_non_layer_step_sync_and_async() -> None:
         assert res_async.sink_receipt is None and len(res_async.steps) == 2
         with pytest.raises(HonuaError):
             await gp_async.chain(1, opts).step("stats.summary").buffer(25.0).run()
+
+
+@pytest.mark.anyio
+async def test_buffer_wire_contract_dispatches_by_layer_kind_sync_and_async() -> None:
+    fast = ExecutionOptions(wait=WaitOptions(poll_interval=0.0, timeout=5.0))
+    inline_ref = LayerReference.from_geojson(SAMPLE_FC, crs=CrsReference.from_epsg(3857))
+    artifact_ref = LayerReference.from_artifact("honua-feature-stream:buf-1", crs=CrsReference.from_epsg(3857))
+    query_ref = LayerReference.from_query_result("qr-1")
+
+    sync_server = _MockFluentGpServer()
+    with HonuaClient("https://gp.example.test", transport=httpx.MockTransport(sync_server.handle)) as client:
+        gp = client.geoprocessing()
+        gp.buffer(4, 100.0, BufferOptions(execution=fast))
+        gp.buffer(inline_ref, 200.0, BufferOptions(unit="feet", dissolve=True, execution=fast))
+        gp.buffer(artifact_ref, 300.0, BufferOptions(execution=fast))
+        with pytest.raises(ValueError, match="queryResult"):
+            gp.buffer(query_ref, 50.0, BufferOptions(execution=fast))
+
+    assert [call[0] for call in sync_server.calls] == [
+        "analytics.buffer-aggregate",
+        "analytics.buffer-aggregate-managed",
+        "analytics.buffer-aggregate-managed",
+    ]
+    assert sync_server.calls[0][1]["layerId"] == "4" and "input" not in sync_server.calls[0][1]
+    assert "inputGeoJson" not in sync_server.calls[1][1] and "layerId" not in sync_server.calls[1][1]
+    assert _decode_geojson_data_uri(sync_server.calls[1][1]["input"]) == SAMPLE_FC
+    assert sync_server.calls[1][1]["sourceCrs"] == "EPSG:3857"
+    assert sync_server.calls[2][1]["input"] == "honua-feature-stream:buf-1"
+
+    async_server = _MockFluentGpServer()
+    async with AsyncHonuaClient("https://gp.example.test", transport=httpx.MockTransport(async_server.handle)) as client:
+        gp_async = client.geoprocessing()
+        await gp_async.buffer(inline_ref, 200.0, BufferOptions(execution=fast))
+        await gp_async.buffer(artifact_ref, 300.0, BufferOptions(execution=fast))
+        with pytest.raises(ValueError, match="queryResult"):
+            await gp_async.buffer(query_ref, 50.0, BufferOptions(execution=fast))
+
+    assert [call[0] for call in async_server.calls] == [
+        "analytics.buffer-aggregate-managed",
+        "analytics.buffer-aggregate-managed",
+    ]
+    assert _decode_geojson_data_uri(async_server.calls[0][1]["input"]) == SAMPLE_FC
+    assert async_server.calls[1][1]["input"] == "honua-feature-stream:buf-1"
+
+
+@pytest.mark.anyio
+async def test_dissolve_wire_contract_dispatches_by_layer_kind_sync_and_async() -> None:
+    fast = ExecutionOptions(wait=WaitOptions(poll_interval=0.0, timeout=5.0))
+    artifact_ref = LayerReference.from_artifact("honua-feature-stream:dis-1")
+    query_ref = LayerReference.from_query_result("qr-2")
+
+    sync_server = _MockFluentGpServer()
+    with HonuaClient("https://gp.example.test", transport=httpx.MockTransport(sync_server.handle)) as client:
+        gp = client.geoprocessing()
+        gp.dissolve(7, fields=["zone"], options=DissolveOptions(unit="kilometers", execution=fast))
+        gp.dissolve(SAMPLE_FC, fields="zone", options=DissolveOptions(unit="kilometers", execution=fast))
+        gp.dissolve(artifact_ref, options=DissolveOptions(execution=fast))
+        with pytest.raises(ValueError, match="queryResult"):
+            gp.dissolve(query_ref, options=DissolveOptions(execution=fast))
+
+    assert [call[0] for call in sync_server.calls] == [
+        "generalization.dissolve",
+        "analytics.buffer-aggregate-managed",
+        "analytics.buffer-aggregate-managed",
+    ]
+    assert sync_server.calls[0][1] == {"layerId": "7", "dissolve": "true", "groupByFields": "zone"}
+    assert "inputGeoJson" not in sync_server.calls[1][1]
+    assert _decode_geojson_data_uri(sync_server.calls[1][1]["input"]) == SAMPLE_FC
+    assert sync_server.calls[1][1]["distance"] == "0" and sync_server.calls[1][1]["unit"] == "kilometers"
+    assert sync_server.calls[2][1]["input"] == "honua-feature-stream:dis-1"
+    assert sync_server.calls[2][1]["distance"] == "0" and sync_server.calls[2][1]["dissolve"] == "true"
+
+    async_server = _MockFluentGpServer()
+    async with AsyncHonuaClient("https://gp.example.test", transport=httpx.MockTransport(async_server.handle)) as client:
+        gp_async = client.geoprocessing()
+        await gp_async.dissolve(7, fields=["zone"], options=DissolveOptions(execution=fast))
+        await gp_async.dissolve(SAMPLE_FC, fields=["zone"], options=DissolveOptions(execution=fast))
+        with pytest.raises(ValueError, match="queryResult"):
+            await gp_async.dissolve(query_ref, options=DissolveOptions(execution=fast))
+
+    assert [call[0] for call in async_server.calls] == [
+        "generalization.dissolve",
+        "analytics.buffer-aggregate-managed",
+    ]
+    assert "distance" not in async_server.calls[0][1] and "unit" not in async_server.calls[0][1]
+    assert _decode_geojson_data_uri(async_server.calls[1][1]["input"]) == SAMPLE_FC
+
+
+@pytest.mark.anyio
+async def test_chain_buffer_and_dissolve_dispatch_dynamically_sync_and_async() -> None:
+    opts = ChainOptions(wait=WaitOptions(poll_interval=0.0))
+
+    sync_server = _MockFluentGpServer()
+    with HonuaClient("https://gp.example.test", transport=httpx.MockTransport(sync_server.handle)) as client:
+        gp = client.geoprocessing()
+        chained_buf = gp.chain(SAMPLE_FC, opts).clip(SAMPLE_FC).buffer(500.0).run()
+        catalog_dis = gp.chain(4, opts).dissolve(fields=["zone"]).run()
+
+    assert [s.process_id for s in chained_buf.steps] == ["overlay.clip", "analytics.buffer-aggregate-managed"]
+    assert "input" in sync_server.calls[1][1] and "layerId" not in sync_server.calls[1][1]
+    assert [s.process_id for s in catalog_dis.steps] == ["generalization.dissolve"]
+    assert sync_server.calls[2][1] == {"layerId": "4", "dissolve": "true", "groupByFields": "zone"}
+
+    async_server = _MockFluentGpServer()
+    async with AsyncHonuaClient("https://gp.example.test", transport=httpx.MockTransport(async_server.handle)) as client:
+        gp_async = client.geoprocessing()
+        chained_async = await gp_async.chain(SAMPLE_FC, opts).buffer(250.0).dissolve(fields=["zone"]).run()
+        catalog_async = await gp_async.chain(4, opts).dissolve().run()
+
+    assert [s.process_id for s in chained_async.steps] == [
+        "analytics.buffer-aggregate-managed",
+        "analytics.buffer-aggregate-managed",
+    ]
+    assert _decode_geojson_data_uri(async_server.calls[0][1]["input"]) == SAMPLE_FC
+    assert async_server.calls[1][1]["input"].startswith("data:application/geo+json;base64,")
+    assert [s.process_id for s in catalog_async.steps] == ["generalization.dissolve"]
+    assert async_server.calls[2][1] == {"layerId": "4", "dissolve": "true"}
+
+
+@pytest.mark.anyio
+async def test_overlay_rejects_catalog_and_query_result_inputs_sync_and_async() -> None:
+    fast = ExecutionOptions(wait=WaitOptions(poll_interval=0.0, timeout=5.0))
+    opts = ChainOptions(wait=WaitOptions(poll_interval=0.0))
+    unsupported = (1, LayerReference.from_catalog_layer(2), LayerReference.from_query_result("qr-9"))
+
+    sync_server = _MockFluentGpServer()
+    with HonuaClient("https://gp.example.test", transport=httpx.MockTransport(sync_server.handle)) as client:
+        gp = client.geoprocessing()
+        for bad in unsupported:
+            for op in ("clip", "intersect", "union", "erase"):
+                with pytest.raises(ValueError, match="inlineGeoJson.*artifactRef"):
+                    getattr(gp, op)(bad, SAMPLE_FC, fast)
+                with pytest.raises(ValueError, match="inlineGeoJson.*artifactRef"):
+                    getattr(gp.chain(bad, opts), op)(SAMPLE_FC).run()
+    assert sync_server.calls == []
+
+    async_server = _MockFluentGpServer()
+    async with AsyncHonuaClient("https://gp.example.test", transport=httpx.MockTransport(async_server.handle)) as client:
+        gp_async = client.geoprocessing()
+        for bad in unsupported:
+            for op in ("clip", "intersect", "union", "erase"):
+                with pytest.raises(ValueError, match="inlineGeoJson.*artifactRef"):
+                    await getattr(gp_async, op)(bad, SAMPLE_FC, fast)
+                with pytest.raises(ValueError, match="inlineGeoJson.*artifactRef"):
+                    await getattr(gp_async.chain(bad, opts), op)(SAMPLE_FC).run()
+    assert async_server.calls == []
+
+    with pytest.raises(ValueError, match="feature collection"):
+        LayerReference(kind="inlineGeoJson").to_managed_inputs()
+    with pytest.raises(ValueError, match="ArtifactReference"):
+        LayerReference(kind="artifactRef").to_managed_inputs()
+
+
+def test_build_buffer_and_dissolve_inputs_helpers() -> None:
+    assert build_buffer_inputs(4, 25.0)["layerId"] == "4"
+    assert build_buffer_inputs(SAMPLE_FC, 25.0)["input"].startswith("data:application/geo+json;base64,")
+    assert build_dissolve_inputs(4, fields=["zone"]) == {"layerId": "4", "dissolve": "true", "groupByFields": "zone"}
+    assert build_dissolve_inputs(SAMPLE_FC, fields="zone")["distance"] == "0"

@@ -15,8 +15,10 @@ LayerInput = LayerReference | int | Mapping[str, Any]
 OverlayInput = LayerReference | ArtifactReference | Mapping[str, Any] | str
 
 BUFFER_PROCESS_ID = "analytics.buffer-aggregate"
+MANAGED_BUFFER_PROCESS_ID = "analytics.buffer-aggregate-managed"
+CATALOG_DISSOLVE_PROCESS_ID = "generalization.dissolve"
 CLIP_PROCESS_ID = "overlay.clip"
-DISSOLVE_PROCESS_ID = "analytics.buffer-aggregate-managed"
+DISSOLVE_PROCESS_ID = MANAGED_BUFFER_PROCESS_ID
 INTERSECT_PROCESS_ID = "overlay.intersect"
 UNION_PROCESS_ID = "overlay.union"
 ERASE_PROCESS_ID = "overlay.erase"
@@ -112,6 +114,15 @@ def buffer_params(distance: float, unit: str | None = None, options: BufferOptio
     return params
 
 
+def catalog_dissolve_params(fields: Sequence[str] | str | None = None) -> JsonObject:
+    """Serialize typed dissolve options into ``generalization.dissolve`` wire parameters."""
+    params: JsonObject = {"dissolve": "true"}
+    group_by = format_fields(fields)
+    if group_by is not None:
+        params["groupByFields"] = group_by
+    return params
+
+
 def dissolve_params(
     fields: Sequence[str] | str | None = None, options: DissolveOptions | None = None
 ) -> JsonObject:
@@ -124,11 +135,71 @@ def dissolve_params(
     return params
 
 
+def resolve_buffer_for_layer(layer: LayerReference, params: Mapping[str, Any]) -> tuple[str, JsonObject]:
+    """Resolve buffer ``(process_id, inputs)`` for an already-coerced :class:`LayerReference`."""
+    if layer.kind == "catalogLayer":
+        inputs = layer.to_inputs()
+        inputs.update(params)
+        return BUFFER_PROCESS_ID, inputs
+    if layer.kind in ("inlineGeoJson", "artifactRef"):
+        inputs = layer.to_managed_inputs(process_id=MANAGED_BUFFER_PROCESS_ID)
+        inputs.update(params)
+        return MANAGED_BUFFER_PROCESS_ID, inputs
+    raise ValueError(
+        f"buffer() requires a 'catalogLayer', 'inlineGeoJson', or 'artifactRef' input; got {layer.kind!r}."
+    )
+
+
+_OVERLAY_KEY_BY_PROCESS: dict[str, str] = {
+    CLIP_PROCESS_ID: "clip",
+    INTERSECT_PROCESS_ID: "overlay",
+    UNION_PROCESS_ID: "overlay",
+    ERASE_PROCESS_ID: "erase",
+}
+
+
+def resolve_buffer_call(
+    layer: LayerInput,
+    distance: float,
+    options: BufferOptions | None = None,
+) -> tuple[str, JsonObject]:
+    """Dispatch buffer ``(process_id, inputs)`` by :attr:`LayerReference.kind`."""
+    return resolve_buffer_for_layer(coerce_layer_input(layer), buffer_params(distance, None, options))
+
+
 def build_buffer_inputs(layer: LayerInput, distance: float, options: BufferOptions | None = None) -> JsonObject:
-    """Build wire inputs for ``analytics.buffer-aggregate`` from typed Python values."""
-    inputs = coerce_layer_input(layer).to_inputs()
-    inputs.update(buffer_params(distance, None, options))
+    """Build wire inputs for buffer dispatch from typed Python values."""
+    _, inputs = resolve_buffer_call(layer, distance, options=options)
     return inputs
+
+
+def resolve_dissolve_for_layer(layer: LayerReference, params: Mapping[str, Any]) -> tuple[str, JsonObject]:
+    """Resolve dissolve ``(process_id, inputs)`` for an already-coerced :class:`LayerReference`."""
+    if layer.kind == "catalogLayer":
+        inputs = layer.to_inputs()
+        inputs["dissolve"] = params.get("dissolve", "true")
+        if "groupByFields" in params:
+            inputs["groupByFields"] = params["groupByFields"]
+        return CATALOG_DISSOLVE_PROCESS_ID, inputs
+    if layer.kind in ("inlineGeoJson", "artifactRef"):
+        inputs = layer.to_managed_inputs(process_id=MANAGED_BUFFER_PROCESS_ID)
+        inputs.update(params)
+        return MANAGED_BUFFER_PROCESS_ID, inputs
+    raise ValueError(
+        f"dissolve() requires a 'catalogLayer', 'inlineGeoJson', or 'artifactRef' input; got {layer.kind!r}."
+    )
+
+
+def resolve_dissolve_call(
+    layer: LayerInput,
+    *,
+    fields: Sequence[str] | str | None = None,
+    options: DissolveOptions | None = None,
+) -> tuple[str, JsonObject]:
+    """Dispatch dissolve ``(process_id, inputs)`` by :attr:`LayerReference.kind`."""
+    ref = coerce_layer_input(layer)
+    params = catalog_dissolve_params(fields) if ref.kind == "catalogLayer" else dissolve_params(fields, options)
+    return resolve_dissolve_for_layer(ref, params)
 
 
 def build_dissolve_inputs(
@@ -136,23 +207,23 @@ def build_dissolve_inputs(
     fields: Sequence[str] | str | None = None,
     options: DissolveOptions | None = None,
 ) -> JsonObject:
-    """Build wire inputs for ``analytics.buffer-aggregate-managed`` dissolve."""
-    inputs = coerce_layer_input(layer).to_inputs()
-    inputs.update(dissolve_params(fields, options))
+    """Build wire inputs for dissolve dispatch from typed Python values."""
+    _, inputs = resolve_dissolve_call(layer, fields=fields, options=options)
     return inputs
 
 
-def build_overlay_primary_inputs(layer: LayerReference) -> JsonObject:
-    """Build primary layer inputs for ``overlay.*`` processes, encoding inline GeoJSON as ``input`` data URI."""
-    inputs = layer.to_inputs()
-    if layer.kind == "inlineGeoJson":
-        inputs.pop("inputGeoJson", None)
-        inputs["input"] = coerce_overlay_input(layer)
-    return inputs
+def build_overlay_primary_inputs(layer: LayerReference, *, process_id: str | None = None) -> JsonObject:
+    """Build primary layer inputs for ``overlay.*`` processes, failing fast on unsupported kinds."""
+    return layer.to_managed_inputs(process_id=process_id or "overlay.*")
 
 
-def build_overlay_inputs(layer: LayerInput, overlay_key: str, overlay: OverlayInput) -> JsonObject:
+def build_overlay_inputs(
+    layer: LayerInput,
+    process_id: str,
+    overlay: OverlayInput,
+) -> JsonObject:
     """Build wire inputs for binary vector overlay processes (clip/intersect/union/erase)."""
-    inputs = build_overlay_primary_inputs(coerce_layer_input(layer))
+    overlay_key = _OVERLAY_KEY_BY_PROCESS.get(process_id, process_id)
+    inputs = build_overlay_primary_inputs(coerce_layer_input(layer), process_id=process_id)
     inputs[overlay_key] = coerce_overlay_input(overlay)
     return inputs

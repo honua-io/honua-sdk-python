@@ -17,9 +17,7 @@ from ._geoprocessing_chain import (
     initial_chain_state,
 )
 from ._geoprocessing_inputs import (
-    BUFFER_PROCESS_ID,
     CLIP_PROCESS_ID,
-    DISSOLVE_PROCESS_ID,
     ERASE_PROCESS_ID,
     INTERSECT_PROCESS_ID,
     UNION_PROCESS_ID,
@@ -31,6 +29,8 @@ from ._geoprocessing_inputs import (
     build_buffer_inputs,
     build_dissolve_inputs,
     build_overlay_inputs,
+    resolve_buffer_call,
+    resolve_dissolve_call,
 )
 from ._geoprocessing_lifecycle import ExecutionOptions
 from .protocols._typed_responses import ProcessDescription, ProcessSummary, parse_process_list
@@ -87,19 +87,17 @@ class _SyncFluentGeoprocessingMixin:
     def buffer(
         self: _SyncGpRunner, input_layer: LayerInput, distance: float, options: BufferOptions | None = None
     ) -> JsonObject:
-        """Buffer features in *input_layer* by *distance* via ``analytics.buffer-aggregate``."""
+        """Buffer features in *input_layer* by *distance* (dispatched by layer reference kind)."""
         opts = options or BufferOptions()
-        return _run_fluent_sync(
-            self, _FluentCall(BUFFER_PROCESS_ID, build_buffer_inputs(input_layer, distance, opts), opts.execution)
-        )
+        process_id, inputs = resolve_buffer_call(input_layer, distance, opts)
+        return _run_fluent_sync(self, _FluentCall(process_id, inputs, opts.execution))
 
     def clip(
         self: _SyncGpRunner, input_layer: LayerInput, clip_layer: OverlayInput, options: ExecutionOptions | None = None
     ) -> JsonObject:
         """Clip *input_layer* against *clip_layer* via ``overlay.clip``."""
-        return _run_fluent_sync(
-            self, _FluentCall(CLIP_PROCESS_ID, build_overlay_inputs(input_layer, "clip", clip_layer), options)
-        )
+        inputs = build_overlay_inputs(input_layer, CLIP_PROCESS_ID, clip_layer)
+        return _run_fluent_sync(self, _FluentCall(CLIP_PROCESS_ID, inputs, options))
 
     def dissolve(
         self: _SyncGpRunner,
@@ -110,9 +108,8 @@ class _SyncFluentGeoprocessingMixin:
     ) -> JsonObject:
         """Dissolve *input_layer* geometries (optionally grouped by *fields*)."""
         opts = options or DissolveOptions()
-        return _run_fluent_sync(
-            self, _FluentCall(DISSOLVE_PROCESS_ID, build_dissolve_inputs(input_layer, fields, opts), opts.execution)
-        )
+        process_id, inputs = resolve_dissolve_call(input_layer, fields=fields, options=opts)
+        return _run_fluent_sync(self, _FluentCall(process_id, inputs, opts.execution))
 
     def intersect(
         self: _SyncGpRunner,
@@ -121,10 +118,8 @@ class _SyncFluentGeoprocessingMixin:
         options: ExecutionOptions | None = None,
     ) -> JsonObject:
         """Intersect *input_layer* with *overlay_layer* via ``overlay.intersect``."""
-        return _run_fluent_sync(
-            self,
-            _FluentCall(INTERSECT_PROCESS_ID, build_overlay_inputs(input_layer, "overlay", overlay_layer), options),
-        )
+        inputs = build_overlay_inputs(input_layer, INTERSECT_PROCESS_ID, overlay_layer)
+        return _run_fluent_sync(self, _FluentCall(INTERSECT_PROCESS_ID, inputs, options))
 
     def union(
         self: _SyncGpRunner,
@@ -133,17 +128,15 @@ class _SyncFluentGeoprocessingMixin:
         options: ExecutionOptions | None = None,
     ) -> JsonObject:
         """Union *input_layer* with *overlay_layer* via ``overlay.union``."""
-        return _run_fluent_sync(
-            self, _FluentCall(UNION_PROCESS_ID, build_overlay_inputs(input_layer, "overlay", overlay_layer), options)
-        )
+        inputs = build_overlay_inputs(input_layer, UNION_PROCESS_ID, overlay_layer)
+        return _run_fluent_sync(self, _FluentCall(UNION_PROCESS_ID, inputs, options))
 
     def erase(
         self: _SyncGpRunner, input_layer: LayerInput, erase_layer: OverlayInput, options: ExecutionOptions | None = None
     ) -> JsonObject:
         """Erase *erase_layer* from *input_layer* via ``overlay.erase``."""
-        return _run_fluent_sync(
-            self, _FluentCall(ERASE_PROCESS_ID, build_overlay_inputs(input_layer, "erase", erase_layer), options)
-        )
+        inputs = build_overlay_inputs(input_layer, ERASE_PROCESS_ID, erase_layer)
+        return _run_fluent_sync(self, _FluentCall(ERASE_PROCESS_ID, inputs, options))
 
     def chain(self: _SyncGpRunner, input_layer: LayerInput, options: ChainOptions | None = None) -> GeoprocessingChain:
         """Start a fluent :class:`GeoprocessingChain` over *input_layer*."""
@@ -164,11 +157,10 @@ class _AsyncFluentGeoprocessingMixin:
     async def buffer(
         self: _AsyncGpRunner, input_layer: LayerInput, distance: float, options: BufferOptions | None = None
     ) -> JsonObject:
-        """Buffer features in *input_layer* by *distance* via ``analytics.buffer-aggregate``."""
+        """Buffer features in *input_layer* by *distance* (dispatched by layer reference kind)."""
         opts = options or BufferOptions()
-        return await _run_fluent_async(
-            self, _FluentCall(BUFFER_PROCESS_ID, build_buffer_inputs(input_layer, distance, opts), opts.execution)
-        )
+        process_id, inputs = resolve_buffer_call(input_layer, distance, opts)
+        return await _run_fluent_async(self, _FluentCall(process_id, inputs, opts.execution))
 
     async def clip(
         self: _AsyncGpRunner,
@@ -177,9 +169,8 @@ class _AsyncFluentGeoprocessingMixin:
         options: ExecutionOptions | None = None,
     ) -> JsonObject:
         """Clip *input_layer* against *clip_layer* via ``overlay.clip``."""
-        return await _run_fluent_async(
-            self, _FluentCall(CLIP_PROCESS_ID, build_overlay_inputs(input_layer, "clip", clip_layer), options)
-        )
+        inputs = build_overlay_inputs(input_layer, CLIP_PROCESS_ID, clip_layer)
+        return await _run_fluent_async(self, _FluentCall(CLIP_PROCESS_ID, inputs, options))
 
     async def dissolve(
         self: _AsyncGpRunner,
@@ -190,9 +181,8 @@ class _AsyncFluentGeoprocessingMixin:
     ) -> JsonObject:
         """Dissolve *input_layer* geometries (optionally grouped by *fields*)."""
         opts = options or DissolveOptions()
-        return await _run_fluent_async(
-            self, _FluentCall(DISSOLVE_PROCESS_ID, build_dissolve_inputs(input_layer, fields, opts), opts.execution)
-        )
+        process_id, inputs = resolve_dissolve_call(input_layer, fields=fields, options=opts)
+        return await _run_fluent_async(self, _FluentCall(process_id, inputs, opts.execution))
 
     async def intersect(
         self: _AsyncGpRunner,
@@ -201,10 +191,8 @@ class _AsyncFluentGeoprocessingMixin:
         options: ExecutionOptions | None = None,
     ) -> JsonObject:
         """Intersect *input_layer* with *overlay_layer* via ``overlay.intersect``."""
-        return await _run_fluent_async(
-            self,
-            _FluentCall(INTERSECT_PROCESS_ID, build_overlay_inputs(input_layer, "overlay", overlay_layer), options),
-        )
+        inputs = build_overlay_inputs(input_layer, INTERSECT_PROCESS_ID, overlay_layer)
+        return await _run_fluent_async(self, _FluentCall(INTERSECT_PROCESS_ID, inputs, options))
 
     async def union(
         self: _AsyncGpRunner,
@@ -213,9 +201,8 @@ class _AsyncFluentGeoprocessingMixin:
         options: ExecutionOptions | None = None,
     ) -> JsonObject:
         """Union *input_layer* with *overlay_layer* via ``overlay.union``."""
-        return await _run_fluent_async(
-            self, _FluentCall(UNION_PROCESS_ID, build_overlay_inputs(input_layer, "overlay", overlay_layer), options)
-        )
+        inputs = build_overlay_inputs(input_layer, UNION_PROCESS_ID, overlay_layer)
+        return await _run_fluent_async(self, _FluentCall(UNION_PROCESS_ID, inputs, options))
 
     async def erase(
         self: _AsyncGpRunner,
@@ -224,9 +211,8 @@ class _AsyncFluentGeoprocessingMixin:
         options: ExecutionOptions | None = None,
     ) -> JsonObject:
         """Erase *erase_layer* from *input_layer* via ``overlay.erase``."""
-        return await _run_fluent_async(
-            self, _FluentCall(ERASE_PROCESS_ID, build_overlay_inputs(input_layer, "erase", erase_layer), options)
-        )
+        inputs = build_overlay_inputs(input_layer, ERASE_PROCESS_ID, erase_layer)
+        return await _run_fluent_async(self, _FluentCall(ERASE_PROCESS_ID, inputs, options))
 
     def chain(
         self: _AsyncGpRunner, input_layer: LayerInput, options: ChainOptions | None = None

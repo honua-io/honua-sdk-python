@@ -23,6 +23,8 @@ from ._geoprocessing_inputs import (
     coerce_layer_input,
     coerce_overlay_input,
     dissolve_params,
+    resolve_buffer_for_layer,
+    resolve_dissolve_for_layer,
 )
 from ._geoprocessing_lifecycle import CommittedSinkReceipt, ExecutionOptions, SubmissionOptions, WaitOptions
 from ._geoprocessing_models import ArtifactReference, CrsReference, LayerReference
@@ -150,10 +152,18 @@ def _resolve_persist_destination(
 _OVERLAY_STEP_KINDS = frozenset({"clip", "intersect", "union", "erase"})
 
 
-def _step_inputs_for_layer(layer: LayerReference, step: _PlannedStep) -> JsonObject:
-    inputs = build_overlay_primary_inputs(layer) if step.kind in _OVERLAY_STEP_KINDS else layer.to_inputs()
+def _resolve_chain_step(layer: LayerReference, step: _PlannedStep) -> tuple[str, JsonObject]:
+    if step.kind == "buffer":
+        return resolve_buffer_for_layer(layer, step.params)
+    if step.kind == "dissolve":
+        return resolve_dissolve_for_layer(layer, step.params)
+    if step.kind in _OVERLAY_STEP_KINDS:
+        inputs = build_overlay_primary_inputs(layer, process_id=step.process_id)
+        inputs.update(step.params)
+        return step.process_id, inputs
+    inputs = layer.to_inputs()
     inputs.update(step.params)
-    return inputs
+    return step.process_id, inputs
 
 
 class _SyncGpRunner(Protocol):
@@ -282,10 +292,11 @@ class GeoprocessingChain(_BaseGeoprocessingChain):
             return ChainStepResult(step.process_id, terminal, step_results), self._gp.result_committed_sink(
                 step_results
             )
-        job = self._gp.submit_request(step.process_id, _step_inputs_for_layer(layer, step), exec_opts.submission)
+        process_id, inputs = _resolve_chain_step(layer, step)
+        job = self._gp.submit_request(process_id, inputs, exec_opts.submission)
         terminal = self._gp._ensure_succeeded(self._gp.wait_for_job(job, exec_opts.wait), exec_opts)
         step_results = self._gp.results(terminal)
-        return ChainStepResult(step.process_id, terminal, step_results), None
+        return ChainStepResult(process_id, terminal, step_results), None
 
     def run(self) -> ChainRunResult:
         """Execute every queued step in order and return a :class:`ChainRunResult`."""
@@ -319,10 +330,11 @@ class AsyncGeoprocessingChain(_BaseGeoprocessingChain):
             step_results = await self._gp.results(terminal)
             receipt = await self._gp.result_committed_sink(step_results)
             return ChainStepResult(step.process_id, terminal, step_results), receipt
-        job = await self._gp.submit_request(step.process_id, _step_inputs_for_layer(layer, step), exec_opts.submission)
+        process_id, inputs = _resolve_chain_step(layer, step)
+        job = await self._gp.submit_request(process_id, inputs, exec_opts.submission)
         terminal = self._gp._ensure_succeeded(await self._gp.wait_for_job(job, exec_opts.wait), exec_opts)
         step_results = await self._gp.results(terminal)
-        return ChainStepResult(step.process_id, terminal, step_results), None
+        return ChainStepResult(process_id, terminal, step_results), None
 
     async def run(self) -> ChainRunResult:
         """Execute every queued step in order asynchronously and return :class:`ChainRunResult`."""

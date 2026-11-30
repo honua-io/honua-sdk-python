@@ -26,6 +26,32 @@
   | `WORKFLOW_PACKAGE_SCHEMA_VERSION` | `WORKFLOW_SCHEMA_VERSION` |
 
   The renames apply to `HonuaWorkflow` and `AsyncHonuaWorkflow`. The server routes and the `packageId` wire field are unchanged.
+## [0.4.0](https://github.com/honua-io/honua-sdk-python/compare/python-sdk-v0.3.3...python-sdk-v0.4.0) (2026-11-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* Removed `get_manifest`, `apply_manifest`, `list_metadata_resources`, `get_metadata_resource`, `create_metadata_resource`, `update_metadata_resource`, and `delete_metadata_resource` from `HonuaAdminClient` and `AsyncHonuaAdminClient`.
+
+### Features
+
+* add Arrow/Parquet queries, generated honua_admin.raw client, and SceneClient example ([#450](https://github.com/honua-io/honua-sdk-python/issues/450)) ([19cfa0c](https://github.com/honua-io/honua-sdk-python/commit/19cfa0c17421d41318fad0f6d3c05d9c32ba3220))
+* **agent-tools:** add JSON-Schema toolkit, safety policy, and skills benchmark runner ([#461](https://github.com/honua-io/honua-sdk-python/issues/461)) ([ae956ca](https://github.com/honua-io/honua-sdk-python/commit/ae956ca6d87ba13f678e26a39b480b6aeeff25df))
+* **gp:** add typed GP lifecycle handles, vector chain composition, and contracts ([#452](https://github.com/honua-io/honua-sdk-python/issues/452)) ([15dab94](https://github.com/honua-io/honua-sdk-python/commit/15dab94ae5e6b3c1263d33472e52ac1de388a8a5))
+* **portal:** add Portal facade repoint client ([#451](https://github.com/honua-io/honua-sdk-python/issues/451)) ([cb3ffda](https://github.com/honua-io/honua-sdk-python/commit/cb3ffda06550e8d6fc958116f4da895c8d48f55a))
+* **protocols:** add Zarr, Routing, and PMTiles protocol clients ([#463](https://github.com/honua-io/honua-sdk-python/issues/463)) ([c57258c](https://github.com/honua-io/honua-sdk-python/commit/c57258cfa5b281cabffa27d257cd6b63be8bff00))
+* **raster:** add COG session, OGC Coverages, WCS 2.0, and raster budget errors ([#457](https://github.com/honua-io/honua-sdk-python/issues/457)) ([6b70405](https://github.com/honua-io/honua-sdk-python/commit/6b70405e02a4c370688a416db3e6381b3e4948b7))
+* **scene:** consume canonical discovery and scoped access-session contracts ([#453](https://github.com/honua-io/honua-sdk-python/issues/453)) ([1b32148](https://github.com/honua-io/honua-sdk-python/commit/1b32148ed8730eade6af73a1a16b4ee2ea361038))
+* **sdk:** add connect front door, unified analytics/gRPC Source, notebook DX, and Portal-&gt;Source ([#462](https://github.com/honua-io/honua-sdk-python/issues/462)) ([d94c338](https://github.com/honua-io/honua-sdk-python/commit/d94c3386cfdaf15f63f3a72ba093c3c2630d1c90))
+* **sdk:** add fluent GP builders, typed responses, open_scene, and admin job diagnostics ([#459](https://github.com/honua-io/honua-sdk-python/issues/459)) ([aa0e941](https://github.com/honua-io/honua-sdk-python/commit/aa0e941e565ee4ff063593355db401cd0c147a09))
+
+
+### Bug Fixes
+
+* **gp:** encode inline GeoJSON overlay inputs as data URIs and skip final chain layer conversion ([#464](https://github.com/honua-io/honua-sdk-python/issues/464)) ([48c45e7](https://github.com/honua-io/honua-sdk-python/commit/48c45e733991b4d3427fd5d1fa58990cb9d30f8d))
+* **sdk:** declare anyio dependency and strip sensitive headers from HonuaHttpError ([#446](https://github.com/honua-io/honua-sdk-python/issues/446)) ([3bcddd6](https://github.com/honua-io/honua-sdk-python/commit/3bcddd6d5155579e23ab9bfff3cab7250e7e6c81))
+* **sdk:** harden GeoServices retries, reactive auth refresh, and error parsing ([#448](https://github.com/honua-io/honua-sdk-python/issues/448)) ([581e912](https://github.com/honua-io/honua-sdk-python/commit/581e91282916e3aa4fabc5615f1207e0eecb8216))
+
 ## [0.3.3](https://github.com/honua-io/honua-sdk-python/compare/python-sdk-v0.3.2...python-sdk-v0.3.3) (2026-11-23)
 
 

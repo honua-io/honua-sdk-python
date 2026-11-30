@@ -25,7 +25,7 @@ ZonalStatisticsAsTable, ...).
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
 
 from .._compat import entry_for
 from .._dispatch import raise_unsupported
@@ -57,6 +57,10 @@ def _server_params(qualified: str, named: Mapping[str, Any], parameters: Mapping
     return server
 
 
+def _as_raster_result(value: Any) -> RasterResult:
+    return cast(RasterResult, value)
+
+
 def _run_single_source(
     qualified: str,
     in_raster: Any,
@@ -76,14 +80,14 @@ def _run_single_source(
 
 def Slope(in_raster: Any, *, units: Any = None, z_factor: Any = None, parameters: Mapping[str, Any] | None = None) -> RasterResult:
     """sa.Slope -> honua-server ``surface.slope`` (units: degrees/percent)."""
-    return _run_single_source(
-        "sa.Slope", in_raster, named={"units": units, "z_factor": z_factor}, parameters=parameters
+    return _as_raster_result(
+        _run_single_source("sa.Slope", in_raster, named={"units": units, "z_factor": z_factor}, parameters=parameters)
     )
 
 
 def Aspect(in_raster: Any, *, parameters: Mapping[str, Any] | None = None) -> RasterResult:
     """sa.Aspect -> honua-server ``surface.aspect`` (compass-bearing aspect)."""
-    return _run_single_source("sa.Aspect", in_raster, parameters=parameters)
+    return _as_raster_result(_run_single_source("sa.Aspect", in_raster, parameters=parameters))
 
 
 def Hillshade(
@@ -95,11 +99,13 @@ def Hillshade(
     parameters: Mapping[str, Any] | None = None,
 ) -> RasterResult:
     """sa.Hillshade -> honua-server ``surface.hillshade``."""
-    return _run_single_source(
-        "sa.Hillshade",
-        in_raster,
-        named={"azimuth": azimuth, "altitude": altitude, "z_factor": z_factor},
-        parameters=parameters,
+    return _as_raster_result(
+        _run_single_source(
+            "sa.Hillshade",
+            in_raster,
+            named={"azimuth": azimuth, "altitude": altitude, "z_factor": z_factor},
+            parameters=parameters,
+        )
     )
 
 
@@ -115,8 +121,8 @@ def Contour(
     Returns a :class:`honua_gp.RasterResult`; the contour lines are a GeoJSON
     FeatureLayer reachable via ``.to_geodataframe()`` / ``.consume()``.
     """
-    return _run_single_source(
-        "sa.Contour", in_raster, named={"interval": interval, "base": base}, parameters=parameters
+    return _as_raster_result(
+        _run_single_source("sa.Contour", in_raster, named={"interval": interval, "base": base}, parameters=parameters)
     )
 
 
@@ -131,38 +137,40 @@ def Viewshed(
     parameters: Mapping[str, Any] | None = None,
 ) -> RasterResult:
     """sa.Viewshed -> honua-server ``surface.viewshed`` (binary visibility)."""
-    return _run_single_source(
-        "sa.Viewshed",
-        in_raster,
-        named={
-            "observer_x": observer_x,
-            "observer_y": observer_y,
-            "observer_height": observer_height,
-            "target_height": target_height,
-            "max_distance": max_distance,
-        },
-        parameters=parameters,
+    return _as_raster_result(
+        _run_single_source(
+            "sa.Viewshed",
+            in_raster,
+            named={
+                "observer_x": observer_x,
+                "observer_y": observer_y,
+                "observer_height": observer_height,
+                "target_height": target_height,
+                "max_distance": max_distance,
+            },
+            parameters=parameters,
+        )
     )
 
 
 def Roughness(in_raster: Any, *, window_radius: Any = None, parameters: Mapping[str, Any] | None = None) -> RasterResult:
     """Roughness -> honua-server ``surface.roughness`` (server supports windowRadius=1)."""
-    return _run_single_source(
-        "sa.Roughness", in_raster, named={"window_radius": window_radius}, parameters=parameters
+    return _as_raster_result(
+        _run_single_source("sa.Roughness", in_raster, named={"window_radius": window_radius}, parameters=parameters)
     )
 
 
 def TPI(in_raster: Any, *, window_radius: Any = None, parameters: Mapping[str, Any] | None = None) -> RasterResult:
     """TPI (topographic position index) -> honua-server ``surface.rugosity-tpi``."""
-    return _run_single_source(
-        "sa.TPI", in_raster, named={"window_radius": window_radius}, parameters=parameters
+    return _as_raster_result(
+        _run_single_source("sa.TPI", in_raster, named={"window_radius": window_radius}, parameters=parameters)
     )
 
 
 def TRI(in_raster: Any, *, window_radius: Any = None, parameters: Mapping[str, Any] | None = None) -> RasterResult:
     """TRI (terrain ruggedness index) -> honua-server ``surface.rugosity-tri``."""
-    return _run_single_source(
-        "sa.TRI", in_raster, named={"window_radius": window_radius}, parameters=parameters
+    return _as_raster_result(
+        _run_single_source("sa.TRI", in_raster, named={"window_radius": window_radius}, parameters=parameters)
     )
 
 
@@ -177,8 +185,10 @@ def Clip(
     parameters: Mapping[str, Any] | None = None,
 ) -> RasterResult:
     """Raster Clip -> honua-server ``raster.clip`` (gdalwarp -cutline; boundary is WKB)."""
-    return _run_single_source(
-        "sa.Clip", in_raster, named={"boundary": boundary, "boundary_srid": boundary_srid}, parameters=parameters
+    return _as_raster_result(
+        _run_single_source(
+            "sa.Clip", in_raster, named={"boundary": boundary, "boundary_srid": boundary_srid}, parameters=parameters
+        )
     )
 
 
@@ -192,11 +202,13 @@ def Reclassify(
     parameters: Mapping[str, Any] | None = None,
 ) -> RasterResult:
     """sa.Reclassify -> honua-server ``raster.reclassify`` (';'-separated remap)."""
-    return _run_single_source(
-        "sa.Reclassify",
-        in_raster,
-        named={"remap": remap, "default_value": default_value, "data_type": data_type, "no_data": no_data},
-        parameters=parameters,
+    return _as_raster_result(
+        _run_single_source(
+            "sa.Reclassify",
+            in_raster,
+            named={"remap": remap, "default_value": default_value, "data_type": data_type, "no_data": no_data},
+            parameters=parameters,
+        )
     )
 
 
@@ -208,11 +220,13 @@ def ProjectRaster(
     parameters: Mapping[str, Any] | None = None,
 ) -> RasterResult:
     """ProjectRaster -> honua-server ``raster.reproject`` (gdalwarp -t_srs)."""
-    return _run_single_source(
-        "sa.ProjectRaster",
-        in_raster,
-        named={"target_srid": target_srid, "resampling": resampling},
-        parameters=parameters,
+    return _as_raster_result(
+        _run_single_source(
+            "sa.ProjectRaster",
+            in_raster,
+            named={"target_srid": target_srid, "resampling": resampling},
+            parameters=parameters,
+        )
     )
 
 
@@ -225,11 +239,13 @@ def Resample(
     parameters: Mapping[str, Any] | None = None,
 ) -> RasterResult:
     """Resample -> honua-server ``raster.resample`` (gdalwarp -tr)."""
-    return _run_single_source(
-        "sa.Resample",
-        in_raster,
-        named={"cell_size": cell_size, "cell_size_y": cell_size_y, "resampling": resampling},
-        parameters=parameters,
+    return _as_raster_result(
+        _run_single_source(
+            "sa.Resample",
+            in_raster,
+            named={"cell_size": cell_size, "cell_size_y": cell_size_y, "resampling": resampling},
+            parameters=parameters,
+        )
     )
 
 
@@ -275,7 +291,7 @@ def Mosaic(
     """
     inputs: dict[str, Any] = {"sources": encode_source_list(in_rasters)}
     merge_parameters(inputs, _server_params("sa.Mosaic", {"operator": operator, "resampling": resampling}, parameters))
-    return run_raster_process("sa.Mosaic", inputs)
+    return _as_raster_result(run_raster_process("sa.Mosaic", inputs))
 
 
 def RasterCalculator(
@@ -296,7 +312,7 @@ def RasterCalculator(
     server = _server_params("sa.RasterCalculator", {"data_type": data_type, "no_data": no_data}, parameters)
     server["expression"] = expression
     merge_parameters(inputs, server)
-    return run_raster_process("sa.RasterCalculator", inputs)
+    return _as_raster_result(run_raster_process("sa.RasterCalculator", inputs))
 
 
 def Idw(
@@ -324,7 +340,7 @@ def Idw(
             parameters,
         ),
     )
-    return run_raster_process("sa.Idw", inputs)
+    return _as_raster_result(run_raster_process("sa.Idw", inputs))
 
 
 # Honest stubs

@@ -22,7 +22,9 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from typing import Any
+from contextlib import AbstractContextManager
+from types import TracebackType
+from typing import Any, cast
 
 from honua_sdk.errors import HonuaError
 
@@ -183,7 +185,7 @@ def _check_apply_edits_result(result: Any, *, qualified_name: str) -> dict[str, 
             error_kind="apply_edits_failed",
             compat_anchor=anchor_for(qualified_name),
         )
-    return result_dict
+    return cast(dict[str, Any], result_dict)
 
 
 def _oid_from_attrs(attrs: Mapping[str, Any], *, oid_field: str = _DEFAULT_OID_FIELD) -> Any:
@@ -398,7 +400,7 @@ class _BaseCursor:
         self.in_table = str(in_table)
         self.where_clause = where_clause
         self.extra = extra
-        self._record_cm = None
+        self._record_cm: AbstractContextManager[dict[str, Any]] | None = None
         self._record: dict[str, Any] | None = None
         self._entered = False
         self._closed = False
@@ -432,7 +434,12 @@ class _BaseCursor:
             raise
         return self
 
-    def __exit__(self, exc_type, exc, tb) -> None:
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
         close_failure: BaseException | None = None
         try:
             self._close(exc_type, exc, tb)
@@ -480,7 +487,12 @@ class _BaseCursor:
 
     # subclasses implement these
     def _open(self) -> None: ...
-    def _close(self, exc_type, exc, tb) -> None: ...
+    def _close(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None: ...
     def _reset(self) -> None: ...
 
     def _ensure_open(self) -> None:
@@ -577,7 +589,12 @@ class SearchCursor(_BaseCursor):
         self._count += 1
         return _values_for_row(feature, self.fields, oid_field=self._oid_field)
 
-    def _close(self, exc_type, exc, tb) -> None:
+    def _close(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
         if self._record is not None and self._record.get("result_shape") is None:
             self._record["result_shape"] = _shape_of({"rows": self._count})
 
@@ -697,7 +714,12 @@ class UpdateCursor(_BaseCursor):
         self._deletes.clear()
         return _check_apply_edits_result(result, qualified_name=self.qualified_name)
 
-    def _close(self, exc_type, exc, tb) -> None:
+    def _close(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
         if exc_type is not None:
             return
         self.flush()
@@ -763,7 +785,12 @@ class InsertCursor(_BaseCursor):
         self._inserts.clear()
         return _check_apply_edits_result(result, qualified_name=self.qualified_name)
 
-    def _close(self, exc_type, exc, tb) -> None:
+    def _close(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
         if exc_type is not None:
             return
         self.flush()

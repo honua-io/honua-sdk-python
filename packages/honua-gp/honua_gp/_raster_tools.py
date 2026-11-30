@@ -58,6 +58,7 @@ from ._session import get_session
 if TYPE_CHECKING:  # pragma: no cover - typing only
     import geopandas as gpd
     import xarray
+    from honua_sdk.geoprocessing import HonuaGeoprocessing
 
 
 # Input coercion helpers (build the flat raster-process ``inputs`` bag)
@@ -263,7 +264,7 @@ class RasterResult:
     process_id: str
     kind: str | None = None
 
-    def _consumer(self) -> Any:
+    def _consumer(self) -> "HonuaGeoprocessing":
         from honua_sdk.geoprocessing import HonuaGeoprocessing
 
         return HonuaGeoprocessing(get_session().client())

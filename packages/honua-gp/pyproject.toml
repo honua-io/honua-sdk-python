@@ -20,16 +20,19 @@ classifiers = [
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
   "Topic :: Scientific/Engineering :: GIS",
+  "Typing :: Typed",
 ]
 dependencies = [
   # The floor tracks the honua-sdk release (release-please generic updater).
   "honua-sdk>=0.4.0",  # x-release-please-version
-  "honua-admin>=0.1.0",
+  "honua-admin~=0.4.0",
 ]
 
 [project.optional-dependencies]
 numpy = ["numpy>=1.24"]
+raster = ["honua-sdk[raster,geopandas]"]
 
 [project.urls]
 Homepage = "https://github.com/honua-io"

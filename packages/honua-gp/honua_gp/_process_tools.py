@@ -209,7 +209,8 @@ def _with_group_values(
     for feature in artifact.features:
         properties = feature.get("properties")
         properties = dict(properties) if isinstance(properties, Mapping) else {}
-        values = group_values.get(properties.get("groupKey"))
+        group_key = properties.get("groupKey")
+        values = group_values.get(group_key) if isinstance(group_key, str) else None
         if values is None:
             raise ExecuteError(
                 f"{artifact.function} job {artifact.job_id} returned a group "

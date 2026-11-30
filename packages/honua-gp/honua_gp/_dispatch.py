@@ -68,6 +68,7 @@ def raise_unsupported(
     """
 
     entry = COMPAT.get(qualified_name)
+    effective_hint: str | None
     if entry is None or entry.backend != "not_implemented":
         effective_hint = replacement_hint or "Function is not registered in the compatibility manifest."
         effective_tracking = tracking

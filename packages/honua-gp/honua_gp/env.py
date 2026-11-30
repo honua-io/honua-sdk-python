@@ -44,11 +44,11 @@ class _EnvProxy:
         return sorted((*self._ALIASES, *get_session().extra_env_options))
 
 
-workspace = None  # type: ignore[assignment]  # placeholder for IDE introspection only
-scratchWorkspace = None  # type: ignore[assignment]
-outputCoordinateSystem = None  # type: ignore[assignment]
-overwriteOutput = False  # type: ignore[assignment]
-parallelProcessingFactor: str | None = None  # type: ignore[assignment]
+workspace = None  # placeholder for IDE introspection only
+scratchWorkspace = None
+outputCoordinateSystem = None
+overwriteOutput = False
+parallelProcessingFactor: str | None = None
 
 
 # The real scripting API exposes ``env`` as a module-like attribute that supports

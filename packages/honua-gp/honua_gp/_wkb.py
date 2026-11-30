@@ -12,7 +12,7 @@ import base64
 import math
 import struct
 from collections.abc import Iterator, Mapping, Sequence
-from typing import Any
+from typing import Any, TypeGuard
 
 _TYPE_CODES = {
     "Point": 1,
@@ -39,7 +39,7 @@ class WkbEncodingError(ValueError):
     """The GeoJSON geometry cannot be encoded as WKB."""
 
 
-def _is_sequence(value: Any) -> bool:
+def _is_sequence(value: Any) -> TypeGuard[Sequence[Any]]:
     return isinstance(value, Sequence) and not isinstance(value, (str, bytes))
 
 

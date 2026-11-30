@@ -70,29 +70,29 @@ def _first_sentence_use_when(description: str) -> str:
 
 
 def _load_manifest(skills_dir: Path) -> tuple[dict[str, Any] | None, list[str]]:
-    manifest_path = skills_dir / "evidence-manifest.json"
+    manifest_path = skills_dir / "manifest.json"
     if not manifest_path.is_file():
-        return None, ["skills/evidence-manifest.json: file not found"]
+        return None, ["skills/manifest.json: file not found"]
     try:
         data = json.loads(manifest_path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
-        return None, [f"skills/evidence-manifest.json: invalid JSON: {exc}"]
+        return None, [f"skills/manifest.json: invalid JSON: {exc}"]
     errors: list[str] = []
     if data.get("schemaVersion") != 1:
-        errors.append("skills/evidence-manifest.json: schemaVersion must be 1")
+        errors.append("skills/manifest.json: schemaVersion must be 1")
     if not isinstance(data.get("release"), str) or not re.match(r"^\d{4}\.\d+$", data["release"]):
-        errors.append("skills/evidence-manifest.json: release must match YYYY.N")
+        errors.append("skills/manifest.json: release must match YYYY.N")
     if not isinstance(data.get("serverUrl"), str) or not data["serverUrl"].startswith("https://"):
-        errors.append("skills/evidence-manifest.json: serverUrl must be an https:// URL")
+        errors.append("skills/manifest.json: serverUrl must be an https:// URL")
     if not isinstance(data.get("receiptUrlPrefix"), str) or not data["receiptUrlPrefix"].startswith("https://"):
-        errors.append("skills/evidence-manifest.json: receiptUrlPrefix must be an https:// URL")
+        errors.append("skills/manifest.json: receiptUrlPrefix must be an https:// URL")
     if not isinstance(data.get("admittedSkills"), dict):
-        errors.append("skills/evidence-manifest.json: admittedSkills must be a JSON object")
+        errors.append("skills/manifest.json: admittedSkills must be a JSON object")
     return data, errors
 
 
 def _validate_evidence_entry(name: str, entry: Any, config: GateConfig) -> tuple[str | None, list[str]]:
-    prefix = f"skills/evidence-manifest.json: admittedSkills.{name}"
+    prefix = f"skills/manifest.json: admittedSkills.{name}"
     if not isinstance(entry, dict):
         return None, [f"{prefix}: entry must be a JSON object"]
     errors: list[str] = []
@@ -137,7 +137,7 @@ def _validate_frontmatter(
     if fields.get("sdk") != expected_sdk:
         errors.append(f'{rel_file}: frontmatter sdk {fields.get("sdk")!r} must equal {expected_sdk!r}')
     if fields.get("evidence") != entry.get("receiptUrl"):
-        errors.append(f'{rel_file}: frontmatter evidence must match skills/evidence-manifest.json receiptUrl')
+        errors.append(f'{rel_file}: frontmatter evidence must match skills/manifest.json receiptUrl')
     return (desc if isinstance(desc, str) else ""), errors
 
 
@@ -164,7 +164,7 @@ def _validate_admitted_skill(
     _, errors = _validate_evidence_entry(skill_name, entry, config)
     if isinstance(entry, dict) and entry.get("skillSha256") != actual_sha:
         errors.append(
-            f"{rel_file}: SHA-256 {actual_sha} disagrees with skills/evidence-manifest.json "
+            f"{rel_file}: SHA-256 {actual_sha} disagrees with skills/manifest.json "
             f"{entry.get('skillSha256')!r}; rerun paired evaluation after edits"
         )
     fields, body, fm_errors = parse_frontmatter(raw_bytes.decode("utf-8"), rel_file)
@@ -191,7 +191,7 @@ def render_skills_block(summaries: list[AdmittedSkillSummary], release: str) -> 
         "",
         "Every admitted skill declares its `release`, pinned `sdk` distribution, and",
         "GitHub Release `evidence` URL, and must match its SHA-256 entry in",
-        "`skills/evidence-manifest.json`. `python scripts/verify_skills.py` fails when",
+        "`skills/manifest.json`. `python scripts/verify_skills.py` fails when",
         "an unadmitted skill is added, a skill drifts from its verified digest or",
         "published release version, imports a non-public symbol, or contains a",
         "credential-shaped literal.",
@@ -202,7 +202,7 @@ def render_skills_block(summaries: list[AdmittedSkillSummary], release: str) -> 
             [
                 "None yet. Run the preregistered paired evaluation against",
                 "`https://demo.honua.io`, publish the redacted receipt archive as a GitHub",
-                "Release asset, record the entry in `skills/evidence-manifest.json`, and run",
+                "Release asset, record the entry in `skills/manifest.json`, and run",
                 "`python scripts/verify_skills.py --write-readme`.",
             ]
         )
@@ -258,7 +258,7 @@ def _validate_skills_dir(config: GateConfig) -> tuple[list[AdmittedSkillSummary]
         if name not in admitted:
             errors.append(
                 f"skills/{name}: unadmitted skill; pass paired runs against {config.manifest['serverUrl']} "
-                "and record evidence in skills/evidence-manifest.json before admitting"
+                "and record evidence in skills/manifest.json before admitting"
             )
             continue
         summary, skill_pins, skill_errors = _validate_admitted_skill(name, config)
@@ -268,7 +268,7 @@ def _validate_skills_dir(config: GateConfig) -> tuple[list[AdmittedSkillSummary]
             summaries.append(summary)
     for name in sorted(admitted):
         if name not in dirs:
-            errors.append(f"skills/evidence-manifest.json: admittedSkills.{name} has no skills/{name}/ directory")
+            errors.append(f"skills/manifest.json: admittedSkills.{name} has no skills/{name}/ directory")
     return summaries, live_pins, errors
 
 

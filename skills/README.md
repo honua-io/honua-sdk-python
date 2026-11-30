@@ -7,7 +7,7 @@ admitted to `skills/` until it passes the paired-run evidence gate below.
 ## Admission status
 
 **No agent skills are admitted yet.** The verification gate
-(`scripts/verify_skills.py`), evidence ledger (`skills/evidence-manifest.json`),
+(`scripts/verify_skills.py`), evidence ledger (`skills/manifest.json`),
 and preregistered Maui evaluation harness (`scripts/skills_eval/preregistration.json`,
 `scripts/skills_eval/grader.py`) are live in CI. Skill bodies will be admitted
 only after preregistered paired multi-model runs against
@@ -31,7 +31,7 @@ Every admitted skill must satisfy the same paired-run standard established by
    `scripts/skills_eval/preregistration.json`). A skill that misses the bar or
    fails to beat its unaided run is deleted rather than shipped.
 5. **Redacted receipts kept as GitHub Release assets**, never committed to this
-   repository. `skills/evidence-manifest.json` records each admitted skill's
+   repository. `skills/manifest.json` records each admitted skill's
    `SKILL.md` SHA-256 digest, pinned SDK version, tested models, and GitHub
    Release tag URL (`skills-evidence-<release>-r<n>`).
 
@@ -54,14 +54,14 @@ Every admitted skill must satisfy the same paired-run standard established by
 
 Every admitted skill declares its `release`, pinned `sdk` distribution, and
 GitHub Release `evidence` URL, and must match its SHA-256 entry in
-`skills/evidence-manifest.json`. `python scripts/verify_skills.py` fails when
+`skills/manifest.json`. `python scripts/verify_skills.py` fails when
 an unadmitted skill is added, a skill drifts from its verified digest or
 published release version, imports a non-public symbol, or contains a
 credential-shaped literal.
 
 None yet. Run the preregistered paired evaluation against
 `https://demo.honua.io`, publish the redacted receipt archive as a GitHub
-Release asset, record the entry in `skills/evidence-manifest.json`, and run
+Release asset, record the entry in `skills/manifest.json`, and run
 `python scripts/verify_skills.py --write-readme`.
 
 <!-- skills-table:end -->

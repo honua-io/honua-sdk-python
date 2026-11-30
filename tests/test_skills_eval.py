@@ -108,6 +108,11 @@ def test_grade_map_app_report_handles_adjacent_flood_label_and_transfer_cap() ->
     assert failed["checks"]["full-parcel-pagination"] is False
     assert failed["checks"]["county-zoom-parcels"] is False
 
+    # Zoning tokens must come exclusively from the oracle (never hardcoded B-2).
+    other_oracle = {**oracle, "zoningCodes": ["999"], "zoningDistricts": ["Residential"]}
+    stale_card = grader.grade_map_app_report(passing, other_oracle)
+    assert stale_card["checks"]["click-details-zoning"] is False
+
 
 def test_evaluate_paired_runs_pass_beat_and_nl_query_rejection() -> None:
     win = grader.evaluate_paired_runs(

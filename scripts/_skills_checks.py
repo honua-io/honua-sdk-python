@@ -6,15 +6,22 @@ import ast
 import http.client
 import json
 import re
+import shlex
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote
 
+from _frontmatter import parse_skill_frontmatter
+
 PACKAGE_PATHS: dict[str, tuple[str, str]] = {
     "honua-sdk": ("packages/honua-sdk", "packages/honua-sdk/pyproject.toml"),
     "honua-admin": ("packages/honua-admin", "packages/honua-admin/pyproject.toml"),
     "honua-gp": ("packages/honua-gp", "packages/honua-gp/pyproject.toml"),
+}
+PACKAGE_SOURCE_DIRS: dict[str, str] = {
+    "honua_sdk": "packages/honua-sdk/honua_sdk",
+    "honua_admin": "packages/honua-admin/honua_admin",
 }
 
 PLACEHOLDER_GUARD = (
@@ -63,12 +70,10 @@ PINNED_PKG_RE = re.compile(
     r"(?<![\w.-])(honua-sdk|honua-admin|honua-gp)(?:\[[A-Za-z0-9_,-]+\])?==(\d+\.\d+\.\d+(?:[a-zA-Z0-9.-]*)?)"
 )
 PIP_INSTALL_RE = re.compile(r"\bpip\s+install\b([^\n;]+)")
-UNPINNED_PKG_RE = re.compile(
-    r"(?<![\w./-])(honua-sdk|honua-admin|honua-gp)(?:\[[A-Za-z0-9_,-]+\])?(?!==)(?=$|[\s\"'`,])"
-)
+HONUA_REQ_TOKEN_RE = re.compile(r"^(honua-sdk|honua-admin|honua-gp)(?:\[[A-Za-z0-9_,-]+\])?(.*)$")
+EXACT_PIN_TAIL_RE = re.compile(r"^==(\d+\.\d+\.\d+(?:[A-Za-z0-9.-]*)?)$")
 RECEIPT_SUFFIXES = (".tar.gz", ".tgz", ".zip")
 RECEIPT_NAME_MARKERS = ("manifest.sha256", "transcript")
-FRONTMATTER_LINE_RE = re.compile(r"^([A-Za-z0-9_-]+):\s*(.*)$")
 
 
 @dataclass(frozen=True)
@@ -80,32 +85,12 @@ class SkillContext:
     body: str
 
 
-def _unquote(raw: str) -> str:
-    value = raw.strip()
-    if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
-        return value[1:-1]
-    return value
-
-
 def parse_frontmatter(source: str, rel_file: str) -> tuple[dict[str, str | list[str]] | None, str, list[str]]:
-    """Parse minimal YAML frontmatter from a SKILL.md file."""
-    if not source.startswith("---\n") and not source.startswith("---\r\n"):
-        return None, "", [f"{rel_file}: missing YAML frontmatter (must start with '---')"]
-    end = source.find("\n---", 3)
-    if end == -1:
-        return None, "", [f"{rel_file}: unterminated YAML frontmatter (missing closing '---')"]
-    fields: dict[str, str | list[str]] = {}
-    for line in source[3:end].splitlines():
-        match = FRONTMATTER_LINE_RE.match(line)
-        if not match:
-            continue
-        key, raw = match.group(1), match.group(2).strip()
-        if raw.startswith("[") and raw.endswith("]"):
-            inner = raw[1:-1].strip()
-            fields[key] = [] if not inner else [_unquote(item) for item in inner.split(",")]
-        else:
-            fields[key] = _unquote(raw)
-    return fields, source[end + 4 :], []
+    """Parse YAML frontmatter from a SKILL.md file via the shared parser."""
+    fields, body, error = parse_skill_frontmatter(source)
+    if error is not None:
+        return None, "", [f"{rel_file}: {error}"]
+    return fields, body, []
 
 
 def load_package_versions(root: Path) -> tuple[dict[str, str], list[str]]:
@@ -161,7 +146,7 @@ def check_no_credentials(body: str, rel_file: str) -> list[str]:
 
 
 def check_references(ctx: SkillContext) -> list[str]:
-    """Verify repo-relative paths exist and reject raw HTTP curl commands."""
+    """Verify repo-relative paths exist and reject raw HTTP commands."""
     errors: list[str] = []
     for rel in sorted({match.group(1) for match in REPO_PATH_RE.finditer(ctx.body)}):
         if not (ctx.root / rel).exists():
@@ -193,13 +178,61 @@ def _extract_python_imports(code: str) -> list[tuple[str, str]]:
     return pairs
 
 
+def _module_source_path(root: Path, module: str) -> Path | None:
+    parts = module.split(".")
+    base_rel = PACKAGE_SOURCE_DIRS.get(parts[0])
+    if base_rel is None or any(part.startswith("_") for part in parts[1:]):
+        return None
+    target = root.joinpath(base_rel, *parts[1:])
+    if target.with_suffix(".py").is_file():
+        return target.with_suffix(".py")
+    if (target / "__init__.py").is_file():
+        return target / "__init__.py"
+    return None
+
+
+def _extract_module_public_symbols(source_path: Path) -> set[str]:
+    tree = ast.parse(source_path.read_text(encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id == "__all__" and isinstance(node.value, (ast.List, ast.Tuple)):
+                    return {elt.value for elt in node.value.elts if isinstance(elt, ast.Constant) and isinstance(elt.value, str)}
+    symbols: set[str] = set()
+    for node in tree.body:
+        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and not node.name.startswith("_"):
+            symbols.add(node.name)
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and not target.id.startswith("_"):
+                    symbols.add(target.id)
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and not node.target.id.startswith("_"):
+            symbols.add(node.target.id)
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                name = alias.asname or alias.name
+                if name != "*" and not name.startswith("_"):
+                    symbols.add(name)
+    return symbols
+
+
+def _resolve_allowed_exports(root: Path, module: str, public_exports: dict[str, set[str]]) -> set[str] | None:
+    if module in public_exports:
+        return public_exports[module]
+    source_path = _module_source_path(root, module)
+    if source_path is None:
+        return None
+    return _extract_module_public_symbols(source_path)
+
+
 def check_public_api_surface(ctx: SkillContext, public_exports: dict[str, set[str]]) -> list[str]:
-    """Ensure skills only use public honua_sdk / honua_admin entry points."""
+    """Ensure skills only use documented public honua_sdk / honua_admin entry points."""
     errors: list[str] = []
     for match in PRIVATE_IMPORT_RE.finditer(ctx.body):
         errors.append(f"{ctx.rel_file}: references private internal path '{match.group(0)}'")
     for match in SOURCE_PATH_IMPORT_RE.finditer(ctx.body):
         errors.append(f"{ctx.rel_file}: references source checkout path '{match.group(0)}'; use installed package")
+    cache: dict[str, set[str] | None] = {}
     for block in PYTHON_FENCE_RE.findall(ctx.body):
         for module, symbol in _extract_python_imports(block):
             if not module.startswith(("honua_sdk", "honua_admin")):
@@ -207,14 +240,25 @@ def check_public_api_surface(ctx: SkillContext, public_exports: dict[str, set[st
             if symbol.startswith("_") and symbol != "__version__":
                 errors.append(f"{ctx.rel_file}: imports private symbol '{symbol}' from '{module}'")
                 continue
-            allowed = public_exports.get(module)
-            if allowed is not None and symbol != "*" and symbol not in allowed:
-                errors.append(f"{ctx.rel_file}: imports '{symbol}' from '{module}', not in compatibility/public-api.json")
+            if module not in cache:
+                cache[module] = _resolve_allowed_exports(ctx.root, module, public_exports)
+            allowed = cache[module]
+            if allowed is None:
+                errors.append(f"{ctx.rel_file}: imports from unknown public module '{module}'")
+            elif symbol != "*" and symbol not in allowed:
+                errors.append(f"{ctx.rel_file}: imports '{symbol}' from '{module}', which is not a public export")
     return errors
 
 
+def _tokenize_pip_args(raw: str) -> list[str]:
+    try:
+        return shlex.split(raw)
+    except ValueError:
+        return [tok.strip("\"'") for tok in raw.split()]
+
+
 def check_package_versions(ctx: SkillContext, versions: dict[str, str]) -> tuple[set[tuple[str, str]], list[str]]:
-    """Verify every pinned SDK version matches the repo manifest and reject unpinned installs."""
+    """Verify every pinned SDK version matches the repo manifest and reject non-exact installs."""
     errors: list[str] = []
     pins: set[tuple[str, str]] = set()
     for match in PINNED_PKG_RE.finditer(ctx.body):
@@ -227,10 +271,14 @@ def check_package_versions(ctx: SkillContext, versions: dict[str, str]) -> tuple
         else:
             pins.add((pkg, version))
     for install_match in PIP_INSTALL_RE.finditer(ctx.body):
-        for unpinned in UNPINNED_PKG_RE.finditer(install_match.group(1)):
-            pkg = unpinned.group(1)
+        for token in _tokenize_pip_args(install_match.group(1)):
+            req_match = HONUA_REQ_TOKEN_RE.match(token)
+            if not req_match:
+                continue
+            pkg, tail = req_match.group(1), req_match.group(2)
             expected = versions.get(pkg, "<version>")
-            errors.append(f"{ctx.rel_file}: unpinned pip install for '{pkg}'; pin '{pkg}=={expected}'")
+            if not EXACT_PIN_TAIL_RE.match(tail):
+                errors.append(f"{ctx.rel_file}: non-exact pip install '{token}'; pin '{pkg}=={expected}'")
     return pins, errors
 
 

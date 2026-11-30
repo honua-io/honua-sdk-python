@@ -52,7 +52,7 @@ def _seed_repo(tmp_path: Path, admitted: dict[str, Any] | None = None) -> Path:
         "receiptUrlPrefix": "https://github.com/honua-io/honua-sdk-python/releases/tag/",
         "admittedSkills": admitted or {},
     }
-    (skills_dir / "evidence-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    (skills_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     (skills_dir / "README.md").write_text(
         "# Skills\n\n" + verify_skills.README_START + "\nplaceholder\n" + verify_skills.README_END + "\n",
         encoding="utf-8",
@@ -81,7 +81,7 @@ def _add_valid_skill(root: Path, name: str = "connect-data", extra_body: str = "
     skill_path = skill_dir / "SKILL.md"
     skill_path.write_text(skill_text, encoding="utf-8")
     sha = hashlib.sha256(skill_path.read_bytes()).hexdigest()
-    manifest_path = root / "skills" / "evidence-manifest.json"
+    manifest_path = root / "skills" / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest["admittedSkills"][name] = {
         "status": "passed",
@@ -134,7 +134,7 @@ def test_sha256_drift_after_edit_is_rejected(tmp_path: Path) -> None:
 def test_evidence_manifest_rejects_bad_status_models_and_url(tmp_path: Path) -> None:
     root = _seed_repo(tmp_path)
     _add_valid_skill(root)
-    manifest_path = root / "skills" / "evidence-manifest.json"
+    manifest_path = root / "skills" / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest["admittedSkills"]["connect-data"]["status"] = "pending"
     manifest["admittedSkills"]["connect-data"]["models"] = ["single-model"]
@@ -147,27 +147,34 @@ def test_evidence_manifest_rejects_bad_status_models_and_url(tmp_path: Path) -> 
     assert any("receiptUrl must equal" in err for err in errors)
 
 
-def test_pinned_version_mismatch_and_unpinned_install_rejected(tmp_path: Path) -> None:
+def test_pinned_version_mismatch_and_non_exact_installs_rejected(tmp_path: Path) -> None:
     root = _seed_repo(tmp_path)
-    _add_valid_skill(root, extra_body="```bash\npip install honua-sdk==0.3.2\npip install honua-admin\n```")
+    extra = '```bash\npip install honua-sdk==0.3.2\npip install "honua-sdk>=0.1"\npip install honua-admin\n```'
+    _add_valid_skill(root, extra_body=extra)
     code, errors, _ = verify_skills.verify_repository(root, mode="write-readme")
     assert code == 1
     assert any("pins honua-sdk==0.3.2" in err for err in errors)
-    assert any("unpinned pip install for 'honua-admin'" in err for err in errors)
+    assert any("honua-sdk>=0.1" in err for err in errors)
+    assert any("non-exact pip install 'honua-admin'" in err for err in errors)
 
 
-def test_public_api_only_enforcement() -> None:
+def test_public_api_only_enforcement_including_submodules() -> None:
     exports = {"honua_sdk": {"HonuaClient"}}
     body = (
         "```python\n"
         "from honua_sdk import HonuaClient, NonExistentSymbol\n"
         "from honua_sdk._http import _encode_path_segment\n"
+        "from honua_sdk.ogc import HonuaOgcFeatures, NotInOgc\n"
+        "from honua_sdk.not_a_real_module import MissingClass\n"
         "```\n"
         "Avoid packages/honua-sdk/honua_sdk/client.py directly.\n"
     )
     errors = check_public_api_surface(SkillContext(root=REPO_ROOT, rel_file="skills/demo/SKILL.md", body=body), exports)
     assert any("NonExistentSymbol" in err for err in errors)
     assert any("honua_sdk._http" in err for err in errors)
+    assert any("NotInOgc" in err for err in errors)
+    assert any("not_a_real_module" in err for err in errors)
+    assert not any("HonuaOgcFeatures" in err for err in errors)
     assert any("source checkout path" in err for err in errors)
 
 
@@ -192,16 +199,12 @@ def test_credential_literals_and_committed_receipts_rejected(tmp_path: Path) -> 
     assert any("receipt artifacts belong in GitHub Release assets" in err for err in errors)
 
 
-def test_stale_readme_table_is_rejected(tmp_path: Path) -> None:
+def test_stale_readme_and_missing_markers_handled_cleanly(tmp_path: Path) -> None:
     root = _seed_repo(tmp_path)
     code, errors, _ = verify_skills.verify_repository(root)
     assert code == 1
     assert any("managed skills table is stale" in err for err in errors)
-
-
-def test_write_readme_handles_missing_markers_without_raising(tmp_path: Path) -> None:
-    root = _seed_repo(tmp_path)
     (root / "skills" / "README.md").write_text("# Skills without markers\n", encoding="utf-8")
-    code, errors, _ = verify_skills.verify_repository(root, mode="write-readme")
-    assert code == 1
-    assert any("missing" in err and verify_skills.README_START in err for err in errors)
+    code2, errors2, _ = verify_skills.verify_repository(root, mode="write-readme")
+    assert code2 == 1
+    assert any("missing" in err and verify_skills.README_START in err for err in errors2)

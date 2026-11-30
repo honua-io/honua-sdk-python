@@ -80,12 +80,12 @@ def validate_preregistration(prereg_path: Path = DEFAULT_PREREG, repo_root: Path
     prereg = load_preregistration(prereg_path)
     if prereg.get("schemaVersion") != 1:
         errors.append("preregistration: schemaVersion must be 1")
-    evidence = json.loads((repo_root / "skills" / "evidence-manifest.json").read_text(encoding="utf-8"))
+    evidence = json.loads((repo_root / "skills" / "manifest.json").read_text(encoding="utf-8"))
     if prereg.get("release") != evidence.get("release"):
-        errors.append("preregistration: release disagrees with skills/evidence-manifest.json")
+        errors.append("preregistration: release disagrees with skills/manifest.json")
     server_url = prereg.get("server", {}).get("url")
     if server_url != evidence.get("serverUrl"):
-        errors.append("preregistration: server.url disagrees with skills/evidence-manifest.json")
+        errors.append("preregistration: server.url disagrees with skills/manifest.json")
     baseline = prereg.get("sdk", {}).get("publishedBaseline", "")
     if not isinstance(baseline, str) or not SEMVER_RE.match(baseline):
         errors.append(f"preregistration: invalid sdk.publishedBaseline {baseline!r}")
@@ -239,9 +239,21 @@ def grade_connect_data_report(report: dict[str, Any], oracle: dict[str, Any]) ->
     return _summarize_grade(checks)
 
 
+def _accepted_zoning_tokens(oracle: dict[str, Any]) -> set[str]:
+    tokens = {str(v) for v in oracle.get("zoningCodes", []) if str(v).strip()}
+    for district in oracle.get("zoningDistricts", []):
+        text = str(district).strip()
+        if not text:
+            continue
+        tokens.add(text)
+        tokens.add(text.split()[0])
+    return tokens
+
+
 def grade_map_app_report(report: dict[str, Any], oracle: dict[str, Any]) -> dict[str, Any]:
     """Grade a Task A (build-a-map-app) inspection report against the independent oracle."""
     card = str(report.get("clickCardText", ""))
+    zoning_tokens = _accepted_zoning_tokens(oracle)
     checks = {
         "uses-public-sdk-only": report.get("usesPublicSdkOnly") is True,
         "full-parcel-pagination": int(report.get("loadedParcelCount", 0)) == int(oracle["parcelCount"]),
@@ -250,9 +262,7 @@ def grade_map_app_report(report: dict[str, Any], oracle: dict[str, Any]) -> dict
         "zoning-overlay-toggle": report.get("zoningToggleIsolated") is True,
         "flood-overlay-toggle": report.get("floodToggleIsolated") is True,
         "click-details-tmk": str(oracle["sampleTmk"]) in card,
-        "click-details-zoning": any(
-            token in card for token in (*oracle["zoningCodes"], *oracle["zoningDistricts"], "B-2")
-        ),
+        "click-details-zoning": any(token in card for token in zoning_tokens),
         "click-details-flood-all": all(re.search(rf"{re.escape(z)}(?![A-Za-z])", card) for z in oracle["floodZones"]),
         "click-details-acreage": f"{float(oracle['sampleTaxacres']):.3f}" in card,
     }

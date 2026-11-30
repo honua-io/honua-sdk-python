@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Unpack
 import httpx
 
 from . import _endpoints
+from ._arrow_pager import ArrowPageOptions
 from ._async_retry import AsyncNonClosingTransport, AsyncRetryTransport
 from ._auth_refresh import build_auth_refresh_hook_async
 from ._endpoints import ColumnarQueryOptions, ParquetQueryOptions
@@ -51,6 +52,7 @@ from ._query_dispatch import (
     validate_query_routing,
     warn_if_truncated,
 )
+from ._source_columnar import LayerSourceOptions
 from .errors import HonuaHttpError
 from .models import (
     ApplyEditsResult,
@@ -211,6 +213,8 @@ class AsyncHonuaClient:
         # forwarded to the retry transport via ``request.extensions``.
         self._options_timeout: float | None = None
         self._options_max_retries: int | None = None
+        self._discovered_capabilities: DataPlaneCapabilities | None = None
+        self._default_grpc_target: str | None = None
         # Track whether the retry transport opted POST in so that mutating
         # helpers (apply_edits) can auto-generate idempotency keys.
         self._retry_methods: frozenset[str] = frozenset()
@@ -375,6 +379,9 @@ class AsyncHonuaClient:
             clone._options_max_retries = (
                 max_retries if max_retries is not None else self._options_max_retries
             )
+            if base_url is None:
+                clone._discovered_capabilities = self._discovered_capabilities
+                clone._default_grpc_target = self._default_grpc_target
             return clone
 
         # Shallow-copy ``self`` so future ``_init_*`` slots ride along
@@ -510,6 +517,11 @@ class AsyncHonuaClient:
             await self.capabilities(timeout=timeout, extra_headers=extra_headers)
         ).supports(capability)
 
+    @property
+    def discovered_capabilities(self) -> DataPlaneCapabilities | None:
+        """Capabilities discovered by :func:`async_connect`, or ``None`` if not probed."""
+        return self._discovered_capabilities
+
     def source(self, descriptor: "SourceDescriptor | Mapping[str, Any]") -> "AsyncSource":
         """Return an async source-bound facade for Source/Query/Result workflows.
 
@@ -524,6 +536,26 @@ class AsyncHonuaClient:
         from .source import AsyncSource
 
         return AsyncSource(self, descriptor)
+
+    def layer(
+        self,
+        service_id: str | ServiceAddress,
+        layer_id: int = 0,
+        *,
+        protocol: str | None = None,
+        **options: Unpack[LayerSourceOptions],
+    ) -> "AsyncSource":
+        """Return an :class:`AsyncSource` for a service layer without descriptor boilerplate."""
+        from ._source_columnar import build_layer_descriptor
+
+        opts = {**options, **({"protocol": protocol} if protocol is not None else {})}
+        return self.source(build_layer_descriptor(service_id, layer_id, opts))
+
+    def collection(self, collection_id: str, *, protocol: str = "ogc-features") -> "AsyncSource":
+        """Return an :class:`AsyncSource` for an OGC API Features or STAC collection."""
+        from ._source_columnar import build_collection_descriptor
+
+        return self.source(build_collection_descriptor(collection_id, protocol=protocol))
 
     async def list_services(
         self,
@@ -740,16 +772,27 @@ class AsyncHonuaClient:
 
         return AsyncOgcRecordsClient(self)
 
-    @property
-    def gp(self) -> "AsyncGpDiagnostics":
+    def job_diagnostics(self) -> "AsyncGpDiagnostics":
         """Return the job diagnostics client for ``honua.job-diagnostics/v1``.
 
-        ``diagnostics`` reads ``GET /api/v1/admin/jobs/{jobId}/diagnostics``.
-        Each page keeps cursors, truncation, and missing-evidence markers.
+        Prefer :meth:`honua_admin.AsyncHonuaAdminClient.job_diagnostics` for
+        control-plane administration of ``/api/v1/admin/jobs/{jobId}/diagnostics``.
         """
         from .gp_diagnostics import AsyncGpDiagnostics
 
         return AsyncGpDiagnostics(self)
+
+    @property
+    def gp(self) -> "AsyncGpDiagnostics":
+        """Deprecated alias for :meth:`job_diagnostics`. Use :meth:`geoprocessing` for GP jobs."""
+        warnings.warn(
+            "AsyncHonuaClient.gp is deprecated because it reads admin job diagnostics rather than running "
+            "geoprocessing jobs; use client.geoprocessing() for GP jobs, or "
+            "honua_admin.AsyncHonuaAdminClient.job_diagnostics() (or client.job_diagnostics()) for diagnostics.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return self.job_diagnostics()
 
     def geoprocessing(self) -> "AsyncHonuaGeoprocessing":
         """Return an async geoprocessing (OGC API Processes) client.
@@ -764,17 +807,13 @@ class AsyncHonuaClient:
         return AsyncHonuaGeoprocessing(self)
 
     def workflow(self) -> "AsyncHonuaWorkflow":
-        """Return an async Workflow authoring + publication client.
-
-        Returns:
-            An :class:`~honua_sdk.workflow.AsyncHonuaWorkflow` bound to this
-            client's transport for authoring Workflow Drafts,
-            snapshotting immutable Versions, validating / dry-running /
-            publishing them, and running publications over the server's
-            ``/api/v1/console`` Workflow surface (the durable
-            replacement for the dropped GeoETL pipeline endpoints; admin
-            authorization required server-side).
-        """
+        """Return an async Workflow authoring + publication client (admin control-plane scope)."""
+        warnings.warn(
+            "AsyncHonuaClient.workflow() targets the admin-only /api/v1/console control-plane surface "
+            "and is deprecated on the data-plane client.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         from .workflow import AsyncHonuaWorkflow
 
         return AsyncHonuaWorkflow(self)
@@ -1455,6 +1494,16 @@ class AsyncHonuaClient:
         ensure_pyarrow()
         opts = {**options, "where": where, "response_format": "arrow", "base_url": str(self._base_url)}
         return decode_arrow_ipc((await self._request_columnar(service_id, layer_id, opts)).content)
+
+    async def iter_arrow(
+        self, service_id: str | ServiceAddress, layer_id: int, *, where: str = "1=1",
+        **options: Unpack[ArrowPageOptions],
+    ) -> AsyncIterator["pa.Table"]:
+        """Yield paginated GeoArrow :class:`pyarrow.Table` batches from a FeatureServer layer."""
+        from ._arrow_pager import AsyncArrowPager
+
+        async for table in AsyncArrowPager(self, service_id, layer_id).iter_pages(where=where, options=options):
+            yield table
 
     async def query_parquet(
         self, service_id: str | ServiceAddress, layer_id: int, *, where: str = "1=1",

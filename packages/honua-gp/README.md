@@ -64,8 +64,8 @@ with gp.da.SearchCursor(dissolved[0], ["SHAPE@JSON"]) as cursor:
 
 ## Status
 
-The manifest contains 13 supported entries and 24 partial entries
-(37 supported/partial) + 27 stubs.
+The manifest contains 13 supported entries and 27 partial entries
+(40 supported/partial) + 24 stubs.
 
 ## Distribution
 

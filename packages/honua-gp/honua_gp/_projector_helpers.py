@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from ._errors import HonuaGpConfigurationError, HonuaGpResolveError
@@ -112,8 +113,31 @@ def reject_flag(label: str, value: Any, *, expected: tuple[str, str, str, str]) 
         raise HonuaGpConfigurationError(f"{label}={value!r} is not supported by the shim; {reason}")
 
 
+def bind_named_args(
+    qualified: str,
+    param_order: tuple[str, ...],
+    call_args: tuple[Sequence[Any], Mapping[str, Any]],
+) -> dict[str, Any]:
+    """Bind positional and keyword arguments against an ordered parameter signature."""
+
+    args, kwargs = call_args
+    if len(args) > len(param_order):
+        raise HonuaGpConfigurationError(
+            f"{qualified} accepts at most {len(param_order)} positional arguments; got {len(args)}."
+        )
+    bound: dict[str, Any] = {param_order[idx]: val for idx, val in enumerate(args)}
+    for key, value in kwargs.items():
+        if key not in param_order:
+            raise HonuaGpConfigurationError(f"{qualified} got unexpected keyword argument {key!r}.")
+        if key in bound:
+            raise HonuaGpConfigurationError(f"{qualified} got multiple values for argument {key!r}.")
+        bound[key] = value
+    return bound
+
+
 __all__ = [
     "HONUA_LAYER_URI_RE",
+    "bind_named_args",
     "combine_where",
     "layer_origin",
     "layer_srid",

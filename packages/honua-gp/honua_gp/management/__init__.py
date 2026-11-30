@@ -3,9 +3,9 @@
 Mapped functions split across backends:
 
 * ``session``: MakeFeatureLayer, MakeTableView (in-process aliases).
-* ``source``: SelectLayerByAttribute, GetCount (via the Source facade;
-  GetCount is ``partial`` until the Source facade exposes a count-only
-  helper), and Describe / ListFields (via
+* ``source``: SelectLayerByAttribute, SelectLayerByLocation, GetCount (via the
+  Source facade; GetCount is ``partial`` until the Source facade exposes a
+  count-only helper), and Describe / ListFields (via
   ``honua_sdk.HonuaClient.feature_server(...).schema(layer_id)`` -- the
   FeatureServer layer-metadata endpoint, parsed into a typed
   ``honua_sdk.models.LayerSchema``).
@@ -26,8 +26,7 @@ The remaining stubs:
   ``HonuaAdminClient`` does not yet expose per-layer schema mutation, so we
   surface the gap explicitly. (Describe / ListFields are schema *reads*,
   which the FeatureServer layer-metadata endpoint does support -- see above.)
-* CreateFeatureclass, CreateTable, Sort, SelectLayerByLocation
-  -- no catalog op maps cleanly today.
+* CreateFeatureclass, CreateTable, Sort -- no catalog op maps cleanly today.
 """
 
 from __future__ import annotations
@@ -719,8 +718,10 @@ def Rename(*args: Any, **kwargs: Any) -> Any:
     raise_unsupported("management.Rename", args=args, kwargs=kwargs)
 
 
-def SelectLayerByLocation(*args: Any, **kwargs: Any) -> Any:
-    raise_unsupported("management.SelectLayerByLocation", args=args, kwargs=kwargs)
+def SelectLayerByLocation(*args: Any, **kwargs: Any) -> Selection:
+    from .._spatial_select import select_layer_by_location
+
+    return select_layer_by_location(*args, **kwargs)
 
 
 def CreateFeatureclass(*args: Any, **kwargs: Any) -> Any:

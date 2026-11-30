@@ -51,25 +51,31 @@ pytest tests/examples/test_scene_catalog_example.py
 
 ## Minimal Python snippet
 
+Use `open_scene()` for ergonomic resolution, optional scoped access-session
+management, and typed tileset parsing (`TilesetDocument`) with automatic
+session cleanup:
+
 ```python
 from honua_sdk import HonuaClient
-from honua_sdk.protocols import enumerate_tileset_contents
 
 with HonuaClient("https://demo.honua.io") as client:
     scenes = client.scenes()
-    catalog = scenes.list_scenes()
-    scene_id = catalog[0].id
+    scene_id = scenes.list_scenes()[0].id
 
-    metadata = scenes.get_scene(scene_id)
-    resolution = scenes.resolve_scene(scene_id)
-    tileset = scenes.get_tileset(scene_id)
-
-    root = tileset.get("root", {})
-    print(metadata.name, resolution.tileset_url)
-    print("Bounding volume:", root.get("boundingVolume"))
-    print("Root children:", len(root.get("children", [])))
-    print("Content references:", len(enumerate_tileset_contents(tileset)))
+    with scenes.open_scene(scene_id) as scene:
+        tileset = scene.fetch_tileset()
+        print(scene.scene_id, scene.resolution.tileset_url)
+        print("Bounding volume:", tileset.root_bounding_volume)
+        print("Root children:", tileset.child_count)
+        print("Content references:", len(tileset.contents))
+        if tileset.contents:
+            first_tile = scene.fetch_asset(tileset.contents[0].uri)
+            print("First tile bytes:", len(first_tile.content))
 ```
+
+For direct root tileset fetches without resolving endpoints, call
+`scenes.get_tileset_document(scene_id)` to get a typed `TilesetDocument`
+(with `.raw` for the full JSON dictionary and `_repr_html_()` for notebooks).
 
 ## Optional I3S SceneServer layer document
 

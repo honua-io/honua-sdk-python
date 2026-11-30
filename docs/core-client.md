@@ -63,6 +63,33 @@ with HonuaClient("https://honua.example") as client:
 > it lands, read `GET /api/v1/capabilities/manifest` directly when you need the
 > declared manifest.
 
+## Front Door (`connect`, `layer`, `collection`)
+
+Use `connect()` / `async_connect()` to probe server capabilities and return a
+configured client with `client.discovered_capabilities` populated, then bind
+layers or collections directly without descriptor boilerplate:
+
+```python
+from honua_sdk import connect
+
+with connect("https://honua.example") as client:
+    parcels = client.layer("parcels", 0)
+    gdf = parcels.to_geodataframe(where="status = 'active'", format="auto")
+    table = parcels.to_arrow(where="status = 'active'")
+    pl_df = parcels.to_polars(where="status = 'active'")
+    rel = parcels.to_duckdb(where="status = 'active'")
+    for batch in parcels.iter_arrow(where="status = 'active'", page_size=1000):
+        print(batch.num_rows)
+
+    # OGC API Features collection and native gRPC source
+    buildings = client.collection("buildings").to_geodataframe(limit=500)
+    grpc_result = client.layer("parcels", 0, protocol="grpc").query(where="1=1")
+```
+
+In notebooks, `Source`, `Result`, and `LayerSchema` implement `_repr_html_()`,
+and `Source.explore()` / `Result.explore()` delegate to `lonboard.viz` or
+`GeoDataFrame.explore()` when `honua-sdk[viz]` is installed.
+
 ## Shared Source Queries
 
 For application code that wants the same shape across data protocols, prefer

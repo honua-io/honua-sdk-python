@@ -1,6 +1,6 @@
-"""``da`` shim -- 10 functions (3 cursor classes mapped, 7 stubbed).
+"""``da`` shim -- 10 functions (3 cursor classes + 2 NumPy readers mapped, 5 stubbed).
 
-The cursor classes implement context-manager semantics on top of the
+The cursor classes and NumPy bridges operate on top of the
 :class:`honua_sdk.source.Source` facade:
 
 * ``SearchCursor`` -- read-only iteration over ``Source.iter_features``.
@@ -8,8 +8,11 @@ The cursor classes implement context-manager semantics on top of the
   ``cursor.flush()``.
 * ``InsertCursor`` -- buffered inserts flushed on ``__exit__`` or
   ``cursor.flush()``.
+* ``FeatureClassToNumPyArray`` / ``TableToNumPyArray`` -- structured
+  ``numpy.ndarray`` materialization over ``Source.iter_features`` (requires
+  the optional ``numpy`` dependency).
 
-The remaining 7 entries (Editor, Walk, the NumPy bridges, ExtendTable) raise
+The remaining 5 entries (Editor, Walk, the NumPy writers, ExtendTable) raise
 :class:`~honua_gp._errors.HonuaGpUnsupportedError` with a tracking
 ticket. They are listed in the compatibility manifest so the matrix shows
 them.
@@ -32,6 +35,7 @@ from .._errors import (
     HonuaGpResolveError,
     HonuaGpUnsupportedError,
 )
+from .._geojson import geometry_centroid_xy
 from .._output_artifact import OUTPUT_READ_ONLY_REASON, OutputArtifactSource, output_source_for
 from .._resolve import descriptor_mapping, resolve
 from .._session import get_session
@@ -237,20 +241,24 @@ def _oid_from_feature(
     return _oid_from_attrs(attrs, oid_field=oid_field)
 
 
+_SHAPE_TOKENS = frozenset({"SHAPE@", "SHAPE@JSON", "SHAPE@X", "SHAPE@Y", "SHAPE@XY"})
+
+
 def _values_for_row(
     feature: Any, fields: Sequence[str], *, oid_field: str = _DEFAULT_OID_FIELD
 ) -> tuple[Any, ...]:
     attrs = _attrs_for_feature(feature)
 
     geometry = getattr(feature, "geometry", None)
-    if geometry is None and isinstance(feature, dict):
+    if geometry is None and isinstance(feature, Mapping):
         geometry = feature.get("geometry")
 
     out: list[Any] = []
     for field in fields:
-        if field.upper() in {"SHAPE@", "SHAPE@JSON"}:
-            out.append(_shape_value(geometry, field.upper()))
-        elif field.upper() == "OID@":
+        upper = field.upper()
+        if upper in _SHAPE_TOKENS:
+            out.append(_shape_value(geometry, upper))
+        elif upper == "OID@":
             out.append(_oid_from_feature(feature, attrs, oid_field=oid_field))
         else:
             out.append(attrs.get(field))
@@ -265,7 +273,14 @@ def _shape_value(geometry: Any, token: str) -> Any:
             return json.dumps(geometry)
         except (TypeError, ValueError):
             return None
-    return geometry
+    if token == "SHAPE@":
+        return geometry
+    xy = geometry_centroid_xy(geometry)
+    if xy is None:
+        return None
+    if token == "SHAPE@X":
+        return xy[0]
+    return xy[1] if token == "SHAPE@Y" else xy
 
 
 def _payload_for_row(
@@ -312,7 +327,7 @@ def _out_fields_for_cursor(
         upper = field.upper()
         if upper == "OID@":
             out_fields.append(oid_field)
-        elif upper in {"SHAPE@", "SHAPE@JSON"}:
+        elif upper in _SHAPE_TOKENS:
             continue
         else:
             out_fields.append(field)
@@ -322,7 +337,7 @@ def _out_fields_for_cursor(
 
 
 def _return_geometry_for_cursor(fields: Sequence[str]) -> bool:
-    return any(field.upper() in {"SHAPE@", "SHAPE@JSON"} for field in fields)
+    return any(field.upper() in _SHAPE_TOKENS for field in fields)
 
 
 def _unsupported_search_cursor_option(option: str, detail: str) -> None:
@@ -768,11 +783,15 @@ def Walk(*args: Any, **kwargs: Any) -> Any:
 
 
 def TableToNumPyArray(*args: Any, **kwargs: Any) -> Any:
-    raise_unsupported("da.TableToNumPyArray", args=args, kwargs=kwargs)
+    from .._numpy_bridge import table_to_numpy_array
+
+    return table_to_numpy_array(*args, **kwargs)
 
 
 def FeatureClassToNumPyArray(*args: Any, **kwargs: Any) -> Any:
-    raise_unsupported("da.FeatureClassToNumPyArray", args=args, kwargs=kwargs)
+    from .._numpy_bridge import feature_class_to_numpy_array
+
+    return feature_class_to_numpy_array(*args, **kwargs)
 
 
 def NumPyArrayToTable(*args: Any, **kwargs: Any) -> Any:

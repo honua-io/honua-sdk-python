@@ -86,6 +86,7 @@ from .auth import (
     TokenStore,
 )
 from .client import HonuaClient
+from .connect import async_connect, connect
 from .errors import (
     FailureKind,
     FieldFailure,
@@ -142,6 +143,9 @@ from .source import AsyncSource, Source
 
 __all__ = [  # noqa: RUF022 -- grouped by category for human discoverability
     "__version__",
+    # Front-door connection helpers
+    "connect",
+    "async_connect",
     # Clients (sync + async, data-plane + geocoding + portal facade)
     "HonuaClient",
     "AsyncHonuaClient",

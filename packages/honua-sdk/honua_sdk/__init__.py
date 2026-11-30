@@ -18,9 +18,21 @@ top-level namespace focused::
 
 Optional GeoPandas integration is available via ``honua_sdk.geopandas``::
 
-    from honua_sdk.geopandas import features_to_geodataframe, geodataframe_to_features
+    from honua_sdk.geopandas import (
+        arrow_to_geodataframe,
+        features_to_geodataframe,
+        geodataframe_to_features,
+        to_geodataframe,
+    )
 
 Install with:  ``pip install honua-sdk[geopandas]``
+
+Optional Arrow IPC / GeoParquet decoding for ``query_arrow`` and
+``query_parquet`` is available via ``honua_sdk.arrow``::
+
+    from honua_sdk.arrow import decode_arrow_ipc, decode_parquet
+
+Install with:  ``pip install honua-sdk[arrow]``
 
 Optional raster interop (for server geoprocessing output) is available via
 ``honua_sdk.raster``::

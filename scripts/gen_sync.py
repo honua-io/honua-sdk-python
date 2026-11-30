@@ -220,6 +220,7 @@ _COMMON_RULES: tuple[Rule, ...] = (
     _rule(r"\bcollect_query_pages_async\b", "collect_query_pages"),
     #
     # Async-only sibling modules collapse onto their sync equivalents.
+    _rule(r"\b_async_client\b", "_client"),
     _rule(r"\b_async_retry\b", "_retry"),
     _rule(r"\basync_geocoding\b", "geocoding"),
     # The gRPC client class embeds ``Async`` mid-identifier
@@ -269,6 +270,10 @@ TARGETS: tuple[Target, ...] = (
     Target(
         source=ROOT / "packages/honua-admin/honua_admin/_async_client.py",
         dest=ROOT / "packages/honua-admin/honua_admin/_client.py",
+    ),
+    Target(
+        source=ROOT / "packages/honua-admin/honua_admin/raw/_async_client.py",
+        dest=ROOT / "packages/honua-admin/honua_admin/raw/_client.py",
     ),
 )
 
@@ -497,6 +502,9 @@ def _transform(target: Target) -> str:
     # docstring remains ``__doc__``. The async source always opens with a
     # triple-quoted one-line module docstring on line 1.
     banner = AUTO_GENERATED_BANNER.format(source=target.source_rel)
+    first_line, rest = banner.split("\n", 1)
+    if len(first_line) > 120:
+        banner = f"# AUTO-GENERATED from {target.source_rel}\n# by scripts/gen_sync.py — do not edit by hand.\n{rest}"
     lines = body.splitlines(keepends=True)
     insert_at = _docstring_end_index(lines)
     rebuilt = "".join(lines[:insert_at]) + banner + "".join(lines[insert_at:])

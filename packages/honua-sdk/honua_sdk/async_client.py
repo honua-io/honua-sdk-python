@@ -6,13 +6,14 @@ import copy
 import logging
 import warnings
 from collections.abc import AsyncIterator, Mapping, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Unpack
 
 import httpx
 
 from . import _endpoints
 from ._async_retry import AsyncNonClosingTransport, AsyncRetryTransport
 from ._auth_refresh import build_auth_refresh_hook_async
+from ._endpoints import ColumnarQueryOptions, ParquetQueryOptions
 from ._http import (
     _apply_sensitive_auth_headers_async,
     _build_sensitive_auth_headers,
@@ -67,6 +68,8 @@ from .models import (
 _LOGGER = logging.getLogger("honua_sdk.client")
 
 if TYPE_CHECKING:
+    import pyarrow as pa
+
     from .async_geocoding import AsyncHonuaGeocodingClient
     from .auth import AuthProvider
     from .geoprocessing import AsyncHonuaGeoprocessing
@@ -1394,6 +1397,44 @@ class AsyncHonuaClient:
             offset += len(page.features)
 
         return features
+
+    async def _request_columnar(
+        self, service_id: str | ServiceAddress, layer_id: int, options: Mapping[str, Any]
+    ) -> httpx.Response:
+        prep = _endpoints.prepare_columnar_query_request(service_id, layer_id, options=options)
+        response = await self._request(
+            prep.method, prep.path, params=prep.params, headers=prep.headers,
+            timeout=options.get("timeout"), extra_headers=options.get("extra_headers"),
+        )
+        _endpoints.check_binary_response_for_error(response)
+        return response
+
+    async def query_arrow(
+        self, service_id: str | ServiceAddress, layer_id: int, *, where: str = "1=1",
+        **options: Unpack[ColumnarQueryOptions],
+    ) -> "pa.Table":
+        """Query a FeatureServer layer as a GeoArrow IPC stream (``f=arrow``)."""
+        from .arrow import decode_arrow_ipc, ensure_pyarrow
+
+        _endpoints.validate_columnar_options(options, response_format="arrow")
+        ensure_pyarrow()
+        opts = {**options, "where": where, "response_format": "arrow", "base_url": str(self._base_url)}
+        return decode_arrow_ipc((await self._request_columnar(service_id, layer_id, opts)).content)
+
+    async def query_parquet(
+        self, service_id: str | ServiceAddress, layer_id: int, *, where: str = "1=1",
+        **options: Unpack[ParquetQueryOptions],
+    ) -> "bytes | pa.Table":
+        """Query a FeatureServer layer as GeoParquet 1.1.0 (``f=parquet``; ``as_table=False`` returns bytes)."""
+        from .arrow import decode_parquet, ensure_pyarrow
+
+        _endpoints.validate_columnar_options(options, response_format="parquet")
+        as_table = bool(options.get("as_table", True))
+        if as_table:
+            ensure_pyarrow()
+        opts = {**options, "where": where, "response_format": "parquet", "base_url": str(self._base_url)}
+        content = (await self._request_columnar(service_id, layer_id, opts)).content
+        return decode_parquet(content) if as_table else content
 
     async def apply_edits(
         self,

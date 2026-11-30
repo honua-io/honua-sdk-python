@@ -236,7 +236,7 @@ def test_da_stubs_raise(stub_clients) -> None:
     with pytest.raises(honua_gp.HonuaGpUnsupportedError):
         honua_gp.da.Walk("honua://services/transport")
     with pytest.raises(honua_gp.HonuaGpUnsupportedError):
-        honua_gp.da.TableToNumPyArray("segments", ["OBJECTID"])
+        honua_gp.da.NumPyArrayToTable([], "segments")
 
 
 def test_search_cursor_wraps_iter_features_failures_in_execute_error() -> None:

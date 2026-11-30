@@ -27,6 +27,43 @@ Python code and expose no execution-backend selector.
 | Result href | Same-origin absolute and relative links use the bound client. Off-origin links are refused unless explicitly allowlisted via `with_approved_artifact_origins(...)`; allowlisted signed downloads never forward Honua credentials and refuse redirects. |
 | Spilled streams | `honua-feature-stream:` URIs stay server-side; pass them into downstream processes via `LayerReference.from_result(...)` or `ArtifactReference.from_results(...)`. |
 
+## Fluent vector helpers and chain builder
+
+For common vector workflows, use the typed helpers and fluent chain builder on
+`HonuaGeoprocessing` / `AsyncHonuaGeoprocessing` instead of formatting wire
+strings manually:
+
+```python
+from honua_sdk import HonuaClient
+from honua_sdk.geoprocessing import ChainOptions, CrsReference, LayerDestination
+
+with HonuaClient("https://demo.honua.io", api_key="...") as client:
+    gp = client.geoprocessing()
+    processes = gp.list_processes()  # list[ProcessSummary]
+    result = (
+        gp.chain(1, ChainOptions(crs=CrsReference.from_epsg(3857), idempotency_prefix="parcels"))
+        .buffer(100.0, unit="meters")
+        .clip(study_area_geojson)
+        .dissolve(fields=["zone"])
+        .persist(LayerDestination(layer="parcels_out", target_srid=3857, load_mode="replace"))
+        .run()
+    )
+    print(result.sink_receipt)
+```
+
+Single-step typed helpers (`gp.buffer(...)`, `gp.clip(...)`, `gp.dissolve(...)`,
+`gp.intersect(...)`, `gp.union(...)`, `gp.erase(...)`) accept catalog layer IDs,
+`LayerReference` handles, inline GeoJSON `FeatureCollection` mappings, or prior
+`/results` documents and encode wire parameters automatically. For typed
+process discovery, call `gp.list_processes()` (`list[ProcessSummary]`) and
+`gp.describe_process(process_id)` (`ProcessDescription`, with `.raw` for full
+wire metadata).
+
+For admin-level job diagnostics (`GET /api/v1/admin/jobs/{jobId}/diagnostics`),
+prefer `HonuaAdminClient.job_diagnostics()` in `honua-admin` (or
+`client.job_diagnostics()` on `HonuaClient`). The legacy `client.gp` property is
+deprecated to prevent confusion with `client.geoprocessing()`.
+
 ## Typed handles and vector chaining
 
 Construct catalog-layer inputs, selections, CRS handles, result references, and

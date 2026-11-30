@@ -641,6 +641,11 @@ def run_gp_diagnostics_command(
         return code
 
 
+def _diagnostics_client(client: Any) -> Any:
+    getter = getattr(client, "job_diagnostics", None)
+    return getter() if callable(getter) else client.gp
+
+
 def _inspect_page(
     args: argparse.Namespace,
     local: Path | None,
@@ -650,7 +655,7 @@ def _inspect_page(
         return load_local_receipt(local, events=args.events, event_cursor=args.event_cursor)
     _require_base_url(args)
     with client_factory(args) as client:
-        page = client.gp.diagnostics(args.job, events=args.events, event_cursor=args.event_cursor)
+        page = _diagnostics_client(client).diagnostics(args.job, events=args.events, event_cursor=args.event_cursor)
         return cast(JobDiagnostics, page)
 
 
@@ -692,7 +697,7 @@ def _log_pages(
         return
     _require_base_url(args)
     with client_factory(args) as client:
-        yield from client.gp.iter_event_pages(args.job, events=args.events, event_cursor=cursor)
+        yield from _diagnostics_client(client).iter_event_pages(args.job, events=args.events, event_cursor=cursor)
 
 
 def _write_inspect(page: JobDiagnostics, *, as_json: bool, secrets: Sequence[str], stdout: Any) -> None:

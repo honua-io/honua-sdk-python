@@ -40,6 +40,7 @@ from ._base import (
     _service_path,
     _SyncProtocol,
 )
+from ._typed_responses import FeatureServerMetadata
 
 #: A file argument for :meth:`add_attachment` / :meth:`update_attachment`:
 #: a path on disk, an open binary file object, or raw ``bytes``.
@@ -272,6 +273,10 @@ class GeoServicesFeatureServerClient(_SyncProtocol):
 
     def metadata(self, *, response_format: str = "json", extra_params: Params = None) -> JsonObject:
         return self._json("GET", self.path, params=_params({"f": response_format}, extra_params))
+
+    def get_metadata(self, *, extra_params: Params = None) -> FeatureServerMetadata:
+        """Return typed :class:`FeatureServerMetadata` for this FeatureServer."""
+        return FeatureServerMetadata.from_dict(self.metadata(extra_params=extra_params))
 
     def layer_metadata(self, layer_id: int, *, response_format: str = "json", extra_params: Params = None) -> JsonObject:
         return self._json("GET", f"{self.path}/{layer_id}", params=_params({"f": response_format}, extra_params))
@@ -1092,6 +1097,10 @@ class AsyncGeoServicesFeatureServerClient(_AsyncProtocol):
 
     async def metadata(self, *, response_format: str = "json", extra_params: Params = None) -> JsonObject:
         return await self._json("GET", self.path, params=_params({"f": response_format}, extra_params))
+
+    async def get_metadata(self, *, extra_params: Params = None) -> FeatureServerMetadata:
+        """Return typed :class:`FeatureServerMetadata` for this FeatureServer."""
+        return FeatureServerMetadata.from_dict(await self.metadata(extra_params=extra_params))
 
     async def layer_metadata(self, layer_id: int, *, response_format: str = "json", extra_params: Params = None) -> JsonObject:
         return await self._json("GET", f"{self.path}/{layer_id}", params=_params({"f": response_format}, extra_params))

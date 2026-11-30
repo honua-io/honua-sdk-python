@@ -10,6 +10,24 @@
 
 - Replace `layer unpublish` with `layer disable` in `honua-admin` and in `honua` when this admin package is installed. The command disables serving and retains the Layer definition; `layer enable` restores serving. Update scripts to use `disable`. The `datasource` command path remains unchanged and manages Connections.
 
+## [0.4.0](https://github.com/honua-io/honua-sdk-python/compare/python-admin-v0.3.3...python-admin-v0.4.0) (2026-11-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* Removed `get_manifest`, `apply_manifest`, `list_metadata_resources`, `get_metadata_resource`, `create_metadata_resource`, `update_metadata_resource`, and `delete_metadata_resource` from `HonuaAdminClient` and `AsyncHonuaAdminClient`.
+
+### Features
+
+* add Arrow/Parquet queries, generated honua_admin.raw client, and SceneClient example ([#450](https://github.com/honua-io/honua-sdk-python/issues/450)) ([19cfa0c](https://github.com/honua-io/honua-sdk-python/commit/19cfa0c17421d41318fad0f6d3c05d9c32ba3220))
+* **sdk:** add fluent GP builders, typed responses, open_scene, and admin job diagnostics ([#459](https://github.com/honua-io/honua-sdk-python/issues/459)) ([aa0e941](https://github.com/honua-io/honua-sdk-python/commit/aa0e941e565ee4ff063593355db401cd0c147a09))
+
+
+### Bug Fixes
+
+* **release:** use PEP 440 compatible-release pin for honua-admin dependency on honua-sdk ([#466](https://github.com/honua-io/honua-sdk-python/issues/466)) ([a07204e](https://github.com/honua-io/honua-sdk-python/commit/a07204e3b98d976ff6e1cbd23f0bfa0f0ecbf198))
+* **sdk:** harden GeoServices retries, reactive auth refresh, and error parsing ([#448](https://github.com/honua-io/honua-sdk-python/issues/448)) ([581e912](https://github.com/honua-io/honua-sdk-python/commit/581e91282916e3aa4fabc5615f1207e0eecb8216))
+
 ## [0.3.3](https://github.com/honua-io/honua-sdk-python/compare/python-admin-v0.3.2...python-admin-v0.3.3) (2026-11-23)
 
 

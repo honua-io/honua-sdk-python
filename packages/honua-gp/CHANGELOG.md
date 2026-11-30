@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.4](https://github.com/honua-io/honua-sdk-python/compare/python-gp-v0.1.3...python-gp-v0.1.4) (2026-11-30)
+
+
+### Features
+
+* **honua-gp:** implement 8 process-backed tools, golden evals, and regenerate compatibility matrix ([#454](https://github.com/honua-io/honua-sdk-python/issues/454)) ([c70044b](https://github.com/honua-io/honua-sdk-python/commit/c70044b4fde03064a8b87bb7a9259ed94912929a))
+* **honua-gp:** promote SelectLayerByLocation and NumPy array bridges ([#460](https://github.com/honua-io/honua-sdk-python/issues/460)) ([3a95675](https://github.com/honua-io/honua-sdk-python/commit/3a95675bafc4fa825a1443526861fbfb5651c98e))
+
 ## [0.1.3](https://github.com/honua-io/honua-sdk-python/compare/python-gp-v0.1.2...python-gp-v0.1.3) (2026-11-23)
 
 

@@ -181,6 +181,7 @@ class ZarrArrayMetadata:
     chunk_key_separator: Literal[".", "/"]
     chunk_key_prefix: str
     raw: Mapping[str, Any] = field(repr=False)
+    byte_order: Literal["little", "big"] = "little"
 
 
 @dataclass(frozen=True, slots=True)
@@ -204,10 +205,37 @@ class ZarrChunkData:
     order: Literal["C", "F"] = "C"
     compressor: str | None = None
     request_url: str = ""
+    byte_order: Literal["little", "big"] = "little"
 
     def to_numpy(self) -> Any:
         """Decode this chunk into a NumPy ndarray (requires optional ``numpy``)."""
         return decode_zarr_chunk_numpy(self)
+
+
+_V3_DTYPE_KIND_WIDTH: Mapping[str, tuple[str, int]] = {
+    "bool": ("b", 1),
+    "int8": ("i", 1),
+    "uint8": ("u", 1),
+    "int16": ("i", 2),
+    "uint16": ("u", 2),
+    "int32": ("i", 4),
+    "uint32": ("u", 4),
+    "int64": ("i", 8),
+    "uint64": ("u", 8),
+    "float32": ("f", 4),
+    "float64": ("f", 8),
+}
+
+
+def _resolve_numpy_dtype(dtype: str, byte_order: Literal["little", "big"]) -> str:
+    spec = _V3_DTYPE_KIND_WIDTH.get(dtype)
+    if spec is None:
+        return dtype
+    kind, width = spec
+    if width == 1:
+        return f"|{kind}1"
+    prefix = ">" if byte_order == "big" else "<"
+    return f"{prefix}{kind}{width}"
 
 
 def decode_zarr_chunk_numpy(chunk: ZarrChunkData) -> Any:
@@ -221,7 +249,8 @@ def decode_zarr_chunk_numpy(chunk: ZarrChunkData) -> Any:
         ) from exc
     if not chunk.dtype:
         raise HonuaZarrError("invalid-request", "Chunk metadata must include a dtype to decode with NumPy.")
-    array = np.frombuffer(chunk.content, dtype=np.dtype(chunk.dtype))
+    resolved_dtype = _resolve_numpy_dtype(chunk.dtype, chunk.byte_order)
+    array = np.frombuffer(chunk.content, dtype=np.dtype(resolved_dtype))
     if chunk.shape is None:
         return array
     if array.size != math.prod(chunk.shape):

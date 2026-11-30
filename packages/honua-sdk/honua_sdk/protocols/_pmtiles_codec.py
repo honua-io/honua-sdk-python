@@ -99,10 +99,13 @@ def parse_head_info(url: str, headers: Mapping[str, str]) -> PmtilesHeadInfo:
     )
 
 
-def validate_range_response(byte_range: PmtilesByteRange, response: httpx.Response) -> PmtilesRangeResult:
-    lower = {k.lower(): v for k, v in response.headers.items()}
-    if response.status_code != _HTTP_PARTIAL_CONTENT:
-        raise HonuaPmtilesError("range-unsupported", f"Expected HTTP 206 Partial Content, got {response.status_code}.")
+def validate_range_headers(
+    byte_range: PmtilesByteRange, status_code: int, headers: Mapping[str, str]
+) -> tuple[int, int, int | None, str, str | None, str | None]:
+    """Validate status and headers of an HTTP 206 range response before reading body bytes."""
+    lower = {k.lower(): v for k, v in headers.items()}
+    if status_code != _HTTP_PARTIAL_CONTENT:
+        raise HonuaPmtilesError("range-unsupported", f"Expected HTTP 206 Partial Content, got {status_code}.")
     encoding = lower.get("content-encoding", "").strip().lower()
     if encoding and encoding != "identity":
         raise HonuaPmtilesError("invalid-response", f"Unexpected Content-Encoding on PMTiles range: {encoding!r}.")
@@ -112,10 +115,33 @@ def validate_range_response(byte_range: PmtilesByteRange, response: httpx.Respon
         raise HonuaPmtilesError("invalid-response", f"Invalid or missing Content-Range header: {content_range!r}.")
     start, end = int(match.group(1)), int(match.group(2))
     total = None if match.group(3) == "*" else int(match.group(3))
-    expected_len, content = end - start + 1, response.content
-    if start != byte_range.offset or end < start or expected_len > byte_range.length or len(content) != expected_len:
+    expected_len = end - start + 1
+    if start != byte_range.offset or end < start or expected_len > byte_range.length:
         raise HonuaPmtilesError("invalid-response", f"PMTiles range response mismatch ({content_range}).")
-    return PmtilesRangeResult(content, start, end, total, content_range, lower.get("etag"), lower.get("last-modified"))
+    if total is not None:
+        expected_end = min(byte_range.offset + byte_range.length, total) - 1
+        if end != expected_end:
+            raise HonuaPmtilesError("invalid-response", f"Incomplete PMTiles range response ({content_range}).")
+    return start, end, total, content_range, lower.get("etag"), lower.get("last-modified")
+
+
+def validate_range_response(byte_range: PmtilesByteRange, response: httpx.Response) -> PmtilesRangeResult:
+    start, end, total, content_range, etag, last_modified = validate_range_headers(
+        byte_range, response.status_code, response.headers
+    )
+    content = response.content
+    if len(content) != end - start + 1:
+        raise HonuaPmtilesError("invalid-response", f"PMTiles range response mismatch ({content_range}).")
+    return PmtilesRangeResult(content, start, end, total, content_range, etag, last_modified)
+
+
+def build_validated_range_result(
+    meta: tuple[int, int, int | None, str, str | None, str | None], content: bytes
+) -> PmtilesRangeResult:
+    start, end, total, content_range, etag, last_modified = meta
+    if len(content) != end - start + 1:
+        raise HonuaPmtilesError("invalid-response", f"PMTiles range body length mismatch ({content_range}).")
+    return PmtilesRangeResult(content, start, end, total, content_range, etag, last_modified)
 
 
 def parse_pmtiles_header(data: bytes) -> PmtilesHeader:

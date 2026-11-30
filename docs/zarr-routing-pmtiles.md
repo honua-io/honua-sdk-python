@@ -19,6 +19,13 @@ All types and helper classes live under `honua_sdk.protocols` (and submodules
 `honua_sdk.protocols.zarr`, `honua_sdk.protocols.routing`, and
 `honua_sdk.protocols.pmtiles`) to keep the top-level `honua_sdk` namespace focused.
 
+Because Zarr (`raster.multidim-coverage`), network routing (`routing.solve`),
+and PMTiles/TileJSON (`serve.vector-tiles`) are opt-in protocol surfaces
+invoked explicitly by callers rather than mandatory core SDK operations, they
+are tracked in `compatibility/sdk-coverage.v1.json` without raising the base
+server capability floor in `release/sdk-capability-baseline.json`. Inspect
+`client.capabilities()` to check availability at runtime.
+
 ## Zarr datacubes and chunks
 
 `ZarrClient` wraps Honua Server's versioned Zarr store registration API

@@ -258,3 +258,87 @@ def test_pmtiles_codec_malformed_inputs() -> None:
         validate_range_response(PmtilesByteRange(0, 2), httpx.Response(206, content=b"ab", headers={"Content-Range": "invalid"}))
     with pytest.raises(HonuaPmtilesError, match="mismatch"):
         validate_range_response(PmtilesByteRange(0, 2), httpx.Response(206, content=b"a", headers={"Content-Range": "bytes 0-1/10"}))
+    with pytest.raises(HonuaPmtilesError, match="Incomplete PMTiles range"):
+        validate_range_response(PmtilesByteRange(0, 127), httpx.Response(206, content=b"a", headers={"Content-Range": "bytes 0-0/1000"}))
+
+
+def test_pmtiles_streaming_aborts_before_buffering_full_200_or_oversized_body() -> None:
+    consumed = {"chunks": 0}
+
+    class _ExplodingStream(httpx.SyncByteStream):
+        def __iter__(self) -> Any:
+            consumed["chunks"] += 1
+            yield b"x" * 64
+            consumed["chunks"] += 1
+            yield b"y" * 64
+
+    def _ignore_range(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, stream=_ExplodingStream(), headers={"Content-Type": PMTILES_CONTENT_TYPE})
+
+    with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(_ignore_range)) as client:
+        with pytest.raises(HonuaPmtilesError) as err:
+            client.pmtiles().header("big.pmtiles")
+        assert err.value.code == "range-unsupported"
+        assert consumed["chunks"] == 0
+
+    def _oversized_stream(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(206, stream=_ExplodingStream(), headers={"Content-Range": "bytes 0-15/1000"})
+
+    with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(_oversized_stream)) as client:
+        with pytest.raises(HonuaPmtilesError) as err:
+            client.pmtiles().fetch_range("big.pmtiles", PmtilesByteRange(0, 16), PmtilesLimits(max_range_bytes=16))
+        assert err.value.code == "budget-exceeded"
+        assert consumed["chunks"] == 1
+
+    # Short tile payload (wildcard total size with fewer bytes than directory entry length) is rejected
+    archive = _build_pmtiles_v3({(0, 0, 0): b"0123456789"}, {"attribution": "x"})
+    hdr = parse_pmtiles_header(archive)
+
+    def _short_tile_handler(request: httpx.Request) -> httpx.Response:
+        rng = request.headers.get("range", "")
+        if rng.startswith("bytes=0-"):
+            end = min(16383, len(archive) - 1)
+            return httpx.Response(
+                206,
+                content=archive[: end + 1],
+                headers={"Content-Range": f"bytes 0-{end}/{len(archive)}"},
+            )
+        start = hdr.tile_data_offset
+        return httpx.Response(206, content=b"012", headers={"Content-Range": f"bytes {start}-{start + 2}/*"})
+
+    with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(_short_tile_handler)) as client:
+        with pytest.raises(HonuaPmtilesError, match="expected"):
+            client.pmtiles().tile("short.pmtiles", PmtilesTileCoords(0, 0, 0))
+
+
+@pytest.mark.anyio
+async def test_async_pmtiles_streaming_abort_and_http_error() -> None:
+    consumed = {"chunks": 0}
+
+    class _AsyncExplodingStream(httpx.AsyncByteStream):
+        async def __aiter__(self) -> Any:
+            consumed["chunks"] += 1
+            yield b"x" * 64
+            consumed["chunks"] += 1
+            yield b"y" * 64
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("missing.pmtiles"):
+            return httpx.Response(404, json={"detail": "missing"})
+        if request.url.path.endswith("full.pmtiles"):
+            return httpx.Response(200, stream=_AsyncExplodingStream(), headers={"Content-Type": PMTILES_CONTENT_TYPE})
+        return httpx.Response(206, stream=_AsyncExplodingStream(), headers={"Content-Range": "bytes 0-15/1000"})
+
+    async with AsyncHonuaClient("https://demo.honua.io", transport=httpx.MockTransport(_handler)) as client:
+        with pytest.raises(HonuaPmtilesError) as err:
+            await client.pmtiles().header("full.pmtiles")
+        assert err.value.code == "range-unsupported"
+        assert consumed["chunks"] == 0
+        with pytest.raises(HonuaPmtilesError) as err:
+            await client.pmtiles().fetch_range(
+                "over.pmtiles", PmtilesByteRange(0, 16), PmtilesLimits(max_range_bytes=16)
+            )
+        assert err.value.code == "budget-exceeded"
+        assert consumed["chunks"] == 1
+        with pytest.raises(Exception, match="404"):
+            await client.pmtiles().header("missing.pmtiles")

@@ -230,6 +230,64 @@ def _require_seq(value: Any, field_name: str) -> Sequence[Any]:
     return value
 
 
+def _parse_v3_chunk_key_encoding(raw_enc: Any) -> tuple[Literal[".", "/"], str]:
+    if not isinstance(raw_enc, Mapping):
+        return "/", "c/"
+    enc_name = raw_enc.get("name", "default")
+    raw_cfg = raw_enc.get("configuration")
+    enc_cfg: Mapping[str, Any] = raw_cfg if isinstance(raw_cfg, Mapping) else {}
+    if enc_name == "default":
+        sep: Literal[".", "/"] = "." if enc_cfg.get("separator") == "." else "/"
+        return sep, f"c{sep}"
+    if enc_name == "v2":
+        sep_v2: Literal[".", "/"] = "/" if enc_cfg.get("separator") == "/" else "."
+        return sep_v2, ""
+    raise HonuaZarrError("invalid-response", f"Unsupported Zarr v3 chunk_key_encoding: {enc_name!r}.")
+
+
+def _parse_v3_byte_order(codecs: list[Any]) -> Literal["little", "big"]:
+    for codec in codecs:
+        if isinstance(codec, Mapping) and codec.get("name") == "bytes":
+            cfg = codec.get("configuration")
+            endian = cfg.get("endian", "little") if isinstance(cfg, Mapping) else "little"
+            if endian == "big":
+                return "big"
+            if endian == "little":
+                return "little"
+            raise HonuaZarrError("unsupported-codec", f"Unsupported Zarr v3 bytes codec endianness: {endian!r}.")
+    return "little"
+
+
+def _parse_v3_array_metadata(raw: Mapping[str, Any]) -> ZarrArrayMetadata:
+    if raw.get("node_type") != "array":
+        raise HonuaZarrError("invalid-response", "Zarr v3 metadata node_type must be 'array'.")
+    grid = raw.get("chunk_grid")
+    cfg = grid.get("configuration") if isinstance(grid, Mapping) else None
+    raw_codecs = raw.get("codecs")
+    codecs = raw_codecs if isinstance(raw_codecs, list) else []
+    dims = raw.get("dimension_names")
+    compressor = next(
+        (str(c["name"]) for c in codecs if isinstance(c, Mapping) and c.get("name") in _KNOWN_V3_CODECS),
+        None,
+    )
+    chunk_shape = cfg.get("chunk_shape") if isinstance(cfg, Mapping) else None
+    sep, prefix = _parse_v3_chunk_key_encoding(raw.get("chunk_key_encoding"))
+    return ZarrArrayMetadata(
+        zarr_format=3,
+        shape=tuple(_resp_int(v, "shape") for v in _require_seq(raw.get("shape"), "shape")),
+        chunks=tuple(_resp_int(v, "chunk_shape") for v in _require_seq(chunk_shape, "chunk_shape")),
+        dtype=_resp_text(raw.get("data_type"), "data_type"),
+        compressor=compressor,
+        fill_value=raw.get("fill_value"),
+        order="C",
+        dimension_names=tuple(str(d) for d in dims) if isinstance(dims, list) else (),
+        chunk_key_separator=sep,
+        chunk_key_prefix=prefix,
+        raw=dict(raw),
+        byte_order=_parse_v3_byte_order(codecs),
+    )
+
+
 def parse_array_metadata(raw: Mapping[str, Any]) -> ZarrArrayMetadata:
     fmt = raw.get("zarr_format")
     if fmt == ZARR_V2:
@@ -248,33 +306,7 @@ def parse_array_metadata(raw: Mapping[str, Any]) -> ZarrArrayMetadata:
             raw=dict(raw),
         )
     if fmt == ZARR_V3:
-        if raw.get("node_type") != "array":
-            raise HonuaZarrError("invalid-response", "Zarr v3 metadata node_type must be 'array'.")
-        grid = raw.get("chunk_grid")
-        cfg = grid.get("configuration") if isinstance(grid, Mapping) else None
-        raw_codecs = raw.get("codecs")
-        codecs = raw_codecs if isinstance(raw_codecs, list) else []
-        enc = raw.get("chunk_key_encoding")
-        enc_cfg = enc.get("configuration") if isinstance(enc, Mapping) else None
-        dims = raw.get("dimension_names")
-        compressor = next(
-            (str(c["name"]) for c in codecs if isinstance(c, Mapping) and c.get("name") in _KNOWN_V3_CODECS),
-            None,
-        )
-        chunk_shape = cfg.get("chunk_shape") if isinstance(cfg, Mapping) else None
-        return ZarrArrayMetadata(
-            zarr_format=3,
-            shape=tuple(_resp_int(v, "shape") for v in _require_seq(raw.get("shape"), "shape")),
-            chunks=tuple(_resp_int(v, "chunk_shape") for v in _require_seq(chunk_shape, "chunk_shape")),
-            dtype=_resp_text(raw.get("data_type"), "data_type"),
-            compressor=compressor,
-            fill_value=raw.get("fill_value"),
-            order="C",
-            dimension_names=tuple(str(d) for d in dims) if isinstance(dims, list) else (),
-            chunk_key_separator="." if (isinstance(enc_cfg, Mapping) and enc_cfg.get("separator") == ".") else "/",
-            chunk_key_prefix="c/",
-            raw=dict(raw),
-        )
+        return _parse_v3_array_metadata(raw)
     raise HonuaZarrError("unsupported-version", f"Unsupported Zarr array metadata format: {fmt!r}.")
 
 
@@ -362,4 +394,5 @@ def build_chunk_result(
         order=meta.order if meta else "C",
         compressor=meta.compressor if meta else None,
         request_url=request_url,
+        byte_order=meta.byte_order if meta else "little",
     )

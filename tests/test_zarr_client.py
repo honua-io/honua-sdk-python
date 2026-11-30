@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import builtins
 import dataclasses
 import gzip
 import struct
@@ -219,34 +218,32 @@ def test_zarr_readiness_failures() -> None:
 
 def test_zarr_numpy_decode_optional_dependency(monkeypatch: pytest.MonkeyPatch) -> None:
     chunk = ZarrChunkData(content=_RAW_FLOATS, coords=(0, 0), shape=(2, 2), dtype="<f4")
-    real_import = builtins.__import__
-
-    def _no_numpy(name: str, *args: Any, **kwargs: Any) -> Any:
-        if name == "numpy":
-            raise ImportError("No module named 'numpy'")
-        return real_import(name, *args, **kwargs)
-
-    monkeypatch.delitem(sys.modules, "numpy", raising=False)
-    monkeypatch.setattr(builtins, "__import__", _no_numpy)
+    monkeypatch.setitem(sys.modules, "numpy", None)
     with pytest.raises(ImportError, match="optional 'numpy' dependency"):
         chunk.to_numpy()
 
     class _FakeArray:
-        def __init__(self, values: tuple[float, ...], dtype: str) -> None:
+        def __init__(self, values: tuple[Any, ...], dtype: str) -> None:
             self.values, self.dtype, self.size, self.shape, self.order = values, dtype, len(values), (len(values),), "C"
 
         def reshape(self, shape: tuple[int, ...], order: str = "C") -> _FakeArray:
             self.shape, self.order = shape, order
             return self
 
+    def _fake_frombuffer(buf: bytes, dtype: str) -> _FakeArray:
+        fmt = ">4i" if dtype == ">i4" else "<4f"
+        return _FakeArray(struct.unpack(fmt, buf), dtype)
+
     fake_np = types.ModuleType("numpy")
     fake_np.dtype = str  # type: ignore[attr-defined]
-    fake_np.frombuffer = lambda buf, dtype: _FakeArray(struct.unpack("<4f", buf), dtype)  # type: ignore[attr-defined]
-    monkeypatch.setattr(builtins, "__import__", real_import)
+    fake_np.frombuffer = _fake_frombuffer  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "numpy", fake_np)
 
     decoded = chunk.to_numpy()
     assert decoded.shape == (2, 2) and decoded.dtype == "<f4" and decoded.values == (1.0, 2.0, 3.0, 4.0)
+    big_chunk = ZarrChunkData(content=struct.pack(">4i", 10, 20, 30, 40), coords=(0, 0), shape=(2, 2), dtype="int32", byte_order="big")
+    big_decoded = big_chunk.to_numpy()
+    assert big_decoded.dtype == ">i4" and big_decoded.values == (10, 20, 30, 40)
     assert decode_zarr_chunk_numpy(ZarrChunkData(content=_RAW_FLOATS, coords=(0,), dtype="<f4")).shape == (4,)
     with pytest.raises(HonuaZarrError, match="dtype"):
         decode_zarr_chunk_numpy(ZarrChunkData(content=_RAW_FLOATS, coords=(0,)))
@@ -286,6 +283,21 @@ def test_zarr_codec_limits_and_decompression() -> None:
     assert decompress_chunk_bytes(b"raw", None, 100) == b"raw"
     meta = ZarrArrayMetadata(2, (4,), (2,), "<f4", None, 0.0, "C", (), "/", "", {})
     assert build_chunk_key(ZarrChunkRequest((1, 2), metadata=meta)) == "1/2"
+    v3_dot = parse_array_metadata(
+        {
+            **_V3_META,
+            "data_type": "int32",
+            "codecs": [{"name": "bytes", "configuration": {"endian": "big"}}],
+            "chunk_key_encoding": {"name": "default", "configuration": {"separator": "."}},
+        }
+    )
+    assert v3_dot.byte_order == "big" and build_chunk_key(ZarrChunkRequest((0, 1), metadata=v3_dot)) == "c.0.1"
+    v3_v2_enc = parse_array_metadata({**_V3_META, "chunk_key_encoding": {"name": "v2", "configuration": {"separator": "."}}})
+    assert build_chunk_key(ZarrChunkRequest((0, 1), metadata=v3_v2_enc)) == "0.1"
+    with pytest.raises(HonuaZarrError, match="endianness"):
+        parse_array_metadata({**_V3_META, "codecs": [{"name": "bytes", "configuration": {"endian": "middle"}}]})
+    with pytest.raises(HonuaZarrError, match="chunk_key_encoding"):
+        parse_array_metadata({**_V3_META, "chunk_key_encoding": {"name": "custom"}})
 
 
 def test_zarr_codec_schema_validation() -> None:

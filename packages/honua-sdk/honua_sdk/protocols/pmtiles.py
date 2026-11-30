@@ -2,11 +2,23 @@
 
 from __future__ import annotations
 
+from typing import Any
+
+import httpx
+
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
+from honua_sdk._http import (
+    _ensure_same_origin_continuation,
+    _to_http_error,
+    _to_transport_error,
+    encode_request_path,
+    join_base_path,
+)
 
 from ._base import _AsyncProtocol, _SyncProtocol
 from ._pmtiles_codec import (
     assemble_archive_metadata,
+    build_validated_range_result,
     lookup_directory_entry,
     parse_head_info,
     parse_pmtiles_header,
@@ -15,6 +27,7 @@ from ._pmtiles_codec import (
     resolve_pmtiles_target,
     slice_from_prefix,
     tilejson_path,
+    validate_range_headers,
     validate_range_response,
     zxy_to_tile_id,
 )
@@ -73,6 +86,51 @@ __all__ = [
 ]
 
 _MAX_LEAF_DEPTH = 3
+_HTTP_SUCCESS_MIN = 200
+_HTTP_SUCCESS_MAX = 300
+
+
+def _stream_request_kwargs(client: Any, path: str, byte_range: PmtilesByteRange) -> dict[str, Any]:
+    base_url: httpx.URL = client._base_url
+    parsed = httpx.URL(path)
+    if parsed.is_absolute_url:
+        _ensure_same_origin_continuation(parsed, base_url)
+        url = parsed
+    else:
+        url = base_url.copy_with(raw_path=encode_request_path(join_base_path(base_url, path)))
+    kwargs: dict[str, Any] = {"method": "GET", "url": url, "headers": range_headers(byte_range)}
+    opt_timeout = getattr(client, "_options_timeout", None)
+    if opt_timeout is not None:
+        kwargs["timeout"] = httpx.Timeout(opt_timeout)
+    opt_retries = getattr(client, "_options_max_retries", None)
+    if opt_retries is not None:
+        kwargs["extensions"] = {"honua_max_retries": opt_retries}
+    return kwargs
+
+
+def _stream_header_and_cap(
+    byte_range: PmtilesByteRange, resp: httpx.Response, budget: TransferBudget
+) -> tuple[tuple[int, int, int | None, str, str | None, str | None], int]:
+    meta = validate_range_headers(byte_range, resp.status_code, resp.headers)
+    start, end = meta[0], meta[1]
+    expected = end - start + 1
+    remaining = budget.limits.max_total_bytes - budget.bytes_fetched
+    if expected > budget.limits.max_range_bytes or expected > remaining:
+        raise HonuaPmtilesError("budget-exceeded", "Declared PMTiles range exceeds configured transfer ceiling.")
+    return meta, min(expected, budget.limits.max_range_bytes, remaining)
+
+
+def _append_bounded_chunk(buf: bytearray, chunk: bytes, cap: int) -> None:
+    if len(buf) + len(chunk) > cap:
+        raise HonuaPmtilesError("budget-exceeded", "Streamed PMTiles range exceeded transfer ceiling.")
+    buf.extend(chunk)
+
+
+def _require_exact_length(content: bytes, expected: int, label: str) -> bytes:
+    if len(content) != expected:
+        msg = f"PMTiles {label} returned {len(content)} B, expected {expected} B."
+        raise HonuaPmtilesError("invalid-response", msg)
+    return content
 
 
 class PmtilesClient(_SyncProtocol):
@@ -94,10 +152,27 @@ class PmtilesClient(_SyncProtocol):
         resp = self.client._request("HEAD", resolve_pmtiles_target(target))
         return parse_head_info(str(resp.url), resp.headers)
 
+    def _stream_range(self, path: str, byte_range: PmtilesByteRange, budget: TransferBudget) -> PmtilesRangeResult:
+        http_client = getattr(self.client, "_client", None)
+        if not isinstance(http_client, httpx.Client):
+            resp = self.client._request("GET", path, headers=range_headers(byte_range))
+            return validate_range_response(byte_range, resp)
+        try:
+            with http_client.stream(**_stream_request_kwargs(self.client, path, byte_range)) as resp:
+                if not (_HTTP_SUCCESS_MIN <= resp.status_code < _HTTP_SUCCESS_MAX):
+                    resp.read()
+                    raise _to_http_error(resp)
+                meta, cap = _stream_header_and_cap(byte_range, resp, budget)
+                buf = bytearray()
+                for chunk in resp.iter_bytes():
+                    _append_bounded_chunk(buf, chunk, cap)
+                return build_validated_range_result(meta, bytes(buf))
+        except httpx.HTTPError as exc:
+            raise _to_transport_error(exc) from exc
+
     def _budgeted_range(self, path: str, byte_range: PmtilesByteRange, budget: TransferBudget) -> PmtilesRangeResult:
         budget.reserve_request(byte_range)
-        resp = self.client._request("GET", path, headers=range_headers(byte_range))
-        result = validate_range_response(byte_range, resp)
+        result = self._stream_range(path, byte_range, budget)
         budget.record_response(byte_range, result)
         return result
 
@@ -122,7 +197,9 @@ class PmtilesClient(_SyncProtocol):
         meta_range = PmtilesByteRange(hdr.json_metadata_offset, hdr.json_metadata_length)
         raw_meta = slice_from_prefix(initial.content, meta_range) if hdr.json_metadata_length > 0 else b""
         if raw_meta is None:
-            raw_meta = self._budgeted_range(path, meta_range, budget).content
+            raw_meta = _require_exact_length(
+                self._budgeted_range(path, meta_range, budget).content, hdr.json_metadata_length, "metadata"
+            )
         return assemble_archive_metadata(self.artifact_url(target), hdr, (raw_meta, budget))
 
     def tile(
@@ -138,13 +215,17 @@ class PmtilesClient(_SyncProtocol):
         for _ in range(_MAX_LEAF_DEPTH + 1):
             raw_dir = slice_from_prefix(initial.content, dir_range)
             if raw_dir is None:
-                raw_dir = self._budgeted_range(path, dir_range, budget).content
+                raw_dir = _require_exact_length(
+                    self._budgeted_range(path, dir_range, budget).content, dir_range.length, "directory"
+                )
             entry = lookup_directory_entry(raw_dir, hdr, (budget, tile_id))
             if entry is None:
                 return None
             if entry.run_length > 0:
                 tile_range = PmtilesByteRange(hdr.tile_data_offset + entry.offset, entry.length)
-                return budget.build_tile_result(hdr, coords, self._budgeted_range(path, tile_range, budget))
+                tile_res = self._budgeted_range(path, tile_range, budget)
+                _require_exact_length(tile_res.content, entry.length, "tile")
+                return budget.build_tile_result(hdr, coords, tile_res)
             dir_range = PmtilesByteRange(hdr.leaf_dirs_offset + entry.offset, entry.length)
         raise HonuaPmtilesError("invalid-archive", "PMTiles directory traversal exceeded maximum leaf depth.")
 
@@ -172,12 +253,31 @@ class AsyncPmtilesClient(_AsyncProtocol):
         resp = await self.client._request("HEAD", resolve_pmtiles_target(target))
         return parse_head_info(str(resp.url), resp.headers)
 
+    async def _stream_range(
+        self, path: str, byte_range: PmtilesByteRange, budget: TransferBudget
+    ) -> PmtilesRangeResult:
+        http_client = getattr(self.client, "_client", None)
+        if not isinstance(http_client, httpx.AsyncClient):
+            resp = await self.client._request("GET", path, headers=range_headers(byte_range))
+            return validate_range_response(byte_range, resp)
+        try:
+            async with http_client.stream(**_stream_request_kwargs(self.client, path, byte_range)) as resp:
+                if not (_HTTP_SUCCESS_MIN <= resp.status_code < _HTTP_SUCCESS_MAX):
+                    await resp.aread()
+                    raise _to_http_error(resp)
+                meta, cap = _stream_header_and_cap(byte_range, resp, budget)
+                buf = bytearray()
+                async for chunk in resp.aiter_bytes():
+                    _append_bounded_chunk(buf, chunk, cap)
+                return build_validated_range_result(meta, bytes(buf))
+        except httpx.HTTPError as exc:
+            raise _to_transport_error(exc) from exc
+
     async def _budgeted_range(
         self, path: str, byte_range: PmtilesByteRange, budget: TransferBudget
     ) -> PmtilesRangeResult:
         budget.reserve_request(byte_range)
-        resp = await self.client._request("GET", path, headers=range_headers(byte_range))
-        result = validate_range_response(byte_range, resp)
+        result = await self._stream_range(path, byte_range, budget)
         budget.record_response(byte_range, result)
         return result
 
@@ -202,7 +302,9 @@ class AsyncPmtilesClient(_AsyncProtocol):
         meta_range = PmtilesByteRange(hdr.json_metadata_offset, hdr.json_metadata_length)
         raw_meta = slice_from_prefix(initial.content, meta_range) if hdr.json_metadata_length > 0 else b""
         if raw_meta is None:
-            raw_meta = (await self._budgeted_range(path, meta_range, budget)).content
+            raw_meta = _require_exact_length(
+                (await self._budgeted_range(path, meta_range, budget)).content, hdr.json_metadata_length, "metadata"
+            )
         return assemble_archive_metadata(self.artifact_url(target), hdr, (raw_meta, budget))
 
     async def tile(
@@ -218,13 +320,17 @@ class AsyncPmtilesClient(_AsyncProtocol):
         for _ in range(_MAX_LEAF_DEPTH + 1):
             raw_dir = slice_from_prefix(initial.content, dir_range)
             if raw_dir is None:
-                raw_dir = (await self._budgeted_range(path, dir_range, budget)).content
+                raw_dir = _require_exact_length(
+                    (await self._budgeted_range(path, dir_range, budget)).content, dir_range.length, "directory"
+                )
             entry = lookup_directory_entry(raw_dir, hdr, (budget, tile_id))
             if entry is None:
                 return None
             if entry.run_length > 0:
                 tile_range = PmtilesByteRange(hdr.tile_data_offset + entry.offset, entry.length)
-                return budget.build_tile_result(hdr, coords, await self._budgeted_range(path, tile_range, budget))
+                tile_res = await self._budgeted_range(path, tile_range, budget)
+                _require_exact_length(tile_res.content, entry.length, "tile")
+                return budget.build_tile_result(hdr, coords, tile_res)
             dir_range = PmtilesByteRange(hdr.leaf_dirs_offset + entry.offset, entry.length)
         raise HonuaPmtilesError("invalid-archive", "PMTiles directory traversal exceeded maximum leaf depth.")
 

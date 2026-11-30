@@ -172,6 +172,11 @@ class LayerSchema:
                 return entry
         return None
 
+    def _repr_html_(self) -> str:
+        from honua_sdk._notebook import render_layer_schema_html  # noqa: PLC0415
+
+        return render_layer_schema_html(self)
+
     @classmethod
     def from_metadata(cls, payload: Mapping[str, Any]) -> "LayerSchema":
         """Parse a FeatureServer/MapServer (or OGC) layer-metadata mapping."""

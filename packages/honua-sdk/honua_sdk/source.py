@@ -46,6 +46,9 @@ if TYPE_CHECKING:
         WmtsClient,
     )
 
+from . import _notebook as _nb
+from . import _source_columnar as _col
+from . import _source_grpc as _grpc
 from .errors import HonuaCapabilityNotSupportedError
 from .models import (
     ApplyEditsResult,
@@ -181,11 +184,11 @@ class AsyncSourceClientProtocol(TypingProtocol):
     def odata(self) -> AsyncODataClient: ...
 
 
-_NORMALIZED_QUERY_PROTOCOLS = frozenset(("geoservices-feature-service", "ogc-features", "stac", "odata"))
+_NORMALIZED_QUERY_PROTOCOLS = frozenset(("geoservices-feature-service", "ogc-features", "stac", "odata", "grpc"))
 _FACADE_CAPABILITY_PROTOCOLS = {
     "query": _NORMALIZED_QUERY_PROTOCOLS,
     "stream": _NORMALIZED_QUERY_PROTOCOLS,
-    "applyEdits": frozenset(("geoservices-feature-service",)),
+    "applyEdits": frozenset(("geoservices-feature-service", "grpc")),
 }
 _QUERY_FIELD_NAMES = frozenset(field.name for field in dataclass_fields(Query))
 
@@ -306,6 +309,8 @@ class Source:
         """
         query_model = _coerce_query(query, **_pick_query_overrides(locals()))
         self._require("query")
+        if self.descriptor.protocol == "grpc":
+            return _grpc.grpc_query_sync(self, query_model, timeout=timeout)
         feature_query = _feature_query_for_source(self.descriptor, query_model)
         legacy_result = self._client.query(
             feature_query,
@@ -364,6 +369,9 @@ class Source:
         """
         query_model = _coerce_query(query, **_pick_query_overrides(locals()))
         self._require("stream")
+        if self.descriptor.protocol == "grpc":
+            yield from _grpc.grpc_stream_sync(self, query_model, timeout=timeout)
+            return
         feature_query = _feature_query_for_source(self.descriptor, query_model)
         for feature in self._client.iter_query(
             feature_query,
@@ -419,6 +427,8 @@ class Source:
             extra_headers: Additional HTTP headers merged onto the request.
         """
         self._require("applyEdits")
+        if self.descriptor.protocol == "grpc":
+            return _grpc.grpc_apply_edits_sync(self._client, self.descriptor, locals())
         return self._client.apply_edits_result(
             _service_id(self.descriptor),
             _layer_id(self.descriptor),
@@ -520,22 +530,33 @@ class Source:
         return InsertCursor(self, batch_size=batch_size, rollback_on_failure=rollback_on_failure)
 
     def to_geodataframe(
-        self,
-        query: Query | Mapping[str, Any] | None = None,
-        *,
-        source: str | None = None,
-        **query_kwargs: Any,
+        self, query: Query | Mapping[str, Any] | None = None, *, format: str | None = None, source: str | None = None, **query_kwargs: Any
     ) -> Any:
         """Run a query and return its features as a GeoPandas ``GeoDataFrame``."""
-        from ._source_columnar import build_columnar_source_call, resolve_columnar_dispatch
+        return _col.source_to_geodataframe(self, query, {"format": format, "source": source, **query_kwargs})
 
-        method = resolve_columnar_dispatch(self._client, source, owner="Source")
-        if method is not None:
-            from .geopandas import arrow_to_geodataframe
+    def to_arrow(self, query: Query | Mapping[str, Any] | None = None, **query_kwargs: Any) -> Any:
+        """Run a query and return its features as a :class:`pyarrow.Table`."""
+        return _col.source_to_arrow(self, query, query_kwargs)
 
-            service_ref, layer_id, where, options = build_columnar_source_call(self.descriptor, query, query_kwargs)
-            return arrow_to_geodataframe(method(service_ref, layer_id, where=where, **options))
-        return self.query(query, **query_kwargs).to_geodataframe()
+    def iter_arrow(self, query: Query | Mapping[str, Any] | None = None, **query_kwargs: Any) -> Iterator[Any]:
+        """Yield paginated GeoArrow :class:`pyarrow.Table` batches from this source."""
+        yield from _col.source_iter_arrow(self, query, query_kwargs)
+
+    def to_polars(self, query: Query | Mapping[str, Any] | None = None, **query_kwargs: Any) -> Any:
+        """Run a query and return its features as a Polars ``DataFrame``."""
+        return _col.source_to_polars(self, query, query_kwargs)
+
+    def to_duckdb(self, query: Query | Mapping[str, Any] | None = None, *, connection: Any = None, **query_kwargs: Any) -> Any:
+        """Run a query and return its features as a DuckDB relation."""
+        return _col.source_to_duckdb(self, query, {"connection": connection, **query_kwargs})
+
+    def explore(self, query: Query | Mapping[str, Any] | None = None, **kwargs: Any) -> Any:
+        """Run a query and display an interactive map preview."""
+        return _col.source_explore(self, query, kwargs)
+
+    def _repr_html_(self) -> str:
+        return _nb.render_source_html(self)
 
     def _require(self, capability: Capability | str) -> None:
         normalized = normalize_capability(capability)
@@ -630,6 +651,8 @@ class AsyncSource:
         """
         query_model = _coerce_query(query, **_pick_query_overrides(locals()))
         self._require("query")
+        if self.descriptor.protocol == "grpc":
+            return await _grpc.grpc_query_async(self, query_model, timeout=timeout)
         feature_query = _feature_query_for_source(self.descriptor, query_model)
         legacy_result = await self._client.query(
             feature_query,
@@ -689,6 +712,10 @@ class AsyncSource:
         """
         query_model = _coerce_query(query, **_pick_query_overrides(locals()))
         self._require("stream")
+        if self.descriptor.protocol == "grpc":
+            async for feature in _grpc.grpc_stream_async(self, query_model, timeout=timeout):
+                yield feature
+            return
         feature_query = _feature_query_for_source(self.descriptor, query_model)
         async for feature in self._client.iter_query(
             feature_query,
@@ -745,6 +772,8 @@ class AsyncSource:
             extra_headers: Additional HTTP headers merged onto the request.
         """
         self._require("applyEdits")
+        if self.descriptor.protocol == "grpc":
+            return await _grpc.grpc_apply_edits_async(self._client, self.descriptor, locals())
         return await self._client.apply_edits_result(
             _service_id(self.descriptor),
             _layer_id(self.descriptor),
@@ -842,23 +871,34 @@ class AsyncSource:
         return AsyncInsertCursor(self, batch_size=batch_size, rollback_on_failure=rollback_on_failure)
 
     async def to_geodataframe(
-        self,
-        query: Query | Mapping[str, Any] | None = None,
-        *,
-        source: str | None = None,
-        **query_kwargs: Any,
+        self, query: Query | Mapping[str, Any] | None = None, *, format: str | None = None, source: str | None = None, **query_kwargs: Any
     ) -> Any:
         """Run a query and return its features as a GeoPandas ``GeoDataFrame``."""
-        from ._source_columnar import build_columnar_source_call, resolve_columnar_dispatch
+        return await _col.async_source_to_geodataframe(self, query, {"format": format, "source": source, **query_kwargs})
 
-        method = resolve_columnar_dispatch(self._client, source, owner="AsyncSource")
-        if method is not None:
-            from .geopandas import arrow_to_geodataframe
+    async def to_arrow(self, query: Query | Mapping[str, Any] | None = None, **query_kwargs: Any) -> Any:
+        """Run a query and return its features as a :class:`pyarrow.Table`."""
+        return await _col.async_source_to_arrow(self, query, query_kwargs)
 
-            service_ref, layer_id, where, options = build_columnar_source_call(self.descriptor, query, query_kwargs)
-            return arrow_to_geodataframe(await method(service_ref, layer_id, where=where, **options))
-        result = await self.query(query, **query_kwargs)
-        return result.to_geodataframe()
+    async def iter_arrow(self, query: Query | Mapping[str, Any] | None = None, **query_kwargs: Any) -> AsyncIterator[Any]:
+        """Yield paginated GeoArrow :class:`pyarrow.Table` batches from this source."""
+        async for table in _col.async_source_iter_arrow(self, query, query_kwargs):
+            yield table
+
+    async def to_polars(self, query: Query | Mapping[str, Any] | None = None, **query_kwargs: Any) -> Any:
+        """Run a query and return its features as a Polars ``DataFrame``."""
+        return await _col.async_source_to_polars(self, query, query_kwargs)
+
+    async def to_duckdb(self, query: Query | Mapping[str, Any] | None = None, *, connection: Any = None, **query_kwargs: Any) -> Any:
+        """Run a query and return its features as a DuckDB relation."""
+        return await _col.async_source_to_duckdb(self, query, {"connection": connection, **query_kwargs})
+
+    async def explore(self, query: Query | Mapping[str, Any] | None = None, **kwargs: Any) -> Any:
+        """Run a query and display an interactive map preview."""
+        return await _col.async_source_explore(self, query, kwargs)
+
+    def _repr_html_(self) -> str:
+        return _nb.render_source_html(self)
 
     def _require(self, capability: Capability | str) -> None:
         normalized = normalize_capability(capability)
@@ -1190,7 +1230,22 @@ def _extra_params_for_query(protocol: str, query: Query) -> dict[str, Any]:
     return params
 
 
-def _protocol_client(  # noqa: PLR0911 -- protocol dispatch
+_NOARG_PROTOCOL_METHODS: Mapping[str, str] = {
+    "geoservices-geometry-service": "geometry_server",
+    "ogc-tiles": "ogc_tiles",
+    "ogc-maps": "ogc_maps",
+    "stac": "stac",
+    "wfs": "wfs",
+    "odata": "odata",
+}
+_SERVICE_PROTOCOL_METHODS: Mapping[str, str] = {
+    "geoservices-feature-service": "feature_server",
+    "geoservices-map-service": "map_server",
+    "geoservices-image-service": "image_server",
+}
+
+
+def _protocol_client(
     client: SourceClientProtocol | AsyncSourceClientProtocol,
     descriptor: SourceDescriptor,
     kind: Protocol | str | None,
@@ -1198,31 +1253,17 @@ def _protocol_client(  # noqa: PLR0911 -- protocol dispatch
     protocol = normalize_protocol(kind or descriptor.protocol)
     locator = descriptor.locator
     service = _service_reference(locator.service_id or descriptor.id, locator.url, protocol)
-    if protocol == "geoservices-feature-service":
-        return client.feature_server(service)
-    if protocol == "geoservices-map-service":
-        return client.map_server(service)
-    if protocol == "geoservices-image-service":
-        return client.image_server(service)
-    if protocol == "geoservices-geometry-service":
-        return client.geometry_server()
+    if protocol == "grpc":
+        return _grpc.open_grpc_client(client, descriptor)
+    if protocol in _SERVICE_PROTOCOL_METHODS:
+        return getattr(client, _SERVICE_PROTOCOL_METHODS[protocol])(service)
     if protocol == "ogc-features":
         ogc = client.ogc_features()
         return ogc.collection(locator.collection_id) if locator.collection_id is not None else ogc
-    if protocol == "ogc-tiles":
-        return client.ogc_tiles()
-    if protocol == "ogc-maps":
-        return client.ogc_maps()
-    if protocol == "stac":
-        return client.stac()
-    if protocol == "wfs":
-        return client.wfs()
-    if protocol == "wms":
-        return client.wms(locator.service_id or descriptor.id)
-    if protocol == "wmts":
-        return client.wmts(locator.service_id or descriptor.id)
-    if protocol == "odata":
-        return client.odata()
+    if protocol in _NOARG_PROTOCOL_METHODS:
+        return getattr(client, _NOARG_PROTOCOL_METHODS[protocol])()
+    if protocol in {"wms", "wmts"}:
+        return getattr(client, protocol)(locator.service_id or descriptor.id)
     raise HonuaCapabilityNotSupportedError(
         "connect",
         protocol,

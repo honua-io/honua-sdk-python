@@ -27,6 +27,7 @@ from .protocols._base import _iter_page_indices
 
 if TYPE_CHECKING:
     from .protocols import GeoServicesFeatureServerClient
+    from .source import Source
 
 
 @dataclass(frozen=True)
@@ -47,6 +48,11 @@ class PortalFeatureService:
 
     def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
         self.close()
+
+    def layer(self, layer_id: int | None = None) -> "Source":
+        """Return an :class:`Source` for a layer carrying this service's Portal Bearer token."""
+        resolved = layer_id if layer_id is not None else (self.layer_id if self.layer_id is not None else 0)
+        return self.client.layer(self.service_address, resolved)
 
     def close(self) -> None:
         """Close the underlying data-plane client."""

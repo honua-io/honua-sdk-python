@@ -224,6 +224,17 @@
       ]
     },
     {
+      "key": "serve.grpc",
+      "status": "covered",
+      "sinceVersion": "unreleased (per-capability first release unverified)",
+      "entrypoints": [
+        "honua_sdk.grpc.HonuaGrpcClient",
+        "honua_sdk.grpc.HonuaGrpcAsyncClient",
+        "honua_sdk.HonuaClient.grpc",
+        "honua_sdk.AsyncHonuaClient.grpc"
+      ]
+    },
+    {
       "key": "serve.i3s-scene",
       "status": "partial",
       "sinceVersion": "unreleased (per-capability first release unverified)",

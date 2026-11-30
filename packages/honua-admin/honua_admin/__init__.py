@@ -15,6 +15,7 @@ except Exception:  # pragma: no cover -- editable / not-installed fallback
 from ._async_client import AsyncHonuaAdminClient
 from ._catalog import LayerListQuery, PublishedLayerPage, ServiceListPage, ServiceListQuery
 from ._client import HonuaAdminClient
+from ._job_diagnostics import AdminJobDiagnostics, AsyncAdminJobDiagnostics, JobDiagnostics
 from ._models import (
     MINIMUM_SUPPORTED_CONTROL_PLANE_API_MAJOR,
     MINIMUM_SUPPORTED_CONTROL_PLANE_BASE_PATH,
@@ -123,9 +124,11 @@ __all__ = [
     "AdminCompatibilityFeatureFlags",
     "AdminCompatibilityMetadata",
     "AdminControlPlaneApiCompatibility",
+    "AdminJobDiagnostics",
     "AdminMetadataSchemaCompatibility",
     "AdminServiceSummary",
     "AdminVersionResponse",
+    "AsyncAdminJobDiagnostics",
     "AsyncHonuaAdminClient",
     "BackgroundImportResponse",
     "ColumnInfo",
@@ -136,6 +139,7 @@ __all__ = [
     "FolderMetadata",
     "HonuaAdminClient",
     "ImportResult",
+    "JobDiagnostics",
     "KeyRotationResult",
     "LayerListQuery",
     "LayerStyleResponse",

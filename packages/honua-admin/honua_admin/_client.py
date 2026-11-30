@@ -76,6 +76,7 @@ from ._models import (
 )
 
 if TYPE_CHECKING:
+    from ._job_diagnostics import AdminJobDiagnostics
     from .raw._client import RawAdminClient
 
 
@@ -2020,6 +2021,12 @@ class HonuaAdminClient:
         if isinstance(data, dict):
             return data
         return {}
+
+    def job_diagnostics(self) -> "AdminJobDiagnostics":
+        """Return a control-plane job diagnostics reader for ``/api/v1/admin/jobs/{jobId}/diagnostics``."""
+        from ._job_diagnostics import AdminJobDiagnostics
+
+        return AdminJobDiagnostics(self)
 
 def _json_object(response: httpx.Response) -> dict[str, Any]:
     """Parse an unenveloped OGC JSON response body as an object.

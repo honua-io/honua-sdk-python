@@ -737,16 +737,27 @@ class AsyncHonuaClient:
 
         return AsyncOgcRecordsClient(self)
 
-    @property
-    def gp(self) -> "AsyncGpDiagnostics":
+    def job_diagnostics(self) -> "AsyncGpDiagnostics":
         """Return the job diagnostics client for ``honua.job-diagnostics/v1``.
 
-        ``diagnostics`` reads ``GET /api/v1/admin/jobs/{jobId}/diagnostics``.
-        Each page keeps cursors, truncation, and missing-evidence markers.
+        Prefer :meth:`honua_admin.AsyncHonuaAdminClient.job_diagnostics` for
+        control-plane administration of ``/api/v1/admin/jobs/{jobId}/diagnostics``.
         """
         from .gp_diagnostics import AsyncGpDiagnostics
 
         return AsyncGpDiagnostics(self)
+
+    @property
+    def gp(self) -> "AsyncGpDiagnostics":
+        """Deprecated alias for :meth:`job_diagnostics`. Use :meth:`geoprocessing` for GP jobs."""
+        warnings.warn(
+            "AsyncHonuaClient.gp is deprecated because it reads admin job diagnostics rather than running "
+            "geoprocessing jobs; use client.geoprocessing() for GP jobs, or "
+            "honua_admin.AsyncHonuaAdminClient.job_diagnostics() (or client.job_diagnostics()) for diagnostics.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return self.job_diagnostics()
 
     def geoprocessing(self) -> "AsyncHonuaGeoprocessing":
         """Return an async geoprocessing (OGC API Processes) client.
@@ -761,17 +772,13 @@ class AsyncHonuaClient:
         return AsyncHonuaGeoprocessing(self)
 
     def workflow(self) -> "AsyncHonuaWorkflow":
-        """Return an async Workflow authoring + publication client.
-
-        Returns:
-            An :class:`~honua_sdk.workflow.AsyncHonuaWorkflow` bound to this
-            client's transport for authoring Workflow Drafts,
-            snapshotting immutable Versions, validating / dry-running /
-            publishing them, and running publications over the server's
-            ``/api/v1/console`` Workflow surface (the durable
-            replacement for the dropped GeoETL pipeline endpoints; admin
-            authorization required server-side).
-        """
+        """Return an async Workflow authoring + publication client (admin control-plane scope)."""
+        warnings.warn(
+            "AsyncHonuaClient.workflow() targets the admin-only /api/v1/console control-plane surface "
+            "and is deprecated on the data-plane client.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         from .workflow import AsyncHonuaWorkflow
 
         return AsyncHonuaWorkflow(self)

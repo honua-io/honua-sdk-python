@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Mapping
+import inspect
+from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
 from honua_sdk.async_client import AsyncHonuaClient
 from honua_sdk.client import HonuaClient
@@ -54,36 +55,71 @@ _CAUGHT_ERRORS = (
 )
 _DEFAULT_SEARCH_NUM = 25
 
-_SyncHandler = Callable[[HonuaClient, Mapping[str, Any], int], DispatchOutcome]
-_AsyncHandler = Callable[[AsyncHonuaClient, Mapping[str, Any], int], Awaitable[DispatchOutcome]]
+_ToolGenerator = Generator[Any, Any, DispatchOutcome]
+_CoreHandler = Callable[[Any, Mapping[str, Any], int], _ToolGenerator]
 
 
-def _sync_query_features(client: HonuaClient, args: Mapping[str, Any], max_features: int) -> DispatchOutcome:
+def _drive_sync(gen: _ToolGenerator) -> DispatchOutcome:
+    """Step a single-source tool generator synchronously."""
+    try:
+        pending = next(gen)
+        while True:
+            if inspect.isawaitable(pending):
+                if inspect.iscoroutine(pending):
+                    pending.close()
+                raise TypeError("invoke() requires a synchronous HonuaClient; use ainvoke() for AsyncHonuaClient.")
+            pending = gen.send(pending)
+    except StopIteration as finished:
+        return cast(DispatchOutcome, finished.value)
+    finally:
+        gen.close()
+
+
+async def _drive_async(gen: _ToolGenerator) -> DispatchOutcome:
+    """Step a single-source tool generator asynchronously, awaiting yielded awaitables."""
+    try:
+        pending = next(gen)
+        while True:
+            try:
+                resolved = await pending if inspect.isawaitable(pending) else pending
+            except _CAUGHT_ERRORS as exc:
+                pending = gen.throw(exc)
+            else:
+                pending = gen.send(resolved)
+    except StopIteration as finished:
+        return cast(DispatchOutcome, finished.value)
+    finally:
+        gen.close()
+
+
+def _handle_query_features(client: Any, args: Mapping[str, Any], max_features: int) -> _ToolGenerator:
     service_id, layer_id, kwargs = query_feature_kwargs(args, max_features)
-    return cap_features_payload(client.query_features(service_id, layer_id, **kwargs), max_features)
+    raw = yield client.query_features(service_id, layer_id, **kwargs)
+    return cap_features_payload(raw, max_features)
 
 
-def _sync_describe_layer(client: HonuaClient, args: Mapping[str, Any], max_features: int) -> DispatchOutcome:
+def _handle_describe_layer(client: Any, args: Mapping[str, Any], max_features: int) -> _ToolGenerator:
     del max_features
-    meta = client.feature_server(require_str(args, "service_id")).layer_metadata(require_int(args, "layer_id"))
+    meta = yield client.feature_server(require_str(args, "service_id")).layer_metadata(require_int(args, "layer_id"))
     return DispatchOutcome(data=meta)
 
 
-def _sync_list_services(client: HonuaClient, args: Mapping[str, Any], max_features: int) -> DispatchOutcome:
+def _handle_list_services(client: Any, args: Mapping[str, Any], max_features: int) -> _ToolGenerator:
     del max_features
     folder = args.get("folder_name")
-    return DispatchOutcome(data=client.list_services(folder_name=str(folder) if folder is not None else None))
+    services = yield client.list_services(folder_name=str(folder) if folder is not None else None)
+    return DispatchOutcome(data=services)
 
 
-def _sync_list_scenes(client: HonuaClient, args: Mapping[str, Any], max_features: int) -> DispatchOutcome:
+def _handle_list_scenes(client: Any, args: Mapping[str, Any], max_features: int) -> _ToolGenerator:
     del max_features
-    scenes = client.scenes().list_scenes(capabilities=optional_str_list(args, "capabilities"))
+    scenes = yield client.scenes().list_scenes(capabilities=optional_str_list(args, "capabilities"))
     return DispatchOutcome(data={"scenes": [serialize_scene_summary(item) for item in scenes]})
 
 
-def _sync_resolve_scene(client: HonuaClient, args: Mapping[str, Any], max_features: int) -> DispatchOutcome:
+def _handle_resolve_scene(client: Any, args: Mapping[str, Any], max_features: int) -> _ToolGenerator:
     del max_features
-    res = client.scenes().resolve_scene(
+    res = yield client.scenes().resolve_scene(
         require_str(args, "scene_id"),
         required_capabilities=optional_str_list(args, "required_capabilities"),
         include_terrain=bool(args.get("include_terrain", True)),
@@ -91,139 +127,52 @@ def _sync_resolve_scene(client: HonuaClient, args: Mapping[str, Any], max_featur
     return DispatchOutcome(data=serialize_scene_resolution(res))
 
 
-def _sync_sharing_search(client: HonuaClient, args: Mapping[str, Any], max_features: int) -> DispatchOutcome:
+def _handle_sharing_search(client: Any, args: Mapping[str, Any], max_features: int) -> _ToolGenerator:
     start = optional_positive_int(args, "start", 1)
     num = min(optional_positive_int(args, "num", _DEFAULT_SEARCH_NUM), max_features)
-    with client.portal() as sharing:
-        page = sharing.search(require_str(args, "query"), start=start, num=num)
+    sharing = client.portal()
+    try:
+        page = yield sharing.search(require_str(args, "query"), start=start, num=num)
+    finally:
+        yield sharing.close()
     return serialize_search_result(page, max_features)
 
 
-def _sync_gp_list_processes(client: HonuaClient, args: Mapping[str, Any], max_features: int) -> DispatchOutcome:
+def _handle_gp_list_processes(client: Any, args: Mapping[str, Any], max_features: int) -> _ToolGenerator:
     del args, max_features
-    return DispatchOutcome(data=client.geoprocessing().processes())
+    processes = yield client.geoprocessing().processes()
+    return DispatchOutcome(data=processes)
 
 
-def _sync_gp_execute(client: HonuaClient, args: Mapping[str, Any], max_features: int) -> DispatchOutcome:
+def _handle_gp_execute(client: Any, args: Mapping[str, Any], max_features: int) -> _ToolGenerator:
     del max_features
     process_id, inputs, options, timeout = parse_gp_execute_args(args)
     gp = client.geoprocessing()
-    job = gp.submit_request(process_id, inputs, options)
+    job = yield gp.submit_request(process_id, inputs, options)
     if job.inline_results is None:
-        job = gp.wait(job, timeout=timeout)
+        job = yield gp.wait(job, timeout=timeout)
     if not job.succeeded:
         raise GeoprocessingJobError(job)
+    results = yield gp.results(job)
     return DispatchOutcome(
         data={
             "job_id": job.job_id,
             "status": job.status,
             "process_id": job.process_id or process_id,
-            "results": gp.results(job),
+            "results": results,
         }
     )
 
 
-async def _async_query_features(
-    client: AsyncHonuaClient, args: Mapping[str, Any], max_features: int
-) -> DispatchOutcome:
-    service_id, layer_id, kwargs = query_feature_kwargs(args, max_features)
-    return cap_features_payload(await client.query_features(service_id, layer_id, **kwargs), max_features)
-
-
-async def _async_describe_layer(
-    client: AsyncHonuaClient, args: Mapping[str, Any], max_features: int
-) -> DispatchOutcome:
-    del max_features
-    meta = await client.feature_server(require_str(args, "service_id")).layer_metadata(require_int(args, "layer_id"))
-    return DispatchOutcome(data=meta)
-
-
-async def _async_list_services(
-    client: AsyncHonuaClient, args: Mapping[str, Any], max_features: int
-) -> DispatchOutcome:
-    del max_features
-    folder = args.get("folder_name")
-    return DispatchOutcome(data=await client.list_services(folder_name=str(folder) if folder is not None else None))
-
-
-async def _async_list_scenes(
-    client: AsyncHonuaClient, args: Mapping[str, Any], max_features: int
-) -> DispatchOutcome:
-    del max_features
-    scenes = await client.scenes().list_scenes(capabilities=optional_str_list(args, "capabilities"))
-    return DispatchOutcome(data={"scenes": [serialize_scene_summary(item) for item in scenes]})
-
-
-async def _async_resolve_scene(
-    client: AsyncHonuaClient, args: Mapping[str, Any], max_features: int
-) -> DispatchOutcome:
-    del max_features
-    res = await client.scenes().resolve_scene(
-        require_str(args, "scene_id"),
-        required_capabilities=optional_str_list(args, "required_capabilities"),
-        include_terrain=bool(args.get("include_terrain", True)),
-    )
-    return DispatchOutcome(data=serialize_scene_resolution(res))
-
-
-async def _async_sharing_search(
-    client: AsyncHonuaClient, args: Mapping[str, Any], max_features: int
-) -> DispatchOutcome:
-    start = optional_positive_int(args, "start", 1)
-    num = min(optional_positive_int(args, "num", _DEFAULT_SEARCH_NUM), max_features)
-    async with client.portal() as sharing:
-        page = await sharing.search(require_str(args, "query"), start=start, num=num)
-    return serialize_search_result(page, max_features)
-
-
-async def _async_gp_list_processes(
-    client: AsyncHonuaClient, args: Mapping[str, Any], max_features: int
-) -> DispatchOutcome:
-    del args, max_features
-    return DispatchOutcome(data=await client.geoprocessing().processes())
-
-
-async def _async_gp_execute(
-    client: AsyncHonuaClient, args: Mapping[str, Any], max_features: int
-) -> DispatchOutcome:
-    del max_features
-    process_id, inputs, options, timeout = parse_gp_execute_args(args)
-    gp = client.geoprocessing()
-    job = await gp.submit_request(process_id, inputs, options)
-    if job.inline_results is None:
-        job = await gp.wait(job, timeout=timeout)
-    if not job.succeeded:
-        raise GeoprocessingJobError(job)
-    return DispatchOutcome(
-        data={
-            "job_id": job.job_id,
-            "status": job.status,
-            "process_id": job.process_id or process_id,
-            "results": await gp.results(job),
-        }
-    )
-
-
-_SYNC_HANDLERS: Mapping[str, _SyncHandler] = {
-    "honua_query_features": _sync_query_features,
-    "honua_describe_layer": _sync_describe_layer,
-    "honua_list_services": _sync_list_services,
-    "honua_list_scenes": _sync_list_scenes,
-    "honua_resolve_scene": _sync_resolve_scene,
-    "honua_portal_search": _sync_sharing_search,
-    "honua_gp_list_processes": _sync_gp_list_processes,
-    "honua_gp_execute": _sync_gp_execute,
-}
-
-_ASYNC_HANDLERS: Mapping[str, _AsyncHandler] = {
-    "honua_query_features": _async_query_features,
-    "honua_describe_layer": _async_describe_layer,
-    "honua_list_services": _async_list_services,
-    "honua_list_scenes": _async_list_scenes,
-    "honua_resolve_scene": _async_resolve_scene,
-    "honua_portal_search": _async_sharing_search,
-    "honua_gp_list_processes": _async_gp_list_processes,
-    "honua_gp_execute": _async_gp_execute,
+_CORE_HANDLERS: Mapping[str, _CoreHandler] = {
+    "honua_query_features": _handle_query_features,
+    "honua_describe_layer": _handle_describe_layer,
+    "honua_list_services": _handle_list_services,
+    "honua_list_scenes": _handle_list_scenes,
+    "honua_resolve_scene": _handle_resolve_scene,
+    "honua_portal_search": _handle_sharing_search,
+    "honua_gp_list_processes": _handle_gp_list_processes,
+    "honua_gp_execute": _handle_gp_execute,
 }
 
 
@@ -340,10 +289,10 @@ class HonuaAgentToolkit:
             return DispatchOutcome(data=data)
         if not isinstance(self._client, HonuaClient):
             raise TypeError("invoke() requires a synchronous HonuaClient; use ainvoke() for AsyncHonuaClient.")
-        handler = _SYNC_HANDLERS.get(tool_name)
+        handler = _CORE_HANDLERS.get(tool_name)
         if handler is None:
             raise KeyError(tool_name)
-        return handler(self._client, args, self._policy.max_features)
+        return _drive_sync(handler(self._client, args, self._policy.max_features))
 
     async def _dispatch_async(self, tool_name: str, args: Mapping[str, Any]) -> DispatchOutcome:
         if tool_name in self._admin_ops:
@@ -353,10 +302,10 @@ class HonuaAgentToolkit:
             return DispatchOutcome(data=data)
         if not isinstance(self._client, AsyncHonuaClient):
             raise TypeError("ainvoke() requires an AsyncHonuaClient; use invoke() for HonuaClient.")
-        handler = _ASYNC_HANDLERS.get(tool_name)
+        handler = _CORE_HANDLERS.get(tool_name)
         if handler is None:
             raise KeyError(tool_name)
-        return await handler(self._client, args, self._policy.max_features)
+        return await _drive_async(handler(self._client, args, self._policy.max_features))
 
 
 __all__ = [

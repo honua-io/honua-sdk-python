@@ -153,6 +153,54 @@ def test_evaluate_bundle_blocks_drift_single_model_and_unknown_skill() -> None:
         run_benchmark.evaluate_bundle({**bundle, "skill": "nl-query"})
 
 
+def test_evaluate_bundle_rejects_partial_checklists_and_mismatched_models() -> None:
+    partial_checklist = {
+        "skill": "connect-data",
+        "serverBefore": SAMPLE_FINGERPRINT,
+        "serverAfter": SAMPLE_FINGERPRINT,
+        "withSkill": [
+            {"model": "model-a", "passed": 1, "total": 1, "wallSeconds": 20, "costUsd": 0.1},
+            {"model": "model-b", "passed": 1, "total": 1, "wallSeconds": 20, "costUsd": 0.1},
+        ],
+        "unaided": [
+            {"model": "model-a", "passed": 0, "total": 1, "wallSeconds": 40, "costUsd": 0.2},
+            {"model": "model-b", "passed": 0, "total": 1, "wallSeconds": 40, "costUsd": 0.2},
+        ],
+    }
+    with pytest.raises(ValueError, match="requiredChecks count"):
+        run_benchmark.evaluate_bundle(partial_checklist)
+
+    out_of_bounds = {
+        **partial_checklist,
+        "withSkill": [
+            {"model": "model-a", "passed": 9, "total": 8, "wallSeconds": 20, "costUsd": 0.1},
+            {"model": "model-b", "passed": 8, "total": 8, "wallSeconds": 20, "costUsd": 0.1},
+        ],
+        "unaided": [
+            {"model": "model-a", "passed": 6, "total": 8, "wallSeconds": 40, "costUsd": 0.2},
+            {"model": "model-b", "passed": 6, "total": 8, "wallSeconds": 40, "costUsd": 0.2},
+        ],
+    }
+    with pytest.raises(ValueError, match="between 0 and 8"):
+        run_benchmark.evaluate_bundle(out_of_bounds)
+
+    mismatched_models = {
+        "skill": "connect-data",
+        "serverBefore": SAMPLE_FINGERPRINT,
+        "serverAfter": SAMPLE_FINGERPRINT,
+        "withSkill": [
+            {"model": "model-a", "passed": 8, "total": 8, "wallSeconds": 20, "costUsd": 0.1},
+            {"model": "model-b", "passed": 8, "total": 8, "wallSeconds": 20, "costUsd": 0.1},
+        ],
+        "unaided": [
+            {"model": "model-c", "passed": 6, "total": 8, "wallSeconds": 40, "costUsd": 0.2},
+            {"model": "model-d", "passed": 6, "total": 8, "wallSeconds": 40, "costUsd": 0.2},
+        ],
+    }
+    with pytest.raises(ValueError, match="matching per-model run counts"):
+        run_benchmark.evaluate_bundle(mismatched_models)
+
+
 def test_receipt_packaging_redacts_secrets_and_blocks_skills_dir(tmp_path: Path) -> None:
     results_file = tmp_path / "paired.json"
     results_file.write_text(

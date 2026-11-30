@@ -1,0 +1,398 @@
+"""Safety policy enforcement, origin validation, and redaction for agent tools."""
+
+from __future__ import annotations
+
+import hmac
+import ipaddress
+import json
+import re
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from enum import StrEnum
+from typing import Any, Protocol
+from urllib.parse import SplitResult, urlsplit
+
+from honua_sdk.errors import HonuaError
+
+DEFAULT_MAX_FEATURES = 1000
+DEFAULT_MAX_RESPONSE_BYTES = 1_048_576
+_HTTPS_DEFAULT_PORT = 443
+_HTTP_DEFAULT_PORT = 80
+_LIMIT_KEYS = ("limit", "result_record_count", "num", "max_features")
+_BLOCKED_HOST_SUFFIXES = (".local", ".localhost", ".internal", ".arpa")
+_BLOCKED_HOSTNAMES = frozenset(
+    {
+        "localhost",
+        "metadata.google.internal",
+        "metadata",
+        "instance-data",
+    }
+)
+_SENSITIVE_KEY_RE = re.compile(
+    r"token|secret|password|passphrase|credential|apikey|api[-_ ]?key"
+    r"|proxy[-_ ]?authorization|authorization|auth[-_ ]?(?:token|header|secret|key|password|credential)"
+    r"|bearer|cookie|private[-_ ]?key|connection[-_ ]?(?:string|uri)|dsn",
+    re.IGNORECASE,
+)
+
+
+class ToolEffect(StrEnum):
+    """Side-effect category for an agent-callable tool."""
+
+    READ = "read"
+    MUTATION = "mutation"
+    JOB = "job"
+
+
+class SafetyViolationCode(StrEnum):
+    """Stable machine-readable codes for agent safety refusals."""
+
+    MUTATION_DISABLED = "agent.safety.mutation_disabled"
+    TOOL_DENIED = "agent.safety.tool_denied"
+    TOOL_NOT_ALLOWED = "agent.safety.tool_not_allowed"
+    CONFIRMATION_REQUIRED = "agent.safety.confirmation_required"
+    CONFIRMATION_REJECTED = "agent.safety.confirmation_rejected"
+    ORIGIN_NOT_ALLOWED = "agent.safety.origin_not_allowed"
+    SSRF_BLOCKED = "agent.safety.ssrf_blocked"
+    RESPONSE_TOO_LARGE = "agent.safety.response_too_large"
+    INVALID_ARGUMENT = "agent.safety.invalid_argument"
+
+
+class ToolPolicyTarget(Protocol):
+    """Minimal tool metadata evaluated by :class:`AgentSafetyPolicy`."""
+
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def effect(self) -> ToolEffect: ...
+
+    @property
+    def mutating(self) -> bool: ...
+
+
+@dataclass(frozen=True, slots=True)
+class SafetyViolationInfo:
+    """Structured details carried by :class:`AgentSafetyViolation`."""
+
+    code: SafetyViolationCode
+    message: str
+    tool_name: str
+    guidance: str
+    retryable: bool = False
+    details: Mapping[str, Any] = field(default_factory=dict)
+
+
+class AgentSafetyViolation(HonuaError):
+    """Deterministic refusal raised when a tool call violates :class:`AgentSafetyPolicy`."""
+
+    def __init__(self, info: SafetyViolationInfo) -> None:
+        super().__init__(info.message)
+        self.info = info
+        self.code = info.code.value
+        self.message = info.message
+        self.tool_name = info.tool_name
+        self.guidance = info.guidance
+        self.retryable = info.retryable
+        self.details = dict(info.details)
+
+
+@dataclass(frozen=True, slots=True)
+class ConfirmationRequest:
+    """Payload passed to a confirmation callback before a mutating tool executes."""
+
+    tool_name: str
+    effect: ToolEffect
+    arguments: Mapping[str, Any]
+    confirmation_token: str | None = None
+
+
+ConfirmationCallback = Callable[[ConfirmationRequest], bool]
+
+
+@dataclass(frozen=True, slots=True)
+class _OriginCheck:
+    parts: SplitResult
+    origin: str
+    allowed: frozenset[str] | None
+    tool_name: str
+
+
+def _normalize_origin(raw_url: str) -> str:
+    parts = urlsplit(raw_url.strip())
+    scheme = parts.scheme.lower()
+    host = (parts.hostname or "").lower().rstrip(".")
+    if not scheme or not host:
+        raise ValueError(f"URL {raw_url!r} must include scheme and host.")
+    port = parts.port
+    default_port = (scheme == "https" and port == _HTTPS_DEFAULT_PORT) or (
+        scheme == "http" and port == _HTTP_DEFAULT_PORT
+    )
+    netloc = f"[{host}]" if ":" in host else host
+    if port is not None and not default_port:
+        netloc = f"{netloc}:{port}"
+    return f"{scheme}://{netloc}"
+
+
+def _is_private_or_reserved_host(host: str) -> bool:
+    normalized = host.strip().strip("[]").rstrip(".").lower()
+    if not normalized or normalized in _BLOCKED_HOSTNAMES:
+        return True
+    if any(normalized.endswith(suffix) for suffix in _BLOCKED_HOST_SUFFIXES):
+        return True
+    try:
+        addr = ipaddress.ip_address(normalized)
+    except ValueError:
+        return False
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        addr = addr.ipv4_mapped
+    return bool(
+        addr.is_private
+        or addr.is_loopback
+        or addr.is_link_local
+        or addr.is_multicast
+        or addr.is_reserved
+        or addr.is_unspecified
+    )
+
+
+def sanitize_data(value: Any) -> Any:
+    """Recursively strip sensitive credential keys from plain dicts and lists."""
+    if isinstance(value, Mapping):
+        cleaned: dict[str, Any] = {}
+        for key, item in value.items():
+            key_text = str(key)
+            if _SENSITIVE_KEY_RE.search(key_text):
+                continue
+            cleaned[key_text] = sanitize_data(item)
+        return cleaned
+    if isinstance(value, list | tuple):
+        return [sanitize_data(item) for item in value]
+    return value
+
+
+def measure_json_bytes(payload: Any) -> int:
+    """Return the UTF-8 byte length of *payload* encoded as compact JSON."""
+    encoded = json.dumps(payload, separators=(",", ":"), sort_keys=True, ensure_ascii=False)
+    return len(encoded.encode("utf-8"))
+
+
+@dataclass(frozen=True, slots=True)
+class AgentSafetyPolicy:
+    """Guardrails applied before and after every agent tool invocation.
+
+    Defaults to strict read-only operation (``allow_mutations=False``),
+    bounded row and response-byte budgets, and SSRF origin protection.
+    """
+
+    allow_mutations: bool = False
+    allowed_tools: frozenset[str] | None = None
+    denied_tools: frozenset[str] = frozenset()
+    max_features: int = DEFAULT_MAX_FEATURES
+    max_response_bytes: int = DEFAULT_MAX_RESPONSE_BYTES
+    require_confirmation_for_mutations: bool = True
+    confirmation_token: str | None = None
+    confirmation_callback: ConfirmationCallback | None = None
+    allowed_origins: frozenset[str] | None = None
+    allow_private_networks: bool = False
+
+    def __post_init__(self) -> None:
+        if self.max_features < 1:
+            raise ValueError("max_features must be >= 1.")
+        if self.max_response_bytes < 1:
+            raise ValueError("max_response_bytes must be >= 1.")
+
+    def is_tool_permitted(self, spec: ToolPolicyTarget) -> bool:
+        """Return whether *spec* is eligible to be advertised under this policy."""
+        if spec.name in self.denied_tools:
+            return False
+        if self.allowed_tools is not None and spec.name not in self.allowed_tools:
+            return False
+        return not (self._is_mutating(spec) and not self.allow_mutations)
+
+    def validate_origin(self, url: str, tool_name: str = "") -> str:
+        """Validate a target URL against scheme, SSRF, and origin allowlist rules."""
+        parts = urlsplit(url.strip())
+        if parts.username or parts.password:
+            raise AgentSafetyViolation(
+                SafetyViolationInfo(
+                    code=SafetyViolationCode.SSRF_BLOCKED,
+                    tool_name=tool_name,
+                    message="Target URL must not embed userinfo credentials.",
+                    guidance="Remove embedded credentials from the base URL and use AuthProvider or api_key.",
+                )
+            )
+        try:
+            origin = _normalize_origin(url)
+        except ValueError as exc:
+            raise AgentSafetyViolation(
+                SafetyViolationInfo(
+                    code=SafetyViolationCode.ORIGIN_NOT_ALLOWED,
+                    tool_name=tool_name,
+                    message=str(exc),
+                    guidance="Configure the client with a valid https:// base URL.",
+                )
+            ) from exc
+        allowed = self._normalized_allowed_origins()
+        if allowed is not None and origin not in allowed:
+            raise AgentSafetyViolation(
+                SafetyViolationInfo(
+                    code=SafetyViolationCode.ORIGIN_NOT_ALLOWED,
+                    tool_name=tool_name,
+                    message=f"Origin {origin!r} is not in AgentSafetyPolicy.allowed_origins.",
+                    guidance="Use an approved Honua origin or add this origin explicitly to allowed_origins.",
+                )
+            )
+        self._check_scheme_and_network(_OriginCheck(parts, origin, allowed, tool_name))
+        return origin
+
+    def authorize(self, spec: ToolPolicyTarget, arguments: Mapping[str, Any]) -> dict[str, Any]:
+        """Authorize a tool call and return sanitized, limit-bounded arguments."""
+        self._check_tool_lists(spec)
+        raw_token = arguments.get("confirmation_token")
+        provided_token = raw_token if isinstance(raw_token, str) else None
+        cleaned_args = {key: value for key, value in arguments.items() if key != "confirmation_token"}
+        if self._is_mutating(spec):
+            request = ConfirmationRequest(
+                tool_name=spec.name,
+                effect=spec.effect,
+                arguments=sanitize_data(cleaned_args),
+                confirmation_token=provided_token,
+            )
+            self._check_mutation_authorization(request)
+        return self._clamp_limits(spec.name, cleaned_args)
+
+    def enforce_response_budget(self, tool_name: str, payload: Any) -> int:
+        """Verify *payload* fits within ``max_response_bytes`` and return its byte size."""
+        size = measure_json_bytes(payload)
+        if size > self.max_response_bytes:
+            raise AgentSafetyViolation(
+                SafetyViolationInfo(
+                    code=SafetyViolationCode.RESPONSE_TOO_LARGE,
+                    tool_name=tool_name,
+                    message=(
+                        f"Tool {tool_name!r} response ({size} bytes) exceeds "
+                        f"policy limit ({self.max_response_bytes} bytes)."
+                    ),
+                    guidance="Narrow the query using a selective where clause, fewer out_fields, or a smaller limit.",
+                    details={"response_bytes": size, "max_response_bytes": self.max_response_bytes},
+                )
+            )
+        return size
+
+    def _is_mutating(self, spec: ToolPolicyTarget) -> bool:
+        return spec.mutating or spec.effect is not ToolEffect.READ
+
+    def _normalized_allowed_origins(self) -> frozenset[str] | None:
+        if self.allowed_origins is None:
+            return None
+        return frozenset(_normalize_origin(item) for item in self.allowed_origins)
+
+    def _check_scheme_and_network(self, check: _OriginCheck) -> None:
+        explicitly_allowed = check.allowed is not None and check.origin in check.allowed
+        scheme = check.parts.scheme.lower()
+        http_blocked = scheme != "https" and not self.allow_private_networks and not explicitly_allowed
+        if scheme not in {"https", "http"} or http_blocked:
+            raise AgentSafetyViolation(
+                SafetyViolationInfo(
+                    code=SafetyViolationCode.SSRF_BLOCKED,
+                    tool_name=check.tool_name,
+                    message=f"Scheme {scheme!r} is blocked by AgentSafetyPolicy.",
+                    guidance="Use an https:// Honua server URL or explicitly allow the origin in AgentSafetyPolicy.",
+                )
+            )
+        host = check.parts.hostname or ""
+        if not self.allow_private_networks and not explicitly_allowed and _is_private_or_reserved_host(host):
+            raise AgentSafetyViolation(
+                SafetyViolationInfo(
+                    code=SafetyViolationCode.SSRF_BLOCKED,
+                    tool_name=check.tool_name,
+                    message=f"Host {host!r} targets a private, loopback, or link-local network address.",
+                    guidance="Use a public Honua origin, or opt in with allow_private_networks=True for local dev.",
+                )
+            )
+
+    def _check_tool_lists(self, spec: ToolPolicyTarget) -> None:
+        if spec.name in self.denied_tools:
+            raise AgentSafetyViolation(
+                SafetyViolationInfo(
+                    code=SafetyViolationCode.TOOL_DENIED,
+                    tool_name=spec.name,
+                    message=f"Tool {spec.name!r} is explicitly denied by policy.",
+                    guidance="Choose an allowed read-only tool or update AgentSafetyPolicy.denied_tools.",
+                )
+            )
+        if self.allowed_tools is not None and spec.name not in self.allowed_tools:
+            raise AgentSafetyViolation(
+                SafetyViolationInfo(
+                    code=SafetyViolationCode.TOOL_NOT_ALLOWED,
+                    tool_name=spec.name,
+                    message=f"Tool {spec.name!r} is not in AgentSafetyPolicy.allowed_tools.",
+                    guidance="Inspect available tools with list_tools() or add the tool to allowed_tools.",
+                )
+            )
+
+    def _check_mutation_authorization(self, request: ConfirmationRequest) -> None:
+        if not self.allow_mutations:
+            raise AgentSafetyViolation(
+                SafetyViolationInfo(
+                    code=SafetyViolationCode.MUTATION_DISABLED,
+                    tool_name=request.tool_name,
+                    message=f"Tool {request.tool_name!r} is mutating while allow_mutations is False.",
+                    guidance="Enable AgentSafetyPolicy(allow_mutations=True) with confirmation.",
+                )
+            )
+        if self.require_confirmation_for_mutations:
+            self._verify_confirmation(request)
+
+    def _verify_confirmation(self, request: ConfirmationRequest) -> None:
+        if self.confirmation_callback is not None:
+            if not self.confirmation_callback(request):
+                raise AgentSafetyViolation(
+                    SafetyViolationInfo(
+                        code=SafetyViolationCode.CONFIRMATION_REJECTED,
+                        tool_name=request.tool_name,
+                        message=f"Confirmation callback rejected mutating tool {request.tool_name!r}.",
+                        guidance="Obtain explicit user approval before retrying this mutating tool.",
+                    )
+                )
+            return
+        if self.confirmation_token is not None:
+            token = request.confirmation_token
+            if token is not None and hmac.compare_digest(token, self.confirmation_token):
+                return
+            raise AgentSafetyViolation(
+                SafetyViolationInfo(
+                    code=SafetyViolationCode.CONFIRMATION_REJECTED,
+                    tool_name=request.tool_name,
+                    message=f"Missing or invalid confirmation_token for mutating tool {request.tool_name!r}.",
+                    guidance="Supply the approved confirmation_token from the host confirmation flow.",
+                )
+            )
+        raise AgentSafetyViolation(
+            SafetyViolationInfo(
+                code=SafetyViolationCode.CONFIRMATION_REQUIRED,
+                tool_name=request.tool_name,
+                message=f"Mutating tool {request.tool_name!r} requires confirmation_callback or confirmation_token.",
+                guidance="Configure confirmation_callback or confirmation_token on AgentSafetyPolicy.",
+            )
+        )
+
+    def _clamp_limits(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        bounded = dict(arguments)
+        for key in _LIMIT_KEYS:
+            if key not in bounded or bounded[key] is None:
+                continue
+            raw_val = bounded[key]
+            if isinstance(raw_val, bool) or not isinstance(raw_val, int) or raw_val < 1:
+                raise AgentSafetyViolation(
+                    SafetyViolationInfo(
+                        code=SafetyViolationCode.INVALID_ARGUMENT,
+                        tool_name=tool_name,
+                        message=f"Argument {key!r} must be a positive integer.",
+                        guidance=f"Provide an integer between 1 and {self.max_features} for {key!r}.",
+                    )
+                )
+            if raw_val > self.max_features:
+                bounded[key] = self.max_features
+        return bounded

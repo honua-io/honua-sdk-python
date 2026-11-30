@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import warnings
 from typing import Any
 
 import httpx
@@ -353,5 +355,37 @@ def test_explicit_none_and_numeric_bounds_validation() -> None:
             )
             assert res.ok is False and res.error is not None
             assert res.error.code == "invalid_arguments"
+
+
+@pytest.mark.anyio
+async def test_async_sharing_search_closes_client_on_uncaught_error_and_cancellation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    closed_calls: list[str] = []
+
+    class _FailingSharing:
+        def __init__(self, exc: BaseException) -> None:
+            self._exc = exc
+
+        async def search(self, query: str, *, start: int = 1, num: int = 25) -> Any:
+            del query, start, num
+            raise self._exc
+
+        async def close(self) -> None:
+            closed_calls.append("closed")
+
+    transport = httpx.MockTransport(_mock_handler)
+    async with AsyncHonuaClient(BASE_URL, transport=transport) as client:
+        toolkit = HonuaAgentToolkit(client)
+        for exc_cls in (RuntimeError, asyncio.CancelledError):
+            failure = exc_cls("boom")
+            monkeypatch.setattr(client, "portal", lambda _exc=failure: _FailingSharing(_exc))
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always", RuntimeWarning)
+                with pytest.raises(exc_cls, match="boom"):
+                    await toolkit.ainvoke("honua_portal_search", {"query": "maui"})
+            assert not [w for w in caught if issubclass(w.category, RuntimeWarning)]
+    assert closed_calls == ["closed", "closed"]
+
 
 

@@ -55,12 +55,22 @@ _CAUGHT_ERRORS = (
 )
 _DEFAULT_SEARCH_NUM = 25
 
+
+@dataclass(slots=True)
+class _CallContext:
+    """Execution state and cleanup hooks shared across sync and async drivers."""
+
+    client: Any
+    max_features: int
+    closers: list[Callable[[], Any]] = field(default_factory=list)
+
+
 _ToolGenerator = Generator[Any, Any, DispatchOutcome]
-_CoreHandler = Callable[[Any, Mapping[str, Any], int], _ToolGenerator]
+_CoreHandler = Callable[[_CallContext, Mapping[str, Any]], _ToolGenerator]
 
 
-def _drive_sync(gen: _ToolGenerator) -> DispatchOutcome:
-    """Step a single-source tool generator synchronously."""
+def _drive_sync(gen: _ToolGenerator, closers: list[Callable[[], Any]]) -> DispatchOutcome:
+    """Step a single-source tool generator synchronously and run registered closers."""
     try:
         pending = next(gen)
         while True:
@@ -73,53 +83,53 @@ def _drive_sync(gen: _ToolGenerator) -> DispatchOutcome:
         return cast(DispatchOutcome, finished.value)
     finally:
         gen.close()
+        for close in reversed(closers):
+            close()
 
 
-async def _drive_async(gen: _ToolGenerator) -> DispatchOutcome:
-    """Step a single-source tool generator asynchronously, awaiting yielded awaitables."""
+async def _drive_async(gen: _ToolGenerator, closers: list[Callable[[], Any]]) -> DispatchOutcome:
+    """Step a single-source tool generator asynchronously and await registered closers."""
     try:
         pending = next(gen)
         while True:
-            try:
-                resolved = await pending if inspect.isawaitable(pending) else pending
-            except _CAUGHT_ERRORS as exc:
-                pending = gen.throw(exc)
-            else:
-                pending = gen.send(resolved)
+            resolved = await pending if inspect.isawaitable(pending) else pending
+            pending = gen.send(resolved)
     except StopIteration as finished:
         return cast(DispatchOutcome, finished.value)
     finally:
         gen.close()
+        for close in reversed(closers):
+            outcome = close()
+            if inspect.isawaitable(outcome):
+                await outcome
 
 
-def _handle_query_features(client: Any, args: Mapping[str, Any], max_features: int) -> _ToolGenerator:
-    service_id, layer_id, kwargs = query_feature_kwargs(args, max_features)
-    raw = yield client.query_features(service_id, layer_id, **kwargs)
-    return cap_features_payload(raw, max_features)
+def _handle_query_features(ctx: _CallContext, args: Mapping[str, Any]) -> _ToolGenerator:
+    service_id, layer_id, kwargs = query_feature_kwargs(args, ctx.max_features)
+    raw = yield ctx.client.query_features(service_id, layer_id, **kwargs)
+    return cap_features_payload(raw, ctx.max_features)
 
 
-def _handle_describe_layer(client: Any, args: Mapping[str, Any], max_features: int) -> _ToolGenerator:
-    del max_features
-    meta = yield client.feature_server(require_str(args, "service_id")).layer_metadata(require_int(args, "layer_id"))
+def _handle_describe_layer(ctx: _CallContext, args: Mapping[str, Any]) -> _ToolGenerator:
+    meta = yield ctx.client.feature_server(require_str(args, "service_id")).layer_metadata(
+        require_int(args, "layer_id")
+    )
     return DispatchOutcome(data=meta)
 
 
-def _handle_list_services(client: Any, args: Mapping[str, Any], max_features: int) -> _ToolGenerator:
-    del max_features
+def _handle_list_services(ctx: _CallContext, args: Mapping[str, Any]) -> _ToolGenerator:
     folder = args.get("folder_name")
-    services = yield client.list_services(folder_name=str(folder) if folder is not None else None)
+    services = yield ctx.client.list_services(folder_name=str(folder) if folder is not None else None)
     return DispatchOutcome(data=services)
 
 
-def _handle_list_scenes(client: Any, args: Mapping[str, Any], max_features: int) -> _ToolGenerator:
-    del max_features
-    scenes = yield client.scenes().list_scenes(capabilities=optional_str_list(args, "capabilities"))
+def _handle_list_scenes(ctx: _CallContext, args: Mapping[str, Any]) -> _ToolGenerator:
+    scenes = yield ctx.client.scenes().list_scenes(capabilities=optional_str_list(args, "capabilities"))
     return DispatchOutcome(data={"scenes": [serialize_scene_summary(item) for item in scenes]})
 
 
-def _handle_resolve_scene(client: Any, args: Mapping[str, Any], max_features: int) -> _ToolGenerator:
-    del max_features
-    res = yield client.scenes().resolve_scene(
+def _handle_resolve_scene(ctx: _CallContext, args: Mapping[str, Any]) -> _ToolGenerator:
+    res = yield ctx.client.scenes().resolve_scene(
         require_str(args, "scene_id"),
         required_capabilities=optional_str_list(args, "required_capabilities"),
         include_terrain=bool(args.get("include_terrain", True)),
@@ -127,27 +137,24 @@ def _handle_resolve_scene(client: Any, args: Mapping[str, Any], max_features: in
     return DispatchOutcome(data=serialize_scene_resolution(res))
 
 
-def _handle_sharing_search(client: Any, args: Mapping[str, Any], max_features: int) -> _ToolGenerator:
+def _handle_sharing_search(ctx: _CallContext, args: Mapping[str, Any]) -> _ToolGenerator:
     start = optional_positive_int(args, "start", 1)
-    num = min(optional_positive_int(args, "num", _DEFAULT_SEARCH_NUM), max_features)
-    sharing = client.portal()
-    try:
-        page = yield sharing.search(require_str(args, "query"), start=start, num=num)
-    finally:
-        yield sharing.close()
-    return serialize_search_result(page, max_features)
+    num = min(optional_positive_int(args, "num", _DEFAULT_SEARCH_NUM), ctx.max_features)
+    sharing = ctx.client.portal()
+    ctx.closers.append(sharing.close)
+    page = yield sharing.search(require_str(args, "query"), start=start, num=num)
+    return serialize_search_result(page, ctx.max_features)
 
 
-def _handle_gp_list_processes(client: Any, args: Mapping[str, Any], max_features: int) -> _ToolGenerator:
-    del args, max_features
-    processes = yield client.geoprocessing().processes()
+def _handle_gp_list_processes(ctx: _CallContext, args: Mapping[str, Any]) -> _ToolGenerator:
+    del args
+    processes = yield ctx.client.geoprocessing().processes()
     return DispatchOutcome(data=processes)
 
 
-def _handle_gp_execute(client: Any, args: Mapping[str, Any], max_features: int) -> _ToolGenerator:
-    del max_features
+def _handle_gp_execute(ctx: _CallContext, args: Mapping[str, Any]) -> _ToolGenerator:
     process_id, inputs, options, timeout = parse_gp_execute_args(args)
-    gp = client.geoprocessing()
+    gp = ctx.client.geoprocessing()
     job = yield gp.submit_request(process_id, inputs, options)
     if job.inline_results is None:
         job = yield gp.wait(job, timeout=timeout)
@@ -292,7 +299,8 @@ class HonuaAgentToolkit:
         handler = _CORE_HANDLERS.get(tool_name)
         if handler is None:
             raise KeyError(tool_name)
-        return _drive_sync(handler(self._client, args, self._policy.max_features))
+        ctx = _CallContext(client=self._client, max_features=self._policy.max_features)
+        return _drive_sync(handler(ctx, args), ctx.closers)
 
     async def _dispatch_async(self, tool_name: str, args: Mapping[str, Any]) -> DispatchOutcome:
         if tool_name in self._admin_ops:
@@ -305,7 +313,8 @@ class HonuaAgentToolkit:
         handler = _CORE_HANDLERS.get(tool_name)
         if handler is None:
             raise KeyError(tool_name)
-        return await _drive_async(handler(self._client, args, self._policy.max_features))
+        ctx = _CallContext(client=self._client, max_features=self._policy.max_features)
+        return await _drive_async(handler(ctx, args), ctx.closers)
 
 
 __all__ = [

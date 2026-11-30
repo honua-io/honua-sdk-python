@@ -435,3 +435,24 @@ def test_gp_changelog_inserts_public_releases_before_development_history() -> No
     else:
         # release-please adds its own title when no version heading exists.
         assert not re.search(r"^# ", changelog, re.MULTILINE)
+
+
+def test_candidate_skills_track_sdk_release_please_version() -> None:
+    config = json.loads((ROOT / "release-please-config.json").read_text(encoding="utf-8"))
+    sdk_version = tomllib.loads((ROOT / "packages/honua-sdk/pyproject.toml").read_text(encoding="utf-8"))[
+        "project"
+    ]["version"]
+    extra_files = config["packages"]["packages/honua-sdk"]["extra-files"]
+    candidates = sorted((ROOT / "scripts/skills_eval/candidates").glob("*/SKILL.md"))
+    assert candidates, "Expected at least one candidate SKILL.md"
+
+    block_re = re.compile(
+        r"# x-release-please-start-version\n([^\n]*honua-sdk==([0-9.]+)[^\n]*)\n# x-release-please-end\n"
+    )
+    for skill_path in candidates:
+        rel = skill_path.relative_to(ROOT).as_posix()
+        assert {"type": "generic", "path": f"/{rel}"} in extra_files
+        text = skill_path.read_text(encoding="utf-8")
+        pinned_versions = [match.group(2) for match in block_re.finditer(text)]
+        all_pins = re.findall(r"honua-sdk==([0-9.]+)", text)
+        assert pinned_versions == all_pins and all_pins == [sdk_version, sdk_version]

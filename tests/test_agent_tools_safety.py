@@ -238,6 +238,7 @@ def test_dns_resolver_hook_validates_resolved_ips_and_fails_closed() -> None:
     for bad_resolver in (
         lambda _host: ["93.184.216.34", "169.254.169.254"],
         lambda _host: ["64:ff9b::127.0.0.1"],
+        lambda _host: ["2606:4700:4700::1111%eth0"],
         lambda _host: [],
         lambda _host: ["not-an-ip"],
     ):

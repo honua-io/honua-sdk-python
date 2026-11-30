@@ -403,12 +403,7 @@ def test_protected_session_transmits_canonical_url_and_blocks_dot_and_double_enc
     assert seen_auth[3] == _SECRET_TOKEN
 
 
-@pytest.mark.anyio
-async def test_public_scene_fetch_rejects_encoded_traversal_and_https_to_http_downgrade() -> None:
-    from honua_sdk.protocols import HonuaSceneEndpoint
-
-    seen_urls: list[str] = []
-
+def _public_redirect_handler(seen_urls: list[str]) -> Any:
     def handler(request: httpx.Request) -> httpx.Response:
         seen_urls.append(str(request.url))
         if request.url.path == "/scenes/public/downgrade":
@@ -419,7 +414,15 @@ async def test_public_scene_fetch_rejects_encoded_traversal_and_https_to_http_do
             return httpx.Response(302, headers={"Location": "https://MAPS.EXAMPLE.TEST:443/scenes/public//ok.json"})
         return httpx.Response(200, json={"ok": True})
 
-    with HonuaClient("https://maps.example.test", transport=httpx.MockTransport(handler)) as client:
+    return handler
+
+
+def test_public_scene_fetch_rejects_encoded_traversal_and_https_to_http_downgrade_sync() -> None:
+    from honua_sdk.protocols import HonuaSceneEndpoint
+
+    seen_urls: list[str] = []
+    transport = httpx.MockTransport(_public_redirect_handler(seen_urls))
+    with HonuaClient("https://maps.example.test", transport=transport) as client:
         scenes = client.scenes()
         assert scenes.fetch_endpoint_json(
             HonuaSceneEndpoint(kind="3d-tiles", url="https://maps.example.test/scenes/public/canon-hop")
@@ -429,16 +432,20 @@ async def test_public_scene_fetch_rejects_encoded_traversal_and_https_to_http_do
             scenes.fetch_endpoint_asset(
                 HonuaSceneEndpoint(kind="3d-tiles", url="https://maps.example.test/scenes/public/downgrade")
             )
-        with pytest.raises(HonuaSceneError, match="Invalid or unsafe"):
-            scenes.fetch_endpoint_asset(
-                HonuaSceneEndpoint(kind="3d-tiles", url="https://maps.example.test/scenes/public/bad-hop")
-            )
-        with pytest.raises(HonuaSceneError, match="Invalid or unsafe"):
-            scenes.fetch_endpoint_asset(
-                HonuaSceneEndpoint(kind="3d-tiles", url="https://maps.example.test/scenes/public/sub/../x")
-            )
+        for bad_url in (
+            "https://maps.example.test/scenes/public/bad-hop",
+            "https://maps.example.test/scenes/public/sub/../x",
+        ):
+            with pytest.raises(HonuaSceneError, match="Invalid or unsafe"):
+                scenes.fetch_endpoint_asset(HonuaSceneEndpoint(kind="3d-tiles", url=bad_url))
 
-    async with AsyncHonuaClient("https://maps.example.test", transport=httpx.MockTransport(handler)) as aclient:
+
+@pytest.mark.anyio
+async def test_public_scene_fetch_rejects_encoded_traversal_and_https_to_http_downgrade_async() -> None:
+    from honua_sdk.protocols import HonuaSceneEndpoint
+
+    transport = httpx.MockTransport(_public_redirect_handler([]))
+    async with AsyncHonuaClient("https://maps.example.test", transport=transport) as aclient:
         ascenes = aclient.scenes()
         with pytest.raises(HonuaSceneError, match="downgrades HTTPS to HTTP"):
             await ascenes.fetch_endpoint_asset(

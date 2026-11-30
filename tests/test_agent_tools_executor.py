@@ -390,7 +390,7 @@ async def test_async_sharing_search_closes_client_on_uncaught_error_and_cancella
     assert closed_calls == ["closed", "closed"]
 
 
-def test_serialize_error_and_toolkit_redact_secrets_from_exceptions() -> None:
+def test_serialize_error_redacts_secrets_from_exceptions() -> None:
     secret_url = "https://user:pass@demo.honua.io/rest/services?token=super-secret-tok&api_key=live-key-99"
     for exc in (
         HonuaTimeoutError(f"Timed out requesting {secret_url} with Bearer eyJsecret.jwt.sig"),
@@ -404,8 +404,7 @@ def test_serialize_error_and_toolkit_redact_secrets_from_exceptions() -> None:
             body={"errors": [{"fieldId": "url", "message": "Rejected Bearer tok-in-field"}]},
         ),
     ):
-        detail = serialize_error(exc)
-        dumped = json.dumps(detail.to_dict())
+        dumped = json.dumps(serialize_error(exc).to_dict())
         for leaked in (
             "user:pass",
             "super-secret-tok",
@@ -419,12 +418,15 @@ def test_serialize_error_and_toolkit_redact_secrets_from_exceptions() -> None:
         ):
             assert leaked not in dumped
 
+
+def test_toolkit_invoke_redacts_secrets_from_transport_errors() -> None:
+    secret_url = "https://user:pass@demo.honua.io/rest/services?token=super-secret-tok&api_key=live-key-99"
+
     def _failing_handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError(f"Failed connecting to {secret_url} Bearer tok-999", request=request)
 
     with HonuaClient(BASE_URL, transport=httpx.MockTransport(_failing_handler)) as client:
-        toolkit = HonuaAgentToolkit(client)
-        res = toolkit.invoke("honua_list_services")
+        res = HonuaAgentToolkit(client).invoke("honua_list_services")
         assert res.ok is False and res.error is not None
         raw_json = res.to_json()
         assert "super-secret-tok" not in raw_json

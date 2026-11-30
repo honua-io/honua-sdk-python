@@ -173,7 +173,7 @@ def _normalize_origin(raw_url: str) -> str:
 
 def _is_private_or_reserved_ip(addr: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     if isinstance(addr, ipaddress.IPv6Address):
-        if any(addr in network for network in _BLOCKED_IPV6_NETWORKS):
+        if addr.scope_id is not None or any(addr in network for network in _BLOCKED_IPV6_NETWORKS):
             return True
         if addr.ipv4_mapped is not None:
             addr = addr.ipv4_mapped
@@ -219,47 +219,46 @@ def _is_private_or_reserved_host(host: str) -> bool:
     return _is_private_or_reserved_ip(addr)
 
 
+def _ssrf_violation(tool_name: str, message: str, guidance: str) -> AgentSafetyViolation:
+    return AgentSafetyViolation(
+        SafetyViolationInfo(
+            code=SafetyViolationCode.SSRF_BLOCKED,
+            tool_name=tool_name,
+            message=message,
+            guidance=guidance,
+        )
+    )
+
+
 def _validate_resolved_ips(host: str, tool_name: str, resolver: DnsResolver) -> None:
     try:
         resolved = list(resolver(host))
     except (OSError, ValueError) as exc:
-        raise AgentSafetyViolation(
-            SafetyViolationInfo(
-                code=SafetyViolationCode.SSRF_BLOCKED,
-                tool_name=tool_name,
-                message=f"DNS resolution failed for host {host!r}.",
-                guidance="Verify DNS configuration or allow the origin explicitly in AgentSafetyPolicy.",
-            )
+        raise _ssrf_violation(
+            tool_name,
+            f"DNS resolution failed for host {host!r}.",
+            "Verify DNS configuration or allow the origin explicitly in AgentSafetyPolicy.",
         ) from exc
     if not resolved:
-        raise AgentSafetyViolation(
-            SafetyViolationInfo(
-                code=SafetyViolationCode.SSRF_BLOCKED,
-                tool_name=tool_name,
-                message=f"DNS resolver returned no IP addresses for host {host!r}.",
-                guidance="Use a resolvable public Honua origin.",
-            )
+        raise _ssrf_violation(
+            tool_name,
+            f"DNS resolver returned no IP addresses for host {host!r}.",
+            "Use a resolvable public Honua origin.",
         )
     for raw_ip in resolved:
         try:
             addr = ipaddress.ip_address(raw_ip.strip().strip("[]"))
         except ValueError as exc:
-            raise AgentSafetyViolation(
-                SafetyViolationInfo(
-                    code=SafetyViolationCode.SSRF_BLOCKED,
-                    tool_name=tool_name,
-                    message=f"DNS resolver returned invalid IP address for host {host!r}.",
-                    guidance="Return canonical IP literals from AgentSafetyPolicy.dns_resolver.",
-                )
+            raise _ssrf_violation(
+                tool_name,
+                f"DNS resolver returned invalid IP address for host {host!r}.",
+                "Return canonical IP literals from AgentSafetyPolicy.dns_resolver.",
             ) from exc
         if _is_private_or_reserved_ip(addr):
-            raise AgentSafetyViolation(
-                SafetyViolationInfo(
-                    code=SafetyViolationCode.SSRF_BLOCKED,
-                    tool_name=tool_name,
-                    message=f"Host {host!r} resolved to a private, loopback, or non-global IP address.",
-                    guidance="Use a public Honua origin, or opt in with allow_private_networks=True for local dev.",
-                )
+            raise _ssrf_violation(
+                tool_name,
+                f"Host {host!r} resolved to a private, loopback, or non-global IP address.",
+                "Use a public Honua origin, or opt in with allow_private_networks=True for local dev.",
             )
 
 

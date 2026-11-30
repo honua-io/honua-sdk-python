@@ -203,6 +203,12 @@ def test_imagecodecs_bounded_zstd_lzw_and_fail_closed(monkeypatch: pytest.Monkey
         decode_tile_bytes(b"lzw", lzw_meta, (4, 2))
     assert err.value.code == "unsupported-format"
 
+    none_ic = types.SimpleNamespace(zstd_decode=lambda _b, *, out: None)
+    monkeypatch.setattr("honua_sdk._cog_codecs._try_import", lambda n: none_ic if n == "imagecodecs" else None)
+    with pytest.raises(HonuaCogError) as none_err:
+        decode_tile_bytes(b"z", zstd_meta, (4, 2))
+    assert none_err.value.code == "unsupported-format"
+
 
 def test_imagecodecs_jpeg_webp_header_validation_blocks_before_decode(monkeypatch: pytest.MonkeyPatch) -> None:
     def _must_not_run(_b: bytes) -> bytes:

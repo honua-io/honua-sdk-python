@@ -9,6 +9,7 @@ from honua_sdk import (
     HonuaClient,
     HonuaHttpError,
     HonuaRasterBudgetError,
+    HonuaRasterConcurrencyError,
     HonuaRateLimitError,
 )
 
@@ -208,6 +209,7 @@ def test_http_429_raster_concurrency_also_matches_rate_limit_error() -> None:
         with pytest.raises(HonuaRateLimitError) as err429:
             client._request("GET", "/ogc/coverages/collections/concurrency/coverage")
         assert isinstance(err429.value, HonuaRasterBudgetError)
+        assert isinstance(err429.value, HonuaRasterConcurrencyError)
         assert err429.value.retry_after == 7.0
 
         with pytest.raises(HonuaRasterBudgetError) as err413:

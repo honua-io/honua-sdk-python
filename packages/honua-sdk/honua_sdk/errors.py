@@ -42,6 +42,7 @@ __all__ = [
     "HonuaGrpcError",
     "HonuaHttpError",
     "HonuaRasterBudgetError",
+    "HonuaRasterConcurrencyError",
     "HonuaRateLimitError",
     "HonuaTimeoutError",
     "HonuaTransportError",

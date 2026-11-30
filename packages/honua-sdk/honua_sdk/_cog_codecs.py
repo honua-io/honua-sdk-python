@@ -110,8 +110,12 @@ def _call_bounded_imagecodecs_bytes(fn: Any, compressed: bytes, bound: tuple[int
                 f"Decompressed {comp} COG tile exceeds expected tile buffer ({max_bytes} bytes).",
             ) from exc
         raise HonuaCogError("decoder-failed", f"Failed to decompress {comp} COG tile: {exc}") from exc
-    raw = bytes(decoded) if decoded is not None else bytes(out_buf)
-    return _check_decoded_size(raw, max_bytes, comp)
+    if decoded is None:
+        raise HonuaCogError(
+            "unsupported-format",
+            f"Optional {comp} decoder returned no bounded output slice.",
+        )
+    return _check_decoded_size(bytes(decoded), max_bytes, comp)
 
 
 def _parse_jpeg_dimensions(data: bytes) -> tuple[int, int] | None:

@@ -18,16 +18,18 @@ from ._http import (
     _ensure_same_origin_continuation,
     _extract_trusted_authority,
     _is_loopback_host,
-    _read_bounded,
-    _read_bounded_async,
-    _read_error_body,
-    _read_error_body_async,
     _to_http_error,
     _to_transport_error,
     encode_request_path,
     join_base_path,
 )
 from ._retry import NonClosingTransport
+from ._stream_bounds import (
+    _read_bounded,
+    _read_bounded_async,
+    _read_error_body,
+    _read_error_body_async,
+)
 from .errors import HonuaError, TerminalFailureReceipt, _http_failure_receipt
 
 if TYPE_CHECKING:  # pragma: no cover - typing only

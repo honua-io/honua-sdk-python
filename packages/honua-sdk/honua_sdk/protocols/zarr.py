@@ -9,13 +9,12 @@ import httpx
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from honua_sdk._http import (
     _ensure_same_origin_continuation,
-    _read_error_body,
-    _read_error_body_async,
     _to_http_error,
     _to_transport_error,
     encode_request_path,
     join_base_path,
 )
+from honua_sdk._stream_bounds import _read_error_body, _read_error_body_async
 from honua_sdk.errors import HonuaHttpError
 
 from ._base import _AsyncProtocol, _SyncProtocol

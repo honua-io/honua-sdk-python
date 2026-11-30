@@ -15,7 +15,6 @@ from dataclasses import dataclass
 
 import httpx
 
-from ._http import _read_error_body_async
 from ._retry_core import (
     _DEFAULT_INITIAL_BACKOFF,
     _DEFAULT_MAX_BACKOFF,
@@ -35,6 +34,7 @@ from ._retry_core import (
     should_retry_method,
     should_retry_response,
 )
+from ._stream_bounds import _read_envelope_bounded_async, _read_error_body_async
 
 __all__ = [
     "AsyncNonClosingTransport",
@@ -164,7 +164,7 @@ class AsyncRetryTransport(httpx.AsyncBaseTransport):
                 continue
 
             if not is_stream_bounded_request(request) and needs_envelope_inspection(response):
-                await response.aread()
+                await _read_envelope_bounded_async(response)
 
             if not state.auth_refreshed and await self._try_auth_refresh(request, response):
                 state.auth_refreshed = True

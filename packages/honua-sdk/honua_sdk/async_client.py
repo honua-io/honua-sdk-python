@@ -24,8 +24,6 @@ from ._http import (
     _extract_trusted_authority,
     _insecure_http_opted_in_by_env,
     _normalize_base_url,
-    _read_bounded_async,
-    _read_error_body_async,
     _to_http_error,
     _to_transport_error,
     _validate_auth_configuration,
@@ -55,6 +53,12 @@ from ._query_dispatch import (
     warn_if_truncated,
 )
 from ._source_columnar import LayerSourceOptions
+from ._stream_bounds import (
+    _read_bounded_async,
+    _read_error_body_async,
+    build_client_request_kwargs,
+    prepare_columnar_stream,
+)
 from .errors import HonuaHttpError
 from .models import (
     ApplyEditsResult,
@@ -1488,35 +1492,20 @@ class AsyncHonuaClient:
 
         return features
 
+    def _resolve_request_url(self, path: str) -> httpx.URL:
+        parsed_path = httpx.URL(path)
+        if parsed_path.is_absolute_url:
+            _ensure_same_origin_continuation(parsed_path, self._base_url)
+            return parsed_path
+        return self._base_url.copy_with(raw_path=encode_request_path(join_base_path(self._base_url, path)))
+
     async def _request_columnar(
         self, service_id: str | ServiceAddress, layer_id: int, options: Mapping[str, Any]
     ) -> httpx.Response:
-        prep = _endpoints.prepare_columnar_query_request(service_id, layer_id, options=options)
-        max_bytes = _endpoints.resolve_columnar_max_bytes(options)
-        parsed_path = httpx.URL(prep.path)
-        if parsed_path.is_absolute_url:
-            _ensure_same_origin_continuation(parsed_path, self._base_url)
-            url = parsed_path
-        else:
-            url = self._base_url.copy_with(raw_path=encode_request_path(join_base_path(self._base_url, prep.path)))
-        extensions: dict[str, Any] = {"honua_stream_bounded": True}
-        if self._options_max_retries is not None:
-            extensions["honua_max_retries"] = self._options_max_retries
-        kwargs: dict[str, Any] = {
-            "method": prep.method,
-            "url": url,
-            "params": prep.params,
-            "headers": merge_request_headers(prep.headers, options.get("extra_headers"), None),
-            "extensions": extensions,
-        }
-        timeout = options.get("timeout")
-        if timeout is not None:
-            kwargs["timeout"] = timeout if isinstance(timeout, httpx.Timeout) else httpx.Timeout(timeout)
-        elif self._options_timeout is not None:
-            kwargs["timeout"] = httpx.Timeout(self._options_timeout)
+        kwargs, max_bytes = prepare_columnar_stream(self, (service_id, layer_id), options)
         try:
             async with self._client.stream(**kwargs) as response:
-                if not 200 <= response.status_code < 300:
+                if not response.is_success:
                     await _read_error_body_async(response)
                     raise _to_http_error(response)
                 await _read_bounded_async(response, max_bytes)
@@ -1800,26 +1789,11 @@ class AsyncHonuaClient:
         for OData ``$metadata`` / WFS operations); it is mutually exclusive
         with ``json_body``.
         """
-        # Build a full URL so httpx does not re-decode percent-encoded
-        # path segments during base-URL resolution. Join onto the base URL's
-        # path prefix so sub-path deployments (e.g. behind a reverse proxy at
-        # ``/honua/``) are not silently rewritten to the bare endpoint path.
-        parsed_path = httpx.URL(path)
-        if parsed_path.is_absolute_url:
-            # A supplied HTTP client attaches its own credentials, so pagination
-            # links and explicit Service addresses must stay on the configured origin.
-            _ensure_same_origin_continuation(parsed_path, self._base_url)
-            url = parsed_path
-        else:
-            raw_path = join_base_path(self._base_url, path)
-            url = self._base_url.copy_with(raw_path=encode_request_path(raw_path))
+        url = self._resolve_request_url(path)
         merged_headers = merge_request_headers(headers, extra_headers, idempotency_key)
-        request_kwargs: dict[str, Any] = {
-            "method": method,
-            "url": url,
-            "params": params,
-            "headers": merged_headers,
-        }
+        request_kwargs = build_client_request_kwargs(
+            self, method, (url, {"params": params, "headers": merged_headers, "timeout": timeout})
+        )
         if files is not None or data is not None:
             # Multipart upload: httpx owns the Content-Type boundary, so do
             # not also send a JSON body.
@@ -1833,16 +1807,6 @@ class AsyncHonuaClient:
             request_kwargs["content"] = content
         else:
             request_kwargs["json"] = json_body
-        if timeout is not None:
-            request_kwargs["timeout"] = (
-                timeout if isinstance(timeout, httpx.Timeout) else httpx.Timeout(timeout)
-            )
-        elif self._options_timeout is not None:
-            request_kwargs["timeout"] = httpx.Timeout(self._options_timeout)
-        if self._options_max_retries is not None:
-            request_kwargs["extensions"] = {
-                "honua_max_retries": self._options_max_retries,
-            }
         try:
             response = await self._client.request(**request_kwargs)
         except httpx.HTTPError as exc:

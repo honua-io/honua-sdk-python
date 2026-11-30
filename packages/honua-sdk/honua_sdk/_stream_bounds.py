@@ -1,0 +1,253 @@
+"""Shared bounded HTTP response readers and request-kwargs builders."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator, Iterator, Mapping
+from typing import Any
+
+import httpx
+
+from . import _endpoints
+from ._query_dispatch import merge_request_headers
+from .errors import HonuaError
+
+DEFAULT_MAX_ERROR_BODY_BYTES = 65_536
+
+
+class _PrefixSyncStream(httpx.SyncByteStream):
+    def __init__(self, prefix: bytes, remaining: Iterator[bytes], orig_stream: httpx.SyncByteStream) -> None:
+        self._prefix = prefix
+        self._remaining = remaining
+        self._orig_stream = orig_stream
+
+    def __iter__(self) -> Iterator[bytes]:
+        if self._prefix:
+            yield self._prefix
+        yield from self._remaining
+
+    def close(self) -> None:
+        self._orig_stream.close()
+
+
+class _PrefixAsyncStream(httpx.AsyncByteStream):
+    def __init__(self, prefix: bytes, remaining: AsyncIterator[bytes], orig_stream: httpx.AsyncByteStream) -> None:
+        self._prefix = prefix
+        self._remaining = remaining
+        self._orig_stream = orig_stream
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        if self._prefix:
+            yield self._prefix
+        async for chunk in self._remaining:
+            yield chunk
+
+    async def aclose(self) -> None:
+        await self._orig_stream.aclose()
+
+
+def _is_head_response(response: httpx.Response) -> bool:
+    req = getattr(response, "_request", None)
+    return isinstance(req, httpx.Request) and req.method.upper() == "HEAD"
+
+
+def _validate_content_length_bound(response: httpx.Response, max_bytes: int) -> None:
+    if _is_head_response(response):
+        return
+    raw_len = response.headers.get("content-length")
+    if raw_len is None:
+        return
+    try:
+        declared = int(raw_len.strip())
+    except ValueError:
+        return
+    if declared > max_bytes:
+        raise HonuaError(f"Response exceeded {max_bytes}-byte limit (Content-Length={declared}).")
+
+
+def _check_buffered_bound(response: httpx.Response, max_bytes: int) -> bytes | None:
+    _validate_content_length_bound(response, max_bytes)
+    if not hasattr(response, "_content"):
+        return None
+    raw = bytes(response._content)
+    if len(raw) > max_bytes:
+        raise HonuaError(f"Response exceeded {max_bytes}-byte limit.")
+    return raw
+
+
+def _read_bounded(response: httpx.Response, max_bytes: int) -> bytes:
+    """Stream *response* up to *max_bytes*, raising :class:`HonuaError` on overflow."""
+    buffered = _check_buffered_bound(response, max_bytes)
+    if buffered is not None:
+        return buffered
+    buf = bytearray()
+    for chunk in response.iter_bytes():
+        if len(buf) + len(chunk) > max_bytes:
+            raise HonuaError(f"Response exceeded {max_bytes}-byte limit.")
+        buf.extend(chunk)
+    result = bytes(buf)
+    response._content = result
+    return result
+
+
+async def _read_bounded_async(response: httpx.Response, max_bytes: int) -> bytes:
+    """Async twin of :func:`_read_bounded`."""
+    buffered = _check_buffered_bound(response, max_bytes)
+    if buffered is not None:
+        return buffered
+    buf = bytearray()
+    async for chunk in response.aiter_bytes():
+        if len(buf) + len(chunk) > max_bytes:
+            raise HonuaError(f"Response exceeded {max_bytes}-byte limit.")
+        buf.extend(chunk)
+    result = bytes(buf)
+    response._content = result
+    return result
+
+
+def _append_bounded_error(buf: bytearray, chunk: bytes, max_bytes: int) -> bool:
+    remaining = max_bytes - len(buf)
+    if remaining <= 0:
+        return True
+    buf.extend(chunk[:remaining])
+    return len(buf) >= max_bytes
+
+
+def _read_error_body(response: httpx.Response, max_bytes: int = DEFAULT_MAX_ERROR_BODY_BYTES) -> bytes:
+    """Read at most *max_bytes* of an error response body and attach it to *response*."""
+    if hasattr(response, "_content"):
+        response._content = bytes(response.read()[:max_bytes])
+        return response._content
+    buf = bytearray()
+    for chunk in response.iter_bytes():
+        if _append_bounded_error(buf, chunk, max_bytes):
+            break
+    response._content = bytes(buf)
+    return response._content
+
+
+async def _read_error_body_async(response: httpx.Response, max_bytes: int = DEFAULT_MAX_ERROR_BODY_BYTES) -> bytes:
+    """Async twin of :func:`_read_error_body`."""
+    if hasattr(response, "_content"):
+        response._content = bytes((await response.aread())[:max_bytes])
+        return response._content
+    buf = bytearray()
+    async for chunk in response.aiter_bytes():
+        if _append_bounded_error(buf, chunk, max_bytes):
+            break
+    response._content = bytes(buf)
+    return response._content
+
+
+async def _empty_async_iter() -> AsyncIterator[bytes]:
+    if False:  # pragma: no cover
+        yield b""
+
+
+def _decode_small_wire_payload(response: httpx.Response, raw_bytes: bytes, max_bytes: int) -> bytes | None:
+    encoding = response.headers.get("content-encoding", "").strip().lower()
+    if not encoding or encoding == "identity":
+        return raw_bytes
+    probe = httpx.Response(response.status_code, headers=response.headers, stream=httpx.ByteStream(raw_bytes))
+    buf = bytearray()
+    try:
+        for chunk in probe.iter_bytes():
+            buf.extend(chunk)
+            if len(buf) > max_bytes:
+                return None
+    except httpx.DecodingError:
+        return None
+    return bytes(buf)
+
+
+def _apply_decoded_envelope(response: httpx.Response, raw_bytes: bytes, max_bytes: int) -> bool:
+    decoded = _decode_small_wire_payload(response, raw_bytes, max_bytes)
+    if decoded is None:
+        return False
+    response._content = decoded
+    response._num_bytes_downloaded = len(raw_bytes)
+    response.is_stream_consumed = True
+    response.is_closed = True
+    return True
+
+
+def _read_envelope_bounded(response: httpx.Response, max_bytes: int = DEFAULT_MAX_ERROR_BODY_BYTES) -> None:
+    """Buffer *response* only if its stream fits within *max_bytes*; otherwise preserve stream."""
+    if hasattr(response, "_content") or not isinstance(response.stream, httpx.SyncByteStream):
+        return
+    orig_stream = response.stream
+    raw_iter = iter(orig_stream)
+    buf = bytearray()
+    for chunk in raw_iter:
+        buf.extend(chunk)
+        if len(buf) > max_bytes:
+            response.stream = _PrefixSyncStream(bytes(buf), raw_iter, orig_stream)
+            return
+    raw_bytes = bytes(buf)
+    if _apply_decoded_envelope(response, raw_bytes, max_bytes):
+        orig_stream.close()
+    else:
+        response.stream = _PrefixSyncStream(raw_bytes, iter(()), orig_stream)
+
+
+async def _read_envelope_bounded_async(
+    response: httpx.Response,
+    max_bytes: int = DEFAULT_MAX_ERROR_BODY_BYTES,
+) -> None:
+    """Async twin of :func:`_read_envelope_bounded`."""
+    if hasattr(response, "_content") or not isinstance(response.stream, httpx.AsyncByteStream):
+        return
+    orig_stream = response.stream
+    raw_iter = aiter(orig_stream)
+    buf = bytearray()
+    async for chunk in raw_iter:
+        buf.extend(chunk)
+        if len(buf) > max_bytes:
+            response.stream = _PrefixAsyncStream(bytes(buf), raw_iter, orig_stream)
+            return
+    raw_bytes = bytes(buf)
+    if _apply_decoded_envelope(response, raw_bytes, max_bytes):
+        await orig_stream.aclose()
+    else:
+        response.stream = _PrefixAsyncStream(raw_bytes, _empty_async_iter(), orig_stream)
+
+
+def build_client_request_kwargs(
+    client: Any,
+    method: str,
+    url_and_options: tuple[httpx.URL, Mapping[str, Any]],
+) -> dict[str, Any]:
+    """Assemble shared httpx request kwargs (timeout, headers, retry extensions)."""
+    url, opts = url_and_options
+    kwargs: dict[str, Any] = {
+        "method": method,
+        "url": url,
+        "params": opts.get("params"),
+        "headers": opts.get("headers"),
+    }
+    timeout = opts.get("timeout")
+    if timeout is not None:
+        kwargs["timeout"] = timeout if isinstance(timeout, httpx.Timeout) else httpx.Timeout(timeout)
+    elif getattr(client, "_options_timeout", None) is not None:
+        kwargs["timeout"] = httpx.Timeout(client._options_timeout)
+    opt_retries = getattr(client, "_options_max_retries", None)
+    if opt_retries is not None:
+        kwargs["extensions"] = {"honua_max_retries": opt_retries}
+    return kwargs
+
+
+def prepare_columnar_stream(
+    client: Any,
+    target: tuple[Any, int],
+    options: Mapping[str, Any],
+) -> tuple[dict[str, Any], int]:
+    """Prepare bounded streaming request kwargs and max byte cap for columnar queries."""
+    service_id, layer_id = target
+    prep = _endpoints.prepare_columnar_query_request(service_id, layer_id, options=options)
+    max_bytes = _endpoints.resolve_columnar_max_bytes(options)
+    req_opts = {
+        "params": prep.params,
+        "headers": merge_request_headers(prep.headers, options.get("extra_headers"), None),
+        "timeout": options.get("timeout"),
+    }
+    kwargs = build_client_request_kwargs(client, prep.method, (client._resolve_request_url(prep.path), req_opts))
+    return kwargs, max_bytes

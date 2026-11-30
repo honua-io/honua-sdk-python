@@ -14,7 +14,8 @@ from . import _cog_tiff as _ct
 from . import _cog_transport as _ctr
 from . import _cog_window as _cw
 from ._client_protocol import SupportsSyncRequest
-from ._http import _read_error_body, _to_transport_error
+from ._http import _to_transport_error
+from ._stream_bounds import _read_error_body
 from .errors import HonuaCogError
 from .protocols._base import BinaryResponse
 

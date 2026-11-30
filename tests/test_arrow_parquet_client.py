@@ -368,3 +368,22 @@ def test_columnar_query_enforces_max_response_bytes() -> None:
             client.query_parquet("points", 0, as_table=False, max_response_bytes=32)
         with pytest.raises(ValueError, match="positive integer"):
             client.query_parquet("points", 0, as_table=False, max_response_bytes=0)
+
+
+def test_columnar_streamed_http200_geoservices_error_recovers_via_retry() -> None:
+    attempts = 0
+
+    class _JsonErrStream(httpx.SyncByteStream):
+        def __iter__(self) -> object:
+            yield b'{"error":{"code":429,"message":"busy","retryAfterSeconds":0}}'
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(200, headers={"content-type": "application/json"}, stream=_JsonErrStream())
+        return httpx.Response(200, content=b"PAR1", headers={"content-type": "application/vnd.apache.parquet"})
+
+    with HonuaClient("https://honua.example", transport=httpx.MockTransport(handler), max_retries=1) as client:
+        assert client.query_parquet("points", 0, as_table=False) == b"PAR1"
+    assert attempts == 2

@@ -118,20 +118,27 @@ def _call_bounded_imagecodecs_bytes(fn: Any, compressed: bytes, bound: tuple[int
     return _check_decoded_size(bytes(decoded), max_bytes, comp)
 
 
+def _next_jpeg_marker(data: bytes, pos: int) -> tuple[int, int] | None:
+    end = len(data)
+    while pos < end and data[pos] != _JPEG_MARKER_PREFIX:
+        pos += 1
+    while pos < end and data[pos] == _JPEG_MARKER_PREFIX:
+        pos += 1
+    if pos >= end:
+        return None
+    return data[pos], pos + 1
+
+
 def _parse_jpeg_dimensions(data: bytes) -> tuple[int, int] | None:
-    if len(data) < _MIN_SEG_LEN or data[0] != _JPEG_MARKER_PREFIX or data[1] != 0xD8:  # noqa: PLR2004
+    if len(data) < _MIN_SEG_LEN or data[:2] != b"\xff\xd8":
         return None
     pos = 2
     end = len(data)
     while pos + 1 < end:
-        while pos < end and data[pos] != _JPEG_MARKER_PREFIX:
-            pos += 1
-        while pos < end and data[pos] == _JPEG_MARKER_PREFIX:
-            pos += 1
-        if pos >= end:
+        found = _next_jpeg_marker(data, pos)
+        if found is None:
             break
-        marker = data[pos]
-        pos += 1
+        marker, pos = found
         if marker in _JPEG_END_MARKERS:
             break
         if marker in _JPEG_STANDALONE_MARKERS:

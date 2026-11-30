@@ -10,15 +10,14 @@ from urllib.parse import urljoin
 import httpx
 
 from honua_sdk._async_retry import AsyncNonClosingTransport
-from honua_sdk._http import (
+from honua_sdk._http import _to_http_error, _to_transport_error
+from honua_sdk._retry import NonClosingTransport
+from honua_sdk._stream_bounds import (
     _read_bounded,
     _read_bounded_async,
     _read_error_body,
     _read_error_body_async,
-    _to_http_error,
-    _to_transport_error,
 )
-from honua_sdk._retry import NonClosingTransport
 from honua_sdk.errors import HonuaAuthError, HonuaError, HonuaHttpError, HonuaRateLimitError, HonuaTransportError
 
 from ._base import BinaryResponse, JsonObject

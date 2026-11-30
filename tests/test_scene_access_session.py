@@ -319,3 +319,12 @@ def test_scene_fetch_options_enforces_max_response_bytes() -> None:
             client.scenes().fetch_endpoint_asset(ep, opts)
         with pytest.raises(ValueError, match="positive integer"):
             SceneAccessFetchOptions(max_response_bytes=0)
+
+    def head_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={"Content-Length": "500000000"})
+
+    with HonuaClient("https://maps.example.test", transport=httpx.MockTransport(head_handler)) as client:
+        ep = HonuaSceneEndpoint(kind="3d-tiles", url="https://maps.example.test/scenes/public/big.b3dm")
+        head_opts = SceneEndpointFetchOptions(fetch_options=SceneAccessFetchOptions(method="HEAD", max_response_bytes=32))
+        resp = client.scenes().fetch_endpoint_asset(ep, head_opts)
+        assert resp.status_code == 200 and resp.content == b""

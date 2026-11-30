@@ -361,6 +361,7 @@ TWIN_TARGETS: tuple[Twin, ...] = (
     ),
     Twin(_SDK_ROOT / "workflow.py", (("AsyncHonuaWorkflow", "HonuaWorkflow"),)),
     Twin(_SDK_ROOT / "geoprocessing.py", (("AsyncHonuaGeoprocessing", "HonuaGeoprocessing"),)),
+    Twin(_SDK_ROOT / "_geoprocessing_chain.py", (("AsyncGeoprocessingChain", "GeoprocessingChain"),)),
     Twin(_SDK_ROOT / "gp_diagnostics.py", (("AsyncGpDiagnostics", "GpDiagnostics"),)),
     Twin(_SDK_ROOT / "protocols/_base.py", (("_AsyncProtocol", "_SyncProtocol"),)),
     Twin(
@@ -387,6 +388,10 @@ TWIN_TARGETS: tuple[Twin, ...] = (
     Twin(
         _SDK_ROOT / "protocols/_scene_access.py",
         (("AsyncSceneAccessSession", "SceneAccessSession"),),
+    ),
+    Twin(
+        _SDK_ROOT / "protocols/_scene_open.py",
+        (("AsyncOpenedScene", "OpenedScene"),),
     ),
     Twin(
         _SDK_ROOT / "protocols/scenes.py",

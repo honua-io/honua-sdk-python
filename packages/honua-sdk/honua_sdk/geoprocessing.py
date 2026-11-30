@@ -56,6 +56,21 @@ from urllib.parse import unquote, urlsplit
 import httpx
 
 from ._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
+from ._geoprocessing_fluent import (
+    AsyncGeoprocessingChain,
+    BufferOptions,
+    ChainOptions,
+    ChainRunResult,
+    ChainStepResult,
+    DissolveOptions,
+    GeoprocessingChain,
+    LayerInput,
+    OverlayInput,
+    ProcessDescription,
+    ProcessSummary,
+    _AsyncFluentGeoprocessingMixin,
+    _SyncFluentGeoprocessingMixin,
+)
 from ._geoprocessing_lifecycle import (
     MAX_IDEMPOTENCY_KEY_LENGTH,
     CommittedSinkReceipt,
@@ -120,22 +135,33 @@ __all__ = [
     "SINK_HONUA_LAYER_PROCESS_ID",
     "TERMINAL_JOB_STATUSES",
     "ArtifactReference",
+    "AsyncGeoprocessingChain",
     "AsyncHonuaGeoprocessing",
+    "BufferOptions",
+    "ChainOptions",
+    "ChainRunResult",
+    "ChainStepResult",
     "CommittedSinkReceipt",
     "CrsReference",
     "DismissOutcome",
     "DismissState",
+    "DissolveOptions",
     "ExecutionOptions",
+    "GeoprocessingChain",
     "GeoprocessingJob",
     "GeoprocessingJobError",
     "GeoprocessingTimeoutError",
     "HonuaGeoprocessing",
     "JsonObject",
     "LayerDestination",
+    "LayerInput",
     "LayerReference",
     "LayerReferenceKind",
     "LayerSelection",
     "LoadMode",
+    "OverlayInput",
+    "ProcessDescription",
+    "ProcessSummary",
     "RasterReference",
     "RasterReferenceKind",
     "SubmissionOptions",
@@ -519,10 +545,15 @@ def _results_to_dataframe(
     return out
 
 
-class HonuaGeoprocessing:
+class HonuaGeoprocessing(_SyncFluentGeoprocessingMixin):
     """Synchronous geoprocessing client built on OGC API Processes."""
 
     root = "/ogc/processes"
+
+    def _ensure_succeeded(self, terminal: GeoprocessingJob, opts: ExecutionOptions) -> GeoprocessingJob:
+        if opts.raise_on_failure and not terminal.succeeded:
+            raise GeoprocessingJobError(terminal)
+        return terminal
 
     def __init__(
         self,
@@ -1118,10 +1149,15 @@ class HonuaGeoprocessing:
         )
 
 
-class AsyncHonuaGeoprocessing:
+class AsyncHonuaGeoprocessing(_AsyncFluentGeoprocessingMixin):
     """Asynchronous geoprocessing client built on OGC API Processes."""
 
     root = "/ogc/processes"
+
+    def _ensure_succeeded(self, terminal: GeoprocessingJob, opts: ExecutionOptions) -> GeoprocessingJob:
+        if opts.raise_on_failure and not terminal.succeeded:
+            raise GeoprocessingJobError(terminal)
+        return terminal
 
     def __init__(
         self,

@@ -770,16 +770,27 @@ class HonuaClient:
 
         return OgcRecordsClient(self)
 
-    @property
-    def gp(self) -> "GpDiagnostics":
+    def job_diagnostics(self) -> "GpDiagnostics":
         """Return the job diagnostics client for ``honua.job-diagnostics/v1``.
 
-        ``diagnostics`` reads ``GET /api/v1/admin/jobs/{jobId}/diagnostics``.
-        Each page keeps cursors, truncation, and missing-evidence markers.
+        Prefer :meth:`honua_admin.HonuaAdminClient.job_diagnostics` for
+        control-plane administration of ``/api/v1/admin/jobs/{jobId}/diagnostics``.
         """
         from .gp_diagnostics import GpDiagnostics
 
         return GpDiagnostics(self)
+
+    @property
+    def gp(self) -> "GpDiagnostics":
+        """Deprecated alias for :meth:`job_diagnostics`. Use :meth:`geoprocessing` for GP jobs."""
+        warnings.warn(
+            "HonuaClient.gp is deprecated because it reads admin job diagnostics rather than running "
+            "geoprocessing jobs; use client.geoprocessing() for GP jobs, or "
+            "honua_admin.HonuaAdminClient.job_diagnostics() (or client.job_diagnostics()) for diagnostics.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return self.job_diagnostics()
 
     def geoprocessing(self) -> "HonuaGeoprocessing":
         """Return a geoprocessing (OGC API Processes) client.
@@ -794,17 +805,13 @@ class HonuaClient:
         return HonuaGeoprocessing(self)
 
     def workflow(self) -> "HonuaWorkflow":
-        """Return a Workflow authoring + publication client.
-
-        Returns:
-            An :class:`~honua_sdk.workflow.HonuaWorkflow` bound to this
-            client's transport for authoring Workflow Drafts,
-            snapshotting immutable Versions, validating / dry-running /
-            publishing them, and running publications over the server's
-            ``/api/v1/console`` Workflow surface (the durable
-            replacement for the dropped GeoETL pipeline endpoints; admin
-            authorization required server-side).
-        """
+        """Return a Workflow authoring + publication client (admin control-plane scope)."""
+        warnings.warn(
+            "HonuaClient.workflow() targets the admin-only /api/v1/console control-plane surface "
+            "and is deprecated on the data-plane client.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         from .workflow import HonuaWorkflow
 
         return HonuaWorkflow(self)

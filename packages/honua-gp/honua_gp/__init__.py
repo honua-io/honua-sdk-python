@@ -130,6 +130,7 @@ _SUFFIX_ALIASES: dict[str, Any] = {
     "Merge_management": management.Merge,
     "Project_management": management.Project,
     "SelectLayerByAttribute_management": management.SelectLayerByAttribute,
+    "SelectLayerByLocation_management": management.SelectLayerByLocation,
 }
 
 globals().update(_SUFFIX_ALIASES)

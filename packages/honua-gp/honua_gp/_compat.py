@@ -15,6 +15,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
+from ._compat_promoted import build_promoted_entries
+
 # Types
 
 Backend = Literal["process", "raster", "source", "admin", "session", "not_implemented"]
@@ -109,18 +111,30 @@ def anchor_for(qualified_name: str) -> str:
 # those names so the next call can use the same workspace-relative path.
 
 
+_SERVER_GP_EPIC_URL = "https://github.com/honua-io/honua-server/issues/3276"
+_SDK_GP_ISSUE_URL = "https://github.com/honua-io/honua-sdk-python/issues/196"
+
 _OUTPUT_BINDING_NOTE = (
     "Output: the named output is bound to the job's inline FeatureLayer result "
-    "(outputFeatureLayer); GetCount, SearchCursor and MakeFeatureLayer read that "
-    "result, SHAPE@JSON is GeoJSON, and management.Dissolve takes it as in_features "
-    "(sent to geometry.dissolve as WKB). Where clauses, edits, Describe, ListFields "
-    "or another layer-aware tool against it are rejected because nothing is "
-    "persisted server-side. A missing or unreadable output raises ExecuteError; "
-    "a failed or cancelled job keeps any prior alias and otherwise leaves the name "
-    "unresolvable. A selection on an input the process cannot filter and "
-    "env outputCoordinateSystem / extent / XYTolerance / XYResolution are "
-    "rejected before submission."
+    "(outputFeatureLayer); GetCount, SearchCursor, MakeFeatureLayer, the inline "
+    "GeoJSON tools (Clip, Intersect, Union, Erase, Near, Merge, Append, "
+    "CalculateField) and management.Dissolve (via geometry.dissolve as WKB) all "
+    "read that result, and SHAPE@JSON is GeoJSON. Where clauses, edits, Describe, "
+    "ListFields or another layerId-only tool against it are rejected because "
+    "nothing is persisted server-side. A missing or unreadable output raises "
+    "ExecuteError; a failed or cancelled job keeps any prior alias and otherwise "
+    "leaves the name unresolvable. A selection on an input the process cannot "
+    "filter and env outputCoordinateSystem / extent / XYTolerance / XYResolution "
+    "are rejected before submission."
 )
+
+_INLINE_OUTPUT_NOTE = (
+    "Inputs may be server layers (materialized via Source.iter_features with any "
+    "active layer selection applied) or bound inline GP job outputs (enabling "
+    "chained Buffer -> Clip -> Dissolve workflows). " + _OUTPUT_BINDING_NOTE
+)
+
+_PROMOTED = build_promoted_entries(FunctionEntry, inline_output_note=_INLINE_OUTPUT_NOTE)
 
 COMPAT: dict[str, FunctionEntry] = {
     # analysis.* (15)
@@ -169,59 +183,10 @@ COMPAT: dict[str, FunctionEntry] = {
         output_params=("out_feature_class",),
         source_params=("in_features",),
     ),
-    "analysis.Clip": FunctionEntry(
-        backend="not_implemented",
-        status="stub",
-        notes=(
-            "honua-server's geometry.clip operates on a single targetWkb against a "
-            "clipEnvelopeWkb (single envelope geometry), not on feature classes."
-        ),
-        replacement_hint=(
-            "Iterate target features via honua_sdk.Source.iter_features, clip each "
-            "geometry against the envelope WKB, and write the result back via apply_edits."
-        ),
-        tracking="honua-server#feature-class-geometry-ops",
-    ),
-    "analysis.Intersect": FunctionEntry(
-        backend="not_implemented",
-        status="stub",
-        notes=(
-            "honua-server's geometry.intersect operates on two single geometries "
-            "(targetWkb, intersectorWkb), not on feature classes."
-        ),
-        replacement_hint=(
-            "Use the layer-aware analytics.spatial-join process via "
-            "honua_sdk.protocols.OgcProcessesClient with the predicate=intersects "
-            "branch."
-        ),
-        tracking="honua-server#feature-class-geometry-ops",
-    ),
-    "analysis.Union": FunctionEntry(
-        backend="not_implemented",
-        status="stub",
-        notes=(
-            "honua-server's geometry.union takes an array of single WKB geometries "
-            "(wkbs[], srid), not a list of feature classes."
-        ),
-        replacement_hint=(
-            "Collect features via honua_sdk.Source.iter_features, encode each as "
-            "WKB, then call honua_sdk.protocols.OgcProcessesClient.execute('geometry.union')."
-        ),
-        tracking="honua-server#feature-class-geometry-ops",
-    ),
-    "analysis.Erase": FunctionEntry(
-        backend="not_implemented",
-        status="stub",
-        notes=(
-            "honua-server's geometry.difference operates on a single targetWkb "
-            "minus a single eraserWkb, not on feature classes."
-        ),
-        replacement_hint=(
-            "Iterate target features and subtract each geometry against the eraser "
-            "WKB via honua_sdk.protocols.OgcProcessesClient('geometry.difference')."
-        ),
-        tracking="honua-server#feature-class-geometry-ops",
-    ),
+    "analysis.Clip": _PROMOTED["analysis.Clip"],
+    "analysis.Intersect": _PROMOTED["analysis.Intersect"],
+    "analysis.Union": _PROMOTED["analysis.Union"],
+    "analysis.Erase": _PROMOTED["analysis.Erase"],
     "analysis.SpatialJoin": FunctionEntry(
         backend="process",
         status="partial",
@@ -266,23 +231,17 @@ COMPAT: dict[str, FunctionEntry] = {
     "analysis.NearestNeighbor": FunctionEntry(
         backend="not_implemented",
         status="stub",
-        notes="Average nearest neighbor; requires honua-server analytics process.",
-        replacement_hint="Use honua_sdk.Source.query(...) with sort_by_distance and compute the ratio client-side.",
-        tracking="honua-server#nearest-neighbor",
+        notes="Average nearest neighbor; requires a dedicated honua-server analytics process.",
+        replacement_hint="Use honua_gp.analysis.Near or honua_sdk.Source.query(...) and compute the ratio client-side.",
+        tracking=_SERVER_GP_EPIC_URL,
     ),
-    "analysis.Near": FunctionEntry(
-        backend="not_implemented",
-        status="stub",
-        notes="Computes distance to nearest feature; requires honua-server analytics process.",
-        replacement_hint="Use honua_sdk.Source.query(...) with bbox + spatial filter and minimize distance client-side.",
-        tracking="honua-server#near",
-    ),
+    "analysis.Near": _PROMOTED["analysis.Near"],
     "analysis.TabulateIntersection": FunctionEntry(
         backend="not_implemented",
         status="stub",
-        notes="Cross-tabulates area / length of intersection.",
-        replacement_hint="Use analytics.spatial-join + summarize-within client-side post-processing.",
-        tracking="honua-server#tabulate-intersection",
+        notes="Cross-tabulates area / length of intersection; no single-call honua-server process exists.",
+        replacement_hint="Run honua_gp.analysis.Intersect and aggregate area/length by zone client-side.",
+        tracking=_SERVER_GP_EPIC_URL,
     ),
     "analysis.MultipleRingBuffer": FunctionEntry(
         backend="not_implemented",
@@ -290,69 +249,67 @@ COMPAT: dict[str, FunctionEntry] = {
         notes=(
             "Multi-ring buffer emits one ring per distance band with the band "
             "distance carried as an attribute. honua-server's layer-aware "
-            "analytics.buffer-aggregate (which analysis.Buffer now uses) buffers "
+            "analytics.buffer-aggregate (which analysis.Buffer uses) buffers "
             "a single distance per call and does not emit the per-band ring "
             "attribute, so the multi-ring semantic is not a single-call mapping."
         ),
         replacement_hint=(
-            "Call honua_gp.analysis.Buffer(...) once per distance band (it is "
-            "now supported) and merge the per-band outputs client-side, tagging "
-            "each with its ring distance."
+            "Call honua_gp.analysis.Buffer(...) once per distance band and combine "
+            "the per-band outputs with honua_gp.analysis.Erase / management.Merge."
         ),
-        tracking="honua-server#multiple-ring-buffer",
+        tracking=_SERVER_GP_EPIC_URL,
     ),
     "analysis.PointDistance": FunctionEntry(
         backend="not_implemented",
         status="stub",
-        notes="Point-to-point distance matrix; requires honua-server analytics process.",
-        replacement_hint="Use honua_sdk.Source.query(...) and compute pairwise distance client-side.",
-        tracking="honua-server#point-distance",
+        notes="All-pairs point-to-point distance matrix; proximity.near-table only computes the single nearest neighbor.",
+        replacement_hint="Use honua_sdk.Source.query(...) and compute pairwise distances client-side.",
+        tracking=_SERVER_GP_EPIC_URL,
     ),
     "analysis.SummarizeWithin": FunctionEntry(
         backend="not_implemented",
         status="stub",
-        notes="Aggregates features inside polygon bins.",
-        replacement_hint="Use analytics.spatial-join + groupby aggregation on the OGC API Features client.",
-        tracking="honua-server#summarize-within",
+        notes=(
+            "Aggregates clipped shape lengths/areas and grouped attribute summaries "
+            "inside polygon bins; honua-server's analytics.spatial-join-managed does "
+            "not compute clipped shape summaries or group breakdown tables."
+        ),
+        replacement_hint=(
+            "Use honua_gp.analysis.SpatialJoin or submit analytics.spatial-join-managed "
+            "via honua_sdk.protocols.OgcProcessesClient for attribute-only summaries."
+        ),
+        tracking=_SERVER_GP_EPIC_URL,
     ),
     "analysis.SymmetricalDifference": FunctionEntry(
         backend="not_implemented",
         status="stub",
         notes=(
-            "Returns features that fall in exactly one input. Blocked on the "
-            "same projection adapter as analysis.Union / analysis.Intersect "
-            "(both stubs today), so composing those shims is not a workaround."
+            "Returns features that fall in exactly one input; honua-server has no "
+            "single-call symmetrical-difference process today."
         ),
         replacement_hint=(
-            "Iterate features client-side via honua_sdk.Source.iter_features "
-            "and compose the difference via "
-            "honua_sdk.protocols.OgcProcessesClient.execute('geometry.union') "
-            "and 'geometry.intersect' directly with base64-WKB geometries."
+            "Compose honua_gp.analysis.Erase(a, b, ...) and "
+            "honua_gp.analysis.Erase(b, a, ...), then combine with "
+            "honua_gp.management.Merge."
         ),
-        tracking="honua-server#symmetrical-difference",
+        tracking=_SERVER_GP_EPIC_URL,
     ),
     "analysis.Update": FunctionEntry(
         backend="not_implemented",
         status="stub",
-        notes="Replaces input geometries with updater layer features.",
-        replacement_hint="Use admin apply_manifest with a replace operation.",
-        tracking="honua-server#update-analysis",
+        notes="Replaces input geometries with updater layer features; no single-call honua-server process exists.",
+        replacement_hint="Compose honua_gp.analysis.Erase(in_features, update_features, ...) with honua_gp.management.Merge.",
+        tracking=_SERVER_GP_EPIC_URL,
     ),
     "analysis.Identity": FunctionEntry(
         backend="not_implemented",
         status="stub",
-        notes=(
-            "Computes geometric identity between two layers. Blocked on the "
-            "same projection adapter as analysis.Intersect (a stub today), so "
-            "composing that shim is not a workaround."
-        ),
+        notes="Computes geometric identity between two layers; no single-call honua-server process exists.",
         replacement_hint=(
-            "Iterate target features via honua_sdk.Source.iter_features, call "
-            "honua_sdk.protocols.OgcProcessesClient.execute('geometry.intersect') "
-            "to compute the intersected geometry, and retain unmatched input "
-            "rows client-side."
+            "Compose honua_gp.analysis.Intersect and honua_gp.analysis.Erase, then "
+            "combine the pieces with honua_gp.management.Merge."
         ),
-        tracking="honua-server#identity",
+        tracking=_SERVER_GP_EPIC_URL,
     ),
     # management.* (20)
     "management.MakeFeatureLayer": FunctionEntry(
@@ -387,70 +344,33 @@ COMPAT: dict[str, FunctionEntry] = {
         status="stub",
         notes=(
             "Spatial selection by relationship to another layer. honua-server "
-            "has no native spatial-select process today, and the natural "
-            "compose path (analysis.Buffer + analysis.Intersect, then "
-            "SelectLayerByAttribute) is blocked because analysis.Intersect is "
-            "a stub: honua-server's geometry.intersect works on single "
-            "geometries, not feature classes."
+            "has no native spatial-select process that mutates a layer's OID "
+            "selection set directly."
         ),
         replacement_hint=(
-            "Query the candidate features via honua_sdk.Source.query(...) with "
-            "a bbox prefilter, compute the spatial relationship client-side "
-            "(or via honua_sdk.protocols.OgcProcessesClient geometry.* calls "
-            "with base64-WKB inputs), then call "
-            "management.SelectLayerByAttribute with a where clause that pins "
-            "the resulting OID set (OBJECTID IN (...))."
+            "Use honua_gp.analysis.SpatialJoin or honua_gp.analysis.Intersect to "
+            "identify matching feature OIDs, then call "
+            "honua_gp.management.SelectLayerByAttribute with OBJECTID IN (...)."
         ),
-        tracking="honua-server#spatial-filter",
+        tracking=_SERVER_GP_EPIC_URL,
     ),
-    "management.CalculateField": FunctionEntry(
-        backend="not_implemented",
-        status="stub",
-        notes=(
-            "honua-server classifies data-management.calculate-field as "
-            "CanServe=false by design: it is never projected as a standalone "
-            "OGC API process and is only reachable as a step inside a "
-            "honua-geoprocessing analysis plan. A one-shot "
-            "POST /processes/data-management.calculate-field/execution therefore "
-            "404s on every server version (Process does not exist), so the shim "
-            "cannot run CalculateField standalone."
-        ),
-        replacement_hint=(
-            "Compose a honua-geoprocessing analysis plan with a calculate-field "
-            "step and submit it via "
-            "honua_sdk.protocols.OgcProcessesClient.execute('honua-geoprocessing', ...), "
-            "or edit field values directly with honua_sdk.Source.apply_edits."
-        ),
-        tracking="honua-server#data-management-standalone-processes",
-    ),
+    "management.CalculateField": _PROMOTED["management.CalculateField"],
     "management.AddField": FunctionEntry(
         backend="not_implemented",
         status="stub",
         notes="Schema-mutating field add; HonuaAdminClient has no add_field/apply_manifest path that mutates layer schemas today.",
         replacement_hint="File a honua-server ticket for layer-schema mutation; meanwhile run schema changes through your manifest publishing flow.",
-        tracking="honua-server#layer-schema-mutate",
+        tracking=_SERVER_GP_EPIC_URL,
     ),
     "management.DeleteField": FunctionEntry(
         backend="not_implemented",
         status="stub",
         notes="Schema-mutating field delete; HonuaAdminClient has no delete_field/apply_manifest path that mutates layer schemas today.",
         replacement_hint="File a honua-server ticket for layer-schema mutation; meanwhile run schema changes through your manifest publishing flow.",
-        tracking="honua-server#layer-schema-mutate",
+        tracking=_SERVER_GP_EPIC_URL,
     ),
-    "management.Append": FunctionEntry(
-        backend="not_implemented",
-        status="stub",
-        notes="Append rows from inputs into a target table.",
-        replacement_hint="Use honua_sdk.Source.apply_edits with adds payload after schema-translation.",
-        tracking="honua-server#append",
-    ),
-    "management.Merge": FunctionEntry(
-        backend="not_implemented",
-        status="stub",
-        notes="Merges multiple feature classes into one.",
-        replacement_hint="Iterate honua_sdk.Source.iter_features and write via apply_edits in chunks.",
-        tracking="honua-server#merge",
-    ),
+    "management.Append": _PROMOTED["management.Append"],
+    "management.Merge": _PROMOTED["management.Merge"],
     "management.Dissolve": FunctionEntry(
         backend="process",
         status="partial",
@@ -495,59 +415,57 @@ COMPAT: dict[str, FunctionEntry] = {
         backend="not_implemented",
         status="stub",
         notes=(
-            "honua-server classifies data-management.copy-features as "
-            "CanServe=false by design: it is never projected as a standalone "
-            "OGC API process and is only reachable as a step inside a "
-            "honua-geoprocessing analysis plan. A one-shot "
-            "POST /processes/data-management.copy-features/execution therefore "
-            "404s on every server version (Process does not exist), so the shim "
-            "cannot run Copy / CopyFeatures standalone."
+            "honua-server's BuiltInProcessCatalog exposes data-management.copy-features "
+            "(sourceLayerId, targetLayerName, where, objectIds), but live smoke testing "
+            "against the pinned client-compat server baseline fails with "
+            "'copy-features failed: InvalidOperationException' on shared-table catalog "
+            "layers. Kept as an explicit stub rather than overclaiming a failing migration "
+            "target until server-side copy execution succeeds across published layers."
         ),
         replacement_hint=(
-            "Compose a honua-geoprocessing analysis plan with a copy-features "
-            "step and submit it via "
-            "honua_sdk.protocols.OgcProcessesClient.execute('honua-geoprocessing', ...), "
-            "or read the source features with honua_sdk.Source and write them "
-            "into the target layer via apply_edits."
+            "Read features with honua_sdk.Source.iter_features(...) and write them to a "
+            "target layer via apply_edits, or submit data-management.copy-features directly "
+            "through honua_sdk.protocols.OgcProcessesClient on deployments where copy-features "
+            "succeeds for your target storage binding."
         ),
-        tracking="honua-server#data-management-standalone-processes",
+        tracking=_SERVER_GP_EPIC_URL,
     ),
     "management.Delete": FunctionEntry(
         backend="not_implemented",
         status="stub",
         notes=(
-            "honua-server's data-management.delete-features removes features that "
-            "match where/objectIds inside a layer; it does NOT drop the dataset "
-            "itself. The scripting API's Delete deletes the whole feature class -- semantically "
-            "different from the server process."
+            "honua-server's data-management.delete-features is protocol-only and "
+            "removes features that match where/objectIds inside a layer; it does "
+            "NOT drop the dataset itself. The scripting API's Delete deletes the "
+            "whole feature class -- semantically different from the server process."
         ),
         replacement_hint=(
             "To delete the entire resource, use honua_admin.HonuaAdminClient with a "
-            "delete-resource manifest entry. To delete features inside a layer, call "
-            "honua_sdk.protocols.OgcProcessesClient.execute('data-management.delete-features')."
+            "delete-resource manifest entry. To delete features inside a layer, use "
+            "honua_gp.da.UpdateCursor or honua_sdk.Source.apply_edits(deletes=...)."
         ),
-        tracking="honua-server#gp-delete-resource-adapter",
+        tracking=_SERVER_GP_EPIC_URL,
     ),
     "management.Rename": FunctionEntry(
         backend="not_implemented",
         status="stub",
         notes="Resource rename; HonuaAdminClient exposes apply_manifest but no rename_resource translation today.",
         replacement_hint="Republish the resource under the new name via honua_admin.HonuaAdminClient.apply_manifest and delete the old entry.",
-        tracking="honua-server#rename-resource",
+        tracking=_SERVER_GP_EPIC_URL,
     ),
     "management.CreateFeatureclass": FunctionEntry(
         backend="not_implemented",
         status="stub",
         notes="Creates a new feature class; schema translation is the hard part.",
         replacement_hint="Use honua_admin.HonuaAdminClient.apply_manifest with a create-resource entry.",
-        tracking="honua-server#create-feature-class",
+        tracking=_SERVER_GP_EPIC_URL,
     ),
     "management.CreateTable": FunctionEntry(
         backend="not_implemented",
         status="stub",
         notes="Creates a new table; schema translation is the hard part.",
         replacement_hint="Use honua_admin.HonuaAdminClient.apply_manifest with a create-resource entry.",
-        tracking="honua-server#create-table",
+        tracking=_SERVER_GP_EPIC_URL,
     ),
     "management.Project": FunctionEntry(
         backend="process",
@@ -589,7 +507,7 @@ COMPAT: dict[str, FunctionEntry] = {
         status="stub",
         notes="Sorts feature class rows by one or more fields.",
         replacement_hint="Use honua_sdk.Source.query(order_by=...) and write with apply_edits.",
-        tracking="honua-server#sort",
+        tracking=_SERVER_GP_EPIC_URL,
     ),
     "management.MakeTableView": FunctionEntry(
         backend="session",
@@ -692,49 +610,49 @@ COMPAT: dict[str, FunctionEntry] = {
         status="stub",
         notes="Workspace-level edit session context manager.",
         replacement_hint="Wrap honua_sdk.Source.apply_edits calls in a try/except; per-workspace transactions are not yet exposed.",
-        tracking="honua-server#workspace-editor",
+        tracking=_SDK_GP_ISSUE_URL,
     ),
     "da.Walk": FunctionEntry(
         backend="not_implemented",
         status="stub",
         notes="Walks a workspace directory tree for datasets.",
         replacement_hint="Use honua_admin.HonuaAdminClient.list_services / list_metadata_resources.",
-        tracking="honua-server#workspace-walk",
+        tracking=_SDK_GP_ISSUE_URL,
     ),
     "da.TableToNumPyArray": FunctionEntry(
         backend="not_implemented",
         status="stub",
         notes="Materializes table rows as a NumPy structured array.",
         replacement_hint="Use honua_sdk.Source.query(...).features and convert with numpy.array client-side.",
-        tracking="honua-server#numpy-bridge",
+        tracking=_SDK_GP_ISSUE_URL,
     ),
     "da.FeatureClassToNumPyArray": FunctionEntry(
         backend="not_implemented",
         status="stub",
         notes="Materializes feature class rows as a NumPy structured array.",
         replacement_hint="Use honua_sdk.Source.query(...).features and convert with numpy.array client-side.",
-        tracking="honua-server#numpy-bridge",
+        tracking=_SDK_GP_ISSUE_URL,
     ),
     "da.NumPyArrayToTable": FunctionEntry(
         backend="not_implemented",
         status="stub",
         notes="Writes a NumPy structured array into a table.",
         replacement_hint="Use honua_sdk.Source.apply_edits with rows derived from the structured array.",
-        tracking="honua-server#numpy-bridge",
+        tracking=_SDK_GP_ISSUE_URL,
     ),
     "da.NumPyArrayToFeatureClass": FunctionEntry(
         backend="not_implemented",
         status="stub",
         notes="Writes a NumPy structured array into a feature class.",
         replacement_hint="Use honua_sdk.Source.apply_edits with feature rows derived from the structured array.",
-        tracking="honua-server#numpy-bridge",
+        tracking=_SDK_GP_ISSUE_URL,
     ),
     "da.ExtendTable": FunctionEntry(
         backend="not_implemented",
         status="stub",
         notes="Joins a NumPy array onto an existing table.",
         replacement_hint="Use admin apply_manifest with a field-add + apply_edits update sequence.",
-        tracking="honua-server#extend-table",
+        tracking=_SDK_GP_ISSUE_URL,
     ),
     # sa.* -- Spatial Analyst / raster-surface tools (18)
     # These wrap honua-server's raster/surface (GDAL-worker) processes. Each
@@ -978,7 +896,7 @@ COMPAT: dict[str, FunctionEntry] = {
             "server-side, submit raster.interpolate-kriging directly via "
             "honua_sdk.HonuaClient.geoprocessing().execute_raster_process(...)."
         ),
-        tracking="honua-server#raster-kriging-backend",
+        tracking=_SERVER_GP_EPIC_URL,
     ),
     "sa.ZonalStatisticsAsTable": FunctionEntry(
         backend="raster",
@@ -1019,7 +937,7 @@ COMPAT: dict[str, FunctionEntry] = {
             "'raster.histogram', RasterReference.from_...(...)) and read the Scalar "
             "JSON output with consume_result(...)."
         ),
-        tracking="honua-server#gp-raster-histogram-name",
+        tracking=_SERVER_GP_EPIC_URL,
     ),
     "sa.SpectralIndex": FunctionEntry(
         backend="not_implemented",
@@ -1038,7 +956,7 @@ COMPAT: dict[str, FunctionEntry] = {
             "'raster.spectral-index', RasterReference.from_...(band), parameters={"
             "'index': 'NDVI', ...}), or compose the band math with sa.RasterCalculator."
         ),
-        tracking="honua-server#gp-spectral-index-name",
+        tracking=_SERVER_GP_EPIC_URL,
     ),
 }
 

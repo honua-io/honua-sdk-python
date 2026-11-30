@@ -209,6 +209,13 @@ class HonuaSession:
             self._unbound_outputs.pop(alias.name, None)
             return alias
 
+    def replace_layer(self, alias: LayerAlias) -> LayerAlias:
+        """Bind or replace an alias in-place (used by Near / Append / CalculateField)."""
+        with self._lock:
+            self._layers[alias.name] = alias
+            self._unbound_outputs.pop(alias.name, None)
+            return alias
+
     def get_layer(self, name: str) -> LayerAlias | None:
         with self._lock:
             return self._layers.get(name)

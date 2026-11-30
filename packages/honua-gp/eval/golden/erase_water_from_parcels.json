@@ -1,0 +1,25 @@
+{
+  "expected_failure": false,
+  "plumbing": {
+    "audit_lines": 1,
+    "stdout_contains": "erase_water_from_parcels ok"
+  },
+  "request": [
+    {
+      "function": "analysis.Erase",
+      "inputs": {
+        "erase": "<GeoJSON FeatureCollection>",
+        "input": "<GeoJSON FeatureCollection>"
+      },
+      "process_id": "overlay.erase"
+    }
+  ],
+  "response": {
+    "feature_count": 6,
+    "geometry_type": "Point",
+    "output_keys": [
+      "outputFeatureLayer"
+    ]
+  },
+  "schema_version": 2
+}

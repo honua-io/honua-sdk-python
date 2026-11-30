@@ -127,7 +127,30 @@ def _envelope_handler(request: httpx.Request) -> httpx.Response:
                 }
             },
         )
-    return httpx.Response(413, text="Payload too large")
+    if "json-413" in path:
+        return httpx.Response(413, json={"detail": "Upload attachment exceeds 10 MB limit."})
+    if "gs-nonraster-413" in path:
+        return httpx.Response(
+            413,
+            json={"error": {"code": 413, "message": "Attachment too large.", "details": ["maxSize=10MB"]}},
+        )
+    if "retry-body-only" in path:
+        return httpx.Response(
+            429,
+            headers={"Content-Type": "application/problem+json"},
+            json={
+                "type": "https://honua.io/problems/raster-concurrency-exceeded",
+                "status": 429,
+                "detail": "Raster concurrency limit reached.",
+                "code": "RASTER_CONCURRENCY_EXCEEDED",
+                "surface": "ogc-coverages",
+                "dimension": "maxConcurrentPerTenant",
+                "requested": 9,
+                "limit": 8,
+                "retryAfterSeconds": 9,
+            },
+        )
+    return httpx.Response(413, text="<html>413 Request Entity Too Large</html>")
 
 
 def test_wcs_ows_429_and_geoservices_413_429_envelopes_map_to_raster_budget_error() -> None:
@@ -160,6 +183,16 @@ def test_wcs_ows_429_and_geoservices_413_429_envelopes_map_to_raster_budget_erro
             5.0,
         )
 
-        with pytest.raises(HonuaRasterBudgetError) as plain413:
-            client._request("GET", "/plain-413")
-        assert (plain413.value.status_code, plain413.value.code) == (413, "RASTER_BUDGET_EXCEEDED")
+
+def test_non_raster_413_stays_plain_http_error_and_retry_after_body_fallback_preserved() -> None:
+    with HonuaClient("https://honua.example", transport=httpx.MockTransport(_envelope_handler), max_retries=0) as client:
+        for path in ("/plain-413", "/json-413", "/gs-nonraster-413"):
+            with pytest.raises(HonuaHttpError) as plain_err:
+                client._request("GET", path)
+            assert not isinstance(plain_err.value, HonuaRasterBudgetError)
+            assert plain_err.value.status_code == 413
+
+        with pytest.raises(HonuaRasterBudgetError) as body_retry:
+            client._request("GET", "/retry-body-only")
+        assert body_retry.value.retry_after == 9.0
+        assert body_retry.value.receipt.retry_after_seconds == 9.0

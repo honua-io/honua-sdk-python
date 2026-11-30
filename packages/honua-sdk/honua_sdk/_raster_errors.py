@@ -184,8 +184,7 @@ def _budget_from_problem(ctx: HttpErrorContext, body: Mapping[str, Any]) -> Honu
 
 def _budget_from_geoservices(ctx: HttpErrorContext, error_map: Mapping[str, Any]) -> HonuaRasterBudgetError | None:
     dimension, requested, limit, promotion = _parse_geoservices_details(error_map.get("details"))
-    has_budget_fields = dimension is not None or promotion is not None
-    if ctx.status_code != _HTTP_PAYLOAD_TOO_LARGE and not has_budget_fields:
+    if dimension is None and promotion is None:
         return None
     details = RasterBudgetDetails(
         dimension=dimension,
@@ -243,9 +242,7 @@ def _build_mapping_raster_error(ctx: HttpErrorContext, body: Mapping[str, Any]) 
     error_map = body.get("error")
     if isinstance(error_map, Mapping) and ctx.status_code in (_HTTP_PAYLOAD_TOO_LARGE, _HTTP_TOO_MANY_REQUESTS):
         return _budget_from_geoservices(ctx, error_map)
-    if ctx.status_code == _HTTP_PAYLOAD_TOO_LARGE or (
-        ctx.status_code == _HTTP_TOO_MANY_REQUESTS and _is_raster_problem(body)
-    ):
+    if ctx.status_code in (_HTTP_PAYLOAD_TOO_LARGE, _HTTP_TOO_MANY_REQUESTS) and _is_raster_problem(body):
         return _budget_from_problem(ctx, body)
     return None
 
@@ -276,21 +273,5 @@ def build_specialized_raster_error(ctx: HttpErrorContext) -> HonuaHttpError | No
     if isinstance(body, Mapping):
         return _build_mapping_raster_error(ctx, body)
     if isinstance(body, str):
-        text_err = _build_text_raster_error(ctx, body)
-        if text_err is not None:
-            return text_err
-    if ctx.status_code == _HTTP_PAYLOAD_TOO_LARGE:
-        return HonuaRasterBudgetError(
-            ctx.status_code,
-            ctx.message,
-            budget=RasterBudgetDetails(
-                code="RASTER_BUDGET_EXCEEDED",
-                body=ctx.body,
-                request_id=ctx.request_id,
-                headers=ctx.headers,
-                error_code=ctx.error_code,
-                retry_after=ctx.retry_after,
-                receipt=ctx.receipt,
-            ),
-        )
+        return _build_text_raster_error(ctx, body)
     return None

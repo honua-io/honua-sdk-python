@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any, TypeAlias
 
@@ -611,6 +611,8 @@ class HonuaRasterBudgetError(HonuaHttpError):
             retry_after_seconds=info.retry_after,
             correlation_id=info.request_id,
         )
+        if info.retry_after is not None and resolved_receipt.retry_after_seconds is None:
+            resolved_receipt = replace(resolved_receipt, retry_after_seconds=info.retry_after)
         super().__init__(
             status_code,
             message,

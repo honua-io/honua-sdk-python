@@ -13,6 +13,7 @@ from honua_sdk.agent_tools import (
     SafetyViolationCode,
     ToolEffect,
     ToolSpec,
+    redact_text,
     sanitize_data,
 )
 
@@ -142,9 +143,29 @@ def test_response_byte_budget_enforcement() -> None:
         ("http://demo.honua.io", SafetyViolationCode.SSRF_BLOCKED.value),
         ("ftp://demo.honua.io", SafetyViolationCode.SSRF_BLOCKED.value),
         ("https://user:pass@demo.honua.io", SafetyViolationCode.SSRF_BLOCKED.value),
+        ("https://@demo.honua.io", SafetyViolationCode.SSRF_BLOCKED.value),
+        ("https://:@demo.honua.io", SafetyViolationCode.SSRF_BLOCKED.value),
         ("https://localhost:8443", SafetyViolationCode.SSRF_BLOCKED.value),
         ("https://127.0.0.1", SafetyViolationCode.SSRF_BLOCKED.value),
+        ("https://2130706433", SafetyViolationCode.SSRF_BLOCKED.value),
+        ("https://2852039166", SafetyViolationCode.SSRF_BLOCKED.value),
+        ("https://0x7f000001", SafetyViolationCode.SSRF_BLOCKED.value),
+        ("https://0xa9fea9fe", SafetyViolationCode.SSRF_BLOCKED.value),
+        ("https://0x7f.0.0.1", SafetyViolationCode.SSRF_BLOCKED.value),
+        ("https://0177.0.0.1", SafetyViolationCode.SSRF_BLOCKED.value),
+        ("https://127.1", SafetyViolationCode.SSRF_BLOCKED.value),
+        ("https://10.1", SafetyViolationCode.SSRF_BLOCKED.value),
+        ("https://127\u30020\u30020\u30021", SafetyViolationCode.SSRF_BLOCKED.value),
+        ("https://100.64.0.1", SafetyViolationCode.SSRF_BLOCKED.value),
         ("https://[::1]", SafetyViolationCode.SSRF_BLOCKED.value),
+        ("https://[fe80::1%25eth0]", SafetyViolationCode.SSRF_BLOCKED.value),
+        ("https://[64:ff9b::127.0.0.1]", SafetyViolationCode.SSRF_BLOCKED.value),
+        ("https://[64:ff9b:1::1]", SafetyViolationCode.SSRF_BLOCKED.value),
+        ("https://[2002:7f00:0001::1]", SafetyViolationCode.SSRF_BLOCKED.value),
+        ("https://[::127.0.0.1]", SafetyViolationCode.SSRF_BLOCKED.value),
+        ("https://[::ffff:0:127.0.0.1]", SafetyViolationCode.SSRF_BLOCKED.value),
+        ("https://[::ffff:8.8.8.8]", SafetyViolationCode.SSRF_BLOCKED.value),
+        ("https://[100::1]", SafetyViolationCode.SSRF_BLOCKED.value),
         ("https://10.0.0.5", SafetyViolationCode.SSRF_BLOCKED.value),
         ("https://192.168.1.20", SafetyViolationCode.SSRF_BLOCKED.value),
         ("https://169.254.169.254/latest/meta-data", SafetyViolationCode.SSRF_BLOCKED.value),
@@ -201,3 +222,62 @@ def test_sanitize_data_redacts_nested_sensitive_keys() -> None:
         "nested": {"safeField": "ok"},
         "items": [{"id": 1}],
     }
+
+
+def test_public_ip_literals_and_numeric_subdomains_remain_allowed() -> None:
+    policy = AgentSafetyPolicy()
+    assert policy.validate_origin("https://8.8.8.8/api") == "https://8.8.8.8"
+    assert policy.validate_origin("https://[2606:4700:4700::1111]/api") == "https://[2606:4700:4700::1111]"
+    assert policy.validate_origin("https://123.example.com/api") == "https://123.example.com"
+
+
+def test_dns_resolver_hook_validates_resolved_ips_and_fails_closed() -> None:
+    public_policy = AgentSafetyPolicy(dns_resolver=lambda _host: ["93.184.216.34", "2606:4700:4700::1111"])
+    assert public_policy.validate_origin("https://demo.honua.io/rest") == "https://demo.honua.io"
+
+    for bad_resolver in (
+        lambda _host: ["93.184.216.34", "169.254.169.254"],
+        lambda _host: ["64:ff9b::127.0.0.1"],
+        lambda _host: ["2606:4700:4700::1111%eth0"],
+        lambda _host: [],
+        lambda _host: ["not-an-ip"],
+    ):
+        policy = AgentSafetyPolicy(dns_resolver=bad_resolver)
+        with pytest.raises(AgentSafetyViolation) as exc_info:
+            policy.validate_origin("https://rebind.example.com/rest", "honua_list_services")
+        assert exc_info.value.code == SafetyViolationCode.SSRF_BLOCKED.value
+
+    def _boom(_host: str) -> list[str]:
+        raise OSError("dns failure")
+
+    failing_policy = AgentSafetyPolicy(dns_resolver=_boom)
+    with pytest.raises(AgentSafetyViolation) as dns_err:
+        failing_policy.validate_origin("https://rebind.example.com/rest", "honua_list_services")
+    assert dns_err.value.code == SafetyViolationCode.SSRF_BLOCKED.value
+
+
+def test_sanitize_data_and_redact_text_scrub_embedded_credential_values() -> None:
+    payload = {
+        "url": "https://demo.honua.io/rest/query?f=json&token=tok-secret-1&api_key=key-secret-2&access_token=at-3",
+        "header_dump": "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig",
+        "basic_header": "Proxy-Authorization: Basic plainword",
+        "basic_b64": "Rejected Basic dXNlcjpwYXNz== on upstream",
+        "detail": "Connected to postgres://admin:supersecret@db.internal:5432/gis",
+        "safe_desc": "Basic parcel map for Basic Map Layer",
+        "safe_email_query": "https://demo.honua.io/items?contact=gis@honua.io",
+        "list_vals": ["https://u:p@example.com/path?x-api-key=secret-x"],
+    }
+    cleaned = sanitize_data(payload)
+    assert cleaned["url"] == (
+        "https://demo.honua.io/rest/query?f=json&token=[REDACTED]&api_key=[REDACTED]&access_token=[REDACTED]"
+    )
+    assert cleaned["header_dump"] == "Authorization: Bearer [REDACTED]"
+    assert cleaned["basic_header"] == "Proxy-Authorization: Basic [REDACTED]"
+    assert cleaned["basic_b64"] == "Rejected Basic [REDACTED] on upstream"
+    assert cleaned["detail"] == "Connected to postgres://[REDACTED]@db.internal:5432/gis"
+    assert cleaned["safe_desc"] == "Basic parcel map for Basic Map Layer"
+    assert cleaned["safe_email_query"] == "https://demo.honua.io/items?contact=gis@honua.io"
+    assert cleaned["list_vals"] == ["https://[REDACTED]@example.com/path?x-api-key=[REDACTED]"]
+    assert redact_text("Bearer tok_123") == "Bearer [REDACTED]"
+    long_non_secret = "Basic " + ("a" * 30_000)
+    assert redact_text(long_non_secret) == long_non_secret

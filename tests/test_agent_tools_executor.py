@@ -390,4 +390,78 @@ async def test_async_sharing_search_closes_client_on_uncaught_error_and_cancella
     assert closed_calls == ["closed", "closed"]
 
 
+def test_serialize_error_redacts_secrets_from_exceptions() -> None:
+    secret_url = "https://user:pass@demo.honua.io/rest/services?token=super-secret-tok&api_key=live-key-99"
+    for exc in (
+        HonuaTimeoutError(f"Timed out requesting {secret_url} with Bearer eyJsecret.jwt.sig"),
+        HonuaTransportError("Connect failed for postgres://dbuser:dbpass@host/db Basic dXNlcjpwYXNz"),
+        HonuaCapabilityNotSupportedError("write", "https://demo.honua.io?access_token=at-secret"),
+        ValueError("Bad header Authorization: Basic topsecretvalue"),
+        HonuaError(f"Failed at {secret_url}"),
+        HonuaRateLimitError(
+            429,
+            f"Rate limited {secret_url}",
+            body={"errors": [{"fieldId": "url", "message": "Rejected Bearer tok-in-field"}]},
+        ),
+    ):
+        dumped = json.dumps(serialize_error(exc).to_dict())
+        for leaked in (
+            "user:pass",
+            "super-secret-tok",
+            "live-key-99",
+            "eyJsecret.jwt.sig",
+            "dbuser:dbpass",
+            "dXNlcjpwYXNz",
+            "at-secret",
+            "topsecretvalue",
+            "tok-in-field",
+        ):
+            assert leaked not in dumped
+
+
+def test_toolkit_invoke_redacts_secrets_from_transport_errors() -> None:
+    secret_url = "https://user:pass@demo.honua.io/rest/services?token=super-secret-tok&api_key=live-key-99"
+
+    def _failing_handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError(f"Failed connecting to {secret_url} Bearer tok-999", request=request)
+
+    with HonuaClient(BASE_URL, transport=httpx.MockTransport(_failing_handler)) as client:
+        res = HonuaAgentToolkit(client).invoke("honua_list_services")
+        assert res.ok is False and res.error is not None
+        raw_json = res.to_json()
+        assert "super-secret-tok" not in raw_json
+        assert "user:pass" not in raw_json
+        assert "tok-999" not in raw_json
+        assert "[REDACTED]" in raw_json
+
+
+def test_toolkit_blocks_clients_with_follow_redirects_enabled() -> None:
+    transport = httpx.MockTransport(_mock_handler)
+    admin_filter = AdminToolFilter(operation_ids=frozenset({"SearchCoordinateSystemsV1"}))
+    with (
+        HonuaClient(BASE_URL, transport=transport, follow_redirects=True) as redirecting_client,
+        HonuaClient(BASE_URL, transport=transport) as safe_client,
+        RawAdminClient(
+            BASE_URL,
+            options=RawClientOptions(transport=transport, follow_redirects=True),
+        ) as redirecting_admin,
+        httpx.Client(base_url=BASE_URL, transport=transport, follow_redirects=True) as raw_http,
+        HonuaClient(BASE_URL, client=raw_http) as wrapped_redirecting,
+    ):
+        res_data = HonuaAgentToolkit(redirecting_client).invoke("honua_list_services")
+        assert res_data.ok is False and res_data.error is not None
+        assert res_data.error.code == SafetyViolationCode.SSRF_BLOCKED.value
+
+        res_wrapped = HonuaAgentToolkit(wrapped_redirecting).invoke("honua_list_services")
+        assert res_wrapped.ok is False and res_wrapped.error is not None
+        assert res_wrapped.error.code == SafetyViolationCode.SSRF_BLOCKED.value
+
+        res_admin = HonuaAgentToolkit(
+            safe_client,
+            ToolkitOptions(admin_client=redirecting_admin, admin_filter=admin_filter),
+        ).invoke("honua_admin_search_coordinate_systems_v1", {})
+        assert res_admin.ok is False and res_admin.error is not None
+        assert res_admin.error.code == SafetyViolationCode.SSRF_BLOCKED.value
+
+
 

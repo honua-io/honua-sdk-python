@@ -22,6 +22,7 @@ from ._scene_contracts import (
 )
 from ._scene_scope import (
     HonuaSceneAssetScope,
+    canonicalize_scene_request_url,
     has_url_userinfo,
     is_url_in_asset_scope,
     resolve_nested_scene_url,
@@ -186,12 +187,15 @@ class _BaseSceneAccessSession:
         return strip_credential_query_params(url, self._query_transport_names())
 
     def apply_to_request(self, request: httpx.Request, *, utc_now: datetime | None = None) -> bool:
-        """Strip credentials first, then attach only when *request* is strictly in scope."""
+        """Strip credentials first, canonicalize, then attach only when *request* is strictly in scope."""
         self._strip_request_credentials(request)
         if request.method.upper() not in self._allowed_methods or self.is_expired(utc_now):
             return False
-        if not self.is_in_scope(str(request.url)):
+        canonical_url = canonicalize_scene_request_url(str(request.url), self._query_transport_names())
+        if canonical_url is None or not self.is_in_scope(canonical_url):
             return False
+        if canonical_url != str(request.url):
+            request.url = httpx.URL(canonical_url)
         value = self._selected_transport.value_template.replace(_TOKEN_PLACEHOLDER, self._secret_token)
         if self._selected_transport.kind == "header":
             request.headers[self._selected_transport.name] = value
@@ -216,7 +220,11 @@ class _BaseSceneAccessSession:
         if cleaned_url != str(request.url):
             request.url = httpx.URL(cleaned_url)
 
-    def _prepare_initial_request(self, url: str, options: SceneAccessFetchOptions) -> tuple[str, str, dict[str, str]]:
+    def _prepare_initial_request(
+        self,
+        url: str,
+        options: SceneAccessFetchOptions,
+    ) -> tuple[str, str, dict[str, str], bool]:
         method = options.method.strip().upper()
         if method not in self._allowed_methods:
             raise self._error_cls(f"HTTP method {method!r} is not permitted by scene access session.")
@@ -224,15 +232,16 @@ class _BaseSceneAccessSession:
             raise self._error_cls("Scene access session has expired; refresh before fetching assets.")
         if has_url_userinfo(url):
             raise self._error_cls("Refusing scene asset URL containing user-info credentials.")
-        clean_url = strip_credential_query_params(url, self._query_transport_names())
+        canonical_url = canonicalize_scene_request_url(url, self._query_transport_names())
+        clean_url = canonical_url or strip_credential_query_params(url, self._query_transport_names())
         safe_headers = sanitize_scene_headers(options.headers or {}, self._header_transport_names())
-        return method, clean_url, safe_headers
+        return method, clean_url, safe_headers, canonical_url is not None
 
     def _evaluate_hop(
         self,
         current: tuple[str, str],
         response: httpx.Response,
-    ) -> tuple[tuple[str, str] | None, BinaryResponse | None]:
+    ) -> tuple[tuple[str, str, bool] | None, BinaryResponse | None]:
         if response.status_code in REDIRECT_STATUS_CODES:
             method, current_url = current
             next_url, location = _next_redirect_step(current_url, response, self._query_transport_names())
@@ -243,7 +252,9 @@ class _BaseSceneAccessSession:
             next_method = "GET" if response.status_code == HTTP_SEE_OTHER and method != "HEAD" else method
             if next_method not in self._allowed_methods:
                 raise self._error_cls(f"Redirect method {next_method!r} is not permitted by scene access session.")
-            return (next_method, strip_credential_query_params(next_url, self._query_transport_names())), None
+            canonical_next = canonicalize_scene_request_url(next_url, self._query_transport_names())
+            next_clean = canonical_next or strip_credential_query_params(next_url, self._query_transport_names())
+            return (next_method, next_clean, canonical_next is not None), None
         if not HTTP_SUCCESS_MIN <= response.status_code < HTTP_SUCCESS_MAX:
             raise _sanitize_http_error(response, self._secret_token, self._header_transport_names())
         return None, _sanitize_binary_response(response, self._header_transport_names())
@@ -306,10 +317,13 @@ class SceneAccessSession(_BaseSceneAccessSession):
 
     def fetch(self, url: str, options: SceneAccessFetchOptions | None = None) -> BinaryResponse:
         opts = options or SceneAccessFetchOptions()
-        method, current_url, safe_headers = self._prepare_initial_request(url, opts)
+        method, current_url, safe_headers, can_authorize = self._prepare_initial_request(url, opts)
         for _ in range(max(0, opts.max_redirects) + 1):
             request = self._http_client.build_request(method, current_url, headers=safe_headers, timeout=opts.timeout)
-            self.apply_to_request(request)
+            if can_authorize:
+                self.apply_to_request(request)
+            else:
+                self._strip_request_credentials(request)
             try:
                 response = _send_session_request_sync(self._http_client, request)
             except httpx.HTTPError as exc:
@@ -319,7 +333,7 @@ class SceneAccessSession(_BaseSceneAccessSession):
                 return result
             if redirect is None:
                 break
-            method, current_url = redirect
+            method, current_url, can_authorize = redirect
         raise self._error_cls("Scene asset request exceeded maximum redirects.")
 
     def fetch_json(self, url: str, options: SceneAccessFetchOptions | None = None) -> JsonObject:
@@ -356,10 +370,13 @@ class AsyncSceneAccessSession(_BaseSceneAccessSession):
 
     async def fetch(self, url: str, options: SceneAccessFetchOptions | None = None) -> BinaryResponse:
         opts = options or SceneAccessFetchOptions()
-        method, current_url, safe_headers = self._prepare_initial_request(url, opts)
+        method, current_url, safe_headers, can_authorize = self._prepare_initial_request(url, opts)
         for _ in range(max(0, opts.max_redirects) + 1):
             request = self._http_client.build_request(method, current_url, headers=safe_headers, timeout=opts.timeout)
-            self.apply_to_request(request)
+            if can_authorize:
+                self.apply_to_request(request)
+            else:
+                self._strip_request_credentials(request)
             try:
                 response = await _send_session_request_async(self._http_client, request)
             except httpx.HTTPError as exc:
@@ -369,7 +386,7 @@ class AsyncSceneAccessSession(_BaseSceneAccessSession):
                 return result
             if redirect is None:
                 break
-            method, current_url = redirect
+            method, current_url, can_authorize = redirect
         raise self._error_cls("Scene asset request exceeded maximum redirects.")
 
     async def fetch_json(self, url: str, options: SceneAccessFetchOptions | None = None) -> JsonObject:

@@ -65,7 +65,11 @@ def anyio_backend() -> str:
         ("https://maps.example.test/scenes/protected-campus/tileset.json", True),
         ("https://maps.example.test:443/scenes/protected-campus/tiles/0.b3dm", True),
         ("https://MAPS.EXAMPLE.TEST/scenes/protected-campus/sub/tileset.json", True),
-        ("https://maps.example.test/scenes/protected-campus/sub/../tiles/0.b3dm", True),
+        ("https://maps.example.test/scenes/protected-campus/sub/../tiles/0.b3dm", False),
+        ("https://maps.example.test/scenes/protected-campus/./tiles/0.b3dm", False),
+        ("https://maps.example.test/scenes/protected-campus/%252e%252e/other/tiles/0.b3dm", False),
+        ("https://maps.example.test/scenes/protected-campus/tiles%00.b3dm", False),
+        ("https://maps.example.test/scenes/protected-campus/%5c/tiles/0.b3dm", False),
         ("https://user:pass@maps.example.test/scenes/protected-campus/tiles/0.b3dm", False),
         ("https://user@maps.example.test/scenes/protected-campus/tiles/0.b3dm", False),
         ("https://evil.example.test/scenes/protected-campus/tiles/0.b3dm", False),
@@ -364,3 +368,98 @@ def test_scene_contract_evidence_script_emits_non_promoting_receipt(tmp_path: Pa
     assert evidence["runtime"]["httpxVersion"] == httpx.__version__
     assert evidence["grpcDelivery"]["exposed"] is False
     assert all(evidence["checks"].values())
+
+
+def test_protected_session_transmits_canonical_url_and_blocks_dot_and_double_encoded_paths() -> None:
+    protected_res = _load_contract("scene-resolve-protected.v1.json")
+    envelope = _envelope()
+    seen_urls: list[str] = []
+    seen_auth: list[str | None] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/scenes/protected-campus/resolve":
+            return httpx.Response(200, json=protected_res)
+        if request.url.path == "/scenes/protected-campus/access-envelope":
+            return httpx.Response(200, json=envelope)
+        seen_urls.append(str(request.url))
+        seen_auth.append(request.headers.get("X-Honua-Token"))
+        return httpx.Response(200, content=b"ok")
+
+    with HonuaClient("https://maps.example.test", transport=httpx.MockTransport(handler)) as client:
+        res = client.scenes().resolve_scene("protected-campus")
+        opts = SceneAccessSessionOptions(clock=lambda: _FIXTURE_CLOCK)
+        with client.scenes().acquire_access_session(res, opts) as session:
+            session.fetch("https://MAPS.EXAMPLE.TEST:443/scenes/protected-campus//tiles/0.b3dm?v=1#frag")
+            session.fetch("https://maps.example.test/scenes/protected-campus/%252e%252e/tiles/0.b3dm")
+            session.fetch("https://maps.example.test/scenes/protected-campus/sub/../tiles/0.b3dm")
+            with httpx.Client(transport=httpx.MockTransport(handler), event_hooks={"request": [session.request_hook]}) as raw:
+                raw.get("https://MAPS.EXAMPLE.TEST:443/scenes/protected-campus//tiles/1.b3dm")
+
+    assert seen_urls[0] == "https://maps.example.test/scenes/protected-campus/tiles/0.b3dm?v=1"
+    assert seen_auth[0] == _SECRET_TOKEN
+    assert seen_auth[1] is None
+    assert seen_auth[2] is None
+    assert seen_urls[3] == "https://maps.example.test/scenes/protected-campus/tiles/1.b3dm"
+    assert seen_auth[3] == _SECRET_TOKEN
+
+
+def test_canonical_scene_url_preserves_idna2008_host_identity() -> None:
+    from honua_sdk.protocols._scene_scope import canonicalize_scene_request_url
+
+    assert canonicalize_scene_request_url("https://fa\u00df.de/scenes/a/tileset.json") == (
+        "https://xn--fa-hia.de/scenes/a/tileset.json"
+    )
+
+
+def _public_redirect_handler(seen_urls: list[str]) -> Any:
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_urls.append(str(request.url))
+        if request.url.path == "/scenes/public/downgrade":
+            return httpx.Response(302, headers={"Location": "http://maps.example.test/scenes/public/final.json"})
+        if request.url.path == "/scenes/public/bad-hop":
+            return httpx.Response(302, headers={"Location": "https://maps.example.test/scenes/public/%252e%252e/x"})
+        if request.url.path == "/scenes/public/canon-hop":
+            return httpx.Response(302, headers={"Location": "https://MAPS.EXAMPLE.TEST:443/scenes/public//ok.json"})
+        return httpx.Response(200, json={"ok": True})
+
+    return handler
+
+
+def test_public_scene_fetch_rejects_encoded_traversal_and_https_to_http_downgrade_sync() -> None:
+    from honua_sdk.protocols import HonuaSceneEndpoint
+
+    seen_urls: list[str] = []
+    transport = httpx.MockTransport(_public_redirect_handler(seen_urls))
+    with HonuaClient("https://maps.example.test", transport=transport) as client:
+        scenes = client.scenes()
+        assert scenes.fetch_endpoint_json(
+            HonuaSceneEndpoint(kind="3d-tiles", url="https://maps.example.test/scenes/public/canon-hop")
+        ) == {"ok": True}
+        assert seen_urls[-1] == "https://maps.example.test/scenes/public/ok.json"
+        with pytest.raises(HonuaSceneError, match="downgrades HTTPS to HTTP"):
+            scenes.fetch_endpoint_asset(
+                HonuaSceneEndpoint(kind="3d-tiles", url="https://maps.example.test/scenes/public/downgrade")
+            )
+        for bad_url in (
+            "https://maps.example.test/scenes/public/bad-hop",
+            "https://maps.example.test/scenes/public/sub/../x",
+        ):
+            with pytest.raises(HonuaSceneError, match="Invalid or unsafe"):
+                scenes.fetch_endpoint_asset(HonuaSceneEndpoint(kind="3d-tiles", url=bad_url))
+
+
+@pytest.mark.anyio
+async def test_public_scene_fetch_rejects_encoded_traversal_and_https_to_http_downgrade_async() -> None:
+    from honua_sdk.protocols import HonuaSceneEndpoint
+
+    transport = httpx.MockTransport(_public_redirect_handler([]))
+    async with AsyncHonuaClient("https://maps.example.test", transport=transport) as aclient:
+        ascenes = aclient.scenes()
+        with pytest.raises(HonuaSceneError, match="downgrades HTTPS to HTTP"):
+            await ascenes.fetch_endpoint_asset(
+                HonuaSceneEndpoint(kind="3d-tiles", url="https://maps.example.test/scenes/public/downgrade")
+            )
+        with pytest.raises(HonuaSceneError, match="Invalid or unsafe"):
+            await ascenes.fetch_endpoint_asset(
+                HonuaSceneEndpoint(kind="3d-tiles", url="https://maps.example.test/scenes/public/bad-hop")
+            )

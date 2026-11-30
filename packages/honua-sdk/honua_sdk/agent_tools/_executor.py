@@ -193,6 +193,20 @@ class ToolkitOptions:
     admin_filter: AdminToolFilter | None = None
 
 
+def _client_follows_redirects(target_client: Any) -> bool:
+    candidates = [target_client]
+    inner = getattr(target_client, "_admin", None)
+    if inner is not None:
+        candidates.append(inner)
+    for candidate in candidates:
+        if bool(getattr(candidate, "_init_follow_redirects", False)):
+            return True
+        http_client = getattr(candidate, "_client", None)
+        if bool(getattr(http_client, "follow_redirects", False)):
+            return True
+    return False
+
+
 class HonuaAgentToolkit:
     """Safe, schema-driven tool runner over sync or async Honua Python clients."""
 
@@ -261,6 +275,23 @@ class HonuaAgentToolkit:
         args_mapping: Mapping[str, Any] = {} if arguments is None else arguments
         if not isinstance(args_mapping, Mapping):
             raise TypeError("Tool arguments must be a mapping.")
+        target_client = (
+            self._admin_client
+            if tool_name in self._admin_ops and self._admin_client is not None
+            else self._client
+        )
+        if _client_follows_redirects(target_client):
+            raise AgentSafetyViolation(
+                SafetyViolationInfo(
+                    code=SafetyViolationCode.SSRF_BLOCKED,
+                    tool_name=tool_name,
+                    message="Agent tool execution requires follow_redirects=False on the underlying HTTP client.",
+                    guidance=(
+                        "Configure HonuaClient or RawAdminClient with follow_redirects=False "
+                        "to prevent redirect-based SSRF."
+                    ),
+                )
+            )
         self._policy.validate_origin(self._target_origin_url(tool_name), tool_name)
         return self._policy.authorize(spec, args_mapping)
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.5](https://github.com/honua-io/honua-sdk-python/compare/python-gp-v0.1.4...python-gp-v0.1.5) (2026-11-30)
+
+
+### Bug Fixes
+
+* **release:** hash-pin PyYAML in publish lock and add honua-gp typecheck gate ([#467](https://github.com/honua-io/honua-sdk-python/issues/467)) ([871b6c2](https://github.com/honua-io/honua-sdk-python/commit/871b6c285f3e83a8af44b2418dfcf4f6bf4e6542))
+
 ## [0.1.4](https://github.com/honua-io/honua-sdk-python/compare/python-gp-v0.1.3...python-gp-v0.1.4) (2026-11-30)
 
 

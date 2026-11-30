@@ -26,6 +26,15 @@
   | `WORKFLOW_PACKAGE_SCHEMA_VERSION` | `WORKFLOW_SCHEMA_VERSION` |
 
   The renames apply to `HonuaWorkflow` and `AsyncHonuaWorkflow`. The server routes and the `packageId` wire field are unchanged.
+## [0.4.1](https://github.com/honua-io/honua-sdk-python/compare/python-sdk-v0.4.0...python-sdk-v0.4.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **geoprocessing:** dispatch fluent buffer/dissolve by layer kind and validate overlay inputs ([#468](https://github.com/honua-io/honua-sdk-python/issues/468)) ([94c054a](https://github.com/honua-io/honua-sdk-python/commit/94c054a7e5c68e3725f7e89190a8a0f018556318))
+* **raster:** bound codecs/streams, align WCS 1.x/429 errors, and harden auth/dtypes ([#471](https://github.com/honua-io/honua-sdk-python/issues/471)) ([e2137c5](https://github.com/honua-io/honua-sdk-python/commit/e2137c50d1d380beb8701f16fcdd9f00a655a7df))
+* **security:** harden agent SSRF/redaction and scene URL canonicalization ([#469](https://github.com/honua-io/honua-sdk-python/issues/469)) ([2be9a91](https://github.com/honua-io/honua-sdk-python/commit/2be9a91cf1c54f029ac3a44dd09d6dd6972ae258))
+
 ## [0.4.0](https://github.com/honua-io/honua-sdk-python/compare/python-sdk-v0.3.3...python-sdk-v0.4.0) (2026-11-30)
 
 

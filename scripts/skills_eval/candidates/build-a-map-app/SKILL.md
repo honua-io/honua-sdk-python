@@ -3,7 +3,7 @@ name: build-a-map-app
 description: "Use when building a Python-backed Honua map application displaying large feature layers with pagination, overlays, and spatial-join click details."
 release: "2026.1"
 # x-release-please-start-version
-sdk: "honua-sdk==0.4.0"
+sdk: "honua-sdk==0.4.1"
 # x-release-please-end
 status: candidate
 ---
@@ -18,7 +18,7 @@ Install the exact published release before importing `honua_sdk`:
 
 ```bash
 # x-release-please-start-version
-pip install "honua-sdk==0.4.0"
+pip install "honua-sdk==0.4.1"
 # x-release-please-end
 ```
 

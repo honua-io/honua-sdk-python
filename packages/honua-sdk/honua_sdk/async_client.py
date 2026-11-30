@@ -19,7 +19,6 @@ from ._http import (
     _apply_sensitive_auth_headers_async,
     _build_sensitive_auth_headers,
     _ensure_grpc_credential_target,
-    _ensure_same_origin_continuation,
     _ensure_secure_credential_transport,
     _extract_trusted_authority,
     _insecure_http_opted_in_by_env,
@@ -29,8 +28,6 @@ from ._http import (
     _validate_auth_configuration,
     _validate_external_client_auth_configuration,
     _warn_deprecated_bearer_token,
-    encode_request_path,
-    join_base_path,
 )
 from ._query import (
     feature_server_service,
@@ -1492,13 +1489,6 @@ class AsyncHonuaClient:
 
         return features
 
-    def _resolve_request_url(self, path: str) -> httpx.URL:
-        parsed_path = httpx.URL(path)
-        if parsed_path.is_absolute_url:
-            _ensure_same_origin_continuation(parsed_path, self._base_url)
-            return parsed_path
-        return self._base_url.copy_with(raw_path=encode_request_path(join_base_path(self._base_url, path)))
-
     async def _request_columnar(
         self, service_id: str | ServiceAddress, layer_id: int, options: Mapping[str, Any]
     ) -> httpx.Response:
@@ -1769,48 +1759,17 @@ class AsyncHonuaClient:
         extra_headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
     ) -> httpx.Response:
-        """Issue a single HTTP request (async), applying per-call overrides.
-
-        Per-request options (Stripe / OpenAI-SDK shaped):
-
-        * ``timeout``: overrides client- and ``with_options``-level timeouts
-          for this call only.
-        * ``extra_headers``: merged into the outbound request headers.
-        * ``idempotency_key``: when set, attaches an ``Idempotency-Key``
-          header to the outbound request, overriding any header of the
-          same name in ``headers`` / ``extra_headers``.
-
-        ``files`` / ``data`` carry a ``multipart/form-data`` upload body
-        (e.g. an attachment file plus its form fields) and are mutually
-        exclusive with ``json_body``; when either is set the JSON body is
-        omitted so httpx encodes the multipart payload.
-
-        ``content`` sends a raw request body (used by the protocol text path
-        for OData ``$metadata`` / WFS operations); it is mutually exclusive
-        with ``json_body``.
-        """
-        url = self._resolve_request_url(path)
+        """Issue a single HTTP request (async) with per-call overrides and body dispatch."""
         merged_headers = merge_request_headers(headers, extra_headers, idempotency_key)
-        request_kwargs = build_client_request_kwargs(
-            self, method, (url, {"params": params, "headers": merged_headers, "timeout": timeout})
-        )
-        if files is not None or data is not None:
-            # Multipart upload: httpx owns the Content-Type boundary, so do
-            # not also send a JSON body.
-            if files is not None:
-                request_kwargs["files"] = files
-            if data is not None:
-                request_kwargs["data"] = data
-        elif content is not None:
-            # ``json`` and ``content`` are mutually exclusive in httpx; prefer a
-            # raw body when supplied, otherwise serialize ``json_body``.
-            request_kwargs["content"] = content
-        else:
-            request_kwargs["json"] = json_body
+        req_opts: dict[str, Any] = {
+            "params": params, "json_body": json_body, "files": files, "data": data,
+            "content": content, "headers": merged_headers, "timeout": timeout,
+        }
+        request_kwargs = build_client_request_kwargs(self, (method, path), req_opts)
         try:
             response = await self._client.request(**request_kwargs)
         except httpx.HTTPError as exc:
             raise _to_transport_error(exc) from exc
-        if not 200 <= response.status_code < 300:
+        if not response.is_success:
             raise _to_http_error(response)
         return response

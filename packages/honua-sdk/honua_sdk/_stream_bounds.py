@@ -8,6 +8,7 @@ from typing import Any
 import httpx
 
 from . import _endpoints
+from ._http import _ensure_same_origin_continuation, encode_request_path, join_base_path
 from ._query_dispatch import merge_request_headers
 from .errors import HonuaError
 
@@ -211,19 +212,43 @@ async def _read_envelope_bounded_async(
         response.stream = _PrefixAsyncStream(raw_bytes, _empty_async_iter(), orig_stream)
 
 
+def resolve_client_request_url(base_url: httpx.URL, path: str) -> httpx.URL:
+    """Resolve *path* against *base_url*, enforcing same-origin on absolute continuations."""
+    parsed_path = httpx.URL(path)
+    if parsed_path.is_absolute_url:
+        _ensure_same_origin_continuation(parsed_path, base_url)
+        return parsed_path
+    return base_url.copy_with(raw_path=encode_request_path(join_base_path(base_url, path)))
+
+
+def _attach_request_body(kwargs: dict[str, Any], opts: Mapping[str, Any]) -> None:
+    files = opts.get("files")
+    data = opts.get("data")
+    if files is not None or data is not None:
+        if files is not None:
+            kwargs["files"] = files
+        if data is not None:
+            kwargs["data"] = data
+    elif opts.get("content") is not None:
+        kwargs["content"] = opts["content"]
+    elif "json_body" in opts:
+        kwargs["json"] = opts["json_body"]
+
+
 def build_client_request_kwargs(
     client: Any,
-    method: str,
-    url_and_options: tuple[httpx.URL, Mapping[str, Any]],
+    method_and_path: tuple[str, str],
+    opts: Mapping[str, Any],
 ) -> dict[str, Any]:
-    """Assemble shared httpx request kwargs (timeout, headers, retry extensions)."""
-    url, opts = url_and_options
+    """Assemble shared httpx request kwargs (URL, timeout, headers, retry extensions, body)."""
+    method, path = method_and_path
     kwargs: dict[str, Any] = {
         "method": method,
-        "url": url,
+        "url": resolve_client_request_url(client._base_url, path),
         "params": opts.get("params"),
         "headers": opts.get("headers"),
     }
+    _attach_request_body(kwargs, opts)
     timeout = opts.get("timeout")
     if timeout is not None:
         kwargs["timeout"] = timeout if isinstance(timeout, httpx.Timeout) else httpx.Timeout(timeout)
@@ -249,5 +274,5 @@ def prepare_columnar_stream(
         "headers": merge_request_headers(prep.headers, options.get("extra_headers"), None),
         "timeout": options.get("timeout"),
     }
-    kwargs = build_client_request_kwargs(client, prep.method, (client._resolve_request_url(prep.path), req_opts))
+    kwargs = build_client_request_kwargs(client, (prep.method, prep.path), req_opts)
     return kwargs, max_bytes

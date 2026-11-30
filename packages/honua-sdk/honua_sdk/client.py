@@ -72,8 +72,8 @@ _LOGGER = logging.getLogger("honua_sdk.client")
 if TYPE_CHECKING:
     import pyarrow as pa
 
+    from ._cog import CogClient
     from .auth import AuthProvider
-    from .cog import CogClient
     from .geocoding import HonuaGeocodingClient
     from .geoprocessing import HonuaGeoprocessing
     from .gp_diagnostics import GpDiagnostics
@@ -853,7 +853,7 @@ class HonuaClient:
 
     def cog(self) -> "CogClient":
         """Return a Cloud-Optimized GeoTIFF (COG) client."""
-        from .cog import CogClient
+        from ._cog import CogClient
 
         return CogClient(self)
 

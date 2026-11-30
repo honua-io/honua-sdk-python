@@ -14,7 +14,6 @@ from honua_sdk import (
     HonuaClient,
     HonuaError,
     HonuaRasterBudgetError,
-    HonuaWcsExceptionError,
 )
 from honua_sdk.protocols.coverages import (
     AsyncCoveragesClient,
@@ -24,6 +23,7 @@ from honua_sdk.protocols.coverages import (
     CoverageRequest,
     CoverageScaleSize,
     CoveragesClient,
+    HonuaWcsExceptionError,
     OgcCoveragesClient,
     WcsCapabilitiesRequest,
     WcsClient,

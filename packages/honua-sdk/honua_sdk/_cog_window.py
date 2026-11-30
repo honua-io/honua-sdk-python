@@ -4,14 +4,15 @@ from __future__ import annotations
 
 import math
 import struct
-import zlib
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from ._cog_codecs import TileDecodeSpec, decompress_tile_payload, undo_floating_point_predictor
 from ._cog_models import CogMetadata, CogOverviewLevel
 from .errors import HonuaCogError
 
 _HORIZONTAL_PREDICTOR = 2
+_FLOATING_POINT_PREDICTOR = 3
 _CHUNKY_PLANAR_CONFIG = 1
 _UINT16_BYTES = 2
 _UINT32_BYTES = 4
@@ -140,30 +141,6 @@ def _undo_horizontal_predictor(raw: bytearray, tile_width: int, metadata: CogMet
     raise HonuaCogError("unsupported-format", f"Horizontal predictor is not supported for {metadata.pixel_type}.")
 
 
-def _decompress_bounded(compressed: bytes, comp: str, max_bytes: int) -> bytes:
-    if comp == "NONE":
-        return bytes(compressed[:max_bytes])
-    if comp == "DEFLATE":
-        try:
-            decompressor = zlib.decompressobj()
-            raw = decompressor.decompress(compressed, max_length=max_bytes + 1)
-            if len(raw) <= max_bytes:
-                raw += decompressor.flush(max_bytes + 1 - len(raw))
-        except zlib.error as exc:
-            raise HonuaCogError("decoder-failed", f"Failed to decompress DEFLATE COG tile: {exc}") from exc
-        if len(raw) > max_bytes or decompressor.unconsumed_tail:
-            raise HonuaCogError(
-                "byte-limit-exceeded",
-                f"Decompressed COG tile exceeds expected tile buffer ({max_bytes} bytes).",
-            )
-        return raw
-    raise HonuaCogError(
-        "unsupported-format",
-        f"Direct client-side COG tile decoding supports NONE and DEFLATE; got {comp!r}. "
-        "Use the server tile route or durable GDAL promotion for other codecs.",
-    )
-
-
 def decode_tile_bytes(
     compressed: bytes,
     metadata: CogMetadata,
@@ -176,14 +153,15 @@ def decode_tile_bytes(
             f"Direct client-side COG decoding requires chunky (PlanarConfiguration=1) tiles; "
             f"got PlanarConfiguration={metadata.planar_configuration}.",
         )
-    if metadata.predictor not in (0, 1, _HORIZONTAL_PREDICTOR):
+    if metadata.predictor not in (0, 1, _HORIZONTAL_PREDICTOR, _FLOATING_POINT_PREDICTOR):
         raise HonuaCogError(
             "unsupported-format",
-            f"Direct client-side COG decoding supports predictor 1 and 2 only; got predictor={metadata.predictor}.",
+            f"Direct client-side COG decoding supports predictor 1, 2, and 3 only; got predictor={metadata.predictor}.",
         )
     tile_w, tile_h = tile_shape
     expected = tile_w * tile_h * metadata.band_count * _PIXEL_BYTE_WIDTH[metadata.pixel_type]
-    raw = _decompress_bounded(compressed, metadata.compression.upper(), expected)
+    spec = TileDecodeSpec(metadata=metadata, tile_width=tile_w, tile_height=tile_h, expected_bytes=expected)
+    raw = decompress_tile_payload(compressed, metadata.compression.upper(), spec)
     if len(raw) < expected:
         raise HonuaCogError(
             "decoder-failed",
@@ -191,6 +169,8 @@ def decode_tile_bytes(
         )
     if metadata.predictor == _HORIZONTAL_PREDICTOR:
         return _undo_horizontal_predictor(bytearray(raw), tile_w, metadata)
+    if metadata.predictor == _FLOATING_POINT_PREDICTOR:
+        return undo_floating_point_predictor(bytearray(raw), tile_w, metadata)
     return raw
 
 

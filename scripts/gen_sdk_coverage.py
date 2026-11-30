@@ -198,9 +198,9 @@ COVERAGE: tuple[CoverageEntry, ...] = (
         status="covered",
         entrypoints=(
             "honua_sdk.cog.CogSession",
-            "honua_sdk.async_cog.AsyncCogSession",
+            "honua_sdk.cog.AsyncCogSession",
             "honua_sdk.cog.CogClient",
-            "honua_sdk.async_cog.AsyncCogClient",
+            "honua_sdk.cog.AsyncCogClient",
             "honua_sdk.AsyncHonuaClient.cog",
         ),
     ),

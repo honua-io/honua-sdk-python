@@ -15,17 +15,19 @@ import pytest
 from honua_sdk import (
     AsyncCogSession,
     AsyncHonuaClient,
-    CogMetadata,
-    CogOverviewLevel,
     CogSession,
-    CogSessionOptions,
-    CogTileRequest,
-    CogTransferLimits,
     HonuaClient,
-    HonuaCogError,
     HonuaError,
     HonuaHttpError,
     HonuaTransportError,
+)
+from honua_sdk.cog import (
+    CogMetadata,
+    CogOverviewLevel,
+    CogSessionOptions,
+    CogTileRequest,
+    CogTransferLimits,
+    HonuaCogError,
     evaluate_cog_support,
 )
 from honua_sdk._cog_tiff import parse_ifd_chain, parse_tiff_header
@@ -142,7 +144,7 @@ def test_cog_tiff_and_window_edge_cases() -> None:
     rotated = replace(meta, geo_transform=(0.0, 1.0, 0.5, 10.0, 0.0, -1.0))
     with pytest.raises(HonuaCogError, match="Rotated"):
         plan_window_read(rotated, (0.0, 0.0, 1.0, 1.0), (4, 4))
-    with pytest.raises(HonuaCogError, match="NONE and DEFLATE"):
+    with pytest.raises(HonuaCogError, match=r"honua-sdk\[raster\]"):
         decode_tile_bytes(b"abc", meta, (4, 4))
     with pytest.raises(HonuaCogError, match="shorter than expected"):
         decode_tile_bytes(b"ab", replace(meta, compression="NONE"), (4, 4))

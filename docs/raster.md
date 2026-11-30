@@ -10,10 +10,13 @@ tags: [python, raster, cog, coverages, wcs]
 
 ## Direct COG sessions (`CogSession` / `AsyncCogSession`)
 
-`CogSession` (sync, generated from `AsyncCogSession`) opens a Cloud-Optimized GeoTIFF lazily over HTTP Range requests. It validates `HTTP 206 Partial Content`, `Content-Range`, `ETag` stability, and request/byte limits, refusing whole-file `HTTP 200` responses.
+`CogSession` (sync, generated from `_async_cog.AsyncCogSession` and re-exported with its async twin from `honua_sdk.cog`) opens a Cloud-Optimized GeoTIFF lazily over HTTP Range requests. It validates `HTTP 206 Partial Content`, `Content-Range`, `ETag` stability, and request/byte limits, refusing whole-file `HTTP 200` responses.
+
+Pure-Python direct tile decoding supports `LOCAL_PURE_PYTHON_COMPRESSIONS` (`NONE`, `DEFLATE`) plus TIFF predictors 1, 2 (horizontal differencing), and 3 (floating-point differencing for `float32`/`float64`). When optional `honua-sdk[raster]` codecs (`rasterio`, `imagecodecs`, `zstandard`, or `Pillow`) are installed, `read_window(...)` also decodes `LOCAL_OPTIONAL_CODEC_COMPRESSIONS` (`LZW`, `ZSTD`, `JPEG`, `WEBP`) within the same bounded byte and pixel budgets. `SERVER_SUPPORTED_COMPRESSIONS` (`NONE`, `DEFLATE`, `LZW`, `ZSTD`, `JPEG`) mirrors Honua Server's direct-serve COG support matrix.
 
 ```python
-from honua_sdk import CogSession, CogSessionOptions, CogTransferLimits
+from honua_sdk import CogSession
+from honua_sdk.cog import CogSessionOptions, CogTransferLimits
 
 limits = CogTransferLimits(max_window_requests=16, max_total_bytes=8 * 1024 * 1024)
 with CogSession.open("https://cdn.example/imagery.tif", options=CogSessionOptions(limits=limits)) as session:
@@ -34,7 +37,8 @@ You can also open a direct session from a STAC GeoTIFF asset mapping with `CogSe
 When a COG is registered with Honua Server, `client.cog()` targets the standalone tile route `GET /api/v1/cloud-rasters/{id}/tiles/{tms}/{z}/{x}/{y}.{format}` with local validation mirroring the server support matrix (`WebMercatorQuad` / `GoogleMapsCompatible`, `png`/`jpg`/`webp`).
 
 ```python
-from honua_sdk import CogTileRequest, HonuaClient, HonuaCogUnsupportedError, HonuaRasterBudgetError
+from honua_sdk import HonuaClient, HonuaRasterBudgetError
+from honua_sdk.cog import CogTileRequest, HonuaCogUnsupportedError
 
 with HonuaClient("https://honua.example") as client:
     try:

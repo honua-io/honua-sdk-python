@@ -5,6 +5,13 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
+from honua_sdk.errors import (
+    HonuaRasterBudgetError,
+    HonuaWcsExceptionError,
+    RasterBudgetDetails,
+    RasterPromotionHint,
+    WcsExceptionDetails,
+)
 
 from ._base import Params, _AsyncProtocol, _SyncProtocol
 from ._coverage_models import (
@@ -156,10 +163,15 @@ __all__ = [
     "CoverageScalar",
     "CoverageScaleSize",
     "CoveragesClient",
+    "HonuaRasterBudgetError",
+    "HonuaWcsExceptionError",
     "OgcCoveragesClient",
+    "RasterBudgetDetails",
+    "RasterPromotionHint",
     "WcsCapabilities",
     "WcsCapabilitiesRequest",
     "WcsClient",
     "WcsCoverageDescription",
+    "WcsExceptionDetails",
     "WcsGetCoverageRequest",
 ]

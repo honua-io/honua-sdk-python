@@ -13,7 +13,10 @@ from .errors import HonuaCogError
 DEFAULT_PROMOTION_PROCESS_ID = "raster-resample"
 
 SUPPORTED_TILE_MATRIX_SETS: tuple[str, ...] = ("WebMercatorQuad", "GoogleMapsCompatible")
-SUPPORTED_COMPRESSIONS: tuple[str, ...] = ("NONE", "DEFLATE", "LZW", "ZSTD", "JPEG")
+SERVER_SUPPORTED_COMPRESSIONS: tuple[str, ...] = ("NONE", "DEFLATE", "LZW", "ZSTD", "JPEG")
+LOCAL_PURE_PYTHON_COMPRESSIONS: tuple[str, ...] = ("NONE", "DEFLATE")
+LOCAL_OPTIONAL_CODEC_COMPRESSIONS: tuple[str, ...] = ("LZW", "ZSTD", "JPEG", "WEBP")
+SUPPORTED_COMPRESSIONS: tuple[str, ...] = SERVER_SUPPORTED_COMPRESSIONS
 SUPPORTED_PREDICTORS: tuple[int, ...] = (1, 2)
 SUPPORTED_PUBLIC_TILE_FORMATS: tuple[str, ...] = ("png", "jpg", "jpeg", "webp")
 

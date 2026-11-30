@@ -68,6 +68,7 @@ _COMPRESSION_NAMES: Mapping[int, str] = {
     8: "DEFLATE",
     32946: "DEFLATE",
     50000: "ZSTD",
+    50001: "WEBP",
 }
 
 _PIXEL_TYPE_MAP: Mapping[tuple[int, int], str] = {

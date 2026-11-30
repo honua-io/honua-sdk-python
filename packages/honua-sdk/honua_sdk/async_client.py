@@ -70,7 +70,7 @@ _LOGGER = logging.getLogger("honua_sdk.client")
 if TYPE_CHECKING:
     import pyarrow as pa
 
-    from .async_cog import AsyncCogClient
+    from ._async_cog import AsyncCogClient
     from .async_geocoding import AsyncHonuaGeocodingClient
     from .async_portal import AsyncHonuaPortalClient
     from .auth import AuthProvider
@@ -852,7 +852,7 @@ class AsyncHonuaClient:
 
     def cog(self) -> "AsyncCogClient":
         """Return an async Cloud-Optimized GeoTIFF (COG) client."""
-        from .async_cog import AsyncCogClient
+        from ._async_cog import AsyncCogClient
 
         return AsyncCogClient(self)
 

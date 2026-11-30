@@ -233,9 +233,9 @@ _COMMON_RULES: tuple[Rule, ...] = (
     #
     # Async-only sibling modules collapse onto their sync equivalents.
     _rule(r"\b_async_client\b", "_client"),
+    _rule(r"\b_async_cog\b", "_cog"),
     _rule(r"\b_async_retry\b", "_retry"),
     _rule(r"\basync_client\b", "client"),
-    _rule(r"\basync_cog\b", "cog"),
     _rule(r"\basync_geocoding\b", "geocoding"),
     _rule(r"\basync_portal\b", "portal"),
     _rule(r"\bSupportsAsync", "SupportsSync"),
@@ -276,8 +276,8 @@ TARGETS: tuple[Target, ...] = (
         dest=ROOT / "packages/honua-sdk/honua_sdk/client.py",
     ),
     Target(
-        source=ROOT / "packages/honua-sdk/honua_sdk/async_cog.py",
-        dest=ROOT / "packages/honua-sdk/honua_sdk/cog.py",
+        source=ROOT / "packages/honua-sdk/honua_sdk/_async_cog.py",
+        dest=ROOT / "packages/honua-sdk/honua_sdk/_cog.py",
     ),
     Target(
         source=ROOT / "packages/honua-sdk/honua_sdk/async_geocoding.py",

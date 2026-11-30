@@ -15,17 +15,19 @@ import pytest
 from honua_sdk import (
     AsyncCogSession,
     AsyncHonuaClient,
+    CogSession,
+    HonuaClient,
+    HonuaRasterBudgetError,
+)
+from honua_sdk.cog import (
     CogMetadata,
     CogOverviewLevel,
-    CogSession,
     CogSessionOptions,
     CogSupportDisposition,
     CogTileRequest,
     CogTransferLimits,
-    HonuaClient,
     HonuaCogError,
     HonuaCogUnsupportedError,
-    HonuaRasterBudgetError,
     evaluate_cog_support,
     evaluate_cog_tile_matrix_set,
 )

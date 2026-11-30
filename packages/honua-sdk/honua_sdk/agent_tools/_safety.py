@@ -6,7 +6,8 @@ import hmac
 import ipaddress
 import json
 import re
-from collections.abc import Callable, Mapping
+import socket
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Protocol
@@ -18,6 +19,7 @@ DEFAULT_MAX_FEATURES = 1000
 DEFAULT_MAX_RESPONSE_BYTES = 1_048_576
 _HTTPS_DEFAULT_PORT = 443
 _HTTP_DEFAULT_PORT = 80
+_REDACTED = "[REDACTED]"
 _LIMIT_KEYS = ("limit", "result_record_count", "num", "max_features")
 _BLOCKED_HOST_SUFFIXES = (".local", ".localhost", ".internal", ".arpa")
 _BLOCKED_HOSTNAMES = frozenset(
@@ -28,11 +30,45 @@ _BLOCKED_HOSTNAMES = frozenset(
         "instance-data",
     }
 )
+_BLOCKED_IPV6_NETWORKS: tuple[ipaddress.IPv6Network, ...] = (
+    ipaddress.IPv6Network("64:ff9b::/96"),
+    ipaddress.IPv6Network("64:ff9b:1::/48"),
+    ipaddress.IPv6Network("100::/64"),
+    ipaddress.IPv6Network("2002::/16"),
+    ipaddress.IPv6Network("::/96"),
+    ipaddress.IPv6Network("::ffff:0:0/96"),
+    ipaddress.IPv6Network("::ffff:0:0:0/96"),
+)
+_NUMERIC_LABEL_RE = re.compile(r"^(?:0x[0-9a-f]+|[0-9]+)$")
 _SENSITIVE_KEY_RE = re.compile(
     r"token|secret|password|passphrase|credential|apikey|api[-_ ]?key"
     r"|proxy[-_ ]?authorization|authorization|auth[-_ ]?(?:token|header|secret|key|password|credential)"
     r"|bearer|cookie|private[-_ ]?key|connection[-_ ]?(?:string|uri)|dsn",
     re.IGNORECASE,
+)
+_SENSITIVE_QUERY_VALUE_RE = re.compile(
+    r"([?&](?:token|api_key|apikey|access_token|refresh_token|id_token"
+    r"|client_secret|x-api-key|x-honua-token|password|secret)=)"
+    r"[^&\s'\"`<>)\]}]+",
+    re.IGNORECASE,
+)
+_BEARER_VALUE_RE = re.compile(
+    r"\b(Bearer)\s+[A-Za-z0-9._~+/=-]+",
+    re.IGNORECASE,
+)
+_AUTH_HEADER_BASIC_RE = re.compile(
+    r"\b((?:Proxy-)?Authorization\s*[:=]\s*Basic)\s+[^\s'\"`,;)}\]]+",
+    re.IGNORECASE,
+)
+_BASIC_CREDENTIAL_RE = re.compile(
+    r"\b(Basic)\s+"
+    r"(?=[A-Za-z0-9+/=_-]{4,}(?=$|[\s'\"`,;)}\]]))"
+    r"(?:[A-Za-z0-9+/=_-]*[0-9+/=_-][A-Za-z0-9+/=_-]*"
+    r"|[A-Za-z]*[a-z][A-Za-z]*[A-Z][A-Za-z]*"
+    r"|[A-Z]{2,}[a-z][A-Za-z]*)",
+)
+_CREDENTIALED_URI_RE = re.compile(
+    r"([a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s?#@'\"<>]+@",
 )
 
 
@@ -108,6 +144,7 @@ class ConfirmationRequest:
 
 
 ConfirmationCallback = Callable[[ConfirmationRequest], bool]
+DnsResolver = Callable[[str], Iterable[str]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,20 +171,15 @@ def _normalize_origin(raw_url: str) -> str:
     return f"{scheme}://{netloc}"
 
 
-def _is_private_or_reserved_host(host: str) -> bool:
-    normalized = host.strip().strip("[]").rstrip(".").lower()
-    if not normalized or normalized in _BLOCKED_HOSTNAMES:
-        return True
-    if any(normalized.endswith(suffix) for suffix in _BLOCKED_HOST_SUFFIXES):
-        return True
-    try:
-        addr = ipaddress.ip_address(normalized)
-    except ValueError:
-        return False
-    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
-        addr = addr.ipv4_mapped
+def _is_private_or_reserved_ip(addr: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(addr, ipaddress.IPv6Address):
+        if any(addr in network for network in _BLOCKED_IPV6_NETWORKS):
+            return True
+        if addr.ipv4_mapped is not None:
+            addr = addr.ipv4_mapped
     return bool(
-        addr.is_private
+        not addr.is_global
+        or addr.is_private
         or addr.is_loopback
         or addr.is_link_local
         or addr.is_multicast
@@ -156,8 +188,94 @@ def _is_private_or_reserved_host(host: str) -> bool:
     )
 
 
+def _is_non_canonical_ipv4_literal(normalized: str) -> bool:
+    labels = normalized.split(".")
+    if labels and all(_NUMERIC_LABEL_RE.fullmatch(label) for label in labels):
+        return True
+    try:
+        socket.inet_aton(normalized)
+    except OSError:
+        return False
+    return True
+
+
+def _is_private_or_reserved_host(host: str) -> bool:
+    normalized = host.strip().strip("[]").rstrip(".").lower()
+    if not normalized or "%" in normalized:
+        return True
+    if ":" not in normalized and not normalized.isascii():
+        try:
+            normalized = normalized.encode("idna").decode("ascii").rstrip(".").lower()
+        except UnicodeError:
+            return True
+    if not normalized or normalized in _BLOCKED_HOSTNAMES:
+        return True
+    if any(normalized.endswith(suffix) for suffix in _BLOCKED_HOST_SUFFIXES):
+        return True
+    try:
+        addr = ipaddress.ip_address(normalized)
+    except ValueError:
+        return _is_non_canonical_ipv4_literal(normalized)
+    return _is_private_or_reserved_ip(addr)
+
+
+def _validate_resolved_ips(host: str, tool_name: str, resolver: DnsResolver) -> None:
+    try:
+        resolved = list(resolver(host))
+    except (OSError, ValueError) as exc:
+        raise AgentSafetyViolation(
+            SafetyViolationInfo(
+                code=SafetyViolationCode.SSRF_BLOCKED,
+                tool_name=tool_name,
+                message=f"DNS resolution failed for host {host!r}.",
+                guidance="Verify DNS configuration or allow the origin explicitly in AgentSafetyPolicy.",
+            )
+        ) from exc
+    if not resolved:
+        raise AgentSafetyViolation(
+            SafetyViolationInfo(
+                code=SafetyViolationCode.SSRF_BLOCKED,
+                tool_name=tool_name,
+                message=f"DNS resolver returned no IP addresses for host {host!r}.",
+                guidance="Use a resolvable public Honua origin.",
+            )
+        )
+    for raw_ip in resolved:
+        try:
+            addr = ipaddress.ip_address(raw_ip.strip().strip("[]"))
+        except ValueError as exc:
+            raise AgentSafetyViolation(
+                SafetyViolationInfo(
+                    code=SafetyViolationCode.SSRF_BLOCKED,
+                    tool_name=tool_name,
+                    message=f"DNS resolver returned invalid IP address for host {host!r}.",
+                    guidance="Return canonical IP literals from AgentSafetyPolicy.dns_resolver.",
+                )
+            ) from exc
+        if _is_private_or_reserved_ip(addr):
+            raise AgentSafetyViolation(
+                SafetyViolationInfo(
+                    code=SafetyViolationCode.SSRF_BLOCKED,
+                    tool_name=tool_name,
+                    message=f"Host {host!r} resolved to a private, loopback, or non-global IP address.",
+                    guidance="Use a public Honua origin, or opt in with allow_private_networks=True for local dev.",
+                )
+            )
+
+
+def redact_text(text: str) -> str:
+    """Scrub embedded query secrets, auth tokens, and credentialed URIs from *text*."""
+    result = _SENSITIVE_QUERY_VALUE_RE.sub(rf"\1{_REDACTED}", text)
+    result = _BEARER_VALUE_RE.sub(rf"\1 {_REDACTED}", result)
+    result = _AUTH_HEADER_BASIC_RE.sub(rf"\1 {_REDACTED}", result)
+    result = _BASIC_CREDENTIAL_RE.sub(rf"\1 {_REDACTED}", result)
+    return _CREDENTIALED_URI_RE.sub(rf"\1{_REDACTED}@", result)
+
+
 def sanitize_data(value: Any) -> Any:
-    """Recursively strip sensitive credential keys from plain dicts and lists."""
+    """Recursively strip sensitive credential keys and scrub embedded secret values."""
+    if isinstance(value, str):
+        return redact_text(value)
     if isinstance(value, Mapping):
         cleaned: dict[str, Any] = {}
         for key, item in value.items():
@@ -183,6 +301,12 @@ class AgentSafetyPolicy:
 
     Defaults to strict read-only operation (``allow_mutations=False``),
     bounded row and response-byte budgets, and SSRF origin protection.
+
+    Note:
+        Static origin checks alone do not prevent DNS rebinding or redirect-based
+        SSRF. Configure ``dns_resolver`` to validate resolved IP addresses before
+        requests are issued, and ensure underlying HTTP clients keep
+        ``follow_redirects=False`` (enforced automatically by ``HonuaAgentToolkit``).
     """
 
     allow_mutations: bool = False
@@ -195,6 +319,7 @@ class AgentSafetyPolicy:
     confirmation_callback: ConfirmationCallback | None = None
     allowed_origins: frozenset[str] | None = None
     allow_private_networks: bool = False
+    dns_resolver: DnsResolver | None = None
 
     def __post_init__(self) -> None:
         if self.max_features < 1:
@@ -213,7 +338,7 @@ class AgentSafetyPolicy:
     def validate_origin(self, url: str, tool_name: str = "") -> str:
         """Validate a target URL against scheme, SSRF, and origin allowlist rules."""
         parts = urlsplit(url.strip())
-        if parts.username or parts.password:
+        if parts.username is not None or parts.password is not None or "@" in parts.netloc:
             raise AgentSafetyViolation(
                 SafetyViolationInfo(
                     code=SafetyViolationCode.SSRF_BLOCKED,
@@ -302,15 +427,18 @@ class AgentSafetyPolicy:
                 )
             )
         host = check.parts.hostname or ""
-        if not self.allow_private_networks and not explicitly_allowed and _is_private_or_reserved_host(host):
-            raise AgentSafetyViolation(
-                SafetyViolationInfo(
-                    code=SafetyViolationCode.SSRF_BLOCKED,
-                    tool_name=check.tool_name,
-                    message=f"Host {host!r} targets a private, loopback, or link-local network address.",
-                    guidance="Use a public Honua origin, or opt in with allow_private_networks=True for local dev.",
+        if not self.allow_private_networks and not explicitly_allowed:
+            if _is_private_or_reserved_host(host):
+                raise AgentSafetyViolation(
+                    SafetyViolationInfo(
+                        code=SafetyViolationCode.SSRF_BLOCKED,
+                        tool_name=check.tool_name,
+                        message=f"Host {host!r} targets a private, loopback, or link-local network address.",
+                        guidance="Use a public Honua origin, or opt in with allow_private_networks=True for local dev.",
+                    )
                 )
-            )
+            if self.dns_resolver is not None:
+                _validate_resolved_ips(host, check.tool_name, self.dns_resolver)
 
     def _check_tool_lists(self, spec: ToolPolicyTarget) -> None:
         if spec.name in self.denied_tools:

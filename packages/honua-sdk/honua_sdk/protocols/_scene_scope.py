@@ -13,6 +13,7 @@ _MAX_TCP_PORT = 65535
 _ASCII_CONTROL_LIMIT = 0x20
 _ASCII_DEL = 0x7F
 _ALLOWED_SCHEMES = frozenset({"http", "https"})
+_FORBIDDEN_ENCODED_PATH_SEQUENCES = ("%25", "%2e", "%2f", "%5c", "%00")
 _REDACTED = "[REDACTED]"
 
 _SENSITIVE_SCENE_HEADER_NAMES = frozenset(
@@ -53,6 +54,15 @@ class CanonicalSceneUrl:
     port: int
     path: str
 
+    def to_url(self, query: str = "") -> str:
+        """Render the canonical absolute URL with normalized authority, path, and optional query."""
+        host_part = f"[{self.host}]" if ":" in self.host else self.host
+        is_default_port = (self.scheme == "https" and self.port == _HTTPS_DEFAULT_PORT) or (
+            self.scheme == "http" and self.port == _HTTP_DEFAULT_PORT
+        )
+        netloc = host_part if is_default_port else f"{host_part}:{self.port}"
+        return urlunsplit((self.scheme, netloc, self.path, query, ""))
+
 
 def _has_control_or_backslash(value: str) -> bool:
     return "\\" in value or any(ord(ch) < _ASCII_CONTROL_LIMIT or ord(ch) == _ASCII_DEL for ch in value)
@@ -80,27 +90,32 @@ def _effective_port(scheme: str, port: int | None) -> int | None:
 
 
 def _canonicalize_url_path(raw_path: str) -> str | None:
-    if _has_control_or_backslash(raw_path):
-        return None
     path = raw_path or "/"
-    if not path.startswith("/"):
+    lowered = raw_path.lower()
+    if (
+        _has_control_or_backslash(raw_path)
+        or any(seq in lowered for seq in _FORBIDDEN_ENCODED_PATH_SEQUENCES)
+        or not path.startswith("/")
+    ):
         return None
     trailing_slash = path.endswith("/")
-    stack: list[str] = []
+    segments: list[str] = []
     for segment in path.split("/")[1:]:
         decoded = unquote(segment)
-        if "/" in decoded or "\\" in decoded or _has_control_or_backslash(decoded):
+        if (
+            segment in {".", ".."}
+            or decoded in {".", ".."}
+            or "/" in decoded
+            or "\\" in decoded
+            or _has_control_or_backslash(decoded)
+        ):
             return None
-        if decoded in {"", "."}:
+        if decoded == "":
             continue
-        if decoded == "..":
-            if stack:
-                stack.pop()
-            continue
-        stack.append(segment)
-    if not stack:
+        segments.append(segment)
+    if not segments:
         return "/"
-    normalized = "/" + "/".join(stack)
+    normalized = "/" + "/".join(segments)
     return f"{normalized}/" if trailing_slash else normalized
 
 
@@ -187,6 +202,15 @@ def canonicalize_scene_url(url: str) -> CanonicalSceneUrl | None:
     if host is None or port is None or path is None:
         return None
     return CanonicalSceneUrl(scheme=scheme, host=host, port=port, path=path)
+
+
+def canonicalize_scene_request_url(url: str, extra_query_names: Iterable[str] = ()) -> str | None:
+    """Canonicalize *url* for wire transmission while stripping credential query parameters."""
+    canonical = canonicalize_scene_url(url)
+    if canonical is None:
+        return None
+    stripped = strip_credential_query_params(url, extra_query_names)
+    return canonical.to_url(urlsplit(stripped).query)
 
 
 def resolve_nested_scene_url(base_url: str, target_uri: str) -> str:

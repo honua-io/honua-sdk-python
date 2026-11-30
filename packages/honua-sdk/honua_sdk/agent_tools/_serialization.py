@@ -18,7 +18,7 @@ from honua_sdk.errors import (
 )
 from honua_sdk.geoprocessing import GeoprocessingTimeoutError, SubmissionOptions
 
-from ._safety import AgentSafetyViolation
+from ._safety import AgentSafetyViolation, redact_text
 
 _DEFAULT_GP_TIMEOUT = 120.0
 _GUIDANCE_BY_KIND: Mapping[FailureKind, str] = {
@@ -104,7 +104,7 @@ class ToolResult:
 def _serialize_receipt(receipt: TerminalFailureReceipt, message: str) -> ToolErrorDetail:
     serialized_fields = tuple(
         {
-            key: value
+            key: redact_text(value) if isinstance(value, str) else value
             for key, value in (
                 ("code", item.code),
                 ("severity", item.severity),
@@ -120,7 +120,7 @@ def _serialize_receipt(receipt: TerminalFailureReceipt, message: str) -> ToolErr
     return ToolErrorDetail(
         code=receipt.code,
         kind=receipt.kind.value,
-        message=message,
+        message=redact_text(message),
         retryable=receipt.retryable,
         guidance=_GUIDANCE_BY_KIND.get(receipt.kind, _GUIDANCE_BY_KIND[FailureKind.UNKNOWN]),
         transport_status=receipt.transport_status,
@@ -131,11 +131,12 @@ def _serialize_receipt(receipt: TerminalFailureReceipt, message: str) -> ToolErr
 
 
 def _serialize_non_receipt_error(exc: BaseException) -> ToolErrorDetail:
+    scrubbed = redact_text(str(exc))
     if isinstance(exc, HonuaTimeoutError | GeoprocessingTimeoutError | TimeoutError):
         return ToolErrorDetail(
             code="request_timeout",
             kind=FailureKind.UNAVAILABLE.value,
-            message=str(exc) or "Request timed out.",
+            message=scrubbed or "Request timed out.",
             retryable=True,
             guidance="Retry with a smaller limit, narrower filter, or longer timeout_seconds.",
         )
@@ -143,7 +144,7 @@ def _serialize_non_receipt_error(exc: BaseException) -> ToolErrorDetail:
         return ToolErrorDetail(
             code="transport_error",
             kind=FailureKind.UNAVAILABLE.value,
-            message=str(exc) or "Network transport failure.",
+            message=scrubbed or "Network transport failure.",
             retryable=True,
             guidance="Check server connectivity and retry with backoff.",
         )
@@ -151,7 +152,7 @@ def _serialize_non_receipt_error(exc: BaseException) -> ToolErrorDetail:
         return ToolErrorDetail(
             code="capability_not_supported",
             kind=FailureKind.VALIDATION.value,
-            message=str(exc),
+            message=scrubbed,
             retryable=False,
             guidance="Inspect available capabilities before calling this operation.",
         )
@@ -160,7 +161,7 @@ def _serialize_non_receipt_error(exc: BaseException) -> ToolErrorDetail:
         return ToolErrorDetail(
             code="unknown_tool",
             kind=FailureKind.NOT_FOUND.value,
-            message=f"Unknown tool: {tool_ref}.",
+            message=redact_text(f"Unknown tool: {tool_ref}."),
             retryable=False,
             guidance="Call list_tools() to inspect registered tool names.",
         )
@@ -168,14 +169,14 @@ def _serialize_non_receipt_error(exc: BaseException) -> ToolErrorDetail:
         return ToolErrorDetail(
             code="invalid_arguments",
             kind=FailureKind.VALIDATION.value,
-            message=str(exc),
+            message=scrubbed,
             retryable=False,
             guidance="Check required arguments and value types against the tool JSON Schema.",
         )
     return ToolErrorDetail(
         code="honua_error",
         kind=FailureKind.UNKNOWN.value,
-        message=str(exc) or type(exc).__name__,
+        message=scrubbed or type(exc).__name__,
         retryable=False,
         guidance=_GUIDANCE_BY_KIND[FailureKind.UNKNOWN],
     )
@@ -187,9 +188,9 @@ def serialize_error(exc: BaseException) -> ToolErrorDetail:
         return ToolErrorDetail(
             code=exc.code,
             kind="safety",
-            message=exc.message,
+            message=redact_text(exc.message),
             retryable=exc.retryable,
-            guidance=exc.guidance,
+            guidance=redact_text(exc.guidance),
         )
     receipt = getattr(exc, "receipt", None)
     if isinstance(receipt, TerminalFailureReceipt):

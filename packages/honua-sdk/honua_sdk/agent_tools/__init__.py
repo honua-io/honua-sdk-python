@@ -22,10 +22,12 @@ from ._safety import (
     AgentSafetyViolation,
     ConfirmationCallback,
     ConfirmationRequest,
+    DnsResolver,
     SafetyViolationCode,
     SafetyViolationInfo,
     ToolEffect,
     measure_json_bytes,
+    redact_text,
     sanitize_data,
 )
 from ._schemas import (
@@ -45,6 +47,7 @@ __all__ = [
     "AgentSafetyViolation",
     "ConfirmationCallback",
     "ConfirmationRequest",
+    "DnsResolver",
     "HonuaAgentToolkit",
     "SafetyViolationCode",
     "SafetyViolationInfo",
@@ -58,6 +61,7 @@ __all__ = [
     "build_admin_raw_tool_schemas",
     "default_tool_registry",
     "measure_json_bytes",
+    "redact_text",
     "sanitize_data",
     "serialize_error",
 ]

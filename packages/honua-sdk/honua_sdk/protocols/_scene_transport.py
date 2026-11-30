@@ -16,6 +16,8 @@ from honua_sdk.errors import HonuaAuthError, HonuaError, HonuaHttpError, HonuaRa
 
 from ._base import BinaryResponse, JsonObject
 from ._scene_scope import (
+    canonicalize_scene_request_url,
+    canonicalize_scene_url,
     has_url_userinfo,
     redact_sensitive_text,
     sanitize_scene_headers,
@@ -175,9 +177,12 @@ def _prepare_public_fetch(url: str, config: Mapping[str, Any]) -> tuple[str, str
     opts = config["fetch_options"]
     if has_url_userinfo(url):
         raise error_cls("Refusing scene asset URL containing user-info credentials.")
+    canonical_url = canonicalize_scene_request_url(url)
+    if canonical_url is None:
+        raise error_cls("Invalid or unsafe scene asset URL.")
     return (
         opts.method.strip().upper(),
-        strip_credential_query_params(url),
+        canonical_url,
         sanitize_scene_headers(opts.headers or {}),
         max(0, opts.max_redirects) + 1,
     )
@@ -193,8 +198,15 @@ def _evaluate_public_hop(
         next_url, location = _next_redirect_step(current_url, response, ())
         if location is None or has_url_userinfo(next_url):
             raise error_cls("Invalid or unsafe scene asset redirect target.")
+        current_canonical = canonicalize_scene_url(current_url)
+        next_canonical = canonicalize_scene_url(next_url)
+        canonical_next_url = canonicalize_scene_request_url(next_url)
+        if next_canonical is None or canonical_next_url is None:
+            raise error_cls("Invalid or unsafe scene asset redirect target.")
+        if current_canonical is not None and current_canonical.scheme == "https" and next_canonical.scheme != "https":
+            raise error_cls("Refusing scene asset redirect that downgrades HTTPS to HTTP.")
         next_method = "GET" if response.status_code == HTTP_SEE_OTHER and method != "HEAD" else method
-        return (next_method, strip_credential_query_params(next_url)), None
+        return (next_method, canonical_next_url), None
     if not HTTP_SUCCESS_MIN <= response.status_code < HTTP_SUCCESS_MAX:
         raise _to_http_error(response)
     return None, _sanitize_binary_response(response, ())

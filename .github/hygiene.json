@@ -21,6 +21,7 @@
     "release-please-config.json",
     "release/",
     "scripts/",
+    "skills/",
     "tests/"
   ],
   "gate_inputs": {}

@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "release": "2026.1",
+  "serverUrl": "https://demo.honua.io",
+  "releaseTagPattern": "^skills-evidence-\\d{4}\\.\\d+-r\\d+$",
+  "receiptUrlPrefix": "https://github.com/honua-io/honua-sdk-python/releases/tag/",
+  "admittedSkills": {}
+}

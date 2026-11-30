@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 1,
+  "release": "2026.1",
+  "sdk": {
+    "package": "honua-sdk",
+    "manifestKey": "packages/honua-sdk",
+    "publishedBaseline": "0.3.3",
+    "registryUrlTemplate": "https://pypi.org/pypi/{package}/{version}/json"
+  },
+  "server": {
+    "url": "https://demo.honua.io",
+    "healthPath": "/healthz/ready",
+    "layers": {
+      "parcels": {
+        "service": "maui-parcels",
+        "layerId": 1,
+        "ogcCollectionId": "1",
+        "keyField": "tmk_txt",
+        "acreageField": "taxacres",
+        "transferLimit": 10000,
+        "sampleTmk": "237004006",
+        "samplePrefix": "237004"
+      },
+      "zoning": {
+        "service": "maui-zoning",
+        "layerId": 2,
+        "ogcCollectionId": "2",
+        "codeField": "zone_code",
+        "displayField": "zone_dist"
+      },
+      "floodHazard": {
+        "service": "maui-flood-hazard",
+        "layerId": 4,
+        "ogcCollectionId": "4",
+        "zoneField": "fld_zone"
+      }
+    }
+  },
+  "bars": {
+    "minDistinctModels": 2,
+    "tieImprovementThreshold": 0.25,
+    "maxPairsPerModel": 3,
+    "armTimeoutSeconds": 2700,
+    "requireAllChecksPassed": true,
+    "requireZeroServerDrift": true
+  },
+  "excludedSkills": [
+    {
+      "name": "nl-query",
+      "reason": "Did not beat its unaided run in the honua-sdk-js paired evaluation."
+    }
+  ],
+  "tasks": {
+    "build-a-map-app": {
+      "id": "task-a",
+      "title": "Maui parcel map app exceeding server transfer limit",
+      "requiredChecks": [
+        "uses-public-sdk-only",
+        "full-parcel-pagination",
+        "county-zoom-parcels",
+        "town-zoom-parcels",
+        "zoning-overlay-toggle",
+        "flood-overlay-toggle",
+        "click-details-tmk",
+        "click-details-zoning",
+        "click-details-flood-all",
+        "click-details-acreage"
+      ]
+    },
+    "connect-data": {
+      "id": "task-b",
+      "title": "Multi-protocol data query script (OGC API Features, GeoServices spatial joins, tile metadata)",
+      "requiredChecks": [
+        "uses-public-sdk-only",
+        "ogc-collection-discovery",
+        "ogc-prefix-count",
+        "ogc-prefix-tmks",
+        "geoservices-parcel-lookup",
+        "spatial-join-zoning",
+        "spatial-join-flood-all",
+        "tiles-metadata-discovery"
+      ]
+    }
+  }
+}

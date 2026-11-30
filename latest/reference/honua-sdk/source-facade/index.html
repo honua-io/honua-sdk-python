@@ -676,6 +676,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../../scenes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3D Scenes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../../geoprocessing-job-lifecycle/" class="md-nav__link">
         
   
@@ -2983,7 +3011,7 @@ rows lazily without materializing the whole result.</p>
 
 
 <h3 id="honua_sdk.source.Source.to_geodataframe" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">to_geodataframe</span><span class="p">(</span><span class="n">query</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">query_kwargs</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">to_geodataframe</span><span class="p">(</span><span class="n">query</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">source</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">query_kwargs</span><span class="p">)</span></code>
 
 <a href="#honua_sdk.source.Source.to_geodataframe" class="headerlink" title="Permanent link">&para;</a></h3>
 
@@ -2991,8 +3019,6 @@ rows lazily without materializing the whole result.</p>
     <div class="doc doc-contents ">
 
         <p>Run a query and return its features as a GeoPandas <code>GeoDataFrame</code>.</p>
-<p>First-class SEDF-equivalent: one call from source to geopandas. Requires
-the optional <code>geopandas</code> extra.</p>
 
 
     </div>
@@ -3458,7 +3484,7 @@ spatial-reference WKID, and extent.</p>
 
 
 <h3 id="honua_sdk.source.AsyncSource.to_geodataframe" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">to_geodataframe</span><span class="p">(</span><span class="n">query</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">query_kwargs</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">to_geodataframe</span><span class="p">(</span><span class="n">query</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">source</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">query_kwargs</span><span class="p">)</span></code>
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-async"><code>async</code></small>
@@ -3470,8 +3496,6 @@ spatial-reference WKID, and extent.</p>
     <div class="doc doc-contents ">
 
         <p>Run a query and return its features as a GeoPandas <code>GeoDataFrame</code>.</p>
-<p>First-class SEDF-equivalent: one <code>await</code> from source to geopandas.
-Requires the optional <code>geopandas</code> extra.</p>
 
 
     </div>

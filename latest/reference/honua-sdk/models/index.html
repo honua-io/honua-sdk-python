@@ -676,6 +676,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../../scenes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3D Scenes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../../geoprocessing-job-lifecycle/" class="md-nav__link">
         
   
@@ -2701,7 +2729,7 @@ reserved for protocol-specific extension fields.</p>
 
 
 <h3 id="honua_sdk.Result.to_geodataframe" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">to_geodataframe</span><span class="p">()</span></code>
+            <code class="highlight language-python"><span class="n">to_geodataframe</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">source</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
 
 <a href="#honua_sdk.Result.to_geodataframe" class="headerlink" title="Permanent link">&para;</a></h3>
 
@@ -2713,6 +2741,9 @@ reserved for protocol-specific extension fields.</p>
 (via its <code>__geo_interface__</code> bridge) becomes the geometry column. The
 CRS is resolved from the result's <code>query.out_sr</code> / <code>extent</code> spatial
 reference, defaulting to <code>EPSG:4326</code> for GeoJSON sources.</p>
+<p>Pass <code>source="arrow"</code> (or omit <code>source</code> when <code>raw["arrow_table"]</code>
+is attached) to convert through the Arrow/GeoArrow fast path in
+:mod:<code>honua_sdk.geopandas</code>.</p>
 <p>Requires the optional <code>geopandas</code> extra
 (<code>pip install honua-sdk[geopandas]</code>); raises :class:<code>ImportError</code> with
 an install hint when it is absent.</p>

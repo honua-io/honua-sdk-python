@@ -674,6 +674,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../scenes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3D Scenes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../geoprocessing-job-lifecycle/" class="md-nav__link">
         
   
@@ -896,6 +924,17 @@
     <span class="md-ellipsis">
       
         Optional STAC and imagery
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3d-scene-catalog" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3D scene catalog
       
     </span>
   </a>
@@ -1547,6 +1586,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#3d-scene-catalog" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3D scene catalog
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#validation" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1612,9 +1662,16 @@ when <code>HONUA_STAC_COLLECTION_ID</code> points at a fixture collection. A
 runnable imagery scoring pipeline is intentionally gated until the
 server fixture publishes stable scene metadata, asset keys, cloud-cover
 field, and item count.</p>
+<h2 id="3d-scene-catalog">3D scene catalog<a class="headerlink" href="#3d-scene-catalog" title="Permanent link">&para;</a></h2>
+<p><a href="https://github.com/honua-io/honua-sdk-python/blob/trunk/examples/scene_catalog.py"><code>examples/scene_catalog.py</code></a>
+lists scenes through <code>SceneClient</code>, resolves a scene's tileset URL, inspects
+the root bounding volume and child count in <code>tileset.json</code>, and supports an
+optional <code>--i3s</code> flag for the <code>SceneServer</code> layer document. Pass <code>--offline</code> to
+run against the checked-in recorded fixture without network access; see the
+<a href="../scenes/">3D scenes guide</a> for usage details.</p>
 <h2 id="validation">Validation<a class="headerlink" href="#validation" title="Permanent link">&para;</a></h2>
 <p>Run the focused example tests from the repository root:</p>
-<div class="highlight"><pre><span></span><code>pytest<span class="w"> </span>tests/test_geospatial_etl_example.py<span class="w"> </span>tests/test_python_analyst_demos.py
+<div class="highlight"><pre><span></span><code>pytest<span class="w"> </span>tests/test_geospatial_etl_example.py<span class="w"> </span>tests/test_python_analyst_demos.py<span class="w"> </span>tests/examples/test_scene_catalog_example.py
 </code></pre></div>
 <p>For cloud validation, set the environment variables above and run the
 scripts manually against a fixture service before attaching artifacts

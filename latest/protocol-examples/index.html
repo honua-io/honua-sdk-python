@@ -782,6 +782,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#3d-scenes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3D Scenes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#async-http-protocols" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -877,6 +888,34 @@
     
   
     Authentication
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../scenes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3D Scenes
   
 
     
@@ -1795,6 +1834,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#3d-scenes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3D Scenes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#async-http-protocols" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1922,6 +1972,11 @@ HTTP protocol wrappers return protocol-native payloads:</p>
 <td>OData</td>
 <td><code>client.odata()</code></td>
 <td>JSON <code>dict</code> resources, XML <code>str</code> metadata, query helpers, and paged iterators</td>
+</tr>
+<tr>
+<td>3D Scenes</td>
+<td><code>client.scenes()</code></td>
+<td>Typed scene dataclasses, <code>tileset.json</code> <code>dict</code>, and <code>BinaryResponse</code> assets</td>
 </tr>
 <tr>
 <td>Geocoding</td>
@@ -2239,6 +2294,24 @@ direct keyword arguments or grouped in <code>ODataQuery</code>.</p>
     <span class="n">feature_pages</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">odata</span><span class="o">.</span><span class="n">features_pages</span><span class="p">(</span><span class="n">layer_id</span><span class="o">=</span><span class="n">LAYER_ID</span><span class="p">,</span> <span class="n">page_size</span><span class="o">=</span><span class="mi">500</span><span class="p">,</span> <span class="n">max_pages</span><span class="o">=</span><span class="mi">2</span><span class="p">))</span>
     <span class="n">feature_list</span> <span class="o">=</span> <span class="n">odata</span><span class="o">.</span><span class="n">features_all</span><span class="p">(</span><span class="n">layer_id</span><span class="o">=</span><span class="n">LAYER_ID</span><span class="p">,</span> <span class="n">page_size</span><span class="o">=</span><span class="mi">500</span><span class="p">,</span> <span class="n">limit</span><span class="o">=</span><span class="mi">2000</span><span class="p">)</span>
     <span class="n">feature</span> <span class="o">=</span> <span class="n">odata</span><span class="o">.</span><span class="n">feature</span><span class="p">(</span><span class="n">LAYER_ID</span><span class="p">,</span> <span class="mi">123</span><span class="p">)</span>          <span class="c1"># dict JSON</span>
+</code></pre></div>
+<h2 id="3d-scenes">3D Scenes<a class="headerlink" href="#3d-scenes" title="Permanent link">&para;</a></h2>
+<p><code>scenes()</code> lists catalog scenes, fetches typed scene metadata and resolved
+tileset URLs, downloads <code>tileset.json</code> documents, and fetches scene assets such
+as tile payloads or optional I3S <code>SceneServer/layers/0</code> descriptors. See
+<a href="../scenes/">Inspect 3D scenes with SceneClient</a> and the runnable
+<a href="https://github.com/honua-io/honua-sdk-python/blob/trunk/examples/scene_catalog.py"><code>examples/scene_catalog.py</code></a>
+script (with <code>--offline</code> and <code>--i3s</code> modes).</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaClient</span>
+
+<span class="k">with</span> <span class="n">HonuaClient</span><span class="p">(</span><span class="n">SERVER</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
+    <span class="n">scenes</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">scenes</span><span class="p">()</span>
+
+    <span class="n">catalog</span> <span class="o">=</span> <span class="n">scenes</span><span class="o">.</span><span class="n">list_scenes</span><span class="p">()</span>                  <span class="c1"># list[HonuaSceneSummary]</span>
+    <span class="n">scene</span> <span class="o">=</span> <span class="n">scenes</span><span class="o">.</span><span class="n">get_scene</span><span class="p">(</span><span class="n">catalog</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>         <span class="c1"># HonuaSceneMetadata</span>
+    <span class="n">resolved</span> <span class="o">=</span> <span class="n">scenes</span><span class="o">.</span><span class="n">resolve_scene</span><span class="p">(</span><span class="n">scene</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>       <span class="c1"># HonuaSceneResolution</span>
+    <span class="n">tileset</span> <span class="o">=</span> <span class="n">scenes</span><span class="o">.</span><span class="n">get_tileset</span><span class="p">(</span><span class="n">scene</span><span class="o">.</span><span class="n">id</span><span class="p">)</span>          <span class="c1"># dict tileset.json</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">resolved</span><span class="o">.</span><span class="n">tileset_url</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">tileset</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"root"</span><span class="p">,</span> <span class="p">{})</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"children"</span><span class="p">,</span> <span class="p">[])))</span>
 </code></pre></div>
 <h2 id="async-http-protocols">Async HTTP Protocols<a class="headerlink" href="#async-http-protocols" title="Permanent link">&para;</a></h2>
 <p><code>AsyncHonuaClient</code> exposes the same HTTP protocol factories as <code>HonuaClient</code>.

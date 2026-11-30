@@ -676,6 +676,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../../scenes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3D Scenes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../../geoprocessing-job-lifecycle/" class="md-nav__link">
         
   
@@ -1558,6 +1586,28 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#honua_sdk.HonuaClient.query_arrow" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        query_arrow
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#honua_sdk.HonuaClient.query_parquet" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        query_parquet
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#honua_sdk.HonuaClient.apply_edits" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1997,6 +2047,28 @@
     <span class="md-ellipsis">
       
         query_features_all
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#honua_sdk.AsyncHonuaClient.query_arrow" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        query_arrow
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#honua_sdk.AsyncHonuaClient.query_parquet" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        query_parquet
       
     </span>
   </a>
@@ -3502,6 +3574,28 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#honua_sdk.HonuaClient.query_arrow" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        query_arrow
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#honua_sdk.HonuaClient.query_parquet" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        query_parquet
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#honua_sdk.HonuaClient.apply_edits" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3941,6 +4035,28 @@
     <span class="md-ellipsis">
       
         query_features_all
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#honua_sdk.AsyncHonuaClient.query_arrow" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        query_arrow
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#honua_sdk.AsyncHonuaClient.query_parquet" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        query_parquet
       
     </span>
   </a>
@@ -8478,6 +8594,42 @@ to every page-level :meth:<code>query_feature_set</code> call.</p>
 <div class="doc doc-object doc-function">
 
 
+<h3 id="honua_sdk.HonuaClient.query_arrow" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">query_arrow</span><span class="p">(</span><span class="n">service_id</span><span class="p">,</span> <span class="n">layer_id</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">where</span><span class="o">=</span><span class="s1">'1=1'</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">)</span></code>
+
+<a href="#honua_sdk.HonuaClient.query_arrow" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Query a FeatureServer layer as a GeoArrow IPC stream (<code>f=arrow</code>).</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="honua_sdk.HonuaClient.query_parquet" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">query_parquet</span><span class="p">(</span><span class="n">service_id</span><span class="p">,</span> <span class="n">layer_id</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">where</span><span class="o">=</span><span class="s1">'1=1'</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">)</span></code>
+
+<a href="#honua_sdk.HonuaClient.query_parquet" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Query a FeatureServer layer as GeoParquet 1.1.0 (<code>f=parquet</code>; <code>as_table=False</code> returns bytes).</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
 <h3 id="honua_sdk.HonuaClient.apply_edits" class="doc doc-heading">
             <code class="highlight language-python"><span class="n">apply_edits</span><span class="p">(</span><span class="n">service_id</span><span class="p">,</span> <span class="n">layer_id</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">adds</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">updates</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">deletes</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">rollback_on_failure</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">idempotency_key</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">extra_headers</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
 
@@ -12913,6 +13065,50 @@ to every page-level :meth:<code>query_feature_set</code> call.</p>
           </tr>
       </tbody>
     </table>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="honua_sdk.AsyncHonuaClient.query_arrow" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">query_arrow</span><span class="p">(</span><span class="n">service_id</span><span class="p">,</span> <span class="n">layer_id</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">where</span><span class="o">=</span><span class="s1">'1=1'</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">)</span></code>
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#honua_sdk.AsyncHonuaClient.query_arrow" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Query a FeatureServer layer as a GeoArrow IPC stream (<code>f=arrow</code>).</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="honua_sdk.AsyncHonuaClient.query_parquet" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">query_parquet</span><span class="p">(</span><span class="n">service_id</span><span class="p">,</span> <span class="n">layer_id</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">where</span><span class="o">=</span><span class="s1">'1=1'</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">)</span></code>
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#honua_sdk.AsyncHonuaClient.query_parquet" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Query a FeatureServer layer as GeoParquet 1.1.0 (<code>f=parquet</code>; <code>as_table=False</code> returns bytes).</p>
 
 
     </div>

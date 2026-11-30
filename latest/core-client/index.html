@@ -671,6 +671,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#columnar-results-arrowparquet" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Columnar results (Arrow/Parquet)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#edits" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -772,6 +783,34 @@
     
   
     Authentication
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../scenes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    3D Scenes
   
 
     
@@ -1607,6 +1646,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#columnar-results-arrowparquet" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Columnar results (Arrow/Parquet)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#edits" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1841,6 +1891,34 @@ the server layer's configured maximum record count.</p>
     <span class="k">async</span> <span class="k">for</span> <span class="n">feature</span> <span class="ow">in</span> <span class="n">client</span><span class="o">.</span><span class="n">feature_server</span><span class="p">(</span><span class="s2">"parcels"</span><span class="p">)</span><span class="o">.</span><span class="n">query_items</span><span class="p">(</span><span class="n">layer_id</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">page_size</span><span class="o">=</span><span class="mi">500</span><span class="p">):</span>
         <span class="nb">print</span><span class="p">(</span><span class="n">feature</span><span class="o">.</span><span class="n">object_id</span><span class="p">)</span>
 </code></pre></div>
+<h2 id="columnar-results-arrowparquet">Columnar results (Arrow/Parquet)<a class="headerlink" href="#columnar-results-arrowparquet" title="Permanent link">&para;</a></h2>
+<p>Honua FeatureServer layers serve provider-neutral GeoArrow IPC streams (<code>f=arrow</code>) and GeoParquet 1.1.0 files (<code>f=parquet</code>) for any backing store — PostGIS or cloud data warehouses (BigQuery, Snowflake, DuckDB, Databricks) — without any warehouse-specific SDK API.</p>
+<p>Install the optional <code>arrow</code> extra (add <code>geopandas</code> to convert directly to a <code>GeoDataFrame</code>):</p>
+<div class="highlight"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"honua-sdk[arrow]"</span>
+pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"honua-sdk[arrow,geopandas]"</span>
+</code></pre></div>
+<p>Use <code>query_arrow()</code> to decode <code>f=arrow</code> directly into a <code>pyarrow.Table</code>, or <code>query_parquet()</code> to decode <code>f=parquet</code> into a <code>pyarrow.Table</code> (pass <code>as_table=False</code> for raw GeoParquet bytes without installing <code>pyarrow</code>). Convert columnar results via the Arrow fast path with <code>to_geodataframe(..., source="arrow")</code> (uses <code>geopandas.GeoDataFrame.from_arrow</code> when available and falls back to vectorized WKB decoding while preserving CRS metadata):</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaClient</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.geopandas</span><span class="w"> </span><span class="kn">import</span> <span class="n">to_geodataframe</span>
+
+<span class="k">with</span> <span class="n">HonuaClient</span><span class="p">(</span><span class="s2">"https://honua.example"</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
+    <span class="c1"># Warehouse-backed parcel analytics via GeoArrow IPC (f=arrow)</span>
+    <span class="n">table</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">query_arrow</span><span class="p">(</span>
+        <span class="s2">"warehouse_parcels"</span><span class="p">,</span>
+        <span class="mi">0</span><span class="p">,</span>
+        <span class="n">where</span><span class="o">=</span><span class="s2">"assessed_value &gt; 100000"</span><span class="p">,</span>
+        <span class="n">out_fields</span><span class="o">=</span><span class="p">[</span><span class="s2">"objectid"</span><span class="p">,</span> <span class="s2">"parcel_id"</span><span class="p">,</span> <span class="s2">"assessed_value"</span><span class="p">],</span>
+        <span class="n">out_sr</span><span class="o">=</span><span class="mi">4326</span><span class="p">,</span>
+    <span class="p">)</span>
+    <span class="n">gdf</span> <span class="o">=</span> <span class="n">to_geodataframe</span><span class="p">(</span><span class="n">table</span><span class="p">,</span> <span class="n">source</span><span class="o">=</span><span class="s2">"arrow"</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">gdf</span><span class="o">.</span><span class="n">crs</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">gdf</span><span class="p">))</span>
+
+    <span class="c1"># GeoParquet 1.1.0 (f=parquet): decoded pyarrow.Table or raw bytes</span>
+    <span class="n">pq_table</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">query_parquet</span><span class="p">(</span><span class="s2">"warehouse_parcels"</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="n">where</span><span class="o">=</span><span class="s2">"1=1"</span><span class="p">,</span> <span class="n">out_sr</span><span class="o">=</span><span class="mi">3857</span><span class="p">)</span>
+    <span class="n">raw_parquet</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">query_parquet</span><span class="p">(</span><span class="s2">"warehouse_parcels"</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="n">where</span><span class="o">=</span><span class="s2">"1=1"</span><span class="p">,</span> <span class="n">as_table</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</code></pre></div>
+<p>The <code>Source</code> facade also exposes the Arrow/Parquet fast path via <code>source.to_geodataframe(Query(...), source="arrow")</code> (and <code>await async_source.to_geodataframe(..., source="arrow")</code>). Both <code>HonuaClient</code> and <code>AsyncHonuaClient</code> raise a clear <code>ImportError</code> naming <code>honua-sdk[arrow]</code> when <code>pyarrow</code> is not installed.</p>
+<p>Columnar query formats are optional server capabilities (<code>format.geoarrow</code> for <code>f=arrow</code> and <code>format.geoparquet</code> for <code>f=parquet</code>) tracked in <code>compatibility/sdk-coverage.v1.json</code>. Because callers opt into them explicitly rather than requiring them for core SDK operation, they do not raise the base server floor in <code>release/sdk-capability-baseline.json</code>; inspect <code>client.capabilities()</code> when negotiating format support at runtime.</p>
 <h2 id="edits">Edits<a class="headerlink" href="#edits" title="Permanent link">&para;</a></h2>
 <p><code>apply_edits()</code> returns raw JSON. <code>apply_edits_result()</code> wraps add, update, and
 delete outcomes in typed operation results:</p>

@@ -4409,7 +4409,9 @@
         "TerminalFailureReceipt",
         "TokenStore",
         "__version__",
+        "async_connect",
         "capability_set",
+        "connect",
         "default_capabilities",
         "normalize_capability",
         "normalize_portal_url",
@@ -4490,9 +4492,16 @@
               "kind": "method",
               "signature": "(self) -> 'None'"
             },
+            "collection": {
+              "kind": "method",
+              "signature": "(self, collection_id: 'str', *, protocol: 'str' = 'ogc-features') -> \"'AsyncSource'\""
+            },
             "copy": {
               "kind": "method",
               "signature": "(self, *, timeout: 'float | None' = None, max_retries: 'int | None' = None, base_url: 'str | None' = None) -> \"'AsyncHonuaClient'\""
+            },
+            "discovered_capabilities": {
+              "kind": "property"
             },
             "elevation": {
               "kind": "method",
@@ -4530,6 +4539,10 @@
               "kind": "method",
               "signature": "(self, service_id: 'str | ServiceAddress | None' = None) -> \"'AsyncGeoServicesImageServerClient'\""
             },
+            "iter_arrow": {
+              "kind": "method",
+              "signature": "(self, service_id: 'str | ServiceAddress', layer_id: 'int', *, where: 'str' = '1=1', **options: 'Unpack[ArrowPageOptions]') -> \"AsyncIterator['pa.Table']\""
+            },
             "iter_query": {
               "kind": "method",
               "signature": "(self, source: 'str | FeatureQuery', *, protocol: 'QueryProtocol | None' = None, layer_id: 'int | None' = None, where: 'str | None' = None, filter: 'str | None' = None, bbox: 'str | Sequence[int | float] | None' = None, spatial_filter: 'Mapping[str, Any] | None' = None, fields: 'str | Sequence[str] | None' = None, return_geometry: 'bool | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, max_pages: 'int | None' = 100, extra_params: 'Mapping[str, Any] | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'AsyncIterator[QueryFeature]'"
@@ -4537,6 +4550,10 @@
             "job_diagnostics": {
               "kind": "method",
               "signature": "(self) -> \"'AsyncGpDiagnostics'\""
+            },
+            "layer": {
+              "kind": "method",
+              "signature": "(self, service_id: 'str | ServiceAddress', layer_id: 'int' = 0, *, protocol: 'str | None' = None, **options: 'Unpack[LayerSourceOptions]') -> \"'AsyncSource'\""
             },
             "list_service_summaries": {
               "async": true,
@@ -4786,6 +4803,10 @@
               "async": true,
               "kind": "method",
               "signature": "(self) -> 'None'"
+            },
+            "layer": {
+              "kind": "method",
+              "signature": "(self, layer_id: 'int | None' = None) -> \"'AsyncSource'\""
             }
           },
           "module": "honua_sdk.async_portal",
@@ -4828,12 +4849,21 @@
               "kind": "method",
               "signature": "(self, *, adds: 'Sequence[Mapping[str, Any]] | None' = None, updates: 'Sequence[Mapping[str, Any]] | None' = None, deletes: 'Sequence[int] | str | None' = None, rollback_on_failure: 'bool' = True, idempotency_key: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'ApplyEditsResult'"
             },
+            "explore": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **kwargs: 'Any') -> 'Any'"
+            },
             "id": {
               "kind": "property"
             },
             "insert_cursor": {
               "kind": "method",
               "signature": "(self, *, batch_size: 'int' = 200, rollback_on_failure: 'bool' = True) -> \"'AsyncInsertCursor'\""
+            },
+            "iter_arrow": {
+              "kind": "method",
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **query_kwargs: 'Any') -> 'AsyncIterator[Any]'"
             },
             "iter_features": {
               "kind": "method",
@@ -4877,10 +4907,25 @@
               "kind": "method",
               "signature": "(self, capability: 'Capability | str') -> 'bool'"
             },
+            "to_arrow": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **query_kwargs: 'Any') -> 'Any'"
+            },
+            "to_duckdb": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, *, connection: 'Any' = None, **query_kwargs: 'Any') -> 'Any'"
+            },
             "to_geodataframe": {
               "async": true,
               "kind": "method",
-              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, *, source: 'str | None' = None, **query_kwargs: 'Any') -> 'Any'"
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, *, format: 'str | None' = None, source: 'str | None' = None, **query_kwargs: 'Any') -> 'Any'"
+            },
+            "to_polars": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **query_kwargs: 'Any') -> 'Any'"
             },
             "update_cursor": {
               "kind": "method",
@@ -5540,9 +5585,16 @@
               "kind": "method",
               "signature": "(self) -> 'None'"
             },
+            "collection": {
+              "kind": "method",
+              "signature": "(self, collection_id: 'str', *, protocol: 'str' = 'ogc-features') -> \"'Source'\""
+            },
             "copy": {
               "kind": "method",
               "signature": "(self, *, timeout: 'float | None' = None, max_retries: 'int | None' = None, base_url: 'str | None' = None) -> \"'HonuaClient'\""
+            },
+            "discovered_capabilities": {
+              "kind": "property"
             },
             "elevation": {
               "kind": "method",
@@ -5579,6 +5631,10 @@
               "kind": "method",
               "signature": "(self, service_id: 'str | ServiceAddress | None' = None) -> \"'GeoServicesImageServerClient'\""
             },
+            "iter_arrow": {
+              "kind": "method",
+              "signature": "(self, service_id: 'str | ServiceAddress', layer_id: 'int', *, where: 'str' = '1=1', **options: 'Unpack[ArrowPageOptions]') -> \"Iterator['pa.Table']\""
+            },
             "iter_query": {
               "kind": "method",
               "signature": "(self, source: 'str | FeatureQuery', *, protocol: 'QueryProtocol | None' = None, layer_id: 'int | None' = None, where: 'str | None' = None, filter: 'str | None' = None, bbox: 'str | Sequence[int | float] | None' = None, spatial_filter: 'Mapping[str, Any] | None' = None, fields: 'str | Sequence[str] | None' = None, return_geometry: 'bool | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, max_pages: 'int | None' = 100, extra_params: 'Mapping[str, Any] | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'Iterator[QueryFeature]'"
@@ -5586,6 +5642,10 @@
             "job_diagnostics": {
               "kind": "method",
               "signature": "(self) -> \"'GpDiagnostics'\""
+            },
+            "layer": {
+              "kind": "method",
+              "signature": "(self, service_id: 'str | ServiceAddress', layer_id: 'int' = 0, *, protocol: 'str | None' = None, **options: 'Unpack[LayerSourceOptions]') -> \"'Source'\""
             },
             "list_service_summaries": {
               "kind": "method",
@@ -6051,6 +6111,10 @@
             "close": {
               "kind": "method",
               "signature": "(self) -> 'None'"
+            },
+            "layer": {
+              "kind": "method",
+              "signature": "(self, layer_id: 'int | None' = None) -> \"'Source'\""
             }
           },
           "module": "honua_sdk.portal",
@@ -6744,6 +6808,10 @@
           ],
           "kind": "class",
           "methods": {
+            "explore": {
+              "kind": "method",
+              "signature": "(self, *, renderer: 'str' = 'auto', **kwargs: 'Any') -> 'Any'"
+            },
             "to_geodataframe": {
               "kind": "method",
               "signature": "(self, *, source: 'str | None' = None) -> 'Any'"
@@ -6829,12 +6897,20 @@
               "kind": "method",
               "signature": "(self, *, adds: 'Sequence[Mapping[str, Any]] | None' = None, updates: 'Sequence[Mapping[str, Any]] | None' = None, deletes: 'Sequence[int] | str | None' = None, rollback_on_failure: 'bool' = True, idempotency_key: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'ApplyEditsResult'"
             },
+            "explore": {
+              "kind": "method",
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **kwargs: 'Any') -> 'Any'"
+            },
             "id": {
               "kind": "property"
             },
             "insert_cursor": {
               "kind": "method",
               "signature": "(self, *, batch_size: 'int' = 200, rollback_on_failure: 'bool' = True) -> \"'InsertCursor'\""
+            },
+            "iter_arrow": {
+              "kind": "method",
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **query_kwargs: 'Any') -> 'Iterator[Any]'"
             },
             "iter_features": {
               "kind": "method",
@@ -6875,9 +6951,21 @@
               "kind": "method",
               "signature": "(self, capability: 'Capability | str') -> 'bool'"
             },
+            "to_arrow": {
+              "kind": "method",
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **query_kwargs: 'Any') -> 'Any'"
+            },
+            "to_duckdb": {
+              "kind": "method",
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, *, connection: 'Any' = None, **query_kwargs: 'Any') -> 'Any'"
+            },
             "to_geodataframe": {
               "kind": "method",
-              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, *, source: 'str | None' = None, **query_kwargs: 'Any') -> 'Any'"
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, *, format: 'str | None' = None, source: 'str | None' = None, **query_kwargs: 'Any') -> 'Any'"
+            },
+            "to_polars": {
+              "kind": "method",
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **query_kwargs: 'Any') -> 'Any'"
             },
             "update_cursor": {
               "kind": "method",
@@ -7053,11 +7141,23 @@
           "kind": "constant",
           "type": "str"
         },
+        "async_connect": {
+          "kind": "function",
+          "module": "honua_sdk.connect",
+          "qualname": "async_connect",
+          "signature": "(url: 'str', **options: 'Unpack[AsyncConnectOptions]') -> \"'AsyncHonuaClient'\""
+        },
         "capability_set": {
           "kind": "function",
           "module": "honua_sdk.models",
           "qualname": "capability_set",
           "signature": "(values: 'Iterable[Capability | str] | None') -> 'frozenset[str]'"
+        },
+        "connect": {
+          "kind": "function",
+          "module": "honua_sdk.connect",
+          "qualname": "connect",
+          "signature": "(url: 'str', **options: 'Unpack[ConnectOptions]') -> \"'HonuaClient'\""
         },
         "default_capabilities": {
           "kind": "function",

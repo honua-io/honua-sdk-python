@@ -251,3 +251,14 @@ class Result(Generic[T]):
             f"Unsupported Result.to_geodataframe source {source!r}. "
             "Expected one of: 'arrow', 'features', 'geojson', 'result'."
         )
+
+    def explore(self, *, renderer: str = "auto", **kwargs: Any) -> Any:
+        """Render an interactive notebook map preview via ``lonboard`` or ``GeoDataFrame.explore()``."""
+        from honua_sdk._notebook import explore_result
+
+        return explore_result(self, renderer=renderer, **kwargs)
+
+    def _repr_html_(self) -> str:
+        from honua_sdk._notebook import render_result_html
+
+        return render_result_html(self)

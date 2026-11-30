@@ -1,0 +1,312 @@
+"""gRPC source dispatch helpers wiring ``HonuaGrpcClient`` behind ``Source`` / ``AsyncSource``."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
+from typing import Any
+
+from ._source_grpc_filters import build_grpc_spatial_filter, coerce_grpc_spatial_ref, extract_grpc_aggregation
+from .models import (
+    ApplyEditsResult,
+    EditOperationResult,
+    Query,
+    QueryFeature,
+    Result,
+    SourceDescriptor,
+)
+from .models._geometry import geometry_to_geo_interface
+
+_BBOX_LEN = 4
+_WGS84_SRID = 4326
+
+
+def _parse_bbox_envelope(bbox: str | Sequence[int | float]) -> dict[str, Any]:
+    if isinstance(bbox, str):
+        parts = [float(item.strip()) for item in bbox.split(",") if item.strip()]
+    else:
+        parts = [float(item) for item in bbox]
+    if len(parts) != _BBOX_LEN:
+        raise ValueError(f"bbox must contain 4 coordinates (minx, miny, maxx, maxy); got {len(parts)}.")
+    return {
+        "xmin": parts[0],
+        "ymin": parts[1],
+        "xmax": parts[2],
+        "ymax": parts[3],
+    }
+
+
+def _coerce_out_fields(out_fields: str | Sequence[str] | None) -> list[str] | None:
+    if out_fields is None:
+        return None
+    if isinstance(out_fields, str):
+        items = [part.strip() for part in out_fields.split(",") if part.strip()]
+        return items or None
+    return [str(field) for field in out_fields]
+
+
+def _coerce_order_by(order_by: str | Sequence[str] | None) -> str:
+    if order_by is None:
+        return ""
+    if isinstance(order_by, str):
+        return order_by
+    return ",".join(str(item) for item in order_by)
+
+
+def _build_grpc_request(descriptor: SourceDescriptor, query: Query) -> Any:
+    from .grpc import QueryFeaturesRequest, SpatialFilter, SpatialReference, SpatialRelationship  # noqa: PLC0415
+
+    if query.cql_filter is not None:
+        raise ValueError("cql_filter is only valid for CQL-based protocols")
+    spatial_filter = None
+    if query.spatial_filter is not None:
+        spatial_filter = build_grpc_spatial_filter(query.spatial_filter)
+    elif query.bbox is not None:
+        envelope = _parse_bbox_envelope(query.bbox)
+        spatial_filter = SpatialFilter(
+            geometry=envelope,
+            spatial_relationship=SpatialRelationship.INTERSECTS,
+            spatial_reference=SpatialReference(wkid=_WGS84_SRID),
+        )
+    aggregation_fields = extract_grpc_aggregation(query.aggregation)
+    service_id = descriptor.locator.service_id or descriptor.id
+    layer_id = descriptor.locator.layer_id or 0
+    return QueryFeaturesRequest(
+        service_id=service_id,
+        layer_id=layer_id,
+        where=query.where or "1=1",
+        out_fields=_coerce_out_fields(query.out_fields),
+        return_geometry=query.return_geometry,
+        out_sr=coerce_grpc_spatial_ref(query.out_sr),
+        result_offset=query.offset or 0,
+        result_record_count=query.limit or query.page_size or 0,
+        order_by=_coerce_order_by(query.order_by),
+        spatial_filter=spatial_filter,
+        **aggregation_fields,
+    )
+
+
+def _grpc_feature_to_query_feature(feature: Any, descriptor: SourceDescriptor) -> QueryFeature:
+    attributes = dict(feature.attributes) if isinstance(feature.attributes, Mapping) else {}
+    raw_geom = dict(feature.geometry) if isinstance(feature.geometry, Mapping) else None
+    return QueryFeature(
+        id=feature.id,
+        properties=attributes,
+        geometry=geometry_to_geo_interface(raw_geom),
+        protocol="grpc",
+        source=descriptor.id,
+        raw={"id": feature.id, "attributes": attributes, "geometry": raw_geom},
+    )
+
+
+def _grpc_extent_dict(extent: Any) -> dict[str, Any] | None:
+    if extent is None:
+        return None
+    payload: dict[str, Any] = {
+        "xmin": extent.xmin,
+        "ymin": extent.ymin,
+        "xmax": extent.xmax,
+        "ymax": extent.ymax,
+    }
+    if extent.spatial_reference is not None and extent.spatial_reference.wkid:
+        payload["spatialReference"] = {"wkid": extent.spatial_reference.wkid}
+    return payload
+
+
+def _grpc_fields_tuple(fields: Sequence[Any]) -> tuple[dict[str, Any], ...]:
+    return tuple(
+        {
+            "name": field.name,
+            "type": field.field_type.name,
+            "length": field.length,
+            "nullable": field.nullable,
+        }
+        for field in fields
+    )
+
+
+def open_grpc_client(client: Any, descriptor: SourceDescriptor, *, timeout: Any = None) -> Any:
+    """Open a gRPC client from a bound ``HonuaClient`` / ``AsyncHonuaClient``."""
+    grpc_factory = getattr(client, "grpc", None)
+    if not callable(grpc_factory):
+        raise TypeError("Bound client does not expose grpc(); use HonuaClient or AsyncHonuaClient for gRPC sources.")
+    raw_target = descriptor.raw.get("grpc_target") or getattr(client, "_default_grpc_target", None)
+    kwargs: dict[str, Any] = {}
+    if isinstance(raw_target, str) and raw_target.strip():
+        kwargs["target"] = raw_target.strip()
+    if isinstance(timeout, (int, float)):
+        kwargs["timeout"] = float(timeout)
+    return grpc_factory(**kwargs)
+
+
+def _result_from_grpc_response(
+    response: Any,
+    descriptor: SourceDescriptor,
+    query: Query,
+) -> Result[QueryFeature]:
+    agg = extract_grpc_aggregation(query.aggregation)
+    features = tuple(_grpc_feature_to_query_feature(feat, descriptor) for feat in response.features)
+    aggregate_rows = tuple(dict(feat.properties) for feat in features) if agg.get("out_statistics") else ()
+    if agg.get("return_count_only"):
+        total_count: int | None = int(response.count)
+    else:
+        total_count = response.count if response.count else len(features)
+    return Result(
+        features=features,
+        exceeded_transfer_limit=bool(response.exceeded_transfer_limit),
+        total_count=total_count,
+        aggregate_rows=aggregate_rows,
+        extent=_grpc_extent_dict(response.extent),
+        fields=_grpc_fields_tuple(response.fields),
+        protocol="grpc",
+        source_id=descriptor.id,
+        query=query,
+        raw={"object_id_field_name": response.object_id_field_name},
+    )
+
+
+def _reject_streaming_aggregation(request: Any) -> None:
+    if request.return_count_only or request.out_statistics:
+        raise ValueError("Use Source.query() rather than Source.stream() for count-only or statistics aggregations.")
+
+
+def grpc_query_sync(
+    source_obj: Any,
+    query: Query,
+    *,
+    timeout: Any = None,
+) -> Result[QueryFeature]:
+    """Execute a synchronous unary gRPC feature query and return a canonical :class:`Result`."""
+    request = _build_grpc_request(source_obj.descriptor, query)
+    with open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client:
+        response = grpc_client.query_features(request)
+    return _result_from_grpc_response(response, source_obj.descriptor, query)
+
+
+async def grpc_query_async(
+    source_obj: Any,
+    query: Query,
+    *,
+    timeout: Any = None,
+) -> Result[QueryFeature]:
+    """Execute an asynchronous unary gRPC feature query and return a canonical :class:`Result`."""
+    request = _build_grpc_request(source_obj.descriptor, query)
+    async with open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client:
+        response = await grpc_client.query_features(request)
+    return _result_from_grpc_response(response, source_obj.descriptor, query)
+
+
+def grpc_stream_sync(
+    source_obj: Any,
+    query: Query,
+    *,
+    timeout: Any = None,
+) -> Iterator[QueryFeature]:
+    """Stream normalized features from a synchronous gRPC source."""
+    request = _build_grpc_request(source_obj.descriptor, query)
+    _reject_streaming_aggregation(request)
+    yielded = 0
+    with open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client:
+        for page in grpc_client.query_features_stream(request):
+            for feat in page.features:
+                yield _grpc_feature_to_query_feature(feat, source_obj.descriptor)
+                yielded += 1
+                if query.limit is not None and yielded >= query.limit:
+                    return
+
+
+async def grpc_stream_async(
+    source_obj: Any,
+    query: Query,
+    *,
+    timeout: Any = None,
+) -> AsyncIterator[QueryFeature]:
+    """Stream normalized features from an asynchronous gRPC source."""
+    request = _build_grpc_request(source_obj.descriptor, query)
+    _reject_streaming_aggregation(request)
+    yielded = 0
+    async with open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client:
+        async for page in grpc_client.query_features_stream(request):
+            for feat in page.features:
+                yield _grpc_feature_to_query_feature(feat, source_obj.descriptor)
+                yielded += 1
+                if query.limit is not None and yielded >= query.limit:
+                    return
+
+
+def _coerce_grpc_feature(item: Mapping[str, Any]) -> Any:
+    from .grpc import Feature as GrpcFeature  # noqa: PLC0415
+
+    raw_attrs = item.get("attributes")
+    attrs: dict[str, Any] = dict(raw_attrs) if isinstance(raw_attrs, Mapping) else {}
+    raw_geom = item.get("geometry")
+    geom: dict[str, Any] | None = dict(raw_geom) if isinstance(raw_geom, Mapping) else None
+    raw_id = item.get("id", attrs.get("OBJECTID", attrs.get("objectid", 0)))
+    return GrpcFeature(id=int(raw_id or 0), attributes=attrs, geometry=geom)
+
+
+def _coerce_deletes(deletes: Sequence[int] | str | None) -> list[int]:
+    if deletes is None:
+        return []
+    if isinstance(deletes, str):
+        return [int(part.strip()) for part in deletes.split(",") if part.strip()]
+    return [int(value) for value in deletes]
+
+
+def _build_grpc_edits_request(descriptor: SourceDescriptor, edit_kwargs: Mapping[str, Any]) -> Any:
+    from .grpc import ApplyEditsRequest  # noqa: PLC0415
+
+    adds = edit_kwargs.get("adds") or ()
+    updates = edit_kwargs.get("updates") or ()
+    return ApplyEditsRequest(
+        service_id=descriptor.locator.service_id or descriptor.id,
+        layer_id=descriptor.locator.layer_id or 0,
+        adds=[_coerce_grpc_feature(item) for item in adds],
+        updates=[_coerce_grpc_feature(item) for item in updates],
+        deletes=_coerce_deletes(edit_kwargs.get("deletes")),
+        rollback_on_failure=bool(edit_kwargs.get("rollback_on_failure", True)),
+        idempotency_key=str(edit_kwargs.get("idempotency_key") or ""),
+    )
+
+
+def _map_edit_results(items: Sequence[Any]) -> tuple[EditOperationResult, ...]:
+    mapped: list[EditOperationResult] = []
+    for entry in items:
+        error_dict = {"code": entry.error.code, "message": entry.error.message} if entry.error is not None else None
+        mapped.append(EditOperationResult(success=bool(entry.success), object_id=entry.object_id, error=error_dict))
+    return tuple(mapped)
+
+
+def _apply_edits_result_from_grpc(response: Any) -> ApplyEditsResult:
+    raw: dict[str, Any] = {}
+    if response.error is not None:
+        raw["error"] = {"code": response.error.code, "message": response.error.message}
+    return ApplyEditsResult(
+        add_results=_map_edit_results(response.add_results),
+        update_results=_map_edit_results(response.update_results),
+        delete_results=_map_edit_results(response.delete_results),
+        raw=raw,
+    )
+
+
+def grpc_apply_edits_sync(
+    client: Any,
+    descriptor: SourceDescriptor,
+    edit_kwargs: Mapping[str, Any],
+) -> ApplyEditsResult:
+    """Apply edits synchronously over gRPC and return a normalized :class:`ApplyEditsResult`."""
+    request = _build_grpc_edits_request(descriptor, edit_kwargs)
+    with open_grpc_client(client, descriptor, timeout=edit_kwargs.get("timeout")) as grpc_client:
+        response = grpc_client.apply_edits(request)
+    return _apply_edits_result_from_grpc(response)
+
+
+async def grpc_apply_edits_async(
+    client: Any,
+    descriptor: SourceDescriptor,
+    edit_kwargs: Mapping[str, Any],
+) -> ApplyEditsResult:
+    """Apply edits asynchronously over gRPC and return a normalized :class:`ApplyEditsResult`."""
+    request = _build_grpc_edits_request(descriptor, edit_kwargs)
+    async with open_grpc_client(client, descriptor, timeout=edit_kwargs.get("timeout")) as grpc_client:
+        response = await grpc_client.apply_edits(request)
+    return _apply_edits_result_from_grpc(response)

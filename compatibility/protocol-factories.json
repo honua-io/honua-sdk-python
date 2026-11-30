@@ -3,6 +3,11 @@
   "allowedSyncMissing": {},
   "clients": {
     "async": {
+      "cog": {
+        "parameters": "(self)",
+        "returns": "AsyncCogClient",
+        "signature": "(self) -> \"'AsyncCogClient'\""
+      },
       "elevation": {
         "parameters": "(self)",
         "returns": "AsyncElevationClient",
@@ -88,6 +93,11 @@
         "returns": "AsyncStacClient",
         "signature": "(self) -> \"'AsyncStacClient'\""
       },
+      "wcs": {
+        "parameters": "(self, service_id: 'str', *, base_path: 'str | None' = None)",
+        "returns": "AsyncWcsClient",
+        "signature": "(self, service_id: 'str', *, base_path: 'str | None' = None) -> \"'AsyncWcsClient'\""
+      },
       "wfs": {
         "parameters": "(self)",
         "returns": "AsyncWfsClient",
@@ -105,6 +115,11 @@
       }
     },
     "sync": {
+      "cog": {
+        "parameters": "(self)",
+        "returns": "CogClient",
+        "signature": "(self) -> \"'CogClient'\""
+      },
       "elevation": {
         "parameters": "(self)",
         "returns": "ElevationClient",
@@ -189,6 +204,11 @@
         "parameters": "(self)",
         "returns": "StacClient",
         "signature": "(self) -> \"'StacClient'\""
+      },
+      "wcs": {
+        "parameters": "(self, service_id: 'str', *, base_path: 'str | None' = None)",
+        "returns": "WcsClient",
+        "signature": "(self, service_id: 'str', *, base_path: 'str | None' = None) -> \"'WcsClient'\""
       },
       "wfs": {
         "parameters": "(self)",

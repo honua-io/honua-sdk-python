@@ -24,11 +24,21 @@ the full documentation index, install matrix, and release notes.
   GeoServices FeatureServer, OGC API Features, STAC, and OData.
 - Protocol wrappers for FeatureServer/MapServer/ImageServer/GeometryServer,
   SceneServer, ElevationServer,
-  OGC Features/Maps/Tiles/Coverages/Processes/Records, STAC, WFS, WMS, WMTS,
-  OData, and geocoding.
+  OGC Features/Maps/Tiles/Coverages/Processes/Records, STAC, WCS 2.0, WFS, WMS,
+  WMTS, OData, COG (`CogSession` / `client.cog()`), and geocoding.
 - Optional `geopandas` extra converts query responses to GeoDataFrames in one
   call via `honua_sdk.geopandas`; the `raster` extra adds raster result
-  interop (`rasterio` / `rioxarray` / `xarray`).
+  interop (`rasterio` / `rioxarray` / `xarray`) and `CogWindowData.to_numpy()` /
+  `to_rioxarray()`.
+
+## Raster & Coverage Capability Matrix
+
+| Surface | Support | Entrypoints |
+| --- | --- | --- |
+| Cloud-Optimized GeoTIFF (COG) | Read-window ✓ · Managed tiles ✓ · Support matrix ✓ | `CogSession`, `AsyncCogSession`, `client.cog()` |
+| OGC API Coverages | Discovery ✓ · Domain/Range ✓ · Typed `get_coverage` ✓ · 413/429 budgets ✓ | `client.ogc_coverages()`, `CoveragesClient` |
+| WCS 2.0.1 | `GetCapabilities` ✓ · `DescribeCoverage` ✓ · `GetCoverage` ✓ · OWS/413 errors ✓ | `client.wcs(service_id)`, `WcsClient` |
+| GeoTIFF / xarray Interop | `open_geotiff` ✓ · `geotiff_to_xarray` ✓ · `xarray_to_geotiff` ✓ | `honua_sdk.raster` (`honua-sdk[raster]`) |
 - Optional `grpc` extra unlocks streaming feature queries through
   `honua_sdk.grpc.HonuaGrpcClient` / `HonuaGrpcAsyncClient`.
 - The package ships the `honua` CLI for services, layers, style application,

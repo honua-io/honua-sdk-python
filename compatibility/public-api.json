@@ -4277,6 +4277,8 @@
       "exports": [
         "ApplyEditsResult",
         "AsyncAuthProvider",
+        "AsyncCogClient",
+        "AsyncCogSession",
         "AsyncHonuaClient",
         "AsyncHonuaGeocodingClient",
         "AsyncHonuaPortalClient",
@@ -4288,7 +4290,21 @@
         "CAPABILITIES",
         "CallableAuthProvider",
         "Capability",
+        "CogClient",
+        "CogMetadata",
+        "CogOverviewLevel",
+        "CogRangeRecord",
+        "CogSession",
+        "CogSessionOptions",
+        "CogSupportDisposition",
+        "CogSupportEvaluation",
+        "CogTileRequest",
+        "CogTransferLedger",
+        "CogTransferLimits",
+        "CogUnsupportedDetails",
+        "CogWindowData",
         "DEFAULT_CAPABILITIES",
+        "DEFAULT_PROMOTION_PROCESS_ID",
         "DataPlaneCapabilities",
         "DegradedReason",
         "EditOperationResult",
@@ -4305,14 +4321,18 @@
         "HonuaAuthError",
         "HonuaCapabilityNotSupportedError",
         "HonuaClient",
+        "HonuaCogError",
+        "HonuaCogUnsupportedError",
         "HonuaError",
         "HonuaGeocodingClient",
         "HonuaGrpcError",
         "HonuaHttpError",
         "HonuaPortalClient",
+        "HonuaRasterBudgetError",
         "HonuaRateLimitError",
         "HonuaTimeoutError",
         "HonuaTransportError",
+        "HonuaWcsExceptionError",
         "InMemoryTokenStore",
         "LayerSchema",
         "PROTOCOLS",
@@ -4336,9 +4356,15 @@
         "Query",
         "QueryFeature",
         "QueryProtocol",
+        "RasterBudgetDetails",
+        "RasterPromotionHint",
         "RefreshableBearerTokenProvider",
         "Result",
         "ReverseGeocodeResult",
+        "SUPPORTED_COMPRESSIONS",
+        "SUPPORTED_PREDICTORS",
+        "SUPPORTED_PUBLIC_TILE_FORMATS",
+        "SUPPORTED_TILE_MATRIX_SETS",
         "ServiceAddress",
         "ServiceSummary",
         "Source",
@@ -4347,9 +4373,12 @@
         "StaticAuthProvider",
         "TerminalFailureReceipt",
         "TokenStore",
+        "WcsExceptionDetails",
         "__version__",
         "capability_set",
         "default_capabilities",
+        "evaluate_cog_support",
+        "evaluate_cog_tile_matrix_set",
         "normalize_capability",
         "normalize_portal_url",
         "normalize_protocol",
@@ -4406,6 +4435,85 @@
           "qualname": "AsyncAuthProvider",
           "signature": "(*args, **kwargs)"
         },
+        "AsyncCogClient": {
+          "kind": "class",
+          "methods": {
+            "check_support": {
+              "kind": "method",
+              "signature": "(self, metadata: '_cm.CogMetadata', output_format: 'str' = 'png') -> '_cm.CogSupportEvaluation'"
+            },
+            "open_stac_asset": {
+              "kind": "method",
+              "signature": "(self, asset: 'Mapping[str, Any]', *, options: '_cm.CogSessionOptions | None' = None) -> 'AsyncCogSession'"
+            },
+            "open_url": {
+              "kind": "method",
+              "signature": "(self, url: 'str', *, options: '_cm.CogSessionOptions | None' = None) -> 'AsyncCogSession'"
+            },
+            "session": {
+              "kind": "method",
+              "signature": "(self, cloud_raster_id: 'int', *, options: '_cm.CogSessionOptions | None' = None) -> 'AsyncCogSession'"
+            },
+            "tile": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, cloud_raster_id: 'int', request: '_cm.CogTileRequest') -> 'BinaryResponse'"
+            },
+            "tile_bytes": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, cloud_raster_id: 'int', request: '_cm.CogTileRequest') -> 'bytes'"
+            }
+          },
+          "module": "honua_sdk.async_cog",
+          "qualname": "AsyncCogClient",
+          "signature": "(client: 'SupportsAsyncRequest') -> 'None'"
+        },
+        "AsyncCogSession": {
+          "kind": "class",
+          "methods": {
+            "check_support": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, output_format: 'str' = 'png') -> '_cm.CogSupportEvaluation'"
+            },
+            "close": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self) -> 'None'"
+            },
+            "from_cloud_raster": {
+              "kind": "classmethod",
+              "signature": "(cls, client: 'SupportsAsyncRequest', cloud_raster_id: 'int', *, options: '_cm.CogSessionOptions | None' = None) -> \"'AsyncCogSession'\""
+            },
+            "from_stac_asset": {
+              "kind": "classmethod",
+              "signature": "(cls, asset: 'Mapping[str, Any]', *, options: '_cm.CogSessionOptions | None' = None) -> \"'AsyncCogSession'\""
+            },
+            "inspect": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self) -> '_cm.CogMetadata'"
+            },
+            "open": {
+              "kind": "classmethod",
+              "signature": "(cls, url: 'str', *, options: '_cm.CogSessionOptions | None' = None) -> \"'AsyncCogSession'\""
+            },
+            "read_window": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, bbox: 'Sequence[float]', size: 'tuple[int, int]') -> '_cm.CogWindowData'"
+            },
+            "tile": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, request: '_cm.CogTileRequest') -> 'BinaryResponse'"
+            }
+          },
+          "module": "honua_sdk.async_cog",
+          "qualname": "AsyncCogSession",
+          "signature": "(*, url: 'str | None' = None, cloud_raster_id: 'int | None' = None, options: '_cm.CogSessionOptions | None' = None) -> 'None'"
+        },
         "AsyncHonuaClient": {
           "kind": "class",
           "methods": {
@@ -4428,6 +4536,10 @@
               "async": true,
               "kind": "method",
               "signature": "(self) -> 'None'"
+            },
+            "cog": {
+              "kind": "method",
+              "signature": "(self) -> \"'AsyncCogClient'\""
             },
             "copy": {
               "kind": "method",
@@ -4570,6 +4682,10 @@
               "async": true,
               "kind": "method",
               "signature": "(self, capability: 'str', *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'bool'"
+            },
+            "wcs": {
+              "kind": "method",
+              "signature": "(self, service_id: 'str', *, base_path: 'str | None' = None) -> \"'AsyncWcsClient'\""
             },
             "wfs": {
               "kind": "method",
@@ -4895,10 +5011,561 @@
           "type": "_LiteralGenericAlias",
           "value": "typing.Literal['query', 'queryAggregate', 'queryExtent', 'queryObjectIds', 'queryRelated', 'applyEdits', 'attachments', 'render', 'tiles', 'sql', 'stream', 'pbf', 'connect', 'image', 'geometry', 'geoprocess', 'processes']"
         },
+        "CogClient": {
+          "kind": "class",
+          "methods": {
+            "check_support": {
+              "kind": "method",
+              "signature": "(self, metadata: '_cm.CogMetadata', output_format: 'str' = 'png') -> '_cm.CogSupportEvaluation'"
+            },
+            "open_stac_asset": {
+              "kind": "method",
+              "signature": "(self, asset: 'Mapping[str, Any]', *, options: '_cm.CogSessionOptions | None' = None) -> 'CogSession'"
+            },
+            "open_url": {
+              "kind": "method",
+              "signature": "(self, url: 'str', *, options: '_cm.CogSessionOptions | None' = None) -> 'CogSession'"
+            },
+            "session": {
+              "kind": "method",
+              "signature": "(self, cloud_raster_id: 'int', *, options: '_cm.CogSessionOptions | None' = None) -> 'CogSession'"
+            },
+            "tile": {
+              "kind": "method",
+              "signature": "(self, cloud_raster_id: 'int', request: '_cm.CogTileRequest') -> 'BinaryResponse'"
+            },
+            "tile_bytes": {
+              "kind": "method",
+              "signature": "(self, cloud_raster_id: 'int', request: '_cm.CogTileRequest') -> 'bytes'"
+            }
+          },
+          "module": "honua_sdk.cog",
+          "qualname": "CogClient",
+          "signature": "(client: 'SupportsSyncRequest') -> 'None'"
+        },
+        "CogMetadata": {
+          "fields": [
+            {
+              "annotation": "int",
+              "name": "width"
+            },
+            {
+              "annotation": "int",
+              "name": "height"
+            },
+            {
+              "annotation": "int",
+              "name": "tile_width"
+            },
+            {
+              "annotation": "int",
+              "name": "tile_height"
+            },
+            {
+              "annotation": "int",
+              "name": "band_count"
+            },
+            {
+              "annotation": "int",
+              "name": "bits_per_sample"
+            },
+            {
+              "annotation": "int",
+              "name": "sample_format"
+            },
+            {
+              "annotation": "str",
+              "name": "pixel_type"
+            },
+            {
+              "annotation": "str",
+              "name": "compression"
+            },
+            {
+              "annotation": "int",
+              "name": "predictor"
+            },
+            {
+              "annotation": "int",
+              "name": "photometric"
+            },
+            {
+              "annotation": "int",
+              "name": "planar_configuration"
+            },
+            {
+              "annotation": "int | None",
+              "name": "srid"
+            },
+            {
+              "annotation": "tuple[float, float, float, float, float, float] | None",
+              "name": "geo_transform"
+            },
+            {
+              "annotation": "tuple[float, float, float, float] | None",
+              "name": "bounds"
+            },
+            {
+              "annotation": "str | None",
+              "name": "nodata"
+            },
+            {
+              "annotation": "tuple[CogOverviewLevel, ...]",
+              "name": "overviews"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "etag"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "size_bytes"
+            }
+          ],
+          "kind": "class",
+          "module": "honua_sdk._cog_models",
+          "qualname": "CogMetadata",
+          "signature": "(width: 'int', height: 'int', tile_width: 'int', tile_height: 'int', band_count: 'int', bits_per_sample: 'int', sample_format: 'int', pixel_type: 'str', compression: 'str', predictor: 'int', photometric: 'int', planar_configuration: 'int', srid: 'int | None', geo_transform: 'tuple[float, float, float, float, float, float] | None', bounds: 'tuple[float, float, float, float] | None', nodata: 'str | None', overviews: 'tuple[CogOverviewLevel, ...]', etag: 'str | None' = None, size_bytes: 'int | None' = None) -> None"
+        },
+        "CogOverviewLevel": {
+          "fields": [
+            {
+              "annotation": "int",
+              "name": "index"
+            },
+            {
+              "annotation": "int",
+              "name": "width"
+            },
+            {
+              "annotation": "int",
+              "name": "height"
+            },
+            {
+              "annotation": "int",
+              "name": "tile_width"
+            },
+            {
+              "annotation": "int",
+              "name": "tile_height"
+            },
+            {
+              "annotation": "tuple[int, ...]",
+              "name": "tile_offsets"
+            },
+            {
+              "annotation": "tuple[int, ...]",
+              "name": "tile_byte_counts"
+            }
+          ],
+          "kind": "class",
+          "module": "honua_sdk._cog_models",
+          "qualname": "CogOverviewLevel",
+          "signature": "(index: 'int', width: 'int', height: 'int', tile_width: 'int', tile_height: 'int', tile_offsets: 'tuple[int, ...]', tile_byte_counts: 'tuple[int, ...]') -> None"
+        },
+        "CogRangeRecord": {
+          "fields": [
+            {
+              "annotation": "int",
+              "name": "sequence"
+            },
+            {
+              "annotation": "str",
+              "name": "purpose"
+            },
+            {
+              "annotation": "int",
+              "name": "offset"
+            },
+            {
+              "annotation": "int",
+              "name": "length"
+            },
+            {
+              "annotation": "int",
+              "name": "bytes_received"
+            },
+            {
+              "annotation": "str",
+              "name": "outcome"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "status"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "content_range"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "validator"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "error_code"
+            }
+          ],
+          "kind": "class",
+          "module": "honua_sdk._cog_models",
+          "qualname": "CogRangeRecord",
+          "signature": "(sequence: 'int', purpose: 'str', offset: 'int', length: 'int', bytes_received: 'int', outcome: 'str', status: 'int | None' = None, content_range: 'str | None' = None, validator: 'str | None' = None, error_code: 'str | None' = None) -> None"
+        },
+        "CogSession": {
+          "kind": "class",
+          "methods": {
+            "check_support": {
+              "kind": "method",
+              "signature": "(self, output_format: 'str' = 'png') -> '_cm.CogSupportEvaluation'"
+            },
+            "close": {
+              "kind": "method",
+              "signature": "(self) -> 'None'"
+            },
+            "from_cloud_raster": {
+              "kind": "classmethod",
+              "signature": "(cls, client: 'SupportsSyncRequest', cloud_raster_id: 'int', *, options: '_cm.CogSessionOptions | None' = None) -> \"'CogSession'\""
+            },
+            "from_stac_asset": {
+              "kind": "classmethod",
+              "signature": "(cls, asset: 'Mapping[str, Any]', *, options: '_cm.CogSessionOptions | None' = None) -> \"'CogSession'\""
+            },
+            "inspect": {
+              "kind": "method",
+              "signature": "(self) -> '_cm.CogMetadata'"
+            },
+            "open": {
+              "kind": "classmethod",
+              "signature": "(cls, url: 'str', *, options: '_cm.CogSessionOptions | None' = None) -> \"'CogSession'\""
+            },
+            "read_window": {
+              "kind": "method",
+              "signature": "(self, bbox: 'Sequence[float]', size: 'tuple[int, int]') -> '_cm.CogWindowData'"
+            },
+            "tile": {
+              "kind": "method",
+              "signature": "(self, request: '_cm.CogTileRequest') -> 'BinaryResponse'"
+            }
+          },
+          "module": "honua_sdk.cog",
+          "qualname": "CogSession",
+          "signature": "(*, url: 'str | None' = None, cloud_raster_id: 'int | None' = None, options: '_cm.CogSessionOptions | None' = None) -> 'None'"
+        },
+        "CogSessionOptions": {
+          "fields": [
+            {
+              "annotation": "Any",
+              "default": "None",
+              "name": "client"
+            },
+            {
+              "annotation": "Any",
+              "default": "None",
+              "name": "transport"
+            },
+            {
+              "annotation": "float",
+              "default": "30.0",
+              "name": "timeout"
+            },
+            {
+              "annotation": "Mapping[str, str] | None",
+              "default": "None",
+              "name": "headers"
+            },
+            {
+              "annotation": "CogTransferLimits | None",
+              "default": "None",
+              "name": "limits"
+            },
+            {
+              "annotation": "str",
+              "default": "'WebMercatorQuad'",
+              "name": "tile_matrix_set"
+            }
+          ],
+          "kind": "class",
+          "module": "honua_sdk._cog_models",
+          "qualname": "CogSessionOptions",
+          "signature": "(client: 'Any' = None, transport: 'Any' = None, timeout: 'float' = 30.0, headers: 'Mapping[str, str] | None' = None, limits: 'CogTransferLimits | None' = None, tile_matrix_set: 'str' = 'WebMercatorQuad') -> None"
+        },
+        "CogSupportDisposition": {
+          "kind": "enum",
+          "members": {
+            "DIRECT_SERVE": "DirectServe",
+            "MISALIGNED_GRID": "MisalignedGrid",
+            "UNSUPPORTED_COMPRESSION": "UnsupportedCompression",
+            "UNSUPPORTED_CRS": "UnsupportedCrs",
+            "UNSUPPORTED_OUTPUT_FORMAT": "UnsupportedOutputFormat",
+            "UNSUPPORTED_PREDICTOR": "UnsupportedPredictor",
+            "UNSUPPORTED_SAMPLE_LAYOUT": "UnsupportedSampleLayout",
+            "UNSUPPORTED_TILE_MATRIX_SET": "UnsupportedTileMatrixSet",
+            "UNTILED_SOURCE": "UntiledSource"
+          },
+          "module": "honua_sdk._cog_models",
+          "qualname": "CogSupportDisposition"
+        },
+        "CogSupportEvaluation": {
+          "fields": [
+            {
+              "annotation": "bool",
+              "name": "is_supported"
+            },
+            {
+              "annotation": "CogSupportDisposition",
+              "name": "disposition"
+            },
+            {
+              "annotation": "str",
+              "name": "code"
+            },
+            {
+              "annotation": "str",
+              "name": "reason"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "promotion_process_id"
+            }
+          ],
+          "kind": "class",
+          "module": "honua_sdk._cog_models",
+          "qualname": "CogSupportEvaluation",
+          "signature": "(is_supported: 'bool', disposition: 'CogSupportDisposition', code: 'str', reason: 'str', promotion_process_id: 'str | None' = None) -> None"
+        },
+        "CogTileRequest": {
+          "fields": [
+            {
+              "annotation": "int",
+              "name": "z"
+            },
+            {
+              "annotation": "int",
+              "name": "x"
+            },
+            {
+              "annotation": "int",
+              "name": "y"
+            },
+            {
+              "annotation": "str",
+              "default": "'WebMercatorQuad'",
+              "name": "tile_matrix_set"
+            },
+            {
+              "annotation": "str",
+              "default": "'png'",
+              "name": "output_format"
+            },
+            {
+              "annotation": "Mapping[str, Any] | None",
+              "default": "None",
+              "name": "extra_params"
+            }
+          ],
+          "kind": "class",
+          "module": "honua_sdk._cog_models",
+          "qualname": "CogTileRequest",
+          "signature": "(z: 'int', x: 'int', y: 'int', tile_matrix_set: 'str' = 'WebMercatorQuad', output_format: 'str' = 'png', extra_params: 'Mapping[str, Any] | None' = None) -> None"
+        },
+        "CogTransferLedger": {
+          "fields": [
+            {
+              "annotation": "int",
+              "name": "requests"
+            },
+            {
+              "annotation": "int",
+              "name": "bytes_fetched"
+            },
+            {
+              "annotation": "int",
+              "name": "metadata_requests"
+            },
+            {
+              "annotation": "int",
+              "name": "metadata_bytes"
+            },
+            {
+              "annotation": "int",
+              "name": "window_requests"
+            },
+            {
+              "annotation": "int",
+              "name": "window_bytes"
+            },
+            {
+              "annotation": "tuple[CogRangeRecord, ...]",
+              "name": "ranges"
+            }
+          ],
+          "kind": "class",
+          "module": "honua_sdk._cog_models",
+          "qualname": "CogTransferLedger",
+          "signature": "(requests: 'int', bytes_fetched: 'int', metadata_requests: 'int', metadata_bytes: 'int', window_requests: 'int', window_bytes: 'int', ranges: 'tuple[CogRangeRecord, ...]') -> None"
+        },
+        "CogTransferLimits": {
+          "fields": [
+            {
+              "annotation": "int",
+              "default": "16",
+              "name": "max_metadata_requests"
+            },
+            {
+              "annotation": "int",
+              "default": "64",
+              "name": "max_window_requests"
+            },
+            {
+              "annotation": "int",
+              "default": "4194304",
+              "name": "max_range_bytes"
+            },
+            {
+              "annotation": "int",
+              "default": "1048576",
+              "name": "max_metadata_bytes"
+            },
+            {
+              "annotation": "int",
+              "default": "16777216",
+              "name": "max_window_bytes"
+            },
+            {
+              "annotation": "int",
+              "default": "33554432",
+              "name": "max_total_bytes"
+            },
+            {
+              "annotation": "int",
+              "default": "16777216",
+              "name": "max_window_pixels"
+            },
+            {
+              "annotation": "int",
+              "default": "67108864",
+              "name": "max_decoded_bytes"
+            },
+            {
+              "annotation": "int",
+              "default": "16384",
+              "name": "initial_header_bytes"
+            }
+          ],
+          "kind": "class",
+          "module": "honua_sdk._cog_models",
+          "qualname": "CogTransferLimits",
+          "signature": "(max_metadata_requests: 'int' = 16, max_window_requests: 'int' = 64, max_range_bytes: 'int' = 4194304, max_metadata_bytes: 'int' = 1048576, max_window_bytes: 'int' = 16777216, max_total_bytes: 'int' = 33554432, max_window_pixels: 'int' = 16777216, max_decoded_bytes: 'int' = 67108864, initial_header_bytes: 'int' = 16384) -> None"
+        },
+        "CogUnsupportedDetails": {
+          "fields": [
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "code"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "disposition"
+            },
+            {
+              "annotation": "RasterPromotionHint | None",
+              "default": "None",
+              "name": "promotion"
+            },
+            {
+              "annotation": "Any | None",
+              "default": "None",
+              "name": "body"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "request_id"
+            },
+            {
+              "annotation": "Mapping[str, str] | None",
+              "default": "None",
+              "name": "headers"
+            },
+            {
+              "annotation": "TerminalFailureReceipt | None",
+              "default": "None",
+              "name": "receipt"
+            }
+          ],
+          "kind": "class",
+          "module": "honua_sdk.errors",
+          "qualname": "CogUnsupportedDetails",
+          "signature": "(code: 'str | None' = None, disposition: 'str | None' = None, promotion: 'RasterPromotionHint | None' = None, body: 'Any | None' = None, request_id: 'str | None' = None, headers: 'Mapping[str, str] | None' = None, receipt: 'TerminalFailureReceipt | None' = None) -> None"
+        },
+        "CogWindowData": {
+          "fields": [
+            {
+              "annotation": "int",
+              "name": "width"
+            },
+            {
+              "annotation": "int",
+              "name": "height"
+            },
+            {
+              "annotation": "int",
+              "name": "band_count"
+            },
+            {
+              "annotation": "str",
+              "name": "pixel_type"
+            },
+            {
+              "annotation": "tuple[float, float, float, float]",
+              "name": "bbox"
+            },
+            {
+              "annotation": "str | None",
+              "name": "crs"
+            },
+            {
+              "annotation": "bytes",
+              "name": "raw_samples"
+            },
+            {
+              "annotation": "CogTransferLedger",
+              "name": "transfer"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "to_numpy": {
+              "kind": "method",
+              "signature": "(self) -> 'Any'"
+            },
+            "to_rioxarray": {
+              "kind": "method",
+              "signature": "(self) -> 'Any'"
+            }
+          },
+          "module": "honua_sdk._cog_models",
+          "qualname": "CogWindowData",
+          "signature": "(width: 'int', height: 'int', band_count: 'int', pixel_type: 'str', bbox: 'tuple[float, float, float, float]', crs: 'str | None', raw_samples: 'bytes', transfer: 'CogTransferLedger') -> None"
+        },
         "DEFAULT_CAPABILITIES": {
           "kind": "constant",
           "type": "dict",
           "value": "{'grpc': ('query', 'queryAggregate', 'queryExtent', 'queryObjectIds', 'applyEdits', 'stream'), 'geoservices-feature-service': ('query', 'queryAggregate', 'queryExtent', 'queryObjectIds', 'queryRelated', 'applyEdits', 'attachments', 'sql', 'stream', 'pbf', 'connect'), 'geoservices-map-service': ('query', 'queryAggregate', 'queryExtent', 'queryObjectIds', 'queryRelated', 'render', 'tiles', 'sql', 'stream'), 'geoservices-image-service': ('query', 'queryExtent', 'queryObjectIds', 'image', 'render', 'tiles', 'connect'), 'geoservices-geometry-service': ('geometry', 'connect'), 'geoservices-gp-service': ('geoprocess', 'connect'), 'ogc-features': ('query', 'queryObjectIds', 'applyEdits', 'stream'), 'ogc-tiles': ('render', 'tiles'), 'ogc-maps': ('render',), 'stac': ('query', 'queryObjectIds', 'stream'), 'wfs': ('query', 'queryExtent', 'queryObjectIds', 'applyEdits', 'stream'), 'wms': ('render', 'tiles', 'query'), 'wmts': ('render', 'tiles'), 'odata': ('query', 'queryObjectIds', 'stream', 'applyEdits'), 'maplibre-vector': ('render', 'tiles'), 'maplibre-raster': ('render', 'tiles'), 'maplibre-geojson': ('render',)}"
+        },
+        "DEFAULT_PROMOTION_PROCESS_ID": {
+          "kind": "constant",
+          "type": "str",
+          "value": "'raster-resample'"
         },
         "DataPlaneCapabilities": {
           "fields": [
@@ -5475,6 +6142,10 @@
               "kind": "method",
               "signature": "(self) -> 'None'"
             },
+            "cog": {
+              "kind": "method",
+              "signature": "(self) -> \"'CogClient'\""
+            },
             "copy": {
               "kind": "method",
               "signature": "(self, *, timeout: 'float | None' = None, max_retries: 'int | None' = None, base_url: 'str | None' = None) -> \"'HonuaClient'\""
@@ -5606,6 +6277,10 @@
               "kind": "method",
               "signature": "(self, capability: 'str', *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'bool'"
             },
+            "wcs": {
+              "kind": "method",
+              "signature": "(self, service_id: 'str', *, base_path: 'str | None' = None) -> \"'WcsClient'\""
+            },
             "wfs": {
               "kind": "method",
               "signature": "(self) -> \"'WfsClient'\""
@@ -5630,6 +6305,18 @@
           "module": "honua_sdk.client",
           "qualname": "HonuaClient",
           "signature": "(base_url: 'str', *, timeout: 'float' = 30.0, api_key: 'str | None' = None, bearer_token: 'str | None' = None, auth_provider: 'AuthProvider | None' = None, follow_redirects: 'bool' = False, client: 'httpx.Client | None' = None, transport: 'httpx.BaseTransport | None' = None, max_retries: 'int' = 3, allow_insecure_http: 'bool' = False) -> 'None'"
+        },
+        "HonuaCogError": {
+          "kind": "class",
+          "module": "honua_sdk.errors",
+          "qualname": "HonuaCogError",
+          "signature": "(code: 'str', message: 'str') -> 'None'"
+        },
+        "HonuaCogUnsupportedError": {
+          "kind": "class",
+          "module": "honua_sdk.errors",
+          "qualname": "HonuaCogUnsupportedError",
+          "signature": "(status_code: 'int', message: 'str', *, details: 'CogUnsupportedDetails | None' = None) -> 'None'"
         },
         "HonuaError": {
           "kind": "class",
@@ -5720,6 +6407,12 @@
           "qualname": "HonuaPortalClient",
           "signature": "(portal_url: 'str', *, token: 'str | None' = None, config: '_pm.PortalClientConfig | None' = None) -> 'None'"
         },
+        "HonuaRasterBudgetError": {
+          "kind": "class",
+          "module": "honua_sdk.errors",
+          "qualname": "HonuaRasterBudgetError",
+          "signature": "(status_code: 'int', message: 'str', *, budget: 'RasterBudgetDetails | None' = None) -> 'None'"
+        },
         "HonuaRateLimitError": {
           "kind": "class",
           "module": "honua_sdk.errors",
@@ -5735,6 +6428,12 @@
           "kind": "class",
           "module": "honua_sdk.errors",
           "qualname": "HonuaTransportError"
+        },
+        "HonuaWcsExceptionError": {
+          "kind": "class",
+          "module": "honua_sdk.errors",
+          "qualname": "HonuaWcsExceptionError",
+          "signature": "(status_code: 'int', message: 'str', *, details: 'WcsExceptionDetails | None' = None) -> 'None'"
         },
         "InMemoryTokenStore": {
           "kind": "class",
@@ -6586,6 +7285,107 @@
           "type": "_LiteralGenericAlias",
           "value": "typing.Literal['grpc', 'geoservices-feature-service', 'geoservices-map-service', 'geoservices-image-service', 'geoservices-geometry-service', 'geoservices-gp-service', 'ogc-features', 'ogc-tiles', 'ogc-maps', 'stac', 'wfs', 'wms', 'wmts', 'odata', 'maplibre-vector', 'maplibre-raster', 'maplibre-geojson']"
         },
+        "RasterBudgetDetails": {
+          "fields": [
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "dimension"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "requested"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "limit"
+            },
+            {
+              "annotation": "RasterPromotionHint | None",
+              "default": "None",
+              "name": "promotion"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "surface"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "operation"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "code"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "exception_code"
+            },
+            {
+              "annotation": "Any | None",
+              "default": "None",
+              "name": "body"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "request_id"
+            },
+            {
+              "annotation": "Mapping[str, str] | None",
+              "default": "None",
+              "name": "headers"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "error_code"
+            },
+            {
+              "annotation": "float | None",
+              "default": "None",
+              "name": "retry_after"
+            },
+            {
+              "annotation": "TerminalFailureReceipt | None",
+              "default": "None",
+              "name": "receipt"
+            }
+          ],
+          "kind": "class",
+          "module": "honua_sdk.errors",
+          "qualname": "RasterBudgetDetails",
+          "signature": "(dimension: 'str | None' = None, requested: 'int | None' = None, limit: 'int | None' = None, promotion: 'RasterPromotionHint | None' = None, surface: 'str | None' = None, operation: 'str | None' = None, code: 'str | None' = None, exception_code: 'str | None' = None, body: 'Any | None' = None, request_id: 'str | None' = None, headers: 'Mapping[str, str] | None' = None, error_code: 'int | None' = None, retry_after: 'float | None' = None, receipt: 'TerminalFailureReceipt | None' = None) -> None"
+        },
+        "RasterPromotionHint": {
+          "fields": [
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "process_id"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "submit_url"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "guidance"
+            }
+          ],
+          "kind": "class",
+          "module": "honua_sdk.errors",
+          "qualname": "RasterPromotionHint",
+          "signature": "(process_id: 'str | None' = None, submit_url: 'str | None' = None, guidance: 'str | None' = None) -> None"
+        },
         "RefreshableBearerTokenProvider": {
           "kind": "class",
           "methods": {
@@ -6707,6 +7507,26 @@
           "module": "honua_sdk._geocoding_models",
           "qualname": "ReverseGeocodeResult",
           "signature": "(address: 'str', latitude: 'float', longitude: 'float', attributes: 'dict[str, str | None]') -> None"
+        },
+        "SUPPORTED_COMPRESSIONS": {
+          "kind": "constant",
+          "type": "tuple",
+          "value": "('NONE', 'DEFLATE', 'LZW', 'ZSTD', 'JPEG')"
+        },
+        "SUPPORTED_PREDICTORS": {
+          "kind": "constant",
+          "type": "tuple",
+          "value": "(1, 2)"
+        },
+        "SUPPORTED_PUBLIC_TILE_FORMATS": {
+          "kind": "constant",
+          "type": "tuple",
+          "value": "('png', 'jpg', 'jpeg', 'webp')"
+        },
+        "SUPPORTED_TILE_MATRIX_SETS": {
+          "kind": "constant",
+          "type": "tuple",
+          "value": "('WebMercatorQuad', 'GoogleMapsCompatible')"
         },
         "ServiceAddress": {
           "fields": [
@@ -6980,6 +7800,44 @@
           "qualname": "TokenStore",
           "signature": "(*args, **kwargs)"
         },
+        "WcsExceptionDetails": {
+          "fields": [
+            {
+              "annotation": "str",
+              "default": "'NoApplicableCode'",
+              "name": "exception_code"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "locator"
+            },
+            {
+              "annotation": "Any | None",
+              "default": "None",
+              "name": "body"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "request_id"
+            },
+            {
+              "annotation": "Mapping[str, str] | None",
+              "default": "None",
+              "name": "headers"
+            },
+            {
+              "annotation": "TerminalFailureReceipt | None",
+              "default": "None",
+              "name": "receipt"
+            }
+          ],
+          "kind": "class",
+          "module": "honua_sdk.errors",
+          "qualname": "WcsExceptionDetails",
+          "signature": "(exception_code: 'str' = 'NoApplicableCode', locator: 'str | None' = None, body: 'Any | None' = None, request_id: 'str | None' = None, headers: 'Mapping[str, str] | None' = None, receipt: 'TerminalFailureReceipt | None' = None) -> None"
+        },
         "__version__": {
           "kind": "constant",
           "type": "str"
@@ -6995,6 +7853,18 @@
           "module": "honua_sdk.models",
           "qualname": "default_capabilities",
           "signature": "(protocol: 'Protocol | str') -> 'frozenset[str]'"
+        },
+        "evaluate_cog_support": {
+          "kind": "function",
+          "module": "honua_sdk._cog_models",
+          "qualname": "evaluate_cog_support",
+          "signature": "(metadata: 'CogMetadata', output_format: 'str' = 'png') -> 'CogSupportEvaluation'"
+        },
+        "evaluate_cog_tile_matrix_set": {
+          "kind": "function",
+          "module": "honua_sdk._cog_models",
+          "qualname": "evaluate_cog_tile_matrix_set",
+          "signature": "(tile_matrix_set_id: 'str') -> 'CogSupportEvaluation'"
         },
         "normalize_capability": {
           "kind": "function",

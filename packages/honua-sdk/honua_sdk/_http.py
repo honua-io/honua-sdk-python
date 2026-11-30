@@ -17,6 +17,7 @@ from urllib.parse import parse_qsl, quote, urlsplit, urlunsplit
 import httpx
 from anyio import to_thread
 
+from ._raster_errors import HttpErrorContext, build_specialized_raster_error
 from .auth import SENSITIVE_AUTH_HEADER_NAMES, AuthProvider, normalize_auth_headers
 from .errors import (
     HonuaAuthError,
@@ -503,6 +504,19 @@ def _build_http_error(
         headers=headers,
         retry_after_seconds=retry_after,
     )
+    specialized = build_specialized_raster_error(
+        HttpErrorContext(
+            status_code=status_code,
+            message=message,
+            body=body,
+            request_id=request_id,
+            headers=headers,
+            retry_after=retry_after,
+            receipt=receipt,
+        )
+    )
+    if specialized is not None:
+        return specialized
     if status_code in (401, 403):
         return HonuaAuthError(
             status_code,
@@ -663,6 +677,20 @@ def _build_geoservices_error(
         protocol_code=error_code,
         retry_after_seconds=retry_after,
     )
+    specialized = build_specialized_raster_error(
+        HttpErrorContext(
+            status_code=status_code,
+            message=message,
+            body=body,
+            request_id=request_id,
+            headers=headers,
+            retry_after=retry_after,
+            receipt=receipt,
+            error_code=error_code,
+        )
+    )
+    if specialized is not None:
+        return specialized
     if error_code in _GEOSERVICES_AUTH_CODES:
         return HonuaAuthError(
             status_code,

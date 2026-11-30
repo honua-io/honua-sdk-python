@@ -113,6 +113,18 @@
       ]
     },
     {
+      "key": "raster.cloud-cog-serving",
+      "status": "covered",
+      "sinceVersion": "unreleased (per-capability first release unverified)",
+      "entrypoints": [
+        "honua_sdk.cog.CogSession",
+        "honua_sdk.async_cog.AsyncCogSession",
+        "honua_sdk.cog.CogClient",
+        "honua_sdk.async_cog.AsyncCogClient",
+        "honua_sdk.AsyncHonuaClient.cog"
+      ]
+    },
+    {
       "key": "raster.multidim-coverage",
       "status": "partial",
       "sinceVersion": "unreleased (per-capability first release unverified)",
@@ -237,7 +249,9 @@
       "sinceVersion": "unreleased (per-capability first release unverified)",
       "entrypoints": [
         "honua_sdk.protocols.OgcCoveragesClient",
-        "honua_sdk.protocols.AsyncOgcCoveragesClient"
+        "honua_sdk.protocols.AsyncOgcCoveragesClient",
+        "honua_sdk.protocols.OgcCoveragesClient.get_coverage",
+        "honua_sdk.protocols.AsyncOgcCoveragesClient.get_coverage"
       ]
     },
     {
@@ -287,6 +301,16 @@
       "entrypoints": [
         "honua_sdk.protocols.StacClient",
         "honua_sdk.protocols.AsyncStacClient"
+      ]
+    },
+    {
+      "key": "serve.wcs",
+      "status": "covered",
+      "sinceVersion": "unreleased (per-capability first release unverified)",
+      "entrypoints": [
+        "honua_sdk.protocols.WcsClient",
+        "honua_sdk.protocols.AsyncWcsClient",
+        "honua_sdk.AsyncHonuaClient.wcs"
       ]
     },
     {

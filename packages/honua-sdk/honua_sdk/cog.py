@@ -1,0 +1,202 @@
+"""Synchronous Cloud-Optimized GeoTIFF (COG) session and managed tile client."""
+# AUTO-GENERATED from packages/honua-sdk/honua_sdk/async_cog.py by scripts/gen_sync.py — do not edit by hand.
+# Edit the async source-of-truth and run `python scripts/gen_sync.py`.
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+import httpx
+
+from . import _cog_models as _cm
+from . import _cog_tiff as _ct
+from . import _cog_transport as _ctr
+from . import _cog_window as _cw
+from ._client_protocol import SupportsSyncRequest
+from ._http import _to_transport_error
+from .errors import HonuaCogError
+from .protocols._base import BinaryResponse
+
+
+class CogSession(_ctr._CogSessionBase):
+    """Lazy bounded COG session for direct HTTP Range reads and managed Honua COG tiles."""
+
+    def __init__(
+        self,
+        *,
+        url: str | None = None,
+        cloud_raster_id: int | None = None,
+        options: _cm.CogSessionOptions | None = None,
+    ) -> None:
+        cfg = self._init_session_state(url=url, cloud_raster_id=cloud_raster_id, options=options)
+        self._server_client: SupportsSyncRequest | None = None
+        self._http_client: httpx.Client | None = None
+        if url is not None:
+            self._init_http_client(cfg)
+
+    def _init_http_client(self, cfg: _cm.CogSessionOptions) -> None:
+        if cfg.client is not None:
+            if not isinstance(cfg.client, httpx.Client):
+                raise TypeError("CogSession requires an httpx.Client instance.")
+            self._http_client = cfg.client
+            return
+        transport = cfg.transport
+        if transport is not None and not isinstance(transport, httpx.BaseTransport):
+            raise TypeError("CogSession requires an httpx.BaseTransport.")
+        self._http_client = httpx.Client(
+            timeout=cfg.timeout,
+            follow_redirects=False,
+            headers=dict(cfg.headers) if cfg.headers else None,
+            transport=transport,
+        )
+        self._owns_http_client = True
+
+    @classmethod
+    def open(cls, url: str, *, options: _cm.CogSessionOptions | None = None) -> "CogSession":
+        """Open a lazy Range-bounded session against an HTTP(S) Cloud-Optimized GeoTIFF URL."""
+        return cls(url=url, options=options)
+
+    @classmethod
+    def from_stac_asset(
+        cls,
+        asset: Mapping[str, Any],
+        *,
+        options: _cm.CogSessionOptions | None = None,
+    ) -> "CogSession":
+        """Validate a STAC GeoTIFF/COG asset mapping and open a lazy Range-bounded session."""
+        return cls(url=_ctr.extract_stac_cog_url(asset), options=options)
+
+    @classmethod
+    def from_cloud_raster(
+        cls,
+        client: SupportsSyncRequest,
+        cloud_raster_id: int,
+        *,
+        options: _cm.CogSessionOptions | None = None,
+    ) -> "CogSession":
+        """Create a session bound to a Honua-managed cloud raster for direct tile requests."""
+        session = cls(cloud_raster_id=cloud_raster_id, options=options)
+        session._server_client = client
+        return session
+
+    def __enter__(self) -> "CogSession":
+        return self
+
+    def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
+        self.close()
+
+    def close(self) -> None:
+        """Close the owned HTTP client if this session created one."""
+        if self._owns_http_client and self._http_client is not None:
+            self._http_client.close()
+
+    def _read_range(self, purpose: str, offset: int, length: int) -> bytes:
+        if self._url is None or self._http_client is None:
+            raise HonuaCogError("invalid-candidate", "Direct HTTP Range reads require a COG URL session.")
+        meta, headers = self._tracker.prepare_range(purpose, offset, length)
+        try:
+            response = self._http_client.get(self._url, headers=headers)
+        except httpx.HTTPError as exc:
+            raise _to_transport_error(exc) from exc
+        return self._tracker.consume_response(meta, response)
+
+    def inspect(self) -> _cm.CogMetadata:
+        """Probe the COG header and IFD chain via bounded HTTP Range requests only."""
+        if self._metadata is not None:
+            return self._metadata
+        buf = bytearray(self._read_range("metadata", 0, self._tracker.limits.initial_header_bytes))
+        needed = _ct.required_header_extent(bytes(buf))
+        while needed is not None and needed > len(buf):
+            buf.extend(self._read_range("metadata", len(buf), needed - len(buf)))
+            needed = _ct.required_header_extent(bytes(buf))
+        self._metadata = _ct.parse_ifd_chain(
+            bytes(buf),
+            size_bytes=self._tracker.size_bytes,
+            etag=self._tracker.validator,
+        )
+        return self._metadata
+
+    def check_support(self, output_format: str = "png") -> _cm.CogSupportEvaluation:
+        """Inspect this COG and evaluate compatibility against Honua's managed support matrix."""
+        return _cm.evaluate_cog_support(self.inspect(), output_format)
+
+    def read_window(self, bbox: Sequence[float], size: tuple[int, int]) -> _cm.CogWindowData:
+        """Read a bounded spatial window via minimal tile HTTP Range requests."""
+        bounds = _ctr.normalize_bbox(bbox)
+        out_size = _ctr.normalize_window_size(size, self._tracker.limits)
+        metadata = self.inspect()
+        _ctr.validate_decoded_window_budget(out_size, metadata, self._tracker.limits)
+        plan = _cw.plan_window_read(metadata, bounds, out_size)
+        decoded_tiles: dict[tuple[int, int], bytes] = {}
+        tile_shape = (plan.overview.tile_width, plan.overview.tile_height)
+        for target in plan.tiles:
+            compressed = self._read_range("window", target.offset, target.length)
+            decoded_tiles[(target.tile_col, target.tile_row)] = _cw.decode_tile_bytes(compressed, metadata, tile_shape)
+        raw_samples = _cw.assemble_window(plan, decoded_tiles, metadata)
+        crs = f"EPSG:{metadata.srid}" if metadata.srid is not None else None
+        return _cm.CogWindowData(
+            width=out_size[0],
+            height=out_size[1],
+            band_count=metadata.band_count,
+            pixel_type=metadata.pixel_type,
+            bbox=bounds,
+            crs=crs,
+            raw_samples=raw_samples,
+            transfer=self._tracker.snapshot(),
+        )
+
+    def tile(self, request: _cm.CogTileRequest) -> BinaryResponse:
+        """Fetch a server-rendered tile from ``GET /api/v1/cloud-rasters/{id}/tiles/{tms}/{z}/{x}/{y}.{format}``."""
+        if self._server_client is None or self._cloud_raster_id is None:
+            raise HonuaCogError("invalid-candidate", "Server tile requests require a cloud-raster-bound session.")
+        path, params = _ctr.build_cloud_raster_tile_path(self._cloud_raster_id, request)
+        return BinaryResponse.from_httpx(self._server_client._request("GET", path, params=params))
+
+
+class CogClient:
+    """Synchronous client for Honua managed Cloud-Optimized GeoTIFF tile serving and Range sessions."""
+
+    def __init__(self, client: SupportsSyncRequest) -> None:
+        self.client = client
+
+    def tile(self, cloud_raster_id: int, request: _cm.CogTileRequest) -> BinaryResponse:
+        """Fetch a managed COG tile and response metadata (including ``ETag``)."""
+        path, params = _ctr.build_cloud_raster_tile_path(cloud_raster_id, request)
+        return BinaryResponse.from_httpx(self.client._request("GET", path, params=params))
+
+    def tile_bytes(self, cloud_raster_id: int, request: _cm.CogTileRequest) -> bytes:
+        """Fetch a managed COG tile payload as raw bytes."""
+        return (self.tile(cloud_raster_id, request)).content
+
+    def session(
+        self,
+        cloud_raster_id: int,
+        *,
+        options: _cm.CogSessionOptions | None = None,
+    ) -> CogSession:
+        """Return a session bound to a registered cloud raster on this Honua client."""
+        return CogSession.from_cloud_raster(self.client, cloud_raster_id, options=options)
+
+    def open_url(self, url: str, *, options: _cm.CogSessionOptions | None = None) -> CogSession:
+        """Open a direct HTTP Range session against an HTTP(S) COG URL."""
+        return CogSession.open(url, options=options)
+
+    def open_stac_asset(
+        self,
+        asset: Mapping[str, Any],
+        *,
+        options: _cm.CogSessionOptions | None = None,
+    ) -> CogSession:
+        """Open a direct HTTP Range session from a STAC GeoTIFF/COG asset mapping."""
+        return CogSession.from_stac_asset(asset, options=options)
+
+    def check_support(self, metadata: _cm.CogMetadata, output_format: str = "png") -> _cm.CogSupportEvaluation:
+        """Evaluate parsed COG metadata against Honua's managed direct-serve support matrix."""
+        return _cm.evaluate_cog_support(metadata, output_format)
+
+
+__all__ = [
+    "CogClient",
+    "CogSession",
+]

@@ -51,6 +51,25 @@ try:
 except Exception:  # pragma: no cover -- editable / not-installed fallback
     __version__ = "0.0.0.dev0"
 
+from ._cog_models import (
+    DEFAULT_PROMOTION_PROCESS_ID,
+    SUPPORTED_COMPRESSIONS,
+    SUPPORTED_PREDICTORS,
+    SUPPORTED_PUBLIC_TILE_FORMATS,
+    SUPPORTED_TILE_MATRIX_SETS,
+    CogMetadata,
+    CogOverviewLevel,
+    CogRangeRecord,
+    CogSessionOptions,
+    CogSupportDisposition,
+    CogSupportEvaluation,
+    CogTileRequest,
+    CogTransferLedger,
+    CogTransferLimits,
+    CogWindowData,
+    evaluate_cog_support,
+    evaluate_cog_tile_matrix_set,
+)
 from ._geocoding_models import (
     GeocodeResult,
     GeocodeSuggestion,
@@ -72,6 +91,7 @@ from ._portal_models import (
 )
 from ._portal_urls import normalize_portal_url, resolve_feature_service_url
 from .async_client import AsyncHonuaClient
+from .async_cog import AsyncCogClient, AsyncCogSession
 from .async_geocoding import AsyncHonuaGeocodingClient
 from .async_portal import AsyncHonuaPortalClient, AsyncPortalFeatureService
 from .auth import (
@@ -86,19 +106,28 @@ from .auth import (
     TokenStore,
 )
 from .client import HonuaClient
+from .cog import CogClient, CogSession
 from .errors import (
+    CogUnsupportedDetails,
     FailureKind,
     FieldFailure,
     HonuaAuthError,
     HonuaCapabilityNotSupportedError,
+    HonuaCogError,
+    HonuaCogUnsupportedError,
     HonuaError,
     HonuaGrpcError,
     HonuaHttpError,
+    HonuaRasterBudgetError,
     HonuaRateLimitError,
     HonuaTimeoutError,
     HonuaTransportError,
+    HonuaWcsExceptionError,
     ProtocolMetadata,
+    RasterBudgetDetails,
+    RasterPromotionHint,
     TerminalFailureReceipt,
+    WcsExceptionDetails,
 )
 from .geocoding import HonuaGeocodingClient
 from .models import (
@@ -151,6 +180,28 @@ __all__ = [  # noqa: RUF022 -- grouped by category for human discoverability
     "AsyncHonuaPortalClient",
     "PortalFeatureService",
     "AsyncPortalFeatureService",
+    # COG sessions, managed tile client, and support matrix
+    "CogSession",
+    "AsyncCogSession",
+    "CogClient",
+    "AsyncCogClient",
+    "CogMetadata",
+    "CogOverviewLevel",
+    "CogRangeRecord",
+    "CogSessionOptions",
+    "CogSupportDisposition",
+    "CogSupportEvaluation",
+    "CogTileRequest",
+    "CogTransferLedger",
+    "CogTransferLimits",
+    "CogWindowData",
+    "DEFAULT_PROMOTION_PROCESS_ID",
+    "SUPPORTED_COMPRESSIONS",
+    "SUPPORTED_PREDICTORS",
+    "SUPPORTED_PUBLIC_TILE_FORMATS",
+    "SUPPORTED_TILE_MATRIX_SETS",
+    "evaluate_cog_support",
+    "evaluate_cog_tile_matrix_set",
     # Source / Query facade
     "Source",
     "AsyncSource",
@@ -219,14 +270,22 @@ __all__ = [  # noqa: RUF022 -- grouped by category for human discoverability
     # Error hierarchy
     "HonuaError",
     "HonuaCapabilityNotSupportedError",
+    "HonuaCogError",
     "HonuaHttpError",
     "HonuaAuthError",
     "HonuaRateLimitError",
+    "HonuaRasterBudgetError",
+    "HonuaCogUnsupportedError",
+    "HonuaWcsExceptionError",
     "HonuaTransportError",
     "HonuaTimeoutError",
     "HonuaGrpcError",
+    "CogUnsupportedDetails",
     "FailureKind",
     "FieldFailure",
     "ProtocolMetadata",
+    "RasterBudgetDetails",
+    "RasterPromotionHint",
     "TerminalFailureReceipt",
+    "WcsExceptionDetails",
 ]

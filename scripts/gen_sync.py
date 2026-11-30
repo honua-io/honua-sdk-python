@@ -234,8 +234,10 @@ _COMMON_RULES: tuple[Rule, ...] = (
     _rule(r"\b_async_client\b", "_client"),
     _rule(r"\b_async_retry\b", "_retry"),
     _rule(r"\basync_client\b", "client"),
+    _rule(r"\basync_cog\b", "cog"),
     _rule(r"\basync_geocoding\b", "geocoding"),
     _rule(r"\basync_portal\b", "portal"),
+    _rule(r"\bSupportsAsync", "SupportsSync"),
     # The gRPC client class embeds ``Async`` mid-identifier
     # (``HonuaGrpcAsyncClient``), so the generic ``\bAsync`` strip below — which
     # requires a word boundary immediately before ``Async`` — never fires on it.
@@ -271,6 +273,10 @@ TARGETS: tuple[Target, ...] = (
     Target(
         source=ROOT / "packages/honua-sdk/honua_sdk/async_client.py",
         dest=ROOT / "packages/honua-sdk/honua_sdk/client.py",
+    ),
+    Target(
+        source=ROOT / "packages/honua-sdk/honua_sdk/async_cog.py",
+        dest=ROOT / "packages/honua-sdk/honua_sdk/cog.py",
     ),
     Target(
         source=ROOT / "packages/honua-sdk/honua_sdk/async_geocoding.py",
@@ -372,6 +378,7 @@ TWIN_TARGETS: tuple[Twin, ...] = (
             ("AsyncGeoServicesGeometryServerClient", "GeoServicesGeometryServerClient"),
         ),
     ),
+    Twin(_SDK_ROOT / "protocols/coverages.py", (("AsyncWcsClient", "WcsClient"),)),
     Twin(_SDK_ROOT / "protocols/odata.py", (("AsyncODataClient", "ODataClient"),)),
     Twin(
         _SDK_ROOT / "protocols/ogc_extras.py",
@@ -488,7 +495,7 @@ def _ruff_fix_imports(text: str, dest: Path) -> str:
             "ruff",
             "check",
             "--select",
-            "I",
+            "I,RUF022",
             "--fix",
             "--quiet",
             "--stdin-filename",

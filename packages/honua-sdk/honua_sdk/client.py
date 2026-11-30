@@ -73,6 +73,7 @@ if TYPE_CHECKING:
     import pyarrow as pa
 
     from .auth import AuthProvider
+    from .cog import CogClient
     from .geocoding import HonuaGeocodingClient
     from .geoprocessing import HonuaGeoprocessing
     from .gp_diagnostics import GpDiagnostics
@@ -93,6 +94,7 @@ if TYPE_CHECKING:
         OgcTilesClient,
         SceneClient,
         StacClient,
+        WcsClient,
         WfsClient,
         WmsClient,
         WmtsClient,
@@ -842,6 +844,18 @@ class HonuaClient:
         from .protocols import WmtsClient
 
         return WmtsClient(self, service_id)
+
+    def wcs(self, service_id: str, *, base_path: str | None = None) -> "WcsClient":
+        """Return a service-scoped WCS 2.0.1 wrapper."""
+        from .protocols import WcsClient
+
+        return WcsClient(self, service_id, base_path=base_path)
+
+    def cog(self) -> "CogClient":
+        """Return a Cloud-Optimized GeoTIFF (COG) client."""
+        from .cog import CogClient
+
+        return CogClient(self)
 
     def odata(self) -> "ODataClient":
         """Return an OData v4 wrapper.

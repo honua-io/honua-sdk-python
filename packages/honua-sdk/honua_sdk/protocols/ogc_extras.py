@@ -29,6 +29,9 @@ from ._base import (
     _records_from_page,
     _SyncProtocol,
 )
+from ._coverage_models import CoverageDomainSet, CoverageRangeType, CoverageRequest, CoverageResult
+from ._coverage_parsers import build_coverage_result, normalize_coverage_domain_set, normalize_coverage_range_type
+from ._coverage_query import build_ogc_coverage_query
 
 
 def _coverage_window_params(
@@ -179,11 +182,28 @@ class OgcCoveragesClient(_SyncProtocol):
     def landing(self, *, response_format: str = "json", extra_params: Params = None) -> JsonObject:
         return self._json("GET", self.root, params=_params({"f": response_format}, extra_params))
 
+    def conformance(self, *, response_format: str = "json", extra_params: Params = None) -> JsonObject:
+        return self._json("GET", f"{self.root}/conformance", params=_params({"f": response_format}, extra_params))
+
     def collections(self, *, response_format: str = "json", extra_params: Params = None) -> JsonObject:
         return self._json("GET", f"{self.root}/collections", params=_params({"f": response_format}, extra_params))
 
     def collection(self, collection_id: FeatureId, *, response_format: str = "json", extra_params: Params = None) -> JsonObject:
         return self._json("GET", _ogc_collection_path(self.root, collection_id), params=_params({"f": response_format}, extra_params))
+
+    def schema(self, collection_id: FeatureId, *, response_format: str = "json", extra_params: Params = None) -> JsonObject:
+        return self._json("GET", f"{_ogc_collection_path(self.root, collection_id)}/schema", params=_params({"f": response_format}, extra_params))
+
+    def domain_set(self, collection_id: FeatureId, *, extra_params: Params = None) -> CoverageDomainSet:
+        return normalize_coverage_domain_set(self.collection(collection_id, extra_params=extra_params))
+
+    def range_type(self, collection_id: FeatureId, *, extra_params: Params = None) -> CoverageRangeType:
+        return normalize_coverage_range_type(collection_id, self.schema(collection_id, extra_params=extra_params))
+
+    def get_coverage(self, collection_id: FeatureId, request: CoverageRequest) -> CoverageResult:
+        params, accept, max_bytes = build_ogc_coverage_query(request)
+        response = self.client._request("GET", f"{_ogc_collection_path(self.root, collection_id)}/coverage", params=params, extra_headers={"Accept": accept})
+        return build_coverage_result(response, accept, max_bytes)
 
     def coverage(
         self,
@@ -360,11 +380,28 @@ class AsyncOgcCoveragesClient(_AsyncProtocol):
     async def landing(self, *, response_format: str = "json", extra_params: Params = None) -> JsonObject:
         return await self._json("GET", self.root, params=_params({"f": response_format}, extra_params))
 
+    async def conformance(self, *, response_format: str = "json", extra_params: Params = None) -> JsonObject:
+        return await self._json("GET", f"{self.root}/conformance", params=_params({"f": response_format}, extra_params))
+
     async def collections(self, *, response_format: str = "json", extra_params: Params = None) -> JsonObject:
         return await self._json("GET", f"{self.root}/collections", params=_params({"f": response_format}, extra_params))
 
     async def collection(self, collection_id: FeatureId, *, response_format: str = "json", extra_params: Params = None) -> JsonObject:
         return await self._json("GET", _ogc_collection_path(self.root, collection_id), params=_params({"f": response_format}, extra_params))
+
+    async def schema(self, collection_id: FeatureId, *, response_format: str = "json", extra_params: Params = None) -> JsonObject:
+        return await self._json("GET", f"{_ogc_collection_path(self.root, collection_id)}/schema", params=_params({"f": response_format}, extra_params))
+
+    async def domain_set(self, collection_id: FeatureId, *, extra_params: Params = None) -> CoverageDomainSet:
+        return normalize_coverage_domain_set(await self.collection(collection_id, extra_params=extra_params))
+
+    async def range_type(self, collection_id: FeatureId, *, extra_params: Params = None) -> CoverageRangeType:
+        return normalize_coverage_range_type(collection_id, await self.schema(collection_id, extra_params=extra_params))
+
+    async def get_coverage(self, collection_id: FeatureId, request: CoverageRequest) -> CoverageResult:
+        params, accept, max_bytes = build_ogc_coverage_query(request)
+        response = await self.client._request("GET", f"{_ogc_collection_path(self.root, collection_id)}/coverage", params=params, extra_headers={"Accept": accept})
+        return build_coverage_result(response, accept, max_bytes)
 
     async def coverage(
         self,

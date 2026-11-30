@@ -24,6 +24,7 @@
 * [Import the geoprocessing package](migration/gp-import.md)
 * [Start with gRPC and cloud-native files](native-data-paths.md)
 * [Repoint Portal /sharing/rest workflows](portal-facade.md)
+* [Raster, COG sessions, OGC Coverages, and WCS 2.0](raster.md)
 * [Inspect 3D scenes with SceneClient](scenes.md)
 * [When something does not work](troubleshooting.md)
 

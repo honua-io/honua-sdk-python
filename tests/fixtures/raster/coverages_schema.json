@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "title": "Maui Elevation DEM",
+  "properties": {
+    "elevation": {
+      "title": "Elevation",
+      "description": "Meters above sea level",
+      "type": "integer",
+      "x-ogc-nodata": [-9999]
+    },
+    "quality": {
+      "title": "Quality Mask",
+      "dataType": "uint8",
+      "noData": 0
+    }
+  }
+}

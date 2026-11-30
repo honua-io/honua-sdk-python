@@ -50,6 +50,25 @@ from ._base import (
     _SyncProtocol,
     _values_from_page,
 )
+from ._scene_access import (
+    AsyncSceneAccessSession,
+    SceneAccessSession,
+)
+from ._scene_contracts import (
+    SCENE_ACCESS_ENVELOPE_CONTRACT_VERSION,
+    HonuaSceneAccessSessionAffordance,
+    HonuaSceneContentKinds,
+    HonuaSceneCredentialTransport,
+    HonuaSceneServingFormats,
+    SceneAccessFetchOptions,
+    SceneAccessSessionOptions,
+    SceneEndpointFetchOptions,
+)
+from ._scene_scope import (
+    HonuaSceneAssetScope,
+    is_url_in_asset_scope,
+    resolve_nested_scene_url,
+)
 from .geoservices import (
     AddAttachmentResult,
     AsyncGeoServicesFeatureServerClient,
@@ -131,6 +150,7 @@ from .wmts import AsyncWmtsClient, WmtsClient
 
 __all__ = [
     "CURRENT_PACKAGE_SCHEMA_VERSION",
+    "SCENE_ACCESS_ENVELOPE_CONTRACT_VERSION",
     "AddAttachmentResult",
     "AsyncElevationClient",
     "AsyncGeoServicesFeatureServerClient",
@@ -144,6 +164,7 @@ __all__ = [
     "AsyncOgcRecordsClient",
     "AsyncOgcRecordsCollectionClient",
     "AsyncOgcTilesClient",
+    "AsyncSceneAccessSession",
     "AsyncSceneClient",
     "AsyncStacClient",
     "AsyncWfsClient",
@@ -170,10 +191,14 @@ __all__ = [
     "HonuaSceneAccessCachePolicy",
     "HonuaSceneAccessEnvelope",
     "HonuaSceneAccessModes",
+    "HonuaSceneAccessSessionAffordance",
+    "HonuaSceneAssetScope",
     "HonuaSceneAuthRequirements",
     "HonuaSceneBounds",
     "HonuaSceneCapabilities",
+    "HonuaSceneContentKinds",
     "HonuaSceneCoordinate",
+    "HonuaSceneCredentialTransport",
     "HonuaSceneEndpoint",
     "HonuaSceneError",
     "HonuaSceneLink",
@@ -193,6 +218,7 @@ __all__ = [
     "HonuaScenePackageValidationResult",
     "HonuaScenePackageValidationSeverity",
     "HonuaSceneResolution",
+    "HonuaSceneServingFormats",
     "HonuaSceneSummary",
     "HonuaTilesetContent",
     "JsonObject",
@@ -208,7 +234,11 @@ __all__ = [
     "OgcRecordsCollectionClient",
     "OgcTilesClient",
     "Params",
+    "SceneAccessFetchOptions",
+    "SceneAccessSession",
+    "SceneAccessSessionOptions",
     "SceneClient",
+    "SceneEndpointFetchOptions",
     "StacClient",
     "UpdateAttachmentResult",
     "WfsClient",
@@ -218,6 +248,8 @@ __all__ = [
     "WmtsClient",
     "WmtsVersion",
     "enumerate_tileset_contents",
+    "is_url_in_asset_scope",
     "parse_scene_package_manifest",
+    "resolve_nested_scene_url",
     "validate_scene_package_manifest",
 ]

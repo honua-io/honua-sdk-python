@@ -385,6 +385,10 @@ TWIN_TARGETS: tuple[Twin, ...] = (
         ),
     ),
     Twin(
+        _SDK_ROOT / "protocols/_scene_access.py",
+        (("AsyncSceneAccessSession", "SceneAccessSession"),),
+    ),
+    Twin(
         _SDK_ROOT / "protocols/scenes.py",
         (("AsyncSceneClient", "SceneClient"), ("AsyncElevationClient", "ElevationClient")),
     ),

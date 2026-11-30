@@ -1,0 +1,33 @@
+{
+  "contractVersion": "2026-08-v1",
+  "files": {
+    "scene-access-envelope.v1.json": {
+      "bytes": 669,
+      "sha256": "d2c46789d3ddaefadbc9c8f460f12c5c8011912edbaffea87a349f4d1723cc3f"
+    },
+    "scene-list.v1.json": {
+      "bytes": 1043,
+      "sha256": "ff692a173c06fd7437ae9a933f3e0c84eff63bcba5518262b2f3d90e2df1e23d"
+    },
+    "scene-metadata.v1.json": {
+      "bytes": 1200,
+      "sha256": "535fa95b0ceffdec8e919ac1f5e34e1165d8e4de969ded203c56cb8b26fcda09"
+    },
+    "scene-resolve-copc.v1.json": {
+      "bytes": 640,
+      "sha256": "f530b4f04ff7a35144f6a06a57066f1a32948a2c17105a33e615f28a2a9d50f1"
+    },
+    "scene-resolve-protected.v1.json": {
+      "bytes": 744,
+      "sha256": "c4c61d2142d89fdccf34a1d08b4967f437d61319f9aa7fd7865d4207038fa7de"
+    },
+    "scene-resolve-public.v1.json": {
+      "bytes": 577,
+      "sha256": "580e26212ad6d478fc9ec376de6335b96b920096dd92a75aefb8f1714e1a9e05"
+    }
+  },
+  "fixtureRevision": "41bf13cd100293aff70ee9f0aa12df0fb6a7d59d",
+  "schemaVersion": 1,
+  "serverRepository": "honua-io/honua-server",
+  "sourcePr": 9235
+}

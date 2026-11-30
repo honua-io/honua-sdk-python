@@ -1,0 +1,243 @@
+"""Shared transport unwrapping, response sanitization, and public endpoint fetch helpers."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping
+from typing import Any
+from urllib.parse import urljoin
+
+import httpx
+
+from honua_sdk._async_retry import AsyncNonClosingTransport
+from honua_sdk._http import _to_http_error, _to_transport_error
+from honua_sdk._retry import NonClosingTransport
+from honua_sdk.errors import HonuaAuthError, HonuaError, HonuaHttpError, HonuaRateLimitError, HonuaTransportError
+
+from ._base import BinaryResponse, JsonObject
+from ._scene_scope import (
+    has_url_userinfo,
+    redact_sensitive_text,
+    sanitize_scene_headers,
+    strip_credential_query_params,
+)
+
+REDIRECT_STATUS_CODES = frozenset({301, 302, 303, 307, 308})
+HTTP_SUCCESS_MIN = 200
+HTTP_SUCCESS_MAX = 300
+HTTP_SEE_OTHER = 303
+
+
+def _unwrap_sync_transport(host_client: Any) -> httpx.BaseTransport:
+    init_transport = getattr(host_client, "_init_transport", None)
+    if isinstance(init_transport, httpx.BaseTransport):
+        return NonClosingTransport(init_transport)
+    raw_client = getattr(host_client, "_client", None)
+    raw_transport = getattr(raw_client, "_transport", None)
+    if isinstance(raw_transport, httpx.BaseTransport):
+        wrapped = getattr(raw_transport, "_wrapped", raw_transport)
+        return NonClosingTransport(wrapped if isinstance(wrapped, httpx.BaseTransport) else raw_transport)
+    return httpx.HTTPTransport()
+
+
+def _unwrap_async_transport(host_client: Any) -> httpx.AsyncBaseTransport:
+    init_transport = getattr(host_client, "_init_transport", None)
+    if isinstance(init_transport, httpx.AsyncBaseTransport):
+        return AsyncNonClosingTransport(init_transport)
+    raw_client = getattr(host_client, "_client", None)
+    raw_transport = getattr(raw_client, "_transport", None)
+    if isinstance(raw_transport, httpx.AsyncBaseTransport):
+        wrapped = getattr(raw_transport, "_wrapped", raw_transport)
+        return AsyncNonClosingTransport(wrapped if isinstance(wrapped, httpx.AsyncBaseTransport) else raw_transport)
+    return httpx.AsyncHTTPTransport()
+
+
+def _send_session_request_sync(http_client: httpx.Client, request: httpx.Request) -> httpx.Response:
+    if http_client.is_closed:
+        raise RuntimeError("Cannot send a request, as the client has been closed.")
+    transport = http_client._transport_for_url(request.url)
+    response = transport.handle_request(request)
+    response.request = request
+    response.default_encoding = http_client._default_encoding
+    try:
+        response.read()
+    finally:
+        response.close()
+    return response
+
+
+async def _send_session_request_async(http_client: httpx.AsyncClient, request: httpx.Request) -> httpx.Response:
+    if http_client.is_closed:
+        raise RuntimeError("Cannot send a request, as the client has been closed.")
+    transport = http_client._transport_for_url(request.url)
+    response = await transport.handle_async_request(request)
+    response.request = request
+    response.default_encoding = http_client._default_encoding
+    try:
+        await response.aread()
+    finally:
+        await response.aclose()
+    return response
+
+
+def _redact_json_value(value: Any, secret: str) -> Any:
+    if isinstance(value, str):
+        return redact_sensitive_text(value, secret)
+    if isinstance(value, Mapping):
+        return {str(k): _redact_json_value(v, secret) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_redact_json_value(item, secret) for item in value]
+    return value
+
+
+def _sanitize_http_error(response: httpx.Response, secret: str, extra_headers: tuple[str, ...]) -> HonuaHttpError:
+    base = _to_http_error(response)
+    message = redact_sensitive_text(base.message, secret)
+    body = _redact_json_value(base.body, secret) if base.body is not None else None
+    headers = sanitize_scene_headers(base.headers, extra_headers)
+    if isinstance(base, HonuaAuthError):
+        return HonuaAuthError(
+            base.status_code,
+            message,
+            body=body,
+            request_id=base.request_id,
+            headers=headers,
+            error_code=base.error_code,
+        )
+    if isinstance(base, HonuaRateLimitError):
+        return HonuaRateLimitError(
+            base.status_code,
+            message,
+            body=body,
+            retry_after=base.retry_after,
+            request_id=base.request_id,
+            headers=headers,
+            error_code=base.error_code,
+        )
+    return HonuaHttpError(
+        base.status_code,
+        message,
+        body=body,
+        request_id=base.request_id,
+        headers=headers,
+        error_code=base.error_code,
+    )
+
+
+def _sanitize_transport_error(exc: httpx.HTTPError, secret: str) -> HonuaTransportError:
+    mapped = _to_transport_error(exc)
+    redacted_msg = redact_sensitive_text(str(mapped), secret)
+    clean_exc = type(mapped)(redacted_msg)
+    clean_exc.cause_type = getattr(mapped, "cause_type", exc.__class__.__name__)  # type: ignore[attr-defined]
+    raw_url = getattr(mapped, "url", None)
+    clean_exc.url = redact_sensitive_text(raw_url, secret) if isinstance(raw_url, str) else None  # type: ignore[attr-defined]
+    return clean_exc
+
+
+def _sanitize_binary_response(response: httpx.Response, extra_headers: tuple[str, ...]) -> BinaryResponse:
+    safe_headers = sanitize_scene_headers(response.headers, extra_headers)
+    return BinaryResponse(
+        content=response.content,
+        content_type=safe_headers.get("content-type"),
+        cache_control=safe_headers.get("cache-control"),
+        etag=safe_headers.get("etag"),
+        last_modified=safe_headers.get("last-modified"),
+        expires=safe_headers.get("expires"),
+        headers=safe_headers,
+        status_code=response.status_code,
+    )
+
+
+def _next_redirect_step(
+    current_url: str,
+    response: httpx.Response,
+    query_names: tuple[str, ...],
+) -> tuple[str, str | None]:
+    location = response.headers.get("location")
+    if not location:
+        return current_url, None
+    clean_base = strip_credential_query_params(current_url, query_names)
+    return urljoin(clean_base, location.strip()), location
+
+
+def _parse_json_document(content: bytes, error_cls: type[HonuaError]) -> JsonObject:
+    try:
+        parsed = json.loads(content.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise error_cls("Scene JSON document was malformed.") from exc
+    if not isinstance(parsed, dict):
+        raise error_cls("Scene JSON document did not contain an object.")
+    return parsed
+
+
+def _prepare_public_fetch(url: str, config: Mapping[str, Any]) -> tuple[str, str, dict[str, str], int]:
+    error_cls: type[HonuaError] = config["error_cls"]
+    opts = config["fetch_options"]
+    if has_url_userinfo(url):
+        raise error_cls("Refusing scene asset URL containing user-info credentials.")
+    return (
+        opts.method.strip().upper(),
+        strip_credential_query_params(url),
+        sanitize_scene_headers(opts.headers or {}),
+        max(0, opts.max_redirects) + 1,
+    )
+
+
+def _evaluate_public_hop(
+    current: tuple[str, str],
+    response: httpx.Response,
+    error_cls: type[HonuaError],
+) -> tuple[tuple[str, str] | None, BinaryResponse | None]:
+    if response.status_code in REDIRECT_STATUS_CODES:
+        method, current_url = current
+        next_url, location = _next_redirect_step(current_url, response, ())
+        if location is None or has_url_userinfo(next_url):
+            raise error_cls("Invalid or unsafe scene asset redirect target.")
+        next_method = "GET" if response.status_code == HTTP_SEE_OTHER and method != "HEAD" else method
+        return (next_method, strip_credential_query_params(next_url)), None
+    if not HTTP_SUCCESS_MIN <= response.status_code < HTTP_SUCCESS_MAX:
+        raise _to_http_error(response)
+    return None, _sanitize_binary_response(response, ())
+
+
+def _fetch_public_endpoint_sync(host_client: Any, url: str, config: Mapping[str, Any]) -> BinaryResponse:
+    error_cls: type[HonuaError] = config["error_cls"]
+    timeout = config["fetch_options"].timeout
+    method, current_url, safe_headers, max_hops = _prepare_public_fetch(url, config)
+    with httpx.Client(transport=_unwrap_sync_transport(host_client), follow_redirects=False) as http_client:
+        for _ in range(max_hops):
+            request = http_client.build_request(method, current_url, headers=safe_headers, timeout=timeout)
+            try:
+                response = http_client.send(request, follow_redirects=False)
+            except httpx.HTTPError as exc:
+                raise _to_transport_error(exc) from exc
+            redirect, result = _evaluate_public_hop((method, current_url), response, error_cls)
+            if result is not None:
+                return result
+            if redirect is None:
+                break
+            method, current_url = redirect
+    raise error_cls("Scene asset request exceeded maximum redirects.")
+
+
+async def _fetch_public_endpoint_async(host_client: Any, url: str, config: Mapping[str, Any]) -> BinaryResponse:
+    error_cls: type[HonuaError] = config["error_cls"]
+    timeout = config["fetch_options"].timeout
+    method, current_url, safe_headers, max_hops = _prepare_public_fetch(url, config)
+    async with httpx.AsyncClient(
+        transport=_unwrap_async_transport(host_client),
+        follow_redirects=False,
+    ) as http_client:
+        for _ in range(max_hops):
+            request = http_client.build_request(method, current_url, headers=safe_headers, timeout=timeout)
+            try:
+                response = await http_client.send(request, follow_redirects=False)
+            except httpx.HTTPError as exc:
+                raise _to_transport_error(exc) from exc
+            redirect, result = _evaluate_public_hop((method, current_url), response, error_cls)
+            if result is not None:
+                return result
+            if redirect is None:
+                break
+            method, current_url = redirect
+    raise error_cls("Scene asset request exceeded maximum redirects.")

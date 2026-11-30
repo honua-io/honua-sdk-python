@@ -38,6 +38,10 @@ import httpx
 from honua_sdk._http import _encode_path_segment
 from honua_sdk.errors import HonuaError
 
+from . import _scene_contracts as _sc
+from . import _scene_dispatch as _sd
+from . import _scene_scope as _ss
+from . import _scene_transport as _st
 from ._base import (
     BinaryResponse,
     JsonObject,
@@ -46,6 +50,8 @@ from ._base import (
     _params,
     _SyncProtocol,
 )
+from ._scene_access import AsyncSceneAccessSession, SceneAccessSession
+from ._scene_contracts import HonuaSceneAccessSessionAffordance, SceneAccessSessionOptions, SceneEndpointFetchOptions
 
 # Well-known constants (mirrors HonuaSceneCapabilities / *Modes / *AssetTypes)
 
@@ -57,6 +63,7 @@ class HonuaSceneCapabilities:
     TERRAIN = "terrain"
     ELEVATION_PROFILE = "elevation-profile"
     I3S = "i3s"
+    COPC = "copc"
 
 
 class HonuaSceneAccessModes:
@@ -217,6 +224,8 @@ class HonuaSceneEndpoint:
     requires_authentication: bool = False
     headers: Mapping[str, str] = field(default_factory=dict)
     access: HonuaSceneAccessEnvelope | None = None
+    endpoint_format: str | None = None
+    access_session: HonuaSceneAccessSessionAffordance | None = None
 
 
 @dataclass(frozen=True)
@@ -242,6 +251,8 @@ class HonuaSceneSummary:
     auth: HonuaSceneAuthRequirements = field(default_factory=HonuaSceneAuthRequirements.none)
     updated_at: datetime | None = None
     raw_response: JsonObject = field(default_factory=dict)
+    serving_format: str | None = None
+    content_kind: str | None = None
 
 
 @dataclass(frozen=True)
@@ -261,6 +272,8 @@ class HonuaSceneMetadata:
     links: tuple[HonuaSceneLink, ...] = ()
     updated_at: datetime | None = None
     raw_response: JsonObject = field(default_factory=dict)
+    serving_format: str | None = None
+    content_kind: str | None = None
 
 
 @dataclass(frozen=True)
@@ -276,6 +289,11 @@ class HonuaSceneResolution:
     expires_at: datetime | None = None
     access: HonuaSceneAccessEnvelope | None = None
     raw_response: JsonObject = field(default_factory=dict)
+    serving_format: str | None = None
+    content_kind: str | None = None
+
+    def select_endpoint(self, *, kind: str | None = None, endpoint_format: str | None = None) -> HonuaSceneEndpoint | None:
+        return _sc._select_resolution_endpoint(self.endpoints, kind=kind, endpoint_format=endpoint_format)
 
 
 # Elevation models (mirror server /elevation/{datasetId}/value + /profile)
@@ -493,18 +511,7 @@ class HonuaScenePackageValidationResult:
 
 
 def _get_value(element: Any, *names: str) -> Any:
-    if not isinstance(element, Mapping):
-        return None
-    lowered: dict[str, Any] | None = None
-    for name in names:
-        if name in element:
-            return element[name]
-        if lowered is None:
-            lowered = {str(k).lower(): v for k, v in element.items()}
-        candidate = lowered.get(name.lower())
-        if candidate is not None:
-            return candidate
-    return None
+    return _sc._get_mapping_value(element, *names)
 
 
 def _get_str(element: Any, *names: str) -> str | None:
@@ -670,7 +677,7 @@ def _parse_headers(endpoint: Any) -> dict[str, str]:
     headers = _get_value(endpoint, "headers")
     if not isinstance(headers, Mapping):
         return {}
-    return {str(k): v for k, v in headers.items() if isinstance(v, str)}
+    return _ss.sanitize_scene_headers({str(k): v for k, v in headers.items() if isinstance(v, str)})
 
 
 def _parse_endpoint_object(
@@ -682,16 +689,22 @@ def _parse_endpoint_object(
     url = _get_str(endpoint, "url", "href")
     if url is None:
         raise HonuaSceneError(f"Scene endpoint '{default_kind}' is missing a url.")
+    access_session = _sc._parse_access_session_affordance(endpoint, HonuaSceneError)
+    if access_session is not None and (_ss.has_url_userinfo(url) or _ss.has_sensitive_query_params(url)):
+        raise HonuaSceneError("Protected scene endpoint URL must not carry credentials or user-info.")
     access = _parse_access_envelope(endpoint) or inherited_access
     requires_auth = _get_bool(endpoint, "requiresAuthentication", "requiresAuth")
+    endpoint_format = _get_str(endpoint, "endpointFormat") or _get_str(endpoint, "format")
     return HonuaSceneEndpoint(
         kind=_get_str(endpoint, "kind", "type") or default_kind,
         url=url,
         media_type=_get_str(endpoint, "mediaType", "contentType"),
-        format=_get_str(endpoint, "format") or default_kind,
+        format=_get_str(endpoint, "format") or endpoint_format or default_kind,
         requires_authentication=requires_auth if requires_auth is not None else inherited_requires_auth,
         headers=_parse_headers(endpoint),
         access=access,
+        endpoint_format=endpoint_format,
+        access_session=access_session,
     )
 
 
@@ -889,7 +902,9 @@ def parse_scene_summary(element: Mapping[str, Any]) -> HonuaSceneSummary:
         attribution=_parse_attribution(element),
         auth=_parse_auth(element),
         updated_at=_parse_datetime(element, "updatedAt", "modifiedAt", "lastModified"),
-        raw_response=dict(element),
+        raw_response=_sc._sanitize_discovery_raw(element),
+        serving_format=_get_str(element, "servingFormat"),
+        content_kind=_get_str(element, "contentKind"),
     )
 
 
@@ -914,7 +929,9 @@ def parse_scene_metadata(element: Mapping[str, Any]) -> HonuaSceneMetadata:
         auth=_parse_auth(element),
         links=_parse_links(element),
         updated_at=_parse_datetime(element, "updatedAt", "modifiedAt", "lastModified"),
-        raw_response=dict(element),
+        raw_response=_sc._sanitize_discovery_raw(element),
+        serving_format=_get_str(element, "servingFormat"),
+        content_kind=_get_str(element, "contentKind"),
     )
 
 
@@ -935,7 +952,7 @@ def parse_scene_resolution(root: Mapping[str, Any], fallback_scene_id: str) -> H
     for endpoint in (tileset, terrain):
         if endpoint is not None:
             endpoints.append(endpoint)
-    # de-dupe by (kind, url) preserving order
+    # de-dupe by (kind, url) preserving order so resolved endpoints array stays authoritative
     seen: set[tuple[str, str]] = set()
     deduped: list[HonuaSceneEndpoint] = []
     for endpoint in endpoints:
@@ -947,19 +964,21 @@ def parse_scene_resolution(root: Mapping[str, Any], fallback_scene_id: str) -> H
     capabilities = _parse_capabilities(root, deduped)
     return HonuaSceneResolution(
         scene_id=scene_id,
-        tileset_url=_get_str(root, "tilesetUrl")
+        tileset_url=_find_endpoint_url(deduped, HonuaSceneCapabilities.THREE_D_TILES)
         or (tileset.url if tileset else None)
-        or _find_endpoint_url(deduped, HonuaSceneCapabilities.THREE_D_TILES),
-        terrain_url=_get_str(root, "terrainUrl")
+        or _get_str(root, "tilesetUrl"),
+        terrain_url=_find_endpoint_url(deduped, HonuaSceneCapabilities.TERRAIN)
         or (terrain.url if terrain else None)
-        or _find_endpoint_url(deduped, HonuaSceneCapabilities.TERRAIN),
+        or _get_str(root, "terrainUrl"),
         endpoints=tuple(deduped),
         capabilities=capabilities,
         auth=_parse_auth(root),
         expires_at=_parse_datetime(root, "expiresAt", "expiration", "validUntil")
         or (access.expires_at if access is not None else None),
         access=access,
-        raw_response=dict(root),
+        raw_response=_sc._sanitize_discovery_raw(root),
+        serving_format=_get_str(root, "servingFormat"),
+        content_kind=_get_str(root, "contentKind"),
     )
 
 
@@ -1674,7 +1693,7 @@ def _sha256_hex(content: bytes) -> str:
 
 
 def _scene_metadata_bytes(scene: HonuaSceneMetadata) -> bytes:
-    document = scene.raw_response or {"id": scene.id, "name": scene.name}
+    document = _sc._sanitize_discovery_raw(scene.raw_response) if scene.raw_response else {"id": scene.id, "name": scene.name}
     return json.dumps(document, separators=(",", ":"), sort_keys=True).encode("utf-8")
 
 
@@ -2075,6 +2094,15 @@ class SceneClient(_SyncProtocol):
             max_package_bytes=context.max_package_bytes,
         )
 
+    def acquire_access_session(self, target: HonuaSceneEndpoint | HonuaSceneResolution | HonuaSceneAccessSessionAffordance, options: SceneAccessSessionOptions | None = None) -> SceneAccessSession:
+        return _sd._acquire_sync_session_for_protocol(self, target, {"error_cls": HonuaSceneError, "options": options or SceneAccessSessionOptions()})
+
+    def fetch_endpoint_asset(self, endpoint: HonuaSceneEndpoint, options: SceneEndpointFetchOptions | None = None) -> BinaryResponse:
+        return _sd._fetch_scene_endpoint_sync(self, endpoint, {"error_cls": HonuaSceneError, "options": options})
+
+    def fetch_endpoint_json(self, endpoint: HonuaSceneEndpoint, options: SceneEndpointFetchOptions | None = None) -> JsonObject:
+        return _st._parse_json_document(self.fetch_endpoint_asset(endpoint, options).content, HonuaSceneError)
+
 
 class ElevationClient(_SyncProtocol):
     """Synchronous Honua elevation HTTP API wrapper.
@@ -2287,6 +2315,15 @@ class AsyncSceneClient(_AsyncProtocol):
             auth_expires_at_utc=context.auth_expires_at_utc,
             max_package_bytes=context.max_package_bytes,
         )
+
+    async def acquire_access_session(self, target: HonuaSceneEndpoint | HonuaSceneResolution | HonuaSceneAccessSessionAffordance, options: SceneAccessSessionOptions | None = None) -> AsyncSceneAccessSession:
+        return await _sd._acquire_async_session_for_protocol(self, target, {"error_cls": HonuaSceneError, "options": options or SceneAccessSessionOptions()})
+
+    async def fetch_endpoint_asset(self, endpoint: HonuaSceneEndpoint, options: SceneEndpointFetchOptions | None = None) -> BinaryResponse:
+        return await _sd._fetch_scene_endpoint_async(self, endpoint, {"error_cls": HonuaSceneError, "options": options})
+
+    async def fetch_endpoint_json(self, endpoint: HonuaSceneEndpoint, options: SceneEndpointFetchOptions | None = None) -> JsonObject:
+        return _st._parse_json_document((await self.fetch_endpoint_asset(endpoint, options)).content, HonuaSceneError)
 
 
 class AsyncElevationClient(_AsyncProtocol):

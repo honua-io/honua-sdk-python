@@ -111,9 +111,10 @@ class CoverageEntry:
 # capability", not that the capability is implemented server-side.
 #
 # Every capability NOT listed here is intentionally omitted (status "none",
-# never padded) -- e.g. every ``identity.*``, ``alerts.*``, ``channels.*``,
+# never padded) -- e.g. every ``alerts.*``, ``channels.*``,
 # ``dr.*``, ``analytics.*``, ``fieldops.*``, ``printing.*``, ``staticmap.*``,
-# ``ai.*``, ``routing.*``, ``caching.*``, and ``import.*`` key, because this
+# ``ai.*``, ``routing.*``, ``caching.*``, and ``import.*`` key, and untouched
+# ``identity.*`` keys outside the Portal facade, because this
 # SDK has no client surface for any of them. Those are either
 # server-admin-only config surfaces this SDK's control-plane client does not
 # expose, or protocols this SDK's data plane does not implement.
@@ -378,6 +379,23 @@ COVERAGE: tuple[CoverageEntry, ...] = (
         key="ops.health",
         status="covered",
         entrypoints=("honua_sdk.AsyncHonuaClient.readiness",),
+    ),
+    CoverageEntry(
+        key="identity.portal-token",
+        status="covered",
+        entrypoints=(
+            "honua_sdk.portal.HonuaPortalClient.generate_token",
+            "honua_sdk.async_portal.AsyncHonuaPortalClient.generate_token",
+        ),
+    ),
+    CoverageEntry(
+        key="identity.portal-sharing",
+        status="covered",
+        entrypoints=(
+            "honua_sdk.portal.HonuaPortalClient",
+            "honua_sdk.async_portal.AsyncHonuaPortalClient",
+            "honua_sdk.AsyncHonuaClient.portal",
+        ),
     ),
 )
 

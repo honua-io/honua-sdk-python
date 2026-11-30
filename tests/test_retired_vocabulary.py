@@ -71,6 +71,17 @@ KEPT_NAMES = (
         re.compile(r"^honua_admin\.FolderMetadata\.tenant$"),
         "mirrors the server's Folder wire field until the server contract migration renames it",
     ),
+    (
+        re.compile(
+            r"^honua_sdk(?:\.(?:(?:async_)?(?:portal|client)|cli))?\."
+            r"(?:(?:Async)?HonuaClient\.portal(?:\b|$)|"
+            r"(?:Async)?HonuaPortalClient(?:\b|$)|"
+            r"(?:Async)?Portal\w*(?:\b|$)|"
+            r"normalize_portal_url(?:\b|$)|"
+            r"resolve_feature_service_url\(portal_root_url\)$)"
+        ),
+        "GeoServices /sharing/rest Portal facade protocol compatibility surface",
+    ),
 )
 
 AUTHORED_DOC_EXCLUSIONS = ("CHANGELOG.md", "packages/honua-gp/", "docs/honua-gp/")  # history; desktop GIS API emulation

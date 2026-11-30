@@ -77,6 +77,25 @@
       ]
     },
     {
+      "key": "identity.portal-sharing",
+      "status": "covered",
+      "sinceVersion": "unreleased (per-capability first release unverified)",
+      "entrypoints": [
+        "honua_sdk.portal.HonuaPortalClient",
+        "honua_sdk.async_portal.AsyncHonuaPortalClient",
+        "honua_sdk.AsyncHonuaClient.portal"
+      ]
+    },
+    {
+      "key": "identity.portal-token",
+      "status": "covered",
+      "sinceVersion": "unreleased (per-capability first release unverified)",
+      "entrypoints": [
+        "honua_sdk.portal.HonuaPortalClient.generate_token",
+        "honua_sdk.async_portal.AsyncHonuaPortalClient.generate_token"
+      ]
+    },
+    {
       "key": "ops.health",
       "status": "covered",
       "sinceVersion": "unreleased (per-capability first release unverified)",

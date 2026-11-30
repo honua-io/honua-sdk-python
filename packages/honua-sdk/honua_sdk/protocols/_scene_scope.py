@@ -7,6 +7,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from urllib.parse import parse_qsl, quote, unquote, urljoin, urlsplit, urlunsplit
 
+import httpx
+
 _HTTP_DEFAULT_PORT = 80
 _HTTPS_DEFAULT_PORT = 443
 _MAX_TCP_PORT = 65535
@@ -72,10 +74,12 @@ def _normalize_idna_host(host: str) -> str | None:
     stripped = host.strip().strip("[]")
     if not stripped or _has_control_or_backslash(stripped):
         return None
+    probe = f"[{stripped}]" if ":" in stripped else stripped
     try:
-        encoded = stripped.encode("idna").decode("ascii").lower()
-    except UnicodeError:
+        raw_host = httpx.URL(f"https://{probe}/").raw_host
+    except httpx.InvalidURL:
         return None
+    encoded = raw_host.decode("ascii").lower()
     return encoded or None
 
 

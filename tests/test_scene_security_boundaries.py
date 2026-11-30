@@ -403,6 +403,14 @@ def test_protected_session_transmits_canonical_url_and_blocks_dot_and_double_enc
     assert seen_auth[3] == _SECRET_TOKEN
 
 
+def test_canonical_scene_url_preserves_idna2008_host_identity() -> None:
+    from honua_sdk.protocols._scene_scope import canonicalize_scene_request_url
+
+    assert canonicalize_scene_request_url("https://fa\u00df.de/scenes/a/tileset.json") == (
+        "https://xn--fa-hia.de/scenes/a/tileset.json"
+    )
+
+
 def _public_redirect_handler(seen_urls: list[str]) -> Any:
     def handler(request: httpx.Request) -> httpx.Response:
         seen_urls.append(str(request.url))

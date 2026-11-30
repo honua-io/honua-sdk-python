@@ -60,13 +60,10 @@ _AUTH_HEADER_BASIC_RE = re.compile(
     r"\b((?:Proxy-)?Authorization\s*[:=]\s*Basic)\s+[^\s'\"`,;)}\]]+",
     re.IGNORECASE,
 )
-_BASIC_CREDENTIAL_RE = re.compile(
-    r"\b(Basic)\s+"
-    r"(?=[A-Za-z0-9+/=_-]{4,}(?=$|[\s'\"`,;)}\]]))"
-    r"(?:[A-Za-z0-9+/=_-]*[0-9+/=_-][A-Za-z0-9+/=_-]*"
-    r"|[A-Za-z]*[a-z][A-Za-z]*[A-Z][A-Za-z]*"
-    r"|[A-Z]{2,}[a-z][A-Za-z]*)",
+_BASIC_CANDIDATE_RE = re.compile(
+    r"\b(Basic)\s+([A-Za-z0-9+/=_-]{4,})(?=$|[\s'\"`,;)}\]])",
 )
+_BASIC_CRED_SYMBOLS = frozenset("0123456789+/=_-")
 _CREDENTIALED_URI_RE = re.compile(
     r"([a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s?#@'\"<>]+@",
 )
@@ -262,12 +259,28 @@ def _validate_resolved_ips(host: str, tool_name: str, resolver: DnsResolver) -> 
             )
 
 
+def _looks_like_basic_credential(token: str) -> bool:
+    if any(ch in _BASIC_CRED_SYMBOLS for ch in token):
+        return True
+    has_lower = any("a" <= ch <= "z" for ch in token)
+    has_upper = any("A" <= ch <= "Z" for ch in token)
+    if not (has_lower and has_upper):
+        return False
+    return any("A" <= ch <= "Z" for ch in token[1:])
+
+
+def _scrub_basic_candidate(match: re.Match[str]) -> str:
+    if _looks_like_basic_credential(match.group(2)):
+        return f"{match.group(1)} {_REDACTED}"
+    return match.group(0)
+
+
 def redact_text(text: str) -> str:
     """Scrub embedded query secrets, auth tokens, and credentialed URIs from *text*."""
     result = _SENSITIVE_QUERY_VALUE_RE.sub(rf"\1{_REDACTED}", text)
     result = _BEARER_VALUE_RE.sub(rf"\1 {_REDACTED}", result)
     result = _AUTH_HEADER_BASIC_RE.sub(rf"\1 {_REDACTED}", result)
-    result = _BASIC_CREDENTIAL_RE.sub(rf"\1 {_REDACTED}", result)
+    result = _BASIC_CANDIDATE_RE.sub(_scrub_basic_candidate, result)
     return _CREDENTIALED_URI_RE.sub(rf"\1{_REDACTED}@", result)
 
 

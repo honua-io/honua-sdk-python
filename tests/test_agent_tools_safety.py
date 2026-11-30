@@ -279,3 +279,5 @@ def test_sanitize_data_and_redact_text_scrub_embedded_credential_values() -> Non
     assert cleaned["safe_email_query"] == "https://demo.honua.io/items?contact=gis@honua.io"
     assert cleaned["list_vals"] == ["https://[REDACTED]@example.com/path?x-api-key=[REDACTED]"]
     assert redact_text("Bearer tok_123") == "Bearer [REDACTED]"
+    long_non_secret = "Basic " + ("a" * 30_000)
+    assert redact_text(long_non_secret) == long_non_secret

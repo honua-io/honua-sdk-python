@@ -25,9 +25,9 @@ classifiers = [
   "Typing :: Typed",
 ]
 dependencies = [
-  # The floor tracks the honua-sdk release (release-please generic updater on the line
-  # below) so honua-admin always requires the SDK it was released with.
-  "honua-sdk>=0.3.3,<0.4",  # x-release-please-version
+  # The compatible-release pin tracks the honua-sdk release (release-please generic updater on
+  # the line below) so honua-admin always matches the minor line it was released with.
+  "honua-sdk~=0.3.3",  # x-release-please-version
 ]
 
 [project.scripts]

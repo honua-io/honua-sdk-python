@@ -94,12 +94,15 @@ if TYPE_CHECKING:
         OgcProcessesClient,
         OgcRecordsClient,
         OgcTilesClient,
+        PmtilesClient,
+        RoutingClient,
         SceneClient,
         StacClient,
         WcsClient,
         WfsClient,
         WmsClient,
         WmtsClient,
+        ZarrClient,
     )
     from .protocols.scenes import ElevationClient
     from .source import Source
@@ -905,6 +908,24 @@ class HonuaClient:
         from .protocols import ODataClient
 
         return ODataClient(self)
+
+    def zarr(self) -> "ZarrClient":
+        """Return a Zarr store, datacube tile, and chunk wrapper."""
+        from .protocols import ZarrClient
+
+        return ZarrClient(self)
+
+    def routing(self, service_id: str | ServiceAddress = "Routing") -> "RoutingClient":
+        """Return a network routing (NAServer) wrapper."""
+        from .protocols import RoutingClient
+
+        return RoutingClient(self, service_id)
+
+    def pmtiles(self) -> "PmtilesClient":
+        """Return a bounded PMTiles v3 and TileJSON wrapper."""
+        from .protocols import PmtilesClient
+
+        return PmtilesClient(self)
 
     def grpc(
         self,

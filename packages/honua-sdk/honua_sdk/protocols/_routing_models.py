@@ -1,0 +1,190 @@
+"""Data models and errors for Honua network routing (NAServer)."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from honua_sdk.errors import HonuaError
+
+from ._base import JsonObject, Params
+
+RouteBarrierKind = Literal["point", "line", "polygon"]
+ServiceAreaDirection = Literal["from_facility", "to_facility"]
+OdMatrixOutputType = Literal["no_lines", "straight_lines"]
+
+
+class HonuaRoutingError(HonuaError):
+    """Typed client-boundary validation or response failure for routing operations."""
+
+
+@dataclass(frozen=True, slots=True)
+class RouteStop:
+    """One routing stop, facility, origin, or destination point."""
+
+    x: float
+    y: float
+    name: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RouteBarrier:
+    """Point, polyline, or polygon barrier excluded from network traversal."""
+
+    kind: RouteBarrierKind
+    geometry: Mapping[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class RouteSolveOptions:
+    """Optional parameters for ``NAServer/Route/solve``."""
+
+    travel_mode: str | Mapping[str, Any] | None = None
+    barriers: tuple[RouteBarrier, ...] | Sequence[RouteBarrier] = ()
+    return_routes: bool = True
+    return_directions: bool = False
+    in_sr: int | None = None
+    out_sr: int = 4326
+    extra_params: Params = None
+
+
+@dataclass(frozen=True, slots=True)
+class ServiceAreaOptions:
+    """Optional parameters for ``NAServer/ServiceArea/solveServiceArea``."""
+
+    travel_direction: ServiceAreaDirection = "from_facility"
+    travel_mode: str | Mapping[str, Any] | None = None
+    barriers: tuple[RouteBarrier, ...] | Sequence[RouteBarrier] = ()
+    in_sr: int | None = None
+    out_sr: int = 4326
+    extra_params: Params = None
+
+
+@dataclass(frozen=True, slots=True)
+class OdCostMatrixOptions:
+    """Optional parameters for ``NAServer/ODCostMatrix/solveODCostMatrix``."""
+
+    cutoff: float | None = None
+    target_destination_count: int | None = None
+    output_type: OdMatrixOutputType = "no_lines"
+    travel_mode: str | Mapping[str, Any] | None = None
+    barriers: tuple[RouteBarrier, ...] | Sequence[RouteBarrier] = ()
+    in_sr: int | None = None
+    out_sr: int = 4326
+    extra_params: Params = None
+
+
+@dataclass(frozen=True, slots=True)
+class SolverMessage:
+    """Diagnostic message emitted by the routing solver."""
+
+    message_type: int
+    description: str
+
+
+@dataclass(frozen=True, slots=True)
+class DirectionStep:
+    """One turn-by-turn navigation instruction."""
+
+    text: str
+    length_meters: float
+    time_minutes: float
+    maneuver_type: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class RouteDirections:
+    """Turn-by-turn directions paired to one solved route."""
+
+    route_id: int
+    route_name: str
+    total_length_meters: float
+    total_time_minutes: float
+    total_drive_time_minutes: float
+    steps: tuple[DirectionStep, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class SolvedRoute:
+    """One solved polyline route feature with total length and travel time."""
+
+    name: str
+    total_length_meters: float
+    total_travel_time_minutes: float
+    paths: tuple[tuple[tuple[float, ...], ...], ...]
+    spatial_reference: Mapping[str, Any] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RouteSolveResult:
+    """Typed result of ``NAServer/Route/solve``."""
+
+    routes: tuple[SolvedRoute, ...]
+    directions: tuple[RouteDirections, ...]
+    messages: tuple[SolverMessage, ...]
+    raw: JsonObject = field(repr=False)
+
+    @property
+    def total_length_meters(self) -> float | None:
+        return self.routes[0].total_length_meters if self.routes else None
+
+    @property
+    def total_travel_time_minutes(self) -> float | None:
+        return self.routes[0].total_travel_time_minutes if self.routes else None
+
+
+@dataclass(frozen=True, slots=True)
+class ServiceAreaPolygon:
+    """One isochrone / service-area coverage polygon feature."""
+
+    object_id: int
+    facility_id: int
+    name: str
+    from_break: float
+    to_break: float
+    rings: tuple[tuple[tuple[float, ...], ...], ...]
+    spatial_reference: Mapping[str, Any] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ServiceAreaResult:
+    """Typed result of ``NAServer/ServiceArea/solveServiceArea``."""
+
+    polygons: tuple[ServiceAreaPolygon, ...]
+    messages: tuple[SolverMessage, ...]
+    raw: JsonObject = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class OdCostMatrixEntry:
+    """One origin-destination cost cell from ``solveODCostMatrix``."""
+
+    origin_id: int
+    destination_id: int
+    destination_rank: int
+    total_time_minutes: float
+    total_distance_meters: float
+    paths: tuple[tuple[tuple[float, ...], ...], ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class OdCostMatrixResult:
+    """Typed result of ``NAServer/ODCostMatrix/solveODCostMatrix``."""
+
+    entries: tuple[OdCostMatrixEntry, ...]
+    messages: tuple[SolverMessage, ...]
+    raw: JsonObject = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class RoutingServiceInfo:
+    """Service-level NAServer metadata describing supported analysis layers."""
+
+    service_description: str
+    route_layers: tuple[str, ...]
+    service_area_layers: tuple[str, ...]
+    closest_facility_layers: tuple[str, ...]
+    od_cost_matrix_layers: tuple[str, ...]
+    location_allocation_layers: tuple[str, ...]
+    raw: JsonObject = field(repr=False)

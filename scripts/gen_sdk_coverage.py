@@ -113,7 +113,7 @@ class CoverageEntry:
 # Every capability NOT listed here is intentionally omitted (status "none",
 # never padded) -- e.g. every ``alerts.*``, ``channels.*``,
 # ``dr.*``, ``analytics.*``, ``fieldops.*``, ``printing.*``, ``staticmap.*``,
-# ``ai.*``, ``routing.*``, ``caching.*``, and ``import.*`` key, and untouched
+# ``ai.*``, ``caching.*``, and ``import.*`` key, and untouched
 # ``identity.*`` keys outside the Portal facade, because this
 # SDK has no client surface for any of them. Those are either
 # server-admin-only config surfaces this SDK's control-plane client does not
@@ -234,14 +234,42 @@ COVERAGE: tuple[CoverageEntry, ...] = (
     CoverageEntry(
         key="raster.multidim-coverage",
         status="partial",
-        entrypoints=("honua_sdk.protocols.GeoServicesImageServerClient.multidimensional_info",),
+        entrypoints=(
+            "honua_sdk.protocols.GeoServicesImageServerClient.multidimensional_info",
+            "honua_sdk.protocols.ZarrClient",
+            "honua_sdk.protocols.AsyncZarrClient",
+            "honua_sdk.AsyncHonuaClient.zarr",
+        ),
         note=(
-            "Read-only: the client can query dimension/variable metadata "
-            "for an already-registered multidimensional ImageServer via "
-            "multidimensionalInfo. There is no client surface to register "
-            "or configure a NetCDF4/HDF5/Zarr multidimensional coverage -- "
-            "that is server-admin configuration this SDK's control-plane "
-            "client does not expose."
+            "Covers ImageServer multidimensionalInfo queries plus data-plane "
+            "Zarr datacube PNG tiles, Zarr v2/v3 array metadata and bounded "
+            "chunk reads, and client-side readiness checks (control-plane "
+            "store registration lives in honua-admin). NetCDF4/HDF5 "
+            "registration remains outside the client surface."
+        ),
+    ),
+    CoverageEntry(
+        key="routing.solve",
+        status="covered",
+        entrypoints=(
+            "honua_sdk.protocols.RoutingClient",
+            "honua_sdk.protocols.AsyncRoutingClient",
+            "honua_sdk.AsyncHonuaClient.routing",
+        ),
+    ),
+    CoverageEntry(
+        key="serve.vector-tiles",
+        status="partial",
+        entrypoints=(
+            "honua_sdk.protocols.PmtilesClient",
+            "honua_sdk.protocols.AsyncPmtilesClient",
+            "honua_sdk.AsyncHonuaClient.pmtiles",
+        ),
+        note=(
+            "Covers TileJSON discovery (/tiles/{layerId}/tile.json) and "
+            "bounded PMTiles v3 archive inspection and HTTP byte-range tile "
+            "reads (/api/v1/tiles/pmtiles/*). GeoServices VectorTileServer "
+            "style and raw MVT tile wrapper methods are not yet exposed."
         ),
     ),
     CoverageEntry(

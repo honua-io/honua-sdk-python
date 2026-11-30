@@ -78,10 +78,20 @@
         "returns": "AsyncOgcTilesClient",
         "signature": "(self) -> \"'AsyncOgcTilesClient'\""
       },
+      "pmtiles": {
+        "parameters": "(self)",
+        "returns": "AsyncPmtilesClient",
+        "signature": "(self) -> \"'AsyncPmtilesClient'\""
+      },
       "portal": {
         "parameters": "(self, *, token: 'str | None' = None)",
         "returns": "AsyncHonuaPortalClient",
         "signature": "(self, *, token: 'str | None' = None) -> \"'AsyncHonuaPortalClient'\""
+      },
+      "routing": {
+        "parameters": "(self, service_id: 'str | ServiceAddress' = 'Routing')",
+        "returns": "AsyncRoutingClient",
+        "signature": "(self, service_id: 'str | ServiceAddress' = 'Routing') -> \"'AsyncRoutingClient'\""
       },
       "scenes": {
         "parameters": "(self)",
@@ -112,6 +122,11 @@
         "parameters": "(self, service_id: 'str')",
         "returns": "AsyncWmtsClient",
         "signature": "(self, service_id: 'str') -> \"'AsyncWmtsClient'\""
+      },
+      "zarr": {
+        "parameters": "(self)",
+        "returns": "AsyncZarrClient",
+        "signature": "(self) -> \"'AsyncZarrClient'\""
       }
     },
     "sync": {
@@ -190,10 +205,20 @@
         "returns": "OgcTilesClient",
         "signature": "(self) -> \"'OgcTilesClient'\""
       },
+      "pmtiles": {
+        "parameters": "(self)",
+        "returns": "PmtilesClient",
+        "signature": "(self) -> \"'PmtilesClient'\""
+      },
       "portal": {
         "parameters": "(self, *, token: 'str | None' = None)",
         "returns": "HonuaPortalClient",
         "signature": "(self, *, token: 'str | None' = None) -> \"'HonuaPortalClient'\""
+      },
+      "routing": {
+        "parameters": "(self, service_id: 'str | ServiceAddress' = 'Routing')",
+        "returns": "RoutingClient",
+        "signature": "(self, service_id: 'str | ServiceAddress' = 'Routing') -> \"'RoutingClient'\""
       },
       "scenes": {
         "parameters": "(self)",
@@ -224,6 +249,11 @@
         "parameters": "(self, service_id: 'str')",
         "returns": "WmtsClient",
         "signature": "(self, service_id: 'str') -> \"'WmtsClient'\""
+      },
+      "zarr": {
+        "parameters": "(self)",
+        "returns": "ZarrClient",
+        "signature": "(self) -> \"'ZarrClient'\""
       }
     }
   },

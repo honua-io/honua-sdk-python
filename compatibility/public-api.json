@@ -4685,6 +4685,10 @@
               "kind": "method",
               "signature": "(self) -> \"'AsyncOgcTilesClient'\""
             },
+            "pmtiles": {
+              "kind": "method",
+              "signature": "(self) -> \"'AsyncPmtilesClient'\""
+            },
             "portal": {
               "kind": "method",
               "signature": "(self, *, token: 'str | None' = None) -> \"'AsyncHonuaPortalClient'\""
@@ -4723,6 +4727,10 @@
               "async": true,
               "kind": "method",
               "signature": "(self, *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'dict[str, Any]'"
+            },
+            "routing": {
+              "kind": "method",
+              "signature": "(self, service_id: 'str | ServiceAddress' = 'Routing') -> \"'AsyncRoutingClient'\""
             },
             "scenes": {
               "kind": "method",
@@ -4764,6 +4772,10 @@
             "workflow": {
               "kind": "method",
               "signature": "(self) -> \"'AsyncHonuaWorkflow'\""
+            },
+            "zarr": {
+              "kind": "method",
+              "signature": "(self) -> \"'AsyncZarrClient'\""
             }
           },
           "module": "honua_sdk.async_client",
@@ -5855,6 +5867,10 @@
               "kind": "method",
               "signature": "(self) -> \"'OgcTilesClient'\""
             },
+            "pmtiles": {
+              "kind": "method",
+              "signature": "(self) -> \"'PmtilesClient'\""
+            },
             "portal": {
               "kind": "method",
               "signature": "(self, *, token: 'str | None' = None) -> \"'HonuaPortalClient'\""
@@ -5886,6 +5902,10 @@
             "readiness": {
               "kind": "method",
               "signature": "(self, *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'dict[str, Any]'"
+            },
+            "routing": {
+              "kind": "method",
+              "signature": "(self, service_id: 'str | ServiceAddress' = 'Routing') -> \"'RoutingClient'\""
             },
             "scenes": {
               "kind": "method",
@@ -5926,6 +5946,10 @@
             "workflow": {
               "kind": "method",
               "signature": "(self) -> \"'HonuaWorkflow'\""
+            },
+            "zarr": {
+              "kind": "method",
+              "signature": "(self) -> \"'ZarrClient'\""
             }
           },
           "module": "honua_sdk.client",

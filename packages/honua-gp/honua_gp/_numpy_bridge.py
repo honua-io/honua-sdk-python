@@ -9,7 +9,6 @@ extra (``pip install honua-gp[numpy]``) to call these functions.
 
 from __future__ import annotations
 
-import json
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -21,7 +20,6 @@ from ._audit import _shape_of, record_call
 from ._compat import anchor_for
 from ._dispatch import raise_unsupported
 from ._errors import ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError, HonuaGpUnsupportedError
-from ._geojson import geometry_to_geojson
 from ._projector_helpers import bind_named_args
 from ._session import get_session
 
@@ -121,51 +119,6 @@ def _bind_export_args(qualified: str, args: Sequence[Any], kwargs: Mapping[str, 
     )
 
 
-def _iter_coords(coords: Any) -> list[tuple[float, float]]:
-    if not isinstance(coords, Sequence) or isinstance(coords, (str, bytes)):
-        return []
-    if len(coords) >= _XY_DIM and isinstance(coords[0], (int, float)) and isinstance(coords[1], (int, float)):
-        return [(float(coords[0]), float(coords[1]))]
-    out: list[tuple[float, float]] = []
-    for item in coords:
-        out.extend(_iter_coords(item))
-    return out
-
-
-def _geometry_xy(geometry: Any) -> tuple[float, float] | None:
-    geojson = geometry_to_geojson(geometry)
-    if geojson is None:
-        return None
-    if geojson.get("type") == "Point":
-        coords = geojson.get("coordinates")
-        if isinstance(coords, Sequence) and not isinstance(coords, (str, bytes)) and len(coords) >= _XY_DIM:
-            return float(coords[0]), float(coords[1])
-        return None
-    pts = _iter_coords(geojson.get("coordinates"))
-    if not pts:
-        return None
-    xs, ys = [pt[0] for pt in pts], [pt[1] for pt in pts]
-    return (min(xs) + max(xs)) / 2.0, (min(ys) + max(ys)) / 2.0
-
-
-def _shape_token_value(geometry: Any, token: str) -> Any:
-    if geometry is None:
-        return None
-    if token == "SHAPE@JSON":
-        try:
-            return json.dumps(geometry)
-        except (TypeError, ValueError):
-            return None
-    if token == "SHAPE@":
-        return geometry
-    xy = _geometry_xy(geometry)
-    if xy is None:
-        return None
-    if token == "SHAPE@X":
-        return xy[0]
-    return xy[1] if token == "SHAPE@Y" else xy
-
-
 def _schema_field_types(source: Any) -> tuple[list[str], dict[str, str]]:
     schema_fn = getattr(source, "schema", None)
     if not callable(schema_fn):
@@ -201,25 +154,6 @@ def _resolve_wildcard_fields(
     return tuple(expanded)
 
 
-def _extract_feature_row(feature: Any, fields: tuple[str, ...], oid_field: str) -> list[Any]:
-    from .da import _attrs_for_feature, _oid_from_feature
-
-    attrs = _attrs_for_feature(feature)
-    geometry = getattr(feature, "geometry", None)
-    if geometry is None and isinstance(feature, Mapping):
-        geometry = feature.get("geometry")
-    row: list[Any] = []
-    for field in fields:
-        upper = field.upper()
-        if upper in _SUPPORTED_SHAPE_TOKENS:
-            row.append(_shape_token_value(geometry, upper))
-        elif upper == "OID@":
-            row.append(_oid_from_feature(feature, attrs, oid_field=oid_field))
-        else:
-            row.append(attrs.get(field))
-    return row
-
-
 def _null_replacement(field: str, null_value: Any) -> tuple[bool, Any]:
     if null_value is None:
         return False, None
@@ -236,12 +170,12 @@ def _null_replacement(field: str, null_value: Any) -> tuple[bool, Any]:
 def _prepare_rows(
     features: Sequence[Any], spec: _ExportSpec, context: tuple[tuple[str, ...], str]
 ) -> list[list[Any]]:
+    from .da import _values_for_row
+
     fields, oid_field = context
     rows: list[list[Any]] = []
     for feature in features:
-        raw_row = _extract_feature_row(feature, fields, oid_field)
-        if spec.skip_nulls and any(val is None for val in raw_row):
-            continue
+        raw_row = _values_for_row(feature, fields, oid_field=oid_field)
         cleaned: list[Any] = []
         for field, val in zip(fields, raw_row, strict=True):
             if val is None:
@@ -249,6 +183,8 @@ def _prepare_rows(
                 cleaned.append(rep if has_rep else None)
             else:
                 cleaned.append(val)
+        if spec.skip_nulls and any(val is None for val in cleaned):
+            continue
         rows.append(cleaned)
     return rows
 

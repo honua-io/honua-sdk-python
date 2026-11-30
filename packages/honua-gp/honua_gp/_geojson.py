@@ -11,6 +11,7 @@ through :class:`honua_sdk.HonuaClient.source` and a bound GP job
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -260,10 +261,100 @@ def parse_field_map(value: Any) -> str | None:
     )
 
 
+def _ring_centroid_terms(ring: Sequence[Sequence[Any]]) -> tuple[float, float, float]:
+    area2 = 0.0
+    cx_num = 0.0
+    cy_num = 0.0
+    count = len(ring)
+    for idx in range(count):
+        x1, y1 = float(ring[idx][0]), float(ring[idx][1])
+        x2, y2 = float(ring[(idx + 1) % count][0]), float(ring[(idx + 1) % count][1])
+        cross = x1 * y2 - x2 * y1
+        area2 += cross
+        cx_num += (x1 + x2) * cross
+        cy_num += (y1 + y2) * cross
+    return area2 / 2.0, cx_num / 6.0, cy_num / 6.0
+
+
+def _polygon_centroid(polygons: Sequence[Sequence[Sequence[Sequence[Any]]]]) -> tuple[float, float] | None:
+    total_area = 0.0
+    sum_cx = 0.0
+    sum_cy = 0.0
+    fallback_pts: list[tuple[float, float]] = []
+    for polygon in polygons:
+        for idx, ring in enumerate(polygon):
+            if not ring:
+                continue
+            fallback_pts.extend((float(pt[0]), float(pt[1])) for pt in ring if len(pt) >= _DIMENSIONS_2D)
+            area, cx_term, cy_term = _ring_centroid_terms(ring)
+            if area == 0.0:
+                continue
+            sign = 1.0 if idx == 0 else -1.0
+            orient = 1.0 if area > 0.0 else -1.0
+            total_area += sign * abs(area)
+            sum_cx += sign * orient * cx_term
+            sum_cy += sign * orient * cy_term
+    if total_area != 0.0:
+        return sum_cx / total_area, sum_cy / total_area
+    if not fallback_pts:
+        return None
+    return sum(p[0] for p in fallback_pts) / len(fallback_pts), sum(p[1] for p in fallback_pts) / len(fallback_pts)
+
+
+def _lines_centroid(lines: Sequence[Sequence[Sequence[Any]]]) -> tuple[float, float] | None:
+    total_len = 0.0
+    sum_x = 0.0
+    sum_y = 0.0
+    fallback_pts: list[tuple[float, float]] = []
+    for line in lines:
+        pts = [(float(pt[0]), float(pt[1])) for pt in line if len(pt) >= _DIMENSIONS_2D]
+        fallback_pts.extend(pts)
+        for idx in range(len(pts) - 1):
+            x1, y1 = pts[idx]
+            x2, y2 = pts[idx + 1]
+            seg_len = math.hypot(x2 - x1, y2 - y1)
+            total_len += seg_len
+            sum_x += seg_len * (x1 + x2) / 2.0
+            sum_y += seg_len * (y1 + y2) / 2.0
+    if total_len > 0.0:
+        return sum_x / total_len, sum_y / total_len
+    if not fallback_pts:
+        return None
+    return sum(p[0] for p in fallback_pts) / len(fallback_pts), sum(p[1] for p in fallback_pts) / len(fallback_pts)
+
+
+def geometry_centroid_xy(geometry: Any) -> tuple[float, float] | None:
+    """Compute the planar centroid ``(x, y)`` of a GeoJSON or GeoServices geometry."""
+
+    geojson = geometry_to_geojson(geometry)
+    if geojson is None:
+        return None
+    gtype = geojson.get("type")
+    coords = geojson.get("coordinates")
+    if gtype == "Point" and isinstance(coords, Sequence) and not isinstance(coords, (str, bytes)):
+        return (float(coords[0]), float(coords[1])) if len(coords) >= _DIMENSIONS_2D else None
+    if gtype == "MultiPoint" and isinstance(coords, Sequence):
+        pts = [(float(p[0]), float(p[1])) for p in coords if isinstance(p, Sequence) and len(p) >= _DIMENSIONS_2D]
+        return (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)) if pts else None
+    if gtype == "LineString" and isinstance(coords, Sequence):
+        return _lines_centroid((coords,))
+    if gtype == "MultiLineString" and isinstance(coords, Sequence):
+        return _lines_centroid(coords)
+    if gtype == "Polygon" and isinstance(coords, Sequence):
+        return _polygon_centroid((coords,))
+    if gtype == "MultiPolygon" and isinstance(coords, Sequence):
+        return _polygon_centroid(coords)
+    if gtype == "GeometryCollection":
+        centers = [c for m in (geojson.get("geometries") or ()) if (c := geometry_centroid_xy(m)) is not None]
+        return (sum(p[0] for p in centers) / len(centers), sum(p[1] for p in centers) / len(centers)) if centers else None
+    return None
+
+
 __all__ = [
     "MaterializedLayer",
     "ensure_compatible_crs",
     "feature_to_geojson",
+    "geometry_centroid_xy",
     "geometry_to_geojson",
     "materialize_feature_collection",
     "parse_field_map",

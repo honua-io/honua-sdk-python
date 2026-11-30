@@ -172,14 +172,57 @@ def test_feature_class_to_numpy_array_tokens_and_null_value(monkeypatch: pytest.
     assert src.calls[0]["return_geometry"] is True
 
 
-def test_skip_nulls_filters_rows_with_missing_values(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_skip_nulls_applies_null_value_before_dropping_rows(monkeypatch: pytest.MonkeyPatch) -> None:
     _install_fake_numpy(monkeypatch)
     honua_gp.configure(client=_RecordingClient(_sample_source()))
 
-    arr = honua_gp.da.FeatureClassToNumPyArray("roads", ["OID@", "name", "SHAPE@XY"], skip_nulls=True)
-    assert len(arr) == 1
-    assert arr["OID@"] == [1]
-    assert arr["name"] == ["alpha"]
+    dropped = honua_gp.da.FeatureClassToNumPyArray("roads", ["OID@", "name", "SHAPE@XY"], skip_nulls=True)
+    assert dropped["OID@"] == [1]
+
+    # Row 2 has name=None and count=None, row 3 has SHAPE@XY=None.
+    # Replacing name keeps row 2 (when SHAPE@XY is present) while still dropping row 3.
+    kept_replaced = honua_gp.da.FeatureClassToNumPyArray(
+        "roads",
+        ["OID@", "name", "SHAPE@XY"],
+        skip_nulls=True,
+        null_value={"name": "filled"},
+    )
+    assert kept_replaced["OID@"] == [1, 2]
+    assert kept_replaced["name"] == ["alpha", "filled"]
+
+    # TableToNumPyArray: replacing count keeps row 2 when name is not requested.
+    table_kept = honua_gp.da.TableToNumPyArray(
+        "roads",
+        ["OID@", "count"],
+        skip_nulls=True,
+        null_value={"count": -1},
+    )
+    assert table_kept["OID@"] == [1, 2, 3]
+    assert table_kept["count"] == [10, -1, 30]
+
+
+def test_shape_xy_computes_true_centroid_for_triangle_and_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_fake_numpy(monkeypatch)
+    src = _RecordingSource([
+        _FakeFeature(
+            1,
+            {"name": "tri"},
+            {"type": "Polygon", "coordinates": [[[0.0, 0.0], [6.0, 0.0], [0.0, 6.0], [0.0, 0.0]]]},
+        ),
+        _FakeFeature(
+            2,
+            {"name": "line"},
+            {"type": "LineString", "coordinates": [[0.0, 0.0], [6.0, 0.0], [6.0, 2.0]]},
+        ),
+    ])
+    honua_gp.configure(client=_RecordingClient(src))
+
+    arr = honua_gp.da.FeatureClassToNumPyArray("shapes", ["name", "SHAPE@XY"])
+    tri_x, tri_y = arr["SHAPE@XY"][0]
+    assert math.isclose(tri_x, 2.0) and math.isclose(tri_y, 2.0)
+    # Length-weighted centroid: seg1 len=6 mid=(3,0), seg2 len=2 mid=(6,1) => (30/8, 2/8) = (3.75, 0.25)
+    line_x, line_y = arr["SHAPE@XY"][1]
+    assert math.isclose(line_x, 3.75) and math.isclose(line_y, 0.25)
 
 
 def test_table_to_numpy_array_wildcard_empty_and_validation(monkeypatch: pytest.MonkeyPatch) -> None:

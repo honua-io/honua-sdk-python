@@ -1432,6 +1432,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#honua_sdk.HonuaClient.job_diagnostics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        job_diagnostics
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#honua_sdk.HonuaClient.geoprocessing" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1904,6 +1915,17 @@
     <span class="md-ellipsis">
       
         ogc_records
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#honua_sdk.AsyncHonuaClient.job_diagnostics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        job_diagnostics
       
     </span>
   </a>
@@ -3618,6 +3640,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#honua_sdk.HonuaClient.job_diagnostics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        job_diagnostics
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#honua_sdk.HonuaClient.geoprocessing" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4090,6 +4123,17 @@
     <span class="md-ellipsis">
       
         ogc_records
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#honua_sdk.AsyncHonuaClient.job_diagnostics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        job_diagnostics
       
     </span>
   </a>
@@ -5318,9 +5362,7 @@ at <code>docs/core-client.md</code>.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Return the job diagnostics client for <code>honua.job-diagnostics/v1</code>.</p>
-<p><code>diagnostics</code> reads <code>GET /api/v1/admin/jobs/{jobId}/diagnostics</code>.
-Each page keeps cursors, truncation, and missing-evidence markers.</p>
+        <p>Deprecated alias for :meth:<code>job_diagnostics</code>. Use :meth:<code>geoprocessing</code> for GP jobs.</p>
 
     </div>
 
@@ -6919,6 +6961,26 @@ does not perform I/O).</p>
 <div class="doc doc-object doc-function">
 
 
+<h3 id="honua_sdk.HonuaClient.job_diagnostics" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">job_diagnostics</span><span class="p">()</span></code>
+
+<a href="#honua_sdk.HonuaClient.job_diagnostics" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Return the job diagnostics client for <code>honua.job-diagnostics/v1</code>.</p>
+<p>Prefer :meth:<code>honua_admin.HonuaAdminClient.job_diagnostics</code> for
+control-plane administration of <code>/api/v1/admin/jobs/{jobId}/diagnostics</code>.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
 <h3 id="honua_sdk.HonuaClient.geoprocessing" class="doc doc-heading">
             <code class="highlight language-python"><span class="n">geoprocessing</span><span class="p">()</span></code>
 
@@ -6988,90 +7050,7 @@ does not perform I/O).</p>
 
     <div class="doc doc-contents ">
 
-        <p>Return a Workflow authoring + publication client.</p>
-
-
-    <p><span class="doc-section-title">Returns:</span></p>
-    <table>
-      <thead>
-        <tr>
-<th>Name</th>          <th>Type</th>
-          <th>Description</th>
-        </tr>
-      </thead>
-      <tbody>
-          <tr class="doc-section-item">
-<td><code>An</code></td>            <td>
-                  <code>&#39;HonuaWorkflow&#39;</code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>class:<code>~honua_sdk.workflow.HonuaWorkflow</code> bound to this</p>
-              </div>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-<td></td>            <td>
-                  <code>&#39;HonuaWorkflow&#39;</code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>client's transport for authoring Workflow Drafts,</p>
-              </div>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-<td></td>            <td>
-                  <code>&#39;HonuaWorkflow&#39;</code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>snapshotting immutable Versions, validating / dry-running /</p>
-              </div>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-<td></td>            <td>
-                  <code>&#39;HonuaWorkflow&#39;</code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>publishing them, and running publications over the server's</p>
-              </div>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-<td></td>            <td>
-                  <code>&#39;HonuaWorkflow&#39;</code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p><code>/api/v1/console</code> Workflow surface (the durable</p>
-              </div>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-<td></td>            <td>
-                  <code>&#39;HonuaWorkflow&#39;</code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>replacement for the dropped GeoETL pipeline endpoints; admin</p>
-              </div>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-<td></td>            <td>
-                  <code>&#39;HonuaWorkflow&#39;</code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>authorization required server-side).</p>
-              </div>
-            </td>
-          </tr>
-      </tbody>
-    </table>
+        <p>Return a Workflow authoring + publication client (admin control-plane scope).</p>
 
 
     </div>
@@ -9825,9 +9804,7 @@ at <code>docs/core-client.md</code>.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Return the job diagnostics client for <code>honua.job-diagnostics/v1</code>.</p>
-<p><code>diagnostics</code> reads <code>GET /api/v1/admin/jobs/{jobId}/diagnostics</code>.
-Each page keeps cursors, truncation, and missing-evidence markers.</p>
+        <p>Deprecated alias for :meth:<code>job_diagnostics</code>. Use :meth:<code>geoprocessing</code> for GP jobs.</p>
 
     </div>
 
@@ -11451,6 +11428,26 @@ does not perform I/O).</p>
 <div class="doc doc-object doc-function">
 
 
+<h3 id="honua_sdk.AsyncHonuaClient.job_diagnostics" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">job_diagnostics</span><span class="p">()</span></code>
+
+<a href="#honua_sdk.AsyncHonuaClient.job_diagnostics" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Return the job diagnostics client for <code>honua.job-diagnostics/v1</code>.</p>
+<p>Prefer :meth:<code>honua_admin.AsyncHonuaAdminClient.job_diagnostics</code> for
+control-plane administration of <code>/api/v1/admin/jobs/{jobId}/diagnostics</code>.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
 <h3 id="honua_sdk.AsyncHonuaClient.geoprocessing" class="doc doc-heading">
             <code class="highlight language-python"><span class="n">geoprocessing</span><span class="p">()</span></code>
 
@@ -11520,90 +11517,7 @@ does not perform I/O).</p>
 
     <div class="doc doc-contents ">
 
-        <p>Return an async Workflow authoring + publication client.</p>
-
-
-    <p><span class="doc-section-title">Returns:</span></p>
-    <table>
-      <thead>
-        <tr>
-<th>Name</th>          <th>Type</th>
-          <th>Description</th>
-        </tr>
-      </thead>
-      <tbody>
-          <tr class="doc-section-item">
-<td><code>An</code></td>            <td>
-                  <code>&#39;AsyncHonuaWorkflow&#39;</code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>class:<code>~honua_sdk.workflow.AsyncHonuaWorkflow</code> bound to this</p>
-              </div>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-<td></td>            <td>
-                  <code>&#39;AsyncHonuaWorkflow&#39;</code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>client's transport for authoring Workflow Drafts,</p>
-              </div>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-<td></td>            <td>
-                  <code>&#39;AsyncHonuaWorkflow&#39;</code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>snapshotting immutable Versions, validating / dry-running /</p>
-              </div>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-<td></td>            <td>
-                  <code>&#39;AsyncHonuaWorkflow&#39;</code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>publishing them, and running publications over the server's</p>
-              </div>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-<td></td>            <td>
-                  <code>&#39;AsyncHonuaWorkflow&#39;</code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p><code>/api/v1/console</code> Workflow surface (the durable</p>
-              </div>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-<td></td>            <td>
-                  <code>&#39;AsyncHonuaWorkflow&#39;</code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>replacement for the dropped GeoETL pipeline endpoints; admin</p>
-              </div>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-<td></td>            <td>
-                  <code>&#39;AsyncHonuaWorkflow&#39;</code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>authorization required server-side).</p>
-              </div>
-            </td>
-          </tr>
-      </tbody>
-    </table>
+        <p>Return an async Workflow authoring + publication client (admin control-plane scope).</p>
 
 
     </div>
@@ -15459,6 +15373,8 @@ They do not provide a custom-code upload, packaging, or local execution API.</p>
 
 
     <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="honua_sdk._geoprocessing_fluent._SyncFluentGeoprocessingMixin">_SyncFluentGeoprocessingMixin</span></code></p>
 
 
 
@@ -16131,6 +16047,8 @@ propagates so it is not left orphaned. Use :meth:<code>wait_for_job</code> with
 
 
     <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="honua_sdk._geoprocessing_fluent._AsyncFluentGeoprocessingMixin">_AsyncFluentGeoprocessingMixin</span></code></p>
 
 
 

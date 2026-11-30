@@ -778,6 +778,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#fluent-vector-helpers-and-chain-builder" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fluent vector helpers and chain builder
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#typed-handles-and-vector-chaining" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1602,6 +1613,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#fluent-vector-helpers-and-chain-builder" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fluent vector helpers and chain builder
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#typed-handles-and-vector-chaining" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1730,6 +1752,37 @@ Python code and expose no execution-backend selector.</p>
 </tr>
 </tbody>
 </table>
+<h2 id="fluent-vector-helpers-and-chain-builder">Fluent vector helpers and chain builder<a class="headerlink" href="#fluent-vector-helpers-and-chain-builder" title="Permanent link">&para;</a></h2>
+<p>For common vector workflows, use the typed helpers and fluent chain builder on
+<code>HonuaGeoprocessing</code> / <code>AsyncHonuaGeoprocessing</code> instead of formatting wire
+strings manually:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaClient</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.geoprocessing</span><span class="w"> </span><span class="kn">import</span> <span class="n">ChainOptions</span><span class="p">,</span> <span class="n">CrsReference</span><span class="p">,</span> <span class="n">LayerDestination</span>
+
+<span class="k">with</span> <span class="n">HonuaClient</span><span class="p">(</span><span class="s2">"https://demo.honua.io"</span><span class="p">,</span> <span class="n">api_key</span><span class="o">=</span><span class="s2">"..."</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
+    <span class="n">gp</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">geoprocessing</span><span class="p">()</span>
+    <span class="n">processes</span> <span class="o">=</span> <span class="n">gp</span><span class="o">.</span><span class="n">list_processes</span><span class="p">()</span>  <span class="c1"># list[ProcessSummary]</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="n">gp</span><span class="o">.</span><span class="n">chain</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">ChainOptions</span><span class="p">(</span><span class="n">crs</span><span class="o">=</span><span class="n">CrsReference</span><span class="o">.</span><span class="n">from_epsg</span><span class="p">(</span><span class="mi">3857</span><span class="p">),</span> <span class="n">idempotency_prefix</span><span class="o">=</span><span class="s2">"parcels"</span><span class="p">))</span>
+        <span class="o">.</span><span class="n">buffer</span><span class="p">(</span><span class="mf">100.0</span><span class="p">,</span> <span class="n">unit</span><span class="o">=</span><span class="s2">"meters"</span><span class="p">)</span>
+        <span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">study_area_geojson</span><span class="p">)</span>
+        <span class="o">.</span><span class="n">dissolve</span><span class="p">(</span><span class="n">fields</span><span class="o">=</span><span class="p">[</span><span class="s2">"zone"</span><span class="p">])</span>
+        <span class="o">.</span><span class="n">persist</span><span class="p">(</span><span class="n">LayerDestination</span><span class="p">(</span><span class="n">layer</span><span class="o">=</span><span class="s2">"parcels_out"</span><span class="p">,</span> <span class="n">target_srid</span><span class="o">=</span><span class="mi">3857</span><span class="p">,</span> <span class="n">load_mode</span><span class="o">=</span><span class="s2">"replace"</span><span class="p">))</span>
+        <span class="o">.</span><span class="n">run</span><span class="p">()</span>
+    <span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">sink_receipt</span><span class="p">)</span>
+</code></pre></div>
+<p>Single-step typed helpers (<code>gp.buffer(...)</code>, <code>gp.clip(...)</code>, <code>gp.dissolve(...)</code>,
+<code>gp.intersect(...)</code>, <code>gp.union(...)</code>, <code>gp.erase(...)</code>) accept catalog layer IDs,
+<code>LayerReference</code> handles, inline GeoJSON <code>FeatureCollection</code> mappings, or prior
+<code>/results</code> documents and encode wire parameters automatically. For typed
+process discovery, call <code>gp.list_processes()</code> (<code>list[ProcessSummary]</code>) and
+<code>gp.describe_process(process_id)</code> (<code>ProcessDescription</code>, with <code>.raw</code> for full
+wire metadata).</p>
+<p>For admin-level job diagnostics (<code>GET /api/v1/admin/jobs/{jobId}/diagnostics</code>),
+prefer <code>HonuaAdminClient.job_diagnostics()</code> in <code>honua-admin</code> (or
+<code>client.job_diagnostics()</code> on <code>HonuaClient</code>). The legacy <code>client.gp</code> property is
+deprecated to prevent confusion with <code>client.geoprocessing()</code>.</p>
 <h2 id="typed-handles-and-vector-chaining">Typed handles and vector chaining<a class="headerlink" href="#typed-handles-and-vector-chaining" title="Permanent link">&para;</a></h2>
 <p>Construct catalog-layer inputs, selections, CRS handles, result references, and
 governed destinations with the typed models in <code>honua_sdk.geoprocessing</code>:</p>

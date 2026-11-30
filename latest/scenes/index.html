@@ -1644,24 +1644,28 @@ python<span class="w"> </span>examples/scene_catalog.py<span class="w"> </span>-
 <div class="highlight"><pre><span></span><code>pytest<span class="w"> </span>tests/examples/test_scene_catalog_example.py
 </code></pre></div>
 <h2 id="minimal-python-snippet">Minimal Python snippet<a class="headerlink" href="#minimal-python-snippet" title="Permanent link">&para;</a></h2>
+<p>Use <code>open_scene()</code> for ergonomic resolution, optional scoped access-session
+management, and typed tileset parsing (<code>TilesetDocument</code>) with automatic
+session cleanup:</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaClient</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.protocols</span><span class="w"> </span><span class="kn">import</span> <span class="n">enumerate_tileset_contents</span>
 
 <span class="k">with</span> <span class="n">HonuaClient</span><span class="p">(</span><span class="s2">"https://demo.honua.io"</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
     <span class="n">scenes</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">scenes</span><span class="p">()</span>
-    <span class="n">catalog</span> <span class="o">=</span> <span class="n">scenes</span><span class="o">.</span><span class="n">list_scenes</span><span class="p">()</span>
-    <span class="n">scene_id</span> <span class="o">=</span> <span class="n">catalog</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">id</span>
+    <span class="n">scene_id</span> <span class="o">=</span> <span class="n">scenes</span><span class="o">.</span><span class="n">list_scenes</span><span class="p">()[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">id</span>
 
-    <span class="n">metadata</span> <span class="o">=</span> <span class="n">scenes</span><span class="o">.</span><span class="n">get_scene</span><span class="p">(</span><span class="n">scene_id</span><span class="p">)</span>
-    <span class="n">resolution</span> <span class="o">=</span> <span class="n">scenes</span><span class="o">.</span><span class="n">resolve_scene</span><span class="p">(</span><span class="n">scene_id</span><span class="p">)</span>
-    <span class="n">tileset</span> <span class="o">=</span> <span class="n">scenes</span><span class="o">.</span><span class="n">get_tileset</span><span class="p">(</span><span class="n">scene_id</span><span class="p">)</span>
-
-    <span class="n">root</span> <span class="o">=</span> <span class="n">tileset</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"root"</span><span class="p">,</span> <span class="p">{})</span>
-    <span class="nb">print</span><span class="p">(</span><span class="n">metadata</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">resolution</span><span class="o">.</span><span class="n">tileset_url</span><span class="p">)</span>
-    <span class="nb">print</span><span class="p">(</span><span class="s2">"Bounding volume:"</span><span class="p">,</span> <span class="n">root</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"boundingVolume"</span><span class="p">))</span>
-    <span class="nb">print</span><span class="p">(</span><span class="s2">"Root children:"</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">root</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"children"</span><span class="p">,</span> <span class="p">[])))</span>
-    <span class="nb">print</span><span class="p">(</span><span class="s2">"Content references:"</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">enumerate_tileset_contents</span><span class="p">(</span><span class="n">tileset</span><span class="p">)))</span>
+    <span class="k">with</span> <span class="n">scenes</span><span class="o">.</span><span class="n">open_scene</span><span class="p">(</span><span class="n">scene_id</span><span class="p">)</span> <span class="k">as</span> <span class="n">scene</span><span class="p">:</span>
+        <span class="n">tileset</span> <span class="o">=</span> <span class="n">scene</span><span class="o">.</span><span class="n">fetch_tileset</span><span class="p">()</span>
+        <span class="nb">print</span><span class="p">(</span><span class="n">scene</span><span class="o">.</span><span class="n">scene_id</span><span class="p">,</span> <span class="n">scene</span><span class="o">.</span><span class="n">resolution</span><span class="o">.</span><span class="n">tileset_url</span><span class="p">)</span>
+        <span class="nb">print</span><span class="p">(</span><span class="s2">"Bounding volume:"</span><span class="p">,</span> <span class="n">tileset</span><span class="o">.</span><span class="n">root_bounding_volume</span><span class="p">)</span>
+        <span class="nb">print</span><span class="p">(</span><span class="s2">"Root children:"</span><span class="p">,</span> <span class="n">tileset</span><span class="o">.</span><span class="n">child_count</span><span class="p">)</span>
+        <span class="nb">print</span><span class="p">(</span><span class="s2">"Content references:"</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">tileset</span><span class="o">.</span><span class="n">contents</span><span class="p">))</span>
+        <span class="k">if</span> <span class="n">tileset</span><span class="o">.</span><span class="n">contents</span><span class="p">:</span>
+            <span class="n">first_tile</span> <span class="o">=</span> <span class="n">scene</span><span class="o">.</span><span class="n">fetch_asset</span><span class="p">(</span><span class="n">tileset</span><span class="o">.</span><span class="n">contents</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">uri</span><span class="p">)</span>
+            <span class="nb">print</span><span class="p">(</span><span class="s2">"First tile bytes:"</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">first_tile</span><span class="o">.</span><span class="n">content</span><span class="p">))</span>
 </code></pre></div>
+<p>For direct root tileset fetches without resolving endpoints, call
+<code>scenes.get_tileset_document(scene_id)</code> to get a typed <code>TilesetDocument</code>
+(with <code>.raw</code> for the full JSON dictionary and <code>_repr_html_()</code> for notebooks).</p>
 <h2 id="optional-i3s-sceneserver-layer-document">Optional I3S SceneServer layer document<a class="headerlink" href="#optional-i3s-sceneserver-layer-document" title="Permanent link">&para;</a></h2>
 <p>When a server enables I3S serving (<code>serve.i3s-scene</code>), <code>fetch_tile()</code> can read
 the layer descriptor at <code>SceneServer/layers/0</code>:</p>

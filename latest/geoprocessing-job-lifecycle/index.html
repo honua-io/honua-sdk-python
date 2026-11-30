@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="The server contract a job follows from submission through polling to result retrieval, and where the SDK sits in it.">
+        <meta name="description" content="The server contract a job follows from submission through polling, output chaining, governed persistence, and truthful cancellation.">
       
       
       
@@ -778,6 +778,39 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#typed-handles-and-vector-chaining" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Typed handles and vector chaining
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#sync-and-async-examples" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Sync and async examples
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#truthful-retries-timeouts-cancellation-and-receipts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Truthful retries, timeouts, cancellation, and receipts
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#synchronous-execution" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -789,10 +822,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#custom-python-batch-jobs" class="md-nav__link">
+  <a href="#scope-boundary-native-gp-vs-honua-gp-vs-custom-code" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Custom Python batch jobs
+        Scope boundary: native GP vs honua-gp vs custom code
       
     </span>
   </a>
@@ -1569,6 +1602,39 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#typed-handles-and-vector-chaining" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Typed handles and vector chaining
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#sync-and-async-examples" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Sync and async examples
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#truthful-retries-timeouts-cancellation-and-receipts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Truthful retries, timeouts, cancellation, and receipts
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#synchronous-execution" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1580,10 +1646,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#custom-python-batch-jobs" class="md-nav__link">
+  <a href="#scope-boundary-native-gp-vs-honua-gp-vs-custom-code" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Custom Python batch jobs
+        Scope boundary: native GP vs honua-gp vs custom code
       
     </span>
   </a>
@@ -1615,8 +1681,9 @@
 <p><strong>Native application path:</strong> <a href="../native-data-paths/">gRPC for live data and edits; PMTiles, GeoParquet and COG through the CDN</a>. Start there for browser gRPC-Web setup, signed private URLs and regeneration after changes. OGC API and GeoServices REST examples below are compatibility workflows.</p>
 </blockquote>
 <h2 id="server-contract-first">Server contract first<a class="headerlink" href="#server-contract-first" title="Permanent link">&para;</a></h2>
-<p><code>HonuaGeoprocessing</code> operates registered OGC API Processes. It does not upload
-or execute arbitrary Python code.</p>
+<p><code>HonuaGeoprocessing</code> and <code>AsyncHonuaGeoprocessing</code> operate registered OGC API
+Processes exposed by Honua Server. They do not upload or execute arbitrary
+Python code and expose no execution-backend selector.</p>
 <table>
 <thead>
 <tr>
@@ -1630,8 +1697,12 @@ or execute arbitrary Python code.</p>
 <td><code>process.ogc-api-processes</code></td>
 </tr>
 <tr>
+<td>Discover / Describe</td>
+<td><code>GET /ogc/processes/processes</code> and <code>GET /ogc/processes/processes/{processId}</code></td>
+</tr>
+<tr>
 <td>Submit</td>
-<td><code>POST /ogc/processes/processes/{processId}/execution</code></td>
+<td><code>POST /ogc/processes/processes/{processId}/execution</code> (optional <code>Idempotency-Key</code> header, max 512 chars)</td>
 </tr>
 <tr>
 <td>Status</td>
@@ -1643,44 +1714,93 @@ or execute arbitrary Python code.</p>
 </tr>
 <tr>
 <td>Cancel</td>
-<td><code>DELETE /ogc/processes/jobs/{jobId}</code> (best effort)</td>
+<td><code>DELETE /ogc/processes/jobs/{jobId}</code> (<code>200 OK</code> confirmed terminal <code>dismissed</code>; <code>202 Accepted</code> requested non-terminal; <code>409 Conflict</code> terminal/unsupported)</td>
 </tr>
 <tr>
 <td>Auth</td>
-<td><code>HonuaClient</code> API key, bearer token, or refreshable auth provider</td>
-</tr>
-<tr>
-<td>Fixture</td>
-<td><code>honua-samples/jobs/geoprocessing-job-lifecycle.json#job-page-fixture:geometry-buffer-v1</code></td>
-</tr>
-<tr>
-<td>Maturity</td>
-<td>Alpha; <a href="https://pypi.org/project/honua-sdk/0.3.2/"><code>honua-sdk</code> is published on PyPI</a>. This guide describes current source.</td>
+<td><code>HonuaClient</code> / <code>AsyncHonuaClient</code> API key, bearer token, or refreshable auth provider</td>
 </tr>
 <tr>
 <td>Result href</td>
-<td>Absolute result links are fetched only when scheme, host, and port match the client. A foreign origin is refused.</td>
+<td>Same-origin absolute and relative links use the bound client. Off-origin links are refused unless explicitly allowlisted via <code>with_approved_artifact_origins(...)</code>; allowlisted signed downloads never forward Honua credentials and refuse redirects.</td>
+</tr>
+<tr>
+<td>Spilled streams</td>
+<td><code>honua-feature-stream:</code> URIs stay server-side; pass them into downstream processes via <code>LayerReference.from_result(...)</code> or <code>ArtifactReference.from_results(...)</code>.</td>
 </tr>
 </tbody>
 </table>
-<p>Inspect the process description before constructing <code>inputs</code>; those schemas are
-defined by the registered server process. The focused example therefore takes
-an explicit process id and JSON input object rather than embedding a payload
-that only works for one deployment:</p>
+<h2 id="typed-handles-and-vector-chaining">Typed handles and vector chaining<a class="headerlink" href="#typed-handles-and-vector-chaining" title="Permanent link">&para;</a></h2>
+<p>Construct catalog-layer inputs, selections, CRS handles, result references, and
+governed destinations with the typed models in <code>honua_sdk.geoprocessing</code>:</p>
+<ul>
+<li><code>LayerReference.from_catalog_layer(layer_id, selection=..., output_crs=...)</code>
+  targets a catalog layer with <code>LayerSelection</code> (<code>where</code>, <code>object_ids</code>, <code>bbox</code>
+  or <code>geometry</code>/<code>geometry_type</code>/<code>in_sr</code>/<code>spatial_rel</code>, <code>time</code>/<code>time_relation</code>,
+  <code>out_fields</code>) and <code>CrsReference</code> (<code>outSrid</code>).</li>
+<li><code>LayerReference.from_result(results, crs=...)</code> and
+  <code>ArtifactReference.from_results(results)</code> extract inline <code>data:</code> URIs,
+  spilled <code>honua-feature-stream:</code> references, or inline GeoJSON outputs so one
+  process's output feeds straight into the next (<code>Buffer -&gt; Clip -&gt; Dissolve</code>).</li>
+<li><code>LayerDestination(layer=..., target_srid=..., load_mode=...)</code> targets
+  governed persistence via <code>sink.honua-layer</code> (<code>submit_persist_layer</code> /
+  <code>persist_layer</code>) and decodes its durable <code>CommittedSinkReceipt</code>.</li>
+</ul>
+<h2 id="sync-and-async-examples">Sync and async examples<a class="headerlink" href="#sync-and-async-examples" title="Permanent link">&para;</a></h2>
+<p>For a single registered process, run the focused lifecycle script:</p>
 <div class="highlight"><pre><span></span><code>python<span class="w"> </span>examples/geoprocessing_job_lifecycle.py<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--process-id<span class="w"> </span>geometry.buffer<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--inputs-json<span class="w"> </span><span class="s1">'{"inputGeoJson":"{}","distance":100}'</span>
 </code></pre></div>
-<p>That command belongs to the example script. The product <code>honua</code> CLI currently
-has no process/job subcommands.</p>
-<p>The example calls the real
-<a href="../reference/honua-sdk/clients/#honua_sdk.geoprocessing.HonuaGeoprocessing.submit_inputs"><code>HonuaGeoprocessing.submit_inputs</code></a>,
-<a href="../reference/honua-sdk/clients/#honua_sdk.geoprocessing.HonuaGeoprocessing.wait"><code>wait</code></a>, and
-<a href="../reference/honua-sdk/clients/#honua_sdk.geoprocessing.HonuaGeoprocessing.results"><code>results</code></a>
-methods. The wait has a deadline and performs a best-effort dismiss on timeout.
-Use <code>dismiss(job_id)</code> only from an explicit operator cancellation action.</p>
-<p>The shared, server-first JS/Python/.NET task contract, expected status sequence,
-and semantic assertion live in <code>honua-samples/jobs/geoprocessing-job-lifecycle.json</code>.</p>
+<p>For the full vector chain (discover/describe processes, authenticated submit
+with <code>Idempotency-Key</code>, bounded poll and reconnect by <code>job_id</code>,
+<code>analytics.buffer-aggregate -&gt; overlay.clip -&gt; analytics.buffer-aggregate-managed</code>,
+governed persistence via <code>sink.honua-layer</code>, and <code>Source</code> query read-back), run
+<code>examples/geoprocessing_vector_chain.py</code> in sync or async mode:</p>
+<div class="highlight"><pre><span></span><code>python<span class="w"> </span>examples/geoprocessing_vector_chain.py<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--source-layer-id<span class="w"> </span><span class="m">1</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--clip-aoi-json<span class="w"> </span><span class="s1">'{"type":"FeatureCollection","features":[]}'</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--destination-layer<span class="w"> </span>buffered_output<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--reopen-service-id<span class="w"> </span>buffered_output
+
+python<span class="w"> </span>examples/geoprocessing_vector_chain.py<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--async-mode<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--source-layer-id<span class="w"> </span><span class="m">1</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--clip-aoi-json<span class="w"> </span><span class="s1">'{"type":"FeatureCollection","features":[]}'</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--destination-layer<span class="w"> </span>buffered_output<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--reopen-service-id<span class="w"> </span>buffered_output
+</code></pre></div>
+<p>These commands belong to the example scripts. The product <code>honua</code> CLI currently
+has no process submission subcommands (<code>honua gp inspect</code> and <code>honua gp logs</code>
+read job diagnostics only).</p>
+<h2 id="truthful-retries-timeouts-cancellation-and-receipts">Truthful retries, timeouts, cancellation, and receipts<a class="headerlink" href="#truthful-retries-timeouts-cancellation-and-receipts" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>No silent duplicate submission</strong>: <code>HonuaClient</code> does not auto-retry <code>POST</code>
+  requests after ambiguous transport errors. Supply an explicit
+  <code>SubmissionOptions(idempotency_key=...)</code> when submitting so a caller-driven
+  replay after a lost response converges on the original durable job ID; a
+  reused key with modified inputs surfaces <code>409 Conflict</code> with its
+  <code>TerminalFailureReceipt</code>.</li>
+<li><strong>Client timeout vs server state</strong>: <code>wait_for_job(job, WaitOptions(timeout=..., dismiss_on_timeout=False))</code>
+  raises <code>GeoprocessingTimeoutError</code> (a subclass of both <code>HonuaError</code> and
+  <code>TimeoutError</code>) carrying recoverable <code>exc.job_id</code> and <code>exc.job</code> without
+  cancelling the job, allowing callers to reconnect via <code>gp.job(exc.job_id)</code>
+  and resume polling. <code>wait(...)</code> retains best-effort dismissal on timeout and
+  records any <code>DismissOutcome</code> on <code>exc.dismiss_outcome</code>.</li>
+<li><strong>Requested vs confirmed cancellation</strong>: <code>dismiss_job(job_id)</code> returns a
+  <code>DismissOutcome</code> that reports <code>state="requested"</code> on HTTP <code>202 Accepted</code> (or
+  non-terminal status) and <code>state="confirmed"</code> only when the server confirms
+  terminal <code>dismissed</code> status on HTTP <code>200 OK</code>. Continue polling <code>gp.job(job_id)</code>
+  until a terminal state is confirmed.</li>
+<li><strong>Committed writes</strong>: When cancellation races after a sink commit, the server
+  preserves <code>status="successful"</code> and emits a <code>CommittedSinkReceipt</code>
+  (<code>committed=True</code>, <code>features_written</code>, <code>batch_id</code>) rather than claiming a
+  rollback.</li>
+<li><strong>Machine-readable error receipts</strong>: HTTP failures (<code>401</code>, <code>403</code>, <code>404</code>,
+  <code>409</code>, <code>410</code>, <code>413</code>, <code>503</code>) preserve <code>HonuaHttpError.receipt</code>
+  (<code>TerminalFailureReceipt</code>), and <code>GeoprocessingJobError</code> exposes <code>job_id</code>,
+  <code>status</code>, and any structured <code>receipt</code>.</li>
+</ul>
 <h2 id="synchronous-execution">Synchronous execution<a class="headerlink" href="#synchronous-execution" title="Permanent link">&para;</a></h2>
 <p><code>respond_async=False</code> lets the server return document outputs in the submission
 response. The SDK marks that execution successful and stores its qualified
@@ -1692,13 +1812,20 @@ code also works when the server chooses asynchronous execution:</p>
 </code></pre></div>
 <p>The async client uses the same contract with <code>await</code>. A synchronous response may
 have no durable job ID; retain the job object to retrieve its inline results.</p>
-<h2 id="custom-python-batch-jobs">Custom Python batch jobs<a class="headerlink" href="#custom-python-batch-jobs" title="Permanent link">&para;</a></h2>
-<p>Custom-code authoring is a separate production project. The current server
-contract is AWS-Batch-only and pins runtime, allowlisted repository, full commit
-SHA, <code>module:function</code> entrypoint, dependency manifest, declared scope, and a
-server-assigned output prefix. The Python SDK has no custom-code authoring or
-submission API, and no current Studio Python editor/publish flow is admitted.
-Do not substitute <code>submit_inputs()</code> for that missing product surface.</p>
+<h2 id="scope-boundary-native-gp-vs-honua-gp-vs-custom-code">Scope boundary: native GP vs <code>honua-gp</code> vs custom code<a class="headerlink" href="#scope-boundary-native-gp-vs-honua-gp-vs-custom-code" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Native GP (<code>honua-sdk</code>)</strong>: <code>HonuaGeoprocessing</code> / <code>AsyncHonuaGeoprocessing</code>
+  target Honua Server's canonical OGC API Processes surface directly with typed
+  handles, result interop (<code>geopandas</code>, <code>raster</code>), and truthful lifecycle control.</li>
+<li><strong>Desktop GIS compatibility layer (<code>honua-gp</code>)</strong>: <code>honua-gp</code> is a separate
+  Apache-2.0 compatibility distribution for teams migrating legacy desktop GIS
+  Python scripts; do not conflate its tool-emulation matrix with the native
+  <code>honua-sdk</code> OGC Processes contract.</li>
+<li><strong>Unsupported custom-code authoring</strong>: Operator-authored custom Python GP
+  execution is AWS-Batch-only server-side (ADR-0063). The Python SDK provides
+  no custom-code authoring or submission API and no execution-backend selector.
+  Do not substitute <code>submit_inputs()</code> or <code>submit_request()</code> for that surface.</li>
+</ul>
 
 
 

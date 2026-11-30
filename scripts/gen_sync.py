@@ -199,6 +199,7 @@ _COMMON_RULES: tuple[Rule, ...] = (
     # ``handle_async_request`` → ``handle_request``); the generic ``Async``
     # strip never fires on these all-lowercase identifiers.
     _rule(r"\baread\b", "read"),
+    _rule(r"\baiter_bytes\b", "iter_bytes"),
     _rule(r"\bhandle_async_request\b", "handle_request"),
     #
     # The async client uses the awaitable auth-application helper; its sync

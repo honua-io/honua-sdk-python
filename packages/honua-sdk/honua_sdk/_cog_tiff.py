@@ -36,6 +36,7 @@ _TAG_GDAL_NODATA = 42113
 _GEOKEY_GEOGRAPHIC_TYPE = 2048
 _GEOKEY_PROJECTED_CS_TYPE = 3072
 _USER_DEFINED_EPSG = 32767
+_BITS_PER_BYTE = 8
 _MIN_GEOKEY_ENTRIES = 4
 _TRANSFORMATION_MATRIX_SIZE = 16
 _PIXEL_SCALE_MIN_VALUES = 2
@@ -292,8 +293,7 @@ def _build_overviews(ifds: list[dict[int, tuple[object, ...]]]) -> tuple[CogOver
     return tuple(levels)
 
 
-def parse_ifd_chain(buf: bytes, *, size_bytes: int | None = None, etag: str | None = None) -> CogMetadata:
-    """Parse all IFDs in *buf* into a validated :class:`CogMetadata` record."""
+def _collect_ifds(buf: bytes) -> tuple[TiffHeader, list[dict[int, tuple[object, ...]]]]:
     header = parse_tiff_header(buf)
     offset = header.first_ifd_offset
     seen: set[int] = set()
@@ -307,13 +307,11 @@ def parse_ifd_chain(buf: bytes, *, size_bytes: int | None = None, etag: str | No
         offset = next_ifd
     if not ifds:
         raise HonuaCogError("invalid-metadata", "COG contains no TIFF Image File Directories.")
+    return (header, ifds)
 
-    primary = ifds[0]
-    width, height = _first_int(primary, _TAG_IMAGE_WIDTH), _first_int(primary, _TAG_IMAGE_LENGTH)
-    tile_width, tile_height = _first_int(primary, _TAG_TILE_WIDTH), _first_int(primary, _TAG_TILE_LENGTH)
-    if width <= 0 or height <= 0 or tile_width <= 0 or tile_height <= 0:
-        raise HonuaCogError("unsupported-format", "Source GeoTIFF is not internally tiled (missing tile dimensions).")
-    bits = _first_int(primary, _TAG_BITS_PER_SAMPLE, 8)
+
+def _resolve_pixel_type(header: TiffHeader, primary: Mapping[int, tuple[object, ...]]) -> tuple[int, int, str]:
+    bits = _first_int(primary, _TAG_BITS_PER_SAMPLE, _BITS_PER_BYTE)
     sample_format = _first_int(primary, _TAG_SAMPLE_FORMAT, 1)
     pixel_type = _PIXEL_TYPE_MAP.get((sample_format, bits))
     if pixel_type is None:
@@ -321,6 +319,23 @@ def parse_ifd_chain(buf: bytes, *, size_bytes: int | None = None, etag: str | No
             "unsupported-sample-type",
             f"Unsupported TIFF sample layout (sampleFormat={sample_format}, bitsPerSample={bits}).",
         )
+    if header.byte_order == ">" and bits > _BITS_PER_BYTE:
+        raise HonuaCogError(
+            "unsupported-sample-type",
+            "Big-endian multi-byte COG samples are not supported for direct client-side decoding.",
+        )
+    return (bits, sample_format, pixel_type)
+
+
+def parse_ifd_chain(buf: bytes, *, size_bytes: int | None = None, etag: str | None = None) -> CogMetadata:
+    """Parse all IFDs in *buf* into a validated :class:`CogMetadata` record."""
+    header, ifds = _collect_ifds(buf)
+    primary = ifds[0]
+    width, height = _first_int(primary, _TAG_IMAGE_WIDTH), _first_int(primary, _TAG_IMAGE_LENGTH)
+    tile_width, tile_height = _first_int(primary, _TAG_TILE_WIDTH), _first_int(primary, _TAG_TILE_LENGTH)
+    if width <= 0 or height <= 0 or tile_width <= 0 or tile_height <= 0:
+        raise HonuaCogError("unsupported-format", "Source GeoTIFF is not internally tiled (missing tile dimensions).")
+    bits, sample_format, pixel_type = _resolve_pixel_type(header, primary)
     compression_code = _first_int(primary, _TAG_COMPRESSION, 1)
     geo_transform = _parse_geo_transform(primary)
     nodata_vals = primary.get(_TAG_GDAL_NODATA)

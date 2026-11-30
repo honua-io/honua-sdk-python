@@ -12,6 +12,7 @@ from ._cog_models import CogMetadata, CogOverviewLevel
 from .errors import HonuaCogError
 
 _HORIZONTAL_PREDICTOR = 2
+_CHUNKY_PLANAR_CONFIG = 1
 _UINT16_BYTES = 2
 _UINT32_BYTES = 4
 
@@ -141,6 +142,12 @@ def _undo_horizontal_predictor(raw: bytearray, tile_width: int, metadata: CogMet
 
 def decode_tile_bytes(compressed: bytes, metadata: CogMetadata, tile_shape: tuple[int, int]) -> bytes:
     """Decompress and un-predict a single COG tile into chunky raw sample bytes."""
+    if metadata.planar_configuration != _CHUNKY_PLANAR_CONFIG:
+        raise HonuaCogError(
+            "unsupported-format",
+            f"Direct client-side COG decoding requires chunky (PlanarConfiguration=1) tiles; "
+            f"got PlanarConfiguration={metadata.planar_configuration}.",
+        )
     comp = metadata.compression.upper()
     if comp == "NONE":
         raw = bytes(compressed)

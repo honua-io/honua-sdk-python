@@ -292,3 +292,90 @@ def test_cog_window_to_numpy_and_rioxarray_adapters(monkeypatch: pytest.MonkeyPa
     assert window.__array__("float32").shape == (1, 4, 4)
     da = window.to_rioxarray()
     assert (da.dims, da.crs, da.transform[0]) == (("band", "y", "x"), "EPSG:3857", "affine")
+
+
+def test_cog_security_streaming_dos_and_fail_closed_decoding() -> None:
+    with pytest.raises(HonuaCogError) as userinfo_err:
+        CogSession.open("https://alice:topsecret@cdn.example/dem.tif")
+    assert userinfo_err.value.code == "unsafe-asset-url"
+    assert "topsecret" not in str(userinfo_err.value)
+
+    with pytest.raises(ValueError, match="Refusing to send credentials over plain HTTP"):
+        CogSession.open(
+            "http://cdn.example/dem.tif",
+            options=CogSessionOptions(headers={"Authorization": "Bearer secret"}),
+        )
+    with CogSession.open(
+        "http://127.0.0.1:8080/dem.tif",
+        options=CogSessionOptions(headers={"Authorization": "Bearer local"}),
+    ) as local_sess:
+        assert local_sess.transfer().requests == 0
+
+    class BoomStream(httpx.SyncByteStream):
+        def __iter__(self):
+            raise AssertionError("Body must not be read for rejected HTTP 200 responses")
+
+    no_read_transport = httpx.MockTransport(lambda _r: httpx.Response(200, stream=BoomStream()))
+    with CogSession.open("https://cdn.example/a.tif", options=CogSessionOptions(transport=no_read_transport)) as sess:
+        with pytest.raises(HonuaCogError) as whole_err:
+            sess.inspect()
+        assert whole_err.value.code == "whole-file-disallowed"
+
+    chunks_read = 0
+
+    class OverflowStream(httpx.SyncByteStream):
+        def __iter__(self):
+            nonlocal chunks_read
+            for _ in range(100):
+                chunks_read += 1
+                yield b"x" * 16
+
+    overflow_transport = httpx.MockTransport(
+        lambda _r: httpx.Response(206, stream=OverflowStream(), headers={"Content-Range": "bytes 0-15/1000"})
+    )
+    with CogSession.open(
+        "https://cdn.example/a.tif",
+        options=CogSessionOptions(transport=overflow_transport, limits=CogTransferLimits(initial_header_bytes=16)),
+    ) as sess:
+        with pytest.raises(HonuaCogError) as ov_err:
+            sess.inspect()
+        assert ov_err.value.code == "range-overflow"
+    assert chunks_read == 2
+
+
+def test_cog_fail_closed_planar_big_endian_and_empty_extension() -> None:
+    base_lvl = CogOverviewLevel(0, 4, 4, 4, 4, (0,), (16,))
+    planar2 = CogMetadata(
+        width=4, height=4, tile_width=4, tile_height=4, band_count=3, bits_per_sample=8,
+        sample_format=1, pixel_type="uint8", compression="NONE", predictor=1, photometric=2,
+        planar_configuration=2, srid=3857, geo_transform=None, bounds=None, nodata=None, overviews=(base_lvl,),
+    )
+    with pytest.raises(HonuaCogError, match="PlanarConfiguration=2"):
+        decode_tile_bytes(bytes(48), planar2, (4, 4))
+
+    # Big-endian multi-byte TIFF fails closed in parse_ifd_chain.
+    be_ifd = b"MM" + struct.pack(">HI", 42, 8) + struct.pack(">H", 5)
+    for tag, val in ((256, 4), (257, 4), (258, 16), (322, 4), (323, 4)):
+        be_ifd += struct.pack(">HHII", tag, 3, 1, val << 16)
+    be_ifd += struct.pack(">I", 0)
+    with pytest.raises(HonuaCogError, match="Big-endian multi-byte"):
+        parse_ifd_chain(be_ifd)
+
+    # Empty 0-byte header extension fails immediately instead of looping.
+    fixture_bytes = (FIXTURES / "cog_roster_z12_deflate.tif").read_bytes()
+    calls = 0
+
+    def truncated_ext(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return httpx.Response(206, content=fixture_bytes[:256], headers={"Content-Range": "bytes 0-255/2433"})
+        return httpx.Response(206, content=b"", headers={"Content-Range": "bytes 256-256/2433"})
+
+    with CogSession.open(
+        "https://cdn.example/a.tif",
+        options=CogSessionOptions(transport=httpx.MockTransport(truncated_ext), limits=CogTransferLimits(initial_header_bytes=256)),
+    ) as sess:
+        with pytest.raises(HonuaCogError, match="returned no bytes"):
+            sess.inspect()
+    assert calls == 2

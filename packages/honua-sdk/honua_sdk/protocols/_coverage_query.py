@@ -114,21 +114,23 @@ def _serialize_axis_map(
     return ",".join(f"{_require_axis(axis)}({validator(raw_val)})" for axis, raw_val in values.items())
 
 
-def _append_ogc_scaling(params: dict[str, Any], request: CoverageRequest) -> None:
+def _ogc_scaling_params(request: CoverageRequest) -> dict[str, Any]:
     scaling_count = sum(
         item is not None for item in (request.resolution, request.scale_factor, request.scale_size)
     )
     if scaling_count > 1:
         raise ValueError("Choose only one coverage scaling method (resolution, scale_factor, or scale_size).")
+    result: dict[str, Any] = {}
     if request.resolution is not None:
         res_vals = (request.resolution,) if isinstance(request.resolution, (int, float)) else request.resolution
-        params["resolution"] = ",".join(str(_positive_number(float(v), "resolution")) for v in res_vals)
+        result["resolution"] = ",".join(str(_positive_number(float(v), "resolution")) for v in res_vals)
     if request.scale_factor is not None:
-        params["scale-factor"] = str(_positive_number(request.scale_factor, "scale_factor"))
+        result["scale-factor"] = str(_positive_number(request.scale_factor, "scale_factor"))
     if request.scale_size is not None:
         w = _positive_scale_int(request.scale_size.width)
         h = _positive_scale_int(request.scale_size.height)
-        params["scale-size"] = f"x({w}),y({h})"
+        result["scale-size"] = f"x({w}),y({h})"
+    return result
 
 
 def build_ogc_coverage_query(request: CoverageRequest) -> tuple[dict[str, Any], str, int]:
@@ -164,7 +166,7 @@ def build_ogc_coverage_query(request: CoverageRequest) -> tuple[dict[str, Any], 
         params["datetime"] = request.datetime
     if request.properties:
         params["properties"] = ",".join(_require_identifier(p, "property") for p in request.properties)
-    _append_ogc_scaling(params, request)
+    params.update(_ogc_scaling_params(request))
     return (_params(params, request.extra_params), accept, _positive_byte_limit(request.max_response_bytes))
 
 
@@ -210,7 +212,7 @@ def build_wcs_describe_query(
     return _params(params, extra_params)
 
 
-def _append_wcs_scaling(params: dict[str, Any], request: WcsGetCoverageRequest) -> None:
+def _wcs_scaling_params(request: WcsGetCoverageRequest) -> dict[str, Any]:
     methods = sum(
         bool(v)
         for v in (
@@ -222,22 +224,19 @@ def _append_wcs_scaling(params: dict[str, Any], request: WcsGetCoverageRequest) 
     )
     if methods > 1:
         raise ValueError("Choose only one WCS scaling method (scale_size, scale_factor, scale_axes, or scale_extent).")
+    result: dict[str, Any] = {}
     if request.scale_size is not None:
-        params["SCALESIZE"] = _serialize_axis_map(request.scale_size, _positive_scale_int)
+        result["SCALESIZE"] = _serialize_axis_map(request.scale_size, _positive_scale_int)
     if request.scale_factor is not None:
-        params["SCALEFACTOR"] = str(_positive_number(request.scale_factor, "scale_factor"))
+        result["SCALEFACTOR"] = str(_positive_number(request.scale_factor, "scale_factor"))
     if request.scale_axes is not None:
-        params["SCALEAXES"] = _serialize_axis_map(request.scale_axes, lambda val: _positive_number(float(val), "scale"))
+        result["SCALEAXES"] = _serialize_axis_map(request.scale_axes, lambda val: _positive_number(float(val), "scale"))
     if request.scale_extent:
-        params["SCALEEXTENT"] = ",".join(_serialize_subset(item) for item in request.scale_extent)
+        result["SCALEEXTENT"] = ",".join(_serialize_subset(item) for item in request.scale_extent)
+    return result
 
 
-def build_wcs_get_coverage_query(
-    coverage_id: str,
-    request: WcsGetCoverageRequest,
-    version: str = "2.0.1",
-) -> tuple[dict[str, Any], str, int]:
-    """Validate a WCS 2.0.1 ``GetCoverage`` request and return ``(params, accept, max_bytes)``."""
+def _validate_wcs_get_coverage(request: WcsGetCoverageRequest) -> str:
     has_bounds = any(
         (
             request.bbox is not None,
@@ -260,7 +259,16 @@ def build_wcs_get_coverage_query(
     fmt_key = request.response_format.strip().lower()
     if fmt_key not in _WCS_FORMATS:
         raise ValueError(f"Unsupported WCS coverage format: {request.response_format!r}.")
-    media_type = _WCS_FORMATS[fmt_key]
+    return _WCS_FORMATS[fmt_key]
+
+
+def build_wcs_get_coverage_query(
+    coverage_id: str,
+    request: WcsGetCoverageRequest,
+    version: str = "2.0.1",
+) -> tuple[dict[str, Any], str, int]:
+    """Validate a WCS 2.0.1 ``GetCoverage`` request and return ``(params, accept, max_bytes)``."""
+    media_type = _validate_wcs_get_coverage(request)
     params: dict[str, Any] = {
         "SERVICE": "WCS",
         "VERSION": version,
@@ -280,7 +288,7 @@ def build_wcs_get_coverage_query(
         params["OUTPUTCRS"] = request.output_crs
     if request.range_subset:
         params["RANGESUBSET"] = ",".join(_require_identifier(r, "range_subset") for r in request.range_subset)
-    _append_wcs_scaling(params, request)
+    params.update(_wcs_scaling_params(request))
     if request.interpolation is not None:
         params["INTERPOLATION"] = request.interpolation
     if request.datetime is not None:

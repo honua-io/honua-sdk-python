@@ -21,7 +21,8 @@ from ._cog_models import (
     CogTransferLimits,
     evaluate_cog_tile_matrix_set,
 )
-from ._http import _encode_path_segment, _to_http_error
+from ._http import _encode_path_segment, _ensure_secure_credential_transport, _to_http_error
+from .auth import SENSITIVE_AUTH_HEADER_NAMES
 from .errors import HonuaCogError
 
 _CONTENT_RANGE_RE = re.compile(r"^bytes\s+(\d+)-(\d+)/(\d+|\*)$", re.IGNORECASE)
@@ -55,13 +56,30 @@ class RangeRequestMeta:
     length: int
 
 
+def is_http_error_status(status_code: int) -> bool:
+    """Return whether a Range response status represents a non-redirect HTTP error needing its body."""
+    if status_code in (_HTTP_OK, _HTTP_PARTIAL_CONTENT):
+        return False
+    return not (_HTTP_REDIRECT_MIN <= status_code <= _HTTP_REDIRECT_MAX)
+
+
 def validate_cog_url(url: str) -> str:
-    """Validate that a direct COG URL uses http(s) with a non-empty host."""
+    """Validate that a direct COG URL uses http(s), has a host, and embeds no credentials."""
     candidate = url.strip()
     parsed = urlsplit(candidate)
-    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
-        raise HonuaCogError("unsafe-asset-url", f"COG URL must be an absolute http(s) URL; got {url!r}.")
+    if parsed.username is not None or parsed.password is not None:
+        raise HonuaCogError("unsafe-asset-url", "COG URL must not contain embedded credentials (user-info).")
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc or not parsed.hostname:
+        raise HonuaCogError("unsafe-asset-url", "COG URL must be an absolute http(s) URL with a non-empty host.")
     return candidate
+
+
+def validate_cog_header_transport(url: str, headers: Mapping[str, str] | None) -> None:
+    """Refuse sending sensitive auth headers over cleartext HTTP to a non-loopback host."""
+    if not headers:
+        return
+    has_credentials = any(key.lower() in SENSITIVE_AUTH_HEADER_NAMES for key in headers)
+    _ensure_secure_credential_transport(url, has_credentials=has_credentials)
 
 
 def extract_stac_cog_url(asset: Mapping[str, Any]) -> str:
@@ -182,12 +200,9 @@ class RangeLedgerTracker:
         meta = RangeRequestMeta(sequence=len(self._records) + 1, purpose=purpose, offset=offset, length=length)
         return (meta, {"Range": f"bytes={offset}-{offset + length - 1}"})
 
-    def consume_response(self, meta: RangeRequestMeta, response: httpx.Response) -> bytes:
-        """Validate an HTTP Range response, enforce budgets and validator stability, and return bytes."""
+    def validate_response_head(self, meta: RangeRequestMeta, response: httpx.Response) -> None:
+        """Validate status, Content-Range, Content-Length, and ETag before streaming body bytes."""
         status = response.status_code
-        content_range = response.headers.get("content-range")
-        validator = response.headers.get("etag") or response.headers.get("last-modified")
-
         if _HTTP_REDIRECT_MIN <= status <= _HTTP_REDIRECT_MAX:
             self._append_rejection(meta, response, "redirect-disallowed")
             raise HonuaCogError("redirect-disallowed", f"COG range request received redirect status {status}.")
@@ -200,16 +215,23 @@ class RangeLedgerTracker:
         if status != _HTTP_PARTIAL_CONTENT:
             self._append_rejection(meta, response, "http-error")
             raise _to_http_error(response)
-
         self._validate_content_range(meta, response)
-        data = response.content
+        self._validate_declared_length(meta, response)
+        self._validate_etag_stability(meta, response)
+
+    def reject_range_overflow(self, meta: RangeRequestMeta, response: httpx.Response, received: int) -> None:
+        """Record an aborted oversized Range body and raise ``range-overflow``."""
+        self._append_rejection(meta, response, "range-overflow")
+        raise HonuaCogError(
+            "range-overflow",
+            f"Range response exceeded requested length ({received} > {meta.length} bytes).",
+        )
+
+    def record_response_body(self, meta: RangeRequestMeta, response: httpx.Response, data: bytes) -> bytes:
+        """Enforce byte budgets on a bounded Range body and record the completed request."""
         if len(data) > meta.length:
-            self._append_rejection(meta, response, "range-overflow")
-            raise HonuaCogError(
-                "range-overflow",
-                f"Range response returned {len(data)} bytes for {meta.length}-byte request.",
-            )
-        self._check_validator_and_budgets(meta, response, len(data))
+            self.reject_range_overflow(meta, response, len(data))
+        self._account_budgets(meta, len(data))
         self._records.append(
             CogRangeRecord(
                 sequence=meta.sequence,
@@ -218,12 +240,17 @@ class RangeLedgerTracker:
                 length=meta.length,
                 bytes_received=len(data),
                 outcome="success",
-                status=status,
-                content_range=content_range,
-                validator=validator,
+                status=response.status_code,
+                content_range=response.headers.get("content-range"),
+                validator=response.headers.get("etag") or response.headers.get("last-modified"),
             )
         )
         return data
+
+    def consume_response(self, meta: RangeRequestMeta, response: httpx.Response) -> bytes:
+        """Validate headers and body of an already-read HTTP Range response."""
+        self.validate_response_head(meta, response)
+        return self.record_response_body(meta, response, response.content)
 
     def _append_rejection(self, meta: RangeRequestMeta, response: httpx.Response, error_code: str) -> None:
         self._records.append(
@@ -258,17 +285,38 @@ class RangeLedgerTracker:
                 "invalid-range-response",
                 f"Content-Range {content_range!r} does not match offset {meta.offset}.",
             )
+        span = end - start + 1
+        if span > meta.length:
+            self.reject_range_overflow(meta, response, span)
         if total_raw != "*":
             self._size_bytes = int(total_raw)
 
-    def _check_validator_and_budgets(self, meta: RangeRequestMeta, response: httpx.Response, received: int) -> None:
+    def _validate_declared_length(self, meta: RangeRequestMeta, response: httpx.Response) -> None:
+        raw_len = response.headers.get("content-length")
+        if raw_len is None:
+            return
+        try:
+            declared = int(raw_len.strip())
+        except ValueError:
+            self._append_rejection(meta, response, "invalid-range-response")
+            raise HonuaCogError("invalid-range-response", f"Invalid Content-Length header: {raw_len!r}.") from None
+        if declared < 0:
+            self._append_rejection(meta, response, "invalid-range-response")
+            raise HonuaCogError("invalid-range-response", f"Negative Content-Length header: {raw_len!r}.")
+        if declared > meta.length:
+            self.reject_range_overflow(meta, response, declared)
+
+    def _validate_etag_stability(self, meta: RangeRequestMeta, response: httpx.Response) -> None:
         validator = response.headers.get("etag") or response.headers.get("last-modified")
-        if validator is not None:
-            if self._validator is None:
-                self._validator = validator
-            elif self._validator != validator:
-                self._append_rejection(meta, response, "asset-changed")
-                raise HonuaCogError("asset-changed", "COG validator changed between range requests.")
+        if validator is None:
+            return
+        if self._validator is None:
+            self._validator = validator
+        elif self._validator != validator:
+            self._append_rejection(meta, response, "asset-changed")
+            raise HonuaCogError("asset-changed", "COG validator changed between range requests.")
+
+    def _account_budgets(self, meta: RangeRequestMeta, received: int) -> None:
         if meta.purpose == "metadata":
             self._metadata_requests += 1
             self._metadata_bytes += received
@@ -315,7 +363,10 @@ class _CogSessionBase:
         cfg = options or CogSessionOptions()
         if url is None and cloud_raster_id is None:
             raise ValueError("Provide either `url` or `cloud_raster_id` to open a COG session.")
-        self._url = validate_cog_url(url) if url is not None else None
+        validated_url = validate_cog_url(url) if url is not None else None
+        if validated_url is not None:
+            validate_cog_header_transport(validated_url, cfg.headers)
+        self._url = validated_url
         self._cloud_raster_id = cloud_raster_id
         self._options = cfg
         self._tracker = RangeLedgerTracker(cfg.limits)

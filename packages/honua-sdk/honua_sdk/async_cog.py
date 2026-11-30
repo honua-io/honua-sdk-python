@@ -94,10 +94,18 @@ class AsyncCogSession(_ctr._CogSessionBase):
             raise HonuaCogError("invalid-candidate", "Direct HTTP Range reads require a COG URL session.")
         meta, headers = self._tracker.prepare_range(purpose, offset, length)
         try:
-            response = await self._http_client.get(self._url, headers=headers)
+            async with self._http_client.stream("GET", self._url, headers=headers) as response:
+                if _ctr.is_http_error_status(response.status_code):
+                    await response.aread()
+                self._tracker.validate_response_head(meta, response)
+                chunks = bytearray()
+                async for chunk in response.aiter_bytes():
+                    chunks.extend(chunk)
+                    if len(chunks) > meta.length:
+                        self._tracker.reject_range_overflow(meta, response, len(chunks))
+                return self._tracker.record_response_body(meta, response, bytes(chunks))
         except httpx.HTTPError as exc:
             raise _to_transport_error(exc) from exc
-        return self._tracker.consume_response(meta, response)
 
     async def inspect(self) -> _cm.CogMetadata:
         """Probe the COG header and IFD chain via bounded HTTP Range requests only."""
@@ -106,7 +114,10 @@ class AsyncCogSession(_ctr._CogSessionBase):
         buf = bytearray(await self._read_range("metadata", 0, self._tracker.limits.initial_header_bytes))
         needed = _ct.required_header_extent(bytes(buf))
         while needed is not None and needed > len(buf):
-            buf.extend(await self._read_range("metadata", len(buf), needed - len(buf)))
+            chunk = await self._read_range("metadata", len(buf), needed - len(buf))
+            if not chunk:
+                raise HonuaCogError("invalid-metadata", "COG header extension range returned no bytes.")
+            buf.extend(chunk)
             needed = _ct.required_header_extent(bytes(buf))
         self._metadata = _ct.parse_ifd_chain(
             bytes(buf),

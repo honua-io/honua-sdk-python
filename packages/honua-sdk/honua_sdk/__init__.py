@@ -86,6 +86,7 @@ from .auth import (
     TokenStore,
 )
 from .client import HonuaClient
+from .cog import AsyncCogClient, AsyncCogSession, CogClient, CogSession
 from .connect import async_connect, connect
 from .errors import (
     FailureKind,
@@ -95,6 +96,7 @@ from .errors import (
     HonuaError,
     HonuaGrpcError,
     HonuaHttpError,
+    HonuaRasterBudgetError,
     HonuaRateLimitError,
     HonuaTimeoutError,
     HonuaTransportError,
@@ -155,6 +157,11 @@ __all__ = [  # noqa: RUF022 -- grouped by category for human discoverability
     "AsyncHonuaPortalClient",
     "PortalFeatureService",
     "AsyncPortalFeatureService",
+    # COG sessions and managed tile client (detailed models/constants live in honua_sdk.cog)
+    "CogSession",
+    "AsyncCogSession",
+    "CogClient",
+    "AsyncCogClient",
     # Source / Query facade
     "Source",
     "AsyncSource",
@@ -220,12 +227,13 @@ __all__ = [  # noqa: RUF022 -- grouped by category for human discoverability
     "RefreshableBearerTokenProvider",
     "StaticAuthProvider",
     "TokenStore",
-    # Error hierarchy
+    # Error hierarchy (raster/WCS detail models live in honua_sdk.cog, honua_sdk.protocols.coverages, honua_sdk.errors)
     "HonuaError",
     "HonuaCapabilityNotSupportedError",
     "HonuaHttpError",
     "HonuaAuthError",
     "HonuaRateLimitError",
+    "HonuaRasterBudgetError",
     "HonuaTransportError",
     "HonuaTimeoutError",
     "HonuaGrpcError",

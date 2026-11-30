@@ -199,6 +199,7 @@ _COMMON_RULES: tuple[Rule, ...] = (
     # ``handle_async_request`` → ``handle_request``); the generic ``Async``
     # strip never fires on these all-lowercase identifiers.
     _rule(r"\baread\b", "read"),
+    _rule(r"\baiter_bytes\b", "iter_bytes"),
     _rule(r"\bhandle_async_request\b", "handle_request"),
     #
     # The async client uses the awaitable auth-application helper; its sync
@@ -232,10 +233,12 @@ _COMMON_RULES: tuple[Rule, ...] = (
     #
     # Async-only sibling modules collapse onto their sync equivalents.
     _rule(r"\b_async_client\b", "_client"),
+    _rule(r"\b_async_cog\b", "_cog"),
     _rule(r"\b_async_retry\b", "_retry"),
     _rule(r"\basync_client\b", "client"),
     _rule(r"\basync_geocoding\b", "geocoding"),
     _rule(r"\basync_portal\b", "portal"),
+    _rule(r"\bSupportsAsync", "SupportsSync"),
     # The gRPC client class embeds ``Async`` mid-identifier
     # (``HonuaGrpcAsyncClient``), so the generic ``\bAsync`` strip below — which
     # requires a word boundary immediately before ``Async`` — never fires on it.
@@ -271,6 +274,10 @@ TARGETS: tuple[Target, ...] = (
     Target(
         source=ROOT / "packages/honua-sdk/honua_sdk/async_client.py",
         dest=ROOT / "packages/honua-sdk/honua_sdk/client.py",
+    ),
+    Target(
+        source=ROOT / "packages/honua-sdk/honua_sdk/_async_cog.py",
+        dest=ROOT / "packages/honua-sdk/honua_sdk/_cog.py",
     ),
     Target(
         source=ROOT / "packages/honua-sdk/honua_sdk/async_geocoding.py",
@@ -373,6 +380,7 @@ TWIN_TARGETS: tuple[Twin, ...] = (
             ("AsyncGeoServicesGeometryServerClient", "GeoServicesGeometryServerClient"),
         ),
     ),
+    Twin(_SDK_ROOT / "protocols/coverages.py", (("AsyncWcsClient", "WcsClient"),)),
     Twin(_SDK_ROOT / "protocols/odata.py", (("AsyncODataClient", "ODataClient"),)),
     Twin(
         _SDK_ROOT / "protocols/ogc_extras.py",
@@ -496,7 +504,7 @@ def _ruff_fix_imports(text: str, dest: Path) -> str:
             "ruff",
             "check",
             "--select",
-            "I",
+            "I,RUF022",
             "--fix",
             "--quiet",
             "--stdin-filename",

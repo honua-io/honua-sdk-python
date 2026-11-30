@@ -25,7 +25,9 @@ protocol adapters.
 | OGC API Features | `client.ogc_features()` | Matches core JS shape | Landing, conformance, collections, queryables, item pages, item iterators, collect-all paging, and item CRUD are available. |
 | OGC API Maps | `client.ogc_maps()` | New in Python | Landing, conformance, OpenAPI, map, styled map, and map tileset helpers are available. |
 | OGC API Tiles | `client.ogc_tiles()` | New in Python | Landing, conformance, collections, tile matrix sets, tilesets, and tile helpers are available; tile requests support `response_format` and deployment-specific `extra_params`. |
-| OGC API Coverages | `client.ogc_coverages()` | New in Python | Thin wrapper is present for the advertised endpoint family; server support may vary by deployment. |
+| OGC API Coverages | `client.ogc_coverages()` | Aligned with JS | Landing, conformance, collections, schema, normalized domain-set/range-type, typed `get_coverage(...)` subsetting/scaling, and `HonuaRasterBudgetError` 413/429 parsing. |
+| WCS 2.0.1 | `client.wcs(service_id)` | Aligned with JS | Service-scoped `GetCapabilities`, `DescribeCoverage`, and bounded `GetCoverage` with OWS ExceptionReport and `HonuaRasterBudgetError` handling. |
+| Cloud-Optimized GeoTIFF (COG) | `CogSession`, `client.cog()` | Aligned with JS | Bounded HTTP Range IFD inspection + `read_window` with optional `to_numpy()`/`to_rioxarray()`, support-matrix evaluation, and managed `/api/v1/cloud-rasters/{id}/tiles/...` route with 501 promotion handling. |
 | OGC API Processes | `client.ogc_processes()` | New in Python | Included because Honua Server exposes the surface; useful for integration test coverage. |
 | OGC API Records | `client.ogc_records()` | New in Python | Landing, conformance, OpenAPI, collections, queryables, record search pages, record iterators, and record detail helpers are available. |
 | STAC | `client.stac()` | New in Python | Catalog, collections, items, item, search, item pages, and search item iterators are available. |

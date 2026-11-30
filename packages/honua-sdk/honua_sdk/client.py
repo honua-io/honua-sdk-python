@@ -74,6 +74,7 @@ _LOGGER = logging.getLogger("honua_sdk.client")
 if TYPE_CHECKING:
     import pyarrow as pa
 
+    from ._cog import CogClient
     from .auth import AuthProvider
     from .geocoding import HonuaGeocodingClient
     from .geoprocessing import HonuaGeoprocessing
@@ -97,6 +98,7 @@ if TYPE_CHECKING:
         RoutingClient,
         SceneClient,
         StacClient,
+        WcsClient,
         WfsClient,
         WmsClient,
         WmtsClient,
@@ -884,6 +886,18 @@ class HonuaClient:
         from .protocols import WmtsClient
 
         return WmtsClient(self, service_id)
+
+    def wcs(self, service_id: str, *, base_path: str | None = None) -> "WcsClient":
+        """Return a service-scoped WCS 2.0.1 wrapper."""
+        from .protocols import WcsClient
+
+        return WcsClient(self, service_id, base_path=base_path)
+
+    def cog(self) -> "CogClient":
+        """Return a Cloud-Optimized GeoTIFF (COG) client."""
+        from ._cog import CogClient
+
+        return CogClient(self)
 
     def odata(self) -> "ODataClient":
         """Return an OData v4 wrapper.

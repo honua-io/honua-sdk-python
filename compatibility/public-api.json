@@ -4338,6 +4338,8 @@
       "exports": [
         "ApplyEditsResult",
         "AsyncAuthProvider",
+        "AsyncCogClient",
+        "AsyncCogSession",
         "AsyncHonuaClient",
         "AsyncHonuaGeocodingClient",
         "AsyncHonuaPortalClient",
@@ -4349,6 +4351,8 @@
         "CAPABILITIES",
         "CallableAuthProvider",
         "Capability",
+        "CogClient",
+        "CogSession",
         "DEFAULT_CAPABILITIES",
         "DataPlaneCapabilities",
         "DegradedReason",
@@ -4371,6 +4375,7 @@
         "HonuaGrpcError",
         "HonuaHttpError",
         "HonuaPortalClient",
+        "HonuaRasterBudgetError",
         "HonuaRateLimitError",
         "HonuaTimeoutError",
         "HonuaTransportError",
@@ -4469,6 +4474,85 @@
           "qualname": "AsyncAuthProvider",
           "signature": "(*args, **kwargs)"
         },
+        "AsyncCogClient": {
+          "kind": "class",
+          "methods": {
+            "check_support": {
+              "kind": "method",
+              "signature": "(self, metadata: '_cm.CogMetadata', output_format: 'str' = 'png') -> '_cm.CogSupportEvaluation'"
+            },
+            "open_stac_asset": {
+              "kind": "method",
+              "signature": "(self, asset: 'Mapping[str, Any]', *, options: '_cm.CogSessionOptions | None' = None) -> 'AsyncCogSession'"
+            },
+            "open_url": {
+              "kind": "method",
+              "signature": "(self, url: 'str', *, options: '_cm.CogSessionOptions | None' = None) -> 'AsyncCogSession'"
+            },
+            "session": {
+              "kind": "method",
+              "signature": "(self, cloud_raster_id: 'int', *, options: '_cm.CogSessionOptions | None' = None) -> 'AsyncCogSession'"
+            },
+            "tile": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, cloud_raster_id: 'int', request: '_cm.CogTileRequest') -> 'BinaryResponse'"
+            },
+            "tile_bytes": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, cloud_raster_id: 'int', request: '_cm.CogTileRequest') -> 'bytes'"
+            }
+          },
+          "module": "honua_sdk._async_cog",
+          "qualname": "AsyncCogClient",
+          "signature": "(client: 'SupportsAsyncRequest') -> 'None'"
+        },
+        "AsyncCogSession": {
+          "kind": "class",
+          "methods": {
+            "check_support": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, output_format: 'str' = 'png') -> '_cm.CogSupportEvaluation'"
+            },
+            "close": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self) -> 'None'"
+            },
+            "from_cloud_raster": {
+              "kind": "classmethod",
+              "signature": "(cls, client: 'SupportsAsyncRequest', cloud_raster_id: 'int', *, options: '_cm.CogSessionOptions | None' = None) -> \"'AsyncCogSession'\""
+            },
+            "from_stac_asset": {
+              "kind": "classmethod",
+              "signature": "(cls, asset: 'Mapping[str, Any]', *, options: '_cm.CogSessionOptions | None' = None) -> \"'AsyncCogSession'\""
+            },
+            "inspect": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self) -> '_cm.CogMetadata'"
+            },
+            "open": {
+              "kind": "classmethod",
+              "signature": "(cls, url: 'str', *, options: '_cm.CogSessionOptions | None' = None) -> \"'AsyncCogSession'\""
+            },
+            "read_window": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, bbox: 'Sequence[float]', size: 'tuple[int, int]') -> '_cm.CogWindowData'"
+            },
+            "tile": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, request: '_cm.CogTileRequest') -> 'BinaryResponse'"
+            }
+          },
+          "module": "honua_sdk._async_cog",
+          "qualname": "AsyncCogSession",
+          "signature": "(*, url: 'str | None' = None, cloud_raster_id: 'int | None' = None, options: '_cm.CogSessionOptions | None' = None) -> 'None'"
+        },
         "AsyncHonuaClient": {
           "kind": "class",
           "methods": {
@@ -4491,6 +4575,10 @@
               "async": true,
               "kind": "method",
               "signature": "(self) -> 'None'"
+            },
+            "cog": {
+              "kind": "method",
+              "signature": "(self) -> \"'AsyncCogClient'\""
             },
             "collection": {
               "kind": "method",
@@ -4660,6 +4748,10 @@
               "async": true,
               "kind": "method",
               "signature": "(self, capability: 'str', *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'bool'"
+            },
+            "wcs": {
+              "kind": "method",
+              "signature": "(self, service_id: 'str', *, base_path: 'str | None' = None) -> \"'AsyncWcsClient'\""
             },
             "wfs": {
               "kind": "method",
@@ -5016,6 +5108,78 @@
           "kind": "constant",
           "type": "_LiteralGenericAlias",
           "value": "typing.Literal['query', 'queryAggregate', 'queryExtent', 'queryObjectIds', 'queryRelated', 'applyEdits', 'attachments', 'render', 'tiles', 'sql', 'stream', 'pbf', 'connect', 'image', 'geometry', 'geoprocess', 'processes']"
+        },
+        "CogClient": {
+          "kind": "class",
+          "methods": {
+            "check_support": {
+              "kind": "method",
+              "signature": "(self, metadata: '_cm.CogMetadata', output_format: 'str' = 'png') -> '_cm.CogSupportEvaluation'"
+            },
+            "open_stac_asset": {
+              "kind": "method",
+              "signature": "(self, asset: 'Mapping[str, Any]', *, options: '_cm.CogSessionOptions | None' = None) -> 'CogSession'"
+            },
+            "open_url": {
+              "kind": "method",
+              "signature": "(self, url: 'str', *, options: '_cm.CogSessionOptions | None' = None) -> 'CogSession'"
+            },
+            "session": {
+              "kind": "method",
+              "signature": "(self, cloud_raster_id: 'int', *, options: '_cm.CogSessionOptions | None' = None) -> 'CogSession'"
+            },
+            "tile": {
+              "kind": "method",
+              "signature": "(self, cloud_raster_id: 'int', request: '_cm.CogTileRequest') -> 'BinaryResponse'"
+            },
+            "tile_bytes": {
+              "kind": "method",
+              "signature": "(self, cloud_raster_id: 'int', request: '_cm.CogTileRequest') -> 'bytes'"
+            }
+          },
+          "module": "honua_sdk._cog",
+          "qualname": "CogClient",
+          "signature": "(client: 'SupportsSyncRequest') -> 'None'"
+        },
+        "CogSession": {
+          "kind": "class",
+          "methods": {
+            "check_support": {
+              "kind": "method",
+              "signature": "(self, output_format: 'str' = 'png') -> '_cm.CogSupportEvaluation'"
+            },
+            "close": {
+              "kind": "method",
+              "signature": "(self) -> 'None'"
+            },
+            "from_cloud_raster": {
+              "kind": "classmethod",
+              "signature": "(cls, client: 'SupportsSyncRequest', cloud_raster_id: 'int', *, options: '_cm.CogSessionOptions | None' = None) -> \"'CogSession'\""
+            },
+            "from_stac_asset": {
+              "kind": "classmethod",
+              "signature": "(cls, asset: 'Mapping[str, Any]', *, options: '_cm.CogSessionOptions | None' = None) -> \"'CogSession'\""
+            },
+            "inspect": {
+              "kind": "method",
+              "signature": "(self) -> '_cm.CogMetadata'"
+            },
+            "open": {
+              "kind": "classmethod",
+              "signature": "(cls, url: 'str', *, options: '_cm.CogSessionOptions | None' = None) -> \"'CogSession'\""
+            },
+            "read_window": {
+              "kind": "method",
+              "signature": "(self, bbox: 'Sequence[float]', size: 'tuple[int, int]') -> '_cm.CogWindowData'"
+            },
+            "tile": {
+              "kind": "method",
+              "signature": "(self, request: '_cm.CogTileRequest') -> 'BinaryResponse'"
+            }
+          },
+          "module": "honua_sdk._cog",
+          "qualname": "CogSession",
+          "signature": "(*, url: 'str | None' = None, cloud_raster_id: 'int | None' = None, options: '_cm.CogSessionOptions | None' = None) -> 'None'"
         },
         "DEFAULT_CAPABILITIES": {
           "kind": "constant",
@@ -5597,6 +5761,10 @@
               "kind": "method",
               "signature": "(self) -> 'None'"
             },
+            "cog": {
+              "kind": "method",
+              "signature": "(self) -> \"'CogClient'\""
+            },
             "collection": {
               "kind": "method",
               "signature": "(self, collection_id: 'str', *, protocol: 'str' = 'ogc-features') -> \"'Source'\""
@@ -5755,6 +5923,10 @@
               "kind": "method",
               "signature": "(self, capability: 'str', *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'bool'"
             },
+            "wcs": {
+              "kind": "method",
+              "signature": "(self, service_id: 'str', *, base_path: 'str | None' = None) -> \"'WcsClient'\""
+            },
             "wfs": {
               "kind": "method",
               "signature": "(self) -> \"'WfsClient'\""
@@ -5872,6 +6044,12 @@
           "module": "honua_sdk.portal",
           "qualname": "HonuaPortalClient",
           "signature": "(portal_url: 'str', *, token: 'str | None' = None, config: '_pm.PortalClientConfig | None' = None) -> 'None'"
+        },
+        "HonuaRasterBudgetError": {
+          "kind": "class",
+          "module": "honua_sdk.errors",
+          "qualname": "HonuaRasterBudgetError",
+          "signature": "(status_code: 'int', message: 'str', *, budget: 'RasterBudgetDetails | None' = None) -> 'None'"
         },
         "HonuaRateLimitError": {
           "kind": "class",

@@ -204,6 +204,17 @@ COVERAGE: tuple[CoverageEntry, ...] = (
         ),
     ),
     CoverageEntry(
+        key="raster.cloud-cog-serving",
+        status="covered",
+        entrypoints=(
+            "honua_sdk.cog.CogSession",
+            "honua_sdk.cog.AsyncCogSession",
+            "honua_sdk.cog.CogClient",
+            "honua_sdk.cog.AsyncCogClient",
+            "honua_sdk.AsyncHonuaClient.cog",
+        ),
+    ),
+    CoverageEntry(
         key="raster.temporal-mosaic",
         status="partial",
         entrypoints=(
@@ -287,7 +298,21 @@ COVERAGE: tuple[CoverageEntry, ...] = (
     CoverageEntry(
         key="serve.ogc-api-coverages",
         status="covered",
-        entrypoints=("honua_sdk.protocols.OgcCoveragesClient", "honua_sdk.protocols.AsyncOgcCoveragesClient"),
+        entrypoints=(
+            "honua_sdk.protocols.OgcCoveragesClient",
+            "honua_sdk.protocols.AsyncOgcCoveragesClient",
+            "honua_sdk.protocols.OgcCoveragesClient.get_coverage",
+            "honua_sdk.protocols.AsyncOgcCoveragesClient.get_coverage",
+        ),
+    ),
+    CoverageEntry(
+        key="serve.wcs",
+        status="covered",
+        entrypoints=(
+            "honua_sdk.protocols.WcsClient",
+            "honua_sdk.protocols.AsyncWcsClient",
+            "honua_sdk.AsyncHonuaClient.wcs",
+        ),
     ),
     CoverageEntry(
         key="serve.ogc-api-records",

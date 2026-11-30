@@ -26,23 +26,31 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any, TypeAlias
 
 __all__ = [
+    "CogUnsupportedDetails",
     "FailureKind",
     "FieldFailure",
     "HonuaAuthError",
     "HonuaCapabilityNotSupportedError",
+    "HonuaCogError",
+    "HonuaCogUnsupportedError",
     "HonuaError",
     "HonuaGrpcError",
     "HonuaHttpError",
+    "HonuaRasterBudgetError",
     "HonuaRateLimitError",
     "HonuaTimeoutError",
     "HonuaTransportError",
+    "HonuaWcsExceptionError",
     "ProtocolMetadata",
+    "RasterBudgetDetails",
+    "RasterPromotionHint",
     "TerminalFailureReceipt",
+    "WcsExceptionDetails",
 ]
 
 
@@ -553,3 +561,154 @@ class HonuaGrpcError(HonuaError):
         self.correlation_id = self.receipt.correlation_id
         self.field_errors = self.receipt.field_errors
         self.protocol_metadata = self.receipt.protocol_metadata
+
+
+@dataclass(frozen=True, slots=True)
+class RasterPromotionHint:
+    """Async geoprocessing promotion target suggested for an oversized or unsupported raster request."""
+
+    process_id: str | None = None
+    submit_url: str | None = None
+    guidance: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RasterBudgetDetails:
+    """Structured admission-budget metadata carried by :class:`HonuaRasterBudgetError`."""
+
+    dimension: str | None = None
+    requested: int | None = None
+    limit: int | None = None
+    promotion: RasterPromotionHint | None = None
+    surface: str | None = None
+    operation: str | None = None
+    code: str | None = None
+    exception_code: str | None = None
+    body: Any | None = None
+    request_id: str | None = None
+    headers: Mapping[str, str] | None = None
+    error_code: int | None = None
+    retry_after: float | None = None
+    receipt: TerminalFailureReceipt | None = None
+
+
+class HonuaRasterBudgetError(HonuaHttpError):
+    """HTTP 413/429 raised when a raster request exceeds synchronous budgets or concurrency limits."""
+
+    def __init__(
+        self,
+        status_code: int,
+        message: str,
+        *,
+        budget: RasterBudgetDetails | None = None,
+    ) -> None:
+        info = budget or RasterBudgetDetails()
+        resolved_receipt = info.receipt or _http_failure_receipt(
+            transport_status=status_code,
+            body=info.body,
+            headers=info.headers,
+            protocol_code=info.error_code,
+            retry_after_seconds=info.retry_after,
+            correlation_id=info.request_id,
+        )
+        if info.retry_after is not None and resolved_receipt.retry_after_seconds is None:
+            resolved_receipt = replace(resolved_receipt, retry_after_seconds=info.retry_after)
+        super().__init__(
+            status_code,
+            message,
+            body=info.body,
+            request_id=info.request_id,
+            headers=info.headers,
+            error_code=info.error_code,
+            receipt=resolved_receipt,
+        )
+        self.dimension = info.dimension
+        self.requested = info.requested
+        self.limit = info.limit
+        self.promotion = info.promotion
+        self.surface = info.surface
+        self.operation = info.operation
+        self.code = info.code
+        self.exception_code = info.exception_code
+        self.retry_after = self.receipt.retry_after_seconds
+
+
+class HonuaCogError(HonuaError):
+    """Fail-closed client-side error from bounded direct-COG inspection or range reads."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(f"{code}: {message}")
+        self.code = code
+        self.message = message
+
+
+@dataclass(frozen=True, slots=True)
+class CogUnsupportedDetails:
+    """Structured metadata for a server HTTP 501 unsupported-COG-capability response."""
+
+    code: str | None = None
+    disposition: str | None = None
+    promotion: RasterPromotionHint | None = None
+    body: Any | None = None
+    request_id: str | None = None
+    headers: Mapping[str, str] | None = None
+    receipt: TerminalFailureReceipt | None = None
+
+
+class HonuaCogUnsupportedError(HonuaHttpError):
+    """HTTP 501 raised when a managed COG cannot be served directly without GDAL promotion."""
+
+    def __init__(
+        self,
+        status_code: int,
+        message: str,
+        *,
+        details: CogUnsupportedDetails | None = None,
+    ) -> None:
+        info = details or CogUnsupportedDetails()
+        super().__init__(
+            status_code,
+            message,
+            body=info.body,
+            request_id=info.request_id,
+            headers=info.headers,
+            receipt=info.receipt,
+        )
+        self.code = info.code
+        self.disposition = info.disposition
+        self.promotion = info.promotion
+
+
+@dataclass(frozen=True, slots=True)
+class WcsExceptionDetails:
+    """Structured metadata for an OGC WCS OWS ExceptionReport failure."""
+
+    exception_code: str = "NoApplicableCode"
+    locator: str | None = None
+    body: Any | None = None
+    request_id: str | None = None
+    headers: Mapping[str, str] | None = None
+    receipt: TerminalFailureReceipt | None = None
+
+
+class HonuaWcsExceptionError(HonuaHttpError):
+    """Raised when a WCS endpoint returns an OWS ExceptionReport."""
+
+    def __init__(
+        self,
+        status_code: int,
+        message: str,
+        *,
+        details: WcsExceptionDetails | None = None,
+    ) -> None:
+        info = details or WcsExceptionDetails()
+        super().__init__(
+            status_code,
+            message,
+            body=info.body,
+            request_id=info.request_id,
+            headers=info.headers,
+            receipt=info.receipt,
+        )
+        self.exception_code = info.exception_code
+        self.locator = info.locator

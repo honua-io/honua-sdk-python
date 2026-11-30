@@ -113,6 +113,18 @@
       ]
     },
     {
+      "key": "raster.cloud-cog-serving",
+      "status": "covered",
+      "sinceVersion": "unreleased (per-capability first release unverified)",
+      "entrypoints": [
+        "honua_sdk.cog.CogSession",
+        "honua_sdk.cog.AsyncCogSession",
+        "honua_sdk.cog.CogClient",
+        "honua_sdk.cog.AsyncCogClient",
+        "honua_sdk.AsyncHonuaClient.cog"
+      ]
+    },
+    {
       "key": "raster.multidim-coverage",
       "status": "partial",
       "sinceVersion": "unreleased (per-capability first release unverified)",
@@ -261,7 +273,9 @@
       "sinceVersion": "unreleased (per-capability first release unverified)",
       "entrypoints": [
         "honua_sdk.protocols.OgcCoveragesClient",
-        "honua_sdk.protocols.AsyncOgcCoveragesClient"
+        "honua_sdk.protocols.AsyncOgcCoveragesClient",
+        "honua_sdk.protocols.OgcCoveragesClient.get_coverage",
+        "honua_sdk.protocols.AsyncOgcCoveragesClient.get_coverage"
       ]
     },
     {
@@ -323,6 +337,16 @@
         "honua_sdk.AsyncHonuaClient.pmtiles"
       ],
       "note": "Covers TileJSON discovery (/tiles/{layerId}/tile.json) and bounded PMTiles v3 archive inspection and HTTP byte-range tile reads (/api/v1/tiles/pmtiles/*). GeoServices VectorTileServer style and raw MVT tile wrapper methods are not yet exposed."
+    },
+    {
+      "key": "serve.wcs",
+      "status": "covered",
+      "sinceVersion": "unreleased (per-capability first release unverified)",
+      "entrypoints": [
+        "honua_sdk.protocols.WcsClient",
+        "honua_sdk.protocols.AsyncWcsClient",
+        "honua_sdk.AsyncHonuaClient.wcs"
+      ]
     },
     {
       "key": "serve.wfs",

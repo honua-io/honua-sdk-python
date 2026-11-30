@@ -17,6 +17,7 @@ from urllib.parse import parse_qsl, quote, urlsplit, urlunsplit
 import httpx
 from anyio import to_thread
 
+from ._raster_errors import HttpErrorContext, build_specialized_raster_error
 from .auth import SENSITIVE_AUTH_HEADER_NAMES, AuthProvider, normalize_auth_headers
 from .errors import (
     HonuaAuthError,
@@ -482,6 +483,45 @@ def parse_retry_after(value: str | None) -> float | None:
 _parse_retry_after = parse_retry_after
 
 
+def _dispatch_error_from_context(ctx: HttpErrorContext) -> HonuaHttpError:
+    specialized = build_specialized_raster_error(ctx)
+    if specialized is not None:
+        return specialized
+    is_geoservices = ctx.error_code is not None
+    is_auth = (ctx.error_code in _GEOSERVICES_AUTH_CODES) if is_geoservices else (ctx.status_code in (401, 403))
+    if is_auth:
+        return HonuaAuthError(
+            ctx.status_code,
+            ctx.message,
+            body=ctx.body,
+            request_id=ctx.request_id,
+            headers=ctx.headers,
+            error_code=ctx.error_code,
+            receipt=ctx.receipt,
+        )
+    is_rate_limit = (ctx.error_code == 429) if is_geoservices else (ctx.status_code == 429)
+    if is_rate_limit:
+        return HonuaRateLimitError(
+            ctx.status_code,
+            ctx.message,
+            body=ctx.body,
+            retry_after=ctx.retry_after,
+            request_id=ctx.request_id,
+            headers=ctx.headers,
+            error_code=ctx.error_code,
+            receipt=ctx.receipt,
+        )
+    return HonuaHttpError(
+        ctx.status_code,
+        ctx.message,
+        body=ctx.body,
+        request_id=ctx.request_id,
+        headers=ctx.headers,
+        error_code=ctx.error_code,
+        receipt=ctx.receipt,
+    )
+
+
 def _build_http_error(
     *,
     status_code: int,
@@ -503,32 +543,16 @@ def _build_http_error(
         headers=headers,
         retry_after_seconds=retry_after,
     )
-    if status_code in (401, 403):
-        return HonuaAuthError(
-            status_code,
-            message,
+    return _dispatch_error_from_context(
+        HttpErrorContext(
+            status_code=status_code,
+            message=message,
             body=body,
             request_id=request_id,
             headers=headers,
-            receipt=receipt,
-        )
-    if status_code == 429:
-        return HonuaRateLimitError(
-            status_code,
-            message,
-            body=body,
             retry_after=retry_after,
-            request_id=request_id,
-            headers=headers,
             receipt=receipt,
         )
-    return HonuaHttpError(
-        status_code,
-        message,
-        body=body,
-        request_id=request_id,
-        headers=headers,
-        receipt=receipt,
     )
 
 
@@ -663,35 +687,17 @@ def _build_geoservices_error(
         protocol_code=error_code,
         retry_after_seconds=retry_after,
     )
-    if error_code in _GEOSERVICES_AUTH_CODES:
-        return HonuaAuthError(
-            status_code,
-            message,
+    return _dispatch_error_from_context(
+        HttpErrorContext(
+            status_code=status_code,
+            message=message,
             body=body,
             request_id=request_id,
             headers=headers,
-            error_code=error_code,
-            receipt=receipt,
-        )
-    if error_code == 429:
-        return HonuaRateLimitError(
-            status_code,
-            message,
-            body=body,
             retry_after=retry_after,
-            request_id=request_id,
-            headers=headers,
-            error_code=error_code,
             receipt=receipt,
+            error_code=error_code,
         )
-    return HonuaHttpError(
-        status_code,
-        message,
-        body=body,
-        request_id=request_id,
-        headers=headers,
-        error_code=error_code,
-        receipt=receipt,
     )
 
 

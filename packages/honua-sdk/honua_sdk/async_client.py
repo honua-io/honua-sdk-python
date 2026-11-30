@@ -72,6 +72,7 @@ _LOGGER = logging.getLogger("honua_sdk.client")
 if TYPE_CHECKING:
     import pyarrow as pa
 
+    from ._async_cog import AsyncCogClient
     from .async_geocoding import AsyncHonuaGeocodingClient
     from .async_portal import AsyncHonuaPortalClient
     from .auth import AuthProvider
@@ -95,6 +96,7 @@ if TYPE_CHECKING:
         AsyncRoutingClient,
         AsyncSceneClient,
         AsyncStacClient,
+        AsyncWcsClient,
         AsyncWfsClient,
         AsyncWmsClient,
         AsyncWmtsClient,
@@ -883,6 +885,18 @@ class AsyncHonuaClient:
         from .protocols import AsyncWmtsClient
 
         return AsyncWmtsClient(self, service_id)
+
+    def wcs(self, service_id: str, *, base_path: str | None = None) -> "AsyncWcsClient":
+        """Return an async service-scoped WCS 2.0.1 wrapper."""
+        from .protocols import AsyncWcsClient
+
+        return AsyncWcsClient(self, service_id, base_path=base_path)
+
+    def cog(self) -> "AsyncCogClient":
+        """Return an async Cloud-Optimized GeoTIFF (COG) client."""
+        from ._async_cog import AsyncCogClient
+
+        return AsyncCogClient(self)
 
     def odata(self) -> "AsyncODataClient":
         """Return an async OData v4 wrapper.

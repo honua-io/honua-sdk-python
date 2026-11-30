@@ -47,8 +47,12 @@ attaches the wheel and source distribution to the GitHub Release.
 Requires Python 3.11+ (CI tests 3.11, 3.12, 3.13). From PyPI:
 
 ```bash
-pip install honua-sdk                             # data-plane client
-pip install "honua-sdk[grpc,geopandas,raster]"    # + optional extras
+pip install honua-sdk                             # data-plane client (core)
+pip install "honua-sdk[geopandas]"                # + GeoPandas / Shapely
+pip install "honua-sdk[analytics]"                # + Arrow / Parquet / Polars / DuckDB
+pip install "honua-sdk[viz]"                      # + interactive notebook maps (lonboard / folium)
+pip install "honua-sdk[grpc,raster]"              # + gRPC streaming and raster interop
+pip install "honua-sdk[all]"                      # everything
 pip install honua-admin                           # control-plane (admin) client
 ```
 
@@ -100,10 +104,13 @@ shared tool config only) — install the per-package directories, not `.`.
 | Goal                            | Start here                                                      |
 |---------------------------------|-----------------------------------------------------------------|
 | Query features in 5 minutes     | [docs/quickstart.md](docs/quickstart.md)                        |
+| Columnar Arrow / Parquet / Polars / DuckDB | [docs/quickstart.md#arrow-parquet-polars-and-duckdb](docs/quickstart.md#arrow-parquet-polars-and-duckdb) |
+| Interactive notebook maps       | [docs/quickstart.md#step-4-explore-and-plot-the-data](docs/quickstart.md#step-4-explore-and-plot-the-data) |
 | Stream features over gRPC       | [INSTALL.md#with-grpc](INSTALL.md#with-grpc)                    |
 | Build an ETL pipeline           | [examples/geospatial_etl/](examples/geospatial_etl/)            |
 | Wire a FastAPI service          | [examples/fastapi_spatial_service.py](examples/fastapi_spatial_service.py) |
-| Run spatial queries from Jupyter / pandas | [docs/quickstart.md](docs/quickstart.md) + [examples/data_quality_report.py](examples/data_quality_report.py) |
+| Repoint Portal workflows        | [docs/portal-facade.md](docs/portal-facade.md)                  |
+| Run server geoprocessing jobs   | [docs/geoprocessing-job-lifecycle.md](docs/geoprocessing-job-lifecycle.md) |
 | Inspect 3D scenes & tilesets    | [docs/scenes.md](docs/scenes.md) + [examples/scene_catalog.py](examples/scene_catalog.py) |
 | Manage services & connections   | [packages/honua-admin/](packages/honua-admin/)                  |
 | Understand the protocol matrix  | [docs/protocol-parity.md](docs/protocol-parity.md)              |
@@ -111,61 +118,73 @@ shared tool config only) — install the per-package directories, not `.`.
 
 ## Quick start
 
-Query features through the canonical `Source` / `Query` / `Result` API and
-convert to a GeoDataFrame in one call. The examples below read the public,
-anonymous demo server at `https://demo.honua.io` and its `maui-zoning`
-FeatureServer (layer `2`: zoning polygons with `zone_code`, `zone_dist`,
-`cp_area` and `island`). To use your own server, change the base URL, service
-and layer.
+Connect to a Honua server, open a layer or collection as a unified `Source`,
+and read directly into GeoPandas, Arrow, Polars, DuckDB, or an interactive
+notebook map. The examples below read the public, anonymous demo server at
+`https://demo.honua.io` and its `maui-zoning` FeatureServer (layer `2`: zoning
+polygons with `zone_code`, `zone_dist`, `cp_area` and `island`). To use your
+own server, change the URL, service, and layer.
 
 ```python
-from honua_sdk import HonuaClient, Query, SourceDescriptor, SourceLocator
+from honua_sdk import connect
 
-with HonuaClient("https://demo.honua.io") as client:
-    source = client.source(
-        SourceDescriptor(
-            id="maui-zoning",
-            protocol="geoservices-feature-service",
-            locator=SourceLocator(service_id="maui-zoning", layer_id=2),
-        )
-    )
-    result = source.query(Query(where="island = 'Maui'", out_fields=["*"]))
+with connect("https://demo.honua.io") as client:
+    zoning = client.layer("maui-zoning", 2)
 
-    print(f"Found {len(result.features)} features")
-    for feature in result.features[:3]:
-        print(feature.id, feature.properties)
-
-    # Requires the [geopandas] extra
-    gdf = result.to_geodataframe()  # GeoDataFrame with geometry column + CRS set
+    # GeoDataFrame in one call (requires [geopandas]; format="auto"|"arrow"|"parquet"|"json")
+    gdf = zoning.to_geodataframe(where="island = 'Maui'", out_fields=["*"])
     print(gdf.head(), gdf.crs)
+
+    # Modern Python data stack (requires [analytics] / [arrow])
+    table = zoning.to_arrow(where="island = 'Maui'")       # pyarrow.Table (GeoArrow IPC)
+    pl_df = zoning.to_polars(where="island = 'Maui'")      # polars.DataFrame
+    rel = zoning.to_duckdb(where="island = 'Maui'")        # DuckDB relation
+
+    # Paginated GeoArrow batches for large layers
+    for batch in zoning.iter_arrow(where="island = 'Maui'", page_size=500):
+        print(batch.num_rows)
+
+    # Interactive notebook map preview (requires [viz]; uses lonboard or geopandas.explore)
+    widget = zoning.explore(where="island = 'Maui'")
 ```
 
-`client.source(...)` returns a source-bound facade with `query()`,
-`query_all()`, `stream()`/`iter_features()`, `apply_edits()`, and
-`protocol(...)`. `source.query()` returns a canonical `Result` of normalized
-`QueryFeature` entries (`id`, `properties`, `geometry`, `protocol`, `source`,
-`raw`) — the same shape across FeatureServer, OGC API Features, STAC, and
-OData. The reverse helper `honua_sdk.geopandas.geodataframe_to_features` turns
-an edited GeoDataFrame back into `apply_edits` payloads.
+`connect(url)` probes server capabilities (attached as
+`client.discovered_capabilities`) and returns a configured `HonuaClient`.
+`client.layer(service_id, layer_id, protocol=...)` and
+`client.collection(collection_id)` return a unified `Source` without needing
+`SourceDescriptor` / `SourceLocator` boilerplate (both remain available for
+serialization and explicit descriptor workflows). Pass `protocol="grpc"` to
+route `Source.query()`, `Source.stream()`, and `Source.apply_edits()` over
+native gRPC (`[grpc]` extra). In Jupyter, `Source`, `Result`, and `LayerSchema`
+render rich HTML summary cards via `_repr_html_()`.
 
-### OGC API Features
-
-The server advertises each layer's OGC API Features collection id in
-`collections()`; the id comes from the layer's publication, so it is not
-always the layer id. On the demo publication the `maui-zoning` layer above is
-collection `"2"`; on your own server, pick the id from `collections()`:
+### OGC API Features, Arrow/Parquet, Portal, Scenes, and Geoprocessing
 
 ```python
-from honua_sdk import HonuaClient
+from honua_sdk import HonuaPortalClient, connect
 
-with HonuaClient("https://demo.honua.io") as client:
-    ogc = client.ogc_features()
-    collections = ogc.collections()
+with connect("https://demo.honua.io") as client:
+    # OGC API Features collection as a unified Source
+    collection_gdf = client.collection("2").to_geodataframe(limit=100)
 
-    zoning = ogc.collection("2")
-    items = zoning.items(limit=100, filter="island = 'Maui'")
-    feature = zoning.item(items["features"][0]["id"])
+    # Direct Arrow IPC and GeoParquet queries
+    raw_parquet = client.query_parquet("maui-zoning", 2, where="island = 'Maui'", as_table=False)
+
+    # 3D Scenes catalog & tileset inspection
+    scenes = client.scenes().list_scenes()
+
+    # OGC API Processes / server geoprocessing
+    processes = client.geoprocessing().processes()
+
+# Portal repointing directly into a unified Source carrying the Portal token
+with HonuaPortalClient("https://your-honua-server.com") as portal:
+    portal.generate_token("alice", "secret")
+    with portal.open_feature_service("item-id") as opened:
+        portal_gdf = opened.layer(0).to_geodataframe(where="1=1")
 ```
+
+For raw OGC API Features endpoints, `client.ogc_features().collections()` and
+`client.ogc_features().collection("2").items(...)` remain available.
 
 ### Geocoding
 
@@ -180,24 +199,17 @@ with HonuaGeocodingClient("https://demo.honua.io") as geocoder:
 
 ### Async
 
-Every HTTP workflow has an async counterpart with the same factory and method
-names — works with FastAPI, asyncio pipelines, and Jupyter:
+Every HTTP and gRPC workflow has an async counterpart with the same factory and
+method names — works with FastAPI, asyncio pipelines, and Jupyter:
 
 ```python
 import asyncio
 
-from honua_sdk import AsyncHonuaClient, Query, SourceDescriptor, SourceLocator
+from honua_sdk import async_connect
 
 async def main() -> None:
-    async with AsyncHonuaClient("https://demo.honua.io") as client:
-        source = client.source(
-            SourceDescriptor(
-                id="maui-zoning",
-                protocol="geoservices-feature-service",
-                locator=SourceLocator(service_id="maui-zoning", layer_id=2),
-            )
-        )
-        result = await source.query(Query(where="1=1"))
+    async with await async_connect("https://demo.honua.io") as client:
+        result = await client.layer("maui-zoning", 2).query(where="1=1")
         print(f"Found {len(result.features)} features")
 
 
@@ -248,10 +260,11 @@ with HonuaAdminClient("https://your-honua-server.com", api_key=os.environ["HONUA
 
 | | |
 |---|---|
-| Typed, canonical query surface | `Source` / `Query` / `Result` with normalized `QueryFeature` across FeatureServer, OGC Features, STAC, OData |
-| Protocol clients | GeoServices (Feature/Map/Image/Geocode/Geometry/Scene/Elevation servers), OGC API Features/Maps/Tiles/Coverages/Processes/Records, STAC, OData, WFS, WMS, WMTS, geoprocessing + workflow wrappers — see [protocol parity](docs/protocol-parity.md) |
-| GIS interop | `Result.to_geodataframe()`, `features_to_geodataframe` (GeoServices REST JSON aware), raster results via `rasterio`/`rioxarray` (`[raster]` extra) |
-| gRPC streaming | `honua_sdk.grpc.HonuaGrpcClient` / `HonuaGrpcAsyncClient` for unary + streaming feature queries (`[grpc]` extra) |
+| Typed, canonical query surface | `connect()`, `client.layer()`, `client.collection()`, and `Source` / `Query` / `Result` with normalized `QueryFeature` across FeatureServer, OGC Features, STAC, OData, and gRPC |
+| Modern Python data stack | Zero-copy GeoArrow IPC (`to_arrow()`, `iter_arrow()`, `query_arrow()`), GeoParquet (`query_parquet()`), `to_geodataframe(format="auto"|"arrow"|"parquet"|"json")`, `to_polars()`, and `to_duckdb()` (`[analytics]` / `[arrow]` extras) |
+| Notebook & viz DX | XSS-escaped `_repr_html_()` cards on `Source`, `Result`, and `LayerSchema`, plus one-call `.explore()` delegating to `lonboard` or `geopandas.explore()` (`[viz]` extra) |
+| Protocol clients | GeoServices (Feature/Map/Image/Geocode/Geometry/Scene/Elevation servers), Portal facade (`opened.layer(...)`), OGC API Features/Maps/Tiles/Coverages/Processes/Records, STAC, OData, WFS, WMS, WMTS, geoprocessing + workflow wrappers — see [protocol parity](docs/protocol-parity.md) |
+| gRPC streaming | Native `client.layer(..., protocol="grpc")` and `honua_sdk.grpc.HonuaGrpcClient` / `HonuaGrpcAsyncClient` for unary, streaming, and edit RPCs (`[grpc]` extra) |
 | Sync + async | `HonuaClient` / `AsyncHonuaClient` in lockstep (sync clients generated from the async source of truth) |
 | Automatic retry | 429/502/503/504 with exponential backoff and `Retry-After` support for idempotent methods (`POST` only when opted in via `retry_methods` on the retry transport); configurable via `max_retries` |
 | Typed errors | `HonuaAuthError`, `HonuaRateLimitError`, `HonuaHttpError`, `HonuaTimeoutError`, `HonuaTransportError` — see [common errors](docs/quickstart.md#common-errors) |

@@ -120,6 +120,16 @@ class CoverageEntry:
 # expose, or protocols this SDK's data plane does not implement.
 COVERAGE: tuple[CoverageEntry, ...] = (
     CoverageEntry(
+        key="serve.grpc",
+        status="covered",
+        entrypoints=(
+            "honua_sdk.grpc.HonuaGrpcClient",
+            "honua_sdk.grpc.HonuaGrpcAsyncClient",
+            "honua_sdk.HonuaClient.grpc",
+            "honua_sdk.AsyncHonuaClient.grpc",
+        ),
+    ),
+    CoverageEntry(
         key="serve.geoservices-root",
         status="covered",
         entrypoints=(

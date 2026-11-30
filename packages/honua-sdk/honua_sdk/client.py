@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Unpack
 import httpx
 
 from . import _endpoints
+from ._arrow_pager import ArrowPageOptions
 from ._auth_refresh import build_auth_refresh_hook
 from ._endpoints import ColumnarQueryOptions, ParquetQueryOptions
 from ._http import (
@@ -53,6 +54,7 @@ from ._query_dispatch import (
     warn_if_truncated,
 )
 from ._retry import NonClosingTransport, RetryTransport
+from ._source_columnar import LayerSourceOptions
 from .errors import HonuaHttpError
 from .models import (
     ApplyEditsResult,
@@ -210,6 +212,8 @@ class HonuaClient:
         # forwarded to the retry transport via ``request.extensions``.
         self._options_timeout: float | None = None
         self._options_max_retries: int | None = None
+        self._discovered_capabilities: DataPlaneCapabilities | None = None
+        self._default_grpc_target: str | None = None
         # Track whether the retry transport opted POST in so that mutating
         # helpers (apply_edits) can auto-generate idempotency keys.
         self._retry_methods: frozenset[str] = frozenset()
@@ -373,6 +377,9 @@ class HonuaClient:
             clone._options_max_retries = (
                 max_retries if max_retries is not None else self._options_max_retries
             )
+            if base_url is None:
+                clone._discovered_capabilities = self._discovered_capabilities
+                clone._default_grpc_target = self._default_grpc_target
             return clone
 
         # Shallow-copy ``self`` so future ``_init_*`` slots ride along
@@ -508,6 +515,11 @@ class HonuaClient:
             self.capabilities(timeout=timeout, extra_headers=extra_headers)
         ).supports(capability)
 
+    @property
+    def discovered_capabilities(self) -> DataPlaneCapabilities | None:
+        """Capabilities discovered by :func:`async_connect`, or ``None`` if not probed."""
+        return self._discovered_capabilities
+
     def source(self, descriptor: "SourceDescriptor | Mapping[str, Any]") -> "Source":
         """Return a source-bound facade for Source/Query/Result workflows.
 
@@ -522,6 +534,26 @@ class HonuaClient:
         from .source import Source
 
         return Source(self, descriptor)
+
+    def layer(
+        self,
+        service_id: str | ServiceAddress,
+        layer_id: int = 0,
+        *,
+        protocol: str | None = None,
+        **options: Unpack[LayerSourceOptions],
+    ) -> "Source":
+        """Return an :class:`Source` for a service layer without descriptor boilerplate."""
+        from ._source_columnar import build_layer_descriptor
+
+        opts = {**options, **({"protocol": protocol} if protocol is not None else {})}
+        return self.source(build_layer_descriptor(service_id, layer_id, opts))
+
+    def collection(self, collection_id: str, *, protocol: str = "ogc-features") -> "Source":
+        """Return an :class:`Source` for an OGC API Features or STAC collection."""
+        from ._source_columnar import build_collection_descriptor
+
+        return self.source(build_collection_descriptor(collection_id, protocol=protocol))
 
     def list_services(
         self,
@@ -1435,6 +1467,15 @@ class HonuaClient:
         ensure_pyarrow()
         opts = {**options, "where": where, "response_format": "arrow", "base_url": str(self._base_url)}
         return decode_arrow_ipc((self._request_columnar(service_id, layer_id, opts)).content)
+
+    def iter_arrow(
+        self, service_id: str | ServiceAddress, layer_id: int, *, where: str = "1=1",
+        **options: Unpack[ArrowPageOptions],
+    ) -> Iterator["pa.Table"]:
+        """Yield paginated GeoArrow :class:`pyarrow.Table` batches from a FeatureServer layer."""
+        from ._arrow_pager import ArrowPager
+
+        yield from ArrowPager(self, service_id, layer_id).iter_pages(where=where, options=options)
 
     def query_parquet(
         self, service_id: str | ServiceAddress, layer_id: int, *, where: str = "1=1",

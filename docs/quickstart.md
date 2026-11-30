@@ -52,132 +52,112 @@ whose gRPC listener is h2c on port **8081**.
 
 ```bash
 pip install "honua-sdk[geopandas]" matplotlib
+# Optional extras for columnar analytics, interactive notebook maps, gRPC, or everything:
+pip install "honua-sdk[analytics]"   # pyarrow, polars, duckdb
+pip install "honua-sdk[viz]"         # geopandas, lonboard, folium, mapclassify
+pip install "honua-sdk[all]"         # all optional integrations
 ```
 
-The `geopandas` extra installs the GeoPandas and Shapely stack used later in this quickstart.
+The `geopandas` extra installs the GeoPandas and Shapely stack used in this quickstart.
 
-## Step 2: Query features (60 seconds)
+## Step 2: Connect and query features (60 seconds)
 
 ```python
-from honua_sdk import HonuaClient, Query, SourceDescriptor, SourceLocator
+from honua_sdk import connect
 
-with HonuaClient("https://demo.honua.io") as client:
-    source = client.source(
-        SourceDescriptor(
-            id="maui-zoning",
-            protocol="geoservices-feature-service",
-            locator=SourceLocator(service_id="maui-zoning", layer_id=2),
-        )
-    )
-    result = source.query(Query(where="island = 'Maui'", out_fields=["*"]))
+with connect("https://demo.honua.io") as client:
+    zoning = client.layer("maui-zoning", 2)
+    result = zoning.query(where="island = 'Maui'", out_fields=["*"])
 
 print(f"Found {len(result.features)} features")
 for feature in result.features[:3]:
     print(feature.properties)
 ```
 
-`client.source(...)` returns a source-bound facade; `source.query(...)`
-returns a canonical `Result` whose `features` are normalized
-`QueryFeature` entries (`id`, `properties`, `geometry`, `protocol`,
-`source`, `raw`). The `raw` attribute on each feature still exposes that
-feature's underlying protocol payload (for FeatureServer that is the
-GeoServices JSON shape with `"attributes"` and `"geometry"` sub-keys), and
-`result.raw_legacy` holds the underlying query envelope, when you need it.
-
-> **Legacy / compact form.** `client.query_features("maui-zoning",
-> layer_id=2, where="1=1", return_geometry=True, out_fields=["*"])`
-> still works and returns the raw GeoServices dict; prefer it only for
-> one-liners. The `Source` API above is the recommended idiom and
-> returns typed `Result`/`QueryFeature` objects.
+`connect(url)` probes server capabilities (available via
+`client.discovered_capabilities`) and returns a configured `HonuaClient`.
+`client.layer(service_id, layer_id)` returns a unified `Source` without
+`SourceDescriptor` / `SourceLocator` boilerplate (use `client.collection("2")`
+for OGC API Features collections, or `client.source(SourceDescriptor(...))`
+when serializing explicit descriptors). `source.query(...)` returns a canonical
+`Result` whose `features` are normalized `QueryFeature` entries (`id`,
+`properties`, `geometry`, `protocol`, `source`, `raw`). In Jupyter notebooks,
+`Source`, `Result`, and `LayerSchema` display formatted HTML summary cards
+automatically via `_repr_html_()`.
 
 ## Step 3: Convert to GeoDataFrame (10 seconds)
 
-A `Result` from the `Source` API converts directly with one call -- no
-Shapely glue code required:
+Read straight into a GeoDataFrame in 3 lines:
 
 ```python
-from honua_sdk import HonuaClient, Query, SourceDescriptor, SourceLocator
+from honua_sdk import connect
 
-with HonuaClient("https://demo.honua.io") as client:
-    source = client.source(
-        SourceDescriptor(
-            id="maui-zoning",
-            protocol="geoservices-feature-service",
-            locator=SourceLocator(service_id="maui-zoning", layer_id=2),
-        )
+with connect("https://demo.honua.io") as client:
+    gdf = client.layer("maui-zoning", 2).to_geodataframe(
+        where="island = 'Maui'",
+        out_fields=["*"],
+        format="auto",  # prefers GeoArrow IPC when available, falls back to JSON
     )
-    result = source.query(Query(where="island = 'Maui'", out_fields=["*"]))
 
-gdf = result.to_geodataframe()
 print(gdf.head())
 print(gdf.crs)
 ```
 
-`Result.to_geodataframe()` reads attributes and geometry from the result's
-normalized features and resolves the CRS from the query's spatial reference.
+### Arrow, Parquet, Polars, and DuckDB
 
-For raw FeatureServer payloads (the GeoServices dict returned directly by
-`query_features`), the typed `FeatureSet` returned by `query_feature_set`, or
-a list of feature dicts, use `features_to_geodataframe`, which also accepts
-GeoServices REST JSON geometries and the layer's `spatialReference`:
+Install `honua-sdk[analytics]` (or `honua-sdk[arrow]`) to read columnar
+GeoArrow IPC and GeoParquet directly into PyArrow, Polars, or DuckDB:
 
 ```python
-from honua_sdk.geopandas import features_to_geodataframe
-from honua_sdk import HonuaClient
+from honua_sdk import connect
 
-with HonuaClient("https://demo.honua.io") as client:
-    raw = client.query_features("maui-zoning", layer_id=2, where="island = 'Maui'")
+with connect("https://demo.honua.io") as client:
+    zoning = client.layer("maui-zoning", 2)
 
-gdf = features_to_geodataframe(raw)
+    table = zoning.to_arrow(where="island = 'Maui'")
+    pl_df = zoning.to_polars(where="island = 'Maui'")
+    rel = zoning.to_duckdb(where="island = 'Maui'")
+
+    for batch in zoning.iter_arrow(where="island = 'Maui'", page_size=500):
+        print(batch.num_rows)
+
+    raw_parquet = client.query_parquet("maui-zoning", 2, where="island = 'Maui'", as_table=False)
 ```
 
-The reverse helper, `geodataframe_to_features`, turns an edited GeoDataFrame
-back into payloads ready for `apply_edits`.
+The reverse helper, `honua_sdk.geopandas.geodataframe_to_features`, turns an
+edited GeoDataFrame back into payloads ready for `apply_edits`.
 
 If you prefer to skip the `geopandas` extra and stay on raw dicts, see the
 appendix at the bottom of this file for the manual GeoServices REST JSON conversion.
 
-## Step 4: Plot the data (60 seconds)
+## Step 4: Explore and plot the data (60 seconds)
+
+In Jupyter notebooks (with `honua-sdk[viz]` installed), preview features on an
+interactive map in one call (delegates to `lonboard.viz` when installed, or
+`GeoDataFrame.explore()` otherwise):
+
+```python
+from honua_sdk import connect
+
+with connect("https://demo.honua.io") as client:
+    zoning = client.layer("maui-zoning", 2)
+    zoning.explore(where="island = 'Maui'")
+```
+
+For static image exports with matplotlib:
 
 ```python
 import matplotlib.pyplot as plt
 
-from honua_sdk import HonuaClient, Query, SourceDescriptor, SourceLocator
+from honua_sdk import connect
 
-with HonuaClient("https://demo.honua.io") as client:
-    source = client.source(
-        SourceDescriptor(
-            id="maui-zoning",
-            protocol="geoservices-feature-service",
-            locator=SourceLocator(service_id="maui-zoning", layer_id=2),
-        )
-    )
-    gdf = source.query(Query(where="island = 'Maui'", out_fields=["*"])).to_geodataframe()
+with connect("https://demo.honua.io") as client:
+    gdf = client.layer("maui-zoning", 2).to_geodataframe(where="island = 'Maui'", out_fields=["*"])
 
 ax = gdf.plot(column="cp_area", legend=True, figsize=(12, 8))
 ax.set_title("Maui zoning by community plan area")
 plt.savefig("features.png", dpi=150, bbox_inches="tight")
 plt.show()
-```
-
-`cp_area` is the community plan area of each zoning polygon. Against your own
-data, replace it with any attribute name, or drop the `column` argument to plot
-without a colour ramp:
-
-```python
-from honua_sdk import HonuaClient, Query, SourceDescriptor, SourceLocator
-
-with HonuaClient("https://demo.honua.io") as client:
-    source = client.source(
-        SourceDescriptor(
-            id="maui-zoning",
-            protocol="geoservices-feature-service",
-            locator=SourceLocator(service_id="maui-zoning", layer_id=2),
-        )
-    )
-    gdf = source.query(Query(where="island = 'Maui'", out_fields=["*"])).to_geodataframe()
-
-gdf.plot(figsize=(12, 8))
 ```
 
 ## Step 5: Add geocoding (optional, 60 seconds)
@@ -295,32 +275,13 @@ Here is the complete example in one copy-pasteable block:
 
 import matplotlib.pyplot as plt
 
-from honua_sdk import (
-    HonuaClient,
-    Query,
-    SourceDescriptor,
-    SourceLocator,
-)
+from honua_sdk import connect
 
-SERVER = "https://demo.honua.io"
+with connect("https://demo.honua.io") as client:
+    gdf = client.layer("maui-zoning", 2).to_geodataframe(where="island = 'Maui'", out_fields=["*"])
 
-# --- Query features --------------------------------------------------------
-with HonuaClient(SERVER) as client:
-    source = client.source(
-        SourceDescriptor(
-            id="maui-zoning",
-            protocol="geoservices-feature-service",
-            locator=SourceLocator(service_id="maui-zoning", layer_id=2),
-        )
-    )
-    result = source.query(Query(where="island = 'Maui'", out_fields=["*"]))
+print(f"Found {len(gdf)} features")
 
-print(f"Found {len(result.features)} features")
-
-# --- Build GeoDataFrame ----------------------------------------------------
-gdf = result.to_geodataframe()
-
-# --- Plot ------------------------------------------------------------------
 ax = gdf.plot(column="cp_area", legend=True, figsize=(12, 8))
 ax.set_title("Maui zoning by community plan area")
 
@@ -330,12 +291,15 @@ plt.show()
 
 ## What's Next
 
+- [Portal facade](portal-facade.md) -- repoint Portal workflows and call `opened.layer(0).to_geodataframe()` with automatic Bearer token propagation
+- [3D Scenes](scenes.md) -- list scenes, resolve tilesets, and inspect `tileset.json` via `client.scenes()`
+- [Geoprocessing](geoprocessing-job-lifecycle.md) -- submit and wait on server geoprocessing jobs with `client.geoprocessing()`
+- [Admin client & raw OpenAPI](reference/honua-admin/clients.md) -- manage services and invoke any OpenAPI operation via `admin.raw.call(...)`
 - [Geospatial ETL demo](https://github.com/honua-io/honua-sdk-python/tree/trunk/examples/geospatial_etl) -- canonical script-first ETL flow plus notebook companion, including the `load-summary.json` and `post-load-preview.png` output contract
 - [Troubleshooting](./troubleshooting.md) -- base URL selection, auth, staging smoke env vars, optional ETL dependencies, and cleanup guidance
 - [INSTALL.md](https://github.com/honua-io/honua-sdk-python/blob/trunk/INSTALL.md) -- installation options including gRPC extras
-- [Native gRPC edits](native-data-paths.md) -- add, update and delete through `HonuaGrpcClient.apply_edits`
+- [Native gRPC edits](native-data-paths.md) -- add, update and delete through `HonuaGrpcClient.apply_edits` or `client.layer(..., protocol="grpc")`
 - [gRPC client](protocol-examples.md#grpc) -- streaming feature queries via `HonuaGrpcClient`
-- [Admin client](reference/honua-admin/clients.md) -- server administration with `HonuaAdminClient`
 
 ## Appendix: Manual GeoServices REST JSON conversion (without the `geopandas` extra)
 

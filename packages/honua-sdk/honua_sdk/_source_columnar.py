@@ -231,7 +231,11 @@ def source_to_arrow(source_obj: Any, query: Any, query_kwargs: Mapping[str, Any]
         getattr(source_obj._client, "query_arrow", None)
     ):
         service_ref, layer_id, where, call_opts = build_columnar_source_call(source_obj.descriptor, query, query_kwargs)
-        return cast("pa.Table", source_obj._client.query_arrow(service_ref, layer_id, where=where, **call_opts))
+        try:
+            return cast("pa.Table", source_obj._client.query_arrow(service_ref, layer_id, where=where, **call_opts))
+        except HonuaHttpError as exc:
+            if exc.status_code not in _AUTO_FALLBACK_STATUSES:
+                raise
     return result_to_arrow(source_obj.query(query, **query_kwargs))
 
 
@@ -243,7 +247,13 @@ async def async_source_to_arrow(source_obj: Any, query: Any, query_kwargs: Mappi
         getattr(source_obj._client, "query_arrow", None)
     ):
         service_ref, layer_id, where, call_opts = build_columnar_source_call(source_obj.descriptor, query, query_kwargs)
-        return cast("pa.Table", await source_obj._client.query_arrow(service_ref, layer_id, where=where, **call_opts))
+        try:
+            return cast(
+                "pa.Table", await source_obj._client.query_arrow(service_ref, layer_id, where=where, **call_opts)
+            )
+        except HonuaHttpError as exc:
+            if exc.status_code not in _AUTO_FALLBACK_STATUSES:
+                raise
     return result_to_arrow(await source_obj.query(query, **query_kwargs))
 
 

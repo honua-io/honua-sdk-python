@@ -81,8 +81,10 @@ def _normalize_connect_url(url: str) -> str:
     if not raw:
         raise ValueError("url must be a non-empty HTTP or HTTPS URL.")
     parts = urlsplit(raw)
+    if parts.username is not None or parts.password is not None:
+        raise ValueError("connect() url must not embed credentials; pass api_key= or auth_provider= instead.")
     if parts.scheme not in {"http", "https"} or not parts.hostname:
-        raise ValueError(f"url must use http:// or https:// with a valid hostname; got {url!r}.")
+        raise ValueError("url must use http:// or https:// with a valid hostname.")
     if parts.query or parts.fragment:
         raise ValueError("connect() url must not include query parameters or fragments.")
     cleaned_path = _ENDPOINT_SUFFIX_RE.sub("", parts.path).rstrip("/")

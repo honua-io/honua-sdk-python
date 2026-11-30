@@ -44,6 +44,9 @@ def test_normalize_connect_url_strips_canonical_suffixes_and_preserves_prefix() 
         _normalize_connect_url("ftp://demo.honua.io")
     with pytest.raises(ValueError, match="query parameters or fragments"):
         _normalize_connect_url("https://demo.honua.io?foo=bar")
+    with pytest.raises(ValueError, match="must not embed credentials") as exc_info:
+        _normalize_connect_url("https://alice:top-secret@demo.honua.io")
+    assert "top-secret" not in str(exc_info.value)
 
 
 def test_connect_probes_capabilities_and_preserves_on_with_options() -> None:
@@ -172,7 +175,7 @@ async def test_async_connect_capabilities_manifest_fallback_and_auth_error() -> 
         await async_connect("https://demo.honua.io", max_retries=0, transport=httpx.MockTransport(err_500))
 
 
-def test_fluent_layer_and_collection_sources_sync_and_async() -> None:
+def test_fluent_layer_source_queries_and_options() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/rest/services/maui-zoning/FeatureServer/2/query":
             return httpx.Response(
@@ -180,21 +183,6 @@ def test_fluent_layer_and_collection_sources_sync_and_async() -> None:
                 json={
                     "features": [{"attributes": {"OBJECTID": 1, "island": "Maui"}, "geometry": {"x": -156.5, "y": 20.8}}],
                     "spatialReference": {"wkid": 4326},
-                },
-            )
-        if request.url.path == "/ogc/features/collections/buildings/items":
-            return httpx.Response(
-                200,
-                json={
-                    "type": "FeatureCollection",
-                    "features": [
-                        {
-                            "type": "Feature",
-                            "id": "b-1",
-                            "properties": {"height": 12},
-                            "geometry": {"type": "Point", "coordinates": [-156.5, 20.8]},
-                        }
-                    ],
                 },
             )
         return httpx.Response(404)
@@ -217,16 +205,37 @@ def test_fluent_layer_and_collection_sources_sync_and_async() -> None:
         assert grpc_src.protocol_id == "grpc"
         assert grpc_src.descriptor.raw["grpc_target"] == "demo.honua.io:8081"
 
+        with pytest.raises(ValueError, match="either 'protocol' or 'transport'"):
+            client.layer("maui-zoning", 2, protocol="grpc", transport="grpc")
+        with pytest.raises(TypeError, match="unexpected keyword argument 'bad'"):
+            client.layer("maui-zoning", 2, bad=1)  # type: ignore[call-overload]
+
+
+def test_fluent_collection_source_queries() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/ogc/features/collections/buildings/items":
+            return httpx.Response(
+                200,
+                json={
+                    "type": "FeatureCollection",
+                    "features": [
+                        {
+                            "type": "Feature",
+                            "id": "b-1",
+                            "properties": {"height": 12},
+                            "geometry": {"type": "Point", "coordinates": [-156.5, 20.8]},
+                        }
+                    ],
+                },
+            )
+        return httpx.Response(404)
+
+    with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(handler)) as client:
         coll = client.collection("buildings")
         assert coll.protocol_id == "ogc-features"
         coll_res = coll.query(limit=10)
         assert len(coll_res.features) == 1
         assert coll_res.features[0].id == "b-1"
-
-        with pytest.raises(ValueError, match="either 'protocol' or 'transport'"):
-            client.layer("maui-zoning", 2, protocol="grpc", transport="grpc")
-        with pytest.raises(TypeError, match="unexpected keyword argument 'bad'"):
-            client.layer("maui-zoning", 2, bad=1)  # type: ignore[call-overload]
 
 
 @pytest.mark.anyio

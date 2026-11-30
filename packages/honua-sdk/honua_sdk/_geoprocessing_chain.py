@@ -1,106 +1,36 @@
-"""Fluent immutable vector geoprocessing chain builders and coercion helpers."""
+"""Fluent immutable vector geoprocessing chain builders."""
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol, Self
 
+from ._geoprocessing_inputs import (
+    BUFFER_PROCESS_ID,
+    CLIP_PROCESS_ID,
+    DISSOLVE_PROCESS_ID,
+    ERASE_PROCESS_ID,
+    INTERSECT_PROCESS_ID,
+    UNION_PROCESS_ID,
+    BufferOptions,
+    DissolveOptions,
+    JsonObject,
+    LayerInput,
+    OverlayInput,
+    buffer_params,
+    coerce_layer_input,
+    coerce_overlay_input,
+    dissolve_params,
+)
 from ._geoprocessing_lifecycle import CommittedSinkReceipt, ExecutionOptions, SubmissionOptions, WaitOptions
-from ._geoprocessing_models import ArtifactReference, CrsReference, LayerReference, encode_geojson_data_uri
+from ._geoprocessing_models import ArtifactReference, CrsReference, LayerReference
 from ._geoprocessing_results import LayerDestination
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .geoprocessing import GeoprocessingJob
 
-JsonObject = dict[str, Any]
-LayerInput = LayerReference | int | Mapping[str, Any]
-OverlayInput = LayerReference | ArtifactReference | Mapping[str, Any] | str
-
-BUFFER_PROCESS_ID = "analytics.buffer-aggregate"
-CLIP_PROCESS_ID = "overlay.clip"
-DISSOLVE_PROCESS_ID = "analytics.buffer-aggregate-managed"
-INTERSECT_PROCESS_ID = "overlay.intersect"
-UNION_PROCESS_ID = "overlay.union"
-ERASE_PROCESS_ID = "overlay.erase"
 _DEFAULT_TARGET_SRID = 4326
-
-
-def format_number(value: float, label: str) -> str:
-    """Format a finite numeric parameter to the server wire string."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-        raise ValueError(f"{label} must be a finite number; got {value!r}.")
-    if isinstance(value, int):
-        return str(value)
-    return str(int(value)) if value.is_integer() else str(value)
-
-
-def format_fields(fields: Sequence[str] | str | None) -> str | None:
-    """Normalize field names to a comma-separated string or ``None``."""
-    if fields is None:
-        return None
-    if isinstance(fields, str):
-        cleaned = fields.strip()
-        return cleaned or None
-    cleaned_items = [str(item).strip() for item in fields if str(item).strip()]
-    return ",".join(cleaned_items) if cleaned_items else None
-
-
-def coerce_layer_input(layer: LayerInput, crs: CrsReference | None = None) -> LayerReference:
-    """Coerce a catalog layer id, GeoJSON mapping, GP results dict, or handle to :class:`LayerReference`."""
-    if isinstance(layer, LayerReference):
-        return layer
-    if isinstance(layer, int) and not isinstance(layer, bool):
-        return LayerReference.from_catalog_layer(layer, output_crs=crs)
-    if isinstance(layer, Mapping):
-        if layer.get("type") == "FeatureCollection":
-            return LayerReference.from_geojson(layer, crs=crs)
-        return LayerReference.from_result(layer, crs=crs)
-    raise TypeError(
-        "input_layer must be a LayerReference, catalog layer int, GeoJSON FeatureCollection, or GP results mapping."
-    )
-
-
-def coerce_overlay_input(overlay: OverlayInput) -> str:
-    """Encode an overlay layer input as a data URI or artifact reference string."""
-    if isinstance(overlay, str):
-        if not overlay.strip():
-            raise ValueError("Overlay input string must not be blank.")
-        return overlay
-    if isinstance(overlay, ArtifactReference):
-        return overlay.to_input_value()
-    if isinstance(overlay, LayerReference):
-        if overlay.kind == "inlineGeoJson" and overlay.inline_geojson is not None:
-            return encode_geojson_data_uri(overlay.inline_geojson)
-        if overlay.kind == "artifactRef" and overlay.artifact_ref is not None:
-            return overlay.artifact_ref.to_input_value()
-        raise ValueError("Overlay LayerReference must be an inlineGeoJson or artifactRef handle.")
-    if isinstance(overlay, Mapping):
-        if overlay.get("type") == "FeatureCollection":
-            return encode_geojson_data_uri(overlay)
-        return ArtifactReference.from_results(overlay).to_input_value()
-    raise TypeError(
-        "Overlay input must be a FeatureCollection, LayerReference, ArtifactReference, results dict, or URI."
-    )
-
-
-@dataclass(frozen=True)
-class BufferOptions:
-    """Typed options for vector buffer operations."""
-
-    unit: str = "meters"
-    dissolve: bool = False
-    group_by_fields: Sequence[str] | None = None
-    execution: ExecutionOptions | None = None
-
-
-@dataclass(frozen=True)
-class DissolveOptions:
-    """Typed options for vector dissolve operations."""
-
-    unit: str = "meters"
-    execution: ExecutionOptions | None = None
 
 
 @dataclass(frozen=True)
@@ -111,6 +41,17 @@ class ChainOptions:
     wait: WaitOptions = field(default_factory=WaitOptions)
     idempotency_prefix: str | None = None
     execution: ExecutionOptions | None = None
+
+    def __post_init__(self) -> None:
+        if (
+            self.idempotency_prefix is not None
+            and self.execution is not None
+            and self.execution.submission.idempotency_key is not None
+        ):
+            raise ValueError(
+                "Supply either ChainOptions.idempotency_prefix or ChainOptions.execution.submission.idempotency_key, "
+                "not both."
+            )
 
 
 @dataclass(frozen=True)
@@ -162,19 +103,32 @@ def initial_chain_state(input_layer: LayerInput, options: ChainOptions | None) -
     """Resolve the initial immutable state for a new geoprocessing chain."""
     opts = options or ChainOptions()
     initial = coerce_layer_input(input_layer, crs=opts.crs)
-    resolved_crs = opts.crs or initial.output_crs or initial.crs
-    return _ChainState(initial=initial, crs=resolved_crs, options=opts)
+    initial_crs = initial.output_crs or initial.crs
+    if opts.crs is not None and initial_crs is not None and opts.crs != initial_crs:
+        raise ValueError(
+            f"ChainOptions.crs ({opts.crs.code}) conflicts with input LayerReference CRS ({initial_crs.code})."
+        )
+    return _ChainState(initial=initial, crs=initial_crs or opts.crs, options=opts)
 
 
 def _resolve_step_execution(step: _PlannedStep, chain_opts: ChainOptions, step_index: int) -> ExecutionOptions:
-    base = step.execution or chain_opts.execution or ExecutionOptions(wait=chain_opts.wait)
-    if base.submission.idempotency_key is not None or not chain_opts.idempotency_prefix:
+    if step.execution is not None:
+        base = step.execution
+        if base.submission.idempotency_key is not None:
+            return base
+        prefix = chain_opts.idempotency_prefix or (
+            chain_opts.execution.submission.idempotency_key if chain_opts.execution is not None else None
+        )
+    else:
+        base = chain_opts.execution or ExecutionOptions(wait=chain_opts.wait)
+        prefix = chain_opts.idempotency_prefix or base.submission.idempotency_key
+    if not prefix:
         return base
     sub = SubmissionOptions(
         response_mode=base.submission.response_mode,
         respond_async=base.submission.respond_async,
         outputs=base.submission.outputs,
-        idempotency_key=f"{chain_opts.idempotency_prefix}-{step_index}-{step.kind}",
+        idempotency_key=f"{prefix}-{step_index}-{step.kind}",
     )
     return ExecutionOptions(submission=sub, wait=base.wait, raise_on_failure=base.raise_on_failure)
 
@@ -259,14 +213,7 @@ class _BaseGeoprocessingChain:
     def buffer(self, distance: float, *, unit: str | None = None, options: BufferOptions | None = None) -> Self:
         """Append a typed buffer step (``analytics.buffer-aggregate``)."""
         opts = options or BufferOptions()
-        params: JsonObject = {
-            "distance": format_number(distance, "distance"),
-            "unit": unit if unit is not None else opts.unit,
-            "dissolve": "true" if opts.dissolve else "false",
-        }
-        group_by = format_fields(opts.group_by_fields)
-        if group_by is not None:
-            params["groupByFields"] = group_by
+        params = buffer_params(distance, unit, opts)
         return self._append(_PlannedStep("buffer", BUFFER_PROCESS_ID, params=params, execution=opts.execution))
 
     def clip(self, clip_layer: OverlayInput, *, options: ExecutionOptions | None = None) -> Self:
@@ -280,10 +227,7 @@ class _BaseGeoprocessingChain:
     ) -> Self:
         """Append a dissolve step (``analytics.buffer-aggregate-managed``)."""
         opts = options or DissolveOptions()
-        params: JsonObject = {"distance": "0", "unit": opts.unit, "dissolve": "true"}
-        group_by = format_fields(fields)
-        if group_by is not None:
-            params["groupByFields"] = group_by
+        params = dissolve_params(fields, opts)
         return self._append(_PlannedStep("dissolve", DISSOLVE_PROCESS_ID, params=params, execution=opts.execution))
 
     def intersect(self, overlay_layer: OverlayInput, *, options: ExecutionOptions | None = None) -> Self:

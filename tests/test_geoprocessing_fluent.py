@@ -30,8 +30,8 @@ from honua_sdk.geoprocessing import (
     SubmissionOptions,
     WaitOptions,
 )
-from honua_sdk._geoprocessing_chain import coerce_layer_input, coerce_overlay_input, format_fields, format_number
 from honua_sdk._geoprocessing_fluent import _AsyncFluentGeoprocessingMixin, _SyncFluentGeoprocessingMixin
+from honua_sdk._geoprocessing_inputs import coerce_layer_input, coerce_overlay_input, format_fields, format_number
 
 SAMPLE_FC: dict[str, Any] = {
     "type": "FeatureCollection",
@@ -244,17 +244,41 @@ async def test_fluent_chain_async_and_failure_handling() -> None:
     )
     async with AsyncHonuaClient("https://gp.example.test", transport=httpx.MockTransport(server.handle)) as client:
         gp = client.geoprocessing()
-        chain = gp.chain(1, opts).buffer(50.0, options=BufferOptions(group_by_fields=["zone"])).clip(SAMPLE_FC).persist(layer="out")
+        explicit_clip = ExecutionOptions(
+            submission=SubmissionOptions(idempotency_key="explicit-clip"), wait=WaitOptions(poll_interval=0.0)
+        )
+        chain = (
+            gp.chain(1, opts)
+            .buffer(50.0, options=BufferOptions(group_by_fields=["zone"]))
+            .clip(SAMPLE_FC, options=explicit_clip)
+            .persist(layer="out")
+        )
         assert isinstance(chain, AsyncGeoprocessingChain)
         outcome = await chain.run()
 
     assert outcome.sink_receipt is not None and outcome.sink_receipt.committed is True
-    assert all(call[2] == "fixed" for call in server.calls)
+    assert [call[2] for call in server.calls] == ["fixed-1-buffer", "explicit-clip", "fixed-3-persist"]
+
+    with pytest.raises(ValueError, match="not both"):
+        ChainOptions(
+            idempotency_prefix="p",
+            execution=ExecutionOptions(submission=SubmissionOptions(idempotency_key="k")),
+        )
 
     failing = _MockFluentGpServer(fail_process="overlay.clip")
     async with AsyncHonuaClient("https://gp.example.test", transport=httpx.MockTransport(failing.handle)) as client:
         with pytest.raises(GeoprocessingJobError):
             await client.geoprocessing().chain(1, ChainOptions(wait=WaitOptions(poll_interval=0.0))).clip(SAMPLE_FC).run()
+
+
+def test_chain_rejects_conflicting_crs_between_layer_and_options() -> None:
+    layer_4326 = LayerReference.from_catalog_layer(1, output_crs=CrsReference.from_epsg(4326))
+    with HonuaClient("https://gp.example.test", transport=httpx.MockTransport(lambda _: httpx.Response(200))) as client:
+        gp = client.geoprocessing()
+        with pytest.raises(ValueError, match="conflicts with input LayerReference CRS"):
+            gp.chain(layer_4326, ChainOptions(crs=CrsReference.from_epsg(3857)))
+        same = gp.chain(layer_4326, ChainOptions(crs=CrsReference.from_epsg(4326)))
+        assert same._state.crs == CrsReference.from_epsg(4326)
 
 
 def test_fluent_coercion_and_validation_edge_cases() -> None:

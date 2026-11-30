@@ -51,8 +51,8 @@ def _problem_handler(request: httpx.Request) -> httpx.Response:
             "requested": 104857600,
             "limit": 67108864,
             "promotion": {
-                "processId": "raster-resample",
-                "submitUrl": "/ogc/processes/raster-resample/execution",
+                "processId": "raster.resample",
+                "submitUrl": "/ogc/processes/processes/raster.resample/execution",
                 "guidance": "Use OGC API Processes for large raster exports.",
             },
         },
@@ -72,7 +72,7 @@ def test_rfc7807_problem_json_413_and_429_map_to_raster_budget_error() -> None:
         )
         assert (err413.value.surface, err413.value.operation) == ("cog", "tile")
         assert err413.value.promotion is not None
-        assert err413.value.promotion.submit_url == "/ogc/processes/raster-resample/execution"
+        assert err413.value.promotion.submit_url == "/ogc/processes/processes/raster.resample/execution"
 
         with pytest.raises(HonuaRasterBudgetError) as err429:
             client._request("GET", "/ogc/coverages/collections/concurrency/coverage")
@@ -109,7 +109,7 @@ def _envelope_handler(request: httpx.Request) -> httpx.Response:
                     "message": "Raster request exceeded synchronous budget.",
                     "details": [
                         "dimension=maxOutputCells; requested=50000000; limit=16777216",
-                        "promotion=/ogc/processes/raster-resample/execution",
+                        "promotion=/ogc/processes/processes/raster.resample/execution",
                         "Submit via async geoprocessing.",
                     ],
                 }
@@ -150,7 +150,7 @@ def test_wcs_ows_429_and_geoservices_413_429_envelopes_map_to_raster_budget_erro
             50000000,
         )
         assert gs200.value.promotion is not None
-        assert gs200.value.promotion.process_id == "raster-resample"
+        assert gs200.value.promotion.process_id == "raster.resample"
 
         with pytest.raises(HonuaRasterBudgetError) as gs429:
             client._request("GET", "/rest/services/gs-429/ImageServer/exportImage")

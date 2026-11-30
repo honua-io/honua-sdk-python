@@ -42,7 +42,7 @@ _OWS_TEXT_RE = re.compile(
 _XML_ATTR_RE = re.compile(r"""(\b[A-Za-z_][\w.-]*)\s*=\s*["']([^"']*)["']""")
 _XML_TAG_RE = re.compile(r"<[^>]+>")
 _BREACH_DETAIL_RE = re.compile(r"dimension=([^;\s]+);\s*requested=(\d+);\s*limit=(\d+)")
-_PROMOTION_URL_RE = re.compile(r"/ogc/processes/([^/?#]+)/execution")
+_PROMOTION_URL_RE = re.compile(r"/ogc/processes/(?:processes/)?([^/?#]+)/execution")
 
 
 @dataclass(frozen=True, slots=True)

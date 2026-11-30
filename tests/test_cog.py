@@ -209,7 +209,7 @@ def test_cog_support_matrix_cells_and_horizontal_predictor() -> None:
     assert (bad_tms.is_supported, bad_tms.code, bad_tms.promotion_process_id) == (
         False,
         "COG_UNSUPPORTED_TMS",
-        "raster-resample",
+        "raster.resample",
     )
 
     base = CogMetadata(
@@ -256,8 +256,8 @@ def _managed_tile_handler(request: httpx.Request) -> httpx.Response:
                 "code": "COG_UNSUPPORTED_CRS",
                 "disposition": "UnsupportedCrs",
                 "promotion": {
-                    "processId": "raster-resample",
-                    "submitUrl": "/ogc/processes/raster-resample/execution",
+                    "processId": "raster.resample",
+                    "submitUrl": "/ogc/processes/processes/raster.resample/execution",
                     "guidance": "Promote this raster to an asynchronous GDAL geoprocessing job.",
                 },
             },
@@ -296,7 +296,7 @@ def test_managed_cog_tile_route_and_501_413_error_handling() -> None:
             "UnsupportedCrs",
         )
         assert unsupported.value.promotion is not None
-        assert unsupported.value.promotion.process_id == "raster-resample"
+        assert unsupported.value.promotion.process_id == "raster.resample"
 
         with pytest.raises(HonuaRasterBudgetError) as budget_err:
             cog.tile(7, CogTileRequest(z=8, x=2, y=2))

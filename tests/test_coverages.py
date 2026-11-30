@@ -174,8 +174,8 @@ def test_coverages_client_validation_and_413_budget_error() -> None:
                 "requested": 100_000_000,
                 "limit": 16_777_216,
                 "promotion": {
-                    "processId": "raster-resample",
-                    "submitUrl": "/ogc/processes/raster-resample/execution",
+                    "processId": "raster.resample",
+                    "submitUrl": "/ogc/processes/processes/raster.resample/execution",
                     "guidance": "Submit via OGC API Processes.",
                 },
             },
@@ -189,7 +189,7 @@ def test_coverages_client_validation_and_413_budget_error() -> None:
         assert exc.value.requested == 100_000_000
         assert exc.value.limit == 16_777_216
         assert exc.value.promotion is not None
-        assert exc.value.promotion.process_id == "raster-resample"
+        assert exc.value.promotion.process_id == "raster.resample"
 
 
 def test_wcs_client_capabilities_describe_and_get_coverage() -> None:

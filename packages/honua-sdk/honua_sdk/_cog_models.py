@@ -10,7 +10,7 @@ from typing import Any
 
 from .errors import HonuaCogError
 
-DEFAULT_PROMOTION_PROCESS_ID = "raster-resample"
+DEFAULT_PROMOTION_PROCESS_ID = "raster.resample"
 
 SUPPORTED_TILE_MATRIX_SETS: tuple[str, ...] = ("WebMercatorQuad", "GoogleMapsCompatible")
 SERVER_SUPPORTED_COMPRESSIONS: tuple[str, ...] = ("NONE", "DEFLATE", "LZW", "ZSTD", "JPEG")

@@ -1584,8 +1584,20 @@ protocol adapters.</p>
 <tr>
 <td>OGC API Coverages</td>
 <td><code>client.ogc_coverages()</code></td>
-<td>New in Python</td>
-<td>Thin wrapper is present for the advertised endpoint family; server support may vary by deployment.</td>
+<td>Aligned with JS</td>
+<td>Landing, conformance, collections, schema, normalized domain-set/range-type, typed <code>get_coverage(...)</code> subsetting/scaling, and <code>HonuaRasterBudgetError</code> 413/429 parsing.</td>
+</tr>
+<tr>
+<td>WCS 2.0.1</td>
+<td><code>client.wcs(service_id)</code></td>
+<td>Aligned with JS</td>
+<td>Service-scoped <code>GetCapabilities</code>, <code>DescribeCoverage</code>, and bounded <code>GetCoverage</code> with OWS ExceptionReport and <code>HonuaRasterBudgetError</code> handling.</td>
+</tr>
+<tr>
+<td>Cloud-Optimized GeoTIFF (COG)</td>
+<td><code>CogSession</code>, <code>client.cog()</code></td>
+<td>Aligned with JS</td>
+<td>Bounded HTTP Range IFD inspection + <code>read_window</code> with optional <code>to_numpy()</code>/<code>to_rioxarray()</code>, support-matrix evaluation, and managed <code>/api/v1/cloud-rasters/{id}/tiles/...</code> route with 501 promotion handling.</td>
 </tr>
 <tr>
 <td>OGC API Processes</td>

@@ -649,6 +649,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#front-door-connect-layer-collection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Front Door (connect, layer, collection)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#shared-source-queries" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1624,6 +1635,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#front-door-connect-layer-collection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Front Door (connect, layer, collection)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#shared-source-queries" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1745,6 +1767,28 @@ catalog implies. Tracked in
 it lands, read <code>GET /api/v1/capabilities/manifest</code> directly when you need the
 declared manifest.</p>
 </blockquote>
+<h2 id="front-door-connect-layer-collection">Front Door (<code>connect</code>, <code>layer</code>, <code>collection</code>)<a class="headerlink" href="#front-door-connect-layer-collection" title="Permanent link">&para;</a></h2>
+<p>Use <code>connect()</code> / <code>async_connect()</code> to probe server capabilities and return a
+configured client with <code>client.discovered_capabilities</code> populated, then bind
+layers or collections directly without descriptor boilerplate:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">connect</span>
+
+<span class="k">with</span> <span class="n">connect</span><span class="p">(</span><span class="s2">"https://honua.example"</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
+    <span class="n">parcels</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">layer</span><span class="p">(</span><span class="s2">"parcels"</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>
+    <span class="n">gdf</span> <span class="o">=</span> <span class="n">parcels</span><span class="o">.</span><span class="n">to_geodataframe</span><span class="p">(</span><span class="n">where</span><span class="o">=</span><span class="s2">"status = 'active'"</span><span class="p">,</span> <span class="nb">format</span><span class="o">=</span><span class="s2">"auto"</span><span class="p">)</span>
+    <span class="n">table</span> <span class="o">=</span> <span class="n">parcels</span><span class="o">.</span><span class="n">to_arrow</span><span class="p">(</span><span class="n">where</span><span class="o">=</span><span class="s2">"status = 'active'"</span><span class="p">)</span>
+    <span class="n">pl_df</span> <span class="o">=</span> <span class="n">parcels</span><span class="o">.</span><span class="n">to_polars</span><span class="p">(</span><span class="n">where</span><span class="o">=</span><span class="s2">"status = 'active'"</span><span class="p">)</span>
+    <span class="n">rel</span> <span class="o">=</span> <span class="n">parcels</span><span class="o">.</span><span class="n">to_duckdb</span><span class="p">(</span><span class="n">where</span><span class="o">=</span><span class="s2">"status = 'active'"</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">batch</span> <span class="ow">in</span> <span class="n">parcels</span><span class="o">.</span><span class="n">iter_arrow</span><span class="p">(</span><span class="n">where</span><span class="o">=</span><span class="s2">"status = 'active'"</span><span class="p">,</span> <span class="n">page_size</span><span class="o">=</span><span class="mi">1000</span><span class="p">):</span>
+        <span class="nb">print</span><span class="p">(</span><span class="n">batch</span><span class="o">.</span><span class="n">num_rows</span><span class="p">)</span>
+
+    <span class="c1"># OGC API Features collection and native gRPC source</span>
+    <span class="n">buildings</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">collection</span><span class="p">(</span><span class="s2">"buildings"</span><span class="p">)</span><span class="o">.</span><span class="n">to_geodataframe</span><span class="p">(</span><span class="n">limit</span><span class="o">=</span><span class="mi">500</span><span class="p">)</span>
+    <span class="n">grpc_result</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">layer</span><span class="p">(</span><span class="s2">"parcels"</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="n">protocol</span><span class="o">=</span><span class="s2">"grpc"</span><span class="p">)</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">where</span><span class="o">=</span><span class="s2">"1=1"</span><span class="p">)</span>
+</code></pre></div>
+<p>In notebooks, <code>Source</code>, <code>Result</code>, and <code>LayerSchema</code> implement <code>_repr_html_()</code>,
+and <code>Source.explore()</code> / <code>Result.explore()</code> delegate to <code>lonboard.viz</code> or
+<code>GeoDataFrame.explore()</code> when <code>honua-sdk[viz]</code> is installed.</p>
 <h2 id="shared-source-queries">Shared Source Queries<a class="headerlink" href="#shared-source-queries" title="Permanent link">&para;</a></h2>
 <p>For application code that wants the same shape across data protocols, prefer
 the shared Source/Query/Result API. <code>client.source(...)</code> binds a

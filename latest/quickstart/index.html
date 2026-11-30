@@ -610,10 +610,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#step-2-query-features-60-seconds" class="md-nav__link">
+  <a href="#step-2-connect-and-query-features-60-seconds" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Step 2: Query features (60 seconds)
+        Step 2: Connect and query features (60 seconds)
       
     </span>
   </a>
@@ -629,13 +629,30 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Step 3: Convert to GeoDataFrame (10 seconds)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#arrow-parquet-polars-and-duckdb" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Arrow, Parquet, Polars, and DuckDB
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
-  <a href="#step-4-plot-the-data-60-seconds" class="md-nav__link">
+  <a href="#step-4-explore-and-plot-the-data-60-seconds" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Step 4: Plot the data (60 seconds)
+        Step 4: Explore and plot the data (60 seconds)
       
     </span>
   </a>
@@ -1781,10 +1798,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#step-2-query-features-60-seconds" class="md-nav__link">
+  <a href="#step-2-connect-and-query-features-60-seconds" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Step 2: Query features (60 seconds)
+        Step 2: Connect and query features (60 seconds)
       
     </span>
   </a>
@@ -1800,13 +1817,30 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Step 3: Convert to GeoDataFrame (10 seconds)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#arrow-parquet-polars-and-duckdb" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Arrow, Parquet, Polars, and DuckDB
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
-  <a href="#step-4-plot-the-data-60-seconds" class="md-nav__link">
+  <a href="#step-4-explore-and-plot-the-data-60-seconds" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Step 4: Plot the data (60 seconds)
+        Step 4: Explore and plot the data (60 seconds)
       
     </span>
   </a>
@@ -1986,112 +2020,90 @@ placeholder and need a server of your own — see the
 whose gRPC listener is h2c on port <strong>8081</strong>.</p>
 <h2 id="step-1-install-takes-a-minute-or-two-on-first-install">Step 1: Install (takes a minute or two on first install)<a class="headerlink" href="#step-1-install-takes-a-minute-or-two-on-first-install" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"honua-sdk[geopandas]"</span><span class="w"> </span>matplotlib
+<span class="c1"># Optional extras for columnar analytics, interactive notebook maps, gRPC, or everything:</span>
+pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"honua-sdk[analytics]"</span><span class="w">   </span><span class="c1"># pyarrow, polars, duckdb</span>
+pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"honua-sdk[viz]"</span><span class="w">         </span><span class="c1"># geopandas, lonboard, folium, mapclassify</span>
+pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"honua-sdk[all]"</span><span class="w">         </span><span class="c1"># all optional integrations</span>
 </code></pre></div>
-<p>The <code>geopandas</code> extra installs the GeoPandas and Shapely stack used later in this quickstart.</p>
-<h2 id="step-2-query-features-60-seconds">Step 2: Query features (60 seconds)<a class="headerlink" href="#step-2-query-features-60-seconds" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaClient</span><span class="p">,</span> <span class="n">Query</span><span class="p">,</span> <span class="n">SourceDescriptor</span><span class="p">,</span> <span class="n">SourceLocator</span>
+<p>The <code>geopandas</code> extra installs the GeoPandas and Shapely stack used in this quickstart.</p>
+<h2 id="step-2-connect-and-query-features-60-seconds">Step 2: Connect and query features (60 seconds)<a class="headerlink" href="#step-2-connect-and-query-features-60-seconds" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">connect</span>
 
-<span class="k">with</span> <span class="n">HonuaClient</span><span class="p">(</span><span class="s2">"https://demo.honua.io"</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
-    <span class="n">source</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">source</span><span class="p">(</span>
-        <span class="n">SourceDescriptor</span><span class="p">(</span>
-            <span class="nb">id</span><span class="o">=</span><span class="s2">"maui-zoning"</span><span class="p">,</span>
-            <span class="n">protocol</span><span class="o">=</span><span class="s2">"geoservices-feature-service"</span><span class="p">,</span>
-            <span class="n">locator</span><span class="o">=</span><span class="n">SourceLocator</span><span class="p">(</span><span class="n">service_id</span><span class="o">=</span><span class="s2">"maui-zoning"</span><span class="p">,</span> <span class="n">layer_id</span><span class="o">=</span><span class="mi">2</span><span class="p">),</span>
-        <span class="p">)</span>
-    <span class="p">)</span>
-    <span class="n">result</span> <span class="o">=</span> <span class="n">source</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Query</span><span class="p">(</span><span class="n">where</span><span class="o">=</span><span class="s2">"island = 'Maui'"</span><span class="p">,</span> <span class="n">out_fields</span><span class="o">=</span><span class="p">[</span><span class="s2">"*"</span><span class="p">]))</span>
+<span class="k">with</span> <span class="n">connect</span><span class="p">(</span><span class="s2">"https://demo.honua.io"</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
+    <span class="n">zoning</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">layer</span><span class="p">(</span><span class="s2">"maui-zoning"</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="n">zoning</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">where</span><span class="o">=</span><span class="s2">"island = 'Maui'"</span><span class="p">,</span> <span class="n">out_fields</span><span class="o">=</span><span class="p">[</span><span class="s2">"*"</span><span class="p">])</span>
 
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Found </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">features</span><span class="p">)</span><span class="si">}</span><span class="s2"> features"</span><span class="p">)</span>
 <span class="k">for</span> <span class="n">feature</span> <span class="ow">in</span> <span class="n">result</span><span class="o">.</span><span class="n">features</span><span class="p">[:</span><span class="mi">3</span><span class="p">]:</span>
     <span class="nb">print</span><span class="p">(</span><span class="n">feature</span><span class="o">.</span><span class="n">properties</span><span class="p">)</span>
 </code></pre></div>
-<p><code>client.source(...)</code> returns a source-bound facade; <code>source.query(...)</code>
-returns a canonical <code>Result</code> whose <code>features</code> are normalized
-<code>QueryFeature</code> entries (<code>id</code>, <code>properties</code>, <code>geometry</code>, <code>protocol</code>,
-<code>source</code>, <code>raw</code>). The <code>raw</code> attribute on each feature still exposes that
-feature's underlying protocol payload (for FeatureServer that is the
-GeoServices JSON shape with <code>"attributes"</code> and <code>"geometry"</code> sub-keys), and
-<code>result.raw_legacy</code> holds the underlying query envelope, when you need it.</p>
-<blockquote>
-<p><strong>Legacy / compact form.</strong> <code>client.query_features("maui-zoning",
-layer_id=2, where="1=1", return_geometry=True, out_fields=["*"])</code>
-still works and returns the raw GeoServices dict; prefer it only for
-one-liners. The <code>Source</code> API above is the recommended idiom and
-returns typed <code>Result</code>/<code>QueryFeature</code> objects.</p>
-</blockquote>
+<p><code>connect(url)</code> probes server capabilities (available via
+<code>client.discovered_capabilities</code>) and returns a configured <code>HonuaClient</code>.
+<code>client.layer(service_id, layer_id)</code> returns a unified <code>Source</code> without
+<code>SourceDescriptor</code> / <code>SourceLocator</code> boilerplate (use <code>client.collection("2")</code>
+for OGC API Features collections, or <code>client.source(SourceDescriptor(...))</code>
+when serializing explicit descriptors). <code>source.query(...)</code> returns a canonical
+<code>Result</code> whose <code>features</code> are normalized <code>QueryFeature</code> entries (<code>id</code>,
+<code>properties</code>, <code>geometry</code>, <code>protocol</code>, <code>source</code>, <code>raw</code>). In Jupyter notebooks,
+<code>Source</code>, <code>Result</code>, and <code>LayerSchema</code> display formatted HTML summary cards
+automatically via <code>_repr_html_()</code>.</p>
 <h2 id="step-3-convert-to-geodataframe-10-seconds">Step 3: Convert to GeoDataFrame (10 seconds)<a class="headerlink" href="#step-3-convert-to-geodataframe-10-seconds" title="Permanent link">&para;</a></h2>
-<p>A <code>Result</code> from the <code>Source</code> API converts directly with one call -- no
-Shapely glue code required:</p>
-<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaClient</span><span class="p">,</span> <span class="n">Query</span><span class="p">,</span> <span class="n">SourceDescriptor</span><span class="p">,</span> <span class="n">SourceLocator</span>
+<p>Read straight into a GeoDataFrame in 3 lines:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">connect</span>
 
-<span class="k">with</span> <span class="n">HonuaClient</span><span class="p">(</span><span class="s2">"https://demo.honua.io"</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
-    <span class="n">source</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">source</span><span class="p">(</span>
-        <span class="n">SourceDescriptor</span><span class="p">(</span>
-            <span class="nb">id</span><span class="o">=</span><span class="s2">"maui-zoning"</span><span class="p">,</span>
-            <span class="n">protocol</span><span class="o">=</span><span class="s2">"geoservices-feature-service"</span><span class="p">,</span>
-            <span class="n">locator</span><span class="o">=</span><span class="n">SourceLocator</span><span class="p">(</span><span class="n">service_id</span><span class="o">=</span><span class="s2">"maui-zoning"</span><span class="p">,</span> <span class="n">layer_id</span><span class="o">=</span><span class="mi">2</span><span class="p">),</span>
-        <span class="p">)</span>
+<span class="k">with</span> <span class="n">connect</span><span class="p">(</span><span class="s2">"https://demo.honua.io"</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
+    <span class="n">gdf</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">layer</span><span class="p">(</span><span class="s2">"maui-zoning"</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span><span class="o">.</span><span class="n">to_geodataframe</span><span class="p">(</span>
+        <span class="n">where</span><span class="o">=</span><span class="s2">"island = 'Maui'"</span><span class="p">,</span>
+        <span class="n">out_fields</span><span class="o">=</span><span class="p">[</span><span class="s2">"*"</span><span class="p">],</span>
+        <span class="nb">format</span><span class="o">=</span><span class="s2">"auto"</span><span class="p">,</span>  <span class="c1"># prefers GeoArrow IPC when available, falls back to JSON</span>
     <span class="p">)</span>
-    <span class="n">result</span> <span class="o">=</span> <span class="n">source</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Query</span><span class="p">(</span><span class="n">where</span><span class="o">=</span><span class="s2">"island = 'Maui'"</span><span class="p">,</span> <span class="n">out_fields</span><span class="o">=</span><span class="p">[</span><span class="s2">"*"</span><span class="p">]))</span>
 
-<span class="n">gdf</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">to_geodataframe</span><span class="p">()</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">gdf</span><span class="o">.</span><span class="n">head</span><span class="p">())</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">gdf</span><span class="o">.</span><span class="n">crs</span><span class="p">)</span>
 </code></pre></div>
-<p><code>Result.to_geodataframe()</code> reads attributes and geometry from the result's
-normalized features and resolves the CRS from the query's spatial reference.</p>
-<p>For raw FeatureServer payloads (the GeoServices dict returned directly by
-<code>query_features</code>), the typed <code>FeatureSet</code> returned by <code>query_feature_set</code>, or
-a list of feature dicts, use <code>features_to_geodataframe</code>, which also accepts
-GeoServices REST JSON geometries and the layer's <code>spatialReference</code>:</p>
-<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.geopandas</span><span class="w"> </span><span class="kn">import</span> <span class="n">features_to_geodataframe</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaClient</span>
+<h3 id="arrow-parquet-polars-and-duckdb">Arrow, Parquet, Polars, and DuckDB<a class="headerlink" href="#arrow-parquet-polars-and-duckdb" title="Permanent link">&para;</a></h3>
+<p>Install <code>honua-sdk[analytics]</code> (or <code>honua-sdk[arrow]</code>) to read columnar
+GeoArrow IPC and GeoParquet directly into PyArrow, Polars, or DuckDB:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">connect</span>
 
-<span class="k">with</span> <span class="n">HonuaClient</span><span class="p">(</span><span class="s2">"https://demo.honua.io"</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
-    <span class="n">raw</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">query_features</span><span class="p">(</span><span class="s2">"maui-zoning"</span><span class="p">,</span> <span class="n">layer_id</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">where</span><span class="o">=</span><span class="s2">"island = 'Maui'"</span><span class="p">)</span>
+<span class="k">with</span> <span class="n">connect</span><span class="p">(</span><span class="s2">"https://demo.honua.io"</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
+    <span class="n">zoning</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">layer</span><span class="p">(</span><span class="s2">"maui-zoning"</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
 
-<span class="n">gdf</span> <span class="o">=</span> <span class="n">features_to_geodataframe</span><span class="p">(</span><span class="n">raw</span><span class="p">)</span>
+    <span class="n">table</span> <span class="o">=</span> <span class="n">zoning</span><span class="o">.</span><span class="n">to_arrow</span><span class="p">(</span><span class="n">where</span><span class="o">=</span><span class="s2">"island = 'Maui'"</span><span class="p">)</span>
+    <span class="n">pl_df</span> <span class="o">=</span> <span class="n">zoning</span><span class="o">.</span><span class="n">to_polars</span><span class="p">(</span><span class="n">where</span><span class="o">=</span><span class="s2">"island = 'Maui'"</span><span class="p">)</span>
+    <span class="n">rel</span> <span class="o">=</span> <span class="n">zoning</span><span class="o">.</span><span class="n">to_duckdb</span><span class="p">(</span><span class="n">where</span><span class="o">=</span><span class="s2">"island = 'Maui'"</span><span class="p">)</span>
+
+    <span class="k">for</span> <span class="n">batch</span> <span class="ow">in</span> <span class="n">zoning</span><span class="o">.</span><span class="n">iter_arrow</span><span class="p">(</span><span class="n">where</span><span class="o">=</span><span class="s2">"island = 'Maui'"</span><span class="p">,</span> <span class="n">page_size</span><span class="o">=</span><span class="mi">500</span><span class="p">):</span>
+        <span class="nb">print</span><span class="p">(</span><span class="n">batch</span><span class="o">.</span><span class="n">num_rows</span><span class="p">)</span>
+
+    <span class="n">raw_parquet</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">query_parquet</span><span class="p">(</span><span class="s2">"maui-zoning"</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="n">where</span><span class="o">=</span><span class="s2">"island = 'Maui'"</span><span class="p">,</span> <span class="n">as_table</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 </code></pre></div>
-<p>The reverse helper, <code>geodataframe_to_features</code>, turns an edited GeoDataFrame
-back into payloads ready for <code>apply_edits</code>.</p>
+<p>The reverse helper, <code>honua_sdk.geopandas.geodataframe_to_features</code>, turns an
+edited GeoDataFrame back into payloads ready for <code>apply_edits</code>.</p>
 <p>If you prefer to skip the <code>geopandas</code> extra and stay on raw dicts, see the
 appendix at the bottom of this file for the manual GeoServices REST JSON conversion.</p>
-<h2 id="step-4-plot-the-data-60-seconds">Step 4: Plot the data (60 seconds)<a class="headerlink" href="#step-4-plot-the-data-60-seconds" title="Permanent link">&para;</a></h2>
+<h2 id="step-4-explore-and-plot-the-data-60-seconds">Step 4: Explore and plot the data (60 seconds)<a class="headerlink" href="#step-4-explore-and-plot-the-data-60-seconds" title="Permanent link">&para;</a></h2>
+<p>In Jupyter notebooks (with <code>honua-sdk[viz]</code> installed), preview features on an
+interactive map in one call (delegates to <code>lonboard.viz</code> when installed, or
+<code>GeoDataFrame.explore()</code> otherwise):</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">connect</span>
+
+<span class="k">with</span> <span class="n">connect</span><span class="p">(</span><span class="s2">"https://demo.honua.io"</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
+    <span class="n">zoning</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">layer</span><span class="p">(</span><span class="s2">"maui-zoning"</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
+    <span class="n">zoning</span><span class="o">.</span><span class="n">explore</span><span class="p">(</span><span class="n">where</span><span class="o">=</span><span class="s2">"island = 'Maui'"</span><span class="p">)</span>
+</code></pre></div>
+<p>For static image exports with matplotlib:</p>
 <div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">matplotlib.pyplot</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">plt</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaClient</span><span class="p">,</span> <span class="n">Query</span><span class="p">,</span> <span class="n">SourceDescriptor</span><span class="p">,</span> <span class="n">SourceLocator</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">connect</span>
 
-<span class="k">with</span> <span class="n">HonuaClient</span><span class="p">(</span><span class="s2">"https://demo.honua.io"</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
-    <span class="n">source</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">source</span><span class="p">(</span>
-        <span class="n">SourceDescriptor</span><span class="p">(</span>
-            <span class="nb">id</span><span class="o">=</span><span class="s2">"maui-zoning"</span><span class="p">,</span>
-            <span class="n">protocol</span><span class="o">=</span><span class="s2">"geoservices-feature-service"</span><span class="p">,</span>
-            <span class="n">locator</span><span class="o">=</span><span class="n">SourceLocator</span><span class="p">(</span><span class="n">service_id</span><span class="o">=</span><span class="s2">"maui-zoning"</span><span class="p">,</span> <span class="n">layer_id</span><span class="o">=</span><span class="mi">2</span><span class="p">),</span>
-        <span class="p">)</span>
-    <span class="p">)</span>
-    <span class="n">gdf</span> <span class="o">=</span> <span class="n">source</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Query</span><span class="p">(</span><span class="n">where</span><span class="o">=</span><span class="s2">"island = 'Maui'"</span><span class="p">,</span> <span class="n">out_fields</span><span class="o">=</span><span class="p">[</span><span class="s2">"*"</span><span class="p">]))</span><span class="o">.</span><span class="n">to_geodataframe</span><span class="p">()</span>
+<span class="k">with</span> <span class="n">connect</span><span class="p">(</span><span class="s2">"https://demo.honua.io"</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
+    <span class="n">gdf</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">layer</span><span class="p">(</span><span class="s2">"maui-zoning"</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span><span class="o">.</span><span class="n">to_geodataframe</span><span class="p">(</span><span class="n">where</span><span class="o">=</span><span class="s2">"island = 'Maui'"</span><span class="p">,</span> <span class="n">out_fields</span><span class="o">=</span><span class="p">[</span><span class="s2">"*"</span><span class="p">])</span>
 
 <span class="n">ax</span> <span class="o">=</span> <span class="n">gdf</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">column</span><span class="o">=</span><span class="s2">"cp_area"</span><span class="p">,</span> <span class="n">legend</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">figsize</span><span class="o">=</span><span class="p">(</span><span class="mi">12</span><span class="p">,</span> <span class="mi">8</span><span class="p">))</span>
 <span class="n">ax</span><span class="o">.</span><span class="n">set_title</span><span class="p">(</span><span class="s2">"Maui zoning by community plan area"</span><span class="p">)</span>
 <span class="n">plt</span><span class="o">.</span><span class="n">savefig</span><span class="p">(</span><span class="s2">"features.png"</span><span class="p">,</span> <span class="n">dpi</span><span class="o">=</span><span class="mi">150</span><span class="p">,</span> <span class="n">bbox_inches</span><span class="o">=</span><span class="s2">"tight"</span><span class="p">)</span>
 <span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
-</code></pre></div>
-<p><code>cp_area</code> is the community plan area of each zoning polygon. Against your own
-data, replace it with any attribute name, or drop the <code>column</code> argument to plot
-without a colour ramp:</p>
-<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaClient</span><span class="p">,</span> <span class="n">Query</span><span class="p">,</span> <span class="n">SourceDescriptor</span><span class="p">,</span> <span class="n">SourceLocator</span>
-
-<span class="k">with</span> <span class="n">HonuaClient</span><span class="p">(</span><span class="s2">"https://demo.honua.io"</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
-    <span class="n">source</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">source</span><span class="p">(</span>
-        <span class="n">SourceDescriptor</span><span class="p">(</span>
-            <span class="nb">id</span><span class="o">=</span><span class="s2">"maui-zoning"</span><span class="p">,</span>
-            <span class="n">protocol</span><span class="o">=</span><span class="s2">"geoservices-feature-service"</span><span class="p">,</span>
-            <span class="n">locator</span><span class="o">=</span><span class="n">SourceLocator</span><span class="p">(</span><span class="n">service_id</span><span class="o">=</span><span class="s2">"maui-zoning"</span><span class="p">,</span> <span class="n">layer_id</span><span class="o">=</span><span class="mi">2</span><span class="p">),</span>
-        <span class="p">)</span>
-    <span class="p">)</span>
-    <span class="n">gdf</span> <span class="o">=</span> <span class="n">source</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Query</span><span class="p">(</span><span class="n">where</span><span class="o">=</span><span class="s2">"island = 'Maui'"</span><span class="p">,</span> <span class="n">out_fields</span><span class="o">=</span><span class="p">[</span><span class="s2">"*"</span><span class="p">]))</span><span class="o">.</span><span class="n">to_geodataframe</span><span class="p">()</span>
-
-<span class="n">gdf</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">figsize</span><span class="o">=</span><span class="p">(</span><span class="mi">12</span><span class="p">,</span> <span class="mi">8</span><span class="p">))</span>
 </code></pre></div>
 <h2 id="step-5-add-geocoding-optional-60-seconds">Step 5: Add geocoding (optional, 60 seconds)<a class="headerlink" href="#step-5-add-geocoding-optional-60-seconds" title="Permanent link">&para;</a></h2>
 <p>Use <code>HonuaGeocodingClient</code> to forward-geocode an address and plot it on
@@ -2193,32 +2205,13 @@ for high-throughput streaming queries. Install the gRPC extras first:</p>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">matplotlib.pyplot</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">plt</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
-    <span class="n">HonuaClient</span><span class="p">,</span>
-    <span class="n">Query</span><span class="p">,</span>
-    <span class="n">SourceDescriptor</span><span class="p">,</span>
-    <span class="n">SourceLocator</span><span class="p">,</span>
-<span class="p">)</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">connect</span>
 
-<span class="n">SERVER</span> <span class="o">=</span> <span class="s2">"https://demo.honua.io"</span>
+<span class="k">with</span> <span class="n">connect</span><span class="p">(</span><span class="s2">"https://demo.honua.io"</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
+    <span class="n">gdf</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">layer</span><span class="p">(</span><span class="s2">"maui-zoning"</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span><span class="o">.</span><span class="n">to_geodataframe</span><span class="p">(</span><span class="n">where</span><span class="o">=</span><span class="s2">"island = 'Maui'"</span><span class="p">,</span> <span class="n">out_fields</span><span class="o">=</span><span class="p">[</span><span class="s2">"*"</span><span class="p">])</span>
 
-<span class="c1"># --- Query features --------------------------------------------------------</span>
-<span class="k">with</span> <span class="n">HonuaClient</span><span class="p">(</span><span class="n">SERVER</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
-    <span class="n">source</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">source</span><span class="p">(</span>
-        <span class="n">SourceDescriptor</span><span class="p">(</span>
-            <span class="nb">id</span><span class="o">=</span><span class="s2">"maui-zoning"</span><span class="p">,</span>
-            <span class="n">protocol</span><span class="o">=</span><span class="s2">"geoservices-feature-service"</span><span class="p">,</span>
-            <span class="n">locator</span><span class="o">=</span><span class="n">SourceLocator</span><span class="p">(</span><span class="n">service_id</span><span class="o">=</span><span class="s2">"maui-zoning"</span><span class="p">,</span> <span class="n">layer_id</span><span class="o">=</span><span class="mi">2</span><span class="p">),</span>
-        <span class="p">)</span>
-    <span class="p">)</span>
-    <span class="n">result</span> <span class="o">=</span> <span class="n">source</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Query</span><span class="p">(</span><span class="n">where</span><span class="o">=</span><span class="s2">"island = 'Maui'"</span><span class="p">,</span> <span class="n">out_fields</span><span class="o">=</span><span class="p">[</span><span class="s2">"*"</span><span class="p">]))</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Found </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">gdf</span><span class="p">)</span><span class="si">}</span><span class="s2"> features"</span><span class="p">)</span>
 
-<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Found </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">features</span><span class="p">)</span><span class="si">}</span><span class="s2"> features"</span><span class="p">)</span>
-
-<span class="c1"># --- Build GeoDataFrame ----------------------------------------------------</span>
-<span class="n">gdf</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">to_geodataframe</span><span class="p">()</span>
-
-<span class="c1"># --- Plot ------------------------------------------------------------------</span>
 <span class="n">ax</span> <span class="o">=</span> <span class="n">gdf</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">column</span><span class="o">=</span><span class="s2">"cp_area"</span><span class="p">,</span> <span class="n">legend</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">figsize</span><span class="o">=</span><span class="p">(</span><span class="mi">12</span><span class="p">,</span> <span class="mi">8</span><span class="p">))</span>
 <span class="n">ax</span><span class="o">.</span><span class="n">set_title</span><span class="p">(</span><span class="s2">"Maui zoning by community plan area"</span><span class="p">)</span>
 
@@ -2227,12 +2220,15 @@ for high-throughput streaming queries. Install the gRPC extras first:</p>
 </code></pre></div>
 <h2 id="whats-next">What's Next<a class="headerlink" href="#whats-next" title="Permanent link">&para;</a></h2>
 <ul>
+<li><a href="../portal-facade/">Portal facade</a> -- repoint Portal workflows and call <code>opened.layer(0).to_geodataframe()</code> with automatic Bearer token propagation</li>
+<li><a href="../scenes/">3D Scenes</a> -- list scenes, resolve tilesets, and inspect <code>tileset.json</code> via <code>client.scenes()</code></li>
+<li><a href="../geoprocessing-job-lifecycle/">Geoprocessing</a> -- submit and wait on server geoprocessing jobs with <code>client.geoprocessing()</code></li>
+<li><a href="../reference/honua-admin/clients/">Admin client &amp; raw OpenAPI</a> -- manage services and invoke any OpenAPI operation via <code>admin.raw.call(...)</code></li>
 <li><a href="https://github.com/honua-io/honua-sdk-python/tree/trunk/examples/geospatial_etl">Geospatial ETL demo</a> -- canonical script-first ETL flow plus notebook companion, including the <code>load-summary.json</code> and <code>post-load-preview.png</code> output contract</li>
 <li><a href="../troubleshooting/">Troubleshooting</a> -- base URL selection, auth, staging smoke env vars, optional ETL dependencies, and cleanup guidance</li>
 <li><a href="https://github.com/honua-io/honua-sdk-python/blob/trunk/INSTALL.md">INSTALL.md</a> -- installation options including gRPC extras</li>
-<li><a href="../native-data-paths/">Native gRPC edits</a> -- add, update and delete through <code>HonuaGrpcClient.apply_edits</code></li>
+<li><a href="../native-data-paths/">Native gRPC edits</a> -- add, update and delete through <code>HonuaGrpcClient.apply_edits</code> or <code>client.layer(..., protocol="grpc")</code></li>
 <li><a href="../protocol-examples/#grpc">gRPC client</a> -- streaming feature queries via <code>HonuaGrpcClient</code></li>
-<li><a href="../reference/honua-admin/clients/">Admin client</a> -- server administration with <code>HonuaAdminClient</code></li>
 </ul>
 <h2 id="appendix-manual-geoservices-rest-json-conversion-without-the-geopandas-extra">Appendix: Manual GeoServices REST JSON conversion (without the <code>geopandas</code> extra)<a class="headerlink" href="#appendix-manual-geoservices-rest-json-conversion-without-the-geopandas-extra" title="Permanent link">&para;</a></h2>
 <p>If you cannot install the <code>geopandas</code> extra and need to handle the FeatureServer

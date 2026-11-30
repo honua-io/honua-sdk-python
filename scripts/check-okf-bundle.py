@@ -36,41 +36,23 @@ import re
 import sys
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
+SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from _frontmatter import parse_scalar_frontmatter as parse_frontmatter  # noqa: E402
+
 MANIFEST_PATH = REPO_ROOT / "docs" / "okf-bundle.v1.json"
 
 DATE_RE = re.compile(
     r"^\d{4}-\d{2}-\d{2}"
     r"(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?$"
 )
-SCALAR_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*):\s*(.*)$")
 
 
 def load_manifest() -> dict:
     with open(MANIFEST_PATH, encoding="utf-8") as fh:
         return json.load(fh)
-
-
-def parse_frontmatter(text: str) -> tuple[dict[str, str] | None, str | None]:
-    """Return (fields, error). fields is None when the file has no frontmatter."""
-    if not text.startswith("---\n") and not text.startswith("---\r\n"):
-        return None, None
-    lines = text.splitlines()
-    fields: dict[str, str] = {}
-    for i, raw in enumerate(lines[1:], start=1):
-        if raw.strip() == "---":
-            return fields, None
-        if not raw.strip() or raw.lstrip().startswith("#"):
-            continue
-        m = SCALAR_RE.match(raw)
-        if not m:
-            # Nested or list values are legal YAML but nothing here emits them;
-            # flag rather than silently skipping a line we cannot read.
-            return fields, f"line {i + 1} is not a `key: value` scalar: {raw.strip()!r}"
-        key, value = m.group(1), m.group(2).strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-            value = value[1:-1]
-        fields[key] = value
-    return fields, "frontmatter fence was never closed"
 
 
 def is_real_calendar_date(value: str) -> bool:

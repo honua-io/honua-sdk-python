@@ -23,9 +23,9 @@ _PATH_EXTENSIONS = (
     ".zip",
 )
 
-_URL_SCHEMES = {"http", "https", "ftp", "s3", "gs", "az", "file"}
+_URL_SCHEMES = {"http", "https", "ftp", "s3", "gs", "az", "file", "postgres", "postgresql"}
 _SENSITIVE_NAME_PATTERN = re.compile(
-    r"(api[_-]?key|auth|credential|passwd|password|secret|token)",
+    r"(api[_-]?key|auth|cookie|credential|passwd|password|secret|token)",
     re.IGNORECASE,
 )
 _SENSITIVE_VALUE_PATTERN = re.compile(

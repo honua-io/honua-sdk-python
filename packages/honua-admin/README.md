@@ -9,7 +9,7 @@ services, connections, layers, folders, and styles from Python, and invoke any
 pinned Admin OpenAPI operation through `honua_admin.raw`. Sync
 (`HonuaAdminClient`) and async (`AsyncHonuaAdminClient`) clients included.
 
-> **Status: Alpha (`0.x`).** APIs may change before 1.0. Breaking changes to
+> **Status: Beta (`0.x`).** APIs may change before 1.0. Breaking changes to
 > the public API are gated by a
 > [compatibility snapshot](https://github.com/honua-io/honua-sdk-python/blob/trunk/docs/compatibility.md),
 > and the client checks server compatibility at runtime via

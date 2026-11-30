@@ -14,7 +14,10 @@ from honua_admin._redaction import (
 )
 
 
-@pytest.mark.parametrize("context", ["passwd", "credential", "auth", "api_key", "Token"])
+@pytest.mark.parametrize(
+    "context",
+    ["passwd", "credential", "auth", "api_key", "Token", "cookie", "Set-Cookie"],
+)
 def test_sensitive_contexts(context: str) -> None:
     assert _is_sensitive_context(context)
 
@@ -33,7 +36,16 @@ def test_bare_secrets(value: str) -> None:
     ("value", "expected"),
     [
         ("https://host/path?auth=hunter2", "https://host/path?auth=<redacted>"),
+        ("https://host/path?cookie=session123", "https://host/path?cookie=<redacted>"),
         ("ftp://user:hunter2@host/path", "ftp://<redacted>@host/path"),
+        (
+            "postgresql://user:pass@db.example.com:5432/gis",
+            "postgresql://<redacted>@db.example.com:5432/gis",
+        ),
+        (
+            "postgres://user:pass@db.example.com:5432/gis?sslmode=require&password=secret",
+            "postgres://<redacted>@db.example.com:5432/gis?sslmode=require&password=<redacted>",
+        ),
         ("https://host/path?f=json", "https://host/path?f=json"),
         ("file:///srv/data/parcels.shp", "file://<local-path>/parcels.shp"),
     ],

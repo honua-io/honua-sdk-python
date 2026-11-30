@@ -235,10 +235,11 @@ def test_snapshot_omits_untouched_capabilities() -> None:
     keys = {entry["key"] for entry in snapshot["capabilities"]}
 
     # Capabilities this SDK does not touch must not
-    # appear at all, e.g. alerts/channels/dr/ai/routing/caching
+    # appear at all, e.g. alerts/channels/dr/ai/caching
     # protocols this client has no surface for.
-    for untouched_prefix in ("alerts.", "channels.", "dr.", "ai.", "routing.", "caching.", "fieldops."):
+    for untouched_prefix in ("alerts.", "channels.", "dr.", "ai.", "caching.", "fieldops."):
         assert not any(key.startswith(untouched_prefix) for key in keys), untouched_prefix
+    assert "routing.solve" in keys
     assert "identity.portal-token" in keys
     assert "identity.portal-sharing" in keys
     assert not any(

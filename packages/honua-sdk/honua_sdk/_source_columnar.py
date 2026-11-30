@@ -269,8 +269,15 @@ def _source_iter_arrow_args(
     max_pages = kw.pop("max_pages", None)
     limit = kw.pop("limit", None)
     offset = kw.pop("offset", None)
+    timeout = kw.pop("timeout", None)
+    extra_headers = kw.pop("extra_headers", None)
     resolved = _coerce_query(query, **kw)
-    service_ref, layer_id, where, options = build_columnar_source_call(descriptor, resolved, {})
+    call_kwargs = {
+        key: val
+        for key, val in (("timeout", timeout), ("extra_headers", extra_headers))
+        if val is not None
+    }
+    service_ref, layer_id, where, options = build_columnar_source_call(descriptor, resolved, call_kwargs)
     extra = dict(options.get("extra_params") or {})
     extra.pop("resultRecordCount", None)
     extra.pop("resultOffset", None)

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
 from typing import Any
 
+from ._source_grpc_filters import build_grpc_spatial_filter, coerce_grpc_spatial_ref, extract_grpc_aggregation
 from .models import (
     ApplyEditsResult,
     EditOperationResult,
@@ -17,7 +18,6 @@ from .models._geometry import geometry_to_geo_interface
 
 _BBOX_LEN = 4
 _WGS84_SRID = 4326
-_EPSG_PREFIX = "EPSG:"
 
 
 def _parse_bbox_envelope(bbox: str | Sequence[int | float]) -> dict[str, Any]:
@@ -52,41 +52,22 @@ def _coerce_order_by(order_by: str | Sequence[str] | None) -> str:
     return ",".join(str(item) for item in order_by)
 
 
-def _coerce_spatial_ref(out_sr: int | str | None) -> Any:
-    if out_sr is None:
-        return None
-    from .grpc import SpatialReference  # noqa: PLC0415
-
-    if isinstance(out_sr, int):
-        return SpatialReference(wkid=out_sr)
-    text = out_sr.strip()
-    if text.isdigit():
-        return SpatialReference(wkid=int(text))
-    upper = text.upper()
-    if upper.startswith(_EPSG_PREFIX) and upper[len(_EPSG_PREFIX) :].isdigit():
-        return SpatialReference(wkid=int(upper[len(_EPSG_PREFIX) :]))
-    return SpatialReference(wkt=text)
-
-
 def _build_grpc_request(descriptor: SourceDescriptor, query: Query) -> Any:
     from .grpc import QueryFeaturesRequest, SpatialFilter, SpatialReference, SpatialRelationship  # noqa: PLC0415
 
     if query.cql_filter is not None:
         raise ValueError("cql_filter is only valid for CQL-based protocols")
     spatial_filter = None
-    if query.bbox is not None:
+    if query.spatial_filter is not None:
+        spatial_filter = build_grpc_spatial_filter(query.spatial_filter)
+    elif query.bbox is not None:
         envelope = _parse_bbox_envelope(query.bbox)
         spatial_filter = SpatialFilter(
             geometry=envelope,
             spatial_relationship=SpatialRelationship.INTERSECTS,
             spatial_reference=SpatialReference(wkid=_WGS84_SRID),
         )
-    elif query.spatial_filter is not None:
-        geom = query.spatial_filter.get("geometry")
-        spatial_filter = SpatialFilter(
-            geometry=dict(geom) if isinstance(geom, Mapping) else None,
-            spatial_relationship=SpatialRelationship.INTERSECTS,
-        )
+    aggregation_fields = extract_grpc_aggregation(query.aggregation)
     service_id = descriptor.locator.service_id or descriptor.id
     layer_id = descriptor.locator.layer_id or 0
     return QueryFeaturesRequest(
@@ -95,11 +76,12 @@ def _build_grpc_request(descriptor: SourceDescriptor, query: Query) -> Any:
         where=query.where or "1=1",
         out_fields=_coerce_out_fields(query.out_fields),
         return_geometry=query.return_geometry,
-        out_sr=_coerce_spatial_ref(query.out_sr),
+        out_sr=coerce_grpc_spatial_ref(query.out_sr),
         result_offset=query.offset or 0,
         result_record_count=query.limit or query.page_size or 0,
         order_by=_coerce_order_by(query.order_by),
         spatial_filter=spatial_filter,
+        **aggregation_fields,
     )
 
 
@@ -161,12 +143,18 @@ def _result_from_grpc_response(
     descriptor: SourceDescriptor,
     query: Query,
 ) -> Result[QueryFeature]:
+    agg = extract_grpc_aggregation(query.aggregation)
     features = tuple(_grpc_feature_to_query_feature(feat, descriptor) for feat in response.features)
-    total_count = response.count if response.count else len(features)
+    aggregate_rows = tuple(dict(feat.properties) for feat in features) if agg.get("out_statistics") else ()
+    if agg.get("return_count_only"):
+        total_count: int | None = int(response.count)
+    else:
+        total_count = response.count if response.count else len(features)
     return Result(
         features=features,
         exceeded_transfer_limit=bool(response.exceeded_transfer_limit),
         total_count=total_count,
+        aggregate_rows=aggregate_rows,
         extent=_grpc_extent_dict(response.extent),
         fields=_grpc_fields_tuple(response.fields),
         protocol="grpc",
@@ -174,6 +162,11 @@ def _result_from_grpc_response(
         query=query,
         raw={"object_id_field_name": response.object_id_field_name},
     )
+
+
+def _reject_streaming_aggregation(request: Any) -> None:
+    if request.return_count_only or request.out_statistics:
+        raise ValueError("Use Source.query() rather than Source.stream() for count-only or statistics aggregations.")
 
 
 def grpc_query_sync(
@@ -210,6 +203,7 @@ def grpc_stream_sync(
 ) -> Iterator[QueryFeature]:
     """Stream normalized features from a synchronous gRPC source."""
     request = _build_grpc_request(source_obj.descriptor, query)
+    _reject_streaming_aggregation(request)
     yielded = 0
     with open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client:
         for page in grpc_client.query_features_stream(request):
@@ -228,6 +222,7 @@ async def grpc_stream_async(
 ) -> AsyncIterator[QueryFeature]:
     """Stream normalized features from an asynchronous gRPC source."""
     request = _build_grpc_request(source_obj.descriptor, query)
+    _reject_streaming_aggregation(request)
     yielded = 0
     async with open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client:
         async for page in grpc_client.query_features_stream(request):

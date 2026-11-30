@@ -16,6 +16,7 @@
 
 ## Guides
 
+* [Build safe AI agent tools with honua_sdk.agent_tools](agent-tools.md)
 * [Authenticate a client](auth.md)
 * [Run the operator workflow from a terminal](cli/operator-workflow.md)
 * [Produce immutable development source inputs](contributor/development-source-inputs.md)

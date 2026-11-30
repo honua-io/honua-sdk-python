@@ -1,0 +1,341 @@
+"""Deterministic JSON envelopes, response serializers, and error receipt mapping."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
+
+from honua_sdk.errors import (
+    FailureKind,
+    HonuaCapabilityNotSupportedError,
+    HonuaTimeoutError,
+    HonuaTransportError,
+    TerminalFailureReceipt,
+)
+from honua_sdk.geoprocessing import GeoprocessingTimeoutError, SubmissionOptions
+
+from ._safety import AgentSafetyViolation
+
+_DEFAULT_GP_TIMEOUT = 120.0
+_GUIDANCE_BY_KIND: Mapping[FailureKind, str] = {
+    FailureKind.AUTHENTICATION: "Provide valid credentials or refresh the authentication token before retrying.",
+    FailureKind.AUTHORIZATION: "Verify the caller has permission for this service, layer, or admin operation.",
+    FailureKind.NOT_FOUND: "Verify the service_id, layer_id, scene_id, or process_id using a discovery tool first.",
+    FailureKind.VALIDATION: "Inspect the error message and field_errors, then adjust arguments to match the schema.",
+    FailureKind.CONFLICT: "Refresh the target resource state or supply a unique idempotency key before retrying.",
+    FailureKind.THROTTLED: "Wait for retry_after_seconds before retrying or reduce request frequency.",
+    FailureKind.UNAVAILABLE: "The server is temporarily unavailable; retry with backoff if retryable is true.",
+    FailureKind.UNKNOWN: "Inspect the error code and correlation_id, or verify parameters before retrying.",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class DispatchOutcome:
+    """Internal result returned by a single tool handler before response budgeting."""
+
+    data: Any
+    truncated: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class ToolErrorDetail:
+    """Machine-readable error envelope returned inside :class:`ToolResult`."""
+
+    code: str
+    kind: str
+    message: str
+    retryable: bool
+    guidance: str
+    transport_status: int | None = None
+    retry_after_seconds: float | None = None
+    correlation_id: str | None = None
+    field_errors: tuple[dict[str, Any], ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize this error detail into a JSON-compatible dictionary."""
+        payload: dict[str, Any] = {
+            "code": self.code,
+            "kind": self.kind,
+            "message": self.message,
+            "retryable": self.retryable,
+            "guidance": self.guidance,
+        }
+        if self.transport_status is not None:
+            payload["transport_status"] = self.transport_status
+        if self.retry_after_seconds is not None:
+            payload["retry_after_seconds"] = self.retry_after_seconds
+        if self.correlation_id is not None:
+            payload["correlation_id"] = self.correlation_id
+        if self.field_errors:
+            payload["field_errors"] = list(self.field_errors)
+        return payload
+
+
+@dataclass(frozen=True, slots=True)
+class ToolResult:
+    """Deterministic JSON-serializable envelope returned by every toolkit invocation."""
+
+    tool: str
+    ok: bool
+    data: Any = None
+    error: ToolErrorDetail | None = None
+    metadata: Mapping[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize this tool result into a JSON-compatible dictionary."""
+        payload: dict[str, Any] = {"tool": self.tool, "ok": self.ok}
+        if self.ok:
+            payload["data"] = self.data
+        if self.error is not None:
+            payload["error"] = self.error.to_dict()
+        if self.metadata:
+            payload["metadata"] = dict(self.metadata)
+        return payload
+
+    def to_json(self) -> str:
+        """Encode this tool result as deterministic JSON."""
+        return json.dumps(self.to_dict(), sort_keys=True, ensure_ascii=False)
+
+
+def _serialize_receipt(receipt: TerminalFailureReceipt, message: str) -> ToolErrorDetail:
+    serialized_fields = tuple(
+        {
+            key: value
+            for key, value in (
+                ("code", item.code),
+                ("severity", item.severity),
+                ("path", item.path),
+                ("field_id", item.field_id),
+                ("item_index", item.item_index),
+                ("message", item.message),
+            )
+            if value is not None
+        }
+        for item in receipt.field_errors
+    )
+    return ToolErrorDetail(
+        code=receipt.code,
+        kind=receipt.kind.value,
+        message=message,
+        retryable=receipt.retryable,
+        guidance=_GUIDANCE_BY_KIND.get(receipt.kind, _GUIDANCE_BY_KIND[FailureKind.UNKNOWN]),
+        transport_status=receipt.transport_status,
+        retry_after_seconds=receipt.retry_after_seconds,
+        correlation_id=receipt.correlation_id,
+        field_errors=serialized_fields,
+    )
+
+
+def _serialize_non_receipt_error(exc: BaseException) -> ToolErrorDetail:
+    if isinstance(exc, HonuaTimeoutError | GeoprocessingTimeoutError | TimeoutError):
+        return ToolErrorDetail(
+            code="request_timeout",
+            kind=FailureKind.UNAVAILABLE.value,
+            message=str(exc) or "Request timed out.",
+            retryable=True,
+            guidance="Retry with a smaller limit, narrower filter, or longer timeout_seconds.",
+        )
+    if isinstance(exc, HonuaTransportError | OSError):
+        return ToolErrorDetail(
+            code="transport_error",
+            kind=FailureKind.UNAVAILABLE.value,
+            message=str(exc) or "Network transport failure.",
+            retryable=True,
+            guidance="Check server connectivity and retry with backoff.",
+        )
+    if isinstance(exc, HonuaCapabilityNotSupportedError):
+        return ToolErrorDetail(
+            code="capability_not_supported",
+            kind=FailureKind.VALIDATION.value,
+            message=str(exc),
+            retryable=False,
+            guidance="Inspect available capabilities before calling this operation.",
+        )
+    if isinstance(exc, KeyError):
+        tool_ref = exc.args[0] if exc.args else exc
+        return ToolErrorDetail(
+            code="unknown_tool",
+            kind=FailureKind.NOT_FOUND.value,
+            message=f"Unknown tool: {tool_ref}.",
+            retryable=False,
+            guidance="Call list_tools() to inspect registered tool names.",
+        )
+    if isinstance(exc, ValueError | TypeError):
+        return ToolErrorDetail(
+            code="invalid_arguments",
+            kind=FailureKind.VALIDATION.value,
+            message=str(exc),
+            retryable=False,
+            guidance="Check required arguments and value types against the tool JSON Schema.",
+        )
+    return ToolErrorDetail(
+        code="honua_error",
+        kind=FailureKind.UNKNOWN.value,
+        message=str(exc) or type(exc).__name__,
+        retryable=False,
+        guidance=_GUIDANCE_BY_KIND[FailureKind.UNKNOWN],
+    )
+
+
+def serialize_error(exc: BaseException) -> ToolErrorDetail:
+    """Convert any SDK, safety, or validation exception into a structured :class:`ToolErrorDetail`."""
+    if isinstance(exc, AgentSafetyViolation):
+        return ToolErrorDetail(
+            code=exc.code,
+            kind="safety",
+            message=exc.message,
+            retryable=exc.retryable,
+            guidance=exc.guidance,
+        )
+    receipt = getattr(exc, "receipt", None)
+    if isinstance(receipt, TerminalFailureReceipt):
+        return _serialize_receipt(receipt, str(exc))
+    return _serialize_non_receipt_error(exc)
+
+
+def _iso_or_none(value: datetime | None) -> str | None:
+    return value.isoformat() if value is not None else None
+
+
+def serialize_scene_summary(scene: Any) -> dict[str, Any]:
+    """Serialize a ``HonuaSceneSummary`` into a JSON-compatible dictionary."""
+    return {
+        "id": scene.id,
+        "name": scene.name,
+        "description": scene.description,
+        "capabilities": list(scene.capabilities),
+        "attribution": list(scene.attribution),
+        "serving_format": scene.serving_format,
+        "content_kind": scene.content_kind,
+        "updated_at": _iso_or_none(scene.updated_at),
+    }
+
+
+def serialize_scene_resolution(resolution: Any) -> dict[str, Any]:
+    """Serialize a ``HonuaSceneResolution`` into a JSON-compatible dictionary."""
+    endpoints = [
+        {
+            "kind": ep.kind,
+            "format": ep.format,
+            "url": ep.url,
+            "media_type": ep.media_type,
+            "requires_authentication": ep.requires_authentication,
+            "access_mode": ep.access.mode if ep.access is not None else None,
+        }
+        for ep in resolution.endpoints
+    ]
+    return {
+        "scene_id": resolution.scene_id,
+        "tileset_url": resolution.tileset_url,
+        "terrain_url": resolution.terrain_url,
+        "capabilities": list(resolution.capabilities),
+        "serving_format": resolution.serving_format,
+        "content_kind": resolution.content_kind,
+        "expires_at": _iso_or_none(resolution.expires_at),
+        "endpoints": endpoints,
+    }
+
+
+def serialize_search_result(page: Any, max_features: int) -> DispatchOutcome:
+    """Serialize a sharing search page and enforce the policy row cap."""
+    items = list(page.results)
+    truncated = len(items) > max_features
+    bounded = items[:max_features]
+    payload = {
+        "query": page.query,
+        "total": page.total,
+        "start": page.start,
+        "num": len(bounded),
+        "next_start": page.next_start,
+        "results": [
+            {
+                "id": item.id,
+                "title": item.title,
+                "type": item.type,
+                "owner": item.owner,
+                "access": item.access,
+                "url": item.url,
+                "snippet": item.snippet,
+                "tags": list(item.tags),
+            }
+            for item in bounded
+        ],
+    }
+    return DispatchOutcome(data=payload, truncated=truncated)
+
+
+def require_str(args: Mapping[str, Any], key: str) -> str:
+    """Extract a required non-empty string argument."""
+    value = args.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"Argument {key!r} must be a non-empty string.")
+    return value
+
+
+def require_int(args: Mapping[str, Any], key: str) -> int:
+    """Extract a required integer argument (excluding booleans)."""
+    value = args.get(key)
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"Argument {key!r} must be an integer.")
+    return value
+
+
+def optional_str_list(args: Mapping[str, Any], key: str) -> list[str] | None:
+    """Extract an optional list of strings argument."""
+    value = args.get(key)
+    if value is None:
+        return None
+    if not isinstance(value, Sequence) or isinstance(value, str | bytes):
+        raise ValueError(f"Argument {key!r} must be a list of strings.")
+    if not all(isinstance(item, str) for item in value):
+        raise ValueError(f"Argument {key!r} must contain only strings.")
+    return list(value)
+
+
+def query_feature_kwargs(args: Mapping[str, Any], max_features: int) -> tuple[str, int, dict[str, Any]]:
+    """Parse ``honua_query_features`` arguments into client keyword arguments."""
+    service_id = require_str(args, "service_id")
+    layer_id = require_int(args, "layer_id")
+    where = str(args.get("where", "1=1"))
+    out_fields = optional_str_list(args, "out_fields") or ["*"]
+    return_geometry = bool(args.get("return_geometry", False))
+    limit = int(args.get("limit", max_features))
+    extra_params: dict[str, Any] = {"resultRecordCount": min(limit, max_features)}
+    if args.get("offset") is not None:
+        extra_params["resultOffset"] = require_int(args, "offset")
+    if args.get("out_sr") is not None:
+        extra_params["outSR"] = require_int(args, "out_sr")
+    return service_id, layer_id, {
+        "where": where,
+        "out_fields": out_fields,
+        "return_geometry": return_geometry,
+        "extra_params": extra_params,
+    }
+
+
+def cap_features_payload(payload: Any, max_features: int) -> DispatchOutcome:
+    """Truncate a FeatureServer query payload if it exceeds ``max_features``."""
+    if not isinstance(payload, Mapping):
+        return DispatchOutcome(data=payload)
+    features = payload.get("features")
+    if not isinstance(features, list) or len(features) <= max_features:
+        return DispatchOutcome(data=dict(payload))
+    capped = dict(payload)
+    capped["features"] = features[:max_features]
+    capped["exceededTransferLimit"] = True
+    return DispatchOutcome(data=capped, truncated=True)
+
+
+def parse_gp_execute_args(args: Mapping[str, Any]) -> tuple[str, dict[str, Any], SubmissionOptions, float]:
+    """Parse ``honua_gp_execute`` arguments into typed geoprocessing inputs."""
+    process_id = require_str(args, "process_id")
+    raw_inputs = args.get("inputs")
+    if not isinstance(raw_inputs, Mapping):
+        raise ValueError("Argument 'inputs' must be a JSON object.")
+    timeout = float(args.get("timeout_seconds", _DEFAULT_GP_TIMEOUT))
+    raw_key = args.get("idempotency_key")
+    key = str(raw_key) if isinstance(raw_key, str) else None
+    return process_id, dict(raw_inputs), SubmissionOptions(idempotency_key=key), timeout

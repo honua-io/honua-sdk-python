@@ -1,0 +1,147 @@
+---
+type: guide
+title: "Build safe AI agent tools with honua_sdk.agent_tools"
+description: "Export OpenAI, Anthropic, and MCP JSON-Schema tool definitions over Honua data-plane and admin APIs with read-only safety defaults, SSRF origin checks, and structured error receipts."
+resource: "https://pypi.org/project/honua-sdk/"
+tags: [agent-tools, safety, mcp, schemas]
+---
+# Agent Tools and Safety Policy
+
+`honua_sdk.agent_tools` provides JSON-Schema tool definitions, strict read-only
+safety guardrails, and a deterministic execution wrapper (`HonuaAgentToolkit`)
+for LLM and MCP hosts driving `honua-sdk` and `honua-admin`.
+
+It mirrors the safety invariants of `@honua/sdk-js/agent-tools` and
+`@honua/sdk-js/agent-safety` while keeping `honua_sdk`'s top-level namespace
+compact: import everything from `honua_sdk.agent_tools`.
+
+## Quickstart (read-only default)
+
+By default, `AgentSafetyPolicy()` disables all mutations (`allow_mutations=False`),
+caps feature results to `1000`, enforces a `1 MiB` response byte budget, blocks
+private/loopback/link-local SSRF targets, and scrubs credential-bearing fields
+before returning results to an LLM.
+
+```python
+from honua_sdk import HonuaClient
+from honua_sdk.agent_tools import HonuaAgentToolkit
+
+with HonuaClient("https://demo.honua.io") as client:
+    toolkit = HonuaAgentToolkit(client)
+
+    openai_tools = toolkit.to_openai_tools()
+    anthropic_tools = toolkit.to_anthropic_tools()
+    mcp_tools = toolkit.to_mcp_tools()
+
+    result = toolkit.invoke(
+        "honua_query_features",
+        {
+            "service_id": "maui-parcels",
+            "layer_id": 1,
+            "where": "tmk_txt = '237004006'",
+            "out_fields": ["tmk_txt", "taxacres"],
+            "limit": 10,
+        },
+    )
+    print(result.to_json())
+```
+
+For asynchronous hosts, construct `HonuaAgentToolkit` with `AsyncHonuaClient`
+and call `await toolkit.ainvoke(tool_name, arguments)`.
+
+## Built-in tools
+
+| Tool name | Effect | Mutating | Description |
+| --- | --- | --- | --- |
+| `honua_query_features` | `read` | No | Query features from a GeoServices FeatureServer layer with bounded limits. |
+| `honua_describe_layer` | `read` | No | Inspect layer metadata, fields, geometry type, spatial reference, and extent. |
+| `honua_list_services` | `read` | No | List published services in the GeoServices catalog. |
+| `honua_list_scenes` | `read` | No | List published 3D scenes and advertised capabilities. |
+| `honua_resolve_scene` | `read` | No | Resolve render-ready 3D tileset and terrain endpoints for a scene. |
+| `honua_portal_search` | `read` | No | Search the `/sharing/rest` catalog with bounded pagination. |
+| `honua_gp_list_processes` | `read` | No | List server-side OGC API Processes geoprocessing tools. |
+| `honua_gp_execute` | `job` | Yes | Submit and wait on a server-side geoprocessing job (requires `allow_mutations=True`). |
+
+## Safety policy and confirmation gates
+
+Configure `AgentSafetyPolicy` inside `ToolkitOptions` to constrain tools,
+origins, row/byte limits, and explicit confirmation for mutating operations:
+
+```python
+from honua_sdk import HonuaClient
+from honua_sdk.agent_tools import (
+    AgentSafetyPolicy,
+    ConfirmationRequest,
+    HonuaAgentToolkit,
+    ToolkitOptions,
+)
+
+
+def approve(request: ConfirmationRequest) -> bool:
+    return request.tool_name == "honua_gp_execute"
+
+
+policy = AgentSafetyPolicy(
+    allow_mutations=True,
+    allowed_origins=frozenset({"https://demo.honua.io"}),
+    max_features=250,
+    max_response_bytes=262_144,
+    confirmation_callback=approve,
+)
+
+with HonuaClient("https://demo.honua.io") as client:
+    toolkit = HonuaAgentToolkit(client, ToolkitOptions(policy=policy))
+    result = toolkit.invoke(
+        "honua_gp_execute",
+        {"process_id": "geometry.buffer", "inputs": {"distance": 100}},
+    )
+```
+
+Alternatively, set `confirmation_token="..."` on `AgentSafetyPolicy` and pass a
+matching `confirmation_token` argument from your host approval flow. The token
+is verified in constant time and stripped before arguments are forwarded.
+
+## Admin raw operation schemas
+
+`build_admin_raw_tool_schemas()` generates JSON-Schema `ToolSpec` definitions
+directly from `honua_admin.raw.ADMIN_OPERATIONS`. Mutating operations are
+excluded unless `AdminToolFilter(include_mutating=True)` is explicitly set:
+
+```python
+from honua_admin.raw import RawAdminClient
+from honua_sdk import HonuaClient
+from honua_sdk.agent_tools import AdminToolFilter, HonuaAgentToolkit, ToolkitOptions
+
+with (
+    HonuaClient("https://demo.honua.io") as data_client,
+    RawAdminClient("https://demo.honua.io", api_key="<admin-key>") as admin_client,
+):
+    toolkit = HonuaAgentToolkit(
+        data_client,
+        ToolkitOptions(
+            admin_client=admin_client,
+            admin_filter=AdminToolFilter(tags=frozenset({"Services"}), include_mutating=False),
+        ),
+    )
+    tools = toolkit.list_tools()
+```
+
+## Deterministic error envelopes
+
+`invoke()` and `ainvoke()` never return raw Python tracebacks. Safety refusals
+(`AgentSafetyViolation`), transport timeouts, validation errors, and
+`TerminalFailureReceipt`-backed HTTP/gRPC/geoprocessing failures serialize into
+a uniform `ToolResult` envelope with `ok: false`, `code`, `kind`, `retryable`,
+and actionable `guidance`.
+
+## Skills benchmark harness
+
+Draft agent skill templates live under `scripts/skills_eval/candidates/` until
+they pass the preregistered paired-run evaluation against `https://demo.honua.io`.
+Validate candidate skills and score paired-run bundles with:
+
+```bash
+python scripts/skills_eval/run_benchmark.py lint-candidates
+python scripts/skills_eval/grader.py validate-prereg
+python scripts/verify_skills.py
+```

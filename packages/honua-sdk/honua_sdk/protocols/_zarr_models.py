@@ -59,9 +59,8 @@ class HonuaZarrError(HonuaError):
 
 @dataclass(frozen=True, slots=True)
 class ZarrClientOptions:
-    """Path and response-size limits for :class:`ZarrClient`."""
+    """Data-plane path and response-size limits for :class:`ZarrClient`."""
 
-    admin_base_path: str = "/api/v1/admin/zarr-stores"
     datacube_base_path: str = "/api/v1/datacubes"
     max_metadata_response_bytes: int = DEFAULT_ZARR_METADATA_BYTES
     max_tile_response_bytes: int = DEFAULT_ZARR_TILE_BYTES
@@ -69,20 +68,8 @@ class ZarrClientOptions:
 
 
 @dataclass(frozen=True, slots=True)
-class RegisterZarrStoreRequest:
-    """Payload accepted by ``POST /api/v1/admin/zarr-stores``."""
-
-    layer_id: int
-    name: str
-    provider: ZarrStorageProvider
-    bucket: str
-    root_path: str
-    description: str | None = None
-
-
-@dataclass(frozen=True, slots=True)
 class ZarrVariableMetadata:
-    """Scanned array metadata for one variable in a registered Zarr store."""
+    """Scanned array metadata for one variable in a Zarr store."""
 
     name: str
     shape: tuple[int, ...]
@@ -94,7 +81,7 @@ class ZarrVariableMetadata:
 
 @dataclass(frozen=True, slots=True)
 class ZarrStoreRegistration:
-    """Registration record returned by ``/api/v1/admin/zarr-stores``."""
+    """Scanned Zarr store metadata used for client-side tile readiness checks."""
 
     id: int
     layer_id: int

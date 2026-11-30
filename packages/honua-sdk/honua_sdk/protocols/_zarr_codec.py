@@ -10,14 +10,11 @@ from urllib.parse import quote, urlencode, urlsplit
 
 from ._zarr_models import (
     HonuaZarrError,
-    RegisterZarrStoreRequest,
     ZarrArrayMetadata,
     ZarrChunkData,
     ZarrChunkRequest,
     ZarrClientOptions,
-    ZarrStoreRegistration,
     ZarrTileRequest,
-    ZarrVariableMetadata,
 )
 
 ZARR_V2 = 2
@@ -28,20 +25,6 @@ HTTP_NOT_FOUND = 404
 _ASCII_CTRL_MAX = 31
 _ASCII_DEL = 127
 
-_SUPPORTED_PROVIDERS = frozenset({"AwsS3", "AzureBlob", "Local"})
-_V3_DATA_TYPES: Mapping[str, str] = {
-    "|b1": "bool",
-    "|i1": "int8",
-    "|u1": "uint8",
-    "<i2": "int16",
-    "<u2": "uint16",
-    "<i4": "int32",
-    "<u4": "uint32",
-    "<i8": "int64",
-    "<u8": "uint64",
-    "<f4": "float32",
-    "<f8": "float64",
-}
 _KNOWN_V3_CODECS = frozenset({"gzip", "zlib", "blosc", "zstd"})
 
 
@@ -76,7 +59,6 @@ def normalize_versioned_path(value: str, field_name: str) -> str:
 def normalize_client_options(options: ZarrClientOptions | None) -> ZarrClientOptions:
     opts = options or ZarrClientOptions()
     return ZarrClientOptions(
-        admin_base_path=normalize_versioned_path(opts.admin_base_path, "admin_base_path"),
         datacube_base_path=normalize_versioned_path(opts.datacube_base_path, "datacube_base_path"),
         max_metadata_response_bytes=require_positive_int(
             opts.max_metadata_response_bytes, "max_metadata_response_bytes"
@@ -84,24 +66,6 @@ def normalize_client_options(options: ZarrClientOptions | None) -> ZarrClientOpt
         max_tile_response_bytes=require_positive_int(opts.max_tile_response_bytes, "max_tile_response_bytes"),
         max_chunk_response_bytes=require_positive_int(opts.max_chunk_response_bytes, "max_chunk_response_bytes"),
     )
-
-
-def build_register_payload(request: RegisterZarrStoreRequest) -> dict[str, Any]:
-    root_path = require_text(request.root_path, "root_path")
-    if root_path.startswith("/") or "\\" in root_path or ".." in root_path:
-        raise HonuaZarrError("invalid-request", "root_path must be a relative key without traversal sequences.")
-    if request.provider not in _SUPPORTED_PROVIDERS:
-        raise HonuaZarrError("invalid-request", "provider must be AwsS3, AzureBlob, or Local.")
-    payload: dict[str, Any] = {
-        "layerId": require_non_negative_int(request.layer_id, "layer_id"),
-        "name": require_text(request.name, "name"),
-        "provider": request.provider,
-        "bucket": require_text(request.bucket, "bucket"),
-        "rootPath": root_path,
-    }
-    if request.description is not None:
-        payload["description"] = request.description
-    return payload
 
 
 def build_tile_path(datacube_base_path: str, request: ZarrTileRequest) -> str:
@@ -133,83 +97,22 @@ def _resp_text(value: Any, field_name: str) -> str:
     return value.strip()
 
 
-def _resp_opt_text(value: Any, field_name: str) -> str | None:
-    if value is not None and not isinstance(value, str):
-        raise HonuaZarrError("invalid-response", f"{field_name} must be a string or null.")
-    return value
-
-
-def _parse_variable(raw: Any, zarr_format: int | None) -> ZarrVariableMetadata:
-    if not isinstance(raw, Mapping):
-        raise HonuaZarrError("invalid-response", "Zarr variable entry must be an object.")
-    shape, chunks, dims = raw.get("shape"), raw.get("chunks"), raw.get("dimensionNames")
-    if not isinstance(shape, list) or any(isinstance(v, bool) or not isinstance(v, int) or v < 0 for v in shape):
-        raise HonuaZarrError("invalid-response", "variable.shape must be a list of non-negative integers.")
-    if not isinstance(chunks, list) or any(isinstance(v, bool) or not isinstance(v, int) or v <= 0 for v in chunks):
-        raise HonuaZarrError("invalid-response", "variable.chunks must be a list of positive integers.")
-    if not isinstance(dims, list) or any(not isinstance(v, str) or not v.strip() for v in dims):
-        raise HonuaZarrError("invalid-response", "variable.dimensionNames must be a list of non-empty strings.")
-    raw_dtype = _resp_text(raw.get("dataType"), "variable.dataType")
-    dtype = _V3_DATA_TYPES.get(raw_dtype, raw_dtype) if zarr_format == ZARR_V3 else raw_dtype
-    return ZarrVariableMetadata(
-        name=_resp_text(raw.get("name"), "variable.name"),
-        shape=tuple(shape),
-        chunks=tuple(chunks),
-        data_type=dtype,
-        compressor=_resp_opt_text(raw.get("compressor"), "variable.compressor"),
-        dimension_names=tuple(dims),
-    )
-
-
-def parse_registration(raw: Any) -> ZarrStoreRegistration:
-    if not isinstance(raw, Mapping):
-        raise HonuaZarrError("invalid-response", "Zarr registration response must be an object.")
-    provider = raw.get("provider")
-    if provider not in _SUPPORTED_PROVIDERS:
-        raise HonuaZarrError("invalid-response", "provider must be AwsS3, AzureBlob, or Local.")
-    fmt = None if raw.get("zarrFormat") is None else _resp_int(raw.get("zarrFormat"), "zarrFormat")
-    if fmt is not None and fmt not in (ZARR_V2, ZARR_V3):
-        raise HonuaZarrError("unsupported-version", f"Zarr v{fmt} is outside the supported server contract.")
-    raw_vars = raw.get("variables")
-    if raw_vars is not None and not isinstance(raw_vars, list):
-        raise HonuaZarrError("invalid-response", "variables must be an array or null.")
-    srid = None if raw.get("srid") is None else _resp_int(raw.get("srid"), "srid")
-    var_count = None if raw.get("variableCount") is None else _resp_int(raw.get("variableCount"), "variableCount")
-    return ZarrStoreRegistration(
-        id=_resp_int(raw.get("id"), "id"),
-        layer_id=_resp_int(raw.get("layerId"), "layerId"),
-        name=_resp_text(raw.get("name"), "name"),
-        description=_resp_opt_text(raw.get("description"), "description"),
-        provider=provider,
-        bucket=_resp_text(raw.get("bucket"), "bucket"),
-        root_path=_resp_text(raw.get("rootPath"), "rootPath"),
-        zarr_format=fmt,  # type: ignore[arg-type]
-        srid=srid,
-        variable_count=var_count,
-        primary_variable=_resp_opt_text(raw.get("primaryVariable"), "primaryVariable"),
-        variables=None if raw_vars is None else tuple(_parse_variable(item, fmt) for item in raw_vars),
-        metadata_scanned_at=_resp_opt_text(raw.get("metadataScannedAt"), "metadataScannedAt"),
-        created_at=_resp_text(raw.get("createdAt"), "createdAt"),
-    )
-
-
-def parse_registration_list(raw: Any) -> tuple[ZarrStoreRegistration, ...]:
-    if not isinstance(raw, list):
-        raise HonuaZarrError("invalid-response", "Zarr list response must be a JSON array.")
-    return tuple(parse_registration(item) for item in raw)
+def validate_content_length(declared_length: str | None, limit: int) -> None:
+    if declared_length is None:
+        return
+    try:
+        parsed = int(declared_length)
+    except ValueError as exc:
+        raise HonuaZarrError("invalid-response", "Zarr response has a non-integer Content-Length.") from exc
+    if parsed < 0:
+        raise HonuaZarrError("invalid-response", "Zarr response has a negative Content-Length.")
+    if parsed > limit:
+        msg = f"Zarr response exceeded {limit}-byte limit."
+        raise HonuaZarrError("response-too-large", msg, {"limit": limit, "received": parsed})
 
 
 def enforce_byte_limit(content: bytes, declared_length: str | None, limit: int) -> bytes:
-    if declared_length is not None:
-        try:
-            parsed = int(declared_length)
-        except ValueError as exc:
-            raise HonuaZarrError("invalid-response", "Zarr response has a non-integer Content-Length.") from exc
-        if parsed < 0:
-            raise HonuaZarrError("invalid-response", "Zarr response has a negative Content-Length.")
-        if parsed > limit:
-            msg = f"Zarr response exceeded {limit}-byte limit."
-            raise HonuaZarrError("response-too-large", msg, {"limit": limit, "received": parsed})
+    validate_content_length(declared_length, limit)
     if len(content) > limit:
         msg = f"Zarr response exceeded {limit}-byte limit."
         raise HonuaZarrError("response-too-large", msg, {"limit": limit, "received": len(content)})

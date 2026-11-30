@@ -1,10 +1,19 @@
-"""Zarr store metadata, datacube tile, and array/chunk clients."""
+"""Data-plane Zarr datacube tile, array metadata, and bounded chunk clients."""
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
+
+import httpx
 
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
+from honua_sdk._http import (
+    _ensure_same_origin_continuation,
+    _to_http_error,
+    _to_transport_error,
+    encode_request_path,
+    join_base_path,
+)
 from honua_sdk.errors import HonuaHttpError
 
 from ._base import _AsyncProtocol, _SyncProtocol
@@ -13,25 +22,21 @@ from ._zarr_codec import (
     build_array_subpath,
     build_chunk_key,
     build_chunk_result,
-    build_register_payload,
     build_tile_path,
     enforce_byte_limit,
     metadata_candidates,
     normalize_client_options,
     parse_array_metadata,
     parse_json_bytes,
-    parse_registration,
-    parse_registration_list,
     parse_tile_response,
-    require_non_negative_int,
     require_positive_int,
+    validate_content_length,
 )
 from ._zarr_models import (
     DEFAULT_ZARR_CHUNK_BYTES,
     DEFAULT_ZARR_METADATA_BYTES,
     DEFAULT_ZARR_TILE_BYTES,
     HonuaZarrError,
-    RegisterZarrStoreRequest,
     ZarrArrayMetadata,
     ZarrChunkData,
     ZarrChunkRequest,
@@ -56,7 +61,6 @@ __all__ = [
     "DEFAULT_ZARR_TILE_BYTES",
     "AsyncZarrClient",
     "HonuaZarrError",
-    "RegisterZarrStoreRequest",
     "ZarrArrayMetadata",
     "ZarrChunkData",
     "ZarrChunkRequest",
@@ -74,51 +78,76 @@ __all__ = [
     "decode_zarr_chunk_numpy",
 ]
 
+_HTTP_SUCCESS_MIN = 200
+_HTTP_SUCCESS_MAX = 300
+
+
+def _zarr_stream_kwargs(client: Any, path: str, accept: str) -> dict[str, Any]:
+    base_url: httpx.URL = client._base_url
+    parsed = httpx.URL(path)
+    if parsed.is_absolute_url:
+        _ensure_same_origin_continuation(parsed, base_url)
+        url = parsed
+    else:
+        url = base_url.copy_with(raw_path=encode_request_path(join_base_path(base_url, path)))
+    kwargs: dict[str, Any] = {"method": "GET", "url": url, "headers": {"Accept": accept}}
+    opt_timeout = getattr(client, "_options_timeout", None)
+    if opt_timeout is not None:
+        kwargs["timeout"] = httpx.Timeout(opt_timeout)
+    opt_retries = getattr(client, "_options_max_retries", None)
+    if opt_retries is not None:
+        kwargs["extensions"] = {"honua_max_retries": opt_retries}
+    return kwargs
+
+
+def _stream_meta(resp: httpx.Response, limit: int) -> tuple[int, dict[str, str], str]:
+    validate_content_length(resp.headers.get("content-length"), limit)
+    return resp.status_code, {k.lower(): v for k, v in resp.headers.items()}, str(resp.url)
+
+
+def _append_bounded_zarr(buf: bytearray, chunk: bytes, limit: int) -> None:
+    if len(buf) + len(chunk) > limit:
+        msg = f"Zarr response exceeded {limit}-byte limit."
+        raise HonuaZarrError("response-too-large", msg, {"limit": limit, "received": len(buf) + len(chunk)})
+    buf.extend(chunk)
+
 
 class ZarrClient(_SyncProtocol):
-    """Synchronous Zarr registration, datacube tile, and array/chunk client."""
+    """Synchronous data-plane Zarr datacube tile, metadata, and chunk client.
+
+    Control-plane store registration (``/api/v1/admin/zarr-stores``) lives in
+    ``honua-admin`` (``honua_admin.raw``).
+    """
 
     def __init__(self, client: SupportsSyncRequest, options: ZarrClientOptions | None = None) -> None:
         super().__init__(client)
         self.options = normalize_client_options(options)
 
-    def _bounded_json(self, method: str, path: str, body: dict[str, object] | None = None) -> object:
-        resp = self.client._request(method, path, json_body=body, headers={"Accept": "application/json"})
-        limit = self.options.max_metadata_response_bytes
-        enforce_byte_limit(resp.content, resp.headers.get("content-length"), limit)
-        return parse_json_bytes(resp.content, limit)
-
-    def register_store(self, request: RegisterZarrStoreRequest) -> ZarrStoreRegistration:
-        """Register a Zarr store under ``POST /api/v1/admin/zarr-stores``."""
-        payload = build_register_payload(request)
-        return parse_registration(self._bounded_json("POST", self.options.admin_base_path, payload))
-
-    def list_stores(self, layer_id: int) -> tuple[ZarrStoreRegistration, ...]:
-        """List registered Zarr stores for a layer."""
-        lid = require_non_negative_int(layer_id, "layer_id")
-        return parse_registration_list(self._bounded_json("GET", f"{self.options.admin_base_path}?layerId={lid}"))
-
-    def get_store(self, store_id: int) -> ZarrStoreRegistration:
-        """Fetch one Zarr store registration by identifier."""
-        sid = require_positive_int(store_id, "store_id")
-        return parse_registration(self._bounded_json("GET", f"{self.options.admin_base_path}/{sid}"))
-
-    def refresh_store(self, store_id: int) -> ZarrStoreRegistration:
-        """Trigger a server metadata re-scan for a registered Zarr store."""
-        sid = require_positive_int(store_id, "store_id")
-        return parse_registration(self._bounded_json("POST", f"{self.options.admin_base_path}/{sid}/refresh"))
-
-    def unregister_store(self, store_id: int) -> None:
-        """Unregister a Zarr store by identifier."""
-        sid = require_positive_int(store_id, "store_id")
-        self.client._request("DELETE", f"{self.options.admin_base_path}/{sid}", headers={"Accept": "application/json"})
+    def _stream_get(self, path: str, accept: str, limit: int) -> tuple[int, dict[str, str], bytes, str]:
+        http_client = getattr(self.client, "_client", None)
+        if not isinstance(http_client, httpx.Client):
+            resp = self.client._request("GET", path, headers={"Accept": accept})
+            body = enforce_byte_limit(resp.content, resp.headers.get("content-length"), limit)
+            return resp.status_code, {k.lower(): v for k, v in resp.headers.items()}, body, str(resp.url)
+        try:
+            with http_client.stream(**_zarr_stream_kwargs(self.client, path, accept)) as resp:
+                if not (_HTTP_SUCCESS_MIN <= resp.status_code < _HTTP_SUCCESS_MAX):
+                    resp.read()
+                    raise _to_http_error(resp)
+                status, hdrs, url = _stream_meta(resp, limit)
+                buf = bytearray()
+                for chunk in resp.iter_bytes():
+                    _append_bounded_zarr(buf, chunk, limit)
+                return status, hdrs, bytes(buf), url
+        except httpx.HTTPError as exc:
+            raise _to_transport_error(exc) from exc
 
     def assess(self, registration: ZarrStoreRegistration, options: ZarrReadinessOptions) -> ZarrMaturityAssessment:
-        """Evaluate whether a registration is ready for server datacube tile serving."""
+        """Evaluate whether scanned store metadata is ready for datacube tile serving."""
         return assess_registration(registration, options)
 
     def assert_tile_ready(self, registration: ZarrStoreRegistration, options: ZarrReadinessOptions) -> None:
-        """Raise :class:`HonuaZarrError` if the registration cannot serve tiles."""
+        """Raise :class:`HonuaZarrError` if scanned store metadata cannot serve tiles."""
         assert_registration_ready(registration, options)
 
     def tile_url(self, request: ZarrTileRequest) -> str:
@@ -135,24 +164,26 @@ class ZarrClient(_SyncProtocol):
             else request.max_response_bytes
         )
         limit = require_positive_int(raw_limit, "max_response_bytes")
-        resp = self.client._request("GET", path, headers={"Accept": "image/png"})
-        content = enforce_byte_limit(resp.content, resp.headers.get("content-length"), limit)
-        hdrs = {k.lower(): v for k, v in resp.headers.items()}
-        body, ctype, status = parse_tile_response(resp.status_code, hdrs, content)
-        return ZarrTileResult(content=body, content_type=ctype, status_code=status, request_url=str(resp.url))
+        status, hdrs, content, url = self._stream_get(path, "image/png", limit)
+        body, ctype, code = parse_tile_response(status, hdrs, content)
+        return ZarrTileResult(content=body, content_type=ctype, status_code=code, request_url=url)
 
     def read_array_metadata(
         self, store_path: str, array_path: str = "", zarr_format: Literal[2, 3] | None = None
     ) -> ZarrArrayMetadata:
         """Read Zarr v3 ``zarr.json`` or v2 ``.zarray`` metadata from a store path."""
         candidates = metadata_candidates(zarr_format)
+        limit = self.options.max_metadata_response_bytes
         for idx, leaf in enumerate(candidates):
             try:
-                raw = self._bounded_json("GET", build_array_subpath(store_path, array_path, leaf))
+                _, _, content, _ = self._stream_get(
+                    build_array_subpath(store_path, array_path, leaf), "application/json", limit
+                )
             except HonuaHttpError as exc:
                 if exc.status_code == HTTP_NOT_FOUND and idx + 1 < len(candidates):
                     continue
                 raise
+            raw = parse_json_bytes(content, limit)
             if not isinstance(raw, dict):
                 raise HonuaZarrError("invalid-response", f"Expected JSON object in {leaf}.")
             return parse_array_metadata(raw)
@@ -167,59 +198,46 @@ class ZarrClient(_SyncProtocol):
             else chunk.max_response_bytes
         )
         limit = require_positive_int(raw_limit, "max_response_bytes")
-        resp = self.client._request("GET", path, headers={"Accept": "application/octet-stream"})
-        raw_bytes = enforce_byte_limit(resp.content, resp.headers.get("content-length"), limit)
-        return build_chunk_result(chunk, (raw_bytes, limit), str(resp.url))
+        _, _, raw_bytes, url = self._stream_get(path, "application/octet-stream", limit)
+        return build_chunk_result(chunk, (raw_bytes, limit), url)
 
 
 class AsyncZarrClient(_AsyncProtocol):
-    """Asynchronous Zarr registration, datacube tile, and array/chunk client."""
+    """Asynchronous data-plane Zarr datacube tile, metadata, and chunk client.
+
+    Control-plane store registration (``/api/v1/admin/zarr-stores``) lives in
+    ``honua-admin`` (``honua_admin.raw``).
+    """
 
     def __init__(self, client: SupportsAsyncRequest, options: ZarrClientOptions | None = None) -> None:
         super().__init__(client)
         self.options = normalize_client_options(options)
 
-    async def _bounded_json(self, method: str, path: str, body: dict[str, object] | None = None) -> object:
-        resp = await self.client._request(method, path, json_body=body, headers={"Accept": "application/json"})
-        limit = self.options.max_metadata_response_bytes
-        enforce_byte_limit(resp.content, resp.headers.get("content-length"), limit)
-        return parse_json_bytes(resp.content, limit)
-
-    async def register_store(self, request: RegisterZarrStoreRequest) -> ZarrStoreRegistration:
-        """Register a Zarr store under ``POST /api/v1/admin/zarr-stores``."""
-        payload = build_register_payload(request)
-        return parse_registration(await self._bounded_json("POST", self.options.admin_base_path, payload))
-
-    async def list_stores(self, layer_id: int) -> tuple[ZarrStoreRegistration, ...]:
-        """List registered Zarr stores for a layer."""
-        lid = require_non_negative_int(layer_id, "layer_id")
-        return parse_registration_list(
-            await self._bounded_json("GET", f"{self.options.admin_base_path}?layerId={lid}")
-        )
-
-    async def get_store(self, store_id: int) -> ZarrStoreRegistration:
-        """Fetch one Zarr store registration by identifier."""
-        sid = require_positive_int(store_id, "store_id")
-        return parse_registration(await self._bounded_json("GET", f"{self.options.admin_base_path}/{sid}"))
-
-    async def refresh_store(self, store_id: int) -> ZarrStoreRegistration:
-        """Trigger a server metadata re-scan for a registered Zarr store."""
-        sid = require_positive_int(store_id, "store_id")
-        return parse_registration(await self._bounded_json("POST", f"{self.options.admin_base_path}/{sid}/refresh"))
-
-    async def unregister_store(self, store_id: int) -> None:
-        """Unregister a Zarr store by identifier."""
-        sid = require_positive_int(store_id, "store_id")
-        await self.client._request(
-            "DELETE", f"{self.options.admin_base_path}/{sid}", headers={"Accept": "application/json"}
-        )
+    async def _stream_get(self, path: str, accept: str, limit: int) -> tuple[int, dict[str, str], bytes, str]:
+        http_client = getattr(self.client, "_client", None)
+        if not isinstance(http_client, httpx.AsyncClient):
+            resp = await self.client._request("GET", path, headers={"Accept": accept})
+            body = enforce_byte_limit(resp.content, resp.headers.get("content-length"), limit)
+            return resp.status_code, {k.lower(): v for k, v in resp.headers.items()}, body, str(resp.url)
+        try:
+            async with http_client.stream(**_zarr_stream_kwargs(self.client, path, accept)) as resp:
+                if not (_HTTP_SUCCESS_MIN <= resp.status_code < _HTTP_SUCCESS_MAX):
+                    await resp.aread()
+                    raise _to_http_error(resp)
+                status, hdrs, url = _stream_meta(resp, limit)
+                buf = bytearray()
+                async for chunk in resp.aiter_bytes():
+                    _append_bounded_zarr(buf, chunk, limit)
+                return status, hdrs, bytes(buf), url
+        except httpx.HTTPError as exc:
+            raise _to_transport_error(exc) from exc
 
     def assess(self, registration: ZarrStoreRegistration, options: ZarrReadinessOptions) -> ZarrMaturityAssessment:
-        """Evaluate whether a registration is ready for server datacube tile serving."""
+        """Evaluate whether scanned store metadata is ready for datacube tile serving."""
         return assess_registration(registration, options)
 
     def assert_tile_ready(self, registration: ZarrStoreRegistration, options: ZarrReadinessOptions) -> None:
-        """Raise :class:`HonuaZarrError` if the registration cannot serve tiles."""
+        """Raise :class:`HonuaZarrError` if scanned store metadata cannot serve tiles."""
         assert_registration_ready(registration, options)
 
     def tile_url(self, request: ZarrTileRequest) -> str:
@@ -236,24 +254,26 @@ class AsyncZarrClient(_AsyncProtocol):
             else request.max_response_bytes
         )
         limit = require_positive_int(raw_limit, "max_response_bytes")
-        resp = await self.client._request("GET", path, headers={"Accept": "image/png"})
-        content = enforce_byte_limit(resp.content, resp.headers.get("content-length"), limit)
-        hdrs = {k.lower(): v for k, v in resp.headers.items()}
-        body, ctype, status = parse_tile_response(resp.status_code, hdrs, content)
-        return ZarrTileResult(content=body, content_type=ctype, status_code=status, request_url=str(resp.url))
+        status, hdrs, content, url = await self._stream_get(path, "image/png", limit)
+        body, ctype, code = parse_tile_response(status, hdrs, content)
+        return ZarrTileResult(content=body, content_type=ctype, status_code=code, request_url=url)
 
     async def read_array_metadata(
         self, store_path: str, array_path: str = "", zarr_format: Literal[2, 3] | None = None
     ) -> ZarrArrayMetadata:
         """Read Zarr v3 ``zarr.json`` or v2 ``.zarray`` metadata from a store path."""
         candidates = metadata_candidates(zarr_format)
+        limit = self.options.max_metadata_response_bytes
         for idx, leaf in enumerate(candidates):
             try:
-                raw = await self._bounded_json("GET", build_array_subpath(store_path, array_path, leaf))
+                _, _, content, _ = await self._stream_get(
+                    build_array_subpath(store_path, array_path, leaf), "application/json", limit
+                )
             except HonuaHttpError as exc:
                 if exc.status_code == HTTP_NOT_FOUND and idx + 1 < len(candidates):
                     continue
                 raise
+            raw = parse_json_bytes(content, limit)
             if not isinstance(raw, dict):
                 raise HonuaZarrError("invalid-response", f"Expected JSON object in {leaf}.")
             return parse_array_metadata(raw)
@@ -268,6 +288,5 @@ class AsyncZarrClient(_AsyncProtocol):
             else chunk.max_response_bytes
         )
         limit = require_positive_int(raw_limit, "max_response_bytes")
-        resp = await self.client._request("GET", path, headers={"Accept": "application/octet-stream"})
-        raw_bytes = enforce_byte_limit(resp.content, resp.headers.get("content-length"), limit)
-        return build_chunk_result(chunk, (raw_bytes, limit), str(resp.url))
+        _, _, raw_bytes, url = await self._stream_get(path, "application/octet-stream", limit)
+        return build_chunk_result(chunk, (raw_bytes, limit), url)

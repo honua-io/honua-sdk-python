@@ -220,10 +220,11 @@ COVERAGE: tuple[CoverageEntry, ...] = (
             "honua_sdk.AsyncHonuaClient.zarr",
         ),
         note=(
-            "Covers ImageServer multidimensionalInfo queries plus Zarr store "
-            "registration/refresh, datacube PNG tiles, and Zarr v2/v3 array "
-            "metadata and chunk reads. NetCDF4/HDF5 registration remains "
-            "outside the client surface."
+            "Covers ImageServer multidimensionalInfo queries plus data-plane "
+            "Zarr datacube PNG tiles, Zarr v2/v3 array metadata and bounded "
+            "chunk reads, and client-side readiness checks (control-plane "
+            "store registration lives in honua-admin). NetCDF4/HDF5 "
+            "registration remains outside the client surface."
         ),
     ),
     CoverageEntry(

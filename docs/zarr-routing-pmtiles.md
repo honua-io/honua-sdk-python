@@ -28,42 +28,29 @@ server capability floor in `release/sdk-capability-baseline.json`. Inspect
 
 ## Zarr datacubes and chunks
 
-`ZarrClient` wraps Honua Server's versioned Zarr store registration API
-(`/api/v1/admin/zarr-stores`), datacube PNG tiles
-(`/api/v1/datacubes/{layerId}/tiles/{tileMatrixSetId}/{z}/{x}/{y}`), and direct
-Zarr v2/v3 array metadata and chunk reads with optional NumPy decoding.
+`ZarrClient` is strictly data-plane: it reads datacube PNG tiles
+(`/api/v1/datacubes/{layerId}/tiles/{tileMatrixSetId}/{z}/{x}/{y}`), direct
+Zarr v2/v3 array metadata (`zarr.json` / `.zarray`), and bounded array chunks
+with optional NumPy decoding, plus pure client-side readiness helpers
+(`assess`, `assert_tile_ready`).
+
+Control-plane store registration (`/api/v1/admin/zarr-stores`) lives in
+`honua-admin` (`honua_admin.raw` operations `registerZarrStore`,
+`listZarrStores`, `getZarrStore`, `refreshZarrStore`, and
+`unregisterZarrStore`).
 
 ```python
 from honua_sdk import HonuaClient
-from honua_sdk.protocols.zarr import (
-    RegisterZarrStoreRequest,
-    ZarrChunkRequest,
-    ZarrReadinessOptions,
-    ZarrTileRequest,
-)
+from honua_sdk.protocols.zarr import ZarrChunkRequest, ZarrTileRequest
 
 with HonuaClient("https://demo.honua.io", api_key="...") as client:
     zarr = client.zarr()
-    store = zarr.register_store(
-        RegisterZarrStoreRequest(
-            layer_id=42,
-            name="sea-surface-temp",
-            provider="AwsS3",
-            bucket="honua-datacubes",
-            root_path="sst/v3.zarr",
-        )
-    )
-    scanned = zarr.refresh_store(store.id)
-    zarr.assert_tile_ready(
-        scanned,
-        ZarrReadinessOptions(storage_extent=(-180.0, -90.0, 180.0, 90.0), tile_matrix_srid=4326),
-    )
     tile = zarr.tile(
         ZarrTileRequest(layer_id=42, tile_matrix_set_id="WorldCRS84Quad", z=2, x=1, y=1)
     )
     print(tile.status_code, len(tile.content))
 
-    # Direct array metadata + chunk decoding (requires optional numpy)
+    # Direct array metadata + bounded chunk decoding (requires optional numpy)
     meta = zarr.read_array_metadata("/api/v1/datacubes/42/raw", array_path="temperature")
     chunk = zarr.read_chunk(
         "/api/v1/datacubes/42/raw",

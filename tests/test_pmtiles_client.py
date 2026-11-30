@@ -242,6 +242,18 @@ def test_pmtiles_codec_malformed_inputs() -> None:
     assert parse_metadata_json(b"") == {}
     with pytest.raises(HonuaPmtilesError, match="varint"):
         parse_directory(b"\x80\x80\x80")
+    with pytest.raises(HonuaPmtilesError, match="First PMTiles directory entry"):
+        parse_directory(bytes([1, 0, 1, 10, 0]))
+    with pytest.raises(HonuaPmtilesError, match="embed credentials"):
+        from honua_sdk.protocols._pmtiles_codec import tilejson_path
+
+        tilejson_path("https://user:secret@demo.honua.io/tiles/7/tile.json")
+    with pytest.raises(HonuaPmtilesError, match="traversal"):
+        tilejson_path("/tiles/../admin/tile.json")
+    with pytest.raises(HonuaPmtilesError, match="disallowed"):
+        tilejson_path("/tiles/7\\bad/tile.json")
+    with pytest.raises(HonuaPmtilesError, match="disallowed"):
+        tilejson_path("/tiles/7\n/tile.json")
     with pytest.raises(HonuaPmtilesError, match="Content-Range"):
         validate_range_response(PmtilesByteRange(0, 2), httpx.Response(206, content=b"ab", headers={"Content-Range": "invalid"}))
     with pytest.raises(HonuaPmtilesError, match="mismatch"):

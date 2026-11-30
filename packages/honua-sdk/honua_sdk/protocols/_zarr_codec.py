@@ -9,7 +9,6 @@ from typing import Any, Literal
 from urllib.parse import quote, urlencode, urlsplit
 
 from ._zarr_models import (
-    DEFAULT_ZARR_CHUNK_BYTES,
     HonuaZarrError,
     RegisterZarrStoreRequest,
     ZarrArrayMetadata,
@@ -287,14 +286,26 @@ def metadata_candidates(zarr_format: Literal[2, 3] | None) -> tuple[str, ...]:
     return ("zarr.json", ".zarray")
 
 
+def _reject_unsafe_path(value: str, field_name: str) -> None:
+    has_ctrl = any(ord(ch) <= _ASCII_CTRL_MAX or ord(ch) == _ASCII_DEL for ch in value)
+    if has_ctrl or any(ch in value for ch in "\\?#"):
+        raise HonuaZarrError("invalid-request", f"{field_name} contains disallowed characters.")
+    if any(seg in {".", ".."} for seg in value.split("/") if seg):
+        raise HonuaZarrError("invalid-request", f"{field_name} must not contain traversal segments.")
+
+
 def build_array_subpath(store_path: str, array_path: str, leaf: str) -> str:
     base, rel = require_text(store_path, "store_path").rstrip("/"), array_path.strip("/")
     if base.startswith(("http://", "https://")):
         parts = urlsplit(base)
         if parts.username is not None or parts.password is not None:
             raise HonuaZarrError("invalid-request", "store_path URL must not embed credentials.")
-    if any(seg in {".", ".."} for seg in rel.split("/") if seg) or "\\" in rel:
-        raise HonuaZarrError("invalid-request", "array_path must not contain traversal segments.")
+        _reject_unsafe_path(parts.path, "store_path")
+        if parts.query or parts.fragment:
+            raise HonuaZarrError("invalid-request", "store_path URL must not include query or fragment.")
+    else:
+        _reject_unsafe_path(base, "store_path")
+    _reject_unsafe_path(rel, "array_path")
     return f"{base}/{rel}/{leaf}" if rel else f"{base}/{leaf}"
 
 
@@ -337,9 +348,11 @@ def parse_tile_response(
     return content, "image/png", 200
 
 
-def build_chunk_result(request: ZarrChunkRequest, raw_bytes: bytes, request_url: str) -> ZarrChunkData:
+def build_chunk_result(
+    request: ZarrChunkRequest, payload_and_limit: tuple[bytes, int], request_url: str
+) -> ZarrChunkData:
+    raw_bytes, limit = payload_and_limit
     meta = request.metadata
-    limit = request.max_response_bytes or DEFAULT_ZARR_CHUNK_BYTES
     payload = decompress_chunk_bytes(raw_bytes, meta.compressor if meta else None, limit)
     return ZarrChunkData(
         content=payload,

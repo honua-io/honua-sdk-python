@@ -129,9 +129,12 @@ class ZarrClient(_SyncProtocol):
     def tile(self, request: ZarrTileRequest) -> ZarrTileResult:
         """Fetch one bounded PNG datacube tile (200) or empty non-intersecting result (204)."""
         path = build_tile_path(self.options.datacube_base_path, request)
-        limit = require_positive_int(
-            request.max_response_bytes or self.options.max_tile_response_bytes, "max_response_bytes"
+        raw_limit = (
+            self.options.max_tile_response_bytes
+            if request.max_response_bytes is None
+            else request.max_response_bytes
         )
+        limit = require_positive_int(raw_limit, "max_response_bytes")
         resp = self.client._request("GET", path, headers={"Accept": "image/png"})
         content = enforce_byte_limit(resp.content, resp.headers.get("content-length"), limit)
         hdrs = {k.lower(): v for k, v in resp.headers.items()}
@@ -158,12 +161,15 @@ class ZarrClient(_SyncProtocol):
     def read_chunk(self, store_path: str, chunk: ZarrChunkRequest) -> ZarrChunkData:
         """Read one bounded Zarr array chunk and decompress known codecs."""
         path = build_array_subpath(store_path, chunk.array_path, build_chunk_key(chunk))
-        limit = require_positive_int(
-            chunk.max_response_bytes or self.options.max_chunk_response_bytes, "max_response_bytes"
+        raw_limit = (
+            self.options.max_chunk_response_bytes
+            if chunk.max_response_bytes is None
+            else chunk.max_response_bytes
         )
+        limit = require_positive_int(raw_limit, "max_response_bytes")
         resp = self.client._request("GET", path, headers={"Accept": "application/octet-stream"})
         raw_bytes = enforce_byte_limit(resp.content, resp.headers.get("content-length"), limit)
-        return build_chunk_result(chunk, raw_bytes, str(resp.url))
+        return build_chunk_result(chunk, (raw_bytes, limit), str(resp.url))
 
 
 class AsyncZarrClient(_AsyncProtocol):
@@ -224,9 +230,12 @@ class AsyncZarrClient(_AsyncProtocol):
     async def tile(self, request: ZarrTileRequest) -> ZarrTileResult:
         """Fetch one bounded PNG datacube tile (200) or empty non-intersecting result (204)."""
         path = build_tile_path(self.options.datacube_base_path, request)
-        limit = require_positive_int(
-            request.max_response_bytes or self.options.max_tile_response_bytes, "max_response_bytes"
+        raw_limit = (
+            self.options.max_tile_response_bytes
+            if request.max_response_bytes is None
+            else request.max_response_bytes
         )
+        limit = require_positive_int(raw_limit, "max_response_bytes")
         resp = await self.client._request("GET", path, headers={"Accept": "image/png"})
         content = enforce_byte_limit(resp.content, resp.headers.get("content-length"), limit)
         hdrs = {k.lower(): v for k, v in resp.headers.items()}
@@ -253,9 +262,12 @@ class AsyncZarrClient(_AsyncProtocol):
     async def read_chunk(self, store_path: str, chunk: ZarrChunkRequest) -> ZarrChunkData:
         """Read one bounded Zarr array chunk and decompress known codecs."""
         path = build_array_subpath(store_path, chunk.array_path, build_chunk_key(chunk))
-        limit = require_positive_int(
-            chunk.max_response_bytes or self.options.max_chunk_response_bytes, "max_response_bytes"
+        raw_limit = (
+            self.options.max_chunk_response_bytes
+            if chunk.max_response_bytes is None
+            else chunk.max_response_bytes
         )
+        limit = require_positive_int(raw_limit, "max_response_bytes")
         resp = await self.client._request("GET", path, headers={"Accept": "application/octet-stream"})
         raw_bytes = enforce_byte_limit(resp.content, resp.headers.get("content-length"), limit)
-        return build_chunk_result(chunk, raw_bytes, str(resp.url))
+        return build_chunk_result(chunk, (raw_bytes, limit), str(resp.url))

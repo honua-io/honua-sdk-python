@@ -304,7 +304,12 @@ def parse_directory(buf: bytes) -> tuple[DirectoryEntry, ...]:
             target.append(val)
     for i in range(n):
         raw_off, pos = _read_varint(buf, pos)
-        off = entries[i - 1].offset + entries[i - 1].length if raw_off == 0 and i > 0 else raw_off - 1
+        if raw_off == 0:
+            if i == 0:
+                raise HonuaPmtilesError("invalid-archive", "First PMTiles directory entry cannot omit offset.")
+            off = entries[i - 1].offset + entries[i - 1].length
+        else:
+            off = raw_off - 1
         entries.append(DirectoryEntry(tids[i], off, lens[i], rls[i]))
     return tuple(entries)
 
@@ -337,5 +342,15 @@ def tilejson_path(layer_id: int | str) -> str:
             raise HonuaPmtilesError("invalid-request", "layer_id must be a non-negative integer.")
         return f"/tiles/{layer_id}/tile.json"
     if isinstance(layer_id, str) and layer_id.strip():
-        return layer_id.strip()
+        cleaned = layer_id.strip()
+        if any(ord(ch) <= _ASCII_CTRL_MAX or ord(ch) == _ASCII_DEL for ch in cleaned) or "\\" in cleaned:
+            raise HonuaPmtilesError("invalid-request", "TileJSON target contains disallowed characters.")
+        parts = urlsplit(cleaned)
+        if cleaned.startswith(("http://", "https://")):
+            if parts.username is not None or parts.password is not None:
+                raise HonuaPmtilesError("invalid-request", "TileJSON target URL must not embed credentials.")
+            return cleaned
+        if any(seg in {".", ".."} for seg in parts.path.split("/")):
+            raise HonuaPmtilesError("invalid-request", "TileJSON target must not contain path traversal segments.")
+        return cleaned
     raise HonuaPmtilesError("invalid-request", "layer_id must be a non-negative int or TileJSON path/URL.")

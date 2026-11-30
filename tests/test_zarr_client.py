@@ -58,27 +58,34 @@ _V2_META = {
 _RAW_FLOATS = struct.pack("<4f", 1.0, 2.0, 3.0, 4.0)
 
 
-def _sample_registration(*, scanned: bool = True, zarr_format: int = 3, srid: int = 4326) -> dict[str, Any]:
+def _scanned_registration(zarr_format: int = 3, srid: int = 4326) -> dict[str, Any]:
     return {
         "id": 7, "layerId": 42, "name": "sst", "description": "Sea surface temperature",
         "provider": "AwsS3", "bucket": "honua-datacubes", "rootPath": "sst/v3.zarr",
-        "zarrFormat": zarr_format if scanned else None, "srid": srid if scanned else None,
-        "variableCount": 1 if scanned else None, "primaryVariable": "temp" if scanned else None,
-        "variables": (
-            [{"name": "temp", "shape": [10, 256, 256], "chunks": [1, 64, 64], "dataType": "<f4",
-              "compressor": "gzip" if zarr_format == 3 else "zlib", "dimensionNames": ["time", "lat", "lon"]}]
-            if scanned else None
-        ),
-        "metadataScannedAt": "2026-10-25T00:00:00Z" if scanned else None, "createdAt": "2026-10-25T00:00:00Z",
+        "zarrFormat": zarr_format, "srid": srid, "variableCount": 1, "primaryVariable": "temp",
+        "variables": [
+            {"name": "temp", "shape": [10, 256, 256], "chunks": [1, 64, 64], "dataType": "<f4",
+             "compressor": "gzip" if zarr_format == 3 else "zlib", "dimensionNames": ["time", "lat", "lon"]}
+        ],
+        "metadataScannedAt": "2026-10-25T00:00:00Z", "createdAt": "2026-10-25T00:00:00Z",
+    }
+
+
+def _pending_registration() -> dict[str, Any]:
+    return {
+        "id": 7, "layerId": 42, "name": "sst", "description": "Sea surface temperature",
+        "provider": "AwsS3", "bucket": "honua-datacubes", "rootPath": "sst/v3.zarr",
+        "zarrFormat": None, "srid": None, "variableCount": None, "primaryVariable": None,
+        "variables": None, "metadataScannedAt": None, "createdAt": "2026-10-25T00:00:00Z",
     }
 
 
 def _zarr_handler(request: httpx.Request) -> httpx.Response:
     routes: dict[tuple[str, str], httpx.Response] = {
-        ("POST", "/api/v1/admin/zarr-stores"): httpx.Response(201, json=_sample_registration(scanned=False)),
-        ("GET", "/api/v1/admin/zarr-stores"): httpx.Response(200, json=[_sample_registration()]),
-        ("GET", "/api/v1/admin/zarr-stores/7"): httpx.Response(200, json=_sample_registration()),
-        ("POST", "/api/v1/admin/zarr-stores/7/refresh"): httpx.Response(200, json=_sample_registration()),
+        ("POST", "/api/v1/admin/zarr-stores"): httpx.Response(201, json=_pending_registration()),
+        ("GET", "/api/v1/admin/zarr-stores"): httpx.Response(200, json=[_scanned_registration()]),
+        ("GET", "/api/v1/admin/zarr-stores/7"): httpx.Response(200, json=_scanned_registration()),
+        ("POST", "/api/v1/admin/zarr-stores/7/refresh"): httpx.Response(200, json=_scanned_registration()),
         ("DELETE", "/api/v1/admin/zarr-stores/7"): httpx.Response(204),
         ("GET", "/api/v1/datacubes/42/tiles/WorldCRS84Quad/2/1/1"): httpx.Response(
             200, content=b"\x89PNG\r\n\x1a\npng", headers={"Content-Type": "image/png"}
@@ -92,6 +99,7 @@ def _zarr_handler(request: httpx.Request) -> httpx.Response:
         ),
         ("GET", "/api/v1/datacubes/42/raw/temp/zarr.json"): httpx.Response(200, json=_V3_META),
         ("GET", "/api/v1/datacubes/42/raw/temp/c/0/0"): httpx.Response(200, content=gzip.compress(_RAW_FLOATS)),
+        ("GET", "/api/v1/datacubes/42/raw/temp/c/1/1"): httpx.Response(200, content=gzip.compress(b"x" * 200)),
         ("GET", "/api/v1/datacubes/42/v2/temp/.zarray"): httpx.Response(200, json=_V2_META),
         ("GET", "/api/v1/datacubes/42/v2/temp/0.0"): httpx.Response(200, content=zlib.compress(_RAW_FLOATS)),
     }
@@ -178,16 +186,27 @@ def test_zarr_validation_and_tile_error_guards() -> None:
             zarr.register_store(RegisterZarrStoreRequest(1, "bad", "Gcs", "b", "ok"))  # type: ignore[arg-type]
         with pytest.raises(HonuaHttpError):
             zarr.read_array_metadata("/api/v1/datacubes/42/missing", zarr_format=3)
+        with pytest.raises(HonuaZarrError, match="positive integer"):
+            zarr.tile(ZarrTileRequest(42, "WorldCRS84Quad", 2, 1, 1, max_response_bytes=0))
+        with pytest.raises(HonuaZarrError, match="positive integer"):
+            zarr.read_chunk("/api/v1/datacubes/42/raw", ZarrChunkRequest((0, 0), "temp", max_response_bytes=0))
+
+        # Tight client max_chunk_response_bytes must bound decompressed output when per-call limit is None
+        tight = ZarrClient(client, ZarrClientOptions(max_chunk_response_bytes=50))
+        v3_meta = parse_array_metadata(_V3_META)
+        with pytest.raises(HonuaZarrError) as decomp_err:
+            tight.read_chunk("/api/v1/datacubes/42/raw", ZarrChunkRequest((1, 1), "temp", v3_meta))
+        assert decomp_err.value.code == "response-too-large"
 
 
 def test_zarr_readiness_failures() -> None:
-    pending = parse_registration(_sample_registration(scanned=False))
+    pending = parse_registration(_pending_registration())
     with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(_zarr_handler)) as client:
         with pytest.raises(HonuaZarrError) as pending_err:
             client.zarr().assert_tile_ready(pending, ZarrReadinessOptions((-10, -10, 10, 10), 4326))
         assert pending_err.value.code == "metadata-pending"
 
-    reg = parse_registration(_sample_registration(zarr_format=2, srid=4326))
+    reg = parse_registration(_scanned_registration(zarr_format=2, srid=4326))
     bad_assess = assess_registration(reg, ZarrReadinessOptions((10, 10, 5, 5), 3857, variable="missing"))
     assert {"spatial-reference-mismatch", "missing-spatial-extent", "no-tileable-variable"} <= {f.code for f in bad_assess.failures}
 
@@ -246,8 +265,16 @@ def test_zarr_codec_limits_and_decompression() -> None:
         enforce_byte_limit(b"ok", "500", 100)
     with pytest.raises(HonuaZarrError, match="traversal"):
         build_array_subpath("/api/v1/datacubes/1", "../bad", "zarr.json")
+    with pytest.raises(HonuaZarrError, match="traversal"):
+        build_array_subpath("/api/v1/../secret", "", "zarr.json")
+    with pytest.raises(HonuaZarrError, match="disallowed"):
+        build_array_subpath("/api/v1/datacubes/1?foo=bar", "", "zarr.json")
+    with pytest.raises(HonuaZarrError, match="disallowed"):
+        build_array_subpath("/api/v1/datacubes/1", "temp#frag", "zarr.json")
     with pytest.raises(HonuaZarrError, match="embed credentials"):
         build_array_subpath("https://user:secret@demo.honua.io/zarr", "", "zarr.json")
+    with pytest.raises(HonuaZarrError, match="query or fragment"):
+        build_array_subpath("https://demo.honua.io/zarr?sig=1", "", "zarr.json")
     with pytest.raises(HonuaZarrError, match="coords"):
         build_chunk_key(ZarrChunkRequest((-1, 0)))
     with pytest.raises(HonuaZarrError, match="Unsupported Zarr chunk codec"):
@@ -269,7 +296,7 @@ def test_zarr_codec_schema_validation() -> None:
     with pytest.raises(HonuaZarrError, match="JSON array"):
         parse_registration_list({"not": "a list"})
     with pytest.raises(HonuaZarrError, match="outside the supported"):
-        parse_registration({**_sample_registration(), "zarrFormat": 9})
+        parse_registration({**_scanned_registration(), "zarrFormat": 9})
     with pytest.raises(HonuaZarrError, match="positive integer"):
         normalize_client_options(ZarrClientOptions(max_tile_response_bytes=0))
     with pytest.raises(HonuaZarrError, match="non-empty string"):
@@ -279,10 +306,10 @@ def test_zarr_codec_schema_validation() -> None:
     with pytest.raises(HonuaZarrError, match="object"):
         parse_registration("not-an-object")
     with pytest.raises(HonuaZarrError, match="provider"):
-        parse_registration({**_sample_registration(), "provider": "Unknown"})
+        parse_registration({**_scanned_registration(), "provider": "Unknown"})
     with pytest.raises(HonuaZarrError, match="array or null"):
-        parse_registration({**_sample_registration(), "variables": "bad"})
+        parse_registration({**_scanned_registration(), "variables": "bad"})
     base_var = {"name": "a", "shape": [1], "chunks": [1], "dataType": "<f4", "compressor": None, "dimensionNames": ["x"]}
     for field_name, bad_val in (("shape", [-1]), ("chunks", [0]), ("dimensionNames", [""])):
         with pytest.raises(HonuaZarrError, match=f"variable.{field_name}"):
-            parse_registration({**_sample_registration(), "variables": [{**base_var, field_name: bad_val}]})
+            parse_registration({**_scanned_registration(), "variables": [{**base_var, field_name: bad_val}]})

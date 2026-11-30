@@ -111,9 +111,10 @@ class CoverageEntry:
 # capability", not that the capability is implemented server-side.
 #
 # Every capability NOT listed here is intentionally omitted (status "none",
-# never padded) -- e.g. every ``identity.*``, ``alerts.*``, ``channels.*``,
+# never padded) -- e.g. every ``alerts.*``, ``channels.*``,
 # ``dr.*``, ``analytics.*``, ``fieldops.*``, ``printing.*``, ``staticmap.*``,
-# ``ai.*``, ``routing.*``, ``caching.*``, and ``import.*`` key, because this
+# ``ai.*``, ``routing.*``, ``caching.*``, and ``import.*`` key, and untouched
+# ``identity.*`` keys outside the Portal facade, because this
 # SDK has no client surface for any of them. Those are either
 # server-admin-only config surfaces this SDK's control-plane client does not
 # expose, or protocols this SDK's data plane does not implement.
@@ -133,6 +134,26 @@ COVERAGE: tuple[CoverageEntry, ...] = (
             "honua_sdk.protocols.GeoServicesFeatureServerClient",
             "honua_sdk.protocols.AsyncGeoServicesFeatureServerClient",
             "honua_sdk.AsyncHonuaClient.feature_server",
+        ),
+    ),
+    CoverageEntry(
+        key="format.geoarrow",
+        status="covered",
+        entrypoints=(
+            "honua_sdk.HonuaClient.query_arrow",
+            "honua_sdk.AsyncHonuaClient.query_arrow",
+            "honua_sdk.arrow.decode_arrow_ipc",
+            "honua_sdk.geopandas.arrow_to_geodataframe",
+        ),
+    ),
+    CoverageEntry(
+        key="format.geoparquet",
+        status="covered",
+        entrypoints=(
+            "honua_sdk.HonuaClient.query_parquet",
+            "honua_sdk.AsyncHonuaClient.query_parquet",
+            "honua_sdk.arrow.decode_parquet",
+            "honua_sdk.geopandas.parquet_to_geodataframe",
         ),
     ),
     CoverageEntry(
@@ -337,7 +358,12 @@ COVERAGE: tuple[CoverageEntry, ...] = (
     CoverageEntry(
         key="admin.control-plane",
         status="covered",
-        entrypoints=("honua_admin.AsyncHonuaAdminClient", "honua_admin.HonuaAdminClient"),
+        entrypoints=(
+            "honua_admin.AsyncHonuaAdminClient",
+            "honua_admin.HonuaAdminClient",
+            "honua_admin.raw.AsyncRawAdminClient",
+            "honua_admin.raw.RawAdminClient",
+        ),
     ),
     CoverageEntry(
         key="styling.ogc-api-styles",
@@ -353,6 +379,23 @@ COVERAGE: tuple[CoverageEntry, ...] = (
         key="ops.health",
         status="covered",
         entrypoints=("honua_sdk.AsyncHonuaClient.readiness",),
+    ),
+    CoverageEntry(
+        key="identity.portal-token",
+        status="covered",
+        entrypoints=(
+            "honua_sdk.portal.HonuaPortalClient.generate_token",
+            "honua_sdk.async_portal.AsyncHonuaPortalClient.generate_token",
+        ),
+    ),
+    CoverageEntry(
+        key="identity.portal-sharing",
+        status="covered",
+        entrypoints=(
+            "honua_sdk.portal.HonuaPortalClient",
+            "honua_sdk.async_portal.AsyncHonuaPortalClient",
+            "honua_sdk.AsyncHonuaClient.portal",
+        ),
     ),
 )
 

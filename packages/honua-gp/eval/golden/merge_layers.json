@@ -1,0 +1,25 @@
+{
+  "expected_failure": false,
+  "plumbing": {
+    "audit_lines": 2,
+    "stdout_contains": "merge_layers ok"
+  },
+  "request": [
+    {
+      "function": "management.Merge",
+      "inputs": {
+        "input": "<GeoJSON FeatureCollection where=\"status = 'active'\">",
+        "merge": "<GeoJSON FeatureCollection>"
+      },
+      "process_id": "overlay.merge"
+    }
+  ],
+  "response": {
+    "feature_count": 8,
+    "geometry_type": "Point",
+    "output_keys": [
+      "outputFeatureLayer"
+    ]
+  },
+  "schema_version": 2
+}

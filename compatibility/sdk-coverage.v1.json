@@ -10,7 +10,9 @@
       "sinceVersion": "unreleased (per-capability first release unverified)",
       "entrypoints": [
         "honua_admin.AsyncHonuaAdminClient",
-        "honua_admin.HonuaAdminClient"
+        "honua_admin.HonuaAdminClient",
+        "honua_admin.raw.AsyncRawAdminClient",
+        "honua_admin.raw.RawAdminClient"
       ]
     },
     {
@@ -35,6 +37,28 @@
       ]
     },
     {
+      "key": "format.geoarrow",
+      "status": "covered",
+      "sinceVersion": "unreleased (per-capability first release unverified)",
+      "entrypoints": [
+        "honua_sdk.HonuaClient.query_arrow",
+        "honua_sdk.AsyncHonuaClient.query_arrow",
+        "honua_sdk.arrow.decode_arrow_ipc",
+        "honua_sdk.geopandas.arrow_to_geodataframe"
+      ]
+    },
+    {
+      "key": "format.geoparquet",
+      "status": "covered",
+      "sinceVersion": "unreleased (per-capability first release unverified)",
+      "entrypoints": [
+        "honua_sdk.HonuaClient.query_parquet",
+        "honua_sdk.AsyncHonuaClient.query_parquet",
+        "honua_sdk.arrow.decode_parquet",
+        "honua_sdk.geopandas.parquet_to_geodataframe"
+      ]
+    },
+    {
       "key": "geocoding.forward",
       "status": "covered",
       "sinceVersion": "unreleased (per-capability first release unverified)",
@@ -50,6 +74,25 @@
       "entrypoints": [
         "honua_sdk.geocoding.HonuaGeocodingClient.reverse_geocode",
         "honua_sdk.async_geocoding.AsyncHonuaGeocodingClient.reverse_geocode"
+      ]
+    },
+    {
+      "key": "identity.portal-sharing",
+      "status": "covered",
+      "sinceVersion": "unreleased (per-capability first release unverified)",
+      "entrypoints": [
+        "honua_sdk.portal.HonuaPortalClient",
+        "honua_sdk.async_portal.AsyncHonuaPortalClient",
+        "honua_sdk.AsyncHonuaClient.portal"
+      ]
+    },
+    {
+      "key": "identity.portal-token",
+      "status": "covered",
+      "sinceVersion": "unreleased (per-capability first release unverified)",
+      "entrypoints": [
+        "honua_sdk.portal.HonuaPortalClient.generate_token",
+        "honua_sdk.async_portal.AsyncHonuaPortalClient.generate_token"
       ]
     },
     {

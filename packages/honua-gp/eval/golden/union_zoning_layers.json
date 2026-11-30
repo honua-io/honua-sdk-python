@@ -1,0 +1,25 @@
+{
+  "expected_failure": false,
+  "plumbing": {
+    "audit_lines": 1,
+    "stdout_contains": "union_zoning_layers ok"
+  },
+  "request": [
+    {
+      "function": "analysis.Union",
+      "inputs": {
+        "input": "<GeoJSON FeatureCollection>",
+        "overlay": "<GeoJSON FeatureCollection>"
+      },
+      "process_id": "overlay.union"
+    }
+  ],
+  "response": {
+    "feature_count": 9,
+    "geometry_type": "Point",
+    "output_keys": [
+      "outputFeatureLayer"
+    ]
+  },
+  "schema_version": 2
+}

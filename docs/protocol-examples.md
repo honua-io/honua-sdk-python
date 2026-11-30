@@ -23,6 +23,7 @@ HTTP protocol wrappers return protocol-native payloads:
 | WMS | `client.wms(service_id)` | XML `str` capabilities, `bytes` payloads, or `BinaryResponse` metadata |
 | WMTS | `client.wmts(service_id)` | XML `str` capabilities, `bytes` tiles, or `BinaryResponse` metadata |
 | OData | `client.odata()` | JSON `dict` resources, XML `str` metadata, query helpers, and paged iterators |
+| 3D Scenes | `client.scenes()` | Typed scene dataclasses, `tileset.json` `dict`, and `BinaryResponse` assets |
 | Geocoding | `client.geocoder()`, `HonuaGeocodingClient` | SDK dataclass models |
 | gRPC | `HonuaGrpcClient` | SDK dataclass models |
 
@@ -390,6 +391,28 @@ with HonuaClient(SERVER) as client:
     feature_pages = list(odata.features_pages(layer_id=LAYER_ID, page_size=500, max_pages=2))
     feature_list = odata.features_all(layer_id=LAYER_ID, page_size=500, limit=2000)
     feature = odata.feature(LAYER_ID, 123)          # dict JSON
+```
+
+## 3D Scenes
+
+`scenes()` lists catalog scenes, fetches typed scene metadata and resolved
+tileset URLs, downloads `tileset.json` documents, and fetches scene assets such
+as tile payloads or optional I3S `SceneServer/layers/0` descriptors. See
+[Inspect 3D scenes with SceneClient](scenes.md) and the runnable
+[`examples/scene_catalog.py`](https://github.com/honua-io/honua-sdk-python/blob/trunk/examples/scene_catalog.py)
+script (with `--offline` and `--i3s` modes).
+
+```python
+from honua_sdk import HonuaClient
+
+with HonuaClient(SERVER) as client:
+    scenes = client.scenes()
+
+    catalog = scenes.list_scenes()                  # list[HonuaSceneSummary]
+    scene = scenes.get_scene(catalog[0].id)         # HonuaSceneMetadata
+    resolved = scenes.resolve_scene(scene.id)       # HonuaSceneResolution
+    tileset = scenes.get_tileset(scene.id)          # dict tileset.json
+    print(resolved.tileset_url, len(tileset.get("root", {}).get("children", [])))
 ```
 
 ## Async HTTP Protocols

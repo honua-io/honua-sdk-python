@@ -19,7 +19,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any, TypedDict
+
+if TYPE_CHECKING:
+    import httpx
 
 from ._http import (
     _encode_path_segment,
@@ -123,6 +126,114 @@ def build_query_features_request(  # noqa: PLR0913 - mirrors the public client s
         path=f"{_service_path(service_id, 'FeatureServer', base_url)}/{layer_id}/query",
         params=params,
     )
+
+
+class ColumnarQueryOptions(TypedDict, total=False):
+    """Optional keyword arguments accepted by ``query_arrow`` and ``query_parquet``."""
+
+    out_fields: "str | Sequence[str]"
+    return_geometry: bool
+    out_sr: "int | str | None"
+    extra_params: "Mapping[str, Any] | None"
+    timeout: "float | httpx.Timeout | None"
+    extra_headers: "Mapping[str, str] | None"
+
+
+class ParquetQueryOptions(ColumnarQueryOptions, total=False):
+    """Optional keyword arguments accepted by ``query_parquet``."""
+
+    as_table: bool
+
+
+_COLUMNAR_OPTION_KEYS = frozenset(
+    {"out_fields", "return_geometry", "out_sr", "extra_params", "timeout", "extra_headers"}
+)
+_PARQUET_OPTION_KEYS = _COLUMNAR_OPTION_KEYS | {"as_table"}
+_COLUMNAR_ACCEPT_HEADERS: dict[str, str] = {
+    "arrow": "application/vnd.apache.arrow.stream",
+    "parquet": "application/vnd.apache.parquet",
+}
+
+
+def validate_columnar_options(
+    options: Mapping[str, Any],
+    *,
+    response_format: str,
+) -> None:
+    """Reject unexpected keyword arguments passed to columnar query helpers."""
+    is_parquet = response_format == "parquet"
+    allowed = _PARQUET_OPTION_KEYS if is_parquet else _COLUMNAR_OPTION_KEYS
+    unexpected = sorted(set(options) - allowed)
+    if unexpected:
+        method = "query_parquet" if is_parquet else "query_arrow"
+        raise TypeError(f"{method}() got an unexpected keyword argument {unexpected[0]!r}")
+
+
+def prepare_columnar_query_request(
+    service_id: str | ServiceAddress,
+    layer_id: int,
+    *,
+    options: Mapping[str, Any],
+) -> PreparedRequest:
+    """Validate options and build a FeatureServer ``f=arrow`` or ``f=parquet`` request."""
+    response_format = str(options["response_format"])
+    user_options = {
+        k: v for k, v in options.items() if k not in {"where", "response_format", "base_url"}
+    }
+    validate_columnar_options(user_options, response_format=response_format)
+    return build_columnar_query_request(service_id, layer_id, options=options)
+
+
+def build_columnar_query_request(
+    service_id: str | ServiceAddress,
+    layer_id: int,
+    *,
+    options: Mapping[str, Any],
+) -> PreparedRequest:
+    """Build a FeatureServer ``query`` GET request for ``f=arrow`` or ``f=parquet``."""
+    response_format = str(options["response_format"])
+    merged_extra: dict[str, Any] = {}
+    out_sr = options.get("out_sr")
+    if out_sr is not None:
+        merged_extra["outSR"] = str(out_sr)
+    extra_params = options.get("extra_params")
+    if extra_params:
+        merged_extra.update(extra_params)
+    merged_extra["f"] = response_format
+
+    base = build_query_features_request(
+        service_id,
+        layer_id,
+        base_url=options.get("base_url"),
+        where=str(options.get("where", "1=1")),
+        out_fields=options.get("out_fields", "*"),
+        return_geometry=bool(options.get("return_geometry", True)),
+        extra_params=merged_extra,
+    )
+    accept = _COLUMNAR_ACCEPT_HEADERS.get(response_format)
+    headers = {"Accept": accept} if accept is not None else None
+    return PreparedRequest(
+        method=base.method,
+        path=base.path,
+        params=base.params,
+        headers=headers,
+    )
+
+
+def check_binary_response_for_error(response: "Any") -> None:
+    """Raise :class:`HonuaHttpError` if a binary endpoint returned a GeoServices JSON error."""
+    content: bytes = response.content
+    if not content:
+        return
+    content_type = str(response.headers.get("content-type", "")).lower()
+    if "json" not in content_type and not content.lstrip().startswith(b"{"):
+        return
+    try:
+        payload = response.json()
+    except ValueError:
+        return
+    if isinstance(payload, Mapping):
+        raise_for_geoservices_error(response, payload)
 
 
 def parse_feature_set(payload: Mapping[str, Any]) -> FeatureSet:
@@ -270,14 +381,18 @@ def parse_json_response_body(response: "Any") -> dict[str, Any]:
 
 
 __all__ = [
+    "ColumnarQueryOptions",
+    "ParquetQueryOptions",
     "PreparedRequest",
     "build_apply_edits_request",
     "build_capabilities_request",
+    "build_columnar_query_request",
     "build_export_map_request",
     "build_idempotency_headers",
     "build_list_services_request",
     "build_query_features_request",
     "build_readiness_request",
+    "check_binary_response_for_error",
     "initial_offset",
     "page_extra_params",
     "page_record_count",
@@ -286,5 +401,7 @@ __all__ = [
     "parse_feature_set",
     "parse_json_response_body",
     "parse_service_summaries",
+    "prepare_columnar_query_request",
+    "validate_columnar_options",
     "validate_paging",
 ]

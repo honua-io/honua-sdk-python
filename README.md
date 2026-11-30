@@ -104,6 +104,7 @@ shared tool config only) — install the per-package directories, not `.`.
 | Build an ETL pipeline           | [examples/geospatial_etl/](examples/geospatial_etl/)            |
 | Wire a FastAPI service          | [examples/fastapi_spatial_service.py](examples/fastapi_spatial_service.py) |
 | Run spatial queries from Jupyter / pandas | [docs/quickstart.md](docs/quickstart.md) + [examples/data_quality_report.py](examples/data_quality_report.py) |
+| Inspect 3D scenes & tilesets    | [docs/scenes.md](docs/scenes.md) + [examples/scene_catalog.py](examples/scene_catalog.py) |
 | Manage services & connections   | [packages/honua-admin/](packages/honua-admin/)                  |
 | Understand the protocol matrix  | [docs/protocol-parity.md](docs/protocol-parity.md)              |
 | Diagnose an error               | [docs/quickstart.md#common-errors](docs/quickstart.md#common-errors) |
@@ -227,10 +228,11 @@ with HonuaAdminClient("https://your-honua-server.com", api_key=os.environ["HONUA
     if not compatibility.supported:
         raise RuntimeError("; ".join(compatibility.reasons))
 
-    features = admin.get_capability_flags()
-    if features.manifest_apply:
-        manifest = admin.get_manifest()
-        print(f"Manifest resources: {len(manifest.resources)}")
+    services = admin.list_services()
+    print(f"Services: {len(services)}")
+
+    raw_response = admin.raw.call("getConnections")
+    print(f"Raw status: {raw_response.status_code}")
 ```
 
 > **Protocol IDs.** Docs and examples use the canonical cross-SDK protocol ids
@@ -267,6 +269,7 @@ at [honua.io](https://honua.io) and
 - [5-Minute Quickstart](docs/quickstart.md) — query, GeoDataFrame, plot, common errors
 - [Core Client](docs/core-client.md) — typed service, FeatureServer, applyEdits, pagination, error handling
 - [Protocol Examples](docs/protocol-examples.md) — OGC, STAC, WFS, WMS, WMTS, OData, geocoding, gRPC with response shapes
+- [3D Scenes](docs/scenes.md) — list scenes, resolve tilesets, inspect `tileset.json`, and read optional I3S layers
 - [Authentication](docs/auth.md) — refreshable bearer tokens, storage, rotation, failure modes
 - [Pagination](docs/pagination.md) and [retries & timeouts](docs/retries-and-timeouts.md)
 - [Sanitized diagnostic bundles](docs/diagnostic-bundles.md) — the `honua doctor` bundle format

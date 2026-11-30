@@ -14,7 +14,7 @@ import httpx
 import pytest
 
 from honua_admin import AsyncHonuaAdminClient, HonuaAdminClient
-from honua_admin._models import ManifestApplyRequest
+from honua_admin.raw import RawRequest
 from honua_sdk import HonuaClient
 from honua_sdk.async_client import AsyncHonuaClient
 from honua_sdk.async_geocoding import AsyncHonuaGeocodingClient
@@ -151,29 +151,18 @@ def test_admin_list_services_forwards_extra_headers() -> None:
     assert seen[0].headers.get("X-Admin") == "1"
 
 
-def test_admin_apply_manifest_idempotency_key_overrides_auto() -> None:
+def test_admin_raw_post_idempotency_key_overrides_auto() -> None:
     seen: list[httpx.Request] = []
-    body = _ok_envelope(
-        {
-            "dryRun": True,
-            "summary": {
-                "created": 0,
-                "updated": 0,
-                "deleted": 0,
-                "skipped": 0,
-            },
-            "entries": [],
-        }
-    )
+    body = _ok_envelope({"ok": True})
     transport = _record(seen, body=body)
     with HonuaAdminClient(
         "http://example.test", transport=transport, max_retries=0
     ) as client:
-        client.apply_manifest(
-            ManifestApplyRequest(resources=[]),
-            idempotency_key="manifest-key",
+        client.raw.call(
+            "createConnection",
+            RawRequest(body={"name": "pg"}, idempotency_key="raw-post-key"),
         )
-    assert seen[0].headers.get("Idempotency-Key") == "manifest-key"
+    assert seen[0].headers.get("Idempotency-Key") == "raw-post-key"
 
 
 def test_async_admin_list_services_forwards_extra_headers() -> None:

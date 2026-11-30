@@ -1,0 +1,26 @@
+{
+  "expected_failure": false,
+  "plumbing": {
+    "audit_lines": 2,
+    "stdout_contains": "append_features ok"
+  },
+  "request": [
+    {
+      "function": "management.Append",
+      "inputs": {
+        "append": "<GeoJSON FeatureCollection>",
+        "fieldMap": "zone:name",
+        "input": "<GeoJSON FeatureCollection where=\"status = 'active'\">"
+      },
+      "process_id": "data-management.append"
+    }
+  ],
+  "response": {
+    "feature_count": 8,
+    "geometry_type": "Point",
+    "output_keys": [
+      "outputFeatureLayer"
+    ]
+  },
+  "schema_version": 2
+}

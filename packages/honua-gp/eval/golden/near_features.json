@@ -1,0 +1,25 @@
+{
+  "expected_failure": false,
+  "plumbing": {
+    "audit_lines": 1,
+    "stdout_contains": "near_features ok"
+  },
+  "request": [
+    {
+      "function": "analysis.Near",
+      "inputs": {
+        "input": "<GeoJSON FeatureCollection>",
+        "near": "<GeoJSON FeatureCollection>"
+      },
+      "process_id": "proximity.near"
+    }
+  ],
+  "response": {
+    "feature_count": 3,
+    "geometry_type": "Point",
+    "output_keys": [
+      "outputFeatureLayer"
+    ]
+  },
+  "schema_version": 2
+}

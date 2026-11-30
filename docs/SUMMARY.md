@@ -23,6 +23,8 @@
 * [Collect a support bundle](diagnostic-bundles.md)
 * [Import the geoprocessing package](migration/gp-import.md)
 * [Start with gRPC and cloud-native files](native-data-paths.md)
+* [Repoint Portal /sharing/rest workflows](portal-facade.md)
+* [Inspect 3D scenes with SceneClient](scenes.md)
 * [When something does not work](troubleshooting.md)
 
 ## Concepts

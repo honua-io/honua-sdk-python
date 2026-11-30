@@ -476,25 +476,26 @@ def test_field_describe_dataclass_is_importable(stub_clients) -> None:
     assert honua_gp.DescribeResult(name="segments").name == "segments"
 
 
-def test_calculate_field_is_an_unsupported_stub(stub_clients) -> None:
-    """``management.CalculateField`` is a stub: honua-server classifies
-    ``data-management.calculate-field`` as CanServe=false, so it is never a
-    standalone OGC process and a one-shot call 404s. The shim raises a
-    client-side ``HonuaGpUnsupportedError`` without touching the transport."""
+def test_calculate_field_dispatches_computed_field(stub_clients) -> None:
+    """``management.CalculateField`` projects onto ``transform.computed-field``."""
 
     client, _ = stub_clients
-    with pytest.raises(honua_gp.HonuaGpUnsupportedError):
-        honua_gp.management.CalculateField(
-            "honua://services/segments/2", "scaled_speed", "speed * 1.1", where_clause="speed > 0"
-        )
-    assert client.ogc_processes().calls == []
+    result = honua_gp.management.CalculateField(
+        "honua://services/test_service/0", "scaled_speed", "speed * 1.1", where_clause="speed > 0"
+    )
+    assert result[0] == "honua://services/test_service/0"
+    process_id, payload = client.ogc_processes().calls[-1]
+    assert process_id == "transform.computed-field"
+    assert payload["inputs"]["target"] == "scaled_speed"
+    assert payload["inputs"]["expression"] == "speed * 1.1"
+    assert payload["inputs"]["input"]["type"] == "FeatureCollection"
 
 
 def test_stubs_raise_with_replacement_hints(stub_clients) -> None:
     with pytest.raises(honua_gp.HonuaGpUnsupportedError):
         honua_gp.management.Sort("roads", "out", [["name", "ASCENDING"]])
     with pytest.raises(honua_gp.HonuaGpUnsupportedError):
-        honua_gp.management.Append(["a"], "b")
+        honua_gp.management.SelectLayerByLocation("roads", "INTERSECT", "study")
     with pytest.raises(honua_gp.HonuaGpUnsupportedError):
         honua_gp.management.CreateFeatureclass("ws", "fc", "POLYGON")
 
@@ -509,7 +510,7 @@ def test_stub_calls_are_audited_with_status_error(stub_clients) -> None:
     from pathlib import Path
 
     with pytest.raises(honua_gp.HonuaGpUnsupportedError):
-        honua_gp.analysis.Near("roads", "stations", search_radius="100 Meters")
+        honua_gp.analysis.PointDistance("roads", "stations", "out", search_radius="100 Meters")
 
     audit_dir = Path(os.environ["HONUA_GP_AUDIT_DIR"])
     files = list(audit_dir.glob("audit-*.jsonl"))
@@ -519,13 +520,13 @@ def test_stub_calls_are_audited_with_status_error(stub_clients) -> None:
         for line in files[0].read_text(encoding="utf-8").splitlines()
         if line.strip()
     ]
-    stub_records = [r for r in records if r["function"] == "analysis.Near"]
-    assert stub_records, "stub call analysis.Near was not audited"
+    stub_records = [r for r in records if r["function"] == "analysis.PointDistance"]
+    assert stub_records, "stub call analysis.PointDistance was not audited"
     rec = stub_records[-1]
     assert rec["status"] == "error"
     assert rec["error_kind"] == "unsupported"
     # The redacted args/kwargs must round-trip the caller's payload so the
     # migration tool can pivot on what was attempted, not just the function
     # name.
-    assert rec["args"] == ["roads", "stations"]
+    assert rec["args"] == ["roads", "stations", "out"]
     assert rec["kwargs"] == {"search_radius": "100 Meters"}

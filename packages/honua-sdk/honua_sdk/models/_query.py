@@ -214,7 +214,7 @@ class Result(Generic[T]):
         object.__setattr__(self, "degraded", tuple(self.degraded))
         object.__setattr__(self, "raw", dict(self.raw))
 
-    def to_geodataframe(self) -> Any:
+    def to_geodataframe(self, *, source: str | None = None) -> Any:
         """Convert this result's features to a GeoPandas ``GeoDataFrame``.
 
         Feature attributes become columns and each feature's geometry
@@ -222,10 +222,32 @@ class Result(Generic[T]):
         CRS is resolved from the result's ``query.out_sr`` / ``extent`` spatial
         reference, defaulting to ``EPSG:4326`` for GeoJSON sources.
 
+        Pass ``source="arrow"`` (or omit ``source`` when ``raw["arrow_table"]``
+        is attached) to convert through the Arrow/GeoArrow fast path in
+        :mod:`honua_sdk.geopandas`.
+
         Requires the optional ``geopandas`` extra
         (``pip install honua-sdk[geopandas]``); raises :class:`ImportError` with
         an install hint when it is absent.
         """
-        from honua_sdk.geopandas import result_to_geodataframe
+        from honua_sdk.geopandas import arrow_to_geodataframe, result_to_geodataframe
 
-        return result_to_geodataframe(self)
+        if source is None:
+            if "arrow_table" in self.raw:
+                return arrow_to_geodataframe(self.raw["arrow_table"])
+            return result_to_geodataframe(self)
+
+        mode = source.strip().lower()
+        if mode == "arrow":
+            if "arrow_table" not in self.raw:
+                raise ValueError(
+                    "Result does not carry an Arrow table; call HonuaClient.query_arrow(...) "
+                    "or Source.to_geodataframe(..., source='arrow') instead."
+                )
+            return arrow_to_geodataframe(self.raw["arrow_table"])
+        if mode in {"features", "geojson", "result"}:
+            return result_to_geodataframe(self)
+        raise ValueError(
+            f"Unsupported Result.to_geodataframe source {source!r}. "
+            "Expected one of: 'arrow', 'features', 'geojson', 'result'."
+        )

@@ -522,13 +522,19 @@ class Source:
     def to_geodataframe(
         self,
         query: Query | Mapping[str, Any] | None = None,
+        *,
+        source: str | None = None,
         **query_kwargs: Any,
     ) -> Any:
-        """Run a query and return its features as a GeoPandas ``GeoDataFrame``.
+        """Run a query and return its features as a GeoPandas ``GeoDataFrame``."""
+        from ._source_columnar import build_columnar_source_call, resolve_columnar_dispatch
 
-        First-class SEDF-equivalent: one call from source to geopandas. Requires
-        the optional ``geopandas`` extra.
-        """
+        method = resolve_columnar_dispatch(self._client, source, owner="Source")
+        if method is not None:
+            from .geopandas import arrow_to_geodataframe
+
+            service_ref, layer_id, where, options = build_columnar_source_call(self.descriptor, query, query_kwargs)
+            return arrow_to_geodataframe(method(service_ref, layer_id, where=where, **options))
         return self.query(query, **query_kwargs).to_geodataframe()
 
     def _require(self, capability: Capability | str) -> None:
@@ -838,13 +844,19 @@ class AsyncSource:
     async def to_geodataframe(
         self,
         query: Query | Mapping[str, Any] | None = None,
+        *,
+        source: str | None = None,
         **query_kwargs: Any,
     ) -> Any:
-        """Run a query and return its features as a GeoPandas ``GeoDataFrame``.
+        """Run a query and return its features as a GeoPandas ``GeoDataFrame``."""
+        from ._source_columnar import build_columnar_source_call, resolve_columnar_dispatch
 
-        First-class SEDF-equivalent: one ``await`` from source to geopandas.
-        Requires the optional ``geopandas`` extra.
-        """
+        method = resolve_columnar_dispatch(self._client, source, owner="AsyncSource")
+        if method is not None:
+            from .geopandas import arrow_to_geodataframe
+
+            service_ref, layer_id, where, options = build_columnar_source_call(self.descriptor, query, query_kwargs)
+            return arrow_to_geodataframe(await method(service_ref, layer_id, where=where, **options))
         result = await self.query(query, **query_kwargs)
         return result.to_geodataframe()
 

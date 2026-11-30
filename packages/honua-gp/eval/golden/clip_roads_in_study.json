@@ -1,0 +1,25 @@
+{
+  "expected_failure": false,
+  "plumbing": {
+    "audit_lines": 1,
+    "stdout_contains": "clip_roads_in_study ok"
+  },
+  "request": [
+    {
+      "function": "analysis.Clip",
+      "inputs": {
+        "clip": "<GeoJSON FeatureCollection>",
+        "input": "<GeoJSON FeatureCollection>"
+      },
+      "process_id": "overlay.clip"
+    }
+  ],
+  "response": {
+    "feature_count": 3,
+    "geometry_type": "Point",
+    "output_keys": [
+      "outputFeatureLayer"
+    ]
+  },
+  "schema_version": 2
+}

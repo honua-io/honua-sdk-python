@@ -336,25 +336,8 @@ def test_dissolve_accepts_explicit_default_options(_isolated_audit_dir: Path) ->
     assert proc.calls  # job submitted -- explicit defaults are not rejected.
 
 
-# management.CalculateField / Copy / CopyFeatures are unsupported stubs.
-#
-# honua-server classifies data-management.calculate-field and
-# data-management.copy-features as CanServe=false: they are never projected as
-# standalone OGC API processes (only reachable as steps inside a
-# honua-geoprocessing analysis plan), so a one-shot POST .../execution 404s on
-# every server version. The shim refuses them client-side without touching the
-# transport.
-
-
-def test_calculate_field_raises_unsupported(_isolated_audit_dir: Path) -> None:
-    proc = _FakeProcessesClient()
-    _configure(proc)
-
-    with pytest.raises(honua_gp.HonuaGpUnsupportedError):
-        honua_gp.management.CalculateField(
-            "honua://services/segments/5", "speed", "miles / hours", where_clause="miles > 0"
-        )
-    assert proc.calls == []
+# management.Copy / CopyFeatures remain honest stubs until server-side
+# data-management.copy-features succeeds against shared-table catalog layers.
 
 
 def test_copy_raises_unsupported(_isolated_audit_dir: Path) -> None:

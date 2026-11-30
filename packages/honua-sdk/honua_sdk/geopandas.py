@@ -13,6 +13,25 @@ from collections.abc import Mapping
 from datetime import date, datetime
 from typing import Any
 
+from ._geopandas_arrow import (
+    arrow_to_geodataframe,
+    parquet_to_geodataframe,
+    to_geodataframe,
+)
+
+__all__ = [
+    "arrow_to_geodataframe",
+    "features_to_geodataframe",
+    "geodataframe_to_features",
+    "geodataframe_to_geojson",
+    "ogc_features_to_geodataframe",
+    "parquet_to_geodataframe",
+    "result_to_geodataframe",
+    "stac_items_to_geodataframe",
+    "to_geodataframe",
+    "typed_features_to_geodataframe",
+]
+
 try:
     import geopandas as gpd
     import pandas as pd

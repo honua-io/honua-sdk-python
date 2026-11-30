@@ -1,14 +1,19 @@
 {
-  "_comment": "PINNED, POINT-IN-TIME FIXTURE. This is the offline fallback key list used when HONUA_CAPABILITY_KEY_LIST_URL is unset (local dev / no network). It is a trimmed copy (key/category/edition/displayName only -- descriptions dropped) of honua-io/honua-server's published capability-keys.v1.json, taken 2026-07-17. honua-sdk-python does not own this vocabulary -- consume, never redefine it. CI always validates against the live URL (see .github/workflows/ci.yml); this fixture only backstops local/offline runs of scripts/gen_sdk_coverage.py. Refresh with `python scripts/gen_sdk_coverage.py --refresh-key-list-fixture` whenever honua-server's vocabulary changes.",
+  "_comment": "PINNED, POINT-IN-TIME FIXTURE. This is the offline fallback key list used when HONUA_CAPABILITY_KEY_LIST_URL is unset (local dev / no network). It is a trimmed copy (key/category/edition/displayName only -- descriptions dropped) of honua-io/honua-server's published capability-keys.v1.json. honua-sdk-python does not own this vocabulary -- consume, never redefine it. CI always validates against the live URL (see .github/workflows/ci.yml); this fixture only backstops local/offline runs of scripts/gen_sdk_coverage.py. Refresh with `python scripts/gen_sdk_coverage.py --refresh-key-list-fixture` whenever honua-server's vocabulary changes.",
   "source": "https://raw.githubusercontent.com/honua-io/honua-server/trunk/docs/gis/data/capability-keys.v1.json",
-  "schemaVersion": "1.0.0",
-  "pinnedAt": "2026-07-17",
+  "schemaVersion": "1.1.0",
   "capabilities": [
     {
       "key": "admin.control-plane",
       "category": "ControlPlane",
       "edition": "Community",
       "displayName": "Admin Control Plane"
+    },
+    {
+      "key": "admin.multi-tenancy",
+      "category": "Internal",
+      "edition": "Enterprise",
+      "displayName": "Multi-Tenant Operation"
     },
     {
       "key": "ai.agent-operations",
@@ -45,12 +50,6 @@
       "category": "AI",
       "edition": "Community",
       "displayName": "Spec Artifact Retrieval"
-    },
-    {
-      "key": "ai.workflow-generation",
-      "category": "AI",
-      "edition": "Pro",
-      "displayName": "AI Workflow and Content Generation"
     },
     {
       "key": "alerts.dwell",
@@ -101,6 +100,12 @@
       "displayName": "Density Binning"
     },
     {
+      "key": "analytics.h3",
+      "category": "Analytics",
+      "edition": "Pro",
+      "displayName": "H3 Aggregation"
+    },
+    {
       "key": "analytics.line-of-sight",
       "category": "Analytics",
       "edition": "Pro",
@@ -141,12 +146,6 @@
       "category": "Caching",
       "edition": "Pro",
       "displayName": "Output Caching"
-    },
-    {
-      "key": "caching.redis",
-      "category": "Caching",
-      "edition": "Pro",
-      "displayName": "Redis Distributed Cache"
     },
     {
       "key": "channels.aws-sns",
@@ -235,7 +234,7 @@
     {
       "key": "editing.branch-versioning",
       "category": "Editing",
-      "edition": "Enterprise",
+      "edition": "Pro",
       "displayName": "Branch Versioning"
     },
     {
@@ -247,7 +246,7 @@
     {
       "key": "enrichment.datasets",
       "category": "Enrichment",
-      "edition": "Community",
+      "edition": "Pro",
       "displayName": "Data Enrichment Datasets"
     },
     {
@@ -261,6 +260,18 @@
       "category": "FieldOps",
       "edition": "Pro",
       "displayName": "Offline/Field Sync"
+    },
+    {
+      "key": "format.geoarrow",
+      "category": "Format",
+      "edition": "Community",
+      "displayName": "GeoArrow Response Format"
+    },
+    {
+      "key": "format.geoparquet",
+      "category": "Format",
+      "edition": "Community",
+      "displayName": "GeoParquet Format"
     },
     {
       "key": "geocoding.batch",
@@ -277,13 +288,13 @@
     {
       "key": "geocoding.forward",
       "category": "Geocoding",
-      "edition": "Pro",
+      "edition": "Community",
       "displayName": "Forward Geocoding"
     },
     {
       "key": "geocoding.reverse",
       "category": "Geocoding",
-      "edition": "Pro",
+      "edition": "Community",
       "displayName": "Reverse Geocoding"
     },
     {
@@ -314,24 +325,24 @@
       "key": "identity.portal-sharing",
       "category": "Identity",
       "edition": "Community",
-      "displayName": "Portal Sharing Read Surface"
+      "displayName": "ArcGIS Portal Sharing Read Surface"
     },
     {
       "key": "identity.portal-token",
       "category": "Identity",
       "edition": "Community",
-      "displayName": "Portal Token Issuance"
+      "displayName": "ArcGIS Portal Token Issuance"
     },
     {
       "key": "identity.saml",
       "category": "Identity",
-      "edition": "Community",
+      "edition": "Enterprise",
       "displayName": "SAML 2.0 Authentication"
     },
     {
       "key": "identity.scim",
       "category": "Identity",
-      "edition": "Community",
+      "edition": "Enterprise",
       "displayName": "SCIM 2.0 Provisioning"
     },
     {
@@ -351,6 +362,18 @@
       "category": "Import",
       "edition": "Enterprise",
       "displayName": "GeoServices Import"
+    },
+    {
+      "key": "jobs.durable-runtime",
+      "category": "Jobs",
+      "edition": "Community",
+      "displayName": "Durable Job Runtime"
+    },
+    {
+      "key": "operations.proposals",
+      "category": "ControlPlane",
+      "edition": "Community",
+      "displayName": "Governed Operation Proposals"
     },
     {
       "key": "ops.health",
@@ -393,6 +416,24 @@
       "category": "Process",
       "edition": "Community",
       "displayName": "OGC API Processes"
+    },
+    {
+      "key": "provider.databricks",
+      "category": "DataProviders",
+      "edition": "Enterprise",
+      "displayName": "Databricks SQL Provider"
+    },
+    {
+      "key": "provider.redshift",
+      "category": "DataProviders",
+      "edition": "Enterprise",
+      "displayName": "Amazon Redshift Provider"
+    },
+    {
+      "key": "provider.snowflake",
+      "category": "DataProviders",
+      "edition": "Enterprise",
+      "displayName": "Snowflake Provider"
     },
     {
       "key": "raster.cloud-cog-serving",
@@ -503,9 +544,15 @@
       "displayName": "VectorTileServer"
     },
     {
-      "key": "serve.i3s-scene",
+      "key": "serve.grpc",
       "category": "Serve",
       "edition": "Community",
+      "displayName": "gRPC (geospatial.v1)"
+    },
+    {
+      "key": "serve.i3s-scene",
+      "category": "Serve",
+      "edition": "Enterprise",
       "displayName": "I3S Scene Serving"
     },
     {
@@ -563,6 +610,12 @@
       "displayName": "STAC API"
     },
     {
+      "key": "serve.terrain-quantized-mesh",
+      "category": "Serve",
+      "edition": "Community",
+      "displayName": "Quantized-Mesh Terrain"
+    },
+    {
       "key": "serve.vector-tiles",
       "category": "Serve",
       "edition": "Community",
@@ -591,6 +644,12 @@
       "category": "Serve",
       "edition": "Community",
       "displayName": "WMTS 1.0"
+    },
+    {
+      "key": "serve.wps",
+      "category": "Serve",
+      "edition": "Community",
+      "displayName": "WPS 2.0"
     },
     {
       "key": "staticmap.high-dpi",

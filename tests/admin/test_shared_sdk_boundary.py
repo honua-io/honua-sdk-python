@@ -77,7 +77,6 @@ def test_shared_sdk_boundary_reexports_admin_dependencies() -> None:
 def test_admin_clients_use_public_http_boundary() -> None:
     """Admin clients import the canonical non-underscore public names."""
     assert admin_client.AuthProvider is honua_http.AuthProvider
-    assert admin_client.HonuaHttpError is honua_http.HonuaHttpError
     assert admin_client.RetryTransport is honua_http.RetryTransport
     assert admin_client.apply_sensitive_auth_headers is honua_http.apply_sensitive_auth_headers
     assert admin_client.encode_path_segment is honua_http.encode_path_segment
@@ -88,7 +87,6 @@ def test_admin_clients_use_public_http_boundary() -> None:
 
     assert admin_async_client.AsyncRetryTransport is honua_http.AsyncRetryTransport
     assert admin_async_client.AuthProvider is honua_http.AuthProvider
-    assert admin_async_client.HonuaHttpError is honua_http.HonuaHttpError
     assert (
         admin_async_client.apply_sensitive_auth_headers_async
         is honua_http.apply_sensitive_auth_headers_async

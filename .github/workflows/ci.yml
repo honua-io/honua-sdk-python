@@ -69,14 +69,14 @@ jobs:
         run: python scripts/check_lock_pip_pins.py
 
       - name: Verify generated sync clients are not stale
-        # The synchronous clients (honua_sdk/client.py, honua_admin/_client.py)
-        # are generated from their async source-of-truth by scripts/gen_sync.py
-        # and committed. If someone edits an async client without regenerating,
-        # the committed sync mirror drifts. Regenerate and fail on any diff so
-        # the two never diverge silently. (Uses ruff — installed above — for the
-        # import-sort pass; no package install needed.)
+        # The synchronous clients (honua_sdk/client.py, honua_admin/_client.py,
+        # honua_admin/raw/_client.py) are generated from their async
+        # source-of-truth by scripts/gen_sync.py and committed.
         run: |
           python scripts/gen_sync.py --check
+
+      - name: Verify generated honua_admin.raw catalog is current
+        run: python scripts/gen_admin_raw.py --check
 
   typecheck:
     runs-on: ubuntu-latest
@@ -346,7 +346,11 @@ jobs:
             "honua_admin/py.typed" \
             "honua_admin/_client.py" \
             "honua_admin/_async_client.py" \
-            "honua_admin/_endpoints.py"; do
+            "honua_admin/_endpoints.py" \
+            "honua_admin/raw/__init__.py" \
+            "honua_admin/raw/_client.py" \
+            "honua_admin/raw/_async_client.py" \
+            "honua_admin/raw/generated/operations.py"; do
             if echo "$contents" | grep -q "$expected"; then
               echo "  ok: $expected"
             else

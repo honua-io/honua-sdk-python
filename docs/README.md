@@ -27,6 +27,7 @@ This file is the directory map for people browsing the repository.
   protocol routing, and capability checks.
 - [protocol-examples.md](protocol-examples.md) — per-protocol recipes.
 - [protocol-parity.md](protocol-parity.md) — supported protocol matrix.
+- [scenes.md](scenes.md) — 3D scene catalog discovery, tileset inspection, and optional I3S SceneServer reads.
 - [auth.md](auth.md) — API keys, bearer tokens, refreshable providers.
 - [pagination.md](pagination.md), [retries-and-timeouts.md](retries-and-timeouts.md)
   — cross-cutting client behaviour.

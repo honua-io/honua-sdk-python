@@ -1,0 +1,26 @@
+{
+  "expected_failure": false,
+  "plumbing": {
+    "audit_lines": 1,
+    "stdout_contains": "calculate_field_constant ok"
+  },
+  "request": [
+    {
+      "function": "management.CalculateField",
+      "inputs": {
+        "expression": "1",
+        "input": "<GeoJSON FeatureCollection where=\"status = 'active'\">",
+        "target": "active"
+      },
+      "process_id": "transform.computed-field"
+    }
+  ],
+  "response": {
+    "feature_count": 5,
+    "geometry_type": "Point",
+    "output_keys": [
+      "outputFeatureLayer"
+    ]
+  },
+  "schema_version": 2
+}

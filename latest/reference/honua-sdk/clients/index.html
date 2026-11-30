@@ -1322,6 +1322,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#honua_sdk.HonuaClient.portal" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        portal
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#honua_sdk.HonuaClient.feature_server" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1783,6 +1794,17 @@
     <span class="md-ellipsis">
       
         geocoder
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#honua_sdk.AsyncHonuaClient.portal" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        portal
       
     </span>
   </a>
@@ -3310,6 +3332,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#honua_sdk.HonuaClient.portal" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        portal
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#honua_sdk.HonuaClient.feature_server" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3771,6 +3804,17 @@
     <span class="md-ellipsis">
       
         geocoder
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#honua_sdk.AsyncHonuaClient.portal" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        portal
       
     </span>
   </a>
@@ -5877,6 +5921,78 @@ to :meth:<code>list_services</code>.</p>
             <td>
               <div class="doc-md-description">
                 <p>class:<code>HonuaGeocodingClient</code> bound to <code>locator</code>.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="honua_sdk.HonuaClient.portal" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">portal</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">token</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
+
+<a href="#honua_sdk.HonuaClient.portal" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Return a Portal <code>/sharing/rest</code> facade wrapper reusing this client's session.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>token</code>
+            </td>
+            <td>
+                  <code><span title="str">str</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Optional pre-obtained Portal token to attach to authenticated calls.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+<th>Name</th>          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+<td><code>An</code></td>            <td>
+                  <code>&#39;HonuaPortalClient&#39;</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>class:<code>HonuaPortalClient</code> bound to this client's base URL and session.</p>
               </div>
             </td>
           </tr>
@@ -10337,6 +10453,78 @@ to :meth:<code>list_services</code>.</p>
             <td>
               <div class="doc-md-description">
                 <p>class:<code>AsyncHonuaGeocodingClient</code> bound to <code>locator</code>.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="honua_sdk.AsyncHonuaClient.portal" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">portal</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">token</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
+
+<a href="#honua_sdk.AsyncHonuaClient.portal" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Return an async Portal <code>/sharing/rest</code> facade wrapper reusing this client's session.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>token</code>
+            </td>
+            <td>
+                  <code><span title="str">str</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Optional pre-obtained Portal token to attach to authenticated calls.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+<th>Name</th>          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+<td><code>An</code></td>            <td>
+                  <code>&#39;AsyncHonuaPortalClient&#39;</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>class:<code>AsyncHonuaPortalClient</code> bound to this client's base URL and session.</p>
               </div>
             </td>
           </tr>

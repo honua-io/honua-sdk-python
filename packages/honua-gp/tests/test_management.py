@@ -495,7 +495,7 @@ def test_stubs_raise_with_replacement_hints(stub_clients) -> None:
     with pytest.raises(honua_gp.HonuaGpUnsupportedError):
         honua_gp.management.Sort("roads", "out", [["name", "ASCENDING"]])
     with pytest.raises(honua_gp.HonuaGpUnsupportedError):
-        honua_gp.management.SelectLayerByLocation("roads", "INTERSECT", "study")
+        honua_gp.management.AddField("roads", "score", "DOUBLE")
     with pytest.raises(honua_gp.HonuaGpUnsupportedError):
         honua_gp.management.CreateFeatureclass("ws", "fc", "POLYGON")
 

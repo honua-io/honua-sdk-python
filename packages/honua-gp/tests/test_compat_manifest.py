@@ -81,6 +81,7 @@ def test_legacy_suffix_aliases_are_exported() -> None:
     assert honua_gp.CalculateField_management is honua_gp.management.CalculateField
     assert honua_gp.MakeFeatureLayer_management is honua_gp.management.MakeFeatureLayer
     assert honua_gp.GetCount_management is honua_gp.management.GetCount
+    assert honua_gp.SelectLayerByLocation_management is honua_gp.management.SelectLayerByLocation
 
 
 _EXPECTED_SERVER_INPUTS: dict[str, set[str]] = {
@@ -323,6 +324,9 @@ def test_readme_only_lists_true_stubs_as_raising() -> None:
         "management.Dissolve",
         "management.Merge",
         "management.Project",
+        "management.SelectLayerByLocation",
+        "da.FeatureClassToNumPyArray",
+        "da.TableToNumPyArray",
     ]
     for name in promoted:
         assert COMPAT[name].is_supported, f"{name} should be supported/partial in COMPAT"

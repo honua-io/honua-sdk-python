@@ -1,6 +1,6 @@
-"""``da`` shim -- 10 functions (3 cursor classes mapped, 7 stubbed).
+"""``da`` shim -- 10 functions (3 cursor classes + 2 NumPy readers mapped, 5 stubbed).
 
-The cursor classes implement context-manager semantics on top of the
+The cursor classes and NumPy bridges operate on top of the
 :class:`honua_sdk.source.Source` facade:
 
 * ``SearchCursor`` -- read-only iteration over ``Source.iter_features``.
@@ -8,8 +8,11 @@ The cursor classes implement context-manager semantics on top of the
   ``cursor.flush()``.
 * ``InsertCursor`` -- buffered inserts flushed on ``__exit__`` or
   ``cursor.flush()``.
+* ``FeatureClassToNumPyArray`` / ``TableToNumPyArray`` -- structured
+  ``numpy.ndarray`` materialization over ``Source.iter_features`` (requires
+  the optional ``numpy`` dependency).
 
-The remaining 7 entries (Editor, Walk, the NumPy bridges, ExtendTable) raise
+The remaining 5 entries (Editor, Walk, the NumPy writers, ExtendTable) raise
 :class:`~honua_gp._errors.HonuaGpUnsupportedError` with a tracking
 ticket. They are listed in the compatibility manifest so the matrix shows
 them.
@@ -768,11 +771,15 @@ def Walk(*args: Any, **kwargs: Any) -> Any:
 
 
 def TableToNumPyArray(*args: Any, **kwargs: Any) -> Any:
-    raise_unsupported("da.TableToNumPyArray", args=args, kwargs=kwargs)
+    from .._numpy_bridge import table_to_numpy_array
+
+    return table_to_numpy_array(*args, **kwargs)
 
 
 def FeatureClassToNumPyArray(*args: Any, **kwargs: Any) -> Any:
-    raise_unsupported("da.FeatureClassToNumPyArray", args=args, kwargs=kwargs)
+    from .._numpy_bridge import feature_class_to_numpy_array
+
+    return feature_class_to_numpy_array(*args, **kwargs)
 
 
 def NumPyArrayToTable(*args: Any, **kwargs: Any) -> Any:

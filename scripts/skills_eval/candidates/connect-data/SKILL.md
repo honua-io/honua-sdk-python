@@ -2,7 +2,9 @@
 name: connect-data
 description: "Use when writing a Python script with honua-sdk to query OGC API Features, run GeoServices spatial joins across layers, and inspect OGC Tiles metadata."
 release: "2026.1"
+# x-release-please-start-version
 sdk: "honua-sdk==0.3.3"
+# x-release-please-end
 status: candidate
 ---
 
@@ -15,7 +17,9 @@ status: candidate
 Install the exact published release before running the script:
 
 ```bash
+# x-release-please-start-version
 pip install "honua-sdk==0.3.3"
+# x-release-please-end
 ```
 
 Use only public `honua_sdk` entry points. Never issue raw HTTP shell commands or import private `_` modules.

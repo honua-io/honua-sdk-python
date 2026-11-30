@@ -390,3 +390,26 @@ class LayerReference:
         if self.output_crs is not None:
             inputs["outSrid"] = self.output_crs.to_srid_str()
         return inputs
+
+    def to_input_uri(self, *, process_id: str | None = None) -> str:
+        """Encode an ``inlineGeoJson`` or ``artifactRef`` handle as a data/artifact URI."""
+        if self.kind == "inlineGeoJson":
+            if self.inline_geojson is None:
+                raise ValueError("inlineGeoJson layer reference requires a feature collection.")
+            return encode_geojson_data_uri(self.inline_geojson)
+        if self.kind == "artifactRef":
+            if self.artifact_ref is None:
+                raise ValueError("artifactRef layer reference requires an ArtifactReference.")
+            return self.artifact_ref.to_input_value()
+        target = process_id or "managed/overlay geoprocessing"
+        raise ValueError(
+            f"{target} requires an inlineGeoJson or artifactRef input "
+            f"(honua-server only accepts an 'input' data/artifact URI); got {self.kind!r}."
+        )
+
+    def to_managed_inputs(self, *, process_id: str | None = None) -> JsonObject:
+        """Project an ``inlineGeoJson`` or ``artifactRef`` handle onto ``input``-URI wire inputs."""
+        inputs: JsonObject = {"input": self.to_input_uri(process_id=process_id)}
+        if self.crs is not None:
+            inputs["sourceCrs"] = self.crs.code
+        return inputs

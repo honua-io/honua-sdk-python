@@ -1,23 +1,22 @@
 """``analysis`` shim -- 15 functions.
 
-Two analysis tools are now process-backed via the layer-aware projection
-adapter (:mod:`honua_gp._process_tools`):
+Seven analysis tools are process-backed via the projection adapter
+(:mod:`honua_gp._process_tools`):
 
 * ``Buffer`` -> honua-server ``analytics.buffer-aggregate`` (layerId +
   distance/unit + dissolve).
 * ``SpatialJoin`` -> honua-server ``analytics.spatial-join`` (layerId +
   joinLayerId + predicate).
+* ``Clip`` -> honua-server ``overlay.clip`` (layer-aware inline GeoJSON).
+* ``Intersect`` -> honua-server ``overlay.intersect`` (layer-aware inline GeoJSON).
+* ``Union`` -> honua-server ``overlay.union`` (layer-aware inline GeoJSON).
+* ``Erase`` -> honua-server ``overlay.erase`` (layer-aware inline GeoJSON).
+* ``Near`` -> honua-server ``proximity.near`` (planar nearest feature).
 
-The four overlay tools that the scripting API expresses over feature classes -- ``Clip``,
-``Intersect``, ``Union``, ``Erase`` -- have **no** layer-aware catalog
-counterpart. honua-server only exposes the single-geometry ``geometry.*``
-family (``geometry.clip`` / ``geometry.intersect`` / ``geometry.union`` /
-``geometry.difference``), which buffers/clips/etc. one base64-WKB geometry at a
-time rather than every feature in a layer. Wiring those would require a
-client-side per-feature WKB serialization + reassembly loop that does not exist
-yet, so they stay honest ``HonuaGpUnsupportedError`` stubs with a tracking
-ticket. The remaining analytics stubs (Near, NearestNeighbor, ...) likewise
-have no catalog op.
+The remaining analytics stubs (NearestNeighbor, TabulateIntersection,
+MultipleRingBuffer, PointDistance, SummarizeWithin, SymmetricalDifference,
+Update, Identity) have no single-call server process and stay honest
+``HonuaGpUnsupportedError`` stubs with real tracking issue URLs.
 """
 
 from __future__ import annotations
@@ -32,20 +31,20 @@ def Buffer(*args: Any, **kwargs: Any) -> Result:
     return run_layer_process("analysis.Buffer", *args, **kwargs)
 
 
-def Clip(*args: Any, **kwargs: Any) -> Any:
-    raise_unsupported("analysis.Clip", args=args, kwargs=kwargs)
+def Clip(*args: Any, **kwargs: Any) -> Result:
+    return run_layer_process("analysis.Clip", *args, **kwargs)
 
 
-def Intersect(*args: Any, **kwargs: Any) -> Any:
-    raise_unsupported("analysis.Intersect", args=args, kwargs=kwargs)
+def Intersect(*args: Any, **kwargs: Any) -> Result:
+    return run_layer_process("analysis.Intersect", *args, **kwargs)
 
 
-def Union(*args: Any, **kwargs: Any) -> Any:
-    raise_unsupported("analysis.Union", args=args, kwargs=kwargs)
+def Union(*args: Any, **kwargs: Any) -> Result:
+    return run_layer_process("analysis.Union", *args, **kwargs)
 
 
-def Erase(*args: Any, **kwargs: Any) -> Any:
-    raise_unsupported("analysis.Erase", args=args, kwargs=kwargs)
+def Erase(*args: Any, **kwargs: Any) -> Result:
+    return run_layer_process("analysis.Erase", *args, **kwargs)
 
 
 def SpatialJoin(*args: Any, **kwargs: Any) -> Result:
@@ -56,8 +55,8 @@ def NearestNeighbor(*args: Any, **kwargs: Any) -> Any:
     raise_unsupported("analysis.NearestNeighbor", args=args, kwargs=kwargs)
 
 
-def Near(*args: Any, **kwargs: Any) -> Any:
-    raise_unsupported("analysis.Near", args=args, kwargs=kwargs)
+def Near(*args: Any, **kwargs: Any) -> Result:
+    return run_layer_process("analysis.Near", *args, **kwargs)
 
 
 def TabulateIntersection(*args: Any, **kwargs: Any) -> Any:

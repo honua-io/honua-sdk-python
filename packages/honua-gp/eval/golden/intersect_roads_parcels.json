@@ -1,0 +1,25 @@
+{
+  "expected_failure": false,
+  "plumbing": {
+    "audit_lines": 1,
+    "stdout_contains": "intersect_roads_parcels ok"
+  },
+  "request": [
+    {
+      "function": "analysis.Intersect",
+      "inputs": {
+        "input": "<GeoJSON FeatureCollection>",
+        "overlay": "<GeoJSON FeatureCollection>"
+      },
+      "process_id": "overlay.intersect"
+    }
+  ],
+  "response": {
+    "feature_count": 3,
+    "geometry_type": "Point",
+    "output_keys": [
+      "outputFeatureLayer"
+    ]
+  },
+  "schema_version": 2
+}

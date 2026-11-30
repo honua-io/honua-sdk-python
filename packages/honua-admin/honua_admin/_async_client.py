@@ -6,14 +6,13 @@ import copy
 import warnings
 from collections.abc import Mapping
 from types import EllipsisType
-from typing import Any, BinaryIO
+from typing import TYPE_CHECKING, Any, BinaryIO
 
 import httpx
 from honua_sdk.http import (
     AsyncNonClosingTransport,
     AsyncRetryTransport,
     AuthProvider,
-    HonuaHttpError,
     apply_sensitive_auth_headers_async,
     build_auth_refresh_hook_async,
     build_idempotency_headers,
@@ -52,10 +51,6 @@ from ._models import (
     KeyRotationResult,
     LayerStyleResponse,
     LayerStyleUpdateRequest,
-    ManifestApplyRequest,
-    ManifestApplyResult,
-    MetadataManifest,
-    MetadataResource,
     MigrationInventoryScanRequest,
     MigrationSourceInventoryArtifact,
     OgcStyleMetadata,
@@ -78,13 +73,17 @@ from ._models import (
     style_encoding_media_type,
 )
 
+if TYPE_CHECKING:
+    from .raw._async_client import AsyncRawAdminClient
+
 
 class AsyncHonuaAdminClient:
     """Asynchronous client for the Honua Admin (control-plane) API.
 
     Async counterpart to :class:`HonuaAdminClient`: methods map 1:1 to
-    admin REST endpoints (services, metadata resources, manifests,
-    connections, layers, styles, config) and return typed model objects.
+    admin REST endpoints (services, connections, layers, styles, config)
+    and return typed model objects. Use :attr:`raw` for generated access
+    to every operation in ``admin-api.json``.
 
     Authentication is configured at construction with at most one of
     ``api_key``, ``bearer_token``, or ``auth_provider`` (mutually
@@ -97,8 +96,8 @@ class AsyncHonuaAdminClient:
     Retries: only idempotent methods (GET/HEAD/PUT/DELETE/OPTIONS) on
     transient statuses (429/502/503/504) are retried by default. Opt
     POST in by configuring ``retry_methods`` on the underlying retry
-    transport; mutating helpers (``apply_manifest``, ``create_connection``,
-    ``publish_layer``) then auto-generate ``Idempotency-Key`` headers.
+    transport; mutating helpers (``create_connection``, ``publish_layer``)
+    then auto-generate ``Idempotency-Key`` headers.
 
     Use as an async context manager so the underlying transport closes
     deterministically::
@@ -406,6 +405,13 @@ class AsyncHonuaAdminClient:
             timeout=timeout, max_retries=max_retries, base_url=base_url
         )
 
+    @property
+    def raw(self) -> "AsyncRawAdminClient":
+        """Return a raw OpenAPI client bound to this admin client's transport."""
+        from .raw._async_client import AsyncRawAdminClient
+
+        return AsyncRawAdminClient(self)
+
     def _idempotency_headers(
         self,
         idempotency_key: str | None,
@@ -419,6 +425,34 @@ class AsyncHonuaAdminClient:
         )
 
     # -- internal helpers ---------------------------------------------------
+
+    async def _dispatch_request(
+        self,
+        request_kwargs: dict[str, Any],
+        timeout: float | httpx.Timeout | None = None,
+    ) -> httpx.Response:
+        _endpoints.apply_request_overrides(
+            request_kwargs, timeout, (self._options_timeout, self._options_max_retries)
+        )
+        try:
+            response = await self._client.request(**request_kwargs)
+        except httpx.HTTPError as exc:
+            raise to_transport_error(exc) from exc
+        if not 200 <= response.status_code < 300:
+            raise to_http_error(response)
+        return response
+
+    async def _send_raw_request(
+        self,
+        method: str,
+        path: str,
+        options: Mapping[str, Any],
+    ) -> httpx.Response:
+        url = self._base_url.copy_with(raw_path=encode_request_path(join_base_path(self._base_url, path)))
+        request_kwargs, merged_headers = _endpoints.build_raw_request_kwargs(method, url, options)
+        if "files" in request_kwargs or "data" in request_kwargs:
+            _endpoints.assert_no_multipart_content_type(self._client.headers, merged_headers)
+        return await self._dispatch_request(request_kwargs, timeout=options.get("timeout"))
 
     async def _request(
         self,
@@ -434,20 +468,8 @@ class AsyncHonuaAdminClient:
         extra_headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
     ) -> httpx.Response:
-        """Issue a single async admin-API request, applying per-call overrides.
-
-        Per-request options (Stripe / OpenAI-SDK shaped):
-
-        * ``timeout``: overrides client- and ``with_options``-level timeouts
-          for this call only.
-        * ``extra_headers``: merged into the outbound request headers
-          (``headers`` win on conflict; ``idempotency_key`` then overrides
-          any ``Idempotency-Key`` set elsewhere).
-        * ``idempotency_key``: when set, attaches an ``Idempotency-Key``
-          header to the outbound request.
-        """
-        raw_path = join_base_path(self._base_url, path)
-        url = self._base_url.copy_with(raw_path=encode_request_path(raw_path))
+        """Issue a single async admin-API request, applying per-call overrides."""
+        url = self._base_url.copy_with(raw_path=encode_request_path(join_base_path(self._base_url, path)))
         merged_headers = merge_request_headers(headers, extra_headers, idempotency_key)
         request_kwargs: dict[str, Any] = {
             "method": method,
@@ -457,31 +479,10 @@ class AsyncHonuaAdminClient:
             "headers": merged_headers,
         }
         if files is not None:
-            # httpx must generate the multipart Content-Type and its boundary.
-            # A JSON default on an external client would otherwise mask it.
-            if "Content-Type" in self._client.headers or any(
-                key.lower() == "content-type" for key in merged_headers or {}
-            ):
-                raise ValueError("Do not set Content-Type for multipart uploads; httpx generates the boundary.")
+            _endpoints.assert_no_multipart_content_type(self._client.headers, merged_headers)
             request_kwargs["files"] = files
             request_kwargs["data"] = data
-        if timeout is not None:
-            request_kwargs["timeout"] = (
-                timeout if isinstance(timeout, httpx.Timeout) else httpx.Timeout(timeout)
-            )
-        elif self._options_timeout is not None:
-            request_kwargs["timeout"] = httpx.Timeout(self._options_timeout)
-        if self._options_max_retries is not None:
-            request_kwargs["extensions"] = {
-                "honua_max_retries": self._options_max_retries,
-            }
-        try:
-            response = await self._client.request(**request_kwargs)
-        except httpx.HTTPError as exc:
-            raise to_transport_error(exc) from exc
-        if not 200 <= response.status_code < 300:
-            raise to_http_error(response)
-        return response
+        return await self._dispatch_request(request_kwargs, timeout=timeout)
 
     async def _request_json(
         self,
@@ -915,223 +916,7 @@ class AsyncHonuaAdminClient:
         )
         return ServiceSettingsResponse.from_dict(data)
 
-    # Metadata Resources
-
-    async def list_metadata_resources(
-        self,
-        kind: str | None = None,
-        namespace: str | None = None,
-        *,
-        timeout: float | httpx.Timeout | None = None,
-        extra_headers: Mapping[str, str] | None = None,
-    ) -> list[MetadataResource]:
-        """List metadata resources, optionally filtered by kind/namespace.
-
-        Args:
-            kind: Optional resource-kind filter.
-            namespace: Optional namespace filter.
-
-        Returns:
-            Matching :class:`MetadataResource` objects; empty when the
-            server returns a non-list payload.
-
-        Per-request options (``timeout`` / ``extra_headers``) are forwarded
-        to :meth:`_request`.
-
-        Raises:
-            HonuaHttpError: The server responded with a non-success status.
-            HonuaTransportError: The request failed at the transport layer.
-        """
-        params: dict[str, str] = {}
-        if kind is not None:
-            params["kind"] = kind
-        if namespace is not None:
-            params["namespace"] = namespace
-        data = await self._request_json(
-            "GET",
-            "/api/v1/admin/metadata/resources",
-            params=params or None,
-            timeout=timeout,
-            extra_headers=extra_headers,
-        )
-        if not isinstance(data, list):
-            return []
-        return [MetadataResource.from_dict(r) for r in data]
-
-    async def get_metadata_resource(
-        self,
-        kind: str,
-        ns: str,
-        name: str,
-        *,
-        timeout: float | httpx.Timeout | None = None,
-        extra_headers: Mapping[str, str] | None = None,
-    ) -> tuple[MetadataResource, str | None]:
-        """Fetch a single metadata resource together with its ETag.
-
-        Args:
-            kind: Resource kind; URL-encoded.
-            ns: Namespace; URL-encoded.
-            name: Resource name; URL-encoded.
-
-        Returns:
-            A tuple ``(resource, etag)``; ``etag`` is ``None`` when the
-            server did not return an ``ETag`` response header.
-
-        Per-request options (``timeout`` / ``extra_headers``) are forwarded
-        to :meth:`_request`.
-
-        Raises:
-            HonuaHttpError: The server responded with a non-success
-                status or the response body was not valid JSON.
-            HonuaTransportError: The request failed at the transport layer.
-        """
-        kind_segment = encode_path_segment(kind)
-        namespace_segment = encode_path_segment(ns)
-        name_segment = encode_path_segment(name)
-        response = await self._request(
-            "GET",
-            f"/api/v1/admin/metadata/resources/{kind_segment}/{namespace_segment}/{name_segment}",
-            timeout=timeout,
-            extra_headers=extra_headers,
-        )
-        try:
-            payload = response.json()
-        except ValueError as exc:
-            raise HonuaHttpError(
-                response.status_code,
-                "Failed to decode metadata resource JSON response",
-                body=response.text,
-            ) from exc
-        inner = payload.get("data", payload) if isinstance(payload, Mapping) else payload
-        resource = MetadataResource.from_dict(inner)
-        etag = response.headers.get("ETag") or response.headers.get("etag")
-        return resource, etag
-
-    async def create_metadata_resource(
-        self,
-        resource: MetadataResource,
-        *,
-        timeout: float | httpx.Timeout | None = None,
-        extra_headers: Mapping[str, str] | None = None,
-        idempotency_key: str | None = None,
-    ) -> MetadataResource:
-        """Create a new metadata resource on the server.
-
-        Args:
-            resource: Desired initial state of the resource.
-
-        Returns:
-            The server-canonical :class:`MetadataResource` after creation.
-
-        Per-request options (``timeout`` / ``extra_headers`` /
-        ``idempotency_key``) are forwarded to :meth:`_request`.
-
-        Raises:
-            HonuaHttpError: The server rejected the create.
-            HonuaTransportError: The request failed at the transport layer.
-        """
-        data = await self._request_json(
-            "POST",
-            "/api/v1/admin/metadata/resources",
-            json_body=resource.to_dict(),
-            timeout=timeout,
-            extra_headers=extra_headers,
-            idempotency_key=idempotency_key,
-        )
-        return MetadataResource.from_dict(data)
-
-    async def update_metadata_resource(
-        self,
-        kind: str,
-        ns: str,
-        name: str,
-        resource: MetadataResource,
-        *,
-        if_match: str | None = None,
-        timeout: float | httpx.Timeout | None = None,
-        extra_headers: Mapping[str, str] | None = None,
-        idempotency_key: str | None = None,
-    ) -> MetadataResource:
-        """Replace the contents of a metadata resource.
-
-        Args:
-            kind: Resource kind; URL-encoded.
-            ns: Namespace; URL-encoded.
-            name: Resource name; URL-encoded.
-            resource: Desired full state of the resource.
-            if_match: Optional ETag for optimistic concurrency.
-
-        Returns:
-            The server-canonical :class:`MetadataResource` after update.
-
-        Per-request options (``timeout`` / ``extra_headers`` /
-        ``idempotency_key``) are forwarded to :meth:`_request`.
-
-        Raises:
-            HonuaHttpError: The server rejected the update (including
-                precondition failures when ``if_match`` is supplied).
-            HonuaTransportError: The request failed at the transport layer.
-        """
-        kind_segment = encode_path_segment(kind)
-        namespace_segment = encode_path_segment(ns)
-        name_segment = encode_path_segment(name)
-        hdrs: dict[str, str] = {}
-        if if_match is not None:
-            hdrs["If-Match"] = if_match
-        data = await self._request_json(
-            "PUT",
-            f"/api/v1/admin/metadata/resources/{kind_segment}/{namespace_segment}/{name_segment}",
-            json_body=resource.to_dict(),
-            headers=hdrs or None,
-            timeout=timeout,
-            extra_headers=extra_headers,
-            idempotency_key=idempotency_key,
-        )
-        return MetadataResource.from_dict(data)
-
-    async def delete_metadata_resource(
-        self,
-        kind: str,
-        ns: str,
-        name: str,
-        *,
-        if_match: str | None = None,
-        timeout: float | httpx.Timeout | None = None,
-        extra_headers: Mapping[str, str] | None = None,
-        idempotency_key: str | None = None,
-    ) -> None:
-        """Delete a single metadata resource.
-
-        Args:
-            kind: Resource kind; URL-encoded.
-            ns: Namespace; URL-encoded.
-            name: Resource name; URL-encoded.
-            if_match: Optional ETag for optimistic concurrency.
-
-        Per-request options (``timeout`` / ``extra_headers`` /
-        ``idempotency_key``) are forwarded to :meth:`_request`.
-
-        Raises:
-            HonuaHttpError: The server rejected the delete.
-            HonuaTransportError: The request failed at the transport layer.
-        """
-        kind_segment = encode_path_segment(kind)
-        namespace_segment = encode_path_segment(ns)
-        name_segment = encode_path_segment(name)
-        hdrs: dict[str, str] = {}
-        if if_match is not None:
-            hdrs["If-Match"] = if_match
-        await self._request(
-            "DELETE",
-            f"/api/v1/admin/metadata/resources/{kind_segment}/{namespace_segment}/{name_segment}",
-            headers=hdrs or None,
-            timeout=timeout,
-            extra_headers=extra_headers,
-            idempotency_key=idempotency_key,
-        )
-
-    # Manifests
+    # Version & Capabilities
 
     async def get_version(
         self,
@@ -1250,78 +1035,6 @@ class AsyncHonuaAdminClient:
             capabilities.compatibility,
             self.MINIMUM_SUPPORTED_SERVER_BASELINE,
         )
-
-    async def get_manifest(
-        self,
-        namespace: str | None = None,
-        *,
-        timeout: float | httpx.Timeout | None = None,
-        extra_headers: Mapping[str, str] | None = None,
-    ) -> MetadataManifest:
-        """Export the server's metadata as a single declarative manifest.
-
-        Args:
-            namespace: Optional namespace filter.
-
-        Returns:
-            A :class:`MetadataManifest`.
-
-        Per-request options (``timeout`` / ``extra_headers``) are forwarded
-        to :meth:`_request`.
-
-        Raises:
-            HonuaHttpError: The server responded with a non-success status.
-            HonuaTransportError: The request failed at the transport layer.
-        """
-        params: dict[str, str] | None = None
-        if namespace is not None:
-            params = {"namespace": namespace}
-        data = await self._request_json(
-            "GET",
-            "/api/v1/admin/manifest",
-            params=params,
-            timeout=timeout,
-            extra_headers=extra_headers,
-        )
-        return MetadataManifest.from_dict(data)
-
-    async def apply_manifest(
-        self,
-        request: ManifestApplyRequest,
-        *,
-        idempotency_key: str | None = None,
-        timeout: float | httpx.Timeout | None = None,
-        extra_headers: Mapping[str, str] | None = None,
-    ) -> ManifestApplyResult:
-        """Apply a declarative metadata manifest to the server.
-
-        Args:
-            request: Manifest payload plus any dry-run / prune flags.
-            idempotency_key: Stripe-style ``Idempotency-Key`` header value.
-                When ``None`` and the underlying retry transport is
-                configured to retry ``POST`` (i.e. the caller opted in via
-                ``retry_methods``), a fresh ``uuid4`` hex is generated so
-                that retries are de-duplicated server-side.
-
-        Returns:
-            A :class:`ManifestApplyResult` summarising the effect.
-
-        Per-request options (``timeout`` / ``extra_headers`` /
-        ``idempotency_key``) are forwarded to :meth:`_request`.
-
-        Raises:
-            HonuaHttpError: The server rejected the manifest.
-            HonuaTransportError: The request failed at the transport layer.
-        """
-        data = await self._request_json(
-            "POST",
-            "/api/v1/admin/manifest/apply",
-            json_body=request.to_dict(),
-            headers=self._idempotency_headers(idempotency_key),
-            timeout=timeout,
-            extra_headers=extra_headers,
-        )
-        return ManifestApplyResult.from_dict(data)
 
     # Migration Toolkit
 

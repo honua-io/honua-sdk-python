@@ -1,0 +1,10 @@
+{
+  "schemaVersion": "honua.admin-client-source.v1",
+  "serverRepository": "honua-io/honua-server",
+  "serverSha": "786dc6e3094dab77dd2a8c98d297524e97bd3980",
+  "specPath": "docs/developer/api-specs/admin-api.json",
+  "specBlobSha": "a618990e841b9ca85cf7dceec6cf1edf4a9bd626",
+  "specSha256": "9c882e79efe9a87a05096ea369eb30d577993bd79b4026f367ad1e9f46b44d6f",
+  "operationCount": 456,
+  "adminBasePath": "/api/v1/admin"
+}

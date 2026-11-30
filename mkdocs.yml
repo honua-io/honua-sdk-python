@@ -47,6 +47,7 @@ nav:
       - Protocol examples: protocol-examples.md
       - Protocol parity: protocol-parity.md
       - Authentication: auth.md
+      - 3D Scenes: scenes.md
       - Geoprocessing job lifecycle: geoprocessing-job-lifecycle.md
       - Compatibility: compatibility.md
       - SDK capability coverage: sdk-coverage.md

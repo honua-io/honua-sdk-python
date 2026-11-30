@@ -18,9 +18,21 @@ top-level namespace focused::
 
 Optional GeoPandas integration is available via ``honua_sdk.geopandas``::
 
-    from honua_sdk.geopandas import features_to_geodataframe, geodataframe_to_features
+    from honua_sdk.geopandas import (
+        arrow_to_geodataframe,
+        features_to_geodataframe,
+        geodataframe_to_features,
+        to_geodataframe,
+    )
 
 Install with:  ``pip install honua-sdk[geopandas]``
+
+Optional Arrow IPC / GeoParquet decoding for ``query_arrow`` and
+``query_parquet`` is available via ``honua_sdk.arrow``::
+
+    from honua_sdk.arrow import decode_arrow_ipc, decode_parquet
+
+Install with:  ``pip install honua-sdk[arrow]``
 
 Optional raster interop (for server geoprocessing output) is available via
 ``honua_sdk.raster``::
@@ -44,8 +56,24 @@ from ._geocoding_models import (
     GeocodeSuggestion,
     ReverseGeocodeResult,
 )
+from ._portal_models import (
+    PortalAuthInfo,
+    PortalClientConfig,
+    PortalFeatureServiceRef,
+    PortalInfo,
+    PortalItem,
+    PortalRequestOptions,
+    PortalSearchOptions,
+    PortalSearchResult,
+    PortalSelf,
+    PortalTokenCredential,
+    PortalTokenOptions,
+    PortalUser,
+)
+from ._portal_urls import normalize_portal_url, resolve_feature_service_url
 from .async_client import AsyncHonuaClient
 from .async_geocoding import AsyncHonuaGeocodingClient
+from .async_portal import AsyncHonuaPortalClient, AsyncPortalFeatureService
 from .auth import (
     AsyncAuthProvider,
     AsyncRefreshableBearerTokenProvider,
@@ -105,6 +133,7 @@ from .models import (
     normalize_capability,
     normalize_protocol,
 )
+from .portal import HonuaPortalClient, PortalFeatureService
 from .source import AsyncSource, Source
 
 # Per-protocol handler classes (sync + async), helper dataclasses, and type
@@ -113,11 +142,15 @@ from .source import AsyncSource, Source
 
 __all__ = [  # noqa: RUF022 -- grouped by category for human discoverability
     "__version__",
-    # Clients (sync + async, data-plane + geocoding)
+    # Clients (sync + async, data-plane + geocoding + portal facade)
     "HonuaClient",
     "AsyncHonuaClient",
     "HonuaGeocodingClient",
     "AsyncHonuaGeocodingClient",
+    "HonuaPortalClient",
+    "AsyncHonuaPortalClient",
+    "PortalFeatureService",
+    "AsyncPortalFeatureService",
     # Source / Query facade
     "Source",
     "AsyncSource",
@@ -146,6 +179,21 @@ __all__ = [  # noqa: RUF022 -- grouped by category for human discoverability
     "GeocodeResult",
     "GeocodeSuggestion",
     "ReverseGeocodeResult",
+    # Portal facade models, options, and URL helpers
+    "PortalAuthInfo",
+    "PortalClientConfig",
+    "PortalFeatureServiceRef",
+    "PortalInfo",
+    "PortalItem",
+    "PortalRequestOptions",
+    "PortalSearchOptions",
+    "PortalSearchResult",
+    "PortalSelf",
+    "PortalTokenCredential",
+    "PortalTokenOptions",
+    "PortalUser",
+    "normalize_portal_url",
+    "resolve_feature_service_url",
     # Protocol / capability registry + normalization helpers
     "Protocol",
     "QueryProtocol",

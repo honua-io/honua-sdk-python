@@ -107,6 +107,25 @@ the Folder ID. `public_name` selects the immutable public leaf for a new
 Service. It is separate from the logical `service_name` and display title.
 Existing calls without these fields keep their original request JSON.
 
+## Raw OpenAPI client (`honua_admin.raw`)
+
+Every operation in the pinned `admin-api.json` OpenAPI specification is
+reachable through `honua_admin.raw` (`RawAdminClient` / `AsyncRawAdminClient`)
+or the `.raw` property on either typed client.
+
+```python
+from honua_admin import HonuaAdminClient
+from honua_admin.raw import RawRequest
+
+with HonuaAdminClient("https://admin.your-honua-server.com", api_key="...") as admin:
+    result = admin.raw.call("getConnection", RawRequest(path={"id": "conn-1"}))
+    print(result.status_code, result.data)
+```
+
+`ADMIN_OPERATIONS` exposes the immutable catalog of generated
+`AdminOperationDescriptor` entries, and `AdminOperationId` provides a strict
+`Literal` union of every pinned `operationId`.
+
 **See also**: [honua-sdk Clients](../honua-sdk/clients.md) for the data-plane
 counterpart that shares the same configuration model, and
 [Core client model](../../core-client.md) for cross-package `with_options(...)`

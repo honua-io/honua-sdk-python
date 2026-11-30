@@ -1,43 +1,17 @@
-"""Tests for admin metadata resource endpoints."""
+"""Tests for metadata model serialization and removal of dead metadata-resource methods."""
 
 from __future__ import annotations
 
-import json
-from typing import Any
-
-import httpx
-import pytest
-
-from honua_sdk import HonuaHttpError
 from honua_admin import (
+    AsyncHonuaAdminClient,
     HonuaAdminClient,
     MetadataResource,
     ResourceMetadata,
 )
-from .conftest import make_api_response
-
-
-_RESOURCE_DATA = {
-    "apiVersion": "v1",
-    "kind": "Layer",
-    "metadata": {
-        "id": "res-001",
-        "name": "parcels",
-        "namespace": "default",
-        "labels": {"env": "prod"},
-        "annotations": {},
-        "resourceVersion": "5",
-        "generation": 2,
-        "createdAt": "2026-01-01T00:00:00Z",
-        "updatedAt": "2026-02-01T00:00:00Z",
-    },
-    "spec": {"tableName": "parcels", "schema": "public"},
-    "status": {"phase": "Active"},
-}
 
 
 def _make_resource() -> MetadataResource:
-    """Build a MetadataResource for use in request tests."""
+    """Build a MetadataResource for serialization tests."""
     return MetadataResource(
         api_version="v1",
         kind="Layer",
@@ -86,277 +60,23 @@ def test_metadata_resource_from_dict_preserves_free_form_payload_keys() -> None:
     assert resource.status["healthStatus"]["lastCheckedAt"] == "2026-03-01T00:00:00Z"
 
 
-def test_list_metadata_resources(make_client) -> None:
-    seen: dict[str, Any] = {}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen["method"] = request.method
-        seen["path"] = request.url.path
-        seen["params"] = dict(request.url.params.multi_items())
-        return httpx.Response(200, json=make_api_response([_RESOURCE_DATA]))
-
-    with make_client(handler) as client:
-        result = client.list_metadata_resources(kind="Layer", namespace="default")
-
-    assert seen["method"] == "GET"
-    assert seen["path"] == "/api/v1/admin/metadata/resources"
-    assert seen["params"]["kind"] == "Layer"
-    assert seen["params"]["namespace"] == "default"
-    assert len(result) == 1
-    assert isinstance(result[0], MetadataResource)
-    assert result[0].kind == "Layer"
-    assert result[0].metadata.name == "parcels"
+def test_metadata_resource_to_dict_serializes_fields() -> None:
+    payload = _make_resource().to_dict()
+    assert payload["apiVersion"] == "v1"
+    assert payload["kind"] == "Layer"
+    assert payload["metadata"]["name"] == "parcels"
+    assert payload["metadata"]["labels"] == {"env": "prod"}
+    assert payload["spec"]["tableName"] == "parcels"
 
 
-def test_list_metadata_resources_no_filters(make_client) -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        assert not request.url.params
-        return httpx.Response(200, json=make_api_response([]))
-
-    with make_client(handler) as client:
-        result = client.list_metadata_resources()
-
-    assert result == []
-
-
-def test_get_metadata_resource_returns_etag(make_client) -> None:
-    seen: dict[str, Any] = {}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen["path"] = request.url.path
-        return httpx.Response(
-            200,
-            json=make_api_response(_RESOURCE_DATA),
-            headers={"ETag": '"abc123"'},
-        )
-
-    with make_client(handler) as client:
-        resource, etag = client.get_metadata_resource("Layer", "default", "parcels")
-
-    assert seen["path"] == "/api/v1/admin/metadata/resources/Layer/default/parcels"
-    assert isinstance(resource, MetadataResource)
-    assert resource.api_version == "v1"
-    assert resource.metadata.labels == {"env": "prod"}
-    assert resource.spec["tableName"] == "parcels"
-    assert etag == '"abc123"'
-
-
-def test_get_metadata_resource_url_encodes_path_segments(make_client) -> None:
-    seen: dict[str, str] = {}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen["raw_path"] = request.url.raw_path.decode("ascii")
-        return httpx.Response(
-            200,
-            json=make_api_response(_RESOURCE_DATA),
-            headers={"ETag": '"abc123"'},
-        )
-
-    with make_client(handler) as client:
-        client.get_metadata_resource("Layer Type", "team/alpha", "parcel #1")
-
-    assert (
-        seen["raw_path"]
-        == "/api/v1/admin/metadata/resources/Layer%20Type/team%2Falpha/parcel%20%231"
+def test_dead_metadata_resource_methods_removed() -> None:
+    dead_methods = (
+        "list_metadata_resources",
+        "get_metadata_resource",
+        "create_metadata_resource",
+        "update_metadata_resource",
+        "delete_metadata_resource",
     )
-
-
-def test_get_metadata_resource_no_etag(make_client) -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json=make_api_response(_RESOURCE_DATA))
-
-    with make_client(handler) as client:
-        resource, etag = client.get_metadata_resource("Layer", "default", "parcels")
-
-    assert isinstance(resource, MetadataResource)
-    assert etag is None
-
-
-def test_get_metadata_resource_invalid_json_normalizes_error(make_client) -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            200,
-            content=b"not-json",
-            headers={"Content-Type": "application/json"},
-        )
-
-    with make_client(handler) as client:
-        with pytest.raises(HonuaHttpError) as exc_info:
-            client.get_metadata_resource("Layer", "default", "parcels")
-
-    err = exc_info.value
-    assert err.status_code == 200
-    assert err.message == "Failed to decode metadata resource JSON response"
-    assert err.body == "not-json"
-
-
-def test_create_metadata_resource_sends_body(make_client) -> None:
-    seen: dict[str, Any] = {}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen["method"] = request.method
-        seen["path"] = request.url.path
-        seen["body"] = json.loads(request.content.decode("utf-8"))
-        return httpx.Response(201, json=make_api_response(_RESOURCE_DATA))
-
-    res = _make_resource()
-
-    with make_client(handler) as client:
-        result = client.create_metadata_resource(res)
-
-    assert seen["method"] == "POST"
-    assert seen["path"] == "/api/v1/admin/metadata/resources"
-    assert seen["body"]["apiVersion"] == "v1"
-    assert seen["body"]["kind"] == "Layer"
-    assert seen["body"]["metadata"]["name"] == "parcels"
-    assert isinstance(result, MetadataResource)
-
-
-def test_update_metadata_resource_with_if_match(make_client) -> None:
-    seen: dict[str, Any] = {}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen["method"] = request.method
-        seen["path"] = request.url.path
-        seen["if_match"] = request.headers.get("if-match")
-        seen["body"] = json.loads(request.content.decode("utf-8"))
-        return httpx.Response(200, json=make_api_response(_RESOURCE_DATA))
-
-    res = _make_resource()
-
-    with make_client(handler) as client:
-        result = client.update_metadata_resource(
-            "Layer",
-            "default",
-            "parcels",
-            res,
-            if_match='"abc123"',
-        )
-
-    assert seen["method"] == "PUT"
-    assert seen["path"] == "/api/v1/admin/metadata/resources/Layer/default/parcels"
-    assert seen["if_match"] == '"abc123"'
-    assert isinstance(result, MetadataResource)
-
-
-def test_update_metadata_resource_without_if_match(make_client) -> None:
-    seen: dict[str, Any] = {}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen["if_match"] = request.headers.get("if-match")
-        return httpx.Response(200, json=make_api_response(_RESOURCE_DATA))
-
-    res = _make_resource()
-
-    with make_client(handler) as client:
-        client.update_metadata_resource("Layer", "default", "parcels", res)
-
-    assert seen["if_match"] is None
-
-
-def test_delete_metadata_resource_with_if_match(make_client) -> None:
-    seen: dict[str, Any] = {}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen["method"] = request.method
-        seen["path"] = request.url.path
-        seen["if_match"] = request.headers.get("if-match")
-        return httpx.Response(204)
-
-    with make_client(handler) as client:
-        client.delete_metadata_resource("Layer", "default", "parcels", if_match='"abc123"')
-
-    assert seen["method"] == "DELETE"
-    assert seen["path"] == "/api/v1/admin/metadata/resources/Layer/default/parcels"
-    assert seen["if_match"] == '"abc123"'
-
-
-def test_delete_metadata_resource_without_if_match(make_client) -> None:
-    seen: dict[str, Any] = {}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen["method"] = request.method
-        seen["if_match"] = request.headers.get("if-match")
-        return httpx.Response(204)
-
-    with make_client(handler) as client:
-        client.delete_metadata_resource("Layer", "default", "parcels")
-
-    assert seen["method"] == "DELETE"
-    assert seen["if_match"] is None
-
-
-def test_etag_round_trip(make_client) -> None:
-    """Verify that an ETag fetched with GET is properly sent back as If-Match on PUT."""
-    call_count = {"n": 0}
-    seen: dict[str, Any] = {}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        call_count["n"] += 1
-        if request.method == "GET":
-            return httpx.Response(
-                200,
-                json=make_api_response(_RESOURCE_DATA),
-                headers={"ETag": '"version-7"'},
-            )
-        # PUT
-        seen["if_match"] = request.headers.get("if-match")
-        return httpx.Response(200, json=make_api_response(_RESOURCE_DATA))
-
-    with make_client(handler) as client:
-        resource, etag = client.get_metadata_resource("Layer", "default", "parcels")
-        assert etag == '"version-7"'
-
-        client.update_metadata_resource(
-            "Layer",
-            "default",
-            "parcels",
-            resource,
-            if_match=etag,
-        )
-
-    assert seen["if_match"] == '"version-7"'
-    assert call_count["n"] == 2
-
-
-def test_get_metadata_resource_404(make_client) -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(404, json={"message": "Resource not found"})
-
-    with make_client(handler) as client:
-        with pytest.raises(HonuaHttpError) as exc_info:
-            client.get_metadata_resource("Layer", "default", "missing")
-
-    assert exc_info.value.status_code == 404
-
-
-def test_update_metadata_resource_412_precondition_failed(make_client) -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(412, json={"message": "ETag mismatch"})
-
-    res = _make_resource()
-
-    with make_client(handler) as client:
-        with pytest.raises(HonuaHttpError) as exc_info:
-            client.update_metadata_resource(
-                "Layer",
-                "default",
-                "parcels",
-                res,
-                if_match='"stale"',
-            )
-
-    assert exc_info.value.status_code == 412
-
-
-def test_update_metadata_resource_428_precondition_required(make_client) -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(428, json={"message": "If-Match header required"})
-
-    res = _make_resource()
-
-    with make_client(handler) as client:
-        with pytest.raises(HonuaHttpError) as exc_info:
-            client.update_metadata_resource("Layer", "default", "parcels", res)
-
-    assert exc_info.value.status_code == 428
+    for method in dead_methods:
+        assert not hasattr(HonuaAdminClient, method)
+        assert not hasattr(AsyncHonuaAdminClient, method)

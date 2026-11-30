@@ -30,7 +30,8 @@ _BLOCKED_HOSTNAMES = frozenset(
 )
 _SENSITIVE_KEY_RE = re.compile(
     r"token|secret|password|passphrase|credential|apikey|api[-_ ]?key"
-    r"|authorization|auth|bearer|cookie|private[-_ ]?key|connection[-_ ]?(?:string|uri)|dsn",
+    r"|proxy[-_ ]?authorization|authorization|auth[-_ ]?(?:token|header|secret|key|password|credential)"
+    r"|bearer|cookie|private[-_ ]?key|connection[-_ ]?(?:string|uri)|dsn",
     re.IGNORECASE,
 )
 
@@ -143,6 +144,8 @@ def _is_private_or_reserved_host(host: str) -> bool:
         addr = ipaddress.ip_address(normalized)
     except ValueError:
         return False
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        addr = addr.ipv4_mapped
     return bool(
         addr.is_private
         or addr.is_loopback

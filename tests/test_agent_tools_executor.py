@@ -118,7 +118,9 @@ def test_sync_toolkit_executes_all_read_tools_with_truncation_and_redaction() ->
         assert toolkit.invoke("honua_describe_layer", {"service_id": "maui-parcels", "layer_id": 1}).data["name"] == "Parcels"
         assert toolkit.invoke("honua_list_services", {}).data["services"][0]["name"] == "maui-parcels"
         assert toolkit.invoke("honua_list_scenes", {"capabilities": ["3d-tiles"]}).data["scenes"][0]["id"] == "maui-3d"
-        assert toolkit.invoke("honua_resolve_scene", {"scene_id": "maui-3d"}).data["tileset_url"].endswith("tileset.json")
+        resolved_scene = toolkit.invoke("honua_resolve_scene", {"scene_id": "maui-3d"})
+        assert resolved_scene.data["tileset_url"].endswith("tileset.json")
+        assert resolved_scene.data["endpoints"][0]["requires_authentication"] is False
 
         search_res = toolkit.invoke("honua_portal_search", {"query": "maui"})
         assert search_res.ok is True

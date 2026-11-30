@@ -148,6 +148,8 @@ def test_response_byte_budget_enforcement() -> None:
         ("https://10.0.0.5", SafetyViolationCode.SSRF_BLOCKED.value),
         ("https://192.168.1.20", SafetyViolationCode.SSRF_BLOCKED.value),
         ("https://169.254.169.254/latest/meta-data", SafetyViolationCode.SSRF_BLOCKED.value),
+        ("https://[::ffff:169.254.169.254]/latest/meta-data", SafetyViolationCode.SSRF_BLOCKED.value),
+        ("https://[::ffff:127.0.0.1]", SafetyViolationCode.SSRF_BLOCKED.value),
         ("https://metadata.google.internal", SafetyViolationCode.SSRF_BLOCKED.value),
         ("https://db.service.local", SafetyViolationCode.SSRF_BLOCKED.value),
         ("not-a-url", SafetyViolationCode.ORIGIN_NOT_ALLOWED.value),
@@ -175,9 +177,15 @@ def test_origin_validation_allowlist_and_private_opt_in() -> None:
 def test_sanitize_data_redacts_nested_sensitive_keys() -> None:
     raw = {
         "service": "maui-parcels",
+        "author": "Honua GIS",
+        "authority": "EPSG",
+        "auth_schemes": ["apiKey"],
+        "requires_authentication": True,
         "api_key": "live-key",
+        "auth_header": "Bearer raw",
         "nested": {
             "authorization": "Bearer abc",
+            "proxy_authorization": "Basic xyz",
             "dbConnectionString": "postgres://u:p@h/db",
             "safeField": "ok",
         },
@@ -186,6 +194,10 @@ def test_sanitize_data_redacts_nested_sensitive_keys() -> None:
     cleaned = sanitize_data(raw)
     assert cleaned == {
         "service": "maui-parcels",
+        "author": "Honua GIS",
+        "authority": "EPSG",
+        "auth_schemes": ["apiKey"],
+        "requires_authentication": True,
         "nested": {"safeField": "ok"},
         "items": [{"id": 1}],
     }

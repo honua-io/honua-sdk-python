@@ -1,0 +1,339 @@
+"""Lifecycle options, cancellation outcomes, receipts, and artifact fetching for GP."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from http import HTTPStatus
+from typing import TYPE_CHECKING, Any, Literal, TypeGuard, cast
+from urllib.parse import parse_qsl, urlsplit
+
+import httpx
+
+from ._async_retry import AsyncNonClosingTransport
+from ._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
+from ._geoprocessing_models import _is_strict_int, is_feature_stream_uri
+from ._http import (
+    _ensure_same_origin_continuation,
+    _extract_trusted_authority,
+    _is_loopback_host,
+    _to_http_error,
+    _to_transport_error,
+)
+from ._retry import NonClosingTransport
+from .errors import HonuaError, TerminalFailureReceipt, _http_failure_receipt
+
+if TYPE_CHECKING:  # pragma: no cover - typing only
+    from .geoprocessing import GeoprocessingJob
+
+DismissState = Literal["requested", "confirmed"]
+TrustedOrigin = tuple[str, str, int | None]
+
+MAX_IDEMPOTENCY_KEY_LENGTH = 512
+
+
+def validate_idempotency_key(key: str | None) -> str | None:
+    """Validate and trim an optional ``Idempotency-Key`` header value."""
+    if key is None:
+        return None
+    if not isinstance(key, str) or not key.strip():
+        raise ValueError("idempotency_key must be a non-empty string.")
+    trimmed = key.strip()
+    if len(trimmed) > MAX_IDEMPOTENCY_KEY_LENGTH:
+        raise ValueError(
+            f"idempotency_key must be at most {MAX_IDEMPOTENCY_KEY_LENGTH} characters."
+        )
+    return trimmed
+
+
+def decode_json_payload(data: bytes | str, context: str) -> Any:
+    """Decode JSON bytes or text, converting corrupt payloads into ``HonuaError``."""
+    try:
+        text = data.decode("utf-8") if isinstance(data, bytes) else data
+        return json.loads(text)
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise HonuaError(f"Geoprocessing {context} payload is not valid JSON: {exc}") from exc
+
+
+def normalize_approved_origins(origins: Sequence[str]) -> frozenset[TrustedOrigin]:
+    """Normalize explicitly approved off-origin artifact hosts into authority keys."""
+    normalized: set[TrustedOrigin] = set()
+    for raw in origins:
+        parsed = httpx.URL(raw)
+        if not parsed.scheme or not parsed.host:
+            raise ValueError(f"Approved artifact origin must include scheme and host; got {raw!r}.")
+        if parsed.scheme != "https" and not (
+            parsed.scheme == "http" and _is_loopback_host(parsed.host)
+        ):
+            raise ValueError(
+                f"Approved artifact origin {raw!r} must use https:// (plain http:// is allowed only for loopback)."
+            )
+        normalized.add(_extract_trusted_authority(parsed))
+    return frozenset(normalized)
+
+
+def strip_base_path_prefix(path: str, base_url: httpx.URL) -> str:
+    """Strip *base_url*'s path prefix so sub-path deployments do not double-prefix."""
+    prefix = base_url.path.rstrip("/")
+    if prefix and (path == prefix or path.startswith(f"{prefix}/")):
+        return path[len(prefix) :] or "/"
+    return path
+
+
+def href_path_and_params(href: str, base_url: httpx.URL) -> tuple[str, dict[str, str]]:
+    """Return a same-origin path and query for a result ``href``."""
+    parsed = urlsplit(href)
+    if parsed.netloc and not parsed.scheme:
+        raise HonuaError("Refusing a protocol-relative geoprocessing result href.")
+    if parsed.scheme or parsed.netloc:
+        _ensure_same_origin_continuation(httpx.URL(href), base_url)
+        path = parsed.path or "/"
+    else:
+        path = parsed.path or href
+    path = strip_base_path_prefix(path, base_url)
+    return path, dict(parse_qsl(parsed.query, keep_blank_values=True))
+
+
+def _is_approved_off_origin(
+    href: str,
+    base_url: httpx.URL,
+    approved_origins: frozenset[TrustedOrigin],
+) -> bool:
+    if is_feature_stream_uri(href):
+        raise HonuaError(
+            "Output href is a server-side spilled feature stream reference; pass it to a "
+            "downstream process with LayerReference.from_result(...) instead of downloading directly."
+        )
+    parsed = urlsplit(href)
+    if parsed.netloc and not parsed.scheme:
+        raise HonuaError("Refusing a protocol-relative geoprocessing result href.")
+    if not (parsed.scheme or parsed.netloc):
+        return False
+    target = httpx.URL(href)
+    authority = _extract_trusted_authority(target)
+    if authority == _extract_trusted_authority(base_url):
+        return False
+    if authority in approved_origins:
+        return True
+    _ensure_same_origin_continuation(target, base_url)
+    return False  # pragma: no cover
+
+
+def _check_approved_artifact_response(response: httpx.Response) -> bytes:
+    if response.is_redirect:
+        raise HonuaError(
+            f"Refusing redirect ({response.status_code}) from approved geoprocessing artifact URL."
+        )
+    if not response.is_success:
+        raise _to_http_error(response)
+    return response.content
+
+
+def _fetch_approved_artifact_sync(client: SupportsSyncRequest, href: str) -> bytes:
+    raw_transport = getattr(client, "_init_transport", None)
+    transport = NonClosingTransport(raw_transport) if raw_transport is not None else None
+    timeout = getattr(client, "_init_timeout", 30.0)
+    try:
+        with httpx.Client(transport=transport, timeout=timeout, follow_redirects=False) as anon:
+            response = anon.get(href)
+    except httpx.HTTPError as exc:
+        raise _to_transport_error(exc) from exc
+    return _check_approved_artifact_response(response)
+
+
+async def _fetch_approved_artifact_async(client: SupportsAsyncRequest, href: str) -> bytes:
+    raw_transport = getattr(client, "_init_transport", None)
+    transport = AsyncNonClosingTransport(raw_transport) if raw_transport is not None else None
+    timeout = getattr(client, "_init_timeout", 30.0)
+    try:
+        async with httpx.AsyncClient(
+            transport=transport, timeout=timeout, follow_redirects=False
+        ) as anon:
+            response = await anon.get(href)
+    except httpx.HTTPError as exc:
+        raise _to_transport_error(exc) from exc
+    return _check_approved_artifact_response(response)
+
+
+def fetch_result_href_sync(
+    client: SupportsSyncRequest,
+    href: str,
+    approved_origins: frozenset[TrustedOrigin],
+) -> bytes:
+    """Fetch a same-origin or explicitly approved off-origin signed artifact URL."""
+    if _is_approved_off_origin(href, client._base_url, approved_origins):
+        return _fetch_approved_artifact_sync(client, href)
+    path, params = href_path_and_params(href, client._base_url)
+    return client._request("GET", path, params=params).content
+
+
+async def fetch_result_href_async(
+    client: SupportsAsyncRequest,
+    href: str,
+    approved_origins: frozenset[TrustedOrigin],
+) -> bytes:
+    """Async twin of :func:`fetch_result_href_sync`."""
+    if _is_approved_off_origin(href, client._base_url, approved_origins):
+        return await _fetch_approved_artifact_async(client, href)
+    path, params = href_path_and_params(href, client._base_url)
+    response = await client._request("GET", path, params=params)
+    return response.content
+
+
+@dataclass(frozen=True)
+class CommittedSinkReceipt:
+    """Durable commit receipt emitted by a mutating sink such as ``sink.honua-layer``."""
+
+    process_id: str
+    committed: bool
+    schema: str | None = None
+    layer: str | None = None
+    load_mode: str | None = None
+    batch_id: str | None = None
+    features_written: int | None = None
+    features_rejected: int | None = None
+    raw: Mapping[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_payload(cls, payload: Mapping[str, Any]) -> "CommittedSinkReceipt":
+        """Build a receipt from a decoded sink-result JSON object."""
+        process_id = payload.get("processId")
+        committed = payload.get("committed")
+        if not isinstance(process_id, str) or not isinstance(committed, bool):
+            raise HonuaError("Geoprocessing result is not a committed sink receipt.")
+        written = payload.get("featuresWritten")
+        rejected = payload.get("featuresRejected")
+        return cls(
+            process_id=process_id,
+            committed=committed,
+            schema=payload.get("schema") if isinstance(payload.get("schema"), str) else None,
+            layer=payload.get("layer") if isinstance(payload.get("layer"), str) else None,
+            load_mode=payload.get("loadMode") if isinstance(payload.get("loadMode"), str) else None,
+            batch_id=payload.get("batchId") if isinstance(payload.get("batchId"), str) else None,
+            features_written=written if _is_strict_int(written) else None,
+            features_rejected=rejected if _is_strict_int(rejected) else None,
+            raw=dict(payload),
+        )
+
+
+def is_committed_sink_payload(payload: Any) -> TypeGuard[Mapping[str, Any]]:
+    """Return whether *payload* matches a server ``SinkResultArtifact`` JSON body."""
+    return (
+        isinstance(payload, Mapping)
+        and isinstance(payload.get("processId"), str)
+        and isinstance(payload.get("committed"), bool)
+    )
+
+
+@dataclass(frozen=True)
+class SubmissionOptions:
+    """Execution options for a geoprocessing submission."""
+
+    response_mode: str | None = "document"
+    respond_async: bool = True
+    idempotency_key: str | None = None
+    outputs: Mapping[str, Any] | None = None
+
+    def __post_init__(self) -> None:
+        validate_idempotency_key(self.idempotency_key)
+
+
+@dataclass(frozen=True)
+class WaitOptions:
+    """Bounded polling options for waiting on a geoprocessing job."""
+
+    poll_interval: float = 0.5
+    timeout: float | None = 120.0
+    dismiss_on_timeout: bool = False
+
+
+@dataclass(frozen=True)
+class ExecutionOptions:
+    """Combined submission and polling options for end-to-end GP calls."""
+
+    submission: SubmissionOptions = field(default_factory=SubmissionOptions)
+    wait: WaitOptions = field(default_factory=WaitOptions)
+    raise_on_failure: bool = True
+
+
+@dataclass(frozen=True)
+class DismissOutcome:
+    """Truthful outcome of a ``DELETE /jobs/{jobId}`` cancellation request."""
+
+    job_id: str
+    state: DismissState
+    job: "GeoprocessingJob"
+    http_status: int
+
+    @property
+    def is_confirmed(self) -> bool:
+        """Whether the server confirmed terminal ``dismissed`` status."""
+        return self.state == "confirmed" and self.job.status == "dismissed"
+
+    @property
+    def is_requested(self) -> bool:
+        """Whether cancellation was accepted but not yet confirmed terminal."""
+        return self.state == "requested" and not self.job.is_terminal
+
+
+class GeoprocessingTimeoutError(HonuaError, TimeoutError):
+    """Client-side wait expired before the server reported a terminal job state."""
+
+    def __init__(
+        self,
+        job: "GeoprocessingJob",
+        options: WaitOptions | None = None,
+        dismiss_outcome: DismissOutcome | None = None,
+    ) -> None:
+        resolved = options or WaitOptions()
+        self.job = job
+        self.job_id = job.job_id
+        self.timeout = resolved.timeout
+        self.dismiss_outcome = dismiss_outcome
+        self.cancellation_requested = resolved.dismiss_on_timeout or dismiss_outcome is not None
+        detail = (
+            f"Geoprocessing job {job.job_id!r} did not reach a terminal status within {resolved.timeout}s "
+            f"(last status: {job.status!r})."
+        )
+        super().__init__(detail)
+
+
+def parse_dismiss_response(
+    job_id: str,
+    response: httpx.Response,
+    parse_job: Any,
+) -> DismissOutcome:
+    """Parse a ``DELETE /jobs/{jobId}`` response into a truthful :class:`DismissOutcome`."""
+    body: Any = decode_json_payload(response.content, "dismiss response") if response.content else {}
+    if not isinstance(body, Mapping):
+        raise HonuaError("Dismiss response must be a JSON object.")
+    job = parse_job(body)
+    if not job.job_id:
+        job = replace(job, job_id=job_id)
+    state: DismissState = (
+        "confirmed"
+        if response.status_code == HTTPStatus.OK and job.status == "dismissed"
+        else "requested"
+    )
+    return DismissOutcome(
+        job_id=job.job_id,
+        state=state,
+        job=job,
+        http_status=response.status_code,
+    )
+
+
+def parse_job_failure_receipt(raw: Mapping[str, Any]) -> TerminalFailureReceipt | None:
+    """Extract a ``TerminalFailureReceipt`` if a failed job body carries error metadata."""
+    error = raw.get("error")
+    source = error if isinstance(error, Mapping) else raw
+    if not any(key in source for key in ("machineCode", "code", "kind", "correlationId", "errors")):
+        return None
+    status_value = source.get("status")
+    transport_status = status_value if _is_strict_int(status_value) else 500
+    return _http_failure_receipt(
+        transport_status=cast(int, transport_status),
+        body=raw,
+        headers=None,
+    )

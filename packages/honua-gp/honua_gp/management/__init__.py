@@ -50,12 +50,12 @@ from .._errors import (
 from .._output_artifact import output_source_for
 from .._process_tools import Result, run_layer_process
 from .._resolve import descriptor_mapping, resolve
-from .._session import LayerAlias, get_session
+from .._session import HonuaSession, LayerAlias, get_session
 
 # Session-backed (alias) functions
 
 
-def _make_layer_handler(session, bound: dict[str, Any]) -> LayerAlias:
+def _make_layer_handler(session: HonuaSession, bound: dict[str, Any]) -> LayerAlias:
     name = bound.get("out_layer") or bound.get("out_view")
     if not isinstance(name, str) or not name:
         raise HonuaGpConfigurationError("MakeFeatureLayer/MakeTableView requires an output layer name.")
@@ -249,7 +249,7 @@ def _apply_selection(existing: str | None, selection_type: str, where: str | Non
     return where
 
 
-def _layer_count(session, alias: LayerAlias, where: str | None) -> int:
+def _layer_count(session: HonuaSession, alias: LayerAlias, where: str | None) -> int:
     """Count features for an alias under ``where``.
 
     ``where`` is the candidate predicate to count against; callers pass the

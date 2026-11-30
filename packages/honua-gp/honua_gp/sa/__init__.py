@@ -25,7 +25,7 @@ ZonalStatisticsAsTable, ...).
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
 
 from .._compat import entry_for
 from .._dispatch import raise_unsupported
@@ -57,6 +57,10 @@ def _server_params(qualified: str, named: Mapping[str, Any], parameters: Mapping
     return server
 
 
+def _run_raster_result(qualified: str, inputs: Mapping[str, Any]) -> RasterResult:
+    return cast(RasterResult, run_raster_process(qualified, inputs))
+
+
 def _run_single_source(
     qualified: str,
     in_raster: Any,
@@ -64,11 +68,11 @@ def _run_single_source(
     zones: Any | None = None,
     named: Mapping[str, Any] | None = None,
     parameters: Mapping[str, Any] | None = None,
-) -> Any:
+) -> RasterResult:
     reference = as_raster_reference(in_raster)
     server = _server_params(qualified, named or {}, parameters)
     inputs = raster_inputs(reference, zones=zones, parameters=server)
-    return run_raster_process(qualified, inputs)
+    return _run_raster_result(qualified, inputs)
 
 
 # Surface (DEM-derived) tools -- single 'source' raster in, raster out
@@ -248,13 +252,10 @@ def ZonalStatisticsAsTable(
     the Table-kind JSON directly -- a list of per-zone aggregate dicts -- not a
     raster.
     """
-    return _run_single_source(
-        "sa.ZonalStatisticsAsTable",
-        in_raster,
-        zones=zones,
-        named={"band": band, "statistics": statistics},
-        parameters=parameters,
-    )
+    reference = as_raster_reference(in_raster)
+    server = _server_params("sa.ZonalStatisticsAsTable", {"band": band, "statistics": statistics}, parameters)
+    inputs = raster_inputs(reference, zones=zones, parameters=server)
+    return run_raster_process("sa.ZonalStatisticsAsTable", inputs)
 
 
 # Multi-source / point-input tools (custom input assembly)
@@ -275,7 +276,7 @@ def Mosaic(
     """
     inputs: dict[str, Any] = {"sources": encode_source_list(in_rasters)}
     merge_parameters(inputs, _server_params("sa.Mosaic", {"operator": operator, "resampling": resampling}, parameters))
-    return run_raster_process("sa.Mosaic", inputs)
+    return _run_raster_result("sa.Mosaic", inputs)
 
 
 def RasterCalculator(
@@ -296,7 +297,7 @@ def RasterCalculator(
     server = _server_params("sa.RasterCalculator", {"data_type": data_type, "no_data": no_data}, parameters)
     server["expression"] = expression
     merge_parameters(inputs, server)
-    return run_raster_process("sa.RasterCalculator", inputs)
+    return _run_raster_result("sa.RasterCalculator", inputs)
 
 
 def Idw(
@@ -324,7 +325,7 @@ def Idw(
             parameters,
         ),
     )
-    return run_raster_process("sa.Idw", inputs)
+    return _run_raster_result("sa.Idw", inputs)
 
 
 # Honest stubs

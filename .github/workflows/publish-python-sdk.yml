@@ -225,12 +225,14 @@ jobs:
         run: |
           python -m pip install --no-deps --no-build-isolation -e ./release-source/packages/honua-sdk
           python -m pip install --no-deps --no-build-isolation -e ./release-source/packages/honua-admin
+          python -m pip install --no-deps --no-build-isolation -e ./release-source/packages/honua-gp
 
       - name: Run mypy
         run: |
           python -m mypy \
             release-source/packages/honua-sdk/honua_sdk \
-            release-source/packages/honua-admin/honua_admin
+            release-source/packages/honua-admin/honua_admin \
+            release-source/packages/honua-gp/honua_gp
 
   validate-honua-sdk:
     needs:

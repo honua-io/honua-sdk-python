@@ -146,8 +146,8 @@ def test_build_inputs_are_hash_locked_and_artifacts_are_reproducible() -> None:
     assert workflow.count("--require-hashes") == 4
     assert VALIDATE_ACTION.read_text().count("--require-hashes") == 1
     assert workflow.count("--only-binary=:all:") == 4
-    assert workflow.count("--no-deps") == 3
-    assert workflow.count("--no-build-isolation") == 3
+    assert workflow.count("--no-deps") == 4
+    assert workflow.count("--no-build-isolation") == 4
     assert "pip install --upgrade" not in workflow
     assert "hatch build" not in workflow
     build = BUILD_ACTION.read_text(encoding="utf-8")
@@ -464,3 +464,42 @@ def test_candidate_skills_track_sdk_release_please_version() -> None:
         pinned_versions = [match.group(2) for match in block_re.finditer(text)]
         all_pins = re.findall(r"honua-sdk==([0-9.]+)", text)
         assert pinned_versions == all_pins and all_pins == [sdk_version, sdk_version]
+
+
+def test_publish_lock_pins_pyyaml_with_hashes_matching_development_inputs() -> None:
+    """Release validation installs publish-python.lock alone and imports yaml in workflow tests."""
+    direct_lines = [
+        line.strip()
+        for line in PUBLISH_REQUIREMENTS_INPUT.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+    pyyaml_pins = [line for line in direct_lines if line.lower().startswith("pyyaml==")]
+    assert pyyaml_pins == ["pyyaml==6.0.3"]
+
+    def _hashes_for(lock_text: str, package: str) -> set[str]:
+        match = re.search(
+            rf"(?mi)^{re.escape(package)}==6\.0\.3\s*\\\n((?:\s+--hash=sha256:[0-9a-f]{{64}}(?:\s*\\)?\n)+)",
+            lock_text,
+        )
+        assert match is not None, f"Missing hash-pinned {package}==6.0.3 block"
+        return set(re.findall(r"--hash=sha256:([0-9a-f]{64})", match.group(1)))
+
+    publish_hashes = _hashes_for(PUBLISH_REQUIREMENTS.read_text(encoding="utf-8"), "pyyaml")
+    dev_lock = (ROOT / ".github/requirements/development-inputs.lock").read_text(encoding="utf-8")
+    dev_hashes = _hashes_for(dev_lock, "PyYAML")
+    assert publish_hashes
+    assert publish_hashes == dev_hashes
+
+
+def test_pre_publish_typecheck_and_gp_metadata_cover_honua_gp() -> None:
+    workflow = PUBLISH_WORKFLOW.read_text(encoding="utf-8")
+    typecheck = _job_block(workflow, "pre-publish-typecheck")
+    assert "-e ./release-source/packages/honua-gp" in typecheck
+    assert "release-source/packages/honua-gp/honua_gp" in typecheck
+
+    metadata = tomllib.loads((ROOT / "packages/honua-gp/pyproject.toml").read_text(encoding="utf-8"))
+    classifiers = metadata["project"]["classifiers"]
+    assert "Programming Language :: Python :: 3.13" in classifiers
+    assert "Typing :: Typed" in classifiers
+    assert "honua-admin~=0.4.0" in metadata["project"]["dependencies"]
+    assert metadata["project"]["optional-dependencies"]["raster"] == ["honua-sdk[raster,geopandas]"]

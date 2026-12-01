@@ -7,6 +7,7 @@
     ".release-please-manifest.json",
     "AGENTS.md",
     "CHANGELOG.md",
+    "COMPATIBILITY.md",
     "INSTALL.md",
     "LICENSE",
     "README.md",

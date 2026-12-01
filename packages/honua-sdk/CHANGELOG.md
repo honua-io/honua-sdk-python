@@ -26,6 +26,26 @@
   | `WORKFLOW_PACKAGE_SCHEMA_VERSION` | `WORKFLOW_SCHEMA_VERSION` |
 
   The renames apply to `HonuaWorkflow` and `AsyncHonuaWorkflow`. The server routes and the `packageId` wire field are unchanged.
+## [0.5.0](https://github.com/honua-io/honua-sdk-python/compare/python-sdk-v0.4.1...python-sdk-v0.5.0) (2026-12-01)
+
+
+### ⚠ BREAKING CHANGES
+
+* **sdk:** 
+
+### Features
+
+* **admin,sdk:** add dataset import/export, static map, printing, and temporal clients ([#478](https://github.com/honua-io/honua-sdk-python/issues/478)) ([c04564e](https://github.com/honua-io/honua-sdk-python/commit/c04564e2fff236deae00798f6ba9a6328979727f))
+* **sdk:** add H3 aggregation, fluent GP analytics, batch geocoding, closest facility, Zarr xarray & geometry helpers ([#480](https://github.com/honua-io/honua-sdk-python/issues/480)) ([68d1bf0](https://github.com/honua-io/honua-sdk-python/commit/68d1bf08f90b56ab500f4360e4ba4fad9d89c39b))
+* **sdk:** add real-time FeatureStream WebSocket client and OAuth2/OIDC auth providers ([#479](https://github.com/honua-io/honua-sdk-python/issues/479)) ([e0cd2dd](https://github.com/honua-io/honua-sdk-python/commit/e0cd2dd24de8ce7ecb17fcc62a014a3b8e50ec72))
+* **sdk:** finalize 1.0 native vocabulary, gRPC-first layer defaults, portal compat move, and frozen gRPC models ([#482](https://github.com/honua-io/honua-sdk-python/issues/482)) ([2b759fb](https://github.com/honua-io/honua-sdk-python/commit/2b759fb207d5fbc2133e1e195bc14955b244deed))
+* **sdk:** pool gRPC channels, enable gRPC Source analytics/schema, default gRPC TLS & native DX ([#477](https://github.com/honua-io/honua-sdk-python/issues/477)) ([25a4e0f](https://github.com/honua-io/honua-sdk-python/commit/25a4e0fac911bf1cc1443b9b3acb56ea943ca122))
+
+
+### Bug Fixes
+
+* **sdk,gp:** close session clients, surface edit batch errors, sync grpc capabilities & docs ([#474](https://github.com/honua-io/honua-sdk-python/issues/474)) ([8fb880f](https://github.com/honua-io/honua-sdk-python/commit/8fb880fc420389cf9cf91d8aeb1b3fdcfd47cde1))
+
 ## [0.4.1](https://github.com/honua-io/honua-sdk-python/compare/python-sdk-v0.4.0...python-sdk-v0.4.1) (2026-11-30)
 
 

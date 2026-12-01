@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.2.0](https://github.com/honua-io/honua-sdk-python/compare/python-gp-v0.1.5...python-gp-v0.2.0) (2026-12-01)
+
+
+### ⚠ BREAKING CHANGES
+
+* **sdk:** 
+
+### Features
+
+* **sdk:** finalize 1.0 native vocabulary, gRPC-first layer defaults, portal compat move, and frozen gRPC models ([#482](https://github.com/honua-io/honua-sdk-python/issues/482)) ([2b759fb](https://github.com/honua-io/honua-sdk-python/commit/2b759fb207d5fbc2133e1e195bc14955b244deed))
+
+
+### Bug Fixes
+
+* **sdk,gp:** close session clients, surface edit batch errors, sync grpc capabilities & docs ([#474](https://github.com/honua-io/honua-sdk-python/issues/474)) ([8fb880f](https://github.com/honua-io/honua-sdk-python/commit/8fb880fc420389cf9cf91d8aeb1b3fdcfd47cde1))
+
 ## [0.1.5](https://github.com/honua-io/honua-sdk-python/compare/python-gp-v0.1.4...python-gp-v0.1.5) (2026-11-30)
 
 

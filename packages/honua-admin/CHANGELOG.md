@@ -10,6 +10,19 @@
 
 - Replace `layer unpublish` with `layer disable` in `honua-admin` and in `honua` when this admin package is installed. The command disables serving and retains the Layer definition; `layer enable` restores serving. Update scripts to use `disable`. The `datasource` command path remains unchanged and manages Connections.
 
+## [0.4.2](https://github.com/honua-io/honua-sdk-python/compare/python-admin-v0.4.1...python-admin-v0.4.2) (2026-12-01)
+
+
+### Features
+
+* **admin,sdk:** add dataset import/export, static map, printing, and temporal clients ([#478](https://github.com/honua-io/honua-sdk-python/issues/478)) ([c04564e](https://github.com/honua-io/honua-sdk-python/commit/c04564e2fff236deae00798f6ba9a6328979727f))
+* **sdk:** pool gRPC channels, enable gRPC Source analytics/schema, default gRPC TLS & native DX ([#477](https://github.com/honua-io/honua-sdk-python/issues/477)) ([25a4e0f](https://github.com/honua-io/honua-sdk-python/commit/25a4e0fac911bf1cc1443b9b3acb56ea943ca122))
+
+
+### Bug Fixes
+
+* **sdk,gp:** close session clients, surface edit batch errors, sync grpc capabilities & docs ([#474](https://github.com/honua-io/honua-sdk-python/issues/474)) ([8fb880f](https://github.com/honua-io/honua-sdk-python/commit/8fb880fc420389cf9cf91d8aeb1b3fdcfd47cde1))
+
 ## [0.4.1](https://github.com/honua-io/honua-sdk-python/compare/python-admin-v0.4.0...python-admin-v0.4.1) (2026-11-30)
 
 

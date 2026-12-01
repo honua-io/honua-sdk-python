@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
-from typing import Any
+from collections.abc import Sequence
 
+from ._geoprocessing_analytics_fluent import (
+    _AsyncAnalyticsGeoprocessingMixin,
+    _FluentCall,
+    _run_fluent_async,
+    _run_fluent_sync,
+    _SyncAnalyticsGeoprocessingMixin,
+)
 from ._geoprocessing_chain import (
     AsyncGeoprocessingChain,
     ChainOptions,
@@ -52,28 +57,7 @@ __all__ = [
 ]
 
 
-@dataclass(frozen=True)
-class _FluentCall:
-    process_id: str
-    inputs: Mapping[str, Any]
-    execution: ExecutionOptions | None = None
-
-
-def _run_fluent_sync(gp: _SyncGpRunner, call: _FluentCall) -> JsonObject:
-    opts = call.execution or ExecutionOptions()
-    job = gp.submit_request(call.process_id, call.inputs, opts.submission)
-    terminal = gp._ensure_succeeded(gp.wait_for_job(job, opts.wait), opts)
-    return gp.results(terminal)
-
-
-async def _run_fluent_async(gp: _AsyncGpRunner, call: _FluentCall) -> JsonObject:
-    opts = call.execution or ExecutionOptions()
-    job = await gp.submit_request(call.process_id, call.inputs, opts.submission)
-    terminal = gp._ensure_succeeded(await gp.wait_for_job(job, opts.wait), opts)
-    return await gp.results(terminal)
-
-
-class _SyncFluentGeoprocessingMixin:
+class _SyncFluentGeoprocessingMixin(_SyncAnalyticsGeoprocessingMixin):
     """Typed process discovery, vector helpers, and fluent chain factory (sync)."""
 
     def list_processes(self: _SyncGpRunner) -> list[ProcessSummary]:
@@ -143,7 +127,7 @@ class _SyncFluentGeoprocessingMixin:
         return GeoprocessingChain(self, initial_chain_state(input_layer, options))
 
 
-class _AsyncFluentGeoprocessingMixin:
+class _AsyncFluentGeoprocessingMixin(_AsyncAnalyticsGeoprocessingMixin):
     """Typed process discovery, vector helpers, and fluent chain factory (async)."""
 
     async def list_processes(self: _AsyncGpRunner) -> list[ProcessSummary]:

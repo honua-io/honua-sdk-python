@@ -18,7 +18,12 @@ from ._routing_codec import (
     parse_service_area,
     parse_service_info,
 )
+from ._routing_facility import build_closest_facility_form, parse_closest_facility
 from ._routing_models import (
+    ClosestFacilityDirection,
+    ClosestFacilityOptions,
+    ClosestFacilityResult,
+    ClosestFacilityRoute,
     DirectionStep,
     HonuaRoutingError,
     OdCostMatrixEntry,
@@ -42,6 +47,10 @@ from ._routing_models import (
 
 __all__ = [
     "AsyncRoutingClient",
+    "ClosestFacilityDirection",
+    "ClosestFacilityOptions",
+    "ClosestFacilityResult",
+    "ClosestFacilityRoute",
     "DirectionStep",
     "HonuaRoutingError",
     "OdCostMatrixEntry",
@@ -117,6 +126,18 @@ class RoutingClient(_SyncProtocol):
         form = build_od_matrix_form(origins, destinations, options)
         return parse_od_cost_matrix(self._json("POST", f"{self.path}/ODCostMatrix/solveODCostMatrix", data=form))
 
+    def closest_facility(
+        self,
+        incidents: Sequence[RouteStop | tuple[float, float]],
+        facilities: Sequence[RouteStop | tuple[float, float]],
+        options: ClosestFacilityOptions | None = None,
+    ) -> ClosestFacilityResult:
+        """Solve closest facilities via ``NAServer/ClosestFacility/solveClosestFacility``."""
+        form = build_closest_facility_form(incidents, facilities, options)
+        return parse_closest_facility(
+            self._json("POST", f"{self.path}/ClosestFacility/solveClosestFacility", data=form)
+        )
+
 
 class AsyncRoutingClient(_AsyncProtocol):
     """Asynchronous Honua network routing client targeting ``NAServer`` endpoints."""
@@ -163,3 +184,15 @@ class AsyncRoutingClient(_AsyncProtocol):
         """Solve an origin-destination cost matrix via ``NAServer/ODCostMatrix/solveODCostMatrix``."""
         form = build_od_matrix_form(origins, destinations, options)
         return parse_od_cost_matrix(await self._json("POST", f"{self.path}/ODCostMatrix/solveODCostMatrix", data=form))
+
+    async def closest_facility(
+        self,
+        incidents: Sequence[RouteStop | tuple[float, float]],
+        facilities: Sequence[RouteStop | tuple[float, float]],
+        options: ClosestFacilityOptions | None = None,
+    ) -> ClosestFacilityResult:
+        """Solve closest facilities via ``NAServer/ClosestFacility/solveClosestFacility``."""
+        form = build_closest_facility_form(incidents, facilities, options)
+        return parse_closest_facility(
+            await self._json("POST", f"{self.path}/ClosestFacility/solveClosestFacility", data=form)
+        )

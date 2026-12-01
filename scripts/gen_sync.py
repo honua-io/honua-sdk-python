@@ -381,6 +381,13 @@ TWIN_TARGETS: tuple[Twin, ...] = (
     Twin(_SDK_ROOT / "gp_diagnostics.py", (("AsyncGpDiagnostics", "GpDiagnostics"),)),
     Twin(_SDK_ROOT / "protocols/_base.py", (("_AsyncProtocol", "_SyncProtocol"),)),
     Twin(
+        _SDK_ROOT / "protocols/_h3.py",
+        (
+            ("_AsyncOgcH3Mixin", "_SyncOgcH3Mixin"),
+            ("_AsyncOgcCollectionH3Mixin", "_SyncOgcCollectionH3Mixin"),
+        ),
+    ),
+    Twin(
         _SDK_ROOT / "protocols/geoservices.py",
         (
             ("AsyncGeoServicesFeatureServerClient", "GeoServicesFeatureServerClient"),

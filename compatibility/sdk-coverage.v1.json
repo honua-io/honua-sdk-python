@@ -16,6 +16,56 @@
       ]
     },
     {
+      "key": "analytics.clustering",
+      "status": "partial",
+      "sinceVersion": "unreleased (per-capability first release unverified)",
+      "entrypoints": [
+        "honua_sdk.geoprocessing.HonuaGeoprocessing.cluster",
+        "honua_sdk.geoprocessing.AsyncHonuaGeoprocessing.cluster"
+      ],
+      "note": "Managed OGC API Processes clustering (analytics.cluster-managed); FeatureServer clustering not wrapped."
+    },
+    {
+      "key": "analytics.density",
+      "status": "partial",
+      "sinceVersion": "unreleased (per-capability first release unverified)",
+      "entrypoints": [
+        "honua_sdk.geoprocessing.HonuaGeoprocessing.density",
+        "honua_sdk.geoprocessing.AsyncHonuaGeoprocessing.density"
+      ],
+      "note": "Managed OGC API Processes density binning (analytics.density-managed); FeatureServer density not wrapped."
+    },
+    {
+      "key": "analytics.h3",
+      "status": "covered",
+      "sinceVersion": "unreleased (per-capability first release unverified)",
+      "entrypoints": [
+        "honua_sdk.ogc.HonuaOgcFeatures.h3",
+        "honua_sdk.ogc.AsyncHonuaOgcFeatures.h3",
+        "honua_sdk.protocols.GeoServicesFeatureServerClient.query_h3",
+        "honua_sdk.protocols.AsyncGeoServicesFeatureServerClient.query_h3"
+      ]
+    },
+    {
+      "key": "analytics.spatial-join",
+      "status": "covered",
+      "sinceVersion": "unreleased (per-capability first release unverified)",
+      "entrypoints": [
+        "honua_sdk.geoprocessing.HonuaGeoprocessing.spatial_join",
+        "honua_sdk.geoprocessing.AsyncHonuaGeoprocessing.spatial_join"
+      ]
+    },
+    {
+      "key": "analytics.viewshed",
+      "status": "partial",
+      "sinceVersion": "unreleased (per-capability first release unverified)",
+      "entrypoints": [
+        "honua_sdk.geoprocessing.HonuaGeoprocessing.viewshed",
+        "honua_sdk.geoprocessing.AsyncHonuaGeoprocessing.viewshed"
+      ],
+      "note": "OGC API Processes surface.viewshed DEM visibility; scene elevation viewshed endpoint is separate."
+    },
+    {
       "key": "discovery.capability-manifest",
       "status": "covered",
       "sinceVersion": "unreleased (per-capability first release unverified)",
@@ -56,6 +106,15 @@
         "honua_sdk.AsyncHonuaClient.query_parquet",
         "honua_sdk.arrow.decode_parquet",
         "honua_sdk.geopandas.parquet_to_geodataframe"
+      ]
+    },
+    {
+      "key": "geocoding.batch",
+      "status": "covered",
+      "sinceVersion": "unreleased (per-capability first release unverified)",
+      "entrypoints": [
+        "honua_sdk.geocoding.HonuaGeocodingClient.batch_geocode",
+        "honua_sdk.async_geocoding.AsyncHonuaGeocodingClient.batch_geocode"
       ]
     },
     {
@@ -187,6 +246,8 @@
       "entrypoints": [
         "honua_sdk.protocols.RoutingClient",
         "honua_sdk.protocols.AsyncRoutingClient",
+        "honua_sdk.protocols.RoutingClient.closest_facility",
+        "honua_sdk.protocols.AsyncRoutingClient.closest_facility",
         "honua_sdk.AsyncHonuaClient.routing"
       ]
     },

@@ -9,6 +9,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Protocol, Self, TypedDict, Unpack
 
+from ._geoprocessing_analytics_fluent import _AnalyticsChainMixin, _FluentCall, resolve_analytics_chain_step
 from ._geoprocessing_inputs import (
     BUFFER_PROCESS_ID,
     CLIP_PROCESS_ID,
@@ -156,6 +157,9 @@ _OVERLAY_STEP_KINDS = frozenset({"clip", "intersect", "union", "erase"})
 
 
 def _resolve_chain_step(layer: LayerReference, step: _PlannedStep) -> tuple[str, JsonObject]:
+    analytics = resolve_analytics_chain_step(layer, step)
+    if analytics is not None:
+        return analytics
     if step.kind == "buffer":
         return resolve_buffer_for_layer(layer, step.params)
     if step.kind == "dissolve":
@@ -209,7 +213,7 @@ class _AsyncGpRunner(Protocol):
     async def result_committed_sink(self, results: Mapping[str, Any]) -> CommittedSinkReceipt: ...
 
 
-class _BaseGeoprocessingChain:
+class _BaseGeoprocessingChain(_AnalyticsChainMixin):
     """Shared immutable step builder for sync and async geoprocessing chains."""
 
     def __init__(self, gp: Any, state: _ChainState) -> None:
@@ -226,6 +230,9 @@ class _BaseGeoprocessingChain:
             steps=(*self._state.steps, step),
         )
         return type(self)(self._gp, next_state)
+
+    def _append_analytics(self, kind: str, call: _FluentCall) -> Self:
+        return self._append(_PlannedStep(kind, call.process_id, params=call.inputs, execution=call.execution))
 
     def buffer(self, distance: float, *, unit: str | None = None, options: BufferOptions | None = None) -> Self:
         """Append a typed buffer step (``analytics.buffer-aggregate``)."""

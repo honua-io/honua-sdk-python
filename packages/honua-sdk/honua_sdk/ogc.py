@@ -13,6 +13,12 @@ from ._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from ._endpoints import parse_json_response_body
 from ._http import _encode_path_segment
 from .protocols._base import _resolve_continuation_href
+from .protocols._h3 import (
+    _AsyncOgcCollectionH3Mixin,
+    _AsyncOgcH3Mixin,
+    _SyncOgcCollectionH3Mixin,
+    _SyncOgcH3Mixin,
+)
 
 FeatureId = str | int
 JsonObject = dict[str, Any]
@@ -204,7 +210,7 @@ def _normalize_total_limit(limit: int | None) -> int | None:
     return None
 
 
-class HonuaOgcFeatures:
+class HonuaOgcFeatures(_SyncOgcH3Mixin):
     """Synchronous OGC API Features entry point."""
 
     def __init__(self, client: SupportsSyncRequest) -> None:
@@ -550,7 +556,7 @@ class HonuaOgcFeatures:
         )
 
 
-class HonuaOgcFeatureCollection:
+class HonuaOgcFeatureCollection(_SyncOgcCollectionH3Mixin):
     """Collection-bound synchronous OGC API Features wrapper."""
 
     def __init__(self, client: SupportsSyncRequest, collection_id: FeatureId) -> None:
@@ -891,7 +897,7 @@ class HonuaOgcFeatureCollection:
         )
 
 
-class AsyncHonuaOgcFeatures:
+class AsyncHonuaOgcFeatures(_AsyncOgcH3Mixin):
     """Asynchronous OGC API Features entry point."""
 
     def __init__(self, client: SupportsAsyncRequest) -> None:
@@ -1228,7 +1234,7 @@ class AsyncHonuaOgcFeatures:
         )
 
 
-class AsyncHonuaOgcFeatureCollection:
+class AsyncHonuaOgcFeatureCollection(_AsyncOgcCollectionH3Mixin):
     """Collection-bound asynchronous OGC API Features wrapper."""
 
     def __init__(self, client: SupportsAsyncRequest, collection_id: FeatureId) -> None:

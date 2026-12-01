@@ -251,6 +251,8 @@ COVERAGE: tuple[CoverageEntry, ...] = (
         entrypoints=(
             "honua_sdk.protocols.RoutingClient",
             "honua_sdk.protocols.AsyncRoutingClient",
+            "honua_sdk.protocols.RoutingClient.closest_facility",
+            "honua_sdk.protocols.AsyncRoutingClient.closest_facility",
             "honua_sdk.AsyncHonuaClient.routing",
         ),
     ),
@@ -404,6 +406,36 @@ COVERAGE: tuple[CoverageEntry, ...] = (
             "honua_sdk.geocoding.HonuaGeocodingClient.reverse_geocode",
             "honua_sdk.async_geocoding.AsyncHonuaGeocodingClient.reverse_geocode",
         ),
+    ),
+    CoverageEntry(
+        "geocoding.batch", "covered",
+        ("honua_sdk.geocoding.HonuaGeocodingClient.batch_geocode", "honua_sdk.async_geocoding.AsyncHonuaGeocodingClient.batch_geocode"),
+    ),
+    CoverageEntry(
+        "analytics.h3", "covered",
+        (
+            "honua_sdk.ogc.HonuaOgcFeatures.h3", "honua_sdk.ogc.AsyncHonuaOgcFeatures.h3",
+            "honua_sdk.protocols.GeoServicesFeatureServerClient.query_h3", "honua_sdk.protocols.AsyncGeoServicesFeatureServerClient.query_h3",
+        ),
+    ),
+    CoverageEntry(
+        "analytics.spatial-join", "covered",
+        ("honua_sdk.geoprocessing.HonuaGeoprocessing.spatial_join", "honua_sdk.geoprocessing.AsyncHonuaGeoprocessing.spatial_join"),
+    ),
+    CoverageEntry(
+        "analytics.clustering", "partial",
+        ("honua_sdk.geoprocessing.HonuaGeoprocessing.cluster", "honua_sdk.geoprocessing.AsyncHonuaGeoprocessing.cluster"),
+        note="Managed OGC API Processes clustering (analytics.cluster-managed); FeatureServer clustering not wrapped.",
+    ),
+    CoverageEntry(
+        "analytics.density", "partial",
+        ("honua_sdk.geoprocessing.HonuaGeoprocessing.density", "honua_sdk.geoprocessing.AsyncHonuaGeoprocessing.density"),
+        note="Managed OGC API Processes density binning (analytics.density-managed); FeatureServer density not wrapped.",
+    ),
+    CoverageEntry(
+        "analytics.viewshed", "partial",
+        ("honua_sdk.geoprocessing.HonuaGeoprocessing.viewshed", "honua_sdk.geoprocessing.AsyncHonuaGeoprocessing.viewshed"),
+        note="OGC API Processes surface.viewshed DEM visibility; scene elevation viewshed endpoint is separate.",
     ),
     CoverageEntry(
         key="discovery.capability-manifest",

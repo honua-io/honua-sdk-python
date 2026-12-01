@@ -15,6 +15,12 @@ except Exception:  # pragma: no cover -- editable / not-installed fallback
 from ._async_client import AsyncHonuaAdminClient
 from ._catalog import LayerListQuery, PublishedLayerPage, ServiceListPage, ServiceListQuery
 from ._client import HonuaAdminClient
+from ._export_models import (
+    ExportAcceptedResponse,
+    ExportJobStatus,
+    LayerExportRequest,
+    LayerExportResult,
+)
 from ._job_diagnostics import AdminJobDiagnostics, AsyncAdminJobDiagnostics, JobDiagnostics
 from ._models import (
     MINIMUM_SUPPORTED_CONTROL_PLANE_API_MAJOR,
@@ -108,8 +114,22 @@ from ._models import (
     UpdateSecureConnectionRequest,
     evaluate_admin_compatibility,
 )
+from ._transfer_models import (
+    DEFAULT_MAX_EXPORT_BYTES,
+    CancelImportJobResponse,
+    DatasetImportOutcome,
+    DatasetImportRequest,
+    FileImportSource,
+    ImportJobStatus,
+    ImportReceipt,
+    TransferJobState,
+    TransferPollOptions,
+    TransferRequestOptions,
+    UrlImportSource,
+)
 
 __all__ = [
+    "DEFAULT_MAX_EXPORT_BYTES",
     "MINIMUM_SUPPORTED_CONTROL_PLANE_API_MAJOR",
     "MINIMUM_SUPPORTED_CONTROL_PLANE_BASE_PATH",
     "MINIMUM_SUPPORTED_SERVER_RELEASE_CHANNEL",
@@ -131,16 +151,26 @@ __all__ = [
     "AsyncAdminJobDiagnostics",
     "AsyncHonuaAdminClient",
     "BackgroundImportResponse",
+    "CancelImportJobResponse",
     "ColumnInfo",
     "ConnectionTestResult",
     "CreateSecureConnectionRequest",
+    "DatasetImportOutcome",
+    "DatasetImportRequest",
     "EncryptionValidationResult",
+    "ExportAcceptedResponse",
+    "ExportJobStatus",
+    "FileImportSource",
     "Folder",
     "FolderMetadata",
     "HonuaAdminClient",
+    "ImportJobStatus",
+    "ImportReceipt",
     "ImportResult",
     "JobDiagnostics",
     "KeyRotationResult",
+    "LayerExportRequest",
+    "LayerExportResult",
     "LayerListQuery",
     "LayerStyleResponse",
     "LayerStyleUpdateRequest",
@@ -207,7 +237,11 @@ __all__ = [
     "ToolboxTranslationManifest",
     "ToolboxTranslationReport",
     "ToolboxTranslationSummary",
+    "TransferJobState",
+    "TransferPollOptions",
+    "TransferRequestOptions",
     "UpdateSecureConnectionRequest",
+    "UrlImportSource",
     "__version__",
     "evaluate_admin_compatibility",
 ]

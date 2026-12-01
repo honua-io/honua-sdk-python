@@ -1,0 +1,343 @@
+"""Async real-time FeatureStream WebSocket client with auto-reconnect and resume."""
+
+from __future__ import annotations
+
+import json
+import uuid
+from collections.abc import AsyncIterator, Mapping
+from types import TracebackType
+from typing import Any
+
+import anyio
+import httpx
+
+from honua_sdk._http import (
+    _build_sensitive_auth_headers,
+    _resolve_dynamic_auth_headers_async,
+    _sanitize_transport_message,
+    _to_http_error,
+)
+
+from ._events import (
+    FeatureChangeEvent,
+    FeatureStreamError,
+    FeatureStreamEvent,
+    SnapshotBeginEvent,
+    SnapshotEndEvent,
+    SnapshotEvent,
+    SnapshotFeatureEvent,
+    StreamResetEvent,
+    StreamStatusEvent,
+    parse_stream_frame,
+)
+from ._models import (
+    DEFAULT_HEARTBEAT_TIMEOUT_SECONDS,
+    FeatureStreamCapabilities,
+    FeatureStreamConfig,
+    SubscriptionFilter,
+)
+from ._transport import (
+    WS_CLOSE_NORMAL,
+    WS_CLOSE_POLICY_VIOLATION,
+    WebSocketClosedError,
+    WebSocketConnection,
+    WebSocketConnectRequest,
+    WebSocketHandshakeError,
+    build_stream_connect_url,
+    default_websocket_connect,
+    resolve_stream_endpoints,
+)
+
+_NON_RETRYABLE_CLOSE_CODES = frozenset({WS_CLOSE_NORMAL, WS_CLOSE_POLICY_VIOLATION})
+
+
+class AsyncFeatureStreamClient:
+    """Async WebSocket client for Honua Server's FeatureStream endpoint."""
+
+    def __init__(self, config: FeatureStreamConfig) -> None:
+        self._config = config
+        self._endpoints = resolve_stream_endpoints(
+            config.base_url,
+            credential_mode=config.credential_mode,
+            insecure_policy=config.insecure_policy,
+        )
+        self._connection: WebSocketConnection | None = None
+        self._closed = False
+        self._session_id: str | None = None
+        self._last_resume_cursor: str | None = (
+            config.subscription.cursor if config.subscription is not None else None
+        )
+        self._last_sequence: int | None = None
+        self._dynamic_subscriptions: dict[str, SubscriptionFilter] = {}
+        self._subscription_cursors: dict[str, str] = {}
+
+    def __repr__(self) -> str:
+        return f"AsyncFeatureStreamClient(url={self._endpoints.websocket_base_url!r})"
+
+    @property
+    def is_connected(self) -> bool:
+        return self._connection is not None and not self._closed
+
+    @property
+    def session_id(self) -> str | None:
+        return self._session_id
+
+    @property
+    def last_resume_cursor(self) -> str | None:
+        return self._last_resume_cursor
+
+    @property
+    def last_sequence(self) -> int | None:
+        return self._last_sequence
+
+    @property
+    def active_subscriptions(self) -> Mapping[str, SubscriptionFilter]:
+        return dict(self._dynamic_subscriptions)
+
+    async def __aenter__(self) -> AsyncFeatureStreamClient:
+        await self.connect()
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        await self.close()
+
+    async def connect(self) -> None:
+        """Open the WebSocket connection and restore dynamic subscriptions."""
+        self._closed = False
+        if self._connection is not None:
+            return
+        headers = await self._build_headers()
+        query = self._build_initial_query_params()
+        url = build_stream_connect_url(self._endpoints.websocket_base_url, query)
+        request = WebSocketConnectRequest(
+            url=url,
+            headers=headers,
+            max_message_bytes=self._config.max_message_bytes,
+            open_timeout_seconds=self._config.open_timeout_seconds,
+        )
+        factory = self._config.connection_factory or default_websocket_connect
+        self._connection = await factory(request)
+        await self._replay_dynamic_subscriptions()
+
+    async def close(self) -> None:
+        """Close the stream and suppress further reconnect attempts."""
+        self._closed = True
+        await self._drop_connection("client closed")
+
+    async def ping(self) -> None:
+        """Send a FeatureStream ``ping`` control frame."""
+        await self._send_control({"type": "ping"})
+
+    async def subscribe(
+        self,
+        subscription: SubscriptionFilter,
+        *,
+        subscription_id: str | None = None,
+    ) -> str:
+        """Send a ``subscribe`` control frame and register it for reconnect replay."""
+        resolved_id = subscription_id.strip() if subscription_id else uuid.uuid4().hex
+        if not resolved_id:
+            raise ValueError("subscription_id must be non-empty when provided.")
+        frame = subscription.to_subscribe_frame(subscription_id=resolved_id)
+        await self._send_control(frame)
+        self._dynamic_subscriptions[resolved_id] = subscription
+        if subscription.cursor:
+            self._subscription_cursors[resolved_id] = subscription.cursor
+        return resolved_id
+
+    async def unsubscribe(self, subscription_id: str) -> None:
+        """Send an ``unsubscribe`` control frame and drop reconnect replay state."""
+        resolved_id = subscription_id.strip()
+        if not resolved_id:
+            raise ValueError("subscription_id must be non-empty.")
+        self._dynamic_subscriptions.pop(resolved_id, None)
+        self._subscription_cursors.pop(resolved_id, None)
+        await self._send_control({"type": "unsubscribe", "subscriptionId": resolved_id})
+
+    async def get_capabilities(self) -> FeatureStreamCapabilities:
+        """Fetch ``GET /api/v1/streaming/features/capabilities``."""
+        headers = await self._build_headers()
+        headers.setdefault("Accept", "application/json")
+        url = self._endpoints.capabilities_url
+        try:
+            if self._config.http_client is not None:
+                response = await self._config.http_client.get(url, headers=headers)
+            else:
+                async with httpx.AsyncClient(
+                    timeout=self._config.open_timeout_seconds,
+                    follow_redirects=False,
+                ) as owned:
+                    response = await owned.get(url, headers=headers)
+        except httpx.HTTPError as exc:
+            raise FeatureStreamError("capabilities-failed", _sanitize_transport_message(str(exc))) from exc
+        if response.is_error:
+            raise _to_http_error(response)
+        payload = response.json()
+        if not isinstance(payload, Mapping):
+            raise FeatureStreamError("invalid-capabilities", "Capabilities response must be a JSON object.")
+        return FeatureStreamCapabilities.from_dict(payload)
+
+    def __aiter__(self) -> AsyncIterator[FeatureStreamEvent]:
+        return self._iterate_events()
+
+    async def _iterate_events(self) -> AsyncIterator[FeatureStreamEvent]:
+        if not self.is_connected and not self._closed:
+            await self.connect()
+        attempt = 0
+        while not self._closed:
+            try:
+                raw_frame = await self._recv_with_heartbeat()
+                attempt = 0
+                event = parse_stream_frame(raw_frame, max_message_bytes=self._config.max_message_bytes)
+                self._record_event_progress(event)
+                yield event
+            except WebSocketClosedError as exc:
+                if self._closed or exc.code in _NON_RETRYABLE_CLOSE_CODES:
+                    await self._drop_connection("closed")
+                    if exc.code == WS_CLOSE_POLICY_VIOLATION:
+                        raise FeatureStreamError(
+                            "policy-violation",
+                            exc.reason or "Stream closed due to policy violation.",
+                        ) from exc
+                    return
+                attempt = await self._reconnect_after_failure(attempt, exc)
+            except (OSError, TimeoutError) as exc:
+                if self._closed:
+                    return
+                attempt = await self._reconnect_after_failure(attempt, exc)
+
+    async def _recv_with_heartbeat(self) -> str | bytes:
+        connection = self._require_connection()
+        ping_interval = self._config.heartbeat_interval_seconds
+        dead_timeout = self._config.heartbeat_timeout_seconds
+        if ping_interval is None and dead_timeout is None:
+            return await connection.recv()
+        idle_elapsed = 0.0
+        step = ping_interval if ping_interval is not None else (dead_timeout or DEFAULT_HEARTBEAT_TIMEOUT_SECONDS)
+        while True:
+            remaining_limit = None if dead_timeout is None else max(0.0, dead_timeout - idle_elapsed)
+            wait_budget = step if remaining_limit is None else min(step, remaining_limit)
+            with anyio.move_on_after(wait_budget) as scope:
+                return await connection.recv()
+            if not scope.cancelled_caught:
+                raise TimeoutError("FeatureStream receive timed out.")
+            idle_elapsed += wait_budget
+            if dead_timeout is not None and idle_elapsed >= dead_timeout:
+                raise TimeoutError("FeatureStream heartbeat liveness timeout exceeded.")
+            if ping_interval is not None:
+                await self.ping()
+
+    async def _reconnect_after_failure(self, previous_attempt: int, cause: BaseException) -> int:
+        await self._drop_connection("reconnecting")
+        attempt = previous_attempt + 1
+        policy = self._config.reconnect
+        if not policy.can_retry(attempt):
+            raise FeatureStreamError(
+                "disconnected",
+                f"FeatureStream disconnected and reconnect attempts exhausted ({attempt - 1}).",
+            ) from cause
+        sleeper = self._config.sleep or anyio.sleep
+        while not self._closed:
+            delay = policy.delay_for_attempt(attempt)
+            if delay > 0:
+                await sleeper(delay)
+            if self._closed:
+                return attempt
+            try:
+                await self.connect()
+                return attempt
+            except (OSError, TimeoutError, WebSocketClosedError, WebSocketHandshakeError) as exc:
+                await self._drop_connection("reconnecting")
+                if isinstance(exc, WebSocketHandshakeError) and not exc.retryable:
+                    raise
+                attempt += 1
+                if not policy.can_retry(attempt):
+                    raise FeatureStreamError(
+                        "reconnect-failed",
+                        f"FeatureStream failed to reconnect after {attempt - 1} attempts.",
+                    ) from exc
+        return attempt
+
+    async def _drop_connection(self, reason: str) -> None:
+        connection = self._connection
+        self._connection = None
+        if connection is not None:
+            try:
+                await connection.close(WS_CLOSE_NORMAL, reason)
+            except (WebSocketClosedError, OSError):
+                return
+
+    async def _replay_dynamic_subscriptions(self) -> None:
+        for subscription_id, sub_filter in self._dynamic_subscriptions.items():
+            resume = self._subscription_cursors.get(subscription_id)
+            frame = sub_filter.to_subscribe_frame(
+                subscription_id=subscription_id,
+                cursor_override=resume,
+            )
+            await self._send_control(frame)
+
+    async def _send_control(self, frame: Mapping[str, Any]) -> None:
+        connection = self._require_connection()
+        serialized = json.dumps(frame, separators=(",", ":"))
+        encoded_size = len(serialized.encode("utf-8"))
+        if encoded_size > self._config.max_control_frame_bytes:
+            raise FeatureStreamError(
+                "control-frame-too-large",
+                f"Control frame of {encoded_size} bytes exceeds limit of {self._config.max_control_frame_bytes}.",
+            )
+        await connection.send(serialized)
+
+    def _require_connection(self) -> WebSocketConnection:
+        if self._connection is None or self._closed:
+            raise FeatureStreamError("not-connected", "FeatureStream client is not connected.")
+        return self._connection
+
+    async def _build_headers(self) -> dict[str, str]:
+        headers: dict[str, str] = dict(self._config.extra_headers)
+        headers.update(_build_sensitive_auth_headers(api_key=self._config.api_key, bearer_token=None))
+        if self._config.auth_provider is not None:
+            headers.update(await _resolve_dynamic_auth_headers_async(self._config.auth_provider))
+        return headers
+
+    def _build_initial_query_params(self) -> dict[str, str]:
+        if self._config.subscription is not None:
+            return self._config.subscription.to_query_params(
+                cursor_override=self._last_resume_cursor,
+                client_label=self._config.client_label,
+            )
+        params: dict[str, str] = {}
+        if self._last_resume_cursor:
+            params["cursor"] = self._last_resume_cursor
+        if self._config.client_label:
+            params["clientLabel"] = self._config.client_label
+        return params
+
+    def _record_event_progress(self, event: FeatureStreamEvent) -> None:
+        if isinstance(event, StreamStatusEvent) and event.session_id:
+            self._session_id = event.session_id
+        elif isinstance(event, StreamResetEvent) and event.head:
+            self._last_resume_cursor = event.head
+        elif isinstance(event, FeatureChangeEvent | SnapshotEndEvent | SnapshotEvent):
+            self._update_cursor_state(event.resume_cursor, event.sequence, event.subscription_id)
+        elif isinstance(event, SnapshotBeginEvent | SnapshotFeatureEvent):
+            self._last_sequence = event.sequence
+
+    def _update_cursor_state(
+        self,
+        resume_cursor: str | None,
+        sequence: int | None,
+        subscription_id: str | None,
+    ) -> None:
+        if sequence is not None:
+            self._last_sequence = sequence
+        if not resume_cursor:
+            return
+        if subscription_id and subscription_id in self._dynamic_subscriptions:
+            self._subscription_cursors[subscription_id] = resume_cursor
+        else:
+            self._last_resume_cursor = resume_cursor

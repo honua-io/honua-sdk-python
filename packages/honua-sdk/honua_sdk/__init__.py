@@ -76,14 +76,31 @@ from .async_geocoding import AsyncHonuaGeocodingClient
 from .async_portal import AsyncHonuaPortalClient, AsyncPortalFeatureService
 from .auth import (
     AsyncAuthProvider,
+    AsyncClientCredentialsAuthProvider,
+    AsyncDeviceCodeAuthProvider,
+    AsyncOAuth2PkceAuthProvider,
     AsyncRefreshableBearerTokenProvider,
     AuthProvider,
     BearerToken,
     CallableAuthProvider,
+    ClientCredentialsAuthProvider,
+    ClientCredentialsConfig,
+    DeviceAuthorization,
+    DeviceCodeAuthProvider,
+    DeviceCodeConfig,
     InMemoryTokenStore,
+    OAuth2PkceAuthProvider,
+    OAuth2PkceConfig,
+    OAuthError,
+    OidcDiscovery,
+    OidcDiscoveryDocument,
+    OidcDiscoveryOptions,
+    PkceAuthorizationRequest,
+    PkceChallenge,
     RefreshableBearerTokenProvider,
     StaticAuthProvider,
     TokenStore,
+    create_pkce_challenge,
 )
 from .client import HonuaClient
 from .cog import AsyncCogClient, AsyncCogSession, CogClient, CogSession
@@ -138,6 +155,13 @@ from .models import (
     normalize_protocol,
 )
 from .portal import HonuaPortalClient, PortalFeatureService
+from .realtime import (
+    AsyncFeatureStreamClient,
+    FeatureStreamConfig,
+    FeatureStreamError,
+    ReconnectPolicy,
+    SubscriptionFilter,
+)
 from .source import AsyncSource, Source
 
 # Per-protocol handler classes (sync + async), helper dataclasses, and type
@@ -221,13 +245,36 @@ __all__ = [  # noqa: RUF022 -- grouped by category for human discoverability
     # Auth
     "AuthProvider",
     "AsyncAuthProvider",
+    "AsyncClientCredentialsAuthProvider",
+    "AsyncDeviceCodeAuthProvider",
+    "AsyncOAuth2PkceAuthProvider",
     "AsyncRefreshableBearerTokenProvider",
     "BearerToken",
     "CallableAuthProvider",
+    "ClientCredentialsAuthProvider",
+    "ClientCredentialsConfig",
+    "DeviceAuthorization",
+    "DeviceCodeAuthProvider",
+    "DeviceCodeConfig",
     "InMemoryTokenStore",
+    "OAuth2PkceAuthProvider",
+    "OAuth2PkceConfig",
+    "OAuthError",
+    "OidcDiscovery",
+    "OidcDiscoveryDocument",
+    "OidcDiscoveryOptions",
+    "PkceAuthorizationRequest",
+    "PkceChallenge",
     "RefreshableBearerTokenProvider",
     "StaticAuthProvider",
     "TokenStore",
+    "create_pkce_challenge",
+    # Real-time FeatureStream (detailed event/transport models live in honua_sdk.realtime)
+    "AsyncFeatureStreamClient",
+    "FeatureStreamConfig",
+    "FeatureStreamError",
+    "ReconnectPolicy",
+    "SubscriptionFilter",
     # Error hierarchy (raster/WCS detail models live in honua_sdk.cog, honua_sdk.protocols.coverages, honua_sdk.errors)
     "HonuaError",
     "HonuaCapabilityNotSupportedError",

@@ -15,6 +15,17 @@ from .errors import HonuaError
 DEFAULT_MAX_ERROR_BODY_BYTES = 65_536
 
 
+def validate_positive_byte_budget(
+    value: int,
+    field_name: str = "max_bytes",
+    error_cls: type[Exception] = ValueError,
+) -> int:
+    """Validate that a byte budget is a strict positive integer."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise error_cls(f"{field_name} must be a positive integer.")
+    return value
+
+
 class _PrefixSyncStream(httpx.SyncByteStream):
     def __init__(self, prefix: bytes, remaining: Iterator[bytes], orig_stream: httpx.SyncByteStream) -> None:
         self._prefix = prefix

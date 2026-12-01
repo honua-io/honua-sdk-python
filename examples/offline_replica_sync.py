@@ -8,11 +8,17 @@ with zero external server dependencies.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
+import sys
 from typing import Any
-from urllib.parse import parse_qs
 
 import httpx
 
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from examples._mock_helpers import not_found_response, parse_form_body
 from honua_sdk import HonuaClient
 from honua_sdk.grpc._generated.geospatial.v1 import common_pb2, spatial_types_pb2
 from honua_sdk.protocols._replica_grpc_codec import _encode_bytes_field, _encode_varint
@@ -44,11 +50,6 @@ class OfflineReplicaSummary:
     post_pull_feature_count: int
     grpc_checkpoint: str | None
     grpc_feature_count: int
-
-
-def _parse_form(request: httpx.Request) -> dict[str, str]:
-    parsed = parse_qs(request.content.decode("utf-8"), keep_blank_values=True)
-    return {key: values[0] for key, values in parsed.items()}
 
 
 _UPLOAD_RESPONSE: dict[str, Any] = {
@@ -94,14 +95,14 @@ def _dispatch_rest(path: str, form: dict[str, str]) -> httpx.Response:
         return httpx.Response(200, json={**body, "replicaID": form["replicaID"]})
     if path == f"{_BASE}/unRegisterReplica":
         return httpx.Response(200, json={"success": True})
-    return httpx.Response(404, json={"error": {"code": 404, "message": f"No mock route for {path}"}})
+    return not_found_response(path)
 
 
 def build_mock_transport() -> httpx.MockTransport:
     """Build an ``httpx.MockTransport`` serving FeatureServer replica endpoints."""
 
     def handler(request: httpx.Request) -> httpx.Response:
-        form = _parse_form(request) if request.method == "POST" else dict(request.url.params)
+        form = parse_form_body(request) if request.method == "POST" else dict(request.url.params)
         return _dispatch_rest(request.url.path, form)
 
     return httpx.MockTransport(handler)

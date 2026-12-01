@@ -8,11 +8,17 @@ and async job polling without requiring a live server.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
+import sys
 from typing import Any
-from urllib.parse import parse_qs
 
 import httpx
 
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from examples._mock_helpers import not_found_response, parse_form_body
 from honua_sdk import HonuaClient
 from honua_sdk.protocols.version_management import (
     DEFAULT_VERSION_GUID,
@@ -106,11 +112,6 @@ class BranchVersioningSummary:
     async_job_status: str
 
 
-def _parse_form(request: httpx.Request) -> dict[str, str]:
-    parsed = parse_qs(request.content.decode("utf-8"), keep_blank_values=True)
-    return {key: values[0] for key, values in parsed.items()}
-
-
 def _dispatch_dynamic(path: str, form: dict[str, str]) -> httpx.Response:
     if path.endswith(("/startReading", "/stopReading", "/startEditing", "/stopEditing")):
         return httpx.Response(200, json={"success": True, "moment": 1700000200000})
@@ -144,7 +145,7 @@ def _dispatch_dynamic(path: str, form: dict[str, str]) -> httpx.Response:
             200,
             json={"success": True, "appliedChanges": 3, "serverGeneration": 56, "blockedByConflicts": False},
         )
-    return httpx.Response(404, json={"error": {"code": 404, "message": f"No mock route for {path}"}})
+    return not_found_response(path)
 
 
 def build_mock_transport() -> httpx.MockTransport:
@@ -154,7 +155,7 @@ def build_mock_transport() -> httpx.MockTransport:
         static_body = _STATIC_ROUTES.get((request.method, request.url.path))
         if static_body is not None:
             return httpx.Response(200, json=static_body)
-        form = _parse_form(request) if request.method == "POST" else {}
+        form = parse_form_body(request) if request.method == "POST" else {}
         return _dispatch_dynamic(request.url.path, form)
 
     return httpx.MockTransport(handler)

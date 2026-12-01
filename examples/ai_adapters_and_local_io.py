@@ -71,7 +71,7 @@ class AiAdaptersAndLocalIoSummary:
     """Structured receipt produced by :func:`run_example`."""
 
     langchain_tool_names: tuple[str, ...]
-    langchain_secret_scrubbed: bool
+    langchain_redaction_verified: bool
     pydantic_ai_tool_count: int
     mcp_registered_names: tuple[str, ...]
     mcp_capped_feature_count: int
@@ -142,7 +142,7 @@ def run_example(transport: httpx.BaseTransport | None = None) -> AiAdaptersAndLo
 
     return AiAdaptersAndLocalIoSummary(
         langchain_tool_names=lc_names,
-        langchain_secret_scrubbed=scrubbed,
+        langchain_redaction_verified=scrubbed,
         pydantic_ai_tool_count=pai_count,
         mcp_registered_names=mcp_names,
         mcp_capped_feature_count=capped_count,
@@ -156,7 +156,7 @@ def format_summary(summary: AiAdaptersAndLocalIoSummary) -> str:
     """Format an :class:`AiAdaptersAndLocalIoSummary` for terminal output."""
     return "\n".join(
         [
-            f"LangChain tools: {', '.join(summary.langchain_tool_names)} (secret scrubbed={summary.langchain_secret_scrubbed})",
+            f"LangChain tools: {', '.join(summary.langchain_tool_names)} (redaction verified={summary.langchain_redaction_verified})",
             f"PydanticAI tool definitions: {summary.pydantic_ai_tool_count}",
             f"MCP registered tools: {', '.join(summary.mcp_registered_names)} (capped query count={summary.mcp_capped_feature_count})",
             f"Local CSV I/O: loaded={summary.csv_loaded_count}, WKT round-trip rows={summary.csv_roundtrip_wkt_rows}, FGB max_features={summary.fgb_read_options_max}",

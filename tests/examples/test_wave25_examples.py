@@ -116,14 +116,14 @@ def test_ai_adapters_and_local_io_example() -> None:
     summary = ai_adapters_and_local_io.run_example()
 
     assert set(summary.langchain_tool_names) == {"honua_list_services", "honua_query_features"}
-    assert summary.langchain_secret_scrubbed is True
+    assert summary.langchain_redaction_verified is True
     assert summary.pydantic_ai_tool_count == 2
     assert set(summary.mcp_registered_names) == {"honua_list_services", "honua_query_features"}
     assert summary.mcp_capped_feature_count == 3
     assert summary.csv_loaded_count == 2
     assert summary.csv_roundtrip_wkt_rows == 2
     assert summary.fgb_read_options_max == 25
-    assert "secret scrubbed=True" in ai_adapters_and_local_io.format_summary(summary)
+    assert "redaction verified=True" in ai_adapters_and_local_io.format_summary(summary)
 
 
 @pytest.mark.parametrize(("script_rel", "expected_snippet"), _EXAMPLE_SCRIPTS, ids=[item[0] for item in _EXAMPLE_SCRIPTS])

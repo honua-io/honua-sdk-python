@@ -6,9 +6,15 @@ the wire-format protobuf messages.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import IntEnum
-from typing import Any
+from typing import Any, Protocol
+
+
+class _SupportsGeoInterface(Protocol):
+    @property
+    def __geo_interface__(self) -> Mapping[str, Any]: ...
 
 
 class FieldType(IntEnum):
@@ -144,7 +150,7 @@ class QueryFeaturesRequest:
 class Feature:
     id: int = 0
     attributes: dict[str, Any] = field(default_factory=dict)
-    geometry: dict[str, Any] | None = None  # GeoServices JSON shape
+    geometry: Mapping[str, Any] | _SupportsGeoInterface | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Coroutine, Generator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, TypedDict, Unpack
 from urllib.parse import urlsplit, urlunsplit
 
@@ -232,21 +232,62 @@ def connect(url: str, **options: Unpack[ConnectOptions]) -> "HonuaClient":
             client.close()
 
 
-async def async_connect(url: str, **options: Unpack[AsyncConnectOptions]) -> "AsyncHonuaClient":
-    """Connect asynchronously to a Honua server, probe capabilities, and return an :class:`AsyncHonuaClient`."""
-    server_url = _normalize_connect_url(url)
-    client_kwargs, grpc_target = _split_connect_options(options, caller="async_connect")
-    client = _AsyncHonuaClient(server_url, **client_kwargs)
-    succeeded = False
-    try:
-        capabilities = await _probe_capabilities_async(client)
-        client._discovered_capabilities = capabilities
-        client._default_grpc_target = grpc_target or _extract_grpc_target(capabilities)
-        succeeded = True
-        return client
-    finally:
-        if not succeeded:
+class _AsyncConnectHandle(Coroutine[Any, Any, "_AsyncHonuaClient"]):
+    """Dual coroutine and async context manager returned by :func:`async_connect`."""
+
+    def __init__(self, url: str, options: AsyncConnectOptions) -> None:
+        self._url = url
+        self._options = options
+        self._client: _AsyncHonuaClient | None = None
+        self._coro: Coroutine[Any, Any, _AsyncHonuaClient] | None = None
+
+    async def _open(self) -> "_AsyncHonuaClient":
+        server_url = _normalize_connect_url(self._url)
+        client_kwargs, grpc_target = _split_connect_options(self._options, caller="async_connect")
+        client = _AsyncHonuaClient(server_url, **client_kwargs)
+        succeeded = False
+        try:
+            capabilities = await _probe_capabilities_async(client)
+            client._discovered_capabilities = capabilities
+            client._default_grpc_target = grpc_target or _extract_grpc_target(capabilities)
+            succeeded = True
+            return client
+        finally:
+            if not succeeded:
+                await client.close()
+
+    def _get_coro(self) -> Coroutine[Any, Any, "_AsyncHonuaClient"]:
+        if self._coro is None:
+            self._coro = self._open()
+        return self._coro
+
+    def send(self, value: Any) -> Any:
+        return self._get_coro().send(value)
+
+    def throw(self, *args: Any) -> Any:
+        return self._get_coro().throw(*args)
+
+    def close(self) -> None:
+        if self._coro is not None:
+            self._coro.close()
+
+    def __await__(self) -> Generator[Any, None, "_AsyncHonuaClient"]:
+        return self._get_coro().__await__()
+
+    async def __aenter__(self) -> "_AsyncHonuaClient":
+        self._client = await self._open()
+        return self._client
+
+    async def __aexit__(self, *_exc_info: object) -> None:
+        if self._client is not None:
+            client = self._client
+            self._client = None
             await client.close()
+
+
+def async_connect(url: str, **options: Unpack[AsyncConnectOptions]) -> "_AsyncConnectHandle":
+    """Connect asynchronously to a Honua server, returning an awaitable async context manager."""
+    return _AsyncConnectHandle(url, options)
 
 
 __all__ = [

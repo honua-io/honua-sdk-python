@@ -81,7 +81,6 @@ from ._http import (
     _to_transport_error,
     _validate_auth_configuration,
     _validate_external_client_auth_configuration,
-    _warn_deprecated_bearer_token,
     build_idempotency_headers,
     encode_request_path,
     join_base_path,
@@ -111,7 +110,18 @@ to_http_error = _to_http_error
 to_transport_error = _to_transport_error
 validate_auth_configuration = _validate_auth_configuration
 validate_external_client_auth_configuration = _validate_external_client_auth_configuration
-warn_deprecated_bearer_token = _warn_deprecated_bearer_token
+
+
+def warn_deprecated_bearer_token(
+    bearer_token: str | None,
+    *,
+    stacklevel: int = 3,
+) -> None:
+    """Compatibility no-op retained for first-party ``0.5.x`` callers."""
+    _ = bearer_token, stacklevel
+
+
+_warn_deprecated_bearer_token = warn_deprecated_bearer_token
 
 __all__ = [
     "INSECURE_HTTP_OPT_IN_ENV",

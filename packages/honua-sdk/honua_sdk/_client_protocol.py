@@ -12,7 +12,8 @@ or its private internals into the facade.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any, Protocol
+from contextlib import AbstractAsyncContextManager, AbstractContextManager
+from typing import Any, Protocol, TypedDict, Unpack, runtime_checkable
 
 import httpx
 
@@ -93,6 +94,41 @@ class SupportsAsyncRequest(Protocol):
         extra_headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
     ) -> httpx.Response: ...
+
+
+class StreamRequestOptions(TypedDict, total=False):
+    """Optional keyword arguments accepted by ``stream_request(...)``."""
+
+    params: Params
+    headers: Mapping[str, str] | None
+    timeout: float | httpx.Timeout | None
+    extra_headers: Mapping[str, str] | None
+    follow_redirects: bool | None
+    extensions: Mapping[str, Any] | None
+
+
+@runtime_checkable
+class SupportsSyncStream(SupportsSyncRequest, Protocol):
+    """Sync host surface supporting bounded streaming HTTP responses."""
+
+    def stream_request(
+        self,
+        method: str,
+        path: str,
+        **options: Unpack[StreamRequestOptions],
+    ) -> AbstractContextManager[httpx.Response]: ...
+
+
+@runtime_checkable
+class SupportsAsyncStream(SupportsAsyncRequest, Protocol):
+    """Async host surface supporting bounded streaming HTTP responses."""
+
+    def stream_request(
+        self,
+        method: str,
+        path: str,
+        **options: Unpack[StreamRequestOptions],
+    ) -> AbstractAsyncContextManager[httpx.Response]: ...
 
 
 class SupportsSyncFeatureService(SupportsSyncRequest, Protocol):

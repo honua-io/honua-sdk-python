@@ -132,7 +132,7 @@ with connect("https://demo.honua.io") as client:
     zoning = client.layer("maui-zoning", 2)
 
     # GeoDataFrame in one call (requires [geopandas]; format="auto"|"arrow"|"parquet"|"json")
-    gdf = zoning.to_geodataframe(where="island = 'Maui'", out_fields=["*"])
+    gdf = zoning.to_geodataframe(where="island = 'Maui'", fields=["*"])
     print(gdf.head(), gdf.crs)
 
     # Modern Python data stack (requires [analytics] / [arrow])
@@ -161,7 +161,8 @@ render rich HTML summary cards via `_repr_html_()`.
 ### OGC API Features, Arrow/Parquet, Portal, Scenes, and Geoprocessing
 
 ```python
-from honua_sdk import HonuaPortalClient, connect
+from honua_sdk import connect
+from honua_sdk.compat import HonuaPortalClient
 
 with connect("https://demo.honua.io") as client:
     # OGC API Features collection as a unified Source
@@ -208,7 +209,7 @@ import asyncio
 from honua_sdk import async_connect
 
 async def main() -> None:
-    async with await async_connect("https://demo.honua.io") as client:
+    async with async_connect("https://demo.honua.io") as client:
         result = await client.layer("maui-zoning", 2).query(where="1=1")
         print(f"Found {len(result.features)} features")
 

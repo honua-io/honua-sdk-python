@@ -239,8 +239,11 @@ _COMMON_RULES: tuple[Rule, ...] = (
     _rule(r"\b_async_client\b", "_client"),
     _rule(r"\b_async_cog\b", "_cog"),
     _rule(r"\b_async_retry\b", "_retry"),
+    _rule(r"\b_subclients_catalog_async\b", "_subclients_catalog_sync"),
+    _rule(r"\b_subclients_ops_async\b", "_subclients_ops_sync"),
     _rule(r"\b_transfer_async\b", "_transfer_sync"),
     _rule(r"\basync_client\b", "client"),
+    _rule(r"\basync_connect\b", "connect"),
     _rule(r"\basync_geocoding\b", "geocoding"),
     _rule(r"\basync_portal\b", "portal"),
     _rule(r"\bSupportsAsync", "SupportsSync"),
@@ -255,6 +258,16 @@ _COMMON_RULES: tuple[Rule, ...] = (
     # AsyncRetryTransport → RetryTransport, AsyncClient → Client, …). The word
     # boundary keeps it from touching substrings inside larger identifiers.
     _rule(r"\bAsync(?=[A-Z])", ""),
+    # Fix indefinite article before Sphinx :class:`...` roles after the ``Async``
+    # prefix is stripped (e.g. "An :class:`AsyncSource`" → "A :class:`Source`").
+    _rule(
+        r"\b([Aa])n (:class:`(?:~?[A-Za-z0-9_.]*\.)?([A-Za-z][^`]*)`)",
+        lambda m: (
+            f"{m.group(1)}n {m.group(2)}"
+            if m.group(3)[0].lower() in "aeiou"
+            else f"{m.group(1)} {m.group(2)}"
+        ),
+    ),
 )
 
 
@@ -301,6 +314,14 @@ TARGETS: tuple[Target, ...] = (
         dest=ROOT / "packages/honua-admin/honua_admin/_client.py",
     ),
     Target(
+        source=ROOT / "packages/honua-admin/honua_admin/_subclients_catalog_async.py",
+        dest=ROOT / "packages/honua-admin/honua_admin/_subclients_catalog_sync.py",
+    ),
+    Target(
+        source=ROOT / "packages/honua-admin/honua_admin/_subclients_ops_async.py",
+        dest=ROOT / "packages/honua-admin/honua_admin/_subclients_ops_sync.py",
+    ),
+    Target(
         source=ROOT / "packages/honua-admin/honua_admin/_transfer_async.py",
         dest=ROOT / "packages/honua-admin/honua_admin/_transfer_sync.py",
     ),
@@ -340,10 +361,14 @@ TARGETS: tuple[Target, ...] = (
 _TWIN_EXTRA_RULES: tuple[Rule, ...] = (
     _rule(r"\bSupportsAsync", "SupportsSync"),
     _rule(r"\b_AsyncProtocol\b", "_SyncProtocol"),
+    _rule(r"\b_AsyncAdminDiagnosticsTransport\b", "_SyncAdminDiagnosticsTransport"),
+    _rule(r"\bgrpc\.aio\.Channel\b", "grpc.Channel"),
+    _rule(r"\bauth_headers_async\b", "auth_headers"),
 )
 _TWIN_RULES: tuple[Rule, ...] = _COMMON_RULES + _TWIN_EXTRA_RULES
 
 _SDK_ROOT = ROOT / "packages/honua-sdk/honua_sdk"
+_ADMIN_ROOT = ROOT / "packages/honua-admin/honua_admin"
 
 
 @dataclass(frozen=True)
@@ -431,6 +456,28 @@ TWIN_TARGETS: tuple[Twin, ...] = (
     Twin(_SDK_ROOT / "protocols/wms.py", (("AsyncWmsClient", "WmsClient"),)),
     Twin(_SDK_ROOT / "protocols/wmts.py", (("AsyncWmtsClient", "WmtsClient"),)),
     Twin(_SDK_ROOT / "protocols/zarr.py", (("AsyncZarrClient", "ZarrClient"),)),
+    Twin(_SDK_ROOT / "grpc/_client.py", (("HonuaGrpcAsyncClient", "HonuaGrpcClient"),)),
+    Twin(
+        _SDK_ROOT / "cursors.py",
+        (
+            ("AsyncSearchCursor", "SearchCursor"),
+            ("AsyncInsertCursor", "InsertCursor"),
+            ("AsyncUpdateCursor", "UpdateCursor"),
+        ),
+    ),
+    Twin(_SDK_ROOT / "_arrow_pager.py", (("AsyncArrowPager", "ArrowPager"),)),
+    Twin(_SDK_ROOT / "_auth_core.py", (("AsyncAuthProvider", "AuthProvider"),)),
+    Twin(
+        _SDK_ROOT / "auth.py",
+        (("AsyncRefreshableBearerTokenProvider", "RefreshableBearerTokenProvider"),),
+    ),
+    Twin(
+        _ADMIN_ROOT / "_job_diagnostics.py",
+        (
+            ("_AsyncAdminDiagnosticsTransport", "_SyncAdminDiagnosticsTransport"),
+            ("AsyncAdminJobDiagnostics", "AdminJobDiagnostics"),
+        ),
+    ),
 )
 
 

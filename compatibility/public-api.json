@@ -8,12 +8,24 @@
         "AdminCompatibilityCheckResult",
         "AdminCompatibilityFeatureFlags",
         "AdminCompatibilityMetadata",
+        "AdminConnectionsClient",
         "AdminControlPlaneApiCompatibility",
+        "AdminFoldersClient",
         "AdminJobDiagnostics",
+        "AdminLayersClient",
         "AdminMetadataSchemaCompatibility",
+        "AdminProposalsClient",
         "AdminServiceSummary",
+        "AdminServicesClient",
+        "AdminStylesClient",
         "AdminVersionResponse",
+        "AsyncAdminConnectionsClient",
+        "AsyncAdminFoldersClient",
         "AsyncAdminJobDiagnostics",
+        "AsyncAdminLayersClient",
+        "AsyncAdminProposalsClient",
+        "AsyncAdminServicesClient",
+        "AsyncAdminStylesClient",
         "AsyncHonuaAdminClient",
         "BackgroundImportResponse",
         "CancelImportJobResponse",
@@ -333,6 +345,50 @@
           "qualname": "AdminCompatibilityMetadata",
           "signature": "(server_version: 'str' = '', release_channel: 'str' = '', control_plane_api: 'AdminControlPlaneApiCompatibility' = <factory>, metadata_schemas: 'list[AdminMetadataSchemaCompatibility]' = <factory>, features: 'AdminCompatibilityFeatureFlags' = <factory>) -> None"
         },
+        "AdminConnectionsClient": {
+          "kind": "class",
+          "methods": {
+            "create": {
+              "kind": "method",
+              "signature": "(self, request: 'CreateSecureConnectionRequest', **options: 'Unpack[AdminWriteOptions]') -> 'SecureConnectionSummary'"
+            },
+            "delete": {
+              "kind": "method",
+              "signature": "(self, connection_id: 'str', **options: 'Unpack[AdminWriteOptions]') -> 'None'"
+            },
+            "get": {
+              "kind": "method",
+              "signature": "(self, connection_id: 'str', **options: 'Unpack[AdminCallOptions]') -> 'SecureConnectionDetail'"
+            },
+            "list": {
+              "kind": "method",
+              "signature": "(self, **options: 'Unpack[AdminCallOptions]') -> 'list[SecureConnectionSummary]'"
+            },
+            "rotate_encryption_key": {
+              "kind": "method",
+              "signature": "(self, **options: 'Unpack[AdminWriteOptions]') -> 'KeyRotationResult'"
+            },
+            "test": {
+              "kind": "method",
+              "signature": "(self, connection_id: 'str', **options: 'Unpack[AdminWriteOptions]') -> 'ConnectionTestResult'"
+            },
+            "test_draft": {
+              "kind": "method",
+              "signature": "(self, request: 'CreateSecureConnectionRequest', **options: 'Unpack[AdminWriteOptions]') -> 'ConnectionTestResult'"
+            },
+            "update": {
+              "kind": "method",
+              "signature": "(self, connection_id: 'str', request: 'UpdateSecureConnectionRequest', **options: 'Unpack[AdminWriteOptions]') -> 'SecureConnectionSummary'"
+            },
+            "validate_encryption": {
+              "kind": "method",
+              "signature": "(self, **options: 'Unpack[AdminWriteOptions]') -> 'EncryptionValidationResult'"
+            }
+          },
+          "module": "honua_admin._subclients_ops_sync",
+          "qualname": "AdminConnectionsClient",
+          "signature": "(client: 'HonuaAdminClient') -> 'None'"
+        },
         "AdminControlPlaneApiCompatibility": {
           "fields": [
             {
@@ -362,11 +418,91 @@
           "qualname": "AdminControlPlaneApiCompatibility",
           "signature": "(major: 'int' = 0, base_path: 'str' = '', deprecated: 'bool' = False) -> None"
         },
+        "AdminFoldersClient": {
+          "kind": "class",
+          "methods": {
+            "create": {
+              "kind": "method",
+              "signature": "(self, name: 'str', *, if_match: 'str', **options: 'Unpack[FolderCreateOptions]') -> 'tuple[Folder, str | None]'"
+            },
+            "delete": {
+              "kind": "method",
+              "signature": "(self, folder_id: 'str', *, if_match: 'str', **options: 'Unpack[FolderCallOptions]') -> 'str | None'"
+            },
+            "list": {
+              "kind": "method",
+              "signature": "(self, **options: 'Unpack[FolderCallOptions]') -> 'tuple[list[Folder], str | None]'"
+            },
+            "move_service": {
+              "kind": "method",
+              "signature": "(self, service_name: 'str', folder_id: 'str | None', **options: 'Unpack[FolderMoveOptions]') -> 'str | None'"
+            },
+            "update": {
+              "kind": "method",
+              "signature": "(self, folder_id: 'str', *, if_match: 'str', **options: 'Unpack[FolderUpdateOptions]') -> 'tuple[Folder, str | None]'"
+            }
+          },
+          "module": "honua_admin._subclients_catalog_sync",
+          "qualname": "AdminFoldersClient",
+          "signature": "(client: 'HonuaAdminClient') -> 'None'"
+        },
         "AdminJobDiagnostics": {
           "kind": "class",
           "module": "honua_admin._job_diagnostics",
           "qualname": "AdminJobDiagnostics",
           "signature": "(admin: \"'HonuaAdminClient'\") -> 'None'"
+        },
+        "AdminLayersClient": {
+          "kind": "class",
+          "methods": {
+            "disable": {
+              "kind": "method",
+              "signature": "(self, conn_id: 'str', layer_id: 'int', **options: 'Unpack[LayerToggleOptions]') -> 'PublishedLayerSummary'"
+            },
+            "disable_service": {
+              "kind": "method",
+              "signature": "(self, conn_id: 'str', **options: 'Unpack[LayerToggleOptions]') -> 'builtins.list[PublishedLayerSummary]'"
+            },
+            "discover_tables": {
+              "kind": "method",
+              "signature": "(self, conn_id: 'str', **options: 'Unpack[AdminCallOptions]') -> 'TableDiscoveryResponse'"
+            },
+            "enable": {
+              "kind": "method",
+              "signature": "(self, conn_id: 'str', layer_id: 'int', **options: 'Unpack[LayerToggleOptions]') -> 'PublishedLayerSummary'"
+            },
+            "enable_service": {
+              "kind": "method",
+              "signature": "(self, conn_id: 'str', **options: 'Unpack[LayerToggleOptions]') -> 'builtins.list[PublishedLayerSummary]'"
+            },
+            "export": {
+              "kind": "method",
+              "signature": "(self, request: 'LayerExportRequest', *, poll: 'TransferPollOptions | None' = None, request_options: 'TransferRequestOptions | None' = None) -> 'LayerExportResult'"
+            },
+            "get_style": {
+              "kind": "method",
+              "signature": "(self, layer_id: 'int', **options: 'Unpack[AdminCallOptions]') -> 'LayerStyleResponse'"
+            },
+            "list": {
+              "kind": "method",
+              "signature": "(self, conn_id: 'str', **options: 'Unpack[LayerListOptions]') -> 'list[PublishedLayerSummary]'"
+            },
+            "list_page": {
+              "kind": "method",
+              "signature": "(self, conn_id: 'str', query: 'LayerListQuery | None' = None, **options: 'Unpack[AdminCallOptions]') -> 'PublishedLayerPage'"
+            },
+            "publish": {
+              "kind": "method",
+              "signature": "(self, conn_id: 'str', request: 'PublishLayerRequest', **options: 'Unpack[AdminWriteOptions]') -> 'PublishedLayerSummary'"
+            },
+            "update_style": {
+              "kind": "method",
+              "signature": "(self, layer_id: 'int', request: 'LayerStyleUpdateRequest', **options: 'Unpack[AdminWriteOptions]') -> 'LayerStyleResponse'"
+            }
+          },
+          "module": "honua_admin._subclients_catalog_sync",
+          "qualname": "AdminLayersClient",
+          "signature": "(client: 'HonuaAdminClient') -> 'None'"
         },
         "AdminMetadataSchemaCompatibility": {
           "fields": [
@@ -390,6 +526,30 @@
           "module": "honua_admin._models",
           "qualname": "AdminMetadataSchemaCompatibility",
           "signature": "(version: 'str', deprecated: 'bool' = False) -> None"
+        },
+        "AdminProposalsClient": {
+          "kind": "class",
+          "methods": {
+            "approve": {
+              "kind": "method",
+              "signature": "(self, proposal_id: 'str', **options: 'Unpack[AdminWriteOptions]') -> 'OperationProposalDetail'"
+            },
+            "get": {
+              "kind": "method",
+              "signature": "(self, proposal_id: 'str', **options: 'Unpack[AdminCallOptions]') -> 'OperationProposalDetail'"
+            },
+            "list": {
+              "kind": "method",
+              "signature": "(self, **options: 'Unpack[ProposalListOptions]') -> 'list[OperationProposalSummary]'"
+            },
+            "reject": {
+              "kind": "method",
+              "signature": "(self, proposal_id: 'str', reason: 'str', **options: 'Unpack[AdminWriteOptions]') -> 'OperationProposalDetail'"
+            }
+          },
+          "module": "honua_admin._subclients_ops_sync",
+          "qualname": "AdminProposalsClient",
+          "signature": "(client: 'HonuaAdminClient') -> 'None'"
         },
         "AdminServiceSummary": {
           "fields": [
@@ -446,6 +606,74 @@
           "qualname": "AdminServiceSummary",
           "signature": "(service_name: 'str', description: 'str | None', layer_count: 'int', enabled_protocols: 'list[str]', folder_id: 'str | None' = None, folder_name: 'str | None' = None, public_name: 'str | None' = None, title: 'str | None' = None, folder_mutation_issues: 'list[str]' = <factory>) -> None"
         },
+        "AdminServicesClient": {
+          "kind": "class",
+          "methods": {
+            "get_settings": {
+              "kind": "method",
+              "signature": "(self, name: 'str', **options: 'Unpack[AdminCallOptions]') -> 'ServiceSettingsResponse'"
+            },
+            "list": {
+              "kind": "method",
+              "signature": "(self, **options: 'Unpack[AdminCallOptions]') -> 'list[ServiceSummary]'"
+            },
+            "list_page": {
+              "kind": "method",
+              "signature": "(self, query: 'ServiceListQuery | None' = None, **options: 'Unpack[AdminCallOptions]') -> 'ServiceListPage'"
+            },
+            "move": {
+              "kind": "method",
+              "signature": "(self, service_name: 'str', folder_id: 'str | None', **options: 'Unpack[FolderMoveOptions]') -> 'str | None'"
+            },
+            "update_access_policy": {
+              "kind": "method",
+              "signature": "(self, name: 'str', **options: 'Unpack[AccessPolicyUpdateOptions]') -> 'ServiceSettingsResponse'"
+            },
+            "update_mapserver_settings": {
+              "kind": "method",
+              "signature": "(self, name: 'str', **options: 'Unpack[MapServerSettingsUpdateOptions]') -> 'ServiceSettingsResponse'"
+            },
+            "update_protocols": {
+              "kind": "method",
+              "signature": "(self, name: 'str', protocols: 'builtins.list[str]', **options: 'Unpack[AdminWriteOptions]') -> 'ServiceSettingsResponse'"
+            }
+          },
+          "module": "honua_admin._subclients_catalog_sync",
+          "qualname": "AdminServicesClient",
+          "signature": "(client: 'HonuaAdminClient') -> 'None'"
+        },
+        "AdminStylesClient": {
+          "kind": "class",
+          "methods": {
+            "get_layer_style": {
+              "kind": "method",
+              "signature": "(self, layer_id: 'int', **options: 'Unpack[AdminCallOptions]') -> 'LayerStyleResponse'"
+            },
+            "get_metadata": {
+              "kind": "method",
+              "signature": "(self, style_id: 'str', **options: 'Unpack[AdminCallOptions]') -> 'OgcStyleMetadata'"
+            },
+            "get_stylesheet": {
+              "kind": "method",
+              "signature": "(self, style_id: 'str', **options: 'Unpack[StylesheetOptions]') -> 'OgcStylesheet'"
+            },
+            "list": {
+              "kind": "method",
+              "signature": "(self, **options: 'Unpack[AdminCallOptions]') -> 'OgcStylesList'"
+            },
+            "update": {
+              "kind": "method",
+              "signature": "(self, style_id: 'str', style: 'Mapping[str, Any]', **options: 'Unpack[StyleUpdateOptions]') -> 'None'"
+            },
+            "update_layer_style": {
+              "kind": "method",
+              "signature": "(self, layer_id: 'int', request: 'LayerStyleUpdateRequest', **options: 'Unpack[AdminWriteOptions]') -> 'LayerStyleResponse'"
+            }
+          },
+          "module": "honua_admin._subclients_ops_sync",
+          "qualname": "AdminStylesClient",
+          "signature": "(client: 'HonuaAdminClient') -> 'None'"
+        },
         "AdminVersionResponse": {
           "fields": [
             {
@@ -472,11 +700,269 @@
           "qualname": "AdminVersionResponse",
           "signature": "(version: 'str', metadata_api_version: 'str', server_time: 'str | None') -> None"
         },
+        "AsyncAdminConnectionsClient": {
+          "kind": "class",
+          "methods": {
+            "create": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, request: 'CreateSecureConnectionRequest', **options: 'Unpack[AdminWriteOptions]') -> 'SecureConnectionSummary'"
+            },
+            "delete": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, connection_id: 'str', **options: 'Unpack[AdminWriteOptions]') -> 'None'"
+            },
+            "get": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, connection_id: 'str', **options: 'Unpack[AdminCallOptions]') -> 'SecureConnectionDetail'"
+            },
+            "list": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, **options: 'Unpack[AdminCallOptions]') -> 'list[SecureConnectionSummary]'"
+            },
+            "rotate_encryption_key": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, **options: 'Unpack[AdminWriteOptions]') -> 'KeyRotationResult'"
+            },
+            "test": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, connection_id: 'str', **options: 'Unpack[AdminWriteOptions]') -> 'ConnectionTestResult'"
+            },
+            "test_draft": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, request: 'CreateSecureConnectionRequest', **options: 'Unpack[AdminWriteOptions]') -> 'ConnectionTestResult'"
+            },
+            "update": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, connection_id: 'str', request: 'UpdateSecureConnectionRequest', **options: 'Unpack[AdminWriteOptions]') -> 'SecureConnectionSummary'"
+            },
+            "validate_encryption": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, **options: 'Unpack[AdminWriteOptions]') -> 'EncryptionValidationResult'"
+            }
+          },
+          "module": "honua_admin._subclients_ops_async",
+          "qualname": "AsyncAdminConnectionsClient",
+          "signature": "(client: 'AsyncHonuaAdminClient') -> 'None'"
+        },
+        "AsyncAdminFoldersClient": {
+          "kind": "class",
+          "methods": {
+            "create": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, name: 'str', *, if_match: 'str', **options: 'Unpack[FolderCreateOptions]') -> 'tuple[Folder, str | None]'"
+            },
+            "delete": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, folder_id: 'str', *, if_match: 'str', **options: 'Unpack[FolderCallOptions]') -> 'str | None'"
+            },
+            "list": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, **options: 'Unpack[FolderCallOptions]') -> 'tuple[list[Folder], str | None]'"
+            },
+            "move_service": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, service_name: 'str', folder_id: 'str | None', **options: 'Unpack[FolderMoveOptions]') -> 'str | None'"
+            },
+            "update": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, folder_id: 'str', *, if_match: 'str', **options: 'Unpack[FolderUpdateOptions]') -> 'tuple[Folder, str | None]'"
+            }
+          },
+          "module": "honua_admin._subclients_catalog_async",
+          "qualname": "AsyncAdminFoldersClient",
+          "signature": "(client: 'AsyncHonuaAdminClient') -> 'None'"
+        },
         "AsyncAdminJobDiagnostics": {
           "kind": "class",
           "module": "honua_admin._job_diagnostics",
           "qualname": "AsyncAdminJobDiagnostics",
           "signature": "(admin: \"'AsyncHonuaAdminClient'\") -> 'None'"
+        },
+        "AsyncAdminLayersClient": {
+          "kind": "class",
+          "methods": {
+            "disable": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, conn_id: 'str', layer_id: 'int', **options: 'Unpack[LayerToggleOptions]') -> 'PublishedLayerSummary'"
+            },
+            "disable_service": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, conn_id: 'str', **options: 'Unpack[LayerToggleOptions]') -> 'builtins.list[PublishedLayerSummary]'"
+            },
+            "discover_tables": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, conn_id: 'str', **options: 'Unpack[AdminCallOptions]') -> 'TableDiscoveryResponse'"
+            },
+            "enable": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, conn_id: 'str', layer_id: 'int', **options: 'Unpack[LayerToggleOptions]') -> 'PublishedLayerSummary'"
+            },
+            "enable_service": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, conn_id: 'str', **options: 'Unpack[LayerToggleOptions]') -> 'builtins.list[PublishedLayerSummary]'"
+            },
+            "export": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, request: 'LayerExportRequest', *, poll: 'TransferPollOptions | None' = None, request_options: 'TransferRequestOptions | None' = None) -> 'LayerExportResult'"
+            },
+            "get_style": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, layer_id: 'int', **options: 'Unpack[AdminCallOptions]') -> 'LayerStyleResponse'"
+            },
+            "list": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, conn_id: 'str', **options: 'Unpack[LayerListOptions]') -> 'list[PublishedLayerSummary]'"
+            },
+            "list_page": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, conn_id: 'str', query: 'LayerListQuery | None' = None, **options: 'Unpack[AdminCallOptions]') -> 'PublishedLayerPage'"
+            },
+            "publish": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, conn_id: 'str', request: 'PublishLayerRequest', **options: 'Unpack[AdminWriteOptions]') -> 'PublishedLayerSummary'"
+            },
+            "update_style": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, layer_id: 'int', request: 'LayerStyleUpdateRequest', **options: 'Unpack[AdminWriteOptions]') -> 'LayerStyleResponse'"
+            }
+          },
+          "module": "honua_admin._subclients_catalog_async",
+          "qualname": "AsyncAdminLayersClient",
+          "signature": "(client: 'AsyncHonuaAdminClient') -> 'None'"
+        },
+        "AsyncAdminProposalsClient": {
+          "kind": "class",
+          "methods": {
+            "approve": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, proposal_id: 'str', **options: 'Unpack[AdminWriteOptions]') -> 'OperationProposalDetail'"
+            },
+            "get": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, proposal_id: 'str', **options: 'Unpack[AdminCallOptions]') -> 'OperationProposalDetail'"
+            },
+            "list": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, **options: 'Unpack[ProposalListOptions]') -> 'list[OperationProposalSummary]'"
+            },
+            "reject": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, proposal_id: 'str', reason: 'str', **options: 'Unpack[AdminWriteOptions]') -> 'OperationProposalDetail'"
+            }
+          },
+          "module": "honua_admin._subclients_ops_async",
+          "qualname": "AsyncAdminProposalsClient",
+          "signature": "(client: 'AsyncHonuaAdminClient') -> 'None'"
+        },
+        "AsyncAdminServicesClient": {
+          "kind": "class",
+          "methods": {
+            "get_settings": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, name: 'str', **options: 'Unpack[AdminCallOptions]') -> 'ServiceSettingsResponse'"
+            },
+            "list": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, **options: 'Unpack[AdminCallOptions]') -> 'list[ServiceSummary]'"
+            },
+            "list_page": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, query: 'ServiceListQuery | None' = None, **options: 'Unpack[AdminCallOptions]') -> 'ServiceListPage'"
+            },
+            "move": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, service_name: 'str', folder_id: 'str | None', **options: 'Unpack[FolderMoveOptions]') -> 'str | None'"
+            },
+            "update_access_policy": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, name: 'str', **options: 'Unpack[AccessPolicyUpdateOptions]') -> 'ServiceSettingsResponse'"
+            },
+            "update_mapserver_settings": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, name: 'str', **options: 'Unpack[MapServerSettingsUpdateOptions]') -> 'ServiceSettingsResponse'"
+            },
+            "update_protocols": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, name: 'str', protocols: 'builtins.list[str]', **options: 'Unpack[AdminWriteOptions]') -> 'ServiceSettingsResponse'"
+            }
+          },
+          "module": "honua_admin._subclients_catalog_async",
+          "qualname": "AsyncAdminServicesClient",
+          "signature": "(client: 'AsyncHonuaAdminClient') -> 'None'"
+        },
+        "AsyncAdminStylesClient": {
+          "kind": "class",
+          "methods": {
+            "get_layer_style": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, layer_id: 'int', **options: 'Unpack[AdminCallOptions]') -> 'LayerStyleResponse'"
+            },
+            "get_metadata": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, style_id: 'str', **options: 'Unpack[AdminCallOptions]') -> 'OgcStyleMetadata'"
+            },
+            "get_stylesheet": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, style_id: 'str', **options: 'Unpack[StylesheetOptions]') -> 'OgcStylesheet'"
+            },
+            "list": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, **options: 'Unpack[AdminCallOptions]') -> 'OgcStylesList'"
+            },
+            "update": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, style_id: 'str', style: 'Mapping[str, Any]', **options: 'Unpack[StyleUpdateOptions]') -> 'None'"
+            },
+            "update_layer_style": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, layer_id: 'int', request: 'LayerStyleUpdateRequest', **options: 'Unpack[AdminWriteOptions]') -> 'LayerStyleResponse'"
+            }
+          },
+          "module": "honua_admin._subclients_ops_async",
+          "qualname": "AsyncAdminStylesClient",
+          "signature": "(client: 'AsyncHonuaAdminClient') -> 'None'"
         },
         "AsyncHonuaAdminClient": {
           "kind": "class",

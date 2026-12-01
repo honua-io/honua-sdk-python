@@ -108,45 +108,34 @@ def _validate_identity(manifest: HonuaScenePackageManifest, sink: _IssueSink) ->
 
 
 def _validate_dates(
-    manifest: HonuaScenePackageManifest,
-    utc_now: datetime,
-    sink: _IssueSink,
+    manifest: HonuaScenePackageManifest, utc_now: datetime, sink: _IssueSink
 ) -> tuple[bool, bool, bool]:
     """Return ``(invalid, expired, stale)`` for the manifest date fields."""
     invalid = False
-    for value, code, message in (
-        (manifest.created_at_utc, _C.MISSING_CREATED_AT, "Scene package manifest is missing createdAtUtc."),
-        (manifest.stale_after_utc, _C.MISSING_STALE_AFTER, "Scene package manifest is missing staleAfterUtc."),
-        (
-            manifest.offline_use_expires_at_utc,
-            _C.MISSING_OFFLINE_USE_EXPIRY,
-            "Scene package manifest is missing offlineUseExpiresAtUtc.",
-        ),
+    stale_at, expires_at = manifest.stale_after_utc, manifest.offline_use_expires_at_utc
+    for value, code, field_name in (
+        (manifest.created_at_utc, _C.MISSING_CREATED_AT, "createdAtUtc"),
+        (stale_at, _C.MISSING_STALE_AFTER, "staleAfterUtc"),
+        (expires_at, _C.MISSING_OFFLINE_USE_EXPIRY, "offlineUseExpiresAtUtc"),
     ):
         if value is None:
-            sink.error(code, message)
+            sink.error(code, f"Scene package manifest is missing {field_name}.")
             invalid = True
 
-    if (
-        manifest.stale_after_utc is not None
-        and manifest.offline_use_expires_at_utc is not None
-        and manifest.stale_after_utc > manifest.offline_use_expires_at_utc
-    ):
+    if stale_at is not None and expires_at is not None and stale_at > expires_at:
         sink.error(_C.INVALID_EXPIRY_ORDER, "staleAfterUtc must be before or equal to offlineUseExpiresAtUtc.")
         invalid = True
 
-    expired = False
-    stale = False
-    if manifest.offline_use_expires_at_utc is not None and utc_now >= manifest.offline_use_expires_at_utc:
+    expired, stale = False, False
+    if expires_at is not None and utc_now >= expires_at:
         sink.error(_C.OFFLINE_USE_EXPIRED, "Scene package offline use has expired.")
         expired = True
-    elif manifest.stale_after_utc is not None and utc_now >= manifest.stale_after_utc:
+    elif stale_at is not None and utc_now >= stale_at:
         sink.warning(_C.STALE, "Scene package content is stale.")
         stale = True
 
     if manifest.auth_expires_at_utc is not None and utc_now >= manifest.auth_expires_at_utc:
         sink.warning(_C.AUTH_EXPIRED, "Scene package download or refresh credentials have expired.")
-
     return invalid, expired, stale
 
 

@@ -399,9 +399,7 @@ async def async_source_to_duckdb(source_obj: Any, query: Any, options: Mapping[s
 
 
 def _split_explore_kwargs(kwargs: Mapping[str, Any]) -> tuple[dict[str, Any], str, dict[str, Any]]:
-    from .source import _QUERY_OVERRIDE_KWARGS
-
-    query_keys = set(_QUERY_OVERRIDE_KWARGS) | {"format", "source", "timeout", "extra_headers", "idempotency_key"}
+    query_keys = set(QueryOptions.__annotations__) | {"format", "source"}
     query_kw: dict[str, Any] = {}
     viz_kw: dict[str, Any] = {}
     renderer = "auto"

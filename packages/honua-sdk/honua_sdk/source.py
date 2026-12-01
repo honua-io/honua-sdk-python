@@ -197,38 +197,6 @@ _FACADE_CAPABILITY_PROTOCOLS = {
 }
 _QUERY_FIELD_NAMES = frozenset(field.name for field in dataclass_fields(Query))
 
-#: Names of the per-call ``Query`` override kwargs accepted by every
-#: source-facade query method. Listed once here so each public method
-#: signature stays explicit (for IDE/type signal) while bodies fan out
-#: through a single helper instead of repeating the 13-kwarg call list.
-_QUERY_OVERRIDE_KWARGS: tuple[str, ...] = (
-    "where",
-    "out_fields",
-    "return_geometry",
-    "bbox",
-    "spatial_filter",
-    "limit",
-    "page_size",
-    "max_pages",
-    "cql_filter",
-    "where_as_cql",
-    "extra_params",
-    "fields",
-    "filter",
-)
-
-
-def _pick_query_overrides(local_vars: Mapping[str, Any]) -> dict[str, Any]:
-    """Pull the per-call ``Query`` override kwargs out of a method's ``locals()``.
-
-    Each :class:`Source` / :class:`AsyncSource` query method binds the
-    overrides as explicit keyword parameters (for IDE/type signal) and
-    forwards them through this helper. Centralizing the kwarg list keeps
-    the 13-name signature in one place and lets bodies stay short.
-    """
-    return {name: local_vars[name] for name in _QUERY_OVERRIDE_KWARGS}
-
-
 class Source:
     """Source-bound facade over the shared query API and protocol escape hatches.
 
@@ -312,7 +280,14 @@ class Source:
         forwarded to the bound client's ``query`` method (and from there
         to FeatureServer, OGC Features, and STAC pagination wrappers).
         """
-        query_model = _coerce_query(query, **_pick_query_overrides(locals()))
+        query_model = _coerce_query(
+            query,
+            where=where, out_fields=out_fields, return_geometry=return_geometry,
+            bbox=bbox, spatial_filter=spatial_filter, limit=limit,
+            page_size=page_size, max_pages=max_pages, cql_filter=cql_filter,
+            where_as_cql=where_as_cql, extra_params=extra_params, fields=fields,
+            filter=filter,
+        )
         self._require("query")
         if self.descriptor.protocol == "grpc":
             return _grpc.grpc_query_sync(self, query_model, timeout=timeout)
@@ -344,7 +319,14 @@ class Source:
         filter: str | None = None,
     ) -> tuple[QueryFeature, ...]:
         """Return all normalized features for a canonical source query."""
-        return self.query(query, **_pick_query_overrides(locals())).features
+        return self.query(
+            query,
+            where=where, out_fields=out_fields, return_geometry=return_geometry,
+            bbox=bbox, spatial_filter=spatial_filter, limit=limit,
+            page_size=page_size, max_pages=max_pages, cql_filter=cql_filter,
+            where_as_cql=where_as_cql, extra_params=extra_params, fields=fields,
+            filter=filter,
+        ).features
 
     def stream(  # noqa: PLR0913 -- explicit kwargs mirror Query fields for IDE/type signal
         self,
@@ -372,7 +354,14 @@ class Source:
         Per-call ``timeout`` / ``extra_headers`` / ``idempotency_key`` are
         forwarded to the bound client's ``iter_query`` method.
         """
-        query_model = _coerce_query(query, **_pick_query_overrides(locals()))
+        query_model = _coerce_query(
+            query,
+            where=where, out_fields=out_fields, return_geometry=return_geometry,
+            bbox=bbox, spatial_filter=spatial_filter, limit=limit,
+            page_size=page_size, max_pages=max_pages, cql_filter=cql_filter,
+            where_as_cql=where_as_cql, extra_params=extra_params, fields=fields,
+            filter=filter,
+        )
         self._require("stream")
         if self.descriptor.protocol == "grpc":
             yield from _grpc.grpc_stream_sync(self, query_model, timeout=timeout)
@@ -405,7 +394,14 @@ class Source:
         filter: str | None = None,
     ) -> Iterator[QueryFeature]:
         """Alias for ``stream()`` using a Python iterator name."""
-        yield from self.stream(query, **_pick_query_overrides(locals()))
+        yield from self.stream(
+            query,
+            where=where, out_fields=out_fields, return_geometry=return_geometry,
+            bbox=bbox, spatial_filter=spatial_filter, limit=limit,
+            page_size=page_size, max_pages=max_pages, cql_filter=cql_filter,
+            where_as_cql=where_as_cql, extra_params=extra_params, fields=fields,
+            filter=filter,
+        )
 
     def apply_edits(  # noqa: PLR0913 -- mirrors the public client signature
         self,
@@ -433,7 +429,12 @@ class Source:
         """
         self._require("applyEdits")
         if self.descriptor.protocol == "grpc":
-            return _grpc.grpc_apply_edits_sync(self._client, self.descriptor, locals())
+            edit_params: dict[str, Any] = {
+                "adds": adds, "updates": updates, "deletes": deletes,
+                "rollback_on_failure": rollback_on_failure, "idempotency_key": idempotency_key,
+                "timeout": timeout, "extra_headers": extra_headers,
+            }
+            return _grpc.grpc_apply_edits_sync(self._client, self.descriptor, edit_params)
         return self._client.apply_edits_result(
             _service_id(self.descriptor),
             _layer_id(self.descriptor),
@@ -667,7 +668,14 @@ class AsyncSource:
         Per-call ``timeout`` / ``extra_headers`` / ``idempotency_key`` are
         forwarded to the bound client's ``query`` method.
         """
-        query_model = _coerce_query(query, **_pick_query_overrides(locals()))
+        query_model = _coerce_query(
+            query,
+            where=where, out_fields=out_fields, return_geometry=return_geometry,
+            bbox=bbox, spatial_filter=spatial_filter, limit=limit,
+            page_size=page_size, max_pages=max_pages, cql_filter=cql_filter,
+            where_as_cql=where_as_cql, extra_params=extra_params, fields=fields,
+            filter=filter,
+        )
         self._require("query")
         if self.descriptor.protocol == "grpc":
             return await _grpc.grpc_query_async(self, query_model, timeout=timeout)
@@ -699,7 +707,14 @@ class AsyncSource:
         filter: str | None = None,
     ) -> tuple[QueryFeature, ...]:
         """Return all normalized features for a canonical source query."""
-        result = await self.query(query, **_pick_query_overrides(locals()))
+        result = await self.query(
+            query,
+            where=where, out_fields=out_fields, return_geometry=return_geometry,
+            bbox=bbox, spatial_filter=spatial_filter, limit=limit,
+            page_size=page_size, max_pages=max_pages, cql_filter=cql_filter,
+            where_as_cql=where_as_cql, extra_params=extra_params, fields=fields,
+            filter=filter,
+        )
         return result.features
 
     async def stream(  # noqa: PLR0913 -- explicit kwargs mirror Query fields for IDE/type signal
@@ -728,7 +743,14 @@ class AsyncSource:
         Per-call ``timeout`` / ``extra_headers`` / ``idempotency_key`` are
         forwarded to the bound client's ``iter_query`` method.
         """
-        query_model = _coerce_query(query, **_pick_query_overrides(locals()))
+        query_model = _coerce_query(
+            query,
+            where=where, out_fields=out_fields, return_geometry=return_geometry,
+            bbox=bbox, spatial_filter=spatial_filter, limit=limit,
+            page_size=page_size, max_pages=max_pages, cql_filter=cql_filter,
+            where_as_cql=where_as_cql, extra_params=extra_params, fields=fields,
+            filter=filter,
+        )
         self._require("stream")
         if self.descriptor.protocol == "grpc":
             async for feature in _grpc.grpc_stream_async(self, query_model, timeout=timeout):
@@ -762,7 +784,14 @@ class AsyncSource:
         filter: str | None = None,
     ) -> AsyncIterator[QueryFeature]:
         """Alias for ``stream()`` using a Python iterator name."""
-        async for feature in self.stream(query, **_pick_query_overrides(locals())):
+        async for feature in self.stream(
+            query,
+            where=where, out_fields=out_fields, return_geometry=return_geometry,
+            bbox=bbox, spatial_filter=spatial_filter, limit=limit,
+            page_size=page_size, max_pages=max_pages, cql_filter=cql_filter,
+            where_as_cql=where_as_cql, extra_params=extra_params, fields=fields,
+            filter=filter,
+        ):
             yield feature
 
     async def apply_edits(  # noqa: PLR0913 -- mirrors the public client signature
@@ -791,7 +820,12 @@ class AsyncSource:
         """
         self._require("applyEdits")
         if self.descriptor.protocol == "grpc":
-            return await _grpc.grpc_apply_edits_async(self._client, self.descriptor, locals())
+            edit_params: dict[str, Any] = {
+                "adds": adds, "updates": updates, "deletes": deletes,
+                "rollback_on_failure": rollback_on_failure, "idempotency_key": idempotency_key,
+                "timeout": timeout, "extra_headers": extra_headers,
+            }
+            return await _grpc.grpc_apply_edits_async(self._client, self.descriptor, edit_params)
         return await self._client.apply_edits_result(
             _service_id(self.descriptor),
             _layer_id(self.descriptor),

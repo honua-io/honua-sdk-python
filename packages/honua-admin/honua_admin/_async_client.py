@@ -72,6 +72,7 @@ from ._models import (
     evaluate_admin_compatibility,
     style_encoding_media_type,
 )
+from ._subclients_ops_async import AsyncAdminSubclientsMixin
 from ._transfer_async import AsyncAdminTransferMixin
 
 if TYPE_CHECKING:
@@ -79,7 +80,7 @@ if TYPE_CHECKING:
     from .raw._async_client import AsyncRawAdminClient
 
 
-class AsyncHonuaAdminClient(AsyncAdminTransferMixin):
+class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
     """Asynchronous client for the Honua Admin (control-plane) API.
 
     Async counterpart to :class:`HonuaAdminClient`: methods map 1:1 to

@@ -543,10 +543,10 @@ class SearchCursor(_BaseCursor):
             kwargs["where"] = combined
         out_fields = _out_fields_for_cursor(self.fields, oid_field=self._oid_field)
         if out_fields is not None:
-            kwargs["out_fields"] = out_fields
-        kwargs["return_geometry"] = _return_geometry_for_cursor(self.fields)
+            kwargs["fields"] = out_fields
+        kwargs["include_geometry"] = _return_geometry_for_cursor(self.fields)
         if self.extra.get("spatial_reference") is not None:
-            kwargs["out_sr"] = self.extra["spatial_reference"]
+            kwargs["crs"] = self.extra["spatial_reference"]
         if self.extra.get("explode_to_points"):
             _unsupported_search_cursor_option(
                 "explode_to_points",
@@ -644,8 +644,8 @@ class UpdateCursor(_BaseCursor):
                 kwargs["where"] = combined
             out_fields = _out_fields_for_cursor(self.fields, oid_field=self._oid_field)
             if out_fields is not None:
-                kwargs["out_fields"] = out_fields
-            kwargs["return_geometry"] = _return_geometry_for_cursor(self.fields)
+                kwargs["fields"] = out_fields
+            kwargs["include_geometry"] = _return_geometry_for_cursor(self.fields)
             try:
                 self._iterator = iter(self._source.iter_features(**kwargs))
             except (ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError):

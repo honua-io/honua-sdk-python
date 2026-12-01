@@ -787,6 +787,7 @@ _QUERY_OPTION_KEYS = frozenset(
         "include_geometry",
         "crs",
         "ids",
+        "order_by",
         "bbox",
         "spatial_filter",
         "limit",
@@ -1027,7 +1028,13 @@ def _extra_params_for_query(protocol: str, query: Query) -> dict[str, Any]:
             params.setdefault("offset", query.offset)
     if query.crs is not None and protocol == "geoservices-feature-service":
         params.setdefault("outSR", query.crs)
-    if query.ids is not None and protocol == "geoservices-feature-service":
+    if query.ids is not None:
+        if protocol != "geoservices-feature-service":
+            raise HonuaCapabilityNotSupportedError(
+                "query",
+                protocol,
+                reason="ids filtering is supported on GeoServices FeatureServer and gRPC sources.",
+            )
         params.setdefault("objectIds", ",".join(str(item) for item in query.ids))
     if query.order_by is not None:
         value = _csv(query.order_by)

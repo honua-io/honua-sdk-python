@@ -211,7 +211,7 @@ def test_da_cursors_use_layer_object_id_field_name_from_schema() -> None:
         row[1] = "CLOSED"
         cursor.updateRow(row)
 
-    assert captured_query["out_fields"] == ("fid_pk", "STATUS")
+    assert captured_query["fields"] == ("fid_pk", "STATUS")
     assert captured_edits[0]["updates"][0]["attributes"]["fid_pk"] == 42
     assert "OBJECTID" not in captured_edits[0]["updates"][0]["attributes"]
 

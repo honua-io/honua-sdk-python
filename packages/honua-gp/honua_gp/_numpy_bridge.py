@@ -267,10 +267,10 @@ def _fetch_features(spec: _ExportSpec) -> tuple[list[Any], tuple[str, ...], str,
             if name.upper() not in _SUPPORTED_SHAPE_TOKENS
         ]
         if out_fields:
-            query_kwargs["out_fields"] = tuple(dict.fromkeys(out_fields))
-    query_kwargs["return_geometry"] = any(name.upper() in _SUPPORTED_SHAPE_TOKENS for name in spec.field_names)
+            query_kwargs["fields"] = tuple(dict.fromkeys(out_fields))
+    query_kwargs["include_geometry"] = any(name.upper() in _SUPPORTED_SHAPE_TOKENS for name in spec.field_names)
     if spec.spatial_reference is not None:
-        query_kwargs["out_sr"] = spec.spatial_reference
+        query_kwargs["crs"] = spec.spatial_reference
     features = list(source.iter_features(**query_kwargs))
     resolved_fields = _resolve_wildcard_fields(spec.field_names, schema_names, features)
     return features, resolved_fields, oid_field, schema_types

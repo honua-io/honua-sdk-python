@@ -37,6 +37,7 @@ class QueryOptions(TypedDict, total=False):
     include_geometry: bool | None
     crs: int | str | None
     ids: Sequence[int] | None
+    order_by: str | Sequence[str] | None
     bbox: str | Sequence[int | float] | None
     spatial_filter: Mapping[str, Any] | None
     limit: int | None

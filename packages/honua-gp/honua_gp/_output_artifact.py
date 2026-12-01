@@ -216,13 +216,13 @@ class OutputArtifactSource:
     def iter_features(
         self,
         where: Any = None,
-        out_fields: Any = None,
-        return_geometry: bool = True,
         **options: Any,
     ) -> Iterator[dict[str, Any]]:
-        # out_fields only narrows the payload; rows are picked by field name.
-        self._check(where, options)
-        return self._rows(return_geometry=bool(return_geometry))
+        remaining = dict(options)
+        remaining.pop("fields", None)
+        include_geometry = remaining.pop("include_geometry", True)
+        self._check(where, remaining)
+        return self._rows(return_geometry=bool(include_geometry))
 
     def apply_edits(self, **_: Any) -> Any:
         raise self.refusal("apply_edits", OUTPUT_READ_ONLY_REASON)

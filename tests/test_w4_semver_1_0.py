@@ -14,6 +14,7 @@ from honua_sdk import (
     AsyncHonuaClient,
     Field,
     FieldType,
+    HonuaCapabilityNotSupportedError,
     HonuaClient,
     LayerSchema,
     Query,
@@ -213,3 +214,43 @@ def test_grpc_response_and_value_dataclasses_are_frozen() -> None:
     for obj, attr, value in instances:
         with pytest.raises(FrozenInstanceError):
             setattr(obj, attr, value)
+
+
+def test_ids_filter_fails_closed_on_unsupported_protocols() -> None:
+    called = False
+
+    def _handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal called
+        called = True
+        return httpx.Response(200, json={"type": "FeatureCollection", "features": []})
+
+    with HonuaClient("https://gis.example.com", transport=httpx.MockTransport(_handler)) as client:
+        for proto in ("ogc-features", "stac"):
+            with pytest.raises(HonuaCapabilityNotSupportedError, match="ids filtering"):
+                client.collection("parcels", protocol=proto).query(ids=[1, 2])
+    assert called is False
+
+
+def test_honua_gp_search_cursor_works_with_real_source_1_0_kwargs() -> None:
+    import honua_gp
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/query"):
+            assert request.url.params.get("outFields") == "OBJECTID,NAME"
+            assert request.url.params.get("returnGeometry") == "false"
+            assert request.url.params.get("outSR") == "4326"
+            return httpx.Response(
+                200,
+                json={"features": [{"attributes": {"OBJECTID": 1, "NAME": "A"}}], "exceededTransferLimit": False},
+            )
+        return httpx.Response(200, json={"id": 0, "name": "parcels", "objectIdField": "OBJECTID", "fields": []})
+
+    with HonuaClient("https://gis.example.com", transport=httpx.MockTransport(_handler)) as client:
+        honua_gp.configure(client=client)
+        try:
+            with honua_gp.da.SearchCursor(
+                "honua://services/parcels/0", ["OBJECTID", "NAME"], spatial_reference=4326
+            ) as cursor:
+                assert list(cursor) == [(1, "A")]
+        finally:
+            honua_gp.reset()

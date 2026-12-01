@@ -93,6 +93,12 @@ def configure_from_env() -> None:
     get_session().configure_from_env()
 
 
+def close() -> None:
+    """Close any clients owned by the global session."""
+
+    get_session().close()
+
+
 def reset() -> None:
     """Reset the global session (test-only helper)."""
 
@@ -145,6 +151,7 @@ __all__ = [
     "env",
     "configure",
     "configure_from_env",
+    "close",
     "reset",
     "AuditWriter",
     "COMPAT",

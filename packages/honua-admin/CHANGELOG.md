@@ -10,6 +10,13 @@
 
 - Replace `layer unpublish` with `layer disable` in `honua-admin` and in `honua` when this admin package is installed. The command disables serving and retains the Layer definition; `layer enable` restores serving. Update scripts to use `disable`. The `datasource` command path remains unchanged and manages Connections.
 
+## [0.4.3](https://github.com/honua-io/honua-sdk-python/compare/python-admin-v0.4.2...python-admin-v0.4.3) (2026-12-01)
+
+
+### Features
+
+* **sdk:** add Admin Alerts/Webhooks/Schedules, AI framework adapters, and local CSV/FGB helpers ([#490](https://github.com/honua-io/honua-sdk-python/issues/490)) ([b598257](https://github.com/honua-io/honua-sdk-python/commit/b5982576473451425d882718c80d347bad4a86b2))
+
 ## [0.4.2](https://github.com/honua-io/honua-sdk-python/compare/python-admin-v0.4.1...python-admin-v0.4.2) (2026-12-01)
 
 

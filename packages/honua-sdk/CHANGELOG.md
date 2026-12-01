@@ -26,6 +26,19 @@
   | `WORKFLOW_PACKAGE_SCHEMA_VERSION` | `WORKFLOW_SCHEMA_VERSION` |
 
   The renames apply to `HonuaWorkflow` and `AsyncHonuaWorkflow`. The server routes and the `packageId` wire field are unchanged.
+## [0.5.1](https://github.com/honua-io/honua-sdk-python/compare/python-sdk-v0.5.0...python-sdk-v0.5.1) (2026-12-01)
+
+
+### Features
+
+* **sdk:** add Admin Alerts/Webhooks/Schedules, AI framework adapters, and local CSV/FGB helpers ([#490](https://github.com/honua-io/honua-sdk-python/issues/490)) ([b598257](https://github.com/honua-io/honua-sdk-python/commit/b5982576473451425d882718c80d347bad4a86b2))
+* **sdk:** add Branch Versioning, Offline Replica Sync, Terrain, and VectorTileServer clients ([#489](https://github.com/honua-io/honua-sdk-python/issues/489)) ([787d6e8](https://github.com/honua-io/honua-sdk-python/commit/787d6e8d34b09d5b338c02e77290037da4bd9743))
+
+
+### Bug Fixes
+
+* **sdk:** polish DX, docs, SOLID protocol boundaries, and native agent_tools ([#483](https://github.com/honua-io/honua-sdk-python/issues/483)) ([015e3a6](https://github.com/honua-io/honua-sdk-python/commit/015e3a69f8a99d29a37b43e23e5ecd6ea4f11276))
+
 ## [0.5.0](https://github.com/honua-io/honua-sdk-python/compare/python-sdk-v0.4.1...python-sdk-v0.5.0) (2026-12-01)
 
 

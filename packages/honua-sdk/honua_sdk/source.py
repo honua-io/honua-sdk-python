@@ -5,8 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
 from dataclasses import fields as dataclass_fields
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any, Unpack, cast, runtime_checkable
-from typing import Protocol as TypingProtocol
+from typing import TYPE_CHECKING, Any, Unpack, cast
 
 if TYPE_CHECKING:
     import duckdb
@@ -15,7 +14,6 @@ if TYPE_CHECKING:
     import polars as pl
     import pyarrow as pa
 
-    from ._endpoints import ColumnarQueryOptions, ParquetQueryOptions
     from .cursors import (
         AsyncInsertCursor,
         AsyncSearchCursor,
@@ -24,37 +22,12 @@ if TYPE_CHECKING:
         SearchCursor,
         UpdateCursor,
     )
-    from .grpc import HonuaGrpcAsyncClient, HonuaGrpcClient
-    from .ogc import AsyncHonuaOgcFeatures, HonuaOgcFeatures
-    from .protocols import (
-        AsyncGeoServicesFeatureServerClient,
-        AsyncGeoServicesGeometryServerClient,
-        AsyncGeoServicesImageServerClient,
-        AsyncGeoServicesMapServerClient,
-        AsyncODataClient,
-        AsyncOgcMapsClient,
-        AsyncOgcTilesClient,
-        AsyncStacClient,
-        AsyncWfsClient,
-        AsyncWmsClient,
-        AsyncWmtsClient,
-        GeoServicesFeatureServerClient,
-        GeoServicesGeometryServerClient,
-        GeoServicesImageServerClient,
-        GeoServicesMapServerClient,
-        ODataClient,
-        OgcMapsClient,
-        OgcTilesClient,
-        StacClient,
-        WfsClient,
-        WmsClient,
-        WmtsClient,
-    )
 
 from . import _notebook as _nb
 from . import _source_columnar as _col
 from . import _source_grpc as _grpc
 from ._source_columnar import QueryOptions
+from ._source_protocol import AsyncSourceClientProtocol, SourceClientProtocol
 from .errors import HonuaCapabilityNotSupportedError
 from .models import (
     ApplyEditsResult,
@@ -73,172 +46,12 @@ from .models import (
 )
 from .models._sources import _service_reference
 
-
-@runtime_checkable
-class SourceClientProtocol(TypingProtocol):
-    """Structural type for the sync client surface used by :class:`Source`.
-
-    Defines exactly the methods that :class:`Source` invokes on its bound
-    client, so IDE completions and ``mypy`` retain signal on the canonical
-    facade. :class:`~honua_sdk.HonuaClient` satisfies this Protocol
-    structurally — no nominal inheritance or registration is required.
-
-    The ``query`` / ``iter_query`` signatures intentionally accept
-    ``FeatureQuery`` as the only positional argument — :class:`Source`
-    pre-builds the :class:`FeatureQuery` and passes it through, so the
-    Protocol does not need to enumerate filter/pagination keyword
-    options. This keeps the structural type minimal and avoids drift
-    against the wider client API surface.
-    """
-
-    def query(
-        self,
-        source: str | FeatureQuery,
-        /,
-        *,
-        timeout: float | httpx.Timeout | None = ...,
-        extra_headers: Mapping[str, str] | None = ...,
-        idempotency_key: str | None = ...,
-    ) -> FeatureQueryResult: ...
-    def iter_query(
-        self,
-        source: str | FeatureQuery,
-        /,
-        *,
-        timeout: float | httpx.Timeout | None = ...,
-        extra_headers: Mapping[str, str] | None = ...,
-        idempotency_key: str | None = ...,
-    ) -> Iterator[QueryFeature]: ...
-    def apply_edits_result(  # noqa: PLR0913 -- mirrors the public client signature
-        self,
-        service_id: str | ServiceAddress,
-        layer_id: int,
-        *,
-        adds: Sequence[Mapping[str, Any]] | None = ...,
-        updates: Sequence[Mapping[str, Any]] | None = ...,
-        deletes: Sequence[int] | str | None = ...,
-        rollback_on_failure: bool = ...,
-        idempotency_key: str | None = ...,
-        timeout: float | httpx.Timeout | None = ...,
-        extra_headers: Mapping[str, str] | None = ...,
-    ) -> ApplyEditsResult: ...
-    def feature_server(self, service_id: str | ServiceAddress) -> GeoServicesFeatureServerClient: ...
-    def map_server(self, service_id: str | ServiceAddress) -> GeoServicesMapServerClient: ...
-    def image_server(self, service_id: str | ServiceAddress | None = ...) -> GeoServicesImageServerClient: ...
-    def geometry_server(self) -> GeoServicesGeometryServerClient: ...
-    def ogc_features(self) -> HonuaOgcFeatures: ...
-    def ogc_tiles(self) -> OgcTilesClient: ...
-    def ogc_maps(self) -> OgcMapsClient: ...
-    def stac(self) -> StacClient: ...
-    def wfs(self) -> WfsClient: ...
-    def wms(self, service_id: str) -> WmsClient: ...
-    def wmts(self, service_id: str) -> WmtsClient: ...
-    def odata(self) -> ODataClient: ...
-    def grpc(
-        self,
-        *,
-        target: str | None = ...,
-        insecure: bool | None = ...,
-        credentials: Any = ...,
-        timeout: float | None = ...,
-        extra_metadata: Mapping[str, str] | None = ...,
-    ) -> HonuaGrpcClient: ...
-    def query_arrow(
-        self,
-        service_id: str | ServiceAddress,
-        layer_id: int,
-        *,
-        where: str = ...,
-        **options: Unpack[ColumnarQueryOptions],
-    ) -> pa.Table: ...
-    def query_parquet(
-        self,
-        service_id: str | ServiceAddress,
-        layer_id: int,
-        *,
-        where: str = ...,
-        **options: Unpack[ParquetQueryOptions],
-    ) -> bytes | pa.Table: ...
-
-
-@runtime_checkable
-class AsyncSourceClientProtocol(TypingProtocol):
-    """Structural type for the async client surface used by :class:`AsyncSource`.
-
-    Mirrors :class:`SourceClientProtocol` with awaitable query / iteration
-    methods. :class:`~honua_sdk.AsyncHonuaClient` satisfies this Protocol
-    structurally.
-    """
-
-    async def query(
-        self,
-        source: str | FeatureQuery,
-        /,
-        *,
-        timeout: float | httpx.Timeout | None = ...,
-        extra_headers: Mapping[str, str] | None = ...,
-        idempotency_key: str | None = ...,
-    ) -> FeatureQueryResult: ...
-    def iter_query(
-        self,
-        source: str | FeatureQuery,
-        /,
-        *,
-        timeout: float | httpx.Timeout | None = ...,
-        extra_headers: Mapping[str, str] | None = ...,
-        idempotency_key: str | None = ...,
-    ) -> AsyncIterator[QueryFeature]: ...
-    async def apply_edits_result(  # noqa: PLR0913 -- mirrors the public client signature
-        self,
-        service_id: str | ServiceAddress,
-        layer_id: int,
-        *,
-        adds: Sequence[Mapping[str, Any]] | None = ...,
-        updates: Sequence[Mapping[str, Any]] | None = ...,
-        deletes: Sequence[int] | str | None = ...,
-        rollback_on_failure: bool = ...,
-        idempotency_key: str | None = ...,
-        timeout: float | httpx.Timeout | None = ...,
-        extra_headers: Mapping[str, str] | None = ...,
-    ) -> ApplyEditsResult: ...
-    def feature_server(self, service_id: str | ServiceAddress) -> AsyncGeoServicesFeatureServerClient: ...
-    def map_server(self, service_id: str | ServiceAddress) -> AsyncGeoServicesMapServerClient: ...
-    def image_server(self, service_id: str | ServiceAddress | None = ...) -> AsyncGeoServicesImageServerClient: ...
-    def geometry_server(self) -> AsyncGeoServicesGeometryServerClient: ...
-    def ogc_features(self) -> AsyncHonuaOgcFeatures: ...
-    def ogc_tiles(self) -> AsyncOgcTilesClient: ...
-    def ogc_maps(self) -> AsyncOgcMapsClient: ...
-    def stac(self) -> AsyncStacClient: ...
-    def wfs(self) -> AsyncWfsClient: ...
-    def wms(self, service_id: str) -> AsyncWmsClient: ...
-    def wmts(self, service_id: str) -> AsyncWmtsClient: ...
-    def odata(self) -> AsyncODataClient: ...
-    def grpc(
-        self,
-        *,
-        target: str | None = ...,
-        insecure: bool | None = ...,
-        credentials: Any = ...,
-        timeout: float | None = ...,
-        extra_metadata: Mapping[str, str] | None = ...,
-    ) -> HonuaGrpcAsyncClient: ...
-    async def query_arrow(
-        self,
-        service_id: str | ServiceAddress,
-        layer_id: int,
-        *,
-        where: str = ...,
-        **options: Unpack[ColumnarQueryOptions],
-    ) -> pa.Table: ...
-    async def query_parquet(
-        self,
-        service_id: str | ServiceAddress,
-        layer_id: int,
-        *,
-        where: str = ...,
-        **options: Unpack[ParquetQueryOptions],
-    ) -> bytes | pa.Table: ...
-
+__all__ = [
+    "AsyncSource",
+    "AsyncSourceClientProtocol",
+    "Source",
+    "SourceClientProtocol",
+]
 
 _NORMALIZED_QUERY_PROTOCOLS = frozenset(("geoservices-feature-service", "ogc-features", "stac", "odata", "grpc"))
 _FACADE_CAPABILITY_PROTOCOLS = {

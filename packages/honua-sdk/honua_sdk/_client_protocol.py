@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, AbstractContextManager
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Protocol, TypedDict, Unpack, runtime_checkable
 
 import httpx
 
@@ -96,6 +96,17 @@ class SupportsAsyncRequest(Protocol):
     ) -> httpx.Response: ...
 
 
+class StreamRequestOptions(TypedDict, total=False):
+    """Optional keyword arguments accepted by ``stream_request(...)``."""
+
+    params: Params
+    headers: Mapping[str, str] | None
+    timeout: float | httpx.Timeout | None
+    extra_headers: Mapping[str, str] | None
+    follow_redirects: bool | None
+    extensions: Mapping[str, Any] | None
+
+
 @runtime_checkable
 class SupportsSyncStream(SupportsSyncRequest, Protocol):
     """Sync host surface supporting bounded streaming HTTP responses."""
@@ -104,13 +115,7 @@ class SupportsSyncStream(SupportsSyncRequest, Protocol):
         self,
         method: str,
         path: str,
-        *,
-        params: Params = None,
-        headers: Mapping[str, str] | None = None,
-        timeout: float | httpx.Timeout | None = None,
-        extra_headers: Mapping[str, str] | None = None,
-        follow_redirects: bool | None = None,
-        extensions: Mapping[str, Any] | None = None,
+        **options: Unpack[StreamRequestOptions],
     ) -> AbstractContextManager[httpx.Response]: ...
 
 
@@ -122,13 +127,7 @@ class SupportsAsyncStream(SupportsAsyncRequest, Protocol):
         self,
         method: str,
         path: str,
-        *,
-        params: Params = None,
-        headers: Mapping[str, str] | None = None,
-        timeout: float | httpx.Timeout | None = None,
-        extra_headers: Mapping[str, str] | None = None,
-        follow_redirects: bool | None = None,
-        extensions: Mapping[str, Any] | None = None,
+        **options: Unpack[StreamRequestOptions],
     ) -> AbstractAsyncContextManager[httpx.Response]: ...
 
 

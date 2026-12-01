@@ -390,10 +390,8 @@ class Twin:
 
 
 TWIN_TARGETS: tuple[Twin, ...] = (
-    Twin(
-        _SDK_ROOT / "source.py",
-        (("AsyncSourceClientProtocol", "SourceClientProtocol"), ("AsyncSource", "Source")),
-    ),
+    Twin(_SDK_ROOT / "_source_protocol.py", (("AsyncSourceClientProtocol", "SourceClientProtocol"),)),
+    Twin(_SDK_ROOT / "source.py", (("AsyncSource", "Source"),)),
     Twin(
         _SDK_ROOT / "ogc.py",
         (

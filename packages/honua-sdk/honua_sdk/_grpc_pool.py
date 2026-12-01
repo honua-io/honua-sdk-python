@@ -79,9 +79,23 @@ class GrpcChannelPool:
                 stack.push_async_callback(channel.close)
 
 
+_HTTPS_DEFAULT_PORT = 443
+_HTTP_DEFAULT_PORT = 80
+
+
+def grpc_target_from_base_url(base_url: httpx.URL) -> str:
+    """Derive a gRPC ``host:port`` dial target from an HTTP base URL."""
+    host = base_url.host
+    if not host:
+        raise ValueError("Cannot derive a gRPC target: the client base_url has no host.")
+    port = base_url.port
+    if port is None:
+        port = _HTTPS_DEFAULT_PORT if base_url.scheme == "https" else _HTTP_DEFAULT_PORT
+    return f"{host}:{port}"
+
+
 def resolve_client_grpc_config(
     config: GrpcHostConfig,
-    target_resolver: Callable[[httpx.URL], str],
     overrides: Mapping[str, Any],
 ) -> tuple[str, list[tuple[str, str]], Any]:
     """Validate and resolve ``(target, metadata, channel_options)`` for ``client.grpc(...)``."""
@@ -93,7 +107,7 @@ def resolve_client_grpc_config(
     credentials = overrides.get("credentials")
     extra_metadata = overrides.get("extra_metadata")
 
-    resolved_target = target or target_resolver(config.base_url)
+    resolved_target = target or grpc_target_from_base_url(config.base_url)
     has_credentials = (
         bool(config.api_key)
         or bool(config.bearer_token)

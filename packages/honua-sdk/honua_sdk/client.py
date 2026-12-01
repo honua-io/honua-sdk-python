@@ -16,6 +16,7 @@ import httpx
 from . import _endpoints
 from ._arrow_pager import ArrowPageOptions
 from ._auth_refresh import build_auth_refresh_hook
+from ._client_protocol import StreamRequestOptions
 from ._endpoints import ColumnarQueryOptions, ParquetQueryOptions
 from ._grpc_pool import (
     GrpcHostConfig,
@@ -62,6 +63,7 @@ from ._stream_bounds import (
     _read_error_body,
     build_client_request_kwargs,
     prepare_columnar_stream,
+    prepare_stream_request_kwargs,
 )
 from .errors import HonuaHttpError
 from .models import (
@@ -118,23 +120,6 @@ if TYPE_CHECKING:
     from .protocols.scenes import ElevationClient
     from .source import Source
     from .workflow import HonuaWorkflow
-
-
-
-def _grpc_target_from_base_url(base_url: httpx.URL) -> str:
-    """Derive a gRPC ``host:port`` dial target from an HTTP base URL.
-
-    The Honua gRPC FeatureService is reached on the same authority as the REST
-    surface. We reuse the REST ``base_url``'s host and port, defaulting the
-    port to 443 for ``https`` and 80 otherwise when the URL omits one.
-    """
-    host = base_url.host
-    if not host:
-        raise ValueError("Cannot derive a gRPC target: the client base_url has no host.")
-    port = base_url.port
-    if port is None:
-        port = 443 if base_url.scheme == "https" else 80
-    return f"{host}:{port}"
 
 
 
@@ -282,25 +267,13 @@ class HonuaClient:
 
     def close(self) -> None:
         """Release underlying HTTP and pooled gRPC resources owned by this instance."""
-        pool = pop_owned_grpc_pool(self._grpc_pool_binding())
+        pool = pop_owned_grpc_pool(GrpcPoolBinding(self, self._client, self._owns_client))
         try:
             if self._owns_client:
                 self._client.close()
         finally:
             if pool is not None:
                 pool.close()
-
-    def _grpc_host_config(self) -> GrpcHostConfig:
-        return GrpcHostConfig(
-            base_url=self._base_url,
-            api_key=self._init_api_key,
-            bearer_token=self._init_bearer_token,
-            auth_provider=self._init_auth_provider,
-            allow_insecure_http=self._init_allow_insecure_http,
-        )
-
-    def _grpc_pool_binding(self) -> GrpcPoolBinding:
-        return GrpcPoolBinding(owner=self, scope=self._client, owns_scope=self._owns_client)
 
     @property
     def base_url(self) -> httpx.URL:
@@ -1034,15 +1007,14 @@ class HonuaClient:
         from .grpc import HonuaGrpcClient
 
         overrides = {
-            "target": target,
-            "insecure": insecure,
-            "credentials": credentials,
-            "extra_metadata": extra_metadata,
+            "target": target, "insecure": insecure, "credentials": credentials, "extra_metadata": extra_metadata,
         }
-        resolved_target, metadata, channel_options = resolve_client_grpc_config(
-            self._grpc_host_config(), _grpc_target_from_base_url, overrides
+        host = GrpcHostConfig(
+            self._base_url, self._init_api_key, self._init_bearer_token,
+            self._init_auth_provider, self._init_allow_insecure_http,
         )
-        channel = get_or_create_grpc_pool(self._grpc_pool_binding()).acquire(
+        resolved_target, metadata, channel_options = resolve_client_grpc_config(host, overrides)
+        channel = get_or_create_grpc_pool(GrpcPoolBinding(self, self._client, self._owns_client)).acquire(
             resolved_target, channel_options, HonuaGrpcClient._open_channel
         )
         return HonuaGrpcClient(
@@ -1780,24 +1752,10 @@ class HonuaClient:
         self,
         method: str,
         path: str,
-        *,
-        params: Mapping[str, Any] | None = None,
-        headers: Mapping[str, str] | None = None,
-        timeout: float | httpx.Timeout | None = None,
-        extra_headers: Mapping[str, str] | None = None,
-        follow_redirects: bool | None = None,
-        extensions: Mapping[str, Any] | None = None,
+        **options: Unpack[StreamRequestOptions],
     ) -> Iterator[httpx.Response]:
         """Open a streaming HTTP response with same-origin, auth, and retry configuration."""
-        merged_headers = merge_request_headers(headers, extra_headers, None)
-        req_opts: dict[str, Any] = {"params": params, "headers": merged_headers, "timeout": timeout}
-        request_kwargs = build_client_request_kwargs(self, (method, path), req_opts)
-        if follow_redirects is not None:
-            request_kwargs["follow_redirects"] = follow_redirects
-        if extensions:
-            merged_ext = dict(request_kwargs.get("extensions") or {})
-            merged_ext.update(extensions)
-            request_kwargs["extensions"] = merged_ext
+        request_kwargs = prepare_stream_request_kwargs(self, (method, path), options)
         try:
             with self._client.stream(**request_kwargs) as response:
                 yield response

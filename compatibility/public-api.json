@@ -6010,7 +6010,7 @@
             },
             "feature_stream": {
               "kind": "method",
-              "signature": "(self, subscription: \"'SubscriptionFilter | None'\" = None, *, client_label: 'str | None' = None, reconnect: \"'ReconnectPolicy | None'\" = None, extra_headers: 'Mapping[str, str] | None' = None, connection_factory: \"'WebSocketConnectionFactory | None'\" = None) -> \"'AsyncFeatureStreamClient'\""
+              "signature": "(self, subscription: \"'SubscriptionFilter | None'\" = None, **options: \"'Unpack[FeatureStreamOptions]'\") -> \"'AsyncFeatureStreamClient'\""
             },
             "geocoder": {
               "kind": "method",
@@ -6162,7 +6162,7 @@
             },
             "stream_request": {
               "kind": "method",
-              "signature": "(self, method: 'str', path: 'str', *, params: 'Mapping[str, Any] | None' = None, headers: 'Mapping[str, str] | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, follow_redirects: 'bool | None' = None, extensions: 'Mapping[str, Any] | None' = None) -> 'AsyncIterator[httpx.Response]'"
+              "signature": "(self, method: 'str', path: 'str', **options: 'Unpack[StreamRequestOptions]') -> 'AsyncIterator[httpx.Response]'"
             },
             "supports": {
               "async": true,
@@ -7812,7 +7812,7 @@
             },
             "stream_request": {
               "kind": "method",
-              "signature": "(self, method: 'str', path: 'str', *, params: 'Mapping[str, Any] | None' = None, headers: 'Mapping[str, str] | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, follow_redirects: 'bool | None' = None, extensions: 'Mapping[str, Any] | None' = None) -> 'Iterator[httpx.Response]'"
+              "signature": "(self, method: 'str', path: 'str', **options: 'Unpack[StreamRequestOptions]') -> 'Iterator[httpx.Response]'"
             },
             "supports": {
               "kind": "method",

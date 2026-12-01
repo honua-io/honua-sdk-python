@@ -6,7 +6,7 @@ import math
 import random
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict
 
 import httpx
 
@@ -254,6 +254,50 @@ class FeatureStreamConfig:
     @property
     def insecure_policy(self) -> InsecurePolicy:
         return "allow" if self.allow_insecure_http else "forbid"
+
+
+class FeatureStreamOptions(TypedDict, total=False):
+    """Optional keyword arguments accepted by ``AsyncHonuaClient.feature_stream(...)``."""
+
+    client_label: str | None
+    reconnect: ReconnectPolicy | None
+    extra_headers: Mapping[str, str] | None
+    connection_factory: WebSocketConnectionFactory | None
+
+
+class _StaticBearerAuthProvider:
+    """Internal AuthProvider adapter forwarding a host client's static bearer token."""
+
+    def __init__(self, token: str) -> None:
+        self._headers = {"Authorization": f"Bearer {token}"}
+
+    def auth_headers(self) -> Mapping[str, str]:
+        return dict(self._headers)
+
+
+def build_feature_stream_config(
+    host_config: Any,
+    http_client: httpx.AsyncClient,
+    options: Mapping[str, Any],
+) -> FeatureStreamConfig:
+    """Build a :class:`FeatureStreamConfig` from a host client's configuration snapshot."""
+    auth_provider = host_config.auth_provider
+    if auth_provider is None and host_config.bearer_token:
+        auth_provider = _StaticBearerAuthProvider(host_config.bearer_token)
+    reconnect = options.get("reconnect")
+    extra_headers = options.get("extra_headers")
+    return FeatureStreamConfig(
+        base_url=str(host_config.base_url),
+        subscription=options.get("subscription"),
+        client_label=options.get("client_label"),
+        api_key=host_config.api_key,
+        auth_provider=auth_provider,
+        allow_insecure_http=host_config.allow_insecure_http,
+        reconnect=reconnect if reconnect is not None else ReconnectPolicy(),
+        extra_headers=dict(extra_headers) if extra_headers is not None else {},
+        connection_factory=options.get("connection_factory"),
+        http_client=http_client,
+    )
 
 
 @dataclass(frozen=True)

@@ -15,7 +15,7 @@ from honua_sdk import AsyncHonuaClient, HonuaClient
 from honua_sdk._endpoints import ColumnarQueryOptions, ParquetQueryOptions
 from honua_sdk._source_columnar import LayerSourceOptions, QueryOptions
 from honua_sdk.grpc._client import GrpcAuthOptions
-from honua_sdk.models import Query, Result
+from honua_sdk.models import Result
 from honua_sdk.source import AsyncSource, Source
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,11 +37,10 @@ _UNPACK_TYPEDDICTS: dict[str, type[Any]] = {
 
 def _extract_python_blocks(path: Path) -> list[tuple[int, str]]:
     text = path.read_text(encoding="utf-8")
-    blocks: list[tuple[int, str]] = []
-    for match in _PYTHON_FENCE_RE.finditer(text):
-        start_line = text[: match.start()].count("\n") + 1
-        blocks.append((start_line, match.group(1)))
-    return blocks
+    return [
+        (text[: match.start()].count("\n") + 1, match.group(1))
+        for match in _PYTHON_FENCE_RE.finditer(text)
+    ]
 
 
 def _typeddict_keys(td_cls: type[Any]) -> set[str]:
@@ -58,17 +57,12 @@ def _allowed_keywords(target: Any) -> set[str] | None:
     for param in sig.parameters.values():
         if param.kind is inspect.Parameter.VAR_KEYWORD:
             ann = str(param.annotation)
-            matched_td = False
-            for td_name, td_cls in _UNPACK_TYPEDDICTS.items():
-                if td_name in ann:
-                    allowed.update(_typeddict_keys(td_cls))
-                    matched_td = True
-            if not matched_td:
+            matched = [td_cls for td_name, td_cls in _UNPACK_TYPEDDICTS.items() if td_name in ann]
+            if not matched:
                 return None
-        elif param.kind in (
-            inspect.Parameter.POSITIONAL_OR_KEYWORD,
-            inspect.Parameter.KEYWORD_ONLY,
-        ):
+            for td_cls in matched:
+                allowed.update(_typeddict_keys(td_cls))
+        elif param.kind in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY):
             allowed.add(param.name)
     return allowed
 
@@ -79,11 +73,10 @@ def _resolve_method_owner(node: ast.expr, var_types: dict[str, type[Any]]) -> ty
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
         owner = _resolve_method_owner(node.func.value, var_types)
         attr = node.func.attr
-        if owner in (HonuaClient, AsyncHonuaClient):
-            if attr in ("layer", "collection", "source"):
-                return AsyncSource if owner is AsyncHonuaClient else Source
-            if attr == "with_options":
-                return owner
+        if owner in (HonuaClient, AsyncHonuaClient) and attr in ("layer", "collection", "source"):
+            return AsyncSource if owner is AsyncHonuaClient else Source
+        if owner in (HonuaClient, AsyncHonuaClient) and attr == "with_options":
+            return owner
         if owner in (Source, AsyncSource) and attr == "query":
             return Result
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
@@ -114,62 +107,89 @@ def _track_bindings(tree: ast.AST, imported: dict[str, Any]) -> dict[str, type[A
     return var_types
 
 
-def _validate_block(source: str, label: str) -> list[str]:
-    errors: list[str] = []
-    tree = ast.parse(source, filename=label)
+def _collect_honua_imports(tree: ast.AST, label: str) -> tuple[dict[str, Any], list[str]]:
     imported: dict[str, Any] = {}
-
+    errors: list[str] = []
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith(("honua_sdk", "honua_admin")):
-            try:
-                module = importlib.import_module(node.module)
-            except ImportError as exc:
-                errors.append(f"{label}: cannot import module {node.module!r}: {exc}")
-                continue
-            for alias in node.names:
-                if not hasattr(module, alias.name):
-                    errors.append(f"{label}: {node.module!r} has no attribute {alias.name!r}")
-                else:
-                    imported[alias.asname or alias.name] = getattr(module, alias.name)
-        elif isinstance(node, ast.AsyncWith):
-            for item in node.items:
-                if (
-                    isinstance(item.context_expr, ast.Await)
-                    and isinstance(item.context_expr.value, ast.Call)
-                    and isinstance(item.context_expr.value.func, ast.Name)
-                    and item.context_expr.value.func.id == "async_connect"
-                ):
-                    errors.append(f"{label}: redundant 'async with await async_connect(...)'")
+        if not (isinstance(node, ast.ImportFrom) and node.module and node.module.startswith(("honua_sdk", "honua_admin"))):
+            continue
+        try:
+            module = importlib.import_module(node.module)
+        except ImportError as exc:
+            errors.append(f"{label}: cannot import module {node.module!r}: {exc}")
+            continue
+        for alias in node.names:
+            if not hasattr(module, alias.name):
+                errors.append(f"{label}: {node.module!r} has no attribute {alias.name!r}")
+            else:
+                imported[alias.asname or alias.name] = getattr(module, alias.name)
+    return imported, errors
 
-    var_types = _track_bindings(tree, imported)
 
+def _check_async_connect_usage(tree: ast.AST, label: str) -> list[str]:
+    errors: list[str] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.AsyncWith):
+            continue
+        for item in node.items:
+            expr = item.context_expr
+            if (
+                isinstance(expr, ast.Await)
+                and isinstance(expr.value, ast.Call)
+                and isinstance(expr.value.func, ast.Name)
+                and expr.value.func.id == "async_connect"
+            ):
+                errors.append(f"{label}: redundant 'async with await async_connect(...)'")
+    return errors
+
+
+def _resolve_call_target(
+    node: ast.Call,
+    imported: dict[str, Any],
+    var_types: dict[str, type[Any]],
+) -> tuple[Any, str]:
+    if isinstance(node.func, ast.Name) and node.func.id in imported:
+        return imported[node.func.id], node.func.id
+    if isinstance(node.func, ast.Attribute):
+        owner = _resolve_method_owner(node.func.value, var_types)
+        if owner is not None and hasattr(owner, node.func.attr):
+            return getattr(owner, node.func.attr), f"{owner.__name__}.{node.func.attr}"
+    return None, ""
+
+
+def _check_call_keywords(
+    tree: ast.AST,
+    context: tuple[dict[str, Any], dict[str, type[Any]]],
+    label: str,
+) -> list[str]:
+    imported, var_types = context
+    errors: list[str] = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
         kw_names = [kw.arg for kw in node.keywords if kw.arg is not None]
         if not kw_names:
             continue
-
-        target: Any = None
-        call_desc = ""
-        if isinstance(node.func, ast.Name) and node.func.id in imported:
-            target = imported[node.func.id]
-            call_desc = node.func.id
-        elif isinstance(node.func, ast.Attribute):
-            owner = _resolve_method_owner(node.func.value, var_types)
-            if owner is not None and hasattr(owner, node.func.attr):
-                target = getattr(owner, node.func.attr)
-                call_desc = f"{owner.__name__}.{node.func.attr}"
-
+        target, call_desc = _resolve_call_target(node, imported, var_types)
         if target is None or not callable(target):
             continue
         allowed = _allowed_keywords(target)
         if allowed is None:
             continue
-        for kw_name in kw_names:
-            if kw_name not in allowed:
-                errors.append(f"{label}: {call_desc}() received unknown keyword argument {kw_name!r}")
+        errors.extend(
+            f"{label}: {call_desc}() received unknown keyword argument {kw_name!r}"
+            for kw_name in kw_names
+            if kw_name not in allowed
+        )
+    return errors
 
+
+def _validate_block(source: str, label: str) -> list[str]:
+    tree = ast.parse(source, filename=label)
+    imported, errors = _collect_honua_imports(tree, label)
+    errors.extend(_check_async_connect_usage(tree, label))
+    var_types = _track_bindings(tree, imported)
+    errors.extend(_check_call_keywords(tree, (imported, var_types), label))
     return errors
 
 

@@ -21,9 +21,9 @@
         "signature": "(self, service_id: 'str | ServiceAddress') -> \"'AsyncGeoServicesFeatureServerClient'\""
       },
       "feature_stream": {
-        "parameters": "(self, subscription: \"'SubscriptionFilter | None'\" = None, *, client_label: 'str | None' = None, reconnect: \"'ReconnectPolicy | None'\" = None, extra_headers: 'Mapping[str, str] | None' = None, connection_factory: \"'WebSocketConnectionFactory | None'\" = None)",
+        "parameters": "(self, subscription: \"'SubscriptionFilter | None'\" = None, **options: \"'Unpack[FeatureStreamOptions]'\")",
         "returns": "AsyncFeatureStreamClient",
-        "signature": "(self, subscription: \"'SubscriptionFilter | None'\" = None, *, client_label: 'str | None' = None, reconnect: \"'ReconnectPolicy | None'\" = None, extra_headers: 'Mapping[str, str] | None' = None, connection_factory: \"'WebSocketConnectionFactory | None'\" = None) -> \"'AsyncFeatureStreamClient'\""
+        "signature": "(self, subscription: \"'SubscriptionFilter | None'\" = None, **options: \"'Unpack[FeatureStreamOptions]'\") -> \"'AsyncFeatureStreamClient'\""
       },
       "geocoder": {
         "parameters": "(self, locator: 'str' = 'World')",

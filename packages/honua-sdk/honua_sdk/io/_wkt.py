@@ -1,0 +1,252 @@
+"""Pure-Python WKT <-> GeoJSON conversion and feature normalization helpers."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable, Mapping, Sequence
+from typing import Any
+
+from honua_sdk.models import Feature, FeatureSet, QueryFeature, Result
+from honua_sdk.models._geometry import geometry_to_geo_interface
+
+_EWKT_PREFIX_RE = re.compile(r"^\s*SRID\s*=\s*\d+\s*;\s*", re.IGNORECASE)
+_GEOM_HEADER_RE = re.compile(
+    r"^\s*(POINT|LINESTRING|POLYGON|MULTIPOINT|MULTILINESTRING|MULTIPOLYGON|GEOMETRYCOLLECTION)"
+    r"(?:\s+(?:ZM|Z|M))?\s*(EMPTY|\(.*\))\s*$",
+    re.IGNORECASE | re.DOTALL,
+)
+_MIN_COORDS = 2
+_MAX_COORDS = 3
+
+
+def _split_top_level(text: str) -> list[str]:
+    parts: list[str] = []
+    depth = 0
+    start = 0
+    for idx, ch in enumerate(text):
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth < 0:
+                raise ValueError(f"Unbalanced parentheses in WKT: {text!r}")
+        elif ch == "," and depth == 0:
+            parts.append(text[start:idx].strip())
+            start = idx + 1
+    if depth != 0:
+        raise ValueError(f"Unbalanced parentheses in WKT: {text!r}")
+    tail = text[start:].strip()
+    if tail:
+        parts.append(tail)
+    return parts
+
+
+def _strip_outer_parens(text: str) -> str:
+    stripped = text.strip()
+    if not (stripped.startswith("(") and stripped.endswith(")")):
+        raise ValueError(f"Expected parenthesized WKT group, got {text!r}")
+    return stripped[1:-1].strip()
+
+
+def _parse_coord(token: str) -> list[float]:
+    parts = token.strip().split()
+    if len(parts) < _MIN_COORDS:
+        raise ValueError(f"WKT coordinate requires at least 2 ordinates: {token!r}")
+    return [float(part) for part in parts[:_MAX_COORDS]]
+
+
+def _parse_coord_seq(body: str) -> list[list[float]]:
+    return [_parse_coord(item) for item in _split_top_level(body)]
+
+
+def _parse_polygon_body(body: str) -> list[list[list[float]]]:
+    return [_parse_coord_seq(_strip_outer_parens(ring)) for ring in _split_top_level(body)]
+
+
+def _parse_multipoint_body(body: str) -> list[list[float]]:
+    points: list[list[float]] = []
+    for item in _split_top_level(body):
+        cleaned = _strip_outer_parens(item) if item.startswith("(") else item
+        points.append(_parse_coord(cleaned))
+    return points
+
+
+def _parse_multilinestring_body(inner: str) -> dict[str, Any]:
+    lines = [_parse_coord_seq(_strip_outer_parens(part)) for part in _split_top_level(inner)]
+    return {"type": "MultiLineString", "coordinates": lines}
+
+
+def _parse_multipolygon_body(inner: str) -> dict[str, Any]:
+    polys = [_parse_polygon_body(_strip_outer_parens(part)) for part in _split_top_level(inner)]
+    return {"type": "MultiPolygon", "coordinates": polys}
+
+
+def _parse_geometrycollection_body(inner: str) -> dict[str, Any]:
+    geoms = [parsed for part in _split_top_level(inner) if (parsed := wkt_to_geojson(part)) is not None]
+    return {"type": "GeometryCollection", "geometries": geoms}
+
+
+_WKT_BODY_PARSERS: Mapping[str, Any] = {
+    "POINT": lambda inner: {"type": "Point", "coordinates": _parse_coord(inner)},
+    "LINESTRING": lambda inner: {"type": "LineString", "coordinates": _parse_coord_seq(inner)},
+    "POLYGON": lambda inner: {"type": "Polygon", "coordinates": _parse_polygon_body(inner)},
+    "MULTIPOINT": lambda inner: {"type": "MultiPoint", "coordinates": _parse_multipoint_body(inner)},
+    "MULTILINESTRING": _parse_multilinestring_body,
+    "MULTIPOLYGON": _parse_multipolygon_body,
+    "GEOMETRYCOLLECTION": _parse_geometrycollection_body,
+}
+
+
+def _parse_body(geom_type: str, inner: str) -> dict[str, Any]:
+    parser = _WKT_BODY_PARSERS[geom_type]
+    result: dict[str, Any] = parser(inner)
+    return result
+
+
+def wkt_to_geojson(wkt: str) -> dict[str, Any] | None:
+    """Parse a WKT or EWKT string into a GeoJSON geometry mapping (``None`` for EMPTY)."""
+    cleaned = _EWKT_PREFIX_RE.sub("", wkt.strip())
+    if not cleaned:
+        return None
+    match = _GEOM_HEADER_RE.match(cleaned)
+    if match is None:
+        raise ValueError(f"Unsupported or invalid WKT geometry: {wkt!r}")
+    geom_type = match.group(1).upper()
+    body = match.group(2).strip()
+    if body.upper() == "EMPTY":
+        return None
+    return _parse_body(geom_type, _strip_outer_parens(body))
+
+
+def _fmt_coord(coord: Sequence[Any]) -> str:
+    return " ".join(f"{float(v):.15g}" for v in coord[:_MAX_COORDS])
+
+
+def _fmt_seq(coords: Sequence[Sequence[Any]]) -> str:
+    return "(" + ", ".join(_fmt_coord(pt) for pt in coords) + ")"
+
+
+def _fmt_rings(rings: Sequence[Sequence[Sequence[Any]]]) -> str:
+    return "(" + ", ".join(_fmt_seq(ring) for ring in rings) + ")"
+
+
+def _format_collection_wkt(geo: Mapping[str, Any]) -> str:
+    items = [geojson_to_wkt(child) for child in geo.get("geometries", ()) if isinstance(child, Mapping)]
+    return f"GEOMETRYCOLLECTION ({', '.join(part for part in items if part)})"
+
+
+_COORD_FORMATTERS: Mapping[str, Any] = {
+    "Point": lambda coords: f"POINT ({_fmt_coord(coords)})",
+    "LineString": lambda coords: f"LINESTRING {_fmt_seq(coords)}",
+    "Polygon": lambda coords: f"POLYGON {_fmt_rings(coords)}",
+    "MultiPoint": lambda coords: f"MULTIPOINT {_fmt_seq(coords)}",
+    "MultiLineString": lambda coords: f"MULTILINESTRING ({', '.join(_fmt_seq(line) for line in coords)})",
+    "MultiPolygon": lambda coords: f"MULTIPOLYGON ({', '.join(_fmt_rings(poly) for poly in coords)})",
+}
+
+
+def geojson_to_wkt(geometry: Mapping[str, Any] | None) -> str:
+    """Serialize a GeoJSON (or GeoServices) geometry mapping to WKT."""
+    if geometry is None:
+        return ""
+    geo = geometry_to_geo_interface(geometry)
+    if geo is None:
+        return ""
+    geom_type = str(geo.get("type", ""))
+    if geom_type == "GeometryCollection":
+        return _format_collection_wkt(geo)
+    formatter = _COORD_FORMATTERS.get(geom_type)
+    coords = geo.get("coordinates")
+    if formatter is not None and isinstance(coords, Sequence):
+        formatted: str = formatter(coords)
+        return formatted
+    raise ValueError(f"Unsupported GeoJSON geometry type: {geom_type!r}")
+
+
+def _iter_positions(obj: Any) -> Iterable[tuple[float, float]]:
+    if isinstance(obj, Sequence) and not isinstance(obj, str | bytes) and obj:
+        first = obj[0]
+        if isinstance(first, int | float) and len(obj) >= _MIN_COORDS:
+            yield (float(obj[0]), float(obj[1]))
+            return
+        for item in obj:
+            yield from _iter_positions(item)
+
+
+def compute_extent(geometries: Iterable[Mapping[str, Any] | None]) -> dict[str, float] | None:
+    """Compute a 2D ``{xmin, ymin, xmax, ymax}`` extent from GeoJSON geometries."""
+    xs: list[float] = []
+    ys: list[float] = []
+    for geom in geometries:
+        if not geom:
+            continue
+        coords = geom.get("coordinates")
+        for x, y in _iter_positions(coords):
+            xs.append(x)
+            ys.append(y)
+        for child in geom.get("geometries", ()):
+            if isinstance(child, Mapping):
+                for x, y in _iter_positions(child.get("coordinates")):
+                    xs.append(x)
+                    ys.append(y)
+    if not xs:
+        return None
+    return {"xmin": min(xs), "ymin": min(ys), "xmax": max(xs), "ymax": max(ys)}
+
+
+def normalize_input_features(
+    features: Result[Any] | FeatureSet | Sequence[Any] | Mapping[str, Any],
+) -> list[QueryFeature]:
+    """Normalize supported Honua feature collections or GeoJSON mappings into ``QueryFeature`` items."""
+    raw_items: Sequence[Any]
+    if isinstance(features, Result | FeatureSet):
+        raw_items = features.features
+    elif isinstance(features, Mapping) and features.get("type") == "FeatureCollection":
+        fc_features = features.get("features")
+        raw_items = fc_features if isinstance(fc_features, Sequence) else ()
+    elif isinstance(features, Sequence) and not isinstance(features, str | bytes):
+        raw_items = features
+    else:
+        raise TypeError(f"Unsupported feature collection type: {type(features).__name__}")
+
+    normalized: list[QueryFeature] = []
+    for item in raw_items:
+        normalized.append(_normalize_one(item))
+    return normalized
+
+
+def _normalize_one(item: Any) -> QueryFeature:
+    if isinstance(item, QueryFeature):
+        return QueryFeature(
+            id=item.id,
+            properties=dict(item.properties),
+            geometry=geometry_to_geo_interface(item.geometry),
+            protocol=item.protocol,
+            source=item.source,
+            raw=dict(item.raw),
+        )
+    if isinstance(item, Feature):
+        return QueryFeature(
+            id=item.object_id,
+            properties=dict(item.attributes),
+            geometry=item.__geo_interface__,
+            raw=dict(item.raw),
+        )
+    if isinstance(item, Mapping):
+        props = item.get("properties") if "properties" in item else item.get("attributes")
+        geom = item.get("geometry")
+        return QueryFeature(
+            id=item.get("id"),
+            properties=dict(props) if isinstance(props, Mapping) else {},
+            geometry=geometry_to_geo_interface(geom) if isinstance(geom, Mapping) else None,
+            raw=dict(item),
+        )
+    raise TypeError(f"Unsupported feature element type: {type(item).__name__}")
+
+
+__all__ = [
+    "compute_extent",
+    "geojson_to_wkt",
+    "normalize_input_features",
+    "wkt_to_geojson",
+]

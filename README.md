@@ -32,9 +32,11 @@ with `pip install honua-gp` and import it as `honua_gp`.
 
 ## Status
 
-Alpha (`0.x`). APIs may change before 1.0; breaking changes to the public API
-are gated by a [compatibility snapshot](docs/compatibility.md) and a
-per-capability [SDK coverage snapshot](docs/sdk-coverage.md).
+Alpha (`0.x`). APIs may change before 1.0; upgrade rules, the post-1.0
+2-minor deprecation window, and breaking-change guardrails are documented in
+[COMPATIBILITY.md](COMPATIBILITY.md) and enforced by the
+[compatibility snapshot](docs/compatibility.md) and per-capability
+[SDK coverage snapshot](docs/sdk-coverage.md).
 
 Releases are automated with release-please and PyPI Trusted Publishing and
 ship to PyPI as `honua-sdk` and `honua-admin`. After release-please creates a
@@ -288,6 +290,7 @@ at [honua.io](https://honua.io) and
 - [Pagination](docs/pagination.md) and [retries & timeouts](docs/retries-and-timeouts.md)
 - [Sanitized diagnostic bundles](docs/diagnostic-bundles.md) — the `honua doctor` bundle format
 - [Geospatial ETL demo](examples/geospatial_etl/README.md) — script-first ETL flow with notebook companion
+- [Compatibility and upgrade policy](COMPATIBILITY.md) — SemVer contract, 2-minor deprecation window, and upgrade guardrails
 - [Compatibility](docs/compatibility.md) — supported server matrix and public-API snapshot gate
 - [SDK coverage](docs/sdk-coverage.md) — per-capability coverage snapshot gate
 - [Troubleshooting](docs/troubleshooting.md) — base URL, auth, staging smoke env vars, cleanup

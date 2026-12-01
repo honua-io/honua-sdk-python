@@ -6,6 +6,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from ._geoprocessing_analytics_fluent import (
+    _AsyncAnalyticsGeoprocessingMixin,
+    _SyncAnalyticsGeoprocessingMixin,
+)
 from ._geoprocessing_chain import (
     AsyncGeoprocessingChain,
     ChainOptions,
@@ -73,7 +77,7 @@ async def _run_fluent_async(gp: _AsyncGpRunner, call: _FluentCall) -> JsonObject
     return await gp.results(terminal)
 
 
-class _SyncFluentGeoprocessingMixin:
+class _SyncFluentGeoprocessingMixin(_SyncAnalyticsGeoprocessingMixin):
     """Typed process discovery, vector helpers, and fluent chain factory (sync)."""
 
     def list_processes(self: _SyncGpRunner) -> list[ProcessSummary]:
@@ -143,7 +147,7 @@ class _SyncFluentGeoprocessingMixin:
         return GeoprocessingChain(self, initial_chain_state(input_layer, options))
 
 
-class _AsyncFluentGeoprocessingMixin:
+class _AsyncFluentGeoprocessingMixin(_AsyncAnalyticsGeoprocessingMixin):
     """Typed process discovery, vector helpers, and fluent chain factory (async)."""
 
     async def list_processes(self: _AsyncGpRunner) -> list[ProcessSummary]:

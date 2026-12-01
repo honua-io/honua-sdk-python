@@ -5,11 +5,23 @@
          <lastmod>2026-12-01</lastmod>
     </url>
     <url>
+         <loc>https://honua-io.github.io/honua-sdk-python/latest/admin-alerts-webhooks-schedules/</loc>
+         <lastmod>2026-12-01</lastmod>
+    </url>
+    <url>
          <loc>https://honua-io.github.io/honua-sdk-python/latest/agent-tools/</loc>
          <lastmod>2026-12-01</lastmod>
     </url>
     <url>
+         <loc>https://honua-io.github.io/honua-sdk-python/latest/ai-adapters-and-local-io/</loc>
+         <lastmod>2026-12-01</lastmod>
+    </url>
+    <url>
          <loc>https://honua-io.github.io/honua-sdk-python/latest/auth/</loc>
+         <lastmod>2026-12-01</lastmod>
+    </url>
+    <url>
+         <loc>https://honua-io.github.io/honua-sdk-python/latest/branch-versioning/</loc>
          <lastmod>2026-12-01</lastmod>
     </url>
     <url>
@@ -41,6 +53,10 @@
          <lastmod>2026-12-01</lastmod>
     </url>
     <url>
+         <loc>https://honua-io.github.io/honua-sdk-python/latest/offline-replica-sync/</loc>
+         <lastmod>2026-12-01</lastmod>
+    </url>
+    <url>
          <loc>https://honua-io.github.io/honua-sdk-python/latest/operating-cadence/</loc>
          <lastmod>2026-12-01</lastmod>
     </url>
@@ -50,6 +66,10 @@
     </url>
     <url>
          <loc>https://honua-io.github.io/honua-sdk-python/latest/portal-facade/</loc>
+         <lastmod>2026-12-01</lastmod>
+    </url>
+    <url>
+         <loc>https://honua-io.github.io/honua-sdk-python/latest/printing-and-static-maps/</loc>
          <lastmod>2026-12-01</lastmod>
     </url>
     <url>
@@ -78,6 +98,14 @@
     </url>
     <url>
          <loc>https://honua-io.github.io/honua-sdk-python/latest/sdk-coverage/</loc>
+         <lastmod>2026-12-01</lastmod>
+    </url>
+    <url>
+         <loc>https://honua-io.github.io/honua-sdk-python/latest/temporal-h3-and-realtime/</loc>
+         <lastmod>2026-12-01</lastmod>
+    </url>
+    <url>
+         <loc>https://honua-io.github.io/honua-sdk-python/latest/terrain-and-vector-tiles/</loc>
          <lastmod>2026-12-01</lastmod>
     </url>
     <url>

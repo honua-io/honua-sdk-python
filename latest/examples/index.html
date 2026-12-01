@@ -702,6 +702,258 @@
   
   
     <li class="md-nav__item">
+      <a href="../branch-versioning/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Branch Versioning
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../offline-replica-sync/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Offline Replica Sync
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../terrain-and-vector-tiles/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Terrain and Vector Tiles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../printing-and-static-maps/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Printing and Static Maps
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../temporal-h3-and-realtime/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Temporal, H3, and Real-Time
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../admin-alerts-webhooks-schedules/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Admin Alerts, Webhooks, and Schedules
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ai-adapters-and-local-io/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    AI Adapters and Local I/O
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../agent-tools/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agent Tools
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../zarr-routing-pmtiles/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Zarr, Routing, and PMTiles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../geoprocessing-job-lifecycle/" class="md-nav__link">
         
   
@@ -935,6 +1187,17 @@
     <span class="md-ellipsis">
       
         3D scene catalog
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#offline-wave-2-and-wave-25-walkthroughs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Offline Wave 2 and Wave 2.5 walkthroughs
       
     </span>
   </a>
@@ -1597,6 +1860,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#offline-wave-2-and-wave-25-walkthroughs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Offline Wave 2 and Wave 2.5 walkthroughs
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#validation" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1669,9 +1943,21 @@ the root bounding volume and child count in <code>tileset.json</code>, and suppo
 optional <code>--i3s</code> flag for the <code>SceneServer</code> layer document. Pass <code>--offline</code> to
 run against the checked-in recorded fixture without network access; see the
 <a href="../scenes/">3D scenes guide</a> for usage details.</p>
+<h2 id="offline-wave-2-and-wave-25-walkthroughs">Offline Wave 2 and Wave 2.5 walkthroughs<a class="headerlink" href="#offline-wave-2-and-wave-25-walkthroughs" title="Permanent link">&para;</a></h2>
+<p>Self-contained, mock-transport examples that run directly with zero external
+server required:</p>
+<ul>
+<li><a href="https://github.com/honua-io/honua-sdk-python/blob/trunk/examples/branch_versioning.py"><code>examples/branch_versioning.py</code></a> — branch creation, <code>read_session</code>/<code>edit_session</code>, reconcile, conflict resolution, and posting (<a href="../branch-versioning/">Branch Versioning</a>).</li>
+<li><a href="https://github.com/honua-io/honua-sdk-python/blob/trunk/examples/offline_replica_sync.py"><code>examples/offline_replica_sync.py</code></a> — REST + SQLite <code>LocalReplicaStore</code> offline edit queue, conflict resolution, and gRPC <code>DownloadReplicaPage</code> sync (<a href="../offline-replica-sync/">Offline Replica Sync</a>).</li>
+<li><a href="https://github.com/honua-io/honua-sdk-python/blob/trunk/examples/terrain_and_vector_tiles.py"><code>examples/terrain_and_vector_tiles.py</code></a> — Terrain-RGB, Quantized-Mesh 1.0, elevation queries, and <code>VectorTileServerClient</code> (<a href="../terrain-and-vector-tiles/">Terrain &amp; Vector Tiles</a>).</li>
+<li><a href="https://github.com/honua-io/honua-sdk-python/blob/trunk/examples/printing_and_static_maps.py"><code>examples/printing_and_static_maps.py</code></a> — <code>PrintingClient</code> sync/async layout exports and <code>StaticMapClient</code> URL building and bounded image fetches (<a href="../printing-and-static-maps/">Printing &amp; Static Maps</a>).</li>
+<li><a href="https://github.com/honua-io/honua-sdk-python/blob/trunk/examples/temporal_h3_realtime.py"><code>examples/temporal_h3_realtime.py</code></a> — <code>HonuaTemporalClient</code>, H3 hexagonal aggregation, and WebSocket <code>AsyncFeatureStreamClient</code> (<a href="../temporal-h3-and-realtime/">Temporal, H3 &amp; Real-Time</a>).</li>
+<li><a href="https://github.com/honua-io/honua-sdk-python/blob/trunk/examples/admin_ops_and_transfer.py"><code>examples/admin_ops_and_transfer.py</code></a> — <code>admin.alerts</code>, <code>admin.webhooks</code>, <code>admin.schedules</code>, <code>import_dataset</code>, and <code>export_layer</code> (<a href="../admin-alerts-webhooks-schedules/">Admin Alerts, Webhooks &amp; Schedules</a>).</li>
+<li><a href="https://github.com/honua-io/honua-sdk-python/blob/trunk/examples/ai_adapters_and_local_io.py"><code>examples/ai_adapters_and_local_io.py</code></a> — LangChain, PydanticAI, and MCP adapters plus local CSV and FlatGeobuf I/O (<a href="../ai-adapters-and-local-io/">AI Adapters &amp; Local I/O</a>).</li>
+</ul>
 <h2 id="validation">Validation<a class="headerlink" href="#validation" title="Permanent link">&para;</a></h2>
 <p>Run the focused example tests from the repository root:</p>
-<div class="highlight"><pre><span></span><code>pytest<span class="w"> </span>tests/test_geospatial_etl_example.py<span class="w"> </span>tests/test_python_analyst_demos.py<span class="w"> </span>tests/examples/test_scene_catalog_example.py
+<div class="highlight"><pre><span></span><code>pytest<span class="w"> </span>tests/test_geospatial_etl_example.py<span class="w"> </span>tests/test_python_analyst_demos.py<span class="w"> </span>tests/examples/test_scene_catalog_example.py<span class="w"> </span>tests/examples/test_wave25_examples.py
 </code></pre></div>
 <p>For cloud validation, set the environment variables above and run the
 scripts manually against a fixture service before attaching artifacts

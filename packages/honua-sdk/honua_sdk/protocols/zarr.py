@@ -55,6 +55,11 @@ from ._zarr_models import (
     assess_registration,
     decode_zarr_chunk_numpy,
 )
+from ._zarr_store import (
+    HonuaZarrStore,
+    open_zarr_dataset,
+    open_zarr_dataset_async,
+)
 
 __all__ = [
     "DEFAULT_ZARR_CHUNK_BYTES",
@@ -62,6 +67,7 @@ __all__ = [
     "DEFAULT_ZARR_TILE_BYTES",
     "AsyncZarrClient",
     "HonuaZarrError",
+    "HonuaZarrStore",
     "ZarrArrayMetadata",
     "ZarrChunkData",
     "ZarrChunkRequest",
@@ -209,6 +215,11 @@ class ZarrClient(_SyncProtocol):
         _, _, raw_bytes, url = self._stream_get(path, "application/octet-stream", limit)
         return build_chunk_result(chunk, (raw_bytes, limit), url)
 
+    def to_xarray(self, store_path: str, *, group: str | None = None, **kwargs: Any) -> Any:
+        """Open a Honua Zarr store as an ``xarray.Dataset`` (requires ``honua-sdk[zarr]``)."""
+        store = HonuaZarrStore(self, store_path)
+        return open_zarr_dataset(store, group=group, open_kwargs=kwargs)
+
 
 class AsyncZarrClient(_AsyncProtocol):
     """Asynchronous data-plane Zarr datacube tile, metadata, and chunk client.
@@ -298,3 +309,8 @@ class AsyncZarrClient(_AsyncProtocol):
         limit = require_positive_int(raw_limit, "max_response_bytes")
         _, _, raw_bytes, url = await self._stream_get(path, "application/octet-stream", limit)
         return build_chunk_result(chunk, (raw_bytes, limit), url)
+
+    async def to_xarray(self, store_path: str, *, group: str | None = None, **kwargs: Any) -> Any:
+        """Open a Honua Zarr store as an ``xarray.Dataset`` (requires ``honua-sdk[zarr]``)."""
+        store = HonuaZarrStore(self, store_path)
+        return await open_zarr_dataset_async(store, group=group, open_kwargs=kwargs)

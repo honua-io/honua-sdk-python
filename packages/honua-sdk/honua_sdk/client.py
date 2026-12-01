@@ -22,6 +22,7 @@ from ._grpc_pool import (
     GrpcHostConfig,
     GrpcPoolBinding,
     get_or_create_grpc_pool,
+    grpc_target_from_base_url,
     pop_owned_grpc_pool,
     resolve_client_grpc_config,
 )
@@ -80,6 +81,7 @@ from .models import (
 )
 
 _LOGGER = logging.getLogger("honua_sdk.client")
+_grpc_target_from_base_url = grpc_target_from_base_url
 
 if TYPE_CHECKING:
     import pyarrow as pa

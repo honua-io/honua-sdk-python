@@ -187,8 +187,18 @@ class ReconnectPolicy:
         return self.max_attempts is None or attempt <= self.max_attempts
 
     def delay_for_attempt(self, attempt: int, *, rng: Callable[[], float] | None = None) -> float:
+        if self.initial_delay_seconds == 0.0 or self.max_delay_seconds == 0.0:
+            return 0.0
         exponent = max(0, attempt - 1)
-        base = min(self.max_delay_seconds, self.initial_delay_seconds * (self.multiplier**exponent))
+        if self.multiplier == 1.0 or exponent == 0:
+            base = min(self.max_delay_seconds, self.initial_delay_seconds)
+        else:
+            ratio = self.max_delay_seconds / self.initial_delay_seconds
+            max_exponent = math.ceil(math.log(ratio, self.multiplier))
+            if exponent >= max_exponent:
+                base = self.max_delay_seconds
+            else:
+                base = min(self.max_delay_seconds, self.initial_delay_seconds * (self.multiplier**exponent))
         if self.jitter_ratio == 0.0 or base == 0.0:
             return base
         draw = (rng or random.random)()

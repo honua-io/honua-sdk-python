@@ -7,29 +7,31 @@ import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from threading import RLock
 from typing import Any
 
 import anyio
 import httpx
 
-from ._auth_core import BearerToken, InMemoryTokenStore, TokenStore
+from ._auth_core import BearerToken, TokenStore
 from ._oauth_common import (
     DEFAULT_OAUTH_TIMEOUT_SECONDS,
     DEFAULT_REFRESH_WINDOW_SECONDS,
     InsecureHttpPolicy,
     OAuthEndpointRequest,
     OAuthError,
-    OAuthTokenCacheMixin,
     ensure_secure_oauth_endpoint,
     normalize_scopes,
     post_oauth_form,
     post_oauth_form_async,
-    post_revocation_form,
-    post_revocation_form_async,
     read_optional_str,
     validate_positive_finite,
     validate_refresh_window,
+)
+from ._oauth_refresh_base import (
+    AsyncRefreshTokenProviderBase,
+    RefreshTokenProviderBase,
+    build_refresh_token_request,
+    build_revocation_request,
 )
 
 DEVICE_CODE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code"
@@ -108,7 +110,12 @@ class DeviceCodeConfig:
         for key, value in self.additional_parameters.items():
             if key and value:
                 form[key] = value
-        return self._make_request(self.device_authorization_endpoint, form)
+        return OAuthEndpointRequest(
+            endpoint=self.device_authorization_endpoint,
+            form_fields=form,
+            timeout_seconds=self.timeout_seconds,
+            insecure_http_policy=self.insecure_http_policy,
+        )
 
     def build_device_token_request(self, device_code: str) -> OAuthEndpointRequest:
         form: dict[str, str] = {
@@ -118,37 +125,18 @@ class DeviceCodeConfig:
         }
         if self.client_secret:
             form["client_secret"] = self.client_secret
-        return self._make_request(self.token_endpoint, form)
-
-    def build_refresh_request(self, refresh_token: str) -> OAuthEndpointRequest:
-        form: dict[str, str] = {
-            "grant_type": "refresh_token",
-            "client_id": self.client_id,
-            "refresh_token": refresh_token,
-        }
-        if self.client_secret:
-            form["client_secret"] = self.client_secret
-        if self.scopes:
-            form["scope"] = " ".join(self.scopes)
-        if self.audience:
-            form["audience"] = self.audience
-        return self._make_request(self.token_endpoint, form)
-
-    def build_revocation_request(self, token: str) -> OAuthEndpointRequest | None:
-        if not self.revocation_endpoint:
-            return None
-        form: dict[str, str] = {"token": token, "client_id": self.client_id}
-        if self.client_secret:
-            form["client_secret"] = self.client_secret
-        return self._make_request(self.revocation_endpoint, form)
-
-    def _make_request(self, endpoint: str, form: dict[str, str]) -> OAuthEndpointRequest:
         return OAuthEndpointRequest(
-            endpoint=endpoint,
+            endpoint=self.token_endpoint,
             form_fields=form,
             timeout_seconds=self.timeout_seconds,
             insecure_http_policy=self.insecure_http_policy,
         )
+
+    def build_refresh_request(self, refresh_token: str) -> OAuthEndpointRequest:
+        return build_refresh_token_request(self, refresh_token)
+
+    def build_revocation_request(self, token: str) -> OAuthEndpointRequest | None:
+        return build_revocation_request(self, token)
 
 
 def _read_positive_number(payload: Mapping[str, Any], key: str, default: float | None = None) -> float | None:
@@ -214,8 +202,10 @@ def _remaining_or_expired(expires_at: datetime, now: datetime, cause: OAuthError
     return remaining
 
 
-class DeviceCodeAuthProvider(OAuthTokenCacheMixin):
+class DeviceCodeAuthProvider(RefreshTokenProviderBase):
     """Thread-safe OAuth2 Device Authorization Grant (RFC 8628) provider (sync)."""
+
+    _interaction_hint = "No refresh token available; run device authorization to obtain a token."
 
     def __init__(
         self,
@@ -224,18 +214,8 @@ class DeviceCodeAuthProvider(OAuthTokenCacheMixin):
         token_store: TokenStore | None = None,
         client: httpx.Client | None = None,
     ) -> None:
+        super().__init__(config, token_store=token_store, client=client)
         self._config = config
-        self._store = token_store or InMemoryTokenStore()
-        self._client = client
-        self._refresh_window = validate_refresh_window(config.refresh_window_seconds)
-        self._refresh_token: str | None = config.initial_refresh_token
-        self._lock = RLock()
-
-    def __repr__(self) -> str:
-        return (
-            f"DeviceCodeAuthProvider(token_endpoint={self._config.token_endpoint!r}, "
-            f"client_id={self._config.client_id!r})"
-        )
 
     def start_device_authorization(self) -> DeviceAuthorization:
         """Request a device code and user verification URI (RFC 8628 §3.1)."""
@@ -266,44 +246,11 @@ class DeviceCodeAuthProvider(OAuthTokenCacheMixin):
             with self._lock:
                 return self._store_token_payload(payload)
 
-    def auth_headers(self) -> Mapping[str, str]:
-        return {"Authorization": self.get_token().authorization_value}
 
-    def get_token(self) -> BearerToken:
-        with self._lock:
-            token = self._store.get()
-            if token is not None and not token.expires_within(self._refresh_window):
-                return token
-            return self._refresh_locked()
-
-    def refresh(self) -> BearerToken:
-        """Refresh the access token using the stored refresh token."""
-        with self._lock:
-            return self._refresh_locked()
-
-    def revoke(self) -> None:
-        """Revoke stored tokens when a revocation endpoint is configured and clear cache."""
-        with self._lock:
-            token = self._token_for_revocation()
-            if token is not None:
-                revocation = self._config.build_revocation_request(token)
-                if revocation is not None:
-                    post_revocation_form(revocation, client=self._client)
-            self._refresh_token = None
-            self._store.clear()
-
-    def _refresh_locked(self) -> BearerToken:
-        if not self._refresh_token:
-            raise OAuthError(
-                "interaction_required",
-                "No refresh token available; run device authorization to obtain a token.",
-            )
-        request = self._config.build_refresh_request(self._refresh_token)
-        return self._store_token_payload(post_oauth_form(request, client=self._client))
-
-
-class AsyncDeviceCodeAuthProvider(OAuthTokenCacheMixin):
+class AsyncDeviceCodeAuthProvider(AsyncRefreshTokenProviderBase):
     """Async OAuth2 Device Authorization Grant (RFC 8628) provider with ``anyio.Lock``."""
+
+    _interaction_hint = "No refresh token available; run device authorization to obtain a token."
 
     def __init__(
         self,
@@ -312,18 +259,8 @@ class AsyncDeviceCodeAuthProvider(OAuthTokenCacheMixin):
         token_store: TokenStore | None = None,
         client: httpx.AsyncClient | None = None,
     ) -> None:
+        super().__init__(config, token_store=token_store, client=client)
         self._config = config
-        self._store = token_store or InMemoryTokenStore()
-        self._client = client
-        self._refresh_window = validate_refresh_window(config.refresh_window_seconds)
-        self._refresh_token: str | None = config.initial_refresh_token
-        self._lock = anyio.Lock()
-
-    def __repr__(self) -> str:
-        return (
-            f"AsyncDeviceCodeAuthProvider(token_endpoint={self._config.token_endpoint!r}, "
-            f"client_id={self._config.client_id!r})"
-        )
 
     async def start_device_authorization(self) -> DeviceAuthorization:
         """Request a device code and user verification URI (RFC 8628 §3.1)."""
@@ -356,40 +293,3 @@ class AsyncDeviceCodeAuthProvider(OAuthTokenCacheMixin):
                 continue
             async with self._lock:
                 return self._store_token_payload(payload)
-
-    async def auth_headers_async(self) -> Mapping[str, str]:
-        token = await self.get_token()
-        return {"Authorization": token.authorization_value}
-
-    async def get_token(self) -> BearerToken:
-        async with self._lock:
-            token = self._store.get()
-            if token is not None and not token.expires_within(self._refresh_window):
-                return token
-            return await self._refresh_locked()
-
-    async def refresh(self) -> BearerToken:
-        """Refresh the access token using the stored refresh token."""
-        async with self._lock:
-            return await self._refresh_locked()
-
-    async def revoke(self) -> None:
-        """Revoke stored tokens when a revocation endpoint is configured and clear cache."""
-        async with self._lock:
-            token = self._token_for_revocation()
-            if token is not None:
-                revocation = self._config.build_revocation_request(token)
-                if revocation is not None:
-                    await post_revocation_form_async(revocation, client=self._client)
-            self._refresh_token = None
-            self._store.clear()
-
-    async def _refresh_locked(self) -> BearerToken:
-        if not self._refresh_token:
-            raise OAuthError(
-                "interaction_required",
-                "No refresh token available; run device authorization to obtain a token.",
-            )
-        request = self._config.build_refresh_request(self._refresh_token)
-        payload = await post_oauth_form_async(request, client=self._client)
-        return self._store_token_payload(payload)

@@ -4612,30 +4612,10 @@
         "AsyncDeviceCodeAuthProvider": {
           "kind": "class",
           "methods": {
-            "auth_headers_async": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self) -> 'Mapping[str, str]'"
-            },
-            "get_token": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self) -> 'BearerToken'"
-            },
             "poll_for_token": {
               "async": true,
               "kind": "method",
               "signature": "(self, authorization: 'DeviceAuthorization', *, sleep: 'Callable[[float], Awaitable[None]] | None' = None, clock: 'Callable[[], datetime] | None' = None) -> 'BearerToken'"
-            },
-            "refresh": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self) -> 'BearerToken'"
-            },
-            "revoke": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self) -> 'None'"
             },
             "start_device_authorization": {
               "async": true,
@@ -5016,11 +4996,6 @@
         "AsyncOAuth2PkceAuthProvider": {
           "kind": "class",
           "methods": {
-            "auth_headers_async": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self) -> 'Mapping[str, str]'"
-            },
             "build_authorization_request": {
               "kind": "method",
               "signature": "(self, *, state: 'str | None' = None, extra_params: 'Mapping[str, str] | None' = None) -> 'PkceAuthorizationRequest'"
@@ -5034,21 +5009,6 @@
               "async": true,
               "kind": "method",
               "signature": "(self, code: 'str', auth_request: 'PkceAuthorizationRequest', *, received_state: 'str | None' = None) -> 'BearerToken'"
-            },
-            "get_token": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self) -> 'BearerToken'"
-            },
-            "refresh": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self) -> 'BearerToken'"
-            },
-            "revoke": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self) -> 'None'"
             }
           },
           "module": "honua_sdk._oauth_pkce",
@@ -5581,25 +5541,9 @@
         "DeviceCodeAuthProvider": {
           "kind": "class",
           "methods": {
-            "auth_headers": {
-              "kind": "method",
-              "signature": "(self) -> 'Mapping[str, str]'"
-            },
-            "get_token": {
-              "kind": "method",
-              "signature": "(self) -> 'BearerToken'"
-            },
             "poll_for_token": {
               "kind": "method",
               "signature": "(self, authorization: 'DeviceAuthorization', *, sleep: 'Callable[[float], None] | None' = None, clock: 'Callable[[], datetime] | None' = None) -> 'BearerToken'"
-            },
-            "refresh": {
-              "kind": "method",
-              "signature": "(self) -> 'BearerToken'"
-            },
-            "revoke": {
-              "kind": "method",
-              "signature": "(self) -> 'None'"
             },
             "start_device_authorization": {
               "kind": "method",
@@ -6709,10 +6653,6 @@
         "OAuth2PkceAuthProvider": {
           "kind": "class",
           "methods": {
-            "auth_headers": {
-              "kind": "method",
-              "signature": "(self) -> 'Mapping[str, str]'"
-            },
             "build_authorization_request": {
               "kind": "method",
               "signature": "(self, *, state: 'str | None' = None, extra_params: 'Mapping[str, str] | None' = None) -> 'PkceAuthorizationRequest'"
@@ -6724,18 +6664,6 @@
             "exchange_code": {
               "kind": "method",
               "signature": "(self, code: 'str', auth_request: 'PkceAuthorizationRequest', *, received_state: 'str | None' = None) -> 'BearerToken'"
-            },
-            "get_token": {
-              "kind": "method",
-              "signature": "(self) -> 'BearerToken'"
-            },
-            "refresh": {
-              "kind": "method",
-              "signature": "(self) -> 'BearerToken'"
-            },
-            "revoke": {
-              "kind": "method",
-              "signature": "(self) -> 'None'"
             }
           },
           "module": "honua_sdk._oauth_pkce",

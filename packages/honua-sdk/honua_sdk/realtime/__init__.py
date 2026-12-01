@@ -40,6 +40,7 @@ from ._transport import (
     WebSocketConnection,
     WebSocketConnectionFactory,
     WebSocketConnectRequest,
+    WebSocketHandshakeError,
     resolve_stream_endpoints,
 )
 
@@ -76,6 +77,7 @@ __all__ = [
     "WebSocketConnectRequest",
     "WebSocketConnection",
     "WebSocketConnectionFactory",
+    "WebSocketHandshakeError",
     "parse_stream_frame",
     "resolve_stream_endpoints",
 ]

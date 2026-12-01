@@ -28,6 +28,7 @@ FEATURE_STREAM_CAPABILITIES_PATH = "/api/v1/streaming/features/capabilities"
 WS_CLOSE_NORMAL = 1000
 WS_CLOSE_POLICY_VIOLATION = 1008
 WS_CLOSE_SERVICE_RESTART = 1012
+_RETRYABLE_HANDSHAKE_STATUSES = frozenset({408, 429, 500, 502, 503, 504})
 
 CredentialMode = Literal["anonymous", "authenticated"]
 InsecurePolicy = Literal["forbid", "allow"]
@@ -41,6 +42,21 @@ class WebSocketClosedError(HonuaError):
         self.reason = reason
         detail = f" ({reason})" if reason else ""
         super().__init__(f"WebSocket closed with code {code}{detail}")
+
+
+class WebSocketHandshakeError(HonuaError):
+    """Raised when the WebSocket upgrade handshake fails."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        retryable: bool = False,
+    ) -> None:
+        self.status_code = status_code
+        self.retryable = retryable
+        super().__init__(message)
 
 
 @dataclass(frozen=True)
@@ -176,7 +192,24 @@ def _translate_closed(exc: BaseException) -> WebSocketClosedError:
     )
 
 
-def _import_websockets_modules() -> tuple[Any, type[BaseException]]:
+def _extract_handshake_status(exc: BaseException) -> int | None:
+    response = getattr(exc, "response", None)
+    status = getattr(response, "status_code", None) if response is not None else getattr(exc, "status_code", None)
+    return status if isinstance(status, int) and not isinstance(status, bool) else None
+
+
+def _translate_handshake_error(exc: BaseException) -> WebSocketHandshakeError:
+    status_code = _extract_handshake_status(exc)
+    retryable = status_code is None or status_code in _RETRYABLE_HANDSHAKE_STATUSES
+    detail = f"HTTP {status_code}" if status_code is not None else type(exc).__name__
+    return WebSocketHandshakeError(
+        f"WebSocket handshake failed ({detail}).",
+        status_code=status_code,
+        retryable=retryable,
+    )
+
+
+def _import_websockets_modules() -> tuple[Any, type[BaseException], tuple[type[BaseException], ...]]:
     try:
         exceptions_mod = importlib.import_module("websockets.exceptions")
         closed_exc: type[BaseException] = exceptions_mod.ConnectionClosed
@@ -186,16 +219,22 @@ def _import_websockets_modules() -> tuple[Any, type[BaseException]]:
             "Real-time FeatureStream WebSockets require the optional 'realtime' dependency. "
             "Install it with: pip install 'honua-sdk[realtime]'",
         ) from exc
+    handshake_types = tuple(
+        exc_type
+        for name in ("InvalidStatus", "InvalidStatusCode", "InvalidHandshake", "WebSocketException")
+        if isinstance((exc_type := getattr(exceptions_mod, name, None)), type)
+        and issubclass(exc_type, BaseException)
+    )
     try:
         client_mod = importlib.import_module("websockets.asyncio.client")
     except ModuleNotFoundError:
         client_mod = importlib.import_module("websockets.client")
-    return client_mod, closed_exc
+    return client_mod, closed_exc, handshake_types
 
 
 async def default_websocket_connect(request: WebSocketConnectRequest) -> WebSocketConnection:
     """Open a WebSocket using the optional ``websockets`` package (imported lazily)."""
-    client_mod, closed_exc = _import_websockets_modules()
+    client_mod, closed_exc, handshake_types = _import_websockets_modules()
     connect_fn = client_mod.connect
     headers = dict(request.headers)
     kwargs: dict[str, Any] = {
@@ -206,5 +245,10 @@ async def default_websocket_connect(request: WebSocketConnectRequest) -> WebSock
         kwargs["additional_headers"] = headers
     else:
         kwargs["extra_headers"] = headers
-    socket = await connect_fn(request.url, **kwargs)
+    try:
+        socket = await connect_fn(request.url, **kwargs)
+    except closed_exc as exc:
+        raise _translate_closed(exc) from exc
+    except handshake_types as exc:
+        raise _translate_handshake_error(exc) from exc
     return _WebsocketsAdapter(socket, closed_exc)

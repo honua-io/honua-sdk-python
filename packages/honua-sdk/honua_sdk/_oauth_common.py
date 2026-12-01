@@ -13,7 +13,7 @@ from typing import Any, Literal
 
 import httpx
 
-from ._auth_core import BearerToken, TokenStore
+from ._auth_core import BearerToken
 from ._http import (
     _has_control_character,
     _insecure_http_opted_in_by_env,
@@ -337,23 +337,4 @@ async def post_revocation_form_async(
     except httpx.HTTPError as exc:
         raise OAuthError("transport_error", _sanitize_transport_message(str(exc))) from exc
     raise_for_oauth_error(response)
-
-
-class OAuthTokenCacheMixin:
-    """Shared token storage and revocation lookup for refresh-token OAuth providers."""
-
-    _store: TokenStore
-    _refresh_token: str | None
-
-    def _store_token_payload(self, payload: Mapping[str, object]) -> BearerToken:
-        parsed = parse_token_response(payload)
-        if parsed.refresh_token:
-            self._refresh_token = parsed.refresh_token
-        bearer = parsed.to_bearer_token()
-        self._store.set(bearer)
-        return bearer
-
-    def _token_for_revocation(self) -> str | None:
-        cached = self._store.get()
-        return self._refresh_token or (cached.access_token if cached is not None else None)
 

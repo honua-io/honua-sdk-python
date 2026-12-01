@@ -25,6 +25,7 @@ from ._oauth_common import (
     validate_positive_finite,
     validate_refresh_window,
 )
+from ._oauth_refresh_base import build_revocation_request
 
 
 @dataclass(frozen=True)
@@ -87,17 +88,7 @@ class ClientCredentialsConfig:
         )
 
     def build_revocation_request(self, token: str) -> OAuthEndpointRequest | None:
-        if not self.revocation_endpoint:
-            return None
-        form: dict[str, str] = {"token": token, "client_id": self.client_id}
-        if self.client_secret:
-            form["client_secret"] = self.client_secret
-        return OAuthEndpointRequest(
-            endpoint=self.revocation_endpoint,
-            form_fields=form,
-            timeout_seconds=self.timeout_seconds,
-            insecure_http_policy=self.insecure_http_policy,
-        )
+        return build_revocation_request(self, token)
 
 
 class ClientCredentialsAuthProvider:

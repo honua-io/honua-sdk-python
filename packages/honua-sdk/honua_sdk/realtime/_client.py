@@ -17,7 +17,6 @@ from honua_sdk._http import (
     _sanitize_transport_message,
     _to_http_error,
 )
-from honua_sdk.errors import HonuaError
 
 from ._events import (
     FeatureChangeEvent,
@@ -43,6 +42,7 @@ from ._transport import (
     WebSocketClosedError,
     WebSocketConnection,
     WebSocketConnectRequest,
+    WebSocketHandshakeError,
     build_stream_connect_url,
     default_websocket_connect,
     resolve_stream_endpoints,
@@ -251,8 +251,10 @@ class AsyncFeatureStreamClient:
             try:
                 await self.connect()
                 return attempt
-            except (OSError, TimeoutError, WebSocketClosedError, HonuaError) as exc:
+            except (OSError, TimeoutError, WebSocketClosedError, WebSocketHandshakeError) as exc:
                 await self._drop_connection("reconnecting")
+                if isinstance(exc, WebSocketHandshakeError) and not exc.retryable:
+                    raise
                 attempt += 1
                 if not policy.can_retry(attempt):
                     raise FeatureStreamError(

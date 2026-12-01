@@ -352,3 +352,29 @@ def test_resolve_layer_id_accepts_int_numeric_str_and_service_layer_path(
     assert resolve_layer_id("honua://services/transport/5") == 5
     monkeypatch.setenv("HONUA_GP_PATH_MAP", '{"roads": "honua://services/transport/2"}')
     assert resolve_layer_id("roads") == 2
+
+
+def test_search_cursor_works_with_real_sdk_source_1_0_kwargs() -> None:
+    import httpx
+    from honua_sdk import HonuaClient
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/query"):
+            assert request.url.params.get("outFields") == "OBJECTID,NAME"
+            assert request.url.params.get("returnGeometry") == "false"
+            assert request.url.params.get("outSR") == "4326"
+            return httpx.Response(
+                200,
+                json={"features": [{"attributes": {"OBJECTID": 1, "NAME": "A"}}], "exceededTransferLimit": False},
+            )
+        return httpx.Response(200, json={"id": 0, "name": "parcels", "objectIdField": "OBJECTID", "fields": []})
+
+    with HonuaClient("https://gis.example.com", transport=httpx.MockTransport(_handler)) as client:
+        honua_gp.configure(client=client)
+        try:
+            with honua_gp.da.SearchCursor(
+                "honua://services/parcels/0", ["OBJECTID", "NAME"], spatial_reference=4326
+            ) as cursor:
+                assert list(cursor) == [(1, "A")]
+        finally:
+            honua_gp.reset()

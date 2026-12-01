@@ -19,6 +19,26 @@
         "AdminServicesClient",
         "AdminStylesClient",
         "AdminVersionResponse",
+        "AlertChannelState",
+        "AlertChannelType",
+        "AlertChannelValidation",
+        "AlertDispatchRedriveResult",
+        "AlertEvent",
+        "AlertEventPage",
+        "AlertEventQuery",
+        "AlertRule",
+        "AlertRuleDeliveryHealth",
+        "AlertRuleEventPage",
+        "AlertRuleEventsQuery",
+        "AlertRuleHealth",
+        "AlertRuleRequest",
+        "AlertRuleTestRequest",
+        "AlertRuleTestResult",
+        "AlertRuleTriggerEvent",
+        "AlertSuppressRequest",
+        "AlertZone",
+        "AlertZoneRequest",
+        "AlertsClient",
         "AsyncAdminConnectionsClient",
         "AsyncAdminFoldersClient",
         "AsyncAdminJobDiagnostics",
@@ -26,7 +46,10 @@
         "AsyncAdminProposalsClient",
         "AsyncAdminServicesClient",
         "AsyncAdminStylesClient",
+        "AsyncAlertsClient",
         "AsyncHonuaAdminClient",
+        "AsyncSchedulesClient",
+        "AsyncWebhookChannelsClient",
         "BackgroundImportResponse",
         "CancelImportJobResponse",
         "ColumnInfo",
@@ -101,12 +124,23 @@
         "PublishedLayerPage",
         "PublishedLayerSummary",
         "ResourceMetadata",
+        "ScheduledExport",
+        "ScheduledExportPage",
+        "ScheduledExportQuery",
+        "ScheduledExportRequest",
+        "ScheduledExportRun",
+        "ScheduledExportRunPage",
+        "ScheduledExportRunsQuery",
+        "SchedulesClient",
         "SecureConnectionDetail",
         "SecureConnectionSummary",
         "ServiceListPage",
         "ServiceListQuery",
         "ServiceSettingsResponse",
         "ServiceSummary",
+        "ShareExportDestinationType",
+        "ShareExportRunStatus",
+        "ShareExportScheduleState",
         "StyleEncoding",
         "TOOLBOX_TRANSLATION_ARTIFACT_VERSION",
         "TOOLBOX_TRANSLATION_MANIFEST_KIND",
@@ -127,6 +161,8 @@
         "TransferRequestOptions",
         "UpdateSecureConnectionRequest",
         "UrlImportSource",
+        "WebhookChannelsClient",
+        "WebhookDestinationConfig",
         "__version__",
         "evaluate_admin_compatibility"
       ],
@@ -700,6 +736,899 @@
           "qualname": "AdminVersionResponse",
           "signature": "(version: 'str', metadata_api_version: 'str', server_time: 'str | None') -> None"
         },
+        "AlertChannelState": {
+          "fields": [
+            {
+              "annotation": "str",
+              "name": "channel"
+            },
+            {
+              "annotation": "bool",
+              "name": "paused"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "from_dict": {
+              "kind": "classmethod",
+              "signature": "(cls, data: 'Mapping[str, Any]') -> \"'AlertChannelState'\""
+            }
+          },
+          "module": "honua_admin.webhooks",
+          "qualname": "AlertChannelState",
+          "signature": "(channel: 'str', paused: 'bool') -> None"
+        },
+        "AlertChannelType": {
+          "kind": "enum",
+          "members": {
+            "AWS_SNS": "aws_sns",
+            "AWS_SQS": "aws_sqs",
+            "AZURE_EVENTGRID": "azure_eventgrid",
+            "AZURE_EVENTHUB": "azure_eventhub",
+            "DIGEST": "digest",
+            "EMAIL": "email",
+            "MICROSOFT_TEAMS": "microsoft_teams",
+            "SLACK": "slack",
+            "WEBHOOK": "webhook",
+            "WEBSOCKET": "websocket"
+          },
+          "module": "honua_admin.webhooks",
+          "qualname": "AlertChannelType"
+        },
+        "AlertChannelValidation": {
+          "fields": [
+            {
+              "annotation": "str",
+              "name": "channel"
+            },
+            {
+              "annotation": "str",
+              "name": "status"
+            },
+            {
+              "annotation": "bool",
+              "name": "is_allowed"
+            },
+            {
+              "annotation": "bool",
+              "name": "is_configured"
+            },
+            {
+              "annotation": "str",
+              "name": "message"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "from_dict": {
+              "kind": "classmethod",
+              "signature": "(cls, data: 'Mapping[str, Any]') -> \"'AlertChannelValidation'\""
+            }
+          },
+          "module": "honua_admin._alerts_models",
+          "qualname": "AlertChannelValidation",
+          "signature": "(channel: 'str', status: 'str', is_allowed: 'bool', is_configured: 'bool', message: 'str') -> None"
+        },
+        "AlertDispatchRedriveResult": {
+          "fields": [
+            {
+              "annotation": "int",
+              "name": "redriven"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "from_dict": {
+              "kind": "classmethod",
+              "signature": "(cls, data: 'Mapping[str, Any]') -> \"'AlertDispatchRedriveResult'\""
+            }
+          },
+          "module": "honua_admin._alerts_models",
+          "qualname": "AlertDispatchRedriveResult",
+          "signature": "(redriven: 'int') -> None"
+        },
+        "AlertEvent": {
+          "fields": [
+            {
+              "annotation": "int",
+              "name": "event_id"
+            },
+            {
+              "annotation": "str",
+              "name": "service_id"
+            },
+            {
+              "annotation": "int",
+              "name": "layer_id"
+            },
+            {
+              "annotation": "int",
+              "name": "object_id"
+            },
+            {
+              "annotation": "str",
+              "name": "trigger_type"
+            },
+            {
+              "annotation": "str",
+              "name": "severity"
+            },
+            {
+              "annotation": "str",
+              "name": "occurred_at"
+            },
+            {
+              "annotation": "str",
+              "name": "incident_status"
+            },
+            {
+              "annotation": "int",
+              "name": "incident_duration_ms"
+            },
+            {
+              "annotation": "str",
+              "name": "lifecycle_status"
+            },
+            {
+              "annotation": "str",
+              "name": "resource_ref"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "rule_id"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "rule_name"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "zone_id"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "acknowledged_at"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "acknowledged_by"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "suppressed_until"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "resolved_at"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "resolved_by"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "from_dict": {
+              "kind": "classmethod",
+              "signature": "(cls, data: 'Mapping[str, Any]') -> \"'AlertEvent'\""
+            }
+          },
+          "module": "honua_admin._alerts_models",
+          "qualname": "AlertEvent",
+          "signature": "(event_id: 'int', service_id: 'str', layer_id: 'int', object_id: 'int', trigger_type: 'str', severity: 'str', occurred_at: 'str', incident_status: 'str', incident_duration_ms: 'int', lifecycle_status: 'str', resource_ref: 'str', rule_id: 'int | None' = None, rule_name: 'str | None' = None, zone_id: 'int | None' = None, acknowledged_at: 'str | None' = None, acknowledged_by: 'str | None' = None, suppressed_until: 'str | None' = None, resolved_at: 'str | None' = None, resolved_by: 'str | None' = None) -> None"
+        },
+        "AlertEventPage": {
+          "fields": [
+            {
+              "annotation": "tuple[AlertEvent, ...]",
+              "name": "items"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "next_cursor"
+            },
+            {
+              "annotation": "Mapping[str, Any] | None",
+              "default": "None",
+              "name": "evidence_posture"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "from_dict": {
+              "kind": "classmethod",
+              "signature": "(cls, data: 'Mapping[str, Any]') -> \"'AlertEventPage'\""
+            }
+          },
+          "module": "honua_admin._alerts_models",
+          "qualname": "AlertEventPage",
+          "signature": "(items: 'tuple[AlertEvent, ...]', next_cursor: 'str | None' = None, evidence_posture: 'Mapping[str, Any] | None' = None) -> None"
+        },
+        "AlertEventQuery": {
+          "fields": [
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "from_time"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "to_time"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "service_id"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "layer_id"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "object_id"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "rule_id"
+            },
+            {
+              "annotation": "Sequence[str]",
+              "default": "()",
+              "name": "severity"
+            },
+            {
+              "annotation": "Sequence[str]",
+              "default": "()",
+              "name": "incident_status"
+            },
+            {
+              "annotation": "Sequence[str]",
+              "default": "()",
+              "name": "lifecycle_status"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "page_size"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "cursor"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "to_params": {
+              "kind": "method",
+              "signature": "(self) -> 'dict[str, Any]'"
+            }
+          },
+          "module": "honua_admin._alerts_models",
+          "qualname": "AlertEventQuery",
+          "signature": "(from_time: 'str | None' = None, to_time: 'str | None' = None, service_id: 'str | None' = None, layer_id: 'int | None' = None, object_id: 'int | None' = None, rule_id: 'int | None' = None, severity: 'Sequence[str]' = (), incident_status: 'Sequence[str]' = (), lifecycle_status: 'Sequence[str]' = (), page_size: 'int | None' = None, cursor: 'str | None' = None) -> None"
+        },
+        "AlertRule": {
+          "fields": [
+            {
+              "annotation": "int",
+              "name": "rule_id"
+            },
+            {
+              "annotation": "str",
+              "name": "service_id"
+            },
+            {
+              "annotation": "int",
+              "name": "layer_id"
+            },
+            {
+              "annotation": "str",
+              "name": "rule_name"
+            },
+            {
+              "annotation": "str",
+              "name": "trigger_type"
+            },
+            {
+              "annotation": "str",
+              "name": "conditions_json"
+            },
+            {
+              "annotation": "int",
+              "name": "cooldown_seconds"
+            },
+            {
+              "annotation": "str",
+              "name": "severity"
+            },
+            {
+              "annotation": "str",
+              "name": "edition_required"
+            },
+            {
+              "annotation": "tuple[str, ...]",
+              "name": "channels"
+            },
+            {
+              "annotation": "bool",
+              "name": "is_active"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "zone_id"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "from_dict": {
+              "kind": "classmethod",
+              "signature": "(cls, data: 'Mapping[str, Any]') -> \"'AlertRule'\""
+            }
+          },
+          "module": "honua_admin._alerts_models",
+          "qualname": "AlertRule",
+          "signature": "(rule_id: 'int', service_id: 'str', layer_id: 'int', rule_name: 'str', trigger_type: 'str', conditions_json: 'str', cooldown_seconds: 'int', severity: 'str', edition_required: 'str', channels: 'tuple[str, ...]', is_active: 'bool', zone_id: 'int | None' = None) -> None"
+        },
+        "AlertRuleDeliveryHealth": {
+          "fields": [
+            {
+              "annotation": "str",
+              "name": "channel"
+            },
+            {
+              "annotation": "str",
+              "name": "status"
+            },
+            {
+              "annotation": "int",
+              "name": "pending_count"
+            },
+            {
+              "annotation": "int",
+              "name": "processing_count"
+            },
+            {
+              "annotation": "int",
+              "name": "delivered_count"
+            },
+            {
+              "annotation": "int",
+              "name": "failed_count"
+            },
+            {
+              "annotation": "int",
+              "name": "dead_letter_count"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "last_attempt_at"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "last_delivered_at"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "last_error"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "from_dict": {
+              "kind": "classmethod",
+              "signature": "(cls, data: 'Mapping[str, Any]') -> \"'AlertRuleDeliveryHealth'\""
+            }
+          },
+          "module": "honua_admin._alerts_models",
+          "qualname": "AlertRuleDeliveryHealth",
+          "signature": "(channel: 'str', status: 'str', pending_count: 'int', processing_count: 'int', delivered_count: 'int', failed_count: 'int', dead_letter_count: 'int', last_attempt_at: 'str | None' = None, last_delivered_at: 'str | None' = None, last_error: 'str | None' = None) -> None"
+        },
+        "AlertRuleEventPage": {
+          "fields": [
+            {
+              "annotation": "int",
+              "name": "rule_id"
+            },
+            {
+              "annotation": "tuple[AlertRuleTriggerEvent, ...]",
+              "name": "items"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "next_cursor"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "from_dict": {
+              "kind": "classmethod",
+              "signature": "(cls, data: 'Mapping[str, Any]') -> \"'AlertRuleEventPage'\""
+            }
+          },
+          "module": "honua_admin._alerts_models",
+          "qualname": "AlertRuleEventPage",
+          "signature": "(rule_id: 'int', items: 'tuple[AlertRuleTriggerEvent, ...]', next_cursor: 'str | None' = None) -> None"
+        },
+        "AlertRuleEventsQuery": {
+          "fields": [
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "status"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "limit"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "before"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "to_params": {
+              "kind": "method",
+              "signature": "(self) -> 'dict[str, Any]'"
+            }
+          },
+          "module": "honua_admin._alerts_models",
+          "qualname": "AlertRuleEventsQuery",
+          "signature": "(status: 'str | None' = None, limit: 'int | None' = None, before: 'str | None' = None) -> None"
+        },
+        "AlertRuleHealth": {
+          "fields": [
+            {
+              "annotation": "int",
+              "name": "rule_id"
+            },
+            {
+              "annotation": "int",
+              "name": "active_incident_count"
+            },
+            {
+              "annotation": "int",
+              "name": "recent_trigger_count"
+            },
+            {
+              "annotation": "int",
+              "name": "cooling_down_feature_count"
+            },
+            {
+              "annotation": "int",
+              "name": "delivery_failure_count"
+            },
+            {
+              "annotation": "int",
+              "name": "dead_letter_count"
+            },
+            {
+              "annotation": "tuple[int, ...]",
+              "name": "linked_event_ids"
+            },
+            {
+              "annotation": "tuple[AlertRuleDeliveryHealth, ...]",
+              "name": "delivery_channels"
+            },
+            {
+              "annotation": "tuple[AlertRuleTriggerEvent, ...]",
+              "name": "recent_triggers"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "last_evaluated_at"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "last_triggered_at"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "next_cooldown_expires_at"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "from_dict": {
+              "kind": "classmethod",
+              "signature": "(cls, data: 'Mapping[str, Any]') -> \"'AlertRuleHealth'\""
+            }
+          },
+          "module": "honua_admin._alerts_models",
+          "qualname": "AlertRuleHealth",
+          "signature": "(rule_id: 'int', active_incident_count: 'int', recent_trigger_count: 'int', cooling_down_feature_count: 'int', delivery_failure_count: 'int', dead_letter_count: 'int', linked_event_ids: 'tuple[int, ...]', delivery_channels: 'tuple[AlertRuleDeliveryHealth, ...]', recent_triggers: 'tuple[AlertRuleTriggerEvent, ...]', last_evaluated_at: 'str | None' = None, last_triggered_at: 'str | None' = None, next_cooldown_expires_at: 'str | None' = None) -> None"
+        },
+        "AlertRuleRequest": {
+          "fields": [
+            {
+              "annotation": "str",
+              "name": "service_id"
+            },
+            {
+              "annotation": "int",
+              "name": "layer_id"
+            },
+            {
+              "annotation": "str",
+              "name": "rule_name"
+            },
+            {
+              "annotation": "str",
+              "name": "trigger_type"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "zone_id"
+            },
+            {
+              "annotation": "str",
+              "default": "'{}'",
+              "name": "conditions_json"
+            },
+            {
+              "annotation": "int",
+              "default": "0",
+              "name": "cooldown_seconds"
+            },
+            {
+              "annotation": "str",
+              "default": "'warning'",
+              "name": "severity"
+            },
+            {
+              "annotation": "str",
+              "default": "'pro'",
+              "name": "edition_required"
+            },
+            {
+              "annotation": "Sequence[str]",
+              "default": "()",
+              "name": "channels"
+            },
+            {
+              "annotation": "bool",
+              "default": "True",
+              "name": "is_active"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "to_dict": {
+              "kind": "method",
+              "signature": "(self) -> 'dict[str, Any]'"
+            }
+          },
+          "module": "honua_admin._alerts_models",
+          "qualname": "AlertRuleRequest",
+          "signature": "(service_id: 'str', layer_id: 'int', rule_name: 'str', trigger_type: 'str', zone_id: 'int | None' = None, conditions_json: 'str' = '{}', cooldown_seconds: 'int' = 0, severity: 'str' = 'warning', edition_required: 'str' = 'pro', channels: 'Sequence[str]' = (), is_active: 'bool' = True) -> None"
+        },
+        "AlertRuleTestRequest": {
+          "fields": [
+            {
+              "annotation": "AlertRuleRequest",
+              "name": "rule"
+            },
+            {
+              "annotation": "AlertZoneRequest | None",
+              "default": "None",
+              "name": "zone"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "to_dict": {
+              "kind": "method",
+              "signature": "(self) -> 'dict[str, Any]'"
+            }
+          },
+          "module": "honua_admin._alerts_models",
+          "qualname": "AlertRuleTestRequest",
+          "signature": "(rule: 'AlertRuleRequest', zone: 'AlertZoneRequest | None' = None) -> None"
+        },
+        "AlertRuleTestResult": {
+          "fields": [
+            {
+              "annotation": "bool",
+              "name": "is_valid"
+            },
+            {
+              "annotation": "tuple[str, ...]",
+              "name": "errors"
+            },
+            {
+              "annotation": "tuple[str, ...]",
+              "name": "warnings"
+            },
+            {
+              "annotation": "tuple[AlertChannelValidation, ...]",
+              "name": "delivery_channels"
+            },
+            {
+              "annotation": "str",
+              "name": "evaluated_at"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "from_dict": {
+              "kind": "classmethod",
+              "signature": "(cls, data: 'Mapping[str, Any]') -> \"'AlertRuleTestResult'\""
+            }
+          },
+          "module": "honua_admin._alerts_models",
+          "qualname": "AlertRuleTestResult",
+          "signature": "(is_valid: 'bool', errors: 'tuple[str, ...]', warnings: 'tuple[str, ...]', delivery_channels: 'tuple[AlertChannelValidation, ...]', evaluated_at: 'str') -> None"
+        },
+        "AlertRuleTriggerEvent": {
+          "fields": [
+            {
+              "annotation": "int",
+              "name": "event_id"
+            },
+            {
+              "annotation": "str",
+              "name": "trigger_type"
+            },
+            {
+              "annotation": "str",
+              "name": "severity"
+            },
+            {
+              "annotation": "str",
+              "name": "occurred_at"
+            },
+            {
+              "annotation": "str",
+              "name": "incident_status"
+            },
+            {
+              "annotation": "str",
+              "name": "lifecycle_status"
+            },
+            {
+              "annotation": "str",
+              "name": "resource_ref"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "from_dict": {
+              "kind": "classmethod",
+              "signature": "(cls, data: 'Mapping[str, Any]') -> \"'AlertRuleTriggerEvent'\""
+            }
+          },
+          "module": "honua_admin._alerts_models",
+          "qualname": "AlertRuleTriggerEvent",
+          "signature": "(event_id: 'int', trigger_type: 'str', severity: 'str', occurred_at: 'str', incident_status: 'str', lifecycle_status: 'str', resource_ref: 'str') -> None"
+        },
+        "AlertSuppressRequest": {
+          "fields": [
+            {
+              "annotation": "str",
+              "name": "suppress_until"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "note"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "to_dict": {
+              "kind": "method",
+              "signature": "(self) -> 'dict[str, Any]'"
+            }
+          },
+          "module": "honua_admin._alerts_models",
+          "qualname": "AlertSuppressRequest",
+          "signature": "(suppress_until: 'str', note: 'str | None' = None) -> None"
+        },
+        "AlertZone": {
+          "fields": [
+            {
+              "annotation": "int",
+              "name": "zone_id"
+            },
+            {
+              "annotation": "str",
+              "name": "service_id"
+            },
+            {
+              "annotation": "str",
+              "name": "zone_name"
+            },
+            {
+              "annotation": "bool",
+              "name": "is_active"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "wkt"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "srid"
+            },
+            {
+              "annotation": "Mapping[str, str | None]",
+              "defaultFactory": "dict",
+              "name": "metadata"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "from_dict": {
+              "kind": "classmethod",
+              "signature": "(cls, data: 'Mapping[str, Any]') -> \"'AlertZone'\""
+            }
+          },
+          "module": "honua_admin._alerts_models",
+          "qualname": "AlertZone",
+          "signature": "(zone_id: 'int', service_id: 'str', zone_name: 'str', is_active: 'bool', wkt: 'str | None' = None, srid: 'int | None' = None, metadata: 'Mapping[str, str | None]' = <factory>) -> None"
+        },
+        "AlertZoneRequest": {
+          "fields": [
+            {
+              "annotation": "str",
+              "name": "service_id"
+            },
+            {
+              "annotation": "str",
+              "name": "zone_name"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "wkt"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "srid"
+            },
+            {
+              "annotation": "Mapping[str, str | None] | None",
+              "default": "None",
+              "name": "metadata"
+            },
+            {
+              "annotation": "bool",
+              "default": "True",
+              "name": "is_active"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "to_dict": {
+              "kind": "method",
+              "signature": "(self) -> 'dict[str, Any]'"
+            }
+          },
+          "module": "honua_admin._alerts_models",
+          "qualname": "AlertZoneRequest",
+          "signature": "(service_id: 'str', zone_name: 'str', wkt: 'str | None' = None, srid: 'int | None' = None, metadata: 'Mapping[str, str | None] | None' = None, is_active: 'bool' = True) -> None"
+        },
+        "AlertsClient": {
+          "kind": "class",
+          "methods": {
+            "acknowledge_event": {
+              "kind": "method",
+              "signature": "(self, event_id: 'int', *, note: 'str | None' = None, **options: 'Unpack[AdminWriteOptions]') -> 'AlertEvent'"
+            },
+            "create_rule": {
+              "kind": "method",
+              "signature": "(self, request: 'AlertRuleRequest', **options: 'Unpack[AdminWriteOptions]') -> 'AlertRule'"
+            },
+            "create_zone": {
+              "kind": "method",
+              "signature": "(self, request: 'AlertZoneRequest', **options: 'Unpack[AdminWriteOptions]') -> 'AlertZone'"
+            },
+            "delete_rule": {
+              "kind": "method",
+              "signature": "(self, rule_id: 'int', **options: 'Unpack[AdminWriteOptions]') -> 'None'"
+            },
+            "delete_zone": {
+              "kind": "method",
+              "signature": "(self, zone_id: 'int', **options: 'Unpack[AdminWriteOptions]') -> 'None'"
+            },
+            "disable_rule": {
+              "kind": "method",
+              "signature": "(self, rule_id: 'int', **options: 'Unpack[AdminWriteOptions]') -> 'AlertRule'"
+            },
+            "enable_rule": {
+              "kind": "method",
+              "signature": "(self, rule_id: 'int', **options: 'Unpack[AdminWriteOptions]') -> 'AlertRule'"
+            },
+            "get_event": {
+              "kind": "method",
+              "signature": "(self, event_id: 'int', **options: 'Unpack[AdminCallOptions]') -> 'AlertEvent'"
+            },
+            "get_rule": {
+              "kind": "method",
+              "signature": "(self, rule_id: 'int', **options: 'Unpack[AdminCallOptions]') -> 'AlertRule'"
+            },
+            "get_rule_health": {
+              "kind": "method",
+              "signature": "(self, rule_id: 'int', **options: 'Unpack[AdminCallOptions]') -> 'AlertRuleHealth'"
+            },
+            "get_zone": {
+              "kind": "method",
+              "signature": "(self, zone_id: 'int', **options: 'Unpack[AdminCallOptions]') -> 'AlertZone'"
+            },
+            "list_events": {
+              "kind": "method",
+              "signature": "(self, query: 'AlertEventQuery | None' = None, **options: 'Unpack[AdminCallOptions]') -> 'AlertEventPage'"
+            },
+            "list_rule_events": {
+              "kind": "method",
+              "signature": "(self, rule_id: 'int', query: 'AlertRuleEventsQuery | None' = None, **options: 'Unpack[AdminCallOptions]') -> 'AlertRuleEventPage'"
+            },
+            "list_rules": {
+              "kind": "method",
+              "signature": "(self, service_id: 'str', *, layer_id: 'int | None' = None, **options: 'Unpack[AdminCallOptions]') -> 'list[AlertRule]'"
+            },
+            "list_zones": {
+              "kind": "method",
+              "signature": "(self, service_id: 'str', **options: 'Unpack[AdminCallOptions]') -> 'list[AlertZone]'"
+            },
+            "redrive_dead_letters": {
+              "kind": "method",
+              "signature": "(self, *, max_count: 'int | None' = None, **options: 'Unpack[AdminWriteOptions]') -> 'AlertDispatchRedriveResult'"
+            },
+            "resolve_event": {
+              "kind": "method",
+              "signature": "(self, event_id: 'int', *, note: 'str | None' = None, **options: 'Unpack[AdminWriteOptions]') -> 'AlertEvent'"
+            },
+            "suppress_event": {
+              "kind": "method",
+              "signature": "(self, event_id: 'int', request: 'AlertSuppressRequest', **options: 'Unpack[AdminWriteOptions]') -> 'AlertEvent'"
+            },
+            "test_rule": {
+              "kind": "method",
+              "signature": "(self, request: 'AlertRuleTestRequest', **options: 'Unpack[AdminCallOptions]') -> 'AlertRuleTestResult'"
+            },
+            "update_rule": {
+              "kind": "method",
+              "signature": "(self, rule_id: 'int', request: 'AlertRuleRequest', **options: 'Unpack[AdminWriteOptions]') -> 'AlertRule'"
+            },
+            "update_zone": {
+              "kind": "method",
+              "signature": "(self, zone_id: 'int', request: 'AlertZoneRequest', **options: 'Unpack[AdminWriteOptions]') -> 'AlertZone'"
+            }
+          },
+          "module": "honua_admin.alerts",
+          "qualname": "AlertsClient",
+          "signature": "(client: 'SupportsSyncAdminTransport') -> 'None'"
+        },
         "AsyncAdminConnectionsClient": {
           "kind": "class",
           "methods": {
@@ -964,6 +1893,119 @@
           "qualname": "AsyncAdminStylesClient",
           "signature": "(client: 'SupportsAsyncAdminTransport') -> 'None'"
         },
+        "AsyncAlertsClient": {
+          "kind": "class",
+          "methods": {
+            "acknowledge_event": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, event_id: 'int', *, note: 'str | None' = None, **options: 'Unpack[AdminWriteOptions]') -> 'AlertEvent'"
+            },
+            "create_rule": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, request: 'AlertRuleRequest', **options: 'Unpack[AdminWriteOptions]') -> 'AlertRule'"
+            },
+            "create_zone": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, request: 'AlertZoneRequest', **options: 'Unpack[AdminWriteOptions]') -> 'AlertZone'"
+            },
+            "delete_rule": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, rule_id: 'int', **options: 'Unpack[AdminWriteOptions]') -> 'None'"
+            },
+            "delete_zone": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, zone_id: 'int', **options: 'Unpack[AdminWriteOptions]') -> 'None'"
+            },
+            "disable_rule": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, rule_id: 'int', **options: 'Unpack[AdminWriteOptions]') -> 'AlertRule'"
+            },
+            "enable_rule": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, rule_id: 'int', **options: 'Unpack[AdminWriteOptions]') -> 'AlertRule'"
+            },
+            "get_event": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, event_id: 'int', **options: 'Unpack[AdminCallOptions]') -> 'AlertEvent'"
+            },
+            "get_rule": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, rule_id: 'int', **options: 'Unpack[AdminCallOptions]') -> 'AlertRule'"
+            },
+            "get_rule_health": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, rule_id: 'int', **options: 'Unpack[AdminCallOptions]') -> 'AlertRuleHealth'"
+            },
+            "get_zone": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, zone_id: 'int', **options: 'Unpack[AdminCallOptions]') -> 'AlertZone'"
+            },
+            "list_events": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, query: 'AlertEventQuery | None' = None, **options: 'Unpack[AdminCallOptions]') -> 'AlertEventPage'"
+            },
+            "list_rule_events": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, rule_id: 'int', query: 'AlertRuleEventsQuery | None' = None, **options: 'Unpack[AdminCallOptions]') -> 'AlertRuleEventPage'"
+            },
+            "list_rules": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, service_id: 'str', *, layer_id: 'int | None' = None, **options: 'Unpack[AdminCallOptions]') -> 'list[AlertRule]'"
+            },
+            "list_zones": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, service_id: 'str', **options: 'Unpack[AdminCallOptions]') -> 'list[AlertZone]'"
+            },
+            "redrive_dead_letters": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, *, max_count: 'int | None' = None, **options: 'Unpack[AdminWriteOptions]') -> 'AlertDispatchRedriveResult'"
+            },
+            "resolve_event": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, event_id: 'int', *, note: 'str | None' = None, **options: 'Unpack[AdminWriteOptions]') -> 'AlertEvent'"
+            },
+            "suppress_event": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, event_id: 'int', request: 'AlertSuppressRequest', **options: 'Unpack[AdminWriteOptions]') -> 'AlertEvent'"
+            },
+            "test_rule": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, request: 'AlertRuleTestRequest', **options: 'Unpack[AdminCallOptions]') -> 'AlertRuleTestResult'"
+            },
+            "update_rule": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, rule_id: 'int', request: 'AlertRuleRequest', **options: 'Unpack[AdminWriteOptions]') -> 'AlertRule'"
+            },
+            "update_zone": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, zone_id: 'int', request: 'AlertZoneRequest', **options: 'Unpack[AdminWriteOptions]') -> 'AlertZone'"
+            }
+          },
+          "module": "honua_admin._alerts_async",
+          "qualname": "AsyncAlertsClient",
+          "signature": "(client: 'SupportsAsyncAdminTransport') -> 'None'"
+        },
         "AsyncHonuaAdminClient": {
           "kind": "class",
           "methods": {
@@ -1211,6 +2253,102 @@
           "module": "honua_admin._async_client",
           "qualname": "AsyncHonuaAdminClient",
           "signature": "(base_url: 'str', *, timeout: 'float' = 30.0, api_key: 'str | None' = None, bearer_token: 'str | None' = None, auth_provider: 'AuthProvider | None' = None, follow_redirects: 'bool' = False, client: 'httpx.AsyncClient | None' = None, transport: 'httpx.AsyncBaseTransport | None' = None, max_retries: 'int' = 3, allow_insecure_http: 'bool' = False) -> 'None'"
+        },
+        "AsyncSchedulesClient": {
+          "kind": "class",
+          "methods": {
+            "create": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, request: 'ScheduledExportRequest', **options: 'Unpack[AdminWriteOptions]') -> 'ScheduledExport'"
+            },
+            "delete": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, export_id: 'str', **options: 'Unpack[AdminWriteOptions]') -> 'None'"
+            },
+            "get": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, export_id: 'str', **options: 'Unpack[AdminCallOptions]') -> 'ScheduledExport'"
+            },
+            "get_run": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, export_id: 'str', run_id: 'str', **options: 'Unpack[AdminCallOptions]') -> 'ScheduledExportRun'"
+            },
+            "list": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, query: 'ScheduledExportQuery | None' = None, **options: 'Unpack[AdminCallOptions]') -> 'ScheduledExportPage'"
+            },
+            "list_runs": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, export_id: 'str', query: 'ScheduledExportRunsQuery | None' = None, **options: 'Unpack[AdminCallOptions]') -> 'ScheduledExportRunPage'"
+            },
+            "pause": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, export_id: 'str', **options: 'Unpack[AdminWriteOptions]') -> 'ScheduledExport'"
+            },
+            "resume": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, export_id: 'str', **options: 'Unpack[AdminWriteOptions]') -> 'ScheduledExport'"
+            },
+            "trigger": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, export_id: 'str', **options: 'Unpack[AdminWriteOptions]') -> 'ScheduledExportRun'"
+            },
+            "update": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, export_id: 'str', request: 'ScheduledExportRequest', **options: 'Unpack[AdminWriteOptions]') -> 'ScheduledExport'"
+            }
+          },
+          "module": "honua_admin.schedules",
+          "qualname": "AsyncSchedulesClient",
+          "signature": "(client: 'SupportsAsyncAdminTransport') -> 'None'"
+        },
+        "AsyncWebhookChannelsClient": {
+          "kind": "class",
+          "methods": {
+            "get": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, channel: 'AlertChannelType | str', **options: 'Unpack[AdminCallOptions]') -> 'AlertChannelState | None'"
+            },
+            "list": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, **options: 'Unpack[AdminCallOptions]') -> 'list[AlertChannelState]'"
+            },
+            "pause": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, channel: 'AlertChannelType | str', **options: 'Unpack[AdminWriteOptions]') -> 'AlertChannelState'"
+            },
+            "redrive_dead_letters": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, *, max_count: 'int | None' = None, **options: 'Unpack[AdminWriteOptions]') -> 'AlertDispatchRedriveResult'"
+            },
+            "resume": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, channel: 'AlertChannelType | str', **options: 'Unpack[AdminWriteOptions]') -> 'AlertChannelState'"
+            },
+            "validate_channels": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, request: 'AlertRuleTestRequest', **options: 'Unpack[AdminCallOptions]') -> 'tuple[AlertChannelValidation, ...]'"
+            }
+          },
+          "module": "honua_admin.webhooks",
+          "qualname": "AsyncWebhookChannelsClient",
+          "signature": "(client: 'SupportsAsyncAdminTransport') -> 'None'"
         },
         "BackgroundImportResponse": {
           "fields": [
@@ -4749,6 +5887,368 @@
           "qualname": "ResourceMetadata",
           "signature": "(id: 'str | None', name: 'str', namespace: 'str', labels: 'dict[str, str]', annotations: 'dict[str, str]', resource_version: 'str | None', generation: 'int | None', created_at: 'str | None', updated_at: 'str | None') -> None"
         },
+        "ScheduledExport": {
+          "fields": [
+            {
+              "annotation": "str",
+              "name": "export_id"
+            },
+            {
+              "annotation": "str",
+              "name": "service_name"
+            },
+            {
+              "annotation": "int",
+              "name": "service_layer_index"
+            },
+            {
+              "annotation": "str",
+              "name": "destination_type"
+            },
+            {
+              "annotation": "str",
+              "name": "destination_status"
+            },
+            {
+              "annotation": "Mapping[str, str]",
+              "name": "destination_config"
+            },
+            {
+              "annotation": "str",
+              "name": "format"
+            },
+            {
+              "annotation": "str",
+              "name": "schedule"
+            },
+            {
+              "annotation": "str",
+              "name": "schedule_state"
+            },
+            {
+              "annotation": "str",
+              "name": "created_at"
+            },
+            {
+              "annotation": "str",
+              "name": "updated_at"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "resource_id"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "display_name"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "last_run_at"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "next_run_at"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "from_dict": {
+              "kind": "classmethod",
+              "signature": "(cls, data: 'Mapping[str, Any]') -> \"'ScheduledExport'\""
+            }
+          },
+          "module": "honua_admin._schedules_models",
+          "qualname": "ScheduledExport",
+          "signature": "(export_id: 'str', service_name: 'str', service_layer_index: 'int', destination_type: 'str', destination_status: 'str', destination_config: 'Mapping[str, str]', format: 'str', schedule: 'str', schedule_state: 'str', created_at: 'str', updated_at: 'str', resource_id: 'str | None' = None, display_name: 'str | None' = None, last_run_at: 'str | None' = None, next_run_at: 'str | None' = None) -> None"
+        },
+        "ScheduledExportPage": {
+          "fields": [
+            {
+              "annotation": "tuple[ScheduledExport, ...]",
+              "name": "items"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "next_cursor"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "from_dict": {
+              "kind": "classmethod",
+              "signature": "(cls, data: 'Mapping[str, Any]') -> \"'ScheduledExportPage'\""
+            }
+          },
+          "module": "honua_admin._schedules_models",
+          "qualname": "ScheduledExportPage",
+          "signature": "(items: 'tuple[ScheduledExport, ...]', next_cursor: 'str | None' = None) -> None"
+        },
+        "ScheduledExportQuery": {
+          "fields": [
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "service_name"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "resource_id"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "service_layer_index"
+            },
+            {
+              "annotation": "ShareExportDestinationType | str | None",
+              "default": "None",
+              "name": "destination_type"
+            },
+            {
+              "annotation": "ShareExportScheduleState | str | None",
+              "default": "None",
+              "name": "schedule_state"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "cursor"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "limit"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "to_params": {
+              "kind": "method",
+              "signature": "(self) -> 'dict[str, Any]'"
+            }
+          },
+          "module": "honua_admin._schedules_models",
+          "qualname": "ScheduledExportQuery",
+          "signature": "(service_name: 'str | None' = None, resource_id: 'str | None' = None, service_layer_index: 'int | None' = None, destination_type: 'ShareExportDestinationType | str | None' = None, schedule_state: 'ShareExportScheduleState | str | None' = None, cursor: 'str | None' = None, limit: 'int | None' = None) -> None"
+        },
+        "ScheduledExportRequest": {
+          "fields": [
+            {
+              "annotation": "str",
+              "name": "service_name"
+            },
+            {
+              "annotation": "int",
+              "name": "service_layer_index"
+            },
+            {
+              "annotation": "ShareExportDestinationType | str",
+              "name": "destination_type"
+            },
+            {
+              "annotation": "str",
+              "name": "format"
+            },
+            {
+              "annotation": "str",
+              "name": "schedule"
+            },
+            {
+              "annotation": "Mapping[str, str]",
+              "defaultFactory": "dict",
+              "name": "destination_config"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "resource_id"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "display_name"
+            },
+            {
+              "annotation": "ShareExportScheduleState | str | None",
+              "default": "None",
+              "name": "schedule_state"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "to_dict": {
+              "kind": "method",
+              "signature": "(self) -> 'dict[str, Any]'"
+            }
+          },
+          "module": "honua_admin._schedules_models",
+          "qualname": "ScheduledExportRequest",
+          "signature": "(service_name: 'str', service_layer_index: 'int', destination_type: 'ShareExportDestinationType | str', format: 'str', schedule: 'str', destination_config: 'Mapping[str, str]' = <factory>, resource_id: 'str | None' = None, display_name: 'str | None' = None, schedule_state: 'ShareExportScheduleState | str | None' = None) -> None"
+        },
+        "ScheduledExportRun": {
+          "fields": [
+            {
+              "annotation": "str",
+              "name": "run_id"
+            },
+            {
+              "annotation": "str",
+              "name": "export_id"
+            },
+            {
+              "annotation": "str",
+              "name": "trigger_kind"
+            },
+            {
+              "annotation": "str",
+              "name": "status"
+            },
+            {
+              "annotation": "str",
+              "name": "triggered_at"
+            },
+            {
+              "annotation": "tuple[str, ...]",
+              "name": "result_artifacts"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "job_run_id"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "started_at"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "completed_at"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "target_summary"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "last_error"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "from_dict": {
+              "kind": "classmethod",
+              "signature": "(cls, data: 'Mapping[str, Any]') -> \"'ScheduledExportRun'\""
+            }
+          },
+          "module": "honua_admin._schedules_models",
+          "qualname": "ScheduledExportRun",
+          "signature": "(run_id: 'str', export_id: 'str', trigger_kind: 'str', status: 'str', triggered_at: 'str', result_artifacts: 'tuple[str, ...]', job_run_id: 'str | None' = None, started_at: 'str | None' = None, completed_at: 'str | None' = None, target_summary: 'str | None' = None, last_error: 'str | None' = None) -> None"
+        },
+        "ScheduledExportRunPage": {
+          "fields": [
+            {
+              "annotation": "tuple[ScheduledExportRun, ...]",
+              "name": "items"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "next_cursor"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "from_dict": {
+              "kind": "classmethod",
+              "signature": "(cls, data: 'Mapping[str, Any]') -> \"'ScheduledExportRunPage'\""
+            }
+          },
+          "module": "honua_admin._schedules_models",
+          "qualname": "ScheduledExportRunPage",
+          "signature": "(items: 'tuple[ScheduledExportRun, ...]', next_cursor: 'str | None' = None) -> None"
+        },
+        "ScheduledExportRunsQuery": {
+          "fields": [
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "cursor"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "limit"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "to_params": {
+              "kind": "method",
+              "signature": "(self) -> 'dict[str, Any]'"
+            }
+          },
+          "module": "honua_admin._schedules_models",
+          "qualname": "ScheduledExportRunsQuery",
+          "signature": "(cursor: 'str | None' = None, limit: 'int | None' = None) -> None"
+        },
+        "SchedulesClient": {
+          "kind": "class",
+          "methods": {
+            "create": {
+              "kind": "method",
+              "signature": "(self, request: 'ScheduledExportRequest', **options: 'Unpack[AdminWriteOptions]') -> 'ScheduledExport'"
+            },
+            "delete": {
+              "kind": "method",
+              "signature": "(self, export_id: 'str', **options: 'Unpack[AdminWriteOptions]') -> 'None'"
+            },
+            "get": {
+              "kind": "method",
+              "signature": "(self, export_id: 'str', **options: 'Unpack[AdminCallOptions]') -> 'ScheduledExport'"
+            },
+            "get_run": {
+              "kind": "method",
+              "signature": "(self, export_id: 'str', run_id: 'str', **options: 'Unpack[AdminCallOptions]') -> 'ScheduledExportRun'"
+            },
+            "list": {
+              "kind": "method",
+              "signature": "(self, query: 'ScheduledExportQuery | None' = None, **options: 'Unpack[AdminCallOptions]') -> 'ScheduledExportPage'"
+            },
+            "list_runs": {
+              "kind": "method",
+              "signature": "(self, export_id: 'str', query: 'ScheduledExportRunsQuery | None' = None, **options: 'Unpack[AdminCallOptions]') -> 'ScheduledExportRunPage'"
+            },
+            "pause": {
+              "kind": "method",
+              "signature": "(self, export_id: 'str', **options: 'Unpack[AdminWriteOptions]') -> 'ScheduledExport'"
+            },
+            "resume": {
+              "kind": "method",
+              "signature": "(self, export_id: 'str', **options: 'Unpack[AdminWriteOptions]') -> 'ScheduledExport'"
+            },
+            "trigger": {
+              "kind": "method",
+              "signature": "(self, export_id: 'str', **options: 'Unpack[AdminWriteOptions]') -> 'ScheduledExportRun'"
+            },
+            "update": {
+              "kind": "method",
+              "signature": "(self, export_id: 'str', request: 'ScheduledExportRequest', **options: 'Unpack[AdminWriteOptions]') -> 'ScheduledExport'"
+            }
+          },
+          "module": "honua_admin.schedules",
+          "qualname": "SchedulesClient",
+          "signature": "(client: 'SupportsSyncAdminTransport') -> 'None'"
+        },
         "SecureConnectionDetail": {
           "fields": [
             {
@@ -5063,6 +6563,38 @@
           "module": "honua_admin._models",
           "qualname": "AdminServiceSummary",
           "signature": "(service_name: 'str', description: 'str | None', layer_count: 'int', enabled_protocols: 'list[str]', folder_id: 'str | None' = None, folder_name: 'str | None' = None, public_name: 'str | None' = None, title: 'str | None' = None, folder_mutation_issues: 'list[str]' = <factory>) -> None"
+        },
+        "ShareExportDestinationType": {
+          "kind": "enum",
+          "members": {
+            "AUDIT_SNAPSHOT": "AuditSnapshot",
+            "S3": "S3",
+            "SFTP": "Sftp",
+            "WEBHOOK": "Webhook"
+          },
+          "module": "honua_admin._schedules_models",
+          "qualname": "ShareExportDestinationType"
+        },
+        "ShareExportRunStatus": {
+          "kind": "enum",
+          "members": {
+            "CANCELLED": "Cancelled",
+            "FAILED": "Failed",
+            "QUEUED": "Queued",
+            "RUNNING": "Running",
+            "SUCCEEDED": "Succeeded"
+          },
+          "module": "honua_admin._schedules_models",
+          "qualname": "ShareExportRunStatus"
+        },
+        "ShareExportScheduleState": {
+          "kind": "enum",
+          "members": {
+            "ACTIVE": "Active",
+            "PAUSED": "Paused"
+          },
+          "module": "honua_admin._schedules_models",
+          "qualname": "ShareExportScheduleState"
         },
         "StyleEncoding": {
           "kind": "constant",
@@ -5604,6 +7136,66 @@
           "module": "honua_admin._transfer_models",
           "qualname": "UrlImportSource",
           "signature": "(source_url: 'str', filename: 'str | None' = None) -> None"
+        },
+        "WebhookChannelsClient": {
+          "kind": "class",
+          "methods": {
+            "get": {
+              "kind": "method",
+              "signature": "(self, channel: 'AlertChannelType | str', **options: 'Unpack[AdminCallOptions]') -> 'AlertChannelState | None'"
+            },
+            "list": {
+              "kind": "method",
+              "signature": "(self, **options: 'Unpack[AdminCallOptions]') -> 'list[AlertChannelState]'"
+            },
+            "pause": {
+              "kind": "method",
+              "signature": "(self, channel: 'AlertChannelType | str', **options: 'Unpack[AdminWriteOptions]') -> 'AlertChannelState'"
+            },
+            "redrive_dead_letters": {
+              "kind": "method",
+              "signature": "(self, *, max_count: 'int | None' = None, **options: 'Unpack[AdminWriteOptions]') -> 'AlertDispatchRedriveResult'"
+            },
+            "resume": {
+              "kind": "method",
+              "signature": "(self, channel: 'AlertChannelType | str', **options: 'Unpack[AdminWriteOptions]') -> 'AlertChannelState'"
+            },
+            "validate_channels": {
+              "kind": "method",
+              "signature": "(self, request: 'AlertRuleTestRequest', **options: 'Unpack[AdminCallOptions]') -> 'tuple[AlertChannelValidation, ...]'"
+            }
+          },
+          "module": "honua_admin.webhooks",
+          "qualname": "WebhookChannelsClient",
+          "signature": "(client: 'SupportsSyncAdminTransport') -> 'None'"
+        },
+        "WebhookDestinationConfig": {
+          "fields": [
+            {
+              "annotation": "str",
+              "name": "url"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "secret"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "content_type"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "to_config_dict": {
+              "kind": "method",
+              "signature": "(self) -> 'dict[str, str]'"
+            }
+          },
+          "module": "honua_admin.webhooks",
+          "qualname": "WebhookDestinationConfig",
+          "signature": "(url: 'str', secret: 'str | None' = None, content_type: 'str | None' = None) -> None"
         },
         "__version__": {
           "kind": "constant",

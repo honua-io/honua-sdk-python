@@ -13,12 +13,18 @@ from ._subclients_catalog_async import (
     AsyncAdminServicesClient,
 )
 from ._transport import SupportsAsyncAdminLayerTransport, SupportsAsyncAdminTransport
+from .alerts import AsyncAlertsClient
+from .schedules import AsyncSchedulesClient
+from .webhooks import AsyncWebhookChannelsClient
 
 __all__ = [
     "AsyncAdminConnectionsClient",
     "AsyncAdminProposalsClient",
     "AsyncAdminStylesClient",
     "AsyncAdminSubclientsMixin",
+    "AsyncAlertsClient",
+    "AsyncSchedulesClient",
+    "AsyncWebhookChannelsClient",
 ]
 
 
@@ -54,3 +60,18 @@ class AsyncAdminSubclientsMixin:
     def proposals(self) -> AsyncAdminProposalsClient:
         """Return the operation-proposals sub-client."""
         return AsyncAdminProposalsClient(cast("SupportsAsyncAdminTransport", self))
+
+    @property
+    def alerts(self) -> AsyncAlertsClient:
+        """Return the alert zones, rules, and incident-lifecycle sub-client."""
+        return AsyncAlertsClient(cast("SupportsAsyncAdminTransport", self))
+
+    @property
+    def webhooks(self) -> AsyncWebhookChannelsClient:
+        """Return the alert webhook and notification channels sub-client."""
+        return AsyncWebhookChannelsClient(cast("SupportsAsyncAdminTransport", self))
+
+    @property
+    def schedules(self) -> AsyncSchedulesClient:
+        """Return the scheduled Share exports sub-client."""
+        return AsyncSchedulesClient(cast("SupportsAsyncAdminTransport", self))

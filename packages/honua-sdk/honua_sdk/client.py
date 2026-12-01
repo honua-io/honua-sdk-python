@@ -16,13 +16,12 @@ from . import _endpoints
 from ._arrow_pager import ArrowPageOptions
 from ._auth_refresh import build_auth_refresh_hook
 from ._endpoints import ColumnarQueryOptions, ParquetQueryOptions
+from ._grpc_pool import get_or_create_grpc_pool, pop_owned_grpc_pool, resolve_client_grpc_config
 from ._http import (
     _apply_sensitive_auth_headers,
     _build_sensitive_auth_headers,
-    _ensure_grpc_credential_target,
     _ensure_secure_credential_transport,
     _extract_trusted_authority,
-    _insecure_http_opted_in_by_env,
     _normalize_base_url,
     _to_http_error,
     _to_transport_error,
@@ -140,11 +139,10 @@ class HonuaClient:
 
     Authentication is configured at construction with at most one of
     ``api_key``, ``bearer_token``, or ``auth_provider`` (mutually
-    exclusive). ``bearer_token=`` is **deprecated** (removal in 0.2.x);
-    prefer ``auth_provider=StaticAuthProvider({"Authorization": f"Bearer
-    {token}"})``. When ``client`` is supplied as a pre-built
-    :class:`httpx.Client`, no auth kwargs may be passed — configure
-    them on the client instead.
+    exclusive). ``bearer_token=`` is a supported shorthand for static bearer
+    authentication; use ``auth_provider=`` for rotating or custom credentials.
+    When ``client`` is supplied as a pre-built :class:`httpx.Client`, no
+    auth kwargs may be passed — configure them on the client instead.
 
     Credentials are refused over a plain ``http://`` base URL unless the host
     is ``localhost`` or a loopback address (127.0.0.0/8, ``::1``); pass
@@ -274,14 +272,14 @@ class HonuaClient:
         self.close()
 
     def close(self) -> None:
-        """Release underlying HTTP resources if this instance owns the client.
-
-        When the client was constructed with an externally supplied
-        :class:`httpx.Client`, ownership stays with the caller and
-        this method is a no-op.
-        """
-        if self._owns_client:
-            self._client.close()
+        """Release underlying HTTP and pooled gRPC resources owned by this instance."""
+        pool = pop_owned_grpc_pool(self)
+        try:
+            if self._owns_client:
+                self._client.close()
+        finally:
+            if pool is not None:
+                pool.close()
 
     def with_options(
         self,
@@ -982,41 +980,23 @@ class HonuaClient:
                 requested for a non-loopback target with credentials without
                 the client's ``allow_insecure_http`` opt-in.
         """
-        from .grpc import HonuaGrpcClient, build_grpc_metadata
+        from .grpc import HonuaGrpcClient
 
-        resolved_target = target or _grpc_target_from_base_url(self._base_url)
-        has_credentials = (
-            bool(self._init_api_key)
-            or bool(self._init_bearer_token)
-            or self._init_auth_provider is not None
-            or any(key.lower() in {"authorization", "x-api-key"} for key in (extra_metadata or {}))
+        overrides = {
+            "target": target,
+            "insecure": insecure,
+            "credentials": credentials,
+            "extra_metadata": extra_metadata,
+        }
+        resolved_target, metadata, channel_options = resolve_client_grpc_config(
+            self, _grpc_target_from_base_url, overrides
         )
-        use_insecure = insecure if insecure is not None else (self._base_url.scheme != "https")
-        if has_credentials:
-            allow_plaintext = self._init_allow_insecure_http or _insecure_http_opted_in_by_env()
-            _ensure_grpc_credential_target(
-                resolved_target,
-                configured_host=self._base_url.host if target is not None else None,
-                refuse_plaintext=use_insecure and not allow_plaintext,
-            )
-        # Build only the static metadata (api-key / bearer / extra) here. Any
-        # auth_provider is handed to the gRPC client so it is re-consulted per
-        # RPC (awaiting ``auth_headers_async`` when available) -- otherwise a
-        # refreshable bearer token would be frozen at channel creation, and an
-        # async-only provider would raise AttributeError on the sync resolve.
-        metadata = build_grpc_metadata(
-            api_key=self._init_api_key,
-            bearer_token=self._init_bearer_token,
-            extra_metadata=extra_metadata,
+        channel = get_or_create_grpc_pool(self).acquire(
+            resolved_target, channel_options, HonuaGrpcClient._open_channel
         )
-        if credentials is None and not use_insecure:
-            import grpc
-
-            credentials = grpc.ssl_channel_credentials()
         return HonuaGrpcClient(
             resolved_target,
-            credentials=credentials,
-            insecure=use_insecure,
+            channel=channel,
             metadata=metadata,
             auth_provider=self._init_auth_provider,
             timeout=timeout,

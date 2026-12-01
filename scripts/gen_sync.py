@@ -184,6 +184,7 @@ _COMMON_RULES: tuple[Rule, ...] = (
     _rule(r"\bAsyncIterable\b", "Iterable"),
     _rule(r"\bAsyncGenerator\b", "Generator"),
     _rule(r"\bAsyncContextManager\b", "ContextManager"),
+    _rule(r"\bpush_async_callback\b", "callback"),
     # ``Awaitable[T]`` → ``T`` (unwrap the awaitable). Handles a single level
     # of bracket nesting in the inner type, which is all the public surface
     # uses. (No occurrences today, but kept for completeness/safety.)

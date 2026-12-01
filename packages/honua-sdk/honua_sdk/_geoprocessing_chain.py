@@ -7,7 +7,7 @@ import contextlib
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, Protocol, Self
+from typing import TYPE_CHECKING, Any, Protocol, Self, TypedDict, Unpack
 
 from ._geoprocessing_inputs import (
     BUFFER_PROCESS_ID,
@@ -280,6 +280,19 @@ class _BaseGeoprocessingChain:
         return self._append(_PlannedStep("persist", "sink.honua-layer", destination=dest, execution=options))
 
 
+class ChainRunOptions(TypedDict, total=False):
+    """Optional execution controls accepted by :meth:`GeoprocessingChain.run`."""
+
+    timeout: float | None
+    dismiss_on_cancel: bool
+
+
+@dataclass(frozen=True)
+class _ChainRunConfig:
+    deadline: float | None
+    dismiss_on_cancel: bool = False
+
+
 @dataclass(frozen=True)
 class _StepRun:
     layer: LayerReference
@@ -288,31 +301,32 @@ class _StepRun:
     dismiss_on_cancel: bool = False
 
 
-def _chain_deadline(timeout: float | None) -> float | None:
+def _parse_run_config(options: Mapping[str, Any]) -> _ChainRunConfig:
+    unexpected = sorted(set(options) - {"timeout", "dismiss_on_cancel"})
+    if unexpected:
+        raise TypeError(f"run() got an unexpected keyword argument {unexpected[0]!r}")
+    timeout = options.get("timeout")
     if timeout is None:
-        return None
-    if isinstance(timeout, bool) or timeout <= 0:
+        deadline = None
+    elif isinstance(timeout, bool) or timeout <= 0:
         raise ValueError("timeout must be a positive number of seconds.")
-    return time.monotonic() + timeout
+    else:
+        deadline = time.monotonic() + float(timeout)
+    return _ChainRunConfig(deadline=deadline, dismiss_on_cancel=bool(options.get("dismiss_on_cancel", False)))
 
 
-def _budgeted_execution(
-    exec_opts: ExecutionOptions,
-    deadline: float | None,
-    *,
-    dismiss_on_cancel: bool,
-) -> ExecutionOptions:
+def _budgeted_execution(exec_opts: ExecutionOptions, config: _ChainRunConfig) -> ExecutionOptions:
     base_wait = exec_opts.wait
     step_timeout = base_wait.timeout
-    if deadline is not None:
-        remaining = deadline - time.monotonic()
+    if config.deadline is not None:
+        remaining = config.deadline - time.monotonic()
         if remaining <= 0:
             raise TimeoutError("Geoprocessing chain exceeded timeout.")
         step_timeout = remaining if step_timeout is None else min(step_timeout, remaining)
     wait = replace(
         base_wait,
         timeout=step_timeout,
-        dismiss_on_timeout=base_wait.dismiss_on_timeout or dismiss_on_cancel,
+        dismiss_on_timeout=base_wait.dismiss_on_timeout or config.dismiss_on_cancel,
     )
     return replace(exec_opts, wait=wait)
 
@@ -369,22 +383,17 @@ class GeoprocessingChain(_BaseGeoprocessingChain):
         )
         return ChainStepResult(process_id, terminal, step_results), receipt
 
-    def run(
-        self,
-        *,
-        timeout: float | None = None,
-        dismiss_on_cancel: bool = False,
-    ) -> ChainRunResult:
+    def run(self, **options: Unpack[ChainRunOptions]) -> ChainRunResult:
         """Execute every queued step in order and return a :class:`ChainRunResult`."""
         if not self._state.steps:
             raise ValueError("GeoprocessingChain has no steps to run.")
-        deadline = _chain_deadline(timeout)
+        config = _parse_run_config(options)
         layer, completed, receipt = self._state.initial, [], None
         total_steps = len(self._state.steps)
         for index, step in enumerate(self._state.steps, start=1):
             base_opts = _resolve_step_execution(step, self._state.options, index)
-            exec_opts = _budgeted_execution(base_opts, deadline, dismiss_on_cancel=dismiss_on_cancel)
-            step_result, step_receipt = self._run_step(_StepRun(layer, step, exec_opts, dismiss_on_cancel))
+            exec_opts = _budgeted_execution(base_opts, config)
+            step_result, step_receipt = self._run_step(_StepRun(layer, step, exec_opts, config.dismiss_on_cancel))
             completed.append(step_result)
             if step_receipt is not None:
                 receipt = step_receipt
@@ -422,22 +431,19 @@ class AsyncGeoprocessingChain(_BaseGeoprocessingChain):
         )
         return ChainStepResult(process_id, terminal, step_results), receipt
 
-    async def run(
-        self,
-        *,
-        timeout: float | None = None,
-        dismiss_on_cancel: bool = False,
-    ) -> ChainRunResult:
+    async def run(self, **options: Unpack[ChainRunOptions]) -> ChainRunResult:
         """Execute every queued step in order asynchronously and return :class:`ChainRunResult`."""
         if not self._state.steps:
             raise ValueError("AsyncGeoprocessingChain has no steps to run.")
-        deadline = _chain_deadline(timeout)
+        config = _parse_run_config(options)
         layer, completed, receipt = self._state.initial, [], None
         total_steps = len(self._state.steps)
         for index, step in enumerate(self._state.steps, start=1):
             base_opts = _resolve_step_execution(step, self._state.options, index)
-            exec_opts = _budgeted_execution(base_opts, deadline, dismiss_on_cancel=dismiss_on_cancel)
-            step_result, step_receipt = await self._run_step(_StepRun(layer, step, exec_opts, dismiss_on_cancel))
+            exec_opts = _budgeted_execution(base_opts, config)
+            step_result, step_receipt = await self._run_step(
+                _StepRun(layer, step, exec_opts, config.dismiss_on_cancel)
+            )
             completed.append(step_result)
             if step_receipt is not None:
                 receipt = step_receipt

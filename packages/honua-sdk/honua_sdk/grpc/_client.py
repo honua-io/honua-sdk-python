@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator, Iterator, Mapping
 from dataclasses import dataclass
-from typing import TypedDict, Unpack
+from typing import Any, TypedDict, Unpack
 
 import grpc
 
@@ -140,7 +140,50 @@ def _resolve_initial_metadata(
     return base
 
 
-class HonuaGrpcClient:
+def _build_stub(channel: Any) -> Any:
+    from honua_sdk.grpc._generated.geospatial.v1 import feature_service_pb2_grpc
+
+    return feature_service_pb2_grpc.FeatureServiceStub(channel)  # type: ignore[no-untyped-call]
+
+
+class _BaseGrpcClient:
+    """Shared initialization state for sync and async gRPC FeatureService clients."""
+
+    _metadata: list[tuple[str, str]]
+    _auth_provider: AuthProvider | None
+    _timeout: float | None
+    _owns_channel: bool
+    _channel: Any
+    _stub: Any
+
+    @staticmethod
+    def _open_channel(target: str, options: _ChannelOptions) -> Any:
+        raise NotImplementedError
+
+    def _init_client(self, target: str, config: Mapping[str, Any]) -> None:
+        self._metadata = _resolve_initial_metadata(
+            config["metadata"], config["auth_provider"], config["auth_options"]
+        )
+        self._auth_provider = config["auth_provider"]
+        self._timeout = config["timeout"]
+        channel = config["channel"]
+        self._owns_channel = channel is None
+        self._channel = (
+            channel
+            if channel is not None
+            else self._open_channel(
+                target,
+                _ChannelOptions(
+                    credentials=config["credentials"],
+                    insecure=config["insecure"],
+                    compression=config["compression"],
+                ),
+            )
+        )
+        self._stub = _build_stub(self._channel)
+
+
+class HonuaGrpcClient(_BaseGrpcClient):
     """Synchronous gRPC client for Honua FeatureService."""
 
     @staticmethod
@@ -165,22 +208,14 @@ class HonuaGrpcClient:
         compression: grpc.Compression | None = grpc.Compression.Gzip,
         **auth_options: Unpack[GrpcAuthOptions],
     ) -> None:
-        self._metadata = _resolve_initial_metadata(metadata, auth_provider, auth_options)
-        self._auth_provider = auth_provider
-        self._timeout = timeout
-        self._owns_channel = channel is None
-
-        if channel is not None:
-            self._channel = channel
-        else:
-            self._channel = self._open_channel(
-                target,
-                _ChannelOptions(credentials=credentials, insecure=insecure, compression=compression),
-            )
-
-        from honua_sdk.grpc._generated.geospatial.v1 import feature_service_pb2_grpc
-
-        self._stub = feature_service_pb2_grpc.FeatureServiceStub(self._channel)  # type: ignore[no-untyped-call]
+        self._init_client(
+            target,
+            {
+                "channel": channel, "credentials": credentials, "insecure": insecure,
+                "metadata": metadata, "auth_provider": auth_provider, "timeout": timeout,
+                "compression": compression, "auth_options": auth_options,
+            },
+        )
 
     def __enter__(self) -> HonuaGrpcClient:
         return self
@@ -259,7 +294,7 @@ class HonuaGrpcClient:
                 stream.cancel()
 
 
-class HonuaGrpcAsyncClient:
+class HonuaGrpcAsyncClient(_BaseGrpcClient):
     """Async gRPC client for Honua FeatureService."""
 
     @staticmethod
@@ -284,22 +319,14 @@ class HonuaGrpcAsyncClient:
         compression: grpc.Compression | None = grpc.Compression.Gzip,
         **auth_options: Unpack[GrpcAuthOptions],
     ) -> None:
-        self._metadata = _resolve_initial_metadata(metadata, auth_provider, auth_options)
-        self._auth_provider = auth_provider
-        self._timeout = timeout
-        self._owns_channel = channel is None
-
-        if channel is not None:
-            self._channel = channel
-        else:
-            self._channel = self._open_channel(
-                target,
-                _ChannelOptions(credentials=credentials, insecure=insecure, compression=compression),
-            )
-
-        from honua_sdk.grpc._generated.geospatial.v1 import feature_service_pb2_grpc
-
-        self._stub = feature_service_pb2_grpc.FeatureServiceStub(self._channel)  # type: ignore[no-untyped-call]
+        self._init_client(
+            target,
+            {
+                "channel": channel, "credentials": credentials, "insecure": insecure,
+                "metadata": metadata, "auth_provider": auth_provider, "timeout": timeout,
+                "compression": compression, "auth_options": auth_options,
+            },
+        )
 
     async def __aenter__(self) -> HonuaGrpcAsyncClient:
         return self

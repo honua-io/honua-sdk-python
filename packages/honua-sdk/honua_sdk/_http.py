@@ -272,11 +272,7 @@ def _warn_deprecated_bearer_token(
     *,
     stacklevel: int = 3,
 ) -> None:
-    """No-op retained for backwards compatibility.
-
-    ``bearer_token=`` is a supported shorthand for static bearer authentication
-    alongside ``auth_provider=``; this helper no longer emits a deprecation warning.
-    """
+    """Compatibility no-op for the supported ``bearer_token=`` shorthand."""
     _ = bearer_token, stacklevel
 
 

@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import copy
 import logging
 import warnings
@@ -17,13 +16,12 @@ from . import _endpoints
 from ._arrow_pager import ArrowPageOptions
 from ._auth_refresh import build_auth_refresh_hook
 from ._endpoints import ColumnarQueryOptions, ParquetQueryOptions
+from ._grpc_pool import get_or_create_grpc_pool, resolve_client_grpc_config
 from ._http import (
     _apply_sensitive_auth_headers,
     _build_sensitive_auth_headers,
-    _ensure_grpc_credential_target,
     _ensure_secure_credential_transport,
     _extract_trusted_authority,
-    _insecure_http_opted_in_by_env,
     _normalize_base_url,
     _to_http_error,
     _to_transport_error,
@@ -215,8 +213,6 @@ class HonuaClient:
         self._init_allow_insecure_http = allow_insecure_http
 
         self._owns_client = client is None
-        self._owns_grpc_channels = True
-        self._grpc_channels: list[tuple[str, bool, Any, Any]] = []
         # Per-request overrides set by ``with_options``; ``None`` means the
         # underlying client's defaults apply. ``_options_max_retries`` is
         # forwarded to the retry transport via ``request.extensions``.
@@ -275,40 +271,15 @@ class HonuaClient:
     def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
         self.close()
 
-    def _close_grpc_channels(self) -> None:
-        channels = list(self._grpc_channels)
-        self._grpc_channels.clear()
-        with contextlib.ExitStack() as stack:
-            for _target, _insecure, _creds, channel in channels:
-                stack.callback(channel.close)
-
-    def _pooled_grpc_channel(self, target: str, options: Any) -> Any:
-        from .grpc._client import HonuaGrpcClient
-
-        for cached_target, cached_insecure, cached_creds, channel in self._grpc_channels:
-            if (
-                cached_target == target
-                and cached_insecure is options.insecure
-                and cached_creds is options.credentials
-            ):
-                return channel
-        channel = HonuaGrpcClient._open_channel(target, options)
-        self._grpc_channels.append((target, options.insecure, options.credentials, channel))
-        return channel
-
     def close(self) -> None:
-        """Release underlying HTTP and pooled gRPC resources owned by this instance.
-
-        When the client was constructed with an externally supplied
-        :class:`httpx.Client`, HTTP client ownership stays with the caller
-        while any pooled gRPC channels created by this instance are still closed.
-        """
+        """Release underlying HTTP and pooled gRPC resources owned by this instance."""
+        pool = getattr(self, "_grpc_pool_state", None)
         try:
             if self._owns_client:
                 self._client.close()
         finally:
-            if self._owns_grpc_channels:
-                self._close_grpc_channels()
+            if pool is not None and pool.owner is self:
+                pool.close()
 
     def with_options(
         self,
@@ -422,7 +393,6 @@ class HonuaClient:
         # the full rationale.
         clone = copy.copy(self)
         clone._owns_client = False  # clone never closes the shared transport
-        clone._owns_grpc_channels = False
         clone._options_timeout = (
             timeout if timeout is not None else self._options_timeout
         )
@@ -1010,38 +980,19 @@ class HonuaClient:
                 requested for a non-loopback target with credentials without
                 the client's ``allow_insecure_http`` opt-in.
         """
-        from .grpc import HonuaGrpcClient, build_grpc_metadata
+        from .grpc import HonuaGrpcClient
 
-        resolved_target = target or _grpc_target_from_base_url(self._base_url)
-        has_credentials = (
-            bool(self._init_api_key)
-            or bool(self._init_bearer_token)
-            or self._init_auth_provider is not None
-            or any(key.lower() in {"authorization", "x-api-key"} for key in (extra_metadata or {}))
+        overrides = {
+            "target": target,
+            "insecure": insecure,
+            "credentials": credentials,
+            "extra_metadata": extra_metadata,
+        }
+        resolved_target, metadata, channel_options = resolve_client_grpc_config(
+            self, _grpc_target_from_base_url, overrides
         )
-        use_insecure = insecure if insecure is not None else (self._base_url.scheme != "https")
-        if has_credentials:
-            allow_plaintext = self._init_allow_insecure_http or _insecure_http_opted_in_by_env()
-            _ensure_grpc_credential_target(
-                resolved_target,
-                configured_host=self._base_url.host if target is not None else None,
-                refuse_plaintext=use_insecure and not allow_plaintext,
-            )
-        # Build only the static metadata (api-key / bearer / extra) here. Any
-        # auth_provider is handed to the gRPC client so it is re-consulted per
-        # RPC (awaiting ``auth_headers_async`` when available) -- otherwise a
-        # refreshable bearer token would be frozen at channel creation, and an
-        # async-only provider would raise AttributeError on the sync resolve.
-        metadata = build_grpc_metadata(
-            api_key=self._init_api_key,
-            bearer_token=self._init_bearer_token,
-            extra_metadata=extra_metadata,
-        )
-        from .grpc._client import _ChannelOptions
-
-        channel = self._pooled_grpc_channel(
-            resolved_target,
-            _ChannelOptions(credentials=credentials, insecure=use_insecure),
+        channel = get_or_create_grpc_pool(self).acquire(
+            resolved_target, channel_options, HonuaGrpcClient._open_channel
         )
         return HonuaGrpcClient(
             resolved_target,

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Callable, Iterator, Mapping
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, TypedDict, cast
 from urllib.parse import urlsplit
 
@@ -27,6 +27,25 @@ class LayerSourceOptions(TypedDict, total=False):
 
     transport: str | None
     grpc_target: str | None
+
+
+class QueryOptions(TypedDict, total=False):
+    """Typed keyword options forwarded to :class:`Source` / :class:`AsyncSource` analytics helpers."""
+
+    where: str | None
+    out_fields: str | Sequence[str] | None
+    return_geometry: bool | None
+    bbox: str | Sequence[int | float] | None
+    spatial_filter: Mapping[str, Any] | None
+    limit: int | None
+    page_size: int | None
+    max_pages: int | None
+    cql_filter: str | None
+    where_as_cql: bool | None
+    extra_params: Mapping[str, Any] | None
+    timeout: float | Any | None
+    extra_headers: Mapping[str, str] | None
+    idempotency_key: str | None
 
 
 def _service_id_from_address(address: ServiceAddress) -> str:

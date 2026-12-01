@@ -6,7 +6,7 @@ import warnings
 from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
 from dataclasses import fields as dataclass_fields
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any, TypedDict, Unpack, cast, runtime_checkable
+from typing import TYPE_CHECKING, Any, Unpack, cast, runtime_checkable
 from typing import Protocol as TypingProtocol
 
 if TYPE_CHECKING:
@@ -53,6 +53,7 @@ if TYPE_CHECKING:
 from . import _notebook as _nb
 from . import _source_columnar as _col
 from . import _source_grpc as _grpc
+from ._source_columnar import QueryOptions
 from .errors import HonuaCapabilityNotSupportedError
 from .models import (
     ApplyEditsResult,
@@ -70,25 +71,6 @@ from .models import (
     normalize_protocol,
 )
 from .models._sources import _service_reference
-
-
-class QueryOptions(TypedDict, total=False):
-    """Typed keyword options forwarded to :class:`Source` / :class:`AsyncSource` analytics helpers."""
-
-    where: str | None
-    out_fields: str | Sequence[str] | None
-    return_geometry: bool | None
-    bbox: str | Sequence[int | float] | None
-    spatial_filter: Mapping[str, Any] | None
-    limit: int | None
-    page_size: int | None
-    max_pages: int | None
-    cql_filter: str | None
-    where_as_cql: bool | None
-    extra_params: Mapping[str, Any] | None
-    timeout: float | Any | None
-    extra_headers: Mapping[str, str] | None
-    idempotency_key: str | None
 
 
 @runtime_checkable

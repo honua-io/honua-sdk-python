@@ -38,18 +38,23 @@ class ApplyEditsResult:
     update_results: tuple[EditOperationResult, ...] = ()
     delete_results: tuple[EditOperationResult, ...] = ()
     raw: Mapping[str, Any] = field(default_factory=dict)
+    error: Mapping[str, Any] | None = None
 
     @classmethod
     def from_dict(cls, payload: Mapping[str, Any]) -> "ApplyEditsResult":
+        raw_error = payload.get("error")
         return cls(
             add_results=_edit_results(payload.get("addResults")),
             update_results=_edit_results(payload.get("updateResults")),
             delete_results=_edit_results(payload.get("deleteResults")),
             raw=dict(payload),
+            error=dict(raw_error) if isinstance(raw_error, Mapping) else None,
         )
 
     @property
     def all_succeeded(self) -> bool:
+        if self.error is not None:
+            return False
         results = [*self.add_results, *self.update_results, *self.delete_results]
         return bool(results) and all(result.success for result in results)
 

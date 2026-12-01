@@ -26,44 +26,69 @@ def _decode_form(request: httpx.Request) -> dict[str, str]:
     return {key: values[0] for key, values in parsed.items()}
 
 
-def test_batch_geocode_sync_correlates_matches_and_unmatched() -> None:
+_CORRELATION_RESPONSE: dict[str, Any] = {
+    "spatialReference": {"wkid": 3857, "latestWkid": 3857},
+    "locations": [
+        {
+            "resultId": 2,
+            "address": "",
+            "location": None,
+            "score": 0.0,
+            "attributes": {"ResultID": 2, "Status": "U", "Note": None},
+        },
+        {
+            "resultId": 1,
+            "address": "1600 Pennsylvania Ave NW, Washington, DC",
+            "location": {"x": -77.0365, "y": 38.8977, "spatialReference": {"wkid": 3857}},
+            "score": 100.0,
+            "attributes": {"ResultID": "1", "Status": "M", "Match_addr": "1600 Pennsylvania Ave NW"},
+        },
+        "malformed-entry",
+    ],
+}
+
+_STRUCTURED_RESPONSE: dict[str, Any] = {
+    "spatialReference": {"latestWkid": 4326},
+    "locations": [
+        {
+            "address": "380 New York St, Redlands, CA 92373",
+            "location": {"x": -117.1957, "y": 34.0561},
+            "score": True,
+            "attributes": {"ResultID": "10", "Status": "M"},
+        },
+        {
+            "address": None,
+            "location": {"x": -117.0, "y": 34.0},
+            "score": 50,
+            "attributes": {"OBJECTID": "20", "Status": "U"},
+        },
+        {
+            "address": "Fallback Position",
+            "location": {"x": -157.85, "y": 21.30},
+            "score": 88.5,
+            "attributes": "not-a-mapping",
+        },
+    ],
+}
+
+
+def _run_batch_correlation() -> tuple[dict[str, Any], BatchGeocodeResult]:
     seen: dict[str, Any] = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
-        seen["method"] = request.method
-        seen["raw_path"] = request.url.raw_path
-        seen["content_type"] = request.headers.get("content-type", "")
-        seen["custom_header"] = request.headers.get("X-Trace")
-        seen["form"] = _decode_form(request)
-        return httpx.Response(
-            200,
-            json={
-                "spatialReference": {"wkid": 3857, "latestWkid": 3857},
-                "locations": [
-                    {
-                        "resultId": 2,
-                        "address": "",
-                        "location": None,
-                        "score": 0.0,
-                        "attributes": {"ResultID": 2, "Status": "U", "Note": None},
-                    },
-                    {
-                        "resultId": 1,
-                        "address": "1600 Pennsylvania Ave NW, Washington, DC",
-                        "location": {"x": -77.0365, "y": 38.8977, "spatialReference": {"wkid": 3857}},
-                        "score": 100.0,
-                        "attributes": {"ResultID": "1", "Status": "M", "Match_addr": "1600 Pennsylvania Ave NW"},
-                    },
-                    "malformed-entry",
-                ],
-            },
+        seen.update(
+            method=request.method,
+            raw_path=request.url.raw_path,
+            content_type=request.headers.get("content-type", ""),
+            custom_header=request.headers.get("X-Trace"),
+            form=_decode_form(request),
         )
+        return httpx.Response(200, json=_CORRELATION_RESPONSE)
 
-    transport = httpx.MockTransport(handler)
     with HonuaGeocodingClient(
         "https://geo.example.test/prefix",
         locator_name="My Locator",
-        transport=transport,
+        transport=httpx.MockTransport(handler),
     ) as client:
         result = client.batch_geocode(
             ["1600 Pennsylvania Ave NW", "Unknown Nowhere", "Missing From Server"],
@@ -76,60 +101,63 @@ def test_batch_geocode_sync_correlates_matches_and_unmatched() -> None:
                 extra_headers={"X-Trace": "batch-1"},
             ),
         )
+    return seen, result
 
+
+def test_batch_geocode_sync_request_wire_encoding() -> None:
+    seen, result = _run_batch_correlation()
     assert isinstance(result, BatchGeocodeResult)
     assert seen["method"] == "POST"
     assert seen["raw_path"] == b"/prefix/rest/services/My%20Locator/GeocodeServer/geocodeAddresses"
     assert "application/x-www-form-urlencoded" in seen["content_type"]
     assert seen["custom_header"] == "batch-1"
-
     form = seen["form"]
-    assert form["f"] == "json"
-    assert form["outSR"] == "3857"
-    assert form["countryCodes"] == "US,CA"
-    assert form["outFields"] == "Status,Match_addr"
-    assert form["provider"] == "local"
-    sent_records = json.loads(form["addresses"])["records"]
-    assert sent_records == [
+    assert (form["f"], form["outSR"], form["countryCodes"], form["outFields"], form["provider"]) == (
+        "json",
+        "3857",
+        "US,CA",
+        "Status,Match_addr",
+        "local",
+    )
+    assert json.loads(form["addresses"])["records"] == [
         {"attributes": {"OBJECTID": 1, "SingleLine": "1600 Pennsylvania Ave NW"}},
         {"attributes": {"OBJECTID": 2, "SingleLine": "Unknown Nowhere"}},
         {"attributes": {"OBJECTID": 3, "SingleLine": "Missing From Server"}},
     ]
 
+
+def test_batch_geocode_sync_correlates_matches_and_unmatched() -> None:
+    _, result = _run_batch_correlation()
     assert result.spatial_reference_wkid == 3857
-    assert len(result.locations) == 3
     first, second, third = result.locations
     assert isinstance(first, BatchGeocodeLocation)
-    assert first.result_id == 1
-    assert first.input_address == "1600 Pennsylvania Ave NW"
-    assert first.matched is True
-    assert first.longitude == pytest.approx(-77.0365)
-    assert first.latitude == pytest.approx(38.8977)
-    assert first.score == 100.0
-    assert first.status == "M"
-    assert first.attributes["ResultID"] == "1"
-
+    assert (first.result_id, first.input_address, first.matched, first.score, first.status) == (
+        1,
+        "1600 Pennsylvania Ave NW",
+        True,
+        100.0,
+        "M",
+    )
+    assert first.longitude == pytest.approx(-77.0365) and first.latitude == pytest.approx(38.8977)
     converted = first.to_geocode_result()
     assert isinstance(converted, GeocodeResult)
     assert converted.address == "1600 Pennsylvania Ave NW, Washington, DC"
-    assert converted.longitude == pytest.approx(-77.0365)
-    assert converted.latitude == pytest.approx(38.8977)
-
-    assert second.result_id == 2
-    assert second.input_address == "Unknown Nowhere"
-    assert second.matched is False
-    assert second.latitude is None
-    assert second.longitude is None
-    assert second.status == "U"
+    assert (second.result_id, second.matched, second.latitude, second.longitude, second.status) == (
+        2,
+        False,
+        None,
+        None,
+        "U",
+    )
     assert second.attributes == {"ResultID": "2", "Status": "U", "Note": None}
     assert second.to_geocode_result() is None
-
-    assert third.result_id == 3
-    assert third.input_address == "Missing From Server"
-    assert third.matched is False
-    assert third.status is None
-    assert third.attributes == {}
-
+    assert (third.result_id, third.input_address, third.matched, third.status, third.attributes) == (
+        3,
+        "Missing From Server",
+        False,
+        None,
+        {},
+    )
     assert [loc.result_id for loc in result.matched] == [1]
     assert [loc.result_id for loc in result.unmatched] == [2, 3]
 
@@ -139,60 +167,30 @@ def test_batch_geocode_structured_records_and_single_country() -> None:
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen["form"] = _decode_form(request)
-        return httpx.Response(
-            200,
-            json={
-                "spatialReference": {"latestWkid": 4326},
-                "locations": [
-                    {
-                        "address": "380 New York St, Redlands, CA 92373",
-                        "location": {"x": -117.1957, "y": 34.0561},
-                        "score": True,
-                        "attributes": {"ResultID": "10", "Status": "M"},
-                    },
-                    {
-                        "address": None,
-                        "location": {"x": -117.0, "y": 34.0},
-                        "score": 50,
-                        "attributes": {"OBJECTID": "20", "Status": "U"},
-                    },
-                    {
-                        "address": "Fallback Position",
-                        "location": {"x": -157.85, "y": 21.30},
-                        "score": 88.5,
-                        "attributes": "not-a-mapping",
-                    },
-                ],
-            },
-        )
+        return httpx.Response(200, json=_STRUCTURED_RESPONSE)
 
-    transport = httpx.MockTransport(handler)
-    with HonuaGeocodingClient("https://geo.example.test", transport=transport) as client:
+    records = [
+        BatchGeocodeRecord(
+            object_id=10,
+            address="380 New York St",
+            city="Redlands",
+            region="CA",
+            postal="92373",
+            country_code="USA",
+        ),
+        BatchGeocodeRecord(object_id=20, single_line="Unmatched With Coords", city="   "),
+        BatchGeocodeRecord(object_id=3, single_line="Positional Fallback"),
+    ]
+    with HonuaGeocodingClient("https://geo.example.test", transport=httpx.MockTransport(handler)) as client:
         result = client.batch_geocode(
-            [
-                BatchGeocodeRecord(
-                    object_id=10,
-                    address="380 New York St",
-                    city="Redlands",
-                    region="CA",
-                    postal="92373",
-                    country_code="USA",
-                ),
-                BatchGeocodeRecord(object_id=20, single_line="Unmatched With Coords", city="   "),
-                BatchGeocodeRecord(object_id=3, single_line="Positional Fallback"),
-            ],
-            BatchGeocodeOptions(
-                country_codes="USA",
-                out_fields="*",
-                timeout=httpx.Timeout(10.0),
-            ),
+            records,
+            BatchGeocodeOptions(country_codes="USA", out_fields="*", timeout=httpx.Timeout(10.0)),
         )
 
-    assert seen["form"]["countryCode"] == "USA"
-    assert "countryCodes" not in seen["form"]
+    assert seen["form"]["countryCode"] == "USA" and "countryCodes" not in seen["form"]
     assert seen["form"]["outFields"] == "*"
-    sent_records = json.loads(seen["form"]["addresses"])["records"]
-    assert sent_records[0]["attributes"] == {
+    sent = json.loads(seen["form"]["addresses"])["records"]
+    assert sent[0]["attributes"] == {
         "OBJECTID": 10,
         "Address": "380 New York St",
         "City": "Redlands",
@@ -200,22 +198,12 @@ def test_batch_geocode_structured_records_and_single_country() -> None:
         "Postal": "92373",
         "CountryCode": "USA",
     }
-    assert sent_records[1]["attributes"] == {
-        "OBJECTID": 20,
-        "SingleLine": "Unmatched With Coords",
-        "City": "   ",
-    }
-
+    assert sent[1]["attributes"] == {"OBJECTID": 20, "SingleLine": "Unmatched With Coords", "City": "   "}
     assert result.spatial_reference_wkid == 4326
     assert result.locations[0].input_address == "380 New York St, Redlands, CA, 92373, USA"
-    assert result.locations[0].score == 0.0
-    assert result.locations[0].matched is True
-    assert result.locations[1].matched is False
-    assert result.locations[1].address == ""
-    assert result.locations[1].latitude is None
-    assert result.locations[2].result_id == 3
-    assert result.locations[2].matched is True
-    assert result.locations[2].attributes == {}
+    assert (result.locations[0].score, result.locations[0].matched) == (0.0, True)
+    assert (result.locations[1].matched, result.locations[1].address, result.locations[1].latitude) == (False, "", None)
+    assert (result.locations[2].result_id, result.locations[2].matched, result.locations[2].attributes) == (3, True, {})
 
 
 def test_batch_geocode_async_and_empty_short_circuit() -> None:

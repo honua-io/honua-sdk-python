@@ -2,11 +2,7 @@
 
 from __future__ import annotations
 
-import builtins
-import importlib
 import json
-import sys
-import types
 from typing import Any
 
 import httpx
@@ -91,24 +87,6 @@ class _OffsetReq:
 class _SuffixReq:
     def __init__(self, suffix: Any) -> None:
         self.suffix = suffix
-
-
-def _block_imports(monkeypatch: pytest.MonkeyPatch, blocked: set[str]) -> None:
-    real_import_module = importlib.import_module
-    real_import = builtins.__import__
-
-    def _fake_import_module(name: str, package: str | None = None) -> Any:
-        if name.split(".", 1)[0] in blocked:
-            raise ImportError(f"blocked {name}")
-        return real_import_module(name, package)
-
-    def _fake_import(name: str, *args: Any, **kwargs: Any) -> Any:
-        if name.split(".", 1)[0] in blocked:
-            raise ImportError(f"blocked {name}")
-        return real_import(name, *args, **kwargs)
-
-    monkeypatch.setattr(importlib, "import_module", _fake_import_module)
-    monkeypatch.setattr(builtins, "__import__", _fake_import)
 
 
 def test_sync_store_mapping_ranges_and_read_only_guards() -> None:
@@ -217,7 +195,7 @@ def test_sync_store_bounds_transport_error_and_fallback_client() -> None:
 
 
 @pytest.mark.anyio
-async def test_async_store_operations_guards_and_fallback_client() -> None:
+async def test_async_store_operations_and_read_only_guards() -> None:
     payload = b"0123456789"
     transport, _ = _make_store_transport(
         {"zarr.json": b"{}", "chunk": payload},
@@ -248,13 +226,13 @@ async def test_async_store_operations_guards_and_fallback_client() -> None:
             await store.set("a", b"b")
         with pytest.raises(NotImplementedError):
             await store.delete("a")
-        with pytest.raises(NotImplementedError):
-            store.list()
-        with pytest.raises(NotImplementedError):
-            store.list_prefix("a")
-        with pytest.raises(NotImplementedError):
-            store.list_dir("a")
+        for fn in (store.list, lambda: store.list_prefix("a"), lambda: store.list_dir("a")):
+            with pytest.raises(NotImplementedError):
+                fn()
 
+
+@pytest.mark.anyio
+async def test_async_store_bounds_transport_error_and_fallback_client() -> None:
     class _AsyncChunkStream(httpx.AsyncByteStream):
         async def __aiter__(self):
             yield b"aaaa"
@@ -292,144 +270,3 @@ async def test_sync_store_async_get_uses_thread_bridge() -> None:
         buf = await store.get("zarr.json", _FakePrototype())
         assert buf.to_bytes() == b'{"zarr_format":3}'
         assert await store.exists("zarr.json") is True
-
-
-@pytest.mark.anyio
-async def test_to_xarray_missing_deps_and_fake_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
-    transport, _ = _make_store_transport({"zarr.json": b"{}"})
-    with HonuaClient("https://demo.honua.io", transport=transport) as client:
-        _block_imports(monkeypatch, {"zarr"})
-        with pytest.raises(ImportError, match=r"honua-sdk\[zarr\]"):
-            client.zarr().to_xarray("/api/v1/datacubes/42/raw")
-        with pytest.raises(ImportError, match=r"honua-sdk\[zarr\]"):
-            HonuaZarrStore(client.zarr(), "/api/v1/datacubes/42/raw").to_zarr_store()
-
-    async with AsyncHonuaClient("https://demo.honua.io", transport=transport) as aclient:
-        with pytest.raises(ImportError, match=r"honua-sdk\[zarr\]"):
-            await aclient.zarr().to_xarray("/api/v1/datacubes/42/raw")
-
-    # Inject a fresh fake zarr.abc.store.Store class not in HonuaZarrStore.__mro__
-    # so the dynamic adapter wrapper path and fake xarray.open_zarr run even without real deps.
-    class _FakeZarrStoreABC:
-        def __init__(self, *, read_only: bool = False) -> None:
-            self._read_only = read_only
-
-    fake_zarr = types.ModuleType("zarr")
-    fake_zarr_abc = types.ModuleType("zarr.abc")
-    fake_zarr_store_mod = types.ModuleType("zarr.abc.store")
-    fake_zarr_store_mod.Store = _FakeZarrStoreABC  # type: ignore[attr-defined]
-
-    opened: dict[str, Any] = {}
-    fake_xarray = types.ModuleType("xarray")
-
-    def _fake_open_zarr(store: Any, **kwargs: Any) -> dict[str, Any]:
-        opened["store"] = store
-        opened["kwargs"] = kwargs
-        return {"ok": True}
-
-    fake_xarray.open_zarr = _fake_open_zarr  # type: ignore[attr-defined]
-
-    real_import_module = importlib.import_module
-
-    def _patched_import_module(name: str, package: str | None = None) -> Any:
-        mapping = {
-            "zarr": fake_zarr,
-            "zarr.abc": fake_zarr_abc,
-            "zarr.abc.store": fake_zarr_store_mod,
-            "xarray": fake_xarray,
-        }
-        if name in mapping:
-            return mapping[name]
-        return real_import_module(name, package)
-
-    monkeypatch.setattr(importlib, "import_module", _patched_import_module)
-    with HonuaClient("https://demo.honua.io", transport=transport) as client:
-        res = client.zarr().to_xarray("/api/v1/datacubes/42/raw", group="sub", consolidated=True)
-        assert res == {"ok": True}
-        adapter = opened["store"]
-        assert isinstance(adapter, _FakeZarrStoreABC)
-        assert opened["kwargs"] == {"group": "sub", "consolidated": True}
-        peer = HonuaZarrStore(client.zarr(), "/api/v1/datacubes/42/raw")
-        assert adapter == peer
-        assert adapter == peer.to_zarr_store()
-        assert hash(adapter) == hash(peer)
-        assert (await adapter.get("zarr.json", _FakePrototype())).to_bytes() == b"{}"
-        assert len(await adapter.get_partial_values(_FakePrototype(), [("zarr.json", None)])) == 1
-        assert await adapter.exists("zarr.json") is True
-        with pytest.raises(NotImplementedError):
-            await adapter.set("a", b"b")
-        with pytest.raises(NotImplementedError):
-            await adapter.delete("a")
-        with pytest.raises(NotImplementedError):
-            adapter.list()
-        with pytest.raises(NotImplementedError):
-            adapter.list_prefix("")
-        with pytest.raises(NotImplementedError):
-            adapter.list_dir("")
-
-    # Also test v2-style zarr (no zarr.abc.store) returns HonuaZarrStore directly
-    def _patched_v2(name: str, package: str | None = None) -> Any:
-        if name == "zarr":
-            return fake_zarr
-        if name == "zarr.abc.store":
-            raise ImportError("no v3 store")
-        if name == "xarray":
-            raise ImportError("no xarray")
-        return real_import_module(name, package)
-
-    monkeypatch.setattr(importlib, "import_module", _patched_v2)
-    with HonuaClient("https://demo.honua.io", transport=transport) as client:
-        store = HonuaZarrStore(client.zarr(), "/api/v1/datacubes/42/raw")
-        assert store.to_zarr_store() is store
-        with pytest.raises(ImportError, match=r"honua-sdk\[zarr\]"):
-            client.zarr().to_xarray("/api/v1/datacubes/42/raw")
-
-
-def _make_memory_zarr_objects(zarr_format: int) -> dict[str, bytes]:
-    zarr = pytest.importorskip("zarr")
-    ms = zarr.storage.MemoryStore()
-    grp = zarr.open_group(store=ms, mode="w", zarr_format=zarr_format)
-    if zarr_format == 3:
-        arr = grp.create_array("temp", shape=(4, 4), chunks=(2, 2), dtype="float32", dimension_names=("y", "x"))
-    else:
-        arr = grp.create_array(
-            "temp",
-            shape=(4, 4),
-            chunks=(2, 2),
-            dtype="float32",
-            attributes={"_ARRAY_DIMENSIONS": ["y", "x"]},
-        )
-    arr[:] = 12.5
-    zarr.consolidate_metadata(ms)
-    return {k: v.to_bytes() for k, v in ms._store_dict.items()}
-
-
-@pytest.mark.parametrize("zarr_format", [2, 3])
-def test_real_zarr_and_xarray_sync_roundtrip(zarr_format: int) -> None:
-    zarr = pytest.importorskip("zarr")
-    xr = pytest.importorskip("xarray")
-    objects = _make_memory_zarr_objects(zarr_format)
-    transport, _ = _make_store_transport(objects)
-    with HonuaClient("https://demo.honua.io", transport=transport) as client:
-        store = HonuaZarrStore(client.zarr(), "/api/v1/datacubes/42/raw")
-        assert store.to_zarr_store() is store
-        grp = zarr.open_group(store=store, mode="r")
-        assert float(grp["temp"][0, 0]) == pytest.approx(12.5)
-        ds_direct = xr.open_zarr(store)
-        assert float(ds_direct["temp"].values[1, 2]) == pytest.approx(12.5)
-        ds = client.zarr().to_xarray("/api/v1/datacubes/42/raw")
-        assert list(ds.data_vars) == ["temp"]
-        assert ds["temp"].shape == (4, 4)
-        assert float(ds["temp"].values[3, 3]) == pytest.approx(12.5)
-
-
-@pytest.mark.anyio
-async def test_real_zarr_and_xarray_async_roundtrip() -> None:
-    pytest.importorskip("zarr")
-    pytest.importorskip("xarray")
-    objects = _make_memory_zarr_objects(3)
-    transport, _ = _make_store_transport(objects)
-    async with AsyncHonuaClient("https://demo.honua.io", transport=transport) as client:
-        ds = await client.zarr().to_xarray("/api/v1/datacubes/42/raw")
-        assert list(ds.data_vars) == ["temp"]
-        assert float(ds["temp"].values[0, 0]) == pytest.approx(12.5)

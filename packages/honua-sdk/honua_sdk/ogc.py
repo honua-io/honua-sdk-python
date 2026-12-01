@@ -13,7 +13,12 @@ from ._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from ._endpoints import parse_json_response_body
 from ._http import _encode_path_segment
 from .protocols._base import _resolve_continuation_href
-from .protocols._h3 import H3AggregationResult, build_ogc_h3_params, validate_h3_resolution
+from .protocols._h3 import (
+    _AsyncOgcCollectionH3Mixin,
+    _AsyncOgcH3Mixin,
+    _SyncOgcCollectionH3Mixin,
+    _SyncOgcH3Mixin,
+)
 
 FeatureId = str | int
 JsonObject = dict[str, Any]
@@ -205,7 +210,7 @@ def _normalize_total_limit(limit: int | None) -> int | None:
     return None
 
 
-class HonuaOgcFeatures:
+class HonuaOgcFeatures(_SyncOgcH3Mixin):
     """Synchronous OGC API Features entry point."""
 
     def __init__(self, client: SupportsSyncRequest) -> None:
@@ -281,22 +286,6 @@ class HonuaOgcFeatures:
             f"{_collection_path(collection_id)}/queryables",
             params=_metadata_params(response_format=response_format, extra_params=extra_params),
         )
-
-    def h3(
-        self,
-        collection_id: FeatureId,
-        resolution: int,
-        *,
-        extra_params: Mapping[str, Any] | None = None,
-    ) -> "H3AggregationResult":
-        """Aggregate features in *collection_id* into H3 hexagonal cells at *resolution*."""
-        validated = validate_h3_resolution(resolution)
-        payload = self.client._request_json(
-            "GET",
-            f"{_collection_path(collection_id)}/h3",
-            params=build_ogc_h3_params(validated, extra_params=extra_params),
-        )
-        return H3AggregationResult.from_ogc_response(payload, resolution=validated)
 
     def items(
         self,
@@ -567,7 +556,7 @@ class HonuaOgcFeatures:
         )
 
 
-class HonuaOgcFeatureCollection:
+class HonuaOgcFeatureCollection(_SyncOgcCollectionH3Mixin):
     """Collection-bound synchronous OGC API Features wrapper."""
 
     def __init__(self, client: SupportsSyncRequest, collection_id: FeatureId) -> None:
@@ -595,19 +584,6 @@ class HonuaOgcFeatureCollection:
         return HonuaOgcFeatures(self.client).queryables(
             self.collection_id,
             response_format=response_format,
-            extra_params=extra_params,
-        )
-
-    def h3(
-        self,
-        resolution: int,
-        *,
-        extra_params: Mapping[str, Any] | None = None,
-    ) -> "H3AggregationResult":
-        """Aggregate features in this collection into H3 hexagonal cells at *resolution*."""
-        return HonuaOgcFeatures(self.client).h3(
-            self.collection_id,
-            resolution,
             extra_params=extra_params,
         )
 
@@ -921,7 +897,7 @@ class HonuaOgcFeatureCollection:
         )
 
 
-class AsyncHonuaOgcFeatures:
+class AsyncHonuaOgcFeatures(_AsyncOgcH3Mixin):
     """Asynchronous OGC API Features entry point."""
 
     def __init__(self, client: SupportsAsyncRequest) -> None:
@@ -992,22 +968,6 @@ class AsyncHonuaOgcFeatures:
             f"{_collection_path(collection_id)}/queryables",
             params=_metadata_params(response_format=response_format, extra_params=extra_params),
         )
-
-    async def h3(
-        self,
-        collection_id: FeatureId,
-        resolution: int,
-        *,
-        extra_params: Mapping[str, Any] | None = None,
-    ) -> "H3AggregationResult":
-        """Aggregate features in *collection_id* into H3 hexagonal cells at *resolution*."""
-        validated = validate_h3_resolution(resolution)
-        payload = await self.client._request_json(
-            "GET",
-            f"{_collection_path(collection_id)}/h3",
-            params=build_ogc_h3_params(validated, extra_params=extra_params),
-        )
-        return H3AggregationResult.from_ogc_response(payload, resolution=validated)
 
     async def items(
         self,
@@ -1274,7 +1234,7 @@ class AsyncHonuaOgcFeatures:
         )
 
 
-class AsyncHonuaOgcFeatureCollection:
+class AsyncHonuaOgcFeatureCollection(_AsyncOgcCollectionH3Mixin):
     """Collection-bound asynchronous OGC API Features wrapper."""
 
     def __init__(self, client: SupportsAsyncRequest, collection_id: FeatureId) -> None:
@@ -1302,19 +1262,6 @@ class AsyncHonuaOgcFeatureCollection:
         return await AsyncHonuaOgcFeatures(self.client).queryables(
             self.collection_id,
             response_format=response_format,
-            extra_params=extra_params,
-        )
-
-    async def h3(
-        self,
-        resolution: int,
-        *,
-        extra_params: Mapping[str, Any] | None = None,
-    ) -> "H3AggregationResult":
-        """Aggregate features in this collection into H3 hexagonal cells at *resolution*."""
-        return await AsyncHonuaOgcFeatures(self.client).h3(
-            self.collection_id,
-            resolution,
             extra_params=extra_params,
         )
 

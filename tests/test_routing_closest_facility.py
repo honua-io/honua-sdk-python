@@ -83,72 +83,83 @@ def _decode_form(request: httpx.Request) -> dict[str, str]:
     return {key: values[0] for key, values in parsed.items()}
 
 
-def test_closest_facility_sync_defaults_and_options() -> None:
+def test_closest_facility_sync_defaults() -> None:
     seen: list[dict[str, Any]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append({"method": request.method, "path": request.url.path, "form": _decode_form(request)})
         return httpx.Response(200, json=_CLOSEST_FACILITY_BODY)
 
-    transport = httpx.MockTransport(handler)
-    with HonuaClient("https://example.test", transport=transport) as client:
+    with HonuaClient("https://example.test", transport=httpx.MockTransport(handler)) as client:
         routing = RoutingClient(client, service_id="Honolulu")
         default_res = routing.closest_facility([(-157.858, 21.307)], [RouteStop(-157.83, 21.29, "Station A")])
+
+    assert seen[0]["method"] == "POST"
+    assert seen[0]["path"] == "/rest/services/Honolulu/NAServer/ClosestFacility/solveClosestFacility"
+    form = seen[0]["form"]
+    assert (form["f"], form["defaultTargetFacilityCount"], form["travelDirection"]) == (
+        "json",
+        "1",
+        "esriNATravelDirectionToFacility",
+    )
+    assert (form["returnDirections"], form["outSR"]) == ("false", "4326")
+    assert "defaultCutoff" not in form
+    assert isinstance(default_res, ClosestFacilityResult)
+
+
+def test_closest_facility_sync_options_and_response() -> None:
+    seen: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(_decode_form(request))
+        return httpx.Response(200, json=_CLOSEST_FACILITY_BODY)
+
+    opts = ClosestFacilityOptions(
+        target_facility_count=2,
+        cutoff=15.0,
+        travel_direction="from_facility",
+        return_directions=True,
+        travel_mode="Driving Time",
+        barriers=(RouteBarrier("point", {"x": -157.85, "y": 21.30}),),
+        in_sr=4326,
+        out_sr=3857,
+        extra_params={"impedanceAttributeName": "TravelTime"},
+    )
+    with HonuaClient("https://example.test", transport=httpx.MockTransport(handler)) as client:
+        routing = RoutingClient(client, service_id="Honolulu")
         opt_res = routing.closest_facility(
             [RouteStop(-157.858, 21.307, "Call 1")],
             [RouteStop(-157.83, 21.29, "Station A"), RouteStop(-157.849, 21.301, "Station B")],
-            ClosestFacilityOptions(
-                target_facility_count=2,
-                cutoff=15.0,
-                travel_direction="from_facility",
-                return_directions=True,
-                travel_mode="Driving Time",
-                barriers=(RouteBarrier("point", {"x": -157.85, "y": 21.30}),),
-                in_sr=4326,
-                out_sr=3857,
-                extra_params={"impedanceAttributeName": "TravelTime"},
-            ),
+            opts,
         )
 
-    assert len(seen) == 2
-    assert seen[0]["method"] == "POST"
-    assert seen[0]["path"] == "/rest/services/Honolulu/NAServer/ClosestFacility/solveClosestFacility"
-    assert seen[0]["form"]["f"] == "json"
-    assert seen[0]["form"]["defaultTargetFacilityCount"] == "1"
-    assert seen[0]["form"]["travelDirection"] == "esriNATravelDirectionToFacility"
-    assert seen[0]["form"]["returnDirections"] == "false"
-    assert seen[0]["form"]["outSR"] == "4326"
-    assert "defaultCutoff" not in seen[0]["form"]
-
-    opt_form = seen[1]["form"]
-    assert opt_form["defaultTargetFacilityCount"] == "2"
-    assert opt_form["defaultCutoff"] == "15.0"
-    assert opt_form["travelDirection"] == "esriNATravelDirectionFromFacility"
-    assert opt_form["returnDirections"] == "true"
-    assert opt_form["travelMode"] == "Driving Time"
-    assert opt_form["inSR"] == "4326"
-    assert opt_form["outSR"] == "3857"
+    opt_form = seen[0]
+    assert (opt_form["defaultTargetFacilityCount"], opt_form["defaultCutoff"], opt_form["travelDirection"]) == (
+        "2",
+        "15.0",
+        "esriNATravelDirectionFromFacility",
+    )
+    assert (opt_form["returnDirections"], opt_form["travelMode"], opt_form["inSR"], opt_form["outSR"]) == (
+        "true",
+        "Driving Time",
+        "4326",
+        "3857",
+    )
     assert opt_form["impedanceAttributeName"] == "TravelTime"
-    assert len(json.loads(opt_form["incidents"])["features"]) == 1
-    assert len(json.loads(opt_form["facilities"])["features"]) == 2
-    assert len(json.loads(opt_form["barriers"])["features"]) == 1
-
-    assert isinstance(default_res, ClosestFacilityResult)
-    assert len(opt_res.routes) == 2
+    assert (
+        len(json.loads(opt_form["incidents"])["features"]),
+        len(json.loads(opt_form["facilities"])["features"]),
+        len(json.loads(opt_form["barriers"])["features"]),
+    ) == (1, 2, 1)
     first, second = opt_res.routes
     assert isinstance(first, ClosestFacilityRoute)
-    assert first.name == "Incident 1 - Facility 2"
-    assert first.incident_id == 1
-    assert first.facility_id == 2
-    assert first.facility_rank == 1
+    assert (first.name, first.incident_id, first.facility_id, first.facility_rank) == ("Incident 1 - Facility 2", 1, 2, 1)
     assert first.total_length_meters == pytest.approx(1850.25)
     assert first.total_travel_time_minutes == pytest.approx(4.5)
     assert first.paths == (((-157.858, 21.307), (-157.849, 21.301)),)
     assert first.spatial_reference == {"wkid": 4326}
     assert second.spatial_reference == {"wkid": 4326, "latestWkid": 4326}
-    assert len(opt_res.directions) == 1
     assert opt_res.directions[0].steps[0].text == "Head east on Beretania St"
-    assert len(opt_res.messages) == 1
     assert opt_res.messages[0].description == "Solved cleanly"
 
 

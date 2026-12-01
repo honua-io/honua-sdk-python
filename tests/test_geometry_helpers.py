@@ -38,34 +38,66 @@ def test_geometry_helpers_raise_clear_import_error_when_deps_absent(
         transform_bbox((-122.5, 37.7, -122.3, 37.8), 4326, 3857)
 
 
-def test_geometry_helpers_work_with_fake_modules_without_optional_deps(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    class _FakeBaseGeom:
-        def __init__(self, coords: list[tuple[float, ...]], *, is_empty: bool = False) -> None:
-            self._coords = coords
-            self.is_empty = is_empty
-            self.has_z = bool(coords and len(coords[0]) >= 3)
+class _FakeBaseGeom:
+    def __init__(self, coords: list[tuple[float, ...]], *, is_empty: bool = False) -> None:
+        self._coords = coords
+        self.is_empty = is_empty
+        self.has_z = bool(coords and len(coords[0]) >= 3)
 
-        @property
-        def bounds(self) -> tuple[float, float, float, float]:
-            xs = [c[0] for c in self._coords]
-            ys = [c[1] for c in self._coords]
-            return (min(xs), min(ys), max(xs), max(ys))
+    @property
+    def bounds(self) -> tuple[float, float, float, float]:
+        xs = [c[0] for c in self._coords]
+        ys = [c[1] for c in self._coords]
+        return (min(xs), min(ys), max(xs), max(ys))
 
-    class _FakeCoords:
-        def __init__(self, rows: list[tuple[float, ...]]) -> None:
-            self._rows = rows
-            self.shape = (len(rows), len(rows[0]) if rows else 0)
 
-        def __getitem__(self, key: tuple[slice, int]) -> list[float]:
-            _, col = key
-            return [r[col] for r in self._rows]
+class _FakeCoords:
+    def __init__(self, rows: list[tuple[float, ...]]) -> None:
+        self._rows = rows
+        self.shape = (len(rows), len(rows[0]) if rows else 0)
 
+    def __getitem__(self, key: tuple[slice, int]) -> list[float]:
+        _, col = key
+        return [r[col] for r in self._rows]
+
+
+class _FakeCRS:
+    def __init__(self, value: Any) -> None:
+        self.value = str(value)
+
+    @classmethod
+    def from_user_input(cls, value: Any) -> _FakeCRS:
+        return cls(value)
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, _FakeCRS) and self.value == other.value
+
+    def __hash__(self) -> int:
+        return hash(self.value)
+
+
+class _FakeTransformer:
+    @classmethod
+    def from_crs(cls, src: Any, dst: Any, *, always_xy: bool = False) -> _FakeTransformer:
+        assert always_xy is True
+        return cls()
+
+    def transform_bounds(self, *bounds: float, direction: str = "FORWARD") -> tuple[float, float, float, float]:
+        assert direction == "FORWARD"
+        minx, miny, maxx, maxy = bounds
+        return (minx * 2.0, miny * 2.0, maxx * 2.0, maxy * 2.0)
+
+    def transform(self, *args: list[float], direction: str = "FORWARD") -> tuple[list[float], ...]:
+        assert direction == "FORWARD"
+        if len(args) == 3:
+            return ([x * 2.0 for x in args[0]], [y * 2.0 for y in args[1]], list(args[2]))
+        return ([x * 2.0 for x in args[0]], [y * 2.0 for y in args[1]])
+
+
+def _build_fake_geometry_modules() -> dict[str, types.ModuleType]:
     fake_shapely = types.ModuleType("shapely")
     fake_shapely_geom = types.ModuleType("shapely.geometry")
-    fake_shapely_base = types.SimpleNamespace(BaseGeometry=_FakeBaseGeom)
-    fake_shapely_geom.base = fake_shapely_base  # type: ignore[attr-defined]
+    fake_shapely_geom.base = types.SimpleNamespace(BaseGeometry=_FakeBaseGeom)  # type: ignore[attr-defined]
     fake_shapely_geom.shape = lambda geo: _FakeBaseGeom([tuple(geo["coordinates"])])  # type: ignore[attr-defined]
     fake_shapely_geom.GeometryCollection = lambda parts: _FakeBaseGeom(  # type: ignore[attr-defined]
         [c for p in parts for c in p._coords], is_empty=not parts
@@ -75,49 +107,27 @@ def test_geometry_helpers_work_with_fake_modules_without_optional_deps(
     fake_numpy = types.ModuleType("numpy")
     fake_numpy.column_stack = lambda cols: list(zip(*cols, strict=True))  # type: ignore[attr-defined]
 
-    class _FakeCRS:
-        def __init__(self, value: Any) -> None:
-            self.value = str(value)
-
-        @classmethod
-        def from_user_input(cls, value: Any) -> _FakeCRS:
-            return cls(value)
-
-        def __eq__(self, other: object) -> bool:
-            return isinstance(other, _FakeCRS) and self.value == other.value
-
-        def __hash__(self) -> int:
-            return hash(self.value)
-
-    class _FakeTransformer:
-        @classmethod
-        def from_crs(cls, src: Any, dst: Any, *, always_xy: bool = False) -> _FakeTransformer:
-            assert always_xy is True
-            return cls()
-
-        def transform_bounds(self, *bounds: float, direction: str = "FORWARD") -> tuple[float, float, float, float]:
-            assert direction == "FORWARD"
-            minx, miny, maxx, maxy = bounds
-            return (minx * 2.0, miny * 2.0, maxx * 2.0, maxy * 2.0)
-
-        def transform(self, *args: list[float], direction: str = "FORWARD") -> tuple[list[float], ...]:
-            assert direction == "FORWARD"
-            if len(args) == 3:
-                return ([x * 2.0 for x in args[0]], [y * 2.0 for y in args[1]], list(args[2]))
-            return ([x * 2.0 for x in args[0]], [y * 2.0 for y in args[1]])
-
     fake_pyproj = types.ModuleType("pyproj")
     fake_pyproj.CRS = _FakeCRS  # type: ignore[attr-defined]
     fake_pyproj.Transformer = _FakeTransformer  # type: ignore[attr-defined]
-
-    real_import_module = importlib.import_module
-    fakes = {
+    return {
         "shapely": fake_shapely,
         "shapely.geometry": fake_shapely_geom,
         "numpy": fake_numpy,
         "pyproj": fake_pyproj,
     }
-    monkeypatch.setattr(importlib, "import_module", lambda n, p=None: fakes[n] if n in fakes else real_import_module(n, p))
+
+
+def test_geometry_helpers_work_with_fake_modules_without_optional_deps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real_import_module = importlib.import_module
+    fakes = _build_fake_geometry_modules()
+    monkeypatch.setattr(
+        importlib,
+        "import_module",
+        lambda n, p=None: fakes[n] if n in fakes else real_import_module(n, p),
+    )
 
     assert bbox_of({"type": "Point", "coordinates": [3.0, 4.0]}) == (3.0, 4.0, 3.0, 4.0)
     assert transform_bbox((1.0, 2.0, 3.0, 4.0), 4326, 3857) == (2.0, 4.0, 6.0, 8.0)

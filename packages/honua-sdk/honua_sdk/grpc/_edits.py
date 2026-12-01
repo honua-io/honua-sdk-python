@@ -33,7 +33,7 @@ class ApplyEditsRequest:
     idempotency_key: str = ""
 
 
-@dataclass
+@dataclass(frozen=True, slots=True)
 class EditError:
     """Server error detail, including rollback and remediation information."""
 
@@ -49,7 +49,7 @@ class EditError:
     remedy: str = ""
 
 
-@dataclass
+@dataclass(frozen=True, slots=True)
 class EditResult:
     """One result in server order; success does not override a batch error."""
 
@@ -58,7 +58,7 @@ class EditResult:
     error: EditError | None = None
 
 
-@dataclass
+@dataclass(frozen=True, slots=True)
 class ApplyEditsResponse:
     """Native edit results. Inspect both the batch error and per-feature errors."""
 

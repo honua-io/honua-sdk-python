@@ -73,7 +73,7 @@ KEPT_NAMES = (
     ),
     (
         re.compile(
-            r"^honua_sdk(?:\.(?:(?:async_)?(?:portal|client)|cli))?\."
+            r"^honua_sdk(?:\.(?:(?:async_)?(?:portal|client)|cli|compat|protocols))?\."
             r"(?:(?:Async)?HonuaClient\.portal(?:\b|$)|"
             r"(?:Async)?HonuaPortalClient(?:\b|$)|"
             r"(?:Async)?Portal\w*(?:\b|$)|"

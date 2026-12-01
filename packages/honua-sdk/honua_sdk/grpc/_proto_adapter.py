@@ -27,18 +27,18 @@ def to_proto_request(request: models.QueryFeaturesRequest) -> pb2.QueryFeaturesR
     msg.service_id = request.service_id
     msg.layer_id = request.layer_id
     msg.where = request.where
-    msg.return_geometry = request.return_geometry
+    msg.return_geometry = request.include_geometry
 
-    if request.object_ids:
-        msg.object_ids.extend(request.object_ids)
-    if request.out_fields:
-        msg.out_fields.extend(request.out_fields)
-    if request.out_sr:
-        msg.out_sr.wkid = request.out_sr.wkid
-        msg.out_sr.latest_wkid = request.out_sr.latest_wkid
-        msg.out_sr.wkt = request.out_sr.wkt
-    msg.result_offset_long = request.result_offset
-    msg.result_record_count_long = request.result_record_count
+    if request.ids:
+        msg.object_ids.extend(request.ids)
+    if request.fields:
+        msg.out_fields.extend(request.fields)
+    if request.crs:
+        msg.out_sr.wkid = request.crs.wkid
+        msg.out_sr.latest_wkid = request.crs.latest_wkid
+        msg.out_sr.wkt = request.crs.wkt
+    msg.result_offset_long = request.offset
+    msg.result_record_count_long = request.limit
     if request.order_by:
         msg.order_by = request.order_by
     msg.return_distinct = request.return_distinct

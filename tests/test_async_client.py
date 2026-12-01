@@ -319,7 +319,7 @@ async def test_source_query_facade_returns_canonical_async_result() -> None:
     transport = httpx.MockTransport(handler)
     async with AsyncHonuaClient("http://example.test", transport=transport) as client:
         result = await client.source(descriptor).query(
-            Query(where="1=1", out_fields=["OBJECTID", "NAME"], pagination=Pagination(limit=1))
+            Query(where="1=1", fields=["OBJECTID", "NAME"], pagination=Pagination(limit=1))
         )
 
     assert result.protocol == "geoservices-feature-service"

@@ -17,9 +17,101 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Any
 
 from ._helpers import _optional_int, _optional_str
+
+
+class FieldType(StrEnum):
+    """Canonical Honua attribute field type."""
+
+    OID = "oid"
+    STRING = "string"
+    INTEGER = "integer"
+    SMALL_INTEGER = "small_integer"
+    BIG_INTEGER = "big_integer"
+    DOUBLE = "double"
+    SINGLE = "single"
+    BOOLEAN = "boolean"
+    DATE = "date"
+    DATE_ONLY = "date_only"
+    TIME_ONLY = "time_only"
+    TIMESTAMP_OFFSET = "timestamp_offset"
+    GLOBAL_ID = "global_id"
+    GUID = "guid"
+    BLOB = "blob"
+    GEOMETRY = "geometry"
+    JSON = "json"
+    XML = "xml"
+    UNKNOWN = "unknown"
+
+
+_FIELD_TYPE_ALIASES: dict[str, FieldType] = {
+    "esrifieldtypeoid": FieldType.OID,
+    "oid": FieldType.OID,
+    "esrifieldtypestring": FieldType.STRING,
+    "string": FieldType.STRING,
+    "esrifieldtypeinteger": FieldType.INTEGER,
+    "integer": FieldType.INTEGER,
+    "esrifieldtypesmallinteger": FieldType.SMALL_INTEGER,
+    "small_integer": FieldType.SMALL_INTEGER,
+    "smallinteger": FieldType.SMALL_INTEGER,
+    "esrifieldtypebiginteger": FieldType.BIG_INTEGER,
+    "big_integer": FieldType.BIG_INTEGER,
+    "biginteger": FieldType.BIG_INTEGER,
+    "esrifieldtypedouble": FieldType.DOUBLE,
+    "double": FieldType.DOUBLE,
+    "number": FieldType.DOUBLE,
+    "esrifieldtypesingle": FieldType.SINGLE,
+    "single": FieldType.SINGLE,
+    "float": FieldType.SINGLE,
+    "boolean": FieldType.BOOLEAN,
+    "bool": FieldType.BOOLEAN,
+    "esrifieldtypedate": FieldType.DATE,
+    "date_time": FieldType.DATE,
+    "datetime": FieldType.DATE,
+    "date-time": FieldType.DATE,
+    "date": FieldType.DATE,
+    "esrifieldtypedateonly": FieldType.DATE_ONLY,
+    "date_only": FieldType.DATE_ONLY,
+    "dateonly": FieldType.DATE_ONLY,
+    "esrifieldtypetimeonly": FieldType.TIME_ONLY,
+    "time_only": FieldType.TIME_ONLY,
+    "timeonly": FieldType.TIME_ONLY,
+    "time": FieldType.TIME_ONLY,
+    "esrifieldtypetimestampoffset": FieldType.TIMESTAMP_OFFSET,
+    "timestamp_offset": FieldType.TIMESTAMP_OFFSET,
+    "timestampoffset": FieldType.TIMESTAMP_OFFSET,
+    "esrifieldtypeglobalid": FieldType.GLOBAL_ID,
+    "global_id": FieldType.GLOBAL_ID,
+    "globalid": FieldType.GLOBAL_ID,
+    "esrifieldtypeguid": FieldType.GUID,
+    "guid": FieldType.GUID,
+    "uuid": FieldType.GUID,
+    "esrifieldtypeblob": FieldType.BLOB,
+    "blob": FieldType.BLOB,
+    "binary": FieldType.BLOB,
+    "esrifieldtypegeometry": FieldType.GEOMETRY,
+    "geometry": FieldType.GEOMETRY,
+    "json": FieldType.JSON,
+    "object": FieldType.JSON,
+    "array": FieldType.JSON,
+    "esrifieldtypexml": FieldType.XML,
+    "xml": FieldType.XML,
+    "unspecified": FieldType.UNKNOWN,
+    "unknown": FieldType.UNKNOWN,
+}
+
+
+def normalize_field_type(value: Any) -> FieldType:
+    """Normalize a wire field-type token (GeoServices, gRPC, or JSON Schema) to :class:`FieldType`."""
+    if isinstance(value, FieldType):
+        return value
+    text = _optional_str(value)
+    if text is None:
+        return FieldType.UNKNOWN
+    return _FIELD_TYPE_ALIASES.get(text.lower(), FieldType.UNKNOWN)
 
 # GeoServices REST geometry-type token -> short, OGC-ish geometry name. Unknown tokens pass
 # through unchanged so a caller always sees the server's value when we cannot
@@ -57,36 +149,44 @@ def _srid_from_spatial_reference(spatial_reference: Mapping[str, Any] | None) ->
 class Field:
     """A single typed attribute field on a layer.
 
-    Mirrors the fields surfaced by ``ListFields`` / the web GIS Python API layer
-    ``fields`` property. ``type`` retains the server's native type token (the
-    GeoServices REST ``esriFieldType*`` family or an OGC/JSON-schema type) verbatim.
+    ``type`` holds the canonical :class:`FieldType`; ``raw_type`` preserves the
+    wire token returned by the server when present.
     """
 
     name: str
-    type: str
+    type: FieldType
     alias: str | None = None
     length: int | None = None
     nullable: bool = True
     editable: bool = True
     default_value: Any = None
     domain: Mapping[str, Any] | None = None
+    raw_type: str | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.type, FieldType):
+            raw = _optional_str(self.type)
+            if self.raw_type is None and raw is not None:
+                object.__setattr__(self, "raw_type", raw)
+            object.__setattr__(self, "type", normalize_field_type(self.type))
 
     @classmethod
     def from_dict(cls, payload: Mapping[str, Any]) -> "Field":
         name = _optional_str(payload.get("name")) or ""
-        type_token = _optional_str(payload.get("type")) or ""
+        type_token = _optional_str(payload.get("type"))
         nullable = payload.get("nullable")
         editable = payload.get("editable")
         domain = payload.get("domain")
         return cls(
             name=name,
-            type=type_token,
+            type=normalize_field_type(type_token),
             alias=_optional_str(payload.get("alias")),
             length=_optional_int(payload.get("length")),
             nullable=bool(nullable) if nullable is not None else True,
             editable=bool(editable) if editable is not None else True,
             default_value=payload.get("defaultValue"),
             domain=dict(domain) if isinstance(domain, Mapping) else None,
+            raw_type=type_token,
         )
 
 
@@ -216,6 +316,7 @@ def _parse_fields(raw_fields: Any) -> tuple[Field, ...]:
                 merged = {"name": name, **spec}
                 parsed.append(Field.from_dict(merged))
             else:
-                parsed.append(Field(name=str(name), type=str(spec)))
+                raw_spec = str(spec)
+                parsed.append(Field(name=str(name), type=normalize_field_type(raw_spec), raw_type=raw_spec))
         return tuple(parsed)
     return ()

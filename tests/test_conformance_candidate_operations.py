@@ -172,7 +172,7 @@ def test_grpc_producers_issue_public_unary_or_stream_and_typed_negative(bundle, 
     assert result["observed_names"] == ["alpha", "beta"]
     assert result["negative_status"] == "NOT_FOUND"
     assert [request.service_id for request in connection.requests] == ["test_service", "no-such-service"]
-    assert connection.requests[0].return_geometry and connection.requests[0].result_record_count == 2
+    assert connection.requests[0].include_geometry and connection.requests[0].limit == 2
 
 
 @pytest.mark.parametrize("runner", [operations.grpc_query, operations.grpc_stream])

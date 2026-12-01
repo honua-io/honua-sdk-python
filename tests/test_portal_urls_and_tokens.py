@@ -12,8 +12,10 @@ from honua_sdk import (
     HonuaAuthError,
     HonuaError,
     HonuaHttpError,
-    HonuaPortalClient,
     HonuaRateLimitError,
+)
+from honua_sdk.compat import (
+    HonuaPortalClient,
     PortalClientConfig,
     PortalRequestOptions,
     PortalSearchOptions,

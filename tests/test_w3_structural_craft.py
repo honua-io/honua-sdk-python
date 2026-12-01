@@ -50,11 +50,11 @@ def test_generated_client_docstrings_have_no_async_leaks() -> None:
     assert ":func:`connect`" in client_text
 
 
-def test_split_explore_kwargs_preserves_legacy_query_aliases() -> None:
+def test_split_explore_kwargs_preserves_canonical_query_options() -> None:
     query_kw, renderer, viz_kw = _split_explore_kwargs(
-        {"filter": "population > 10000", "fields": ["name"], "renderer": "lonboard", "color": "blue"}
+        {"where": "population > 10000", "fields": ["name"], "crs": 4326, "renderer": "lonboard", "color": "blue"}
     )
-    assert query_kw == {"filter": "population > 10000", "fields": ["name"]}
+    assert query_kw == {"where": "population > 10000", "fields": ["name"], "crs": 4326}
     assert renderer == "lonboard"
     assert viz_kw == {"color": "blue"}
 

@@ -168,8 +168,8 @@ def test_feature_class_to_numpy_array_tokens_and_null_value(monkeypatch: pytest.
         ("SHAPE@XY", ("f8", (2,))), ("SHAPE@X", "f8"), ("SHAPE@Y", "f8"),
     ]
     assert src.calls[0]["where"] == "(active = 1) AND (count > 0)"
-    assert src.calls[0]["out_sr"] == 3857
-    assert src.calls[0]["return_geometry"] is True
+    assert src.calls[0]["crs"] == 3857
+    assert src.calls[0]["include_geometry"] is True
 
 
 def test_skip_nulls_applies_null_value_before_dropping_rows(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -233,7 +233,7 @@ def test_table_to_numpy_array_wildcard_empty_and_validation(monkeypatch: pytest.
     arr = honua_gp.da.TableToNumPyArray("roads", "*")
     assert len(arr) == 0
     assert arr.dtype == [("objectid", "i8"), ("name", "U1"), ("count", "i8"), ("ratio", "f8"), ("active", "i8")]
-    assert empty_src.calls[0]["return_geometry"] is False
+    assert empty_src.calls[0]["include_geometry"] is False
 
     with pytest.raises(honua_gp.HonuaGpConfigurationError, match="FeatureClassToNumPyArray"):
         honua_gp.da.TableToNumPyArray("roads", ["SHAPE@XY"])

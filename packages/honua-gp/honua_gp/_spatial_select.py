@@ -267,8 +267,8 @@ def _collect_matched_oids(
             spatial_filter["distance"] = query_spec.distance_spec[0]
             spatial_filter["units"] = query_spec.distance_spec[1]
         for feature in source.iter_features(
-            out_fields=(query_spec.oid_field,),
-            return_geometry=False,
+            fields=(query_spec.oid_field,),
+            include_geometry=False,
             spatial_filter=spatial_filter,
         ):
             oid = _oid_from_feature(feature, _attrs_for_feature(feature), oid_field=query_spec.oid_field)

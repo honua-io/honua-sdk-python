@@ -39,7 +39,7 @@ def test_source_query_preserves_the_declared_object_id(object_id: int) -> None:
     payload = query_response(object_id)
     transport = httpx.MockTransport(lambda request: httpx.Response(200, json=payload))
     with HonuaClient("https://example.test", transport=transport) as client:
-        result = client.source(DESCRIPTOR).query(Query(where="1=1", out_fields=["*"]))
+        result = client.source(DESCRIPTOR).query(Query(where="1=1", fields=["*"]))
     feature = result.features[0]
     assert feature.id == object_id
     assert feature.properties["gid"] == object_id

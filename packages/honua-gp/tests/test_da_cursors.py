@@ -140,9 +140,9 @@ def test_search_cursor_forwards_supported_query_options() -> None:
 
     assert captured == {
         "where": "STATUS = 'OPEN'",
-        "out_fields": ("OBJECTID", "STATUS"),
-        "return_geometry": False,
-        "out_sr": 4326,
+        "fields": ("OBJECTID", "STATUS"),
+        "include_geometry": False,
+        "crs": 4326,
         "order_by": "STATUS DESC",
     }
 

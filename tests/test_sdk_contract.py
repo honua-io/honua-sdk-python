@@ -96,10 +96,10 @@ def test_source_query_facade_uses_canonical_descriptor_and_returns_result() -> N
     )
     query = Query(
         where="STATUS = 'ACTIVE'",
-        out_fields=["OBJECTID", "NAME", "STATUS"],
+        fields=["OBJECTID", "NAME", "STATUS"],
         pagination=Pagination(limit=2),
-        return_geometry=True,
-        out_sr=4326,
+        include_geometry=True,
+        crs=4326,
     )
 
     transport = httpx.MockTransport(handler)

@@ -108,8 +108,8 @@ def _search_kwargs(
         kwargs.setdefault("spatial_filter", {"geometry": geometry_filter})
     if fields is not None:
         attr_fields = [f for f in fields if f != SHAPE_TOKEN]
-        if attr_fields and "out_fields" not in kwargs:
-            kwargs["out_fields"] = attr_fields
+        if attr_fields and "fields" not in kwargs:
+            kwargs["fields"] = attr_fields
     return kwargs
 
 
@@ -305,7 +305,7 @@ class UpdateCursor(_BaseWriteCursor):
         # writes: a batch flush can otherwise change the predicate while an
         # offset-paged search is still advancing. Full rows are then fetched
         # lazily one batch of ids at a time, so memory stays bounded.
-        object_ids = [_snapshot_object_id(row) for row in self._search._rows(return_geometry=False)]
+        object_ids = [_snapshot_object_id(row) for row in self._search._rows(include_geometry=False)]
         stream_kwargs = self._search._stream_kwargs()
         for start in range(0, len(object_ids), self._buffer.batch_size):
             chunk = object_ids[start : start + self._buffer.batch_size]
@@ -473,7 +473,7 @@ class AsyncUpdateCursor(_BaseWriteCursor):
 
     async def __aiter__(self) -> AsyncIterator[Row]:
         # See UpdateCursor.__iter__: snapshot ids, then fetch rows per batch.
-        object_ids = [_snapshot_object_id(row) async for row in self._search._rows(return_geometry=False)]
+        object_ids = [_snapshot_object_id(row) async for row in self._search._rows(include_geometry=False)]
         stream_kwargs = self._search._stream_kwargs()
         for start in range(0, len(object_ids), self._buffer.batch_size):
             chunk = object_ids[start : start + self._buffer.batch_size]

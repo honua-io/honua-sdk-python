@@ -33,7 +33,7 @@ class TestToProtoRequest:
             service_id="my-service",
             layer_id=3,
             where="population > 1000",
-            return_geometry=True,
+            include_geometry=True,
         )
         proto = adapter.to_proto_request(req)
 
@@ -46,8 +46,8 @@ class TestToProtoRequest:
         req = QueryFeaturesRequest(
             service_id="svc",
             layer_id=0,
-            out_fields=["name", "area"],
-            object_ids=[1, 2, 3],
+            fields=["name", "area"],
+            ids=[1, 2, 3],
         )
         proto = adapter.to_proto_request(req)
 
@@ -58,7 +58,7 @@ class TestToProtoRequest:
         req = QueryFeaturesRequest(
             service_id="svc",
             layer_id=0,
-            out_sr=SpatialReference(wkid=3857, latest_wkid=3857),
+            crs=SpatialReference(wkid=3857, latest_wkid=3857),
         )
         proto = adapter.to_proto_request(req)
 
@@ -69,8 +69,8 @@ class TestToProtoRequest:
         req = QueryFeaturesRequest(
             service_id="svc",
             layer_id=0,
-            result_offset=10,
-            result_record_count=50,
+            offset=10,
+            limit=50,
             order_by="name ASC",
             return_distinct=True,
         )

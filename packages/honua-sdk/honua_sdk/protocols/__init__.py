@@ -17,6 +17,30 @@ backward compatibility, so callers can keep importing them from
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from honua_sdk.compat import (
+        AsyncHonuaPortalClient,
+        AsyncPortalFeatureService,
+        HonuaPortalClient,
+        PortalAuthInfo,
+        PortalClientConfig,
+        PortalFeatureService,
+        PortalFeatureServiceRef,
+        PortalInfo,
+        PortalItem,
+        PortalRequestOptions,
+        PortalSearchOptions,
+        PortalSearchResult,
+        PortalSelf,
+        PortalTokenCredential,
+        PortalTokenOptions,
+        PortalUser,
+        normalize_portal_url,
+        resolve_feature_service_url,
+    )
+
 from ._base import (
     BboxValue,
     BinaryResponse,
@@ -375,6 +399,7 @@ __all__ = [
     "AsyncGeoServicesGeometryServerClient",
     "AsyncGeoServicesImageServerClient",
     "AsyncGeoServicesMapServerClient",
+    "AsyncHonuaPortalClient",
     "AsyncHonuaTemporalClient",
     "AsyncODataClient",
     "AsyncOgcCoveragesClient",
@@ -385,6 +410,7 @@ __all__ = [
     "AsyncOgcTilesClient",
     "AsyncOpenedScene",
     "AsyncPmtilesClient",
+    "AsyncPortalFeatureService",
     "AsyncPrintingClient",
     "AsyncRoutingClient",
     "AsyncSceneAccessSession",
@@ -440,6 +466,7 @@ __all__ = [
     "H3StatisticDefinition",
     "H3StatisticType",
     "HonuaPmtilesError",
+    "HonuaPortalClient",
     "HonuaPrintingError",
     "HonuaRoutingError",
     "HonuaSceneAccessCachePolicy",
@@ -513,6 +540,19 @@ __all__ = [
     "PmtilesTileResult",
     "PmtilesTransferLedger",
     "PmtilesVectorLayerInfo",
+    "PortalAuthInfo",
+    "PortalClientConfig",
+    "PortalFeatureService",
+    "PortalFeatureServiceRef",
+    "PortalInfo",
+    "PortalItem",
+    "PortalRequestOptions",
+    "PortalSearchOptions",
+    "PortalSearchResult",
+    "PortalSelf",
+    "PortalTokenCredential",
+    "PortalTokenOptions",
+    "PortalUser",
     "PrintDownloadOptions",
     "PrintDownloadedFile",
     "PrintExecutionMode",
@@ -623,7 +663,40 @@ __all__ = [
     "decode_zarr_chunk_numpy",
     "enumerate_tileset_contents",
     "is_url_in_asset_scope",
+    "normalize_portal_url",
     "parse_scene_package_manifest",
+    "resolve_feature_service_url",
     "resolve_nested_scene_url",
     "validate_scene_package_manifest",
 ]
+
+_COMPAT_EXPORTS = frozenset(
+    {
+        "AsyncHonuaPortalClient",
+        "AsyncPortalFeatureService",
+        "HonuaPortalClient",
+        "PortalAuthInfo",
+        "PortalClientConfig",
+        "PortalFeatureService",
+        "PortalFeatureServiceRef",
+        "PortalInfo",
+        "PortalItem",
+        "PortalRequestOptions",
+        "PortalSearchOptions",
+        "PortalSearchResult",
+        "PortalSelf",
+        "PortalTokenCredential",
+        "PortalTokenOptions",
+        "PortalUser",
+        "normalize_portal_url",
+        "resolve_feature_service_url",
+    }
+)
+
+
+def __getattr__(name: str) -> Any:
+    if name in _COMPAT_EXPORTS:
+        from honua_sdk import compat  # noqa: PLC0415
+
+        return getattr(compat, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

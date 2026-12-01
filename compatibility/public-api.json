@@ -5628,9 +5628,7 @@
         "AsyncFeatureStreamClient",
         "AsyncHonuaClient",
         "AsyncHonuaGeocodingClient",
-        "AsyncHonuaPortalClient",
         "AsyncOAuth2PkceAuthProvider",
-        "AsyncPortalFeatureService",
         "AsyncRefreshableBearerTokenProvider",
         "AsyncSource",
         "AuthProvider",
@@ -5663,6 +5661,7 @@
         "FeatureStreamError",
         "Field",
         "FieldFailure",
+        "FieldType",
         "GeocodeResult",
         "GeocodeSuggestion",
         "HonuaAuthError",
@@ -5672,7 +5671,6 @@
         "HonuaGeocodingClient",
         "HonuaGrpcError",
         "HonuaHttpError",
-        "HonuaPortalClient",
         "HonuaRasterBudgetError",
         "HonuaRasterConcurrencyError",
         "HonuaRateLimitError",
@@ -5691,19 +5689,6 @@
         "Pagination",
         "PkceAuthorizationRequest",
         "PkceChallenge",
-        "PortalAuthInfo",
-        "PortalClientConfig",
-        "PortalFeatureService",
-        "PortalFeatureServiceRef",
-        "PortalInfo",
-        "PortalItem",
-        "PortalRequestOptions",
-        "PortalSearchOptions",
-        "PortalSearchResult",
-        "PortalSelf",
-        "PortalTokenCredential",
-        "PortalTokenOptions",
-        "PortalUser",
         "Protocol",
         "ProtocolMetadata",
         "Query",
@@ -5729,9 +5714,8 @@
         "create_pkce_challenge",
         "default_capabilities",
         "normalize_capability",
-        "normalize_portal_url",
-        "normalize_protocol",
-        "resolve_feature_service_url"
+        "normalize_field_type",
+        "normalize_protocol"
       ],
       "symbols": {
         "ApplyEditsResult": {
@@ -6241,62 +6225,6 @@
           "qualname": "AsyncHonuaGeocodingClient",
           "signature": "(base_url: 'str', *, locator_name: 'str' = 'World', timeout: 'float' = 30.0, api_key: 'str | None' = None, bearer_token: 'str | None' = None, auth_provider: 'AuthProvider | None' = None, client: 'httpx.AsyncClient | None' = None, transport: 'httpx.AsyncBaseTransport | None' = None, max_retries: 'int' = 3, allow_insecure_http: 'bool' = False) -> 'None'"
         },
-        "AsyncHonuaPortalClient": {
-          "kind": "class",
-          "methods": {
-            "close": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self) -> 'None'"
-            },
-            "generate_token": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self, username: 'str', password: 'str', *, options: '_pm.PortalTokenOptions | None' = None) -> '_pm.PortalTokenCredential'"
-            },
-            "info": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self, *, request: '_pm.PortalRequestOptions | None' = None) -> '_pm.PortalInfo'"
-            },
-            "item": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self, item_id: 'str', *, request: '_pm.PortalRequestOptions | None' = None) -> '_pm.PortalItem'"
-            },
-            "item_data": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self, item_id: 'str', *, request: '_pm.PortalRequestOptions | None' = None) -> 'dict[str, Any]'"
-            },
-            "open_feature_service": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self, item_or_id: 'str | _pm.PortalItem', *, layer_id: 'int | None' = None, request: '_pm.PortalRequestOptions | None' = None) -> 'AsyncPortalFeatureService'"
-            },
-            "portal_self": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self, *, request: '_pm.PortalRequestOptions | None' = None) -> '_pm.PortalSelf'"
-            },
-            "search": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self, query: 'str | _pm.PortalSearchOptions | None' = None, *, start: 'int' = 1, num: 'int' = 25) -> '_pm.PortalSearchResult'"
-            },
-            "search_all": {
-              "kind": "method",
-              "signature": "(self, query: 'str | _pm.PortalSearchOptions | None' = None, *, page_size: 'int' = 25, max_pages: 'int | None' = 100) -> 'AsyncIterator[_pm.PortalItem]'"
-            },
-            "search_pages": {
-              "kind": "method",
-              "signature": "(self, query: 'str | _pm.PortalSearchOptions | None' = None, *, page_size: 'int' = 25, max_pages: 'int | None' = 100) -> 'AsyncIterator[_pm.PortalSearchResult]'"
-            }
-          },
-          "module": "honua_sdk.async_portal",
-          "qualname": "AsyncHonuaPortalClient",
-          "signature": "(portal_url: 'str', *, token: 'str | None' = None, config: '_pm.PortalClientConfig | None' = None) -> 'None'"
-        },
         "AsyncOAuth2PkceAuthProvider": {
           "kind": "class",
           "methods": {
@@ -6318,57 +6246,6 @@
           "module": "honua_sdk._oauth_pkce",
           "qualname": "AsyncOAuth2PkceAuthProvider",
           "signature": "(config: 'OAuth2PkceConfig', *, token_store: 'TokenStore | None' = None, client: 'httpx.AsyncClient | None' = None) -> 'None'"
-        },
-        "AsyncPortalFeatureService": {
-          "fields": [
-            {
-              "annotation": "_pm.PortalItem",
-              "name": "item"
-            },
-            {
-              "annotation": "str",
-              "name": "base_url"
-            },
-            {
-              "annotation": "str",
-              "name": "service_id"
-            },
-            {
-              "annotation": "str",
-              "name": "service_url"
-            },
-            {
-              "annotation": "ServiceAddress",
-              "name": "service_address"
-            },
-            {
-              "annotation": "'int | None'",
-              "name": "layer_id"
-            },
-            {
-              "annotation": "'AsyncHonuaClient'",
-              "name": "client"
-            },
-            {
-              "annotation": "'AsyncGeoServicesFeatureServerClient'",
-              "name": "feature_server"
-            }
-          ],
-          "kind": "class",
-          "methods": {
-            "close": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self) -> 'None'"
-            },
-            "layer": {
-              "kind": "method",
-              "signature": "(self, layer_id: 'int | None' = None) -> \"'AsyncSource'\""
-            }
-          },
-          "module": "honua_sdk.async_portal",
-          "qualname": "AsyncPortalFeatureService",
-          "signature": "(item: '_pm.PortalItem', base_url: 'str', service_id: 'str', service_url: 'str', service_address: 'ServiceAddress', layer_id: \"'int | None'\", client: \"'AsyncHonuaClient'\", feature_server: \"'AsyncGeoServicesFeatureServerClient'\") -> None"
         },
         "AsyncRefreshableBearerTokenProvider": {
           "kind": "class",
@@ -6424,7 +6301,7 @@
             },
             "iter_features": {
               "kind": "method",
-              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, *, where: 'str | None' = None, out_fields: 'str | Sequence[str] | None' = None, return_geometry: 'bool | None' = None, bbox: 'str | Sequence[int | float] | None' = None, spatial_filter: 'Mapping[str, Any] | None' = None, limit: 'int | None' = None, page_size: 'int | None' = None, max_pages: 'int | None' = None, cql_filter: 'str | None' = None, where_as_cql: 'bool | None' = None, extra_params: 'Mapping[str, Any] | None' = None, fields: 'str | Sequence[str] | None' = None, filter: 'str | None' = None) -> 'AsyncIterator[QueryFeature]'"
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **options: 'Unpack[QueryOptions]') -> 'AsyncIterator[QueryFeature]'"
             },
             "iter_rows": {
               "kind": "method",
@@ -6440,12 +6317,12 @@
             "query": {
               "async": true,
               "kind": "method",
-              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, *, where: 'str | None' = None, out_fields: 'str | Sequence[str] | None' = None, return_geometry: 'bool | None' = None, bbox: 'str | Sequence[int | float] | None' = None, spatial_filter: 'Mapping[str, Any] | None' = None, limit: 'int | None' = None, page_size: 'int | None' = None, max_pages: 'int | None' = None, cql_filter: 'str | None' = None, where_as_cql: 'bool | None' = None, extra_params: 'Mapping[str, Any] | None' = None, fields: 'str | Sequence[str] | None' = None, filter: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'Result[QueryFeature]'"
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **options: 'Unpack[QueryOptions]') -> 'Result[QueryFeature]'"
             },
             "query_all": {
               "async": true,
               "kind": "method",
-              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, *, where: 'str | None' = None, out_fields: 'str | Sequence[str] | None' = None, return_geometry: 'bool | None' = None, bbox: 'str | Sequence[int | float] | None' = None, spatial_filter: 'Mapping[str, Any] | None' = None, limit: 'int | None' = None, page_size: 'int | None' = None, max_pages: 'int | None' = None, cql_filter: 'str | None' = None, where_as_cql: 'bool | None' = None, extra_params: 'Mapping[str, Any] | None' = None, fields: 'str | Sequence[str] | None' = None, filter: 'str | None' = None) -> 'tuple[QueryFeature, ...]'"
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **options: 'Unpack[QueryOptions]') -> 'tuple[QueryFeature, ...]'"
             },
             "schema": {
               "async": true,
@@ -6458,7 +6335,7 @@
             },
             "stream": {
               "kind": "method",
-              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, *, where: 'str | None' = None, out_fields: 'str | Sequence[str] | None' = None, return_geometry: 'bool | None' = None, bbox: 'str | Sequence[int | float] | None' = None, spatial_filter: 'Mapping[str, Any] | None' = None, limit: 'int | None' = None, page_size: 'int | None' = None, max_pages: 'int | None' = None, cql_filter: 'str | None' = None, where_as_cql: 'bool | None' = None, extra_params: 'Mapping[str, Any] | None' = None, fields: 'str | Sequence[str] | None' = None, filter: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'AsyncIterator[QueryFeature]'"
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **options: 'Unpack[QueryOptions]') -> 'AsyncIterator[QueryFeature]'"
             },
             "supports": {
               "kind": "method",
@@ -7554,7 +7431,7 @@
               "name": "name"
             },
             {
-              "annotation": "str",
+              "annotation": "FieldType",
               "name": "type"
             },
             {
@@ -7586,6 +7463,11 @@
               "annotation": "Mapping[str, Any] | None",
               "default": "None",
               "name": "domain"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "raw_type"
             }
           ],
           "kind": "class",
@@ -7597,7 +7479,7 @@
           },
           "module": "honua_sdk.models",
           "qualname": "Field",
-          "signature": "(name: 'str', type: 'str', alias: 'str | None' = None, length: 'int | None' = None, nullable: 'bool' = True, editable: 'bool' = True, default_value: 'Any' = None, domain: 'Mapping[str, Any] | None' = None) -> None"
+          "signature": "(name: 'str', type: 'FieldType', alias: 'str | None' = None, length: 'int | None' = None, nullable: 'bool' = True, editable: 'bool' = True, default_value: 'Any' = None, domain: 'Mapping[str, Any] | None' = None, raw_type: 'str | None' = None) -> None"
         },
         "FieldFailure": {
           "fields": [
@@ -7636,6 +7518,32 @@
           "module": "honua_sdk.errors",
           "qualname": "FieldFailure",
           "signature": "(code: 'str | None' = None, severity: 'str | None' = None, path: 'str | None' = None, field_id: 'str | None' = None, item_index: 'int | None' = None, message: 'str | None' = None) -> None"
+        },
+        "FieldType": {
+          "kind": "enum",
+          "members": {
+            "BIG_INTEGER": "big_integer",
+            "BLOB": "blob",
+            "BOOLEAN": "boolean",
+            "DATE": "date",
+            "DATE_ONLY": "date_only",
+            "DOUBLE": "double",
+            "GEOMETRY": "geometry",
+            "GLOBAL_ID": "global_id",
+            "GUID": "guid",
+            "INTEGER": "integer",
+            "JSON": "json",
+            "OID": "oid",
+            "SINGLE": "single",
+            "SMALL_INTEGER": "small_integer",
+            "STRING": "string",
+            "TIMESTAMP_OFFSET": "timestamp_offset",
+            "TIME_ONLY": "time_only",
+            "UNKNOWN": "unknown",
+            "XML": "xml"
+          },
+          "module": "honua_sdk.models",
+          "qualname": "FieldType"
         },
         "GeocodeResult": {
           "fields": [
@@ -7967,54 +7875,6 @@
           "module": "honua_sdk.errors",
           "qualname": "HonuaHttpError",
           "signature": "(status_code: 'int', message: 'str', *, body: 'Any | None' = None, request_id: 'str | None' = None, headers: 'Mapping[str, str] | None' = None, error_code: 'int | None' = None, receipt: 'TerminalFailureReceipt | None' = None) -> 'None'"
-        },
-        "HonuaPortalClient": {
-          "kind": "class",
-          "methods": {
-            "close": {
-              "kind": "method",
-              "signature": "(self) -> 'None'"
-            },
-            "generate_token": {
-              "kind": "method",
-              "signature": "(self, username: 'str', password: 'str', *, options: '_pm.PortalTokenOptions | None' = None) -> '_pm.PortalTokenCredential'"
-            },
-            "info": {
-              "kind": "method",
-              "signature": "(self, *, request: '_pm.PortalRequestOptions | None' = None) -> '_pm.PortalInfo'"
-            },
-            "item": {
-              "kind": "method",
-              "signature": "(self, item_id: 'str', *, request: '_pm.PortalRequestOptions | None' = None) -> '_pm.PortalItem'"
-            },
-            "item_data": {
-              "kind": "method",
-              "signature": "(self, item_id: 'str', *, request: '_pm.PortalRequestOptions | None' = None) -> 'dict[str, Any]'"
-            },
-            "open_feature_service": {
-              "kind": "method",
-              "signature": "(self, item_or_id: 'str | _pm.PortalItem', *, layer_id: 'int | None' = None, request: '_pm.PortalRequestOptions | None' = None) -> 'PortalFeatureService'"
-            },
-            "portal_self": {
-              "kind": "method",
-              "signature": "(self, *, request: '_pm.PortalRequestOptions | None' = None) -> '_pm.PortalSelf'"
-            },
-            "search": {
-              "kind": "method",
-              "signature": "(self, query: 'str | _pm.PortalSearchOptions | None' = None, *, start: 'int' = 1, num: 'int' = 25) -> '_pm.PortalSearchResult'"
-            },
-            "search_all": {
-              "kind": "method",
-              "signature": "(self, query: 'str | _pm.PortalSearchOptions | None' = None, *, page_size: 'int' = 25, max_pages: 'int | None' = 100) -> 'Iterator[_pm.PortalItem]'"
-            },
-            "search_pages": {
-              "kind": "method",
-              "signature": "(self, query: 'str | _pm.PortalSearchOptions | None' = None, *, page_size: 'int' = 25, max_pages: 'int | None' = 100) -> 'Iterator[_pm.PortalSearchResult]'"
-            }
-          },
-          "module": "honua_sdk.portal",
-          "qualname": "HonuaPortalClient",
-          "signature": "(portal_url: 'str', *, token: 'str | None' = None, config: '_pm.PortalClientConfig | None' = None) -> 'None'"
         },
         "HonuaRasterBudgetError": {
           "kind": "class",
@@ -8464,574 +8324,6 @@
           "qualname": "PkceChallenge",
           "signature": "(code_verifier: 'str', code_challenge: 'str', code_challenge_method: 'str' = 'S256') -> None"
         },
-        "PortalAuthInfo": {
-          "fields": [
-            {
-              "annotation": "bool",
-              "default": "False",
-              "name": "is_token_based_security"
-            },
-            {
-              "annotation": "'str | None'",
-              "default": "None",
-              "name": "token_services_url"
-            },
-            {
-              "annotation": "'Mapping[str, Any]'",
-              "defaultFactory": "dict",
-              "name": "raw"
-            }
-          ],
-          "kind": "class",
-          "methods": {
-            "from_dict": {
-              "kind": "classmethod",
-              "signature": "(cls, payload: 'Mapping[str, Any]') -> \"'PortalAuthInfo'\""
-            }
-          },
-          "module": "honua_sdk._portal_models",
-          "qualname": "PortalAuthInfo",
-          "signature": "(is_token_based_security: 'bool' = False, token_services_url: \"'str | None'\" = None, raw: \"'Mapping[str, Any]'\" = <factory>) -> None"
-        },
-        "PortalClientConfig": {
-          "fields": [
-            {
-              "annotation": "float",
-              "default": "30.0",
-              "name": "timeout"
-            },
-            {
-              "annotation": "'str | None'",
-              "default": "None",
-              "name": "api_key"
-            },
-            {
-              "annotation": "'AuthProvider | None'",
-              "default": "None",
-              "name": "auth_provider"
-            },
-            {
-              "annotation": "bool",
-              "default": "False",
-              "name": "follow_redirects"
-            },
-            {
-              "annotation": "'httpx.Client | httpx.AsyncClient | None'",
-              "default": "None",
-              "name": "client"
-            },
-            {
-              "annotation": "'httpx.BaseTransport | httpx.AsyncBaseTransport | None'",
-              "default": "None",
-              "name": "transport"
-            },
-            {
-              "annotation": "int",
-              "default": "3",
-              "name": "max_retries"
-            },
-            {
-              "annotation": "bool",
-              "default": "False",
-              "name": "allow_insecure_http"
-            }
-          ],
-          "kind": "class",
-          "module": "honua_sdk._portal_models",
-          "qualname": "PortalClientConfig",
-          "signature": "(timeout: 'float' = 30.0, api_key: \"'str | None'\" = None, auth_provider: \"'AuthProvider | None'\" = None, follow_redirects: 'bool' = False, client: \"'httpx.Client | httpx.AsyncClient | None'\" = None, transport: \"'httpx.BaseTransport | httpx.AsyncBaseTransport | None'\" = None, max_retries: 'int' = 3, allow_insecure_http: 'bool' = False) -> None"
-        },
-        "PortalFeatureService": {
-          "fields": [
-            {
-              "annotation": "_pm.PortalItem",
-              "name": "item"
-            },
-            {
-              "annotation": "str",
-              "name": "base_url"
-            },
-            {
-              "annotation": "str",
-              "name": "service_id"
-            },
-            {
-              "annotation": "str",
-              "name": "service_url"
-            },
-            {
-              "annotation": "ServiceAddress",
-              "name": "service_address"
-            },
-            {
-              "annotation": "'int | None'",
-              "name": "layer_id"
-            },
-            {
-              "annotation": "'HonuaClient'",
-              "name": "client"
-            },
-            {
-              "annotation": "'GeoServicesFeatureServerClient'",
-              "name": "feature_server"
-            }
-          ],
-          "kind": "class",
-          "methods": {
-            "close": {
-              "kind": "method",
-              "signature": "(self) -> 'None'"
-            },
-            "layer": {
-              "kind": "method",
-              "signature": "(self, layer_id: 'int | None' = None) -> \"'Source'\""
-            }
-          },
-          "module": "honua_sdk.portal",
-          "qualname": "PortalFeatureService",
-          "signature": "(item: '_pm.PortalItem', base_url: 'str', service_id: 'str', service_url: 'str', service_address: 'ServiceAddress', layer_id: \"'int | None'\", client: \"'HonuaClient'\", feature_server: \"'GeoServicesFeatureServerClient'\") -> None"
-        },
-        "PortalFeatureServiceRef": {
-          "fields": [
-            {
-              "annotation": "str",
-              "name": "base_url"
-            },
-            {
-              "annotation": "str",
-              "name": "service_id"
-            },
-            {
-              "annotation": "str",
-              "name": "service_url"
-            },
-            {
-              "annotation": "ServiceAddress",
-              "name": "service_address"
-            },
-            {
-              "annotation": "'int | None'",
-              "default": "None",
-              "name": "layer_id"
-            }
-          ],
-          "kind": "class",
-          "module": "honua_sdk._portal_models",
-          "qualname": "PortalFeatureServiceRef",
-          "signature": "(base_url: 'str', service_id: 'str', service_url: 'str', service_address: 'ServiceAddress', layer_id: \"'int | None'\" = None) -> None"
-        },
-        "PortalInfo": {
-          "fields": [
-            {
-              "annotation": "'str | None'",
-              "default": "None",
-              "name": "owning_system_url"
-            },
-            {
-              "annotation": "'PortalAuthInfo | None'",
-              "default": "None",
-              "name": "auth_info"
-            },
-            {
-              "annotation": "'Mapping[str, Any]'",
-              "defaultFactory": "dict",
-              "name": "raw"
-            }
-          ],
-          "kind": "class",
-          "methods": {
-            "from_dict": {
-              "kind": "classmethod",
-              "signature": "(cls, payload: 'Mapping[str, Any]') -> \"'PortalInfo'\""
-            }
-          },
-          "module": "honua_sdk._portal_models",
-          "qualname": "PortalInfo",
-          "signature": "(owning_system_url: \"'str | None'\" = None, auth_info: \"'PortalAuthInfo | None'\" = None, raw: \"'Mapping[str, Any]'\" = <factory>) -> None"
-        },
-        "PortalItem": {
-          "fields": [
-            {
-              "annotation": "str",
-              "name": "id"
-            },
-            {
-              "annotation": "str",
-              "default": "''",
-              "name": "title"
-            },
-            {
-              "annotation": "str",
-              "default": "''",
-              "name": "type"
-            },
-            {
-              "annotation": "str",
-              "default": "''",
-              "name": "owner"
-            },
-            {
-              "annotation": "str",
-              "default": "''",
-              "name": "access"
-            },
-            {
-              "annotation": "'str | None'",
-              "default": "None",
-              "name": "url"
-            },
-            {
-              "annotation": "'str | None'",
-              "default": "None",
-              "name": "snippet"
-            },
-            {
-              "annotation": "'str | None'",
-              "default": "None",
-              "name": "description"
-            },
-            {
-              "annotation": "'int | None'",
-              "default": "None",
-              "name": "created"
-            },
-            {
-              "annotation": "'int | None'",
-              "default": "None",
-              "name": "modified"
-            },
-            {
-              "annotation": "'tuple[str, ...]'",
-              "default": "()",
-              "name": "type_keywords"
-            },
-            {
-              "annotation": "'tuple[str, ...]'",
-              "default": "()",
-              "name": "tags"
-            },
-            {
-              "annotation": "'tuple[tuple[float, float], tuple[float, float]] | None'",
-              "default": "None",
-              "name": "extent"
-            },
-            {
-              "annotation": "'str | Mapping[str, Any] | None'",
-              "default": "None",
-              "name": "spatial_reference"
-            },
-            {
-              "annotation": "'str | None'",
-              "default": "None",
-              "name": "culture"
-            },
-            {
-              "annotation": "int",
-              "default": "0",
-              "name": "num_comments"
-            },
-            {
-              "annotation": "int",
-              "default": "0",
-              "name": "num_views"
-            },
-            {
-              "annotation": "'Mapping[str, Any]'",
-              "defaultFactory": "dict",
-              "name": "raw"
-            }
-          ],
-          "kind": "class",
-          "methods": {
-            "from_dict": {
-              "kind": "classmethod",
-              "signature": "(cls, payload: 'Mapping[str, Any]') -> \"'PortalItem'\""
-            }
-          },
-          "module": "honua_sdk._portal_models",
-          "qualname": "PortalItem",
-          "signature": "(id: 'str', title: 'str' = '', type: 'str' = '', owner: 'str' = '', access: 'str' = '', url: \"'str | None'\" = None, snippet: \"'str | None'\" = None, description: \"'str | None'\" = None, created: \"'int | None'\" = None, modified: \"'int | None'\" = None, type_keywords: \"'tuple[str, ...]'\" = (), tags: \"'tuple[str, ...]'\" = (), extent: \"'tuple[tuple[float, float], tuple[float, float]] | None'\" = None, spatial_reference: \"'str | Mapping[str, Any] | None'\" = None, culture: \"'str | None'\" = None, num_comments: 'int' = 0, num_views: 'int' = 0, raw: \"'Mapping[str, Any]'\" = <factory>) -> None"
-        },
-        "PortalRequestOptions": {
-          "fields": [
-            {
-              "annotation": "'str | None'",
-              "default": "None",
-              "name": "token"
-            },
-            {
-              "annotation": "'float | httpx.Timeout | None'",
-              "default": "None",
-              "name": "timeout"
-            },
-            {
-              "annotation": "'Mapping[str, str] | None'",
-              "default": "None",
-              "name": "extra_headers"
-            }
-          ],
-          "kind": "class",
-          "module": "honua_sdk._portal_models",
-          "qualname": "PortalRequestOptions",
-          "signature": "(token: \"'str | None'\" = None, timeout: \"'float | httpx.Timeout | None'\" = None, extra_headers: \"'Mapping[str, str] | None'\" = None) -> None"
-        },
-        "PortalSearchOptions": {
-          "fields": [
-            {
-              "annotation": "str",
-              "default": "''",
-              "name": "q"
-            },
-            {
-              "annotation": "int",
-              "default": "1",
-              "name": "start"
-            },
-            {
-              "annotation": "int",
-              "default": "25",
-              "name": "num"
-            },
-            {
-              "annotation": "'str | None'",
-              "default": "None",
-              "name": "sort_field"
-            },
-            {
-              "annotation": "'str | None'",
-              "default": "None",
-              "name": "sort_order"
-            },
-            {
-              "annotation": "'str | None'",
-              "default": "None",
-              "name": "token"
-            },
-            {
-              "annotation": "'float | httpx.Timeout | None'",
-              "default": "None",
-              "name": "timeout"
-            },
-            {
-              "annotation": "'Mapping[str, str] | None'",
-              "default": "None",
-              "name": "extra_headers"
-            }
-          ],
-          "kind": "class",
-          "module": "honua_sdk._portal_models",
-          "qualname": "PortalSearchOptions",
-          "signature": "(q: 'str' = '', start: 'int' = 1, num: 'int' = 25, sort_field: \"'str | None'\" = None, sort_order: \"'str | None'\" = None, token: \"'str | None'\" = None, timeout: \"'float | httpx.Timeout | None'\" = None, extra_headers: \"'Mapping[str, str] | None'\" = None) -> None"
-        },
-        "PortalSearchResult": {
-          "fields": [
-            {
-              "annotation": "str",
-              "default": "''",
-              "name": "query"
-            },
-            {
-              "annotation": "int",
-              "default": "0",
-              "name": "total"
-            },
-            {
-              "annotation": "int",
-              "default": "1",
-              "name": "start"
-            },
-            {
-              "annotation": "int",
-              "default": "0",
-              "name": "num"
-            },
-            {
-              "annotation": "int",
-              "default": "-1",
-              "name": "next_start"
-            },
-            {
-              "annotation": "'tuple[PortalItem, ...]'",
-              "default": "()",
-              "name": "results"
-            },
-            {
-              "annotation": "'Mapping[str, Any]'",
-              "defaultFactory": "dict",
-              "name": "raw"
-            }
-          ],
-          "kind": "class",
-          "methods": {
-            "from_dict": {
-              "kind": "classmethod",
-              "signature": "(cls, payload: 'Mapping[str, Any]') -> \"'PortalSearchResult'\""
-            },
-            "has_next": {
-              "kind": "property"
-            }
-          },
-          "module": "honua_sdk._portal_models",
-          "qualname": "PortalSearchResult",
-          "signature": "(query: 'str' = '', total: 'int' = 0, start: 'int' = 1, num: 'int' = 0, next_start: 'int' = -1, results: \"'tuple[PortalItem, ...]'\" = (), raw: \"'Mapping[str, Any]'\" = <factory>) -> None"
-        },
-        "PortalSelf": {
-          "fields": [
-            {
-              "annotation": "'str | None'",
-              "default": "None",
-              "name": "id"
-            },
-            {
-              "annotation": "bool",
-              "default": "True",
-              "name": "is_portal"
-            },
-            {
-              "annotation": "'str | None'",
-              "default": "None",
-              "name": "name"
-            },
-            {
-              "annotation": "'str | None'",
-              "default": "None",
-              "name": "portal_name"
-            },
-            {
-              "annotation": "'PortalUser | None'",
-              "default": "None",
-              "name": "user"
-            },
-            {
-              "annotation": "'Mapping[str, Any]'",
-              "defaultFactory": "dict",
-              "name": "helper_services"
-            },
-            {
-              "annotation": "'Mapping[str, Any]'",
-              "defaultFactory": "dict",
-              "name": "raw"
-            }
-          ],
-          "kind": "class",
-          "methods": {
-            "from_dict": {
-              "kind": "classmethod",
-              "signature": "(cls, payload: 'Mapping[str, Any]') -> \"'PortalSelf'\""
-            }
-          },
-          "module": "honua_sdk._portal_models",
-          "qualname": "PortalSelf",
-          "signature": "(id: \"'str | None'\" = None, is_portal: 'bool' = True, name: \"'str | None'\" = None, portal_name: \"'str | None'\" = None, user: \"'PortalUser | None'\" = None, helper_services: \"'Mapping[str, Any]'\" = <factory>, raw: \"'Mapping[str, Any]'\" = <factory>) -> None"
-        },
-        "PortalTokenCredential": {
-          "fields": [
-            {
-              "annotation": "str",
-              "name": "token"
-            },
-            {
-              "annotation": "int",
-              "name": "expires"
-            },
-            {
-              "annotation": "bool",
-              "default": "True",
-              "name": "ssl"
-            },
-            {
-              "annotation": "'Mapping[str, Any]'",
-              "defaultFactory": "dict",
-              "name": "raw"
-            }
-          ],
-          "kind": "class",
-          "methods": {
-            "expires_at": {
-              "kind": "property"
-            },
-            "expires_at_ms": {
-              "kind": "property"
-            },
-            "from_dict": {
-              "kind": "classmethod",
-              "signature": "(cls, payload: 'Mapping[str, Any]') -> \"'PortalTokenCredential'\""
-            },
-            "to_bearer_token": {
-              "kind": "method",
-              "signature": "(self) -> 'BearerToken'"
-            }
-          },
-          "module": "honua_sdk._portal_models",
-          "qualname": "PortalTokenCredential",
-          "signature": "(token: 'str', expires: 'int', ssl: 'bool' = True, raw: \"'Mapping[str, Any]'\" = <factory>) -> None"
-        },
-        "PortalTokenOptions": {
-          "fields": [
-            {
-              "annotation": "'str | None'",
-              "default": "None",
-              "name": "client"
-            },
-            {
-              "annotation": "'str | None'",
-              "default": "None",
-              "name": "referer"
-            },
-            {
-              "annotation": "'int | None'",
-              "default": "None",
-              "name": "expiration_minutes"
-            },
-            {
-              "annotation": "'float | httpx.Timeout | None'",
-              "default": "None",
-              "name": "timeout"
-            },
-            {
-              "annotation": "'Mapping[str, str] | None'",
-              "default": "None",
-              "name": "extra_headers"
-            }
-          ],
-          "kind": "class",
-          "module": "honua_sdk._portal_models",
-          "qualname": "PortalTokenOptions",
-          "signature": "(client: \"'str | None'\" = None, referer: \"'str | None'\" = None, expiration_minutes: \"'int | None'\" = None, timeout: \"'float | httpx.Timeout | None'\" = None, extra_headers: \"'Mapping[str, str] | None'\" = None) -> None"
-        },
-        "PortalUser": {
-          "fields": [
-            {
-              "annotation": "str",
-              "name": "username"
-            },
-            {
-              "annotation": "'str | None'",
-              "default": "None",
-              "name": "full_name"
-            },
-            {
-              "annotation": "'str | None'",
-              "default": "None",
-              "name": "role"
-            },
-            {
-              "annotation": "'Mapping[str, Any]'",
-              "defaultFactory": "dict",
-              "name": "raw"
-            }
-          ],
-          "kind": "class",
-          "methods": {
-            "from_dict": {
-              "kind": "classmethod",
-              "signature": "(cls, payload: 'Mapping[str, Any]') -> \"'PortalUser'\""
-            }
-          },
-          "module": "honua_sdk._portal_models",
-          "qualname": "PortalUser",
-          "signature": "(username: 'str', full_name: \"'str | None'\" = None, role: \"'str | None'\" = None, raw: \"'Mapping[str, Any]'\" = <factory>) -> None"
-        },
         "Protocol": {
           "kind": "constant",
           "type": "_LiteralGenericAlias",
@@ -9083,7 +8375,12 @@
             {
               "annotation": "str | Sequence[str] | None",
               "default": "None",
-              "name": "out_fields"
+              "name": "fields"
+            },
+            {
+              "annotation": "Sequence[int] | None",
+              "default": "None",
+              "name": "ids"
             },
             {
               "annotation": "str | Sequence[str] | None",
@@ -9103,12 +8400,12 @@
             {
               "annotation": "bool",
               "default": "True",
-              "name": "return_geometry"
+              "name": "include_geometry"
             },
             {
               "annotation": "int | str | None",
               "default": "None",
-              "name": "out_sr"
+              "name": "crs"
             },
             {
               "annotation": "Mapping[str, Any]",
@@ -9137,7 +8434,7 @@
           },
           "module": "honua_sdk.models",
           "qualname": "Query",
-          "signature": "(where: 'str | None' = None, cql_filter: 'str | None' = None, where_as_cql: 'bool' = False, spatial_filter: 'Mapping[str, Any] | None' = None, bbox: 'str | Sequence[int | float] | None' = None, out_fields: 'str | Sequence[str] | None' = None, order_by: 'str | Sequence[str] | None' = None, pagination: 'Pagination' = <factory>, aggregation: 'Mapping[str, Any] | None' = None, return_geometry: 'bool' = True, out_sr: 'int | str | None' = None, extra_params: 'Mapping[str, Any]' = <factory>) -> None"
+          "signature": "(where: 'str | None' = None, cql_filter: 'str | None' = None, where_as_cql: 'bool' = False, spatial_filter: 'Mapping[str, Any] | None' = None, bbox: 'str | Sequence[int | float] | None' = None, fields: 'str | Sequence[str] | None' = None, ids: 'Sequence[int] | None' = None, order_by: 'str | Sequence[str] | None' = None, pagination: 'Pagination' = <factory>, aggregation: 'Mapping[str, Any] | None' = None, include_geometry: 'bool' = True, crs: 'int | str | None' = None, extra_params: 'Mapping[str, Any]' = <factory>) -> None"
         },
         "QueryFeature": {
           "fields": [
@@ -9432,7 +8729,7 @@
             },
             "iter_features": {
               "kind": "method",
-              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, *, where: 'str | None' = None, out_fields: 'str | Sequence[str] | None' = None, return_geometry: 'bool | None' = None, bbox: 'str | Sequence[int | float] | None' = None, spatial_filter: 'Mapping[str, Any] | None' = None, limit: 'int | None' = None, page_size: 'int | None' = None, max_pages: 'int | None' = None, cql_filter: 'str | None' = None, where_as_cql: 'bool | None' = None, extra_params: 'Mapping[str, Any] | None' = None, fields: 'str | Sequence[str] | None' = None, filter: 'str | None' = None) -> 'Iterator[QueryFeature]'"
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **options: 'Unpack[QueryOptions]') -> 'Iterator[QueryFeature]'"
             },
             "iter_rows": {
               "kind": "method",
@@ -9447,11 +8744,11 @@
             },
             "query": {
               "kind": "method",
-              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, *, where: 'str | None' = None, out_fields: 'str | Sequence[str] | None' = None, return_geometry: 'bool | None' = None, bbox: 'str | Sequence[int | float] | None' = None, spatial_filter: 'Mapping[str, Any] | None' = None, limit: 'int | None' = None, page_size: 'int | None' = None, max_pages: 'int | None' = None, cql_filter: 'str | None' = None, where_as_cql: 'bool | None' = None, extra_params: 'Mapping[str, Any] | None' = None, fields: 'str | Sequence[str] | None' = None, filter: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'Result[QueryFeature]'"
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **options: 'Unpack[QueryOptions]') -> 'Result[QueryFeature]'"
             },
             "query_all": {
               "kind": "method",
-              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, *, where: 'str | None' = None, out_fields: 'str | Sequence[str] | None' = None, return_geometry: 'bool | None' = None, bbox: 'str | Sequence[int | float] | None' = None, spatial_filter: 'Mapping[str, Any] | None' = None, limit: 'int | None' = None, page_size: 'int | None' = None, max_pages: 'int | None' = None, cql_filter: 'str | None' = None, where_as_cql: 'bool | None' = None, extra_params: 'Mapping[str, Any] | None' = None, fields: 'str | Sequence[str] | None' = None, filter: 'str | None' = None) -> 'tuple[QueryFeature, ...]'"
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **options: 'Unpack[QueryOptions]') -> 'tuple[QueryFeature, ...]'"
             },
             "schema": {
               "kind": "method",
@@ -9463,7 +8760,7 @@
             },
             "stream": {
               "kind": "method",
-              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, *, where: 'str | None' = None, out_fields: 'str | Sequence[str] | None' = None, return_geometry: 'bool | None' = None, bbox: 'str | Sequence[int | float] | None' = None, spatial_filter: 'Mapping[str, Any] | None' = None, limit: 'int | None' = None, page_size: 'int | None' = None, max_pages: 'int | None' = None, cql_filter: 'str | None' = None, where_as_cql: 'bool | None' = None, extra_params: 'Mapping[str, Any] | None' = None, fields: 'str | Sequence[str] | None' = None, filter: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'Iterator[QueryFeature]'"
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **options: 'Unpack[QueryOptions]') -> 'Iterator[QueryFeature]'"
             },
             "supports": {
               "kind": "method",
@@ -9758,23 +9055,17 @@
           "qualname": "normalize_capability",
           "signature": "(value: 'Capability | str') -> 'str'"
         },
-        "normalize_portal_url": {
+        "normalize_field_type": {
           "kind": "function",
-          "module": "honua_sdk._portal_urls",
-          "qualname": "normalize_portal_url",
-          "signature": "(portal_url: 'str') -> 'str'"
+          "module": "honua_sdk.models",
+          "qualname": "normalize_field_type",
+          "signature": "(value: 'Any') -> 'FieldType'"
         },
         "normalize_protocol": {
           "kind": "function",
           "module": "honua_sdk.models",
           "qualname": "normalize_protocol",
           "signature": "(value: 'Protocol | str') -> 'str'"
-        },
-        "resolve_feature_service_url": {
-          "kind": "function",
-          "module": "honua_sdk._portal_urls",
-          "qualname": "resolve_feature_service_url",
-          "signature": "(url: 'str', *, portal_root_url: 'str | None' = None) -> 'PortalFeatureServiceRef'"
         }
       }
     },
@@ -10237,32 +9528,32 @@
             {
               "annotation": "list[int] | None",
               "default": "None",
-              "name": "object_ids"
+              "name": "ids"
             },
             {
               "annotation": "list[str] | None",
               "default": "None",
-              "name": "out_fields"
+              "name": "fields"
             },
             {
               "annotation": "bool",
               "default": "True",
-              "name": "return_geometry"
+              "name": "include_geometry"
             },
             {
               "annotation": "SpatialReference | None",
               "default": "None",
-              "name": "out_sr"
+              "name": "crs"
             },
             {
               "annotation": "int",
               "default": "0",
-              "name": "result_offset"
+              "name": "offset"
             },
             {
               "annotation": "int",
               "default": "0",
-              "name": "result_record_count"
+              "name": "limit"
             },
             {
               "annotation": "str",
@@ -10318,7 +9609,7 @@
           "kind": "class",
           "module": "honua_sdk.grpc._models",
           "qualname": "QueryFeaturesRequest",
-          "signature": "(service_id: 'str' = '', layer_id: 'int' = 0, where: 'str' = '1=1', object_ids: 'list[int] | None' = None, out_fields: 'list[str] | None' = None, return_geometry: 'bool' = True, out_sr: 'SpatialReference | None' = None, result_offset: 'int' = 0, result_record_count: 'int' = 0, order_by: 'str' = '', return_distinct: 'bool' = False, return_count_only: 'bool' = False, return_ids_only: 'bool' = False, return_extent_only: 'bool' = False, out_statistics: 'list[StatisticDefinition] | None' = None, group_by: 'list[str] | None' = None, geometry_precision: 'int' = 0, max_allowable_offset: 'float' = 0.0, spatial_filter: 'SpatialFilter | None' = None) -> None"
+          "signature": "(service_id: 'str' = '', layer_id: 'int' = 0, where: 'str' = '1=1', ids: 'list[int] | None' = None, fields: 'list[str] | None' = None, include_geometry: 'bool' = True, crs: 'SpatialReference | None' = None, offset: 'int' = 0, limit: 'int' = 0, order_by: 'str' = '', return_distinct: 'bool' = False, return_count_only: 'bool' = False, return_ids_only: 'bool' = False, return_extent_only: 'bool' = False, out_statistics: 'list[StatisticDefinition] | None' = None, group_by: 'list[str] | None' = None, geometry_precision: 'int' = 0, max_allowable_offset: 'float' = 0.0, spatial_filter: 'SpatialFilter | None' = None) -> None"
         },
         "QueryFeaturesResponse": {
           "fields": [

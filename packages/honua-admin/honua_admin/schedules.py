@@ -6,7 +6,6 @@ from typing import Unpack
 
 from honua_sdk.http import encode_path_segment
 
-from ._alerts_async import _AsyncAdminRequestClient, _SyncAdminRequestClient
 from ._schedules_models import (
     ScheduledExport,
     ScheduledExportPage,
@@ -20,6 +19,7 @@ from ._schedules_models import (
     ShareExportScheduleState,
 )
 from ._subclient_options import AdminCallOptions, AdminWriteOptions
+from ._transport import SupportsAsyncAdminTransport, SupportsSyncAdminTransport
 
 _SHARE_EXPORTS_BASE = "/api/v1/admin/share/exports"
 
@@ -34,7 +34,7 @@ def _require_id(value: str, label: str) -> str:
 class SchedulesClient:
     """Synchronous admin sub-client for scheduled Share exports and run history."""
 
-    def __init__(self, client: _SyncAdminRequestClient) -> None:
+    def __init__(self, client: SupportsSyncAdminTransport) -> None:
         self._client = client
 
     def list(
@@ -117,7 +117,7 @@ class SchedulesClient:
 class AsyncSchedulesClient:
     """Asynchronous admin sub-client for scheduled Share exports and run history."""
 
-    def __init__(self, client: _AsyncAdminRequestClient) -> None:
+    def __init__(self, client: SupportsAsyncAdminTransport) -> None:
         self._client = client
 
     async def list(

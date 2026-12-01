@@ -16,7 +16,8 @@ from ._alerts_models import (
 )
 from ._models._base import _extract_fields, _snake_keys
 from ._subclient_options import AdminCallOptions, AdminWriteOptions
-from .alerts import AlertsClient, AsyncAlertsClient, _AsyncAdminRequestClient, _SyncAdminRequestClient
+from ._transport import SupportsAsyncAdminTransport, SupportsSyncAdminTransport
+from .alerts import AlertsClient, AsyncAlertsClient
 
 _CHANNELS_BASE = "/api/v1/admin/alerts/channels"
 
@@ -86,7 +87,7 @@ def _find_channel(states: list[AlertChannelState], channel: str) -> AlertChannel
 class WebhookChannelsClient:
     """Synchronous admin sub-client for alert webhook and notification channels."""
 
-    def __init__(self, client: _SyncAdminRequestClient) -> None:
+    def __init__(self, client: SupportsSyncAdminTransport) -> None:
         self._client = client
 
     def list(self, **options: Unpack[AdminCallOptions]) -> list[AlertChannelState]:
@@ -132,7 +133,7 @@ class WebhookChannelsClient:
 class AsyncWebhookChannelsClient:
     """Asynchronous admin sub-client for alert webhook and notification channels."""
 
-    def __init__(self, client: _AsyncAdminRequestClient) -> None:
+    def __init__(self, client: SupportsAsyncAdminTransport) -> None:
         self._client = client
 
     async def list(self, **options: Unpack[AdminCallOptions]) -> list[AlertChannelState]:

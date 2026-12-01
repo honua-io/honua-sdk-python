@@ -8,10 +8,8 @@ from ._alerts_async import (
     _ALERTS_BASE,
     _OBS_ALERTS_BASE,
     AsyncAlertsClient,
-    _AsyncAdminRequestClient,
     _note_payload,
     _require_non_blank,
-    _SyncAdminRequestClient,
 )
 from ._alerts_models import (
     AlertChannelValidation,
@@ -33,12 +31,13 @@ from ._alerts_models import (
     AlertZoneRequest,
 )
 from ._subclient_options import AdminCallOptions, AdminWriteOptions
+from ._transport import SupportsSyncAdminTransport
 
 
 class AlertsClient:
     """Synchronous admin sub-client for alert zones, rules, and incident lifecycle."""
 
-    def __init__(self, client: _SyncAdminRequestClient) -> None:
+    def __init__(self, client: SupportsSyncAdminTransport) -> None:
         self._client = client
 
     def list_zones(self, service_id: str, **options: Unpack[AdminCallOptions]) -> list[AlertZone]:
@@ -225,6 +224,4 @@ __all__ = [
     "AlertZoneRequest",
     "AlertsClient",
     "AsyncAlertsClient",
-    "_AsyncAdminRequestClient",
-    "_SyncAdminRequestClient",
 ]

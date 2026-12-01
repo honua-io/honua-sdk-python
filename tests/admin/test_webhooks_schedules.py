@@ -224,11 +224,20 @@ def test_sync_and_async_schedules_client() -> None:
 def test_webhook_and_schedule_validation_guards() -> None:
     admin = HonuaAdminClient("https://admin.example.com", api_key="k", transport=_build_router([]))
     try:
+        assert isinstance(admin.webhooks, WebhookChannelsClient)
+        assert isinstance(admin.schedules, SchedulesClient)
         with pytest.raises(ValueError, match="channel"):
-            WebhookChannelsClient(admin).pause("  ")
+            admin.webhooks.pause("  ")
         with pytest.raises(ValueError, match="url"):
             WebhookDestinationConfig("   ").to_config_dict()
         with pytest.raises(ValueError, match="export_id"):
-            SchedulesClient(admin).get("   ")
+            admin.schedules.get("   ")
     finally:
         admin.close()
+
+    async def _check_async_props() -> None:
+        async with AsyncHonuaAdminClient("https://admin.example.com", api_key="k", transport=_build_router([])) as a:
+            assert isinstance(a.webhooks, AsyncWebhookChannelsClient)
+            assert isinstance(a.schedules, AsyncSchedulesClient)
+
+    asyncio.run(_check_async_props())

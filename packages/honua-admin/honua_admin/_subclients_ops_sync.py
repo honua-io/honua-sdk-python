@@ -16,12 +16,18 @@ from ._subclients_catalog_sync import (
     AdminServicesClient,
 )
 from ._transport import SupportsSyncAdminLayerTransport, SupportsSyncAdminTransport
+from .alerts import AlertsClient
+from .schedules import SchedulesClient
+from .webhooks import WebhookChannelsClient
 
 __all__ = [
     "AdminConnectionsClient",
     "AdminProposalsClient",
     "AdminStylesClient",
     "AdminSubclientsMixin",
+    "AlertsClient",
+    "SchedulesClient",
+    "WebhookChannelsClient",
 ]
 
 
@@ -57,3 +63,18 @@ class AdminSubclientsMixin:
     def proposals(self) -> AdminProposalsClient:
         """Return the operation-proposals sub-client."""
         return AdminProposalsClient(cast("SupportsSyncAdminTransport", self))
+
+    @property
+    def alerts(self) -> AlertsClient:
+        """Return the alert zones, rules, and incident-lifecycle sub-client."""
+        return AlertsClient(cast("SupportsSyncAdminTransport", self))
+
+    @property
+    def webhooks(self) -> WebhookChannelsClient:
+        """Return the alert webhook and notification channels sub-client."""
+        return WebhookChannelsClient(cast("SupportsSyncAdminTransport", self))
+
+    @property
+    def schedules(self) -> SchedulesClient:
+        """Return the scheduled Share exports sub-client."""
+        return SchedulesClient(cast("SupportsSyncAdminTransport", self))

@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import Any, Protocol, Unpack
+from typing import Any, Unpack
 
 from ._alerts_models import (
     AlertDispatchRedriveResult,
@@ -22,22 +21,10 @@ from ._alerts_models import (
     AlertZoneRequest,
 )
 from ._subclient_options import AdminCallOptions, AdminWriteOptions
+from ._transport import SupportsAsyncAdminTransport
 
 _ALERTS_BASE = "/api/v1/admin/alerts"
 _OBS_ALERTS_BASE = "/api/v1/admin/observability/alerts"
-
-
-class _AdminRequestKwargs(AdminWriteOptions, total=False):
-    params: Mapping[str, Any] | None
-    json_body: Any | None
-
-
-class _SyncAdminRequestClient(Protocol):
-    def _request_json(self, method: str, path: str, **kwargs: Unpack[_AdminRequestKwargs]) -> Any: ...
-
-
-class _AsyncAdminRequestClient(Protocol):
-    async def _request_json(self, method: str, path: str, **kwargs: Unpack[_AdminRequestKwargs]) -> Any: ...
 
 
 def _require_non_blank(value: str, field_name: str) -> str:
@@ -54,7 +41,7 @@ def _note_payload(note: str | None) -> dict[str, Any]:
 class AsyncAlertsClient:
     """Asynchronous admin sub-client for alert zones, rules, and incident lifecycle."""
 
-    def __init__(self, client: _AsyncAdminRequestClient) -> None:
+    def __init__(self, client: SupportsAsyncAdminTransport) -> None:
         self._client = client
 
     async def list_zones(self, service_id: str, **options: Unpack[AdminCallOptions]) -> list[AlertZone]:

@@ -331,7 +331,14 @@ def test_async_alerts_client_full_surface() -> None:
 def test_alerts_validation_guards() -> None:
     admin = HonuaAdminClient("https://admin.example.com", api_key="k", transport=_build_alerts_router([]))
     try:
+        assert isinstance(admin.alerts, AlertsClient)
         with pytest.raises(ValueError, match="service_id"):
-            AlertsClient(admin).list_zones("   ")
+            admin.alerts.list_zones("   ")
     finally:
         admin.close()
+
+    async def _check_async_prop() -> None:
+        async with AsyncHonuaAdminClient("https://admin.example.com", api_key="k", transport=_build_alerts_router([])) as a:
+            assert isinstance(a.alerts, AsyncAlertsClient)
+
+    asyncio.run(_check_async_prop())

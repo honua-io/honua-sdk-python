@@ -6,6 +6,7 @@ import copy
 import logging
 import warnings
 from collections.abc import AsyncIterator, Mapping, Sequence
+from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, Unpack
 
 import httpx
@@ -15,7 +16,13 @@ from ._arrow_pager import ArrowPageOptions
 from ._async_retry import AsyncNonClosingTransport, AsyncRetryTransport
 from ._auth_refresh import build_auth_refresh_hook_async
 from ._endpoints import ColumnarQueryOptions, ParquetQueryOptions
-from ._grpc_pool import get_or_create_grpc_pool, pop_owned_grpc_pool, resolve_client_grpc_config
+from ._grpc_pool import (
+    GrpcHostConfig,
+    GrpcPoolBinding,
+    get_or_create_grpc_pool,
+    pop_owned_grpc_pool,
+    resolve_client_grpc_config,
+)
 from ._http import (
     _apply_sensitive_auth_headers_async,
     _build_sensitive_auth_headers,
@@ -26,7 +33,6 @@ from ._http import (
     _to_transport_error,
     _validate_auth_configuration,
     _validate_external_client_auth_configuration,
-    _warn_deprecated_bearer_token,
 )
 from ._query import (
     feature_server_service,
@@ -111,6 +117,21 @@ if TYPE_CHECKING:
     from .source import AsyncSource
     from .workflow import AsyncHonuaWorkflow
 
+# gen_sync: async-only-start
+if TYPE_CHECKING:
+    from .realtime import AsyncFeatureStreamClient, ReconnectPolicy, SubscriptionFilter, WebSocketConnectionFactory
+
+
+class _StaticBearerAuthProvider:
+    """Internal AuthProvider adapter forwarding a client's static bearer token."""
+
+    def __init__(self, token: str) -> None:
+        self._headers = {"Authorization": f"Bearer {token}"}
+
+    def auth_headers(self) -> Mapping[str, str]:
+        return dict(self._headers)
+# gen_sync: async-only-end
+
 
 def _grpc_target_from_base_url(base_url: httpx.URL) -> str:
     """Derive a gRPC ``host:port`` dial target from an HTTP base URL.
@@ -188,7 +209,6 @@ class AsyncHonuaClient:
         if client is not None and transport is not None:
             raise ValueError("Provide either `client` or `transport`, not both.")
         _validate_auth_configuration(bearer_token=bearer_token, auth_provider=auth_provider)
-        _warn_deprecated_bearer_token(bearer_token)
         _validate_external_client_auth_configuration(
             client=client,
             api_key=api_key,
@@ -274,13 +294,35 @@ class AsyncHonuaClient:
 
     async def close(self) -> None:
         """Release underlying HTTP and pooled gRPC resources owned by this instance."""
-        pool = pop_owned_grpc_pool(self)
+        pool = pop_owned_grpc_pool(self._grpc_pool_binding())
         try:
             if self._owns_client:
                 await self._client.aclose()
         finally:
             if pool is not None:
                 await pool.aclose()
+
+    def _grpc_host_config(self) -> GrpcHostConfig:
+        return GrpcHostConfig(
+            base_url=self._base_url,
+            api_key=self._init_api_key,
+            bearer_token=self._init_bearer_token,
+            auth_provider=self._init_auth_provider,
+            allow_insecure_http=self._init_allow_insecure_http,
+        )
+
+    def _grpc_pool_binding(self) -> GrpcPoolBinding:
+        return GrpcPoolBinding(owner=self, scope=self._client, owns_scope=self._owns_client)
+
+    @property
+    def base_url(self) -> httpx.URL:
+        """Configured base URL of this client."""
+        return self._base_url
+
+    @property
+    def default_grpc_target(self) -> str | None:
+        """Default gRPC dial target discovered or configured for this client, if any."""
+        return self._default_grpc_target
 
     def with_options(
         self,
@@ -366,19 +408,17 @@ class AsyncHonuaClient:
                 if self._init_transport is not None
                 else None
             )
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore", DeprecationWarning)
-                clone = self.__class__(
-                    base_url if base_url is not None else self._init_base_url,
-                    timeout=effective_timeout,
-                    api_key=self._init_api_key,
-                    bearer_token=self._init_bearer_token,
-                    auth_provider=self._init_auth_provider,
-                    follow_redirects=self._init_follow_redirects,
-                    transport=clone_transport,
-                    max_retries=self._init_max_retries,
-                    allow_insecure_http=self._init_allow_insecure_http,
-                )
+            clone = self.__class__(
+                base_url if base_url is not None else self._init_base_url,
+                timeout=effective_timeout,
+                api_key=self._init_api_key,
+                bearer_token=self._init_bearer_token,
+                auth_provider=self._init_auth_provider,
+                follow_redirects=self._init_follow_redirects,
+                transport=clone_transport,
+                max_retries=self._init_max_retries,
+                allow_insecure_http=self._init_allow_insecure_http,
+            )
             clone._options_timeout = (
                 timeout if timeout is not None else self._options_timeout
             )
@@ -951,6 +991,37 @@ class AsyncHonuaClient:
 
         return AsyncHonuaTemporalClient(self)
 
+    # gen_sync: async-only-start
+    def feature_stream(
+        self,
+        subscription: "SubscriptionFilter | None" = None,
+        *,
+        client_label: str | None = None,
+        reconnect: "ReconnectPolicy | None" = None,
+        extra_headers: Mapping[str, str] | None = None,
+        connection_factory: "WebSocketConnectionFactory | None" = None,
+    ) -> "AsyncFeatureStreamClient":
+        """Return an async real-time FeatureStream WebSocket client bound to this client."""
+        from .realtime import AsyncFeatureStreamClient, FeatureStreamConfig, ReconnectPolicy
+
+        auth_provider = self._init_auth_provider
+        if auth_provider is None and self._init_bearer_token:
+            auth_provider = _StaticBearerAuthProvider(self._init_bearer_token)
+        config = FeatureStreamConfig(
+            base_url=str(self._base_url),
+            subscription=subscription,
+            client_label=client_label,
+            api_key=self._init_api_key,
+            auth_provider=auth_provider,
+            allow_insecure_http=self._init_allow_insecure_http,
+            reconnect=reconnect if reconnect is not None else ReconnectPolicy(),
+            extra_headers=dict(extra_headers) if extra_headers is not None else {},
+            connection_factory=connection_factory,
+            http_client=self._client,
+        )
+        return AsyncFeatureStreamClient(config)
+    # gen_sync: async-only-end
+
     def grpc(
         self,
         *,
@@ -1012,9 +1083,9 @@ class AsyncHonuaClient:
             "extra_metadata": extra_metadata,
         }
         resolved_target, metadata, channel_options = resolve_client_grpc_config(
-            self, _grpc_target_from_base_url, overrides
+            self._grpc_host_config(), _grpc_target_from_base_url, overrides
         )
-        channel = get_or_create_grpc_pool(self).acquire(
+        channel = get_or_create_grpc_pool(self._grpc_pool_binding()).acquire(
             resolved_target, channel_options, HonuaGrpcAsyncClient._open_channel
         )
         return HonuaGrpcAsyncClient(
@@ -1747,6 +1818,35 @@ class AsyncHonuaClient:
             idempotency_key=idempotency_key,
         )
         return _endpoints.parse_json_response_body(response)
+
+    @asynccontextmanager
+    async def stream_request(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: Mapping[str, Any] | None = None,
+        headers: Mapping[str, str] | None = None,
+        timeout: float | httpx.Timeout | None = None,
+        extra_headers: Mapping[str, str] | None = None,
+        follow_redirects: bool | None = None,
+        extensions: Mapping[str, Any] | None = None,
+    ) -> AsyncIterator[httpx.Response]:
+        """Open a streaming HTTP response with same-origin, auth, and retry configuration."""
+        merged_headers = merge_request_headers(headers, extra_headers, None)
+        req_opts: dict[str, Any] = {"params": params, "headers": merged_headers, "timeout": timeout}
+        request_kwargs = build_client_request_kwargs(self, (method, path), req_opts)
+        if follow_redirects is not None:
+            request_kwargs["follow_redirects"] = follow_redirects
+        if extensions:
+            merged_ext = dict(request_kwargs.get("extensions") or {})
+            merged_ext.update(extensions)
+            request_kwargs["extensions"] = merged_ext
+        try:
+            async with self._client.stream(**request_kwargs) as response:
+                yield response
+        except httpx.HTTPError as exc:
+            raise _to_transport_error(exc) from exc
 
     async def _request(
         self,

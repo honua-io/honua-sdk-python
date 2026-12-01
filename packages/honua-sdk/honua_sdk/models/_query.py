@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Generic, TypeVar
+from typing import TYPE_CHECKING, Any, Generic, TypeVar, cast
 
 from ._helpers import _first_present, _mapping_value, _optional_int, _optional_str
 from ._protocols import (
@@ -15,6 +15,8 @@ from ._protocols import (
 )
 
 if TYPE_CHECKING:
+    import geopandas as gpd
+
     from ._features import FeatureQueryResult
 
 T = TypeVar("T")
@@ -223,7 +225,7 @@ class Result(Generic[T]):
         object.__setattr__(self, "degraded", tuple(self.degraded))
         object.__setattr__(self, "raw", dict(self.raw))
 
-    def to_geodataframe(self, *, source: str | None = None) -> Any:
+    def to_geodataframe(self, *, source: str | None = None) -> "gpd.GeoDataFrame":
         """Convert this result's features to a GeoPandas ``GeoDataFrame``.
 
         Feature attributes become columns and each feature's geometry
@@ -243,8 +245,8 @@ class Result(Generic[T]):
 
         if source is None:
             if "arrow_table" in self.raw:
-                return arrow_to_geodataframe(self.raw["arrow_table"])
-            return result_to_geodataframe(self)
+                return cast("gpd.GeoDataFrame", arrow_to_geodataframe(self.raw["arrow_table"]))
+            return cast("gpd.GeoDataFrame", result_to_geodataframe(self))
 
         mode = source.strip().lower()
         if mode == "arrow":
@@ -253,9 +255,9 @@ class Result(Generic[T]):
                     "Result does not carry an Arrow table; call HonuaClient.query_arrow(...) "
                     "or Source.to_geodataframe(..., source='arrow') instead."
                 )
-            return arrow_to_geodataframe(self.raw["arrow_table"])
+            return cast("gpd.GeoDataFrame", arrow_to_geodataframe(self.raw["arrow_table"]))
         if mode in {"features", "geojson", "result"}:
-            return result_to_geodataframe(self)
+            return cast("gpd.GeoDataFrame", result_to_geodataframe(self))
         raise ValueError(
             f"Unsupported Result.to_geodataframe source {source!r}. "
             "Expected one of: 'arrow', 'features', 'geojson', 'result'."

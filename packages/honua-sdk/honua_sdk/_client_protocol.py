@@ -12,7 +12,8 @@ or its private internals into the facade.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any, Protocol
+from contextlib import AbstractAsyncContextManager, AbstractContextManager
+from typing import Any, Protocol, runtime_checkable
 
 import httpx
 
@@ -93,6 +94,42 @@ class SupportsAsyncRequest(Protocol):
         extra_headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
     ) -> httpx.Response: ...
+
+
+@runtime_checkable
+class SupportsSyncStream(SupportsSyncRequest, Protocol):
+    """Sync host surface supporting bounded streaming HTTP responses."""
+
+    def stream_request(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: Params = None,
+        headers: Mapping[str, str] | None = None,
+        timeout: float | httpx.Timeout | None = None,
+        extra_headers: Mapping[str, str] | None = None,
+        follow_redirects: bool | None = None,
+        extensions: Mapping[str, Any] | None = None,
+    ) -> AbstractContextManager[httpx.Response]: ...
+
+
+@runtime_checkable
+class SupportsAsyncStream(SupportsAsyncRequest, Protocol):
+    """Async host surface supporting bounded streaming HTTP responses."""
+
+    def stream_request(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: Params = None,
+        headers: Mapping[str, str] | None = None,
+        timeout: float | httpx.Timeout | None = None,
+        extra_headers: Mapping[str, str] | None = None,
+        follow_redirects: bool | None = None,
+        extensions: Mapping[str, Any] | None = None,
+    ) -> AbstractAsyncContextManager[httpx.Response]: ...
 
 
 class SupportsSyncFeatureService(SupportsSyncRequest, Protocol):

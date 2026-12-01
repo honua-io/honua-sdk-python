@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     import polars as pl
     import pyarrow as pa
 
+    from ._endpoints import ColumnarQueryOptions, ParquetQueryOptions
     from .cursors import (
         AsyncInsertCursor,
         AsyncSearchCursor,
@@ -23,6 +24,7 @@ if TYPE_CHECKING:
         SearchCursor,
         UpdateCursor,
     )
+    from .grpc import HonuaGrpcAsyncClient, HonuaGrpcClient
     from .ogc import AsyncHonuaOgcFeatures, HonuaOgcFeatures
     from .protocols import (
         AsyncGeoServicesFeatureServerClient,
@@ -132,6 +134,31 @@ class SourceClientProtocol(TypingProtocol):
     def wms(self, service_id: str) -> WmsClient: ...
     def wmts(self, service_id: str) -> WmtsClient: ...
     def odata(self) -> ODataClient: ...
+    def grpc(
+        self,
+        *,
+        target: str | None = ...,
+        insecure: bool | None = ...,
+        credentials: Any = ...,
+        timeout: float | None = ...,
+        extra_metadata: Mapping[str, str] | None = ...,
+    ) -> HonuaGrpcClient: ...
+    def query_arrow(
+        self,
+        service_id: str | ServiceAddress,
+        layer_id: int,
+        *,
+        where: str = ...,
+        **options: Unpack[ColumnarQueryOptions],
+    ) -> pa.Table: ...
+    def query_parquet(
+        self,
+        service_id: str | ServiceAddress,
+        layer_id: int,
+        *,
+        where: str = ...,
+        **options: Unpack[ParquetQueryOptions],
+    ) -> bytes | pa.Table: ...
 
 
 @runtime_checkable
@@ -186,6 +213,31 @@ class AsyncSourceClientProtocol(TypingProtocol):
     def wms(self, service_id: str) -> AsyncWmsClient: ...
     def wmts(self, service_id: str) -> AsyncWmtsClient: ...
     def odata(self) -> AsyncODataClient: ...
+    def grpc(
+        self,
+        *,
+        target: str | None = ...,
+        insecure: bool | None = ...,
+        credentials: Any = ...,
+        timeout: float | None = ...,
+        extra_metadata: Mapping[str, str] | None = ...,
+    ) -> HonuaGrpcAsyncClient: ...
+    async def query_arrow(
+        self,
+        service_id: str | ServiceAddress,
+        layer_id: int,
+        *,
+        where: str = ...,
+        **options: Unpack[ColumnarQueryOptions],
+    ) -> pa.Table: ...
+    async def query_parquet(
+        self,
+        service_id: str | ServiceAddress,
+        layer_id: int,
+        *,
+        where: str = ...,
+        **options: Unpack[ParquetQueryOptions],
+    ) -> bytes | pa.Table: ...
 
 
 _NORMALIZED_QUERY_PROTOCOLS = frozenset(("geoservices-feature-service", "ogc-features", "stac", "odata", "grpc"))
@@ -205,6 +257,27 @@ def _split_query_call(
     extra_headers: Mapping[str, str] | None = kw.pop("extra_headers", None)
     idempotency_key: str | None = kw.pop("idempotency_key", None)
     return _coerce_query(query, **kw), timeout, extra_headers, idempotency_key
+
+
+def _schema_from_ogc_queryables(collection_id: str, payload: Mapping[str, Any]) -> LayerSchema:
+    raw_props = payload.get("properties")
+    metadata: dict[str, Any] = dict(payload)
+    metadata.setdefault("name", payload.get("title") or collection_id)
+    if "fields" not in metadata and isinstance(raw_props, Mapping):
+        metadata["fields"] = raw_props
+    return LayerSchema.from_metadata(metadata)
+
+
+def _unsupported_schema_error(descriptor: SourceDescriptor) -> HonuaCapabilityNotSupportedError:
+    return HonuaCapabilityNotSupportedError(
+        "schema",
+        descriptor.protocol,
+        source_id=descriptor.id,
+        reason=(
+            f"Source.schema() is supported for 'grpc', 'geoservices-feature-service', and 'ogc-features' "
+            f"sources, not {descriptor.protocol!r}."
+        ),
+    )
 
 
 def _dispatch_apply_edits_sync(source: Source, edit_params: Mapping[str, Any]) -> ApplyEditsResult:
@@ -358,17 +431,25 @@ class Source:
         return _protocol_client(self._client, self.descriptor, kind)
 
     def schema(self, layer_id: int | None = None) -> LayerSchema:
-        """Return a typed :class:`LayerSchema` for this source's layer.
+        """Return a typed :class:`LayerSchema` for this source's layer or collection.
 
-        The ``Describe`` / ``ListFields`` analogue: fetches layer metadata and
-        parses it into typed fields, geometry type, spatial-reference WKID, and
-        extent. Works on both ``geoservices-feature-service`` and ``grpc``
-        sources. ``layer_id`` defaults to the source descriptor's layer.
+        Routes by protocol: gRPC uses a zero-row metadata query,
+        ``geoservices-feature-service`` reads layer metadata, and
+        ``ogc-features`` reads ``/queryables``. Protocols without a normalized
+        schema endpoint raise :class:`HonuaCapabilityNotSupportedError`.
         """
-        resolved = _layer_id(self.descriptor) if layer_id is None else layer_id
-        if self.descriptor.protocol == "grpc":
+        protocol = self.descriptor.protocol
+        if protocol == "grpc":
+            resolved = _layer_id(self.descriptor) if layer_id is None else layer_id
             return _grpc.grpc_schema_sync(self._client, self.descriptor, resolved)
-        return cast(LayerSchema, self.protocol("geoservices-feature-service").schema(resolved))
+        if protocol == "geoservices-feature-service":
+            resolved = _layer_id(self.descriptor) if layer_id is None else layer_id
+            return cast(LayerSchema, self.protocol("geoservices-feature-service").schema(resolved))
+        if protocol == "ogc-features":
+            collection_id = self.descriptor.locator.collection_id or self.descriptor.id
+            payload = self._client.ogc_features().queryables(collection_id)
+            return _schema_from_ogc_queryables(collection_id, payload)
+        raise _unsupported_schema_error(self.descriptor)
 
     def search_cursor(
         self,
@@ -612,17 +693,26 @@ class AsyncSource:
         return _protocol_client(self._client, self.descriptor, kind)
 
     async def schema(self, layer_id: int | None = None) -> LayerSchema:
-        """Return a typed :class:`LayerSchema` for this source's layer.
+        """Return a typed :class:`LayerSchema` for this source's layer or collection.
 
-        Asynchronous counterpart to :meth:`Source.schema`. The
-        ``Describe`` / ``ListFields`` analogue: fetches the FeatureServer
-        layer metadata and parses it into typed fields, geometry type,
-        spatial-reference WKID, and extent.
+        Asynchronous counterpart to :meth:`Source.schema`. Routes by protocol:
+        gRPC uses a zero-row metadata query, ``geoservices-feature-service``
+        reads layer metadata, and ``ogc-features`` reads ``/queryables``.
+        Protocols without a normalized schema endpoint raise
+        :class:`HonuaCapabilityNotSupportedError`.
         """
-        resolved = _layer_id(self.descriptor) if layer_id is None else layer_id
-        if self.descriptor.protocol == "grpc":
+        protocol = self.descriptor.protocol
+        if protocol == "grpc":
+            resolved = _layer_id(self.descriptor) if layer_id is None else layer_id
             return await _grpc.grpc_schema_async(self._client, self.descriptor, resolved)
-        return cast(LayerSchema, await self.protocol("geoservices-feature-service").schema(resolved))
+        if protocol == "geoservices-feature-service":
+            resolved = _layer_id(self.descriptor) if layer_id is None else layer_id
+            return cast(LayerSchema, await self.protocol("geoservices-feature-service").schema(resolved))
+        if protocol == "ogc-features":
+            collection_id = self.descriptor.locator.collection_id or self.descriptor.id
+            payload = await self._client.ogc_features().queryables(collection_id)
+            return _schema_from_ogc_queryables(collection_id, payload)
+        raise _unsupported_schema_error(self.descriptor)
 
     def search_cursor(
         self,

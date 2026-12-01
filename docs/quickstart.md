@@ -67,7 +67,7 @@ from honua_sdk import connect
 
 with connect("https://demo.honua.io") as client:
     zoning = client.layer("maui-zoning", 2)
-    result = zoning.query(where="island = 'Maui'", out_fields=["*"])
+    result = zoning.query(where="island = 'Maui'", fields=["*"])
 
 print(f"Found {len(result.features)} features")
 for feature in result.features[:3]:
@@ -95,7 +95,7 @@ from honua_sdk import connect
 with connect("https://demo.honua.io") as client:
     gdf = client.layer("maui-zoning", 2).to_geodataframe(
         where="island = 'Maui'",
-        out_fields=["*"],
+        fields=["*"],
         format="auto",  # prefers GeoArrow IPC when available, falls back to JSON
     )
 
@@ -152,7 +152,7 @@ import matplotlib.pyplot as plt
 from honua_sdk import connect
 
 with connect("https://demo.honua.io") as client:
-    gdf = client.layer("maui-zoning", 2).to_geodataframe(where="island = 'Maui'", out_fields=["*"])
+    gdf = client.layer("maui-zoning", 2).to_geodataframe(where="island = 'Maui'", fields=["*"])
 
 ax = gdf.plot(column="cp_area", legend=True, figsize=(12, 8))
 ax.set_title("Maui zoning by community plan area")
@@ -181,7 +181,7 @@ with HonuaClient("https://demo.honua.io") as client:
             locator=SourceLocator(service_id="maui-zoning", layer_id=2),
         )
     )
-    gdf = source.query(Query(where="island = 'Maui'", out_fields=["*"])).to_geodataframe()
+    gdf = source.query(Query(where="island = 'Maui'", fields=["*"])).to_geodataframe()
 
 with HonuaGeocodingClient("https://demo.honua.io") as geocoder:
     results = geocoder.forward_geocode("Kahului Airport, Maui, Hawaii")
@@ -233,7 +233,7 @@ with HonuaGrpcClient("your-honua-server.com:8081", insecure=True) as grpc_client
     request = QueryFeaturesRequest(
         service_id="maui-zoning",
         layer_id=2,
-        return_geometry=True,
+        include_geometry=True,
     )
     response = grpc_client.query_features(request)
     print(f"Received {len(response.features)} features via gRPC")
@@ -278,7 +278,7 @@ import matplotlib.pyplot as plt
 from honua_sdk import connect
 
 with connect("https://demo.honua.io") as client:
-    gdf = client.layer("maui-zoning", 2).to_geodataframe(where="island = 'Maui'", out_fields=["*"])
+    gdf = client.layer("maui-zoning", 2).to_geodataframe(where="island = 'Maui'", fields=["*"])
 
 print(f"Found {len(gdf)} features")
 

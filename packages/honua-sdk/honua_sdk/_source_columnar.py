@@ -14,6 +14,8 @@ from .models._sources import _service_reference
 if TYPE_CHECKING:
     import pyarrow as pa
 
+    from .source import AsyncSourceClientProtocol, SourceClientProtocol
+
 _FEATURE_SERVICE_PROTOCOL = "geoservices-feature-service"
 _ROW_SOURCES = frozenset({"features", "geojson", "result", "json"})
 _COLUMNAR_SOURCES = frozenset({"arrow", "parquet"})
@@ -75,8 +77,8 @@ def resolve_layer_options(
     if protocol is not None:
         opts["protocol"] = protocol
     elif "transport" not in opts:
-        caps = getattr(client, "_discovered_capabilities", None)
-        default_target = getattr(client, "_default_grpc_target", None)
+        caps = getattr(client, "discovered_capabilities", None)
+        default_target = getattr(client, "default_grpc_target", None)
         if default_target is not None or (caps is not None and caps.supports("grpc")):
             opts["protocol"] = "grpc"
             if default_target is not None and "grpc_target" not in opts:
@@ -124,7 +126,7 @@ def build_collection_descriptor(collection_id: str, *, protocol: str = "ogc-feat
 
 
 def resolve_columnar_dispatch(
-    client: Any,
+    client: SourceClientProtocol | AsyncSourceClientProtocol,
     source_mode: str | None,
     *,
     owner: str,
@@ -140,14 +142,7 @@ def resolve_columnar_dispatch(
             f"Unsupported {owner}.to_geodataframe source {source_mode!r}. "
             "Expected one of: 'auto', 'arrow', 'parquet', 'json', 'features', 'geojson', 'result'."
         )
-    method_name = "query_arrow" if mode == "arrow" else "query_parquet"
-    method = getattr(client, method_name, None)
-    if not callable(method):
-        client_hint = "AsyncHonuaClient" if owner == "AsyncSource" else "HonuaClient"
-        raise TypeError(
-            f"Bound client does not expose {method_name}(); use {client_hint} for format={mode!r}."
-        )
-    return cast(Callable[..., Any], method)
+    return client.query_arrow if mode == "arrow" else client.query_parquet
 
 
 def _resolve_requested_format(options: Mapping[str, Any]) -> tuple[str | None, dict[str, Any]]:
@@ -161,8 +156,6 @@ def _resolve_requested_format(options: Mapping[str, Any]) -> tuple[str | None, d
 
 def _can_try_auto_arrow(source_obj: Any) -> bool:
     if source_obj.descriptor.protocol != _FEATURE_SERVICE_PROTOCOL:
-        return False
-    if not callable(getattr(source_obj._client, "query_arrow", None)):
         return False
     try:
         from .arrow import ensure_pyarrow
@@ -285,9 +278,7 @@ def source_to_arrow(source_obj: Any, query: Any, query_kwargs: Mapping[str, Any]
     """Fetch a :class:`pyarrow.Table` from a sync :class:`Source`."""
     from .arrow import result_to_arrow
 
-    if source_obj.descriptor.protocol == _FEATURE_SERVICE_PROTOCOL and callable(
-        getattr(source_obj._client, "query_arrow", None)
-    ):
+    if source_obj.descriptor.protocol == _FEATURE_SERVICE_PROTOCOL:
         service_ref, layer_id, where, call_opts = build_columnar_source_call(source_obj.descriptor, query, query_kwargs)
         try:
             return cast("pa.Table", source_obj._client.query_arrow(service_ref, layer_id, where=where, **call_opts))
@@ -301,9 +292,7 @@ async def async_source_to_arrow(source_obj: Any, query: Any, query_kwargs: Mappi
     """Fetch a :class:`pyarrow.Table` from an :class:`AsyncSource`."""
     from .arrow import result_to_arrow
 
-    if source_obj.descriptor.protocol == _FEATURE_SERVICE_PROTOCOL and callable(
-        getattr(source_obj._client, "query_arrow", None)
-    ):
+    if source_obj.descriptor.protocol == _FEATURE_SERVICE_PROTOCOL:
         service_ref, layer_id, where, call_opts = build_columnar_source_call(source_obj.descriptor, query, query_kwargs)
         try:
             return cast(

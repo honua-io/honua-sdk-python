@@ -1,6 +1,8 @@
 {
   "allowedAsyncMissing": {},
-  "allowedSyncMissing": {},
+  "allowedSyncMissing": {
+    "feature_stream": "FeatureStream WebSocket streaming is async-only (AsyncFeatureStreamClient)."
+  },
   "clients": {
     "async": {
       "cog": {
@@ -17,6 +19,11 @@
         "parameters": "(self, service_id: 'str | ServiceAddress')",
         "returns": "AsyncGeoServicesFeatureServerClient",
         "signature": "(self, service_id: 'str | ServiceAddress') -> \"'AsyncGeoServicesFeatureServerClient'\""
+      },
+      "feature_stream": {
+        "parameters": "(self, subscription: \"'SubscriptionFilter | None'\" = None, *, client_label: 'str | None' = None, reconnect: \"'ReconnectPolicy | None'\" = None, extra_headers: 'Mapping[str, str] | None' = None, connection_factory: \"'WebSocketConnectionFactory | None'\" = None)",
+        "returns": "AsyncFeatureStreamClient",
+        "signature": "(self, subscription: \"'SubscriptionFilter | None'\" = None, *, client_label: 'str | None' = None, reconnect: \"'ReconnectPolicy | None'\" = None, extra_headers: 'Mapping[str, str] | None' = None, connection_factory: \"'WebSocketConnectionFactory | None'\" = None) -> \"'AsyncFeatureStreamClient'\""
       },
       "geocoder": {
         "parameters": "(self, locator: 'str' = 'World')",

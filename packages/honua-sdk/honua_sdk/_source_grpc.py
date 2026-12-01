@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from .source import AsyncSourceClientProtocol, SourceClientProtocol
 
 from ._source_grpc_filters import build_grpc_spatial_filter, coerce_grpc_spatial_ref, extract_grpc_aggregation
 from .models import (
@@ -128,18 +131,20 @@ def _grpc_fields_tuple(fields: Sequence[Any]) -> tuple[dict[str, Any], ...]:
     )
 
 
-def open_grpc_client(client: Any, descriptor: SourceDescriptor, *, timeout: Any = None) -> Any:
-    """Open a gRPC client from a bound ``HonuaClient`` / ``AsyncHonuaClient``."""
-    grpc_factory = getattr(client, "grpc", None)
-    if not callable(grpc_factory):
-        raise TypeError("Bound client does not expose grpc(); use HonuaClient or AsyncHonuaClient for gRPC sources.")
-    raw_target = descriptor.raw.get("grpc_target") or getattr(client, "_default_grpc_target", None)
+def open_grpc_client(
+    client: SourceClientProtocol | AsyncSourceClientProtocol,
+    descriptor: SourceDescriptor,
+    *,
+    timeout: Any = None,
+) -> Any:
+    """Open a gRPC client from a bound :class:`SourceClientProtocol` / :class:`AsyncSourceClientProtocol`."""
+    raw_target = descriptor.raw.get("grpc_target") or getattr(client, "default_grpc_target", None)
     kwargs: dict[str, Any] = {}
     if isinstance(raw_target, str) and raw_target.strip():
         kwargs["target"] = raw_target.strip()
     if isinstance(timeout, (int, float)):
         kwargs["timeout"] = float(timeout)
-    return grpc_factory(**kwargs)
+    return client.grpc(**kwargs)
 
 
 def _result_from_grpc_response(

@@ -8,6 +8,7 @@ import copy
 import logging
 import warnings
 from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Unpack
 
 import httpx
@@ -16,7 +17,13 @@ from . import _endpoints
 from ._arrow_pager import ArrowPageOptions
 from ._auth_refresh import build_auth_refresh_hook
 from ._endpoints import ColumnarQueryOptions, ParquetQueryOptions
-from ._grpc_pool import get_or_create_grpc_pool, pop_owned_grpc_pool, resolve_client_grpc_config
+from ._grpc_pool import (
+    GrpcHostConfig,
+    GrpcPoolBinding,
+    get_or_create_grpc_pool,
+    pop_owned_grpc_pool,
+    resolve_client_grpc_config,
+)
 from ._http import (
     _apply_sensitive_auth_headers,
     _build_sensitive_auth_headers,
@@ -27,7 +34,6 @@ from ._http import (
     _to_transport_error,
     _validate_auth_configuration,
     _validate_external_client_auth_configuration,
-    _warn_deprecated_bearer_token,
 )
 from ._query import (
     feature_server_service,
@@ -114,6 +120,7 @@ if TYPE_CHECKING:
     from .workflow import HonuaWorkflow
 
 
+
 def _grpc_target_from_base_url(base_url: httpx.URL) -> str:
     """Derive a gRPC ``host:port`` dial target from an HTTP base URL.
 
@@ -190,7 +197,6 @@ class HonuaClient:
         if client is not None and transport is not None:
             raise ValueError("Provide either `client` or `transport`, not both.")
         _validate_auth_configuration(bearer_token=bearer_token, auth_provider=auth_provider)
-        _warn_deprecated_bearer_token(bearer_token)
         _validate_external_client_auth_configuration(
             client=client,
             api_key=api_key,
@@ -276,13 +282,35 @@ class HonuaClient:
 
     def close(self) -> None:
         """Release underlying HTTP and pooled gRPC resources owned by this instance."""
-        pool = pop_owned_grpc_pool(self)
+        pool = pop_owned_grpc_pool(self._grpc_pool_binding())
         try:
             if self._owns_client:
                 self._client.close()
         finally:
             if pool is not None:
                 pool.close()
+
+    def _grpc_host_config(self) -> GrpcHostConfig:
+        return GrpcHostConfig(
+            base_url=self._base_url,
+            api_key=self._init_api_key,
+            bearer_token=self._init_bearer_token,
+            auth_provider=self._init_auth_provider,
+            allow_insecure_http=self._init_allow_insecure_http,
+        )
+
+    def _grpc_pool_binding(self) -> GrpcPoolBinding:
+        return GrpcPoolBinding(owner=self, scope=self._client, owns_scope=self._owns_client)
+
+    @property
+    def base_url(self) -> httpx.URL:
+        """Configured base URL of this client."""
+        return self._base_url
+
+    @property
+    def default_grpc_target(self) -> str | None:
+        """Default gRPC dial target discovered or configured for this client, if any."""
+        return self._default_grpc_target
 
     def with_options(
         self,
@@ -367,19 +395,17 @@ class HonuaClient:
                 if self._init_transport is not None
                 else None
             )
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore", DeprecationWarning)
-                clone = self.__class__(
-                    base_url if base_url is not None else self._init_base_url,
-                    timeout=effective_timeout,
-                    api_key=self._init_api_key,
-                    bearer_token=self._init_bearer_token,
-                    auth_provider=self._init_auth_provider,
-                    follow_redirects=self._init_follow_redirects,
-                    transport=clone_transport,
-                    max_retries=self._init_max_retries,
-                    allow_insecure_http=self._init_allow_insecure_http,
-                )
+            clone = self.__class__(
+                base_url if base_url is not None else self._init_base_url,
+                timeout=effective_timeout,
+                api_key=self._init_api_key,
+                bearer_token=self._init_bearer_token,
+                auth_provider=self._init_auth_provider,
+                follow_redirects=self._init_follow_redirects,
+                transport=clone_transport,
+                max_retries=self._init_max_retries,
+                allow_insecure_http=self._init_allow_insecure_http,
+            )
             clone._options_timeout = (
                 timeout if timeout is not None else self._options_timeout
             )
@@ -952,6 +978,7 @@ class HonuaClient:
 
         return HonuaTemporalClient(self)
 
+
     def grpc(
         self,
         *,
@@ -1013,9 +1040,9 @@ class HonuaClient:
             "extra_metadata": extra_metadata,
         }
         resolved_target, metadata, channel_options = resolve_client_grpc_config(
-            self, _grpc_target_from_base_url, overrides
+            self._grpc_host_config(), _grpc_target_from_base_url, overrides
         )
-        channel = get_or_create_grpc_pool(self).acquire(
+        channel = get_or_create_grpc_pool(self._grpc_pool_binding()).acquire(
             resolved_target, channel_options, HonuaGrpcClient._open_channel
         )
         return HonuaGrpcClient(
@@ -1747,6 +1774,35 @@ class HonuaClient:
             idempotency_key=idempotency_key,
         )
         return _endpoints.parse_json_response_body(response)
+
+    @contextmanager
+    def stream_request(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: Mapping[str, Any] | None = None,
+        headers: Mapping[str, str] | None = None,
+        timeout: float | httpx.Timeout | None = None,
+        extra_headers: Mapping[str, str] | None = None,
+        follow_redirects: bool | None = None,
+        extensions: Mapping[str, Any] | None = None,
+    ) -> Iterator[httpx.Response]:
+        """Open a streaming HTTP response with same-origin, auth, and retry configuration."""
+        merged_headers = merge_request_headers(headers, extra_headers, None)
+        req_opts: dict[str, Any] = {"params": params, "headers": merged_headers, "timeout": timeout}
+        request_kwargs = build_client_request_kwargs(self, (method, path), req_opts)
+        if follow_redirects is not None:
+            request_kwargs["follow_redirects"] = follow_redirects
+        if extensions:
+            merged_ext = dict(request_kwargs.get("extensions") or {})
+            merged_ext.update(extensions)
+            request_kwargs["extensions"] = merged_ext
+        try:
+            with self._client.stream(**request_kwargs) as response:
+                yield response
+        except httpx.HTTPError as exc:
+            raise _to_transport_error(exc) from exc
 
     def _request(
         self,

@@ -17,6 +17,7 @@ from honua_sdk.errors import (
     TerminalFailureReceipt,
 )
 from honua_sdk.geoprocessing import GeoprocessingTimeoutError, SubmissionOptions
+from honua_sdk.models import LayerSchema, Pagination, Query, QueryFeature, Result
 
 from ._safety import AgentSafetyViolation, redact_text
 
@@ -320,39 +321,85 @@ def optional_positive_finite_float(args: Mapping[str, Any], key: str, default: f
     return parsed
 
 
-def query_feature_kwargs(args: Mapping[str, Any], max_features: int) -> tuple[str, int, dict[str, Any]]:
-    """Parse ``honua_query_features`` arguments into client keyword arguments."""
+def build_source_query_args(args: Mapping[str, Any], max_features: int) -> tuple[str, int, Query, int]:
+    """Parse ``honua_query_features`` arguments into a canonical :class:`Query` and cap."""
     service_id = require_str(args, "service_id")
     layer_id = require_int(args, "layer_id")
     raw_where = args.get("where")
     where = "1=1" if raw_where is None else str(raw_where)
-    out_fields = optional_str_list(args, "out_fields") or ["*"]
-    return_geometry = bool(args.get("return_geometry", False))
-    limit = optional_positive_int(args, "limit", max_features)
-    extra_params: dict[str, Any] = {"resultRecordCount": min(limit, max_features)}
-    if args.get("offset") is not None:
-        extra_params["resultOffset"] = require_int(args, "offset")
-    if args.get("out_sr") is not None:
-        extra_params["outSR"] = require_int(args, "out_sr")
-    return service_id, layer_id, {
-        "where": where,
-        "out_fields": out_fields,
-        "return_geometry": return_geometry,
-        "extra_params": extra_params,
+    fields = optional_str_list(args, "out_fields") or ["*"]
+    include_geometry = bool(args.get("return_geometry", False))
+    requested_limit = optional_positive_int(args, "limit", max_features)
+    effective_limit = min(requested_limit, max_features)
+    offset = require_int(args, "offset") if args.get("offset") is not None else None
+    crs = require_int(args, "out_sr") if args.get("out_sr") is not None else None
+    query = Query(
+        where=where,
+        fields=fields,
+        include_geometry=include_geometry,
+        crs=crs,
+        pagination=Pagination(
+            limit=effective_limit + 1,
+            page_size=effective_limit + 1,
+            max_pages=1,
+            offset=offset,
+        ),
+    )
+    return service_id, layer_id, query, effective_limit
+
+
+def _serialize_query_feature(feature: QueryFeature) -> dict[str, Any]:
+    item: dict[str, Any] = {"attributes": dict(feature.properties)}
+    if feature.id is not None:
+        item["id"] = feature.id
+    if feature.geometry is not None:
+        item["geometry"] = feature.geometry
+    return item
+
+
+def serialize_query_result(result: Result[QueryFeature], max_features: int) -> DispatchOutcome:
+    """Serialize a canonical :class:`Result` and enforce the policy row cap."""
+    overflow = len(result.features) > max_features
+    truncated = overflow or bool(result.exceeded_transfer_limit)
+    bounded = result.features[:max_features]
+    payload: dict[str, Any] = {
+        "features": [_serialize_query_feature(feat) for feat in bounded],
+        "protocol": result.protocol,
+        "exceededTransferLimit": truncated,
     }
+    return DispatchOutcome(data=payload, truncated=truncated)
 
 
-def cap_features_payload(payload: Any, max_features: int) -> DispatchOutcome:
-    """Truncate a FeatureServer query payload if it exceeds ``max_features``."""
-    if not isinstance(payload, Mapping):
-        return DispatchOutcome(data=payload)
-    features = payload.get("features")
-    if not isinstance(features, list) or len(features) <= max_features:
-        return DispatchOutcome(data=dict(payload))
-    capped = dict(payload)
-    capped["features"] = features[:max_features]
-    capped["exceededTransferLimit"] = True
-    return DispatchOutcome(data=capped, truncated=True)
+def serialize_layer_schema(schema: LayerSchema) -> dict[str, Any]:
+    """Serialize a typed :class:`LayerSchema` into a deterministic JSON dictionary."""
+    fields_payload = [
+        {
+            "name": entry.name,
+            "type": str(entry.type),
+            **({"alias": entry.alias} if entry.alias is not None else {}),
+            **({"length": entry.length} if entry.length is not None else {}),
+            "nullable": entry.nullable,
+        }
+        for entry in schema.fields
+    ]
+    payload: dict[str, Any] = {
+        "id": schema.layer_id,
+        "name": schema.name,
+        "geometryType": schema.geometry_type,
+        "srid": schema.srid,
+        "objectIdField": schema.object_id_field,
+        "fields": fields_payload,
+    }
+    if schema.spatial_reference is not None:
+        payload["spatialReference"] = dict(schema.spatial_reference)
+    if schema.extent is not None:
+        payload["extent"] = {
+            "xmin": schema.extent.xmin,
+            "ymin": schema.extent.ymin,
+            "xmax": schema.extent.xmax,
+            "ymax": schema.extent.ymax,
+        }
+    return payload
 
 
 def parse_gp_execute_args(args: Mapping[str, Any]) -> tuple[str, dict[str, Any], SubmissionOptions, float]:

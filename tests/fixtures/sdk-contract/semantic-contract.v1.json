@@ -41,16 +41,16 @@
       "dotnet": "ApplyEditsAsync()"
     },
     {
-      "concept": "returnGeometry",
-      "typescript": "returnGeometry",
-      "python": "return_geometry",
-      "dotnet": "ReturnGeometry"
+      "concept": "includeGeometry",
+      "typescript": "includeGeometry",
+      "python": "include_geometry",
+      "dotnet": "IncludeGeometry"
     },
     {
-      "concept": "outFields",
-      "typescript": "outFields",
-      "python": "out_fields",
-      "dotnet": "OutFields"
+      "concept": "fields",
+      "typescript": "fields",
+      "python": "fields",
+      "dotnet": "Fields"
     },
     {
       "concept": "protocolEscapeHatch",

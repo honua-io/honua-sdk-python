@@ -8,12 +8,12 @@ import inspect
 from collections.abc import AsyncIterator, Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from functools import partial
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
-import httpx
 from anyio import to_thread
 
-from honua_sdk._http import _to_http_error, _to_transport_error
+from honua_sdk._client_protocol import SupportsAsyncStream, SupportsSyncStream
+from honua_sdk._http import _to_http_error
 from honua_sdk._stream_bounds import _read_error_body, _read_error_body_async
 from honua_sdk.errors import HonuaHttpError
 
@@ -29,6 +29,8 @@ from ._zarr_codec import (
 from ._zarr_models import HonuaZarrError
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
+    import xarray as xr
+
     from .zarr import AsyncZarrClient, ZarrClient
 
     class _StoreBase:
@@ -125,51 +127,57 @@ def _make_fetch_request(client: Any, key: str, spec: tuple[int | None, Any]) -> 
     )
 
 
-def _range_kwargs(client: Any, path: str, fetch: _FetchRequest) -> tuple[Any, dict[str, Any]]:
-    zarr_mod = importlib.import_module("honua_sdk.protocols.zarr")
-    kwargs: dict[str, Any] = zarr_mod._zarr_stream_kwargs(client.client, path, fetch.accept)
-    kwargs["headers"] = {"Accept": fetch.accept, "Range": fetch.range_header}
-    return zarr_mod, kwargs
+def _range_headers(fetch: _FetchRequest) -> dict[str, str]:
+    headers = {"Accept": fetch.accept}
+    if fetch.range_header is not None:
+        headers["Range"] = fetch.range_header
+    return headers
 
 
 def _stream_range_sync(client: Any, path: str, fetch: _FetchRequest) -> tuple[int, bytes]:
-    http_client = getattr(client.client, "_client", None)
-    if not isinstance(http_client, httpx.Client):
-        resp = client.client._request("GET", path, headers={"Accept": fetch.accept, "Range": fetch.range_header})
+    headers = _range_headers(fetch)
+    if not isinstance(client.client, SupportsSyncStream):
+        resp = client.client._request("GET", path, headers=headers)
         return resp.status_code, enforce_byte_limit(resp.content, resp.headers.get("content-length"), fetch.limit)
-    zarr_mod, kwargs = _range_kwargs(client, path, fetch)
-    try:
-        with http_client.stream(**kwargs) as resp:
-            if not (_HTTP_SUCCESS_MIN <= resp.status_code < _HTTP_SUCCESS_MAX):
-                _read_error_body(resp)
-                raise _to_http_error(resp)
-            status, _, _ = zarr_mod._stream_meta(resp, fetch.limit)
-            buf = bytearray()
-            for chunk in resp.iter_bytes():
-                zarr_mod._append_bounded_zarr(buf, chunk, fetch.limit)
-            return status, bytes(buf)
-    except httpx.HTTPError as exc:
-        raise _to_transport_error(exc) from exc
+    zarr_mod = importlib.import_module("honua_sdk.protocols.zarr")
+    with client.client.stream_request(
+        "GET",
+        path,
+        headers=headers,
+        follow_redirects=False,
+        extensions={"honua_stream_bounded": True},
+    ) as resp:
+        if not (_HTTP_SUCCESS_MIN <= resp.status_code < _HTTP_SUCCESS_MAX):
+            _read_error_body(resp)
+            raise _to_http_error(resp)
+        status, _, _ = zarr_mod._stream_meta(resp, fetch.limit)
+        buf = bytearray()
+        for chunk in resp.iter_bytes():
+            zarr_mod._append_bounded_zarr(buf, chunk, fetch.limit)
+        return status, bytes(buf)
 
 
 async def _stream_range_async(client: Any, path: str, fetch: _FetchRequest) -> tuple[int, bytes]:
-    http_client = getattr(client.client, "_client", None)
-    if not isinstance(http_client, httpx.AsyncClient):
-        resp = await client.client._request("GET", path, headers={"Accept": fetch.accept, "Range": fetch.range_header})
+    headers = _range_headers(fetch)
+    if not isinstance(client.client, SupportsAsyncStream):
+        resp = await client.client._request("GET", path, headers=headers)
         return resp.status_code, enforce_byte_limit(resp.content, resp.headers.get("content-length"), fetch.limit)
-    zarr_mod, kwargs = _range_kwargs(client, path, fetch)
-    try:
-        async with http_client.stream(**kwargs) as resp:
-            if not (_HTTP_SUCCESS_MIN <= resp.status_code < _HTTP_SUCCESS_MAX):
-                await _read_error_body_async(resp)
-                raise _to_http_error(resp)
-            status, _, _ = zarr_mod._stream_meta(resp, fetch.limit)
-            buf = bytearray()
-            async for chunk in resp.aiter_bytes():
-                zarr_mod._append_bounded_zarr(buf, chunk, fetch.limit)
-            return status, bytes(buf)
-    except httpx.HTTPError as exc:
-        raise _to_transport_error(exc) from exc
+    zarr_mod = importlib.import_module("honua_sdk.protocols.zarr")
+    async with client.client.stream_request(
+        "GET",
+        path,
+        headers=headers,
+        follow_redirects=False,
+        extensions={"honua_stream_bounded": True},
+    ) as resp:
+        if not (_HTTP_SUCCESS_MIN <= resp.status_code < _HTTP_SUCCESS_MAX):
+            await _read_error_body_async(resp)
+            raise _to_http_error(resp)
+        status, _, _ = zarr_mod._stream_meta(resp, fetch.limit)
+        buf = bytearray()
+        async for chunk in resp.aiter_bytes():
+            zarr_mod._append_bounded_zarr(buf, chunk, fetch.limit)
+        return status, bytes(buf)
 
 
 def _fetch_sync(client: Any, path: str, fetch: _FetchRequest) -> bytes | None:
@@ -372,7 +380,7 @@ def open_zarr_dataset(
     *,
     group: str | None = None,
     open_kwargs: Mapping[str, Any] | None = None,
-) -> Any:
+) -> "xr.Dataset":
     """Open a consolidated ``HonuaZarrStore`` as an ``xarray.Dataset``."""
     kwargs = dict(open_kwargs or {})
     if kwargs.get("consolidated") is False:
@@ -382,7 +390,7 @@ def open_zarr_dataset(
     xarray = _require_optional_module("xarray")
     if group is not None:
         kwargs["group"] = group
-    return xarray.open_zarr(zarr_store, **kwargs)
+    return cast("xr.Dataset", xarray.open_zarr(zarr_store, **kwargs))
 
 
 async def open_zarr_dataset_async(
@@ -390,6 +398,6 @@ async def open_zarr_dataset_async(
     *,
     group: str | None = None,
     open_kwargs: Mapping[str, Any] | None = None,
-) -> Any:
+) -> "xr.Dataset":
     """Open ``store`` as an ``xarray.Dataset`` without blocking the active event loop."""
     return await to_thread.run_sync(partial(open_zarr_dataset, store, group=group, open_kwargs=open_kwargs))

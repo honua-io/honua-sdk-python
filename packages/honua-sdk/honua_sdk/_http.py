@@ -272,15 +272,6 @@ def _ensure_secure_credential_transport(
     )
 
 
-def _warn_deprecated_bearer_token(
-    bearer_token: str | None,
-    *,
-    stacklevel: int = 3,
-) -> None:
-    """Compatibility no-op for the supported ``bearer_token=`` shorthand."""
-    _ = bearer_token, stacklevel
-
-
 def _validate_external_client_auth_configuration(
     *,
     client: object | None,

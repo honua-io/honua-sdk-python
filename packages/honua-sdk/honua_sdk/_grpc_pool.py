@@ -5,13 +5,36 @@ from __future__ import annotations
 import contextlib
 import weakref
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from typing import Any
+
+import httpx
 
 from ._async_retry import AsyncRetryTransport
 from ._http import _ensure_grpc_credential_target, _insecure_http_opted_in_by_env
 from ._retry import RetryTransport
 
-_POOLS_BY_HTTP_CLIENT: weakref.WeakKeyDictionary[Any, "GrpcChannelPool"] = weakref.WeakKeyDictionary()
+_POOLS_BY_SCOPE: weakref.WeakKeyDictionary[Any, "GrpcChannelPool"] = weakref.WeakKeyDictionary()
+
+
+@dataclass(frozen=True, slots=True)
+class GrpcHostConfig:
+    """Explicit host client configuration snapshot used to build a gRPC channel."""
+
+    base_url: httpx.URL
+    api_key: str | None
+    bearer_token: str | None
+    auth_provider: Any
+    allow_insecure_http: bool
+
+
+@dataclass(frozen=True, slots=True)
+class GrpcPoolBinding:
+    """Ownership and sharing key describing how a client participates in gRPC channel pooling."""
+
+    owner: Any
+    scope: Any
+    owns_scope: bool
 
 
 class GrpcChannelPool:
@@ -57,8 +80,8 @@ class GrpcChannelPool:
 
 
 def resolve_client_grpc_config(
-    client: Any,
-    target_resolver: Callable[[Any], str],
+    config: GrpcHostConfig,
+    target_resolver: Callable[[httpx.URL], str],
     overrides: Mapping[str, Any],
 ) -> tuple[str, list[tuple[str, str]], Any]:
     """Validate and resolve ``(target, metadata, channel_options)`` for ``client.grpc(...)``."""
@@ -70,24 +93,24 @@ def resolve_client_grpc_config(
     credentials = overrides.get("credentials")
     extra_metadata = overrides.get("extra_metadata")
 
-    resolved_target = target or target_resolver(client._base_url)
+    resolved_target = target or target_resolver(config.base_url)
     has_credentials = (
-        bool(client._init_api_key)
-        or bool(client._init_bearer_token)
-        or client._init_auth_provider is not None
+        bool(config.api_key)
+        or bool(config.bearer_token)
+        or config.auth_provider is not None
         or any(key.lower() in {"authorization", "x-api-key"} for key in (extra_metadata or {}))
     )
-    use_insecure = insecure if insecure is not None else (client._base_url.scheme != "https")
+    use_insecure = insecure if insecure is not None else (config.base_url.scheme != "https")
     if has_credentials:
-        allow_plaintext = client._init_allow_insecure_http or _insecure_http_opted_in_by_env()
+        allow_plaintext = config.allow_insecure_http or _insecure_http_opted_in_by_env()
         _ensure_grpc_credential_target(
             resolved_target,
-            configured_host=client._base_url.host if target is not None else None,
+            configured_host=config.base_url.host if target is not None else None,
             refuse_plaintext=use_insecure and not allow_plaintext,
         )
     metadata = build_grpc_metadata(
-        api_key=client._init_api_key,
-        bearer_token=client._init_bearer_token,
+        api_key=config.api_key,
+        bearer_token=config.bearer_token,
         extra_metadata=extra_metadata,
     )
     return resolved_target, metadata, _ChannelOptions(credentials=credentials, insecure=use_insecure)
@@ -98,36 +121,28 @@ def _is_sdk_managed_http_client(http_client: Any) -> bool:
     return isinstance(transport, (RetryTransport, AsyncRetryTransport))
 
 
-def get_or_create_grpc_pool(client: Any) -> GrpcChannelPool:
-    """Return the gRPC channel pool shared across *client* and its transport-sharing clones."""
-    http_client = getattr(client, "_client", None)
-    if http_client is not None:
-        pool = _POOLS_BY_HTTP_CLIENT.get(http_client)
-        if pool is None:
-            pool = GrpcChannelPool(owner=client)
-            _POOLS_BY_HTTP_CLIENT[http_client] = pool
-        return pool
-    pool = getattr(client, "_grpc_pool_state", None)
-    if not isinstance(pool, GrpcChannelPool):
-        pool = GrpcChannelPool(owner=client)
-        client._grpc_pool_state = pool
+def get_or_create_grpc_pool(binding: GrpcPoolBinding) -> GrpcChannelPool:
+    """Return the gRPC channel pool shared across *binding.owner* and its transport-sharing clones."""
+    pool_key = binding.scope if binding.scope is not None else binding.owner
+    pool = _POOLS_BY_SCOPE.get(pool_key)
+    if pool is None:
+        pool = GrpcChannelPool(owner=binding.owner)
+        _POOLS_BY_SCOPE[pool_key] = pool
     return pool
 
 
-def pop_owned_grpc_pool(client: Any) -> GrpcChannelPool | None:
-    """Pop and return *client*'s gRPC channel pool if *client* is responsible for closing it."""
-    http_client = getattr(client, "_client", None)
-    if http_client is not None:
-        if getattr(client, "_owns_client", False):
-            return _POOLS_BY_HTTP_CLIENT.pop(http_client, None)
-        if _is_sdk_managed_http_client(http_client):
+def pop_owned_grpc_pool(binding: GrpcPoolBinding) -> GrpcChannelPool | None:
+    """Pop and return the gRPC channel pool if *binding.owner* is responsible for closing it."""
+    if binding.scope is not None:
+        if binding.owns_scope:
+            return _POOLS_BY_SCOPE.pop(binding.scope, None)
+        if _is_sdk_managed_http_client(binding.scope):
             return None
-        pool = _POOLS_BY_HTTP_CLIENT.get(http_client)
-        if pool is not None and pool.owner is client:
-            return _POOLS_BY_HTTP_CLIENT.pop(http_client, None)
+        pool = _POOLS_BY_SCOPE.get(binding.scope)
+        if pool is not None and pool.owner is binding.owner:
+            return _POOLS_BY_SCOPE.pop(binding.scope, None)
         return None
-    pool = getattr(client, "_grpc_pool_state", None)
-    if isinstance(pool, GrpcChannelPool) and pool.owner is client:
-        client._grpc_pool_state = None
-        return pool
+    pool = _POOLS_BY_SCOPE.get(binding.owner)
+    if pool is not None and pool.owner is binding.owner:
+        return _POOLS_BY_SCOPE.pop(binding.owner, None)
     return None

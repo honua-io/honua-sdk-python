@@ -23,6 +23,13 @@ FRONT_DOOR_DOCS: tuple[Path, ...] = (
     ROOT / "README.md",
     ROOT / "docs" / "quickstart.md",
     ROOT / "docs" / "native-data-paths.md",
+    ROOT / "docs" / "branch-versioning.md",
+    ROOT / "docs" / "offline-replica-sync.md",
+    ROOT / "docs" / "terrain-and-vector-tiles.md",
+    ROOT / "docs" / "printing-and-static-maps.md",
+    ROOT / "docs" / "temporal-h3-and-realtime.md",
+    ROOT / "docs" / "admin-alerts-webhooks-schedules.md",
+    ROOT / "docs" / "ai-adapters-and-local-io.md",
 )
 
 _PYTHON_FENCE_RE = re.compile(r"```python[^\n]*\n(.*?)```", re.DOTALL)

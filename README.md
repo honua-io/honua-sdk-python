@@ -114,6 +114,13 @@ shared tool config only) — install the per-package directories, not `.`.
 | Repoint Portal workflows        | [docs/portal-facade.md](docs/portal-facade.md)                  |
 | Run server geoprocessing jobs   | [docs/geoprocessing-job-lifecycle.md](docs/geoprocessing-job-lifecycle.md) |
 | Inspect 3D scenes & tilesets    | [docs/scenes.md](docs/scenes.md) + [examples/scene_catalog.py](examples/scene_catalog.py) |
+| Manage branch versions          | [docs/branch-versioning.md](docs/branch-versioning.md) + [examples/branch_versioning.py](examples/branch_versioning.py) |
+| Sync offline replicas (SQLite)  | [docs/offline-replica-sync.md](docs/offline-replica-sync.md) + [examples/offline_replica_sync.py](examples/offline_replica_sync.py) |
+| Fetch terrain & vector tiles    | [docs/terrain-and-vector-tiles.md](docs/terrain-and-vector-tiles.md) + [examples/terrain_and_vector_tiles.py](examples/terrain_and_vector_tiles.py) |
+| Print layouts & static maps     | [docs/printing-and-static-maps.md](docs/printing-and-static-maps.md) + [examples/printing_and_static_maps.py](examples/printing_and_static_maps.py) |
+| Query temporal, H3 & streams    | [docs/temporal-h3-and-realtime.md](docs/temporal-h3-and-realtime.md) + [examples/temporal_h3_realtime.py](examples/temporal_h3_realtime.py) |
+| Configure alerts, webhooks & schedules | [docs/admin-alerts-webhooks-schedules.md](docs/admin-alerts-webhooks-schedules.md) + [examples/admin_ops_and_transfer.py](examples/admin_ops_and_transfer.py) |
+| Wire AI adapters & local CSV/FGB | [docs/ai-adapters-and-local-io.md](docs/ai-adapters-and-local-io.md) + [examples/ai_adapters_and_local_io.py](examples/ai_adapters_and_local_io.py) |
 | Manage services & connections   | [packages/honua-admin/](packages/honua-admin/)                  |
 | Understand the protocol matrix  | [docs/protocol-parity.md](docs/protocol-parity.md)              |
 | Diagnose an error               | [docs/quickstart.md#common-errors](docs/quickstart.md#common-errors) |
@@ -286,6 +293,13 @@ at [honua.io](https://honua.io) and
 - [Core Client](docs/core-client.md) — typed service, FeatureServer, applyEdits, pagination, error handling
 - [Protocol Examples](docs/protocol-examples.md) — OGC, STAC, WFS, WMS, WMTS, OData, geocoding, gRPC with response shapes
 - [3D Scenes](docs/scenes.md) — list scenes, resolve tilesets, inspect `tileset.json`, and read optional I3S layers
+- [Branch Versioning](docs/branch-versioning.md) — `VersionManagementClient`, managed read/edit sessions, reconcile, conflict resolution, and post
+- [Offline Replica Sync](docs/offline-replica-sync.md) — `ReplicaSyncClient`, SQLite `LocalReplicaStore`, offline edit queues, conflicts, and gRPC `DownloadReplicaPage`
+- [Terrain & Vector Tiles](docs/terrain-and-vector-tiles.md) — Terrain-RGB, Quantized-Mesh 1.0, elevation queries, and `VectorTileServerClient`
+- [Printing & Static Maps](docs/printing-and-static-maps.md) — `PrintingClient` layout exports and `StaticMapClient` URL building and bounded image fetches
+- [Temporal History, H3 & Real-Time Streams](docs/temporal-h3-and-realtime.md) — `HonuaTemporalClient`, H3 hexagonal aggregation (`query_h3`/`h3`), and WebSocket `AsyncFeatureStreamClient`
+- [Admin Alerts, Webhooks, Schedules & Bulk Transfers](docs/admin-alerts-webhooks-schedules.md) — `admin.alerts`, `admin.webhooks`, `admin.schedules`, `import_dataset`, and `export_layer`
+- [AI Framework Adapters & Local Geospatial I/O](docs/ai-adapters-and-local-io.md) — LangChain, PydanticAI, and MCP adapters plus local CSV and FlatGeobuf I/O
 - [Authentication](docs/auth.md) — refreshable bearer tokens, storage, rotation, failure modes
 - [Pagination](docs/pagination.md) and [retries & timeouts](docs/retries-and-timeouts.md)
 - [Sanitized diagnostic bundles](docs/diagnostic-bundles.md) — the `honua doctor` bundle format

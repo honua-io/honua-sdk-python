@@ -28,6 +28,13 @@ This file is the directory map for people browsing the repository.
 - [protocol-examples.md](protocol-examples.md) — per-protocol recipes.
 - [protocol-parity.md](protocol-parity.md) — supported protocol matrix.
 - [scenes.md](scenes.md) — 3D scene catalog discovery, tileset inspection, and optional I3S SceneServer reads.
+- [branch-versioning.md](branch-versioning.md) — branch versioning sessions, reconcile, conflict resolution, and posting.
+- [offline-replica-sync.md](offline-replica-sync.md) — REST and gRPC replica synchronization with SQLite `LocalReplicaStore`.
+- [terrain-and-vector-tiles.md](terrain-and-vector-tiles.md) — Terrain-RGB, Quantized-Mesh 1.0, elevation queries, and `VectorTileServerClient`.
+- [printing-and-static-maps.md](printing-and-static-maps.md) — sync/async print exports and bounded static map image rendering.
+- [temporal-h3-and-realtime.md](temporal-h3-and-realtime.md) — temporal history and rollbacks, H3 hexagonal binning, and real-time WebSocket streams.
+- [admin-alerts-webhooks-schedules.md](admin-alerts-webhooks-schedules.md) — admin alerts, webhook channels, scheduled exports, and dataset import/export.
+- [ai-adapters-and-local-io.md](ai-adapters-and-local-io.md) — LangChain, PydanticAI, and MCP adapters plus local CSV and FlatGeobuf I/O.
 - [auth.md](auth.md) — API keys, bearer tokens, refreshable providers.
 - [pagination.md](pagination.md), [retries-and-timeouts.md](retries-and-timeouts.md)
   — cross-cutting client behaviour.

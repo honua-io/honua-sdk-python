@@ -38,13 +38,20 @@ The checked-in examples target the seeded `test_service` layer used by local Hon
 | Geoprocessing job lifecycle | Developer submitting one registered OGC process and collecting its result | core SDK | `python examples/geoprocessing_job_lifecycle.py --process-id <id> --inputs-json <json>` | job receipt and result JSON |
 | Geoprocessing vector chain | Developer running sync/async Buffer -> Clip -> Dissolve -> Persist with reconnect & idempotency | core SDK | `python examples/geoprocessing_vector_chain.py --source-layer-id <id> --clip-aoi-json <json> --destination-layer <name> --reopen-service-id <id>` | committed sink receipt and reopened feature count |
 | Scene catalog | Developer inspecting 3D scene catalogs, `tileset.json` roots, and optional I3S SceneServer layers | core SDK | `python examples/scene_catalog.py --offline` (or live via `HONUA_BASE_URL`) | printed scene list, resolved tileset URL, root bounding volume, child count, optional I3S layer JSON |
+| Branch versioning | Developer managing branch versions, edit/read sessions, reconcile, conflicts, and posting | core SDK (offline mock transport) | `python examples/branch_versioning.py` | printed branch version, conflict, and post summary |
+| Offline replica sync | Field/offline developer pairing REST + gRPC `DownloadReplicaPage` with SQLite `LocalReplicaStore` | core SDK + `[grpc]` (offline mock transport & SQLite) | `python examples/offline_replica_sync.py` | printed replica, conflict resolution, and gRPC checkpoint summary |
+| Terrain & vector tiles | Developer consuming Terrain-RGB, Quantized-Mesh 1.0, elevation queries, and `VectorTileServer` | core SDK (offline mock transport) | `python examples/terrain_and_vector_tiles.py` | printed terrain codec, elevation, tilemap, and MVT summary |
+| Printing & static maps | Developer exporting map layouts via `PrintingClient` and rendering images via `StaticMapClient` | core SDK (offline mock transport) | `python examples/printing_and_static_maps.py` | printed sync/async print export and static map URL/image summary |
+| Temporal, H3 & realtime | Developer running time-travel queries/rollbacks, H3 hex binning, and WebSocket `AsyncFeatureStreamClient` | core SDK (offline mock transport) | `python examples/temporal_h3_realtime.py` | printed temporal, H3 cell count, and stream cursor summary |
+| Admin ops & transfers | Operator automating `admin.alerts`, `admin.webhooks`, `admin.schedules`, `import_dataset`, and `export_layer` | `honua-admin` (offline mock transport) | `python examples/admin_ops_and_transfer.py` | printed alert incident, webhook channel, schedule run, and transfer summary |
+| AI adapters & local I/O | Developer wiring LangChain, PydanticAI, and MCP tool bridges plus local CSV/FlatGeobuf I/O | core SDK (offline mock transport) | `python examples/ai_adapters_and_local_io.py` | printed governed tool bridge and CSV round-trip summary |
 
 ## Validation
 
 Run the focused example tests from the repo root:
 
 ```bash
-pytest tests/test_geospatial_etl_example.py tests/test_python_analyst_demos.py tests/test_spatial_analysis_example.py tests/examples/test_scene_catalog_example.py
+pytest tests/test_geospatial_etl_example.py tests/test_python_analyst_demos.py tests/test_spatial_analysis_example.py tests/examples/test_scene_catalog_example.py tests/examples/test_wave25_examples.py
 ```
 
 The spatial-analysis walkthrough is notebook-first. Its logic lives in the

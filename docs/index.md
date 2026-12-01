@@ -63,6 +63,11 @@ pip install honua-admin
 | Stream features over gRPC       | [Core client](core-client.md)                         |
 | Wire a FastAPI service          | [Examples](examples.md)                               |
 | Manage services & connections   | [honua-admin reference](reference/honua-admin/clients.md) |
+| Manage branch versions & offline replicas | [Branch Versioning](branch-versioning.md) / [Offline Replica Sync](offline-replica-sync.md) |
+| Fetch terrain, vector tiles, print & static maps | [Terrain & Vector Tiles](terrain-and-vector-tiles.md) / [Printing & Static Maps](printing-and-static-maps.md) |
+| Query temporal history, H3 & real-time streams | [Temporal, H3 & Real-Time](temporal-h3-and-realtime.md) |
+| Automate alerts, webhooks, schedules & transfers | [Admin Alerts, Webhooks & Schedules](admin-alerts-webhooks-schedules.md) |
+| Wire AI adapters & local CSV/FlatGeobuf I/O | [AI Adapters & Local I/O](ai-adapters-and-local-io.md) |
 | Understand the protocol matrix  | [Protocol parity](protocol-parity.md)                 |
 | Diagnose an error               | [Troubleshooting](troubleshooting.md)                 |
 

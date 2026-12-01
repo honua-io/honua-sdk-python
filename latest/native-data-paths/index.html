@@ -527,10 +527,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#native-edits-source-preview" class="md-nav__link">
+  <a href="#native-edits" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Native edits: source preview
+        Native edits
       
     </span>
   </a>
@@ -1586,10 +1586,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#native-edits-source-preview" class="md-nav__link">
+  <a href="#native-edits" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Native edits: source preview
+        Native edits
       
     </span>
   </a>
@@ -1684,15 +1684,9 @@ development, not a remote authenticated deployment.</p>
 <p><code>HonuaGrpcAsyncClient</code> provides async queries and streaming. For long-running
 sessions pass a refreshable <code>auth_provider</code> to the client; the metadata above
 is a static token snapshot.</p>
-<h2 id="native-edits-source-preview">Native edits: source preview<a class="headerlink" href="#native-edits-source-preview" title="Permanent link">&para;</a></h2>
-<p>Published <code>honua-sdk</code> 0.3.2 does not expose <code>ApplyEditsRequest</code> or the sync and
-async clients' <code>apply_edits</code> methods. The following example requires a source
-checkout with native edit support, installed in a separate development
-environment using the <a href="https://github.com/honua-io/honua-sdk-python/blob/trunk/INSTALL.md">development installation instructions</a>.
-A source install does not certify the published package or a release candidate.</p>
+<h2 id="native-edits">Native edits<a class="headerlink" href="#native-edits" title="Permanent link">&para;</a></h2>
 <p>Use the same TLS client for adds, updates and deletes through the versioned
 native <code>ApplyEdits</code> RPC:</p>
-<!-- doc-run: skip reason="Native gRPC edits require a development source checkout; published honua-sdk 0.3.2 does not expose this API." -->
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.grpc</span><span class="w"> </span><span class="kn">import</span> <span class="n">ApplyEditsRequest</span><span class="p">,</span> <span class="n">Feature</span>
 
 <span class="k">with</span> <span class="n">HonuaGrpcClient</span><span class="p">(</span>
@@ -1735,13 +1729,6 @@ SDK uses the Connect libraries with the <strong>gRPC-Web transport</strong>; thi
 require or imply support for the separate Connect protocol.</p>
 <div class="highlight"><pre><span></span><code>npm<span class="w"> </span>install<span class="w"> </span>@honua/sdk-js<span class="w"> </span>@bufbuild/protobuf@^2<span class="w"> </span>@connectrpc/connect@^2<span class="w"> </span>@connectrpc/connect-web@^2
 </code></pre></div>
-<p><strong>Current browser packaging limitation:</strong> the JS SDK loads its optional Connect
-peers and internal gRPC modules dynamically with variable imports. Installing the
-peers alone is insufficient in ordinary Vite browser bundles: those imports are
-left for runtime resolution. The configuration below describes the client API,
-not a verified drop-in Vite application. Before deploying, verify that your build
-and module loader resolve those modules in the browser; otherwise use a backend
-with the native SDK until browser packaging is supported.</p>
 <p>Configure the deployment's HTTPS gRPC-Web endpoint and allow the application's
 origin, authorization headers and gRPC-Web response headers in its CORS policy.
 Use a short-lived user access token from your sign-in flow; never ship an admin

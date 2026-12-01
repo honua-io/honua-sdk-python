@@ -1,7 +1,8 @@
-"""SQLite schema and row mapping helpers for ``LocalReplicaStore``."""
+"""SQLite schema, binary-safe JSON encoding, and row mapping helpers for ``LocalReplicaStore``."""
 
 from __future__ import annotations
 
+import base64
 import json
 import sqlite3
 import time
@@ -65,6 +66,22 @@ CREATE TABLE IF NOT EXISTS conflicts (
 );
 """
 
+UPSERT_REPLICA_SQL = """
+INSERT INTO replicas (
+    replica_id, service_id, replica_name, sync_model,
+    server_gen, checkpoint, page_token, layer_server_gens_json, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(replica_id) DO UPDATE SET
+    service_id=excluded.service_id,
+    replica_name=excluded.replica_name,
+    sync_model=excluded.sync_model,
+    server_gen=excluded.server_gen,
+    checkpoint=excluded.checkpoint,
+    page_token=excluded.page_token,
+    layer_server_gens_json=excluded.layer_server_gens_json,
+    updated_at=excluded.updated_at
+"""
+
 UPSERT_FEATURE_SQL = """
 INSERT INTO features (replica_id, layer_id, object_id, global_id, attributes_json, geometry_json)
 VALUES (?, ?, ?, ?, ?, ?)
@@ -74,14 +91,53 @@ ON CONFLICT(replica_id, layer_id, object_id) DO UPDATE SET
     geometry_json=excluded.geometry_json
 """
 
+INSERT_CONFLICT_SQL = """
+INSERT INTO conflicts (
+    replica_id, layer_id, object_id, conflict_type, applied,
+    edit_index, conflict_id, status, resolution, details_json
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+"""
+
 VALID_EDIT_OPS = frozenset({"add", "update", "delete"})
 _OID_KEYS = ("objectid", "OBJECTID", "ObjectId", "fid", "FID", "id", "ID")
 _GLOBAL_ID_KEYS = ("globalid", "GlobalID", "GLOBALID")
+_BYTES_TAG = "__honua_bytes_b64__"
 
 
 def now_ms() -> int:
     """Return current UTC epoch time in milliseconds."""
     return int(time.time() * 1000)
+
+
+def _encode_value(value: Any) -> Any:
+    if isinstance(value, (bytes, bytearray)):
+        return {_BYTES_TAG: base64.b64encode(bytes(value)).decode("ascii")}
+    if isinstance(value, Mapping):
+        return {str(k): _encode_value(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_encode_value(item) for item in value]
+    return value
+
+
+def _decode_value(value: Any) -> Any:
+    if isinstance(value, dict):
+        if len(value) == 1 and _BYTES_TAG in value and isinstance(value[_BYTES_TAG], str):
+            return base64.b64decode(value[_BYTES_TAG].encode("ascii"))
+        return {k: _decode_value(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_decode_value(item) for item in value]
+    return value
+
+
+def dumps_json(payload: Mapping[str, Any]) -> str:
+    """Serialize a mapping to compact JSON with reversible binary-value encoding."""
+    return json.dumps(_encode_value(payload), separators=(",", ":"))
+
+
+def loads_json(raw: str) -> dict[str, Any]:
+    """Deserialize JSON produced by :func:`dumps_json`, restoring binary values."""
+    decoded = _decode_value(json.loads(raw))
+    return dict(decoded) if isinstance(decoded, Mapping) else {}
 
 
 def extract_feature_parts(
@@ -134,8 +190,8 @@ def row_to_feature(row: sqlite3.Row) -> LocalFeatureRecord:
         replica_id=str(row["replica_id"]),
         layer_id=int(row["layer_id"]),
         object_id=int(row["object_id"]),
-        attributes=json.loads(row["attributes_json"]),
-        geometry=json.loads(raw_geom) if raw_geom is not None else None,
+        attributes=loads_json(row["attributes_json"]),
+        geometry=loads_json(raw_geom) if raw_geom is not None else None,
         global_id=row["global_id"],
     )
 
@@ -149,7 +205,7 @@ def row_to_pending_edit(row: sqlite3.Row) -> PendingLocalEdit:
         layer_id=int(row["layer_id"]),
         operation=row["operation"],
         object_id=row["object_id"],
-        payload=json.loads(raw_payload) if raw_payload is not None else None,
+        payload=loads_json(raw_payload) if raw_payload is not None else None,
         created_at=int(row["created_at"]),
     )
 
@@ -168,5 +224,5 @@ def row_to_conflict(row: sqlite3.Row) -> ReplicaConflictRecord:
         conflict_id=row["conflict_id"],
         status=status,
         resolution=row["resolution"],
-        details=json.loads(row["details_json"]),
+        details=loads_json(row["details_json"]),
     )

@@ -9,6 +9,7 @@ from honua_sdk._http import _encode_path_segment
 from honua_sdk.models import ServiceAddress
 
 from ._base import _service_path
+from ._json_parsers import int_tuple, opt_int, opt_str, str_tuple
 from ._vector_tiles_models import (
     MAX_TILEMAP_DIMENSION,
     HonuaVectorTileError,
@@ -99,27 +100,14 @@ def build_glyph_path(base_path: str, fontstack: str, glyph_range: str) -> str:
     return f"{base_path}/resources/fonts/{_encode_path_segment(stack)}/{_encode_path_segment(rng)}.pbf"
 
 
-def _opt_str(payload: Mapping[str, Any], key: str) -> str | None:
-    value = payload.get(key)
-    return value if isinstance(value, str) else None
-
-
-def _opt_int(payload: Mapping[str, Any], key: str) -> int | None:
-    value = payload.get(key)
-    if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise HonuaVectorTileError(f"Expected integer field {key!r} in VectorTileServer response.")
-    return value
-
-
 def _parse_spatial_reference(raw: Any) -> VectorTileSpatialReference | None:
     if not isinstance(raw, Mapping):
         return None
-    wkid = _opt_int(raw, "wkid")
+    err = HonuaVectorTileError
+    wkid = opt_int(raw, "wkid", err)
     if wkid is None:
         return None
-    return VectorTileSpatialReference(wkid=wkid, latest_wkid=_opt_int(raw, "latestWkid"))
+    return VectorTileSpatialReference(wkid=wkid, latest_wkid=opt_int(raw, "latestWkid", err))
 
 
 def _parse_extent(raw: Any) -> VectorTileExtent | None:
@@ -140,6 +128,7 @@ def _parse_extent(raw: Any) -> VectorTileExtent | None:
 def _parse_tile_info(raw: Any) -> VectorTileInfo | None:
     if not isinstance(raw, Mapping):
         return None
+    err = HonuaVectorTileError
     origin_raw = raw.get("origin")
     origin = (
         VectorTileOrigin(x=float(origin_raw.get("x", 0.0)), y=float(origin_raw.get("y", 0.0)))
@@ -157,10 +146,10 @@ def _parse_tile_info(raw: Any) -> VectorTileInfo | None:
         if isinstance(item, Mapping)
     )
     return VectorTileInfo(
-        rows=_opt_int(raw, "rows") or _DEFAULT_TILE_SIZE,
-        cols=_opt_int(raw, "cols") or _DEFAULT_TILE_SIZE,
-        dpi=_opt_int(raw, "dpi") or _DEFAULT_TILE_DPI,
-        format=_opt_str(raw, "format") or "pbf",
+        rows=opt_int(raw, "rows", err) or _DEFAULT_TILE_SIZE,
+        cols=opt_int(raw, "cols", err) or _DEFAULT_TILE_SIZE,
+        dpi=opt_int(raw, "dpi", err) or _DEFAULT_TILE_DPI,
+        format=opt_str(raw, "format") or "pbf",
         origin=origin,
         spatial_reference=_parse_spatial_reference(raw.get("spatialReference")),
         lods=lods,
@@ -169,22 +158,17 @@ def _parse_tile_info(raw: Any) -> VectorTileInfo | None:
 
 def parse_vector_tile_metadata(payload: Mapping[str, Any]) -> VectorTileServerMetadata:
     """Parse ``GET /rest/services/{serviceId}/VectorTileServer`` metadata."""
-    tiles_raw = payload.get("tiles", ())
-    tiles = tuple(
-        str(item)
-        for item in (tiles_raw if isinstance(tiles_raw, Sequence) and not isinstance(tiles_raw, (str, bytes)) else ())
-        if isinstance(item, str)
-    )
+    err = HonuaVectorTileError
     return VectorTileServerMetadata(
-        name=_opt_str(payload, "name"),
-        capabilities=_opt_str(payload, "capabilities") or "TilesOnly",
-        service_type=_opt_str(payload, "type") or "indexedVector",
-        tiles=tiles,
+        name=opt_str(payload, "name"),
+        capabilities=opt_str(payload, "capabilities") or "TilesOnly",
+        service_type=opt_str(payload, "type") or "indexedVector",
+        tiles=str_tuple(payload.get("tiles")),
         export_tiles_allowed=bool(payload.get("exportTilesAllowed", False)),
-        min_lod=_opt_int(payload, "minLOD") or 0,
-        max_lod=_opt_int(payload, "maxLOD") or 0,
-        default_styles=_opt_str(payload, "defaultStyles") or "resources/styles",
-        tile_map=_opt_str(payload, "tileMap") or "tilemap",
+        min_lod=opt_int(payload, "minLOD", err) or 0,
+        max_lod=opt_int(payload, "maxLOD", err) or 0,
+        default_styles=opt_str(payload, "defaultStyles") or "resources/styles",
+        tile_map=opt_str(payload, "tileMap") or "tilemap",
         tile_info=_parse_tile_info(payload.get("tileInfo")),
         full_extent=_parse_extent(payload.get("fullExtent")),
         initial_extent=_parse_extent(payload.get("initialExtent")),
@@ -193,21 +177,21 @@ def parse_vector_tile_metadata(payload: Mapping[str, Any]) -> VectorTileServerMe
 
 def parse_vector_tile_map(payload: Mapping[str, Any]) -> VectorTileMap:
     """Parse ``GET /rest/services/{serviceId}/VectorTileServer/tilemap`` response."""
+    err = HonuaVectorTileError
     loc_raw = payload.get("location")
     if not isinstance(loc_raw, Mapping):
         raise HonuaVectorTileError("Missing 'location' object in VectorTileServer tilemap response.")
     location = VectorTileMapLocation(
-        left=_opt_int(loc_raw, "left") or 0,
-        top=_opt_int(loc_raw, "top") or 0,
-        width=_opt_int(loc_raw, "width") or 0,
-        height=_opt_int(loc_raw, "height") or 0,
+        left=opt_int(loc_raw, "left", err) or 0,
+        top=opt_int(loc_raw, "top", err) or 0,
+        width=opt_int(loc_raw, "width", err) or 0,
+        height=opt_int(loc_raw, "height", err) or 0,
     )
     data_raw = payload.get("data", ())
     if not isinstance(data_raw, Sequence) or isinstance(data_raw, (str, bytes)):
         raise HonuaVectorTileError("Expected integer array 'data' in VectorTileServer tilemap response.")
-    data = tuple(int(item) for item in data_raw if isinstance(item, int) and not isinstance(item, bool))
     return VectorTileMap(
         adjusted=bool(payload.get("adjusted", False)),
         location=location,
-        data=data,
+        data=int_tuple(data_raw),
     )

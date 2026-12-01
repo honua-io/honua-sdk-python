@@ -50,6 +50,7 @@ def _build_proto_feature(oid: int, name: str, point: tuple[float, float] | None)
     feat = spatial_types_pb2.Feature(id=oid)
     feat.attributes["name"].string_value = name
     feat.attributes["GlobalID"].string_value = f"gid-{oid}"
+    feat.attributes["raw_blob"].bytes_value = b"\x00\x01\xfe"
     if point is not None:
         feat.geometry.point.x = point[0]
         feat.geometry.point.y = point[1]
@@ -137,6 +138,7 @@ def test_grpc_download_replica_page_with_geometry_and_resume() -> None:
         assert state.page_token is None
         feat1 = store.get_feature(state.replica_id, 0, 1)
         assert feat1 is not None
+        assert feat1.attributes["raw_blob"] == b"\x00\x01\xfe"
         assert feat1.geometry is not None
         assert feat1.geometry["x"] == pytest.approx(-157.85)
         assert feat1.geometry["y"] == pytest.approx(21.31)
@@ -144,6 +146,26 @@ def test_grpc_download_replica_page_with_geometry_and_resume() -> None:
         state2 = sync.sync_grpc_replica(store, channel, ReplicaGrpcSyncOptions(layer_id=0, page_size=50))
         assert state2.checkpoint == "chk-gen-45"
         assert [f.object_id for f in store.list_features(state2.replica_id, 0)] == [2, 3]
+
+
+def test_grpc_replica_store_namespaces_by_server_origin() -> None:
+    page_a = _build_wire_replica_page(_WirePageSpec(features=[(1, "ServerA", None)], checkpoint="chk-a"))
+    page_b = _build_wire_replica_page(_WirePageSpec(features=[(2, "ServerB", None)], checkpoint="chk-b"))
+    transport = httpx.MockTransport(lambda _: httpx.Response(200))
+    with (
+        HonuaClient("https://alpha.example.test", transport=transport) as client_a,
+        HonuaClient("https://beta.example.test", transport=transport) as client_b,
+        LocalReplicaStore() as store,
+    ):
+        state_a = ReplicaSyncClient(client_a, "field_ops").sync_grpc_replica(
+            store, _FakeSyncGrpcChannel([page_a]), ReplicaGrpcSyncOptions(layer_id=0)
+        )
+        state_b = ReplicaSyncClient(client_b, "field_ops").sync_grpc_replica(
+            store, _FakeSyncGrpcChannel([page_b]), ReplicaGrpcSyncOptions(layer_id=0)
+        )
+        assert state_a.replica_id != state_b.replica_id
+        assert [f.object_id for f in store.list_features(state_a.replica_id, 0)] == [1]
+        assert [f.object_id for f in store.list_features(state_b.replica_id, 0)] == [2]
 
 
 def test_async_grpc_download_replica_page() -> None:

@@ -42,6 +42,7 @@ from ._version_management_models import (
     ReconcileOptions,
     ReconcileResult,
     ResolveConflictsResult,
+    StopEditingOptions,
     VersionAccessLevel,
     VersionConflict,
     VersionConflictChoice,
@@ -74,6 +75,7 @@ __all__ = [
     "ReconcileOptions",
     "ReconcileResult",
     "ResolveConflictsResult",
+    "StopEditingOptions",
     "VersionAccessLevel",
     "VersionConflict",
     "VersionConflictChoice",
@@ -169,9 +171,10 @@ class VersionManagementClient(_SyncProtocol):
         """Begin an edit session against a branch version."""
         return parse_moment(self._json("POST", self._version_path(version_guid, "startEditing"), data={"f": "json"}))
 
-    def stop_editing(self, version_guid: str, *, save_edits: bool = True) -> VersionMoment:
+    def stop_editing(self, version_guid: str, options: StopEditingOptions | None = None) -> VersionMoment:
         """End an edit session against a branch version."""
-        form = {"f": "json", "saveEdits": _bool_text(save_edits)}
+        opts = options or StopEditingOptions()
+        form = {"f": "json", "saveEdits": _bool_text(opts.save_edits)}
         return parse_moment(self._json("POST", self._version_path(version_guid, "stopEditing"), data=form))
 
     def reconcile(
@@ -234,7 +237,7 @@ class VersionManagementClient(_SyncProtocol):
             yield session
             succeeded = True
         finally:
-            self.stop_editing(version_guid, save_edits=save_edits if succeeded else False)
+            self.stop_editing(version_guid, StopEditingOptions(save_edits=save_edits if succeeded else False))
 
 
 class AsyncVersionManagementClient(_AsyncProtocol):
@@ -302,9 +305,10 @@ class AsyncVersionManagementClient(_AsyncProtocol):
         path = self._version_path(version_guid, "startEditing")
         return parse_moment(await self._json("POST", path, data={"f": "json"}))
 
-    async def stop_editing(self, version_guid: str, *, save_edits: bool = True) -> VersionMoment:
+    async def stop_editing(self, version_guid: str, options: StopEditingOptions | None = None) -> VersionMoment:
         """End an edit session against a branch version."""
-        form = {"f": "json", "saveEdits": _bool_text(save_edits)}
+        opts = options or StopEditingOptions()
+        form = {"f": "json", "saveEdits": _bool_text(opts.save_edits)}
         return parse_moment(await self._json("POST", self._version_path(version_guid, "stopEditing"), data=form))
 
     async def reconcile(
@@ -368,4 +372,4 @@ class AsyncVersionManagementClient(_AsyncProtocol):
             yield session
             succeeded = True
         finally:
-            await self.stop_editing(version_guid, save_edits=save_edits if succeeded else False)
+            await self.stop_editing(version_guid, StopEditingOptions(save_edits=save_edits if succeeded else False))

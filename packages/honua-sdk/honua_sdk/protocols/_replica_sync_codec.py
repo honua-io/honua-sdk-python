@@ -10,6 +10,7 @@ from honua_sdk._http import _encode_path_segment
 from honua_sdk.models import ServiceAddress
 
 from ._base import _bool_text, _csv, _service_path
+from ._json_parsers import dict_tuple, int_tuple, opt_int, opt_str, req_int
 from ._replica_sync_models import (
     CreateReplicaOptions,
     CreateReplicaResult,
@@ -159,45 +160,15 @@ def build_synchronize_form(options: SynchronizeReplicaOptions) -> dict[str, str]
     return form
 
 
-def _opt_int(payload: Mapping[str, Any], key: str) -> int | None:
-    value = payload.get(key)
-    if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise HonuaReplicaSyncError(f"Expected integer field {key!r} in server response.")
-    return value
-
-
-def _req_int(payload: Mapping[str, Any], key: str, default: int = 0) -> int:
-    val = _opt_int(payload, key)
-    return default if val is None else val
-
-
-def _opt_str(payload: Mapping[str, Any], key: str) -> str | None:
-    value = payload.get(key)
-    return value if isinstance(value, str) else None
-
-
-def _dict_tuple(raw: Any) -> tuple[Mapping[str, Any], ...]:
-    if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
-        return ()
-    return tuple(dict(item) for item in raw if isinstance(item, Mapping))
-
-
-def _int_tuple(raw: Any) -> tuple[int, ...]:
-    if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
-        return ()
-    return tuple(int(item) for item in raw if isinstance(item, int) and not isinstance(item, bool))
-
-
 def _parse_layer_server_gens(raw: Any) -> tuple[ReplicaLayerServerGen, ...]:
     if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
         return ()
+    err = HonuaReplicaSyncError
     return tuple(
         ReplicaLayerServerGen(
-            layer_id=_req_int(item, "id"),
-            server_gen=_req_int(item, "serverGen"),
-            server_sib_gen=_req_int(item, "serverSibGen"),
+            layer_id=req_int(item, "id", err),
+            server_gen=req_int(item, "serverGen", err),
+            server_sib_gen=req_int(item, "serverSibGen", err),
         )
         for item in raw
         if isinstance(item, Mapping)
@@ -207,6 +178,7 @@ def _parse_layer_server_gens(raw: Any) -> tuple[ReplicaLayerServerGen, ...]:
 def _parse_layer_changes(raw: Any) -> tuple[ReplicaLayerChanges, ...]:
     if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
         return ()
+    err = HonuaReplicaSyncError
     results: list[ReplicaLayerChanges] = []
     for item in raw:
         if not isinstance(item, Mapping):
@@ -214,14 +186,14 @@ def _parse_layer_changes(raw: Any) -> tuple[ReplicaLayerChanges, ...]:
         sr = item.get("spatialReference")
         results.append(
             ReplicaLayerChanges(
-                layer_id=_req_int(item, "id"),
-                adds=_req_int(item, "adds"),
-                updates=_req_int(item, "updates"),
-                deletes=_req_int(item, "deletes"),
+                layer_id=req_int(item, "id", err),
+                adds=req_int(item, "adds", err),
+                updates=req_int(item, "updates", err),
+                deletes=req_int(item, "deletes", err),
                 spatial_reference=dict(sr) if isinstance(sr, Mapping) else None,
-                add_features=_dict_tuple(item.get("addFeatures")),
-                update_features=_dict_tuple(item.get("updateFeatures")),
-                delete_ids=_int_tuple(item.get("deleteIds")),
+                add_features=dict_tuple(item.get("addFeatures")),
+                update_features=dict_tuple(item.get("updateFeatures")),
+                delete_ids=int_tuple(item.get("deleteIds")),
             )
         )
     return tuple(results)
@@ -235,11 +207,12 @@ def parse_replica_summaries(payload: Any) -> tuple[ReplicaSummary, ...]:
         raw = payload
     if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
         raise HonuaReplicaSyncError("Expected list of replica summaries in server response.")
+    err = HonuaReplicaSyncError
     return tuple(
         ReplicaSummary(
-            replica_id=_opt_str(item, "replicaID") or "",
-            replica_name=_opt_str(item, "replicaName") or "",
-            last_sync_date=_opt_int(item, "lastSyncDate"),
+            replica_id=opt_str(item, "replicaID") or "",
+            replica_name=opt_str(item, "replicaName") or "",
+            last_sync_date=opt_int(item, "lastSyncDate", err),
         )
         for item in raw
         if isinstance(item, Mapping)
@@ -248,50 +221,52 @@ def parse_replica_summaries(payload: Any) -> tuple[ReplicaSummary, ...]:
 
 def parse_replica_info(payload: Mapping[str, Any]) -> ReplicaInfo:
     """Parse ``GET /FeatureServer/replicas/{replicaId}`` response."""
+    err = HonuaReplicaSyncError
     raw_layers = payload.get("layers", [])
     layers = tuple(
         ReplicaInfoLayer(
-            layer_id=_req_int(item, "id"),
-            query_option=_opt_str(item, "queryOption") or "all",
+            layer_id=req_int(item, "id", err),
+            query_option=opt_str(item, "queryOption") or "all",
             use_geometry=bool(item.get("useGeometry", True)),
             include_related=bool(item.get("includeRelated", False)),
-            where=_opt_str(item, "where") or "",
+            where=opt_str(item, "where") or "",
         )
         for item in (raw_layers if isinstance(raw_layers, Sequence) else ())
         if isinstance(item, Mapping)
     )
     return ReplicaInfo(
-        replica_id=_opt_str(payload, "replicaID") or "",
-        replica_name=_opt_str(payload, "replicaName") or "",
-        sync_model=_opt_str(payload, "syncModel") or "perReplica",
-        replica_server_gen=_opt_int(payload, "replicaServerGen"),
+        replica_id=opt_str(payload, "replicaID") or "",
+        replica_name=opt_str(payload, "replicaName") or "",
+        sync_model=opt_str(payload, "syncModel") or "perReplica",
+        replica_server_gen=opt_int(payload, "replicaServerGen", err),
         layer_server_gens=_parse_layer_server_gens(payload.get("layerServerGens")),
-        creation_date=_req_int(payload, "creationDate"),
-        last_sync_date=_req_int(payload, "lastSyncDate"),
+        creation_date=req_int(payload, "creationDate", err),
+        last_sync_date=req_int(payload, "lastSyncDate", err),
         layers=layers,
     )
 
 
 def parse_create_replica(payload: Mapping[str, Any]) -> CreateReplicaResult:
     """Parse ``POST /FeatureServer/createReplica`` response."""
+    err = HonuaReplicaSyncError
     raw_layers = payload.get("layers", [])
     layers = tuple(
         ReplicaLayerInfo(
-            layer_id=_req_int(item, "id"),
-            server_gen=_req_int(item, "serverGen"),
-            features=_dict_tuple(item.get("features")),
+            layer_id=req_int(item, "id", err),
+            server_gen=req_int(item, "serverGen", err),
+            features=dict_tuple(item.get("features")),
         )
         for item in (raw_layers if isinstance(raw_layers, Sequence) else ())
         if isinstance(item, Mapping)
     )
     return CreateReplicaResult(
-        replica_id=_opt_str(payload, "replicaID"),
-        replica_name=_opt_str(payload, "replicaName") or "",
-        sync_model=_opt_str(payload, "syncModel") or "perReplica",
-        server_gen=_opt_int(payload, "serverGen"),
-        creation_date=_req_int(payload, "creationDate"),
-        transport_type=_opt_str(payload, "transportType"),
-        response_type=_opt_str(payload, "responseType"),
+        replica_id=opt_str(payload, "replicaID"),
+        replica_name=opt_str(payload, "replicaName") or "",
+        sync_model=opt_str(payload, "syncModel") or "perReplica",
+        server_gen=opt_int(payload, "serverGen", err),
+        creation_date=req_int(payload, "creationDate", err),
+        transport_type=opt_str(payload, "transportType"),
+        response_type=opt_str(payload, "responseType"),
         layers=layers,
         layer_server_gens=_parse_layer_server_gens(payload.get("layerServerGens")),
         exceeded_transfer_limit=bool(payload.get("exceededTransferLimit", False)),
@@ -300,14 +275,15 @@ def parse_create_replica(payload: Mapping[str, Any]) -> CreateReplicaResult:
 
 def parse_extract_changes(payload: Mapping[str, Any]) -> ExtractChangesResult:
     """Parse ``POST /FeatureServer/extractChanges`` response."""
+    err = HonuaReplicaSyncError
     return ExtractChangesResult(
         success=bool(payload.get("success", False)),
-        replica_id=_opt_str(payload, "replicaID"),
-        server_gen=_req_int(payload, "serverGen"),
-        min_server_gen=_req_int(payload, "minServerGen"),
-        max_server_gen=_req_int(payload, "maxServerGen"),
-        transport_type=_opt_str(payload, "transportType"),
-        response_type=_opt_str(payload, "responseType"),
+        replica_id=opt_str(payload, "replicaID"),
+        server_gen=req_int(payload, "serverGen", err),
+        min_server_gen=req_int(payload, "minServerGen", err),
+        max_server_gen=req_int(payload, "maxServerGen", err),
+        transport_type=opt_str(payload, "transportType"),
+        response_type=opt_str(payload, "responseType"),
         layer_changes=_parse_layer_changes(payload.get("layerChanges")),
         layer_server_gens=_parse_layer_server_gens(payload.get("layerServerGens")),
         exceeded_transfer_limit=bool(payload.get("exceededTransferLimit", False)),
@@ -316,30 +292,31 @@ def parse_extract_changes(payload: Mapping[str, Any]) -> ExtractChangesResult:
 
 def parse_synchronize_replica(payload: Mapping[str, Any]) -> SynchronizeReplicaResult:
     """Parse ``POST /FeatureServer/synchronizeReplica`` response."""
+    err = HonuaReplicaSyncError
     raw_conflicts = payload.get("conflicts", [])
     conflicts = tuple(
         ReplicaConflictRecord(
-            layer_id=_req_int(item, "layerId"),
-            object_id=_req_int(item, "objectId"),
+            layer_id=req_int(item, "layerId", err),
+            object_id=req_int(item, "objectId", err),
             conflict_type=item.get("conflictType", 0),
             applied=bool(item.get("applied", False)),
-            edit_index=_req_int(item, "editIndex"),
-            conflict_id=_opt_str(item, "conflictId"),
+            edit_index=req_int(item, "editIndex", err),
+            conflict_id=opt_str(item, "conflictId"),
         )
         for item in (raw_conflicts if isinstance(raw_conflicts, Sequence) else ())
         if isinstance(item, Mapping)
     )
     return SynchronizeReplicaResult(
         success=bool(payload.get("success", False)),
-        replica_id=_opt_str(payload, "replicaID"),
-        sync_direction=_opt_str(payload, "syncDirection") or "download",
-        server_gen=_opt_int(payload, "serverGen"),
+        replica_id=opt_str(payload, "replicaID"),
+        sync_direction=opt_str(payload, "syncDirection") or "download",
+        server_gen=opt_int(payload, "serverGen", err),
         edits=_parse_layer_changes(payload.get("edits")),
         layer_server_gens=_parse_layer_server_gens(payload.get("layerServerGens")),
-        applied_adds=_opt_int(payload, "appliedAdds"),
-        applied_updates=_opt_int(payload, "appliedUpdates"),
-        applied_deletes=_opt_int(payload, "appliedDeletes"),
-        edit_results=_dict_tuple(payload.get("editResults")),
+        applied_adds=opt_int(payload, "appliedAdds", err),
+        applied_updates=opt_int(payload, "appliedUpdates", err),
+        applied_deletes=opt_int(payload, "appliedDeletes", err),
+        edit_results=dict_tuple(payload.get("editResults")),
         conflicts=conflicts,
         exceeded_transfer_limit=bool(payload.get("exceededTransferLimit", False)),
     )

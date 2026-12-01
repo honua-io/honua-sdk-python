@@ -126,11 +126,12 @@ def _resolve_push_options(
     replica_id: str,
     edits: Sequence[ReplicaLayerEdits] | None,
     store: LocalReplicaStore | None,
-) -> tuple[SynchronizeReplicaOptions, bool]:
+) -> tuple[SynchronizeReplicaOptions, tuple[int, ...]]:
     if edits is not None:
-        resolved_edits, clear_pending = edits, False
+        resolved_edits: Sequence[ReplicaLayerEdits] = edits
+        uploaded_ids: tuple[int, ...] = ()
     elif store is not None:
-        resolved_edits, clear_pending = store.build_pending_layer_edits(replica_id), True
+        resolved_edits, uploaded_ids = store.snapshot_pending_layer_edits(replica_id)
     else:
         raise HonuaReplicaSyncError("Provide edits or a LocalReplicaStore with queued pending edits.")
     state = store.get_replica(replica_id) if store is not None else None
@@ -140,7 +141,7 @@ def _resolve_push_options(
         edits=resolved_edits,
         replica_server_gen=state.server_gen if state is not None else None,
     )
-    return options, clear_pending
+    return options, uploaded_ids
 
 
 def _apply_push_to_store(result: SynchronizeReplicaResult, store: LocalReplicaStore | None) -> None:
@@ -151,11 +152,13 @@ def _apply_push_to_store(result: SynchronizeReplicaResult, store: LocalReplicaSt
 
 
 def _init_grpc_state(
-    service_id: str,
+    service_key: tuple[str, str],
     store: LocalReplicaStore,
     options: ReplicaGrpcSyncOptions,
 ) -> tuple[str, LocalReplicaState]:
-    replica_id = f"grpc:{service_id}:{options.layer_id}"
+    server_origin, service_id = service_key
+    namespace = (options.server_namespace or server_origin).strip().rstrip("/")
+    replica_id = f"grpc:{namespace}:{service_id}:{options.layer_id}"
     state = store.get_replica(replica_id) or store.save_replica(
         LocalReplicaState(replica_id=replica_id, service_id=service_id, replica_name=replica_id)
     )
@@ -226,12 +229,12 @@ class ReplicaSyncClient(_SyncProtocol):
         store: LocalReplicaStore | None = None,
     ) -> SynchronizeReplicaResult:
         """Upload local edits for a replica; clears queued edits in ``store`` when upload succeeds."""
-        options, clear_pending = _resolve_push_options(replica_id, edits, store)
+        options, uploaded_ids = _resolve_push_options(replica_id, edits, store)
         form = build_synchronize_form(options)
         result = parse_synchronize_replica(self._json("POST", f"{self.path}/synchronizeReplica", data=form))
         _apply_push_to_store(result, store)
-        if clear_pending and result.success and store is not None:
-            store.clear_pending_edits(replica_id)
+        if uploaded_ids and result.success and store is not None:
+            store.clear_pending_edits(replica_id, uploaded_ids)
         return result
 
     def unregister_replica(self, replica_id: str, store: LocalReplicaStore | None = None) -> bool:
@@ -263,7 +266,7 @@ class ReplicaSyncClient(_SyncProtocol):
     ) -> LocalReplicaState:
         """Resume and drain gRPC replica pages into ``store`` until a checkpoint completes."""
         service_id = _service_label(self.service_id)
-        replica_id, state = _init_grpc_state(service_id, store, options)
+        replica_id, state = _init_grpc_state((str(self.client._base_url), service_id), store, options)
         for _ in _iter_page_indices(options.max_pages):
             request = next_grpc_page_request(service_id, state, options)
             page = self.download_replica_page(request, grpc_channel, options.grpc_options)
@@ -337,12 +340,12 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
         store: LocalReplicaStore | None = None,
     ) -> SynchronizeReplicaResult:
         """Upload local edits for a replica; clears queued edits in ``store`` when upload succeeds."""
-        options, clear_pending = _resolve_push_options(replica_id, edits, store)
+        options, uploaded_ids = _resolve_push_options(replica_id, edits, store)
         form = build_synchronize_form(options)
         result = parse_synchronize_replica(await self._json("POST", f"{self.path}/synchronizeReplica", data=form))
         _apply_push_to_store(result, store)
-        if clear_pending and result.success and store is not None:
-            store.clear_pending_edits(replica_id)
+        if uploaded_ids and result.success and store is not None:
+            store.clear_pending_edits(replica_id, uploaded_ids)
         return result
 
     async def unregister_replica(self, replica_id: str, store: LocalReplicaStore | None = None) -> bool:
@@ -374,7 +377,7 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
     ) -> LocalReplicaState:
         """Resume and drain gRPC replica pages into ``store`` until a checkpoint completes."""
         service_id = _service_label(self.service_id)
-        replica_id, state = _init_grpc_state(service_id, store, options)
+        replica_id, state = _init_grpc_state((str(self.client._base_url), service_id), store, options)
         for _ in _iter_page_indices(options.max_pages):
             request = next_grpc_page_request(service_id, state, options)
             page = await self.download_replica_page(request, grpc_channel, options.grpc_options)

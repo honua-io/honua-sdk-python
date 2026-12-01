@@ -11,6 +11,7 @@ from honua_sdk._http import _encode_path_segment
 from honua_sdk.models import ServiceAddress
 
 from ._base import _bool_text, _service_path
+from ._json_parsers import bool_default_false, bool_default_true, opt_str, req_int, req_str
 from ._version_management_models import (
     AlterVersionOptions,
     CreateVersionOptions,
@@ -127,43 +128,6 @@ def build_post_form(options: PostOptions | None) -> dict[str, str]:
     return {"f": "json", "async": _bool_text(opts.async_mode)}
 
 
-def _require_str(payload: Mapping[str, Any], key: str) -> str:
-    value = payload.get(key)
-    if not isinstance(value, str):
-        raise HonuaVersionManagementError(f"Expected string field {key!r} in server response.")
-    return value
-
-
-def _optional_str(payload: Mapping[str, Any], key: str) -> str | None:
-    value = payload.get(key)
-    return value if isinstance(value, str) else None
-
-
-def _as_int(payload: Mapping[str, Any], key: str, default: int = 0) -> int:
-    value = payload.get(key, default)
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise HonuaVersionManagementError(f"Expected integer field {key!r} in server response.")
-    return value
-
-
-def _as_bool_default_false(payload: Mapping[str, Any], key: str) -> bool:
-    if key not in payload:
-        return False
-    value = payload[key]
-    if not isinstance(value, bool):
-        raise HonuaVersionManagementError(f"Expected boolean field {key!r} in server response.")
-    return value
-
-
-def _as_bool_default_true(payload: Mapping[str, Any], key: str) -> bool:
-    if key not in payload:
-        return True
-    value = payload[key]
-    if not isinstance(value, bool):
-        raise HonuaVersionManagementError(f"Expected boolean field {key!r} in server response.")
-    return value
-
-
 def parse_service_info(payload: Mapping[str, Any]) -> VersionManagementServiceInfo:
     """Parse ``GET /VersionManagementServer`` metadata."""
     caps_raw = payload.get("capabilities")
@@ -186,24 +150,25 @@ def parse_service_info(payload: Mapping[str, Any]) -> VersionManagementServiceIn
         supports_create_with_moment=bool(caps_map.get("supportsCreateWithMoment", False)),
     )
     return VersionManagementServiceInfo(
-        default_version_name=_require_str(payload, "defaultVersionName"),
-        default_version_guid=_require_str(payload, "defaultVersionGuid"),
+        default_version_name=req_str(payload, "defaultVersionName", HonuaVersionManagementError),
+        default_version_guid=req_str(payload, "defaultVersionGuid", HonuaVersionManagementError),
         capabilities=capabilities,
     )
 
 
 def parse_version_info(payload: Mapping[str, Any]) -> VersionInfo:
     """Parse a single ``VersionInfo`` JSON object."""
+    err = HonuaVersionManagementError
     return VersionInfo(
-        version_guid=_require_str(payload, "versionGuid"),
-        version_name=_require_str(payload, "versionName"),
-        owner=_require_str(payload, "owner"),
-        access=_require_str(payload, "access"),
-        status=_require_str(payload, "status"),
-        description=_optional_str(payload, "description"),
-        parent_version_guid=_optional_str(payload, "parentVersionGuid"),
-        creation_moment=_as_int(payload, "creationMoment", 0),
-        modified_moment=_as_int(payload, "modifiedMoment", 0),
+        version_guid=req_str(payload, "versionGuid", err),
+        version_name=req_str(payload, "versionName", err),
+        owner=req_str(payload, "owner", err),
+        access=req_str(payload, "access", err),
+        status=req_str(payload, "status", err),
+        description=opt_str(payload, "description"),
+        parent_version_guid=opt_str(payload, "parentVersionGuid"),
+        creation_moment=req_int(payload, "creationMoment", err),
+        modified_moment=req_int(payload, "modifiedMoment", err),
     )
 
 
@@ -220,19 +185,20 @@ def parse_version_infos(payload: Mapping[str, Any]) -> VersionInfosResult:
     raw = payload.get("versions", [])
     if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
         raise HonuaVersionManagementError("Expected list field 'versions' in server response.")
+    err = HonuaVersionManagementError
     entries = tuple(
         VersionInfosEntry(
-            version_name=_require_str(item, "versionName"),
-            version_guid=_require_str(item, "versionGuid"),
-            access=_require_str(item, "access"),
-            description=_optional_str(item, "description"),
-            creation_date=_as_int(item, "creationDate", 0),
-            modified_date=_as_int(item, "modifiedDate", 0),
+            version_name=req_str(item, "versionName", err),
+            version_guid=req_str(item, "versionGuid", err),
+            access=req_str(item, "access", err),
+            description=opt_str(item, "description"),
+            creation_date=req_int(item, "creationDate", err),
+            modified_date=req_int(item, "modifiedDate", err),
         )
         for item in raw
         if isinstance(item, Mapping)
     )
-    return VersionInfosResult(versions=entries, success=_as_bool_default_true(payload, "success"))
+    return VersionInfosResult(versions=entries, success=bool_default_true(payload, "success", err))
 
 
 def parse_create_version(payload: Mapping[str, Any]) -> VersionInfo:
@@ -245,21 +211,23 @@ def parse_create_version(payload: Mapping[str, Any]) -> VersionInfo:
 
 def parse_moment(payload: Mapping[str, Any]) -> VersionMoment:
     """Parse a ``VersionMomentResponse`` JSON object."""
+    err = HonuaVersionManagementError
     return VersionMoment(
-        success=_as_bool_default_true(payload, "success"),
-        moment=_as_int(payload, "moment", 0),
+        success=bool_default_true(payload, "success", err),
+        moment=req_int(payload, "moment", err),
     )
 
 
 def _parse_field_diffs(raw: Any) -> tuple[VersionConflictFieldDiff, ...]:
     if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
         return ()
+    err = HonuaVersionManagementError
     return tuple(
         VersionConflictFieldDiff(
-            name=_require_str(item, "name"),
-            base=_optional_str(item, "base"),
-            default=_optional_str(item, "default"),
-            version=_optional_str(item, "version"),
+            name=req_str(item, "name", err),
+            base=opt_str(item, "base"),
+            default=opt_str(item, "default"),
+            version=opt_str(item, "version"),
         )
         for item in raw
         if isinstance(item, Mapping)
@@ -269,17 +237,18 @@ def _parse_field_diffs(raw: Any) -> tuple[VersionConflictFieldDiff, ...]:
 def _parse_conflicts(raw: Any) -> tuple[VersionConflict, ...]:
     if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
         return ()
+    err = HonuaVersionManagementError
     return tuple(
         VersionConflict(
-            layer_id=_as_int(item, "layerId"),
-            object_id=_as_int(item, "objectId"),
-            conflict_type=_require_str(item, "conflictType"),
-            base_attributes=_optional_str(item, "baseAttributes"),
-            default_attributes=_optional_str(item, "defaultAttributes"),
-            version_attributes=_optional_str(item, "versionAttributes"),
-            base_geometry=_optional_str(item, "baseGeometry"),
-            default_geometry=_optional_str(item, "defaultGeometry"),
-            version_geometry=_optional_str(item, "versionGeometry"),
+            layer_id=req_int(item, "layerId", err),
+            object_id=req_int(item, "objectId", err),
+            conflict_type=req_str(item, "conflictType", err),
+            base_attributes=opt_str(item, "baseAttributes"),
+            default_attributes=opt_str(item, "defaultAttributes"),
+            version_attributes=opt_str(item, "versionAttributes"),
+            base_geometry=opt_str(item, "baseGeometry"),
+            default_geometry=opt_str(item, "defaultGeometry"),
+            version_geometry=opt_str(item, "versionGeometry"),
             field_diffs=_parse_field_diffs(item.get("fieldDiffs")),
         )
         for item in raw
@@ -289,19 +258,20 @@ def _parse_conflicts(raw: Any) -> tuple[VersionConflict, ...]:
 
 def parse_job_status(payload: Mapping[str, Any]) -> VersionJobStatus:
     """Parse a ``VersionJobResponse`` JSON object."""
+    err = HonuaVersionManagementError
     return VersionJobStatus(
-        job_id=_require_str(payload, "jobId"),
-        kind=_require_str(payload, "kind"),
-        status=_require_str(payload, "status"),
-        status_url=_require_str(payload, "statusUrl"),
-        success=_as_bool_default_true(payload, "success"),
-        conflict_count=_as_int(payload, "conflictCount", 0),
-        auto_resolved_count=_as_int(payload, "autoResolvedCount", 0),
-        can_post=_as_bool_default_false(payload, "canPost"),
-        applied_changes=_as_int(payload, "appliedChanges", 0),
-        server_generation=_as_int(payload, "serverGeneration", 0),
-        blocked_by_conflicts=_as_bool_default_false(payload, "blockedByConflicts"),
-        error=_optional_str(payload, "error"),
+        job_id=req_str(payload, "jobId", err),
+        kind=req_str(payload, "kind", err),
+        status=req_str(payload, "status", err),
+        status_url=req_str(payload, "statusUrl", err),
+        success=bool_default_true(payload, "success", err),
+        conflict_count=req_int(payload, "conflictCount", err),
+        auto_resolved_count=req_int(payload, "autoResolvedCount", err),
+        can_post=bool_default_false(payload, "canPost", err),
+        applied_changes=req_int(payload, "appliedChanges", err),
+        server_generation=req_int(payload, "serverGeneration", err),
+        blocked_by_conflicts=bool_default_false(payload, "blockedByConflicts", err),
+        error=opt_str(payload, "error"),
     )
 
 
@@ -309,34 +279,37 @@ def parse_reconcile_response(payload: Mapping[str, Any]) -> ReconcileResult | Ve
     """Parse sync ``ReconcileResponse`` or async 202 ``VersionJobResponse``."""
     if "jobId" in payload:
         return parse_job_status(payload)
+    err = HonuaVersionManagementError
     return ReconcileResult(
-        success=_as_bool_default_true(payload, "success"),
-        has_conflicts=_as_bool_default_false(payload, "hasConflicts"),
-        can_post=_as_bool_default_false(payload, "canPost"),
-        auto_resolved_count=_as_int(payload, "autoResolvedCount", 0),
-        posted=_as_bool_default_false(payload, "posted"),
-        applied_changes=_as_int(payload, "appliedChanges", 0),
-        server_generation=_as_int(payload, "serverGeneration", 0),
+        success=bool_default_true(payload, "success", err),
+        has_conflicts=bool_default_false(payload, "hasConflicts", err),
+        can_post=bool_default_false(payload, "canPost", err),
+        auto_resolved_count=req_int(payload, "autoResolvedCount", err),
+        posted=bool_default_false(payload, "posted", err),
+        applied_changes=req_int(payload, "appliedChanges", err),
+        server_generation=req_int(payload, "serverGeneration", err),
         conflicts=_parse_conflicts(payload.get("conflicts")),
     )
 
 
 def parse_inspect_conflicts(payload: Mapping[str, Any]) -> InspectConflictsResult:
     """Parse ``GET /versions/{guid}/inspectConflicts`` response."""
+    err = HonuaVersionManagementError
     return InspectConflictsResult(
-        success=_as_bool_default_true(payload, "success"),
-        has_conflicts=_as_bool_default_false(payload, "hasConflicts"),
+        success=bool_default_true(payload, "success", err),
+        has_conflicts=bool_default_false(payload, "hasConflicts", err),
         conflicts=_parse_conflicts(payload.get("conflicts")),
     )
 
 
 def parse_resolve_conflicts(payload: Mapping[str, Any]) -> ResolveConflictsResult:
     """Parse ``POST /versions/{guid}/resolveConflicts`` response."""
+    err = HonuaVersionManagementError
     return ResolveConflictsResult(
-        success=_as_bool_default_true(payload, "success"),
-        resolved=_as_int(payload, "resolved", 0),
-        remaining=_as_int(payload, "remaining", 0),
-        can_post=_as_bool_default_false(payload, "canPost"),
+        success=bool_default_true(payload, "success", err),
+        resolved=req_int(payload, "resolved", err),
+        remaining=req_int(payload, "remaining", err),
+        can_post=bool_default_false(payload, "canPost", err),
     )
 
 
@@ -344,9 +317,10 @@ def parse_post_response(payload: Mapping[str, Any]) -> PostResult | VersionJobSt
     """Parse sync ``PostResponse`` or async 202 ``VersionJobResponse``."""
     if "jobId" in payload:
         return parse_job_status(payload)
+    err = HonuaVersionManagementError
     return PostResult(
-        success=_as_bool_default_false(payload, "success"),
-        applied_changes=_as_int(payload, "appliedChanges", 0),
-        server_generation=_as_int(payload, "serverGeneration", 0),
-        blocked_by_conflicts=_as_bool_default_false(payload, "blockedByConflicts"),
+        success=bool_default_false(payload, "success", err),
+        applied_changes=req_int(payload, "appliedChanges", err),
+        server_generation=req_int(payload, "serverGeneration", err),
+        blocked_by_conflicts=bool_default_false(payload, "blockedByConflicts", err),
     )

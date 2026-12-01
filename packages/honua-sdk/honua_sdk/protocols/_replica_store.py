@@ -9,9 +9,12 @@ from pathlib import Path
 from typing import Any
 
 from ._replica_store_schema import (
+    INSERT_CONFLICT_SQL,
     SCHEMA_SQL,
     UPSERT_FEATURE_SQL,
+    UPSERT_REPLICA_SQL,
     VALID_EDIT_OPS,
+    dumps_json,
     extract_feature_parts,
     now_ms,
     row_to_conflict,
@@ -33,6 +36,58 @@ from ._replica_sync_models import (
     ReplicaPageResponse,
     SynchronizeReplicaResult,
 )
+
+
+def _replica_params(state: LocalReplicaState) -> tuple[Any, ...]:
+    updated_at = state.updated_at or now_ms()
+    gens_json = json.dumps({str(k): int(v) for k, v in state.layer_server_gens.items()}, separators=(",", ":"))
+    return (
+        state.replica_id,
+        state.service_id,
+        state.replica_name,
+        state.sync_model,
+        state.server_gen,
+        state.checkpoint,
+        state.page_token,
+        gens_json,
+        updated_at,
+    )
+
+
+def _feature_rows(
+    replica_id: str,
+    layer_id: int,
+    features: Sequence[Mapping[str, Any]],
+) -> list[tuple[Any, ...]]:
+    return [
+        (
+            replica_id,
+            layer_id,
+            oid,
+            global_id,
+            dumps_json(attrs),
+            dumps_json(geom) if geom is not None else None,
+        )
+        for oid, attrs, geom, global_id in (extract_feature_parts(feat) for feat in features)
+    ]
+
+
+def _conflict_rows(replica_id: str, conflicts: Sequence[ReplicaConflictRecord]) -> list[tuple[Any, ...]]:
+    return [
+        (
+            replica_id,
+            item.layer_id,
+            item.object_id,
+            str(item.conflict_type),
+            1 if item.applied else 0,
+            item.edit_index,
+            item.conflict_id,
+            item.status,
+            item.resolution,
+            dumps_json(item.details),
+        )
+        for item in conflicts
+    ]
 
 
 class LocalReplicaStore:
@@ -59,37 +114,8 @@ class LocalReplicaStore:
 
     def save_replica(self, state: LocalReplicaState) -> LocalReplicaState:
         """Insert or update a replica metadata and token record."""
-        updated_at = state.updated_at or now_ms()
-        gens_json = json.dumps({str(k): int(v) for k, v in state.layer_server_gens.items()}, separators=(",", ":"))
         with self._conn:
-            self._conn.execute(
-                """
-                INSERT INTO replicas (
-                    replica_id, service_id, replica_name, sync_model,
-                    server_gen, checkpoint, page_token, layer_server_gens_json, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(replica_id) DO UPDATE SET
-                    service_id=excluded.service_id,
-                    replica_name=excluded.replica_name,
-                    sync_model=excluded.sync_model,
-                    server_gen=excluded.server_gen,
-                    checkpoint=excluded.checkpoint,
-                    page_token=excluded.page_token,
-                    layer_server_gens_json=excluded.layer_server_gens_json,
-                    updated_at=excluded.updated_at
-                """,
-                (
-                    state.replica_id,
-                    state.service_id,
-                    state.replica_name,
-                    state.sync_model,
-                    state.server_gen,
-                    state.checkpoint,
-                    state.page_token,
-                    gens_json,
-                    updated_at,
-                ),
-            )
+            self._conn.execute(UPSERT_REPLICA_SQL, _replica_params(state))
         return self.get_replica(state.replica_id) or state
 
     def get_replica(self, replica_id: str) -> LocalReplicaState | None:
@@ -112,17 +138,7 @@ class LocalReplicaStore:
 
     def upsert_features(self, replica_id: str, layer_id: int, features: Sequence[Mapping[str, Any]]) -> int:
         """Insert or replace cached features for a replica layer."""
-        rows = [
-            (
-                replica_id,
-                layer_id,
-                oid,
-                global_id,
-                json.dumps(attrs, separators=(",", ":")),
-                json.dumps(geom, separators=(",", ":")) if geom is not None else None,
-            )
-            for oid, attrs, geom, global_id in (extract_feature_parts(feat) for feat in features)
-        ]
+        rows = _feature_rows(replica_id, layer_id, features)
         if not rows:
             return 0
         with self._conn:
@@ -161,7 +177,7 @@ class LocalReplicaStore:
         if edit.operation not in VALID_EDIT_OPS:
             raise HonuaReplicaSyncError(f"Unsupported local edit operation: {edit.operation!r}.")
         created_at = now_ms()
-        payload_json = json.dumps(dict(edit.payload), separators=(",", ":")) if edit.payload is not None else None
+        payload_json = dumps_json(edit.payload) if edit.payload is not None else None
         with self._conn:
             cursor = self._conn.execute(
                 """
@@ -189,10 +205,15 @@ class LocalReplicaStore:
         ).fetchall()
         return tuple(row_to_pending_edit(row) for row in rows)
 
-    def build_pending_layer_edits(self, replica_id: str) -> tuple[ReplicaLayerEdits, ...]:
-        """Group queued offline edits into ``ReplicaLayerEdits`` batches ready for upload."""
+    def snapshot_pending_layer_edits(
+        self,
+        replica_id: str,
+    ) -> tuple[tuple[ReplicaLayerEdits, ...], tuple[int, ...]]:
+        """Group queued offline edits and return both upload batches and snapshotted edit IDs."""
         grouped: dict[int, tuple[list[Mapping[str, Any]], list[Mapping[str, Any]], list[int]]] = {}
+        edit_ids: list[int] = []
         for edit in self.list_pending_edits(replica_id):
+            edit_ids.append(edit.edit_id)
             adds, updates, deletes = grouped.setdefault(edit.layer_id, ([], [], []))
             if edit.operation == "add" and edit.payload is not None:
                 adds.append(edit.payload)
@@ -200,10 +221,16 @@ class LocalReplicaStore:
                 updates.append(edit.payload)
             elif edit.operation == "delete" and edit.object_id is not None:
                 deletes.append(edit.object_id)
-        return tuple(
+        batches = tuple(
             ReplicaLayerEdits(layer_id=lid, adds=tuple(adds), updates=tuple(updates), delete_ids=tuple(deletes))
             for lid, (adds, updates, deletes) in sorted(grouped.items())
         )
+        return batches, tuple(edit_ids)
+
+    def build_pending_layer_edits(self, replica_id: str) -> tuple[ReplicaLayerEdits, ...]:
+        """Group queued offline edits into ``ReplicaLayerEdits`` batches ready for upload."""
+        batches, _ = self.snapshot_pending_layer_edits(replica_id)
+        return batches
 
     def clear_pending_edits(self, replica_id: str, edit_ids: Sequence[int] | None = None) -> int:
         """Remove uploaded edits from the pending queue."""
@@ -219,33 +246,11 @@ class LocalReplicaStore:
 
     def record_conflicts(self, replica_id: str, conflicts: Sequence[ReplicaConflictRecord]) -> int:
         """Persist conflict records returned by a sync operation."""
-        if not conflicts:
+        rows = _conflict_rows(replica_id, conflicts)
+        if not rows:
             return 0
-        rows = [
-            (
-                replica_id,
-                item.layer_id,
-                item.object_id,
-                str(item.conflict_type),
-                1 if item.applied else 0,
-                item.edit_index,
-                item.conflict_id,
-                item.status,
-                item.resolution,
-                json.dumps(dict(item.details), separators=(",", ":")),
-            )
-            for item in conflicts
-        ]
         with self._conn:
-            self._conn.executemany(
-                """
-                INSERT INTO conflicts (
-                    replica_id, layer_id, object_id, conflict_type, applied,
-                    edit_index, conflict_id, status, resolution, details_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                rows,
-            )
+            self._conn.executemany(INSERT_CONFLICT_SQL, rows)
         return len(rows)
 
     def list_conflicts(
@@ -281,57 +286,66 @@ class LocalReplicaStore:
         return cursor.rowcount
 
     def apply_create_replica(self, service_id: str, result: CreateReplicaResult) -> LocalReplicaState:
-        """Persist a newly created replica along with its initial feature snapshot."""
+        """Atomically persist a newly created replica along with all initial snapshot layers."""
         replica_id = result.replica_id or f"snapshot:{service_id}:{result.replica_name}"
         layer_gens = {item.layer_id: item.server_gen for item in result.layer_server_gens}
         for layer in result.layers:
             layer_gens.setdefault(layer.layer_id, layer.server_gen)
-        state = self.save_replica(
-            LocalReplicaState(
-                replica_id=replica_id,
-                service_id=service_id,
-                replica_name=result.replica_name,
-                sync_model=result.sync_model,
-                server_gen=result.server_gen,
-                layer_server_gens=layer_gens,
-            )
+        state = LocalReplicaState(
+            replica_id=replica_id,
+            service_id=service_id,
+            replica_name=result.replica_name,
+            sync_model=result.sync_model,
+            server_gen=result.server_gen,
+            layer_server_gens=layer_gens,
         )
-        for layer in result.layers:
-            if layer.features:
-                self.upsert_features(replica_id, layer.layer_id, layer.features)
-        return state
+        all_rows = [row for layer in result.layers for row in _feature_rows(replica_id, layer.layer_id, layer.features)]
+        with self._conn:
+            self._conn.execute(UPSERT_REPLICA_SQL, _replica_params(state))
+            if all_rows:
+                self._conn.executemany(UPSERT_FEATURE_SQL, all_rows)
+        return self.get_replica(replica_id) or state
 
     def apply_sync_result(self, result: SynchronizeReplicaResult) -> LocalReplicaState | None:
-        """Atomically apply downloaded edits, conflicts, and generation cursors to the store."""
+        """Atomically apply downloaded edits, conflicts, and download generation cursors."""
         if not result.replica_id:
             return None
         existing = self.get_replica(result.replica_id)
         if existing is None:
             raise HonuaReplicaSyncError(f"Replica {result.replica_id!r} is not initialized in LocalReplicaStore.")
+        advance_cursors = result.sync_direction != "upload"
         merged_gens = dict(existing.layer_server_gens)
-        for item in result.layer_server_gens:
-            merged_gens[item.layer_id] = item.server_gen
-        for change in result.edits:
-            if change.add_features:
-                self.upsert_features(result.replica_id, change.layer_id, change.add_features)
-            if change.update_features:
-                self.upsert_features(result.replica_id, change.layer_id, change.update_features)
-            if change.delete_ids:
-                self.delete_features(result.replica_id, change.layer_id, change.delete_ids)
-        if result.conflicts:
-            self.record_conflicts(result.replica_id, result.conflicts)
-        return self.save_replica(
-            LocalReplicaState(
-                replica_id=existing.replica_id,
-                service_id=existing.service_id,
-                replica_name=existing.replica_name,
-                sync_model=existing.sync_model,
-                server_gen=result.server_gen if result.server_gen is not None else existing.server_gen,
-                checkpoint=existing.checkpoint,
-                page_token=existing.page_token,
-                layer_server_gens=merged_gens,
-            )
+        if advance_cursors:
+            for item in result.layer_server_gens:
+                merged_gens[item.layer_id] = item.server_gen
+        next_gen = result.server_gen if (advance_cursors and result.server_gen is not None) else existing.server_gen
+        next_state = LocalReplicaState(
+            replica_id=existing.replica_id,
+            service_id=existing.service_id,
+            replica_name=existing.replica_name,
+            sync_model=existing.sync_model,
+            server_gen=next_gen,
+            checkpoint=existing.checkpoint,
+            page_token=existing.page_token,
+            layer_server_gens=merged_gens,
         )
+        conflict_rows = _conflict_rows(result.replica_id, result.conflicts)
+        with self._conn:
+            for change in result.edits:
+                upserts = _feature_rows(
+                    result.replica_id, change.layer_id, (*change.add_features, *change.update_features)
+                )
+                if upserts:
+                    self._conn.executemany(UPSERT_FEATURE_SQL, upserts)
+                if change.delete_ids:
+                    self._conn.executemany(
+                        "DELETE FROM features WHERE replica_id = ? AND layer_id = ? AND object_id = ?",
+                        [(result.replica_id, change.layer_id, int(oid)) for oid in change.delete_ids],
+                    )
+            if conflict_rows:
+                self._conn.executemany(INSERT_CONFLICT_SQL, conflict_rows)
+            self._conn.execute(UPSERT_REPLICA_SQL, _replica_params(next_state))
+        return self.get_replica(result.replica_id) or next_state
 
     def apply_replica_page(self, replica_id: str, layer_id: int, page: ReplicaPageResponse) -> LocalReplicaState:
         """Atomically persist a gRPC ``DownloadReplicaPageResponse`` and advance its resumable token."""
@@ -344,8 +358,8 @@ class LocalReplicaStore:
                 layer_id,
                 feat.object_id,
                 feat.global_id,
-                json.dumps(dict(feat.attributes), separators=(",", ":")),
-                json.dumps(dict(feat.geometry), separators=(",", ":")) if feat.geometry is not None else None,
+                dumps_json(feat.attributes),
+                dumps_json(feat.geometry) if feat.geometry is not None else None,
             )
             for feat in page.upserts
         ]

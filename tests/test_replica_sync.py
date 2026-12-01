@@ -8,16 +8,20 @@ from typing import Any
 from urllib.parse import parse_qs
 
 import httpx
+import pytest
 
 from honua_sdk import AsyncHonuaClient, HonuaClient
 from honua_sdk.protocols.replica_sync import (
     AsyncReplicaSyncClient,
     CreateReplicaOptions,
+    CreateReplicaResult,
     ExtractChangesOptions,
+    HonuaReplicaSyncError,
     LocalConflictResolution,
     LocalEditDraft,
     LocalReplicaStore,
     ReplicaLayerEdits,
+    ReplicaLayerInfo,
     ReplicaLayerServerGen,
     ReplicaSyncClient,
     SynchronizeReplicaOptions,
@@ -201,12 +205,54 @@ def test_sync_queue_push_conflicts_persistence_and_unregister(tmp_path: Path) ->
         with LocalReplicaStore(db_path) as reopened:
             state = reopened.get_replica("rep-1")
             assert state is not None
-            assert state.server_gen == 15
-            assert state.layer_server_gens[0] == 15
+            # Upload-only sync must preserve download cursors until server deltas are pulled.
+            assert state.server_gen == 10
+            assert state.layer_server_gens[0] == 10
             assert len(reopened.list_replicas()) == 1
 
         assert sync.unregister_replica("rep-1", store=store) is True
         assert store.get_replica("rep-1") is None
+
+
+def test_atomic_initial_snapshot_rollback_and_concurrent_push_preservation() -> None:
+    _, handler = _make_rest_router()
+    with LocalReplicaStore() as store:
+        bad_snapshot = CreateReplicaResult(
+            replica_id="rep-atomic",
+            replica_name="atomic",
+            sync_model="perReplica",
+            server_gen=99,
+            layers=(
+                ReplicaLayerInfo(layer_id=0, server_gen=99, features=({"attributes": {"OBJECTID": 1}},)),
+                ReplicaLayerInfo(layer_id=1, server_gen=99, features=({"attributes": {"name": "missing-oid"}},)),
+            ),
+        )
+        with pytest.raises(HonuaReplicaSyncError):
+            store.apply_create_replica("field_ops", bad_snapshot)
+        assert store.get_replica("rep-atomic") is None
+        assert store.list_features("rep-atomic", 0) == ()
+
+    async def concurrent_push() -> None:
+        with LocalReplicaStore() as store:
+            queued_during_upload = False
+
+            def intercept(request: httpx.Request) -> httpx.Response:
+                nonlocal queued_during_upload
+                if request.url.path.endswith("/synchronizeReplica") and not queued_during_upload:
+                    queued_during_upload = True
+                    store.queue_edit("rep-1", LocalEditDraft(0, "add", payload={"attributes": {"name": "Concurrent"}}))
+                return handler(request)
+
+            async with AsyncHonuaClient("https://example.test", transport=httpx.MockTransport(intercept)) as client:
+                sync = AsyncReplicaSyncClient(client, "field_ops")
+                await sync.create_replica(CreateReplicaOptions("tablet-a", layers="0"), store=store)
+                store.queue_edit("rep-1", LocalEditDraft(0, "delete", object_id=1))
+                await sync.push_edits("rep-1", store=store)
+                remaining = store.list_pending_edits("rep-1")
+                assert len(remaining) == 1
+                assert remaining[0].payload == {"attributes": {"name": "Concurrent"}}
+
+    asyncio.run(concurrent_push())
 
 
 def test_async_replica_sync_and_idempotency() -> None:

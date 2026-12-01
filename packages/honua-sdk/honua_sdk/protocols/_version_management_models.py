@@ -104,6 +104,13 @@ class AlterVersionOptions:
 
 
 @dataclass(frozen=True, slots=True)
+class StopEditingOptions:
+    """Parameters controlling whether ``stopEditing`` saves or discards branch edits."""
+
+    save_edits: bool = True
+
+
+@dataclass(frozen=True, slots=True)
 class VersionMoment:
     """Session or lifecycle moment returned by VersionManagementServer."""
 

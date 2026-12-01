@@ -138,7 +138,7 @@ class AdminLayersClient:
         **options: Unpack[LayerToggleOptions],
     ) -> PublishedLayerSummary:
         """Enable *layer_id* on *conn_id*."""
-        return self._client.set_layer_enabled(conn_id, layer_id, True, **options)
+        return self._client.set_layer_enabled(conn_id, layer_id, enabled=True, **options)
 
     def disable(
         self,
@@ -147,7 +147,7 @@ class AdminLayersClient:
         **options: Unpack[LayerToggleOptions],
     ) -> PublishedLayerSummary:
         """Disable *layer_id* on *conn_id*."""
-        return self._client.set_layer_enabled(conn_id, layer_id, False, **options)
+        return self._client.set_layer_enabled(conn_id, layer_id, enabled=False, **options)
 
     def enable_service(
         self,
@@ -155,7 +155,7 @@ class AdminLayersClient:
         **options: Unpack[LayerToggleOptions],
     ) -> builtins.list[PublishedLayerSummary]:
         """Enable all layers in a service on *conn_id*."""
-        return self._client.set_service_layers_enabled(conn_id, True, **options)
+        return self._client.set_service_layers_enabled(conn_id, enabled=True, **options)
 
     def disable_service(
         self,
@@ -163,7 +163,7 @@ class AdminLayersClient:
         **options: Unpack[LayerToggleOptions],
     ) -> builtins.list[PublishedLayerSummary]:
         """Disable all layers in a service on *conn_id*."""
-        return self._client.set_service_layers_enabled(conn_id, False, **options)
+        return self._client.set_service_layers_enabled(conn_id, enabled=False, **options)
 
     def discover_tables(
         self,

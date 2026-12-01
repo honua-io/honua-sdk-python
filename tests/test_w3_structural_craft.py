@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import sys
 from pathlib import Path
 
 from honua_admin import _models as admin_models
+from honua_sdk._source_columnar import _split_explore_kwargs
 from honua_sdk.protocols import scenes as sdk_scenes
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,20 +50,33 @@ def test_generated_client_docstrings_have_no_async_leaks() -> None:
     assert ":func:`connect`" in client_text
 
 
+def test_split_explore_kwargs_preserves_legacy_query_aliases() -> None:
+    query_kw, renderer, viz_kw = _split_explore_kwargs(
+        {"filter": "population > 10000", "fields": ["name"], "renderer": "lonboard", "color": "blue"}
+    )
+    assert query_kw == {"filter": "population > 10000", "fields": ["name"]}
+    assert renderer == "lonboard"
+    assert viz_kw == {"color": "blue"}
+
+
 def test_gen_sync_covers_all_wave3_twin_pairs() -> None:
-    spec = importlib.util.spec_from_file_location("gen_sync", ROOT / "scripts/gen_sync.py")
+    module_name = "_honua_w3_gen_sync_test"
+    spec = importlib.util.spec_from_file_location(module_name, ROOT / "scripts/gen_sync.py")
     assert spec is not None and spec.loader is not None
     gen_sync = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(gen_sync)
-
-    covered = {twin.source_rel for twin in gen_sync.TWIN_TARGETS}
-    expected = {
-        "packages/honua-sdk/honua_sdk/grpc/_client.py",
-        "packages/honua-sdk/honua_sdk/cursors.py",
-        "packages/honua-sdk/honua_sdk/_arrow_pager.py",
-        "packages/honua-sdk/honua_sdk/_auth_core.py",
-        "packages/honua-sdk/honua_sdk/auth.py",
-        "packages/honua-admin/honua_admin/_job_diagnostics.py",
-    }
-    assert expected <= covered
-    assert gen_sync.check_twins() == []
+    sys.modules[module_name] = gen_sync
+    try:
+        spec.loader.exec_module(gen_sync)
+        covered = {twin.source_rel for twin in gen_sync.TWIN_TARGETS}
+        expected = {
+            "packages/honua-sdk/honua_sdk/grpc/_client.py",
+            "packages/honua-sdk/honua_sdk/cursors.py",
+            "packages/honua-sdk/honua_sdk/_arrow_pager.py",
+            "packages/honua-sdk/honua_sdk/_auth_core.py",
+            "packages/honua-sdk/honua_sdk/auth.py",
+            "packages/honua-admin/honua_admin/_job_diagnostics.py",
+        }
+        assert expected <= covered
+        assert gen_sync.check_twins() == []
+    finally:
+        sys.modules.pop(module_name, None)

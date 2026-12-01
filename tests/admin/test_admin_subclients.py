@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -51,18 +52,20 @@ def test_sync_subclient_properties_return_typed_wrappers() -> None:
         admin.close()
 
 
-@pytest.mark.asyncio
-async def test_async_subclient_properties_return_typed_wrappers() -> None:
-    admin = _make_async_admin()
-    try:
-        assert isinstance(admin.services, AsyncAdminServicesClient)
-        assert isinstance(admin.layers, AsyncAdminLayersClient)
-        assert isinstance(admin.connections, AsyncAdminConnectionsClient)
-        assert isinstance(admin.folders, AsyncAdminFoldersClient)
-        assert isinstance(admin.styles, AsyncAdminStylesClient)
-        assert isinstance(admin.proposals, AsyncAdminProposalsClient)
-    finally:
-        await admin.close()
+def test_async_subclient_properties_return_typed_wrappers() -> None:
+    async def _run() -> None:
+        admin = _make_async_admin()
+        try:
+            assert isinstance(admin.services, AsyncAdminServicesClient)
+            assert isinstance(admin.layers, AsyncAdminLayersClient)
+            assert isinstance(admin.connections, AsyncAdminConnectionsClient)
+            assert isinstance(admin.folders, AsyncAdminFoldersClient)
+            assert isinstance(admin.styles, AsyncAdminStylesClient)
+            assert isinstance(admin.proposals, AsyncAdminProposalsClient)
+        finally:
+            await admin.close()
+
+    asyncio.run(_run())
 
 
 def test_sync_services_subclient_delegates(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -145,10 +148,10 @@ def test_sync_layers_subclient_delegates(monkeypatch: pytest.MonkeyPatch) -> Non
     finally:
         admin.close()
 
-    assert calls[3][1] == ("c1", 3, True)
-    assert calls[4][1] == ("c1", 3, False)
-    assert calls[5][1] == ("c1", True)
-    assert calls[6][1] == ("c1", False)
+    assert calls[3][1:] == (("c1", 3), {"enabled": True, "service_name": "parcels"})
+    assert calls[4][1:] == (("c1", 3), {"enabled": False})
+    assert calls[5][1:] == (("c1",), {"enabled": True, "service_name": "parcels"})
+    assert calls[6][1:] == (("c1",), {"enabled": False})
 
 
 def test_sync_connections_and_folders_subclients_delegate(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -255,49 +258,51 @@ def test_sync_styles_and_proposals_subclients_delegate(monkeypatch: pytest.Monke
     assert calls[9][1] == ("p1", "not ready")
 
 
-@pytest.mark.asyncio
-async def test_async_subclients_delegate_end_to_end(monkeypatch: pytest.MonkeyPatch) -> None:
-    admin = _make_async_admin()
-    calls: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
+def test_async_subclients_delegate_end_to_end(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def _run() -> None:
+        admin = _make_async_admin()
+        calls: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
 
-    def _stub(name: str) -> AsyncMock:
-        async def _impl(*args: Any, **kwargs: Any) -> str:
-            calls.append((name, args, kwargs))
-            return name
+        def _stub(name: str) -> AsyncMock:
+            async def _impl(*args: Any, **kwargs: Any) -> str:
+                calls.append((name, args, kwargs))
+                return name
 
-        return AsyncMock(side_effect=_impl)
+            return AsyncMock(side_effect=_impl)
 
-    for method in (
-        "list_services",
-        "set_layer_enabled",
-        "set_service_layers_enabled",
-        "get_connection",
-        "list_folders",
-        "get_style_metadata",
-        "approve_proposal",
-        "reject_proposal",
-    ):
-        monkeypatch.setattr(admin, method, _stub(method))
+        for method in (
+            "list_services",
+            "set_layer_enabled",
+            "set_service_layers_enabled",
+            "get_connection",
+            "list_folders",
+            "get_style_metadata",
+            "approve_proposal",
+            "reject_proposal",
+        ):
+            monkeypatch.setattr(admin, method, _stub(method))
 
-    try:
-        assert await admin.services.list() == "list_services"
-        assert await admin.layers.enable("c1", 2) == "set_layer_enabled"
-        assert await admin.layers.disable_service("c1") == "set_service_layers_enabled"
-        assert await admin.connections.get("c1") == "get_connection"
-        assert await admin.folders.list() == "list_folders"
-        assert await admin.styles.get_metadata("roads") == "get_style_metadata"
-        assert await admin.proposals.approve("p1") == "approve_proposal"
-        assert await admin.proposals.reject("p1", "no") == "reject_proposal"
-    finally:
-        await admin.close()
+        try:
+            assert await admin.services.list() == "list_services"
+            assert await admin.layers.enable("c1", 2) == "set_layer_enabled"
+            assert await admin.layers.disable_service("c1") == "set_service_layers_enabled"
+            assert await admin.connections.get("c1") == "get_connection"
+            assert await admin.folders.list() == "list_folders"
+            assert await admin.styles.get_metadata("roads") == "get_style_metadata"
+            assert await admin.proposals.approve("p1") == "approve_proposal"
+            assert await admin.proposals.reject("p1", "no") == "reject_proposal"
+        finally:
+            await admin.close()
 
-    assert [name for name, _, _ in calls] == [
-        "list_services",
-        "set_layer_enabled",
-        "set_service_layers_enabled",
-        "get_connection",
-        "list_folders",
-        "get_style_metadata",
-        "approve_proposal",
-        "reject_proposal",
-    ]
+        assert [name for name, _, _ in calls] == [
+            "list_services",
+            "set_layer_enabled",
+            "set_service_layers_enabled",
+            "get_connection",
+            "list_folders",
+            "get_style_metadata",
+            "approve_proposal",
+            "reject_proposal",
+        ]
+
+    asyncio.run(_run())

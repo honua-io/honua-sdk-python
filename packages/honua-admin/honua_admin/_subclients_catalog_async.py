@@ -135,7 +135,7 @@ class AsyncAdminLayersClient:
         **options: Unpack[LayerToggleOptions],
     ) -> PublishedLayerSummary:
         """Enable *layer_id* on *conn_id*."""
-        return await self._client.set_layer_enabled(conn_id, layer_id, True, **options)
+        return await self._client.set_layer_enabled(conn_id, layer_id, enabled=True, **options)
 
     async def disable(
         self,
@@ -144,7 +144,7 @@ class AsyncAdminLayersClient:
         **options: Unpack[LayerToggleOptions],
     ) -> PublishedLayerSummary:
         """Disable *layer_id* on *conn_id*."""
-        return await self._client.set_layer_enabled(conn_id, layer_id, False, **options)
+        return await self._client.set_layer_enabled(conn_id, layer_id, enabled=False, **options)
 
     async def enable_service(
         self,
@@ -152,7 +152,7 @@ class AsyncAdminLayersClient:
         **options: Unpack[LayerToggleOptions],
     ) -> builtins.list[PublishedLayerSummary]:
         """Enable all layers in a service on *conn_id*."""
-        return await self._client.set_service_layers_enabled(conn_id, True, **options)
+        return await self._client.set_service_layers_enabled(conn_id, enabled=True, **options)
 
     async def disable_service(
         self,
@@ -160,7 +160,7 @@ class AsyncAdminLayersClient:
         **options: Unpack[LayerToggleOptions],
     ) -> builtins.list[PublishedLayerSummary]:
         """Disable all layers in a service on *conn_id*."""
-        return await self._client.set_service_layers_enabled(conn_id, False, **options)
+        return await self._client.set_service_layers_enabled(conn_id, enabled=False, **options)
 
     async def discover_tables(
         self,

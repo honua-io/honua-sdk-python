@@ -172,26 +172,26 @@ def get_release_channel_rank(channel: str | None) -> int | None:
 def _check_server_version(
     compatibility: AdminCompatibilityMetadata,
     baseline: AdminCompatibilityBaseline,
-    reasons: list[str],
-) -> None:
+) -> list[str]:
     actual_version = _parse_version_components(compatibility.server_version)
     minimum_version_text = baseline.minimum_server_version
     minimum_version = _parse_version_components(minimum_version_text)
     if actual_version is None:
-        reasons.append(f"Server version {compatibility.server_version!r} could not be parsed.")
-    elif minimum_version is None:
-        reasons.append("SDK minimum supported server version baseline could not be parsed.")
-    elif actual_version < minimum_version:
-        reasons.append(
+        return [f"Server version {compatibility.server_version!r} could not be parsed."]
+    if minimum_version is None:
+        return ["SDK minimum supported server version baseline could not be parsed."]
+    if actual_version < minimum_version:
+        return [
             f"Server version {compatibility.server_version!r} is below required {minimum_version_text!r}."
-        )
+        ]
+    return []
 
 
 def _check_control_plane_api(
     compatibility: AdminCompatibilityMetadata,
     baseline: AdminCompatibilityBaseline,
-    reasons: list[str],
-) -> None:
+) -> list[str]:
+    reasons: list[str] = []
     if compatibility.control_plane_api.major != baseline.control_plane_api_major:
         reasons.append(
             f"Server control-plane API major {compatibility.control_plane_api.major} does not match "
@@ -202,13 +202,14 @@ def _check_control_plane_api(
             f"Server control-plane base path {compatibility.control_plane_api.base_path!r} does not match "
             f"required {baseline.base_path!r}."
         )
+    return reasons
 
 
 def _check_release_channel(
     compatibility: AdminCompatibilityMetadata,
     baseline: AdminCompatibilityBaseline,
-    warnings: list[str],
-) -> None:
+) -> list[str]:
+    warnings: list[str] = []
     if compatibility.control_plane_api.deprecated:
         warnings.append("Server control-plane API major is marked deprecated.")
     actual_rank = get_release_channel_rank(compatibility.release_channel)
@@ -220,6 +221,7 @@ def _check_release_channel(
             f"Server release channel {compatibility.release_channel!r} is below recommended "
             f"{baseline.minimum_release_channel!r}."
         )
+    return warnings
 
 
 def evaluate_admin_compatibility(
@@ -228,20 +230,19 @@ def evaluate_admin_compatibility(
 ) -> AdminCompatibilityCheckResult:
     """Evaluate a server compatibility contract against the SDK baseline."""
     baseline = baseline or AdminCompatibilityBaseline()
-    reasons: list[str] = []
-    warnings: list[str] = []
     if compatibility is None:
-        reasons.append("Server did not return a compatibility contract.")
         return AdminCompatibilityCheckResult(
             supported=False,
             baseline=baseline,
             compatibility=None,
-            reasons=reasons,
-            warnings=warnings,
+            reasons=["Server did not return a compatibility contract."],
+            warnings=[],
         )
-    _check_server_version(compatibility, baseline, reasons)
-    _check_control_plane_api(compatibility, baseline, reasons)
-    _check_release_channel(compatibility, baseline, warnings)
+    reasons = [
+        *_check_server_version(compatibility, baseline),
+        *_check_control_plane_api(compatibility, baseline),
+    ]
+    warnings = _check_release_channel(compatibility, baseline)
     return AdminCompatibilityCheckResult(
         supported=not reasons,
         baseline=baseline,

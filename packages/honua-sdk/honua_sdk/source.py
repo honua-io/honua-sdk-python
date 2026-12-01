@@ -281,22 +281,16 @@ class Source:
         to FeatureServer, OGC Features, and STAC pagination wrappers).
         """
         query_model = _coerce_query(
-            query,
-            where=where, out_fields=out_fields, return_geometry=return_geometry,
-            bbox=bbox, spatial_filter=spatial_filter, limit=limit,
-            page_size=page_size, max_pages=max_pages, cql_filter=cql_filter,
-            where_as_cql=where_as_cql, extra_params=extra_params, fields=fields,
-            filter=filter,
+            query, where=where, out_fields=out_fields, return_geometry=return_geometry, bbox=bbox,
+            spatial_filter=spatial_filter, limit=limit, page_size=page_size, max_pages=max_pages,
+            cql_filter=cql_filter, where_as_cql=where_as_cql, extra_params=extra_params, fields=fields, filter=filter,
         )
         self._require("query")
         if self.descriptor.protocol == "grpc":
             return _grpc.grpc_query_sync(self, query_model, timeout=timeout)
         feature_query = _feature_query_for_source(self.descriptor, query_model)
         legacy_result = self._client.query(
-            feature_query,
-            timeout=timeout,
-            extra_headers=extra_headers,
-            idempotency_key=idempotency_key,
+            feature_query, timeout=timeout, extra_headers=extra_headers, idempotency_key=idempotency_key
         )
         return _result_from_legacy(legacy_result, self.descriptor, query_model)
 
@@ -428,24 +422,14 @@ class Source:
             extra_headers: Additional HTTP headers merged onto the request.
         """
         self._require("applyEdits")
+        edit_params: dict[str, Any] = {
+            "adds": adds, "updates": updates, "deletes": deletes,
+            "rollback_on_failure": rollback_on_failure, "idempotency_key": idempotency_key,
+            "timeout": timeout, "extra_headers": extra_headers,
+        }
         if self.descriptor.protocol == "grpc":
-            edit_params: dict[str, Any] = {
-                "adds": adds, "updates": updates, "deletes": deletes,
-                "rollback_on_failure": rollback_on_failure, "idempotency_key": idempotency_key,
-                "timeout": timeout, "extra_headers": extra_headers,
-            }
             return _grpc.grpc_apply_edits_sync(self._client, self.descriptor, edit_params)
-        return self._client.apply_edits_result(
-            _service_id(self.descriptor),
-            _layer_id(self.descriptor),
-            adds=adds,
-            updates=updates,
-            deletes=deletes,
-            rollback_on_failure=rollback_on_failure,
-            idempotency_key=idempotency_key,
-            timeout=timeout,
-            extra_headers=extra_headers,
-        )
+        return self._client.apply_edits_result(_service_id(self.descriptor), _layer_id(self.descriptor), **edit_params)
 
     def protocol(self, kind: Protocol | str | None = None) -> Any:
         """Return the native protocol client for source-specific operations."""
@@ -669,22 +653,16 @@ class AsyncSource:
         forwarded to the bound client's ``query`` method.
         """
         query_model = _coerce_query(
-            query,
-            where=where, out_fields=out_fields, return_geometry=return_geometry,
-            bbox=bbox, spatial_filter=spatial_filter, limit=limit,
-            page_size=page_size, max_pages=max_pages, cql_filter=cql_filter,
-            where_as_cql=where_as_cql, extra_params=extra_params, fields=fields,
-            filter=filter,
+            query, where=where, out_fields=out_fields, return_geometry=return_geometry, bbox=bbox,
+            spatial_filter=spatial_filter, limit=limit, page_size=page_size, max_pages=max_pages,
+            cql_filter=cql_filter, where_as_cql=where_as_cql, extra_params=extra_params, fields=fields, filter=filter,
         )
         self._require("query")
         if self.descriptor.protocol == "grpc":
             return await _grpc.grpc_query_async(self, query_model, timeout=timeout)
         feature_query = _feature_query_for_source(self.descriptor, query_model)
         legacy_result = await self._client.query(
-            feature_query,
-            timeout=timeout,
-            extra_headers=extra_headers,
-            idempotency_key=idempotency_key,
+            feature_query, timeout=timeout, extra_headers=extra_headers, idempotency_key=idempotency_key
         )
         return _result_from_legacy(legacy_result, self.descriptor, query_model)
 
@@ -819,23 +797,15 @@ class AsyncSource:
             extra_headers: Additional HTTP headers merged onto the request.
         """
         self._require("applyEdits")
+        edit_params: dict[str, Any] = {
+            "adds": adds, "updates": updates, "deletes": deletes,
+            "rollback_on_failure": rollback_on_failure, "idempotency_key": idempotency_key,
+            "timeout": timeout, "extra_headers": extra_headers,
+        }
         if self.descriptor.protocol == "grpc":
-            edit_params: dict[str, Any] = {
-                "adds": adds, "updates": updates, "deletes": deletes,
-                "rollback_on_failure": rollback_on_failure, "idempotency_key": idempotency_key,
-                "timeout": timeout, "extra_headers": extra_headers,
-            }
             return await _grpc.grpc_apply_edits_async(self._client, self.descriptor, edit_params)
         return await self._client.apply_edits_result(
-            _service_id(self.descriptor),
-            _layer_id(self.descriptor),
-            adds=adds,
-            updates=updates,
-            deletes=deletes,
-            rollback_on_failure=rollback_on_failure,
-            idempotency_key=idempotency_key,
-            timeout=timeout,
-            extra_headers=extra_headers,
+            _service_id(self.descriptor), _layer_id(self.descriptor), **edit_params
         )
 
     def protocol(self, kind: Protocol | str | None = None) -> Any:

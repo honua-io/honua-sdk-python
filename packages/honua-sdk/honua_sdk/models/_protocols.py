@@ -116,11 +116,12 @@ CAPABILITIES = (
 DEFAULT_CAPABILITIES: Mapping[str, tuple[str, ...]] = {
     "grpc": (
         "query",
-        "queryAggregate",
         "queryExtent",
         "queryObjectIds",
         "applyEdits",
         "stream",
+        "queryRelated",
+        "attachments",
     ),
     "geoservices-feature-service": (
         "query",

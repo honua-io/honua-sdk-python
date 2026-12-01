@@ -280,3 +280,85 @@ def test_configure_idempotent_client_kwargs_do_not_invalidate_cache() -> None:
     honua_gp.configure(timeout=30.0)
     assert session._client is sentinel  # noqa: SLF001
     assert session.extra_client_options == {"timeout": 30.0}
+
+
+class _ClosableStub:
+    def __init__(self, base_url: str = "", **kwargs: Any) -> None:
+        self.base_url = base_url
+        self.closed = 0
+
+    def close(self) -> None:
+        self.closed += 1
+
+
+def test_configure_closes_owned_clients_on_reconfigure(monkeypatch) -> None:
+    import honua_admin
+    import honua_sdk
+
+    monkeypatch.setattr(honua_sdk, "HonuaClient", _ClosableStub)
+    monkeypatch.setattr(honua_admin, "HonuaAdminClient", _ClosableStub)
+
+    session = get_session()
+    honua_gp.configure(base_url="https://a.example.com")
+    first_client = session.client()
+    first_admin = session.admin_client()
+
+    honua_gp.configure(base_url="https://b.example.com")
+    assert first_client.closed == 1
+    assert first_admin.closed == 1
+    assert session._client is None  # noqa: SLF001
+    assert session._admin is None  # noqa: SLF001
+
+
+def test_configure_and_reset_never_close_injected_clients() -> None:
+    injected_client = _ClosableStub()
+    injected_admin = _ClosableStub()
+    honua_gp.configure(
+        base_url="https://a.example.com",
+        client=injected_client,
+        admin_client=injected_admin,
+    )
+    honua_gp.configure(base_url="https://b.example.com")
+    honua_gp.reset()
+    assert injected_client.closed == 0
+    assert injected_admin.closed == 0
+
+
+def test_configure_replacing_owned_client_with_injected_closes_owned(monkeypatch) -> None:
+    import honua_sdk
+
+    monkeypatch.setattr(honua_sdk, "HonuaClient", _ClosableStub)
+    session = get_session()
+    honua_gp.configure(base_url="https://a.example.com")
+    owned = session.client()
+    injected = _ClosableStub()
+
+    honua_gp.configure(client=injected)
+    assert owned.closed == 1
+    assert session.client() is injected
+    honua_gp.reset()
+    assert injected.closed == 0
+
+
+def test_session_close_and_context_manager(monkeypatch) -> None:
+    import honua_admin
+    import honua_sdk
+    from honua_gp import HonuaSession
+
+    monkeypatch.setattr(honua_sdk, "HonuaClient", _ClosableStub)
+    monkeypatch.setattr(honua_admin, "HonuaAdminClient", _ClosableStub)
+
+    with HonuaSession(base_url="https://a.example.com") as session:
+        client = session.client()
+        admin = session.admin_client()
+        assert client.closed == 0
+        assert admin.closed == 0
+    assert client.closed == 1
+    assert admin.closed == 1
+    session.close()
+    assert client.closed == 1
+
+    honua_gp.configure(base_url="https://a.example.com")
+    global_client = get_session().client()
+    honua_gp.close()
+    assert global_client.closed == 1

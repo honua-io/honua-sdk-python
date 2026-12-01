@@ -67,13 +67,70 @@ class HonuaSession:
     _client: Any = field(default=None, repr=False)
     _admin: Any = field(default=None, repr=False)
     _processes: Any = field(default=None, repr=False)
+    _owns_client: bool = field(default=False, repr=False)
+    _owns_admin: bool = field(default=False, repr=False)
     _layers: dict[str, LayerAlias] = field(default_factory=dict, repr=False)
     _unbound_outputs: dict[str, str] = field(default_factory=dict, repr=False)
     _service_layer_ids: dict[str, dict[str, int]] = field(default_factory=dict, repr=False)
     _audit_writer: AuditWriter | None = field(default=None, repr=False)
     _lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
 
+    def __enter__(self) -> HonuaSession:
+        return self
+
+    def __exit__(self, *_exc_info: object) -> None:
+        self.close()
+
+    def close(self) -> None:
+        """Close any SDK/admin clients owned by this session."""
+
+        with self._lock:
+            self._close_clients_locked()
+
     # Bootstrap
+
+    def _close_clients_locked(self) -> None:
+        client = self._client if self._owns_client else None
+        admin = self._admin if self._owns_admin else None
+        self._client = None
+        self._admin = None
+        self._processes = None
+        self._owns_client = False
+        self._owns_admin = False
+        try:
+            _close_resource(client)
+        finally:
+            _close_resource(admin)
+
+    def _apply_connection_settings_locked(
+        self,
+        settings: dict[str, str | None],
+        client_kwargs: dict[str, Any],
+    ) -> bool:
+        changed = False
+        for attr, value in settings.items():
+            if value is not None and value != getattr(self, attr):
+                setattr(self, attr, value)
+                changed = True
+        if client_kwargs:
+            merged = {**self.extra_client_options, **client_kwargs}
+            if merged != self.extra_client_options:
+                self.extra_client_options = merged
+                changed = True
+        return changed
+
+    def _set_injected_client_locked(self, client: Any) -> None:
+        previous = self._client if self._owns_client and self._client is not client else None
+        self._client = client
+        self._owns_client = False
+        self._processes = None
+        _close_resource(previous)
+
+    def _set_injected_admin_locked(self, admin_client: Any) -> None:
+        previous = self._admin if self._owns_admin and self._admin is not admin_client else None
+        self._admin = admin_client
+        self._owns_admin = False
+        _close_resource(previous)
 
     def configure(
         self,
@@ -86,52 +143,16 @@ class HonuaSession:
         processes_client: Any | None = None,
         **client_kwargs: Any,
     ) -> None:
-        """Configure the session.
+        """Configure the session, closing owned clients when connection settings change."""
 
-        Any of ``client``, ``admin_client``, ``processes_client`` can be
-        passed in for testing or to wire pre-authenticated clients. When
-        omitted, the session lazily constructs sync clients from
-        ``base_url`` + auth using ``honua_sdk.HonuaClient`` and
-        ``honua_admin.HonuaAdminClient``.
-
-        When the connection settings (``base_url``, ``api_key``,
-        ``bearer_token``, or extra ``**client_kwargs``) change, any
-        previously cached clients are dropped so the next ``client()``
-        / ``admin_client()`` / ``processes_client()`` accessor rebuilds
-        against the new settings. Explicit ``client=`` / ``admin_client=``
-        / ``processes_client=`` arguments are applied *after* this
-        invalidation, so they still win in the same call.
-        """
-
+        settings = {"base_url": base_url, "api_key": api_key, "bearer_token": bearer_token}
         with self._lock:
-            connection_changed = False
-            if base_url is not None and base_url != self.base_url:
-                self.base_url = base_url
-                connection_changed = True
-            if api_key is not None and api_key != self.api_key:
-                self.api_key = api_key
-                connection_changed = True
-            if bearer_token is not None and bearer_token != self.bearer_token:
-                self.bearer_token = bearer_token
-                connection_changed = True
-            if client_kwargs:
-                extra_client_options = {**self.extra_client_options, **client_kwargs}
-                if extra_client_options != self.extra_client_options:
-                    self.extra_client_options = extra_client_options
-                    connection_changed = True
-            if connection_changed:
-                # Connection settings shifted; drop cached clients so the next
-                # accessor call rebuilds against the new endpoint / auth.
-                # Without this, a previously-built client keeps using the
-                # old base_url / api_key after a reconfigure.
-                self._client = None
-                self._admin = None
-                self._processes = None
+            if self._apply_connection_settings_locked(settings, client_kwargs):
+                self._close_clients_locked()
             if client is not None:
-                self._client = client
-                self._processes = None  # rebuild from client
+                self._set_injected_client_locked(client)
             if admin_client is not None:
-                self._admin = admin_client
+                self._set_injected_admin_locked(admin_client)
             if processes_client is not None:
                 self._processes = processes_client
 
@@ -172,12 +193,14 @@ class HonuaSession:
         with self._lock:
             if self._client is None:
                 self._client = self._build_client()
+                self._owns_client = True
             return self._client
 
     def admin_client(self) -> Any:
         with self._lock:
             if self._admin is None:
                 self._admin = self._build_admin_client()
+                self._owns_admin = True
             return self._admin
 
     def processes_client(self) -> Any:
@@ -275,6 +298,7 @@ class HonuaSession:
 
     def reset(self) -> None:
         with self._lock:
+            self._close_clients_locked()
             self.base_url = None
             self.api_key = None
             self.bearer_token = None
@@ -285,9 +309,6 @@ class HonuaSession:
             self.scratch_workspace = None
             self.extra_client_options = {}
             self.extra_env_options = {}
-            self._client = None
-            self._admin = None
-            self._processes = None
             self._layers = {}
             self._unbound_outputs = {}
             self._service_layer_ids = {}
@@ -333,6 +354,14 @@ class HonuaSession:
             kwargs.setdefault("bearer_token", self.bearer_token)
         _ensure_secure_transport(self.base_url, kwargs)
         return HonuaAdminClient(self.base_url, **kwargs)
+
+
+def _close_resource(resource: Any) -> None:
+    if resource is None:
+        return
+    close_fn = getattr(resource, "close", None)
+    if callable(close_fn):
+        close_fn()
 
 
 def _ensure_secure_transport(base_url: str, kwargs: dict[str, Any]) -> None:

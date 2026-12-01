@@ -318,3 +318,37 @@ async def test_grpc_behind_source_async(monkeypatch: pytest.MonkeyPatch) -> None
         assert len(res.features) == 1 and res.features[0].id == 20
         assert [f.id async for f in src.stream(where="1=1")] == [21]
         assert (await src.apply_edits(adds=[{"attributes": {"zone": "C2"}}])).all_succeeded is True
+
+
+def test_apply_edits_result_batch_error_fails_all_succeeded(monkeypatch: pytest.MonkeyPatch) -> None:
+    from honua_sdk.grpc import EditError
+    from honua_sdk.models import ApplyEditsResult
+
+    rest_result = ApplyEditsResult.from_dict(
+        {
+            "addResults": [{"objectId": 1, "success": True}],
+            "error": {"code": 500, "message": "batch rolled back"},
+        }
+    )
+    assert rest_result.error == {"code": 500, "message": "batch rolled back"}
+    assert rest_result.all_succeeded is False
+
+    class _RollbackGrpcClient:
+        def __enter__(self) -> "_RollbackGrpcClient":
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+        def apply_edits(self, req: Any) -> ApplyEditsResponse:
+            return ApplyEditsResponse(
+                add_results=[EditResult(object_id=101, success=True)],
+                error=EditError(code=409, message="transaction rolled back"),
+            )
+
+    monkeypatch.setattr(HonuaClient, "grpc", lambda self, **kw: _RollbackGrpcClient())
+    with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda r: httpx.Response(200))) as client:
+        res = client.layer("maui-zoning", 2, protocol="grpc").apply_edits(adds=[{"attributes": {"zone": "R1"}}])
+        assert res.error == {"code": 409, "message": "transaction rolled back"}
+        assert res.raw["error"] == {"code": 409, "message": "transaction rolled back"}
+        assert res.all_succeeded is False

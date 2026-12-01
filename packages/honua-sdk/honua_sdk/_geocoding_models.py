@@ -9,9 +9,11 @@ not differ between the two transports.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Any
+
+import httpx
 
 
 @dataclass
@@ -38,6 +40,77 @@ class GeocodeSuggestion:
     is_collection: bool
 
 
+@dataclass(frozen=True, slots=True)
+class BatchGeocodeRecord:
+    """One input address record for ``GeocodeServer/geocodeAddresses``."""
+
+    single_line: str | None = None
+    object_id: int | None = None
+    address: str | None = None
+    city: str | None = None
+    region: str | None = None
+    postal: str | None = None
+    country_code: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class BatchGeocodeOptions:
+    """Optional parameters for ``GeocodeServer/geocodeAddresses``."""
+
+    spatial_reference_wkid: int = 4326
+    country_codes: str | Sequence[str] | None = None
+    out_fields: str | Sequence[str] | None = None
+    provider: str | None = None
+    timeout: float | httpx.Timeout | None = None
+    extra_headers: Mapping[str, str] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class BatchGeocodeLocation:
+    """One correlated output location from ``GeocodeServer/geocodeAddresses``."""
+
+    result_id: int
+    input_address: str
+    matched: bool
+    address: str
+    latitude: float | None
+    longitude: float | None
+    score: float
+    status: str | None
+    attributes: Mapping[str, str | None]
+
+    def to_geocode_result(self) -> GeocodeResult | None:
+        """Convert a matched entry to a :class:`GeocodeResult`, or ``None`` if unmatched."""
+        if not self.matched or self.latitude is None or self.longitude is None:
+            return None
+        return GeocodeResult(
+            address=self.address,
+            latitude=self.latitude,
+            longitude=self.longitude,
+            score=self.score,
+            attributes=dict(self.attributes),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class BatchGeocodeResult:
+    """Typed response from ``GeocodeServer/geocodeAddresses``."""
+
+    locations: tuple[BatchGeocodeLocation, ...]
+    spatial_reference_wkid: int | None
+    raw: Mapping[str, Any] = field(repr=False)
+
+    @property
+    def matched(self) -> tuple[BatchGeocodeLocation, ...]:
+        """Return only matched locations in input order."""
+        return tuple(item for item in self.locations if item.matched)
+
+    @property
+    def unmatched(self) -> tuple[BatchGeocodeLocation, ...]:
+        """Return only unmatched locations in input order."""
+        return tuple(item for item in self.locations if not item.matched)
+
+
 def _extract_location_xy(location: Any) -> tuple[float, float] | None:
     """Return ``(longitude, latitude)`` from a GeocodeServer ``location``.
 
@@ -56,3 +129,24 @@ def _extract_location_xy(location: Any) -> tuple[float, float] | None:
         return float(raw_x), float(raw_y)
     except (TypeError, ValueError):
         return None
+
+
+def _parse_forward_candidates(data: Mapping[str, Any]) -> list[GeocodeResult]:
+    results: list[GeocodeResult] = []
+    for candidate in data.get("candidates", []):
+        if not isinstance(candidate, Mapping):
+            continue
+        coords = _extract_location_xy(candidate.get("location"))
+        if coords is None:
+            continue
+        longitude, latitude = coords
+        results.append(
+            GeocodeResult(
+                address=candidate.get("address", ""),
+                longitude=longitude,
+                latitude=latitude,
+                score=float(candidate.get("score", 0)),
+                attributes=candidate.get("attributes", {}),
+            )
+        )
+    return results

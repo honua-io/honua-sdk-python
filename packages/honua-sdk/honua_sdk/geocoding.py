@@ -4,18 +4,24 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import httpx
 
+from . import _geocoding_batch
 from ._auth_refresh import build_auth_refresh_hook
 from ._endpoints import parse_json_response_body
 from ._geocoding_models import (
+    BatchGeocodeLocation,
+    BatchGeocodeOptions,
+    BatchGeocodeRecord,
+    BatchGeocodeResult,
     GeocodeResult,
     GeocodeSuggestion,
     ReverseGeocodeResult,
     _extract_location_xy,
+    _parse_forward_candidates,
 )
 from ._http import (
     _apply_sensitive_auth_headers,
@@ -33,6 +39,17 @@ from ._http import (
 )
 from ._retry import RetryTransport
 from .auth import AuthProvider
+
+__all__ = [
+    "BatchGeocodeLocation",
+    "BatchGeocodeOptions",
+    "BatchGeocodeRecord",
+    "BatchGeocodeResult",
+    "GeocodeResult",
+    "GeocodeSuggestion",
+    "HonuaGeocodingClient",
+    "ReverseGeocodeResult",
+]
 
 
 class HonuaGeocodingClient:
@@ -166,28 +183,7 @@ class HonuaGeocodingClient:
             timeout=timeout,
             extra_headers=extra_headers,
         )
-
-        results: list[GeocodeResult] = []
-        for candidate in data.get("candidates", []):
-            if not isinstance(candidate, Mapping):
-                # Skip malformed (non-object) entries rather than raising a raw
-                # AttributeError outside the Honua error contract.
-                continue
-            coords = _extract_location_xy(candidate.get("location"))
-            if coords is None:
-                # No usable location: skip rather than emit a (0, 0) result.
-                continue
-            longitude, latitude = coords
-            results.append(
-                GeocodeResult(
-                    address=candidate.get("address", ""),
-                    longitude=longitude,
-                    latitude=latitude,
-                    score=float(candidate.get("score", 0)),
-                    attributes=candidate.get("attributes", {}),
-                )
-            )
-        return results
+        return _parse_forward_candidates(data)
 
     def reverse_geocode(
         self,
@@ -313,6 +309,24 @@ class HonuaGeocodingClient:
                 )
             )
         return results
+
+    def batch_geocode(
+        self,
+        addresses: Sequence[str | BatchGeocodeRecord],
+        options: BatchGeocodeOptions | None = None,
+    ) -> BatchGeocodeResult:
+        """Batch-geocode addresses via ``GeocodeServer/geocodeAddresses``."""
+        opts = options or BatchGeocodeOptions()
+        if not addresses:
+            return _geocoding_batch.empty_batch_result(opts)
+        kwargs, expected = _geocoding_batch.prepare_batch_call(
+            (self._client.base_url, self._locator_name), addresses, opts
+        )
+        try:
+            response = self._client.request(**kwargs)
+        except httpx.HTTPError as exc:
+            raise _to_transport_error(exc) from exc
+        return _geocoding_batch.parse_batch_response(expected, response, opts.spatial_reference_wkid)
 
     def _request_json(
         self,

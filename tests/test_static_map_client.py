@@ -258,13 +258,12 @@ async def test_static_map_custom_protocol_client_fallback() -> None:
         await AsyncStaticMapClient(stub_async, max_bytes=3).fetch(req)
 
 
-def test_static_map_validation_errors() -> None:
+def test_static_map_geometry_validation_errors() -> None:
     with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda _: httpx.Response(200))) as client:
         with pytest.raises(HonuaStaticMapError, match="max_bytes"):
             StaticMapClient(client, max_bytes=0)
         with pytest.raises(HonuaStaticMapError, match="max_bytes"):
             StaticMapClient(client, max_bytes=True)
-
         sm = StaticMapClient(client)
         valid_center = StaticMapCenter(-122.4, 37.7, 10)
         cases = [
@@ -283,42 +282,25 @@ def test_static_map_validation_errors() -> None:
             (StaticMapRequest(service_id="s", center=valid_center, height=False), "height"),
             (StaticMapRequest(service_id="s", center=valid_center, format="gif"), "Unsupported format"),  # type: ignore[arg-type]
             (StaticMapRequest(service_id="s", center=valid_center, dpi=96), "dpi"),  # type: ignore[arg-type]
+        ]
+        for bad_req, match in cases:
+            with pytest.raises(HonuaStaticMapError, match=match):
+                sm.url(bad_req)
+
+
+def test_static_map_overlay_and_budget_validation_errors() -> None:
+    with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda _: httpx.Response(200))) as client:
+        sm = StaticMapClient(client)
+        valid_center = StaticMapCenter(-122.4, 37.7, 10)
+        cases = [
             (StaticMapRequest(service_id="s", center=valid_center, layers=()), "non-empty"),
             (StaticMapRequest(service_id="s", center=valid_center, layers=(True,)), "integers"),
             (StaticMapRequest(service_id="s", center=valid_center, markers=(StaticMapMarker(0, 0, "a|b"),)), "marker.color"),
             (StaticMapRequest(service_id="s", center=valid_center, path=StaticMapPath(vertices=((0, 0),))), "at least 2"),
-            (
-                StaticMapRequest(
-                    service_id="s",
-                    center=valid_center,
-                    path=StaticMapPath(vertices=((0, 0), (1, 1)), color="bad:color"),
-                ),
-                "path.color",
-            ),
-            (
-                StaticMapRequest(
-                    service_id="s",
-                    center=valid_center,
-                    path=StaticMapPath(vertices=((0, 0), (1, 1)), stroke_width=0.0),
-                ),
-                "stroke_width",
-            ),
-            (
-                StaticMapRequest(
-                    service_id="s",
-                    center=valid_center,
-                    path=StaticMapPath(vertices=((0, 0), (1, 1)), stroke_width=float("nan")),
-                ),
-                "stroke_width",
-            ),
-            (
-                StaticMapRequest(
-                    service_id="s",
-                    center=valid_center,
-                    path=StaticMapPath(vertices=((0, 0), (1,))),  # type: ignore[arg-type]
-                ),
-                "(lon, lat)",
-            ),
+            (StaticMapRequest(service_id="s", center=valid_center, path=StaticMapPath(vertices=((0, 0), (1, 1)), color="bad:color")), "path.color"),
+            (StaticMapRequest(service_id="s", center=valid_center, path=StaticMapPath(vertices=((0, 0), (1, 1)), stroke_width=0.0)), "stroke_width"),
+            (StaticMapRequest(service_id="s", center=valid_center, path=StaticMapPath(vertices=((0, 0), (1, 1)), stroke_width=float("nan"))), "stroke_width"),
+            (StaticMapRequest(service_id="s", center=valid_center, path=StaticMapPath(vertices=((0, 0), (1,)))), "(lon, lat)"),  # type: ignore[arg-type]
             (StaticMapRequest(service_id="s", center=valid_center, filter="   "), "filter"),
         ]
         for bad_req, match in cases:

@@ -7,11 +7,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, BinaryIO
 
+import httpx
+from honua_sdk.errors import HonuaError
+from honua_sdk.http import merge_request_headers
+
+from . import _endpoints
 from ._models import _snake_keys
 from ._transfer_models import (
     DEFAULT_MAX_EXPORT_BYTES,
     TERMINAL_TRANSFER_STATES,
     TransferJobState,
+    TransferRequestOptions,
     _opt_float,
     _opt_int,
     _opt_str,
@@ -146,3 +152,50 @@ class LayerExportResult:
     def succeeded(self) -> bool:
         """Return whether the export completed successfully."""
         return self.status == "completed"
+
+
+@dataclass(frozen=True, slots=True)
+class StreamTarget:
+    """Destination, byte ceiling, and async metadata for a streamed export."""
+
+    destination: Path | str | BinaryIO | None = None
+    max_bytes: int = DEFAULT_MAX_EXPORT_BYTES
+    metadata: tuple[ExportAcceptedResponse | None, ExportJobStatus | None, str | None] = (
+        None,
+        None,
+        None,
+    )
+
+
+def transfer_request_kwargs(options: TransferRequestOptions | None) -> dict[str, Any]:
+    """Extract optional timeout and extra headers for admin JSON requests."""
+    if options is None:
+        return {}
+    return {"timeout": options.timeout, "extra_headers": options.extra_headers}
+
+
+def require_json_object(payload: Any, label: str) -> Mapping[str, Any]:
+    """Ensure a decoded response payload is a JSON object."""
+    if not isinstance(payload, Mapping):
+        raise HonuaError(f"Expected JSON object in {label} response, got {type(payload).__name__}.")
+    return payload
+
+
+def build_same_origin_stream_kwargs(
+    url: httpx.URL,
+    params: Mapping[str, str] | None,
+    config: tuple[TransferRequestOptions | None, tuple[float | None, int | None]],
+) -> dict[str, Any]:
+    """Assemble ``httpx`` stream kwargs with client-level and per-call overrides."""
+    options, defaults = config
+    extra_headers = options.extra_headers if options is not None else None
+    timeout = options.timeout if options is not None else None
+    kwargs: dict[str, Any] = {
+        "method": "GET",
+        "url": url,
+        "params": params,
+        "headers": merge_request_headers(None, extra_headers, None),
+        "follow_redirects": False,
+    }
+    _endpoints.apply_request_overrides(kwargs, timeout, defaults)
+    return kwargs

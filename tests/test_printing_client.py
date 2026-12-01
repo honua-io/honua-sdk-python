@@ -155,11 +155,47 @@ class _ChunkedAsyncStream(httpx.AsyncByteStream):
             yield chunk
 
 
+_STATIC_PRINT_RESPONSES: dict[tuple[str, str], tuple[int, dict[str, Any]]] = {
+    ("GET", _EXPORT_PATH): (200, _TASK_INFO_BODY),
+    ("GET", f"{_TEMPLATES_PATH}/execute"): (200, _TEMPLATES_BODY),
+    (
+        "POST",
+        f"{_EXPORT_PATH}/execute",
+    ): (
+        200,
+        {
+            "results": [{"paramName": "Output_File", "dataType": "GPDataFile", "value": {"url": "/temp/sync-output.png"}}],
+            "messages": [{"type": "esriJobMessageTypeWarning", "description": "Basemap skipped"}],
+        },
+    ),
+    ("POST", f"{_EXPORT_PATH}/submitJob"): (202, {"jobId": "job-abc123", "jobStatus": "esriJobSubmitted"}),
+    (
+        "GET",
+        f"{_EXPORT_PATH}/jobs/job-abc123/results/Output_File",
+    ): (200, {"paramName": "Output_File", "dataType": "GPDataFile", "value": {"url": "/temp/job-abc123.pdf"}}),
+}
+
+
+def _artifact_response(request: httpx.Request, path: str, stream_mode: str) -> httpx.Response | None:
+    if path == "/temp/sync-output.png":
+        return httpx.Response(200, content=b"\x89PNGdata", headers={"Content-Type": "image/png", "Content-Disposition": 'inline; filename="map.png"'})
+    if path == "/temp/job-abc123.pdf":
+        return httpx.Response(200, content=b"%PDF-1.7\n...", headers={"Content-Type": "application/pdf"})
+    if path == "/temp/huge.pdf":
+        stream: Any = _ChunkedAsyncStream([b"12345", b"67890"]) if stream_mode == "async" else _ChunkedSyncStream([b"12345", b"67890"])
+        return httpx.Response(200, stream=stream, headers={"Content-Type": "application/pdf"})
+    if path == "/temp/missing.pdf":
+        return httpx.Response(404, json={"title": "Not Found", "detail": "Expired", "status": 404})
+    if path == "/temp/boom.pdf":
+        raise httpx.ConnectError("connection reset", request=request)
+    return None
+
+
 def _printing_handler(
     captured: list[tuple[str, str, dict[str, str]]],
     status_sequence: list[dict[str, Any]],
     *,
-    async_stream: bool = False,
+    stream_mode: str = "sync",
 ) -> Any:
     poll_idx = {"i": 0}
 
@@ -167,74 +203,53 @@ def _printing_handler(
         form = {k: v[0] for k, v in parse_qs(request.content.decode("utf-8")).items()} if request.content else {}
         captured.append((request.method, request.url.raw_path.decode("ascii"), form))
         path = request.url.raw_path.decode("ascii").split("?", 1)[0]
-        if path == _EXPORT_PATH and request.method == "GET":
-            return httpx.Response(200, json=_TASK_INFO_BODY)
-        if path == f"{_TEMPLATES_PATH}/execute":
-            return httpx.Response(200, json=_TEMPLATES_BODY)
-        if path == f"{_EXPORT_PATH}/execute" and request.method == "POST":
-            return httpx.Response(
-                200,
-                json={
-                    "results": [
-                        {
-                            "paramName": "Output_File",
-                            "dataType": "GPDataFile",
-                            "value": {"url": "/temp/sync-output.png"},
-                        }
-                    ],
-                    "messages": [{"type": "esriJobMessageTypeWarning", "description": "Basemap skipped"}],
-                },
-            )
-        if path == f"{_EXPORT_PATH}/submitJob" and request.method == "POST":
-            return httpx.Response(202, json={"jobId": "job-abc123", "jobStatus": "esriJobSubmitted"})
+        static = _STATIC_PRINT_RESPONSES.get((request.method, path))
+        if static is not None:
+            return httpx.Response(static[0], json=static[1])
         if path == f"{_EXPORT_PATH}/jobs/job-abc123" and request.method == "GET":
             idx = min(poll_idx["i"], len(status_sequence) - 1)
             poll_idx["i"] += 1
             return httpx.Response(200, json=status_sequence[idx])
-        if path == f"{_EXPORT_PATH}/jobs/job-abc123/results/Output_File":
-            return httpx.Response(
-                200,
-                json={
-                    "paramName": "Output_File",
-                    "dataType": "GPDataFile",
-                    "value": {"url": "/temp/job-abc123.pdf"},
-                },
-            )
-        if path == "/temp/sync-output.png":
-            return httpx.Response(
-                200,
-                content=b"\x89PNGdata",
-                headers={"Content-Type": "image/png", "Content-Disposition": 'inline; filename="map.png"'},
-            )
-        if path == "/temp/job-abc123.pdf":
-            return httpx.Response(200, content=b"%PDF-1.7\n...", headers={"Content-Type": "application/pdf"})
-        if path == "/temp/huge.pdf":
-            stream: Any = (
-                _ChunkedAsyncStream([b"12345", b"67890"]) if async_stream else _ChunkedSyncStream([b"12345", b"67890"])
-            )
-            return httpx.Response(200, stream=stream, headers={"Content-Type": "application/pdf"})
-        if path == "/temp/missing.pdf":
-            return httpx.Response(404, json={"title": "Not Found", "detail": "Expired", "status": 404})
-        if path == "/temp/boom.pdf":
-            raise httpx.ConnectError("connection reset", request=request)
-        return httpx.Response(404)
+        return _artifact_response(request, path, stream_mode) or httpx.Response(404)
 
     return handler
 
 
-def test_sync_printing_discovery_sync_export_async_lifecycle_and_download() -> None:
+def test_sync_printing_discovery_and_sync_export() -> None:
+    captured: list[tuple[str, str, dict[str, str]]] = []
+    with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(_printing_handler(captured, []))) as client:
+        printing = PrintingClient(client)
+        info = printing.task_info()
+        assert info.name == "Export Web Map Task" and info.display_name == "Export Web Map"
+        assert info.formats == ("PDF", "PNG32", "JPG")
+        assert info.layout_templates == ("MAP_ONLY", "Letter ANSI A Landscape")
+
+        templates = printing.list_templates()
+        assert len(templates) == 2 and templates[0].layout_template == "MAP_ONLY"
+        assert templates[1].page_size == (11.0, 8.5) and templates[1].map_frame_size == (10.0, 6.5)
+        assert templates[1].layout_options is not None and templates[1].layout_options.title_text is not None
+        assert templates[1].layout_options.title_text.is_visible is True
+
+        sync_res = printing.export_map(
+            _SAMPLE_MAP,
+            PrintExportOptions(format="PNG32", layout_template="MAP_ONLY", mode="sync"),
+        )
+        assert sync_res.url == "/temp/sync-output.png" and sync_res.messages[0].description == "Basemap skipped"
+        wire_map = json.loads(captured[2][2]["Web_Map_as_JSON"])
+        assert wire_map["mapOptions"]["extent"]["xmin"] == -122.5
+        assert wire_map["mapOptions"]["extent"]["spatialReference"] == {"wkid": 4326, "latestWkid": 4326}
+        assert wire_map["operationalLayers"][0]["id"] == "parcels-0"
+        assert wire_map["exportOptions"] == {"dpi": 150, "outputSize": [800, 600]}
+        assert wire_map["layoutOptions"]["titleText"] == "San Francisco" and wire_map["baseMap"] == {"title": "Light"}
+        assert captured[2][2]["Format"] == "PNG32" and captured[2][2]["Layout_Template"] == "MAP_ONLY"
+        assert captured[2][2]["f"] == "json"
+
+
+def test_sync_printing_async_lifecycle_and_download() -> None:
     captured: list[tuple[str, str, dict[str, str]]] = []
     statuses = [
-        {
-            "jobId": "job-abc123",
-            "jobStatus": "esriJobSubmitted",
-            "messages": [{"type": "esriJobMessageTypeInformative", "description": "Queued"}],
-        },
-        {
-            "jobId": "job-abc123",
-            "jobStatus": "esriJobExecuting",
-            "messages": [{"type": "esriJobMessageTypeInformative", "description": "Rendering"}],
-        },
+        {"jobId": "job-abc123", "jobStatus": "esriJobSubmitted", "messages": [{"type": "esriJobMessageTypeInformative", "description": "Queued"}]},
+        {"jobId": "job-abc123", "jobStatus": "esriJobExecuting", "messages": [{"type": "esriJobMessageTypeInformative", "description": "Rendering"}]},
         {
             "jobId": "job-abc123",
             "jobStatus": "esriJobSucceeded",
@@ -247,62 +262,18 @@ def test_sync_printing_discovery_sync_export_async_lifecycle_and_download() -> N
     ]
     with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(_printing_handler(captured, statuses))) as client:
         printing = PrintingClient(client)
-        info = printing.task_info()
-        assert info.name == "Export Web Map Task"
-        assert info.display_name == "Export Web Map"
-        assert info.formats == ("PDF", "PNG32", "JPG")
-        assert info.layout_templates == ("MAP_ONLY", "Letter ANSI A Landscape")
-
-        templates = printing.list_templates()
-        assert len(templates) == 2
-        assert templates[0].layout_template == "MAP_ONLY"
-        assert templates[1].page_size == (11.0, 8.5)
-        assert templates[1].map_frame_size == (10.0, 6.5)
-        assert templates[1].layout_options is not None and templates[1].layout_options.title_text is not None
-        assert templates[1].layout_options.title_text.is_visible is True
-
-        sync_res = printing.export_map(
-            _SAMPLE_MAP,
-            PrintExportOptions(format="PNG32", layout_template="MAP_ONLY", mode="sync"),
-        )
-        assert sync_res.url == "/temp/sync-output.png"
-        assert sync_res.messages[0].description == "Basemap skipped"
-        wire_map = json.loads(captured[2][2]["Web_Map_as_JSON"])
-        assert wire_map["mapOptions"]["extent"]["xmin"] == -122.5
-        assert wire_map["mapOptions"]["extent"]["spatialReference"] == {"wkid": 4326, "latestWkid": 4326}
-        assert wire_map["operationalLayers"][0]["id"] == "parcels-0"
-        assert wire_map["exportOptions"] == {"dpi": 150, "outputSize": [800, 600]}
-        assert wire_map["layoutOptions"]["titleText"] == "San Francisco"
-        assert wire_map["baseMap"] == {"title": "Light"}
-        assert captured[2][2]["Format"] == "PNG32" and captured[2][2]["Layout_Template"] == "MAP_ONLY"
-        assert captured[2][2]["f"] == "json"
-
         async_res = printing.export_map(
             {"mapOptions": {"extent": {"xmin": 0, "ymin": 0, "xmax": 1, "ymax": 1}}},
-            PrintExportOptions(
-                format="PDF",
-                layout_template="Letter ANSI A Landscape",
-                mode="async",
-                wait=PrintWaitOptions(poll_interval=0.0, timeout=5.0),
-            ),
+            PrintExportOptions(format="PDF", layout_template="Letter ANSI A Landscape", mode="async", wait=PrintWaitOptions(poll_interval=0.0, timeout=5.0)),
         )
-        assert async_res.url == "/temp/job-abc123.pdf"
-        assert async_res.job_id == "job-abc123"
+        assert async_res.url == "/temp/job-abc123.pdf" and async_res.job_id == "job-abc123"
         assert [m.description for m in async_res.messages] == ["Completed", "Layer clipped"]
+        assert printing.submit_job(_SAMPLE_MAP).job_id == "job-abc123"
+        assert printing.job_result("job-abc123").url == "/temp/job-abc123.pdf"
 
-        standalone_sub = printing.submit_job(_SAMPLE_MAP)
-        assert standalone_sub.job_id == "job-abc123" and standalone_sub.job_status == "esriJobSubmitted"
-        standalone_res = printing.job_result("job-abc123")
-        assert standalone_res.url == "/temp/job-abc123.pdf"
-
-        downloaded = printing.download_result(
-            sync_res,
-            PrintDownloadOptions(max_bytes=1024, timeout=5.0, extra_headers={"X-Trace": "p1"}),
-        )
-        assert downloaded.content == b"\x89PNGdata"
-        assert downloaded.content_type == "image/png"
+        downloaded = printing.download_result("/temp/sync-output.png", PrintDownloadOptions(max_bytes=1024, timeout=5.0, extra_headers={"X-Trace": "p1"}))
+        assert downloaded.content == b"\x89PNGdata" and downloaded.content_type == "image/png"
         assert downloaded.content_disposition == 'inline; filename="map.png"'
-
         pdf_file = printing.download_result("https://demo.honua.io/temp/job-abc123.pdf")
         assert pdf_file.content.startswith(b"%PDF-1.7") and pdf_file.content_type == "application/pdf"
 
@@ -365,7 +336,7 @@ async def test_async_printing_parity_and_errors() -> None:
             "results": {"Output_File": {"paramUrl": "results/Output_File"}},
         },
     ]
-    handler = _printing_handler(captured, statuses, async_stream=True)
+    handler = _printing_handler(captured, statuses, stream_mode="async")
     async with AsyncHonuaClient("https://demo.honua.io", transport=httpx.MockTransport(handler)) as client:
         addr = ServiceAddress("https://demo.honua.io/rest/services/Utilities/PrintingTools/GPServer")
         printing = AsyncPrintingClient(client, service_id=addr)

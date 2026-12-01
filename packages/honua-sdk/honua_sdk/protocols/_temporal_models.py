@@ -140,7 +140,7 @@ class TemporalAsOfResult:
 
 @dataclass(frozen=True, slots=True)
 class ResolvedTemporalCheckpoint:
-    """Checkpoint as requested, plus the generation the server resolved it to."""
+    """Requested checkpoint paired with the server-resolved generation."""
 
     kind: str
     value: str | None

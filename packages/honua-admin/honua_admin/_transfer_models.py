@@ -328,13 +328,6 @@ class DatasetImportOutcome:
         return self.status == "completed"
 
 
-from ._export_models import (  # noqa: E402
-    ExportAcceptedResponse,
-    ExportJobStatus,
-    LayerExportRequest,
-    LayerExportResult,
-)
-
 __all__ = [
     "DEFAULT_MAX_EXPORT_BYTES",
     "DEFAULT_POLL_INTERVAL_SECONDS",
@@ -343,13 +336,9 @@ __all__ = [
     "CancelImportJobResponse",
     "DatasetImportOutcome",
     "DatasetImportRequest",
-    "ExportAcceptedResponse",
-    "ExportJobStatus",
     "FileImportSource",
     "ImportJobStatus",
     "ImportReceipt",
-    "LayerExportRequest",
-    "LayerExportResult",
     "TransferJobState",
     "TransferPollOptions",
     "TransferRequestOptions",

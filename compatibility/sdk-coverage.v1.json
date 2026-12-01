@@ -102,8 +102,6 @@
       "entrypoints": [
         "honua_admin.HonuaAdminClient.import_dataset",
         "honua_admin.AsyncHonuaAdminClient.import_dataset",
-        "honua_admin.HonuaAdminClient.wait_for_import_job",
-        "honua_admin.AsyncHonuaAdminClient.wait_for_import_job",
         "honua_admin.HonuaAdminClient.upload_file",
         "honua_admin.AsyncHonuaAdminClient.upload_file"
       ]

@@ -460,70 +460,37 @@ COVERAGE: tuple[CoverageEntry, ...] = (
     CoverageEntry(
         key="import.file",
         status="covered",
-        entrypoints=(
-            "honua_admin.HonuaAdminClient.import_dataset",
-            "honua_admin.AsyncHonuaAdminClient.import_dataset",
-            "honua_admin.HonuaAdminClient.wait_for_import_job",
-            "honua_admin.AsyncHonuaAdminClient.wait_for_import_job",
-            "honua_admin.HonuaAdminClient.upload_file",
-            "honua_admin.AsyncHonuaAdminClient.upload_file",
-        ),
+        entrypoints=("honua_admin.HonuaAdminClient.import_dataset", "honua_admin.AsyncHonuaAdminClient.import_dataset", "honua_admin.HonuaAdminClient.upload_file", "honua_admin.AsyncHonuaAdminClient.upload_file"),
     ),
     CoverageEntry(
         key="printing.layout-templates",
         status="covered",
-        entrypoints=(
-            "honua_sdk.protocols.PrintingClient.list_templates",
-            "honua_sdk.protocols.AsyncPrintingClient.list_templates",
-            "honua_sdk.HonuaClient.printing",
-            "honua_sdk.AsyncHonuaClient.printing",
-        ),
+        entrypoints=("honua_sdk.protocols.PrintingClient.list_templates", "honua_sdk.protocols.AsyncPrintingClient.list_templates", "honua_sdk.HonuaClient.printing", "honua_sdk.AsyncHonuaClient.printing"),
     ),
     CoverageEntry(
         key="printing.pdf-output",
         status="covered",
-        entrypoints=(
-            "honua_sdk.protocols.PrintingClient.export_map",
-            "honua_sdk.protocols.AsyncPrintingClient.export_map",
-            "honua_sdk.HonuaClient.printing",
-            "honua_sdk.AsyncHonuaClient.printing",
-        ),
+        entrypoints=("honua_sdk.protocols.PrintingClient.export_map", "honua_sdk.protocols.AsyncPrintingClient.export_map", "honua_sdk.HonuaClient.printing", "honua_sdk.AsyncHonuaClient.printing"),
     ),
     CoverageEntry(
         key="staticmap.high-dpi",
         status="covered",
-        entrypoints=(
-            "honua_sdk.protocols.StaticMapClient",
-            "honua_sdk.protocols.AsyncStaticMapClient",
-            "honua_sdk.HonuaClient.static_map",
-            "honua_sdk.AsyncHonuaClient.static_map",
-        ),
+        entrypoints=("honua_sdk.protocols.StaticMapClient", "honua_sdk.protocols.AsyncStaticMapClient", "honua_sdk.HonuaClient.static_map", "honua_sdk.AsyncHonuaClient.static_map"),
     ),
     CoverageEntry(
         key="staticmap.large-dimensions",
         status="covered",
-        entrypoints=(
-            "honua_sdk.protocols.StaticMapClient",
-            "honua_sdk.protocols.AsyncStaticMapClient",
-        ),
+        entrypoints=("honua_sdk.protocols.StaticMapClient", "honua_sdk.protocols.AsyncStaticMapClient"),
     ),
     CoverageEntry(
         key="staticmap.rich-overlays",
         status="covered",
-        entrypoints=(
-            "honua_sdk.protocols.StaticMapClient",
-            "honua_sdk.protocols.AsyncStaticMapClient",
-        ),
+        entrypoints=("honua_sdk.protocols.StaticMapClient", "honua_sdk.protocols.AsyncStaticMapClient"),
     ),
     CoverageEntry(
         key="temporal.filtering",
         status="covered",
-        entrypoints=(
-            "honua_sdk.protocols.HonuaTemporalClient",
-            "honua_sdk.protocols.AsyncHonuaTemporalClient",
-            "honua_sdk.HonuaClient.temporal",
-            "honua_sdk.AsyncHonuaClient.temporal",
-        ),
+        entrypoints=("honua_sdk.protocols.HonuaTemporalClient", "honua_sdk.protocols.AsyncHonuaTemporalClient", "honua_sdk.HonuaClient.temporal", "honua_sdk.AsyncHonuaClient.temporal"),
     ),
 )
 

@@ -486,11 +486,6 @@
               "kind": "method",
               "signature": "(self, id: 'str', *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'OperationProposalDetail'"
             },
-            "cancel_import_job": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self, job_id: 'str', *, request_options: 'TransferRequestOptions | None' = None) -> 'CancelImportJobResponse'"
-            },
             "check_compatibility": {
               "async": true,
               "kind": "method",
@@ -530,16 +525,6 @@
               "kind": "method",
               "signature": "(self, conn_id: 'str', *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'TableDiscoveryResponse'"
             },
-            "download_export": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self, download_url: 'str', *, destination: 'Path | str | BinaryIO | None' = None, request_options: 'TransferRequestOptions | None' = None) -> 'LayerExportResult'"
-            },
-            "export_layer": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self, request: 'LayerExportRequest', *, poll: 'TransferPollOptions | None' = None, request_options: 'TransferRequestOptions | None' = None) -> 'LayerExportResult'"
-            },
             "get_capabilities": {
               "async": true,
               "kind": "method",
@@ -559,16 +544,6 @@
               "async": true,
               "kind": "method",
               "signature": "(self, id: 'str', *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'SecureConnectionDetail'"
-            },
-            "get_export_job": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self, operation_id: 'str', *, request_options: 'TransferRequestOptions | None' = None) -> 'ExportJobStatus'"
-            },
-            "get_import_job": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self, job_id: 'str', *, request_options: 'TransferRequestOptions | None' = None) -> 'ImportJobStatus'"
             },
             "get_layer_style": {
               "async": true,
@@ -599,11 +574,6 @@
               "async": true,
               "kind": "method",
               "signature": "(self, *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'AdminVersionResponse'"
-            },
-            "import_dataset": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self, request: 'DatasetImportRequest', *, poll: 'TransferPollOptions | None' = None, request_options: 'TransferRequestOptions | None' = None) -> 'DatasetImportOutcome'"
             },
             "job_diagnostics": {
               "kind": "method",
@@ -746,16 +716,6 @@
               "async": true,
               "kind": "method",
               "signature": "(self, manifest: 'ToolboxTranslationManifest', *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'ToolboxTranslationReport'"
-            },
-            "wait_for_export_job": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self, operation_id: 'str', *, poll: 'TransferPollOptions | None' = None, request_options: 'TransferRequestOptions | None' = None) -> 'ExportJobStatus'"
-            },
-            "wait_for_import_job": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self, job_id: 'str', *, poll: 'TransferPollOptions | None' = None, request_options: 'TransferRequestOptions | None' = None) -> 'ImportJobStatus'"
             },
             "with_options": {
               "kind": "method",
@@ -1368,10 +1328,6 @@
               "kind": "method",
               "signature": "(self, id: 'str', *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'OperationProposalDetail'"
             },
-            "cancel_import_job": {
-              "kind": "method",
-              "signature": "(self, job_id: 'str', *, request_options: 'TransferRequestOptions | None' = None) -> 'CancelImportJobResponse'"
-            },
             "check_compatibility": {
               "kind": "method",
               "signature": "(self, *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'AdminCompatibilityCheckResult'"
@@ -1404,14 +1360,6 @@
               "kind": "method",
               "signature": "(self, conn_id: 'str', *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'TableDiscoveryResponse'"
             },
-            "download_export": {
-              "kind": "method",
-              "signature": "(self, download_url: 'str', *, destination: 'Path | str | BinaryIO | None' = None, request_options: 'TransferRequestOptions | None' = None) -> 'LayerExportResult'"
-            },
-            "export_layer": {
-              "kind": "method",
-              "signature": "(self, request: 'LayerExportRequest', *, poll: 'TransferPollOptions | None' = None, request_options: 'TransferRequestOptions | None' = None) -> 'LayerExportResult'"
-            },
             "get_capabilities": {
               "kind": "method",
               "signature": "(self, *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'AdminCapabilitiesResponse'"
@@ -1427,14 +1375,6 @@
             "get_connection": {
               "kind": "method",
               "signature": "(self, id: 'str', *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'SecureConnectionDetail'"
-            },
-            "get_export_job": {
-              "kind": "method",
-              "signature": "(self, operation_id: 'str', *, request_options: 'TransferRequestOptions | None' = None) -> 'ExportJobStatus'"
-            },
-            "get_import_job": {
-              "kind": "method",
-              "signature": "(self, job_id: 'str', *, request_options: 'TransferRequestOptions | None' = None) -> 'ImportJobStatus'"
             },
             "get_layer_style": {
               "kind": "method",
@@ -1459,10 +1399,6 @@
             "get_version": {
               "kind": "method",
               "signature": "(self, *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'AdminVersionResponse'"
-            },
-            "import_dataset": {
-              "kind": "method",
-              "signature": "(self, request: 'DatasetImportRequest', *, poll: 'TransferPollOptions | None' = None, request_options: 'TransferRequestOptions | None' = None) -> 'DatasetImportOutcome'"
             },
             "job_diagnostics": {
               "kind": "method",
@@ -1578,14 +1514,6 @@
             "validate_toolbox_translation": {
               "kind": "method",
               "signature": "(self, manifest: 'ToolboxTranslationManifest', *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'ToolboxTranslationReport'"
-            },
-            "wait_for_export_job": {
-              "kind": "method",
-              "signature": "(self, operation_id: 'str', *, poll: 'TransferPollOptions | None' = None, request_options: 'TransferRequestOptions | None' = None) -> 'ExportJobStatus'"
-            },
-            "wait_for_import_job": {
-              "kind": "method",
-              "signature": "(self, job_id: 'str', *, poll: 'TransferPollOptions | None' = None, request_options: 'TransferRequestOptions | None' = None) -> 'ImportJobStatus'"
             },
             "with_options": {
               "kind": "method",

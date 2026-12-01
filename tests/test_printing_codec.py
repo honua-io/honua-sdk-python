@@ -75,103 +75,71 @@ async def test_printing_download_custom_client_fallback() -> None:
     assert async_file.content == b"12345"
 
 
-def test_printing_validation_and_codec_error_paths() -> None:
+def test_printing_client_validation_errors() -> None:
     sample_map = PrintMapRequest(map_options=PrintMapOptions(scale=25000.0))
     with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda _: httpx.Response(200))) as client:
-        with pytest.raises(HonuaPrintingError, match="service_id"):
-            PrintingClient(client, service_id="   ")
-        with pytest.raises(HonuaPrintingError, match="Invalid service_id"):
-            PrintingClient(client, service_id="Utilities/..")
-        with pytest.raises(HonuaPrintingError, match="max_bytes"):
-            PrintingClient(client, max_download_bytes=0)
+        for kwargs, match in (({"service_id": "   "}, "service_id"), ({"service_id": "Utilities/.."}, "Invalid service_id"), ({"max_download_bytes": 0}, "max_bytes")):
+            with pytest.raises(HonuaPrintingError, match=match):
+                PrintingClient(client, **kwargs)  # type: ignore[arg-type]
 
         printing = PrintingClient(client)
-        with pytest.raises(HonuaPrintingError, match="job_id"):
-            printing.job_status("   ")
-        with pytest.raises(HonuaPrintingError, match="Path segment"):
-            printing.job_status("..")
-        with pytest.raises(HonuaPrintingError, match="poll_interval"):
-            printing.wait_for_job("j1", PrintWaitOptions(poll_interval=-1.0))
-        with pytest.raises(HonuaPrintingError, match="timeout"):
-            printing.wait_for_job("j1", PrintWaitOptions(timeout=float("nan")))
-        with pytest.raises(HonuaPrintingError, match="on_failure"):
-            printing.wait_for_job("j1", PrintWaitOptions(on_failure="ignore"))  # type: ignore[arg-type]
-        with pytest.raises(HonuaPrintingError, match="execution mode"):
-            printing.export_map(sample_map, PrintExportOptions(mode="batch"))  # type: ignore[arg-type]
-        with pytest.raises(HonuaPrintingError, match="Unsupported format"):
-            printing.export_map(sample_map, PrintExportOptions(format="SVG"))  # type: ignore[arg-type]
-        with pytest.raises(HonuaPrintingError, match="layout_template"):
-            printing.export_map(sample_map, PrintExportOptions(layout_template="   "))
-        with pytest.raises(HonuaPrintingError, match="empty"):
-            printing.export_map({})
-        with pytest.raises(HonuaPrintingError, match="PrintMapRequest"):
-            printing.export_map("bad")  # type: ignore[arg-type]
-        with pytest.raises(HonuaPrintingError, match="finite"):
-            printing.export_map(
-                PrintMapRequest(map_options=PrintMapOptions(extent=PrintMapExtent(float("nan"), 0, 1, 1)))
-            )
-        with pytest.raises(HonuaPrintingError, match="dpi"):
-            printing.export_map(PrintMapRequest(export_options=PrintMapExportOptions(dpi=0)))
-        with pytest.raises(HonuaPrintingError, match="output_size"):
-            printing.export_map(PrintMapRequest(export_options=PrintMapExportOptions(output_size=(800, 0))))
+        for bad_job, match in (("   ", "job_id"), ("..", "Path segment")):
+            with pytest.raises(HonuaPrintingError, match=match):
+                printing.job_status(bad_job)
+        for wait_opts, match in (
+            (PrintWaitOptions(poll_interval=-1.0), "poll_interval"),
+            (PrintWaitOptions(timeout=float("nan")), "timeout"),
+            (PrintWaitOptions(on_failure="ignore"), "on_failure"),  # type: ignore[arg-type]
+        ):
+            with pytest.raises(HonuaPrintingError, match=match):
+                printing.wait_for_job("j1", wait_opts)
+        for req, opts, match in (
+            (sample_map, PrintExportOptions(mode="batch"), "execution mode"),  # type: ignore[arg-type]
+            (sample_map, PrintExportOptions(format="SVG"), "Unsupported format"),  # type: ignore[arg-type]
+            (sample_map, PrintExportOptions(layout_template="   "), "layout_template"),
+            ({}, None, "empty"),
+            ("bad", None, "PrintMapRequest"),  # type: ignore[arg-type]
+            (PrintMapRequest(map_options=PrintMapOptions(extent=PrintMapExtent(float("nan"), 0, 1, 1))), None, "finite"),
+            (PrintMapRequest(export_options=PrintMapExportOptions(dpi=0)), None, "dpi"),
+            (PrintMapRequest(export_options=PrintMapExportOptions(output_size=(800, 0))), None, "output_size"),
+        ):
+            with pytest.raises(HonuaPrintingError, match=match):
+                printing.export_map(req, opts)  # type: ignore[arg-type]
         with pytest.raises(HonuaPrintingError, match="result URL"):
             printing.download_result("   ")
         with pytest.raises(HonuaPrintingError, match="max_bytes"):
             printing.download_result("/temp/a.pdf", PrintDownloadOptions(max_bytes=-5))
 
+
+def test_printing_codec_parse_errors() -> None:
     assert parse_task_info({"parameters": ["skip-non-mapping"]}).parameters == ()
     assert parse_layout_templates({}) == ()
     assert parse_layout_templates({"results": ["not-a-mapping"]}) == ()
     assert parse_layout_templates({"results": [{"paramName": "Output_JSON", "value": {"not": "a-list"}}]}) == ()
-    parsed_json_str = parse_layout_templates({
-        "results": [
-            {
-                "paramName": "Output_JSON",
-                "value": json.dumps([
-                    {
-                        "layoutTemplate": "A4",
-                        "pageSize": [8.27, 11.69],
-                        "pageUnits": "inches",
-                        "webMapFrameSize": [7, 10],
-                        "layoutOptions": {"titleText": "skip-non-mapping"},
-                    },
-                    {
-                        "layoutTemplate": "A3",
-                        "pageSize": [11.69, 16.54],
-                        "pageUnits": "inches",
-                        "webMapFrameSize": [10, 14],
-                    },
-                ]),
-            }
-        ]
+    parsed = parse_layout_templates({
+        "results": [{
+            "paramName": "Output_JSON",
+            "value": json.dumps([
+                {"layoutTemplate": "A4", "pageSize": [8.27, 11.69], "pageUnits": "inches", "webMapFrameSize": [7, 10], "layoutOptions": {"titleText": "skip"}},
+                {"layoutTemplate": "A3", "pageSize": [11.69, 16.54], "pageUnits": "inches", "webMapFrameSize": [10, 14]},
+            ]),
+        }]
     })
-    assert len(parsed_json_str) == 2
-    assert parsed_json_str[0].layout_options is not None and parsed_json_str[0].layout_options.title_text is None
-    assert parsed_json_str[1].layout_options is None
+    assert len(parsed) == 2 and parsed[0].layout_options is not None and parsed[0].layout_options.title_text is None
+    assert parsed[1].layout_options is None
     assert parse_job_status_response({"jobId": "j1", "jobStatus": "esriJobSubmitted", "messages": "none"}).messages == ()
-    with pytest.raises(HonuaPrintingError, match="valid JSON"):
-        parse_layout_templates({"results": [{"paramName": "Output_JSON", "value": "{bad"}]})
-    with pytest.raises(HonuaPrintingError, match="layoutTemplate"):
-        parse_layout_templates({"results": [{"paramName": "Output_JSON", "value": [{}]}]})
-    with pytest.raises(HonuaPrintingError, match="2-element"):
-        parse_layout_templates({
-            "results": [{"paramName": "Output_JSON", "value": [{"layoutTemplate": "A4", "pageSize": [1]}]}]
-        })
-    with pytest.raises(HonuaPrintingError, match="numeric"):
-        parse_layout_templates({
-            "results": [{"paramName": "Output_JSON", "value": [{"layoutTemplate": "A4", "pageSize": [True, 2]}]}]
-        })
-    with pytest.raises(HonuaPrintingError, match="jobId"):
-        parse_submit_job_response({"jobStatus": "esriJobSubmitted"})
-    with pytest.raises(HonuaPrintingError, match="jobStatus"):
-        parse_submit_job_response({"jobId": "j1"})
-    with pytest.raises(HonuaPrintingError, match="jobId"):
-        parse_job_status_response({"jobStatus": "esriJobSubmitted"})
-    with pytest.raises(HonuaPrintingError, match="jobStatus"):
-        parse_job_status_response({"jobId": "j1"})
-    with pytest.raises(HonuaPrintingError, match="results"):
-        parse_execute_response({})
-    with pytest.raises(HonuaPrintingError, match="Output_File"):
-        parse_execute_response({"results": ["bad"]})
-    with pytest.raises(HonuaPrintingError, match="value.url"):
-        parse_job_result_response({"paramName": "Output_File", "value": {}})
+    for fn, payload, match in (
+        (parse_layout_templates, {"results": [{"paramName": "Output_JSON", "value": "{bad"}]}, "valid JSON"),
+        (parse_layout_templates, {"results": [{"paramName": "Output_JSON", "value": [{}]}]}, "layoutTemplate"),
+        (parse_layout_templates, {"results": [{"paramName": "Output_JSON", "value": [{"layoutTemplate": "A4", "pageSize": [1]}]}]}, "2-element"),
+        (parse_layout_templates, {"results": [{"paramName": "Output_JSON", "value": [{"layoutTemplate": "A4", "pageSize": [True, 2]}]}]}, "numeric"),
+        (parse_submit_job_response, {"jobStatus": "esriJobSubmitted"}, "jobId"),
+        (parse_submit_job_response, {"jobId": "j1"}, "jobStatus"),
+        (parse_job_status_response, {"jobStatus": "esriJobSubmitted"}, "jobId"),
+        (parse_job_status_response, {"jobId": "j1"}, "jobStatus"),
+        (parse_execute_response, {}, "results"),
+        (parse_execute_response, {"results": ["bad"]}, "Output_File"),
+        (parse_job_result_response, {"paramName": "Output_File", "value": {}}, "value.url"),
+    ):
+        with pytest.raises(HonuaPrintingError, match=match):
+            fn(payload)

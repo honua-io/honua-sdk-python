@@ -15,10 +15,12 @@ from ._subclient_options import (
 )
 from ._transport import (
     CatalogRequest,
+    RawEndpoint,
     SupportsAsyncAdminTransport,
     SupportsSyncAdminTransport,
-    catalog_request_async,
-    catalog_request_sync,
+    build_catalog_endpoint,
+    dispatch_raw_async,
+    dispatch_raw_sync,
 )
 
 
@@ -44,8 +46,57 @@ def _folder_path(folder_id: str) -> str:
     return f"/api/v1/admin/folders/{encode_path_segment(folder_id)}"
 
 
-def _move_service_path(service_name: str) -> str:
-    return f"/api/v1/admin/services/{encode_path_segment(service_name)}/folder"
+def _list_spec(options: FolderCallOptions) -> RawEndpoint[tuple[list[Folder], str | None]]:
+    return build_catalog_endpoint(
+        CatalogRequest("GET", "/api/v1/admin/folders"),
+        options,
+        lambda payload, etag: ([Folder.from_dict(folder) for folder in payload], etag),
+    )
+
+
+def _create_spec(
+    name: str, if_match: str, options: FolderCreateOptions
+) -> RawEndpoint[tuple[Folder, str | None]]:
+    return build_catalog_endpoint(
+        CatalogRequest(
+            "POST", "/api/v1/admin/folders", if_match=if_match, json_body=_create_folder_body(name, options)
+        ),
+        options,
+        lambda payload, etag: (Folder.from_dict(payload), etag),
+    )
+
+
+def _update_spec(
+    folder_id: str, if_match: str, options: FolderUpdateOptions
+) -> RawEndpoint[tuple[Folder, str | None]]:
+    return build_catalog_endpoint(
+        CatalogRequest("PATCH", _folder_path(folder_id), if_match=if_match, json_body=_update_folder_body(options)),
+        options,
+        lambda payload, etag: (Folder.from_dict(payload), etag),
+    )
+
+
+def _delete_spec(folder_id: str, if_match: str, options: FolderCallOptions) -> RawEndpoint[str | None]:
+    return build_catalog_endpoint(
+        CatalogRequest("DELETE", _folder_path(folder_id), if_match=if_match),
+        options,
+        lambda _payload, etag: etag,
+    )
+
+
+def _move_service_spec(
+    service_name: str, folder_id: str | None, options: FolderMoveOptions
+) -> RawEndpoint[str | None]:
+    return build_catalog_endpoint(
+        CatalogRequest(
+            "PUT",
+            f"/api/v1/admin/services/{encode_path_segment(service_name)}/folder",
+            if_match=options["if_match"],
+            json_body={"folderId": folder_id},
+        ),
+        options,
+        lambda _payload, etag: etag,
+    )
 
 
 class AdminFoldersClient:
@@ -56,65 +107,29 @@ class AdminFoldersClient:
 
     def list(self, **options: Unpack[FolderCallOptions]) -> tuple[list[Folder], str | None]:
         """List catalog folders and return ``(folders, etag)``."""
-        req = CatalogRequest("GET", "/api/v1/admin/folders")
-        payload, etag = catalog_request_sync(self._client, req, options)
-        return [Folder.from_dict(folder) for folder in payload], etag
+        return dispatch_raw_sync(self._client, _list_spec(options))
 
     def create(
-        self,
-        name: str,
-        *,
-        if_match: str,
-        **options: Unpack[FolderCreateOptions],
+        self, name: str, *, if_match: str, **options: Unpack[FolderCreateOptions]
     ) -> tuple[Folder, str | None]:
         """Create a catalog folder."""
-        req = CatalogRequest(
-            "POST", "/api/v1/admin/folders", if_match=if_match, json_body=_create_folder_body(name, options)
-        )
-        payload, etag = catalog_request_sync(self._client, req, options)
-        return Folder.from_dict(payload), etag
+        return dispatch_raw_sync(self._client, _create_spec(name, if_match, options))
 
     def update(
-        self,
-        folder_id: str,
-        *,
-        if_match: str,
-        **options: Unpack[FolderUpdateOptions],
+        self, folder_id: str, *, if_match: str, **options: Unpack[FolderUpdateOptions]
     ) -> tuple[Folder, str | None]:
         """Update an existing catalog folder."""
-        req = CatalogRequest(
-            "PATCH", _folder_path(folder_id), if_match=if_match, json_body=_update_folder_body(options)
-        )
-        payload, etag = catalog_request_sync(self._client, req, options)
-        return Folder.from_dict(payload), etag
+        return dispatch_raw_sync(self._client, _update_spec(folder_id, if_match, options))
 
-    def delete(
-        self,
-        folder_id: str,
-        *,
-        if_match: str,
-        **options: Unpack[FolderCallOptions],
-    ) -> str | None:
+    def delete(self, folder_id: str, *, if_match: str, **options: Unpack[FolderCallOptions]) -> str | None:
         """Delete a catalog folder."""
-        req = CatalogRequest("DELETE", _folder_path(folder_id), if_match=if_match)
-        _, etag = catalog_request_sync(self._client, req, options)
-        return etag
+        return dispatch_raw_sync(self._client, _delete_spec(folder_id, if_match, options))
 
     def move_service(
-        self,
-        service_name: str,
-        folder_id: str | None,
-        **options: Unpack[FolderMoveOptions],
+        self, service_name: str, folder_id: str | None, **options: Unpack[FolderMoveOptions]
     ) -> str | None:
         """Move *service_name* into *folder_id* (or root when ``None``)."""
-        req = CatalogRequest(
-            "PUT",
-            _move_service_path(service_name),
-            if_match=options["if_match"],
-            json_body={"folderId": folder_id},
-        )
-        _, etag = catalog_request_sync(self._client, req, options)
-        return etag
+        return dispatch_raw_sync(self._client, _move_service_spec(service_name, folder_id, options))
 
 
 class AsyncAdminFoldersClient:
@@ -125,62 +140,26 @@ class AsyncAdminFoldersClient:
 
     async def list(self, **options: Unpack[FolderCallOptions]) -> tuple[list[Folder], str | None]:
         """List catalog folders and return ``(folders, etag)``."""
-        req = CatalogRequest("GET", "/api/v1/admin/folders")
-        payload, etag = await catalog_request_async(self._client, req, options)
-        return [Folder.from_dict(folder) for folder in payload], etag
+        return await dispatch_raw_async(self._client, _list_spec(options))
 
     async def create(
-        self,
-        name: str,
-        *,
-        if_match: str,
-        **options: Unpack[FolderCreateOptions],
+        self, name: str, *, if_match: str, **options: Unpack[FolderCreateOptions]
     ) -> tuple[Folder, str | None]:
         """Create a catalog folder."""
-        req = CatalogRequest(
-            "POST", "/api/v1/admin/folders", if_match=if_match, json_body=_create_folder_body(name, options)
-        )
-        payload, etag = await catalog_request_async(self._client, req, options)
-        return Folder.from_dict(payload), etag
+        return await dispatch_raw_async(self._client, _create_spec(name, if_match, options))
 
     async def update(
-        self,
-        folder_id: str,
-        *,
-        if_match: str,
-        **options: Unpack[FolderUpdateOptions],
+        self, folder_id: str, *, if_match: str, **options: Unpack[FolderUpdateOptions]
     ) -> tuple[Folder, str | None]:
         """Update an existing catalog folder."""
-        req = CatalogRequest(
-            "PATCH", _folder_path(folder_id), if_match=if_match, json_body=_update_folder_body(options)
-        )
-        payload, etag = await catalog_request_async(self._client, req, options)
-        return Folder.from_dict(payload), etag
+        return await dispatch_raw_async(self._client, _update_spec(folder_id, if_match, options))
 
-    async def delete(
-        self,
-        folder_id: str,
-        *,
-        if_match: str,
-        **options: Unpack[FolderCallOptions],
-    ) -> str | None:
+    async def delete(self, folder_id: str, *, if_match: str, **options: Unpack[FolderCallOptions]) -> str | None:
         """Delete a catalog folder."""
-        req = CatalogRequest("DELETE", _folder_path(folder_id), if_match=if_match)
-        _, etag = await catalog_request_async(self._client, req, options)
-        return etag
+        return await dispatch_raw_async(self._client, _delete_spec(folder_id, if_match, options))
 
     async def move_service(
-        self,
-        service_name: str,
-        folder_id: str | None,
-        **options: Unpack[FolderMoveOptions],
+        self, service_name: str, folder_id: str | None, **options: Unpack[FolderMoveOptions]
     ) -> str | None:
         """Move *service_name* into *folder_id* (or root when ``None``)."""
-        req = CatalogRequest(
-            "PUT",
-            _move_service_path(service_name),
-            if_match=options["if_match"],
-            json_body={"folderId": folder_id},
-        )
-        _, etag = await catalog_request_async(self._client, req, options)
-        return etag
+        return await dispatch_raw_async(self._client, _move_service_spec(service_name, folder_id, options))

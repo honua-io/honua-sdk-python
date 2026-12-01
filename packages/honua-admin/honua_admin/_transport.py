@@ -1,10 +1,10 @@
-"""Narrow sync/async transport protocols shared by Honua Admin domain sub-clients."""
+"""Narrow sync/async transport protocols and Sans-I/O dispatchers for Honua Admin sub-clients."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any, Protocol, TypedDict, Unpack
+from typing import Any, Generic, Protocol, TypedDict, TypeVar, Unpack
 
 import httpx
 
@@ -12,6 +12,8 @@ from . import _endpoints
 from ._export_models import LayerExportRequest, LayerExportResult
 from ._subclient_options import FolderCallOptions
 from ._transfer_models import TransferPollOptions, TransferRequestOptions
+
+_T = TypeVar("_T")
 
 
 class _AdminJsonRequestOptions(TypedDict, total=False):
@@ -28,7 +30,17 @@ class _AdminRequestOptions(_AdminJsonRequestOptions, total=False):
     data: Mapping[str, str] | None
 
 
-class SupportsSyncAdminTransport(Protocol):
+class SupportsAdminIdempotency(Protocol):
+    """Idempotency-header helper shared by sync and async admin transports."""
+
+    def _idempotency_headers(
+        self,
+        idempotency_key: str | None,
+        extra: Mapping[str, str] | None = None,
+    ) -> dict[str, str] | None: ...
+
+
+class SupportsSyncAdminTransport(SupportsAdminIdempotency, Protocol):
     """Minimal synchronous HTTP transport contract required by admin sub-clients."""
 
     def _request(
@@ -45,14 +57,8 @@ class SupportsSyncAdminTransport(Protocol):
         **options: Unpack[_AdminJsonRequestOptions],
     ) -> Any: ...
 
-    def _idempotency_headers(
-        self,
-        idempotency_key: str | None,
-        extra: Mapping[str, str] | None = None,
-    ) -> dict[str, str] | None: ...
 
-
-class SupportsAsyncAdminTransport(Protocol):
+class SupportsAsyncAdminTransport(SupportsAdminIdempotency, Protocol):
     """Minimal asynchronous HTTP transport contract required by admin sub-clients."""
 
     async def _request(
@@ -68,12 +74,6 @@ class SupportsAsyncAdminTransport(Protocol):
         path: str,
         **options: Unpack[_AdminJsonRequestOptions],
     ) -> Any: ...
-
-    def _idempotency_headers(
-        self,
-        idempotency_key: str | None,
-        extra: Mapping[str, str] | None = None,
-    ) -> dict[str, str] | None: ...
 
 
 class SupportsSyncAdminLayerTransport(SupportsSyncAdminTransport, Protocol):
@@ -101,6 +101,96 @@ class SupportsAsyncAdminLayerTransport(SupportsAsyncAdminTransport, Protocol):
 
 
 @dataclass(frozen=True, slots=True)
+class JsonEndpoint(Generic[_T]):
+    """Single-source-of-truth specification for an enveloped admin JSON endpoint."""
+
+    method: str
+    path: str
+    parse: Callable[[Any], _T]
+    params: Mapping[str, Any] | None = None
+    json_body: Any | None = None
+    headers: dict[str, str] | None = None
+    timeout: float | httpx.Timeout | None = None
+    extra_headers: Mapping[str, str] | None = None
+    idempotency_key: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RawEndpoint(Generic[_T]):
+    """Single-source-of-truth specification for a raw-response admin endpoint."""
+
+    method: str
+    path: str
+    parse: Callable[[httpx.Response], _T]
+    params: Mapping[str, Any] | None = None
+    json_body: Any | None = None
+    headers: dict[str, str] | None = None
+    timeout: float | httpx.Timeout | None = None
+    extra_headers: Mapping[str, str] | None = None
+    idempotency_key: str | None = None
+
+
+def dispatch_json_sync(transport: SupportsSyncAdminTransport, endpoint: JsonEndpoint[_T]) -> _T:
+    """Execute a :class:`JsonEndpoint` synchronously and parse its unwrapped JSON payload."""
+    data = transport._request_json(
+        endpoint.method,
+        endpoint.path,
+        params=endpoint.params,
+        json_body=endpoint.json_body,
+        headers=endpoint.headers,
+        timeout=endpoint.timeout,
+        extra_headers=endpoint.extra_headers,
+        idempotency_key=endpoint.idempotency_key,
+    )
+    return endpoint.parse(data)
+
+
+async def dispatch_json_async(transport: SupportsAsyncAdminTransport, endpoint: JsonEndpoint[_T]) -> _T:
+    """Execute a :class:`JsonEndpoint` asynchronously and parse its unwrapped JSON payload."""
+    data = await transport._request_json(
+        endpoint.method,
+        endpoint.path,
+        params=endpoint.params,
+        json_body=endpoint.json_body,
+        headers=endpoint.headers,
+        timeout=endpoint.timeout,
+        extra_headers=endpoint.extra_headers,
+        idempotency_key=endpoint.idempotency_key,
+    )
+    return endpoint.parse(data)
+
+
+def dispatch_raw_sync(transport: SupportsSyncAdminTransport, endpoint: RawEndpoint[_T]) -> _T:
+    """Execute a :class:`RawEndpoint` synchronously and parse the raw HTTP response."""
+    response = transport._request(
+        endpoint.method,
+        endpoint.path,
+        params=endpoint.params,
+        json_body=endpoint.json_body,
+        headers=endpoint.headers,
+        timeout=endpoint.timeout,
+        extra_headers=endpoint.extra_headers,
+        idempotency_key=endpoint.idempotency_key,
+    )
+    return endpoint.parse(response)
+
+
+async def dispatch_raw_async(transport: SupportsAsyncAdminTransport, endpoint: RawEndpoint[_T]) -> _T:
+    """Execute a :class:`RawEndpoint` asynchronously and parse the raw HTTP response."""
+    response = await transport._request(
+        endpoint.method,
+        endpoint.path,
+        params=endpoint.params,
+        json_body=endpoint.json_body,
+        headers=endpoint.headers,
+        timeout=endpoint.timeout,
+        extra_headers=endpoint.extra_headers,
+        idempotency_key=endpoint.idempotency_key,
+    )
+    return endpoint.parse(response)
+
+
+@dataclass(frozen=True, slots=True)
 class CatalogRequest:
     """Descriptor for a catalog-snapshot admin HTTP call."""
 
@@ -110,42 +200,23 @@ class CatalogRequest:
     json_body: Any | None = None
 
 
-def catalog_request_sync(
-    transport: SupportsSyncAdminTransport,
+def build_catalog_endpoint(
     request: CatalogRequest,
     options: FolderCallOptions,
-) -> tuple[Any, str | None]:
-    """Send a catalog-snapshot request and return ``(unwrapped_payload, etag)``."""
+    parse: Callable[[Any, str | None], _T],
+) -> RawEndpoint[_T]:
+    """Build a :class:`RawEndpoint` for a catalog-snapshot call returning ``(payload, etag)``."""
     namespace = options.get("namespace")
-    response = transport._request(
-        request.method,
-        request.path,
+    return RawEndpoint(
+        method=request.method,
+        path=request.path,
         json_body=request.json_body,
         headers={"If-Match": request.if_match} if request.if_match is not None else None,
         params={"namespace": namespace} if namespace is not None else None,
         timeout=options.get("timeout"),
         extra_headers=options.get("extra_headers"),
+        parse=lambda response: parse(_endpoints.unwrap_envelope(response), response.headers.get("ETag")),
     )
-    return _endpoints.unwrap_envelope(response), response.headers.get("ETag")
-
-
-async def catalog_request_async(
-    transport: SupportsAsyncAdminTransport,
-    request: CatalogRequest,
-    options: FolderCallOptions,
-) -> tuple[Any, str | None]:
-    """Send an async catalog-snapshot request and return ``(unwrapped_payload, etag)``."""
-    namespace = options.get("namespace")
-    response = await transport._request(
-        request.method,
-        request.path,
-        json_body=request.json_body,
-        headers={"If-Match": request.if_match} if request.if_match is not None else None,
-        params={"namespace": namespace} if namespace is not None else None,
-        timeout=options.get("timeout"),
-        extra_headers=options.get("extra_headers"),
-    )
-    return _endpoints.unwrap_envelope(response), response.headers.get("ETag")
 
 
 def json_object(response: httpx.Response) -> dict[str, Any]:

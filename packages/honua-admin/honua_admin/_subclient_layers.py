@@ -26,7 +26,14 @@ from ._subclient_options import (
 )
 from ._subclient_styles import AdminStylesClient, AsyncAdminStylesClient
 from ._transfer_models import TransferPollOptions, TransferRequestOptions
-from ._transport import SupportsAsyncAdminLayerTransport, SupportsSyncAdminLayerTransport
+from ._transport import (
+    JsonEndpoint,
+    SupportsAdminIdempotency,
+    SupportsAsyncAdminLayerTransport,
+    SupportsSyncAdminLayerTransport,
+    dispatch_json_async,
+    dispatch_json_sync,
+)
 
 
 def _layer_page_params(query: LayerListQuery | None) -> dict[str, str]:
@@ -63,6 +70,77 @@ def _layers_path(conn_id: str) -> str:
     return f"/api/v1/admin/connections/{encode_path_segment(conn_id)}/layers"
 
 
+def _list_page_spec(
+    conn_id: str, query: LayerListQuery | None, options: AdminCallOptions
+) -> JsonEndpoint[PublishedLayerPage]:
+    return JsonEndpoint(
+        "GET",
+        _layers_path(conn_id),
+        PublishedLayerPage.from_dict,
+        params=_layer_page_params(query),
+        timeout=options.get("timeout"),
+        extra_headers=options.get("extra_headers"),
+    )
+
+
+def _publish_spec(
+    transport: SupportsAdminIdempotency,
+    target: tuple[str, PublishLayerRequest],
+    options: AdminWriteOptions,
+) -> JsonEndpoint[PublishedLayerSummary]:
+    conn_id, request = target
+    return JsonEndpoint(
+        "POST",
+        _layers_path(conn_id),
+        PublishedLayerSummary.from_dict,
+        json_body=request.to_dict(),
+        headers=transport._idempotency_headers(options.get("idempotency_key")),
+        timeout=options.get("timeout"),
+        extra_headers=options.get("extra_headers"),
+    )
+
+
+def _layer_enabled_spec(
+    target: tuple[str, int], body: Mapping[str, bool], options: LayerToggleOptions
+) -> JsonEndpoint[PublishedLayerSummary]:
+    conn_id, layer_id = target
+    return JsonEndpoint(
+        "PUT",
+        f"{_layers_path(conn_id)}/{layer_id}/enabled",
+        PublishedLayerSummary.from_dict,
+        json_body=body,
+        params=_layer_toggle_params(options),
+        timeout=options.get("timeout"),
+        extra_headers=options.get("extra_headers"),
+        idempotency_key=options.get("idempotency_key"),
+    )
+
+
+def _service_layers_enabled_spec(
+    conn_id: str, body: Mapping[str, bool], options: LayerToggleOptions
+) -> JsonEndpoint[builtins.list[PublishedLayerSummary]]:
+    return JsonEndpoint(
+        "PUT",
+        f"{_layers_path(conn_id)}/enabled",
+        _parse_layer_list,
+        json_body=body,
+        params=_layer_toggle_params(options),
+        timeout=options.get("timeout"),
+        extra_headers=options.get("extra_headers"),
+        idempotency_key=options.get("idempotency_key"),
+    )
+
+
+def _discover_tables_spec(conn_id: str, options: AdminCallOptions) -> JsonEndpoint[TableDiscoveryResponse]:
+    return JsonEndpoint(
+        "GET",
+        f"/api/v1/admin/connections/{encode_path_segment(conn_id)}/tables",
+        TableDiscoveryResponse.from_dict,
+        timeout=options.get("timeout"),
+        extra_headers=options.get("extra_headers"),
+    )
+
+
 class AdminLayersClient:
     """Resource sub-client for Honua Admin layer publishing and management."""
 
@@ -86,91 +164,41 @@ class AdminLayersClient:
         self, conn_id: str, query: LayerListQuery | None = None, **options: Unpack[AdminCallOptions]
     ) -> PublishedLayerPage:
         """List a single catalog page of published layers."""
-        data = self._client._request_json(
-            "GET",
-            _layers_path(conn_id),
-            params=_layer_page_params(query),
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-        )
-        return PublishedLayerPage.from_dict(data)
+        return dispatch_json_sync(self._client, _list_page_spec(conn_id, query, options))
 
     def publish(
         self, conn_id: str, request: PublishLayerRequest, **options: Unpack[AdminWriteOptions]
     ) -> PublishedLayerSummary:
         """Publish a table as a layer on *conn_id*."""
-        data = self._client._request_json(
-            "POST",
-            _layers_path(conn_id),
-            json_body=request.to_dict(),
-            headers=self._client._idempotency_headers(options.get("idempotency_key")),
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-        )
-        return PublishedLayerSummary.from_dict(data)
-
-    def _put_layer_enabled(
-        self, target: tuple[str, int], body: Mapping[str, bool], options: LayerToggleOptions
-    ) -> PublishedLayerSummary:
-        conn_id, layer_id = target
-        data = self._client._request_json(
-            "PUT",
-            f"{_layers_path(conn_id)}/{layer_id}/enabled",
-            json_body=body,
-            params=_layer_toggle_params(options),
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-            idempotency_key=options.get("idempotency_key"),
-        )
-        return PublishedLayerSummary.from_dict(data)
+        return dispatch_json_sync(self._client, _publish_spec(self._client, (conn_id, request), options))
 
     def enable(
         self, conn_id: str, layer_id: int, **options: Unpack[LayerToggleOptions]
     ) -> PublishedLayerSummary:
         """Enable *layer_id* on *conn_id*."""
-        return self._put_layer_enabled((conn_id, layer_id), {"enabled": True}, options)
+        return dispatch_json_sync(self._client, _layer_enabled_spec((conn_id, layer_id), {"enabled": True}, options))
 
     def disable(
         self, conn_id: str, layer_id: int, **options: Unpack[LayerToggleOptions]
     ) -> PublishedLayerSummary:
         """Disable *layer_id* on *conn_id*."""
-        return self._put_layer_enabled((conn_id, layer_id), {"enabled": False}, options)
-
-    def _put_service_layers_enabled(
-        self, conn_id: str, body: Mapping[str, bool], options: LayerToggleOptions
-    ) -> builtins.list[PublishedLayerSummary]:
-        data = self._client._request_json(
-            "PUT",
-            f"{_layers_path(conn_id)}/enabled",
-            json_body=body,
-            params=_layer_toggle_params(options),
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-            idempotency_key=options.get("idempotency_key"),
-        )
-        return _parse_layer_list(data)
+        return dispatch_json_sync(self._client, _layer_enabled_spec((conn_id, layer_id), {"enabled": False}, options))
 
     def enable_service(
         self, conn_id: str, **options: Unpack[LayerToggleOptions]
     ) -> builtins.list[PublishedLayerSummary]:
         """Enable all layers in a service on *conn_id*."""
-        return self._put_service_layers_enabled(conn_id, {"enabled": True}, options)
+        return dispatch_json_sync(self._client, _service_layers_enabled_spec(conn_id, {"enabled": True}, options))
 
     def disable_service(
         self, conn_id: str, **options: Unpack[LayerToggleOptions]
     ) -> builtins.list[PublishedLayerSummary]:
         """Disable all layers in a service on *conn_id*."""
-        return self._put_service_layers_enabled(conn_id, {"enabled": False}, options)
+        return dispatch_json_sync(self._client, _service_layers_enabled_spec(conn_id, {"enabled": False}, options))
 
     def discover_tables(self, conn_id: str, **options: Unpack[AdminCallOptions]) -> TableDiscoveryResponse:
         """Discover publishable database tables on *conn_id*."""
-        data = self._client._request_json(
-            "GET",
-            f"/api/v1/admin/connections/{encode_path_segment(conn_id)}/tables",
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-        )
-        return TableDiscoveryResponse.from_dict(data)
+        return dispatch_json_sync(self._client, _discover_tables_spec(conn_id, options))
 
     def get_style(self, layer_id: int, **options: Unpack[AdminCallOptions]) -> LayerStyleResponse:
         """Fetch the style definition attached to *layer_id*."""
@@ -218,91 +246,49 @@ class AsyncAdminLayersClient:
         self, conn_id: str, query: LayerListQuery | None = None, **options: Unpack[AdminCallOptions]
     ) -> PublishedLayerPage:
         """List a single catalog page of published layers."""
-        data = await self._client._request_json(
-            "GET",
-            _layers_path(conn_id),
-            params=_layer_page_params(query),
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-        )
-        return PublishedLayerPage.from_dict(data)
+        return await dispatch_json_async(self._client, _list_page_spec(conn_id, query, options))
 
     async def publish(
         self, conn_id: str, request: PublishLayerRequest, **options: Unpack[AdminWriteOptions]
     ) -> PublishedLayerSummary:
         """Publish a table as a layer on *conn_id*."""
-        data = await self._client._request_json(
-            "POST",
-            _layers_path(conn_id),
-            json_body=request.to_dict(),
-            headers=self._client._idempotency_headers(options.get("idempotency_key")),
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-        )
-        return PublishedLayerSummary.from_dict(data)
-
-    async def _put_layer_enabled(
-        self, target: tuple[str, int], body: Mapping[str, bool], options: LayerToggleOptions
-    ) -> PublishedLayerSummary:
-        conn_id, layer_id = target
-        data = await self._client._request_json(
-            "PUT",
-            f"{_layers_path(conn_id)}/{layer_id}/enabled",
-            json_body=body,
-            params=_layer_toggle_params(options),
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-            idempotency_key=options.get("idempotency_key"),
-        )
-        return PublishedLayerSummary.from_dict(data)
+        return await dispatch_json_async(self._client, _publish_spec(self._client, (conn_id, request), options))
 
     async def enable(
         self, conn_id: str, layer_id: int, **options: Unpack[LayerToggleOptions]
     ) -> PublishedLayerSummary:
         """Enable *layer_id* on *conn_id*."""
-        return await self._put_layer_enabled((conn_id, layer_id), {"enabled": True}, options)
+        return await dispatch_json_async(
+            self._client, _layer_enabled_spec((conn_id, layer_id), {"enabled": True}, options)
+        )
 
     async def disable(
         self, conn_id: str, layer_id: int, **options: Unpack[LayerToggleOptions]
     ) -> PublishedLayerSummary:
         """Disable *layer_id* on *conn_id*."""
-        return await self._put_layer_enabled((conn_id, layer_id), {"enabled": False}, options)
-
-    async def _put_service_layers_enabled(
-        self, conn_id: str, body: Mapping[str, bool], options: LayerToggleOptions
-    ) -> builtins.list[PublishedLayerSummary]:
-        data = await self._client._request_json(
-            "PUT",
-            f"{_layers_path(conn_id)}/enabled",
-            json_body=body,
-            params=_layer_toggle_params(options),
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-            idempotency_key=options.get("idempotency_key"),
+        return await dispatch_json_async(
+            self._client, _layer_enabled_spec((conn_id, layer_id), {"enabled": False}, options)
         )
-        return _parse_layer_list(data)
 
     async def enable_service(
         self, conn_id: str, **options: Unpack[LayerToggleOptions]
     ) -> builtins.list[PublishedLayerSummary]:
         """Enable all layers in a service on *conn_id*."""
-        return await self._put_service_layers_enabled(conn_id, {"enabled": True}, options)
+        return await dispatch_json_async(
+            self._client, _service_layers_enabled_spec(conn_id, {"enabled": True}, options)
+        )
 
     async def disable_service(
         self, conn_id: str, **options: Unpack[LayerToggleOptions]
     ) -> builtins.list[PublishedLayerSummary]:
         """Disable all layers in a service on *conn_id*."""
-        return await self._put_service_layers_enabled(conn_id, {"enabled": False}, options)
+        return await dispatch_json_async(
+            self._client, _service_layers_enabled_spec(conn_id, {"enabled": False}, options)
+        )
 
     async def discover_tables(self, conn_id: str, **options: Unpack[AdminCallOptions]) -> TableDiscoveryResponse:
         """Discover publishable database tables on *conn_id*."""
-        data = await self._client._request_json(
-            "GET",
-            f"/api/v1/admin/connections/{encode_path_segment(conn_id)}/tables",
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-        )
-        return TableDiscoveryResponse.from_dict(data)
+        return await dispatch_json_async(self._client, _discover_tables_spec(conn_id, options))
 
     async def get_style(self, layer_id: int, **options: Unpack[AdminCallOptions]) -> LayerStyleResponse:
         """Fetch the style definition attached to *layer_id*."""

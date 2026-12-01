@@ -18,7 +18,13 @@ from ._subclient_options import (
     FolderMoveOptions,
     MapServerSettingsUpdateOptions,
 )
-from ._transport import SupportsAsyncAdminTransport, SupportsSyncAdminTransport
+from ._transport import (
+    JsonEndpoint,
+    SupportsAsyncAdminTransport,
+    SupportsSyncAdminTransport,
+    dispatch_json_async,
+    dispatch_json_sync,
+)
 
 
 def _service_page_params(query: ServiceListQuery | None) -> dict[str, str]:
@@ -63,6 +69,69 @@ def _mapserver_settings_body(options: MapServerSettingsUpdateOptions) -> dict[st
     return {_to_camel(key): value for key, value in merged.items()}
 
 
+def _list_page_spec(query: ServiceListQuery | None, options: AdminCallOptions) -> JsonEndpoint[ServiceListPage]:
+    return JsonEndpoint(
+        "GET",
+        "/api/v1/admin/services/",
+        ServiceListPage.from_dict,
+        params=_service_page_params(query),
+        timeout=options.get("timeout"),
+        extra_headers=options.get("extra_headers"),
+    )
+
+
+def _get_settings_spec(name: str, options: AdminCallOptions) -> JsonEndpoint[ServiceSettingsResponse]:
+    return JsonEndpoint(
+        "GET",
+        f"/api/v1/admin/services/{encode_path_segment(name)}/settings",
+        ServiceSettingsResponse.from_dict,
+        timeout=options.get("timeout"),
+        extra_headers=options.get("extra_headers"),
+    )
+
+
+def _update_protocols_spec(
+    name: str, protocols: builtins.list[str], options: AdminWriteOptions
+) -> JsonEndpoint[ServiceSettingsResponse]:
+    return JsonEndpoint(
+        "PUT",
+        f"/api/v1/admin/services/{encode_path_segment(name)}/protocols",
+        ServiceSettingsResponse.from_dict,
+        json_body=protocols,
+        timeout=options.get("timeout"),
+        extra_headers=options.get("extra_headers"),
+        idempotency_key=options.get("idempotency_key"),
+    )
+
+
+def _update_access_policy_spec(
+    name: str, options: AccessPolicyUpdateOptions
+) -> JsonEndpoint[ServiceSettingsResponse]:
+    return JsonEndpoint(
+        "PUT",
+        _endpoints.SERVICE_ACCESS_POLICY_PATH.format(name=encode_path_segment(name)),
+        ServiceSettingsResponse.from_dict,
+        json_body=_access_policy_body(options),
+        timeout=options.get("timeout"),
+        extra_headers=options.get("extra_headers"),
+        idempotency_key=options.get("idempotency_key"),
+    )
+
+
+def _update_mapserver_spec(
+    name: str, options: MapServerSettingsUpdateOptions
+) -> JsonEndpoint[ServiceSettingsResponse]:
+    return JsonEndpoint(
+        "PUT",
+        f"/api/v1/admin/services/{encode_path_segment(name)}/mapserver",
+        ServiceSettingsResponse.from_dict,
+        json_body=_mapserver_settings_body(options),
+        timeout=options.get("timeout"),
+        extra_headers=options.get("extra_headers"),
+        idempotency_key=options.get("idempotency_key"),
+    )
+
+
 class AdminServicesClient:
     """Resource sub-client for Honua Admin service management."""
 
@@ -81,88 +150,35 @@ class AdminServicesClient:
             page_number = advanced
 
     def list_page(
-        self,
-        query: ServiceListQuery | None = None,
-        **options: Unpack[AdminCallOptions],
+        self, query: ServiceListQuery | None = None, **options: Unpack[AdminCallOptions]
     ) -> ServiceListPage:
         """List a single catalog page of services."""
-        data = self._client._request_json(
-            "GET",
-            "/api/v1/admin/services/",
-            params=_service_page_params(query),
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-        )
-        return ServiceListPage.from_dict(data)
+        return dispatch_json_sync(self._client, _list_page_spec(query, options))
 
-    def get_settings(
-        self,
-        name: str,
-        **options: Unpack[AdminCallOptions],
-    ) -> ServiceSettingsResponse:
+    def get_settings(self, name: str, **options: Unpack[AdminCallOptions]) -> ServiceSettingsResponse:
         """Fetch service settings for *name*."""
-        data = self._client._request_json(
-            "GET",
-            f"/api/v1/admin/services/{encode_path_segment(name)}/settings",
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-        )
-        return ServiceSettingsResponse.from_dict(data)
+        return dispatch_json_sync(self._client, _get_settings_spec(name, options))
 
     def update_protocols(
-        self,
-        name: str,
-        protocols: builtins.list[str],
-        **options: Unpack[AdminWriteOptions],
+        self, name: str, protocols: builtins.list[str], **options: Unpack[AdminWriteOptions]
     ) -> ServiceSettingsResponse:
         """Update enabled protocols for *name*."""
-        data = self._client._request_json(
-            "PUT",
-            f"/api/v1/admin/services/{encode_path_segment(name)}/protocols",
-            json_body=protocols,
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-            idempotency_key=options.get("idempotency_key"),
-        )
-        return ServiceSettingsResponse.from_dict(data)
+        return dispatch_json_sync(self._client, _update_protocols_spec(name, protocols, options))
 
     def update_access_policy(
-        self,
-        name: str,
-        **options: Unpack[AccessPolicyUpdateOptions],
+        self, name: str, **options: Unpack[AccessPolicyUpdateOptions]
     ) -> ServiceSettingsResponse:
         """Update the access policy for *name*."""
-        data = self._client._request_json(
-            "PUT",
-            _endpoints.SERVICE_ACCESS_POLICY_PATH.format(name=encode_path_segment(name)),
-            json_body=_access_policy_body(options),
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-            idempotency_key=options.get("idempotency_key"),
-        )
-        return ServiceSettingsResponse.from_dict(data)
+        return dispatch_json_sync(self._client, _update_access_policy_spec(name, options))
 
     def update_mapserver_settings(
-        self,
-        name: str,
-        **options: Unpack[MapServerSettingsUpdateOptions],
+        self, name: str, **options: Unpack[MapServerSettingsUpdateOptions]
     ) -> ServiceSettingsResponse:
         """Update MapServer render settings for *name*."""
-        data = self._client._request_json(
-            "PUT",
-            f"/api/v1/admin/services/{encode_path_segment(name)}/mapserver",
-            json_body=_mapserver_settings_body(options),
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-            idempotency_key=options.get("idempotency_key"),
-        )
-        return ServiceSettingsResponse.from_dict(data)
+        return dispatch_json_sync(self._client, _update_mapserver_spec(name, options))
 
     def move(
-        self,
-        service_name: str,
-        folder_id: str | None,
-        **options: Unpack[FolderMoveOptions],
+        self, service_name: str, folder_id: str | None, **options: Unpack[FolderMoveOptions]
     ) -> str | None:
         """Move *service_name* into *folder_id* (or root when ``None``)."""
         return AdminFoldersClient(self._client).move_service(service_name, folder_id, **options)
@@ -186,88 +202,35 @@ class AsyncAdminServicesClient:
             page_number = advanced
 
     async def list_page(
-        self,
-        query: ServiceListQuery | None = None,
-        **options: Unpack[AdminCallOptions],
+        self, query: ServiceListQuery | None = None, **options: Unpack[AdminCallOptions]
     ) -> ServiceListPage:
         """List a single catalog page of services."""
-        data = await self._client._request_json(
-            "GET",
-            "/api/v1/admin/services/",
-            params=_service_page_params(query),
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-        )
-        return ServiceListPage.from_dict(data)
+        return await dispatch_json_async(self._client, _list_page_spec(query, options))
 
-    async def get_settings(
-        self,
-        name: str,
-        **options: Unpack[AdminCallOptions],
-    ) -> ServiceSettingsResponse:
+    async def get_settings(self, name: str, **options: Unpack[AdminCallOptions]) -> ServiceSettingsResponse:
         """Fetch service settings for *name*."""
-        data = await self._client._request_json(
-            "GET",
-            f"/api/v1/admin/services/{encode_path_segment(name)}/settings",
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-        )
-        return ServiceSettingsResponse.from_dict(data)
+        return await dispatch_json_async(self._client, _get_settings_spec(name, options))
 
     async def update_protocols(
-        self,
-        name: str,
-        protocols: builtins.list[str],
-        **options: Unpack[AdminWriteOptions],
+        self, name: str, protocols: builtins.list[str], **options: Unpack[AdminWriteOptions]
     ) -> ServiceSettingsResponse:
         """Update enabled protocols for *name*."""
-        data = await self._client._request_json(
-            "PUT",
-            f"/api/v1/admin/services/{encode_path_segment(name)}/protocols",
-            json_body=protocols,
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-            idempotency_key=options.get("idempotency_key"),
-        )
-        return ServiceSettingsResponse.from_dict(data)
+        return await dispatch_json_async(self._client, _update_protocols_spec(name, protocols, options))
 
     async def update_access_policy(
-        self,
-        name: str,
-        **options: Unpack[AccessPolicyUpdateOptions],
+        self, name: str, **options: Unpack[AccessPolicyUpdateOptions]
     ) -> ServiceSettingsResponse:
         """Update the access policy for *name*."""
-        data = await self._client._request_json(
-            "PUT",
-            _endpoints.SERVICE_ACCESS_POLICY_PATH.format(name=encode_path_segment(name)),
-            json_body=_access_policy_body(options),
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-            idempotency_key=options.get("idempotency_key"),
-        )
-        return ServiceSettingsResponse.from_dict(data)
+        return await dispatch_json_async(self._client, _update_access_policy_spec(name, options))
 
     async def update_mapserver_settings(
-        self,
-        name: str,
-        **options: Unpack[MapServerSettingsUpdateOptions],
+        self, name: str, **options: Unpack[MapServerSettingsUpdateOptions]
     ) -> ServiceSettingsResponse:
         """Update MapServer render settings for *name*."""
-        data = await self._client._request_json(
-            "PUT",
-            f"/api/v1/admin/services/{encode_path_segment(name)}/mapserver",
-            json_body=_mapserver_settings_body(options),
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-            idempotency_key=options.get("idempotency_key"),
-        )
-        return ServiceSettingsResponse.from_dict(data)
+        return await dispatch_json_async(self._client, _update_mapserver_spec(name, options))
 
     async def move(
-        self,
-        service_name: str,
-        folder_id: str | None,
-        **options: Unpack[FolderMoveOptions],
+        self, service_name: str, folder_id: str | None, **options: Unpack[FolderMoveOptions]
     ) -> str | None:
         """Move *service_name* into *folder_id* (or root when ``None``)."""
         return await AsyncAdminFoldersClient(self._client).move_service(service_name, folder_id, **options)

@@ -16,7 +16,17 @@ from ._models import (
     UpdateSecureConnectionRequest,
 )
 from ._subclient_options import AdminCallOptions, AdminWriteOptions
-from ._transport import SupportsAsyncAdminTransport, SupportsSyncAdminTransport
+from ._transport import (
+    JsonEndpoint,
+    RawEndpoint,
+    SupportsAdminIdempotency,
+    SupportsAsyncAdminTransport,
+    SupportsSyncAdminTransport,
+    dispatch_json_async,
+    dispatch_json_sync,
+    dispatch_raw_async,
+    dispatch_raw_sync,
+)
 
 
 def _parse_connection_list(data: Any) -> list[SecureConnectionSummary]:
@@ -29,6 +39,116 @@ def _connection_path(connection_id: str) -> str:
     return f"/api/v1/admin/connections/{encode_path_segment(connection_id)}"
 
 
+def _list_spec(options: AdminCallOptions) -> JsonEndpoint[list[SecureConnectionSummary]]:
+    return JsonEndpoint(
+        "GET",
+        "/api/v1/admin/connections",
+        _parse_connection_list,
+        timeout=options.get("timeout"),
+        extra_headers=options.get("extra_headers"),
+    )
+
+
+def _get_spec(connection_id: str, options: AdminCallOptions) -> JsonEndpoint[SecureConnectionDetail]:
+    return JsonEndpoint(
+        "GET",
+        _connection_path(connection_id),
+        SecureConnectionDetail.from_dict,
+        timeout=options.get("timeout"),
+        extra_headers=options.get("extra_headers"),
+    )
+
+
+def _create_spec(
+    transport: SupportsAdminIdempotency,
+    request: CreateSecureConnectionRequest,
+    options: AdminWriteOptions,
+) -> JsonEndpoint[SecureConnectionSummary]:
+    return JsonEndpoint(
+        "POST",
+        "/api/v1/admin/connections",
+        SecureConnectionSummary.from_dict,
+        json_body=request.to_dict(),
+        headers=transport._idempotency_headers(options.get("idempotency_key")),
+        timeout=options.get("timeout"),
+        extra_headers=options.get("extra_headers"),
+    )
+
+
+def _test_draft_spec(
+    request: CreateSecureConnectionRequest, options: AdminWriteOptions
+) -> JsonEndpoint[ConnectionTestResult]:
+    return JsonEndpoint(
+        "POST",
+        "/api/v1/admin/connections/test",
+        ConnectionTestResult.from_dict,
+        json_body=request.to_dict(),
+        timeout=options.get("timeout"),
+        extra_headers=options.get("extra_headers"),
+        idempotency_key=options.get("idempotency_key"),
+    )
+
+
+def _update_spec(
+    connection_id: str,
+    request: UpdateSecureConnectionRequest,
+    options: AdminWriteOptions,
+) -> JsonEndpoint[SecureConnectionSummary]:
+    return JsonEndpoint(
+        "PUT",
+        _connection_path(connection_id),
+        SecureConnectionSummary.from_dict,
+        json_body=request.to_dict(),
+        timeout=options.get("timeout"),
+        extra_headers=options.get("extra_headers"),
+        idempotency_key=options.get("idempotency_key"),
+    )
+
+
+def _test_spec(connection_id: str, options: AdminWriteOptions) -> JsonEndpoint[ConnectionTestResult]:
+    return JsonEndpoint(
+        "POST",
+        f"{_connection_path(connection_id)}/test",
+        ConnectionTestResult.from_dict,
+        timeout=options.get("timeout"),
+        extra_headers=options.get("extra_headers"),
+        idempotency_key=options.get("idempotency_key"),
+    )
+
+
+def _delete_spec(connection_id: str, options: AdminWriteOptions) -> RawEndpoint[None]:
+    return RawEndpoint(
+        "DELETE",
+        _connection_path(connection_id),
+        lambda _response: None,
+        timeout=options.get("timeout"),
+        extra_headers=options.get("extra_headers"),
+        idempotency_key=options.get("idempotency_key"),
+    )
+
+
+def _validate_encryption_spec(options: AdminWriteOptions) -> JsonEndpoint[EncryptionValidationResult]:
+    return JsonEndpoint(
+        "POST",
+        "/api/v1/admin/connections/encryption/validate",
+        EncryptionValidationResult.from_dict,
+        timeout=options.get("timeout"),
+        extra_headers=options.get("extra_headers"),
+        idempotency_key=options.get("idempotency_key"),
+    )
+
+
+def _rotate_encryption_key_spec(options: AdminWriteOptions) -> JsonEndpoint[KeyRotationResult]:
+    return JsonEndpoint(
+        "POST",
+        "/api/v1/admin/connections/encryption/rotate-key",
+        KeyRotationResult.from_dict,
+        timeout=options.get("timeout"),
+        extra_headers=options.get("extra_headers"),
+        idempotency_key=options.get("idempotency_key"),
+    )
+
+
 class AdminConnectionsClient:
     """Resource sub-client for Honua Admin secure data connections."""
 
@@ -37,133 +157,45 @@ class AdminConnectionsClient:
 
     def list(self, **options: Unpack[AdminCallOptions]) -> list[SecureConnectionSummary]:
         """List all configured secure connections."""
-        data = self._client._request_json(
-            "GET",
-            "/api/v1/admin/connections",
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-        )
-        return _parse_connection_list(data)
+        return dispatch_json_sync(self._client, _list_spec(options))
 
-    def get(
-        self,
-        connection_id: str,
-        **options: Unpack[AdminCallOptions],
-    ) -> SecureConnectionDetail:
+    def get(self, connection_id: str, **options: Unpack[AdminCallOptions]) -> SecureConnectionDetail:
         """Fetch detail for a single secure connection."""
-        data = self._client._request_json(
-            "GET",
-            _connection_path(connection_id),
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-        )
-        return SecureConnectionDetail.from_dict(data)
+        return dispatch_json_sync(self._client, _get_spec(connection_id, options))
 
     def create(
-        self,
-        request: CreateSecureConnectionRequest,
-        **options: Unpack[AdminWriteOptions],
+        self, request: CreateSecureConnectionRequest, **options: Unpack[AdminWriteOptions]
     ) -> SecureConnectionSummary:
         """Create a new secure connection."""
-        data = self._client._request_json(
-            "POST",
-            "/api/v1/admin/connections",
-            json_body=request.to_dict(),
-            headers=self._client._idempotency_headers(options.get("idempotency_key")),
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-        )
-        return SecureConnectionSummary.from_dict(data)
+        return dispatch_json_sync(self._client, _create_spec(self._client, request, options))
 
     def test_draft(
-        self,
-        request: CreateSecureConnectionRequest,
-        **options: Unpack[AdminWriteOptions],
+        self, request: CreateSecureConnectionRequest, **options: Unpack[AdminWriteOptions]
     ) -> ConnectionTestResult:
         """Validate draft connection settings without persisting them."""
-        data = self._client._request_json(
-            "POST",
-            "/api/v1/admin/connections/test",
-            json_body=request.to_dict(),
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-            idempotency_key=options.get("idempotency_key"),
-        )
-        return ConnectionTestResult.from_dict(data)
+        return dispatch_json_sync(self._client, _test_draft_spec(request, options))
 
     def update(
-        self,
-        connection_id: str,
-        request: UpdateSecureConnectionRequest,
-        **options: Unpack[AdminWriteOptions],
+        self, connection_id: str, request: UpdateSecureConnectionRequest, **options: Unpack[AdminWriteOptions]
     ) -> SecureConnectionSummary:
         """Update an existing secure connection."""
-        data = self._client._request_json(
-            "PUT",
-            _connection_path(connection_id),
-            json_body=request.to_dict(),
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-            idempotency_key=options.get("idempotency_key"),
-        )
-        return SecureConnectionSummary.from_dict(data)
+        return dispatch_json_sync(self._client, _update_spec(connection_id, request, options))
 
-    def test(
-        self,
-        connection_id: str,
-        **options: Unpack[AdminWriteOptions],
-    ) -> ConnectionTestResult:
+    def test(self, connection_id: str, **options: Unpack[AdminWriteOptions]) -> ConnectionTestResult:
         """Test connectivity for a saved connection."""
-        data = self._client._request_json(
-            "POST",
-            f"{_connection_path(connection_id)}/test",
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-            idempotency_key=options.get("idempotency_key"),
-        )
-        return ConnectionTestResult.from_dict(data)
+        return dispatch_json_sync(self._client, _test_spec(connection_id, options))
 
-    def delete(
-        self,
-        connection_id: str,
-        **options: Unpack[AdminWriteOptions],
-    ) -> None:
+    def delete(self, connection_id: str, **options: Unpack[AdminWriteOptions]) -> None:
         """Delete a secure connection."""
-        self._client._request(
-            "DELETE",
-            _connection_path(connection_id),
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-            idempotency_key=options.get("idempotency_key"),
-        )
+        dispatch_raw_sync(self._client, _delete_spec(connection_id, options))
 
-    def validate_encryption(
-        self,
-        **options: Unpack[AdminWriteOptions],
-    ) -> EncryptionValidationResult:
+    def validate_encryption(self, **options: Unpack[AdminWriteOptions]) -> EncryptionValidationResult:
         """Validate stored connection encryption integrity."""
-        data = self._client._request_json(
-            "POST",
-            "/api/v1/admin/connections/encryption/validate",
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-            idempotency_key=options.get("idempotency_key"),
-        )
-        return EncryptionValidationResult.from_dict(data)
+        return dispatch_json_sync(self._client, _validate_encryption_spec(options))
 
-    def rotate_encryption_key(
-        self,
-        **options: Unpack[AdminWriteOptions],
-    ) -> KeyRotationResult:
+    def rotate_encryption_key(self, **options: Unpack[AdminWriteOptions]) -> KeyRotationResult:
         """Rotate the server connection encryption key."""
-        data = self._client._request_json(
-            "POST",
-            "/api/v1/admin/connections/encryption/rotate-key",
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-            idempotency_key=options.get("idempotency_key"),
-        )
-        return KeyRotationResult.from_dict(data)
+        return dispatch_json_sync(self._client, _rotate_encryption_key_spec(options))
 
 
 class AsyncAdminConnectionsClient:
@@ -174,130 +206,42 @@ class AsyncAdminConnectionsClient:
 
     async def list(self, **options: Unpack[AdminCallOptions]) -> list[SecureConnectionSummary]:
         """List all configured secure connections."""
-        data = await self._client._request_json(
-            "GET",
-            "/api/v1/admin/connections",
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-        )
-        return _parse_connection_list(data)
+        return await dispatch_json_async(self._client, _list_spec(options))
 
-    async def get(
-        self,
-        connection_id: str,
-        **options: Unpack[AdminCallOptions],
-    ) -> SecureConnectionDetail:
+    async def get(self, connection_id: str, **options: Unpack[AdminCallOptions]) -> SecureConnectionDetail:
         """Fetch detail for a single secure connection."""
-        data = await self._client._request_json(
-            "GET",
-            _connection_path(connection_id),
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-        )
-        return SecureConnectionDetail.from_dict(data)
+        return await dispatch_json_async(self._client, _get_spec(connection_id, options))
 
     async def create(
-        self,
-        request: CreateSecureConnectionRequest,
-        **options: Unpack[AdminWriteOptions],
+        self, request: CreateSecureConnectionRequest, **options: Unpack[AdminWriteOptions]
     ) -> SecureConnectionSummary:
         """Create a new secure connection."""
-        data = await self._client._request_json(
-            "POST",
-            "/api/v1/admin/connections",
-            json_body=request.to_dict(),
-            headers=self._client._idempotency_headers(options.get("idempotency_key")),
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-        )
-        return SecureConnectionSummary.from_dict(data)
+        return await dispatch_json_async(self._client, _create_spec(self._client, request, options))
 
     async def test_draft(
-        self,
-        request: CreateSecureConnectionRequest,
-        **options: Unpack[AdminWriteOptions],
+        self, request: CreateSecureConnectionRequest, **options: Unpack[AdminWriteOptions]
     ) -> ConnectionTestResult:
         """Validate draft connection settings without persisting them."""
-        data = await self._client._request_json(
-            "POST",
-            "/api/v1/admin/connections/test",
-            json_body=request.to_dict(),
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-            idempotency_key=options.get("idempotency_key"),
-        )
-        return ConnectionTestResult.from_dict(data)
+        return await dispatch_json_async(self._client, _test_draft_spec(request, options))
 
     async def update(
-        self,
-        connection_id: str,
-        request: UpdateSecureConnectionRequest,
-        **options: Unpack[AdminWriteOptions],
+        self, connection_id: str, request: UpdateSecureConnectionRequest, **options: Unpack[AdminWriteOptions]
     ) -> SecureConnectionSummary:
         """Update an existing secure connection."""
-        data = await self._client._request_json(
-            "PUT",
-            _connection_path(connection_id),
-            json_body=request.to_dict(),
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-            idempotency_key=options.get("idempotency_key"),
-        )
-        return SecureConnectionSummary.from_dict(data)
+        return await dispatch_json_async(self._client, _update_spec(connection_id, request, options))
 
-    async def test(
-        self,
-        connection_id: str,
-        **options: Unpack[AdminWriteOptions],
-    ) -> ConnectionTestResult:
+    async def test(self, connection_id: str, **options: Unpack[AdminWriteOptions]) -> ConnectionTestResult:
         """Test connectivity for a saved connection."""
-        data = await self._client._request_json(
-            "POST",
-            f"{_connection_path(connection_id)}/test",
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-            idempotency_key=options.get("idempotency_key"),
-        )
-        return ConnectionTestResult.from_dict(data)
+        return await dispatch_json_async(self._client, _test_spec(connection_id, options))
 
-    async def delete(
-        self,
-        connection_id: str,
-        **options: Unpack[AdminWriteOptions],
-    ) -> None:
+    async def delete(self, connection_id: str, **options: Unpack[AdminWriteOptions]) -> None:
         """Delete a secure connection."""
-        await self._client._request(
-            "DELETE",
-            _connection_path(connection_id),
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-            idempotency_key=options.get("idempotency_key"),
-        )
+        await dispatch_raw_async(self._client, _delete_spec(connection_id, options))
 
-    async def validate_encryption(
-        self,
-        **options: Unpack[AdminWriteOptions],
-    ) -> EncryptionValidationResult:
+    async def validate_encryption(self, **options: Unpack[AdminWriteOptions]) -> EncryptionValidationResult:
         """Validate stored connection encryption integrity."""
-        data = await self._client._request_json(
-            "POST",
-            "/api/v1/admin/connections/encryption/validate",
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-            idempotency_key=options.get("idempotency_key"),
-        )
-        return EncryptionValidationResult.from_dict(data)
+        return await dispatch_json_async(self._client, _validate_encryption_spec(options))
 
-    async def rotate_encryption_key(
-        self,
-        **options: Unpack[AdminWriteOptions],
-    ) -> KeyRotationResult:
+    async def rotate_encryption_key(self, **options: Unpack[AdminWriteOptions]) -> KeyRotationResult:
         """Rotate the server connection encryption key."""
-        data = await self._client._request_json(
-            "POST",
-            "/api/v1/admin/connections/encryption/rotate-key",
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-            idempotency_key=options.get("idempotency_key"),
-        )
-        return KeyRotationResult.from_dict(data)
+        return await dispatch_json_async(self._client, _rotate_encryption_key_spec(options))

@@ -26,7 +26,17 @@ from ._subclient_options import (
     StylesheetOptions,
     StyleUpdateOptions,
 )
-from ._transport import SupportsAsyncAdminTransport, SupportsSyncAdminTransport, json_object
+from ._transport import (
+    JsonEndpoint,
+    RawEndpoint,
+    SupportsAsyncAdminTransport,
+    SupportsSyncAdminTransport,
+    dispatch_json_async,
+    dispatch_json_sync,
+    dispatch_raw_async,
+    dispatch_raw_sync,
+    json_object,
+)
 
 
 def _stylesheet_from_response(
@@ -49,6 +59,80 @@ def _update_style_headers(options: StyleUpdateOptions) -> dict[str, str]:
     return headers
 
 
+def _list_spec(options: AdminCallOptions) -> RawEndpoint[OgcStylesList]:
+    return RawEndpoint(
+        "GET",
+        "/ogc/styles",
+        lambda response: OgcStylesList.from_dict(json_object(response)),
+        params={"f": "json"},
+        timeout=options.get("timeout"),
+        extra_headers=options.get("extra_headers"),
+    )
+
+
+def _get_stylesheet_spec(style_id: str, options: StylesheetOptions) -> RawEndpoint[OgcStylesheet]:
+    encoding: StyleEncoding = options.get("encoding", _DEFAULT_STYLE_ENCODING)
+    accept = style_encoding_media_type(encoding)
+    return RawEndpoint(
+        "GET",
+        f"/ogc/styles/{encode_path_segment(style_id)}",
+        lambda response: _stylesheet_from_response(style_id, encoding, response),
+        headers={"Accept": accept},
+        timeout=options.get("timeout"),
+        extra_headers=options.get("extra_headers"),
+    )
+
+
+def _get_metadata_spec(style_id: str, options: AdminCallOptions) -> RawEndpoint[OgcStyleMetadata]:
+    return RawEndpoint(
+        "GET",
+        f"/ogc/styles/{encode_path_segment(style_id)}/metadata",
+        lambda response: OgcStyleMetadata.from_dict(json_object(response)),
+        params={"f": "json"},
+        timeout=options.get("timeout"),
+        extra_headers=options.get("extra_headers"),
+    )
+
+
+def _update_spec(
+    style_id: str, style: Mapping[str, Any], options: StyleUpdateOptions
+) -> RawEndpoint[None]:
+    return RawEndpoint(
+        "PUT",
+        f"/ogc/styles/{encode_path_segment(style_id)}",
+        lambda _response: None,
+        json_body=dict(style),
+        headers=_update_style_headers(options),
+        timeout=options.get("timeout"),
+        extra_headers=options.get("extra_headers"),
+        idempotency_key=options.get("idempotency_key"),
+    )
+
+
+def _get_layer_style_spec(layer_id: int, options: AdminCallOptions) -> JsonEndpoint[LayerStyleResponse]:
+    return JsonEndpoint(
+        "GET",
+        f"/api/v1/admin/metadata/layers/{layer_id}/style",
+        LayerStyleResponse.from_dict,
+        timeout=options.get("timeout"),
+        extra_headers=options.get("extra_headers"),
+    )
+
+
+def _update_layer_style_spec(
+    layer_id: int, request: LayerStyleUpdateRequest, options: AdminWriteOptions
+) -> JsonEndpoint[LayerStyleResponse]:
+    return JsonEndpoint(
+        "PUT",
+        f"/api/v1/admin/metadata/layers/{layer_id}/style",
+        LayerStyleResponse.from_dict,
+        json_body=request.to_dict(),
+        timeout=options.get("timeout"),
+        extra_headers=options.get("extra_headers"),
+        idempotency_key=options.get("idempotency_key"),
+    )
+
+
 class AdminStylesClient:
     """Resource sub-client for OGC and layer styles."""
 
@@ -57,94 +141,29 @@ class AdminStylesClient:
 
     def list(self, **options: Unpack[AdminCallOptions]) -> OgcStylesList:
         """List OGC styles."""
-        response = self._client._request(
-            "GET",
-            "/ogc/styles",
-            params={"f": "json"},
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-        )
-        return OgcStylesList.from_dict(json_object(response))
+        return dispatch_raw_sync(self._client, _list_spec(options))
 
-    def get_stylesheet(
-        self,
-        style_id: str,
-        **options: Unpack[StylesheetOptions],
-    ) -> OgcStylesheet:
+    def get_stylesheet(self, style_id: str, **options: Unpack[StylesheetOptions]) -> OgcStylesheet:
         """Fetch an OGC stylesheet document."""
-        encoding: StyleEncoding = options.get("encoding", _DEFAULT_STYLE_ENCODING)
-        accept = style_encoding_media_type(encoding)
-        response = self._client._request(
-            "GET",
-            f"/ogc/styles/{encode_path_segment(style_id)}",
-            headers={"Accept": accept},
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-        )
-        return _stylesheet_from_response(style_id, encoding, response)
+        return dispatch_raw_sync(self._client, _get_stylesheet_spec(style_id, options))
 
-    def get_metadata(
-        self,
-        style_id: str,
-        **options: Unpack[AdminCallOptions],
-    ) -> OgcStyleMetadata:
+    def get_metadata(self, style_id: str, **options: Unpack[AdminCallOptions]) -> OgcStyleMetadata:
         """Fetch metadata for an OGC style."""
-        response = self._client._request(
-            "GET",
-            f"/ogc/styles/{encode_path_segment(style_id)}/metadata",
-            params={"f": "json"},
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-        )
-        return OgcStyleMetadata.from_dict(json_object(response))
+        return dispatch_raw_sync(self._client, _get_metadata_spec(style_id, options))
 
-    def update(
-        self,
-        style_id: str,
-        style: Mapping[str, Any],
-        **options: Unpack[StyleUpdateOptions],
-    ) -> None:
+    def update(self, style_id: str, style: Mapping[str, Any], **options: Unpack[StyleUpdateOptions]) -> None:
         """Create or replace an OGC stylesheet."""
-        self._client._request(
-            "PUT",
-            f"/ogc/styles/{encode_path_segment(style_id)}",
-            json_body=dict(style),
-            headers=_update_style_headers(options),
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-            idempotency_key=options.get("idempotency_key"),
-        )
+        dispatch_raw_sync(self._client, _update_spec(style_id, style, options))
 
-    def get_layer_style(
-        self,
-        layer_id: int,
-        **options: Unpack[AdminCallOptions],
-    ) -> LayerStyleResponse:
+    def get_layer_style(self, layer_id: int, **options: Unpack[AdminCallOptions]) -> LayerStyleResponse:
         """Fetch the style definition attached to *layer_id*."""
-        data = self._client._request_json(
-            "GET",
-            f"/api/v1/admin/metadata/layers/{layer_id}/style",
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-        )
-        return LayerStyleResponse.from_dict(data)
+        return dispatch_json_sync(self._client, _get_layer_style_spec(layer_id, options))
 
     def update_layer_style(
-        self,
-        layer_id: int,
-        request: LayerStyleUpdateRequest,
-        **options: Unpack[AdminWriteOptions],
+        self, layer_id: int, request: LayerStyleUpdateRequest, **options: Unpack[AdminWriteOptions]
     ) -> LayerStyleResponse:
         """Update the style definition attached to *layer_id*."""
-        data = self._client._request_json(
-            "PUT",
-            f"/api/v1/admin/metadata/layers/{layer_id}/style",
-            json_body=request.to_dict(),
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-            idempotency_key=options.get("idempotency_key"),
-        )
-        return LayerStyleResponse.from_dict(data)
+        return dispatch_json_sync(self._client, _update_layer_style_spec(layer_id, request, options))
 
 
 class AsyncAdminStylesClient:
@@ -155,91 +174,26 @@ class AsyncAdminStylesClient:
 
     async def list(self, **options: Unpack[AdminCallOptions]) -> OgcStylesList:
         """List OGC styles."""
-        response = await self._client._request(
-            "GET",
-            "/ogc/styles",
-            params={"f": "json"},
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-        )
-        return OgcStylesList.from_dict(json_object(response))
+        return await dispatch_raw_async(self._client, _list_spec(options))
 
-    async def get_stylesheet(
-        self,
-        style_id: str,
-        **options: Unpack[StylesheetOptions],
-    ) -> OgcStylesheet:
+    async def get_stylesheet(self, style_id: str, **options: Unpack[StylesheetOptions]) -> OgcStylesheet:
         """Fetch an OGC stylesheet document."""
-        encoding: StyleEncoding = options.get("encoding", _DEFAULT_STYLE_ENCODING)
-        accept = style_encoding_media_type(encoding)
-        response = await self._client._request(
-            "GET",
-            f"/ogc/styles/{encode_path_segment(style_id)}",
-            headers={"Accept": accept},
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-        )
-        return _stylesheet_from_response(style_id, encoding, response)
+        return await dispatch_raw_async(self._client, _get_stylesheet_spec(style_id, options))
 
-    async def get_metadata(
-        self,
-        style_id: str,
-        **options: Unpack[AdminCallOptions],
-    ) -> OgcStyleMetadata:
+    async def get_metadata(self, style_id: str, **options: Unpack[AdminCallOptions]) -> OgcStyleMetadata:
         """Fetch metadata for an OGC style."""
-        response = await self._client._request(
-            "GET",
-            f"/ogc/styles/{encode_path_segment(style_id)}/metadata",
-            params={"f": "json"},
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-        )
-        return OgcStyleMetadata.from_dict(json_object(response))
+        return await dispatch_raw_async(self._client, _get_metadata_spec(style_id, options))
 
-    async def update(
-        self,
-        style_id: str,
-        style: Mapping[str, Any],
-        **options: Unpack[StyleUpdateOptions],
-    ) -> None:
+    async def update(self, style_id: str, style: Mapping[str, Any], **options: Unpack[StyleUpdateOptions]) -> None:
         """Create or replace an OGC stylesheet."""
-        await self._client._request(
-            "PUT",
-            f"/ogc/styles/{encode_path_segment(style_id)}",
-            json_body=dict(style),
-            headers=_update_style_headers(options),
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-            idempotency_key=options.get("idempotency_key"),
-        )
+        await dispatch_raw_async(self._client, _update_spec(style_id, style, options))
 
-    async def get_layer_style(
-        self,
-        layer_id: int,
-        **options: Unpack[AdminCallOptions],
-    ) -> LayerStyleResponse:
+    async def get_layer_style(self, layer_id: int, **options: Unpack[AdminCallOptions]) -> LayerStyleResponse:
         """Fetch the style definition attached to *layer_id*."""
-        data = await self._client._request_json(
-            "GET",
-            f"/api/v1/admin/metadata/layers/{layer_id}/style",
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-        )
-        return LayerStyleResponse.from_dict(data)
+        return await dispatch_json_async(self._client, _get_layer_style_spec(layer_id, options))
 
     async def update_layer_style(
-        self,
-        layer_id: int,
-        request: LayerStyleUpdateRequest,
-        **options: Unpack[AdminWriteOptions],
+        self, layer_id: int, request: LayerStyleUpdateRequest, **options: Unpack[AdminWriteOptions]
     ) -> LayerStyleResponse:
         """Update the style definition attached to *layer_id*."""
-        data = await self._client._request_json(
-            "PUT",
-            f"/api/v1/admin/metadata/layers/{layer_id}/style",
-            json_body=request.to_dict(),
-            timeout=options.get("timeout"),
-            extra_headers=options.get("extra_headers"),
-            idempotency_key=options.get("idempotency_key"),
-        )
-        return LayerStyleResponse.from_dict(data)
+        return await dispatch_json_async(self._client, _update_layer_style_spec(layer_id, request, options))

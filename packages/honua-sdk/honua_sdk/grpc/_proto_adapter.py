@@ -1,7 +1,10 @@
 """Bidirectional conversion between domain models and proto messages."""
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, cast
+
+from honua_sdk._geoservices_query import coerce_geometry
 
 if TYPE_CHECKING:
     from honua_sdk.grpc._generated.geospatial.v1 import (
@@ -70,7 +73,7 @@ def to_proto_request(request: models.QueryFeaturesRequest) -> pb2.QueryFeaturesR
             msg.spatial_filter.spatial_reference.wkid = sf.spatial_reference.wkid
             msg.spatial_filter.spatial_reference.latest_wkid = sf.spatial_reference.latest_wkid
             msg.spatial_filter.spatial_reference.wkt = sf.spatial_reference.wkt
-        if sf.geometry:
+        if sf.geometry is not None and not (isinstance(sf.geometry, Mapping) and not sf.geometry):
             proto_geometry, geometry_spatial_reference = _to_proto_geometry(sf.geometry)
             msg.spatial_filter.geometry.CopyFrom(proto_geometry)
         if not sf.spatial_reference and geometry_spatial_reference:
@@ -91,11 +94,11 @@ def from_proto_response(response: pb2.QueryFeaturesResponse) -> models.QueryFeat
         spatial_reference=_convert_spatial_reference(response.spatial_reference)
         if response.HasField("spatial_reference")
         else None,
-        fields=[_convert_field(f) for f in response.fields],
-        features=[_convert_feature(f) for f in response.features],
+        fields=tuple(_convert_field(f) for f in response.fields),
+        features=tuple(_convert_feature(f) for f in response.features),
         exceeded_transfer_limit=response.exceeded_transfer_limit,
         count=response.count,
-        object_ids=[int(oid) for oid in response.object_ids],
+        object_ids=tuple(int(oid) for oid in response.object_ids),
         extent=_convert_extent(response.extent) if response.HasField("extent") else None,
     )
 
@@ -112,8 +115,8 @@ def from_proto_page(page: pb2.FeaturePage) -> models.FeaturePage:
         spatial_reference=_convert_spatial_reference(page.spatial_reference)
         if page.HasField("spatial_reference")
         else None,
-        fields=[_convert_field(f) for f in page.fields],
-        features=[_convert_feature(f) for f in page.features],
+        fields=tuple(_convert_field(f) for f in page.fields),
+        features=tuple(_convert_feature(f) for f in page.features),
         is_last_page=page.is_last_page,
     )
 
@@ -276,8 +279,10 @@ def _convert_geometry(geom: Any) -> dict[str, Any] | None:  # noqa: PLR0912 -- p
     return None
 
 
-def _to_proto_geometry(geom: dict[str, Any]) -> tuple[Any, common.SpatialReference | None]:
-    """Convert a GeoServices JSON geometry dict to a proto Geometry message."""
+def _to_proto_geometry(
+    geom: Mapping[str, Any] | models._SupportsGeoInterface,
+) -> tuple[Any, common.SpatialReference | None]:
+    """Convert a GeoServices JSON, GeoJSON, or ``__geo_interface__`` geometry to proto."""
     from honua_sdk.grpc._generated.geospatial.v1 import (
         common_pb2 as common,
     )
@@ -285,19 +290,20 @@ def _to_proto_geometry(geom: dict[str, Any]) -> tuple[Any, common.SpatialReferen
         spatial_types_pb2 as spatial,
     )
 
+    normalized, _ = coerce_geometry(geom, default_type="")
     msg = spatial.Geometry()
-    spatial_reference = _extract_spatial_reference(geom, common)
-    has_z_hint = bool(geom.get("hasZ"))
-    has_m_hint = bool(geom.get("hasM"))
+    spatial_reference = _extract_spatial_reference(normalized, common)
+    has_z_hint = bool(normalized.get("hasZ"))
+    has_m_hint = bool(normalized.get("hasM"))
 
-    if "x" in geom and "y" in geom:
-        point = spatial.PointGeometry(x=geom["x"], y=geom["y"])
-        if "z" in geom:
-            point.z = geom["z"]
-        if "m" in geom:
-            point.m = geom["m"]
+    if "x" in normalized and "y" in normalized:
+        point = spatial.PointGeometry(x=normalized["x"], y=normalized["y"])
+        if "z" in normalized:
+            point.z = normalized["z"]
+        if "m" in normalized:
+            point.m = normalized["m"]
         msg.point.CopyFrom(point)
-    elif "xmin" in geom and "ymin" in geom and "xmax" in geom and "ymax" in geom:
+    elif "xmin" in normalized and "ymin" in normalized and "xmax" in normalized and "ymax" in normalized:
         # Emit the envelope ring clockwise so a GeoServices-winding-aware engine
         # reads it as an exterior, not a hole. Per the GeoServices convention used
         # elsewhere in the SDK (see ``geopandas`` ring decoding), an exterior
@@ -306,16 +312,16 @@ def _to_proto_geometry(geom: dict[str, Any]) -> tuple[Any, common.SpatialReferen
         # yields a clockwise ring; the reverse order is CCW and would be read
         # as a hole, producing an inverted/empty bbox spatial filter over gRPC.
         ring = spatial.CoordinateSequence(coords=[
-            spatial.Coordinate(x=geom["xmin"], y=geom["ymin"]),
-            spatial.Coordinate(x=geom["xmin"], y=geom["ymax"]),
-            spatial.Coordinate(x=geom["xmax"], y=geom["ymax"]),
-            spatial.Coordinate(x=geom["xmax"], y=geom["ymin"]),
-            spatial.Coordinate(x=geom["xmin"], y=geom["ymin"]),
+            spatial.Coordinate(x=normalized["xmin"], y=normalized["ymin"]),
+            spatial.Coordinate(x=normalized["xmin"], y=normalized["ymax"]),
+            spatial.Coordinate(x=normalized["xmax"], y=normalized["ymax"]),
+            spatial.Coordinate(x=normalized["xmax"], y=normalized["ymin"]),
+            spatial.Coordinate(x=normalized["xmin"], y=normalized["ymin"]),
         ])
         msg.polygon.CopyFrom(spatial.PolygonGeometry(rings=[ring]))
-    elif "points" in geom:
+    elif "points" in normalized:
         points = []
-        for pt in geom["points"]:
+        for pt in normalized["points"]:
             p = spatial.PointGeometry(x=pt[0], y=pt[1])
             _set_coordinate_ordinates(
                 p,
@@ -325,18 +331,18 @@ def _to_proto_geometry(geom: dict[str, Any]) -> tuple[Any, common.SpatialReferen
             )
             points.append(p)
         msg.multi_point.CopyFrom(spatial.MultiPointGeometry(points=points))
-    elif "paths" in geom:
+    elif "paths" in normalized:
         paths = []
-        for path in geom["paths"]:
+        for path in normalized["paths"]:
             coords = [
                 _to_proto_coordinate(c, spatial, has_z_hint=has_z_hint, has_m_hint=has_m_hint)
                 for c in path
             ]
             paths.append(spatial.CoordinateSequence(coords=coords))
         msg.polyline.CopyFrom(spatial.PolylineGeometry(paths=paths))
-    elif "rings" in geom:
+    elif "rings" in normalized:
         rings = []
-        for ring in geom["rings"]:
+        for ring in normalized["rings"]:
             coords = [
                 _to_proto_coordinate(c, spatial, has_z_hint=has_z_hint, has_m_hint=has_m_hint)
                 for c in ring

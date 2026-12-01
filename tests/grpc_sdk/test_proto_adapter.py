@@ -256,7 +256,7 @@ class TestFromProtoResponse:
 
         result = adapter.from_proto_response(resp)
         assert result.count == 42
-        assert result.features == []
+        assert result.features == ()
 
     def test_ids_only_response(self) -> None:
         resp = pb2.QueryFeaturesResponse()
@@ -264,9 +264,9 @@ class TestFromProtoResponse:
         resp.object_ids.extend([1, 2, 3, 4, 5])
 
         result = adapter.from_proto_response(resp)
-        assert result.object_ids == [1, 2, 3, 4, 5]
+        assert result.object_ids == (1, 2, 3, 4, 5)
         assert result.object_id_field_name == "OBJECTID"
-        assert result.features == []
+        assert result.features == ()
 
     def test_extent_only_response(self) -> None:
         resp = pb2.QueryFeaturesResponse()
@@ -296,8 +296,8 @@ class TestFromProtoResponse:
         resp = pb2.QueryFeaturesResponse()
 
         result = adapter.from_proto_response(resp)
-        assert result.features == []
-        assert result.fields == []
+        assert result.features == ()
+        assert result.fields == ()
         assert result.geometry_type == GeometryType.UNSPECIFIED
         assert result.spatial_reference is None
 
@@ -357,7 +357,7 @@ class TestFromProtoPage:
 
         result = adapter.from_proto_page(page)
         assert result.is_last_page is True
-        assert result.features == []
+        assert result.features == ()
 
     def test_unknown_geometry_type_falls_back_to_unspecified(self) -> None:
         page = pb2.FeaturePage()

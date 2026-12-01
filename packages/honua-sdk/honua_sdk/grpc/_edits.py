@@ -3,10 +3,13 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 from ._models import Feature
 from ._proto_adapter import _to_proto_geometry
+
+_EMPTY_STR_MAPPING: Mapping[str, str] = MappingProxyType({})
 
 if TYPE_CHECKING:
     from ._generated.geospatial.v1 import common_pb2 as common
@@ -39,7 +42,7 @@ class EditError:
 
     code: int = 0
     message: str = ""
-    details: dict[str, str] = field(default_factory=dict)
+    details: Mapping[str, str] = field(default_factory=dict)
     category: int = 0
     phase: str = ""
     node_id: str = ""
@@ -47,6 +50,11 @@ class EditError:
     suggested_action: str = ""
     severity: int = 0
     remedy: str = ""
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.details, MappingProxyType):
+            wrapped = _EMPTY_STR_MAPPING if not self.details else MappingProxyType(dict(self.details))
+            object.__setattr__(self, "details", wrapped)
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,10 +70,15 @@ class EditResult:
 class ApplyEditsResponse:
     """Native edit results. Inspect both the batch error and per-feature errors."""
 
-    add_results: list[EditResult] = field(default_factory=list)
-    update_results: list[EditResult] = field(default_factory=list)
-    delete_results: list[EditResult] = field(default_factory=list)
+    add_results: tuple[EditResult, ...] = ()
+    update_results: tuple[EditResult, ...] = ()
+    delete_results: tuple[EditResult, ...] = ()
     error: EditError | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "add_results", tuple(self.add_results))
+        object.__setattr__(self, "update_results", tuple(self.update_results))
+        object.__setattr__(self, "delete_results", tuple(self.delete_results))
 
 
 def _attribute(value: object) -> common.AttributeValue:
@@ -175,8 +188,8 @@ def _result(result: pb2.EditResult) -> EditResult:
 
 def from_proto_edits(response: pb2.ApplyEditsResponse) -> ApplyEditsResponse:
     return ApplyEditsResponse(
-        add_results=[_result(result) for result in response.add_results],
-        update_results=[_result(result) for result in response.update_results],
-        delete_results=[_result(result) for result in response.delete_results],
+        add_results=tuple(_result(result) for result in response.add_results),
+        update_results=tuple(_result(result) for result in response.update_results),
+        delete_results=tuple(_result(result) for result in response.delete_results),
         error=_error(response.error) if response.HasField("error") else None,
     )

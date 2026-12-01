@@ -170,9 +170,14 @@ def test_partial_results_and_attribute_validation(native_server):
         assert result.delete_results[0].error.message == "missing"
         assert not requests[0][0].rollback_on_failure
         assert requests[0][0].adds[0].attributes["bytes"].bytes_value == b"abc"
-        request.adds[0].attributes["invalid"] = [1, 2]
+        invalid_request = ApplyEditsRequest(
+            service_id="parks",
+            adds=[Feature(attributes={"bytes": b"abc", "invalid": [1, 2]})],
+            deletes=[43],
+            rollback_on_failure=False,
+        )
         with pytest.raises(TypeError, match="Unsupported native edit attribute type"):
-            client.apply_edits(request)
+            client.apply_edits(invalid_request)
         assert len(requests) == 1
 
 

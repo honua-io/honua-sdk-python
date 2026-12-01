@@ -385,9 +385,9 @@
               "signature": "(self, **options: 'Unpack[AdminWriteOptions]') -> 'EncryptionValidationResult'"
             }
           },
-          "module": "honua_admin._subclients_ops_sync",
+          "module": "honua_admin._subclient_connections",
           "qualname": "AdminConnectionsClient",
-          "signature": "(client: 'HonuaAdminClient') -> 'None'"
+          "signature": "(client: 'SupportsSyncAdminTransport') -> 'None'"
         },
         "AdminControlPlaneApiCompatibility": {
           "fields": [
@@ -442,9 +442,9 @@
               "signature": "(self, folder_id: 'str', *, if_match: 'str', **options: 'Unpack[FolderUpdateOptions]') -> 'tuple[Folder, str | None]'"
             }
           },
-          "module": "honua_admin._subclients_catalog_sync",
+          "module": "honua_admin._subclient_folders",
           "qualname": "AdminFoldersClient",
-          "signature": "(client: 'HonuaAdminClient') -> 'None'"
+          "signature": "(client: 'SupportsSyncAdminTransport') -> 'None'"
         },
         "AdminJobDiagnostics": {
           "kind": "class",
@@ -500,9 +500,9 @@
               "signature": "(self, layer_id: 'int', request: 'LayerStyleUpdateRequest', **options: 'Unpack[AdminWriteOptions]') -> 'LayerStyleResponse'"
             }
           },
-          "module": "honua_admin._subclients_catalog_sync",
+          "module": "honua_admin._subclient_layers",
           "qualname": "AdminLayersClient",
-          "signature": "(client: 'HonuaAdminClient') -> 'None'"
+          "signature": "(client: 'SupportsSyncAdminLayerTransport') -> 'None'"
         },
         "AdminMetadataSchemaCompatibility": {
           "fields": [
@@ -547,9 +547,9 @@
               "signature": "(self, proposal_id: 'str', reason: 'str', **options: 'Unpack[AdminWriteOptions]') -> 'OperationProposalDetail'"
             }
           },
-          "module": "honua_admin._subclients_ops_sync",
+          "module": "honua_admin._subclient_proposals",
           "qualname": "AdminProposalsClient",
-          "signature": "(client: 'HonuaAdminClient') -> 'None'"
+          "signature": "(client: 'SupportsSyncAdminTransport') -> 'None'"
         },
         "AdminServiceSummary": {
           "fields": [
@@ -638,9 +638,9 @@
               "signature": "(self, name: 'str', protocols: 'builtins.list[str]', **options: 'Unpack[AdminWriteOptions]') -> 'ServiceSettingsResponse'"
             }
           },
-          "module": "honua_admin._subclients_catalog_sync",
+          "module": "honua_admin._subclient_services",
           "qualname": "AdminServicesClient",
-          "signature": "(client: 'HonuaAdminClient') -> 'None'"
+          "signature": "(client: 'SupportsSyncAdminTransport') -> 'None'"
         },
         "AdminStylesClient": {
           "kind": "class",
@@ -670,9 +670,9 @@
               "signature": "(self, layer_id: 'int', request: 'LayerStyleUpdateRequest', **options: 'Unpack[AdminWriteOptions]') -> 'LayerStyleResponse'"
             }
           },
-          "module": "honua_admin._subclients_ops_sync",
+          "module": "honua_admin._subclient_styles",
           "qualname": "AdminStylesClient",
-          "signature": "(client: 'HonuaAdminClient') -> 'None'"
+          "signature": "(client: 'SupportsSyncAdminTransport') -> 'None'"
         },
         "AdminVersionResponse": {
           "fields": [
@@ -749,9 +749,9 @@
               "signature": "(self, **options: 'Unpack[AdminWriteOptions]') -> 'EncryptionValidationResult'"
             }
           },
-          "module": "honua_admin._subclients_ops_async",
+          "module": "honua_admin._subclient_connections",
           "qualname": "AsyncAdminConnectionsClient",
-          "signature": "(client: 'AsyncHonuaAdminClient') -> 'None'"
+          "signature": "(client: 'SupportsAsyncAdminTransport') -> 'None'"
         },
         "AsyncAdminFoldersClient": {
           "kind": "class",
@@ -782,9 +782,9 @@
               "signature": "(self, folder_id: 'str', *, if_match: 'str', **options: 'Unpack[FolderUpdateOptions]') -> 'tuple[Folder, str | None]'"
             }
           },
-          "module": "honua_admin._subclients_catalog_async",
+          "module": "honua_admin._subclient_folders",
           "qualname": "AsyncAdminFoldersClient",
-          "signature": "(client: 'AsyncHonuaAdminClient') -> 'None'"
+          "signature": "(client: 'SupportsAsyncAdminTransport') -> 'None'"
         },
         "AsyncAdminJobDiagnostics": {
           "kind": "class",
@@ -851,9 +851,9 @@
               "signature": "(self, layer_id: 'int', request: 'LayerStyleUpdateRequest', **options: 'Unpack[AdminWriteOptions]') -> 'LayerStyleResponse'"
             }
           },
-          "module": "honua_admin._subclients_catalog_async",
+          "module": "honua_admin._subclient_layers",
           "qualname": "AsyncAdminLayersClient",
-          "signature": "(client: 'AsyncHonuaAdminClient') -> 'None'"
+          "signature": "(client: 'SupportsAsyncAdminLayerTransport') -> 'None'"
         },
         "AsyncAdminProposalsClient": {
           "kind": "class",
@@ -879,9 +879,9 @@
               "signature": "(self, proposal_id: 'str', reason: 'str', **options: 'Unpack[AdminWriteOptions]') -> 'OperationProposalDetail'"
             }
           },
-          "module": "honua_admin._subclients_ops_async",
+          "module": "honua_admin._subclient_proposals",
           "qualname": "AsyncAdminProposalsClient",
-          "signature": "(client: 'AsyncHonuaAdminClient') -> 'None'"
+          "signature": "(client: 'SupportsAsyncAdminTransport') -> 'None'"
         },
         "AsyncAdminServicesClient": {
           "kind": "class",
@@ -922,9 +922,9 @@
               "signature": "(self, name: 'str', protocols: 'builtins.list[str]', **options: 'Unpack[AdminWriteOptions]') -> 'ServiceSettingsResponse'"
             }
           },
-          "module": "honua_admin._subclients_catalog_async",
+          "module": "honua_admin._subclient_services",
           "qualname": "AsyncAdminServicesClient",
-          "signature": "(client: 'AsyncHonuaAdminClient') -> 'None'"
+          "signature": "(client: 'SupportsAsyncAdminTransport') -> 'None'"
         },
         "AsyncAdminStylesClient": {
           "kind": "class",
@@ -960,9 +960,9 @@
               "signature": "(self, layer_id: 'int', request: 'LayerStyleUpdateRequest', **options: 'Unpack[AdminWriteOptions]') -> 'LayerStyleResponse'"
             }
           },
-          "module": "honua_admin._subclients_ops_async",
+          "module": "honua_admin._subclient_styles",
           "qualname": "AsyncAdminStylesClient",
-          "signature": "(client: 'AsyncHonuaAdminClient') -> 'None'"
+          "signature": "(client: 'SupportsAsyncAdminTransport') -> 'None'"
         },
         "AsyncHonuaAdminClient": {
           "kind": "class",
@@ -9171,18 +9171,18 @@
         "ApplyEditsResponse": {
           "fields": [
             {
-              "annotation": "list[EditResult]",
-              "defaultFactory": "list",
+              "annotation": "tuple[EditResult, ...]",
+              "default": "()",
               "name": "add_results"
             },
             {
-              "annotation": "list[EditResult]",
-              "defaultFactory": "list",
+              "annotation": "tuple[EditResult, ...]",
+              "default": "()",
               "name": "update_results"
             },
             {
-              "annotation": "list[EditResult]",
-              "defaultFactory": "list",
+              "annotation": "tuple[EditResult, ...]",
+              "default": "()",
               "name": "delete_results"
             },
             {
@@ -9194,7 +9194,7 @@
           "kind": "class",
           "module": "honua_sdk.grpc._edits",
           "qualname": "ApplyEditsResponse",
-          "signature": "(add_results: 'list[EditResult]' = <factory>, update_results: 'list[EditResult]' = <factory>, delete_results: 'list[EditResult]' = <factory>, error: 'EditError | None' = None) -> None"
+          "signature": "(add_results: 'tuple[EditResult, ...]' = (), update_results: 'tuple[EditResult, ...]' = (), delete_results: 'tuple[EditResult, ...]' = (), error: 'EditError | None' = None) -> None"
         },
         "AsyncHonuaGrpcClient": {
           "kind": "class",
@@ -9248,7 +9248,7 @@
               "name": "message"
             },
             {
-              "annotation": "dict[str, str]",
+              "annotation": "Mapping[str, str]",
               "defaultFactory": "dict",
               "name": "details"
             },
@@ -9291,7 +9291,7 @@
           "kind": "class",
           "module": "honua_sdk.grpc._edits",
           "qualname": "EditError",
-          "signature": "(code: 'int' = 0, message: 'str' = '', details: 'dict[str, str]' = <factory>, category: 'int' = 0, phase: 'str' = '', node_id: 'str' = '', retryability: 'int' = 0, suggested_action: 'str' = '', severity: 'int' = 0, remedy: 'str' = '') -> None"
+          "signature": "(code: 'int' = 0, message: 'str' = '', details: 'Mapping[str, str]' = <factory>, category: 'int' = 0, phase: 'str' = '', node_id: 'str' = '', retryability: 'int' = 0, suggested_action: 'str' = '', severity: 'int' = 0, remedy: 'str' = '') -> None"
         },
         "EditResult": {
           "fields": [
@@ -9357,7 +9357,7 @@
               "name": "id"
             },
             {
-              "annotation": "dict[str, Any]",
+              "annotation": "Mapping[str, Any]",
               "defaultFactory": "dict",
               "name": "attributes"
             },
@@ -9370,7 +9370,7 @@
           "kind": "class",
           "module": "honua_sdk.grpc._models",
           "qualname": "Feature",
-          "signature": "(id: 'int' = 0, attributes: 'dict[str, Any]' = <factory>, geometry: 'Mapping[str, Any] | _SupportsGeoInterface | None' = None) -> None"
+          "signature": "(id: 'int' = 0, attributes: 'Mapping[str, Any]' = <factory>, geometry: 'Mapping[str, Any] | _SupportsGeoInterface | None' = None) -> None"
         },
         "FeaturePage": {
           "fields": [
@@ -9390,13 +9390,13 @@
               "name": "spatial_reference"
             },
             {
-              "annotation": "list[FieldDefinition]",
-              "defaultFactory": "list",
+              "annotation": "tuple[FieldDefinition, ...]",
+              "default": "()",
               "name": "fields"
             },
             {
-              "annotation": "list[Feature]",
-              "defaultFactory": "list",
+              "annotation": "tuple[Feature, ...]",
+              "default": "()",
               "name": "features"
             },
             {
@@ -9408,7 +9408,7 @@
           "kind": "class",
           "module": "honua_sdk.grpc._models",
           "qualname": "FeaturePage",
-          "signature": "(object_id_field_name: 'str' = '', geometry_type: 'GeometryType' = <GeometryType.UNSPECIFIED: 0>, spatial_reference: 'SpatialReference | None' = None, fields: 'list[FieldDefinition]' = <factory>, features: 'list[Feature]' = <factory>, is_last_page: 'bool' = False) -> None"
+          "signature": "(object_id_field_name: 'str' = '', geometry_type: 'GeometryType' = <GeometryType.UNSPECIFIED: 0>, spatial_reference: 'SpatialReference | None' = None, fields: 'tuple[FieldDefinition, ...]' = (), features: 'tuple[Feature, ...]' = (), is_last_page: 'bool' = False) -> None"
         },
         "FieldDefinition": {
           "fields": [
@@ -9653,13 +9653,13 @@
               "name": "spatial_reference"
             },
             {
-              "annotation": "list[FieldDefinition]",
-              "defaultFactory": "list",
+              "annotation": "tuple[FieldDefinition, ...]",
+              "default": "()",
               "name": "fields"
             },
             {
-              "annotation": "list[Feature]",
-              "defaultFactory": "list",
+              "annotation": "tuple[Feature, ...]",
+              "default": "()",
               "name": "features"
             },
             {
@@ -9673,8 +9673,8 @@
               "name": "count"
             },
             {
-              "annotation": "list[int]",
-              "defaultFactory": "list",
+              "annotation": "tuple[int, ...]",
+              "default": "()",
               "name": "object_ids"
             },
             {
@@ -9686,12 +9686,12 @@
           "kind": "class",
           "module": "honua_sdk.grpc._models",
           "qualname": "QueryFeaturesResponse",
-          "signature": "(object_id_field_name: 'str' = '', geometry_type: 'GeometryType' = <GeometryType.UNSPECIFIED: 0>, spatial_reference: 'SpatialReference | None' = None, fields: 'list[FieldDefinition]' = <factory>, features: 'list[Feature]' = <factory>, exceeded_transfer_limit: 'bool' = False, count: 'int' = 0, object_ids: 'list[int]' = <factory>, extent: 'Extent | None' = None) -> None"
+          "signature": "(object_id_field_name: 'str' = '', geometry_type: 'GeometryType' = <GeometryType.UNSPECIFIED: 0>, spatial_reference: 'SpatialReference | None' = None, fields: 'tuple[FieldDefinition, ...]' = (), features: 'tuple[Feature, ...]' = (), exceeded_transfer_limit: 'bool' = False, count: 'int' = 0, object_ids: 'tuple[int, ...]' = (), extent: 'Extent | None' = None) -> None"
         },
         "SpatialFilter": {
           "fields": [
             {
-              "annotation": "dict[str, Any] | None",
+              "annotation": "Mapping[str, Any] | _SupportsGeoInterface | None",
               "default": "None",
               "name": "geometry"
             },
@@ -9729,7 +9729,7 @@
           "kind": "class",
           "module": "honua_sdk.grpc._models",
           "qualname": "SpatialFilter",
-          "signature": "(geometry: 'dict[str, Any] | None' = None, spatial_relationship: 'SpatialRelationship' = <SpatialRelationship.UNSPECIFIED: 0>, spatial_reference: 'SpatialReference | None' = None, distance: 'float' = 0.0, distance_unit: 'DistanceUnit' = <DistanceUnit.UNSPECIFIED: 0>, nearest_count: 'int' = 0, return_distance: 'bool' = False) -> None"
+          "signature": "(geometry: 'Mapping[str, Any] | _SupportsGeoInterface | None' = None, spatial_relationship: 'SpatialRelationship' = <SpatialRelationship.UNSPECIFIED: 0>, spatial_reference: 'SpatialReference | None' = None, distance: 'float' = 0.0, distance_unit: 'DistanceUnit' = <DistanceUnit.UNSPECIFIED: 0>, nearest_count: 'int' = 0, return_distance: 'bool' = False) -> None"
         },
         "SpatialReference": {
           "fields": [

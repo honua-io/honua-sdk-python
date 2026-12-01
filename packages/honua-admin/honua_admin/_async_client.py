@@ -726,37 +726,20 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         )
 
     async def update_mapserver_settings(
-        self,
-        name: str,
-        *,
-        max_image_width: int | None = None,
-        max_image_height: int | None = None,
-        default_image_width: int | None = None,
-        default_image_height: int | None = None,
-        default_dpi: int | None = None,
-        default_format: str | None = None,
-        default_transparent: bool | None = None,
-        max_features_per_layer: int | None = None,
-        extra_settings: Mapping[str, Any] | None = None,
-        timeout: float | httpx.Timeout | None = None,
-        extra_headers: Mapping[str, str] | None = None,
+        self, name: str, *, max_image_width: int | None = None, max_image_height: int | None = None,
+        default_image_width: int | None = None, default_image_height: int | None = None,
+        default_dpi: int | None = None, default_format: str | None = None, default_transparent: bool | None = None,
+        max_features_per_layer: int | None = None, extra_settings: Mapping[str, Any] | None = None,
+        timeout: float | httpx.Timeout | None = None, extra_headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
     ) -> ServiceSettingsResponse:
         """Patch the MapServer-specific settings for a service."""
         return await self.services.update_mapserver_settings(
-            name,
-            max_image_width=max_image_width,
-            max_image_height=max_image_height,
-            default_image_width=default_image_width,
-            default_image_height=default_image_height,
-            default_dpi=default_dpi,
-            default_format=default_format,
-            default_transparent=default_transparent,
-            max_features_per_layer=max_features_per_layer,
-            extra_settings=extra_settings,
-            timeout=timeout,
-            extra_headers=extra_headers,
-            idempotency_key=idempotency_key,
+            name, max_image_width=max_image_width, max_image_height=max_image_height,
+            default_image_width=default_image_width, default_image_height=default_image_height,
+            default_dpi=default_dpi, default_format=default_format, default_transparent=default_transparent,
+            max_features_per_layer=max_features_per_layer, extra_settings=extra_settings,
+            timeout=timeout, extra_headers=extra_headers, idempotency_key=idempotency_key,
         )
 
     # Version & Capabilities

@@ -156,58 +156,26 @@ class GeoServicesFeatureServerClient(_SyncProtocol):
         )
 
     def query_all(
-        self,
-        layer_id: int,
-        *,
-        page_size: int = 1000,
-        limit: int | None = None,
-        max_pages: int | None = 100,
-        where: str = "1=1",
-        out_fields: CsvValue = "*",
-        return_geometry: bool = True,
-        extra_params: Params = None,
-        timeout: float | httpx.Timeout | None = None,
+        self, layer_id: int, *, page_size: int = 1000, limit: int | None = None, max_pages: int | None = 100,
+        where: str = "1=1", out_fields: CsvValue = "*", return_geometry: bool = True,
+        extra_params: Params = None, timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> list[Feature]:
         pages = self.query_pages(
-            layer_id,
-            page_size=page_size,
-            limit=limit,
-            max_pages=max_pages,
-            where=where,
-            out_fields=out_fields,
-            return_geometry=return_geometry,
-            extra_params=extra_params,
-            timeout=timeout,
-            extra_headers=extra_headers,
+            layer_id, page_size=page_size, limit=limit, max_pages=max_pages, where=where, out_fields=out_fields,
+            return_geometry=return_geometry, extra_params=extra_params, timeout=timeout, extra_headers=extra_headers,
         )
         return _feature.collect_all_features_sync(pages, limit)
 
     def query_items(
-        self,
-        layer_id: int,
-        *,
-        page_size: int = 1000,
-        limit: int | None = None,
-        max_pages: int | None = 100,
-        where: str = "1=1",
-        out_fields: CsvValue = "*",
-        return_geometry: bool = True,
-        extra_params: Params = None,
-        timeout: float | httpx.Timeout | None = None,
+        self, layer_id: int, *, page_size: int = 1000, limit: int | None = None, max_pages: int | None = 100,
+        where: str = "1=1", out_fields: CsvValue = "*", return_geometry: bool = True,
+        extra_params: Params = None, timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> Iterator[Feature]:
         pages = self.query_pages(
-            layer_id,
-            page_size=page_size,
-            limit=limit,
-            max_pages=max_pages,
-            where=where,
-            out_fields=out_fields,
-            return_geometry=return_geometry,
-            extra_params=extra_params,
-            timeout=timeout,
-            extra_headers=extra_headers,
+            layer_id, page_size=page_size, limit=limit, max_pages=max_pages, where=where, out_fields=out_fields,
+            return_geometry=return_geometry, extra_params=extra_params, timeout=timeout, extra_headers=extra_headers,
         )
         return _feature.iter_feature_items_sync(pages, limit)
 
@@ -464,32 +432,15 @@ class GeoServicesImageServerClient(_SyncProtocol):
         return self._json("GET", self.path, params=_params({"f": response_format}, extra_params))
 
     def export_image(
-        self,
-        bbox: BboxValue,
-        *,
-        size: tuple[int, int] | None = None,
-        image_format: str = "png",
-        bbox_sr: int | str | None = None,
-        image_sr: int | str | None = None,
-        pixel_type: str | None = None,
-        no_data: str | int | float | None = None,
-        interpolation: str | None = None,
-        band_ids: CsvValue | None = None,
-        response_format: str = "image",
-        extra_params: Params = None,
+        self, bbox: BboxValue, *, size: tuple[int, int] | None = None, image_format: str = "png",
+        bbox_sr: int | str | None = None, image_sr: int | str | None = None, pixel_type: str | None = None,
+        no_data: str | int | float | None = None, interpolation: str | None = None, band_ids: CsvValue | None = None,
+        response_format: str = "image", extra_params: Params = None,
     ) -> bytes:
         """Export a windowed raster image from the ImageServer."""
         params = _image.export_image_params(
-            bbox,
-            size=size,
-            image_format=image_format,
-            bbox_sr=bbox_sr,
-            image_sr=image_sr,
-            pixel_type=pixel_type,
-            no_data=no_data,
-            interpolation=interpolation,
-            band_ids=band_ids,
-            response_format=response_format,
+            bbox, size=size, image_format=image_format, bbox_sr=bbox_sr, image_sr=image_sr, pixel_type=pixel_type,
+            no_data=no_data, interpolation=interpolation, band_ids=band_ids, response_format=response_format,
             extra_params=extra_params,
         )
         return self._bytes(f"{self.path}/exportImage", params=params)
@@ -507,84 +458,45 @@ class GeoServicesImageServerClient(_SyncProtocol):
         return self._json("GET", f"{self.path}/legend", params=_params({"f": response_format}, extra_params))
 
     def compute_histograms(
-        self,
-        geometry: Mapping[str, Any] | str,
-        *,
-        geometry_type: str = "esriGeometryEnvelope",
-        mosaic_rule: Mapping[str, Any] | str | None = None,
-        rendering_rule: Mapping[str, Any] | str | None = None,
-        raster_ids: CsvValue | None = None,
-        band_ids: CsvValue | None = None,
-        histogram_parameters: Mapping[str, Any] | str | None = None,
-        time: str | None = None,
-        response_format: str = "json",
-        extra_params: Params = None,
+        self, geometry: Mapping[str, Any] | str, *, geometry_type: str = "esriGeometryEnvelope",
+        mosaic_rule: Mapping[str, Any] | str | None = None, rendering_rule: Mapping[str, Any] | str | None = None,
+        raster_ids: CsvValue | None = None, band_ids: CsvValue | None = None,
+        histogram_parameters: Mapping[str, Any] | str | None = None, time: str | None = None,
+        response_format: str = "json", extra_params: Params = None,
     ) -> JsonObject:
         """Compute per-band histograms over ``geometry`` (GeoServices ``computeHistograms``)."""
         params = _image.histogram_params(
-            geometry,
-            geometry_type=geometry_type,
-            mosaic_rule=mosaic_rule,
-            rendering_rule=rendering_rule,
-            raster_ids=raster_ids,
-            band_ids=band_ids,
-            histogram_parameters=histogram_parameters,
-            time=time,
-            response_format=response_format,
-            extra_params=extra_params,
+            geometry, geometry_type=geometry_type, mosaic_rule=mosaic_rule, rendering_rule=rendering_rule,
+            raster_ids=raster_ids, band_ids=band_ids, histogram_parameters=histogram_parameters, time=time,
+            response_format=response_format, extra_params=extra_params,
         )
         return self._json("GET", f"{self.path}/computeHistograms", params=params)
 
     def compute_statistics_histograms(
-        self,
-        geometry: Mapping[str, Any] | str,
-        *,
-        geometry_type: str = "esriGeometryEnvelope",
-        mosaic_rule: Mapping[str, Any] | str | None = None,
-        rendering_rule: Mapping[str, Any] | str | None = None,
-        raster_ids: CsvValue | None = None,
-        band_ids: CsvValue | None = None,
-        histogram_parameters: Mapping[str, Any] | str | None = None,
-        time: str | None = None,
-        response_format: str = "json",
-        extra_params: Params = None,
+        self, geometry: Mapping[str, Any] | str, *, geometry_type: str = "esriGeometryEnvelope",
+        mosaic_rule: Mapping[str, Any] | str | None = None, rendering_rule: Mapping[str, Any] | str | None = None,
+        raster_ids: CsvValue | None = None, band_ids: CsvValue | None = None,
+        histogram_parameters: Mapping[str, Any] | str | None = None, time: str | None = None,
+        response_format: str = "json", extra_params: Params = None,
     ) -> JsonObject:
         """Compute per-band statistics and histograms over ``geometry``."""
         params = _image.histogram_params(
-            geometry,
-            geometry_type=geometry_type,
-            mosaic_rule=mosaic_rule,
-            rendering_rule=rendering_rule,
-            raster_ids=raster_ids,
-            band_ids=band_ids,
-            histogram_parameters=histogram_parameters,
-            time=time,
-            response_format=response_format,
-            extra_params=extra_params,
+            geometry, geometry_type=geometry_type, mosaic_rule=mosaic_rule, rendering_rule=rendering_rule,
+            raster_ids=raster_ids, band_ids=band_ids, histogram_parameters=histogram_parameters, time=time,
+            response_format=response_format, extra_params=extra_params,
         )
         return self._json("GET", f"{self.path}/computeStatisticsHistograms", params=params)
 
     def get_samples(
-        self,
-        geometry: Mapping[str, Any] | str,
-        *,
-        sample_count: int | None = None,
-        mosaic_rule: Mapping[str, Any] | str | None = None,
-        sr: int | str | None = None,
-        time: str | None = None,
+        self, geometry: Mapping[str, Any] | str, *, sample_count: int | None = None,
+        mosaic_rule: Mapping[str, Any] | str | None = None, sr: int | str | None = None, time: str | None = None,
         multidimensional_definition: Sequence[Mapping[str, Any]] | Mapping[str, Any] | str | None = None,
-        response_format: str = "json",
-        extra_params: Params = None,
+        response_format: str = "json", extra_params: Params = None,
     ) -> JsonObject:
         """Sample raster pixel values at ``geometry`` (GeoServices ``getSamples``)."""
         params = _image.get_samples_params(
-            geometry,
-            sample_count=sample_count,
-            mosaic_rule=mosaic_rule,
-            sr=sr,
-            time=time,
-            multidimensional_definition=multidimensional_definition,
-            response_format=response_format,
+            geometry, sample_count=sample_count, mosaic_rule=mosaic_rule, sr=sr, time=time,
+            multidimensional_definition=multidimensional_definition, response_format=response_format,
             extra_params=extra_params,
         )
         return self._json("GET", f"{self.path}/getSamples", params=params)
@@ -594,54 +506,28 @@ class GeoServicesImageServerClient(_SyncProtocol):
         return self._json("GET", f"{self.path}/multidimensionalInfo", params=_params({"f": response_format}, extra_params))
 
     def measure(
-        self,
-        from_geometry: Mapping[str, Any] | str,
-        measure_operation: str,
-        *,
-        geometry_type: str = "esriGeometryPoint",
-        to_geometry: Mapping[str, Any] | str | None = None,
-        linear_unit: str | None = None,
-        angular_unit: str | None = None,
-        area_unit: str | None = None,
-        response_format: str = "json",
-        extra_params: Params = None,
+        self, from_geometry: Mapping[str, Any] | str, measure_operation: str, *,
+        geometry_type: str = "esriGeometryPoint", to_geometry: Mapping[str, Any] | str | None = None,
+        linear_unit: str | None = None, angular_unit: str | None = None, area_unit: str | None = None,
+        response_format: str = "json", extra_params: Params = None,
     ) -> JsonObject:
         """Measure distance, angle, area, or a point on the raster (GeoServices ``measure``)."""
         params = _image.measure_params(
-            from_geometry,
-            measure_operation,
-            geometry_type=geometry_type,
-            to_geometry=to_geometry,
-            linear_unit=linear_unit,
-            angular_unit=angular_unit,
-            area_unit=area_unit,
-            response_format=response_format,
-            extra_params=extra_params,
+            from_geometry, measure_operation, geometry_type=geometry_type, to_geometry=to_geometry,
+            linear_unit=linear_unit, angular_unit=angular_unit, area_unit=area_unit,
+            response_format=response_format, extra_params=extra_params,
         )
         return self._json("GET", f"{self.path}/measure", params=params)
 
     def find(
-        self,
-        to_geometry: Mapping[str, Any] | str,
-        *,
-        from_geometry: Mapping[str, Any] | str | None = None,
-        in_sr: int | str | None = None,
-        where: str | None = None,
-        object_ids: CsvValue | None = None,
-        max_count: int | None = None,
-        response_format: str = "json",
-        extra_params: Params = None,
+        self, to_geometry: Mapping[str, Any] | str, *, from_geometry: Mapping[str, Any] | str | None = None,
+        in_sr: int | str | None = None, where: str | None = None, object_ids: CsvValue | None = None,
+        max_count: int | None = None, response_format: str = "json", extra_params: Params = None,
     ) -> JsonObject:
         """Find raster catalog images whose footprint contains ``to_geometry``."""
         params = _image.find_params(
-            to_geometry,
-            from_geometry=from_geometry,
-            in_sr=in_sr,
-            where=where,
-            object_ids=object_ids,
-            max_count=max_count,
-            response_format=response_format,
-            extra_params=extra_params,
+            to_geometry, from_geometry=from_geometry, in_sr=in_sr, where=where, object_ids=object_ids,
+            max_count=max_count, response_format=response_format, extra_params=extra_params,
         )
         return self._json("GET", f"{self.path}/find", params=params)
 
@@ -810,58 +696,26 @@ class AsyncGeoServicesFeatureServerClient(_AsyncProtocol):
             yield page
 
     async def query_all(
-        self,
-        layer_id: int,
-        *,
-        page_size: int = 1000,
-        limit: int | None = None,
-        max_pages: int | None = 100,
-        where: str = "1=1",
-        out_fields: CsvValue = "*",
-        return_geometry: bool = True,
-        extra_params: Params = None,
-        timeout: float | httpx.Timeout | None = None,
+        self, layer_id: int, *, page_size: int = 1000, limit: int | None = None, max_pages: int | None = 100,
+        where: str = "1=1", out_fields: CsvValue = "*", return_geometry: bool = True,
+        extra_params: Params = None, timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> list[Feature]:
         pages = self.query_pages(
-            layer_id,
-            page_size=page_size,
-            limit=limit,
-            max_pages=max_pages,
-            where=where,
-            out_fields=out_fields,
-            return_geometry=return_geometry,
-            extra_params=extra_params,
-            timeout=timeout,
-            extra_headers=extra_headers,
+            layer_id, page_size=page_size, limit=limit, max_pages=max_pages, where=where, out_fields=out_fields,
+            return_geometry=return_geometry, extra_params=extra_params, timeout=timeout, extra_headers=extra_headers,
         )
         return await _feature.collect_all_features_async(pages, limit)
 
     async def query_items(
-        self,
-        layer_id: int,
-        *,
-        page_size: int = 1000,
-        limit: int | None = None,
-        max_pages: int | None = 100,
-        where: str = "1=1",
-        out_fields: CsvValue = "*",
-        return_geometry: bool = True,
-        extra_params: Params = None,
-        timeout: float | httpx.Timeout | None = None,
+        self, layer_id: int, *, page_size: int = 1000, limit: int | None = None, max_pages: int | None = 100,
+        where: str = "1=1", out_fields: CsvValue = "*", return_geometry: bool = True,
+        extra_params: Params = None, timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> AsyncIterator[Feature]:
         pages = self.query_pages(
-            layer_id,
-            page_size=page_size,
-            limit=limit,
-            max_pages=max_pages,
-            where=where,
-            out_fields=out_fields,
-            return_geometry=return_geometry,
-            extra_params=extra_params,
-            timeout=timeout,
-            extra_headers=extra_headers,
+            layer_id, page_size=page_size, limit=limit, max_pages=max_pages, where=where, out_fields=out_fields,
+            return_geometry=return_geometry, extra_params=extra_params, timeout=timeout, extra_headers=extra_headers,
         )
         async for item in _feature.iter_feature_items_async(pages, limit):
             yield item
@@ -1125,32 +979,15 @@ class AsyncGeoServicesImageServerClient(_AsyncProtocol):
         return await self._json("GET", self.path, params=_params({"f": response_format}, extra_params))
 
     async def export_image(
-        self,
-        bbox: BboxValue,
-        *,
-        size: tuple[int, int] | None = None,
-        image_format: str = "png",
-        bbox_sr: int | str | None = None,
-        image_sr: int | str | None = None,
-        pixel_type: str | None = None,
-        no_data: str | int | float | None = None,
-        interpolation: str | None = None,
-        band_ids: CsvValue | None = None,
-        response_format: str = "image",
-        extra_params: Params = None,
+        self, bbox: BboxValue, *, size: tuple[int, int] | None = None, image_format: str = "png",
+        bbox_sr: int | str | None = None, image_sr: int | str | None = None, pixel_type: str | None = None,
+        no_data: str | int | float | None = None, interpolation: str | None = None, band_ids: CsvValue | None = None,
+        response_format: str = "image", extra_params: Params = None,
     ) -> bytes:
         """Export a windowed raster image from the ImageServer."""
         params = _image.export_image_params(
-            bbox,
-            size=size,
-            image_format=image_format,
-            bbox_sr=bbox_sr,
-            image_sr=image_sr,
-            pixel_type=pixel_type,
-            no_data=no_data,
-            interpolation=interpolation,
-            band_ids=band_ids,
-            response_format=response_format,
+            bbox, size=size, image_format=image_format, bbox_sr=bbox_sr, image_sr=image_sr, pixel_type=pixel_type,
+            no_data=no_data, interpolation=interpolation, band_ids=band_ids, response_format=response_format,
             extra_params=extra_params,
         )
         return await self._bytes(f"{self.path}/exportImage", params=params)
@@ -1168,84 +1005,45 @@ class AsyncGeoServicesImageServerClient(_AsyncProtocol):
         return await self._json("GET", f"{self.path}/legend", params=_params({"f": response_format}, extra_params))
 
     async def compute_histograms(
-        self,
-        geometry: Mapping[str, Any] | str,
-        *,
-        geometry_type: str = "esriGeometryEnvelope",
-        mosaic_rule: Mapping[str, Any] | str | None = None,
-        rendering_rule: Mapping[str, Any] | str | None = None,
-        raster_ids: CsvValue | None = None,
-        band_ids: CsvValue | None = None,
-        histogram_parameters: Mapping[str, Any] | str | None = None,
-        time: str | None = None,
-        response_format: str = "json",
-        extra_params: Params = None,
+        self, geometry: Mapping[str, Any] | str, *, geometry_type: str = "esriGeometryEnvelope",
+        mosaic_rule: Mapping[str, Any] | str | None = None, rendering_rule: Mapping[str, Any] | str | None = None,
+        raster_ids: CsvValue | None = None, band_ids: CsvValue | None = None,
+        histogram_parameters: Mapping[str, Any] | str | None = None, time: str | None = None,
+        response_format: str = "json", extra_params: Params = None,
     ) -> JsonObject:
         """Compute per-band histograms over ``geometry`` (GeoServices ``computeHistograms``)."""
         params = _image.histogram_params(
-            geometry,
-            geometry_type=geometry_type,
-            mosaic_rule=mosaic_rule,
-            rendering_rule=rendering_rule,
-            raster_ids=raster_ids,
-            band_ids=band_ids,
-            histogram_parameters=histogram_parameters,
-            time=time,
-            response_format=response_format,
-            extra_params=extra_params,
+            geometry, geometry_type=geometry_type, mosaic_rule=mosaic_rule, rendering_rule=rendering_rule,
+            raster_ids=raster_ids, band_ids=band_ids, histogram_parameters=histogram_parameters, time=time,
+            response_format=response_format, extra_params=extra_params,
         )
         return await self._json("GET", f"{self.path}/computeHistograms", params=params)
 
     async def compute_statistics_histograms(
-        self,
-        geometry: Mapping[str, Any] | str,
-        *,
-        geometry_type: str = "esriGeometryEnvelope",
-        mosaic_rule: Mapping[str, Any] | str | None = None,
-        rendering_rule: Mapping[str, Any] | str | None = None,
-        raster_ids: CsvValue | None = None,
-        band_ids: CsvValue | None = None,
-        histogram_parameters: Mapping[str, Any] | str | None = None,
-        time: str | None = None,
-        response_format: str = "json",
-        extra_params: Params = None,
+        self, geometry: Mapping[str, Any] | str, *, geometry_type: str = "esriGeometryEnvelope",
+        mosaic_rule: Mapping[str, Any] | str | None = None, rendering_rule: Mapping[str, Any] | str | None = None,
+        raster_ids: CsvValue | None = None, band_ids: CsvValue | None = None,
+        histogram_parameters: Mapping[str, Any] | str | None = None, time: str | None = None,
+        response_format: str = "json", extra_params: Params = None,
     ) -> JsonObject:
         """Compute per-band statistics and histograms over ``geometry``."""
         params = _image.histogram_params(
-            geometry,
-            geometry_type=geometry_type,
-            mosaic_rule=mosaic_rule,
-            rendering_rule=rendering_rule,
-            raster_ids=raster_ids,
-            band_ids=band_ids,
-            histogram_parameters=histogram_parameters,
-            time=time,
-            response_format=response_format,
-            extra_params=extra_params,
+            geometry, geometry_type=geometry_type, mosaic_rule=mosaic_rule, rendering_rule=rendering_rule,
+            raster_ids=raster_ids, band_ids=band_ids, histogram_parameters=histogram_parameters, time=time,
+            response_format=response_format, extra_params=extra_params,
         )
         return await self._json("GET", f"{self.path}/computeStatisticsHistograms", params=params)
 
     async def get_samples(
-        self,
-        geometry: Mapping[str, Any] | str,
-        *,
-        sample_count: int | None = None,
-        mosaic_rule: Mapping[str, Any] | str | None = None,
-        sr: int | str | None = None,
-        time: str | None = None,
+        self, geometry: Mapping[str, Any] | str, *, sample_count: int | None = None,
+        mosaic_rule: Mapping[str, Any] | str | None = None, sr: int | str | None = None, time: str | None = None,
         multidimensional_definition: Sequence[Mapping[str, Any]] | Mapping[str, Any] | str | None = None,
-        response_format: str = "json",
-        extra_params: Params = None,
+        response_format: str = "json", extra_params: Params = None,
     ) -> JsonObject:
         """Sample raster pixel values at ``geometry`` (GeoServices ``getSamples``)."""
         params = _image.get_samples_params(
-            geometry,
-            sample_count=sample_count,
-            mosaic_rule=mosaic_rule,
-            sr=sr,
-            time=time,
-            multidimensional_definition=multidimensional_definition,
-            response_format=response_format,
+            geometry, sample_count=sample_count, mosaic_rule=mosaic_rule, sr=sr, time=time,
+            multidimensional_definition=multidimensional_definition, response_format=response_format,
             extra_params=extra_params,
         )
         return await self._json("GET", f"{self.path}/getSamples", params=params)
@@ -1255,54 +1053,28 @@ class AsyncGeoServicesImageServerClient(_AsyncProtocol):
         return await self._json("GET", f"{self.path}/multidimensionalInfo", params=_params({"f": response_format}, extra_params))
 
     async def measure(
-        self,
-        from_geometry: Mapping[str, Any] | str,
-        measure_operation: str,
-        *,
-        geometry_type: str = "esriGeometryPoint",
-        to_geometry: Mapping[str, Any] | str | None = None,
-        linear_unit: str | None = None,
-        angular_unit: str | None = None,
-        area_unit: str | None = None,
-        response_format: str = "json",
-        extra_params: Params = None,
+        self, from_geometry: Mapping[str, Any] | str, measure_operation: str, *,
+        geometry_type: str = "esriGeometryPoint", to_geometry: Mapping[str, Any] | str | None = None,
+        linear_unit: str | None = None, angular_unit: str | None = None, area_unit: str | None = None,
+        response_format: str = "json", extra_params: Params = None,
     ) -> JsonObject:
         """Measure distance, angle, area, or a point on the raster (GeoServices ``measure``)."""
         params = _image.measure_params(
-            from_geometry,
-            measure_operation,
-            geometry_type=geometry_type,
-            to_geometry=to_geometry,
-            linear_unit=linear_unit,
-            angular_unit=angular_unit,
-            area_unit=area_unit,
-            response_format=response_format,
-            extra_params=extra_params,
+            from_geometry, measure_operation, geometry_type=geometry_type, to_geometry=to_geometry,
+            linear_unit=linear_unit, angular_unit=angular_unit, area_unit=area_unit,
+            response_format=response_format, extra_params=extra_params,
         )
         return await self._json("GET", f"{self.path}/measure", params=params)
 
     async def find(
-        self,
-        to_geometry: Mapping[str, Any] | str,
-        *,
-        from_geometry: Mapping[str, Any] | str | None = None,
-        in_sr: int | str | None = None,
-        where: str | None = None,
-        object_ids: CsvValue | None = None,
-        max_count: int | None = None,
-        response_format: str = "json",
-        extra_params: Params = None,
+        self, to_geometry: Mapping[str, Any] | str, *, from_geometry: Mapping[str, Any] | str | None = None,
+        in_sr: int | str | None = None, where: str | None = None, object_ids: CsvValue | None = None,
+        max_count: int | None = None, response_format: str = "json", extra_params: Params = None,
     ) -> JsonObject:
         """Find raster catalog images whose footprint contains ``to_geometry``."""
         params = _image.find_params(
-            to_geometry,
-            from_geometry=from_geometry,
-            in_sr=in_sr,
-            where=where,
-            object_ids=object_ids,
-            max_count=max_count,
-            response_format=response_format,
-            extra_params=extra_params,
+            to_geometry, from_geometry=from_geometry, in_sr=in_sr, where=where, object_ids=object_ids,
+            max_count=max_count, response_format=response_format, extra_params=extra_params,
         )
         return await self._json("GET", f"{self.path}/find", params=params)
 

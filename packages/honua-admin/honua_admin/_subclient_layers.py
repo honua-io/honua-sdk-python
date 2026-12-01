@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import builtins
+from collections.abc import Mapping
 from typing import Any, Unpack
 
 from honua_sdk.http import encode_path_segment
@@ -108,14 +109,14 @@ class AdminLayersClient:
         )
         return PublishedLayerSummary.from_dict(data)
 
-    def _set_enabled(
-        self, target: tuple[str, int], options: LayerToggleOptions, *, enabled: bool
+    def _put_layer_enabled(
+        self, target: tuple[str, int], body: Mapping[str, bool], options: LayerToggleOptions
     ) -> PublishedLayerSummary:
         conn_id, layer_id = target
         data = self._client._request_json(
             "PUT",
             f"{_layers_path(conn_id)}/{layer_id}/enabled",
-            json_body={"enabled": enabled},
+            json_body=body,
             params=_layer_toggle_params(options),
             timeout=options.get("timeout"),
             extra_headers=options.get("extra_headers"),
@@ -127,21 +128,21 @@ class AdminLayersClient:
         self, conn_id: str, layer_id: int, **options: Unpack[LayerToggleOptions]
     ) -> PublishedLayerSummary:
         """Enable *layer_id* on *conn_id*."""
-        return self._set_enabled((conn_id, layer_id), options, enabled=True)
+        return self._put_layer_enabled((conn_id, layer_id), {"enabled": True}, options)
 
     def disable(
         self, conn_id: str, layer_id: int, **options: Unpack[LayerToggleOptions]
     ) -> PublishedLayerSummary:
         """Disable *layer_id* on *conn_id*."""
-        return self._set_enabled((conn_id, layer_id), options, enabled=False)
+        return self._put_layer_enabled((conn_id, layer_id), {"enabled": False}, options)
 
-    def _set_service_enabled(
-        self, conn_id: str, *, enabled: bool, options: LayerToggleOptions
+    def _put_service_layers_enabled(
+        self, conn_id: str, body: Mapping[str, bool], options: LayerToggleOptions
     ) -> builtins.list[PublishedLayerSummary]:
         data = self._client._request_json(
             "PUT",
             f"{_layers_path(conn_id)}/enabled",
-            json_body={"enabled": enabled},
+            json_body=body,
             params=_layer_toggle_params(options),
             timeout=options.get("timeout"),
             extra_headers=options.get("extra_headers"),
@@ -153,13 +154,13 @@ class AdminLayersClient:
         self, conn_id: str, **options: Unpack[LayerToggleOptions]
     ) -> builtins.list[PublishedLayerSummary]:
         """Enable all layers in a service on *conn_id*."""
-        return self._set_service_enabled(conn_id, enabled=True, options=options)
+        return self._put_service_layers_enabled(conn_id, {"enabled": True}, options)
 
     def disable_service(
         self, conn_id: str, **options: Unpack[LayerToggleOptions]
     ) -> builtins.list[PublishedLayerSummary]:
         """Disable all layers in a service on *conn_id*."""
-        return self._set_service_enabled(conn_id, enabled=False, options=options)
+        return self._put_service_layers_enabled(conn_id, {"enabled": False}, options)
 
     def discover_tables(self, conn_id: str, **options: Unpack[AdminCallOptions]) -> TableDiscoveryResponse:
         """Discover publishable database tables on *conn_id*."""
@@ -240,14 +241,14 @@ class AsyncAdminLayersClient:
         )
         return PublishedLayerSummary.from_dict(data)
 
-    async def _set_enabled(
-        self, target: tuple[str, int], options: LayerToggleOptions, *, enabled: bool
+    async def _put_layer_enabled(
+        self, target: tuple[str, int], body: Mapping[str, bool], options: LayerToggleOptions
     ) -> PublishedLayerSummary:
         conn_id, layer_id = target
         data = await self._client._request_json(
             "PUT",
             f"{_layers_path(conn_id)}/{layer_id}/enabled",
-            json_body={"enabled": enabled},
+            json_body=body,
             params=_layer_toggle_params(options),
             timeout=options.get("timeout"),
             extra_headers=options.get("extra_headers"),
@@ -259,21 +260,21 @@ class AsyncAdminLayersClient:
         self, conn_id: str, layer_id: int, **options: Unpack[LayerToggleOptions]
     ) -> PublishedLayerSummary:
         """Enable *layer_id* on *conn_id*."""
-        return await self._set_enabled((conn_id, layer_id), options, enabled=True)
+        return await self._put_layer_enabled((conn_id, layer_id), {"enabled": True}, options)
 
     async def disable(
         self, conn_id: str, layer_id: int, **options: Unpack[LayerToggleOptions]
     ) -> PublishedLayerSummary:
         """Disable *layer_id* on *conn_id*."""
-        return await self._set_enabled((conn_id, layer_id), options, enabled=False)
+        return await self._put_layer_enabled((conn_id, layer_id), {"enabled": False}, options)
 
-    async def _set_service_enabled(
-        self, conn_id: str, *, enabled: bool, options: LayerToggleOptions
+    async def _put_service_layers_enabled(
+        self, conn_id: str, body: Mapping[str, bool], options: LayerToggleOptions
     ) -> builtins.list[PublishedLayerSummary]:
         data = await self._client._request_json(
             "PUT",
             f"{_layers_path(conn_id)}/enabled",
-            json_body={"enabled": enabled},
+            json_body=body,
             params=_layer_toggle_params(options),
             timeout=options.get("timeout"),
             extra_headers=options.get("extra_headers"),
@@ -285,13 +286,13 @@ class AsyncAdminLayersClient:
         self, conn_id: str, **options: Unpack[LayerToggleOptions]
     ) -> builtins.list[PublishedLayerSummary]:
         """Enable all layers in a service on *conn_id*."""
-        return await self._set_service_enabled(conn_id, enabled=True, options=options)
+        return await self._put_service_layers_enabled(conn_id, {"enabled": True}, options)
 
     async def disable_service(
         self, conn_id: str, **options: Unpack[LayerToggleOptions]
     ) -> builtins.list[PublishedLayerSummary]:
         """Disable all layers in a service on *conn_id*."""
-        return await self._set_service_enabled(conn_id, enabled=False, options=options)
+        return await self._put_service_layers_enabled(conn_id, {"enabled": False}, options)
 
     async def discover_tables(self, conn_id: str, **options: Unpack[AdminCallOptions]) -> TableDiscoveryResponse:
         """Discover publishable database tables on *conn_id*."""

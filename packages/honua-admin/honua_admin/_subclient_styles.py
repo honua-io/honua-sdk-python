@@ -42,9 +42,9 @@ def _stylesheet_from_response(
     )
 
 
-def _update_style_headers(*, strict: bool) -> dict[str, str]:
+def _update_style_headers(options: StyleUpdateOptions) -> dict[str, str]:
     headers = {"Content-Type": style_encoding_media_type("mapbox-style")}
-    if strict:
+    if options.get("strict", False):
         headers["Prefer"] = "handling=strict"
     return headers
 
@@ -109,7 +109,7 @@ class AdminStylesClient:
             "PUT",
             f"/ogc/styles/{encode_path_segment(style_id)}",
             json_body=dict(style),
-            headers=_update_style_headers(strict=bool(options.get("strict", False))),
+            headers=_update_style_headers(options),
             timeout=options.get("timeout"),
             extra_headers=options.get("extra_headers"),
             idempotency_key=options.get("idempotency_key"),
@@ -207,7 +207,7 @@ class AsyncAdminStylesClient:
             "PUT",
             f"/ogc/styles/{encode_path_segment(style_id)}",
             json_body=dict(style),
-            headers=_update_style_headers(strict=bool(options.get("strict", False))),
+            headers=_update_style_headers(options),
             timeout=options.get("timeout"),
             extra_headers=options.get("extra_headers"),
             idempotency_key=options.get("idempotency_key"),

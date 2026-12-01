@@ -2876,7 +2876,7 @@ capabilities.</p>
 
 
 <h3 id="honua_sdk.source.Source.query" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">query</span><span class="p">(</span><span class="n">query</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">where</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">out_fields</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">return_geometry</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">bbox</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">spatial_filter</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">limit</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">page_size</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">max_pages</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">cql_filter</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">where_as_cql</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">extra_params</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">fields</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="nb">filter</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">extra_headers</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">idempotency_key</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">query</span><span class="p">(</span><span class="n">query</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">)</span></code>
 
 <a href="#honua_sdk.source.Source.query" class="headerlink" title="Permanent link">&para;</a></h3>
 
@@ -2884,26 +2884,8 @@ capabilities.</p>
     <div class="doc doc-contents ">
 
         <p>Run a canonical source query and collect normalized features.</p>
-<p>Accepts either a :class:<code>Query</code> (or mapping) plus explicit keyword
-overrides matching :class:<code>Query</code> fields. Two legacy keyword aliases
-remain accepted for source compatibility but emit
-:class:<code>DeprecationWarning</code>; migrate to the canonical
-:class:<code>Query</code> field names:</p>
-<ul>
-<li><code>fields=</code> is deprecated — use <code>out_fields=</code>.</li>
-<li><code>filter=</code> is deprecated — use <code>where=</code> (see :class:<code>Query</code>
-  for filter-routing semantics across SQL- and CQL-style protocols).</li>
-</ul>
-<p>Pass <code>cql_filter=</code> explicitly when targeting OGC Features / STAC
-with a CQL2-text expression — that bypasses the <code>where</code> field
-and routes the expression directly to the protocol's <code>filter</code>
-field. Passing only <code>where=</code> against an OGC/STAC source raises
-:class:<code>ValueError</code>; opt into the old silent forwarding behavior
-with <code>where_as_cql=True</code> if you have verified the string is
-already valid CQL2-text.</p>
-<p>Per-call <code>timeout</code> / <code>extra_headers</code> / <code>idempotency_key</code> are
-forwarded to the bound client's <code>query</code> method (and from there
-to FeatureServer, OGC Features, and STAC pagination wrappers).</p>
+<p>Accepts a :class:<code>Query</code> (or mapping) plus canonical keyword overrides
+from :class:<code>QueryOptions</code>.</p>
 
 
     </div>
@@ -2914,7 +2896,7 @@ to FeatureServer, OGC Features, and STAC pagination wrappers).</p>
 
 
 <h3 id="honua_sdk.source.Source.query_all" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">query_all</span><span class="p">(</span><span class="n">query</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">where</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">out_fields</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">return_geometry</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">bbox</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">spatial_filter</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">limit</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">page_size</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">max_pages</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">cql_filter</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">where_as_cql</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">extra_params</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">fields</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="nb">filter</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">query_all</span><span class="p">(</span><span class="n">query</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">)</span></code>
 
 <a href="#honua_sdk.source.Source.query_all" class="headerlink" title="Permanent link">&para;</a></h3>
 
@@ -2932,7 +2914,7 @@ to FeatureServer, OGC Features, and STAC pagination wrappers).</p>
 
 
 <h3 id="honua_sdk.source.Source.stream" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">stream</span><span class="p">(</span><span class="n">query</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">where</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">out_fields</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">return_geometry</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">bbox</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">spatial_filter</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">limit</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">page_size</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">max_pages</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">cql_filter</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">where_as_cql</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">extra_params</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">fields</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="nb">filter</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">extra_headers</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">idempotency_key</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">stream</span><span class="p">(</span><span class="n">query</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">)</span></code>
 
 <a href="#honua_sdk.source.Source.stream" class="headerlink" title="Permanent link">&para;</a></h3>
 
@@ -2940,8 +2922,6 @@ to FeatureServer, OGC Features, and STAC pagination wrappers).</p>
     <div class="doc doc-contents ">
 
         <p>Stream normalized features for a canonical source query.</p>
-<p>Per-call <code>timeout</code> / <code>extra_headers</code> / <code>idempotency_key</code> are
-forwarded to the bound client's <code>iter_query</code> method.</p>
 
 
     </div>
@@ -2952,7 +2932,7 @@ forwarded to the bound client's <code>iter_query</code> method.</p>
 
 
 <h3 id="honua_sdk.source.Source.iter_features" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">iter_features</span><span class="p">(</span><span class="n">query</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">where</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">out_fields</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">return_geometry</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">bbox</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">spatial_filter</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">limit</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">page_size</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">max_pages</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">cql_filter</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">where_as_cql</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">extra_params</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">fields</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="nb">filter</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">iter_features</span><span class="p">(</span><span class="n">query</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">)</span></code>
 
 <a href="#honua_sdk.source.Source.iter_features" class="headerlink" title="Permanent link">&para;</a></h3>
 
@@ -3418,7 +3398,7 @@ capabilities.</p>
 
 
 <h3 id="honua_sdk.source.AsyncSource.query" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">query</span><span class="p">(</span><span class="n">query</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">where</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">out_fields</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">return_geometry</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">bbox</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">spatial_filter</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">limit</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">page_size</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">max_pages</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">cql_filter</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">where_as_cql</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">extra_params</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">fields</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="nb">filter</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">extra_headers</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">idempotency_key</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">query</span><span class="p">(</span><span class="n">query</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">)</span></code>
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-async"><code>async</code></small>
@@ -3429,26 +3409,7 @@ capabilities.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Run a canonical source query and collect normalized features.</p>
-<p>Accepts either a :class:<code>Query</code> (or mapping) plus explicit keyword
-overrides matching :class:<code>Query</code> fields. Two legacy keyword aliases
-remain accepted for source compatibility but emit
-:class:<code>DeprecationWarning</code>; migrate to the canonical
-:class:<code>Query</code> field names:</p>
-<ul>
-<li><code>fields=</code> is deprecated — use <code>out_fields=</code>.</li>
-<li><code>filter=</code> is deprecated — use <code>where=</code> (see :class:<code>Query</code>
-  for filter-routing semantics across SQL- and CQL-style protocols).</li>
-</ul>
-<p>Pass <code>cql_filter=</code> explicitly when targeting OGC Features / STAC
-with a CQL2-text expression — that bypasses the <code>where</code> field
-and routes the expression directly to the protocol's <code>filter</code>
-field. Passing only <code>where=</code> against an OGC/STAC source raises
-:class:<code>ValueError</code>; opt into the old silent forwarding behavior
-with <code>where_as_cql=True</code> if you have verified the string is
-already valid CQL2-text.</p>
-<p>Per-call <code>timeout</code> / <code>extra_headers</code> / <code>idempotency_key</code> are
-forwarded to the bound client's <code>query</code> method.</p>
+        <p>Async counterpart to :meth:<code>Source.query</code>.</p>
 
 
     </div>
@@ -3459,7 +3420,7 @@ forwarded to the bound client's <code>query</code> method.</p>
 
 
 <h3 id="honua_sdk.source.AsyncSource.query_all" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">query_all</span><span class="p">(</span><span class="n">query</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">where</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">out_fields</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">return_geometry</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">bbox</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">spatial_filter</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">limit</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">page_size</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">max_pages</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">cql_filter</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">where_as_cql</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">extra_params</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">fields</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="nb">filter</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">query_all</span><span class="p">(</span><span class="n">query</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">)</span></code>
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-async"><code>async</code></small>
@@ -3481,7 +3442,7 @@ forwarded to the bound client's <code>query</code> method.</p>
 
 
 <h3 id="honua_sdk.source.AsyncSource.stream" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">stream</span><span class="p">(</span><span class="n">query</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">where</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">out_fields</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">return_geometry</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">bbox</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">spatial_filter</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">limit</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">page_size</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">max_pages</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">cql_filter</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">where_as_cql</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">extra_params</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">fields</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="nb">filter</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">extra_headers</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">idempotency_key</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">stream</span><span class="p">(</span><span class="n">query</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">)</span></code>
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-async"><code>async</code></small>
@@ -3492,9 +3453,7 @@ forwarded to the bound client's <code>query</code> method.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Stream normalized features for a canonical source query.</p>
-<p>Per-call <code>timeout</code> / <code>extra_headers</code> / <code>idempotency_key</code> are
-forwarded to the bound client's <code>iter_query</code> method.</p>
+        <p>Async counterpart to :meth:<code>Source.stream</code>.</p>
 
 
     </div>
@@ -3505,7 +3464,7 @@ forwarded to the bound client's <code>iter_query</code> method.</p>
 
 
 <h3 id="honua_sdk.source.AsyncSource.iter_features" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">iter_features</span><span class="p">(</span><span class="n">query</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">where</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">out_fields</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">return_geometry</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">bbox</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">spatial_filter</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">limit</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">page_size</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">max_pages</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">cql_filter</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">where_as_cql</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">extra_params</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">fields</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="nb">filter</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">iter_features</span><span class="p">(</span><span class="n">query</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">)</span></code>
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-async"><code>async</code></small>

@@ -2437,13 +2437,24 @@ protocol, <code>cql_filter</code> wins.</p>
             </td>
           </tr>
           <tr class="doc-section-item">
-            <td><code><span title="honua_sdk.Query.out_fields">out_fields</span></code></td>
+            <td><code><span title="honua_sdk.Query.fields">fields</span></code></td>
             <td>
                   <code><span title="str">str</span> | <span title="collections.abc.Sequence">Sequence</span>[<span title="str">str</span>] | None</code>
             </td>
             <td>
               <div class="doc-md-description">
                 <p>Field selector; <code>["*"]</code> or <code>"*"</code> selects all.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><span title="honua_sdk.Query.ids">ids</span></code></td>
+            <td>
+                  <code><span title="collections.abc.Sequence">Sequence</span>[<span title="int">int</span>] | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Optional feature/object IDs to filter by.</p>
               </div>
             </td>
           </tr>
@@ -2481,7 +2492,7 @@ protocol, <code>cql_filter</code> wins.</p>
             </td>
           </tr>
           <tr class="doc-section-item">
-            <td><code><span title="honua_sdk.Query.return_geometry">return_geometry</span></code></td>
+            <td><code><span title="honua_sdk.Query.include_geometry">include_geometry</span></code></td>
             <td>
                   <code><span title="bool">bool</span></code>
             </td>
@@ -2492,13 +2503,13 @@ protocol, <code>cql_filter</code> wins.</p>
             </td>
           </tr>
           <tr class="doc-section-item">
-            <td><code><span title="honua_sdk.Query.out_sr">out_sr</span></code></td>
+            <td><code><span title="honua_sdk.Query.crs">crs</span></code></td>
             <td>
                   <code><span title="int">int</span> | <span title="str">str</span> | None</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Output spatial reference (EPSG code or WKID).</p>
+                <p>Output coordinate reference system (EPSG code or WKID).</p>
               </div>
             </td>
           </tr>
@@ -2761,7 +2772,7 @@ reserved for protocol-specific extension fields.</p>
         <p>Convert this result's features to a GeoPandas <code>GeoDataFrame</code>.</p>
 <p>Feature attributes become columns and each feature's geometry
 (via its <code>__geo_interface__</code> bridge) becomes the geometry column. The
-CRS is resolved from the result's <code>query.out_sr</code> / <code>extent</code> spatial
+CRS is resolved from the result's <code>query.crs</code> / <code>extent</code> spatial
 reference, defaulting to <code>EPSG:4326</code> for GeoJSON sources.</p>
 <p>Pass <code>source="arrow"</code> (or omit <code>source</code> when <code>raw["arrow_table"]</code>
 is attached) to convert through the Arrow/GeoArrow fast path in
@@ -3392,9 +3403,8 @@ typed so a tool never hand-parses the raw JSON.</p>
 
 
         <p>A single typed attribute field on a layer.</p>
-<p>Mirrors the fields surfaced by <code>ListFields</code> / the web GIS Python API layer
-<code>fields</code> property. <code>type</code> retains the server's native type token (the
-GeoServices REST <code>esriFieldType*</code> family or an OGC/JSON-schema type) verbatim.</p>
+<p><code>type</code> holds the canonical :class:<code>FieldType</code>; <code>raw_type</code> preserves the
+wire token returned by the server when present.</p>
 
 
 

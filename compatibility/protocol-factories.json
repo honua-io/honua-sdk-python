@@ -88,6 +88,11 @@
         "returns": "AsyncHonuaPortalClient",
         "signature": "(self, *, token: 'str | None' = None) -> \"'AsyncHonuaPortalClient'\""
       },
+      "printing": {
+        "parameters": "(self, service_id: 'str | ServiceAddress' = 'Utilities/PrintingTools')",
+        "returns": "AsyncPrintingClient",
+        "signature": "(self, service_id: 'str | ServiceAddress' = 'Utilities/PrintingTools') -> \"'AsyncPrintingClient'\""
+      },
       "routing": {
         "parameters": "(self, service_id: 'str | ServiceAddress' = 'Routing')",
         "returns": "AsyncRoutingClient",
@@ -102,6 +107,16 @@
         "parameters": "(self)",
         "returns": "AsyncStacClient",
         "signature": "(self) -> \"'AsyncStacClient'\""
+      },
+      "static_map": {
+        "parameters": "(self)",
+        "returns": "AsyncStaticMapClient",
+        "signature": "(self) -> \"'AsyncStaticMapClient'\""
+      },
+      "temporal": {
+        "parameters": "(self)",
+        "returns": "AsyncHonuaTemporalClient",
+        "signature": "(self) -> \"'AsyncHonuaTemporalClient'\""
       },
       "wcs": {
         "parameters": "(self, service_id: 'str', *, base_path: 'str | None' = None)",
@@ -215,6 +230,11 @@
         "returns": "HonuaPortalClient",
         "signature": "(self, *, token: 'str | None' = None) -> \"'HonuaPortalClient'\""
       },
+      "printing": {
+        "parameters": "(self, service_id: 'str | ServiceAddress' = 'Utilities/PrintingTools')",
+        "returns": "PrintingClient",
+        "signature": "(self, service_id: 'str | ServiceAddress' = 'Utilities/PrintingTools') -> \"'PrintingClient'\""
+      },
       "routing": {
         "parameters": "(self, service_id: 'str | ServiceAddress' = 'Routing')",
         "returns": "RoutingClient",
@@ -229,6 +249,16 @@
         "parameters": "(self)",
         "returns": "StacClient",
         "signature": "(self) -> \"'StacClient'\""
+      },
+      "static_map": {
+        "parameters": "(self)",
+        "returns": "StaticMapClient",
+        "signature": "(self) -> \"'StaticMapClient'\""
+      },
+      "temporal": {
+        "parameters": "(self)",
+        "returns": "HonuaTemporalClient",
+        "signature": "(self) -> \"'HonuaTemporalClient'\""
       },
       "wcs": {
         "parameters": "(self, service_id: 'str', *, base_path: 'str | None' = None)",

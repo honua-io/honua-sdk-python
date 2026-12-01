@@ -74,13 +74,14 @@ from ._models import (
     evaluate_admin_compatibility,
     style_encoding_media_type,
 )
+from ._transfer_sync import AdminTransferMixin
 
 if TYPE_CHECKING:
     from ._job_diagnostics import AdminJobDiagnostics
     from .raw._client import RawAdminClient
 
 
-class HonuaAdminClient:
+class HonuaAdminClient(AdminTransferMixin):
     """Synchronous client for the Honua Admin (control-plane) API.
 
     Methods map 1:1 to

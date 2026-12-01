@@ -271,6 +271,30 @@ def build_client_request_kwargs(
     return kwargs
 
 
+def prepare_stream_request_kwargs(
+    client: Any,
+    method_and_path: tuple[str, str],
+    options: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Assemble ``httpx.Client.stream`` / ``AsyncClient.stream`` kwargs from ``StreamRequestOptions``."""
+    merged_headers = merge_request_headers(options.get("headers"), options.get("extra_headers"), None)
+    req_opts: dict[str, Any] = {
+        "params": options.get("params"),
+        "headers": merged_headers,
+        "timeout": options.get("timeout"),
+    }
+    request_kwargs = build_client_request_kwargs(client, method_and_path, req_opts)
+    follow_redirects = options.get("follow_redirects")
+    if follow_redirects is not None:
+        request_kwargs["follow_redirects"] = follow_redirects
+    extensions = options.get("extensions")
+    if extensions:
+        merged_ext = dict(request_kwargs.get("extensions") or {})
+        merged_ext.update(extensions)
+        request_kwargs["extensions"] = merged_ext
+    return request_kwargs
+
+
 def prepare_columnar_stream(
     client: Any,
     target: tuple[Any, int],

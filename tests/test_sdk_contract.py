@@ -55,12 +55,14 @@ def test_semantic_contract_python_bindings_are_present() -> None:
 
     assert python_bindings["queryAll"] == "query_all()"
     assert python_bindings["applyEdits"] == "apply_edits()"
-    assert python_bindings["returnGeometry"] == "return_geometry"
-    assert python_bindings["outFields"] == "out_fields"
+    assert python_bindings["includeGeometry"] == "include_geometry"
+    assert python_bindings["fields"] == "fields"
     assert python_bindings["protocolEscapeHatch"] == "source.protocol(...)"
     assert hasattr(Source, "query_all")
     assert hasattr(Source, "apply_edits")
     assert hasattr(Source, "protocol")
+    assert "include_geometry" in Query.__dataclass_fields__
+    assert "fields" in Query.__dataclass_fields__
     assert normalize_capability("apply_edits") == "applyEdits"
     assert normalize_capability("query_object_ids") == "queryObjectIds"
 

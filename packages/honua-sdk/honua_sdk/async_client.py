@@ -6,6 +6,7 @@ import copy
 import logging
 import warnings
 from collections.abc import AsyncIterator, Mapping, Sequence
+from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, Unpack
 
 import httpx
@@ -14,8 +15,16 @@ from . import _endpoints
 from ._arrow_pager import ArrowPageOptions
 from ._async_retry import AsyncNonClosingTransport, AsyncRetryTransport
 from ._auth_refresh import build_auth_refresh_hook_async
+from ._client_protocol import StreamRequestOptions
 from ._endpoints import ColumnarQueryOptions, ParquetQueryOptions
-from ._grpc_pool import get_or_create_grpc_pool, pop_owned_grpc_pool, resolve_client_grpc_config
+from ._grpc_pool import (
+    GrpcHostConfig,
+    GrpcPoolBinding,
+    get_or_create_grpc_pool,
+    grpc_target_from_base_url,
+    pop_owned_grpc_pool,
+    resolve_client_grpc_config,
+)
 from ._http import (
     _apply_sensitive_auth_headers_async,
     _build_sensitive_auth_headers,
@@ -26,7 +35,6 @@ from ._http import (
     _to_transport_error,
     _validate_auth_configuration,
     _validate_external_client_auth_configuration,
-    _warn_deprecated_bearer_token,
 )
 from ._query import (
     feature_server_service,
@@ -54,6 +62,7 @@ from ._stream_bounds import (
     _read_error_body_async,
     build_client_request_kwargs,
     prepare_columnar_stream,
+    prepare_stream_request_kwargs,
 )
 from .errors import HonuaHttpError
 from .models import (
@@ -70,6 +79,7 @@ from .models import (
 )
 
 _LOGGER = logging.getLogger("honua_sdk.client")
+_grpc_target_from_base_url = grpc_target_from_base_url
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -111,22 +121,11 @@ if TYPE_CHECKING:
     from .source import AsyncSource
     from .workflow import AsyncHonuaWorkflow
 
-
-def _grpc_target_from_base_url(base_url: httpx.URL) -> str:
-    """Derive a gRPC ``host:port`` dial target from an HTTP base URL.
-
-    The Honua gRPC FeatureService is reached on the same authority as the REST
-    surface. We reuse the REST ``base_url``'s host and port, defaulting the
-    port to 443 for ``https`` and 80 otherwise when the URL omits one.
-    """
-    host = base_url.host
-    if not host:
-        raise ValueError("Cannot derive a gRPC target: the client base_url has no host.")
-    port = base_url.port
-    if port is None:
-        port = 443 if base_url.scheme == "https" else 80
-    return f"{host}:{port}"
-
+# gen_sync: async-only-start
+if TYPE_CHECKING:
+    from .realtime import AsyncFeatureStreamClient, SubscriptionFilter
+    from .realtime._factory import FeatureStreamOptions
+# gen_sync: async-only-end
 
 
 class AsyncHonuaClient:
@@ -188,7 +187,6 @@ class AsyncHonuaClient:
         if client is not None and transport is not None:
             raise ValueError("Provide either `client` or `transport`, not both.")
         _validate_auth_configuration(bearer_token=bearer_token, auth_provider=auth_provider)
-        _warn_deprecated_bearer_token(bearer_token)
         _validate_external_client_auth_configuration(
             client=client,
             api_key=api_key,
@@ -274,13 +272,23 @@ class AsyncHonuaClient:
 
     async def close(self) -> None:
         """Release underlying HTTP and pooled gRPC resources owned by this instance."""
-        pool = pop_owned_grpc_pool(self)
+        pool = pop_owned_grpc_pool(GrpcPoolBinding(self, self._client, self._owns_client))
         try:
             if self._owns_client:
                 await self._client.aclose()
         finally:
             if pool is not None:
                 await pool.aclose()
+
+    @property
+    def base_url(self) -> httpx.URL:
+        """Configured base URL of this client."""
+        return self._base_url
+
+    @property
+    def default_grpc_target(self) -> str | None:
+        """Default gRPC dial target discovered or configured for this client, if any."""
+        return self._default_grpc_target
 
     def with_options(
         self,
@@ -366,19 +374,17 @@ class AsyncHonuaClient:
                 if self._init_transport is not None
                 else None
             )
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore", DeprecationWarning)
-                clone = self.__class__(
-                    base_url if base_url is not None else self._init_base_url,
-                    timeout=effective_timeout,
-                    api_key=self._init_api_key,
-                    bearer_token=self._init_bearer_token,
-                    auth_provider=self._init_auth_provider,
-                    follow_redirects=self._init_follow_redirects,
-                    transport=clone_transport,
-                    max_retries=self._init_max_retries,
-                    allow_insecure_http=self._init_allow_insecure_http,
-                )
+            clone = self.__class__(
+                base_url if base_url is not None else self._init_base_url,
+                timeout=effective_timeout,
+                api_key=self._init_api_key,
+                bearer_token=self._init_bearer_token,
+                auth_provider=self._init_auth_provider,
+                follow_redirects=self._init_follow_redirects,
+                transport=clone_transport,
+                max_retries=self._init_max_retries,
+                allow_insecure_http=self._init_allow_insecure_http,
+            )
             clone._options_timeout = (
                 timeout if timeout is not None else self._options_timeout
             )
@@ -951,6 +957,25 @@ class AsyncHonuaClient:
 
         return AsyncHonuaTemporalClient(self)
 
+    # gen_sync: async-only-start
+    def feature_stream(
+        self,
+        subscription: "SubscriptionFilter | None" = None,
+        **options: "Unpack[FeatureStreamOptions]",
+    ) -> "AsyncFeatureStreamClient":
+        """Return an async real-time FeatureStream WebSocket client bound to this client."""
+        from .realtime import AsyncFeatureStreamClient
+        from .realtime._factory import build_feature_stream_config
+
+        host = GrpcHostConfig(
+            self._base_url, self._init_api_key, self._init_bearer_token,
+            self._init_auth_provider, self._init_allow_insecure_http,
+        )
+        return AsyncFeatureStreamClient(
+            build_feature_stream_config(host, self._client, {**options, "subscription": subscription})
+        )
+    # gen_sync: async-only-end
+
     def grpc(
         self,
         *,
@@ -1006,15 +1031,14 @@ class AsyncHonuaClient:
         from .grpc import HonuaGrpcAsyncClient
 
         overrides = {
-            "target": target,
-            "insecure": insecure,
-            "credentials": credentials,
-            "extra_metadata": extra_metadata,
+            "target": target, "insecure": insecure, "credentials": credentials, "extra_metadata": extra_metadata,
         }
-        resolved_target, metadata, channel_options = resolve_client_grpc_config(
-            self, _grpc_target_from_base_url, overrides
+        host = GrpcHostConfig(
+            self._base_url, self._init_api_key, self._init_bearer_token,
+            self._init_auth_provider, self._init_allow_insecure_http,
         )
-        channel = get_or_create_grpc_pool(self).acquire(
+        resolved_target, metadata, channel_options = resolve_client_grpc_config(host, overrides)
+        channel = get_or_create_grpc_pool(GrpcPoolBinding(self, self._client, self._owns_client)).acquire(
             resolved_target, channel_options, HonuaGrpcAsyncClient._open_channel
         )
         return HonuaGrpcAsyncClient(
@@ -1747,6 +1771,21 @@ class AsyncHonuaClient:
             idempotency_key=idempotency_key,
         )
         return _endpoints.parse_json_response_body(response)
+
+    @asynccontextmanager
+    async def stream_request(
+        self,
+        method: str,
+        path: str,
+        **options: Unpack[StreamRequestOptions],
+    ) -> AsyncIterator[httpx.Response]:
+        """Open a streaming HTTP response with same-origin, auth, and retry configuration."""
+        request_kwargs = prepare_stream_request_kwargs(self, (method, path), options)
+        try:
+            async with self._client.stream(**request_kwargs) as response:
+                yield response
+        except httpx.HTTPError as exc:
+            raise _to_transport_error(exc) from exc
 
     async def _request(
         self,

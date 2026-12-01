@@ -231,6 +231,16 @@ class _SyncOgcH3Mixin:
         )
         return H3AggregationResult.from_ogc_response(payload, resolution=validated)
 
+    def query_h3(
+        self,
+        collection_id: FeatureId,
+        resolution: int,
+        *,
+        extra_params: Mapping[str, Any] | None = None,
+    ) -> "H3AggregationResult":
+        """Alias for :meth:`h3` matching FeatureServer and cross-SDK naming."""
+        return self.h3(collection_id, resolution, extra_params=extra_params)
+
 
 class _SyncOgcCollectionH3Mixin:
     """Collection-bound synchronous OGC API Features ``/h3`` aggregation mixin."""
@@ -252,6 +262,15 @@ class _SyncOgcCollectionH3Mixin:
             params=build_ogc_h3_params(validated, extra_params=extra_params),
         )
         return H3AggregationResult.from_ogc_response(payload, resolution=validated)
+
+    def query_h3(
+        self,
+        resolution: int,
+        *,
+        extra_params: Mapping[str, Any] | None = None,
+    ) -> "H3AggregationResult":
+        """Alias for :meth:`h3` matching FeatureServer and cross-SDK naming."""
+        return self.h3(resolution, extra_params=extra_params)
 
 
 class _AsyncOgcH3Mixin:
@@ -275,6 +294,16 @@ class _AsyncOgcH3Mixin:
         )
         return H3AggregationResult.from_ogc_response(payload, resolution=validated)
 
+    async def query_h3(
+        self,
+        collection_id: FeatureId,
+        resolution: int,
+        *,
+        extra_params: Mapping[str, Any] | None = None,
+    ) -> "H3AggregationResult":
+        """Alias for :meth:`h3` matching FeatureServer and cross-SDK naming."""
+        return await self.h3(collection_id, resolution, extra_params=extra_params)
+
 
 class _AsyncOgcCollectionH3Mixin:
     """Collection-bound asynchronous OGC API Features ``/h3`` aggregation mixin."""
@@ -296,3 +325,12 @@ class _AsyncOgcCollectionH3Mixin:
             params=build_ogc_h3_params(validated, extra_params=extra_params),
         )
         return H3AggregationResult.from_ogc_response(payload, resolution=validated)
+
+    async def query_h3(
+        self,
+        resolution: int,
+        *,
+        extra_params: Mapping[str, Any] | None = None,
+    ) -> "H3AggregationResult":
+        """Alias for :meth:`h3` matching FeatureServer and cross-SDK naming."""
+        return await self.h3(resolution, extra_params=extra_params)

@@ -17,7 +17,7 @@ from honua_sdk.http import (
     build_auth_refresh_hook_async,
     build_idempotency_headers,
     build_sensitive_auth_headers,
-    encode_path_segment,
+    encode_path_segment,  # noqa: F401
     encode_request_path,
     ensure_secure_credential_transport,
     extract_trusted_authority,
@@ -70,7 +70,6 @@ from ._models import (
     ToolboxTranslationReport,
     UpdateSecureConnectionRequest,
     evaluate_admin_compatibility,
-    style_encoding_media_type,
 )
 from ._subclients_ops_async import AsyncAdminSubclientsMixin
 from ._transfer_async import AsyncAdminTransferMixin
@@ -574,24 +573,7 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
             return BackgroundImportResponse.from_dict(payload)
         return ImportResult.from_dict(payload)
 
-    async def _catalog_request(
-        self,
-        method: str,
-        path: str,
-        *,
-        namespace: str | None,
-        if_match: str | None = None,
-        json_body: Any | None = None,
-        timeout: float | httpx.Timeout | None = None,
-        extra_headers: Mapping[str, str] | None = None,
-    ) -> tuple[Any, str | None]:
-        response = await self._request(
-            method, path, json_body=json_body,
-            headers={"If-Match": if_match} if if_match is not None else None,
-            params={"namespace": namespace} if namespace is not None else None,
-            timeout=timeout, extra_headers=extra_headers,
-        )
-        return _endpoints.unwrap_envelope(response), response.headers.get("ETag")
+    # Folders
 
     async def list_folders(
         self,
@@ -601,15 +583,7 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         extra_headers: Mapping[str, str] | None = None,
     ) -> tuple[list[Folder], str | None]:
         """List catalog Folders with the snapshot ETag used by mutations."""
-        payload, etag = await self._catalog_request(
-            "GET",
-            "/api/v1/admin/folders",
-            namespace=namespace,
-            timeout=timeout,
-            extra_headers=extra_headers,
-        )
-        folders = [Folder.from_dict(folder) for folder in payload]
-        return folders, etag
+        return await self.folders.list(namespace=namespace, timeout=timeout, extra_headers=extra_headers)
 
     async def create_folder(
         self,
@@ -622,15 +596,9 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         extra_headers: Mapping[str, str] | None = None,
     ) -> tuple[Folder, str | None]:
         """Create a Folder against the supplied catalog snapshot ETag."""
-        body = {"name": name}
-        if title is not None:
-            body["title"] = title
-        payload, etag = await self._catalog_request(
-            "POST", "/api/v1/admin/folders", json_body=body,
-            if_match=if_match, namespace=namespace,
-            timeout=timeout, extra_headers=extra_headers,
+        return await self.folders.create(
+            name, if_match=if_match, title=title, namespace=namespace, timeout=timeout, extra_headers=extra_headers
         )
-        return Folder.from_dict(payload), etag
 
     async def update_folder(
         self,
@@ -644,17 +612,15 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         extra_headers: Mapping[str, str] | None = None,
     ) -> tuple[Folder, str | None]:
         """Rename a Folder or update its title; None clears a supplied title."""
-        body: dict[str, str | None] = {}
-        if name is not None:
-            body["name"] = name
-        if title is not Ellipsis:
-            body["title"] = title
-        payload, etag = await self._catalog_request(
-            "PATCH", f"/api/v1/admin/folders/{encode_path_segment(folder_id)}", json_body=body,
-            if_match=if_match, namespace=namespace,
-            timeout=timeout, extra_headers=extra_headers,
+        return await self.folders.update(
+            folder_id,
+            if_match=if_match,
+            name=name,
+            title=title,
+            namespace=namespace,
+            timeout=timeout,
+            extra_headers=extra_headers,
         )
-        return Folder.from_dict(payload), etag
 
     async def delete_folder(
         self,
@@ -666,12 +632,9 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         extra_headers: Mapping[str, str] | None = None,
     ) -> str | None:
         """Delete an empty Folder and return the resulting catalog ETag."""
-        _, etag = await self._catalog_request(
-            "DELETE", f"/api/v1/admin/folders/{encode_path_segment(folder_id)}",
-            if_match=if_match, namespace=namespace,
-            timeout=timeout, extra_headers=extra_headers,
+        return await self.folders.delete(
+            folder_id, if_match=if_match, namespace=namespace, timeout=timeout, extra_headers=extra_headers
         )
-        return etag
 
     async def move_service(
         self,
@@ -684,12 +647,14 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         extra_headers: Mapping[str, str] | None = None,
     ) -> str | None:
         """Move a logical Service to a Folder or to Root when folder_id is None."""
-        _, etag = await self._catalog_request(
-            "PUT", f"/api/v1/admin/services/{encode_path_segment(service_name)}/folder",
-            json_body={"folderId": folder_id}, if_match=if_match, namespace=namespace,
-            timeout=timeout, extra_headers=extra_headers,
+        return await self.folders.move_service(
+            service_name,
+            folder_id,
+            if_match=if_match,
+            namespace=namespace,
+            timeout=timeout,
+            extra_headers=extra_headers,
         )
-        return etag
 
     # Services
 
@@ -700,16 +665,7 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         extra_headers: Mapping[str, str] | None = None,
     ) -> list[ServiceSummary]:
         """Read every page of the admin service list."""
-        collected: list[ServiceSummary] = []
-        page_number = _endpoints.DEFAULT_CATALOG_PAGE
-        while True:
-            page = await self.list_services_page(
-                ServiceListQuery(page=page_number), timeout=timeout, extra_headers=extra_headers
-            )
-            advanced = _endpoints._advance_catalog_page(collected, page)
-            if advanced is None:
-                return collected
-            page_number = advanced
+        return await self.services.list(timeout=timeout, extra_headers=extra_headers)
 
     async def list_services_page(
         self,
@@ -719,21 +675,7 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         extra_headers: Mapping[str, str] | None = None,
     ) -> ServiceListPage:
         """Return one page of admin services and the count of every match."""
-        selected = query or ServiceListQuery()
-        return ServiceListPage.from_dict(
-            await self._request_json(
-                "GET",
-                "/api/v1/admin/services/",
-                params=_endpoints.admin_catalog_params(
-                    page=selected.page,
-                    page_size=selected.page_size,
-                    name_query=selected.name_query,
-                    extra=(("folderId", selected.folder_id),),
-                ),
-                timeout=timeout,
-                extra_headers=extra_headers,
-            )
-        )
+        return await self.services.list_page(query, timeout=timeout, extra_headers=extra_headers)
 
     async def get_service_settings(
         self,
@@ -742,30 +684,8 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> ServiceSettingsResponse:
-        """Fetch the resolved settings for a single service.
-
-        Args:
-            name: Service name as advertised by the catalog. URL-encoded.
-
-        Returns:
-            A :class:`ServiceSettingsResponse` describing protocol
-            availability and per-protocol configuration.
-
-        Per-request options (``timeout`` / ``extra_headers``) are forwarded
-        to :meth:`_request`.
-
-        Raises:
-            HonuaHttpError: The server responded with a non-success status.
-            HonuaTransportError: The request failed at the transport layer.
-        """
-        service_name = encode_path_segment(name)
-        data = await self._request_json(
-            "GET",
-            f"/api/v1/admin/services/{service_name}/settings",
-            timeout=timeout,
-            extra_headers=extra_headers,
-        )
-        return ServiceSettingsResponse.from_dict(data)
+        """Fetch the resolved settings for a single service."""
+        return await self.services.get_settings(name, timeout=timeout, extra_headers=extra_headers)
 
     async def update_protocols(
         self,
@@ -776,32 +696,10 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         extra_headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
     ) -> ServiceSettingsResponse:
-        """Replace the enabled-protocol list for a service.
-
-        Args:
-            name: Service name; URL-encoded.
-            protocols: Desired ordered list of protocol identifiers.
-
-        Returns:
-            The refreshed :class:`ServiceSettingsResponse`.
-
-        Per-request options (``timeout`` / ``extra_headers`` /
-        ``idempotency_key``) are forwarded to :meth:`_request`.
-
-        Raises:
-            HonuaHttpError: The server rejected the update.
-            HonuaTransportError: The request failed at the transport layer.
-        """
-        service_name = encode_path_segment(name)
-        data = await self._request_json(
-            "PUT",
-            f"/api/v1/admin/services/{service_name}/protocols",
-            json_body=protocols,
-            timeout=timeout,
-            extra_headers=extra_headers,
-            idempotency_key=idempotency_key,
+        """Replace the enabled-protocol list for a service."""
+        return await self.services.update_protocols(
+            name, protocols, timeout=timeout, extra_headers=extra_headers, idempotency_key=idempotency_key
         )
-        return ServiceSettingsResponse.from_dict(data)
 
     async def update_access_policy(
         self,
@@ -815,36 +713,17 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         extra_headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
     ) -> ServiceSettingsResponse:
-        """PUT service access policy and return refreshed service settings.
-
-        ``name`` is encoded as one URL path segment. Omitted/``None`` fields
-        preserve their server values; ``False`` disables anonymous access and
-        an empty role list clears that restriction. For example,
-        ``update_access_policy("default", allow_anonymous=True)`` sends
-        exactly ``{"allowAnonymous": true}``.
-
-        Per-request timeout, header and idempotency overrides use the same
-        conventions and HTTP/transport error types as other admin methods.
-        """
-        body = {
-            key: value
-            for key, value in {
-                "allowAnonymous": allow_anonymous,
-                "allowAnonymousWrite": allow_anonymous_write,
-                "allowedRoles": allowed_roles,
-                "allowedWriteRoles": allowed_write_roles,
-            }.items()
-            if value is not None
-        }
-        data = await self._request_json(
-            "PUT",
-            _endpoints.SERVICE_ACCESS_POLICY_PATH.format(name=encode_path_segment(name)),
-            json_body=body,
+        """PUT service access policy and return refreshed service settings."""
+        return await self.services.update_access_policy(
+            name,
+            allow_anonymous=allow_anonymous,
+            allow_anonymous_write=allow_anonymous_write,
+            allowed_roles=allowed_roles,
+            allowed_write_roles=allowed_write_roles,
             timeout=timeout,
             extra_headers=extra_headers,
             idempotency_key=idempotency_key,
         )
-        return ServiceSettingsResponse.from_dict(data)
 
     async def update_mapserver_settings(
         self,
@@ -863,60 +742,22 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         extra_headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
     ) -> ServiceSettingsResponse:
-        """Patch the MapServer-specific settings for a service.
-
-        Args:
-            name: Service name; URL-encoded.
-            max_image_width: Maximum allowed image width in pixels.
-            max_image_height: Maximum allowed image height in pixels.
-            default_image_width: Default image width applied when callers omit one.
-            default_image_height: Default image height applied when callers omit one.
-            default_dpi: Default DPI used when callers omit one.
-            default_format: Default image format (e.g. ``"png"``, ``"jpg"``).
-            default_transparent: Default transparency setting for rendered tiles.
-            max_features_per_layer: Server-side cap on features returned per layer.
-            extra_settings: Escape hatch for additional snake-case settings that
-                aren't represented as explicit kwargs. Keys are converted to
-                camelCase before being sent. Only fields with non-``None``
-                values are forwarded.
-
-        Returns:
-            The refreshed :class:`ServiceSettingsResponse`.
-
-        Per-request options (``timeout`` / ``extra_headers`` /
-        ``idempotency_key``) are forwarded to :meth:`_request`.
-
-        Raises:
-            HonuaHttpError: The server rejected the update.
-            HonuaTransportError: The request failed at the transport layer.
-        """
-        from ._models import _to_camel
-
-        service_name = encode_path_segment(name)
-        explicit: dict[str, Any] = {
-            "max_image_width": max_image_width,
-            "max_image_height": max_image_height,
-            "default_image_width": default_image_width,
-            "default_image_height": default_image_height,
-            "default_dpi": default_dpi,
-            "default_format": default_format,
-            "default_transparent": default_transparent,
-            "max_features_per_layer": max_features_per_layer,
-        }
-        merged: dict[str, Any] = {k: v for k, v in explicit.items() if v is not None}
-        if extra_settings:
-            for k, v in extra_settings.items():
-                merged.setdefault(k, v)
-        body = {_to_camel(k): v for k, v in merged.items()}
-        data = await self._request_json(
-            "PUT",
-            f"/api/v1/admin/services/{service_name}/mapserver",
-            json_body=body,
+        """Patch the MapServer-specific settings for a service."""
+        return await self.services.update_mapserver_settings(
+            name,
+            max_image_width=max_image_width,
+            max_image_height=max_image_height,
+            default_image_width=default_image_width,
+            default_image_height=default_image_height,
+            default_dpi=default_dpi,
+            default_format=default_format,
+            default_transparent=default_transparent,
+            max_features_per_layer=max_features_per_layer,
+            extra_settings=extra_settings,
             timeout=timeout,
             extra_headers=extra_headers,
             idempotency_key=idempotency_key,
         )
-        return ServiceSettingsResponse.from_dict(data)
 
     # Version & Capabilities
 
@@ -1116,28 +957,8 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> list[SecureConnectionSummary]:
-        """List every secure datasource connection registered on the server.
-
-        Returns:
-            Typed :class:`SecureConnectionSummary` objects; empty when
-            the server returns a non-list payload.
-
-        Per-request options (``timeout`` / ``extra_headers``) are forwarded
-        to :meth:`_request`.
-
-        Raises:
-            HonuaHttpError: The server responded with a non-success status.
-            HonuaTransportError: The request failed at the transport layer.
-        """
-        data = await self._request_json(
-            "GET",
-            "/api/v1/admin/connections",
-            timeout=timeout,
-            extra_headers=extra_headers,
-        )
-        if not isinstance(data, list):
-            return []
-        return [SecureConnectionSummary.from_dict(c) for c in data]
+        """List every secure datasource connection registered on the server."""
+        return await self.connections.list(timeout=timeout, extra_headers=extra_headers)
 
     async def get_connection(
         self,
@@ -1146,29 +967,8 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> SecureConnectionDetail:
-        """Fetch detailed information for a single secure connection.
-
-        Args:
-            id: Connection identifier; URL-encoded.
-
-        Returns:
-            A :class:`SecureConnectionDetail`.
-
-        Per-request options (``timeout`` / ``extra_headers``) are forwarded
-        to :meth:`_request`.
-
-        Raises:
-            HonuaHttpError: The server responded with a non-success status.
-            HonuaTransportError: The request failed at the transport layer.
-        """
-        connection_id = encode_path_segment(id)
-        data = await self._request_json(
-            "GET",
-            f"/api/v1/admin/connections/{connection_id}",
-            timeout=timeout,
-            extra_headers=extra_headers,
-        )
-        return SecureConnectionDetail.from_dict(data)
+        """Fetch detailed information for a single secure connection."""
+        return await self.connections.get(id, timeout=timeout, extra_headers=extra_headers)
 
     async def create_connection(
         self,
@@ -1178,35 +978,10 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> SecureConnectionSummary:
-        """Create a new secure datasource connection.
-
-        Args:
-            request: Connection definition (DSN, credentials, options).
-            idempotency_key: Stripe-style ``Idempotency-Key`` header value.
-                When ``None`` and the underlying retry transport is
-                configured to retry ``POST`` (i.e. the caller opted in via
-                ``retry_methods``), a fresh ``uuid4`` hex is generated so
-                that retries are de-duplicated server-side.
-
-        Returns:
-            A :class:`SecureConnectionSummary` (secrets elided).
-
-        Per-request options (``timeout`` / ``extra_headers`` /
-        ``idempotency_key``) are forwarded to :meth:`_request`.
-
-        Raises:
-            HonuaHttpError: The server rejected the create.
-            HonuaTransportError: The request failed at the transport layer.
-        """
-        data = await self._request_json(
-            "POST",
-            "/api/v1/admin/connections",
-            json_body=request.to_dict(),
-            headers=self._idempotency_headers(idempotency_key),
-            timeout=timeout,
-            extra_headers=extra_headers,
+        """Create a new secure datasource connection."""
+        return await self.connections.create(
+            request, idempotency_key=idempotency_key, timeout=timeout, extra_headers=extra_headers
         )
-        return SecureConnectionSummary.from_dict(data)
 
     async def test_draft_connection(
         self,
@@ -1216,32 +991,10 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         extra_headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
     ) -> ConnectionTestResult:
-        """Verify a draft connection definition without persisting it.
-
-        Args:
-            request: The same payload that would be sent to
-                :meth:`create_connection`.
-
-        Returns:
-            A :class:`ConnectionTestResult`. A failed probe is reported
-            in the result payload, not as an exception.
-
-        Per-request options (``timeout`` / ``extra_headers`` /
-        ``idempotency_key``) are forwarded to :meth:`_request`.
-
-        Raises:
-            HonuaHttpError: The server returned a non-success status.
-            HonuaTransportError: The request failed at the transport layer.
-        """
-        data = await self._request_json(
-            "POST",
-            "/api/v1/admin/connections/test",
-            json_body=request.to_dict(),
-            timeout=timeout,
-            extra_headers=extra_headers,
-            idempotency_key=idempotency_key,
+        """Verify a draft connection definition without persisting it."""
+        return await self.connections.test_draft(
+            request, timeout=timeout, extra_headers=extra_headers, idempotency_key=idempotency_key
         )
-        return ConnectionTestResult.from_dict(data)
 
     async def update_connection(
         self,
@@ -1252,32 +1005,10 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         extra_headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
     ) -> SecureConnectionSummary:
-        """Replace mutable fields on an existing secure connection.
-
-        Args:
-            id: Connection identifier; URL-encoded.
-            request: Patch payload describing the new state.
-
-        Returns:
-            A refreshed :class:`SecureConnectionSummary`.
-
-        Per-request options (``timeout`` / ``extra_headers`` /
-        ``idempotency_key``) are forwarded to :meth:`_request`.
-
-        Raises:
-            HonuaHttpError: The server rejected the update.
-            HonuaTransportError: The request failed at the transport layer.
-        """
-        connection_id = encode_path_segment(id)
-        data = await self._request_json(
-            "PUT",
-            f"/api/v1/admin/connections/{connection_id}",
-            json_body=request.to_dict(),
-            timeout=timeout,
-            extra_headers=extra_headers,
-            idempotency_key=idempotency_key,
+        """Replace mutable fields on an existing secure connection."""
+        return await self.connections.update(
+            id, request, timeout=timeout, extra_headers=extra_headers, idempotency_key=idempotency_key
         )
-        return SecureConnectionSummary.from_dict(data)
 
     async def test_connection(
         self,
@@ -1287,30 +1018,10 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         extra_headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
     ) -> ConnectionTestResult:
-        """Re-run the server-side connection probe for a stored connection.
-
-        Args:
-            id: Connection identifier; URL-encoded.
-
-        Returns:
-            A :class:`ConnectionTestResult`.
-
-        Per-request options (``timeout`` / ``extra_headers`` /
-        ``idempotency_key``) are forwarded to :meth:`_request`.
-
-        Raises:
-            HonuaHttpError: The server itself rejected the request.
-            HonuaTransportError: The request failed at the transport layer.
-        """
-        connection_id = encode_path_segment(id)
-        data = await self._request_json(
-            "POST",
-            f"/api/v1/admin/connections/{connection_id}/test",
-            timeout=timeout,
-            extra_headers=extra_headers,
-            idempotency_key=idempotency_key,
+        """Re-run the server-side connection probe for a stored connection."""
+        return await self.connections.test(
+            id, timeout=timeout, extra_headers=extra_headers, idempotency_key=idempotency_key
         )
-        return ConnectionTestResult.from_dict(data)
 
     async def delete_connection(
         self,
@@ -1320,26 +1031,8 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         extra_headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
     ) -> None:
-        """Delete a stored secure connection.
-
-        Args:
-            id: Connection identifier; URL-encoded.
-
-        Per-request options (``timeout`` / ``extra_headers`` /
-        ``idempotency_key``) are forwarded to :meth:`_request`.
-
-        Raises:
-            HonuaHttpError: The server rejected the delete.
-            HonuaTransportError: The request failed at the transport layer.
-        """
-        connection_id = encode_path_segment(id)
-        await self._request(
-            "DELETE",
-            f"/api/v1/admin/connections/{connection_id}",
-            timeout=timeout,
-            extra_headers=extra_headers,
-            idempotency_key=idempotency_key,
-        )
+        """Delete a stored secure connection."""
+        await self.connections.delete(id, timeout=timeout, extra_headers=extra_headers, idempotency_key=idempotency_key)
 
     async def validate_encryption(
         self,
@@ -1348,26 +1041,10 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         extra_headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
     ) -> EncryptionValidationResult:
-        """Verify that the server can decrypt every stored credential.
-
-        Returns:
-            An :class:`EncryptionValidationResult`.
-
-        Per-request options (``timeout`` / ``extra_headers`` /
-        ``idempotency_key``) are forwarded to :meth:`_request`.
-
-        Raises:
-            HonuaHttpError: The server responded with a non-success status.
-            HonuaTransportError: The request failed at the transport layer.
-        """
-        data = await self._request_json(
-            "POST",
-            "/api/v1/admin/connections/encryption/validate",
-            timeout=timeout,
-            extra_headers=extra_headers,
-            idempotency_key=idempotency_key,
+        """Verify that the server can decrypt every stored credential."""
+        return await self.connections.validate_encryption(
+            timeout=timeout, extra_headers=extra_headers, idempotency_key=idempotency_key
         )
-        return EncryptionValidationResult.from_dict(data)
 
     async def rotate_encryption_key(
         self,
@@ -1376,26 +1053,10 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         extra_headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
     ) -> KeyRotationResult:
-        """Rotate the server's connection-encryption key.
-
-        Returns:
-            A :class:`KeyRotationResult`.
-
-        Per-request options (``timeout`` / ``extra_headers`` /
-        ``idempotency_key``) are forwarded to :meth:`_request`.
-
-        Raises:
-            HonuaHttpError: The server rejected the rotation request.
-            HonuaTransportError: The request failed at the transport layer.
-        """
-        data = await self._request_json(
-            "POST",
-            "/api/v1/admin/connections/encryption/rotate-key",
-            timeout=timeout,
-            extra_headers=extra_headers,
-            idempotency_key=idempotency_key,
+        """Rotate the server's connection-encryption key."""
+        return await self.connections.rotate_encryption_key(
+            timeout=timeout, extra_headers=extra_headers, idempotency_key=idempotency_key
         )
-        return KeyRotationResult.from_dict(data)
 
     # Layers
 
@@ -1408,19 +1069,7 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         extra_headers: Mapping[str, str] | None = None,
     ) -> list[PublishedLayerSummary]:
         """Read every page of layers published on a connection."""
-        collected: list[PublishedLayerSummary] = []
-        page_number = _endpoints.DEFAULT_CATALOG_PAGE
-        while True:
-            page = await self.list_layers_page(
-                conn_id,
-                LayerListQuery(page=page_number, service_name=service_name),
-                timeout=timeout,
-                extra_headers=extra_headers,
-            )
-            advanced = _endpoints._advance_catalog_page(collected, page)
-            if advanced is None:
-                return collected
-            page_number = advanced
+        return await self.layers.list(conn_id, service_name=service_name, timeout=timeout, extra_headers=extra_headers)
 
     async def list_layers_page(
         self,
@@ -1431,21 +1080,7 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         extra_headers: Mapping[str, str] | None = None,
     ) -> PublishedLayerPage:
         """Return one page of layers published on a connection."""
-        selected = query or LayerListQuery()
-        return PublishedLayerPage.from_dict(
-            await self._request_json(
-                "GET",
-                f"/api/v1/admin/connections/{encode_path_segment(conn_id)}/layers",
-                params=_endpoints.admin_catalog_params(
-                    page=selected.page,
-                    page_size=selected.page_size,
-                    name_query=selected.name_query,
-                    extra=(("serviceName", selected.service_name),),
-                ),
-                timeout=timeout,
-                extra_headers=extra_headers,
-            )
-        )
+        return await self.layers.list_page(conn_id, query, timeout=timeout, extra_headers=extra_headers)
 
     async def publish_layer(
         self,
@@ -1456,37 +1091,10 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> PublishedLayerSummary:
-        """Publish a new layer derived from a stored connection.
-
-        Args:
-            conn_id: Connection identifier; URL-encoded.
-            request: Layer-publication payload.
-            idempotency_key: Stripe-style ``Idempotency-Key`` header value.
-                When ``None`` and the underlying retry transport is
-                configured to retry ``POST`` (i.e. the caller opted in via
-                ``retry_methods``), a fresh ``uuid4`` hex is generated so
-                that retries are de-duplicated server-side.
-
-        Returns:
-            A :class:`PublishedLayerSummary` describing the new layer.
-
-        Per-request options (``timeout`` / ``extra_headers`` /
-        ``idempotency_key``) are forwarded to :meth:`_request`.
-
-        Raises:
-            HonuaHttpError: The server rejected the publish request.
-            HonuaTransportError: The request failed at the transport layer.
-        """
-        connection_id = encode_path_segment(conn_id)
-        data = await self._request_json(
-            "POST",
-            f"/api/v1/admin/connections/{connection_id}/layers",
-            json_body=request.to_dict(),
-            headers=self._idempotency_headers(idempotency_key),
-            timeout=timeout,
-            extra_headers=extra_headers,
+        """Publish a new layer derived from a stored connection."""
+        return await self.layers.publish(
+            conn_id, request, idempotency_key=idempotency_key, timeout=timeout, extra_headers=extra_headers
         )
-        return PublishedLayerSummary.from_dict(data)
 
     async def set_layer_enabled(
         self,
@@ -1499,38 +1107,24 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         extra_headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
     ) -> PublishedLayerSummary:
-        """Toggle whether a single published layer is enabled.
-
-        Args:
-            conn_id: Connection identifier; URL-encoded.
-            layer_id: Numeric layer identifier.
-            enabled: Desired ``enabled`` state.
-            service_name: Optional service-scoped toggle.
-
-        Returns:
-            The refreshed :class:`PublishedLayerSummary`.
-
-        Per-request options (``timeout`` / ``extra_headers`` /
-        ``idempotency_key``) are forwarded to :meth:`_request`.
-
-        Raises:
-            HonuaHttpError: The server rejected the toggle.
-            HonuaTransportError: The request failed at the transport layer.
-        """
-        connection_id = encode_path_segment(conn_id)
-        params: dict[str, str] | None = None
-        if service_name is not None:
-            params = {"serviceName": service_name}
-        data = await self._request_json(
-            "PUT",
-            f"/api/v1/admin/connections/{connection_id}/layers/{layer_id}/enabled",
-            json_body={"enabled": enabled},
-            params=params,
+        """Toggle whether a single published layer is enabled."""
+        if enabled:
+            return await self.layers.enable(
+                conn_id,
+                layer_id,
+                service_name=service_name,
+                timeout=timeout,
+                extra_headers=extra_headers,
+                idempotency_key=idempotency_key,
+            )
+        return await self.layers.disable(
+            conn_id,
+            layer_id,
+            service_name=service_name,
             timeout=timeout,
             extra_headers=extra_headers,
             idempotency_key=idempotency_key,
         )
-        return PublishedLayerSummary.from_dict(data)
 
     async def set_service_layers_enabled(
         self,
@@ -1542,41 +1136,22 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         extra_headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
     ) -> list[PublishedLayerSummary]:
-        """Toggle every layer on a connection (optionally per service) in bulk.
-
-        Args:
-            conn_id: Connection identifier; URL-encoded.
-            enabled: Desired ``enabled`` state for every layer in scope.
-            service_name: Optional per-service restriction.
-
-        Returns:
-            Refreshed :class:`PublishedLayerSummary` objects for every
-            affected layer; empty when the server returns a non-list
-            payload.
-
-        Per-request options (``timeout`` / ``extra_headers`` /
-        ``idempotency_key``) are forwarded to :meth:`_request`.
-
-        Raises:
-            HonuaHttpError: The server rejected the bulk toggle.
-            HonuaTransportError: The request failed at the transport layer.
-        """
-        connection_id = encode_path_segment(conn_id)
-        params: dict[str, str] | None = None
-        if service_name is not None:
-            params = {"serviceName": service_name}
-        data = await self._request_json(
-            "PUT",
-            f"/api/v1/admin/connections/{connection_id}/layers/enabled",
-            json_body={"enabled": enabled},
-            params=params,
+        """Toggle every layer on a connection (optionally per service) in bulk."""
+        if enabled:
+            return await self.layers.enable_service(
+                conn_id,
+                service_name=service_name,
+                timeout=timeout,
+                extra_headers=extra_headers,
+                idempotency_key=idempotency_key,
+            )
+        return await self.layers.disable_service(
+            conn_id,
+            service_name=service_name,
             timeout=timeout,
             extra_headers=extra_headers,
             idempotency_key=idempotency_key,
         )
-        if not isinstance(data, list):
-            return []
-        return [PublishedLayerSummary.from_dict(item) for item in data]
 
     # Discovery
 
@@ -1587,29 +1162,8 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> TableDiscoveryResponse:
-        """Ask the server which tables are visible through a connection.
-
-        Args:
-            conn_id: Connection identifier; URL-encoded.
-
-        Returns:
-            A :class:`TableDiscoveryResponse`.
-
-        Per-request options (``timeout`` / ``extra_headers``) are forwarded
-        to :meth:`_request`.
-
-        Raises:
-            HonuaHttpError: The server responded with a non-success status.
-            HonuaTransportError: The request failed at the transport layer.
-        """
-        connection_id = encode_path_segment(conn_id)
-        data = await self._request_json(
-            "GET",
-            f"/api/v1/admin/connections/{connection_id}/tables",
-            timeout=timeout,
-            extra_headers=extra_headers,
-        )
-        return TableDiscoveryResponse.from_dict(data)
+        """Ask the server which tables are visible through a connection."""
+        return await self.layers.discover_tables(conn_id, timeout=timeout, extra_headers=extra_headers)
 
     # Styles
 
@@ -1619,27 +1173,8 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> OgcStylesList:
-        """List the styles published over OGC API - Styles (``GET /ogc/styles``).
-
-        Returns:
-            An :class:`OgcStylesList` of ``styleId``-keyed entries plus the
-            optional default style and landing links.
-
-        Per-request options (``timeout`` / ``extra_headers``) are forwarded
-        to :meth:`_request`.
-
-        Raises:
-            HonuaHttpError: The server responded with a non-success status.
-            HonuaTransportError: The request failed at the transport layer.
-        """
-        response = await self._request(
-            "GET",
-            "/ogc/styles",
-            params={"f": "json"},
-            timeout=timeout,
-            extra_headers=extra_headers,
-        )
-        return OgcStylesList.from_dict(_json_object(response))
+        """List the styles published over OGC API - Styles (``GET /ogc/styles``)."""
+        return await self.styles.list(timeout=timeout, extra_headers=extra_headers)
 
     async def get_stylesheet(
         self,
@@ -1649,41 +1184,9 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> OgcStylesheet:
-        """Fetch a stylesheet by ``style_id`` (``GET /ogc/styles/{styleId}``).
-
-        The encoding is selected by ``Accept`` content negotiation:
-        ``mapbox-style`` (MapLibre/Mapbox JSON, the default), ``sld-1.0``,
-        or ``sld-1.1`` (derived on demand by the server).
-
-        Args:
-            style_id: Stable style identifier.
-            encoding: Desired stylesheet encoding (see :data:`StyleEncoding`).
-
-        Returns:
-            An :class:`OgcStylesheet` carrying the raw ``content`` and the
-            ``media_type`` the server returned.
-
-        Per-request options (``timeout`` / ``extra_headers``) are forwarded
-        to :meth:`_request`.
-
-        Raises:
-            HonuaHttpError: The server responded with a non-success status
-                (e.g. 404 unknown style, 406 unsupported encoding).
-            HonuaTransportError: The request failed at the transport layer.
-        """
-        accept = style_encoding_media_type(encoding)
-        response = await self._request(
-            "GET",
-            f"/ogc/styles/{encode_path_segment(style_id)}",
-            headers={"Accept": accept},
-            timeout=timeout,
-            extra_headers=extra_headers,
-        )
-        return OgcStylesheet(
-            style_id=style_id,
-            encoding=encoding,
-            media_type=response.headers.get("content-type", accept),
-            content=response.text,
+        """Fetch a stylesheet by ``style_id`` (``GET /ogc/styles/{styleId}``)."""
+        return await self.styles.get_stylesheet(
+            style_id, encoding=encoding, timeout=timeout, extra_headers=extra_headers
         )
 
     async def get_style_metadata(
@@ -1693,29 +1196,8 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> OgcStyleMetadata:
-        """Fetch style metadata (``GET /ogc/styles/{styleId}/metadata``).
-
-        Args:
-            style_id: Stable style identifier.
-
-        Returns:
-            An :class:`OgcStyleMetadata` describing the style.
-
-        Per-request options (``timeout`` / ``extra_headers``) are forwarded
-        to :meth:`_request`.
-
-        Raises:
-            HonuaHttpError: The server responded with a non-success status.
-            HonuaTransportError: The request failed at the transport layer.
-        """
-        response = await self._request(
-            "GET",
-            f"/ogc/styles/{encode_path_segment(style_id)}/metadata",
-            params={"f": "json"},
-            timeout=timeout,
-            extra_headers=extra_headers,
-        )
-        return OgcStyleMetadata.from_dict(_json_object(response))
+        """Fetch style metadata (``GET /ogc/styles/{styleId}/metadata``)."""
+        return await self.styles.get_metadata(style_id, timeout=timeout, extra_headers=extra_headers)
 
     async def update_style(
         self,
@@ -1727,34 +1209,11 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         extra_headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
     ) -> None:
-        """Replace an existing style's MapLibre stylesheet (``PUT /ogc/styles/{styleId}``).
-
-        Phase 1 ``manage-styles`` accepts only a MapLibre/Mapbox style
-        document; the server validates and stores it against the existing
-        style. Standalone style creation/deletion is not yet supported.
-
-        Args:
-            style_id: Stable style identifier (must already exist).
-            style: The MapLibre/Mapbox stylesheet document.
-            strict: When ``True``, request strict validation via
-                ``Prefer: handling=strict``.
-
-        Per-request options (``timeout`` / ``extra_headers`` /
-        ``idempotency_key``) are forwarded to :meth:`_request`.
-
-        Raises:
-            HonuaHttpError: The server rejected the update (e.g. 400 invalid
-                style, 404 unknown style, 415 unsupported media type).
-            HonuaTransportError: The request failed at the transport layer.
-        """
-        headers = {"Content-Type": style_encoding_media_type("mapbox-style")}
-        if strict:
-            headers["Prefer"] = "handling=strict"
-        await self._request(
-            "PUT",
-            f"/ogc/styles/{encode_path_segment(style_id)}",
-            json_body=dict(style),
-            headers=headers,
+        """Replace an existing style's MapLibre stylesheet (``PUT /ogc/styles/{styleId}``)."""
+        await self.styles.update(
+            style_id,
+            style,
+            strict=strict,
             timeout=timeout,
             extra_headers=extra_headers,
             idempotency_key=idempotency_key,
@@ -1767,33 +1226,8 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> LayerStyleResponse:
-        """Fetch the stored renderer / style document for a layer.
-
-        .. deprecated::
-            This ``layerId``-keyed path is a back-compat alias (ADR-0048).
-            Prefer the ``styleId``-keyed :meth:`get_stylesheet` /
-            :meth:`get_style_metadata` over OGC API - Styles.
-
-        Args:
-            layer_id: Numeric layer identifier.
-
-        Returns:
-            A :class:`LayerStyleResponse`.
-
-        Per-request options (``timeout`` / ``extra_headers``) are forwarded
-        to :meth:`_request`.
-
-        Raises:
-            HonuaHttpError: The server responded with a non-success status.
-            HonuaTransportError: The request failed at the transport layer.
-        """
-        data = await self._request_json(
-            "GET",
-            f"/api/v1/admin/metadata/layers/{layer_id}/style",
-            timeout=timeout,
-            extra_headers=extra_headers,
-        )
-        return LayerStyleResponse.from_dict(data)
+        """Fetch the stored renderer / style document for a layer."""
+        return await self.styles.get_layer_style(layer_id, timeout=timeout, extra_headers=extra_headers)
 
     async def update_layer_style(
         self,
@@ -1804,36 +1238,10 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         extra_headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
     ) -> LayerStyleResponse:
-        """Replace the stored renderer / style document for a layer.
-
-        .. deprecated::
-            This ``layerId``-keyed path is a back-compat alias (ADR-0048).
-            Prefer the ``styleId``-keyed :meth:`update_style` over OGC
-            API - Styles.
-
-        Args:
-            layer_id: Numeric layer identifier.
-            request: The new renderer payload.
-
-        Returns:
-            A refreshed :class:`LayerStyleResponse`.
-
-        Per-request options (``timeout`` / ``extra_headers`` /
-        ``idempotency_key``) are forwarded to :meth:`_request`.
-
-        Raises:
-            HonuaHttpError: The server rejected the style update.
-            HonuaTransportError: The request failed at the transport layer.
-        """
-        data = await self._request_json(
-            "PUT",
-            f"/api/v1/admin/metadata/layers/{layer_id}/style",
-            json_body=request.to_dict(),
-            timeout=timeout,
-            extra_headers=extra_headers,
-            idempotency_key=idempotency_key,
+        """Replace the stored renderer / style document for a layer."""
+        return await self.styles.update_layer_style(
+            layer_id, request, timeout=timeout, extra_headers=extra_headers, idempotency_key=idempotency_key
         )
-        return LayerStyleResponse.from_dict(data)
 
     # Operation proposals
 
@@ -1846,43 +1254,10 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> list[OperationProposalSummary]:
-        """List guardrail-routed operation proposals.
-
-        Args:
-            status: Case-insensitive lifecycle filter (``AwaitingApproval``,
-                ``Succeeded``, ...).
-            kind: Case-insensitive operation-class filter; the server
-                ignores values it cannot parse.
-            requested_by: Case-insensitive match on the requesting principal.
-
-        Returns:
-            Typed :class:`OperationProposalSummary` rows; empty when the
-            server returns no ``proposals`` array.
-
-        Per-request options (``timeout`` / ``extra_headers``) are forwarded
-        to :meth:`_request`.
-
-        Raises:
-            HonuaHttpError: The server responded with a non-success status
-                (``503`` when the durable control plane is not composed).
-            HonuaTransportError: The request failed at the transport layer.
-        """
-        params = {
-            key: value
-            for key, value in (("status", status), ("kind", kind), ("requestedBy", requested_by))
-            if value is not None
-        }
-        data = await self._request_json(
-            "GET",
-            "/api/v1/admin/proposals",
-            params=params or None,
-            timeout=timeout,
-            extra_headers=extra_headers,
+        """List guardrail-routed operation proposals."""
+        return await self.proposals.list(
+            status=status, kind=kind, requested_by=requested_by, timeout=timeout, extra_headers=extra_headers
         )
-        rows = data.get("proposals") if isinstance(data, dict) else None
-        if not isinstance(rows, list):
-            return []
-        return [OperationProposalSummary.from_dict(row) for row in rows if isinstance(row, dict)]
 
     async def get_proposal(
         self,
@@ -1891,30 +1266,8 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> OperationProposalDetail:
-        """Fetch one operation proposal with its plan and resolution state.
-
-        Args:
-            id: Opaque proposal identifier; URL-encoded.
-
-        Returns:
-            An :class:`OperationProposalDetail`.
-
-        Per-request options (``timeout`` / ``extra_headers``) are forwarded
-        to :meth:`_request`.
-
-        Raises:
-            HonuaHttpError: The server responded with a non-success status
-                (``404`` for an unknown or inaccessible proposal).
-            HonuaTransportError: The request failed at the transport layer.
-        """
-        proposal_id = encode_path_segment(id)
-        data = await self._request_json(
-            "GET",
-            f"/api/v1/admin/proposals/{proposal_id}",
-            timeout=timeout,
-            extra_headers=extra_headers,
-        )
-        return OperationProposalDetail.from_dict(data)
+        """Fetch one operation proposal with its plan and resolution state."""
+        return await self.proposals.get(id, timeout=timeout, extra_headers=extra_headers)
 
     async def approve_proposal(
         self,
@@ -1924,35 +1277,10 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         extra_headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
     ) -> OperationProposalDetail:
-        """Approve an operation proposal and apply it through the gateway.
-
-        The server enforces separation of duties: the principal that
-        requested a proposal cannot approve it.
-
-        Args:
-            id: Opaque proposal identifier; URL-encoded.
-
-        Returns:
-            The :class:`OperationProposalDetail` after approval.
-
-        Per-request options (``timeout`` / ``extra_headers`` /
-        ``idempotency_key``) are forwarded to :meth:`_request`.
-
-        Raises:
-            HonuaHttpError: The server refused the approval (``403`` for a
-                self-approval or a caller without approve authority, ``404``
-                for an unknown proposal, ``409`` when it cannot be applied).
-            HonuaTransportError: The request failed at the transport layer.
-        """
-        proposal_id = encode_path_segment(id)
-        data = await self._request_json(
-            "POST",
-            f"/api/v1/admin/proposals/{proposal_id}/approve",
-            timeout=timeout,
-            extra_headers=extra_headers,
-            idempotency_key=idempotency_key,
+        """Approve an operation proposal and apply it through the gateway."""
+        return await self.proposals.approve(
+            id, timeout=timeout, extra_headers=extra_headers, idempotency_key=idempotency_key
         )
-        return OperationProposalDetail.from_dict(data)
 
     async def reject_proposal(
         self,
@@ -1963,33 +1291,10 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         extra_headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
     ) -> OperationProposalDetail:
-        """Reject an operation proposal with a required reason.
-
-        Args:
-            id: Opaque proposal identifier; URL-encoded.
-            reason: Non-blank rejection reason recorded on the proposal.
-
-        Returns:
-            The :class:`OperationProposalDetail` after rejection.
-
-        Per-request options (``timeout`` / ``extra_headers`` /
-        ``idempotency_key``) are forwarded to :meth:`_request`.
-
-        Raises:
-            HonuaHttpError: The server refused the rejection (``400`` for a
-                blank reason, ``403``, ``404``, or ``409``).
-            HonuaTransportError: The request failed at the transport layer.
-        """
-        proposal_id = encode_path_segment(id)
-        data = await self._request_json(
-            "POST",
-            f"/api/v1/admin/proposals/{proposal_id}/reject",
-            json_body={"reason": reason},
-            timeout=timeout,
-            extra_headers=extra_headers,
-            idempotency_key=idempotency_key,
+        """Reject an operation proposal with a required reason."""
+        return await self.proposals.reject(
+            id, reason, timeout=timeout, extra_headers=extra_headers, idempotency_key=idempotency_key
         )
-        return OperationProposalDetail.from_dict(data)
 
     # Config
 
@@ -2027,16 +1332,3 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         from ._job_diagnostics import AsyncAdminJobDiagnostics
 
         return AsyncAdminJobDiagnostics(self)
-
-def _json_object(response: httpx.Response) -> dict[str, Any]:
-    """Parse an unenveloped OGC JSON response body as an object.
-
-    The ``/ogc/styles`` surface returns raw OGC JSON (no ``ApiResponse``
-    envelope). Non-object bodies degrade to an empty ``dict``.
-    """
-    if not response.content:
-        return {}
-    payload = response.json()
-    if isinstance(payload, dict):
-        return payload
-    return {}

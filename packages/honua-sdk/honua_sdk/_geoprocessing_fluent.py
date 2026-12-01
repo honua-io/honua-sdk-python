@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
-from typing import Any
+from collections.abc import Sequence
 
 from ._geoprocessing_analytics_fluent import (
     _AsyncAnalyticsGeoprocessingMixin,
+    _FluentCall,
+    _run_fluent_async,
+    _run_fluent_sync,
     _SyncAnalyticsGeoprocessingMixin,
 )
 from ._geoprocessing_chain import (
@@ -54,27 +55,6 @@ __all__ = [
     "build_buffer_inputs",
     "build_dissolve_inputs",
 ]
-
-
-@dataclass(frozen=True)
-class _FluentCall:
-    process_id: str
-    inputs: Mapping[str, Any]
-    execution: ExecutionOptions | None = None
-
-
-def _run_fluent_sync(gp: _SyncGpRunner, call: _FluentCall) -> JsonObject:
-    opts = call.execution or ExecutionOptions()
-    job = gp.submit_request(call.process_id, call.inputs, opts.submission)
-    terminal = gp._ensure_succeeded(gp.wait_for_job(job, opts.wait), opts)
-    return gp.results(terminal)
-
-
-async def _run_fluent_async(gp: _AsyncGpRunner, call: _FluentCall) -> JsonObject:
-    opts = call.execution or ExecutionOptions()
-    job = await gp.submit_request(call.process_id, call.inputs, opts.submission)
-    terminal = gp._ensure_succeeded(await gp.wait_for_job(job, opts.wait), opts)
-    return await gp.results(terminal)
 
 
 class _SyncFluentGeoprocessingMixin(_SyncAnalyticsGeoprocessingMixin):

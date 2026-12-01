@@ -216,7 +216,7 @@ class ZarrClient(_SyncProtocol):
         return build_chunk_result(chunk, (raw_bytes, limit), url)
 
     def to_xarray(self, store_path: str, *, group: str | None = None, **kwargs: Any) -> Any:
-        """Open a Honua Zarr store as an ``xarray.Dataset`` (requires ``honua-sdk[zarr]``)."""
+        """Open a consolidated Honua Zarr store as an ``xarray.Dataset`` (``consolidated=False`` unsupported)."""
         store = HonuaZarrStore(self, store_path)
         return open_zarr_dataset(store, group=group, open_kwargs=kwargs)
 
@@ -311,6 +311,6 @@ class AsyncZarrClient(_AsyncProtocol):
         return build_chunk_result(chunk, (raw_bytes, limit), url)
 
     async def to_xarray(self, store_path: str, *, group: str | None = None, **kwargs: Any) -> Any:
-        """Open a Honua Zarr store as an ``xarray.Dataset`` (requires ``honua-sdk[zarr]``)."""
+        """Open a consolidated Honua Zarr store as an ``xarray.Dataset`` (``consolidated=False`` unsupported)."""
         store = HonuaZarrStore(self, store_path)
         return await open_zarr_dataset_async(store, group=group, open_kwargs=kwargs)

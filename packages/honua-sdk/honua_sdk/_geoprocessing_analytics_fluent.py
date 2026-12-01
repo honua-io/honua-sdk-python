@@ -65,20 +65,20 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 
 
 @dataclass(frozen=True)
-class _AnalyticsCall:
+class _FluentCall:
     process_id: str
     inputs: Mapping[str, Any]
     execution: ExecutionOptions | None = None
 
 
-def _exec_sync(gp: _SyncGpRunner, call: _AnalyticsCall) -> JsonObject:
+def _run_fluent_sync(gp: _SyncGpRunner, call: _FluentCall) -> JsonObject:
     opts = call.execution or ExecutionOptions()
     job = gp.submit_request(call.process_id, call.inputs, opts.submission)
     terminal = gp._ensure_succeeded(gp.wait_for_job(job, opts.wait), opts)
     return gp.results(terminal)
 
 
-async def _exec_async(gp: _AsyncGpRunner, call: _AnalyticsCall) -> JsonObject:
+async def _run_fluent_async(gp: _AsyncGpRunner, call: _FluentCall) -> JsonObject:
     opts = call.execution or ExecutionOptions()
     job = await gp.submit_request(call.process_id, call.inputs, opts.submission)
     terminal = gp._ensure_succeeded(await gp.wait_for_job(job, opts.wait), opts)
@@ -104,7 +104,7 @@ def resolve_analytics_chain_step(layer: LayerReference, step: _PlannedStep) -> t
 class _AnalyticsChainMixin:
     """Vector analytics chain step methods shared by sync and async GP chains."""
 
-    def _append_analytics(self, kind: str, call: _AnalyticsCall) -> Self:
+    def _append_analytics(self, kind: str, call: _FluentCall) -> Self:
         raise NotImplementedError  # pragma: no cover
 
     def spatial_join(
@@ -116,14 +116,14 @@ class _AnalyticsChainMixin:
         opts = options or SpatialJoinOptions()
         params = {"__join_layer__": join_layer, "__options__": opts}
         return self._append_analytics(
-            "spatial_join", _AnalyticsCall(MANAGED_SPATIAL_JOIN_PROCESS_ID, params, opts.execution)
+            "spatial_join", _FluentCall(MANAGED_SPATIAL_JOIN_PROCESS_ID, params, opts.execution)
         )
 
     def summarize(self, options: SummarizeOptions | None = None) -> Self:
         """Append a summary statistics step (``statistics.summarize``)."""
         opts = options or SummarizeOptions()
         return self._append_analytics(
-            "summarize", _AnalyticsCall(SUMMARIZE_PROCESS_ID, summarize_params(opts), opts.execution)
+            "summarize", _FluentCall(SUMMARIZE_PROCESS_ID, summarize_params(opts), opts.execution)
         )
 
     def near(
@@ -134,25 +134,25 @@ class _AnalyticsChainMixin:
         """Append a nearest-feature proximity step (``proximity.near``)."""
         opts = options or NearOptions()
         return self._append_analytics(
-            "near", _AnalyticsCall(NEAR_PROCESS_ID, near_params(near_layer, opts), opts.execution)
+            "near", _FluentCall(NEAR_PROCESS_ID, near_params(near_layer, opts), opts.execution)
         )
 
     def cluster(self, options: ClusterOptions) -> Self:
         """Append a spatial clustering step (``analytics.cluster-managed``)."""
         return self._append_analytics(
-            "cluster", _AnalyticsCall(CLUSTER_PROCESS_ID, cluster_params(options), options.execution)
+            "cluster", _FluentCall(CLUSTER_PROCESS_ID, cluster_params(options), options.execution)
         )
 
     def density(self, options: DensityOptions) -> Self:
         """Append a density binning step (``analytics.density-managed``)."""
         return self._append_analytics(
-            "density", _AnalyticsCall(DENSITY_PROCESS_ID, density_params(options), options.execution)
+            "density", _FluentCall(DENSITY_PROCESS_ID, density_params(options), options.execution)
         )
 
     def hotspot(self, options: HotspotOptions) -> Self:
         """Append a Getis-Ord Gi* hot spot step (``analytics.hotspot-managed``)."""
         return self._append_analytics(
-            "hotspot", _AnalyticsCall(HOTSPOT_PROCESS_ID, hotspot_params(options), options.execution)
+            "hotspot", _FluentCall(HOTSPOT_PROCESS_ID, hotspot_params(options), options.execution)
         )
 
 
@@ -168,7 +168,7 @@ class _SyncAnalyticsGeoprocessingMixin:
         """Join attributes or aggregates from *join_layer* onto *input_layer*."""
         opts = options or SpatialJoinOptions()
         process_id, inputs = resolve_spatial_join_call(input_layer, join_layer, opts)
-        return _exec_sync(self, _AnalyticsCall(process_id, inputs, opts.execution))
+        return _run_fluent_sync(self, _FluentCall(process_id, inputs, opts.execution))
 
     def summarize(
         self: _SyncGpRunner,
@@ -178,7 +178,7 @@ class _SyncAnalyticsGeoprocessingMixin:
         """Compute grouped summary statistics via ``statistics.summarize``."""
         opts = options or SummarizeOptions()
         inputs = build_summarize_inputs(input_layer, opts)
-        return _exec_sync(self, _AnalyticsCall(SUMMARIZE_PROCESS_ID, inputs, opts.execution))
+        return _run_fluent_sync(self, _FluentCall(SUMMARIZE_PROCESS_ID, inputs, opts.execution))
 
     def near(
         self: _SyncGpRunner,
@@ -189,22 +189,22 @@ class _SyncAnalyticsGeoprocessingMixin:
         """Annotate each feature in *input_layer* with its nearest feature in *near_layer*."""
         opts = options or NearOptions()
         inputs = build_near_inputs(input_layer, near_layer, opts)
-        return _exec_sync(self, _AnalyticsCall(NEAR_PROCESS_ID, inputs, opts.execution))
+        return _run_fluent_sync(self, _FluentCall(NEAR_PROCESS_ID, inputs, opts.execution))
 
     def cluster(self: _SyncGpRunner, input_layer: LayerInput, options: ClusterOptions) -> JsonObject:
         """Cluster features using DBSCAN or K-Means via ``analytics.cluster-managed``."""
         inputs = build_cluster_inputs(input_layer, options)
-        return _exec_sync(self, _AnalyticsCall(CLUSTER_PROCESS_ID, inputs, options.execution))
+        return _run_fluent_sync(self, _FluentCall(CLUSTER_PROCESS_ID, inputs, options.execution))
 
     def density(self: _SyncGpRunner, input_layer: LayerInput, options: DensityOptions) -> JsonObject:
         """Bin features into hex or square density cells via ``analytics.density-managed``."""
         inputs = build_density_inputs(input_layer, options)
-        return _exec_sync(self, _AnalyticsCall(DENSITY_PROCESS_ID, inputs, options.execution))
+        return _run_fluent_sync(self, _FluentCall(DENSITY_PROCESS_ID, inputs, options.execution))
 
     def hotspot(self: _SyncGpRunner, input_layer: LayerInput, options: HotspotOptions) -> JsonObject:
         """Compute Getis-Ord Gi* hot spot scores via ``analytics.hotspot-managed``."""
         inputs = build_hotspot_inputs(input_layer, options)
-        return _exec_sync(self, _AnalyticsCall(HOTSPOT_PROCESS_ID, inputs, options.execution))
+        return _run_fluent_sync(self, _FluentCall(HOTSPOT_PROCESS_ID, inputs, options.execution))
 
     def zonal_statistics(
         self: _SyncGpRunner,
@@ -215,7 +215,7 @@ class _SyncAnalyticsGeoprocessingMixin:
         """Aggregate raster cell values over polygon *zones* via ``raster.zonal-statistics``."""
         opts = options or ZonalStatisticsOptions()
         inputs = build_zonal_statistics_inputs(raster, zones, opts)
-        return _exec_sync(self, _AnalyticsCall(ZONAL_STATISTICS_PROCESS_ID, inputs, opts.execution))
+        return _run_fluent_sync(self, _FluentCall(ZONAL_STATISTICS_PROCESS_ID, inputs, opts.execution))
 
     def map_algebra(
         self: _SyncGpRunner,
@@ -226,7 +226,7 @@ class _SyncAnalyticsGeoprocessingMixin:
         """Evaluate a map-algebra *expression* over band rasters A..Z via ``raster.map-algebra``."""
         opts = options or MapAlgebraOptions()
         inputs = build_map_algebra_inputs(sources, expression, opts)
-        return _exec_sync(self, _AnalyticsCall(MAP_ALGEBRA_PROCESS_ID, inputs, opts.execution))
+        return _run_fluent_sync(self, _FluentCall(MAP_ALGEBRA_PROCESS_ID, inputs, opts.execution))
 
     def spectral_index(
         self: _SyncGpRunner,
@@ -235,12 +235,12 @@ class _SyncAnalyticsGeoprocessingMixin:
     ) -> JsonObject:
         """Compute a spectral index (NDVI, NDWI, NDBI, SAVI, EVI) via ``raster.spectral-index``."""
         inputs = build_spectral_index_inputs(index, options)
-        return _exec_sync(self, _AnalyticsCall(SPECTRAL_INDEX_PROCESS_ID, inputs, options.execution))
+        return _run_fluent_sync(self, _FluentCall(SPECTRAL_INDEX_PROCESS_ID, inputs, options.execution))
 
     def viewshed(self: _SyncGpRunner, raster: RasterInput, options: ViewshedOptions) -> JsonObject:
         """Compute line-of-sight visibility over a DEM via ``surface.viewshed``."""
         inputs = build_viewshed_inputs(raster, options)
-        return _exec_sync(self, _AnalyticsCall(VIEWSHED_PROCESS_ID, inputs, options.execution))
+        return _run_fluent_sync(self, _FluentCall(VIEWSHED_PROCESS_ID, inputs, options.execution))
 
     def slope(
         self: _SyncGpRunner,
@@ -250,12 +250,12 @@ class _SyncAnalyticsGeoprocessingMixin:
         """Compute terrain slope in degrees or percent via ``surface.slope``."""
         opts = options or SlopeOptions()
         inputs = build_slope_inputs(raster, opts)
-        return _exec_sync(self, _AnalyticsCall(SLOPE_PROCESS_ID, inputs, opts.execution))
+        return _run_fluent_sync(self, _FluentCall(SLOPE_PROCESS_ID, inputs, opts.execution))
 
     def contour(self: _SyncGpRunner, raster: RasterInput, options: ContourOptions) -> JsonObject:
         """Extract elevation contour isolines via ``surface.contour``."""
         inputs = build_contour_inputs(raster, options)
-        return _exec_sync(self, _AnalyticsCall(CONTOUR_PROCESS_ID, inputs, options.execution))
+        return _run_fluent_sync(self, _FluentCall(CONTOUR_PROCESS_ID, inputs, options.execution))
 
 
 class _AsyncAnalyticsGeoprocessingMixin:
@@ -270,7 +270,7 @@ class _AsyncAnalyticsGeoprocessingMixin:
         """Join attributes or aggregates from *join_layer* onto *input_layer*."""
         opts = options or SpatialJoinOptions()
         process_id, inputs = resolve_spatial_join_call(input_layer, join_layer, opts)
-        return await _exec_async(self, _AnalyticsCall(process_id, inputs, opts.execution))
+        return await _run_fluent_async(self, _FluentCall(process_id, inputs, opts.execution))
 
     async def summarize(
         self: _AsyncGpRunner,
@@ -280,7 +280,7 @@ class _AsyncAnalyticsGeoprocessingMixin:
         """Compute grouped summary statistics via ``statistics.summarize``."""
         opts = options or SummarizeOptions()
         inputs = build_summarize_inputs(input_layer, opts)
-        return await _exec_async(self, _AnalyticsCall(SUMMARIZE_PROCESS_ID, inputs, opts.execution))
+        return await _run_fluent_async(self, _FluentCall(SUMMARIZE_PROCESS_ID, inputs, opts.execution))
 
     async def near(
         self: _AsyncGpRunner,
@@ -291,22 +291,22 @@ class _AsyncAnalyticsGeoprocessingMixin:
         """Annotate each feature in *input_layer* with its nearest feature in *near_layer*."""
         opts = options or NearOptions()
         inputs = build_near_inputs(input_layer, near_layer, opts)
-        return await _exec_async(self, _AnalyticsCall(NEAR_PROCESS_ID, inputs, opts.execution))
+        return await _run_fluent_async(self, _FluentCall(NEAR_PROCESS_ID, inputs, opts.execution))
 
     async def cluster(self: _AsyncGpRunner, input_layer: LayerInput, options: ClusterOptions) -> JsonObject:
         """Cluster features using DBSCAN or K-Means via ``analytics.cluster-managed``."""
         inputs = build_cluster_inputs(input_layer, options)
-        return await _exec_async(self, _AnalyticsCall(CLUSTER_PROCESS_ID, inputs, options.execution))
+        return await _run_fluent_async(self, _FluentCall(CLUSTER_PROCESS_ID, inputs, options.execution))
 
     async def density(self: _AsyncGpRunner, input_layer: LayerInput, options: DensityOptions) -> JsonObject:
         """Bin features into hex or square density cells via ``analytics.density-managed``."""
         inputs = build_density_inputs(input_layer, options)
-        return await _exec_async(self, _AnalyticsCall(DENSITY_PROCESS_ID, inputs, options.execution))
+        return await _run_fluent_async(self, _FluentCall(DENSITY_PROCESS_ID, inputs, options.execution))
 
     async def hotspot(self: _AsyncGpRunner, input_layer: LayerInput, options: HotspotOptions) -> JsonObject:
         """Compute Getis-Ord Gi* hot spot scores via ``analytics.hotspot-managed``."""
         inputs = build_hotspot_inputs(input_layer, options)
-        return await _exec_async(self, _AnalyticsCall(HOTSPOT_PROCESS_ID, inputs, options.execution))
+        return await _run_fluent_async(self, _FluentCall(HOTSPOT_PROCESS_ID, inputs, options.execution))
 
     async def zonal_statistics(
         self: _AsyncGpRunner,
@@ -317,7 +317,7 @@ class _AsyncAnalyticsGeoprocessingMixin:
         """Aggregate raster cell values over polygon *zones* via ``raster.zonal-statistics``."""
         opts = options or ZonalStatisticsOptions()
         inputs = build_zonal_statistics_inputs(raster, zones, opts)
-        return await _exec_async(self, _AnalyticsCall(ZONAL_STATISTICS_PROCESS_ID, inputs, opts.execution))
+        return await _run_fluent_async(self, _FluentCall(ZONAL_STATISTICS_PROCESS_ID, inputs, opts.execution))
 
     async def map_algebra(
         self: _AsyncGpRunner,
@@ -328,7 +328,7 @@ class _AsyncAnalyticsGeoprocessingMixin:
         """Evaluate a map-algebra *expression* over band rasters A..Z via ``raster.map-algebra``."""
         opts = options or MapAlgebraOptions()
         inputs = build_map_algebra_inputs(sources, expression, opts)
-        return await _exec_async(self, _AnalyticsCall(MAP_ALGEBRA_PROCESS_ID, inputs, opts.execution))
+        return await _run_fluent_async(self, _FluentCall(MAP_ALGEBRA_PROCESS_ID, inputs, opts.execution))
 
     async def spectral_index(
         self: _AsyncGpRunner,
@@ -337,12 +337,12 @@ class _AsyncAnalyticsGeoprocessingMixin:
     ) -> JsonObject:
         """Compute a spectral index (NDVI, NDWI, NDBI, SAVI, EVI) via ``raster.spectral-index``."""
         inputs = build_spectral_index_inputs(index, options)
-        return await _exec_async(self, _AnalyticsCall(SPECTRAL_INDEX_PROCESS_ID, inputs, options.execution))
+        return await _run_fluent_async(self, _FluentCall(SPECTRAL_INDEX_PROCESS_ID, inputs, options.execution))
 
     async def viewshed(self: _AsyncGpRunner, raster: RasterInput, options: ViewshedOptions) -> JsonObject:
         """Compute line-of-sight visibility over a DEM via ``surface.viewshed``."""
         inputs = build_viewshed_inputs(raster, options)
-        return await _exec_async(self, _AnalyticsCall(VIEWSHED_PROCESS_ID, inputs, options.execution))
+        return await _run_fluent_async(self, _FluentCall(VIEWSHED_PROCESS_ID, inputs, options.execution))
 
     async def slope(
         self: _AsyncGpRunner,
@@ -352,9 +352,9 @@ class _AsyncAnalyticsGeoprocessingMixin:
         """Compute terrain slope in degrees or percent via ``surface.slope``."""
         opts = options or SlopeOptions()
         inputs = build_slope_inputs(raster, opts)
-        return await _exec_async(self, _AnalyticsCall(SLOPE_PROCESS_ID, inputs, opts.execution))
+        return await _run_fluent_async(self, _FluentCall(SLOPE_PROCESS_ID, inputs, opts.execution))
 
     async def contour(self: _AsyncGpRunner, raster: RasterInput, options: ContourOptions) -> JsonObject:
         """Extract elevation contour isolines via ``surface.contour``."""
         inputs = build_contour_inputs(raster, options)
-        return await _exec_async(self, _AnalyticsCall(CONTOUR_PROCESS_ID, inputs, options.execution))
+        return await _run_fluent_async(self, _FluentCall(CONTOUR_PROCESS_ID, inputs, options.execution))

@@ -373,10 +373,13 @@ def open_zarr_dataset(
     group: str | None = None,
     open_kwargs: Mapping[str, Any] | None = None,
 ) -> Any:
-    """Lazily import ``zarr`` and ``xarray`` and open ``store`` as an ``xarray.Dataset``."""
+    """Open a consolidated ``HonuaZarrStore`` as an ``xarray.Dataset``."""
+    kwargs = dict(open_kwargs or {})
+    if kwargs.get("consolidated") is False:
+        raise ValueError("HonuaZarrStore does not support listing; consolidated metadata is required.")
+    kwargs.setdefault("consolidated", True)
     zarr_store = store.to_zarr_store()
     xarray = _require_optional_module("xarray")
-    kwargs = dict(open_kwargs or {})
     if group is not None:
         kwargs["group"] = group
     return xarray.open_zarr(zarr_store, **kwargs)

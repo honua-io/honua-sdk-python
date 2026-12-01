@@ -125,7 +125,9 @@ async def test_to_xarray_v3_adapter_wrapping_and_read_only_guards(monkeypatch: p
     )
 
     with HonuaClient("https://demo.honua.io", transport=transport) as client:
-        assert client.zarr().to_xarray(_STORE_PREFIX, group="sub", consolidated=True) == {"ok": True}
+        with pytest.raises(ValueError, match="consolidated metadata is required"):
+            client.zarr().to_xarray(_STORE_PREFIX, consolidated=False)
+        assert client.zarr().to_xarray(_STORE_PREFIX, group="sub") == {"ok": True}
         adapter = opened["store"]
         assert isinstance(adapter, fake_abc)
         assert opened["kwargs"] == {"group": "sub", "consolidated": True}

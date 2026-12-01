@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol, Self
 
-from ._geoprocessing_analytics_fluent import _AnalyticsCall, _AnalyticsChainMixin, resolve_analytics_chain_step
+from ._geoprocessing_analytics_fluent import _AnalyticsChainMixin, _FluentCall, resolve_analytics_chain_step
 from ._geoprocessing_inputs import (
     BUFFER_PROCESS_ID,
     CLIP_PROCESS_ID,
@@ -228,7 +228,7 @@ class _BaseGeoprocessingChain(_AnalyticsChainMixin):
         )
         return type(self)(self._gp, next_state)
 
-    def _append_analytics(self, kind: str, call: _AnalyticsCall) -> Self:
+    def _append_analytics(self, kind: str, call: _FluentCall) -> Self:
         return self._append(_PlannedStep(kind, call.process_id, params=call.inputs, execution=call.execution))
 
     def buffer(self, distance: float, *, unit: str | None = None, options: BufferOptions | None = None) -> Self:

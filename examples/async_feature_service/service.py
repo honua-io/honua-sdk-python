@@ -90,8 +90,8 @@ async def fetch_features(
     result = await source.query(
         Query(
             where=where,
-            out_fields=["*"],
-            return_geometry=True,
+            fields=["*"],
+            include_geometry=True,
             bbox=list(bbox) if bbox is not None else None,
         ),
         limit=limit,

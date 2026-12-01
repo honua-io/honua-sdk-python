@@ -40,7 +40,7 @@ def test_stub_dispatches_canonical_routes() -> None:
 @pytest.mark.parametrize("value", [0, 2**31 + 1])
 def test_public_pagination_uses_int64_wire_fields(value: int) -> None:
     request = to_proto_request(QueryFeaturesRequest(
-        service_id="test_service", layer_id=0, result_offset=value, result_record_count=value,
+        service_id="test_service", layer_id=0, offset=value, limit=value,
     ))
     decoded = pb2.QueryFeaturesRequest.FromString(request.SerializeToString())
     assert decoded.result_offset_long == value

@@ -33,13 +33,15 @@ _TABLE_PARAMS: tuple[str, ...] = ("in_table", "field_names", "where_clause", "sk
 _EXPLODE_ARG_INDEX = 4
 _XY_DIM = 2
 _SUPPORTED_SHAPE_TOKENS = frozenset({"SHAPE@", "SHAPE@JSON", "SHAPE@X", "SHAPE@Y", "SHAPE@XY"})
-_FLOAT_SCHEMA_TYPES = frozenset({"esriFieldTypeDouble", "esriFieldTypeSingle"})
+_FLOAT_SCHEMA_TYPES = frozenset({"esriFieldTypeDouble", "esriFieldTypeSingle", "double", "single"})
 _INT_SCHEMA_TYPES = frozenset({
     "esriFieldTypeOID", "esriFieldTypeInteger", "esriFieldTypeSmallInteger", "esriFieldTypeBigInteger",
+    "oid", "integer", "small_integer", "big_integer",
 })
 _STR_SCHEMA_TYPES = frozenset({
     "esriFieldTypeString", "esriFieldTypeGUID", "esriFieldTypeGlobalID",
     "esriFieldTypeDate", "esriFieldTypeDateOnly", "esriFieldTypeTimeOnly", "esriFieldTypeTimestampOffset",
+    "string", "guid", "global_id", "date", "date_only", "time_only", "timestamp_offset",
 })
 _BACKEND_ERRORS = (HonuaError, RuntimeError, ValueError, TypeError, KeyError, OSError)
 
@@ -135,7 +137,7 @@ def _schema_field_types(source: Any) -> tuple[list[str], dict[str, str]]:
         if isinstance(name, str) and name:
             if isinstance(ftype, str):
                 types[name] = ftype
-            if ftype != "esriFieldTypeGeometry":
+            if ftype not in ("esriFieldTypeGeometry", "geometry"):
                 names.append(name)
     return names, types
 

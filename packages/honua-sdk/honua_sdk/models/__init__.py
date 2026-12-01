@@ -49,7 +49,7 @@ from ._protocols import (
     normalize_protocol,
 )
 from ._query import DegradedReason, Pagination, Query, Result
-from ._schema import Extent, Field, LayerSchema
+from ._schema import Extent, Field, FieldType, LayerSchema, normalize_field_type
 from ._sources import ServiceAddress, SourceDescriptor, SourceLocator
 
 #: Backwards-compatible alias for the result element type variable that used to
@@ -79,7 +79,9 @@ for _symbol in (
     ApplyEditsResult,
     LayerSchema,
     Field,
+    FieldType,
     Extent,
+    normalize_field_type,
     normalize_protocol,
     normalize_capability,
     capability_set,
@@ -104,6 +106,7 @@ __all__ = [
     "FeatureQueryResult",
     "FeatureSet",
     "Field",
+    "FieldType",
     "LayerSchema",
     "Pagination",
     "Protocol",
@@ -119,5 +122,6 @@ __all__ = [
     "capability_set",
     "default_capabilities",
     "normalize_capability",
+    "normalize_field_type",
     "normalize_protocol",
 ]

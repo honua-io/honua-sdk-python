@@ -407,13 +407,13 @@ def result_to_geodataframe(result: Any) -> gpd.GeoDataFrame:
     """Convert a canonical :class:`~honua_sdk.models.Result` to a GeoDataFrame.
 
     Backs :meth:`honua_sdk.models.Result.to_geodataframe`. The CRS is taken from
-    the result's ``query.out_sr`` when set, otherwise the result ``extent``'s
+    the result's ``query.crs`` when set, otherwise the result ``extent``'s
     spatial reference, otherwise the GeoJSON default ``EPSG:4326``.
     """
     crs_hint: Any = None
     query = getattr(result, "query", None)
-    if query is not None and getattr(query, "out_sr", None) is not None:
-        crs_hint = query.out_sr
+    if query is not None and getattr(query, "crs", None) is not None:
+        crs_hint = query.crs
     extent = getattr(result, "extent", None)
     if crs_hint is None and isinstance(extent, Mapping):
         spatial_reference = extent.get("spatialReference")

@@ -77,11 +77,12 @@ def _build_grpc_request(descriptor: SourceDescriptor, query: Query) -> Any:
         service_id=service_id,
         layer_id=layer_id,
         where=query.where or "1=1",
-        out_fields=_coerce_out_fields(query.out_fields),
-        return_geometry=query.return_geometry,
-        out_sr=coerce_grpc_spatial_ref(query.out_sr),
-        result_offset=query.offset or 0,
-        result_record_count=query.limit or query.page_size or 0,
+        ids=list(query.ids) if query.ids is not None else None,
+        fields=_coerce_out_fields(query.fields),
+        include_geometry=query.include_geometry,
+        crs=coerce_grpc_spatial_ref(query.crs),
+        offset=query.offset or 0,
+        limit=query.limit or query.page_size or 0,
         order_by=_coerce_order_by(query.order_by),
         spatial_filter=spatial_filter,
         **aggregation_fields,
@@ -344,8 +345,16 @@ def _schema_from_grpc_response(response: Any, descriptor: SourceDescriptor, laye
         sr_dict = {"wkid": sr.wkid, "latestWkid": sr.latest_wkid, "wkt": sr.wkt}
         srid = sr.latest_wkid or sr.wkid or None
     extent = Extent.from_dict(_grpc_extent_dict(response.extent))
+    from .models import normalize_field_type  # noqa: PLC0415
+
     fields = tuple(
-        Field(name=f.name, type=f.field_type.name, length=f.length or None, nullable=bool(f.nullable))
+        Field(
+            name=f.name,
+            type=normalize_field_type(f.field_type.name),
+            length=f.length or None,
+            nullable=bool(f.nullable),
+            raw_type=f.field_type.name,
+        )
         for f in response.fields
     )
     return LayerSchema(
@@ -369,8 +378,8 @@ def grpc_schema_sync(client: Any, descriptor: SourceDescriptor, layer_id: int) -
         service_id=descriptor.locator.service_id or descriptor.id,
         layer_id=layer_id,
         where="1=0",
-        return_geometry=False,
-        result_record_count=0,
+        include_geometry=False,
+        limit=0,
     )
     with open_grpc_client(client, descriptor) as grpc_client:
         response = grpc_client.query_features(req)
@@ -385,8 +394,8 @@ async def grpc_schema_async(client: Any, descriptor: SourceDescriptor, layer_id:
         service_id=descriptor.locator.service_id or descriptor.id,
         layer_id=layer_id,
         where="1=0",
-        return_geometry=False,
-        result_record_count=0,
+        include_geometry=False,
+        limit=0,
     )
     async with open_grpc_client(client, descriptor) as grpc_client:
         response = await grpc_client.query_features(req)

@@ -11,16 +11,18 @@ import pytest
 
 from honua_sdk import (
     AsyncHonuaClient,
-    AsyncHonuaPortalClient,
     HonuaAuthError,
     HonuaClient,
     HonuaHttpError,
-    HonuaPortalClient,
-    PortalClientConfig,
-    PortalItem,
     ServiceAddress,
     async_connect,
     connect,
+)
+from honua_sdk.compat import (
+    AsyncHonuaPortalClient,
+    HonuaPortalClient,
+    PortalClientConfig,
+    PortalItem,
 )
 from honua_sdk.connect import _normalize_connect_url
 

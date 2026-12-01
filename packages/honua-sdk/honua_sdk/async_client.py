@@ -552,9 +552,9 @@ class AsyncHonuaClient:
         **options: Unpack[LayerSourceOptions],
     ) -> "AsyncSource":
         """Return an :class:`AsyncSource` for a service layer without descriptor boilerplate."""
-        from ._source_columnar import build_layer_descriptor
+        from ._source_columnar import build_layer_descriptor, resolve_layer_options
 
-        opts = {**options, **({"protocol": protocol} if protocol is not None else {})}
+        opts = resolve_layer_options(self, protocol, options)
         return self.source(build_layer_descriptor(service_id, layer_id, opts))
 
     def collection(self, collection_id: str, *, protocol: str = "ogc-features") -> "AsyncSource":

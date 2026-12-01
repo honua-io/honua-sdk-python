@@ -57,8 +57,8 @@ async def run_spatial_query_cookbook(client: Any, config: CookbookConfig) -> lis
     feature_bbox_result = await feature_source.query(
         Query(
             where=config.where,
-            out_fields=["*"],
-            return_geometry=True,
+            fields=["*"],
+            include_geometry=True,
             bbox=list(config.bbox),
         ),
         limit=config.limit,
@@ -78,8 +78,8 @@ async def run_spatial_query_cookbook(client: Any, config: CookbookConfig) -> lis
     feature_summary_result = await feature_source.query(
         Query(
             where=config.where,
-            out_fields=["objectid"],
-            return_geometry=False,
+            fields=["objectid"],
+            include_geometry=False,
             extra_params={"returnCountOnly": "true"},  # Raw GeoServices knob; not modeled in Query.
         )
     )

@@ -45,9 +45,9 @@ def _grpc_query(client: HonuaClient, target: ConformanceTarget, bundle: FixtureB
     expected = {"alpha": (1, -122.49, 37.71), "beta": (2, -122.475, 37.72)}
     request = QueryFeaturesRequest(
         service_id=target.service_id, layer_id=target.layer_id,
-        where="name IN ('alpha','beta')", out_fields=["name", "count"],
-        return_geometry=True, out_sr=SpatialReference(wkid=4326),
-        result_record_count=2, order_by="name ASC",
+        where="name IN ('alpha','beta')", fields=["name", "count"],
+        include_geometry=True, crs=SpatialReference(wkid=4326),
+        limit=2, order_by="name ASC",
     )
     with client.grpc(target=target.grpc_target) as connection:
         if stream:

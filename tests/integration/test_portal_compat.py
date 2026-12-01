@@ -7,7 +7,8 @@ from dataclasses import dataclass
 
 import pytest
 
-from honua_sdk import AsyncHonuaPortalClient, HonuaHttpError, HonuaPortalClient, PortalItem
+from honua_sdk import HonuaHttpError
+from honua_sdk.compat import AsyncHonuaPortalClient, HonuaPortalClient, PortalItem
 
 pytestmark = [pytest.mark.integration]
 

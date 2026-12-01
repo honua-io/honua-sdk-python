@@ -67,24 +67,8 @@ from ._geocoding_models import (
     GeocodeSuggestion,
     ReverseGeocodeResult,
 )
-from ._portal_models import (
-    PortalAuthInfo,
-    PortalClientConfig,
-    PortalFeatureServiceRef,
-    PortalInfo,
-    PortalItem,
-    PortalRequestOptions,
-    PortalSearchOptions,
-    PortalSearchResult,
-    PortalSelf,
-    PortalTokenCredential,
-    PortalTokenOptions,
-    PortalUser,
-)
-from ._portal_urls import normalize_portal_url, resolve_feature_service_url
 from .async_client import AsyncHonuaClient
 from .async_geocoding import AsyncHonuaGeocodingClient
-from .async_portal import AsyncHonuaPortalClient, AsyncPortalFeatureService
 from .auth import (
     AsyncAuthProvider,
     AsyncClientCredentialsAuthProvider,
@@ -149,6 +133,7 @@ from .models import (
     FeatureQueryResult,
     FeatureSet,
     Field,
+    FieldType,
     LayerSchema,
     Pagination,
     Protocol,
@@ -163,9 +148,9 @@ from .models import (
     capability_set,
     default_capabilities,
     normalize_capability,
+    normalize_field_type,
     normalize_protocol,
 )
-from .portal import HonuaPortalClient, PortalFeatureService
 from .realtime import (
     AsyncFeatureStreamClient,
     FeatureStreamConfig,
@@ -184,15 +169,11 @@ __all__ = [  # noqa: RUF022 -- grouped by category for human discoverability
     # Front-door connection helpers
     "connect",
     "async_connect",
-    # Clients (sync + async, data-plane + geocoding + portal facade)
+    # Clients (sync + async, data-plane + geocoding)
     "HonuaClient",
     "AsyncHonuaClient",
     "HonuaGeocodingClient",
     "AsyncHonuaGeocodingClient",
-    "HonuaPortalClient",
-    "AsyncHonuaPortalClient",
-    "PortalFeatureService",
-    "AsyncPortalFeatureService",
     # COG sessions and managed tile client (detailed models/constants live in honua_sdk.cog)
     "CogSession",
     "AsyncCogSession",
@@ -214,7 +195,9 @@ __all__ = [  # noqa: RUF022 -- grouped by category for human discoverability
     # Typed layer schema (Describe / ListFields equivalent)
     "LayerSchema",
     "Field",
+    "FieldType",
     "Extent",
+    "normalize_field_type",
     # Legacy / protocol-shaped models still surfaced at the top level
     "Feature",
     "FeatureSet",
@@ -230,21 +213,6 @@ __all__ = [  # noqa: RUF022 -- grouped by category for human discoverability
     "GeocodeResult",
     "GeocodeSuggestion",
     "ReverseGeocodeResult",
-    # Portal facade models, options, and URL helpers
-    "PortalAuthInfo",
-    "PortalClientConfig",
-    "PortalFeatureServiceRef",
-    "PortalInfo",
-    "PortalItem",
-    "PortalRequestOptions",
-    "PortalSearchOptions",
-    "PortalSearchResult",
-    "PortalSelf",
-    "PortalTokenCredential",
-    "PortalTokenOptions",
-    "PortalUser",
-    "normalize_portal_url",
-    "resolve_feature_service_url",
     # Protocol / capability registry + normalization helpers
     "Protocol",
     "QueryProtocol",

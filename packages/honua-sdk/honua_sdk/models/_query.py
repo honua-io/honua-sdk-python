@@ -78,12 +78,13 @@ class Query:
         where_as_cql: When True, forwards ``where`` to CQL endpoints without raising.
         spatial_filter: Free-form spatial-filter mapping (geometry, relation, SR).
         bbox: ``(minx, miny, maxx, maxy)`` spatial filter; comma-string also accepted.
-        out_fields: Field selector; ``["*"]`` or ``"*"`` selects all.
+        fields: Field selector; ``["*"]`` or ``"*"`` selects all.
+        ids: Optional feature/object IDs to filter by.
         order_by: Sort specification forwarded to the protocol.
         pagination: :class:`Pagination` options (``limit``, ``page_size``, ...).
         aggregation: Protocol-neutral aggregation request mapping.
-        return_geometry: Whether to include geometry in the response.
-        out_sr: Output spatial reference (EPSG code or WKID).
+        include_geometry: Whether to include geometry in the response.
+        crs: Output coordinate reference system (EPSG code or WKID).
         extra_params: Free-form per-protocol query parameter overrides.
     """
 
@@ -92,12 +93,13 @@ class Query:
     where_as_cql: bool = False
     spatial_filter: Mapping[str, Any] | None = None
     bbox: str | Sequence[int | float] | None = None
-    out_fields: str | Sequence[str] | None = None
+    fields: str | Sequence[str] | None = None
+    ids: Sequence[int] | None = None
     order_by: str | Sequence[str] | None = None
     pagination: Pagination = field(default_factory=Pagination)
     aggregation: Mapping[str, Any] | None = None
-    return_geometry: bool = True
-    out_sr: int | str | None = None
+    include_geometry: bool = True
+    crs: int | str | None = None
     extra_params: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -105,6 +107,7 @@ class Query:
         if isinstance(pagination, Mapping):
             pagination = Pagination.from_dict(pagination)
         object.__setattr__(self, "pagination", pagination)
+        object.__setattr__(self, "ids", tuple(int(item) for item in self.ids) if self.ids is not None else None)
         object.__setattr__(self, "spatial_filter", dict(self.spatial_filter) if self.spatial_filter else None)
         object.__setattr__(self, "aggregation", dict(self.aggregation) if self.aggregation else None)
         object.__setattr__(self, "extra_params", dict(self.extra_params))
@@ -112,20 +115,26 @@ class Query:
     @classmethod
     def from_dict(cls, payload: Mapping[str, Any]) -> "Query":
         pagination = _first_present(payload, "pagination", "page")
+        raw_include_geom = _first_present(payload, "includeGeometry", "include_geometry")
+        raw_ids = payload.get("ids")
+        parsed_ids = (
+            tuple(int(item) for item in raw_ids)
+            if isinstance(raw_ids, Sequence) and not isinstance(raw_ids, (str, bytes))
+            else None
+        )
         return cls(
             where=_optional_str(payload.get("where")),
             cql_filter=_optional_str(_first_present(payload, "cqlFilter", "cql_filter")),
             where_as_cql=bool(_first_present(payload, "whereAsCql", "where_as_cql") or False),
             spatial_filter=_mapping_value(_first_present(payload, "spatialFilter", "spatial_filter")),
             bbox=_first_present(payload, "bbox", "boundingBox", "bounding_box"),
-            out_fields=_first_present(payload, "outFields", "out_fields", "fields"),
+            fields=payload.get("fields"),
+            ids=parsed_ids,
             order_by=_first_present(payload, "orderBy", "order_by"),
             pagination=Pagination.from_dict(pagination) if isinstance(pagination, Mapping) else Pagination(),
             aggregation=_mapping_value(payload.get("aggregation")),
-            return_geometry=bool(_first_present(payload, "returnGeometry", "return_geometry"))
-            if _first_present(payload, "returnGeometry", "return_geometry") is not None
-            else True,
-            out_sr=_first_present(payload, "outSr", "out_sr"),
+            include_geometry=bool(raw_include_geom) if raw_include_geom is not None else True,
+            crs=payload.get("crs"),
             extra_params=_mapping_value(_first_present(payload, "extraParams", "extra_params")) or {},
         )
 
@@ -219,7 +228,7 @@ class Result(Generic[T]):
 
         Feature attributes become columns and each feature's geometry
         (via its ``__geo_interface__`` bridge) becomes the geometry column. The
-        CRS is resolved from the result's ``query.out_sr`` / ``extent`` spatial
+        CRS is resolved from the result's ``query.crs`` / ``extent`` spatial
         reference, defaulting to ``EPSG:4326`` for GeoJSON sources.
 
         Pass ``source="arrow"`` (or omit ``source`` when ``raw["arrow_table"]``

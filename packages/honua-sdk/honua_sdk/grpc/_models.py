@@ -81,14 +81,14 @@ class StatisticType(IntEnum):
     VAR = 7
 
 
-@dataclass
+@dataclass(frozen=True, slots=True)
 class SpatialReference:
     wkid: int = 0
     latest_wkid: int = 0
     wkt: str = ""
 
 
-@dataclass
+@dataclass(frozen=True, slots=True)
 class Extent:
     xmin: float = 0.0
     ymin: float = 0.0
@@ -97,7 +97,7 @@ class Extent:
     spatial_reference: SpatialReference | None = None
 
 
-@dataclass
+@dataclass(frozen=True, slots=True)
 class FieldDefinition:
     name: str = ""
     field_type: FieldType = FieldType.UNSPECIFIED
@@ -128,12 +128,12 @@ class QueryFeaturesRequest:
     service_id: str = ""
     layer_id: int = 0
     where: str = "1=1"
-    object_ids: list[int] | None = None
-    out_fields: list[str] | None = None
-    return_geometry: bool = True
-    out_sr: SpatialReference | None = None
-    result_offset: int = 0
-    result_record_count: int = 0
+    ids: list[int] | None = None
+    fields: list[str] | None = None
+    include_geometry: bool = True
+    crs: SpatialReference | None = None
+    offset: int = 0
+    limit: int = 0
     order_by: str = ""
     return_distinct: bool = False
     return_count_only: bool = False
@@ -146,7 +146,7 @@ class QueryFeaturesRequest:
     spatial_filter: SpatialFilter | None = None
 
 
-@dataclass
+@dataclass(frozen=True, slots=True)
 class Feature:
     id: int = 0
     attributes: dict[str, Any] = field(default_factory=dict)

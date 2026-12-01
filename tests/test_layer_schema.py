@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import httpx
 
-from honua_sdk import Extent, Field, HonuaClient, LayerSchema
+from honua_sdk import Extent, Field, FieldType, HonuaClient, LayerSchema
 from honua_sdk.models import SourceDescriptor, SourceLocator
 
 # A representative Esri FeatureServer layer-metadata response.
@@ -45,7 +45,8 @@ def test_layer_schema_parses_fields() -> None:
 
     oid = schema.field("objectid")  # case-insensitive lookup
     assert isinstance(oid, Field)
-    assert oid.type == "esriFieldTypeOID"
+    assert oid.type is FieldType.OID
+    assert oid.raw_type == "esriFieldTypeOID"
     assert oid.nullable is False
     assert oid.editable is False
 
@@ -104,7 +105,8 @@ def test_layer_schema_ogc_properties_shape() -> None:
     assert set(schema.field_names) == {"name", "area"}
     area = schema.field("area")
     assert area is not None
-    assert area.type == "number"
+    assert area.type is FieldType.DOUBLE
+    assert area.raw_type == "number"
     assert area.nullable is False
 
 

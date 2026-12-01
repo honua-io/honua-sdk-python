@@ -497,6 +497,24 @@ _SCRIPTING_FIELD_TYPES: dict[str, str] = {
     "esriFieldTypeGUID": "GUID",
     "esriFieldTypeGlobalID": "GlobalID",
     "esriFieldTypeXML": "XML",
+    "small_integer": "SmallInteger",
+    "integer": "Integer",
+    "big_integer": "BigInteger",
+    "single": "Single",
+    "double": "Double",
+    "string": "String",
+    "date": "Date",
+    "date_only": "DateOnly",
+    "time_only": "TimeOnly",
+    "timestamp_offset": "TimestampOffset",
+    "oid": "OID",
+    "geometry": "Geometry",
+    "blob": "Blob",
+    "guid": "GUID",
+    "global_id": "GlobalID",
+    "xml": "XML",
+    "boolean": "Boolean",
+    "json": "JSON",
 }
 
 
@@ -543,15 +561,21 @@ def _fetch_layer_schema(dataset: Any) -> Any:
 
 
 def _field_describe_from_schema_field(entry: Any) -> FieldDescribe:
-    raw_type = getattr(entry, "type", None)
+    field_type = getattr(entry, "type", None)
+    raw_type = getattr(entry, "raw_type", None) or field_type
+    mapped = (
+        _SCRIPTING_FIELD_TYPES.get(str(raw_type), _SCRIPTING_FIELD_TYPES.get(str(field_type), str(raw_type)))
+        if (raw_type or field_type)
+        else None
+    )
     return FieldDescribe(
         name=getattr(entry, "name", "") or "",
-        type=_SCRIPTING_FIELD_TYPES.get(raw_type, raw_type) if raw_type else None,
+        type=mapped,
         aliasName=getattr(entry, "alias", None),
         length=getattr(entry, "length", None),
         nullable=getattr(entry, "nullable", None),
         domain=getattr(entry, "domain", None),
-        raw={"esriFieldType": raw_type} if raw_type else None,
+        raw={"esriFieldType": str(raw_type)} if raw_type else None,
     )
 
 

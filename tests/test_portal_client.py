@@ -7,18 +7,20 @@ import pytest
 
 from honua_sdk import (
     AsyncHonuaClient,
-    AsyncHonuaPortalClient,
     HonuaClient,
     HonuaError,
     HonuaHttpError,
-    HonuaPortalClient,
     HonuaTimeoutError,
     HonuaTransportError,
+    StaticAuthProvider,
+)
+from honua_sdk.compat import (
+    AsyncHonuaPortalClient,
+    HonuaPortalClient,
     PortalClientConfig,
     PortalItem,
     PortalRequestOptions,
     PortalSearchOptions,
-    StaticAuthProvider,
 )
 from tests._portal_test_helpers import HandlerFn, json_response, record_transport, sample_portal_item
 

@@ -33,11 +33,14 @@ class QueryOptions(TypedDict, total=False):
     """Typed keyword options forwarded to :class:`Source` / :class:`AsyncSource` analytics helpers."""
 
     where: str | None
-    out_fields: str | Sequence[str] | None
-    return_geometry: bool | None
+    fields: str | Sequence[str] | None
+    include_geometry: bool | None
+    crs: int | str | None
+    ids: Sequence[int] | None
     bbox: str | Sequence[int | float] | None
     spatial_filter: Mapping[str, Any] | None
     limit: int | None
+    offset: int | None
     page_size: int | None
     max_pages: int | None
     cql_filter: str | None
@@ -59,6 +62,25 @@ def _service_id_from_address(address: ServiceAddress) -> str:
             if rest:
                 return "/".join(rest)
     return parts[-1] if parts else address.url
+
+
+def resolve_layer_options(
+    client: Any,
+    protocol: str | None,
+    options: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Resolve ``client.layer(...)`` options, defaulting to gRPC when discovered."""
+    opts = dict(options)
+    if protocol is not None:
+        opts["protocol"] = protocol
+    elif "transport" not in opts:
+        caps = getattr(client, "_discovered_capabilities", None)
+        default_target = getattr(client, "_default_grpc_target", None)
+        if default_target is not None or (caps is not None and caps.supports("grpc")):
+            opts["protocol"] = "grpc"
+            if default_target is not None and "grpc_target" not in opts:
+                opts["grpc_target"] = default_target
+    return opts
 
 
 def build_layer_descriptor(
@@ -181,11 +203,11 @@ def build_columnar_source_call(
     if resolved.limit is not None:
         extra_params.setdefault("resultRecordCount", resolved.limit)
     options: dict[str, Any] = {
-        "out_fields": resolved.out_fields if resolved.out_fields is not None else "*",
-        "return_geometry": resolved.return_geometry,
+        "out_fields": resolved.fields if resolved.fields is not None else "*",
+        "return_geometry": resolved.include_geometry,
     }
-    if resolved.out_sr is not None:
-        options["out_sr"] = resolved.out_sr
+    if resolved.crs is not None:
+        options["out_sr"] = resolved.crs
     if extra_params:
         options["extra_params"] = extra_params
     if timeout is not None:
@@ -399,7 +421,7 @@ async def async_source_to_duckdb(source_obj: Any, query: Any, options: Mapping[s
 
 
 def _split_explore_kwargs(kwargs: Mapping[str, Any]) -> tuple[dict[str, Any], str, dict[str, Any]]:
-    query_keys = set(QueryOptions.__annotations__) | {"fields", "filter", "format", "source"}
+    query_keys = set(QueryOptions.__annotations__) | {"format", "source"}
     query_kw: dict[str, Any] = {}
     viz_kw: dict[str, Any] = {}
     renderer = "auto"

@@ -254,10 +254,10 @@ def test_grpc_behind_source_sync_query_and_stream(monkeypatch: pytest.MonkeyPatc
         result = src.query(
             Query(
                 where="zone = 'R1'",
-                out_fields=["zone"],
+                fields=["zone"],
                 bbox=[-157.0, 20.0, -156.0, 21.0],
                 order_by=["zone"],
-                out_sr="EPSG:4326",
+                crs="EPSG:4326",
             )
         )
         assert result.protocol == "grpc"
@@ -265,7 +265,7 @@ def test_grpc_behind_source_sync_query_and_stream(monkeypatch: pytest.MonkeyPatc
         assert result.total_count == 1
         assert result.extent is not None and result.extent["spatialReference"] == {"wkid": 4326}
         assert result.features[0].geometry == {"type": "Point", "coordinates": [-156.5, 20.8]}
-        assert fake_grpc.requests[0].out_sr.wkid == 4326
+        assert fake_grpc.requests[0].crs.wkid == 4326
         assert [f.id for f in src.stream(where="1=1", limit=2)] == [1, 2]
         with pytest.raises(ValueError, match="cql_filter"):
             src.query(cql_filter="zone = 'R1'")

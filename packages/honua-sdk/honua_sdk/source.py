@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import warnings
 from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
 from dataclasses import fields as dataclass_fields
 from dataclasses import replace
@@ -197,6 +196,17 @@ _FACADE_CAPABILITY_PROTOCOLS = {
 }
 _QUERY_FIELD_NAMES = frozenset(field.name for field in dataclass_fields(Query))
 
+def _split_query_call(
+    query: Query | Mapping[str, Any] | None,
+    options: Mapping[str, Any],
+) -> tuple[Query, float | httpx.Timeout | None, Mapping[str, str] | None, str | None]:
+    kw: dict[str, Any] = dict(options)
+    timeout: float | httpx.Timeout | None = kw.pop("timeout", None)
+    extra_headers: Mapping[str, str] | None = kw.pop("extra_headers", None)
+    idempotency_key: str | None = kw.pop("idempotency_key", None)
+    return _coerce_query(query, **kw), timeout, extra_headers, idempotency_key
+
+
 def _dispatch_apply_edits_sync(source: Source, edit_params: Mapping[str, Any]) -> ApplyEditsResult:
     source._require("applyEdits")
     if source.descriptor.protocol == "grpc":
@@ -253,56 +263,17 @@ class Source:
     def supports(self, capability: Capability | str) -> bool:
         return _source_facade_supports(self.descriptor, capability)
 
-    def query(  # noqa: PLR0913 -- explicit kwargs mirror Query fields for IDE/type signal
+    def query(
         self,
         query: Query | Mapping[str, Any] | None = None,
-        *,
-        where: str | None = None,
-        out_fields: str | Sequence[str] | None = None,
-        return_geometry: bool | None = None,
-        bbox: str | Sequence[int | float] | None = None,
-        spatial_filter: Mapping[str, Any] | None = None,
-        limit: int | None = None,
-        page_size: int | None = None,
-        max_pages: int | None = None,
-        cql_filter: str | None = None,
-        where_as_cql: bool | None = None,
-        extra_params: Mapping[str, Any] | None = None,
-        fields: str | Sequence[str] | None = None,
-        filter: str | None = None,
-        timeout: float | httpx.Timeout | None = None,
-        extra_headers: Mapping[str, str] | None = None,
-        idempotency_key: str | None = None,
+        **options: Unpack[QueryOptions],
     ) -> Result[QueryFeature]:
         """Run a canonical source query and collect normalized features.
 
-        Accepts either a :class:`Query` (or mapping) plus explicit keyword
-        overrides matching :class:`Query` fields. Two legacy keyword aliases
-        remain accepted for source compatibility but emit
-        :class:`DeprecationWarning`; migrate to the canonical
-        :class:`Query` field names:
-
-        * ``fields=`` is deprecated — use ``out_fields=``.
-        * ``filter=`` is deprecated — use ``where=`` (see :class:`Query`
-          for filter-routing semantics across SQL- and CQL-style protocols).
-
-        Pass ``cql_filter=`` explicitly when targeting OGC Features / STAC
-        with a CQL2-text expression — that bypasses the ``where`` field
-        and routes the expression directly to the protocol's ``filter``
-        field. Passing only ``where=`` against an OGC/STAC source raises
-        :class:`ValueError`; opt into the old silent forwarding behavior
-        with ``where_as_cql=True`` if you have verified the string is
-        already valid CQL2-text.
-
-        Per-call ``timeout`` / ``extra_headers`` / ``idempotency_key`` are
-        forwarded to the bound client's ``query`` method (and from there
-        to FeatureServer, OGC Features, and STAC pagination wrappers).
+        Accepts a :class:`Query` (or mapping) plus canonical keyword overrides
+        from :class:`QueryOptions`.
         """
-        query_model = _coerce_query(
-            query, where=where, out_fields=out_fields, return_geometry=return_geometry, bbox=bbox,
-            spatial_filter=spatial_filter, limit=limit, page_size=page_size, max_pages=max_pages,
-            cql_filter=cql_filter, where_as_cql=where_as_cql, extra_params=extra_params, fields=fields, filter=filter,
-        )
+        query_model, timeout, extra_headers, idempotency_key = _split_query_call(query, options)
         self._require("query")
         if self.descriptor.protocol == "grpc":
             return _grpc.grpc_query_sync(self, query_model, timeout=timeout)
@@ -312,108 +283,38 @@ class Source:
         )
         return _result_from_legacy(legacy_result, self.descriptor, query_model)
 
-    def query_all(  # noqa: PLR0913 -- explicit kwargs mirror Query fields for IDE/type signal
+    def query_all(
         self,
         query: Query | Mapping[str, Any] | None = None,
-        *,
-        where: str | None = None,
-        out_fields: str | Sequence[str] | None = None,
-        return_geometry: bool | None = None,
-        bbox: str | Sequence[int | float] | None = None,
-        spatial_filter: Mapping[str, Any] | None = None,
-        limit: int | None = None,
-        page_size: int | None = None,
-        max_pages: int | None = None,
-        cql_filter: str | None = None,
-        where_as_cql: bool | None = None,
-        extra_params: Mapping[str, Any] | None = None,
-        fields: str | Sequence[str] | None = None,
-        filter: str | None = None,
+        **options: Unpack[QueryOptions],
     ) -> tuple[QueryFeature, ...]:
         """Return all normalized features for a canonical source query."""
-        return self.query(
-            query,
-            where=where, out_fields=out_fields, return_geometry=return_geometry,
-            bbox=bbox, spatial_filter=spatial_filter, limit=limit,
-            page_size=page_size, max_pages=max_pages, cql_filter=cql_filter,
-            where_as_cql=where_as_cql, extra_params=extra_params, fields=fields,
-            filter=filter,
-        ).features
+        return self.query(query, **options).features
 
-    def stream(  # noqa: PLR0913 -- explicit kwargs mirror Query fields for IDE/type signal
+    def stream(
         self,
         query: Query | Mapping[str, Any] | None = None,
-        *,
-        where: str | None = None,
-        out_fields: str | Sequence[str] | None = None,
-        return_geometry: bool | None = None,
-        bbox: str | Sequence[int | float] | None = None,
-        spatial_filter: Mapping[str, Any] | None = None,
-        limit: int | None = None,
-        page_size: int | None = None,
-        max_pages: int | None = None,
-        cql_filter: str | None = None,
-        where_as_cql: bool | None = None,
-        extra_params: Mapping[str, Any] | None = None,
-        fields: str | Sequence[str] | None = None,
-        filter: str | None = None,
-        timeout: float | httpx.Timeout | None = None,
-        extra_headers: Mapping[str, str] | None = None,
-        idempotency_key: str | None = None,
+        **options: Unpack[QueryOptions],
     ) -> Iterator[QueryFeature]:
-        """Stream normalized features for a canonical source query.
-
-        Per-call ``timeout`` / ``extra_headers`` / ``idempotency_key`` are
-        forwarded to the bound client's ``iter_query`` method.
-        """
-        query_model = _coerce_query(
-            query,
-            where=where, out_fields=out_fields, return_geometry=return_geometry,
-            bbox=bbox, spatial_filter=spatial_filter, limit=limit,
-            page_size=page_size, max_pages=max_pages, cql_filter=cql_filter,
-            where_as_cql=where_as_cql, extra_params=extra_params, fields=fields,
-            filter=filter,
-        )
+        """Stream normalized features for a canonical source query."""
+        query_model, timeout, extra_headers, idempotency_key = _split_query_call(query, options)
         self._require("stream")
         if self.descriptor.protocol == "grpc":
             yield from _grpc.grpc_stream_sync(self, query_model, timeout=timeout)
             return
         feature_query = _feature_query_for_source(self.descriptor, query_model)
         for feature in self._client.iter_query(
-            feature_query,
-            timeout=timeout,
-            extra_headers=extra_headers,
-            idempotency_key=idempotency_key,
+            feature_query, timeout=timeout, extra_headers=extra_headers, idempotency_key=idempotency_key
         ):
             yield replace(feature, protocol=self.descriptor.protocol, source=self.descriptor.id)
 
-    def iter_features(  # noqa: PLR0913 -- explicit kwargs mirror Query fields for IDE/type signal
+    def iter_features(
         self,
         query: Query | Mapping[str, Any] | None = None,
-        *,
-        where: str | None = None,
-        out_fields: str | Sequence[str] | None = None,
-        return_geometry: bool | None = None,
-        bbox: str | Sequence[int | float] | None = None,
-        spatial_filter: Mapping[str, Any] | None = None,
-        limit: int | None = None,
-        page_size: int | None = None,
-        max_pages: int | None = None,
-        cql_filter: str | None = None,
-        where_as_cql: bool | None = None,
-        extra_params: Mapping[str, Any] | None = None,
-        fields: str | Sequence[str] | None = None,
-        filter: str | None = None,
+        **options: Unpack[QueryOptions],
     ) -> Iterator[QueryFeature]:
         """Alias for ``stream()`` using a Python iterator name."""
-        yield from self.stream(
-            query,
-            where=where, out_fields=out_fields, return_geometry=return_geometry,
-            bbox=bbox, spatial_filter=spatial_filter, limit=limit,
-            page_size=page_size, max_pages=max_pages, cql_filter=cql_filter,
-            where_as_cql=where_as_cql, extra_params=extra_params, fields=fields,
-            filter=filter,
-        )
+        yield from self.stream(query, **options)
 
     def apply_edits(  # noqa: PLR0913 -- mirrors the public client signature
         self,
@@ -629,55 +530,13 @@ class AsyncSource:
     def supports(self, capability: Capability | str) -> bool:
         return _source_facade_supports(self.descriptor, capability)
 
-    async def query(  # noqa: PLR0913 -- explicit kwargs mirror Query fields for IDE/type signal
+    async def query(
         self,
         query: Query | Mapping[str, Any] | None = None,
-        *,
-        where: str | None = None,
-        out_fields: str | Sequence[str] | None = None,
-        return_geometry: bool | None = None,
-        bbox: str | Sequence[int | float] | None = None,
-        spatial_filter: Mapping[str, Any] | None = None,
-        limit: int | None = None,
-        page_size: int | None = None,
-        max_pages: int | None = None,
-        cql_filter: str | None = None,
-        where_as_cql: bool | None = None,
-        extra_params: Mapping[str, Any] | None = None,
-        fields: str | Sequence[str] | None = None,
-        filter: str | None = None,
-        timeout: float | httpx.Timeout | None = None,
-        extra_headers: Mapping[str, str] | None = None,
-        idempotency_key: str | None = None,
+        **options: Unpack[QueryOptions],
     ) -> Result[QueryFeature]:
-        """Run a canonical source query and collect normalized features.
-
-        Accepts either a :class:`Query` (or mapping) plus explicit keyword
-        overrides matching :class:`Query` fields. Two legacy keyword aliases
-        remain accepted for source compatibility but emit
-        :class:`DeprecationWarning`; migrate to the canonical
-        :class:`Query` field names:
-
-        * ``fields=`` is deprecated — use ``out_fields=``.
-        * ``filter=`` is deprecated — use ``where=`` (see :class:`Query`
-          for filter-routing semantics across SQL- and CQL-style protocols).
-
-        Pass ``cql_filter=`` explicitly when targeting OGC Features / STAC
-        with a CQL2-text expression — that bypasses the ``where`` field
-        and routes the expression directly to the protocol's ``filter``
-        field. Passing only ``where=`` against an OGC/STAC source raises
-        :class:`ValueError`; opt into the old silent forwarding behavior
-        with ``where_as_cql=True`` if you have verified the string is
-        already valid CQL2-text.
-
-        Per-call ``timeout`` / ``extra_headers`` / ``idempotency_key`` are
-        forwarded to the bound client's ``query`` method.
-        """
-        query_model = _coerce_query(
-            query, where=where, out_fields=out_fields, return_geometry=return_geometry, bbox=bbox,
-            spatial_filter=spatial_filter, limit=limit, page_size=page_size, max_pages=max_pages,
-            cql_filter=cql_filter, where_as_cql=where_as_cql, extra_params=extra_params, fields=fields, filter=filter,
-        )
+        """Async counterpart to :meth:`Source.query`."""
+        query_model, timeout, extra_headers, idempotency_key = _split_query_call(query, options)
         self._require("query")
         if self.descriptor.protocol == "grpc":
             return await _grpc.grpc_query_async(self, query_model, timeout=timeout)
@@ -687,69 +546,22 @@ class AsyncSource:
         )
         return _result_from_legacy(legacy_result, self.descriptor, query_model)
 
-    async def query_all(  # noqa: PLR0913 -- explicit kwargs mirror Query fields for IDE/type signal
+    async def query_all(
         self,
         query: Query | Mapping[str, Any] | None = None,
-        *,
-        where: str | None = None,
-        out_fields: str | Sequence[str] | None = None,
-        return_geometry: bool | None = None,
-        bbox: str | Sequence[int | float] | None = None,
-        spatial_filter: Mapping[str, Any] | None = None,
-        limit: int | None = None,
-        page_size: int | None = None,
-        max_pages: int | None = None,
-        cql_filter: str | None = None,
-        where_as_cql: bool | None = None,
-        extra_params: Mapping[str, Any] | None = None,
-        fields: str | Sequence[str] | None = None,
-        filter: str | None = None,
+        **options: Unpack[QueryOptions],
     ) -> tuple[QueryFeature, ...]:
         """Return all normalized features for a canonical source query."""
-        result = await self.query(
-            query,
-            where=where, out_fields=out_fields, return_geometry=return_geometry,
-            bbox=bbox, spatial_filter=spatial_filter, limit=limit,
-            page_size=page_size, max_pages=max_pages, cql_filter=cql_filter,
-            where_as_cql=where_as_cql, extra_params=extra_params, fields=fields,
-            filter=filter,
-        )
+        result = await self.query(query, **options)
         return result.features
 
-    async def stream(  # noqa: PLR0913 -- explicit kwargs mirror Query fields for IDE/type signal
+    async def stream(
         self,
         query: Query | Mapping[str, Any] | None = None,
-        *,
-        where: str | None = None,
-        out_fields: str | Sequence[str] | None = None,
-        return_geometry: bool | None = None,
-        bbox: str | Sequence[int | float] | None = None,
-        spatial_filter: Mapping[str, Any] | None = None,
-        limit: int | None = None,
-        page_size: int | None = None,
-        max_pages: int | None = None,
-        cql_filter: str | None = None,
-        where_as_cql: bool | None = None,
-        extra_params: Mapping[str, Any] | None = None,
-        fields: str | Sequence[str] | None = None,
-        filter: str | None = None,
-        timeout: float | httpx.Timeout | None = None,
-        extra_headers: Mapping[str, str] | None = None,
-        idempotency_key: str | None = None,
+        **options: Unpack[QueryOptions],
     ) -> AsyncIterator[QueryFeature]:
-        """Stream normalized features for a canonical source query.
-
-        Per-call ``timeout`` / ``extra_headers`` / ``idempotency_key`` are
-        forwarded to the bound client's ``iter_query`` method.
-        """
-        query_model = _coerce_query(
-            query,
-            where=where, out_fields=out_fields, return_geometry=return_geometry,
-            bbox=bbox, spatial_filter=spatial_filter, limit=limit,
-            page_size=page_size, max_pages=max_pages, cql_filter=cql_filter,
-            where_as_cql=where_as_cql, extra_params=extra_params, fields=fields,
-            filter=filter,
-        )
+        """Async counterpart to :meth:`Source.stream`."""
+        query_model, timeout, extra_headers, idempotency_key = _split_query_call(query, options)
         self._require("stream")
         if self.descriptor.protocol == "grpc":
             async for feature in _grpc.grpc_stream_async(self, query_model, timeout=timeout):
@@ -757,40 +569,17 @@ class AsyncSource:
             return
         feature_query = _feature_query_for_source(self.descriptor, query_model)
         async for feature in self._client.iter_query(
-            feature_query,
-            timeout=timeout,
-            extra_headers=extra_headers,
-            idempotency_key=idempotency_key,
+            feature_query, timeout=timeout, extra_headers=extra_headers, idempotency_key=idempotency_key
         ):
             yield replace(feature, protocol=self.descriptor.protocol, source=self.descriptor.id)
 
-    async def iter_features(  # noqa: PLR0913 -- explicit kwargs mirror Query fields for IDE/type signal
+    async def iter_features(
         self,
         query: Query | Mapping[str, Any] | None = None,
-        *,
-        where: str | None = None,
-        out_fields: str | Sequence[str] | None = None,
-        return_geometry: bool | None = None,
-        bbox: str | Sequence[int | float] | None = None,
-        spatial_filter: Mapping[str, Any] | None = None,
-        limit: int | None = None,
-        page_size: int | None = None,
-        max_pages: int | None = None,
-        cql_filter: str | None = None,
-        where_as_cql: bool | None = None,
-        extra_params: Mapping[str, Any] | None = None,
-        fields: str | Sequence[str] | None = None,
-        filter: str | None = None,
+        **options: Unpack[QueryOptions],
     ) -> AsyncIterator[QueryFeature]:
         """Alias for ``stream()`` using a Python iterator name."""
-        async for feature in self.stream(
-            query,
-            where=where, out_fields=out_fields, return_geometry=return_geometry,
-            bbox=bbox, spatial_filter=spatial_filter, limit=limit,
-            page_size=page_size, max_pages=max_pages, cql_filter=cql_filter,
-            where_as_cql=where_as_cql, extra_params=extra_params, fields=fields,
-            filter=filter,
-        ):
+        async for feature in self.stream(query, **options):
             yield feature
 
     async def apply_edits(  # noqa: PLR0913 -- mirrors the public client signature
@@ -991,23 +780,33 @@ def _coerce_descriptor(value: SourceDescriptor | Mapping[str, Any]) -> SourceDes
     raise TypeError("descriptor must be a SourceDescriptor or mapping.")
 
 
-def _coerce_query(  # noqa: PLR0913 -- explicit kwargs mirror Query fields for IDE/type signal
+_QUERY_OPTION_KEYS = frozenset(
+    {
+        "where",
+        "fields",
+        "include_geometry",
+        "crs",
+        "ids",
+        "bbox",
+        "spatial_filter",
+        "limit",
+        "offset",
+        "page_size",
+        "max_pages",
+        "cql_filter",
+        "where_as_cql",
+        "extra_params",
+    }
+)
+
+
+def _coerce_query(
     value: Query | Mapping[str, Any] | None,
-    *,
-    where: str | None = None,
-    out_fields: str | Sequence[str] | None = None,
-    return_geometry: bool | None = None,
-    bbox: str | Sequence[int | float] | None = None,
-    spatial_filter: Mapping[str, Any] | None = None,
-    limit: int | None = None,
-    page_size: int | None = None,
-    max_pages: int | None = None,
-    cql_filter: str | None = None,
-    where_as_cql: bool | None = None,
-    extra_params: Mapping[str, Any] | None = None,
-    fields: str | Sequence[str] | None = None,
-    filter: str | None = None,
+    **options: Any,
 ) -> Query:
+    unexpected = sorted(set(options) - _QUERY_OPTION_KEYS)
+    if unexpected:
+        raise TypeError(f"_coerce_query() got an unexpected keyword argument {unexpected[0]!r}")
     if value is None:
         query = Query()
     elif isinstance(value, Query):
@@ -1017,58 +816,14 @@ def _coerce_query(  # noqa: PLR0913 -- explicit kwargs mirror Query fields for I
     else:
         raise TypeError("query must be a Query, mapping, or None.")
 
-    # Legacy aliases — emit a DeprecationWarning and route to the canonical
-    # field name. ``out_fields=``/``where=`` win when both forms are passed.
-    if fields is not None and out_fields is None:
-        warnings.warn(
-            "Source.query(fields=...) is deprecated; use out_fields=... instead.",
-            DeprecationWarning,
-            stacklevel=3,
-        )
-        out_fields = fields
-    if filter is not None and where is None:
-        warnings.warn(
-            "Source.query(filter=...) is deprecated; use where=... instead "
-            "(or cql_filter=... for CQL-based protocols).",
-            DeprecationWarning,
-            stacklevel=3,
-        )
-        where = filter
-
-    updates: dict[str, Any] = {}
-    # ``None`` sentinel means "not provided" — anything else overrides the
-    # corresponding field on the inbound Query.
-    for key, kw_value in (
-        ("where", where),
-        ("out_fields", out_fields),
-        ("return_geometry", return_geometry),
-        ("bbox", bbox),
-        ("spatial_filter", spatial_filter),
-        ("limit", limit),
-        ("page_size", page_size),
-        ("max_pages", max_pages),
-        ("cql_filter", cql_filter),
-        ("where_as_cql", where_as_cql),
-        ("extra_params", extra_params),
-    ):
-        if kw_value is not None:
-            updates[key] = kw_value
-
+    updates = {key: kw_value for key, kw_value in options.items() if kw_value is not None}
     if not updates:
         return query
 
     data = {field_name: getattr(query, field_name) for field_name in _QUERY_FIELD_NAMES}
-
-    pagination_updates = {}
-    for key in ("limit", "page_size", "max_pages"):
-        if key in updates:
-            pagination_updates[key] = updates.pop(key)
-
-    pagination = query.pagination
-    if pagination_updates:
-        pagination = replace(pagination, **pagination_updates)
+    pagination_updates = {key: updates.pop(key) for key in ("limit", "offset", "page_size", "max_pages") if key in updates}
+    pagination = replace(query.pagination, **pagination_updates) if pagination_updates else query.pagination
     data["pagination"] = pagination
-
     data.update(updates)
     return Query(**data)
 
@@ -1150,8 +905,8 @@ def _feature_query_for_source(descriptor: SourceDescriptor, query: Query) -> Fea
         filter=filter_value,
         bbox=query.bbox,
         spatial_filter=spatial_filter,
-        fields=query.out_fields,
-        return_geometry=query.return_geometry,
+        fields=query.fields,
+        return_geometry=query.include_geometry,
         out_statistics=out_statistics,
         group_by=group_by,
         return_distinct_values=return_distinct,
@@ -1270,8 +1025,10 @@ def _extra_params_for_query(protocol: str, query: Query) -> dict[str, Any]:
             params.setdefault("$skip", query.offset)
         else:
             params.setdefault("offset", query.offset)
-    if query.out_sr is not None and protocol == "geoservices-feature-service":
-        params.setdefault("outSR", query.out_sr)
+    if query.crs is not None and protocol == "geoservices-feature-service":
+        params.setdefault("outSR", query.crs)
+    if query.ids is not None and protocol == "geoservices-feature-service":
+        params.setdefault("objectIds", ",".join(str(item) for item in query.ids))
     if query.order_by is not None:
         value = _csv(query.order_by)
         if protocol == "geoservices-feature-service":

@@ -139,7 +139,7 @@ def _resolve_oid_field(source: Any) -> str:
         for entry in fields:
             field_type = entry.get("type") if isinstance(entry, Mapping) else getattr(entry, "type", None)
             field_name = entry.get("name") if isinstance(entry, Mapping) else getattr(entry, "name", None)
-            if field_type == "esriFieldTypeOID" and isinstance(field_name, str) and field_name.strip():
+            if field_type in ("esriFieldTypeOID", "oid") and isinstance(field_name, str) and field_name.strip():
                 return field_name.strip()
 
     return _DEFAULT_OID_FIELD

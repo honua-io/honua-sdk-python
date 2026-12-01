@@ -89,16 +89,13 @@ def test_coerce_query_rejects_invalid_type() -> None:
         _coerce_query(42)  # type: ignore[arg-type]
 
 
-def test_coerce_query_applies_fields_alias_with_deprecation() -> None:
-    with pytest.warns(DeprecationWarning, match="out_fields"):
-        query = _coerce_query(None, fields=["a", "b"])
-    assert query.out_fields == ["a", "b"]
-
-
-def test_coerce_query_applies_filter_alias_with_deprecation() -> None:
-    with pytest.warns(DeprecationWarning, match="where"):
-        query = _coerce_query(None, filter="STATE='CA'")
+def test_coerce_query_applies_canonical_fields_and_where() -> None:
+    query = _coerce_query(None, fields=["a", "b"], where="STATE='CA'", crs=4326, ids=[1, 2], offset=5)
+    assert query.fields == ["a", "b"]
     assert query.where == "STATE='CA'"
+    assert query.crs == 4326
+    assert query.ids == (1, 2)
+    assert query.offset == 5
 
 
 def test_coerce_query_pagination_updates_propagate() -> None:
@@ -193,12 +190,14 @@ def test_extra_params_for_query_featureserver_offset_and_order_by_and_out_sr() -
     query = Query(
         pagination=Pagination(offset=10),
         order_by=["NAME", "STATE"],
-        out_sr=4326,
+        crs=4326,
+        ids=[1, 2],
     )
     params = _extra_params_for_query(descriptor.protocol, query)
     assert params["resultOffset"] == 10
     assert params["orderByFields"] == "NAME,STATE"
     assert params["outSR"] == 4326
+    assert params["objectIds"] == "1,2"
 
 
 def test_extra_params_for_query_odata_uses_skip_and_orderby() -> None:

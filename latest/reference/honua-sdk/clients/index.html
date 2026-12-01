@@ -5698,11 +5698,10 @@ OData, WFS, WMS, WMTS, geocoding) and the canonical
 entrypoint.</p>
 <p>Authentication is configured at construction with at most one of
 <code>api_key</code>, <code>bearer_token</code>, or <code>auth_provider</code> (mutually
-exclusive). <code>bearer_token=</code> is <strong>deprecated</strong> (removal in 0.2.x);
-prefer <code>auth_provider=StaticAuthProvider({"Authorization": f"Bearer
-{token}"})</code>. When <code>client</code> is supplied as a pre-built
-:class:<code>httpx.Client</code>, no auth kwargs may be passed — configure
-them on the client instead.</p>
+exclusive). <code>bearer_token=</code> is a supported shorthand for static bearer
+authentication; use <code>auth_provider=</code> for rotating or custom credentials.
+When <code>client</code> is supplied as a pre-built :class:<code>httpx.Client</code>, no
+auth kwargs may be passed — configure them on the client instead.</p>
 <p>Credentials are refused over a plain <code>http://</code> base URL unless the host
 is <code>localhost</code> or a loopback address (127.0.0.0/8, <code>::1</code>); pass
 <code>allow_insecure_http=True</code> or set <code>HONUA_ALLOW_INSECURE_HTTP=1</code> to
@@ -5800,10 +5799,7 @@ at <code>docs/core-client.md</code>.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Release underlying HTTP resources if this instance owns the client.</p>
-<p>When the client was constructed with an externally supplied
-:class:<code>httpx.Client</code>, ownership stays with the caller and
-this method is a no-op.</p>
+        <p>Release underlying HTTP and pooled gRPC resources owned by this instance.</p>
 
 
     </div>
@@ -10306,11 +10302,10 @@ OData, WFS, WMS, WMTS, geocoding) and the canonical
 entrypoint.</p>
 <p>Authentication is configured at construction with at most one of
 <code>api_key</code>, <code>bearer_token</code>, or <code>auth_provider</code> (mutually
-exclusive). <code>bearer_token=</code> is <strong>deprecated</strong> (removal in 0.2.x);
-prefer <code>auth_provider=StaticAuthProvider({"Authorization": f"Bearer
-{token}"})</code>. When <code>client</code> is supplied as a pre-built
-:class:<code>httpx.AsyncClient</code>, no auth kwargs may be passed — configure
-them on the client instead.</p>
+exclusive). <code>bearer_token=</code> is a supported shorthand for static bearer
+authentication; use <code>auth_provider=</code> for rotating or custom credentials.
+When <code>client</code> is supplied as a pre-built :class:<code>httpx.AsyncClient</code>, no
+auth kwargs may be passed — configure them on the client instead.</p>
 <p>Credentials are refused over a plain <code>http://</code> base URL unless the host
 is <code>localhost</code> or a loopback address (127.0.0.0/8, <code>::1</code>); pass
 <code>allow_insecure_http=True</code> or set <code>HONUA_ALLOW_INSECURE_HTTP=1</code> to
@@ -10412,10 +10407,7 @@ at <code>docs/core-client.md</code>.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Release underlying HTTP resources if this instance owns the client.</p>
-<p>When the client was constructed with an externally supplied
-:class:<code>httpx.AsyncClient</code>, ownership stays with the caller and
-this coroutine is a no-op.</p>
+        <p>Release underlying HTTP and pooled gRPC resources owned by this instance.</p>
 
 
     </div>

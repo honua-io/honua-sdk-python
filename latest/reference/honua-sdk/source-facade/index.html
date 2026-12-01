@@ -3143,10 +3143,10 @@ batch back if any individual edit fails.</p>
     <div class="doc doc-contents ">
 
         <p>Return a typed :class:<code>LayerSchema</code> for this source's layer.</p>
-<p>The <code>Describe</code> / <code>ListFields</code> analogue: fetches the
-FeatureServer layer metadata and parses it into typed fields, geometry
-type, spatial-reference WKID, and extent. <code>layer_id</code> defaults to the
-source descriptor's layer.</p>
+<p>The <code>Describe</code> / <code>ListFields</code> analogue: fetches layer metadata and
+parses it into typed fields, geometry type, spatial-reference WKID, and
+extent. Works on both <code>geoservices-feature-service</code> and <code>grpc</code>
+sources. <code>layer_id</code> defaults to the source descriptor's layer.</p>
 
 
     </div>

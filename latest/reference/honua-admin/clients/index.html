@@ -4015,11 +4015,10 @@ and return typed model objects. Use :attr:<code>raw</code> for generated access
 to every operation in <code>admin-api.json</code>.</p>
 <p>Authentication is configured at construction with at most one of
 <code>api_key</code>, <code>bearer_token</code>, or <code>auth_provider</code> (mutually
-exclusive). <code>bearer_token=</code> is <strong>deprecated</strong> (removal in 0.2.x);
-prefer <code>auth_provider=StaticAuthProvider({"Authorization": f"Bearer
-{token}"})</code>. When <code>client</code> is supplied as a pre-built
-:class:<code>httpx.Client</code>, no auth kwargs may be passed — configure
-them on the client instead.</p>
+exclusive). <code>bearer_token=</code> is a supported shorthand for static bearer
+authentication; use <code>auth_provider=</code> for rotating or custom credentials.
+When <code>client</code> is supplied as a pre-built :class:<code>httpx.Client</code>, no
+auth kwargs may be passed — configure them on the client instead.</p>
 <p>Retries: only idempotent methods (GET/HEAD/PUT/DELETE/OPTIONS) on
 transient statuses (429/502/503/504) are retried by default. Opt
 POST in by configuring <code>retry_methods</code> on the underlying retry
@@ -8649,11 +8648,10 @@ and return typed model objects. Use :attr:<code>raw</code> for generated access
 to every operation in <code>admin-api.json</code>.</p>
 <p>Authentication is configured at construction with at most one of
 <code>api_key</code>, <code>bearer_token</code>, or <code>auth_provider</code> (mutually
-exclusive). <code>bearer_token=</code> is <strong>deprecated</strong> (removal in 0.2.x);
-prefer <code>auth_provider=StaticAuthProvider({"Authorization": f"Bearer
-{token}"})</code>. When <code>client</code> is supplied as a pre-built
-:class:<code>httpx.AsyncClient</code>, no auth kwargs may be passed — configure
-them on the client instead.</p>
+exclusive). <code>bearer_token=</code> is a supported shorthand for static bearer
+authentication; use <code>auth_provider=</code> for rotating or custom credentials.
+When <code>client</code> is supplied as a pre-built :class:<code>httpx.AsyncClient</code>, no
+auth kwargs may be passed — configure them on the client instead.</p>
 <p>Retries: only idempotent methods (GET/HEAD/PUT/DELETE/OPTIONS) on
 transient statuses (429/502/503/504) are retried by default. Opt
 POST in by configuring <code>retry_methods</code> on the underlying retry

@@ -225,6 +225,11 @@ async def test_async_connect_works_as_context_manager_and_awaitable() -> None:
     await direct.close()
     assert direct._client.is_closed
 
+    task = asyncio.create_task(async_connect("https://demo.honua.io", transport=transport))
+    from_task = await task
+    assert isinstance(from_task, AsyncHonuaClient)
+    await from_task.close()
+
 
 def test_geoprocessing_chain_run_timeout_and_dismiss_on_cancel_sync() -> None:
     dismissed: list[str] = []
@@ -367,3 +372,49 @@ def test_grpc_channel_pool_shared_when_clone_opens_before_parent() -> None:
             clone.close()
             assert fake_channel.close.call_count == 0
         assert fake_channel.close.call_count == 1
+
+
+def test_grpc_iter_arrow_enforces_max_pages(monkeypatch: pytest.MonkeyPatch) -> None:
+    class _ThreePageGrpc:
+        def __enter__(self) -> "_ThreePageGrpc":
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+        def query_features_stream(self, req: Any) -> Any:
+            for idx in range(3):
+                yield FeaturePage(features=[Feature(id=idx, attributes={"n": idx})], is_last_page=(idx == 2))
+
+    monkeypatch.setattr(HonuaClient, "grpc", lambda self, **kw: _ThreePageGrpc())
+    monkeypatch.setattr("honua_sdk.arrow.result_to_arrow", lambda res: res.features[0].id)
+    with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda r: httpx.Response(200))) as client:
+        src = client.layer("parcels", 0, protocol="grpc")
+        assert list(src.iter_arrow(max_pages=1)) == [0]
+        assert list(src.iter_arrow(max_pages=2)) == [0, 1]
+
+
+def test_geoprocessing_chain_charges_submission_time_to_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = [100.0]
+    monkeypatch.setattr("honua_sdk._geoprocessing_chain.time.monotonic", lambda: clock[0])
+    seen_waits: list[WaitOptions] = []
+
+    class _SlowSubmitGp:
+        def _ensure_succeeded(self, terminal: GeoprocessingJob, opts: ExecutionOptions) -> GeoprocessingJob:
+            return terminal
+
+        def submit_request(self, process_id: str, inputs: Any, options: Any = None) -> GeoprocessingJob:
+            clock[0] += 8.0
+            return GeoprocessingJob(job_id="j1", status="running", process_id=process_id)
+
+        def wait_for_job(self, job: GeoprocessingJob | str, options: WaitOptions | None = None) -> GeoprocessingJob:
+            assert options is not None
+            seen_waits.append(options)
+            return GeoprocessingJob(job_id="j1", status="successful", process_id="analytics.buffer-aggregate")
+
+        def results(self, job_id: Any) -> dict[str, Any]:
+            return {"ok": True}
+
+    chain = GeoprocessingChain(_SlowSubmitGp(), initial_chain_state(LayerReference.from_catalog_layer(42), None)).buffer(10)
+    chain.run(timeout=10.0)
+    assert seen_waits[0].timeout == pytest.approx(2.0)

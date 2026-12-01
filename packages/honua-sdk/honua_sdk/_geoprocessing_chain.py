@@ -298,7 +298,7 @@ class _StepRun:
     layer: LayerReference
     step: _PlannedStep
     exec_opts: ExecutionOptions
-    dismiss_on_cancel: bool = False
+    config: _ChainRunConfig
 
 
 def _parse_run_config(options: Mapping[str, Any]) -> _ChainRunConfig:
@@ -315,13 +315,20 @@ def _parse_run_config(options: Mapping[str, Any]) -> _ChainRunConfig:
     return _ChainRunConfig(deadline=deadline, dismiss_on_cancel=bool(options.get("dismiss_on_cancel", False)))
 
 
+def _check_deadline(deadline: float | None) -> float | None:
+    if deadline is None:
+        return None
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("Geoprocessing chain exceeded timeout.")
+    return remaining
+
+
 def _budgeted_execution(exec_opts: ExecutionOptions, config: _ChainRunConfig) -> ExecutionOptions:
     base_wait = exec_opts.wait
     step_timeout = base_wait.timeout
-    if config.deadline is not None:
-        remaining = config.deadline - time.monotonic()
-        if remaining <= 0:
-            raise TimeoutError("Geoprocessing chain exceeded timeout.")
+    remaining = _check_deadline(config.deadline)
+    if remaining is not None:
         step_timeout = remaining if step_timeout is None else min(step_timeout, remaining)
     wait = replace(
         base_wait,
@@ -368,13 +375,20 @@ class GeoprocessingChain(_BaseGeoprocessingChain):
         return process_id, self._gp.submit_request(process_id, inputs, ctx.exec_opts.submission)
 
     def _run_step(self, ctx: _StepRun) -> tuple[ChainStepResult, CommittedSinkReceipt | None]:
+        _check_deadline(ctx.config.deadline)
         process_id, job = self._submit_step(ctx)
         try:
-            terminal = self._gp._ensure_succeeded(self._gp.wait_for_job(job, ctx.exec_opts.wait), ctx.exec_opts)
+            wait_opts = _budgeted_execution(ctx.exec_opts, ctx.config)
+            terminal = self._gp._ensure_succeeded(self._gp.wait_for_job(job, wait_opts.wait), wait_opts)
         except KeyboardInterrupt:
-            if ctx.dismiss_on_cancel:
+            if ctx.config.dismiss_on_cancel:
                 _best_effort_dismiss_sync(self._gp, job.job_id)
             raise
+        except TimeoutError:
+            if ctx.config.dismiss_on_cancel:
+                _best_effort_dismiss_sync(self._gp, job.job_id)
+            raise
+        _check_deadline(ctx.config.deadline)
         step_results = self._gp.results(terminal)
         receipt = (
             self._gp.result_committed_sink(step_results)
@@ -392,13 +406,13 @@ class GeoprocessingChain(_BaseGeoprocessingChain):
         total_steps = len(self._state.steps)
         for index, step in enumerate(self._state.steps, start=1):
             base_opts = _resolve_step_execution(step, self._state.options, index)
-            exec_opts = _budgeted_execution(base_opts, config)
-            step_result, step_receipt = self._run_step(_StepRun(layer, step, exec_opts, config.dismiss_on_cancel))
+            step_result, step_receipt = self._run_step(_StepRun(layer, step, base_opts, config))
             completed.append(step_result)
             if step_receipt is not None:
                 receipt = step_receipt
             elif index < total_steps:
                 layer = LayerReference.from_result(step_result.results, crs=self._state.crs)
+        _check_deadline(config.deadline)
         return ChainRunResult(steps=tuple(completed), results=completed[-1].results, sink_receipt=receipt)
 
 
@@ -415,14 +429,21 @@ class AsyncGeoprocessingChain(_BaseGeoprocessingChain):
         return process_id, await self._gp.submit_request(process_id, inputs, ctx.exec_opts.submission)
 
     async def _run_step(self, ctx: _StepRun) -> tuple[ChainStepResult, CommittedSinkReceipt | None]:
+        _check_deadline(ctx.config.deadline)
         process_id, job = await self._submit_step(ctx)
         try:
-            waited = await self._gp.wait_for_job(job, ctx.exec_opts.wait)
-            terminal = self._gp._ensure_succeeded(waited, ctx.exec_opts)
+            wait_opts = _budgeted_execution(ctx.exec_opts, ctx.config)
+            waited = await self._gp.wait_for_job(job, wait_opts.wait)
+            terminal = self._gp._ensure_succeeded(waited, wait_opts)
         except asyncio.CancelledError:
-            if ctx.dismiss_on_cancel:
+            if ctx.config.dismiss_on_cancel:
                 await _best_effort_dismiss_async(self._gp, job.job_id)
             raise
+        except TimeoutError:
+            if ctx.config.dismiss_on_cancel:
+                await _best_effort_dismiss_async(self._gp, job.job_id)
+            raise
+        _check_deadline(ctx.config.deadline)
         step_results = await self._gp.results(terminal)
         receipt = (
             await self._gp.result_committed_sink(step_results)
@@ -440,13 +461,11 @@ class AsyncGeoprocessingChain(_BaseGeoprocessingChain):
         total_steps = len(self._state.steps)
         for index, step in enumerate(self._state.steps, start=1):
             base_opts = _resolve_step_execution(step, self._state.options, index)
-            exec_opts = _budgeted_execution(base_opts, config)
-            step_result, step_receipt = await self._run_step(
-                _StepRun(layer, step, exec_opts, config.dismiss_on_cancel)
-            )
+            step_result, step_receipt = await self._run_step(_StepRun(layer, step, base_opts, config))
             completed.append(step_result)
             if step_receipt is not None:
                 receipt = step_receipt
             elif index < total_steps:
                 layer = LayerReference.from_result(step_result.results, crs=self._state.crs)
+        _check_deadline(config.deadline)
         return ChainRunResult(steps=tuple(completed), results=completed[-1].results, sink_receipt=receipt)

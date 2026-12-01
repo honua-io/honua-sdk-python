@@ -183,16 +183,22 @@ class _BaseGrpcClient:
         self._stub = _build_stub(self._channel)
 
 
+def _resolve_channel_credentials(options: _ChannelOptions) -> grpc.ChannelCredentials | None:
+    if options.insecure and options.credentials is not None:
+        raise ValueError("Pass either `credentials` or `insecure=True`, not both.")
+    if options.insecure:
+        return None
+    return options.credentials if options.credentials is not None else grpc.ssl_channel_credentials()
+
+
 class HonuaGrpcClient(_BaseGrpcClient):
     """Synchronous gRPC client for Honua FeatureService."""
 
     @staticmethod
     def _open_channel(target: str, options: _ChannelOptions) -> grpc.Channel:
-        if options.insecure and options.credentials is not None:
-            raise ValueError("Pass either `credentials` or `insecure=True`, not both.")
-        if options.insecure:
+        creds = _resolve_channel_credentials(options)
+        if creds is None:
             return grpc.insecure_channel(target, compression=options.compression)
-        creds = options.credentials if options.credentials is not None else grpc.ssl_channel_credentials()
         return grpc.secure_channel(target, creds, compression=options.compression)
 
     def __init__(
@@ -299,11 +305,9 @@ class HonuaGrpcAsyncClient(_BaseGrpcClient):
 
     @staticmethod
     def _open_channel(target: str, options: _ChannelOptions) -> grpc.aio.Channel:
-        if options.insecure and options.credentials is not None:
-            raise ValueError("Pass either `credentials` or `insecure=True`, not both.")
-        if options.insecure:
+        creds = _resolve_channel_credentials(options)
+        if creds is None:
             return grpc.aio.insecure_channel(target, compression=options.compression)
-        creds = options.credentials if options.credentials is not None else grpc.ssl_channel_credentials()
         return grpc.aio.secure_channel(target, creds, compression=options.compression)
 
     def __init__(

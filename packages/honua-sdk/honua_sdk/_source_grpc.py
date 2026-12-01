@@ -415,15 +415,29 @@ def grpc_iter_arrow_sync(source_obj: Any, query: Query, *, timeout: Any = None) 
     """Stream Arrow tables directly from gRPC ``QueryFeaturesStream`` pages."""
     request = _build_grpc_request(source_obj.descriptor, query)
     _reject_streaming_aggregation(request)
+    max_pages = query.max_pages
+    if max_pages is not None and max_pages <= 0:
+        return
+    yielded_pages = 0
     with open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client:
         for page in grpc_client.query_features_stream(request):
             yield _page_to_arrow(page, source_obj.descriptor, query)
+            yielded_pages += 1
+            if max_pages is not None and yielded_pages >= max_pages:
+                return
 
 
 async def grpc_iter_arrow_async(source_obj: Any, query: Query, *, timeout: Any = None) -> AsyncIterator[Any]:
     """Stream Arrow tables asynchronously from gRPC ``QueryFeaturesStream`` pages."""
     request = _build_grpc_request(source_obj.descriptor, query)
     _reject_streaming_aggregation(request)
+    max_pages = query.max_pages
+    if max_pages is not None and max_pages <= 0:
+        return
+    yielded_pages = 0
     async with open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client:
         async for page in grpc_client.query_features_stream(request):
             yield _page_to_arrow(page, source_obj.descriptor, query)
+            yielded_pages += 1
+            if max_pages is not None and yielded_pages >= max_pages:
+                return

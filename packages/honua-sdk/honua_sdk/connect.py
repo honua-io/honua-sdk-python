@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Coroutine, Generator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, TypedDict, Unpack
 from urllib.parse import urlsplit, urlunsplit
 
@@ -232,13 +232,14 @@ def connect(url: str, **options: Unpack[ConnectOptions]) -> "HonuaClient":
             client.close()
 
 
-class _AsyncConnectHandle:
-    """Dual awaitable and async context manager returned by :func:`async_connect`."""
+class _AsyncConnectHandle(Coroutine[Any, Any, "_AsyncHonuaClient"]):
+    """Dual coroutine and async context manager returned by :func:`async_connect`."""
 
     def __init__(self, url: str, options: AsyncConnectOptions) -> None:
         self._url = url
         self._options = options
         self._client: _AsyncHonuaClient | None = None
+        self._coro: Coroutine[Any, Any, _AsyncHonuaClient] | None = None
 
     async def _open(self) -> "_AsyncHonuaClient":
         server_url = _normalize_connect_url(self._url)
@@ -255,8 +256,23 @@ class _AsyncConnectHandle:
             if not succeeded:
                 await client.close()
 
+    def _get_coro(self) -> Coroutine[Any, Any, "_AsyncHonuaClient"]:
+        if self._coro is None:
+            self._coro = self._open()
+        return self._coro
+
+    def send(self, value: Any) -> Any:
+        return self._get_coro().send(value)
+
+    def throw(self, *args: Any) -> Any:
+        return self._get_coro().throw(*args)
+
+    def close(self) -> None:
+        if self._coro is not None:
+            self._coro.close()
+
     def __await__(self) -> Generator[Any, None, "_AsyncHonuaClient"]:
-        return self._open().__await__()
+        return self._get_coro().__await__()
 
     async def __aenter__(self) -> "_AsyncHonuaClient":
         self._client = await self._open()

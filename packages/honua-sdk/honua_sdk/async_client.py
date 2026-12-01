@@ -124,7 +124,7 @@ if TYPE_CHECKING:
 # gen_sync: async-only-start
 if TYPE_CHECKING:
     from .realtime import AsyncFeatureStreamClient, SubscriptionFilter
-    from .realtime._models import FeatureStreamOptions
+    from .realtime._factory import FeatureStreamOptions
 # gen_sync: async-only-end
 
 
@@ -965,7 +965,7 @@ class AsyncHonuaClient:
     ) -> "AsyncFeatureStreamClient":
         """Return an async real-time FeatureStream WebSocket client bound to this client."""
         from .realtime import AsyncFeatureStreamClient
-        from .realtime._models import build_feature_stream_config
+        from .realtime._factory import build_feature_stream_config
 
         host = GrpcHostConfig(
             self._base_url, self._init_api_key, self._init_bearer_token,

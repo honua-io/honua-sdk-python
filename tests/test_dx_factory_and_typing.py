@@ -89,6 +89,37 @@ async def test_async_client_feature_stream_factory_wires_auth_and_subscription()
     assert events[0].session_id == "sess-1"
 
 
+@pytest.mark.anyio
+async def test_async_client_feature_stream_preserves_or_rejects_external_client_auth() -> None:
+    captured: list[WebSocketConnectRequest] = []
+
+    async def factory(request: WebSocketConnectRequest) -> _FakeWs:
+        captured.append(request)
+        return _FakeWs([])
+
+    async with httpx.AsyncClient(
+        base_url="https://demo.honua.io",
+        headers={"Authorization": "Bearer ext-token", "X-API-Key": "ext-key"},
+        transport=httpx.MockTransport(lambda _req: httpx.Response(200)),
+    ) as external:
+        async with AsyncHonuaClient("https://demo.honua.io", client=external) as client:
+            stream = client.feature_stream(connection_factory=factory)
+            async with stream:
+                _ = [event async for event in stream]
+
+    assert captured[0].headers["Authorization"] == "Bearer ext-token"
+    assert captured[0].headers["X-API-Key"] == "ext-key"
+
+    async with httpx.AsyncClient(
+        base_url="https://demo.honua.io",
+        auth=httpx.BasicAuth("alice", "pw"),
+        transport=httpx.MockTransport(lambda _req: httpx.Response(200)),
+    ) as custom_auth_client:
+        async with AsyncHonuaClient("https://demo.honua.io", client=custom_auth_client) as client:
+            with pytest.raises(ValueError, match="custom httpx\\.Auth"):
+                client.feature_stream(connection_factory=factory)
+
+
 def test_ogc_query_h3_alias_sync() -> None:
     payload = {
         "type": "FeatureCollection",

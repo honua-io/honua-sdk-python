@@ -48,6 +48,15 @@ nav:
       - Protocol parity: protocol-parity.md
       - Authentication: auth.md
       - 3D Scenes: scenes.md
+      - Branch Versioning: branch-versioning.md
+      - Offline Replica Sync: offline-replica-sync.md
+      - Terrain and Vector Tiles: terrain-and-vector-tiles.md
+      - Printing and Static Maps: printing-and-static-maps.md
+      - Temporal, H3, and Real-Time: temporal-h3-and-realtime.md
+      - Admin Alerts, Webhooks, and Schedules: admin-alerts-webhooks-schedules.md
+      - AI Adapters and Local I/O: ai-adapters-and-local-io.md
+      - Agent Tools: agent-tools.md
+      - Zarr, Routing, and PMTiles: zarr-routing-pmtiles.md
       - Geoprocessing job lifecycle: geoprocessing-job-lifecycle.md
       - Compatibility: compatibility.md
       - SDK capability coverage: sdk-coverage.md

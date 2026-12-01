@@ -1,0 +1,178 @@
+---
+type: guide
+title: "Connect AI framework adapters and read/write local CSV and FlatGeobuf"
+description: "Mount governed Honua agent tools into LangChain, PydanticAI, and MCP servers with zero hard dependencies, and read/write local geospatial CSV and FlatGeobuf files into Honua Result objects."
+resource: "https://pypi.org/project/honua-sdk/"
+tags: [agent-tools, langchain, pydantic-ai, mcp, csv, flatgeobuf, io]
+---
+# AI Framework Adapters and Local Geospatial I/O
+
+> **Agent safety baseline:** Read [Build safe AI agent tools with `honua_sdk.agent_tools`](agent-tools.md) first for the core `AgentSafetyPolicy` defaults (read-only by default, feature caps, response byte budgets, SSRF checks, and credential scrubbing).
+
+Two focused subpackages connect Honua data workflows to Python AI frameworks and local
+geospatial files without adding hard dependencies to `honua-sdk`:
+
+- `honua_sdk.agent_tools.adapters`: LangChain, PydanticAI, and Model Context Protocol (MCP) bridges
+- `honua_sdk.io`: zero-dependency geospatial CSV I/O and optional-dependency FlatGeobuf I/O
+
+## AI framework adapters (`honua_sdk.agent_tools.adapters`)
+
+Every adapter accepts a `HonuaClient`, `AsyncHonuaClient`, `HonuaAgentToolkit`, or `ToolRegistry`
+and enforces `AgentSafetyPolicy` on every tool call.
+
+### LangChain (`to_langchain_tools`)
+
+Requires `pip install langchain-core` (or pass a duck-typed `tool_cls` in `LangChainAdapterOptions`):
+
+```python
+from honua_sdk import HonuaClient
+from honua_sdk.agent_tools import AgentSafetyPolicy
+from honua_sdk.agent_tools.adapters import LangChainAdapterOptions, to_langchain_tools
+
+policy = AgentSafetyPolicy(
+    allowed_tools=frozenset({"honua_list_services", "honua_query_features"}),
+    max_features=100,
+)
+
+with HonuaClient("https://demo.honua.io") as client:
+    lc_tools = to_langchain_tools(
+        client,
+        options=LangChainAdapterOptions(policy=policy, output_format="json"),
+    )
+    print([tool.name for tool in lc_tools])
+```
+
+### PydanticAI (`build_pydantic_ai_tool_definitions` / `to_pydantic_ai_tools`)
+
+`build_pydantic_ai_tool_definitions()` has zero external dependencies and returns typed
+`PydanticAiToolDefinition` objects with async handlers and JSON schemas. When `pydantic-ai` is
+installed (`pip install pydantic-ai`), call `to_pydantic_ai_tools()` to instantiate
+`pydantic_ai.Tool` objects directly:
+
+```python
+from honua_sdk import HonuaClient
+from honua_sdk.agent_tools import AgentSafetyPolicy
+from honua_sdk.agent_tools.adapters import (
+    PydanticAiAdapterOptions,
+    build_pydantic_ai_tool_definitions,
+    to_pydantic_ai_tools,
+)
+
+policy = AgentSafetyPolicy(
+    allowed_tools=frozenset({"honua_list_services", "honua_describe_layer"}),
+)
+
+with HonuaClient("https://demo.honua.io") as client:
+    definitions = build_pydantic_ai_tool_definitions(
+        client,
+        options=PydanticAiAdapterOptions(policy=policy, output_format="dict"),
+    )
+    print([(defn.name, defn.mutating) for defn in definitions])
+
+    # Requires `pip install pydantic-ai`:
+    # pai_tools = to_pydantic_ai_tools(client, options=PydanticAiAdapterOptions(policy=policy))
+```
+
+### MCP server bridge (`create_mcp_tool_handlers` / `register_mcp_tools`)
+
+`create_mcp_tool_handlers()` builds zero-dependency governed async handlers with MCP JSON
+schemas. `register_mcp_tools()` mounts them directly onto `FastMCP` (via `add_tool()` or
+`tool()`) or a low-level `mcp.server.Server` (`list_tools()` / `call_tool()`):
+
+```python
+from honua_sdk import HonuaClient
+from honua_sdk.agent_tools import AgentSafetyPolicy
+from honua_sdk.agent_tools.adapters import (
+    McpAdapterOptions,
+    create_mcp_tool_handlers,
+    register_mcp_tools,
+)
+
+policy = AgentSafetyPolicy(
+    allowed_tools=frozenset({"honua_list_services", "honua_query_features"}),
+    max_features=50,
+)
+
+with HonuaClient("https://demo.honua.io") as client:
+    handlers = create_mcp_tool_handlers(client, options=McpAdapterOptions(policy=policy))
+    print("Registered MCP handlers:", sorted(handlers))
+
+    # Mount onto any FastMCP or mcp.server.Server instance:
+    # names = register_mcp_tools(mcp_server, client, options=McpAdapterOptions(policy=policy))
+```
+
+## Local geospatial CSV and FlatGeobuf (`honua_sdk.io`)
+
+`honua_sdk.io` reads and writes local files using the same `Result[QueryFeature]` model returned
+by `Source.query()`, so local datasets plug straight into downstream analysis and upload
+pipelines.
+
+### Zero-dependency geospatial CSV (`read_csv_features` / `write_csv_features`)
+
+Supports automatic detection (or explicit configuration via `CsvReadOptions`) of `lat`/`lon`
+columns or WKT geometry columns (`wkt`, `geom`, `geometry`, `the_geom`), and writes features
+in `"wkt"`, `"latlon"`, or `"none"` geometry modes:
+
+```python
+import io
+
+from honua_sdk.io import (
+    CsvReadOptions,
+    CsvWriteOptions,
+    read_csv_features,
+    write_csv_features,
+)
+
+sample_csv = "site_id,name,latitude,longitude\nS1,Honolulu Harbor,21.3099,-157.8581\nS2,Kailua Bay,21.4022,-157.7394\n"
+
+result = read_csv_features(
+    io.StringIO(sample_csv),
+    options=CsvReadOptions(id_column="site_id"),
+)
+print("Loaded features:", len(result.features), "extent:", result.extent)
+
+wkt_buffer = io.StringIO()
+written = write_csv_features(
+    result,
+    wkt_buffer,
+    options=CsvWriteOptions(geometry_mode="wkt", wkt_column="geom_wkt"),
+)
+print("Wrote rows:", written)
+print(wkt_buffer.getvalue())
+```
+
+### Optional FlatGeobuf (`read_flatgeobuf` / `write_flatgeobuf`)
+
+FlatGeobuf support uses `pyogrio` or `fiona` lazily (`pip install pyogrio` with
+`honua-sdk[geopandas]`, or `pip install fiona`). `FlatGeobufReadOptions` supports spatial
+bounding-box pushdown (`bbox`), column projection (`columns`), and `max_features`:
+
+```python
+from pathlib import Path
+
+from honua_sdk.io import (
+    FlatGeobufReadOptions,
+    FlatGeobufWriteOptions,
+    read_flatgeobuf,
+    write_flatgeobuf,
+)
+
+fgb_path = Path("stations.fgb")
+# Requires optional `pyogrio` (with geopandas for writes) or `fiona`:
+# write_flatgeobuf(result, fgb_path, options=FlatGeobufWriteOptions(crs="EPSG:4326", spatial_index=True))
+# subset = read_flatgeobuf(
+#     fgb_path,
+#     options=FlatGeobufReadOptions(bbox=(-158.0, 21.2, -157.7, 21.5), columns=("name",), max_features=100),
+# )
+```
+
+## Runnable example
+
+Run the offline AI adapters and local geospatial I/O walkthrough with zero external server or
+optional packages required:
+
+```bash
+python examples/ai_adapters_and_local_io.py
+```
+
+See [`examples/ai_adapters_and_local_io.py`](https://github.com/honua-io/honua-sdk-python/blob/trunk/examples/ai_adapters_and_local_io.py).

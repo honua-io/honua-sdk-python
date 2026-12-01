@@ -16,17 +16,24 @@
 
 ## Guides
 
+* [Manage alerts, webhook channels, schedules, and bulk transfers](admin-alerts-webhooks-schedules.md)
 * [Build safe AI agent tools with honua_sdk.agent_tools](agent-tools.md)
+* [Connect AI framework adapters and read/write local CSV and FlatGeobuf](ai-adapters-and-local-io.md)
 * [Authenticate a client](auth.md)
+* [Manage branch versions with VersionManagementClient](branch-versioning.md)
 * [Run the operator workflow from a terminal](cli/operator-workflow.md)
 * [Produce immutable development source inputs](contributor/development-source-inputs.md)
 * [Develop and test the Python SDKs](contributor/development.md)
 * [Collect a support bundle](diagnostic-bundles.md)
 * [Import the geoprocessing package](migration/gp-import.md)
 * [Start with gRPC and cloud-native files](native-data-paths.md)
+* [Sync offline replicas with ReplicaSyncClient and LocalReplicaStore](offline-replica-sync.md)
 * [Repoint Portal /sharing/rest workflows](portal-facade.md)
+* [Print map layouts and render static map images](printing-and-static-maps.md)
 * [Raster, COG sessions, OGC Coverages, and WCS 2.0](raster.md)
 * [Inspect 3D scenes with SceneClient](scenes.md)
+* [Query temporal history, H3 hexagons, and real-time feature streams](temporal-h3-and-realtime.md)
+* [Fetch terrain tiles, elevation queries, and vector tiles](terrain-and-vector-tiles.md)
 * [When something does not work](troubleshooting.md)
 * [Use Zarr, Routing, and PMTiles protocol clients](zarr-routing-pmtiles.md)
 

@@ -141,26 +141,28 @@ def test_default_websocket_connect_modern_adapter_and_handshake_translation(
     anyio.run(_run)
 
 
+class _LegacyClosed(Exception):
+    code = 1006
+    reason = "gone"
+
+
+class _LegacyInvalidStatusCode(Exception):
+    status_code = 502
+
+
+class _LegacySocket:
+    async def send(self, _data: str) -> None:
+        raise _LegacyClosed()
+
+    async def recv(self) -> bytearray:
+        return bytearray(b'{"type":"heartbeat","timestamp":"t"}')
+
+    async def close(self, code: int = 1000, reason: str = "") -> None:
+        return None
+
+
 def test_default_websocket_connect_legacy_client_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
     real_import = importlib.import_module
-
-    class _LegacyClosed(Exception):
-        code = 1006
-        reason = "gone"
-
-    class _LegacyInvalidStatusCode(Exception):
-        status_code = 502
-
-    class _LegacySocket:
-        async def send(self, _data: str) -> None:
-            raise _LegacyClosed()
-
-        async def recv(self) -> bytearray:
-            return bytearray(b'{"type":"heartbeat","timestamp":"t"}')
-
-        async def close(self, code: int = 1000, reason: str = "") -> None:
-            return None
-
     fail_first = {"flag": True}
     seen: dict[str, Any] = {}
 

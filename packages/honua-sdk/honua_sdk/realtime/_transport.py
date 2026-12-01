@@ -32,6 +32,7 @@ _RETRYABLE_HANDSHAKE_STATUSES = frozenset({408, 429, 500, 502, 503, 504})
 
 CredentialMode = Literal["anonymous", "authenticated"]
 InsecurePolicy = Literal["forbid", "allow"]
+HandshakeDisposition = Literal["retryable", "terminal"]
 
 
 class WebSocketClosedError(HonuaError):
@@ -52,11 +53,15 @@ class WebSocketHandshakeError(HonuaError):
         message: str,
         *,
         status_code: int | None = None,
-        retryable: bool = False,
+        disposition: HandshakeDisposition = "terminal",
     ) -> None:
         self.status_code = status_code
-        self.retryable = retryable
+        self.disposition: HandshakeDisposition = disposition
         super().__init__(message)
+
+    @property
+    def retryable(self) -> bool:
+        return self.disposition == "retryable"
 
 
 @dataclass(frozen=True)
@@ -200,12 +205,14 @@ def _extract_handshake_status(exc: BaseException) -> int | None:
 
 def _translate_handshake_error(exc: BaseException) -> WebSocketHandshakeError:
     status_code = _extract_handshake_status(exc)
-    retryable = status_code is None or status_code in _RETRYABLE_HANDSHAKE_STATUSES
+    disposition: HandshakeDisposition = (
+        "retryable" if (status_code is None or status_code in _RETRYABLE_HANDSHAKE_STATUSES) else "terminal"
+    )
     detail = f"HTTP {status_code}" if status_code is not None else type(exc).__name__
     return WebSocketHandshakeError(
         f"WebSocket handshake failed ({detail}).",
         status_code=status_code,
-        retryable=retryable,
+        disposition=disposition,
     )
 
 

@@ -128,7 +128,7 @@ def _build_reconnect_factory(
             sockets.append(sock)
             return sock
         if len(requests) == 2:
-            raise WebSocketHandshakeError("HTTP 503", status_code=503, retryable=True)
+            raise WebSocketHandshakeError("HTTP 503", status_code=503, disposition="retryable")
         sock = _FakeWebSocket([
             json.dumps({"type": "reset", "reason": "retention", "head": "features:88"}),
             json.dumps({"type": "heartbeat", "timestamp": "2026-06-01T00:01:00Z"}),
@@ -239,7 +239,7 @@ def test_stream_client_policy_violation_permanent_handshake_and_frame_limits() -
             attempts += 1
             if attempts == 1:
                 return _FakeWebSocket([OSError("drop")])
-            raise WebSocketHandshakeError("HTTP 401", status_code=401, retryable=False)
+            raise WebSocketHandshakeError("HTTP 401", status_code=401, disposition="terminal")
 
         async def no_sleep(_d: float) -> None:
             return None

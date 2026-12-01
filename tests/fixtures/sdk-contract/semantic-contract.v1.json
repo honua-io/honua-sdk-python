@@ -120,11 +120,12 @@
   "defaultCapabilities": {
     "grpc": [
       "query",
-      "queryAggregate",
       "queryExtent",
       "queryObjectIds",
       "applyEdits",
-      "stream"
+      "stream",
+      "queryRelated",
+      "attachments"
     ],
     "geoservices-feature-service": [
       "query",

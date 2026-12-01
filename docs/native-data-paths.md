@@ -48,18 +48,11 @@ with HonuaGrpcClient(
 sessions pass a refreshable `auth_provider` to the client; the metadata above
 is a static token snapshot.
 
-## Native edits: source preview
-
-Published `honua-sdk` 0.3.2 does not expose `ApplyEditsRequest` or the sync and
-async clients' `apply_edits` methods. The following example requires a source
-checkout with native edit support, installed in a separate development
-environment using the [development installation instructions](https://github.com/honua-io/honua-sdk-python/blob/trunk/INSTALL.md).
-A source install does not certify the published package or a release candidate.
+## Native edits
 
 Use the same TLS client for adds, updates and deletes through the versioned
 native `ApplyEdits` RPC:
 
-<!-- doc-run: skip reason="Native gRPC edits require a development source checkout; published honua-sdk 0.3.2 does not expose this API." -->
 ```python
 from honua_sdk.grpc import ApplyEditsRequest, Feature
 
@@ -109,14 +102,6 @@ require or imply support for the separate Connect protocol.
 ```bash
 npm install @honua/sdk-js @bufbuild/protobuf@^2 @connectrpc/connect@^2 @connectrpc/connect-web@^2
 ```
-
-**Current browser packaging limitation:** the JS SDK loads its optional Connect
-peers and internal gRPC modules dynamically with variable imports. Installing the
-peers alone is insufficient in ordinary Vite browser bundles: those imports are
-left for runtime resolution. The configuration below describes the client API,
-not a verified drop-in Vite application. Before deploying, verify that your build
-and module loader resolve those modules in the browser; otherwise use a backend
-with the native SDK until browser packaging is supported.
 
 Configure the deployment's HTTPS gRPC-Web endpoint and allow the application's
 origin, authorization headers and gRPC-Web response headers in its CORS policy.

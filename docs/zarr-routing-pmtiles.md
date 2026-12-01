@@ -6,7 +6,7 @@ tags: [zarr, routing, pmtiles, tilejson, protocols]
 ---
 # Zarr, Routing, and PMTiles Clients
 
-> **Native application path:** [gRPC for live data and edits; PMTiles, GeoParquet and COG through the CDN](native-data-paths.md). Start there for browser gRPC-Web setup, signed private URLs and regeneration after changes.
+> **Native application path:** [gRPC for live data and edits; PMTiles, GeoParquet and COG through the CDN](native-data-paths.md). Start there for native Python gRPC setup, signed private URLs and regeneration after changes.
 
 `HonuaClient` and `AsyncHonuaClient` expose three protocol-specific factories for
 cloud-native datacubes, network routing, and archive-backed vector/raster tiles:

@@ -7,7 +7,7 @@ tags: [scenes, 3d-tiles, i3s, examples]
 ---
 # 3D Scenes
 
-> **Native application path:** [gRPC for live data and edits; PMTiles, GeoParquet and COG through the CDN](native-data-paths.md). Start there for browser gRPC-Web setup, signed private URLs and regeneration after changes. OGC API and GeoServices REST examples below are compatibility workflows.
+> **Native application path:** [gRPC for live data and edits; PMTiles, GeoParquet and COG through the CDN](native-data-paths.md). Start there for native Python gRPC setup, signed private URLs and regeneration after changes. OGC API and GeoServices REST examples below are compatibility workflows.
 
 `SceneClient` (reached through `client.scenes()`) is a data-access client for
 Honua's 3D scene catalog (`scene.catalog`) and 3D Tiles serving

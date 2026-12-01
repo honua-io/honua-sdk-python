@@ -60,13 +60,18 @@ drop-in safe:
      existing positional-or-keyword parameter to keyword-only without a major
      version and deprecation window.
 2. **Frozen immutable responses:**
-   - Public response dataclasses (such as `Result`, `QueryFeature`, and
-     `honua_sdk.grpc` models including `Feature`, `QueryFeaturesResponse`,
-     `FeaturePage`, `EditError`, and `ApplyEditsResponse`) are `frozen=True`
-     with immutable collection fields (`tuple`, `MappingProxyType`).
-   - Constructors and `__post_init__` hooks coerce incoming `list` and `dict`
-     values into immutable equivalents so existing callers passing mutable
-     containers remain compatible while responses stay safe to share and cache.
+   - Public response models are `frozen=True` dataclasses so attributes cannot
+     be reassigned after construction.
+   - `honua_sdk.grpc` response dataclasses (`Feature`, `QueryFeaturesResponse`,
+     `FeaturePage`, `EditError`, and `ApplyEditsResponse`) enforce immutable
+     collection fields (`tuple` and `MappingProxyType`) and coerce incoming
+     `list` and `dict` values in `__post_init__` so existing callers passing
+     mutable containers remain compatible.
+   - Canonical query dataclasses (`Result`, `QueryFeature`) expose immutable
+     `tuple` sequences (`features`, `fields`, `aggregate_rows`, `object_ids`,
+     `warnings`); nested mapping fields (`raw`, `extent`, `properties`,
+     `geometry`) are shallowly frozen attributes and should be treated as
+     read-only by callers rather than mutated in place.
 3. **Quarantined compatibility surface (`honua_sdk.compat`):**
    - Legacy protocol-repointing facades (`HonuaPortalClient`,
      `AsyncHonuaPortalClient`, `PortalFeatureService`,

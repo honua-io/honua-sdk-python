@@ -68,11 +68,14 @@ def _check_positional_compat(label: str, old: _ParsedSignature, new: _ParsedSign
                 issues.append(f"{label}: parameter {name!r} became required.")
             continue
 
-        _, new_kind, new_has_default = new.positional[idx]
+        new_name, new_kind, new_has_default = new.positional[idx]
         if kind == "pos_or_kw" and new_kind == "posonly" and name not in new.kwonly and not new.has_var_kw:
             issues.append(f"{label}: parameter {name!r} narrowed from positional-or-keyword to positional-only.")
-        elif kind == "pos_or_kw" and name not in new_kw and not new.has_var_kw:
-            issues.append(f"{label}: parameter {name!r} was renamed or no longer accepted by keyword.")
+        elif kind == "pos_or_kw" and new_name != name:
+            if name in new_kw:
+                issues.append(f"{label}: parameter {name!r} was reordered to {new_name!r} at position {idx}.")
+            elif not new.has_var_kw:
+                issues.append(f"{label}: parameter {name!r} was renamed or no longer accepted by keyword.")
         if old_has_default and not new_has_default:
             issues.append(f"{label}: parameter {name!r} became required.")
     return issues
@@ -185,13 +188,15 @@ def _compare_symbol(label: str, old_sym: Mapping[str, Any], new_sym: Mapping[str
 
     old_fields = old_sym.get("fields")
     new_fields = new_sym.get("fields")
-    if isinstance(old_fields, Sequence) and isinstance(new_fields, Sequence):
-        issues.extend(_compare_dataclass_fields(label, old_fields, new_fields))
+    if isinstance(old_fields, Sequence):
+        current_fields: Sequence[Mapping[str, Any]] = new_fields if isinstance(new_fields, Sequence) else ()
+        issues.extend(_compare_dataclass_fields(label, old_fields, current_fields))
 
     old_methods = old_sym.get("methods")
     new_methods = new_sym.get("methods")
-    if isinstance(old_methods, Mapping) and isinstance(new_methods, Mapping):
-        issues.extend(_compare_class_methods(label, old_methods, new_methods))
+    if isinstance(old_methods, Mapping):
+        current_methods: Mapping[str, Mapping[str, Any]] = new_methods if isinstance(new_methods, Mapping) else {}
+        issues.extend(_compare_class_methods(label, old_methods, current_methods))
     return issues
 
 

@@ -224,3 +224,38 @@ def test_public_api_snapshot_reports_breaking_summary_on_drift(tmp_path: Path) -
 
     assert any("Breaking API changes detected:" in failure for failure in failures)
     assert any("honua_sdk.RemovedLegacySymbol: public export was removed." in failure for failure in failures)
+
+
+def test_breaking_classifier_catches_reordered_params_and_last_method_removal() -> None:
+    baseline: dict[str, Any] = {
+        "schemaVersion": 1,
+        "modules": {
+            "honua_sdk": {
+                "exports": ["swap_fn", "SingleMethodClass"],
+                "symbols": {
+                    "swap_fn": {"kind": "function", "signature": "(a: 'str', b: 'int') -> 'None'"},
+                    "SingleMethodClass": {
+                        "kind": "class",
+                        "methods": {"only_method": {"kind": "method", "signature": "(self) -> 'None'"}},
+                    },
+                },
+            }
+        },
+    }
+    regressed: dict[str, Any] = {
+        "schemaVersion": 1,
+        "modules": {
+            "honua_sdk": {
+                "exports": ["swap_fn", "SingleMethodClass"],
+                "symbols": {
+                    "swap_fn": {"kind": "function", "signature": "(b: 'int', a: 'str') -> 'None'"},
+                    "SingleMethodClass": {"kind": "class"},
+                },
+            }
+        },
+    }
+
+    issues = compatibility_gate.classify_api_breaking_changes(baseline, regressed)
+
+    assert any("parameter 'a' was reordered to 'b'" in issue for issue in issues)
+    assert any("SingleMethodClass.only_method: public method or property was removed." in issue for issue in issues)

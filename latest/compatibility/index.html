@@ -1687,6 +1687,10 @@
 <li>The public Python API exported by <code>honua_sdk</code>, <code>honua_sdk.grpc</code>, and
   <code>honua_admin</code>.</li>
 </ul>
+<p>For the formal deprecation window (2-minor window post-<code>1.0</code>), additive-by-default
+API rules, frozen response guarantees, quarantined <code>honua_sdk.compat</code> surface,
+and active migration table, see
+<a href="https://github.com/honua-io/honua-sdk-python/blob/trunk/COMPATIBILITY.md"><code>COMPATIBILITY.md</code></a>.</p>
 <h2 id="server-compatibility-baseline">Server Compatibility Baseline<a class="headerlink" href="#server-compatibility-baseline" title="Permanent link">&para;</a></h2>
 <p>Release builds support Honua Server versions that meet all of these conditions:</p>
 <ul>
@@ -1743,10 +1747,16 @@ by the release train; source-level compatibility does not update an installed wh
 <p>The compatibility gate snapshots exported names, constructor and method
 signatures, enum members, and dataclass fields for the public SDK modules. This
 catches accidental breaking changes such as removed exports, renamed methods,
-or changed required parameters before they merge.</p>
+narrowed parameter kinds, or newly required parameters before they merge.</p>
+<p>Run <code>python scripts/compatibility_gate.py --check-breaking</code> to classify whether
+a local public API diff introduces breaking changes versus purely additive
+additions, and review the rules in
+<a href="https://github.com/honua-io/honua-sdk-python/blob/trunk/COMPATIBILITY.md"><code>COMPATIBILITY.md</code></a>.</p>
 <p>When a public API change is intentional:</p>
 <ol>
-<li>Review whether it is additive, deprecating, or breaking.</li>
+<li>Review whether it is additive, deprecating, or breaking (post-<code>1.0</code> removals
+   require the 2-minor deprecation window defined in
+   <a href="https://github.com/honua-io/honua-sdk-python/blob/trunk/COMPATIBILITY.md"><code>COMPATIBILITY.md</code></a>).</li>
 <li>Document the behavior in the PR and changelog entry for the affected package.</li>
 <li>Regenerate the snapshot:</li>
 </ol>
@@ -1756,11 +1766,13 @@ or changed required parameters before they merge.</p>
 <li>Commit the updated <code>compatibility/public-api.json</code> with the code change.</li>
 </ol>
 <h2 id="first-party-internal-utility-boundary">First-Party Internal Utility Boundary<a class="headerlink" href="#first-party-internal-utility-boundary" title="Permanent link">&para;</a></h2>
-<p><code>honua_sdk._shared</code> is the semipublic import boundary for first-party packages
-that need SDK HTTP/auth/error/retry behavior. <code>honua-admin</code> imports shared
-request helpers, auth types, HTTP errors, and retry transports from this module
-instead of depending on lower-level implementation modules such as
-<code>honua_sdk._http</code>, <code>honua_sdk._retry</code>, or <code>honua_sdk._async_retry</code>.</p>
+<p><code>honua_sdk.http</code> is the supported cross-package import boundary for first-party
+packages that need SDK HTTP/auth/error/retry behavior (<code>honua_sdk._shared</code> is
+retained as a deprecated back-compat alias emitting <code>DeprecationWarning</code>).
+<code>honua-admin</code> imports shared request helpers, auth types, HTTP errors, and
+retry transports from <code>honua_sdk.http</code> instead of depending on lower-level
+implementation modules such as <code>honua_sdk._http</code>, <code>honua_sdk._retry</code>, or
+<code>honua_sdk._async_retry</code>.</p>
 <p>This boundary is intentionally excluded from the root public API snapshot, but
 changes to exports used by <code>honua-admin</code> should be treated as cross-package
 compatibility changes and covered by targeted admin tests.</p>

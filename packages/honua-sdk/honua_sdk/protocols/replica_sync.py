@@ -1,0 +1,387 @@
+"""Offline Sync & Replica Lifecycle protocol clients for Honua Server."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Any
+
+from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
+from honua_sdk.models import ServiceAddress
+
+from ._base import _AsyncProtocol, _iter_page_indices, _SyncProtocol
+from ._replica_grpc_codec import (
+    grpc_call_kwargs,
+    make_unary_replica_callable,
+    next_grpc_page_request,
+    validate_replica_page_request,
+)
+from ._replica_store import LocalReplicaStore
+from ._replica_sync_codec import (
+    build_create_replica_form,
+    build_extract_changes_form,
+    build_synchronize_form,
+    encode_replica_id_segment,
+    parse_create_replica,
+    parse_extract_changes,
+    parse_replica_info,
+    parse_replica_summaries,
+    parse_synchronize_replica,
+    require_replica_id,
+    resolve_replica_service_path,
+)
+from ._replica_sync_models import (
+    GRPC_DOWNLOAD_REPLICA_PAGE_METHOD,
+    MAX_GRPC_REPLICA_PAGE_SIZE,
+    CreateReplicaOptions,
+    CreateReplicaResult,
+    ExtractChangesOptions,
+    ExtractChangesResult,
+    HonuaReplicaSyncError,
+    LocalConflictResolution,
+    LocalConflictStatus,
+    LocalEditDraft,
+    LocalEditOperation,
+    LocalFeatureRecord,
+    LocalReplicaState,
+    PendingLocalEdit,
+    ReplicaConflictHandling,
+    ReplicaConflictRecord,
+    ReplicaGrpcOptions,
+    ReplicaGrpcSyncOptions,
+    ReplicaInfo,
+    ReplicaInfoLayer,
+    ReplicaLayerChanges,
+    ReplicaLayerEdits,
+    ReplicaLayerInfo,
+    ReplicaLayerServerGen,
+    ReplicaPageFeature,
+    ReplicaPageRequest,
+    ReplicaPageResponse,
+    ReplicaSummary,
+    ReplicaSyncDirection,
+    ReplicaSyncModel,
+    SynchronizeReplicaOptions,
+    SynchronizeReplicaResult,
+)
+
+__all__ = [
+    "GRPC_DOWNLOAD_REPLICA_PAGE_METHOD",
+    "MAX_GRPC_REPLICA_PAGE_SIZE",
+    "AsyncReplicaSyncClient",
+    "CreateReplicaOptions",
+    "CreateReplicaResult",
+    "ExtractChangesOptions",
+    "ExtractChangesResult",
+    "HonuaReplicaSyncError",
+    "LocalConflictResolution",
+    "LocalConflictStatus",
+    "LocalEditDraft",
+    "LocalEditOperation",
+    "LocalFeatureRecord",
+    "LocalReplicaState",
+    "LocalReplicaStore",
+    "PendingLocalEdit",
+    "ReplicaConflictHandling",
+    "ReplicaConflictRecord",
+    "ReplicaGrpcOptions",
+    "ReplicaGrpcSyncOptions",
+    "ReplicaInfo",
+    "ReplicaInfoLayer",
+    "ReplicaLayerChanges",
+    "ReplicaLayerEdits",
+    "ReplicaLayerInfo",
+    "ReplicaLayerServerGen",
+    "ReplicaPageFeature",
+    "ReplicaPageRequest",
+    "ReplicaPageResponse",
+    "ReplicaSummary",
+    "ReplicaSyncClient",
+    "ReplicaSyncDirection",
+    "ReplicaSyncModel",
+    "SynchronizeReplicaOptions",
+    "SynchronizeReplicaResult",
+]
+
+
+def _service_label(service_id: str | ServiceAddress) -> str:
+    return service_id.url if isinstance(service_id, ServiceAddress) else service_id
+
+
+def _build_pull_options(replica_id: str, store: LocalReplicaStore | None) -> SynchronizeReplicaOptions:
+    state = store.get_replica(replica_id) if store is not None else None
+    layer_gens = (
+        tuple(ReplicaLayerServerGen(layer_id=lid, server_gen=gen) for lid, gen in state.layer_server_gens.items())
+        if state is not None
+        else ()
+    )
+    return SynchronizeReplicaOptions(
+        replica_id=replica_id,
+        sync_direction="download",
+        replica_server_gen=state.server_gen if state is not None else None,
+        layer_server_gens=layer_gens,
+    )
+
+
+def _resolve_push_options(
+    replica_id: str,
+    edits: Sequence[ReplicaLayerEdits] | None,
+    store: LocalReplicaStore | None,
+) -> tuple[SynchronizeReplicaOptions, tuple[int, ...]]:
+    if edits is not None:
+        resolved_edits: Sequence[ReplicaLayerEdits] = edits
+        uploaded_ids: tuple[int, ...] = ()
+    elif store is not None:
+        resolved_edits, uploaded_ids = store.snapshot_pending_layer_edits(replica_id)
+    else:
+        raise HonuaReplicaSyncError("Provide edits or a LocalReplicaStore with queued pending edits.")
+    state = store.get_replica(replica_id) if store is not None else None
+    options = SynchronizeReplicaOptions(
+        replica_id=replica_id,
+        sync_direction="upload",
+        edits=resolved_edits,
+        replica_server_gen=state.server_gen if state is not None else None,
+    )
+    return options, uploaded_ids
+
+
+def _apply_push_to_store(result: SynchronizeReplicaResult, store: LocalReplicaStore | None) -> None:
+    if store is None or not result.replica_id:
+        return
+    if store.get_replica(result.replica_id) is not None:
+        store.apply_sync_result(result)
+
+
+def _init_grpc_state(
+    service_key: tuple[str, str],
+    store: LocalReplicaStore,
+    options: ReplicaGrpcSyncOptions,
+) -> tuple[str, LocalReplicaState]:
+    server_origin, service_id = service_key
+    namespace = (options.server_namespace or server_origin).strip().rstrip("/")
+    replica_id = f"grpc:{namespace}:{service_id}:{options.layer_id}"
+    state = store.get_replica(replica_id) or store.save_replica(
+        LocalReplicaState(replica_id=replica_id, service_id=service_id, replica_name=replica_id)
+    )
+    return replica_id, state
+
+
+class ReplicaSyncClient(_SyncProtocol):
+    """Synchronous client for Honua FeatureServer offline replica lifecycle and sync."""
+
+    def __init__(self, client: SupportsSyncRequest, service_id: str | ServiceAddress) -> None:
+        super().__init__(client)
+        self.service_id = service_id
+        self.path = resolve_replica_service_path(service_id, base_url=str(client._base_url))
+
+    def list_replicas(self) -> tuple[ReplicaSummary, ...]:
+        """List replicas registered on the service."""
+        payload = self._json("GET", f"{self.path}/replicas", params={"f": "json", "returnLastSyncDate": "true"})
+        return parse_replica_summaries(payload)
+
+    def get_replica(self, replica_id: str) -> ReplicaInfo:
+        """Fetch metadata and generation cursors for a registered replica."""
+        segment = encode_replica_id_segment(replica_id)
+        return parse_replica_info(self._json("GET", f"{self.path}/replicas/{segment}", params={"f": "json"}))
+
+    def create_replica(
+        self,
+        options: CreateReplicaOptions,
+        store: LocalReplicaStore | None = None,
+    ) -> CreateReplicaResult:
+        """Create and register a replica; optionally persist its initial snapshot to ``store``."""
+        form = build_create_replica_form(options)
+        result = parse_create_replica(self._json("POST", f"{self.path}/createReplica", data=form))
+        if store is not None:
+            store.apply_create_replica(_service_label(self.service_id), result)
+        return result
+
+    def extract_changes(self, options: ExtractChangesOptions) -> ExtractChangesResult:
+        """Extract delta changes for a replica or explicit layer generation cursors."""
+        form = build_extract_changes_form(options)
+        return parse_extract_changes(self._json("POST", f"{self.path}/extractChanges", data=form))
+
+    def synchronize(
+        self,
+        options: SynchronizeReplicaOptions,
+        store: LocalReplicaStore | None = None,
+    ) -> SynchronizeReplicaResult:
+        """Execute download, upload, or bidirectional replica sync."""
+        form = build_synchronize_form(options)
+        payload = self._json(
+            "POST",
+            f"{self.path}/synchronizeReplica",
+            data=form,
+            idempotency_key=options.idempotency_key,
+        )
+        result = parse_synchronize_replica(payload)
+        if store is not None and result.replica_id and store.get_replica(result.replica_id) is not None:
+            store.apply_sync_result(result)
+        return result
+
+    def pull_changes(self, replica_id: str, store: LocalReplicaStore | None = None) -> SynchronizeReplicaResult:
+        """Download server changes for a replica, resuming from ``store`` cursors when provided."""
+        return self.synchronize(_build_pull_options(replica_id, store), store=store)
+
+    def push_edits(
+        self,
+        replica_id: str,
+        edits: Sequence[ReplicaLayerEdits] | None = None,
+        store: LocalReplicaStore | None = None,
+    ) -> SynchronizeReplicaResult:
+        """Upload local edits for a replica; clears queued edits in ``store`` when upload succeeds."""
+        options, uploaded_ids = _resolve_push_options(replica_id, edits, store)
+        form = build_synchronize_form(options)
+        result = parse_synchronize_replica(self._json("POST", f"{self.path}/synchronizeReplica", data=form))
+        _apply_push_to_store(result, store)
+        if uploaded_ids and result.success and store is not None:
+            store.clear_pending_edits(replica_id, uploaded_ids)
+        return result
+
+    def unregister_replica(self, replica_id: str, store: LocalReplicaStore | None = None) -> bool:
+        """Unregister a replica on the server and optionally delete it from ``store``."""
+        form = {"f": "json", "replicaID": require_replica_id(replica_id)}
+        payload = self._json("POST", f"{self.path}/unRegisterReplica", data=form)
+        success = bool(payload.get("success", False))
+        if success and store is not None:
+            store.delete_replica(replica_id)
+        return success
+
+    def download_replica_page(
+        self,
+        request: ReplicaPageRequest,
+        grpc_channel: Any,
+        options: ReplicaGrpcOptions | None = None,
+    ) -> ReplicaPageResponse:
+        """Fetch one resumable gRPC ``DownloadReplicaPage`` snapshot or delta page."""
+        validated = validate_replica_page_request(request)
+        rpc = make_unary_replica_callable(grpc_channel)
+        response: ReplicaPageResponse = rpc(validated, **grpc_call_kwargs(options))
+        return response
+
+    def sync_grpc_replica(
+        self,
+        store: LocalReplicaStore,
+        grpc_channel: Any,
+        options: ReplicaGrpcSyncOptions,
+    ) -> LocalReplicaState:
+        """Resume and drain gRPC replica pages into ``store`` until a checkpoint completes."""
+        service_id = _service_label(self.service_id)
+        replica_id, state = _init_grpc_state((str(self.client._base_url), service_id), store, options)
+        for _ in _iter_page_indices(options.max_pages):
+            request = next_grpc_page_request(service_id, state, options)
+            page = self.download_replica_page(request, grpc_channel, options.grpc_options)
+            state = store.apply_replica_page(replica_id, options.layer_id, page)
+            if page.is_complete:
+                break
+        return state
+
+
+class AsyncReplicaSyncClient(_AsyncProtocol):
+    """Asynchronous client for Honua FeatureServer offline replica lifecycle and sync."""
+
+    def __init__(self, client: SupportsAsyncRequest, service_id: str | ServiceAddress) -> None:
+        super().__init__(client)
+        self.service_id = service_id
+        self.path = resolve_replica_service_path(service_id, base_url=str(client._base_url))
+
+    async def list_replicas(self) -> tuple[ReplicaSummary, ...]:
+        """List replicas registered on the service."""
+        payload = await self._json("GET", f"{self.path}/replicas", params={"f": "json", "returnLastSyncDate": "true"})
+        return parse_replica_summaries(payload)
+
+    async def get_replica(self, replica_id: str) -> ReplicaInfo:
+        """Fetch metadata and generation cursors for a registered replica."""
+        segment = encode_replica_id_segment(replica_id)
+        return parse_replica_info(await self._json("GET", f"{self.path}/replicas/{segment}", params={"f": "json"}))
+
+    async def create_replica(
+        self,
+        options: CreateReplicaOptions,
+        store: LocalReplicaStore | None = None,
+    ) -> CreateReplicaResult:
+        """Create and register a replica; optionally persist its initial snapshot to ``store``."""
+        form = build_create_replica_form(options)
+        result = parse_create_replica(await self._json("POST", f"{self.path}/createReplica", data=form))
+        if store is not None:
+            store.apply_create_replica(_service_label(self.service_id), result)
+        return result
+
+    async def extract_changes(self, options: ExtractChangesOptions) -> ExtractChangesResult:
+        """Extract delta changes for a replica or explicit layer generation cursors."""
+        form = build_extract_changes_form(options)
+        return parse_extract_changes(await self._json("POST", f"{self.path}/extractChanges", data=form))
+
+    async def synchronize(
+        self,
+        options: SynchronizeReplicaOptions,
+        store: LocalReplicaStore | None = None,
+    ) -> SynchronizeReplicaResult:
+        """Execute download, upload, or bidirectional replica sync."""
+        form = build_synchronize_form(options)
+        payload = await self._json(
+            "POST",
+            f"{self.path}/synchronizeReplica",
+            data=form,
+            idempotency_key=options.idempotency_key,
+        )
+        result = parse_synchronize_replica(payload)
+        if store is not None and result.replica_id and store.get_replica(result.replica_id) is not None:
+            store.apply_sync_result(result)
+        return result
+
+    async def pull_changes(self, replica_id: str, store: LocalReplicaStore | None = None) -> SynchronizeReplicaResult:
+        """Download server changes for a replica, resuming from ``store`` cursors when provided."""
+        return await self.synchronize(_build_pull_options(replica_id, store), store=store)
+
+    async def push_edits(
+        self,
+        replica_id: str,
+        edits: Sequence[ReplicaLayerEdits] | None = None,
+        store: LocalReplicaStore | None = None,
+    ) -> SynchronizeReplicaResult:
+        """Upload local edits for a replica; clears queued edits in ``store`` when upload succeeds."""
+        options, uploaded_ids = _resolve_push_options(replica_id, edits, store)
+        form = build_synchronize_form(options)
+        result = parse_synchronize_replica(await self._json("POST", f"{self.path}/synchronizeReplica", data=form))
+        _apply_push_to_store(result, store)
+        if uploaded_ids and result.success and store is not None:
+            store.clear_pending_edits(replica_id, uploaded_ids)
+        return result
+
+    async def unregister_replica(self, replica_id: str, store: LocalReplicaStore | None = None) -> bool:
+        """Unregister a replica on the server and optionally delete it from ``store``."""
+        form = {"f": "json", "replicaID": require_replica_id(replica_id)}
+        payload = await self._json("POST", f"{self.path}/unRegisterReplica", data=form)
+        success = bool(payload.get("success", False))
+        if success and store is not None:
+            store.delete_replica(replica_id)
+        return success
+
+    async def download_replica_page(
+        self,
+        request: ReplicaPageRequest,
+        grpc_channel: Any,
+        options: ReplicaGrpcOptions | None = None,
+    ) -> ReplicaPageResponse:
+        """Fetch one resumable gRPC ``DownloadReplicaPage`` snapshot or delta page."""
+        validated = validate_replica_page_request(request)
+        rpc = make_unary_replica_callable(grpc_channel)
+        response: ReplicaPageResponse = await rpc(validated, **grpc_call_kwargs(options))
+        return response
+
+    async def sync_grpc_replica(
+        self,
+        store: LocalReplicaStore,
+        grpc_channel: Any,
+        options: ReplicaGrpcSyncOptions,
+    ) -> LocalReplicaState:
+        """Resume and drain gRPC replica pages into ``store`` until a checkpoint completes."""
+        service_id = _service_label(self.service_id)
+        replica_id, state = _init_grpc_state((str(self.client._base_url), service_id), store, options)
+        for _ in _iter_page_indices(options.max_pages):
+            request = next_grpc_page_request(service_id, state, options)
+            page = await self.download_replica_page(request, grpc_channel, options.grpc_options)
+            state = store.apply_replica_page(replica_id, options.layer_id, page)
+            if page.is_complete:
+                break
+        return state

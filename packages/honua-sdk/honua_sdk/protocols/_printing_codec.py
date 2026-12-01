@@ -8,6 +8,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from honua_sdk._http import _encode_path_segment
+from honua_sdk._stream_bounds import validate_positive_byte_budget
 from honua_sdk.models import ServiceAddress
 
 from ._base import JsonObject, _service_path
@@ -73,9 +74,7 @@ def validate_job_id(job_id: str) -> str:
 
 def validate_max_bytes(value: int) -> int:
     """Validate that a download byte budget is a strict positive integer."""
-    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-        raise HonuaPrintingError("max_bytes must be a positive integer.")
-    return value
+    return validate_positive_byte_budget(value, "max_bytes", HonuaPrintingError)
 
 
 def validate_wait_options(options: PrintWaitOptions | None) -> PrintWaitOptions:

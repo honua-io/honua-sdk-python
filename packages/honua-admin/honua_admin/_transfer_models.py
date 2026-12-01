@@ -247,6 +247,9 @@ class ImportJobStatus:
     def from_dict(cls, data: Mapping[str, Any]) -> ImportJobStatus:
         """Parse an ``ImportProgress`` JSON payload."""
         d = _snake_keys(dict(data))
+        published_layer_id = _opt_int(d, "published_layer_id")
+        if published_layer_id is None:
+            published_layer_id = _opt_int(d, "layer_id")
         return cls(
             job_id=str(d.get("job_id") or d.get("operation_id") or ""),
             status=parse_transfer_state(d.get("status")),
@@ -273,7 +276,7 @@ class ImportJobStatus:
             stored_srid=_opt_int(d, "stored_srid"),
             reprojected=bool(d.get("reprojected", False)),
             service_name=_opt_str(d, "service_name"),
-            published_layer_id=_opt_int(d, "published_layer_id") or _opt_int(d, "layer_id"),
+            published_layer_id=published_layer_id,
             started_at=_opt_str(d, "started_at"),
             completed_at=_opt_str(d, "completed_at"),
             duration=_opt_str(d, "duration"),

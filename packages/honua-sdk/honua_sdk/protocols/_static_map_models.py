@@ -10,6 +10,7 @@ from typing import Literal
 import httpx
 
 from honua_sdk._http import _encode_path_segment
+from honua_sdk._stream_bounds import validate_positive_byte_budget
 from honua_sdk.errors import HonuaError
 
 StaticMapFormat = Literal["png", "jpeg", "jpg", "webp"]
@@ -113,9 +114,7 @@ class StaticMapImage:
 
 def validate_max_bytes(value: int, field_name: str = "max_bytes") -> int:
     """Validate that a byte budget is a strict positive integer."""
-    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-        raise HonuaStaticMapError(f"{field_name} must be a positive integer.")
-    return value
+    return validate_positive_byte_budget(value, field_name, HonuaStaticMapError)
 
 
 def _validate_lon_lat(lon: float, lat: float, label: str) -> tuple[float, float]:

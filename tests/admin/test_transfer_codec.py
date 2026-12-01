@@ -261,6 +261,13 @@ def test_job_status_models_from_dict() -> None:
     assert receipt.connection_id == "conn-1"
     assert receipt.feature_count == 42
 
+    layer_zero = ImportJobStatus.from_dict(
+        {"jobId": "imp-0", "status": 2, "tableName": "t0", "format": "GeoPackage", "publishedLayerId": 0}
+    )
+    assert layer_zero.published_layer_id == 0
+    zero_receipt = layer_zero.to_receipt()
+    assert zero_receipt is not None and zero_receipt.published_layer_id == 0
+
     pending = ImportJobStatus.from_dict({"jobId": "imp-2", "status": "Processing", "tableName": "t", "format": 0})
     assert not pending.is_terminal
     assert pending.to_receipt() is None

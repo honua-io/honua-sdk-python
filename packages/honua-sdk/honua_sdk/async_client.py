@@ -89,6 +89,7 @@ if TYPE_CHECKING:
         AsyncGeoServicesGeometryServerClient,
         AsyncGeoServicesImageServerClient,
         AsyncGeoServicesMapServerClient,
+        AsyncHonuaTemporalClient,
         AsyncODataClient,
         AsyncOgcCoveragesClient,
         AsyncOgcMapsClient,
@@ -96,9 +97,11 @@ if TYPE_CHECKING:
         AsyncOgcRecordsClient,
         AsyncOgcTilesClient,
         AsyncPmtilesClient,
+        AsyncPrintingClient,
         AsyncRoutingClient,
         AsyncSceneClient,
         AsyncStacClient,
+        AsyncStaticMapClient,
         AsyncWcsClient,
         AsyncWfsClient,
         AsyncWmsClient,
@@ -928,6 +931,27 @@ class AsyncHonuaClient:
         from .protocols import AsyncPmtilesClient
 
         return AsyncPmtilesClient(self)
+
+    def static_map(self) -> "AsyncStaticMapClient":
+        """Return an async static map URL builder and bounded image client."""
+        from .protocols import AsyncStaticMapClient
+
+        return AsyncStaticMapClient(self)
+
+    def printing(
+        self,
+        service_id: str | ServiceAddress = "Utilities/PrintingTools",
+    ) -> "AsyncPrintingClient":
+        """Return an async PrintingTools (GPServer) wrapper."""
+        from .protocols import AsyncPrintingClient
+
+        return AsyncPrintingClient(self, service_id)
+
+    def temporal(self) -> "AsyncHonuaTemporalClient":
+        """Return an async temporal data history client."""
+        from .protocols import AsyncHonuaTemporalClient
+
+        return AsyncHonuaTemporalClient(self)
 
     def grpc(
         self,

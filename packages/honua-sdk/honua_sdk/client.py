@@ -91,6 +91,7 @@ if TYPE_CHECKING:
         GeoServicesGeometryServerClient,
         GeoServicesImageServerClient,
         GeoServicesMapServerClient,
+        HonuaTemporalClient,
         ODataClient,
         OgcCoveragesClient,
         OgcMapsClient,
@@ -98,9 +99,11 @@ if TYPE_CHECKING:
         OgcRecordsClient,
         OgcTilesClient,
         PmtilesClient,
+        PrintingClient,
         RoutingClient,
         SceneClient,
         StacClient,
+        StaticMapClient,
         WcsClient,
         WfsClient,
         WmsClient,
@@ -929,6 +932,27 @@ class HonuaClient:
         from .protocols import PmtilesClient
 
         return PmtilesClient(self)
+
+    def static_map(self) -> "StaticMapClient":
+        """Return a static map URL builder and bounded image client."""
+        from .protocols import StaticMapClient
+
+        return StaticMapClient(self)
+
+    def printing(
+        self,
+        service_id: str | ServiceAddress = "Utilities/PrintingTools",
+    ) -> "PrintingClient":
+        """Return a PrintingTools (GPServer) wrapper."""
+        from .protocols import PrintingClient
+
+        return PrintingClient(self, service_id)
+
+    def temporal(self) -> "HonuaTemporalClient":
+        """Return a temporal data history client."""
+        from .protocols import HonuaTemporalClient
+
+        return HonuaTemporalClient(self)
 
     def grpc(
         self,

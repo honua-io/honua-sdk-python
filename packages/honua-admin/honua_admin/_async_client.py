@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import warnings
 from collections.abc import Mapping
+from pathlib import Path
 from types import EllipsisType
 from typing import TYPE_CHECKING, Any, BinaryIO
 
@@ -71,6 +72,18 @@ from ._models import (
     UpdateSecureConnectionRequest,
     evaluate_admin_compatibility,
     style_encoding_media_type,
+)
+from ._transfer_async import AsyncAdminTransferRunner
+from ._transfer_models import (
+    CancelImportJobResponse,
+    DatasetImportOutcome,
+    DatasetImportRequest,
+    ExportJobStatus,
+    ImportJobStatus,
+    LayerExportRequest,
+    LayerExportResult,
+    TransferPollOptions,
+    TransferRequestOptions,
 )
 
 if TYPE_CHECKING:
@@ -572,6 +585,99 @@ class AsyncHonuaAdminClient:
         if response.status_code == 202:
             return BackgroundImportResponse.from_dict(payload)
         return ImportResult.from_dict(payload)
+
+    async def import_dataset(
+        self,
+        request: DatasetImportRequest,
+        *,
+        poll: TransferPollOptions | None = None,
+        request_options: TransferRequestOptions | None = None,
+    ) -> DatasetImportOutcome:
+        """Import a dataset from a file upload or remote URL, optionally polling to completion."""
+        return await AsyncAdminTransferRunner(self).import_dataset(
+            request, poll=poll, request_options=request_options
+        )
+
+    async def get_import_job(
+        self,
+        job_id: str,
+        *,
+        request_options: TransferRequestOptions | None = None,
+    ) -> ImportJobStatus:
+        """Fetch status and completion receipt for a background import job."""
+        return await AsyncAdminTransferRunner(self).get_import_job(
+            job_id, request_options=request_options
+        )
+
+    async def wait_for_import_job(
+        self,
+        job_id: str,
+        *,
+        poll: TransferPollOptions | None = None,
+        request_options: TransferRequestOptions | None = None,
+    ) -> ImportJobStatus:
+        """Poll a background import job until it reaches a terminal state."""
+        return await AsyncAdminTransferRunner(self).wait_for_import_job(
+            job_id, poll=poll, request_options=request_options
+        )
+
+    async def cancel_import_job(
+        self,
+        job_id: str,
+        *,
+        request_options: TransferRequestOptions | None = None,
+    ) -> CancelImportJobResponse:
+        """Request cancellation of a background import job."""
+        return await AsyncAdminTransferRunner(self).cancel_import_job(
+            job_id, request_options=request_options
+        )
+
+    async def export_layer(
+        self,
+        request: LayerExportRequest,
+        *,
+        poll: TransferPollOptions | None = None,
+        request_options: TransferRequestOptions | None = None,
+    ) -> LayerExportResult:
+        """Export a layer via bounded streaming or HTTP 202 async job polling."""
+        return await AsyncAdminTransferRunner(self).export_layer(
+            request, poll=poll, request_options=request_options
+        )
+
+    async def get_export_job(
+        self,
+        operation_id: str,
+        *,
+        request_options: TransferRequestOptions | None = None,
+    ) -> ExportJobStatus:
+        """Fetch status for an asynchronous layer export operation."""
+        return await AsyncAdminTransferRunner(self).get_export_job(
+            operation_id, request_options=request_options
+        )
+
+    async def wait_for_export_job(
+        self,
+        operation_id: str,
+        *,
+        poll: TransferPollOptions | None = None,
+        request_options: TransferRequestOptions | None = None,
+    ) -> ExportJobStatus:
+        """Poll an asynchronous layer export operation until terminal."""
+        return await AsyncAdminTransferRunner(self).wait_for_export_job(
+            operation_id, poll=poll, request_options=request_options
+        )
+
+    async def download_export(
+        self,
+        download_url: str,
+        *,
+        destination: Path | str | BinaryIO | None = None,
+        request_options: TransferRequestOptions | None = None,
+    ) -> LayerExportResult:
+        """Stream an export artifact from a server-provided download URL."""
+        return await AsyncAdminTransferRunner(self).download_export(
+            download_url, destination=destination, request_options=request_options
+        )
 
     async def _catalog_request(
         self,

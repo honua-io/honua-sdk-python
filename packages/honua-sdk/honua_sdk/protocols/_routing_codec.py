@@ -9,6 +9,7 @@ from typing import Any
 
 from ._base import JsonObject, _bool_text
 from ._routing_models import (
+    ClosestFacilityOptions,
     DirectionStep,
     HonuaRoutingError,
     OdCostMatrixEntry,
@@ -93,7 +94,8 @@ def _apply_barriers(form: dict[str, str], barriers: Sequence[RouteBarrier], in_s
 
 
 def _apply_common_options(
-    form: dict[str, str], opts: RouteSolveOptions | ServiceAreaOptions | OdCostMatrixOptions
+    form: dict[str, str],
+    opts: RouteSolveOptions | ServiceAreaOptions | OdCostMatrixOptions | ClosestFacilityOptions,
 ) -> dict[str, str]:
     form["outSR"] = str(_validate_srid(opts.out_sr, "out_sr"))
     if opts.in_sr is not None:

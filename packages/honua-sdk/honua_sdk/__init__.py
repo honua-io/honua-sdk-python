@@ -40,6 +40,13 @@ Optional raster interop (for server geoprocessing output) is available via
     from honua_sdk.raster import geotiff_to_xarray, open_geotiff
 
 Install with:  ``pip install honua-sdk[raster]``
+
+Optional lightweight geometry and CRS helpers are available via
+``honua_sdk.geometry``::
+
+    from honua_sdk.geometry import bbox_of, to_crs, transform_bbox
+
+Install with:  ``pip install honua-sdk[geometry]``
 """
 
 from __future__ import annotations
@@ -52,6 +59,10 @@ except Exception:  # pragma: no cover -- editable / not-installed fallback
     __version__ = "0.0.0.dev0"
 
 from ._geocoding_models import (
+    BatchGeocodeLocation,
+    BatchGeocodeOptions,
+    BatchGeocodeRecord,
+    BatchGeocodeResult,
     GeocodeResult,
     GeocodeSuggestion,
     ReverseGeocodeResult,
@@ -212,6 +223,10 @@ __all__ = [  # noqa: RUF022 -- grouped by category for human discoverability
     "DataPlaneCapabilities",
     "ServiceSummary",
     # Geocoding result models
+    "BatchGeocodeLocation",
+    "BatchGeocodeOptions",
+    "BatchGeocodeRecord",
+    "BatchGeocodeResult",
     "GeocodeResult",
     "GeocodeSuggestion",
     "ReverseGeocodeResult",

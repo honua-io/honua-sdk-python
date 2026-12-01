@@ -40,6 +40,12 @@ from ._base import (
     _service_path,
     _SyncProtocol,
 )
+from ._h3 import (
+    H3AggregationResult,
+    H3QueryOptions,
+    build_featureserver_h3_params,
+    validate_h3_resolution,
+)
 from ._typed_responses import FeatureServerMetadata
 
 #: A file argument for :meth:`add_attachment` / :meth:`update_attachment`:
@@ -480,6 +486,20 @@ class GeoServicesFeatureServerClient(_SyncProtocol):
             extra_params,
         )
         return self._json("GET", f"{self.path}/{layer_id}/queryRelatedRecords", params=params)
+
+    def query_h3(
+        self,
+        layer_id: int,
+        resolution: int,
+        options: H3QueryOptions | None = None,
+    ) -> "H3AggregationResult":
+        """Aggregate features in *layer_id* into H3 hexagonal cells via ``queryH3``."""
+        validated = validate_h3_resolution(resolution)
+        opts = options or H3QueryOptions()
+        params = build_featureserver_h3_params(validated, opts)
+        path = f"{self.path}/{layer_id}/queryH3"
+        payload = self._json("POST", path, data=params) if opts.method == "POST" else self._json("GET", path, params=params)
+        return H3AggregationResult.from_featureserver_response(payload, resolution=validated)
 
 
     def query_attachments(
@@ -1304,6 +1324,24 @@ class AsyncGeoServicesFeatureServerClient(_AsyncProtocol):
             extra_params,
         )
         return await self._json("GET", f"{self.path}/{layer_id}/queryRelatedRecords", params=params)
+
+    async def query_h3(
+        self,
+        layer_id: int,
+        resolution: int,
+        options: H3QueryOptions | None = None,
+    ) -> "H3AggregationResult":
+        """Aggregate features in *layer_id* into H3 hexagonal cells via ``queryH3``."""
+        validated = validate_h3_resolution(resolution)
+        opts = options or H3QueryOptions()
+        params = build_featureserver_h3_params(validated, opts)
+        path = f"{self.path}/{layer_id}/queryH3"
+        payload = (
+            await self._json("POST", path, data=params)
+            if opts.method == "POST"
+            else await self._json("GET", path, params=params)
+        )
+        return H3AggregationResult.from_featureserver_response(payload, resolution=validated)
 
 
     async def query_attachments(

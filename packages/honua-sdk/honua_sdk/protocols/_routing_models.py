@@ -12,6 +12,7 @@ from ._base import JsonObject, Params
 
 RouteBarrierKind = Literal["point", "line", "polygon"]
 ServiceAreaDirection = Literal["from_facility", "to_facility"]
+ClosestFacilityDirection = Literal["to_facility", "from_facility"]
 OdMatrixOutputType = Literal["no_lines", "straight_lines"]
 
 
@@ -68,6 +69,21 @@ class OdCostMatrixOptions:
     cutoff: float | None = None
     target_destination_count: int | None = None
     output_type: OdMatrixOutputType = "no_lines"
+    travel_mode: str | Mapping[str, Any] | None = None
+    barriers: tuple[RouteBarrier, ...] | Sequence[RouteBarrier] = ()
+    in_sr: int | None = None
+    out_sr: int = 4326
+    extra_params: Params = None
+
+
+@dataclass(frozen=True, slots=True)
+class ClosestFacilityOptions:
+    """Optional parameters for ``NAServer/ClosestFacility/solveClosestFacility``."""
+
+    target_facility_count: int = 1
+    cutoff: float | None = None
+    travel_direction: ClosestFacilityDirection = "to_facility"
+    return_directions: bool = False
     travel_mode: str | Mapping[str, Any] | None = None
     barriers: tuple[RouteBarrier, ...] | Sequence[RouteBarrier] = ()
     in_sr: int | None = None
@@ -173,6 +189,30 @@ class OdCostMatrixResult:
     """Typed result of ``NAServer/ODCostMatrix/solveODCostMatrix``."""
 
     entries: tuple[OdCostMatrixEntry, ...]
+    messages: tuple[SolverMessage, ...]
+    raw: JsonObject = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class ClosestFacilityRoute:
+    """One ranked incident-to-facility route from ``solveClosestFacility``."""
+
+    name: str
+    incident_id: int
+    facility_id: int
+    facility_rank: int
+    total_length_meters: float
+    total_travel_time_minutes: float
+    paths: tuple[tuple[tuple[float, ...], ...], ...]
+    spatial_reference: Mapping[str, Any] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ClosestFacilityResult:
+    """Typed result of ``NAServer/ClosestFacility/solveClosestFacility``."""
+
+    routes: tuple[ClosestFacilityRoute, ...]
+    directions: tuple[RouteDirections, ...]
     messages: tuple[SolverMessage, ...]
     raw: JsonObject = field(repr=False)
 

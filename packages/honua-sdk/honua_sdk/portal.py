@@ -50,7 +50,7 @@ class PortalFeatureService:
         self.close()
 
     def layer(self, layer_id: int | None = None) -> "Source":
-        """Return an :class:`Source` for a layer carrying this service's Portal Bearer token."""
+        """Return a :class:`Source` for a layer carrying this service's Portal Bearer token."""
         resolved = layer_id if layer_id is not None else (self.layer_id if self.layer_id is not None else 0)
         return self.client.layer(self.service_address, resolved)
 

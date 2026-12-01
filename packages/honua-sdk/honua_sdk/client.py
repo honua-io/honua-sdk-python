@@ -327,7 +327,7 @@ class HonuaClient:
                 NOT shared with the original.
 
         Returns:
-            An :class:`HonuaClient` — transport-sharing when the
+            A :class:`HonuaClient` — transport-sharing when the
             override timeout is greater than or equal to the parent's
             configured timeout, independently-owned when ``base_url`` is
             supplied or when ``timeout`` is smaller than the parent's
@@ -526,7 +526,7 @@ class HonuaClient:
 
     @property
     def discovered_capabilities(self) -> DataPlaneCapabilities | None:
-        """Capabilities discovered by :func:`async_connect`, or ``None`` if not probed."""
+        """Capabilities discovered by :func:`connect`, or ``None`` if not probed."""
         return self._discovered_capabilities
 
     def source(self, descriptor: "SourceDescriptor | Mapping[str, Any]") -> "Source":
@@ -538,7 +538,7 @@ class HonuaClient:
                 should target.
 
         Returns:
-            An :class:`Source` bound to this client's transport.
+            A :class:`Source` bound to this client's transport.
         """
         from .source import Source
 
@@ -552,14 +552,14 @@ class HonuaClient:
         protocol: str | None = None,
         **options: Unpack[LayerSourceOptions],
     ) -> "Source":
-        """Return an :class:`Source` for a service layer without descriptor boilerplate."""
+        """Return a :class:`Source` for a service layer without descriptor boilerplate."""
         from ._source_columnar import build_layer_descriptor
 
         opts = {**options, **({"protocol": protocol} if protocol is not None else {})}
         return self.source(build_layer_descriptor(service_id, layer_id, opts))
 
     def collection(self, collection_id: str, *, protocol: str = "ogc-features") -> "Source":
-        """Return an :class:`Source` for an OGC API Features or STAC collection."""
+        """Return a :class:`Source` for an OGC API Features or STAC collection."""
         from ._source_columnar import build_collection_descriptor
 
         return self.source(build_collection_descriptor(collection_id, protocol=protocol))
@@ -637,7 +637,7 @@ class HonuaClient:
         """Return an OGC API Features wrapper bound to this client.
 
         Returns:
-            An :class:`HonuaOgcFeatures` facade that reuses this
+            A :class:`HonuaOgcFeatures` facade that reuses this
             client's HTTP session.
         """
         from .ogc import HonuaOgcFeatures
@@ -651,7 +651,7 @@ class HonuaClient:
             locator: GeocodeServer locator name (defaults to ``"World"``).
 
         Returns:
-            An :class:`HonuaGeocodingClient` bound to ``locator``.
+            A :class:`HonuaGeocodingClient` bound to ``locator``.
         """
         from .geocoding import HonuaGeocodingClient
 
@@ -664,7 +664,7 @@ class HonuaClient:
             token: Optional pre-obtained Portal token to attach to authenticated calls.
 
         Returns:
-            An :class:`HonuaPortalClient` bound to this client's base URL and session.
+            A :class:`HonuaPortalClient` bound to this client's base URL and session.
         """
         from .portal import HonuaPortalClient
 
@@ -677,7 +677,7 @@ class HonuaClient:
             service_id: A one-segment identifier or explicit ServiceAddress.
 
         Returns:
-            An :class:`GeoServicesFeatureServerClient` bound to this
+            A :class:`GeoServicesFeatureServerClient` bound to this
             client's transport.
 
         Raises:
@@ -696,7 +696,7 @@ class HonuaClient:
             service_id: A one-segment identifier or explicit ServiceAddress.
 
         Returns:
-            An :class:`GeoServicesMapServerClient` bound to this
+            A :class:`GeoServicesMapServerClient` bound to this
             client's transport.
         """
         from .protocols import GeoServicesMapServerClient
@@ -711,7 +711,7 @@ class HonuaClient:
                 ``None`` the wrapper targets the deployment-level ImageServer surface.
 
         Returns:
-            An :class:`GeoServicesImageServerClient` bound to this
+            A :class:`GeoServicesImageServerClient` bound to this
             client.
         """
         from .protocols import GeoServicesImageServerClient
@@ -722,7 +722,7 @@ class HonuaClient:
         """Return the GeoServices GeometryServer wrapper.
 
         Returns:
-            An :class:`GeoServicesGeometryServerClient` bound to
+            A :class:`GeoServicesGeometryServerClient` bound to
             this client's transport.
         """
         from .protocols import GeoServicesGeometryServerClient
@@ -805,7 +805,7 @@ class HonuaClient:
         """Return a geoprocessing (OGC API Processes) client.
 
         Returns:
-            An :class:`~honua_sdk.geoprocessing.HonuaGeoprocessing` bound
+            A :class:`~honua_sdk.geoprocessing.HonuaGeoprocessing` bound
             to this client's transport for listing/describing processes and
             submitting + polling + fetching the results of process executions.
         """
@@ -829,7 +829,7 @@ class HonuaClient:
         """Return a STAC API wrapper.
 
         Returns:
-            An :class:`StacClient` bound to this client's transport.
+            A :class:`StacClient` bound to this client's transport.
         """
         from .protocols import StacClient
 
@@ -839,7 +839,7 @@ class HonuaClient:
         """Return a 3D scene metadata + resolution wrapper.
 
         Returns:
-            An :class:`SceneClient` bound to this client's transport.
+            A :class:`SceneClient` bound to this client's transport.
         """
         from .protocols import SceneClient
 
@@ -859,7 +859,7 @@ class HonuaClient:
         """Return a WFS 2.0 wrapper.
 
         Returns:
-            An :class:`WfsClient` bound to this client's transport.
+            A :class:`WfsClient` bound to this client's transport.
         """
         from .protocols import WfsClient
 
@@ -872,7 +872,7 @@ class HonuaClient:
             service_id: Service identifier as advertised by the catalog.
 
         Returns:
-            An :class:`WmsClient` bound to this client's transport.
+            A :class:`WmsClient` bound to this client's transport.
         """
         from .protocols import WmsClient
 
@@ -885,7 +885,7 @@ class HonuaClient:
             service_id: Service identifier as advertised by the catalog.
 
         Returns:
-            An :class:`WmtsClient` bound to this client's transport.
+            A :class:`WmtsClient` bound to this client's transport.
         """
         from .protocols import WmtsClient
 
@@ -963,7 +963,7 @@ class HonuaClient:
     ) -> "HonuaGrpcClient":
         """Return a gRPC FeatureService client bound to this client's config.
 
-        Builds an :class:`HonuaGrpcClient` (the analytic gRPC surface:
+        Builds a :class:`HonuaGrpcClient` (the analytic gRPC surface:
         unary + streaming ``QueryFeatures`` with server-side spatial filters,
         statistics, and aggregation) from the same base URL and authentication
         this client was constructed with — so the gRPC surface is reachable in
@@ -995,7 +995,7 @@ class HonuaClient:
                 auth-derived metadata.
 
         Returns:
-            An :class:`HonuaGrpcClient` ready to issue feature queries.
+            A :class:`HonuaGrpcClient` ready to issue feature queries.
 
         Raises:
             ValueError: The client base_url has no host to derive a target from,

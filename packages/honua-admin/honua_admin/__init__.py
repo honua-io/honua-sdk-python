@@ -114,6 +114,26 @@ from ._models import (
     UpdateSecureConnectionRequest,
     evaluate_admin_compatibility,
 )
+from ._subclients_catalog_async import (
+    AsyncAdminFoldersClient,
+    AsyncAdminLayersClient,
+    AsyncAdminServicesClient,
+)
+from ._subclients_catalog_sync import (
+    AdminFoldersClient,
+    AdminLayersClient,
+    AdminServicesClient,
+)
+from ._subclients_ops_async import (
+    AsyncAdminConnectionsClient,
+    AsyncAdminProposalsClient,
+    AsyncAdminStylesClient,
+)
+from ._subclients_ops_sync import (
+    AdminConnectionsClient,
+    AdminProposalsClient,
+    AdminStylesClient,
+)
 from ._transfer_models import (
     DEFAULT_MAX_EXPORT_BYTES,
     CancelImportJobResponse,
@@ -143,12 +163,24 @@ __all__ = [
     "AdminCompatibilityCheckResult",
     "AdminCompatibilityFeatureFlags",
     "AdminCompatibilityMetadata",
+    "AdminConnectionsClient",
     "AdminControlPlaneApiCompatibility",
+    "AdminFoldersClient",
     "AdminJobDiagnostics",
+    "AdminLayersClient",
     "AdminMetadataSchemaCompatibility",
+    "AdminProposalsClient",
     "AdminServiceSummary",
+    "AdminServicesClient",
+    "AdminStylesClient",
     "AdminVersionResponse",
+    "AsyncAdminConnectionsClient",
+    "AsyncAdminFoldersClient",
     "AsyncAdminJobDiagnostics",
+    "AsyncAdminLayersClient",
+    "AsyncAdminProposalsClient",
+    "AsyncAdminServicesClient",
+    "AsyncAdminStylesClient",
     "AsyncHonuaAdminClient",
     "BackgroundImportResponse",
     "CancelImportJobResponse",

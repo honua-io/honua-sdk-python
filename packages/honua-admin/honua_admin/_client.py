@@ -74,6 +74,7 @@ from ._models import (
     evaluate_admin_compatibility,
     style_encoding_media_type,
 )
+from ._subclients_ops_sync import AdminSubclientsMixin
 from ._transfer_sync import AdminTransferMixin
 
 if TYPE_CHECKING:
@@ -81,7 +82,7 @@ if TYPE_CHECKING:
     from .raw._client import RawAdminClient
 
 
-class HonuaAdminClient(AdminTransferMixin):
+class HonuaAdminClient(AdminSubclientsMixin, AdminTransferMixin):
     """Synchronous client for the Honua Admin (control-plane) API.
 
     Methods map 1:1 to
@@ -317,7 +318,7 @@ class HonuaAdminClient(AdminTransferMixin):
                 NOT shared with the original.
 
         Returns:
-            An :class:`HonuaAdminClient` — transport-sharing when
+            A :class:`HonuaAdminClient` — transport-sharing when
             the override timeout is greater than or equal to the
             parent's configured timeout, independently-owned when
             ``base_url`` is supplied or when ``timeout`` is smaller than

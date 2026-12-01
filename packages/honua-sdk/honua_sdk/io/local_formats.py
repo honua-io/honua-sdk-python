@@ -152,14 +152,28 @@ def read_csv_features(
     return _read_csv_stream(source, "<stream>", opts)
 
 
+def _csv_output_columns(prop_cols: Sequence[str], opts: CsvWriteOptions) -> list[str]:
+    prop_set = set(prop_cols)
+    if opts.geometry_mode == "wkt":
+        geom_cols = [opts.wkt_column]
+    elif opts.geometry_mode == "latlon":
+        if opts.lon_column == opts.lat_column:
+            raise ValueError(f"lat_column and lon_column must be distinct (both are {opts.lat_column!r}).")
+        geom_cols = [opts.lon_column, opts.lat_column]
+    else:
+        geom_cols = []
+    collisions = [col for col in geom_cols if col in prop_set]
+    if collisions:
+        raise ValueError(
+            f"Output geometry column(s) {collisions!r} collide with existing feature properties. "
+            "Configure non-colliding column names via CsvWriteOptions."
+        )
+    return [*prop_cols, *geom_cols]
+
+
 def _write_csv_stream(features: Sequence[QueryFeature], stream: TextIO, opts: CsvWriteOptions) -> int:
     prop_cols = _collect_property_columns(features)
-    if opts.geometry_mode == "wkt":
-        fieldnames = [*prop_cols, opts.wkt_column]
-    elif opts.geometry_mode == "latlon":
-        fieldnames = [*prop_cols, opts.lon_column, opts.lat_column]
-    else:
-        fieldnames = prop_cols
+    fieldnames = _csv_output_columns(prop_cols, opts)
 
     writer = csv.DictWriter(stream, fieldnames=fieldnames, delimiter=opts.delimiter)
     writer.writeheader()
@@ -189,6 +203,8 @@ def write_csv_features(
     """Write Honua features or a GeoJSON ``FeatureCollection`` to a CSV file or text stream."""
     opts = options or CsvWriteOptions()
     normalized = normalize_input_features(features)
+    # Validate column collisions before opening or truncating the target path.
+    _csv_output_columns(_collect_property_columns(normalized), opts)
     if isinstance(target, str | Path):
         path = Path(target)
         with path.open("w", encoding=opts.encoding, newline="") as handle:

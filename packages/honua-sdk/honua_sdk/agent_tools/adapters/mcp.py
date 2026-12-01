@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import inspect
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -12,6 +13,14 @@ from honua_sdk.agent_tools._safety import AgentSafetyPolicy
 from honua_sdk.agent_tools._schemas import ToolSpec
 
 from ._common import AdapterSource, ResolvedToolSource, ToolExecutor, resolve_tool_source
+
+_JSON_TYPE_ANNOTATIONS: Mapping[str, Any] = {
+    "string": str,
+    "integer": int,
+    "number": float,
+    "boolean": bool,
+    "object": dict[str, Any],
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +46,27 @@ def _to_mcp_payload(result: ToolResult) -> dict[str, Any]:
         "isError": not result.ok,
         "structuredContent": result.to_dict(),
     }
+
+
+def _to_native_call_result(payload: Mapping[str, Any]) -> Any:
+    try:
+        mcp_types = importlib.import_module("mcp.types")
+    except ImportError:
+        return dict(payload)
+    call_result_cls = getattr(mcp_types, "CallToolResult", None)
+    text_content_cls = getattr(mcp_types, "TextContent", None)
+    if call_result_cls is None or text_content_cls is None:
+        return dict(payload)
+    content_items = [
+        text_content_cls(type="text", text=str(item.get("text", "")))
+        for item in payload.get("content", ())
+        if isinstance(item, Mapping)
+    ]
+    return call_result_cls(
+        content=content_items,
+        isError=bool(payload.get("isError", False)),
+        structuredContent=payload.get("structuredContent"),
+    )
 
 
 def _build_mcp_handler(spec: ToolSpec, resolved: ResolvedToolSource) -> McpToolHandler:
@@ -76,12 +106,58 @@ def _build_mcp_tool_descriptor(handler: McpToolHandler) -> Any:
     )
 
 
-def _wrap_fastmcp_fn(handler: McpToolHandler) -> Callable[..., Awaitable[dict[str, Any]]]:
-    async def _fn(**kwargs: Any) -> dict[str, Any]:
-        return await handler.call(kwargs)
+def _prop_annotation(prop_def: Mapping[str, Any]) -> Any:
+    raw_type = str(prop_def.get("type", ""))
+    if raw_type in _JSON_TYPE_ANNOTATIONS:
+        return _JSON_TYPE_ANNOTATIONS[raw_type]
+    if raw_type == "array":
+        items = prop_def.get("items")
+        if isinstance(items, Mapping):
+            item_ann = _prop_annotation(items)
+            return list[item_ann]  # type: ignore[valid-type]
+        return list[Any]
+    return Any
 
+
+def _build_schema_signature(spec: ToolSpec) -> tuple[inspect.Signature, dict[str, Any]]:
+    properties = spec.input_schema.get("properties", {})
+    required = set(spec.input_schema.get("required", ()))
+    params: list[inspect.Parameter] = []
+    annotations: dict[str, Any] = {"return": dict[str, Any]}
+    for prop_name, prop_def in properties.items():
+        if not isinstance(prop_def, Mapping) or not prop_name.isidentifier():
+            continue
+        base_ann = _prop_annotation(prop_def)
+        if prop_name in required:
+            ann = base_ann
+            default: Any = inspect.Parameter.empty
+        else:
+            ann = base_ann | None
+            default = None
+        annotations[prop_name] = ann
+        params.append(
+            inspect.Parameter(
+                prop_name,
+                kind=inspect.Parameter.KEYWORD_ONLY,
+                default=default,
+                annotation=ann,
+            )
+        )
+    return inspect.Signature(parameters=params, return_annotation=dict[str, Any]), annotations
+
+
+def _wrap_fastmcp_fn(handler: McpToolHandler) -> Callable[..., Awaitable[dict[str, Any]]]:
+    required = set(handler.spec.input_schema.get("required", ()))
+
+    async def _fn(**kwargs: Any) -> dict[str, Any]:
+        filtered = {k: v for k, v in kwargs.items() if v is not None or k in required}
+        return await handler.call(filtered)
+
+    sig, annotations = _build_schema_signature(handler.spec)
     _fn.__name__ = handler.spec.name
     _fn.__doc__ = handler.spec.description
+    _fn.__annotations__ = annotations
+    _fn.__signature__ = sig  # type: ignore[attr-defined]
     return _fn
 
 
@@ -93,7 +169,8 @@ def _register_low_level_server(mcp_server: Any, handlers: Mapping[str, McpToolHa
         handler = handlers.get(name)
         if handler is None:
             raise KeyError(f"Unknown Honua MCP tool: {name!r}")
-        return await handler.call(arguments)
+        payload = await handler.call(arguments)
+        return _to_native_call_result(payload)
 
     mcp_server.list_tools()(_list_tools)
     mcp_server.call_tool()(_call_tool)

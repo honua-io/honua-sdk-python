@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import inspect
+import time
 from typing import Any
 
 import pytest
@@ -53,6 +55,11 @@ def test_mcp_adapter_handlers_and_fastmcp_registration() -> None:
     fast_add = _FakeFastMcpAdd()
     mounted = register_mcp_tools(fast_add, registry, options=McpAdapterOptions(policy=policy, executor=_exec))
     assert mounted == ("honua_query_features", "honua_list_services")
+    query_sig = inspect.signature(fast_add.registered["honua_query_features"][0])
+    assert "kwargs" not in query_sig.parameters
+    assert query_sig.parameters["service_id"].default is inspect.Parameter.empty
+    assert query_sig.parameters["layer_id"].default is inspect.Parameter.empty
+    assert query_sig.parameters["where"].default is None
     assert asyncio.run(fast_add.registered["honua_list_services"][0]())["isError"] is False
 
 
@@ -94,9 +101,17 @@ def test_mcp_low_level_decorator_and_unsupported_servers() -> None:
         register_mcp_tools(object(), registry)
 
 
-def test_mcp_types_descriptor_bridge(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_mcp_types_descriptor_and_native_call_result_bridge(monkeypatch: pytest.MonkeyPatch) -> None:
     real_import = importlib.import_module
-    fake_mcp_types = type("_FakeMcpTypes", (), {"Tool": staticmethod(lambda **kw: {"mcp_tool": kw})})
+    fake_mcp_types = type(
+        "_FakeMcpTypes",
+        (),
+        {
+            "Tool": staticmethod(lambda **kw: {"mcp_tool": kw}),
+            "TextContent": staticmethod(lambda **kw: {"text_content": kw}),
+            "CallToolResult": staticmethod(lambda **kw: {"native_result": kw}),
+        },
+    )
 
     def _mock_import(name: str, package: str | None = None) -> Any:
         return fake_mcp_types if name == "mcp.types" else real_import(name, package)
@@ -116,10 +131,57 @@ def test_mcp_types_descriptor_bridge(monkeypatch: pytest.MonkeyPatch) -> None:
         def call_tool(self) -> Any:
             return lambda fn: setattr(self, "call_fn", fn) or fn
 
+    def _boom(name: str, args: dict[str, Any]) -> Any:
+        raise ValueError("invalid layer")
+
     srv = _LowLevel()
-    register_mcp_tools(srv, registry, options=McpAdapterOptions(policy=policy, executor=lambda n, a: {"ok": True}))
+    register_mcp_tools(srv, registry, options=McpAdapterOptions(policy=policy, executor=_boom))
     descriptors = asyncio.run(srv.list_fn())
     assert descriptors[0]["mcp_tool"]["name"] == "honua_query_features"
+    native_err = asyncio.run(srv.call_fn("honua_query_features", {"service_id": "s", "layer_id": 0}))
+    assert native_err["native_result"]["isError"] is True
+    assert native_err["native_result"]["structuredContent"]["ok"] is False
+
+
+def test_prebuilt_tool_result_enforces_policy_and_async_offloads_sync() -> None:
+    registry = default_tool_registry()
+    policy = AgentSafetyPolicy(allowed_tools=frozenset({"honua_list_services"}), max_response_bytes=64)
+
+    def _oversized_prebuilt(name: str, args: dict[str, Any]) -> ToolResult:
+        return ToolResult(tool=name, ok=True, data={"blob": "x" * 200, "api_key": "secret"})
+
+    handlers = create_mcp_tool_handlers(registry, options=McpAdapterOptions(policy=policy, executor=_oversized_prebuilt))
+    blocked = asyncio.run(handlers["honua_list_services"].call({}))
+    assert blocked["isError"] is True
+    assert blocked["structuredContent"]["error"]["code"] == "agent.safety.response_too_large"
+
+    def _blocking_sync(name: str, args: dict[str, Any]) -> dict[str, Any]:
+        time.sleep(0.05)
+        return {"ok": True}
+
+    timer_fired = False
+
+    async def _run_concurrent() -> None:
+        nonlocal timer_fired
+        async def _timer() -> None:
+            nonlocal timer_fired
+            await asyncio.sleep(0.01)
+            timer_fired = True
+
+        h = create_mcp_tool_handlers(
+            registry,
+            options=McpAdapterOptions(
+                policy=AgentSafetyPolicy(allowed_tools=frozenset({"honua_list_services"})),
+                executor=_blocking_sync,
+            ),
+        )
+        t_task = asyncio.create_task(_timer())
+        res = await h["honua_list_services"].call({})
+        await t_task
+        assert res["isError"] is False
+
+    asyncio.run(_run_concurrent())
+    assert timer_fired is True
 
 
 def test_registry_executor_sync_paths() -> None:

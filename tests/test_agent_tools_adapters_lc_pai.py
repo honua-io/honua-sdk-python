@@ -14,7 +14,10 @@ from honua_sdk import AsyncHonuaClient, HonuaClient
 from honua_sdk.agent_tools import (
     AgentSafetyPolicy,
     HonuaAgentToolkit,
+    ToolEffect,
     ToolkitOptions,
+    ToolRegistry,
+    ToolSpec,
     default_tool_registry,
 )
 from honua_sdk.agent_tools.adapters import (
@@ -233,3 +236,50 @@ def test_langchain_and_pydantic_ai_mocked_optional_imports(monkeypatch: pytest.M
 
     pai_tools = to_pydantic_ai_tools(registry, options=PydanticAiAdapterOptions(policy=policy, executor=lambda n, a: {"ok": True}))
     assert pai_tools[0].name == "honua_query_features"
+
+
+def test_langchain_nested_object_schema_preserved(monkeypatch: pytest.MonkeyPatch) -> None:
+    real_import = importlib.import_module
+    fake_pydantic = type(
+        "_FakePydantic",
+        (),
+        {
+            "Field": staticmethod(lambda *a, **kw: (a, kw)),
+            "create_model": staticmethod(lambda model_name, **fields: {"model": model_name, "fields": fields}),
+        },
+    )
+    monkeypatch.setattr(
+        importlib,
+        "import_module",
+        lambda name, package=None: fake_pydantic if name == "pydantic" else real_import(name, package),
+    )
+    nested_reg = ToolRegistry(
+        (
+            ToolSpec(
+                name="honua_admin_get_zone",
+                title="Get zone",
+                description="Get alert zone",
+                effect=ToolEffect.READ,
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "path_params": {
+                            "type": "object",
+                            "properties": {"zoneId": {"type": "integer", "minimum": 1, "description": "Zone ID"}},
+                            "required": ["zoneId"],
+                        },
+                        "tags": {"type": "array", "items": {"type": "string"}},
+                    },
+                    "required": ["path_params"],
+                },
+            ),
+        )
+    )
+    nested_tools = to_langchain_tools(
+        nested_reg,
+        options=LangChainAdapterOptions(tool_cls=_DuckStructuredTool, executor=lambda n, a: {"ok": True}),
+    )
+    path_model = nested_tools[0].args_schema["fields"]["path_params"][0]
+    assert path_model["model"] == "HonuaAdminGetZoneArgsPathParamsModel"
+    assert path_model["fields"]["zoneId"][1][1]["ge"] == 1
+    assert nested_tools[0].args_schema["fields"]["tags"][0] == (list[str] | None)

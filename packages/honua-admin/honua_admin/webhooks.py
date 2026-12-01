@@ -13,14 +13,12 @@ from ._alerts_models import (
     AlertChannelValidation,
     AlertDispatchRedriveResult,
     AlertRuleTestRequest,
-    AlertRuleTestResult,
 )
 from ._models._base import _extract_fields, _snake_keys
 from ._subclient_options import AdminCallOptions, AdminWriteOptions
-from .alerts import _AsyncAdminRequestClient, _SyncAdminRequestClient
+from .alerts import AlertsClient, AsyncAlertsClient, _AsyncAdminRequestClient, _SyncAdminRequestClient
 
 _CHANNELS_BASE = "/api/v1/admin/alerts/channels"
-_ALERTS_BASE = "/api/v1/admin/alerts"
 
 
 class AlertChannelType(StrEnum):
@@ -119,10 +117,7 @@ class WebhookChannelsClient:
         **options: Unpack[AdminCallOptions],
     ) -> tuple[AlertChannelValidation, ...]:
         """Validate channel configuration and entitlements against a draft alert rule."""
-        payload = self._client._request_json(
-            "POST", f"{_ALERTS_BASE}/rules/test", json_body=request.to_dict(), **options
-        )
-        return AlertRuleTestResult.from_dict(payload).delivery_channels
+        return AlertsClient(self._client).test_rule(request, **options).delivery_channels
 
     def redrive_dead_letters(
         self,
@@ -131,9 +126,7 @@ class WebhookChannelsClient:
         **options: Unpack[AdminWriteOptions],
     ) -> AlertDispatchRedriveResult:
         """Redrive dead-lettered channel notifications back into the dispatch queue."""
-        params = {"maxCount": max_count} if max_count is not None else None
-        payload = self._client._request_json("POST", f"{_ALERTS_BASE}/dispatch/redrive", params=params, **options)
-        return AlertDispatchRedriveResult.from_dict(payload)
+        return AlertsClient(self._client).redrive_dead_letters(max_count=max_count, **options)
 
 
 class AsyncWebhookChannelsClient:
@@ -174,10 +167,7 @@ class AsyncWebhookChannelsClient:
         **options: Unpack[AdminCallOptions],
     ) -> tuple[AlertChannelValidation, ...]:
         """Validate channel configuration and entitlements against a draft alert rule."""
-        payload = await self._client._request_json(
-            "POST", f"{_ALERTS_BASE}/rules/test", json_body=request.to_dict(), **options
-        )
-        return AlertRuleTestResult.from_dict(payload).delivery_channels
+        return (await AsyncAlertsClient(self._client).test_rule(request, **options)).delivery_channels
 
     async def redrive_dead_letters(
         self,
@@ -186,9 +176,7 @@ class AsyncWebhookChannelsClient:
         **options: Unpack[AdminWriteOptions],
     ) -> AlertDispatchRedriveResult:
         """Redrive dead-lettered channel notifications back into the dispatch queue."""
-        params = {"maxCount": max_count} if max_count is not None else None
-        payload = await self._client._request_json("POST", f"{_ALERTS_BASE}/dispatch/redrive", params=params, **options)
-        return AlertDispatchRedriveResult.from_dict(payload)
+        return await AsyncAlertsClient(self._client).redrive_dead_letters(max_count=max_count, **options)
 
 
 __all__ = [

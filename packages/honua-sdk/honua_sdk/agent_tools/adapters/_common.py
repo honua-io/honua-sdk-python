@@ -7,14 +7,17 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
+import anyio
+
 from honua_sdk.agent_tools._executor import (
     _CAUGHT_ERRORS,
     HonuaAgentToolkit,
+    ToolErrorDetail,
     ToolkitOptions,
     ToolResult,
     serialize_error,
 )
-from honua_sdk.agent_tools._safety import AgentSafetyPolicy, sanitize_data
+from honua_sdk.agent_tools._safety import AgentSafetyPolicy, redact_text, sanitize_data
 from honua_sdk.agent_tools._schemas import ToolRegistry, ToolSpec
 from honua_sdk.async_client import AsyncHonuaClient
 from honua_sdk.client import HonuaClient
@@ -35,13 +38,47 @@ class ResolvedToolSource:
     is_async_native: bool
 
 
+def _sanitize_error_detail(error: ToolErrorDetail | None) -> ToolErrorDetail | None:
+    if error is None:
+        return None
+    clean_fields = tuple(
+        dict(entry) for entry in (sanitize_data(item) for item in error.field_errors) if isinstance(entry, Mapping)
+    )
+    return ToolErrorDetail(
+        code=error.code,
+        kind=error.kind,
+        message=redact_text(error.message),
+        retryable=error.retryable,
+        guidance=redact_text(error.guidance),
+        transport_status=error.transport_status,
+        retry_after_seconds=error.retry_after_seconds,
+        correlation_id=error.correlation_id,
+        field_errors=clean_fields,
+    )
+
+
 def _coerce_tool_result(
     tool_name: str,
     raw: Any,
     policy: AgentSafetyPolicy,
 ) -> ToolResult:
     if isinstance(raw, ToolResult):
-        return raw
+        sanitized_data = sanitize_data(raw.data)
+        sanitized_meta = sanitize_data(raw.metadata)
+        meta_dict = dict(sanitized_meta) if isinstance(sanitized_meta, Mapping) else {}
+        if raw.ok:
+            meta_dict["response_bytes"] = policy.enforce_response_budget(tool_name, sanitized_data)
+            return ToolResult(tool=raw.tool or tool_name, ok=True, data=sanitized_data, metadata=meta_dict)
+        clean_err = _sanitize_error_detail(raw.error)
+        err_result = ToolResult(
+            tool=raw.tool or tool_name,
+            ok=False,
+            data=sanitized_data,
+            error=clean_err,
+            metadata=meta_dict,
+        )
+        policy.enforce_response_budget(tool_name, err_result.to_dict())
+        return err_result
     sanitized = sanitize_data(raw)
     byte_count = policy.enforce_response_budget(tool_name, sanitized)
     return ToolResult(tool=tool_name, ok=True, data=sanitized, metadata={"response_bytes": byte_count})
@@ -55,6 +92,8 @@ def _registry_executors(
     Callable[[str, Mapping[str, Any]], ToolResult],
     Callable[[str, Mapping[str, Any]], Awaitable[ToolResult]],
 ]:
+    is_coro_fn = inspect.iscoroutinefunction(executor)
+
     def _run_sync(tool_name: str, arguments: Mapping[str, Any]) -> ToolResult:
         if executor is None:
             raise RuntimeError(
@@ -82,9 +121,12 @@ def _registry_executors(
         try:
             spec = registry.get(tool_name)
             bounded = policy.authorize(spec, arguments)
-            outcome = executor(tool_name, bounded)
-            if inspect.isawaitable(outcome):
-                outcome = await outcome
+            if is_coro_fn:
+                outcome = await executor(tool_name, bounded)
+            else:
+                outcome = await anyio.to_thread.run_sync(executor, tool_name, bounded)
+                if inspect.isawaitable(outcome):
+                    outcome = await outcome
             return _coerce_tool_result(tool_name, outcome, policy)
         except _CAUGHT_ERRORS as exc:
             return ToolResult(tool=tool_name, ok=False, error=serialize_error(exc))
@@ -107,7 +149,7 @@ def _toolkit_runners(
     async def _run_async(tool_name: str, arguments: Mapping[str, Any]) -> ToolResult:
         if is_async_native:
             return await toolkit.ainvoke(tool_name, arguments)
-        return toolkit.invoke(tool_name, arguments)
+        return await anyio.to_thread.run_sync(toolkit.invoke, tool_name, arguments)
 
     return _run_sync, _run_async, is_async_native
 

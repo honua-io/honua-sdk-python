@@ -75,6 +75,8 @@ def test_wkt_geojson_round_trips_all_geometry_types() -> None:
 
     assert wkt_to_geojson("POINT EMPTY") is None
     assert wkt_to_geojson("   ") is None
+    assert wkt_to_geojson("POINT M (1 2 99)") == {"type": "Point", "coordinates": [1.0, 2.0]}
+    assert wkt_to_geojson("POINT ZM (1 2 10 99)") == {"type": "Point", "coordinates": [1.0, 2.0, 10.0]}
     assert geojson_to_wkt(None) == ""
     with pytest.raises(ValueError, match="Unsupported or invalid WKT"):
         wkt_to_geojson("NOTAGEOM (1 2)")
@@ -82,6 +84,21 @@ def test_wkt_geojson_round_trips_all_geometry_types() -> None:
         wkt_to_geojson("POLYGON ((0 0, 1 0, 1 1)")
     with pytest.raises(ValueError, match="Unsupported GeoJSON geometry type"):
         geojson_to_wkt({"type": "Triangle", "coordinates": []})
+
+
+def test_nested_geometry_collection_extent_and_csv_column_collisions(tmp_path: Path) -> None:
+    nested_csv = io.StringIO('name,wkt\nN1,"GEOMETRYCOLLECTION (GEOMETRYCOLLECTION (POINT (12 34)))"\n')
+    res = read_csv_features(nested_csv)
+    assert res.extent == {"xmin": 12.0, "ymin": 34.0, "xmax": 12.0, "ymax": 34.0}
+
+    colliding = [QueryFeature(id=1, properties={"wkt": "keep-me", "latitude": "keep-lat"}, geometry={"type": "Point", "coordinates": [1.0, 2.0]})]
+    out_file = tmp_path / "should_not_exist.csv"
+    with pytest.raises(ValueError, match="collide"):
+        write_csv_features(colliding, out_file)
+    assert not out_file.exists()
+
+    with pytest.raises(ValueError, match="collide"):
+        write_csv_features(colliding, io.StringIO(), options=CsvWriteOptions(geometry_mode="latlon"))
 
 
 def test_csv_read_and_write_latlon_and_wkt(tmp_path: Path) -> None:

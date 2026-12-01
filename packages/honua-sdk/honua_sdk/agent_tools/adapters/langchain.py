@@ -24,13 +24,11 @@ _INSTALL_HINT = (
     "Install it with:  pip install langchain-core"
 )
 
-_JSON_TYPE_MAP: Mapping[str, type[Any]] = {
+_SCALAR_TYPE_MAP: Mapping[str, type[Any]] = {
     "string": str,
     "integer": int,
     "number": float,
     "boolean": bool,
-    "array": list,
-    "object": dict,
 }
 
 
@@ -54,33 +52,80 @@ def _resolve_structured_tool_cls(custom_cls: Any | None) -> Any:
     return tools_mod.StructuredTool
 
 
-def _build_args_schema(spec: ToolSpec) -> Any:
-    """Build a Pydantic args model when ``pydantic`` is installed, else return the JSON Schema dict."""
-    try:
-        pydantic = importlib.import_module("pydantic")
-    except ImportError:
-        return dict(spec.input_schema)
+def _pascal_name(raw: str) -> str:
+    return "".join(part[0].upper() + part[1:] for part in raw.replace("-", "_").split("_") if part)
 
-    properties = spec.input_schema.get("properties", {})
-    required = set(spec.input_schema.get("required", ()))
+
+def _schema_to_python_type(pydantic: Any, schema: Mapping[str, Any], name_hint: str) -> Any:
+    raw_type = str(schema.get("type", ""))
+    if raw_type in _SCALAR_TYPE_MAP:
+        return _SCALAR_TYPE_MAP[raw_type]
+    if raw_type == "array":
+        items = schema.get("items")
+        if isinstance(items, Mapping):
+            item_type = _schema_to_python_type(pydantic, items, f"{name_hint}Item")
+            return list[item_type]  # type: ignore[valid-type]
+        return list[Any]
+    if raw_type == "object":
+        nested_props = schema.get("properties")
+        if isinstance(nested_props, Mapping) and nested_props:
+            return _create_pydantic_model(pydantic, f"{_pascal_name(name_hint)}Model", schema)
+        return dict[str, Any]
+    return Any
+
+
+def _field_kwargs(prop_def: Mapping[str, Any]) -> dict[str, Any]:
+    kwargs: dict[str, Any] = {"description": str(prop_def.get("description", ""))}
+    if isinstance(prop_def.get("minimum"), int | float):
+        kwargs["ge"] = prop_def["minimum"]
+    if isinstance(prop_def.get("maximum"), int | float):
+        kwargs["le"] = prop_def["maximum"]
+    return kwargs
+
+
+def _create_pydantic_model(pydantic: Any, model_name: str, schema: Mapping[str, Any]) -> Any:
+    properties = schema.get("properties", {})
+    required = set(schema.get("required", ()))
     fields_spec: dict[str, Any] = {}
     for prop_name, prop_def in properties.items():
         if not isinstance(prop_def, Mapping):
             continue
-        py_type = _JSON_TYPE_MAP.get(str(prop_def.get("type", "")), Any)
-        description = str(prop_def.get("description", ""))
+        py_type = _schema_to_python_type(pydantic, prop_def, f"{model_name}_{prop_name}")
+        fkwargs = _field_kwargs(prop_def)
         if prop_name in required:
-            fields_spec[prop_name] = (py_type, pydantic.Field(..., description=description))
+            fields_spec[prop_name] = (py_type, pydantic.Field(..., **fkwargs))
         else:
-            fields_spec[prop_name] = (py_type | None, pydantic.Field(default=None, description=description))
-
-    model_name = "".join(part.capitalize() for part in spec.name.split("_")) + "Args"
+            fields_spec[prop_name] = (py_type | None, pydantic.Field(default=None, **fkwargs))
     return pydantic.create_model(model_name, **fields_spec)
+
+
+def _build_args_schema(spec: ToolSpec) -> Any:
+    """Build a recursive Pydantic args model when ``pydantic`` is installed, else return the JSON Schema dict."""
+    try:
+        pydantic = importlib.import_module("pydantic")
+    except ImportError:
+        return dict(spec.input_schema)
+    return _create_pydantic_model(pydantic, f"{_pascal_name(spec.name)}Args", spec.input_schema)
+
+
+def _normalize_arg_value(value: Any) -> Any:
+    model_dump = getattr(value, "model_dump", None)
+    if callable(model_dump):
+        return model_dump(exclude_none=True)
+    if isinstance(value, list):
+        return [_normalize_arg_value(item) for item in value]
+    if isinstance(value, Mapping):
+        return {k: _normalize_arg_value(v) for k, v in value.items() if v is not None}
+    return value
 
 
 def _strip_none_optional(spec: ToolSpec, kwargs: Mapping[str, Any]) -> dict[str, Any]:
     required = set(spec.input_schema.get("required", ()))
-    return {k: v for k, v in kwargs.items() if v is not None or k in required}
+    return {
+        k: _normalize_arg_value(v)
+        for k, v in kwargs.items()
+        if v is not None or k in required
+    }
 
 
 def _make_langchain_tool(

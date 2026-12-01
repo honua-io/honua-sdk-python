@@ -12,7 +12,7 @@ from honua_sdk.models._geometry import geometry_to_geo_interface
 _EWKT_PREFIX_RE = re.compile(r"^\s*SRID\s*=\s*\d+\s*;\s*", re.IGNORECASE)
 _GEOM_HEADER_RE = re.compile(
     r"^\s*(POINT|LINESTRING|POLYGON|MULTIPOINT|MULTILINESTRING|MULTIPOLYGON|GEOMETRYCOLLECTION)"
-    r"(?:\s+(?:ZM|Z|M))?\s*(EMPTY|\(.*\))\s*$",
+    r"(?:\s+(ZM|Z|M))?\s*(EMPTY|\(.*\))\s*$",
     re.IGNORECASE | re.DOTALL,
 )
 _MIN_COORDS = 2
@@ -48,63 +48,79 @@ def _strip_outer_parens(text: str) -> str:
     return stripped[1:-1].strip()
 
 
-def _parse_coord(token: str) -> list[float]:
+def _parse_coord(token: str, *, max_ordinates: int = _MAX_COORDS) -> list[float]:
     parts = token.strip().split()
     if len(parts) < _MIN_COORDS:
         raise ValueError(f"WKT coordinate requires at least 2 ordinates: {token!r}")
-    return [float(part) for part in parts[:_MAX_COORDS]]
+    return [float(part) for part in parts[:max_ordinates]]
 
 
-def _parse_coord_seq(body: str) -> list[list[float]]:
-    return [_parse_coord(item) for item in _split_top_level(body)]
+def _parse_coord_seq(body: str, *, max_ordinates: int = _MAX_COORDS) -> list[list[float]]:
+    return [_parse_coord(item, max_ordinates=max_ordinates) for item in _split_top_level(body)]
 
 
-def _parse_polygon_body(body: str) -> list[list[list[float]]]:
-    return [_parse_coord_seq(_strip_outer_parens(ring)) for ring in _split_top_level(body)]
+def _parse_polygon_body(body: str, *, max_ordinates: int = _MAX_COORDS) -> list[list[list[float]]]:
+    return [
+        _parse_coord_seq(_strip_outer_parens(ring), max_ordinates=max_ordinates)
+        for ring in _split_top_level(body)
+    ]
 
 
-def _parse_multipoint_body(body: str) -> list[list[float]]:
+def _parse_multipoint_body(body: str, *, max_ordinates: int = _MAX_COORDS) -> list[list[float]]:
     points: list[list[float]] = []
     for item in _split_top_level(body):
         cleaned = _strip_outer_parens(item) if item.startswith("(") else item
-        points.append(_parse_coord(cleaned))
+        points.append(_parse_coord(cleaned, max_ordinates=max_ordinates))
     return points
 
 
-def _parse_multilinestring_body(inner: str) -> dict[str, Any]:
-    lines = [_parse_coord_seq(_strip_outer_parens(part)) for part in _split_top_level(inner)]
+def _parse_multilinestring_body(inner: str, max_ordinates: int) -> dict[str, Any]:
+    lines = [
+        _parse_coord_seq(_strip_outer_parens(part), max_ordinates=max_ordinates)
+        for part in _split_top_level(inner)
+    ]
     return {"type": "MultiLineString", "coordinates": lines}
 
 
-def _parse_multipolygon_body(inner: str) -> dict[str, Any]:
-    polys = [_parse_polygon_body(_strip_outer_parens(part)) for part in _split_top_level(inner)]
+def _parse_multipolygon_body(inner: str, max_ordinates: int) -> dict[str, Any]:
+    polys = [
+        _parse_polygon_body(_strip_outer_parens(part), max_ordinates=max_ordinates)
+        for part in _split_top_level(inner)
+    ]
     return {"type": "MultiPolygon", "coordinates": polys}
 
 
-def _parse_geometrycollection_body(inner: str) -> dict[str, Any]:
+def _parse_geometrycollection_body(inner: str, _max_ordinates: int) -> dict[str, Any]:
     geoms = [parsed for part in _split_top_level(inner) if (parsed := wkt_to_geojson(part)) is not None]
     return {"type": "GeometryCollection", "geometries": geoms}
 
 
 _WKT_BODY_PARSERS: Mapping[str, Any] = {
-    "POINT": lambda inner: {"type": "Point", "coordinates": _parse_coord(inner)},
-    "LINESTRING": lambda inner: {"type": "LineString", "coordinates": _parse_coord_seq(inner)},
-    "POLYGON": lambda inner: {"type": "Polygon", "coordinates": _parse_polygon_body(inner)},
-    "MULTIPOINT": lambda inner: {"type": "MultiPoint", "coordinates": _parse_multipoint_body(inner)},
+    "POINT": lambda inner, lim: {"type": "Point", "coordinates": _parse_coord(inner, max_ordinates=lim)},
+    "LINESTRING": lambda inner, lim: {"type": "LineString", "coordinates": _parse_coord_seq(inner, max_ordinates=lim)},
+    "POLYGON": lambda inner, lim: {"type": "Polygon", "coordinates": _parse_polygon_body(inner, max_ordinates=lim)},
+    "MULTIPOINT": lambda inner, lim: {
+        "type": "MultiPoint",
+        "coordinates": _parse_multipoint_body(inner, max_ordinates=lim),
+    },
     "MULTILINESTRING": _parse_multilinestring_body,
     "MULTIPOLYGON": _parse_multipolygon_body,
     "GEOMETRYCOLLECTION": _parse_geometrycollection_body,
 }
 
 
-def _parse_body(geom_type: str, inner: str) -> dict[str, Any]:
+def _parse_body(geom_type: str, inner: str, max_ordinates: int) -> dict[str, Any]:
     parser = _WKT_BODY_PARSERS[geom_type]
-    result: dict[str, Any] = parser(inner)
+    result: dict[str, Any] = parser(inner, max_ordinates)
     return result
 
 
 def wkt_to_geojson(wkt: str) -> dict[str, Any] | None:
-    """Parse a WKT or EWKT string into a GeoJSON geometry mapping (``None`` for EMPTY)."""
+    """Parse a WKT or EWKT string into a GeoJSON geometry mapping (``None`` for EMPTY).
+
+    Measured-only ``M`` geometries drop the measure ordinate to 2D GeoJSON; ``ZM``
+    geometries keep ``[x, y, z]`` and drop the trailing measure ordinate.
+    """
     cleaned = _EWKT_PREFIX_RE.sub("", wkt.strip())
     if not cleaned:
         return None
@@ -112,10 +128,12 @@ def wkt_to_geojson(wkt: str) -> dict[str, Any] | None:
     if match is None:
         raise ValueError(f"Unsupported or invalid WKT geometry: {wkt!r}")
     geom_type = match.group(1).upper()
-    body = match.group(2).strip()
+    dim_tag = (match.group(2) or "").upper()
+    body = match.group(3).strip()
     if body.upper() == "EMPTY":
         return None
-    return _parse_body(geom_type, _strip_outer_parens(body))
+    max_ordinates = _MIN_COORDS if dim_tag == "M" else _MAX_COORDS
+    return _parse_body(geom_type, _strip_outer_parens(body), max_ordinates)
 
 
 def _fmt_coord(coord: Sequence[Any]) -> str:
@@ -173,6 +191,14 @@ def _iter_positions(obj: Any) -> Iterable[tuple[float, float]]:
             yield from _iter_positions(item)
 
 
+def _iter_geometry_positions(geom: Mapping[str, Any]) -> Iterable[tuple[float, float]]:
+    if "coordinates" in geom:
+        yield from _iter_positions(geom["coordinates"])
+    for child in geom.get("geometries", ()):
+        if isinstance(child, Mapping):
+            yield from _iter_geometry_positions(child)
+
+
 def compute_extent(geometries: Iterable[Mapping[str, Any] | None]) -> dict[str, float] | None:
     """Compute a 2D ``{xmin, ymin, xmax, ymax}`` extent from GeoJSON geometries."""
     xs: list[float] = []
@@ -180,15 +206,9 @@ def compute_extent(geometries: Iterable[Mapping[str, Any] | None]) -> dict[str, 
     for geom in geometries:
         if not geom:
             continue
-        coords = geom.get("coordinates")
-        for x, y in _iter_positions(coords):
+        for x, y in _iter_geometry_positions(geom):
             xs.append(x)
             ys.append(y)
-        for child in geom.get("geometries", ()):
-            if isinstance(child, Mapping):
-                for x, y in _iter_positions(child.get("coordinates")):
-                    xs.append(x)
-                    ys.append(y)
     if not xs:
         return None
     return {"xmin": min(xs), "ymin": min(ys), "xmax": max(xs), "ymax": max(ys)}

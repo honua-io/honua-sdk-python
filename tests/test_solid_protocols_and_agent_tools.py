@@ -1,0 +1,289 @@
+"""Unit tests for SOLID protocol boundaries, stream DI, gRPC pool binding, and native agent_tools."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
+from typing import Any, Unpack
+
+import httpx
+import pytest
+
+from honua_sdk import AsyncHonuaClient, DataPlaneCapabilities, HonuaClient
+from honua_sdk._client_protocol import StreamRequestOptions, SupportsAsyncStream, SupportsSyncStream
+from honua_sdk._grpc_pool import GrpcPoolBinding, get_or_create_grpc_pool, pop_owned_grpc_pool
+from honua_sdk.agent_tools import AgentSafetyPolicy, HonuaAgentToolkit, ToolkitOptions
+from honua_sdk.grpc import Feature as GrpcFeature
+from honua_sdk.grpc import FieldDefinition, FieldType, GeometryType, QueryFeaturesResponse, SpatialReference
+from honua_sdk.protocols import (
+    AsyncStaticMapClient,
+    AsyncZarrClient,
+    HonuaZarrStore,
+    StaticMapCenter,
+    StaticMapClient,
+    StaticMapRequest,
+    ZarrClient,
+)
+from honua_sdk.source import AsyncSourceClientProtocol, SourceClientProtocol
+
+
+@pytest.fixture
+def anyio_backend() -> str:
+    return "asyncio"
+
+
+class _MissingGrpcClient:
+    def query(self, *a: Any, **kw: Any) -> Any: ...
+    def iter_query(self, *a: Any, **kw: Any) -> Any: ...
+    def apply_edits_result(self, *a: Any, **kw: Any) -> Any: ...
+    def feature_server(self, *a: Any) -> Any: ...
+    def map_server(self, *a: Any) -> Any: ...
+    def image_server(self, *a: Any) -> Any: ...
+    def geometry_server(self) -> Any: ...
+    def ogc_features(self) -> Any: ...
+    def ogc_tiles(self) -> Any: ...
+    def ogc_maps(self) -> Any: ...
+    def stac(self) -> Any: ...
+    def wfs(self) -> Any: ...
+    def wms(self, *a: Any) -> Any: ...
+    def wmts(self, *a: Any) -> Any: ...
+    def odata(self) -> Any: ...
+
+
+class _ProtocolOnlySyncStreamHost:
+    """Custom host implementing SupportsSyncStream with NO private ``_client`` attribute."""
+
+    def __init__(self, handler: Any) -> None:
+        self._base_url = httpx.URL("https://stream-host.test")
+        self._handler = handler
+        self.stream_calls = 0
+
+    def _request_json(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
+        raise NotImplementedError
+
+    def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
+        raise AssertionError("Expected stream_request(), not buffered _request()")
+
+    @contextmanager
+    def stream_request(
+        self,
+        method: str,
+        path: str,
+        **options: Unpack[StreamRequestOptions],
+    ) -> Iterator[httpx.Response]:
+        self.stream_calls += 1
+        req = httpx.Request(
+            method,
+            self._base_url.join(path),
+            params=options.get("params"),
+            headers=options.get("headers"),
+        )
+        yield self._handler(req)
+
+
+class _ProtocolOnlyAsyncStreamHost:
+    """Custom async host implementing SupportsAsyncStream with NO private ``_client`` attribute."""
+
+    def __init__(self, handler: Any) -> None:
+        self._base_url = httpx.URL("https://stream-host.test")
+        self._handler = handler
+        self.stream_calls = 0
+
+    async def _request_json(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
+        raise NotImplementedError
+
+    async def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
+        raise AssertionError("Expected stream_request(), not buffered _request()")
+
+    @asynccontextmanager
+    async def stream_request(
+        self,
+        method: str,
+        path: str,
+        **options: Unpack[StreamRequestOptions],
+    ) -> AsyncIterator[httpx.Response]:
+        self.stream_calls += 1
+        req = httpx.Request(
+            method,
+            self._base_url.join(path),
+            params=options.get("params"),
+            headers=options.get("headers"),
+        )
+        yield self._handler(req)
+
+
+def test_source_client_protocols_require_grpc_and_columnar_methods() -> None:
+    with HonuaClient("https://example.test", transport=httpx.MockTransport(lambda _r: httpx.Response(200))) as client:
+        assert isinstance(client, SourceClientProtocol)
+        assert isinstance(client, SupportsSyncStream)
+        assert str(client.base_url).rstrip("/") == "https://example.test"
+        assert client.default_grpc_target is None
+
+    assert not isinstance(_MissingGrpcClient(), SourceClientProtocol)
+
+
+@pytest.mark.anyio
+async def test_async_source_client_protocol_and_stream_protocol() -> None:
+    async with AsyncHonuaClient(
+        "https://example.test", transport=httpx.MockTransport(lambda _r: httpx.Response(200))
+    ) as client:
+        assert isinstance(client, AsyncSourceClientProtocol)
+        assert isinstance(client, SupportsAsyncStream)
+        assert str(client.base_url).rstrip("/") == "https://example.test"
+
+
+def test_static_map_and_zarr_use_stream_request_protocol_without_private_client_snooping() -> None:
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path.startswith("/static"):
+            return httpx.Response(200, content=b"\x89PNG\r\n", headers={"content-type": "image/png"}, request=req)
+        if req.headers.get("range") == "bytes=0-3":
+            return httpx.Response(206, content=b"ABCD", request=req)
+        return httpx.Response(200, content=b"ABCDEFGH", request=req)
+
+    host = _ProtocolOnlySyncStreamHost(handler)
+    assert not hasattr(host, "_client")
+    assert isinstance(host, SupportsSyncStream)
+
+    img = StaticMapClient(host).fetch(
+        StaticMapRequest(service_id="basemap", center=StaticMapCenter(lon=-156.5, lat=20.8, zoom=10))
+    )
+    assert img.content == b"\x89PNG\r\n"
+
+    store = HonuaZarrStore(ZarrClient(host), "/zarr/demo")
+    assert store.read_bytes("c/0", byte_range=(0, 4)) == b"ABCD"
+    assert host.stream_calls == 2
+
+
+@pytest.mark.anyio
+async def test_async_static_map_and_zarr_use_stream_request_protocol_without_private_client_snooping() -> None:
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path.startswith("/static"):
+            return httpx.Response(200, content=b"\x89PNG\r\n", headers={"content-type": "image/png"}, request=req)
+        if req.headers.get("range") == "bytes=0-3":
+            return httpx.Response(206, content=b"WXYZ", request=req)
+        return httpx.Response(200, content=b"WXYZ1234", request=req)
+
+    host = _ProtocolOnlyAsyncStreamHost(handler)
+    assert not hasattr(host, "_client")
+    assert isinstance(host, SupportsAsyncStream)
+
+    img = await AsyncStaticMapClient(host).fetch(
+        StaticMapRequest(service_id="basemap", center=StaticMapCenter(lon=-156.5, lat=20.8, zoom=10))
+    )
+    assert img.content == b"\x89PNG\r\n"
+
+    store = HonuaZarrStore(AsyncZarrClient(host), "/zarr/demo")
+    assert await store.aread_bytes("c/0", byte_range=(0, 4)) == b"WXYZ"
+    assert host.stream_calls == 2
+
+
+def test_grpc_pool_binding_without_scope_falls_back_to_owner() -> None:
+    class _Owner:
+        pass
+
+    owner = _Owner()
+    binding = GrpcPoolBinding(owner=owner, scope=None, owns_scope=True)
+    pool = get_or_create_grpc_pool(binding)
+    assert get_or_create_grpc_pool(binding) is pool
+    assert pop_owned_grpc_pool(binding) is pool
+    assert pop_owned_grpc_pool(binding) is None
+
+
+def _fake_grpc_query_response() -> QueryFeaturesResponse:
+    return QueryFeaturesResponse(
+        object_id_field_name="OBJECTID",
+        geometry_type=GeometryType.POINT,
+        spatial_reference=SpatialReference(wkid=4326),
+        fields=[FieldDefinition(name="OBJECTID", field_type=FieldType.INTEGER, nullable=False)],
+        features=[
+            GrpcFeature(
+                id=1,
+                attributes={"OBJECTID": 1, "name": "Alpha", "api_key": "secret"},
+                geometry={"x": 1.0, "y": 2.0},
+            ),
+            GrpcFeature(id=2, attributes={"OBJECTID": 2, "name": "Beta"}, geometry={"x": 3.0, "y": 4.0}),
+            GrpcFeature(id=3, attributes={"OBJECTID": 3, "name": "Gamma"}, geometry={"x": 5.0, "y": 6.0}),
+        ],
+        exceeded_transfer_limit=False,
+        count=3,
+    )
+
+
+def test_agent_tools_routes_query_and_describe_over_grpc_when_discovered(monkeypatch: pytest.MonkeyPatch) -> None:
+    grpc_calls: list[Any] = []
+
+    class _FakeSyncGrpc:
+        def __enter__(self) -> _FakeSyncGrpc:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+        def query_features(self, req: Any) -> QueryFeaturesResponse:
+            grpc_calls.append(req)
+            return _fake_grpc_query_response()
+
+    def fail_http(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"Unexpected REST call {request.url} when gRPC capability is discovered")
+
+    with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(fail_http)) as client:
+        client._discovered_capabilities = DataPlaneCapabilities(protocols=frozenset({"grpc"}))
+        monkeypatch.setattr(client, "grpc", lambda **_kw: _FakeSyncGrpc())
+
+        toolkit = HonuaAgentToolkit(client, ToolkitOptions(policy=AgentSafetyPolicy(max_features=2)))
+        q_res = toolkit.invoke(
+            "honua_query_features",
+            {"service_id": "parcels", "layer_id": 0, "return_geometry": True, "limit": 5},
+        )
+        assert q_res.ok is True
+        assert q_res.metadata["truncated"] is True
+        assert q_res.data["protocol"] == "grpc"
+        assert len(q_res.data["features"]) == 2
+        assert "api_key" not in q_res.data["features"][0]["attributes"]
+        assert q_res.data["features"][0]["geometry"]["type"] == "Point"
+
+        d_res = toolkit.invoke("honua_describe_layer", {"service_id": "parcels", "layer_id": 0})
+        assert d_res.ok is True
+        assert d_res.data["id"] == 0
+        assert d_res.data["geometryType"] == "Point"
+        assert d_res.data["srid"] == 4326
+        assert d_res.data["fields"][0]["name"] == "OBJECTID"
+
+    assert len(grpc_calls) == 2
+
+
+@pytest.mark.anyio
+async def test_agent_tools_async_routes_query_and_describe_over_grpc_when_discovered(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    grpc_calls: list[Any] = []
+
+    class _FakeAsyncGrpc:
+        async def __aenter__(self) -> _FakeAsyncGrpc:
+            return self
+
+        async def __aexit__(self, *args: object) -> None:
+            return None
+
+        async def query_features(self, req: Any) -> QueryFeaturesResponse:
+            grpc_calls.append(req)
+            return _fake_grpc_query_response()
+
+    def fail_http(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"Unexpected REST call {request.url} when gRPC capability is discovered")
+
+    async with AsyncHonuaClient("https://demo.honua.io", transport=httpx.MockTransport(fail_http)) as client:
+        client._discovered_capabilities = DataPlaneCapabilities(protocols=frozenset({"grpc"}))
+        monkeypatch.setattr(client, "grpc", lambda **_kw: _FakeAsyncGrpc())
+
+        toolkit = HonuaAgentToolkit(client, ToolkitOptions(policy=AgentSafetyPolicy(max_features=2)))
+        q_res = await toolkit.ainvoke("honua_query_features", {"service_id": "parcels", "layer_id": 0})
+        assert q_res.ok is True
+        assert q_res.data["protocol"] == "grpc"
+        assert len(q_res.data["features"]) == 2
+
+        d_res = await toolkit.ainvoke("honua_describe_layer", {"service_id": "parcels", "layer_id": 0})
+        assert d_res.ok is True
+        assert d_res.data["geometryType"] == "Point"
+
+    assert len(grpc_calls) == 2

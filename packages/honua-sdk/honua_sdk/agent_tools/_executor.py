@@ -31,14 +31,15 @@ from ._serialization import (
     DispatchOutcome,
     ToolErrorDetail,
     ToolResult,
-    cap_features_payload,
+    build_source_query_args,
     optional_positive_int,
     optional_str_list,
     parse_gp_execute_args,
-    query_feature_kwargs,
     require_int,
     require_str,
     serialize_error,
+    serialize_layer_schema,
+    serialize_query_result,
     serialize_scene_resolution,
     serialize_scene_summary,
     serialize_search_result,
@@ -105,16 +106,16 @@ async def _drive_async(gen: _ToolGenerator, closers: list[Callable[[], Any]]) ->
 
 
 def _handle_query_features(ctx: _CallContext, args: Mapping[str, Any]) -> _ToolGenerator:
-    service_id, layer_id, kwargs = query_feature_kwargs(args, ctx.max_features)
-    raw = yield ctx.client.query_features(service_id, layer_id, **kwargs)
-    return cap_features_payload(raw, ctx.max_features)
+    service_id, layer_id, query, effective_limit = build_source_query_args(args, ctx.max_features)
+    source = ctx.client.layer(service_id, layer_id)
+    result = yield source.query(query)
+    return serialize_query_result(result, effective_limit)
 
 
 def _handle_describe_layer(ctx: _CallContext, args: Mapping[str, Any]) -> _ToolGenerator:
-    meta = yield ctx.client.feature_server(require_str(args, "service_id")).layer_metadata(
-        require_int(args, "layer_id")
-    )
-    return DispatchOutcome(data=meta)
+    source = ctx.client.layer(require_str(args, "service_id"), require_int(args, "layer_id"))
+    schema = yield source.schema()
+    return DispatchOutcome(data=serialize_layer_schema(schema))
 
 
 def _handle_list_services(ctx: _CallContext, args: Mapping[str, Any]) -> _ToolGenerator:
@@ -297,7 +298,7 @@ class HonuaAgentToolkit:
 
     def _target_origin_url(self, tool_name: str) -> str:
         if tool_name not in self._admin_ops or self._admin_client is None:
-            return str(self._client._base_url)
+            return str(self._client.base_url)
         inner = getattr(self._admin_client, "_admin", None)
         base_url = getattr(inner, "_base_url", None) or getattr(self._admin_client, "_base_url", None)
         if base_url is None:

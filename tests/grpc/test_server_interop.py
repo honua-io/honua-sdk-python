@@ -12,7 +12,7 @@ pytestmark = pytest.mark.integration
 
 @pytest.mark.parametrize("stream", [False, True], ids=["unary", "stream"])
 def test_sync_query_reaches_candidate(grpc_target: str, stream: bool) -> None:
-    request = QueryFeaturesRequest(service_id="test_service", layer_id=0, result_record_count=1)
+    request = QueryFeaturesRequest(service_id="test_service", layer_id=0, limit=1)
     with HonuaGrpcClient(grpc_target, insecure=True) as client:
         if stream:
             pages = list(client.query_features_stream(request))
@@ -31,7 +31,7 @@ def test_sync_query_reaches_candidate(grpc_target: str, stream: bool) -> None:
 @pytest.mark.parametrize("stream", [False, True], ids=["unary", "stream"])
 def test_async_query_reaches_candidate(grpc_target: str, stream: bool) -> None:
     async def query() -> None:
-        request = QueryFeaturesRequest(service_id="test_service", layer_id=0, result_record_count=1)
+        request = QueryFeaturesRequest(service_id="test_service", layer_id=0, limit=1)
         async with HonuaGrpcAsyncClient(grpc_target, insecure=True) as client:
             if stream:
                 pages = [page async for page in client.query_features_stream(request)]

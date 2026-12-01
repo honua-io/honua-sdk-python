@@ -92,7 +92,6 @@ ignore = []
 "packages/honua-sdk/honua_sdk/grpc/_proto_adapter.py" = ["PLC0415", "PLR2004"]
 "packages/honua-admin/honua_admin/_client.py" = ["PLC0415", "PLR0913", "PLR2004"]
 "packages/honua-admin/honua_admin/_async_client.py" = ["PLC0415", "PLR0913", "PLR2004"]
-"packages/honua-admin/honua_admin/_models.py" = ["PLR2004"]
 # UP037: keep quoted forward refs in package source. The compatibility-gate snapshot
 # captures inspect.signature output, which renders quoted annotations differently
 # from bare references even with `from __future__ import annotations`. Stripping

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "honua-admin"
-version = "0.4.1"
+version = "0.4.2"
 description = "Admin / control-plane client for Honua geospatial server"
 readme = "README.md"
 license = "Apache-2.0"
@@ -27,7 +27,7 @@ classifiers = [
 dependencies = [
   # The compatible-release pin tracks the honua-sdk release (release-please generic updater on
   # the line below) so honua-admin always matches the minor line it was released with.
-  "honua-sdk~=0.4.1",  # x-release-please-version
+  "honua-sdk~=0.5.0",  # x-release-please-version
 ]
 
 [project.scripts]

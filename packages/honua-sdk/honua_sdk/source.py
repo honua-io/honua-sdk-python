@@ -6,11 +6,15 @@ import warnings
 from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
 from dataclasses import fields as dataclass_fields
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any, cast, runtime_checkable
+from typing import TYPE_CHECKING, Any, Unpack, cast, runtime_checkable
 from typing import Protocol as TypingProtocol
 
 if TYPE_CHECKING:
+    import duckdb
+    import geopandas as gpd
     import httpx
+    import polars as pl
+    import pyarrow as pa
 
     from .cursors import (
         AsyncInsertCursor,
@@ -49,6 +53,7 @@ if TYPE_CHECKING:
 from . import _notebook as _nb
 from . import _source_columnar as _col
 from . import _source_grpc as _grpc
+from ._source_columnar import QueryOptions
 from .errors import HonuaCapabilityNotSupportedError
 from .models import (
     ApplyEditsResult,
@@ -448,12 +453,14 @@ class Source:
     def schema(self, layer_id: int | None = None) -> LayerSchema:
         """Return a typed :class:`LayerSchema` for this source's layer.
 
-        The ``Describe`` / ``ListFields`` analogue: fetches the
-        FeatureServer layer metadata and parses it into typed fields, geometry
-        type, spatial-reference WKID, and extent. ``layer_id`` defaults to the
-        source descriptor's layer.
+        The ``Describe`` / ``ListFields`` analogue: fetches layer metadata and
+        parses it into typed fields, geometry type, spatial-reference WKID, and
+        extent. Works on both ``geoservices-feature-service`` and ``grpc``
+        sources. ``layer_id`` defaults to the source descriptor's layer.
         """
         resolved = _layer_id(self.descriptor) if layer_id is None else layer_id
+        if self.descriptor.protocol == "grpc":
+            return _grpc.grpc_schema_sync(self._client, self.descriptor, resolved)
         return cast(LayerSchema, self.protocol("geoservices-feature-service").schema(resolved))
 
     def search_cursor(
@@ -530,26 +537,37 @@ class Source:
         return InsertCursor(self, batch_size=batch_size, rollback_on_failure=rollback_on_failure)
 
     def to_geodataframe(
-        self, query: Query | Mapping[str, Any] | None = None, *, format: str | None = None, source: str | None = None, **query_kwargs: Any
-    ) -> Any:
+        self,
+        query: Query | Mapping[str, Any] | None = None,
+        *,
+        format: str | None = None,
+        source: str | None = None,
+        **query_kwargs: Unpack[QueryOptions],
+    ) -> "gpd.GeoDataFrame":
         """Run a query and return its features as a GeoPandas ``GeoDataFrame``."""
-        return _col.source_to_geodataframe(self, query, {"format": format, "source": source, **query_kwargs})
+        return cast("gpd.GeoDataFrame", _col.source_to_geodataframe(self, query, {"format": format, "source": source, **query_kwargs}))
 
-    def to_arrow(self, query: Query | Mapping[str, Any] | None = None, **query_kwargs: Any) -> Any:
+    def to_arrow(self, query: Query | Mapping[str, Any] | None = None, **query_kwargs: Unpack[QueryOptions]) -> "pa.Table":
         """Run a query and return its features as a :class:`pyarrow.Table`."""
         return _col.source_to_arrow(self, query, query_kwargs)
 
-    def iter_arrow(self, query: Query | Mapping[str, Any] | None = None, **query_kwargs: Any) -> Iterator[Any]:
+    def iter_arrow(self, query: Query | Mapping[str, Any] | None = None, **query_kwargs: Unpack[QueryOptions]) -> Iterator["pa.Table"]:
         """Yield paginated GeoArrow :class:`pyarrow.Table` batches from this source."""
         yield from _col.source_iter_arrow(self, query, query_kwargs)
 
-    def to_polars(self, query: Query | Mapping[str, Any] | None = None, **query_kwargs: Any) -> Any:
+    def to_polars(self, query: Query | Mapping[str, Any] | None = None, **query_kwargs: Unpack[QueryOptions]) -> "pl.DataFrame":
         """Run a query and return its features as a Polars ``DataFrame``."""
-        return _col.source_to_polars(self, query, query_kwargs)
+        return cast("pl.DataFrame", _col.source_to_polars(self, query, query_kwargs))
 
-    def to_duckdb(self, query: Query | Mapping[str, Any] | None = None, *, connection: Any = None, **query_kwargs: Any) -> Any:
+    def to_duckdb(
+        self,
+        query: Query | Mapping[str, Any] | None = None,
+        *,
+        connection: Any = None,
+        **query_kwargs: Unpack[QueryOptions],
+    ) -> "duckdb.DuckDBPyRelation":
         """Run a query and return its features as a DuckDB relation."""
-        return _col.source_to_duckdb(self, query, {"connection": connection, **query_kwargs})
+        return cast("duckdb.DuckDBPyRelation", _col.source_to_duckdb(self, query, {"connection": connection, **query_kwargs}))
 
     def explore(self, query: Query | Mapping[str, Any] | None = None, **kwargs: Any) -> Any:
         """Run a query and display an interactive map preview."""
@@ -799,6 +817,8 @@ class AsyncSource:
         spatial-reference WKID, and extent.
         """
         resolved = _layer_id(self.descriptor) if layer_id is None else layer_id
+        if self.descriptor.protocol == "grpc":
+            return await _grpc.grpc_schema_async(self._client, self.descriptor, resolved)
         return cast(LayerSchema, await self.protocol("geoservices-feature-service").schema(resolved))
 
     def search_cursor(
@@ -871,27 +891,46 @@ class AsyncSource:
         return AsyncInsertCursor(self, batch_size=batch_size, rollback_on_failure=rollback_on_failure)
 
     async def to_geodataframe(
-        self, query: Query | Mapping[str, Any] | None = None, *, format: str | None = None, source: str | None = None, **query_kwargs: Any
-    ) -> Any:
+        self,
+        query: Query | Mapping[str, Any] | None = None,
+        *,
+        format: str | None = None,
+        source: str | None = None,
+        **query_kwargs: Unpack[QueryOptions],
+    ) -> "gpd.GeoDataFrame":
         """Run a query and return its features as a GeoPandas ``GeoDataFrame``."""
-        return await _col.async_source_to_geodataframe(self, query, {"format": format, "source": source, **query_kwargs})
+        return cast(
+            "gpd.GeoDataFrame",
+            await _col.async_source_to_geodataframe(self, query, {"format": format, "source": source, **query_kwargs}),
+        )
 
-    async def to_arrow(self, query: Query | Mapping[str, Any] | None = None, **query_kwargs: Any) -> Any:
+    async def to_arrow(self, query: Query | Mapping[str, Any] | None = None, **query_kwargs: Unpack[QueryOptions]) -> "pa.Table":
         """Run a query and return its features as a :class:`pyarrow.Table`."""
         return await _col.async_source_to_arrow(self, query, query_kwargs)
 
-    async def iter_arrow(self, query: Query | Mapping[str, Any] | None = None, **query_kwargs: Any) -> AsyncIterator[Any]:
+    async def iter_arrow(
+        self, query: Query | Mapping[str, Any] | None = None, **query_kwargs: Unpack[QueryOptions]
+    ) -> AsyncIterator["pa.Table"]:
         """Yield paginated GeoArrow :class:`pyarrow.Table` batches from this source."""
         async for table in _col.async_source_iter_arrow(self, query, query_kwargs):
             yield table
 
-    async def to_polars(self, query: Query | Mapping[str, Any] | None = None, **query_kwargs: Any) -> Any:
+    async def to_polars(self, query: Query | Mapping[str, Any] | None = None, **query_kwargs: Unpack[QueryOptions]) -> "pl.DataFrame":
         """Run a query and return its features as a Polars ``DataFrame``."""
-        return await _col.async_source_to_polars(self, query, query_kwargs)
+        return cast("pl.DataFrame", await _col.async_source_to_polars(self, query, query_kwargs))
 
-    async def to_duckdb(self, query: Query | Mapping[str, Any] | None = None, *, connection: Any = None, **query_kwargs: Any) -> Any:
+    async def to_duckdb(
+        self,
+        query: Query | Mapping[str, Any] | None = None,
+        *,
+        connection: Any = None,
+        **query_kwargs: Unpack[QueryOptions],
+    ) -> "duckdb.DuckDBPyRelation":
         """Run a query and return its features as a DuckDB relation."""
-        return await _col.async_source_to_duckdb(self, query, {"connection": connection, **query_kwargs})
+        return cast(
+            "duckdb.DuckDBPyRelation",
+            await _col.async_source_to_duckdb(self, query, {"connection": connection, **query_kwargs}),
+        )
 
     async def explore(self, query: Query | Mapping[str, Any] | None = None, **kwargs: Any) -> Any:
         """Run a query and display an interactive map preview."""

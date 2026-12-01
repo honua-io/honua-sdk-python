@@ -184,6 +184,7 @@ _COMMON_RULES: tuple[Rule, ...] = (
     _rule(r"\bAsyncIterable\b", "Iterable"),
     _rule(r"\bAsyncGenerator\b", "Generator"),
     _rule(r"\bAsyncContextManager\b", "ContextManager"),
+    _rule(r"\bpush_async_callback\b", "callback"),
     # ``Awaitable[T]`` → ``T`` (unwrap the awaitable). Handles a single level
     # of bracket nesting in the inner type, which is all the public surface
     # uses. (No occurrences today, but kept for completeness/safety.)
@@ -238,6 +239,7 @@ _COMMON_RULES: tuple[Rule, ...] = (
     _rule(r"\b_async_client\b", "_client"),
     _rule(r"\b_async_cog\b", "_cog"),
     _rule(r"\b_async_retry\b", "_retry"),
+    _rule(r"\b_transfer_async\b", "_transfer_sync"),
     _rule(r"\basync_client\b", "client"),
     _rule(r"\basync_geocoding\b", "geocoding"),
     _rule(r"\basync_portal\b", "portal"),
@@ -297,6 +299,10 @@ TARGETS: tuple[Target, ...] = (
     Target(
         source=ROOT / "packages/honua-admin/honua_admin/_async_client.py",
         dest=ROOT / "packages/honua-admin/honua_admin/_client.py",
+    ),
+    Target(
+        source=ROOT / "packages/honua-admin/honua_admin/_transfer_async.py",
+        dest=ROOT / "packages/honua-admin/honua_admin/_transfer_sync.py",
     ),
     Target(
         source=ROOT / "packages/honua-admin/honua_admin/raw/_async_client.py",
@@ -416,8 +422,11 @@ TWIN_TARGETS: tuple[Twin, ...] = (
         (("AsyncSceneClient", "SceneClient"), ("AsyncElevationClient", "ElevationClient")),
     ),
     Twin(_SDK_ROOT / "protocols/pmtiles.py", (("AsyncPmtilesClient", "PmtilesClient"),)),
+    Twin(_SDK_ROOT / "protocols/printing.py", (("AsyncPrintingClient", "PrintingClient"),)),
     Twin(_SDK_ROOT / "protocols/routing.py", (("AsyncRoutingClient", "RoutingClient"),)),
     Twin(_SDK_ROOT / "protocols/stac.py", (("AsyncStacClient", "StacClient"),)),
+    Twin(_SDK_ROOT / "protocols/static_map.py", (("AsyncStaticMapClient", "StaticMapClient"),)),
+    Twin(_SDK_ROOT / "protocols/temporal.py", (("AsyncHonuaTemporalClient", "HonuaTemporalClient"),)),
     Twin(_SDK_ROOT / "protocols/wfs.py", (("AsyncWfsClient", "WfsClient"),)),
     Twin(_SDK_ROOT / "protocols/wms.py", (("AsyncWmsClient", "WmsClient"),)),
     Twin(_SDK_ROOT / "protocols/wmts.py", (("AsyncWmtsClient", "WmtsClient"),)),

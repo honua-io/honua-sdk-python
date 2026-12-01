@@ -16,16 +16,27 @@
         "AsyncAdminJobDiagnostics",
         "AsyncHonuaAdminClient",
         "BackgroundImportResponse",
+        "CancelImportJobResponse",
         "ColumnInfo",
         "ConnectionTestResult",
         "CreateSecureConnectionRequest",
+        "DEFAULT_MAX_EXPORT_BYTES",
+        "DatasetImportOutcome",
+        "DatasetImportRequest",
         "EncryptionValidationResult",
+        "ExportAcceptedResponse",
+        "ExportJobStatus",
+        "FileImportSource",
         "Folder",
         "FolderMetadata",
         "HonuaAdminClient",
+        "ImportJobStatus",
+        "ImportReceipt",
         "ImportResult",
         "JobDiagnostics",
         "KeyRotationResult",
+        "LayerExportRequest",
+        "LayerExportResult",
         "LayerListQuery",
         "LayerStyleResponse",
         "LayerStyleUpdateRequest",
@@ -99,7 +110,11 @@
         "ToolboxTranslationManifest",
         "ToolboxTranslationReport",
         "ToolboxTranslationSummary",
+        "TransferJobState",
+        "TransferPollOptions",
+        "TransferRequestOptions",
         "UpdateSecureConnectionRequest",
+        "UrlImportSource",
         "__version__",
         "evaluate_admin_compatibility"
       ],
@@ -766,6 +781,28 @@
           "qualname": "BackgroundImportResponse",
           "signature": "(job_id: 'str', message: 'str', status_url: 'str', cancel_url: 'str', upload_id: 'str | None' = None, operation_instance_id: 'str | None' = None, correlation_id: 'str | None' = None, audit_id: 'str | None' = None, proposal_id: 'str | None' = None) -> None"
         },
+        "CancelImportJobResponse": {
+          "fields": [
+            {
+              "annotation": "str",
+              "name": "job_id"
+            },
+            {
+              "annotation": "str",
+              "name": "message"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "from_dict": {
+              "kind": "classmethod",
+              "signature": "(cls, data: 'Mapping[str, Any]') -> 'CancelImportJobResponse'"
+            }
+          },
+          "module": "honua_admin._transfer_models",
+          "qualname": "CancelImportJobResponse",
+          "signature": "(job_id: 'str', message: 'str') -> None"
+        },
         "ColumnInfo": {
           "fields": [
             {
@@ -903,6 +940,147 @@
           "qualname": "CreateSecureConnectionRequest",
           "signature": "(name: 'str', description: 'str | None' = None, host: 'str' = '', port: 'int' = 5432, database_name: 'str' = '', username: 'str' = '', password: 'str | None' = None, secret_reference: 'str | None' = None, secret_type: 'str | None' = None, ssl_required: 'bool' = False, ssl_mode: 'str | None' = None) -> None"
         },
+        "DEFAULT_MAX_EXPORT_BYTES": {
+          "kind": "constant",
+          "type": "int",
+          "value": "536870912"
+        },
+        "DatasetImportOutcome": {
+          "fields": [
+            {
+              "annotation": "TransferJobState",
+              "name": "status"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "job_id"
+            },
+            {
+              "annotation": "ImportResult | None",
+              "default": "None",
+              "name": "result"
+            },
+            {
+              "annotation": "BackgroundImportResponse | None",
+              "default": "None",
+              "name": "background"
+            },
+            {
+              "annotation": "ImportJobStatus | None",
+              "default": "None",
+              "name": "job"
+            },
+            {
+              "annotation": "ImportReceipt | None",
+              "default": "None",
+              "name": "receipt"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "error_code"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "error_message"
+            },
+            {
+              "annotation": "tuple[Mapping[str, Any], ...]",
+              "default": "()",
+              "name": "validation_errors"
+            },
+            {
+              "annotation": "tuple[str, ...]",
+              "default": "()",
+              "name": "warnings"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "is_terminal": {
+              "kind": "property"
+            },
+            "succeeded": {
+              "kind": "property"
+            }
+          },
+          "module": "honua_admin._transfer_models",
+          "qualname": "DatasetImportOutcome",
+          "signature": "(status: 'TransferJobState', job_id: 'str | None' = None, result: 'ImportResult | None' = None, background: 'BackgroundImportResponse | None' = None, job: 'ImportJobStatus | None' = None, receipt: 'ImportReceipt | None' = None, error_code: 'str | None' = None, error_message: 'str | None' = None, validation_errors: 'tuple[Mapping[str, Any], ...]' = (), warnings: 'tuple[str, ...]' = ()) -> None"
+        },
+        "DatasetImportRequest": {
+          "fields": [
+            {
+              "annotation": "FileImportSource | UrlImportSource",
+              "name": "source"
+            },
+            {
+              "annotation": "str",
+              "name": "table_name"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "target_schema"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "source_srid"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "source_layer"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "target_srid"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "datum_transformation_wkid"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "datum_transformation_name"
+            },
+            {
+              "annotation": "float | None",
+              "default": "None",
+              "name": "coordinate_epoch"
+            },
+            {
+              "annotation": "bool",
+              "default": "False",
+              "name": "overwrite_existing"
+            },
+            {
+              "annotation": "bool",
+              "default": "False",
+              "name": "force_background"
+            },
+            {
+              "annotation": "bool",
+              "default": "False",
+              "name": "track_progress"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "upload_id"
+            }
+          ],
+          "kind": "class",
+          "module": "honua_admin._transfer_models",
+          "qualname": "DatasetImportRequest",
+          "signature": "(source: 'FileImportSource | UrlImportSource', table_name: 'str', target_schema: 'str | None' = None, source_srid: 'int | None' = None, source_layer: 'str | None' = None, target_srid: 'int | None' = None, datum_transformation_wkid: 'int | None' = None, datum_transformation_name: 'str | None' = None, coordinate_epoch: 'float | None' = None, overwrite_existing: 'bool' = False, force_background: 'bool' = False, track_progress: 'bool' = False, upload_id: 'str | None' = None) -> None"
+        },
         "EncryptionValidationResult": {
           "fields": [
             {
@@ -932,6 +1110,156 @@
           "module": "honua_admin._models",
           "qualname": "EncryptionValidationResult",
           "signature": "(is_valid: 'bool', current_key_version: 'int | None', validated_at: 'str | None', message: 'str | None') -> None"
+        },
+        "ExportAcceptedResponse": {
+          "fields": [
+            {
+              "annotation": "str",
+              "name": "operation_id"
+            },
+            {
+              "annotation": "str",
+              "name": "message"
+            },
+            {
+              "annotation": "int",
+              "name": "total_features"
+            },
+            {
+              "annotation": "str",
+              "name": "status_url"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "from_dict": {
+              "kind": "classmethod",
+              "signature": "(cls, data: 'Mapping[str, Any]') -> 'ExportAcceptedResponse'"
+            }
+          },
+          "module": "honua_admin._export_models",
+          "qualname": "ExportAcceptedResponse",
+          "signature": "(operation_id: 'str', message: 'str', total_features: 'int', status_url: 'str') -> None"
+        },
+        "ExportJobStatus": {
+          "fields": [
+            {
+              "annotation": "str",
+              "name": "job_id"
+            },
+            {
+              "annotation": "TransferJobState",
+              "name": "status"
+            },
+            {
+              "annotation": "str",
+              "default": "''",
+              "name": "format"
+            },
+            {
+              "annotation": "str",
+              "default": "''",
+              "name": "service_name"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "service_layer_index"
+            },
+            {
+              "annotation": "int",
+              "default": "0",
+              "name": "total_features"
+            },
+            {
+              "annotation": "int",
+              "default": "0",
+              "name": "processed_features"
+            },
+            {
+              "annotation": "int",
+              "default": "0",
+              "name": "output_size_bytes"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "download_url"
+            },
+            {
+              "annotation": "float | None",
+              "default": "None",
+              "name": "percent_complete"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "started_at"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "completed_at"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "duration"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "error_message"
+            },
+            {
+              "annotation": "tuple[str, ...]",
+              "default": "()",
+              "name": "warnings"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "current_phase"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "from_dict": {
+              "kind": "classmethod",
+              "signature": "(cls, data: 'Mapping[str, Any]') -> 'ExportJobStatus'"
+            },
+            "is_terminal": {
+              "kind": "property"
+            },
+            "succeeded": {
+              "kind": "property"
+            }
+          },
+          "module": "honua_admin._export_models",
+          "qualname": "ExportJobStatus",
+          "signature": "(job_id: 'str', status: 'TransferJobState', format: 'str' = '', service_name: 'str' = '', service_layer_index: 'int | None' = None, total_features: 'int' = 0, processed_features: 'int' = 0, output_size_bytes: 'int' = 0, download_url: 'str | None' = None, percent_complete: 'float | None' = None, started_at: 'str | None' = None, completed_at: 'str | None' = None, duration: 'str | None' = None, error_message: 'str | None' = None, warnings: 'tuple[str, ...]' = (), current_phase: 'str | None' = None) -> None"
+        },
+        "FileImportSource": {
+          "fields": [
+            {
+              "annotation": "bytes | BinaryIO | Path | str",
+              "name": "file"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "filename"
+            },
+            {
+              "annotation": "str",
+              "default": "'application/octet-stream'",
+              "name": "content_type"
+            }
+          ],
+          "kind": "class",
+          "module": "honua_admin._transfer_models",
+          "qualname": "FileImportSource",
+          "signature": "(file: 'bytes | BinaryIO | Path | str', filename: 'str | None' = None, content_type: 'str' = 'application/octet-stream') -> None"
         },
         "Folder": {
           "fields": [
@@ -1196,6 +1524,282 @@
           "qualname": "HonuaAdminClient",
           "signature": "(base_url: 'str', *, timeout: 'float' = 30.0, api_key: 'str | None' = None, bearer_token: 'str | None' = None, auth_provider: 'AuthProvider | None' = None, follow_redirects: 'bool' = False, client: 'httpx.Client | None' = None, transport: 'httpx.BaseTransport | None' = None, max_retries: 'int' = 3, allow_insecure_http: 'bool' = False) -> 'None'"
         },
+        "ImportJobStatus": {
+          "fields": [
+            {
+              "annotation": "str",
+              "name": "job_id"
+            },
+            {
+              "annotation": "TransferJobState",
+              "name": "status"
+            },
+            {
+              "annotation": "str",
+              "name": "table_name"
+            },
+            {
+              "annotation": "str | int",
+              "name": "format"
+            },
+            {
+              "annotation": "int",
+              "default": "0",
+              "name": "features_processed"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "estimated_total_features"
+            },
+            {
+              "annotation": "int",
+              "default": "0",
+              "name": "batches_committed"
+            },
+            {
+              "annotation": "int",
+              "default": "0",
+              "name": "failed_features"
+            },
+            {
+              "annotation": "int",
+              "default": "0",
+              "name": "repaired_features"
+            },
+            {
+              "annotation": "int",
+              "default": "0",
+              "name": "bytes_read"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "total_bytes"
+            },
+            {
+              "annotation": "float | None",
+              "default": "None",
+              "name": "percent_complete"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "schema"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "physical_table_name"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "connection_id"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "file_name"
+            },
+            {
+              "annotation": "str",
+              "default": "'file'",
+              "name": "source_kind"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "source_url"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "cloud_file_id"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "upload_id"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "detected_srid"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "source_srid"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "stored_srid"
+            },
+            {
+              "annotation": "bool",
+              "default": "False",
+              "name": "reprojected"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "service_name"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "published_layer_id"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "started_at"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "completed_at"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "duration"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "error_message"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "error_code"
+            },
+            {
+              "annotation": "tuple[str, ...]",
+              "default": "()",
+              "name": "warnings"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "current_phase"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "operation_instance_id"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "correlation_id"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "audit_id"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "proposal_id"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "from_dict": {
+              "kind": "classmethod",
+              "signature": "(cls, data: 'Mapping[str, Any]') -> 'ImportJobStatus'"
+            },
+            "is_terminal": {
+              "kind": "property"
+            },
+            "succeeded": {
+              "kind": "property"
+            },
+            "to_receipt": {
+              "kind": "method",
+              "signature": "(self) -> 'ImportReceipt | None'"
+            }
+          },
+          "module": "honua_admin._transfer_models",
+          "qualname": "ImportJobStatus",
+          "signature": "(job_id: 'str', status: 'TransferJobState', table_name: 'str', format: 'str | int', features_processed: 'int' = 0, estimated_total_features: 'int | None' = None, batches_committed: 'int' = 0, failed_features: 'int' = 0, repaired_features: 'int' = 0, bytes_read: 'int' = 0, total_bytes: 'int | None' = None, percent_complete: 'float | None' = None, schema: 'str | None' = None, physical_table_name: 'str | None' = None, connection_id: 'str | None' = None, file_name: 'str | None' = None, source_kind: 'str' = 'file', source_url: 'str | None' = None, cloud_file_id: 'str | None' = None, upload_id: 'str | None' = None, detected_srid: 'int | None' = None, source_srid: 'int | None' = None, stored_srid: 'int | None' = None, reprojected: 'bool' = False, service_name: 'str | None' = None, published_layer_id: 'int | None' = None, started_at: 'str | None' = None, completed_at: 'str | None' = None, duration: 'str | None' = None, error_message: 'str | None' = None, error_code: 'str | None' = None, warnings: 'tuple[str, ...]' = (), current_phase: 'str | None' = None, operation_instance_id: 'str | None' = None, correlation_id: 'str | None' = None, audit_id: 'str | None' = None, proposal_id: 'str | None' = None) -> None"
+        },
+        "ImportReceipt": {
+          "fields": [
+            {
+              "annotation": "str",
+              "name": "table_name"
+            },
+            {
+              "annotation": "str | int",
+              "name": "format"
+            },
+            {
+              "annotation": "int",
+              "default": "0",
+              "name": "feature_count"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "schema"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "physical_table_name"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "connection_id"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "detected_srid"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "stored_srid"
+            },
+            {
+              "annotation": "bool",
+              "default": "False",
+              "name": "reprojected"
+            },
+            {
+              "annotation": "int",
+              "default": "0",
+              "name": "repaired_geometry_count"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "service_name"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "published_layer_id"
+            },
+            {
+              "annotation": "tuple[str, ...]",
+              "default": "()",
+              "name": "warnings"
+            }
+          ],
+          "kind": "class",
+          "module": "honua_admin._transfer_models",
+          "qualname": "ImportReceipt",
+          "signature": "(table_name: 'str', format: 'str | int', feature_count: 'int' = 0, schema: 'str | None' = None, physical_table_name: 'str | None' = None, connection_id: 'str | None' = None, detected_srid: 'int | None' = None, stored_srid: 'int | None' = None, reprojected: 'bool' = False, repaired_geometry_count: 'int' = 0, service_name: 'str | None' = None, published_layer_id: 'int | None' = None, warnings: 'tuple[str, ...]' = ()) -> None"
+        },
         "ImportResult": {
           "fields": [
             {
@@ -1359,6 +1963,126 @@
           "module": "honua_admin._models",
           "qualname": "KeyRotationResult",
           "signature": "(previous_key_version: 'int | None', new_key_version: 'int | None', rotated_at: 'str | None', message: 'str | None') -> None"
+        },
+        "LayerExportRequest": {
+          "fields": [
+            {
+              "annotation": "str",
+              "name": "service_name"
+            },
+            {
+              "annotation": "int",
+              "name": "layer_index"
+            },
+            {
+              "annotation": "str",
+              "name": "format"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "where"
+            },
+            {
+              "annotation": "str | tuple[float, float, float, float] | None",
+              "default": "None",
+              "name": "bbox"
+            },
+            {
+              "annotation": "str | Sequence[str] | None",
+              "default": "None",
+              "name": "out_fields"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "out_sr"
+            },
+            {
+              "annotation": "Path | str | BinaryIO | None",
+              "default": "None",
+              "name": "destination"
+            },
+            {
+              "annotation": "int",
+              "default": "536870912",
+              "name": "max_bytes"
+            }
+          ],
+          "kind": "class",
+          "module": "honua_admin._export_models",
+          "qualname": "LayerExportRequest",
+          "signature": "(service_name: 'str', layer_index: 'int', format: 'str', where: 'str | None' = None, bbox: 'str | tuple[float, float, float, float] | None' = None, out_fields: 'str | Sequence[str] | None' = None, out_sr: 'int | None' = None, destination: 'Path | str | BinaryIO | None' = None, max_bytes: 'int' = 536870912) -> None"
+        },
+        "LayerExportResult": {
+          "fields": [
+            {
+              "annotation": "TransferJobState",
+              "name": "status"
+            },
+            {
+              "annotation": "bytes | None",
+              "default": "None",
+              "name": "content"
+            },
+            {
+              "annotation": "Path | None",
+              "default": "None",
+              "name": "destination"
+            },
+            {
+              "annotation": "int",
+              "default": "0",
+              "name": "bytes_written"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "content_type"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "filename"
+            },
+            {
+              "annotation": "ExportAcceptedResponse | None",
+              "default": "None",
+              "name": "accepted"
+            },
+            {
+              "annotation": "ExportJobStatus | None",
+              "default": "None",
+              "name": "job"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "download_url"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "error_message"
+            },
+            {
+              "annotation": "tuple[str, ...]",
+              "default": "()",
+              "name": "warnings"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "is_terminal": {
+              "kind": "property"
+            },
+            "succeeded": {
+              "kind": "property"
+            }
+          },
+          "module": "honua_admin._export_models",
+          "qualname": "LayerExportResult",
+          "signature": "(status: 'TransferJobState', content: 'bytes | None' = None, destination: 'Path | None' = None, bytes_written: 'int' = 0, content_type: 'str | None' = None, filename: 'str | None' = None, accepted: 'ExportAcceptedResponse | None' = None, job: 'ExportJobStatus | None' = None, download_url: 'str | None' = None, error_message: 'str | None' = None, warnings: 'tuple[str, ...]' = ()) -> None"
         },
         "LayerListQuery": {
           "fields": [
@@ -4263,6 +4987,62 @@
           "qualname": "ToolboxTranslationSummary",
           "signature": "(tool_count: 'int' = 0, translated_count: 'int' = 0, partially_translated_count: 'int' = 0, unsupported_count: 'int' = 0) -> None"
         },
+        "TransferJobState": {
+          "kind": "constant",
+          "type": "_LiteralGenericAlias",
+          "value": "typing.Literal['queued', 'processing', 'completed', 'failed', 'cancelled']"
+        },
+        "TransferPollOptions": {
+          "fields": [
+            {
+              "annotation": "float",
+              "default": "0.5",
+              "name": "poll_interval"
+            },
+            {
+              "annotation": "float | None",
+              "default": "300.0",
+              "name": "timeout"
+            }
+          ],
+          "kind": "class",
+          "module": "honua_admin._transfer_models",
+          "qualname": "TransferPollOptions",
+          "signature": "(poll_interval: 'float' = 0.5, timeout: 'float | None' = 300.0) -> None"
+        },
+        "TransferRequestOptions": {
+          "fields": [
+            {
+              "annotation": "float | httpx.Timeout | None",
+              "default": "None",
+              "name": "timeout"
+            },
+            {
+              "annotation": "Mapping[str, str] | None",
+              "default": "None",
+              "name": "extra_headers"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "idempotency_key"
+            },
+            {
+              "annotation": "tuple[str, ...] | None",
+              "default": "None",
+              "name": "approved_download_origins"
+            },
+            {
+              "annotation": "int",
+              "default": "536870912",
+              "name": "max_bytes"
+            }
+          ],
+          "kind": "class",
+          "module": "honua_admin._transfer_models",
+          "qualname": "TransferRequestOptions",
+          "signature": "(timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None, approved_download_origins: 'tuple[str, ...] | None' = None, max_bytes: 'int' = 536870912) -> None"
+        },
         "UpdateSecureConnectionRequest": {
           "fields": [
             {
@@ -4321,6 +5101,23 @@
           "module": "honua_admin._models",
           "qualname": "UpdateSecureConnectionRequest",
           "signature": "(description: 'str | None' = None, host: 'str | None' = None, port: 'int | None' = None, database_name: 'str | None' = None, username: 'str | None' = None, password: 'str | None' = None, ssl_required: 'bool | None' = None, ssl_mode: 'str | None' = None, is_active: 'bool | None' = None) -> None"
+        },
+        "UrlImportSource": {
+          "fields": [
+            {
+              "annotation": "str",
+              "name": "source_url"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "filename"
+            }
+          ],
+          "kind": "class",
+          "module": "honua_admin._transfer_models",
+          "qualname": "UrlImportSource",
+          "signature": "(source_url: 'str', filename: 'str | None' = None) -> None"
         },
         "__version__": {
           "kind": "constant",
@@ -4703,6 +5500,10 @@
               "kind": "method",
               "signature": "(self, *, token: 'str | None' = None) -> \"'AsyncHonuaPortalClient'\""
             },
+            "printing": {
+              "kind": "method",
+              "signature": "(self, service_id: 'str | ServiceAddress' = 'Utilities/PrintingTools') -> \"'AsyncPrintingClient'\""
+            },
             "query": {
               "async": true,
               "kind": "method",
@@ -4754,10 +5555,18 @@
               "kind": "method",
               "signature": "(self) -> \"'AsyncStacClient'\""
             },
+            "static_map": {
+              "kind": "method",
+              "signature": "(self) -> \"'AsyncStaticMapClient'\""
+            },
             "supports": {
               "async": true,
               "kind": "method",
               "signature": "(self, capability: 'str', *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'bool'"
+            },
+            "temporal": {
+              "kind": "method",
+              "signature": "(self) -> \"'AsyncHonuaTemporalClient'\""
             },
             "wcs": {
               "kind": "method",
@@ -4982,7 +5791,7 @@
             },
             "iter_arrow": {
               "kind": "method",
-              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **query_kwargs: 'Any') -> 'AsyncIterator[Any]'"
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **query_kwargs: 'Unpack[QueryOptions]') -> \"AsyncIterator['pa.Table']\""
             },
             "iter_features": {
               "kind": "method",
@@ -5029,22 +5838,22 @@
             "to_arrow": {
               "async": true,
               "kind": "method",
-              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **query_kwargs: 'Any') -> 'Any'"
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **query_kwargs: 'Unpack[QueryOptions]') -> \"'pa.Table'\""
             },
             "to_duckdb": {
               "async": true,
               "kind": "method",
-              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, *, connection: 'Any' = None, **query_kwargs: 'Any') -> 'Any'"
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, *, connection: 'Any' = None, **query_kwargs: 'Unpack[QueryOptions]') -> \"'duckdb.DuckDBPyRelation'\""
             },
             "to_geodataframe": {
               "async": true,
               "kind": "method",
-              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, *, format: 'str | None' = None, source: 'str | None' = None, **query_kwargs: 'Any') -> 'Any'"
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, *, format: 'str | None' = None, source: 'str | None' = None, **query_kwargs: 'Unpack[QueryOptions]') -> \"'gpd.GeoDataFrame'\""
             },
             "to_polars": {
               "async": true,
               "kind": "method",
-              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **query_kwargs: 'Any') -> 'Any'"
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **query_kwargs: 'Unpack[QueryOptions]') -> \"'pl.DataFrame'\""
             },
             "update_cursor": {
               "kind": "method",
@@ -6049,6 +6858,10 @@
               "kind": "method",
               "signature": "(self, *, token: 'str | None' = None) -> \"'HonuaPortalClient'\""
             },
+            "printing": {
+              "kind": "method",
+              "signature": "(self, service_id: 'str | ServiceAddress' = 'Utilities/PrintingTools') -> \"'PrintingClient'\""
+            },
             "query": {
               "kind": "method",
               "signature": "(self, source: 'str | FeatureQuery', *, protocol: 'QueryProtocol | None' = None, layer_id: 'int | None' = None, where: 'str | None' = None, filter: 'str | None' = None, bbox: 'str | Sequence[int | float] | None' = None, spatial_filter: 'Mapping[str, Any] | None' = None, fields: 'str | Sequence[str] | None' = None, return_geometry: 'bool | None' = None, out_statistics: 'Sequence[Mapping[str, Any]] | None' = None, group_by: 'str | Sequence[str] | None' = None, return_distinct_values: 'bool | None' = None, return_count_only: 'bool | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, max_pages: 'int | None' = 100, extra_params: 'Mapping[str, Any] | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'FeatureQueryResult'"
@@ -6093,9 +6906,17 @@
               "kind": "method",
               "signature": "(self) -> \"'StacClient'\""
             },
+            "static_map": {
+              "kind": "method",
+              "signature": "(self) -> \"'StaticMapClient'\""
+            },
             "supports": {
               "kind": "method",
               "signature": "(self, capability: 'str', *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'bool'"
+            },
+            "temporal": {
+              "kind": "method",
+              "signature": "(self) -> \"'HonuaTemporalClient'\""
             },
             "wcs": {
               "kind": "method",
@@ -7296,7 +8117,7 @@
             },
             "iter_arrow": {
               "kind": "method",
-              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **query_kwargs: 'Any') -> 'Iterator[Any]'"
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **query_kwargs: 'Unpack[QueryOptions]') -> \"Iterator['pa.Table']\""
             },
             "iter_features": {
               "kind": "method",
@@ -7339,19 +8160,19 @@
             },
             "to_arrow": {
               "kind": "method",
-              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **query_kwargs: 'Any') -> 'Any'"
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **query_kwargs: 'Unpack[QueryOptions]') -> \"'pa.Table'\""
             },
             "to_duckdb": {
               "kind": "method",
-              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, *, connection: 'Any' = None, **query_kwargs: 'Any') -> 'Any'"
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, *, connection: 'Any' = None, **query_kwargs: 'Unpack[QueryOptions]') -> \"'duckdb.DuckDBPyRelation'\""
             },
             "to_geodataframe": {
               "kind": "method",
-              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, *, format: 'str | None' = None, source: 'str | None' = None, **query_kwargs: 'Any') -> 'Any'"
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, *, format: 'str | None' = None, source: 'str | None' = None, **query_kwargs: 'Unpack[QueryOptions]') -> \"'gpd.GeoDataFrame'\""
             },
             "to_polars": {
               "kind": "method",
-              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **query_kwargs: 'Any') -> 'Any'"
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **query_kwargs: 'Unpack[QueryOptions]') -> \"'pl.DataFrame'\""
             },
             "update_cursor": {
               "kind": "method",
@@ -7531,7 +8352,7 @@
           "kind": "function",
           "module": "honua_sdk.connect",
           "qualname": "async_connect",
-          "signature": "(url: 'str', **options: 'Unpack[AsyncConnectOptions]') -> \"'AsyncHonuaClient'\""
+          "signature": "(url: 'str', **options: 'Unpack[AsyncConnectOptions]') -> \"'_AsyncConnectHandle'\""
         },
         "capability_set": {
           "kind": "function",
@@ -7581,6 +8402,7 @@
       "exports": [
         "ApplyEditsRequest",
         "ApplyEditsResponse",
+        "AsyncHonuaGrpcClient",
         "DistanceUnit",
         "EditError",
         "EditResult",
@@ -7678,6 +8500,33 @@
           "module": "honua_sdk.grpc._edits",
           "qualname": "ApplyEditsResponse",
           "signature": "(add_results: 'list[EditResult]' = <factory>, update_results: 'list[EditResult]' = <factory>, delete_results: 'list[EditResult]' = <factory>, error: 'EditError | None' = None) -> None"
+        },
+        "AsyncHonuaGrpcClient": {
+          "kind": "class",
+          "methods": {
+            "apply_edits": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, request: 'ApplyEditsRequest') -> 'ApplyEditsResponse'"
+            },
+            "close": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self) -> 'None'"
+            },
+            "query_features": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, request: 'models.QueryFeaturesRequest') -> 'models.QueryFeaturesResponse'"
+            },
+            "query_features_stream": {
+              "kind": "method",
+              "signature": "(self, request: 'models.QueryFeaturesRequest') -> 'AsyncIterator[models.FeaturePage]'"
+            }
+          },
+          "module": "honua_sdk.grpc._client",
+          "qualname": "HonuaGrpcAsyncClient",
+          "signature": "(target: 'str', *, channel: 'grpc.aio.Channel | None' = None, credentials: 'grpc.ChannelCredentials | None' = None, insecure: 'bool' = False, metadata: 'list[tuple[str, str]] | None' = None, auth_provider: 'AuthProvider | None' = None, timeout: 'float | None' = 30.0, compression: 'grpc.Compression | None' = <Compression.Gzip: 2>, **auth_options: 'Unpack[GrpcAuthOptions]') -> 'None'"
         },
         "DistanceUnit": {
           "kind": "enum",
@@ -7818,7 +8667,7 @@
               "name": "attributes"
             },
             {
-              "annotation": "dict[str, Any] | None",
+              "annotation": "Mapping[str, Any] | _SupportsGeoInterface | None",
               "default": "None",
               "name": "geometry"
             }
@@ -7826,7 +8675,7 @@
           "kind": "class",
           "module": "honua_sdk.grpc._models",
           "qualname": "Feature",
-          "signature": "(id: 'int' = 0, attributes: 'dict[str, Any]' = <factory>, geometry: 'dict[str, Any] | None' = None) -> None"
+          "signature": "(id: 'int' = 0, attributes: 'dict[str, Any]' = <factory>, geometry: 'Mapping[str, Any] | _SupportsGeoInterface | None' = None) -> None"
         },
         "FeaturePage": {
           "fields": [
@@ -7951,12 +8800,12 @@
             },
             "query_features_stream": {
               "kind": "method",
-              "signature": "(self, request: 'models.QueryFeaturesRequest')"
+              "signature": "(self, request: 'models.QueryFeaturesRequest') -> 'AsyncIterator[models.FeaturePage]'"
             }
           },
           "module": "honua_sdk.grpc._client",
           "qualname": "HonuaGrpcAsyncClient",
-          "signature": "(target: 'str', *, channel: 'grpc.aio.Channel | None' = None, credentials: 'grpc.ChannelCredentials | None' = None, insecure: 'bool' = False, metadata: 'list[tuple[str, str]] | None' = None, auth_provider: 'AuthProvider | None' = None, timeout: 'float | None' = 30.0, compression: 'grpc.Compression | None' = <Compression.Gzip: 2>) -> 'None'"
+          "signature": "(target: 'str', *, channel: 'grpc.aio.Channel | None' = None, credentials: 'grpc.ChannelCredentials | None' = None, insecure: 'bool' = False, metadata: 'list[tuple[str, str]] | None' = None, auth_provider: 'AuthProvider | None' = None, timeout: 'float | None' = 30.0, compression: 'grpc.Compression | None' = <Compression.Gzip: 2>, **auth_options: 'Unpack[GrpcAuthOptions]') -> 'None'"
         },
         "HonuaGrpcClient": {
           "kind": "class",
@@ -7980,7 +8829,7 @@
           },
           "module": "honua_sdk.grpc._client",
           "qualname": "HonuaGrpcClient",
-          "signature": "(target: 'str', *, channel: 'grpc.Channel | None' = None, credentials: 'grpc.ChannelCredentials | None' = None, insecure: 'bool' = False, metadata: 'list[tuple[str, str]] | None' = None, auth_provider: 'AuthProvider | None' = None, timeout: 'float | None' = 30.0, compression: 'grpc.Compression | None' = <Compression.Gzip: 2>) -> 'None'"
+          "signature": "(target: 'str', *, channel: 'grpc.Channel | None' = None, credentials: 'grpc.ChannelCredentials | None' = None, insecure: 'bool' = False, metadata: 'list[tuple[str, str]] | None' = None, auth_provider: 'AuthProvider | None' = None, timeout: 'float | None' = 30.0, compression: 'grpc.Compression | None' = <Compression.Gzip: 2>, **auth_options: 'Unpack[GrpcAuthOptions]') -> 'None'"
         },
         "HonuaGrpcError": {
           "kind": "class",

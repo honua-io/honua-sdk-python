@@ -9,6 +9,9 @@ from ._source_grpc_filters import build_grpc_spatial_filter, coerce_grpc_spatial
 from .models import (
     ApplyEditsResult,
     EditOperationResult,
+    Extent,
+    Field,
+    LayerSchema,
     Query,
     QueryFeature,
     Result,
@@ -239,7 +242,12 @@ def _coerce_grpc_feature(item: Mapping[str, Any]) -> Any:
     raw_attrs = item.get("attributes")
     attrs: dict[str, Any] = dict(raw_attrs) if isinstance(raw_attrs, Mapping) else {}
     raw_geom = item.get("geometry")
-    geom: dict[str, Any] | None = dict(raw_geom) if isinstance(raw_geom, Mapping) else None
+    if isinstance(raw_geom, Mapping):
+        geom: Any = dict(raw_geom)
+    elif hasattr(raw_geom, "__geo_interface__"):
+        geom = raw_geom
+    else:
+        geom = None
     raw_id = item.get("id", attrs.get("OBJECTID", attrs.get("objectid", 0)))
     return GrpcFeature(id=int(raw_id or 0), attributes=attrs, geometry=geom)
 
@@ -313,3 +321,123 @@ async def grpc_apply_edits_async(
     async with open_grpc_client(client, descriptor, timeout=edit_kwargs.get("timeout")) as grpc_client:
         response = await grpc_client.apply_edits(request)
     return _apply_edits_result_from_grpc(response)
+
+
+_GRPC_GEOMETRY_LABELS: Mapping[str, str | None] = {
+    "POINT": "Point",
+    "MULTI_POINT": "MultiPoint",
+    "LINE_STRING": "Polyline",
+    "MULTI_LINE_STRING": "Polyline",
+    "POLYGON": "Polygon",
+    "MULTI_POLYGON": "Polygon",
+    "NONE": None,
+    "UNSPECIFIED": None,
+}
+
+
+def _schema_from_grpc_response(response: Any, descriptor: SourceDescriptor, layer_id: int) -> LayerSchema:
+    geom_label = _GRPC_GEOMETRY_LABELS.get(response.geometry_type.name, response.geometry_type.name)
+    sr = response.spatial_reference
+    sr_dict: dict[str, Any] | None = None
+    srid: int | None = None
+    if sr is not None:
+        sr_dict = {"wkid": sr.wkid, "latestWkid": sr.latest_wkid, "wkt": sr.wkt}
+        srid = sr.latest_wkid or sr.wkid or None
+    extent = Extent.from_dict(_grpc_extent_dict(response.extent))
+    fields = tuple(
+        Field(name=f.name, type=f.field_type.name, length=f.length or None, nullable=bool(f.nullable))
+        for f in response.fields
+    )
+    return LayerSchema(
+        name=descriptor.id,
+        layer_id=layer_id,
+        geometry_type=geom_label,
+        fields=fields,
+        srid=srid,
+        extent=extent,
+        object_id_field=response.object_id_field_name or None,
+        spatial_reference=sr_dict,
+        raw={"object_id_field_name": response.object_id_field_name},
+    )
+
+
+def grpc_schema_sync(client: Any, descriptor: SourceDescriptor, layer_id: int) -> LayerSchema:
+    """Fetch a typed :class:`LayerSchema` over gRPC via a zero-row metadata query."""
+    from .grpc import QueryFeaturesRequest  # noqa: PLC0415
+
+    req = QueryFeaturesRequest(
+        service_id=descriptor.locator.service_id or descriptor.id,
+        layer_id=layer_id,
+        where="1=0",
+        return_geometry=False,
+        result_record_count=0,
+    )
+    with open_grpc_client(client, descriptor) as grpc_client:
+        response = grpc_client.query_features(req)
+    return _schema_from_grpc_response(response, descriptor, layer_id)
+
+
+async def grpc_schema_async(client: Any, descriptor: SourceDescriptor, layer_id: int) -> LayerSchema:
+    """Fetch a typed :class:`LayerSchema` asynchronously over gRPC."""
+    from .grpc import QueryFeaturesRequest  # noqa: PLC0415
+
+    req = QueryFeaturesRequest(
+        service_id=descriptor.locator.service_id or descriptor.id,
+        layer_id=layer_id,
+        where="1=0",
+        return_geometry=False,
+        result_record_count=0,
+    )
+    async with open_grpc_client(client, descriptor) as grpc_client:
+        response = await grpc_client.query_features(req)
+    return _schema_from_grpc_response(response, descriptor, layer_id)
+
+
+def _page_to_arrow(page: Any, descriptor: SourceDescriptor, query: Query) -> Any:
+    from .arrow import result_to_arrow  # noqa: PLC0415
+
+    features = tuple(_grpc_feature_to_query_feature(feat, descriptor) for feat in page.features)
+    return result_to_arrow(
+        Result(
+            features=features,
+            exceeded_transfer_limit=not bool(page.is_last_page),
+            total_count=len(features),
+            fields=_grpc_fields_tuple(page.fields),
+            protocol="grpc",
+            source_id=descriptor.id,
+            query=query,
+            raw={"object_id_field_name": page.object_id_field_name},
+        )
+    )
+
+
+def grpc_iter_arrow_sync(source_obj: Any, query: Query, *, timeout: Any = None) -> Iterator[Any]:
+    """Stream Arrow tables directly from gRPC ``QueryFeaturesStream`` pages."""
+    request = _build_grpc_request(source_obj.descriptor, query)
+    _reject_streaming_aggregation(request)
+    max_pages = query.max_pages
+    if max_pages is not None and max_pages <= 0:
+        return
+    yielded_pages = 0
+    with open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client:
+        for page in grpc_client.query_features_stream(request):
+            yield _page_to_arrow(page, source_obj.descriptor, query)
+            yielded_pages += 1
+            if max_pages is not None and yielded_pages >= max_pages:
+                return
+
+
+async def grpc_iter_arrow_async(source_obj: Any, query: Query, *, timeout: Any = None) -> AsyncIterator[Any]:
+    """Stream Arrow tables asynchronously from gRPC ``QueryFeaturesStream`` pages."""
+    request = _build_grpc_request(source_obj.descriptor, query)
+    _reject_streaming_aggregation(request)
+    max_pages = query.max_pages
+    if max_pages is not None and max_pages <= 0:
+        return
+    yielded_pages = 0
+    async with open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client:
+        async for page in grpc_client.query_features_stream(request):
+            yield _page_to_arrow(page, source_obj.descriptor, query)
+            yielded_pages += 1
+            if max_pages is not None and yielded_pages >= max_pages:
+                return

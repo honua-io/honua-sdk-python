@@ -27,12 +27,30 @@ from honua_sdk.grpc._models import (
 class TestClientConstruction:
     """Tests for HonuaGrpcClient construction."""
 
-    def test_requires_explicit_insecure_opt_in_without_credentials(self) -> None:
-        with pytest.raises(
-            ValueError,
-            match="set `insecure=True` explicitly",
-        ):
-            HonuaGrpcClient("localhost:50051")
+    @patch("honua_sdk.grpc._client.grpc.ssl_channel_credentials")
+    @patch("honua_sdk.grpc._client.grpc.secure_channel")
+    @patch(
+        "honua_sdk.grpc._generated.geospatial.v1.feature_service_pb2_grpc.FeatureServiceStub"
+    )
+    def test_defaults_to_tls_channel_without_credentials(
+        self,
+        mock_stub_cls: MagicMock,
+        mock_secure: MagicMock,
+        mock_ssl_creds: MagicMock,
+    ) -> None:
+        creds = MagicMock()
+        mock_ssl_creds.return_value = creds
+        mock_secure.return_value = MagicMock()
+
+        client = HonuaGrpcClient("grpc.example.com:443", api_key="k-1")
+
+        mock_ssl_creds.assert_called_once_with()
+        mock_secure.assert_called_once_with(
+            "grpc.example.com:443", creds, compression=grpc.Compression.Gzip
+        )
+        assert ("x-api-key", "k-1") in client._metadata
+        mock_stub_cls.assert_called_once()
+        client.close()
 
     @patch("honua_sdk.grpc._client.grpc.insecure_channel")
     @patch(
@@ -368,12 +386,29 @@ class _AsyncPageStream:
 
 
 class TestAsyncClient:
-    def test_requires_explicit_insecure_opt_in_without_credentials(self) -> None:
-        with pytest.raises(
-            ValueError,
-            match="set `insecure=True` explicitly",
-        ):
-            HonuaGrpcAsyncClient("localhost:50051")
+    @patch("honua_sdk.grpc._client.grpc.ssl_channel_credentials")
+    @patch("honua_sdk.grpc._client.grpc.aio.secure_channel")
+    @patch(
+        "honua_sdk.grpc._generated.geospatial.v1.feature_service_pb2_grpc.FeatureServiceStub"
+    )
+    def test_defaults_to_tls_channel_without_credentials(
+        self,
+        mock_stub_cls: MagicMock,
+        mock_secure: MagicMock,
+        mock_ssl_creds: MagicMock,
+    ) -> None:
+        creds = MagicMock()
+        mock_ssl_creds.return_value = creds
+        mock_secure.return_value = MagicMock()
+
+        client = HonuaGrpcAsyncClient("grpc.example.com:443", bearer_token="tok-1")
+
+        mock_ssl_creds.assert_called_once_with()
+        mock_secure.assert_called_once_with(
+            "grpc.example.com:443", creds, compression=grpc.Compression.Gzip
+        )
+        assert ("authorization", "Bearer tok-1") in client._metadata
+        mock_stub_cls.assert_called_once()
 
     @patch("honua_sdk.grpc._client.grpc.aio.insecure_channel")
     @patch(

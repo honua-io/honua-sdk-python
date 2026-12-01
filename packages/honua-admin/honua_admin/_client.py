@@ -74,13 +74,14 @@ from ._models import (
     evaluate_admin_compatibility,
     style_encoding_media_type,
 )
+from ._transfer_sync import AdminTransferMixin
 
 if TYPE_CHECKING:
     from ._job_diagnostics import AdminJobDiagnostics
     from .raw._client import RawAdminClient
 
 
-class HonuaAdminClient:
+class HonuaAdminClient(AdminTransferMixin):
     """Synchronous client for the Honua Admin (control-plane) API.
 
     Methods map 1:1 to
@@ -90,11 +91,10 @@ class HonuaAdminClient:
 
     Authentication is configured at construction with at most one of
     ``api_key``, ``bearer_token``, or ``auth_provider`` (mutually
-    exclusive). ``bearer_token=`` is **deprecated** (removal in 0.2.x);
-    prefer ``auth_provider=StaticAuthProvider({"Authorization": f"Bearer
-    {token}"})``. When ``client`` is supplied as a pre-built
-    :class:`httpx.Client`, no auth kwargs may be passed — configure
-    them on the client instead.
+    exclusive). ``bearer_token=`` is a supported shorthand for static bearer
+    authentication; use ``auth_provider=`` for rotating or custom credentials.
+    When ``client`` is supplied as a pre-built :class:`httpx.Client`, no
+    auth kwargs may be passed — configure them on the client instead.
 
     Retries: only idempotent methods (GET/HEAD/PUT/DELETE/OPTIONS) on
     transient statuses (429/502/503/504) are retried by default. Opt

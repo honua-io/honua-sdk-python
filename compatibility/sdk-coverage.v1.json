@@ -23,7 +23,7 @@
         "honua_sdk.geoprocessing.HonuaGeoprocessing.cluster",
         "honua_sdk.geoprocessing.AsyncHonuaGeoprocessing.cluster"
       ],
-      "note": "Managed OGC API Processes clustering (analytics.cluster-managed); protocol-only FeatureServer clustering is not wrapped."
+      "note": "Managed OGC API Processes clustering (analytics.cluster-managed); FeatureServer clustering not wrapped."
     },
     {
       "key": "analytics.density",
@@ -33,7 +33,7 @@
         "honua_sdk.geoprocessing.HonuaGeoprocessing.density",
         "honua_sdk.geoprocessing.AsyncHonuaGeoprocessing.density"
       ],
-      "note": "Managed OGC API Processes density binning (analytics.density-managed); protocol-only FeatureServer density is not wrapped."
+      "note": "Managed OGC API Processes density binning (analytics.density-managed); FeatureServer density not wrapped."
     },
     {
       "key": "analytics.h3",
@@ -155,11 +155,44 @@
       ]
     },
     {
+      "key": "import.file",
+      "status": "covered",
+      "sinceVersion": "unreleased (per-capability first release unverified)",
+      "entrypoints": [
+        "honua_admin.HonuaAdminClient.import_dataset",
+        "honua_admin.AsyncHonuaAdminClient.import_dataset",
+        "honua_admin.HonuaAdminClient.upload_file",
+        "honua_admin.AsyncHonuaAdminClient.upload_file"
+      ]
+    },
+    {
       "key": "ops.health",
       "status": "covered",
       "sinceVersion": "unreleased (per-capability first release unverified)",
       "entrypoints": [
         "honua_sdk.AsyncHonuaClient.readiness"
+      ]
+    },
+    {
+      "key": "printing.layout-templates",
+      "status": "covered",
+      "sinceVersion": "unreleased (per-capability first release unverified)",
+      "entrypoints": [
+        "honua_sdk.protocols.PrintingClient.list_templates",
+        "honua_sdk.protocols.AsyncPrintingClient.list_templates",
+        "honua_sdk.HonuaClient.printing",
+        "honua_sdk.AsyncHonuaClient.printing"
+      ]
+    },
+    {
+      "key": "printing.pdf-output",
+      "status": "covered",
+      "sinceVersion": "unreleased (per-capability first release unverified)",
+      "entrypoints": [
+        "honua_sdk.protocols.PrintingClient.export_map",
+        "honua_sdk.protocols.AsyncPrintingClient.export_map",
+        "honua_sdk.HonuaClient.printing",
+        "honua_sdk.AsyncHonuaClient.printing"
       ]
     },
     {
@@ -437,6 +470,35 @@
       ]
     },
     {
+      "key": "staticmap.high-dpi",
+      "status": "covered",
+      "sinceVersion": "unreleased (per-capability first release unverified)",
+      "entrypoints": [
+        "honua_sdk.protocols.StaticMapClient",
+        "honua_sdk.protocols.AsyncStaticMapClient",
+        "honua_sdk.HonuaClient.static_map",
+        "honua_sdk.AsyncHonuaClient.static_map"
+      ]
+    },
+    {
+      "key": "staticmap.large-dimensions",
+      "status": "covered",
+      "sinceVersion": "unreleased (per-capability first release unverified)",
+      "entrypoints": [
+        "honua_sdk.protocols.StaticMapClient",
+        "honua_sdk.protocols.AsyncStaticMapClient"
+      ]
+    },
+    {
+      "key": "staticmap.rich-overlays",
+      "status": "covered",
+      "sinceVersion": "unreleased (per-capability first release unverified)",
+      "entrypoints": [
+        "honua_sdk.protocols.StaticMapClient",
+        "honua_sdk.protocols.AsyncStaticMapClient"
+      ]
+    },
+    {
       "key": "styling.ogc-api-styles",
       "status": "covered",
       "sinceVersion": "unreleased (per-capability first release unverified)",
@@ -445,6 +507,17 @@
         "honua_admin.AsyncHonuaAdminClient.get_stylesheet",
         "honua_admin.AsyncHonuaAdminClient.get_style_metadata",
         "honua_admin.AsyncHonuaAdminClient.update_style"
+      ]
+    },
+    {
+      "key": "temporal.filtering",
+      "status": "covered",
+      "sinceVersion": "unreleased (per-capability first release unverified)",
+      "entrypoints": [
+        "honua_sdk.protocols.HonuaTemporalClient",
+        "honua_sdk.protocols.AsyncHonuaTemporalClient",
+        "honua_sdk.HonuaClient.temporal",
+        "honua_sdk.AsyncHonuaClient.temporal"
       ]
     }
   ]

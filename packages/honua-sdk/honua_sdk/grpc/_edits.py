@@ -1,8 +1,9 @@
 """Domain models and versioned protobuf conversion for native feature edits."""
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from ._models import Feature
 from ._proto_adapter import _to_proto_geometry
@@ -85,6 +86,51 @@ def _attribute(value: object) -> common.AttributeValue:
     raise TypeError(f"Unsupported native edit attribute type: {type(value).__name__}")
 
 
+def _geojson_point(coords: Sequence[Any]) -> dict[str, Any]:
+    if len(coords) < 2:  # noqa: PLR2004
+        raise ValueError("GeoJSON Point requires at least [x, y] coordinates")
+    point: dict[str, Any] = {"x": coords[0], "y": coords[1]}
+    if len(coords) >= 3 and coords[2] is not None:  # noqa: PLR2004
+        point["z"] = coords[2]
+    return point
+
+
+def _geojson_to_geoservices(mapping: Mapping[str, Any]) -> dict[str, Any]:
+    geom_type = mapping.get("type")
+    coords = mapping.get("coordinates")
+    if not isinstance(geom_type, str) or not isinstance(coords, Sequence) or isinstance(coords, (str, bytes)):
+        raise ValueError("Unsupported native edit geometry shape")
+    if geom_type == "Point":
+        return _geojson_point(coords)
+    if geom_type == "MultiPoint":
+        return {"points": [list(pt) for pt in coords]}
+    if geom_type == "LineString":
+        return {"paths": [[list(pt) for pt in coords]]}
+    if geom_type == "MultiLineString":
+        return {"paths": [[list(pt) for pt in line] for line in coords]}
+    if geom_type == "Polygon":
+        if len(coords) > 1:
+            raise ValueError("native edit geometry supports only single-ring polygons")
+        return {"rings": [[list(pt) for pt in ring] for ring in coords]}
+    if geom_type == "MultiPolygon":
+        raise ValueError("native edit geometry supports only single-ring polygons")
+    raise ValueError("Unsupported native edit geometry shape")
+
+
+def _normalize_edit_geometry(raw_geometry: Any) -> dict[str, Any]:
+    geo_iface = getattr(raw_geometry, "__geo_interface__", None)
+    mapping = geo_iface if isinstance(geo_iface, Mapping) else raw_geometry
+    if not isinstance(mapping, Mapping):
+        raise ValueError("Unsupported native edit geometry shape")
+    if "spatialReference" in mapping:
+        raise ValueError("native edit geometry must use layer coordinates without spatialReference")
+    if "type" in mapping and "coordinates" in mapping:
+        return _geojson_to_geoservices(mapping)
+    if len(mapping.get("rings", [])) > 1:
+        raise ValueError("native edit geometry supports only single-ring polygons")
+    return dict(mapping)
+
+
 def _feature(feature: Feature) -> spatial.Feature:
     from ._generated.geospatial.v1 import spatial_types_pb2 as spatial  # noqa: PLC0415 -- optional protobuf dependency
 
@@ -92,11 +138,8 @@ def _feature(feature: Feature) -> spatial.Feature:
     for key, value in feature.attributes.items():
         result.attributes[key].CopyFrom(_attribute(value))
     if feature.geometry is not None:
-        if "spatialReference" in feature.geometry:
-            raise ValueError("native edit geometry must use layer coordinates without spatialReference")
-        if len(feature.geometry.get("rings", [])) > 1:
-            raise ValueError("native edit geometry supports only single-ring polygons")
-        geometry, _ = _to_proto_geometry(feature.geometry)
+        normalized = _normalize_edit_geometry(feature.geometry)
+        geometry, _ = _to_proto_geometry(normalized)
         if geometry.WhichOneof("shape") is None:
             raise ValueError("Unsupported native edit geometry shape")
         result.geometry.CopyFrom(geometry)

@@ -4347,6 +4347,10 @@
         "AsyncRefreshableBearerTokenProvider",
         "AsyncSource",
         "AuthProvider",
+        "BatchGeocodeLocation",
+        "BatchGeocodeOptions",
+        "BatchGeocodeRecord",
+        "BatchGeocodeResult",
         "BearerToken",
         "CAPABILITIES",
         "CallableAuthProvider",
@@ -4791,6 +4795,11 @@
         "AsyncHonuaGeocodingClient": {
           "kind": "class",
           "methods": {
+            "batch_geocode": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, addresses: 'Sequence[str | BatchGeocodeRecord]', options: 'BatchGeocodeOptions | None' = None) -> 'BatchGeocodeResult'"
+            },
             "close": {
               "async": true,
               "kind": "method",
@@ -5057,6 +5066,165 @@
           "module": "honua_sdk.auth",
           "qualname": "AuthProvider",
           "signature": "(*args, **kwargs)"
+        },
+        "BatchGeocodeLocation": {
+          "fields": [
+            {
+              "annotation": "int",
+              "name": "result_id"
+            },
+            {
+              "annotation": "str",
+              "name": "input_address"
+            },
+            {
+              "annotation": "bool",
+              "name": "matched"
+            },
+            {
+              "annotation": "str",
+              "name": "address"
+            },
+            {
+              "annotation": "float | None",
+              "name": "latitude"
+            },
+            {
+              "annotation": "float | None",
+              "name": "longitude"
+            },
+            {
+              "annotation": "float",
+              "name": "score"
+            },
+            {
+              "annotation": "str | None",
+              "name": "status"
+            },
+            {
+              "annotation": "Mapping[str, str | None]",
+              "name": "attributes"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "to_geocode_result": {
+              "kind": "method",
+              "signature": "(self) -> 'GeocodeResult | None'"
+            }
+          },
+          "module": "honua_sdk._geocoding_models",
+          "qualname": "BatchGeocodeLocation",
+          "signature": "(result_id: 'int', input_address: 'str', matched: 'bool', address: 'str', latitude: 'float | None', longitude: 'float | None', score: 'float', status: 'str | None', attributes: 'Mapping[str, str | None]') -> None"
+        },
+        "BatchGeocodeOptions": {
+          "fields": [
+            {
+              "annotation": "int",
+              "default": "4326",
+              "name": "spatial_reference_wkid"
+            },
+            {
+              "annotation": "str | Sequence[str] | None",
+              "default": "None",
+              "name": "country_codes"
+            },
+            {
+              "annotation": "str | Sequence[str] | None",
+              "default": "None",
+              "name": "out_fields"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "provider"
+            },
+            {
+              "annotation": "float | httpx.Timeout | None",
+              "default": "None",
+              "name": "timeout"
+            },
+            {
+              "annotation": "Mapping[str, str] | None",
+              "default": "None",
+              "name": "extra_headers"
+            }
+          ],
+          "kind": "class",
+          "module": "honua_sdk._geocoding_models",
+          "qualname": "BatchGeocodeOptions",
+          "signature": "(spatial_reference_wkid: 'int' = 4326, country_codes: 'str | Sequence[str] | None' = None, out_fields: 'str | Sequence[str] | None' = None, provider: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> None"
+        },
+        "BatchGeocodeRecord": {
+          "fields": [
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "single_line"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "object_id"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "address"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "city"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "region"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "postal"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "country_code"
+            }
+          ],
+          "kind": "class",
+          "module": "honua_sdk._geocoding_models",
+          "qualname": "BatchGeocodeRecord",
+          "signature": "(single_line: 'str | None' = None, object_id: 'int | None' = None, address: 'str | None' = None, city: 'str | None' = None, region: 'str | None' = None, postal: 'str | None' = None, country_code: 'str | None' = None) -> None"
+        },
+        "BatchGeocodeResult": {
+          "fields": [
+            {
+              "annotation": "tuple[BatchGeocodeLocation, ...]",
+              "name": "locations"
+            },
+            {
+              "annotation": "int | None",
+              "name": "spatial_reference_wkid"
+            },
+            {
+              "annotation": "Mapping[str, Any]",
+              "name": "raw"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "matched": {
+              "kind": "property"
+            },
+            "unmatched": {
+              "kind": "property"
+            }
+          },
+          "module": "honua_sdk._geocoding_models",
+          "qualname": "BatchGeocodeResult",
+          "signature": "(locations: 'tuple[BatchGeocodeLocation, ...]', spatial_reference_wkid: 'int | None', raw: 'Mapping[str, Any]') -> None"
         },
         "BearerToken": {
           "fields": [
@@ -5970,6 +6138,10 @@
         "HonuaGeocodingClient": {
           "kind": "class",
           "methods": {
+            "batch_geocode": {
+              "kind": "method",
+              "signature": "(self, addresses: 'Sequence[str | BatchGeocodeRecord]', options: 'BatchGeocodeOptions | None' = None) -> 'BatchGeocodeResult'"
+            },
             "close": {
               "kind": "method",
               "signature": "(self) -> 'None'"

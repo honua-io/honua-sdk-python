@@ -254,6 +254,8 @@ COVERAGE: tuple[CoverageEntry, ...] = (
         entrypoints=(
             "honua_sdk.protocols.RoutingClient",
             "honua_sdk.protocols.AsyncRoutingClient",
+            "honua_sdk.protocols.RoutingClient.closest_facility",
+            "honua_sdk.protocols.AsyncRoutingClient.closest_facility",
             "honua_sdk.AsyncHonuaClient.routing",
         ),
     ),
@@ -406,6 +408,68 @@ COVERAGE: tuple[CoverageEntry, ...] = (
         entrypoints=(
             "honua_sdk.geocoding.HonuaGeocodingClient.reverse_geocode",
             "honua_sdk.async_geocoding.AsyncHonuaGeocodingClient.reverse_geocode",
+        ),
+    ),
+    CoverageEntry(
+        key="geocoding.batch",
+        status="covered",
+        entrypoints=(
+            "honua_sdk.geocoding.HonuaGeocodingClient.batch_geocode",
+            "honua_sdk.async_geocoding.AsyncHonuaGeocodingClient.batch_geocode",
+        ),
+    ),
+    CoverageEntry(
+        key="analytics.h3",
+        status="covered",
+        entrypoints=(
+            "honua_sdk.ogc.HonuaOgcFeatures.h3",
+            "honua_sdk.ogc.AsyncHonuaOgcFeatures.h3",
+            "honua_sdk.protocols.GeoServicesFeatureServerClient.query_h3",
+            "honua_sdk.protocols.AsyncGeoServicesFeatureServerClient.query_h3",
+        ),
+    ),
+    CoverageEntry(
+        key="analytics.spatial-join",
+        status="covered",
+        entrypoints=(
+            "honua_sdk.geoprocessing.HonuaGeoprocessing.spatial_join",
+            "honua_sdk.geoprocessing.AsyncHonuaGeoprocessing.spatial_join",
+        ),
+    ),
+    CoverageEntry(
+        key="analytics.clustering",
+        status="partial",
+        entrypoints=(
+            "honua_sdk.geoprocessing.HonuaGeoprocessing.cluster",
+            "honua_sdk.geoprocessing.AsyncHonuaGeoprocessing.cluster",
+        ),
+        note=(
+            "Managed OGC API Processes clustering (analytics.cluster-managed); "
+            "protocol-only FeatureServer clustering is not wrapped."
+        ),
+    ),
+    CoverageEntry(
+        key="analytics.density",
+        status="partial",
+        entrypoints=(
+            "honua_sdk.geoprocessing.HonuaGeoprocessing.density",
+            "honua_sdk.geoprocessing.AsyncHonuaGeoprocessing.density",
+        ),
+        note=(
+            "Managed OGC API Processes density binning (analytics.density-managed); "
+            "protocol-only FeatureServer density is not wrapped."
+        ),
+    ),
+    CoverageEntry(
+        key="analytics.viewshed",
+        status="partial",
+        entrypoints=(
+            "honua_sdk.geoprocessing.HonuaGeoprocessing.viewshed",
+            "honua_sdk.geoprocessing.AsyncHonuaGeoprocessing.viewshed",
+        ),
+        note=(
+            "OGC API Processes surface.viewshed DEM visibility; "
+            "scene elevation viewshed endpoint is separate."
         ),
     ),
     CoverageEntry(

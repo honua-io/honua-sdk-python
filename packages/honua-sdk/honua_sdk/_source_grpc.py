@@ -277,14 +277,17 @@ def _map_edit_results(items: Sequence[Any]) -> tuple[EditOperationResult, ...]:
 
 
 def _apply_edits_result_from_grpc(response: Any) -> ApplyEditsResult:
+    error: dict[str, Any] | None = None
     raw: dict[str, Any] = {}
     if response.error is not None:
-        raw["error"] = {"code": response.error.code, "message": response.error.message}
+        error = {"code": response.error.code, "message": response.error.message}
+        raw["error"] = dict(error)
     return ApplyEditsResult(
         add_results=_map_edit_results(response.add_results),
         update_results=_map_edit_results(response.update_results),
         delete_results=_map_edit_results(response.delete_results),
         raw=raw,
+        error=error,
     )
 
 

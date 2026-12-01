@@ -4973,7 +4973,7 @@
             },
             "iter_arrow": {
               "kind": "method",
-              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **query_kwargs: 'Any') -> 'AsyncIterator[Any]'"
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **query_kwargs: 'Unpack[QueryOptions]') -> \"AsyncIterator['pa.Table']\""
             },
             "iter_features": {
               "kind": "method",
@@ -5020,22 +5020,22 @@
             "to_arrow": {
               "async": true,
               "kind": "method",
-              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **query_kwargs: 'Any') -> 'Any'"
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **query_kwargs: 'Unpack[QueryOptions]') -> \"'pa.Table'\""
             },
             "to_duckdb": {
               "async": true,
               "kind": "method",
-              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, *, connection: 'Any' = None, **query_kwargs: 'Any') -> 'Any'"
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, *, connection: 'Any' = None, **query_kwargs: 'Unpack[QueryOptions]') -> \"'duckdb.DuckDBPyRelation'\""
             },
             "to_geodataframe": {
               "async": true,
               "kind": "method",
-              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, *, format: 'str | None' = None, source: 'str | None' = None, **query_kwargs: 'Any') -> 'Any'"
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, *, format: 'str | None' = None, source: 'str | None' = None, **query_kwargs: 'Unpack[QueryOptions]') -> \"'gpd.GeoDataFrame'\""
             },
             "to_polars": {
               "async": true,
               "kind": "method",
-              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **query_kwargs: 'Any') -> 'Any'"
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **query_kwargs: 'Unpack[QueryOptions]') -> \"'pl.DataFrame'\""
             },
             "update_cursor": {
               "kind": "method",
@@ -7124,7 +7124,7 @@
             },
             "iter_arrow": {
               "kind": "method",
-              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **query_kwargs: 'Any') -> 'Iterator[Any]'"
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **query_kwargs: 'Unpack[QueryOptions]') -> \"Iterator['pa.Table']\""
             },
             "iter_features": {
               "kind": "method",
@@ -7167,19 +7167,19 @@
             },
             "to_arrow": {
               "kind": "method",
-              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **query_kwargs: 'Any') -> 'Any'"
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **query_kwargs: 'Unpack[QueryOptions]') -> \"'pa.Table'\""
             },
             "to_duckdb": {
               "kind": "method",
-              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, *, connection: 'Any' = None, **query_kwargs: 'Any') -> 'Any'"
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, *, connection: 'Any' = None, **query_kwargs: 'Unpack[QueryOptions]') -> \"'duckdb.DuckDBPyRelation'\""
             },
             "to_geodataframe": {
               "kind": "method",
-              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, *, format: 'str | None' = None, source: 'str | None' = None, **query_kwargs: 'Any') -> 'Any'"
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, *, format: 'str | None' = None, source: 'str | None' = None, **query_kwargs: 'Unpack[QueryOptions]') -> \"'gpd.GeoDataFrame'\""
             },
             "to_polars": {
               "kind": "method",
-              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **query_kwargs: 'Any') -> 'Any'"
+              "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **query_kwargs: 'Unpack[QueryOptions]') -> \"'pl.DataFrame'\""
             },
             "update_cursor": {
               "kind": "method",
@@ -7359,7 +7359,7 @@
           "kind": "function",
           "module": "honua_sdk.connect",
           "qualname": "async_connect",
-          "signature": "(url: 'str', **options: 'Unpack[AsyncConnectOptions]') -> \"'AsyncHonuaClient'\""
+          "signature": "(url: 'str', **options: 'Unpack[AsyncConnectOptions]') -> \"'_AsyncConnectHandle'\""
         },
         "capability_set": {
           "kind": "function",
@@ -7409,6 +7409,7 @@
       "exports": [
         "ApplyEditsRequest",
         "ApplyEditsResponse",
+        "AsyncHonuaGrpcClient",
         "DistanceUnit",
         "EditError",
         "EditResult",
@@ -7506,6 +7507,33 @@
           "module": "honua_sdk.grpc._edits",
           "qualname": "ApplyEditsResponse",
           "signature": "(add_results: 'list[EditResult]' = <factory>, update_results: 'list[EditResult]' = <factory>, delete_results: 'list[EditResult]' = <factory>, error: 'EditError | None' = None) -> None"
+        },
+        "AsyncHonuaGrpcClient": {
+          "kind": "class",
+          "methods": {
+            "apply_edits": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, request: 'ApplyEditsRequest') -> 'ApplyEditsResponse'"
+            },
+            "close": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self) -> 'None'"
+            },
+            "query_features": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, request: 'models.QueryFeaturesRequest') -> 'models.QueryFeaturesResponse'"
+            },
+            "query_features_stream": {
+              "kind": "method",
+              "signature": "(self, request: 'models.QueryFeaturesRequest') -> 'AsyncIterator[models.FeaturePage]'"
+            }
+          },
+          "module": "honua_sdk.grpc._client",
+          "qualname": "HonuaGrpcAsyncClient",
+          "signature": "(target: 'str', *, channel: 'grpc.aio.Channel | None' = None, credentials: 'grpc.ChannelCredentials | None' = None, insecure: 'bool' = False, metadata: 'list[tuple[str, str]] | None' = None, auth_provider: 'AuthProvider | None' = None, timeout: 'float | None' = 30.0, compression: 'grpc.Compression | None' = <Compression.Gzip: 2>, **auth_options: 'Unpack[GrpcAuthOptions]') -> 'None'"
         },
         "DistanceUnit": {
           "kind": "enum",
@@ -7646,7 +7674,7 @@
               "name": "attributes"
             },
             {
-              "annotation": "dict[str, Any] | None",
+              "annotation": "Mapping[str, Any] | _SupportsGeoInterface | None",
               "default": "None",
               "name": "geometry"
             }
@@ -7654,7 +7682,7 @@
           "kind": "class",
           "module": "honua_sdk.grpc._models",
           "qualname": "Feature",
-          "signature": "(id: 'int' = 0, attributes: 'dict[str, Any]' = <factory>, geometry: 'dict[str, Any] | None' = None) -> None"
+          "signature": "(id: 'int' = 0, attributes: 'dict[str, Any]' = <factory>, geometry: 'Mapping[str, Any] | _SupportsGeoInterface | None' = None) -> None"
         },
         "FeaturePage": {
           "fields": [
@@ -7779,12 +7807,12 @@
             },
             "query_features_stream": {
               "kind": "method",
-              "signature": "(self, request: 'models.QueryFeaturesRequest')"
+              "signature": "(self, request: 'models.QueryFeaturesRequest') -> 'AsyncIterator[models.FeaturePage]'"
             }
           },
           "module": "honua_sdk.grpc._client",
           "qualname": "HonuaGrpcAsyncClient",
-          "signature": "(target: 'str', *, channel: 'grpc.aio.Channel | None' = None, credentials: 'grpc.ChannelCredentials | None' = None, insecure: 'bool' = False, metadata: 'list[tuple[str, str]] | None' = None, auth_provider: 'AuthProvider | None' = None, timeout: 'float | None' = 30.0, compression: 'grpc.Compression | None' = <Compression.Gzip: 2>) -> 'None'"
+          "signature": "(target: 'str', *, channel: 'grpc.aio.Channel | None' = None, credentials: 'grpc.ChannelCredentials | None' = None, insecure: 'bool' = False, metadata: 'list[tuple[str, str]] | None' = None, auth_provider: 'AuthProvider | None' = None, timeout: 'float | None' = 30.0, compression: 'grpc.Compression | None' = <Compression.Gzip: 2>, **auth_options: 'Unpack[GrpcAuthOptions]') -> 'None'"
         },
         "HonuaGrpcClient": {
           "kind": "class",
@@ -7808,7 +7836,7 @@
           },
           "module": "honua_sdk.grpc._client",
           "qualname": "HonuaGrpcClient",
-          "signature": "(target: 'str', *, channel: 'grpc.Channel | None' = None, credentials: 'grpc.ChannelCredentials | None' = None, insecure: 'bool' = False, metadata: 'list[tuple[str, str]] | None' = None, auth_provider: 'AuthProvider | None' = None, timeout: 'float | None' = 30.0, compression: 'grpc.Compression | None' = <Compression.Gzip: 2>) -> 'None'"
+          "signature": "(target: 'str', *, channel: 'grpc.Channel | None' = None, credentials: 'grpc.ChannelCredentials | None' = None, insecure: 'bool' = False, metadata: 'list[tuple[str, str]] | None' = None, auth_provider: 'AuthProvider | None' = None, timeout: 'float | None' = 30.0, compression: 'grpc.Compression | None' = <Compression.Gzip: 2>, **auth_options: 'Unpack[GrpcAuthOptions]') -> 'None'"
         },
         "HonuaGrpcError": {
           "kind": "class",

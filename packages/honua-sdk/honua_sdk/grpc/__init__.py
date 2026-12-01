@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from honua_sdk.errors import HonuaGrpcError
 
-from ._client import HonuaGrpcAsyncClient, HonuaGrpcClient, build_grpc_metadata
+from ._client import AsyncHonuaGrpcClient, HonuaGrpcAsyncClient, HonuaGrpcClient, build_grpc_metadata
 from ._edits import ApplyEditsRequest, ApplyEditsResponse, EditError, EditResult
 from ._models import (
     DistanceUnit,
@@ -25,6 +25,7 @@ from ._models import (
 __all__ = [
     "ApplyEditsRequest",
     "ApplyEditsResponse",
+    "AsyncHonuaGrpcClient",
     "DistanceUnit",
     "EditError",
     "EditResult",

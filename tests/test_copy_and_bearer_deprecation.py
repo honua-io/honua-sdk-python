@@ -78,14 +78,10 @@ def test_async_clients_expose_copy() -> None:
         lambda: AsyncHonuaAdminClient("https://example.test", bearer_token="t", max_retries=0),
     ],
 )
-def test_bearer_token_emits_deprecation_warning(factory) -> None:  # type: ignore[no-untyped-def]
-    with pytest.warns(DeprecationWarning, match="bearer_token"):
+def test_bearer_token_does_not_emit_deprecation_warning(factory) -> None:  # type: ignore[no-untyped-def]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
         client = factory()
-    # The message must steer callers to the supported replacement.
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        factory()
-    assert any("auth_provider" in str(w.message) for w in caught)
     del client
 
 
@@ -97,16 +93,10 @@ def test_auth_provider_does_not_warn() -> None:
         client.close()
 
 
-def test_with_options_clone_does_not_refire_bearer_warning() -> None:
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
+def test_with_options_clone_does_not_warn_on_bearer_token() -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
         original = HonuaClient("https://example.test", bearer_token="t", max_retries=0)
-        # One warning so far (original construction).
-        baseline = sum(1 for w in caught if issubclass(w.category, DeprecationWarning))
-        # Internal clone re-forwards bearer_token but must NOT re-warn.
         clone = original.with_options(base_url="https://other.test")
-        after = sum(1 for w in caught if issubclass(w.category, DeprecationWarning))
-    assert baseline == 1
-    assert after == baseline
     clone.close()
     original.close()

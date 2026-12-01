@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
+import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Protocol, Self
 
 from ._geoprocessing_inputs import (
@@ -277,37 +279,99 @@ class _BaseGeoprocessingChain:
         return self._append(_PlannedStep("persist", "sink.honua-layer", destination=dest, execution=options))
 
 
+@dataclass(frozen=True)
+class _StepRun:
+    layer: LayerReference
+    step: _PlannedStep
+    exec_opts: ExecutionOptions
+    dismiss_on_cancel: bool = False
+
+
+def _chain_deadline(timeout: float | None) -> float | None:
+    if timeout is None:
+        return None
+    if isinstance(timeout, bool) or timeout <= 0:
+        raise ValueError("timeout must be a positive number of seconds.")
+    return time.monotonic() + timeout
+
+
+def _budgeted_execution(
+    exec_opts: ExecutionOptions,
+    deadline: float | None,
+    *,
+    dismiss_on_cancel: bool,
+) -> ExecutionOptions:
+    base_wait = exec_opts.wait
+    step_timeout = base_wait.timeout
+    if deadline is not None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Geoprocessing chain exceeded timeout.")
+        step_timeout = remaining if step_timeout is None else min(step_timeout, remaining)
+    wait = replace(
+        base_wait,
+        timeout=step_timeout,
+        dismiss_on_timeout=base_wait.dismiss_on_timeout or dismiss_on_cancel,
+    )
+    return replace(exec_opts, wait=wait)
+
+
+def _best_effort_dismiss_sync(gp: Any, job_id: str) -> None:
+    dismiss_fn = getattr(gp, "dismiss", None)
+    if callable(dismiss_fn):
+        dismiss_fn(job_id)
+
+
+async def _best_effort_dismiss_async(gp: Any, job_id: str) -> None:
+    dismiss_fn = getattr(gp, "dismiss", None)
+    if callable(dismiss_fn):
+        await asyncio.shield(dismiss_fn(job_id))
+
+
 class GeoprocessingChain(_BaseGeoprocessingChain):
     """Synchronous fluent builder for multi-step vector geoprocessing chains."""
 
     _gp: _SyncGpRunner
 
-    def _run_step(
-        self, layer: LayerReference, step: _PlannedStep, exec_opts: ExecutionOptions
-    ) -> tuple[ChainStepResult, CommittedSinkReceipt | None]:
-        if step.kind == "persist" and step.destination is not None:
-            job = self._gp.submit_persist_layer(layer, step.destination, exec_opts.submission)
-            terminal = self._gp._ensure_succeeded(self._gp.wait_for_job(job, exec_opts.wait), exec_opts)
-            step_results = self._gp.results(terminal)
-            return ChainStepResult(step.process_id, terminal, step_results), self._gp.result_committed_sink(
-                step_results
-            )
-        process_id, inputs = _resolve_chain_step(layer, step)
-        job = self._gp.submit_request(process_id, inputs, exec_opts.submission)
-        terminal = self._gp._ensure_succeeded(self._gp.wait_for_job(job, exec_opts.wait), exec_opts)
-        step_results = self._gp.results(terminal)
-        return ChainStepResult(process_id, terminal, step_results), None
+    def _submit_step(self, ctx: _StepRun) -> tuple[str, "GeoprocessingJob"]:
+        if ctx.step.kind == "persist" and ctx.step.destination is not None:
+            job = self._gp.submit_persist_layer(ctx.layer, ctx.step.destination, ctx.exec_opts.submission)
+            return ctx.step.process_id, job
+        process_id, inputs = _resolve_chain_step(ctx.layer, ctx.step)
+        return process_id, self._gp.submit_request(process_id, inputs, ctx.exec_opts.submission)
 
-    def run(self) -> ChainRunResult:
+    def _run_step(self, ctx: _StepRun) -> tuple[ChainStepResult, CommittedSinkReceipt | None]:
+        process_id, job = self._submit_step(ctx)
+        try:
+            terminal = self._gp._ensure_succeeded(self._gp.wait_for_job(job, ctx.exec_opts.wait), ctx.exec_opts)
+        except KeyboardInterrupt:
+            if ctx.dismiss_on_cancel:
+                _best_effort_dismiss_sync(self._gp, job.job_id)
+            raise
+        step_results = self._gp.results(terminal)
+        receipt = (
+            self._gp.result_committed_sink(step_results)
+            if ctx.step.kind == "persist" and ctx.step.destination is not None
+            else None
+        )
+        return ChainStepResult(process_id, terminal, step_results), receipt
+
+    def run(
+        self,
+        *,
+        timeout: float | None = None,
+        dismiss_on_cancel: bool = False,
+    ) -> ChainRunResult:
         """Execute every queued step in order and return a :class:`ChainRunResult`."""
         if not self._state.steps:
             raise ValueError("GeoprocessingChain has no steps to run.")
+        deadline = _chain_deadline(timeout)
         layer, completed, receipt = self._state.initial, [], None
         total_steps = len(self._state.steps)
         for index, step in enumerate(self._state.steps, start=1):
-            step_result, step_receipt = self._run_step(
-                layer, step, _resolve_step_execution(step, self._state.options, index)
-            )
+            base_opts = _resolve_step_execution(step, self._state.options, index)
+            exec_opts = _budgeted_execution(base_opts, deadline, dismiss_on_cancel=dismiss_on_cancel)
+            step_result, step_receipt = self._run_step(_StepRun(layer, step, exec_opts, dismiss_on_cancel))
             completed.append(step_result)
             if step_receipt is not None:
                 receipt = step_receipt
@@ -321,31 +385,46 @@ class AsyncGeoprocessingChain(_BaseGeoprocessingChain):
 
     _gp: _AsyncGpRunner
 
-    async def _run_step(
-        self, layer: LayerReference, step: _PlannedStep, exec_opts: ExecutionOptions
-    ) -> tuple[ChainStepResult, CommittedSinkReceipt | None]:
-        if step.kind == "persist" and step.destination is not None:
-            job = await self._gp.submit_persist_layer(layer, step.destination, exec_opts.submission)
-            terminal = self._gp._ensure_succeeded(await self._gp.wait_for_job(job, exec_opts.wait), exec_opts)
-            step_results = await self._gp.results(terminal)
-            receipt = await self._gp.result_committed_sink(step_results)
-            return ChainStepResult(step.process_id, terminal, step_results), receipt
-        process_id, inputs = _resolve_chain_step(layer, step)
-        job = await self._gp.submit_request(process_id, inputs, exec_opts.submission)
-        terminal = self._gp._ensure_succeeded(await self._gp.wait_for_job(job, exec_opts.wait), exec_opts)
-        step_results = await self._gp.results(terminal)
-        return ChainStepResult(process_id, terminal, step_results), None
+    async def _submit_step(self, ctx: _StepRun) -> tuple[str, "GeoprocessingJob"]:
+        if ctx.step.kind == "persist" and ctx.step.destination is not None:
+            job = await self._gp.submit_persist_layer(ctx.layer, ctx.step.destination, ctx.exec_opts.submission)
+            return ctx.step.process_id, job
+        process_id, inputs = _resolve_chain_step(ctx.layer, ctx.step)
+        return process_id, await self._gp.submit_request(process_id, inputs, ctx.exec_opts.submission)
 
-    async def run(self) -> ChainRunResult:
+    async def _run_step(self, ctx: _StepRun) -> tuple[ChainStepResult, CommittedSinkReceipt | None]:
+        process_id, job = await self._submit_step(ctx)
+        try:
+            waited = await self._gp.wait_for_job(job, ctx.exec_opts.wait)
+            terminal = self._gp._ensure_succeeded(waited, ctx.exec_opts)
+        except asyncio.CancelledError:
+            if ctx.dismiss_on_cancel:
+                await _best_effort_dismiss_async(self._gp, job.job_id)
+            raise
+        step_results = await self._gp.results(terminal)
+        receipt = (
+            await self._gp.result_committed_sink(step_results)
+            if ctx.step.kind == "persist" and ctx.step.destination is not None
+            else None
+        )
+        return ChainStepResult(process_id, terminal, step_results), receipt
+
+    async def run(
+        self,
+        *,
+        timeout: float | None = None,
+        dismiss_on_cancel: bool = False,
+    ) -> ChainRunResult:
         """Execute every queued step in order asynchronously and return :class:`ChainRunResult`."""
         if not self._state.steps:
             raise ValueError("AsyncGeoprocessingChain has no steps to run.")
+        deadline = _chain_deadline(timeout)
         layer, completed, receipt = self._state.initial, [], None
         total_steps = len(self._state.steps)
         for index, step in enumerate(self._state.steps, start=1):
-            step_result, step_receipt = await self._run_step(
-                layer, step, _resolve_step_execution(step, self._state.options, index)
-            )
+            base_opts = _resolve_step_execution(step, self._state.options, index)
+            exec_opts = _budgeted_execution(base_opts, deadline, dismiss_on_cancel=dismiss_on_cancel)
+            step_result, step_receipt = await self._run_step(_StepRun(layer, step, exec_opts, dismiss_on_cancel))
             completed.append(step_result)
             if step_receipt is not None:
                 receipt = step_receipt

@@ -100,7 +100,7 @@ class AlertsClient:
         return AlertRule.from_dict(payload)
 
     def delete_rule(self, rule_id: int, **options: Unpack[AdminWriteOptions]) -> None:
-        """Delete an alert rule."""
+        """Remove the alert rule identified by *rule_id* and retain historical evidence."""
         self._client._request_json("DELETE", f"{_ALERTS_BASE}/rules/{rule_id}", **options)
 
     def test_rule(self, request: AlertRuleTestRequest, **options: Unpack[AdminCallOptions]) -> AlertRuleTestResult:

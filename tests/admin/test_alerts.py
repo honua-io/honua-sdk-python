@@ -194,7 +194,7 @@ def _build_alerts_router(recorded: list[tuple[str, str, str, Any, dict[str, str]
     return httpx.MockTransport(_handler)
 
 
-def test_sync_alerts_client_full_surface() -> None:
+def test_sync_alerts_zones_and_rules_crud() -> None:
     recorded: list[tuple[str, str, str, Any, dict[str, str]]] = []
     admin = HonuaAdminClient("https://admin.example.com", api_key="k", transport=_build_alerts_router(recorded))
     alerts = AlertsClient(admin)
@@ -229,14 +229,24 @@ def test_sync_alerts_client_full_surface() -> None:
         assert alerts.get_rule(202).rule_id == 202
         assert alerts.create_rule(rule_req).rule_name == "Geofence Entry"
         assert alerts.update_rule(202, rule_req).severity == "critical"
-
         test_res = alerts.test_rule(AlertRuleTestRequest(rule=rule_req, zone=zone_req))
         assert isinstance(test_res, AlertRuleTestResult) and test_res.is_valid is True
         assert isinstance(test_res.delivery_channels[0], AlertChannelValidation)
-
         assert alerts.disable_rule(202).is_active is False
         assert alerts.enable_rule(202).is_active is True
+        alerts.delete_rule(202)
+    finally:
+        admin.close()
 
+    assert any(m == "POST" and p == "/api/v1/admin/alerts/zones" and h.get("idempotency-key") == "z-1" for m, p, _, _, h in recorded)
+    assert any(p == "/api/v1/admin/alerts/rules" and "layerId=1" in q for _, p, q, _, _ in recorded)
+
+
+def test_sync_alerts_health_redrive_and_incident_lifecycle() -> None:
+    recorded: list[tuple[str, str, str, Any, dict[str, str]]] = []
+    admin = HonuaAdminClient("https://admin.example.com", api_key="k", transport=_build_alerts_router(recorded))
+    alerts = AlertsClient(admin)
+    try:
         health = alerts.get_rule_health(202)
         assert isinstance(health, AlertRuleHealth)
         assert health.linked_event_ids == (9001, 9002)
@@ -274,12 +284,9 @@ def test_sync_alerts_client_full_surface() -> None:
         )
         assert suppressed.suppressed_until == "2026-12-02T00:00:00Z"
         assert alerts.resolve_event(9001, note="Fixed").lifecycle_status == "resolved"
-        alerts.delete_rule(202)
     finally:
         admin.close()
 
-    assert any(m == "POST" and p == "/api/v1/admin/alerts/zones" and h.get("idempotency-key") == "z-1" for m, p, _, _, h in recorded)
-    assert any(p == "/api/v1/admin/alerts/rules" and "layerId=1" in q for _, p, q, _, _ in recorded)
     assert any(p == "/api/v1/admin/observability/alerts" and "severity=critical" in q for _, p, q, _, _ in recorded)
 
 

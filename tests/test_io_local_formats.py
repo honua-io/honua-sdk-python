@@ -193,46 +193,39 @@ def test_flatgeobuf_missing_deps_raise_clear_install_hint(monkeypatch: pytest.Mo
         write_flatgeobuf([], fgb_path)
 
 
-def test_flatgeobuf_fiona_backend_read_and_write(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+class _FakeFionaCollection:
+    crs_wkt = "EPSG:4326"
+
+    def __init__(self, records: list[dict[str, Any]], open_calls: list[dict[str, Any]], written: list[dict[str, Any]]) -> None:
+        self._records = records
+        self._open_calls = open_calls
+        self._written = written
+
+    def __iter__(self) -> Any:
+        return iter(self._records)
+
+    def filter(self, *, bbox: Any) -> Any:
+        self._open_calls.append({"bbox": bbox})
+        return iter(self._records)
+
+    def write(self, rec: dict[str, Any]) -> None:
+        self._written.append(rec)
+
+
+def _install_fake_fiona(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     written_records: list[dict[str, Any]] = []
     open_calls: list[dict[str, Any]] = []
-
-    class _FakeFionaCollection:
-        crs_wkt = "EPSG:4326"
-
-        def __init__(self, records: list[dict[str, Any]]) -> None:
-            self._records = records
-
-        def __iter__(self) -> Any:
-            return iter(self._records)
-
-        def filter(self, *, bbox: Any) -> Any:
-            open_calls.append({"bbox": bbox})
-            return iter(self._records)
-
-        def write(self, rec: dict[str, Any]) -> None:
-            written_records.append(rec)
+    sample_records = [
+        {"id": "1", "properties": {"name": "A", "score": 9.5, "extra": "drop"}, "geometry": {"type": "Point", "coordinates": [-157.8, 21.3]}},
+        {"id": "2", "properties": {"name": "B", "score": 8.0, "extra": "drop"}, "geometry": {"type": "Point", "coordinates": [-155.1, 19.7]}},
+    ]
 
     @contextmanager
     def _fake_open(path: str, mode: str = "r", **kwargs: Any) -> Any:
         open_calls.append({"path": path, "mode": mode, **kwargs})
-        if mode == "w":
-            yield _FakeFionaCollection([])
-        else:
-            yield _FakeFionaCollection(
-                [
-                    {
-                        "id": "1",
-                        "properties": {"name": "A", "score": 9.5, "extra": "drop"},
-                        "geometry": {"type": "Point", "coordinates": [-157.8, 21.3]},
-                    },
-                    {
-                        "id": "2",
-                        "properties": {"name": "B", "score": 8.0, "extra": "drop"},
-                        "geometry": {"type": "Point", "coordinates": [-155.1, 19.7]},
-                    },
-                ]
-            )
+        yield _FakeFionaCollection([] if mode == "w" else sample_records, open_calls, written_records)
 
     fake_fiona = SimpleNamespace(open=_fake_open)
     real_import = importlib.import_module
@@ -245,6 +238,11 @@ def test_flatgeobuf_fiona_backend_read_and_write(monkeypatch: pytest.MonkeyPatch
         return real_import(name, package)
 
     monkeypatch.setattr(importlib, "import_module", _import_fiona)
+    return open_calls, written_records
+
+
+def test_flatgeobuf_fiona_backend_read_and_write(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    open_calls, written_records = _install_fake_fiona(monkeypatch)
     fgb_path = tmp_path / "sample.fgb"
 
     result = read_flatgeobuf(

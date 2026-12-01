@@ -25,7 +25,7 @@ class _DuckStructuredTool:
         self.coroutine = kwargs.get("coroutine")
 
 
-def test_mcp_adapter_handlers_and_all_server_registration_styles() -> None:
+def test_mcp_adapter_handlers_and_fastmcp_registration() -> None:
     registry = default_tool_registry()
     calls: list[tuple[str, dict[str, Any]]] = []
 
@@ -55,6 +55,12 @@ def test_mcp_adapter_handlers_and_all_server_registration_styles() -> None:
     assert mounted == ("honua_query_features", "honua_list_services")
     assert asyncio.run(fast_add.registered["honua_list_services"][0]())["isError"] is False
 
+
+def test_mcp_low_level_decorator_and_unsupported_servers() -> None:
+    registry = default_tool_registry()
+    policy = AgentSafetyPolicy(allowed_tools=frozenset({"honua_list_services", "honua_query_features"}))
+    opts = McpAdapterOptions(policy=policy, executor=lambda name, args: {"services": ["parcels"]})
+
     class _FakeLowLevelMcp:
         def __init__(self) -> None:
             self.list_fn: Any = None
@@ -67,7 +73,7 @@ def test_mcp_adapter_handlers_and_all_server_registration_styles() -> None:
             return lambda fn: setattr(self, "call_fn", fn) or fn
 
     low_level = _FakeLowLevelMcp()
-    register_mcp_tools(low_level, registry, options=McpAdapterOptions(policy=policy, executor=_exec))
+    register_mcp_tools(low_level, registry, options=opts)
     assert len(asyncio.run(low_level.list_fn())) == 2
     assert asyncio.run(low_level.call_fn("honua_list_services", {}))["isError"] is False
     with pytest.raises(KeyError, match="Unknown Honua MCP tool"):
@@ -81,7 +87,7 @@ def test_mcp_adapter_handlers_and_all_server_registration_styles() -> None:
             return lambda fn: self.registered.__setitem__(name, (fn, description)) or fn
 
     dec_server = _FakeDecoratorMcp()
-    register_mcp_tools(dec_server, registry, options=McpAdapterOptions(policy=policy, executor=_exec))
+    register_mcp_tools(dec_server, registry, options=opts)
     assert set(dec_server.registered) == {"honua_query_features", "honua_list_services"}
 
     with pytest.raises(TypeError, match="Unsupported mcp_server"):
@@ -116,26 +122,18 @@ def test_mcp_types_descriptor_bridge(monkeypatch: pytest.MonkeyPatch) -> None:
     assert descriptors[0]["mcp_tool"]["name"] == "honua_query_features"
 
 
-def test_registry_executor_sync_async_and_error_paths() -> None:
+def test_registry_executor_sync_paths() -> None:
     registry = default_tool_registry()
-    handlers = create_mcp_tool_handlers(registry)
-    with pytest.raises(RuntimeError, match="without a bound client or executor"):
-        asyncio.run(handlers["honua_list_services"].call({}))
+    policy = AgentSafetyPolicy(allowed_tools=frozenset({"honua_list_services"}))
 
-    lc_no_exec = to_langchain_tools(
-        registry,
-        options=LangChainAdapterOptions(
-            policy=AgentSafetyPolicy(allowed_tools=frozenset({"honua_list_services"})),
-            tool_cls=_DuckStructuredTool,
-        ),
-    )
+    lc_no_exec = to_langchain_tools(registry, options=LangChainAdapterOptions(policy=policy, tool_cls=_DuckStructuredTool))
     with pytest.raises(RuntimeError, match="without a bound client or executor"):
         lc_no_exec[0].func()
 
     lc_sync = to_langchain_tools(
         registry,
         options=LangChainAdapterOptions(
-            policy=AgentSafetyPolicy(allowed_tools=frozenset({"honua_list_services"})),
+            policy=policy,
             executor=lambda name, args: {"tool": name, "args": dict(args)},
             tool_cls=_DuckStructuredTool,
             output_format="dict",
@@ -152,7 +150,7 @@ def test_registry_executor_sync_async_and_error_paths() -> None:
     lc_coro_err = to_langchain_tools(
         registry,
         options=LangChainAdapterOptions(
-            policy=AgentSafetyPolicy(allowed_tools=frozenset({"honua_list_services"})),
+            policy=policy,
             executor=_sync_returns_coro,
             tool_cls=_DuckStructuredTool,
             output_format="dict",
@@ -160,13 +158,22 @@ def test_registry_executor_sync_async_and_error_paths() -> None:
     )
     assert lc_coro_err[0].func()["ok"] is False
 
+
+def test_registry_executor_async_and_error_paths() -> None:
+    registry = default_tool_registry()
+    policy = AgentSafetyPolicy(allowed_tools=frozenset({"honua_list_services"}))
+
+    handlers = create_mcp_tool_handlers(registry)
+    with pytest.raises(RuntimeError, match="without a bound client or executor"):
+        asyncio.run(handlers["honua_list_services"].call({}))
+
     async def _async_exec(name: str, args: dict[str, Any]) -> ToolResult:
         return ToolResult(tool=name, ok=True, data={"args": dict(args)})
 
     lc_async = to_langchain_tools(
         registry,
         options=LangChainAdapterOptions(
-            policy=AgentSafetyPolicy(allowed_tools=frozenset({"honua_list_services"})),
+            policy=policy,
             executor=_async_exec,
             tool_cls=_DuckStructuredTool,
             output_format="dict",
@@ -181,13 +188,7 @@ def test_registry_executor_sync_async_and_error_paths() -> None:
     def _failing_exec(name: str, args: dict[str, Any]) -> Any:
         raise ValueError("bad input")
 
-    err_handlers = create_mcp_tool_handlers(
-        registry,
-        options=McpAdapterOptions(
-            policy=AgentSafetyPolicy(allowed_tools=frozenset({"honua_list_services"})),
-            executor=_failing_exec,
-        ),
-    )
+    err_handlers = create_mcp_tool_handlers(registry, options=McpAdapterOptions(policy=policy, executor=_failing_exec))
     err_payload = asyncio.run(err_handlers["honua_list_services"].call({}))
     assert err_payload["isError"] is True
     assert err_payload["structuredContent"]["ok"] is False

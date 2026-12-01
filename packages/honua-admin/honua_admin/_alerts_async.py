@@ -124,7 +124,7 @@ class AsyncAlertsClient:
         return AlertRule.from_dict(payload)
 
     async def delete_rule(self, rule_id: int, **options: Unpack[AdminWriteOptions]) -> None:
-        """Delete an alert rule."""
+        """Remove the alert rule identified by *rule_id* and retain historical evidence."""
         await self._client._request_json("DELETE", f"{_ALERTS_BASE}/rules/{rule_id}", **options)
 
     async def test_rule(

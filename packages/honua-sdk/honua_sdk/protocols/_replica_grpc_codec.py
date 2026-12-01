@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import importlib
-from dataclasses import asdict
+from collections.abc import Mapping
+from dataclasses import asdict, is_dataclass
 from typing import Any
 
 from ._replica_sync_models import (
@@ -128,8 +129,11 @@ def _decode_proto_feature(raw_feature: bytes) -> ReplicaPageFeature:
     proto_feature = spatial_pb2.Feature.FromString(raw_feature)
     converted = adapter._convert_feature(proto_feature)
     geometry_dict: dict[str, Any] | None = None
-    if converted.geometry is not None:
-        geometry_dict = asdict(converted.geometry)
+    raw_geom = converted.geometry
+    if isinstance(raw_geom, Mapping):
+        geometry_dict = dict(raw_geom)
+    elif raw_geom is not None and is_dataclass(raw_geom) and not isinstance(raw_geom, type):
+        geometry_dict = asdict(raw_geom)
     global_id_raw = converted.attributes.get("GlobalID") or converted.attributes.get("globalid")
     global_id = str(global_id_raw) if isinstance(global_id_raw, str) else None
     return ReplicaPageFeature(

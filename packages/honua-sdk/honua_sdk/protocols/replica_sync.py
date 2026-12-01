@@ -143,18 +143,11 @@ def _resolve_push_options(
     return options, clear_pending
 
 
-def _finalize_push_store(
-    result: SynchronizeReplicaResult,
-    store: LocalReplicaStore | None,
-    *,
-    clear_pending: bool = False,
-) -> None:
+def _apply_push_to_store(result: SynchronizeReplicaResult, store: LocalReplicaStore | None) -> None:
     if store is None or not result.replica_id:
         return
     if store.get_replica(result.replica_id) is not None:
         store.apply_sync_result(result)
-    if clear_pending and result.success:
-        store.clear_pending_edits(result.replica_id)
 
 
 def _init_grpc_state(
@@ -236,7 +229,9 @@ class ReplicaSyncClient(_SyncProtocol):
         options, clear_pending = _resolve_push_options(replica_id, edits, store)
         form = build_synchronize_form(options)
         result = parse_synchronize_replica(self._json("POST", f"{self.path}/synchronizeReplica", data=form))
-        _finalize_push_store(result, store, clear_pending=clear_pending)
+        _apply_push_to_store(result, store)
+        if clear_pending and result.success and store is not None:
+            store.clear_pending_edits(replica_id)
         return result
 
     def unregister_replica(self, replica_id: str, store: LocalReplicaStore | None = None) -> bool:
@@ -345,7 +340,9 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
         options, clear_pending = _resolve_push_options(replica_id, edits, store)
         form = build_synchronize_form(options)
         result = parse_synchronize_replica(await self._json("POST", f"{self.path}/synchronizeReplica", data=form))
-        _finalize_push_store(result, store, clear_pending=clear_pending)
+        _apply_push_to_store(result, store)
+        if clear_pending and result.success and store is not None:
+            store.clear_pending_edits(replica_id)
         return result
 
     async def unregister_replica(self, replica_id: str, store: LocalReplicaStore | None = None) -> bool:

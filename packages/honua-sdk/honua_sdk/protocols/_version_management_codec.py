@@ -146,8 +146,19 @@ def _as_int(payload: Mapping[str, Any], key: str, default: int = 0) -> int:
     return value
 
 
-def _as_bool(payload: Mapping[str, Any], key: str, *, default: bool = False) -> bool:
-    value = payload.get(key, default)
+def _as_bool_default_false(payload: Mapping[str, Any], key: str) -> bool:
+    if key not in payload:
+        return False
+    value = payload[key]
+    if not isinstance(value, bool):
+        raise HonuaVersionManagementError(f"Expected boolean field {key!r} in server response.")
+    return value
+
+
+def _as_bool_default_true(payload: Mapping[str, Any], key: str) -> bool:
+    if key not in payload:
+        return True
+    value = payload[key]
     if not isinstance(value, bool):
         raise HonuaVersionManagementError(f"Expected boolean field {key!r} in server response.")
     return value
@@ -221,7 +232,7 @@ def parse_version_infos(payload: Mapping[str, Any]) -> VersionInfosResult:
         for item in raw
         if isinstance(item, Mapping)
     )
-    return VersionInfosResult(versions=entries, success=_as_bool(payload, "success", default=True))
+    return VersionInfosResult(versions=entries, success=_as_bool_default_true(payload, "success"))
 
 
 def parse_create_version(payload: Mapping[str, Any]) -> VersionInfo:
@@ -235,7 +246,7 @@ def parse_create_version(payload: Mapping[str, Any]) -> VersionInfo:
 def parse_moment(payload: Mapping[str, Any]) -> VersionMoment:
     """Parse a ``VersionMomentResponse`` JSON object."""
     return VersionMoment(
-        success=_as_bool(payload, "success", default=True),
+        success=_as_bool_default_true(payload, "success"),
         moment=_as_int(payload, "moment", 0),
     )
 
@@ -283,13 +294,13 @@ def parse_job_status(payload: Mapping[str, Any]) -> VersionJobStatus:
         kind=_require_str(payload, "kind"),
         status=_require_str(payload, "status"),
         status_url=_require_str(payload, "statusUrl"),
-        success=_as_bool(payload, "success", default=True),
+        success=_as_bool_default_true(payload, "success"),
         conflict_count=_as_int(payload, "conflictCount", 0),
         auto_resolved_count=_as_int(payload, "autoResolvedCount", 0),
-        can_post=_as_bool(payload, "canPost", default=False),
+        can_post=_as_bool_default_false(payload, "canPost"),
         applied_changes=_as_int(payload, "appliedChanges", 0),
         server_generation=_as_int(payload, "serverGeneration", 0),
-        blocked_by_conflicts=_as_bool(payload, "blockedByConflicts", default=False),
+        blocked_by_conflicts=_as_bool_default_false(payload, "blockedByConflicts"),
         error=_optional_str(payload, "error"),
     )
 
@@ -299,11 +310,11 @@ def parse_reconcile_response(payload: Mapping[str, Any]) -> ReconcileResult | Ve
     if "jobId" in payload:
         return parse_job_status(payload)
     return ReconcileResult(
-        success=_as_bool(payload, "success", default=True),
-        has_conflicts=_as_bool(payload, "hasConflicts", default=False),
-        can_post=_as_bool(payload, "canPost", default=False),
+        success=_as_bool_default_true(payload, "success"),
+        has_conflicts=_as_bool_default_false(payload, "hasConflicts"),
+        can_post=_as_bool_default_false(payload, "canPost"),
         auto_resolved_count=_as_int(payload, "autoResolvedCount", 0),
-        posted=_as_bool(payload, "posted", default=False),
+        posted=_as_bool_default_false(payload, "posted"),
         applied_changes=_as_int(payload, "appliedChanges", 0),
         server_generation=_as_int(payload, "serverGeneration", 0),
         conflicts=_parse_conflicts(payload.get("conflicts")),
@@ -313,8 +324,8 @@ def parse_reconcile_response(payload: Mapping[str, Any]) -> ReconcileResult | Ve
 def parse_inspect_conflicts(payload: Mapping[str, Any]) -> InspectConflictsResult:
     """Parse ``GET /versions/{guid}/inspectConflicts`` response."""
     return InspectConflictsResult(
-        success=_as_bool(payload, "success", default=True),
-        has_conflicts=_as_bool(payload, "hasConflicts", default=False),
+        success=_as_bool_default_true(payload, "success"),
+        has_conflicts=_as_bool_default_false(payload, "hasConflicts"),
         conflicts=_parse_conflicts(payload.get("conflicts")),
     )
 
@@ -322,10 +333,10 @@ def parse_inspect_conflicts(payload: Mapping[str, Any]) -> InspectConflictsResul
 def parse_resolve_conflicts(payload: Mapping[str, Any]) -> ResolveConflictsResult:
     """Parse ``POST /versions/{guid}/resolveConflicts`` response."""
     return ResolveConflictsResult(
-        success=_as_bool(payload, "success", default=True),
+        success=_as_bool_default_true(payload, "success"),
         resolved=_as_int(payload, "resolved", 0),
         remaining=_as_int(payload, "remaining", 0),
-        can_post=_as_bool(payload, "canPost", default=False),
+        can_post=_as_bool_default_false(payload, "canPost"),
     )
 
 
@@ -334,8 +345,8 @@ def parse_post_response(payload: Mapping[str, Any]) -> PostResult | VersionJobSt
     if "jobId" in payload:
         return parse_job_status(payload)
     return PostResult(
-        success=_as_bool(payload, "success", default=False),
+        success=_as_bool_default_false(payload, "success"),
         applied_changes=_as_int(payload, "appliedChanges", 0),
         server_generation=_as_int(payload, "serverGeneration", 0),
-        blocked_by_conflicts=_as_bool(payload, "blockedByConflicts", default=False),
+        blocked_by_conflicts=_as_bool_default_false(payload, "blockedByConflicts"),
     )

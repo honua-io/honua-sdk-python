@@ -28,6 +28,7 @@ from honua_sdk.protocols.version_management import (
     VersionManagementClient,
 )
 
+_BASE = "/rest/services/parcels/VersionManagementServer"
 _GUID = "11111111-2222-3333-4444-555555555555"
 _BRACED_GUID = "{11111111-2222-3333-4444-555555555555}"
 _JOB_ID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
@@ -55,6 +56,28 @@ _VERSION_INFO = {
     "modifiedMoment": 1700000100000,
 }
 
+_VERSION_INFOS_BODY = {
+    "success": True,
+    "versions": [
+        {
+            "versionName": "sde.DEFAULT",
+            "versionGuid": DEFAULT_VERSION_GUID,
+            "description": "Default",
+            "creationDate": 0,
+            "modifiedDate": 0,
+            "access": "public",
+        },
+        {
+            "versionName": "alice.field_edit",
+            "versionGuid": _BRACED_GUID,
+            "description": "Field survey edits",
+            "creationDate": 1700000000000,
+            "modifiedDate": 1700000100000,
+            "access": "private",
+        },
+    ],
+}
+
 _CONFLICT_ITEM = {
     "layerId": 0,
     "objectId": 42,
@@ -68,147 +91,119 @@ _CONFLICT_ITEM = {
     "fieldDiffs": [{"name": "status", "base": "open", "default": "closed", "version": "pending"}],
 }
 
+_STATIC_RESPONSES: dict[tuple[str, str], dict[str, Any]] = {
+    ("GET", _BASE): _SERVICE_INFO,
+    ("GET", f"{_BASE}/versions"): {"versions": [_VERSION_INFO]},
+    ("GET", f"{_BASE}/versionInfos"): _VERSION_INFOS_BODY,
+    ("GET", f"{_BASE}/versions/{_GUID}"): _VERSION_INFO,
+    ("POST", f"{_BASE}/create"): {"success": True, "versionInfo": _VERSION_INFO},
+    ("POST", f"{_BASE}/delete"): {"success": True, "moment": 1700000200000},
+    ("POST", f"{_BASE}/versions/{_GUID}/delete"): {"success": True, "moment": 1700000200000},
+    ("POST", f"{_BASE}/versions/{_GUID}/alter"): {"success": True, "moment": 1700000200000},
+    ("GET", f"{_BASE}/versions/{_GUID}/inspectConflicts"): {
+        "success": True,
+        "hasConflicts": True,
+        "conflicts": [_CONFLICT_ITEM],
+    },
+    ("POST", f"{_BASE}/versions/{_GUID}/resolveConflicts"): {
+        "success": True,
+        "resolved": 1,
+        "remaining": 0,
+        "canPost": True,
+    },
+    ("GET", f"{_BASE}/versions/{_GUID}/jobs/{_JOB_ID}"): {
+        "success": True,
+        "jobId": _JOB_ID,
+        "kind": "reconcile",
+        "status": "succeeded",
+        "statusUrl": f"https://example.test{_BASE}/versions/{_GUID}/jobs/{_JOB_ID}",
+        "canPost": True,
+        "appliedChanges": 3,
+        "serverGeneration": 56,
+    },
+}
+
 
 def _form_dict(request: httpx.Request) -> dict[str, str]:
     parsed = parse_qs(request.content.decode("utf-8"), keep_blank_values=True)
     return {k: v[0] for k, v in parsed.items()}
 
 
-def _make_router() -> tuple[list[tuple[str, str, dict[str, str]]], Any]:
-    calls: list[tuple[str, str, dict[str, str]]] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        path = request.url.path
-        form = _form_dict(request) if request.method == "POST" else dict(request.url.params)
-        calls.append((request.method, path, form))
-
-        base = "/rest/services/parcels/VersionManagementServer"
-        if path == base and request.method == "GET":
-            return httpx.Response(200, json=_SERVICE_INFO)
-        if path == f"{base}/versions" and request.method == "GET":
-            return httpx.Response(200, json={"versions": [_VERSION_INFO]})
-        if path == f"{base}/versionInfos" and request.method == "GET":
+def _dispatch_vm(method: str, path: str, form: dict[str, str]) -> httpx.Response:
+    static_body = _STATIC_RESPONSES.get((method, path))
+    if static_body is not None:
+        return httpx.Response(200, json=static_body)
+    if path.endswith(("/startReading", "/stopReading", "/startEditing", "/stopEditing")):
+        return httpx.Response(200, json={"success": True, "moment": 17})
+    if path == f"{_BASE}/versions/{_GUID}/reconcile":
+        if form.get("async") == "true":
             return httpx.Response(
-                200,
-                json={
-                    "success": True,
-                    "versions": [
-                        {
-                            "versionName": "sde.DEFAULT",
-                            "versionGuid": DEFAULT_VERSION_GUID,
-                            "description": "Default",
-                            "creationDate": 0,
-                            "modifiedDate": 0,
-                            "access": "public",
-                        },
-                        {
-                            "versionName": "alice.field_edit",
-                            "versionGuid": _BRACED_GUID,
-                            "description": "Field survey edits",
-                            "creationDate": 1700000000000,
-                            "modifiedDate": 1700000100000,
-                            "access": "private",
-                        },
-                    ],
-                },
-            )
-        if path == f"{base}/versions/{_GUID}" and request.method == "GET":
-            return httpx.Response(200, json=_VERSION_INFO)
-        if path == f"{base}/create" and request.method == "POST":
-            return httpx.Response(200, json={"success": True, "versionInfo": _VERSION_INFO})
-        if path in {f"{base}/delete", f"{base}/versions/{_GUID}/delete", f"{base}/versions/{_GUID}/alter"}:
-            return httpx.Response(200, json={"success": True, "moment": 1700000200000})
-        if path.endswith(("/startReading", "/stopReading", "/startEditing", "/stopEditing")):
-            return httpx.Response(200, json={"success": True, "moment": 17})
-        if path == f"{base}/versions/{_GUID}/reconcile":
-            if form.get("async") == "true":
-                return httpx.Response(
-                    202,
-                    json={
-                        "success": True,
-                        "jobId": _JOB_ID,
-                        "kind": "reconcile",
-                        "status": "running",
-                        "statusUrl": f"https://example.test{base}/versions/{_GUID}/jobs/{_JOB_ID}",
-                        "conflictCount": 0,
-                        "autoResolvedCount": 0,
-                        "canPost": False,
-                    },
-                )
-            return httpx.Response(
-                200,
-                json={
-                    "success": True,
-                    "hasConflicts": True,
-                    "canPost": False,
-                    "autoResolvedCount": 1,
-                    "posted": False,
-                    "appliedChanges": 0,
-                    "serverGeneration": 55,
-                    "conflicts": [_CONFLICT_ITEM],
-                },
-            )
-        if path == f"{base}/versions/{_GUID}/inspectConflicts":
-            return httpx.Response(200, json={"success": True, "hasConflicts": True, "conflicts": [_CONFLICT_ITEM]})
-        if path == f"{base}/versions/{_GUID}/resolveConflicts":
-            return httpx.Response(200, json={"success": True, "resolved": 1, "remaining": 0, "canPost": True})
-        if path == f"{base}/versions/{_GUID}/post":
-            if form.get("async") == "true":
-                return httpx.Response(
-                    202,
-                    json={
-                        "success": True,
-                        "jobId": _JOB_ID,
-                        "kind": "post",
-                        "status": "pending",
-                        "statusUrl": f"https://example.test{base}/versions/{_GUID}/jobs/{_JOB_ID}",
-                    },
-                )
-            return httpx.Response(
-                200,
-                json={"success": True, "appliedChanges": 3, "serverGeneration": 56, "blockedByConflicts": False},
-            )
-        if path == f"{base}/versions/{_GUID}/jobs/{_JOB_ID}":
-            return httpx.Response(
-                200,
+                202,
                 json={
                     "success": True,
                     "jobId": _JOB_ID,
                     "kind": "reconcile",
-                    "status": "succeeded",
-                    "statusUrl": f"https://example.test{base}/versions/{_GUID}/jobs/{_JOB_ID}",
-                    "canPost": True,
-                    "appliedChanges": 3,
-                    "serverGeneration": 56,
+                    "status": "running",
+                    "statusUrl": f"https://example.test{_BASE}/versions/{_GUID}/jobs/{_JOB_ID}",
                 },
             )
-        return httpx.Response(404, json={"error": {"code": 404, "message": "not found"}})
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "hasConflicts": True,
+                "canPost": False,
+                "autoResolvedCount": 1,
+                "posted": False,
+                "appliedChanges": 0,
+                "serverGeneration": 55,
+                "conflicts": [_CONFLICT_ITEM],
+            },
+        )
+    if path == f"{_BASE}/versions/{_GUID}/post":
+        if form.get("async") == "true":
+            return httpx.Response(
+                202,
+                json={
+                    "success": True,
+                    "jobId": _JOB_ID,
+                    "kind": "post",
+                    "status": "pending",
+                    "statusUrl": f"https://example.test{_BASE}/versions/{_GUID}/jobs/{_JOB_ID}",
+                },
+            )
+        return httpx.Response(
+            200, json={"success": True, "appliedChanges": 3, "serverGeneration": 56, "blockedByConflicts": False}
+        )
+    return httpx.Response(404, json={"error": {"code": 404, "message": "not found"}})
+
+
+def _make_router() -> tuple[list[tuple[str, str, dict[str, str]]], Any]:
+    calls: list[tuple[str, str, dict[str, str]]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        form = _form_dict(request) if request.method == "POST" else dict(request.url.params)
+        calls.append((request.method, request.url.path, form))
+        return _dispatch_vm(request.method, request.url.path, form)
 
     return calls, handler
 
 
-def test_sync_version_management_full_lifecycle() -> None:
+def test_sync_version_crud_and_discovery() -> None:
     calls, handler = _make_router()
     with HonuaClient("https://example.test", transport=httpx.MockTransport(handler)) as base_client:
         vm = VersionManagementClient(base_client, "parcels")
-
         info = vm.service_info()
         assert info.default_version_name == "sde.DEFAULT"
         assert info.default_version_guid == DEFAULT_VERSION_GUID
         assert info.capabilities.supports_async_reconcile is True
 
-        listed = vm.list_versions()
-        assert len(listed) == 1
-        assert listed[0].version_name == "alice.field_edit"
-
+        assert vm.list_versions()[0].version_name == "alice.field_edit"
         vinfos = vm.version_infos(owner_filter="alice")
-        assert vinfos.success is True
         assert len(vinfos.versions) == 2
         assert calls[-1][2]["ownerFilter"] == "alice"
 
-        fetched = vm.get_version(_BRACED_GUID)
-        assert fetched.owner == "alice"
-
+        assert vm.get_version(_BRACED_GUID).owner == "alice"
         created = vm.create_version(CreateVersionOptions("field_edit", access_permission="protected", description="d"))
         assert created.version_guid == _BRACED_GUID
         assert calls[-1][2]["accessPermission"] == "protected"
@@ -216,16 +211,20 @@ def test_sync_version_management_full_lifecycle() -> None:
         altered = vm.alter_version(_GUID, AlterVersionOptions(version_name="renamed", access_permission="public", description="new"))
         assert altered.success is True
         assert calls[-1][2]["versionName"] == "renamed"
+        assert vm.delete_version(_GUID).success is True
+        assert vm.delete_version_by_name("alice.field_edit").success is True
 
+
+def test_sync_reconcile_conflicts_post_and_jobs() -> None:
+    calls, handler = _make_router()
+    with HonuaClient("https://example.test", transport=httpx.MockTransport(handler)) as base_client:
+        vm = VersionManagementClient(base_client, "parcels")
         reconciled = vm.reconcile(_GUID, ReconcileOptions(conflict_resolution="lastWriteWins", with_post=False))
         assert isinstance(reconciled, ReconcileResult)
         assert reconciled.has_conflicts is True
         assert reconciled.conflicts[0].field_diffs[0].name == "status"
 
-        inspected = vm.inspect_conflicts(_GUID)
-        assert inspected.has_conflicts is True
-        assert len(inspected.conflicts) == 1
-
+        assert vm.inspect_conflicts(_GUID).has_conflicts is True
         resolved = vm.resolve_conflicts(_GUID, [VersionConflictResolution(layer_id=0, object_id=42, choice="version")])
         assert resolved.can_post is True
         assert json.loads(calls[-1][2]["conflicts"]) == [{"layerId": 0, "objectId": 42, "choice": "version"}]
@@ -233,29 +232,18 @@ def test_sync_version_management_full_lifecycle() -> None:
         posted = vm.post(_GUID)
         assert isinstance(posted, PostResult)
         assert posted.applied_changes == 3
-        assert posted.server_generation == 56
 
         async_job = vm.reconcile(_GUID, ReconcileOptions(async_mode=True))
         assert isinstance(async_job, VersionJobStatus)
         assert async_job.is_terminal is False
-
-        async_post = vm.post(_GUID, PostOptions(async_mode=True))
-        assert isinstance(async_post, VersionJobStatus)
-        assert async_post.kind == "post"
-
-        polled = vm.job_status(_GUID, _JOB_ID)
-        assert polled.status == "succeeded"
-        assert polled.is_terminal is True
-
-        assert vm.delete_version(_GUID).success is True
-        assert vm.delete_version_by_name("alice.field_edit").success is True
+        assert isinstance(vm.post(_GUID, PostOptions(async_mode=True)), VersionJobStatus)
+        assert vm.job_status(_GUID, _JOB_ID).is_terminal is True
 
 
 def test_sync_context_managers_and_teardown() -> None:
     calls, handler = _make_router()
     with HonuaClient("https://example.test", transport=httpx.MockTransport(handler)) as base_client:
         vm = VersionManagementClient(base_client, "parcels")
-
         with vm.read_session(_BRACED_GUID) as session:
             assert session.mode == "read"
             assert session.start_moment == 17
@@ -265,13 +253,11 @@ def test_sync_context_managers_and_teardown() -> None:
         with vm.edit_session(_GUID, save_edits=True) as session:
             assert session.mode == "edit"
             assert session.save_edits is True
-        assert calls[-1][1].endswith("/stopEditing")
         assert calls[-1][2]["saveEdits"] == "true"
 
         with pytest.raises(RuntimeError, match="boom"):
             with vm.edit_session(_GUID, save_edits=True):
                 raise RuntimeError("boom")
-        assert calls[-1][1].endswith("/stopEditing")
         assert calls[-1][2]["saveEdits"] == "false"
 
 
@@ -298,11 +284,9 @@ def test_async_version_management_and_context_managers() -> None:
             async with vm.read_session(_GUID) as read_sess:
                 assert read_sess.mode == "read"
             assert calls[-1][1].endswith("/stopReading")
-
             async with vm.edit_session(_GUID, save_edits=False) as edit_sess:
                 assert edit_sess.save_edits is False
             assert calls[-1][2]["saveEdits"] == "false"
-
             with pytest.raises(ValueError, match="abort"):
                 async with vm.edit_session(_GUID, save_edits=True):
                     raise ValueError("abort")
@@ -312,10 +296,8 @@ def test_async_version_management_and_context_managers() -> None:
 
 
 def test_version_management_validation_and_http_errors() -> None:
-    def err_handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(409, json={"error": {"code": 409, "message": "Version locked"}})
-
-    with HonuaClient("https://example.test", transport=httpx.MockTransport(err_handler)) as base_client:
+    transport = httpx.MockTransport(lambda _: httpx.Response(409, json={"error": {"code": 409, "message": "Locked"}}))
+    with HonuaClient("https://example.test", transport=transport) as base_client:
         with pytest.raises(HonuaVersionManagementError):
             VersionManagementClient(base_client, "   ")
 

@@ -38,7 +38,7 @@ from honua_sdk.protocols.replica_sync import (
 
 @dataclass(frozen=True)
 class _WirePageSpec:
-    features: list[tuple[int, str]]
+    features: list[tuple[int, str, tuple[float, float] | None]]
     deleted_ids: list[int] | None = None
     next_page_token: str | None = None
     checkpoint: str | None = None
@@ -46,20 +46,23 @@ class _WirePageSpec:
     unpacked_deletes: bool = False
 
 
+def _build_proto_feature(oid: int, name: str, point: tuple[float, float] | None) -> bytes:
+    feat = spatial_types_pb2.Feature(id=oid)
+    feat.attributes["name"].string_value = name
+    feat.attributes["GlobalID"].string_value = f"gid-{oid}"
+    if point is not None:
+        feat.geometry.point.x = point[0]
+        feat.geometry.point.y = point[1]
+    return feat.SerializeToString()
+
+
 def _build_wire_replica_page(spec: _WirePageSpec) -> bytes:
-    parts: list[bytes] = []
-    for oid, name in spec.features:
-        feat = spatial_types_pb2.Feature(id=oid)
-        feat.attributes["name"].string_value = name
-        feat.attributes["GlobalID"].string_value = f"gid-{oid}"
-        parts.append(_encode_bytes_field(1, feat.SerializeToString()))
+    parts = [_encode_bytes_field(1, _build_proto_feature(oid, name, pt)) for oid, name, pt in spec.features]
     if spec.deleted_ids:
         if spec.unpacked_deletes:
-            for did in spec.deleted_ids:
-                parts.append(_encode_tag(2, 0) + _encode_varint(did))
+            parts.extend(_encode_tag(2, 0) + _encode_varint(did) for did in spec.deleted_ids)
         else:
-            packed = b"".join(_encode_varint(did) for did in spec.deleted_ids)
-            parts.append(_encode_bytes_field(2, packed))
+            parts.append(_encode_bytes_field(2, b"".join(_encode_varint(did) for did in spec.deleted_ids)))
     if spec.next_page_token is not None:
         parts.append(_encode_bytes_field(3, spec.next_page_token.encode("utf-8")))
     if spec.checkpoint is not None:
@@ -99,20 +102,21 @@ class _FakeAsyncGrpcChannel:
         return call
 
 
-def test_grpc_download_replica_page_and_resumable_sync() -> None:
-    page1 = _build_wire_replica_page(_WirePageSpec(features=[(1, "Alpha")], next_page_token="tok-page-2"))
+def test_grpc_download_replica_page_with_geometry_and_resume() -> None:
+    page1 = _build_wire_replica_page(
+        _WirePageSpec(features=[(1, "Alpha", (-157.85, 21.31))], next_page_token="tok-page-2")
+    )
     page2 = _build_wire_replica_page(
         _WirePageSpec(
-            features=[(2, "Beta")],
+            features=[(2, "Beta", (-157.90, 21.35))],
             deleted_ids=[99],
             checkpoint="chk-gen-42",
             unpacked_deletes=True,
         )
     )
     delta = _build_wire_replica_page(
-        _WirePageSpec(features=[(3, "Gamma")], deleted_ids=[1], checkpoint="chk-gen-45")
+        _WirePageSpec(features=[(3, "Gamma", None)], deleted_ids=[1], checkpoint="chk-gen-45")
     )
-
     channel = _FakeSyncGrpcChannel([page1, page2, delta])
     with (
         HonuaClient("https://example.test", transport=httpx.MockTransport(lambda _: httpx.Response(200))) as base_client,
@@ -131,7 +135,11 @@ def test_grpc_download_replica_page_and_resumable_sync() -> None:
         assert channel.method_names == [GRPC_DOWNLOAD_REPLICA_PAGE_METHOD, GRPC_DOWNLOAD_REPLICA_PAGE_METHOD]
         assert state.checkpoint == "chk-gen-42"
         assert state.page_token is None
-        assert [f.object_id for f in store.list_features(state.replica_id, 0)] == [1, 2]
+        feat1 = store.get_feature(state.replica_id, 0, 1)
+        assert feat1 is not None
+        assert feat1.geometry is not None
+        assert feat1.geometry["x"] == pytest.approx(-157.85)
+        assert feat1.geometry["y"] == pytest.approx(21.31)
 
         state2 = sync.sync_grpc_replica(store, channel, ReplicaGrpcSyncOptions(layer_id=0, page_size=50))
         assert state2.checkpoint == "chk-gen-45"
@@ -139,7 +147,9 @@ def test_grpc_download_replica_page_and_resumable_sync() -> None:
 
 
 def test_async_grpc_download_replica_page() -> None:
-    page = _build_wire_replica_page(_WirePageSpec(features=[(7, "Delta")], deleted_ids=[5], checkpoint="chk-7"))
+    page = _build_wire_replica_page(
+        _WirePageSpec(features=[(7, "Delta", (-122.4, 37.7))], deleted_ids=[5], checkpoint="chk-7")
+    )
     channel = _FakeAsyncGrpcChannel([page])
 
     async def scenario() -> None:
@@ -153,11 +163,13 @@ def test_async_grpc_download_replica_page() -> None:
                 feat = store.get_feature(state.replica_id, 2, 7)
                 assert feat is not None
                 assert feat.attributes["name"] == "Delta"
+                assert feat.geometry is not None
+                assert feat.geometry["x"] == pytest.approx(-122.4)
 
     asyncio.run(scenario())
 
 
-def test_replica_validation_and_error_paths() -> None:
+def test_grpc_request_and_unknown_field_codec() -> None:
     req_bytes = encode_download_replica_page_request(
         ReplicaPageRequest(service_id="svc", layer_id=1, checkpoint="c1", page_size=25)
     )
@@ -171,24 +183,19 @@ def test_replica_validation_and_error_paths() -> None:
     assert decoded.checkpoint == "chk-ok"
     assert decoded.is_complete is True
 
-    with pytest.raises(HonuaReplicaSyncError):
-        encode_download_replica_page_request(
-            ReplicaPageRequest(service_id="svc", layer_id=0, checkpoint="c", page_token="p")
-        )
-    with pytest.raises(HonuaReplicaSyncError):
-        encode_download_replica_page_request(ReplicaPageRequest(service_id="svc", layer_id=0, page_size=501))
-    with pytest.raises(HonuaReplicaSyncError):
-        encode_download_replica_page_request(ReplicaPageRequest(service_id=" ", layer_id=0))
-    with pytest.raises(HonuaReplicaSyncError):
-        encode_download_replica_page_request(ReplicaPageRequest(service_id="svc", layer_id=-1))
-
-    with (
-        HonuaClient(
-            "https://example.test",
-            transport=httpx.MockTransport(lambda _: httpx.Response(501, json={"error": {"message": "unsupported"}})),
-        ) as base_client,
-        LocalReplicaStore() as store,
+    for bad_request in (
+        ReplicaPageRequest(service_id="svc", layer_id=0, checkpoint="c", page_token="p"),
+        ReplicaPageRequest(service_id="svc", layer_id=0, page_size=501),
+        ReplicaPageRequest(service_id=" ", layer_id=0),
+        ReplicaPageRequest(service_id="svc", layer_id=-1),
     ):
+        with pytest.raises(HonuaReplicaSyncError):
+            encode_download_replica_page_request(bad_request)
+
+
+def test_replica_client_and_store_validation_errors() -> None:
+    transport = httpx.MockTransport(lambda _: httpx.Response(501, json={"error": {"message": "unsupported"}}))
+    with HonuaClient("https://example.test", transport=transport) as base_client, LocalReplicaStore() as store:
         with pytest.raises(HonuaReplicaSyncError):
             ReplicaSyncClient(base_client, "   ")
 

@@ -6,6 +6,7 @@ import copy
 import importlib.util
 import json
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 GATE_PATH = ROOT / "scripts" / "compatibility_gate.py"
@@ -87,3 +88,174 @@ def test_server_matrix_rejects_baseline_drift(tmp_path: Path) -> None:
     failures = compatibility_gate.check_server_matrix(matrix_path)
 
     assert any("baseline does not match" in failure for failure in failures)
+
+
+def test_breaking_classifier_passes_on_current_snapshot() -> None:
+    assert compatibility_gate.check_breaking_api_changes(compatibility_gate.API_SNAPSHOT_PATH) == []
+
+
+def test_breaking_classifier_allows_additive_exports_and_optional_kwonly_params() -> None:
+    baseline: dict[str, Any] = {
+        "schemaVersion": 1,
+        "modules": {
+            "honua_sdk": {
+                "exports": ["sample_fn"],
+                "symbols": {
+                    "sample_fn": {
+                        "kind": "function",
+                        "module": "honua_sdk",
+                        "qualname": "sample_fn",
+                        "signature": "(url: 'str', *, timeout: 'float' = 30.0) -> 'None'",
+                    }
+                },
+            }
+        },
+    }
+    candidate = copy.deepcopy(baseline)
+    candidate["modules"]["honua_sdk"]["exports"].append("NewAdditiveHelper")
+    candidate["modules"]["honua_sdk"]["symbols"]["NewAdditiveHelper"] = {
+        "kind": "function",
+        "module": "honua_sdk",
+        "qualname": "NewAdditiveHelper",
+        "signature": "(value: 'str', *, strict: 'bool' = False) -> 'str'",
+    }
+    candidate["modules"]["honua_sdk"]["symbols"]["sample_fn"]["signature"] = (
+        "(url: 'str', *, timeout: 'float' = 30.0, max_retries: 'int' = 3) -> 'None'"
+    )
+
+    assert compatibility_gate.classify_api_breaking_changes(baseline, candidate) == []
+
+
+def test_breaking_classifier_catches_removed_export_and_method() -> None:
+    baseline = copy.deepcopy(compatibility_gate.collect_public_api_surface())
+    candidate = copy.deepcopy(baseline)
+    candidate["modules"]["honua_sdk"]["exports"].remove("connect")
+    del candidate["modules"]["honua_sdk"]["symbols"]["connect"]
+    del candidate["modules"]["honua_sdk"]["symbols"]["HonuaClient"]["methods"]["layer"]
+
+    issues = compatibility_gate.classify_api_breaking_changes(baseline, candidate)
+
+    assert any("honua_sdk.connect" in issue and "removed" in issue for issue in issues)
+    assert any("honua_sdk.HonuaClient.layer" in issue and "removed" in issue for issue in issues)
+
+
+def test_breaking_classifier_catches_signature_narrowing_and_new_required_param() -> None:
+    baseline: dict[str, Any] = {
+        "schemaVersion": 1,
+        "modules": {
+            "honua_sdk": {
+                "exports": ["sample_fn"],
+                "symbols": {
+                    "sample_fn": {
+                        "kind": "function",
+                        "signature": "(a: 'str', b: 'int' = 1, *, flag: 'bool' = False) -> 'None'",
+                    }
+                },
+            }
+        },
+    }
+    narrowed = copy.deepcopy(baseline)
+    narrowed["modules"]["honua_sdk"]["symbols"]["sample_fn"]["signature"] = (
+        "(a: 'str', *, b: 'int' = 1, flag: 'bool' = False, required_kw: 'str') -> 'None'"
+    )
+
+    issues = compatibility_gate.classify_api_breaking_changes(baseline, narrowed)
+
+    assert any("narrowed from positional-or-keyword to keyword-only" in issue for issue in issues)
+    assert any("added required keyword-only parameter 'required_kw'" in issue for issue in issues)
+
+
+def test_breaking_classifier_catches_dataclass_enum_and_async_regressions() -> None:
+    baseline: dict[str, Any] = {
+        "schemaVersion": 1,
+        "modules": {
+            "honua_sdk": {
+                "exports": ["SampleModel", "SampleEnum", "SampleClient"],
+                "symbols": {
+                    "SampleModel": {
+                        "kind": "class",
+                        "fields": [
+                            {"name": "id", "annotation": "str"},
+                            {"name": "label", "annotation": "str", "default": "''"},
+                        ],
+                    },
+                    "SampleEnum": {
+                        "kind": "enum",
+                        "members": {"FAST": "fast", "SAFE": "safe"},
+                    },
+                    "SampleClient": {
+                        "kind": "class",
+                        "methods": {
+                            "fetch": {"kind": "method", "async": True, "signature": "(self, item_id: 'str') -> 'dict'"},
+                        },
+                    },
+                },
+            }
+        },
+    }
+    regressed = copy.deepcopy(baseline)
+    regressed["modules"]["honua_sdk"]["symbols"]["SampleModel"]["fields"] = [{"name": "label", "annotation": "str"}]
+    regressed["modules"]["honua_sdk"]["symbols"]["SampleEnum"]["members"] = {"FAST": "faster"}
+    regressed["modules"]["honua_sdk"]["symbols"]["SampleClient"]["methods"]["fetch"]["async"] = False
+
+    issues = compatibility_gate.classify_api_breaking_changes(baseline, regressed)
+
+    assert any("dataclass field 'id' was removed" in issue for issue in issues)
+    assert any("dataclass field 'label' lost its default value" in issue for issue in issues)
+    assert any("SampleEnum.FAST" in issue and "enum value changed" in issue for issue in issues)
+    assert any("SampleEnum.SAFE" in issue and "enum member was removed" in issue for issue in issues)
+    assert any("SampleClient.fetch" in issue and "async/sync" in issue for issue in issues)
+
+
+def test_public_api_snapshot_reports_breaking_summary_on_drift(tmp_path: Path) -> None:
+    snapshot = copy.deepcopy(compatibility_gate.collect_public_api_surface())
+    snapshot["modules"]["honua_sdk"]["exports"].append("RemovedLegacySymbol")
+    snapshot["modules"]["honua_sdk"]["symbols"]["RemovedLegacySymbol"] = {
+        "kind": "function",
+        "module": "honua_sdk",
+        "qualname": "RemovedLegacySymbol",
+        "signature": "() -> None",
+    }
+
+    snapshot_path = tmp_path / "public-api.json"
+    snapshot_path.write_text(json.dumps(snapshot, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+    failures = compatibility_gate.check_public_api_snapshot(snapshot_path)
+
+    assert any("Breaking API changes detected:" in failure for failure in failures)
+    assert any("honua_sdk.RemovedLegacySymbol: public export was removed." in failure for failure in failures)
+
+
+def test_breaking_classifier_catches_reordered_params_and_last_method_removal() -> None:
+    baseline: dict[str, Any] = {
+        "schemaVersion": 1,
+        "modules": {
+            "honua_sdk": {
+                "exports": ["swap_fn", "SingleMethodClass"],
+                "symbols": {
+                    "swap_fn": {"kind": "function", "signature": "(a: 'str', b: 'int') -> 'None'"},
+                    "SingleMethodClass": {
+                        "kind": "class",
+                        "methods": {"only_method": {"kind": "method", "signature": "(self) -> 'None'"}},
+                    },
+                },
+            }
+        },
+    }
+    regressed: dict[str, Any] = {
+        "schemaVersion": 1,
+        "modules": {
+            "honua_sdk": {
+                "exports": ["swap_fn", "SingleMethodClass"],
+                "symbols": {
+                    "swap_fn": {"kind": "function", "signature": "(b: 'int', a: 'str') -> 'None'"},
+                    "SingleMethodClass": {"kind": "class"},
+                },
+            }
+        },
+    }
+
+    issues = compatibility_gate.classify_api_breaking_changes(baseline, regressed)
+
+    assert any("parameter 'a' was reordered to 'b'" in issue for issue in issues)
+    assert any("SingleMethodClass.only_method: public method or property was removed." in issue for issue in issues)

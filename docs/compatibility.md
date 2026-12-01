@@ -16,6 +16,11 @@ The Python SDK compatibility gate protects two contracts:
 - The public Python API exported by `honua_sdk`, `honua_sdk.grpc`, and
   `honua_admin`.
 
+For the formal deprecation window (2-minor window post-`1.0`), additive-by-default
+API rules, frozen response guarantees, quarantined `honua_sdk.compat` surface,
+and active migration table, see
+[`COMPATIBILITY.md`](https://github.com/honua-io/honua-sdk-python/blob/trunk/COMPATIBILITY.md).
+
 ## Server Compatibility Baseline
 
 Release builds support Honua Server versions that meet all of these conditions:
@@ -85,11 +90,18 @@ by the release train; source-level compatibility does not update an installed wh
 The compatibility gate snapshots exported names, constructor and method
 signatures, enum members, and dataclass fields for the public SDK modules. This
 catches accidental breaking changes such as removed exports, renamed methods,
-or changed required parameters before they merge.
+narrowed parameter kinds, or newly required parameters before they merge.
+
+Run `python scripts/compatibility_gate.py --check-breaking` to classify whether
+a local public API diff introduces breaking changes versus purely additive
+additions, and review the rules in
+[`COMPATIBILITY.md`](https://github.com/honua-io/honua-sdk-python/blob/trunk/COMPATIBILITY.md).
 
 When a public API change is intentional:
 
-1. Review whether it is additive, deprecating, or breaking.
+1. Review whether it is additive, deprecating, or breaking (post-`1.0` removals
+   require the 2-minor deprecation window defined in
+   [`COMPATIBILITY.md`](https://github.com/honua-io/honua-sdk-python/blob/trunk/COMPATIBILITY.md)).
 2. Document the behavior in the PR and changelog entry for the affected package.
 3. Regenerate the snapshot:
 
@@ -101,11 +113,13 @@ When a public API change is intentional:
 
 ## First-Party Internal Utility Boundary
 
-`honua_sdk._shared` is the semipublic import boundary for first-party packages
-that need SDK HTTP/auth/error/retry behavior. `honua-admin` imports shared
-request helpers, auth types, HTTP errors, and retry transports from this module
-instead of depending on lower-level implementation modules such as
-`honua_sdk._http`, `honua_sdk._retry`, or `honua_sdk._async_retry`.
+`honua_sdk.http` is the supported cross-package import boundary for first-party
+packages that need SDK HTTP/auth/error/retry behavior (`honua_sdk._shared` is
+retained as a deprecated back-compat alias emitting `DeprecationWarning`).
+`honua-admin` imports shared request helpers, auth types, HTTP errors, and
+retry transports from `honua_sdk.http` instead of depending on lower-level
+implementation modules such as `honua_sdk._http`, `honua_sdk._retry`, or
+`honua_sdk._async_retry`.
 
 This boundary is intentionally excluded from the root public API snapshot, but
 changes to exports used by `honua-admin` should be treated as cross-package

@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DOC_ROOTS = (ROOT / "docs", ROOT / "examples", ROOT / "packages")
-TOP_LEVEL_DOCS = (ROOT / "README.md", ROOT / "INSTALL.md", *ROOT.glob("llms*.txt"))
+TOP_LEVEL_DOCS = (ROOT / "README.md", ROOT / "INSTALL.md", ROOT / "COMPATIBILITY.md", *ROOT.glob("llms*.txt"))
 DOC_SUFFIXES = {".md", ".mdx", ".rst", ".txt"}
 RAW_HTTP_COMMAND = re.compile(r"\bcurl(?:\.exe)?\b", re.IGNORECASE)
 

@@ -23,7 +23,7 @@ PROTOCOL_FACTORY_RETURN_SUFFIXES = ("Client", "Features")
 
 
 def _add_source_paths() -> None:
-    for path in (ROOT / "packages" / "honua-admin", ROOT / "packages" / "honua-sdk"):
+    for path in (ROOT / "scripts", ROOT / "packages" / "honua-admin", ROOT / "packages" / "honua-sdk"):
         value = str(path)
         if value not in sys.path:
             sys.path.insert(0, value)
@@ -31,6 +31,7 @@ def _add_source_paths() -> None:
 
 _add_source_paths()
 
+from _compatibility_breaking import classify_api_breaking_changes  # noqa: E402
 from honua_admin import AdminCompatibilityBaseline  # noqa: E402
 from honua_admin import evaluate_admin_compatibility  # noqa: E402
 from honua_admin._models import AdminCompatibilityMetadata  # noqa: E402
@@ -181,6 +182,15 @@ def update_api_snapshot(path: Path = API_SNAPSHOT_PATH) -> None:
     path.write_text(_json_dumps(collect_public_api_surface()), encoding="utf-8")
 
 
+def check_breaking_api_changes(path: Path = API_SNAPSHOT_PATH) -> list[str]:
+    actual = collect_public_api_surface()
+    try:
+        expected = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return [f"Public API snapshot is missing: {path}"]
+    return classify_api_breaking_changes(expected, actual)
+
+
 def check_public_api_snapshot(path: Path = API_SNAPSHOT_PATH) -> list[str]:
     actual = collect_public_api_surface()
     try:
@@ -191,6 +201,7 @@ def check_public_api_snapshot(path: Path = API_SNAPSHOT_PATH) -> list[str]:
     if actual == expected:
         return []
 
+    breaking = classify_api_breaking_changes(expected, actual)
     expected_text = _json_dumps(expected).splitlines()
     actual_text = _json_dumps(actual).splitlines()
     diff = "\n".join(
@@ -202,11 +213,16 @@ def check_public_api_snapshot(path: Path = API_SNAPSHOT_PATH) -> list[str]:
             lineterm="",
         )
     )
+    breaking_block = (
+        "Breaking API changes detected:\n" + "\n".join(f"  - {item}" for item in breaking) + "\n\n"
+        if breaking
+        else ""
+    )
     return [
         "Public API snapshot drift detected. "
         "Run `python scripts/compatibility_gate.py --update-api-snapshot` "
         "after reviewing any intentional public API change.\n"
-        f"{diff}"
+        f"{breaking_block}{diff}"
     ]
 
 
@@ -661,6 +677,11 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Rewrite compatibility/protocol-factories.json from current client factory methods.",
     )
+    parser.add_argument(
+        "--check-breaking",
+        action="store_true",
+        help="Fail only if current public API introduces breaking changes relative to compatibility/public-api.json.",
+    )
     return parser.parse_args()
 
 
@@ -673,6 +694,14 @@ def main() -> int:
     if args.update_protocol_factory_snapshot:
         update_protocol_factory_snapshot()
         print(f"Updated {PROTOCOL_FACTORY_SNAPSHOT_PATH.relative_to(ROOT)}")
+        return 0
+    if args.check_breaking:
+        breaking = check_breaking_api_changes()
+        if breaking:
+            for item in breaking:
+                print(item, file=sys.stderr)
+            return 1
+        print("No breaking public API changes detected.")
         return 0
 
     failures = run_gate()

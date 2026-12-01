@@ -17,8 +17,13 @@ from urllib.parse import parse_qsl, quote, urlsplit, urlunsplit
 import httpx
 from anyio import to_thread
 
+from ._auth_core import (
+    SENSITIVE_AUTH_HEADER_NAMES,
+    AsyncAuthProvider,
+    AuthProvider,
+    normalize_auth_headers,
+)
 from ._raster_errors import HttpErrorContext, build_specialized_raster_error
-from .auth import SENSITIVE_AUTH_HEADER_NAMES, AuthProvider, normalize_auth_headers
 from .errors import (
     HonuaAuthError,
     HonuaError,
@@ -384,7 +389,7 @@ def _auth_provider_headers(auth_provider: AuthProvider | None) -> dict[str, str]
 
 
 async def _resolve_dynamic_auth_headers_async(
-    auth_provider: AuthProvider | None,
+    auth_provider: AuthProvider | AsyncAuthProvider | None,
 ) -> dict[str, str]:
     """Resolve dynamic provider headers without blocking the event loop.
 
@@ -396,9 +401,8 @@ async def _resolve_dynamic_auth_headers_async(
     """
     if auth_provider is None:
         return {}
-    async_getter = getattr(auth_provider, "auth_headers_async", None)
-    if async_getter is not None:
-        return normalize_auth_headers(await async_getter())
+    if isinstance(auth_provider, AsyncAuthProvider):
+        return normalize_auth_headers(await auth_provider.auth_headers_async())
     headers = await to_thread.run_sync(auth_provider.auth_headers)
     return normalize_auth_headers(headers)
 

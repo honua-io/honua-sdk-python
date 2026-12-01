@@ -197,6 +197,24 @@ _FACADE_CAPABILITY_PROTOCOLS = {
 }
 _QUERY_FIELD_NAMES = frozenset(field.name for field in dataclass_fields(Query))
 
+def _dispatch_apply_edits_sync(source: Source, edit_params: Mapping[str, Any]) -> ApplyEditsResult:
+    source._require("applyEdits")
+    if source.descriptor.protocol == "grpc":
+        return _grpc.grpc_apply_edits_sync(source._client, source.descriptor, edit_params)
+    return source._client.apply_edits_result(
+        _service_id(source.descriptor), _layer_id(source.descriptor), **edit_params
+    )
+
+
+async def _dispatch_apply_edits_async(source: AsyncSource, edit_params: Mapping[str, Any]) -> ApplyEditsResult:
+    source._require("applyEdits")
+    if source.descriptor.protocol == "grpc":
+        return await _grpc.grpc_apply_edits_async(source._client, source.descriptor, edit_params)
+    return await source._client.apply_edits_result(
+        _service_id(source.descriptor), _layer_id(source.descriptor), **edit_params
+    )
+
+
 class Source:
     """Source-bound facade over the shared query API and protocol escape hatches.
 
@@ -421,15 +439,18 @@ class Source:
             timeout: Per-request timeout forwarded to the transport layer.
             extra_headers: Additional HTTP headers merged onto the request.
         """
-        self._require("applyEdits")
-        edit_params: dict[str, Any] = {
-            "adds": adds, "updates": updates, "deletes": deletes,
-            "rollback_on_failure": rollback_on_failure, "idempotency_key": idempotency_key,
-            "timeout": timeout, "extra_headers": extra_headers,
-        }
-        if self.descriptor.protocol == "grpc":
-            return _grpc.grpc_apply_edits_sync(self._client, self.descriptor, edit_params)
-        return self._client.apply_edits_result(_service_id(self.descriptor), _layer_id(self.descriptor), **edit_params)
+        return _dispatch_apply_edits_sync(
+            self,
+            {
+                "adds": adds,
+                "updates": updates,
+                "deletes": deletes,
+                "rollback_on_failure": rollback_on_failure,
+                "idempotency_key": idempotency_key,
+                "timeout": timeout,
+                "extra_headers": extra_headers,
+            },
+        )
 
     def protocol(self, kind: Protocol | str | None = None) -> Any:
         """Return the native protocol client for source-specific operations."""
@@ -783,29 +804,18 @@ class AsyncSource:
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> ApplyEditsResult:
-        """Apply edits for source protocols that expose a normalized edit helper.
-
-        Args:
-            adds: Sequence of feature mappings to insert.
-            updates: Sequence of feature mappings to update by ``OBJECTID``.
-            deletes: Either a sequence of object ids or a comma-string of
-                ids to delete.
-            rollback_on_failure: Whether the server should roll the entire
-                batch back if any individual edit fails.
-            idempotency_key: Stripe-style ``Idempotency-Key`` header value.
-            timeout: Per-request timeout forwarded to the transport layer.
-            extra_headers: Additional HTTP headers merged onto the request.
-        """
-        self._require("applyEdits")
-        edit_params: dict[str, Any] = {
-            "adds": adds, "updates": updates, "deletes": deletes,
-            "rollback_on_failure": rollback_on_failure, "idempotency_key": idempotency_key,
-            "timeout": timeout, "extra_headers": extra_headers,
-        }
-        if self.descriptor.protocol == "grpc":
-            return await _grpc.grpc_apply_edits_async(self._client, self.descriptor, edit_params)
-        return await self._client.apply_edits_result(
-            _service_id(self.descriptor), _layer_id(self.descriptor), **edit_params
+        """Async counterpart to :meth:`Source.apply_edits`."""
+        return await _dispatch_apply_edits_async(
+            self,
+            {
+                "adds": adds,
+                "updates": updates,
+                "deletes": deletes,
+                "rollback_on_failure": rollback_on_failure,
+                "idempotency_key": idempotency_key,
+                "timeout": timeout,
+                "extra_headers": extra_headers,
+            },
         )
 
     def protocol(self, kind: Protocol | str | None = None) -> Any:

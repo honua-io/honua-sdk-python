@@ -184,6 +184,7 @@ _COMMON_RULES: tuple[Rule, ...] = (
     _rule(r"\bAsyncIterable\b", "Iterable"),
     _rule(r"\bAsyncGenerator\b", "Generator"),
     _rule(r"\bAsyncContextManager\b", "ContextManager"),
+    _rule(r"\basynccontextmanager\b", "contextmanager"),
     _rule(r"\bpush_async_callback\b", "callback"),
     # ``Awaitable[T]`` → ``T`` (unwrap the awaitable). Handles a single level
     # of bracket nesting in the inner type, which is all the public surface
@@ -389,10 +390,8 @@ class Twin:
 
 
 TWIN_TARGETS: tuple[Twin, ...] = (
-    Twin(
-        _SDK_ROOT / "source.py",
-        (("AsyncSourceClientProtocol", "SourceClientProtocol"), ("AsyncSource", "Source")),
-    ),
+    Twin(_SDK_ROOT / "_source_protocol.py", (("AsyncSourceClientProtocol", "SourceClientProtocol"),)),
+    Twin(_SDK_ROOT / "source.py", (("AsyncSource", "Source"),)),
     Twin(
         _SDK_ROOT / "ogc.py",
         (
@@ -448,10 +447,14 @@ TWIN_TARGETS: tuple[Twin, ...] = (
     ),
     Twin(_SDK_ROOT / "protocols/pmtiles.py", (("AsyncPmtilesClient", "PmtilesClient"),)),
     Twin(_SDK_ROOT / "protocols/printing.py", (("AsyncPrintingClient", "PrintingClient"),)),
+    Twin(_SDK_ROOT / "protocols/replica_sync.py", (("AsyncReplicaSyncClient", "ReplicaSyncClient"),)),
     Twin(_SDK_ROOT / "protocols/routing.py", (("AsyncRoutingClient", "RoutingClient"),)),
     Twin(_SDK_ROOT / "protocols/stac.py", (("AsyncStacClient", "StacClient"),)),
     Twin(_SDK_ROOT / "protocols/static_map.py", (("AsyncStaticMapClient", "StaticMapClient"),)),
     Twin(_SDK_ROOT / "protocols/temporal.py", (("AsyncHonuaTemporalClient", "HonuaTemporalClient"),)),
+    Twin(_SDK_ROOT / "protocols/terrain.py", (("AsyncTerrainClient", "TerrainClient"),)),
+    Twin(_SDK_ROOT / "protocols/vector_tiles.py", (("AsyncVectorTileServerClient", "VectorTileServerClient"),)),
+    Twin(_SDK_ROOT / "protocols/version_management.py", (("AsyncVersionManagementClient", "VersionManagementClient"),)),
     Twin(_SDK_ROOT / "protocols/wfs.py", (("AsyncWfsClient", "WfsClient"),)),
     Twin(_SDK_ROOT / "protocols/wms.py", (("AsyncWmsClient", "WmsClient"),)),
     Twin(_SDK_ROOT / "protocols/wmts.py", (("AsyncWmtsClient", "WmtsClient"),)),
@@ -470,6 +473,18 @@ TWIN_TARGETS: tuple[Twin, ...] = (
     Twin(
         _SDK_ROOT / "auth.py",
         (("AsyncRefreshableBearerTokenProvider", "RefreshableBearerTokenProvider"),),
+    ),
+    Twin(
+        _SDK_ROOT / "_oauth_client_credentials.py",
+        (("AsyncClientCredentialsAuthProvider", "ClientCredentialsAuthProvider"),),
+    ),
+    Twin(
+        _SDK_ROOT / "_oauth_pkce.py",
+        (("AsyncOAuth2PkceAuthProvider", "OAuth2PkceAuthProvider"),),
+    ),
+    Twin(
+        _SDK_ROOT / "_oauth_device.py",
+        (("AsyncDeviceCodeAuthProvider", "DeviceCodeAuthProvider"),),
     ),
     Twin(
         _ADMIN_ROOT / "_job_diagnostics.py",
@@ -593,8 +608,14 @@ def _ruff_fix_imports(text: str, dest: Path) -> str:
     return proc.stdout
 
 
+_ASYNC_ONLY_BLOCK_RE = re.compile(
+    r"[ \t]*# gen_sync: async-only-start\n.*?[ \t]*# gen_sync: async-only-end\n?",
+    re.DOTALL,
+)
+
+
 def _transform(target: Target) -> str:
-    source_text = target.source.read_text(encoding="utf-8")
+    source_text = _ASYNC_ONLY_BLOCK_RE.sub("", target.source.read_text(encoding="utf-8"))
 
     # Apply the ordered replacement table to the body.
     body = source_text

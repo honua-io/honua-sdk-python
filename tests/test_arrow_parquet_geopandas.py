@@ -229,7 +229,7 @@ def test_result_and_source_to_geodataframe_arrow_and_parquet() -> None:
             )
         )
         gdf_arrow = src.to_geodataframe(Query(where="assessed_value > 0"), source="arrow")
-        gdf_parquet = src.to_geodataframe(Query(where="1=1", out_sr=3857), source="parquet")
+        gdf_parquet = src.to_geodataframe(Query(where="1=1", crs=3857), source="parquet")
 
     assert gdf_arrow.crs.to_epsg() == 4326
     assert len(gdf_arrow) == 3

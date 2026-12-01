@@ -9,7 +9,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import IntEnum
+from types import MappingProxyType
 from typing import Any, Protocol
+
+_EMPTY_MAPPING: Mapping[str, Any] = MappingProxyType({})
 
 
 class _SupportsGeoInterface(Protocol):
@@ -114,7 +117,7 @@ class StatisticDefinition:
 
 @dataclass
 class SpatialFilter:
-    geometry: dict[str, Any] | None = None  # GeoServices JSON geometry
+    geometry: Mapping[str, Any] | _SupportsGeoInterface | None = None
     spatial_relationship: SpatialRelationship = SpatialRelationship.UNSPECIFIED
     spatial_reference: SpatialReference | None = None
     distance: float = 0.0
@@ -149,8 +152,13 @@ class QueryFeaturesRequest:
 @dataclass(frozen=True, slots=True)
 class Feature:
     id: int = 0
-    attributes: dict[str, Any] = field(default_factory=dict)
+    attributes: Mapping[str, Any] = field(default_factory=dict)
     geometry: Mapping[str, Any] | _SupportsGeoInterface | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.attributes, MappingProxyType):
+            wrapped = _EMPTY_MAPPING if not self.attributes else MappingProxyType(dict(self.attributes))
+            object.__setattr__(self, "attributes", wrapped)
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,12 +166,17 @@ class QueryFeaturesResponse:
     object_id_field_name: str = ""
     geometry_type: GeometryType = GeometryType.UNSPECIFIED
     spatial_reference: SpatialReference | None = None
-    fields: list[FieldDefinition] = field(default_factory=list)
-    features: list[Feature] = field(default_factory=list)
+    fields: tuple[FieldDefinition, ...] = ()
+    features: tuple[Feature, ...] = ()
     exceeded_transfer_limit: bool = False
     count: int = 0
-    object_ids: list[int] = field(default_factory=list)
+    object_ids: tuple[int, ...] = ()
     extent: Extent | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "fields", tuple(self.fields))
+        object.__setattr__(self, "features", tuple(self.features))
+        object.__setattr__(self, "object_ids", tuple(self.object_ids))
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,6 +184,10 @@ class FeaturePage:
     object_id_field_name: str = ""
     geometry_type: GeometryType = GeometryType.UNSPECIFIED
     spatial_reference: SpatialReference | None = None
-    fields: list[FieldDefinition] = field(default_factory=list)
-    features: list[Feature] = field(default_factory=list)
+    fields: tuple[FieldDefinition, ...] = ()
+    features: tuple[Feature, ...] = ()
     is_last_page: bool = False
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "fields", tuple(self.fields))
+        object.__setattr__(self, "features", tuple(self.features))

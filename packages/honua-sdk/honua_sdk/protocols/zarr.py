@@ -2,18 +2,17 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import httpx
 
-from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
-from honua_sdk._http import (
-    _ensure_same_origin_continuation,
-    _to_http_error,
-    _to_transport_error,
-    encode_request_path,
-    join_base_path,
+from honua_sdk._client_protocol import (
+    SupportsAsyncRequest,
+    SupportsAsyncStream,
+    SupportsSyncRequest,
+    SupportsSyncStream,
 )
+from honua_sdk._http import _to_http_error
 from honua_sdk._stream_bounds import _read_error_body, _read_error_body_async
 from honua_sdk.errors import HonuaHttpError
 
@@ -61,6 +60,9 @@ from ._zarr_store import (
     open_zarr_dataset_async,
 )
 
+if TYPE_CHECKING:
+    import xarray as xr
+
 __all__ = [
     "DEFAULT_ZARR_CHUNK_BYTES",
     "DEFAULT_ZARR_METADATA_BYTES",
@@ -89,31 +91,6 @@ _HTTP_SUCCESS_MIN = 200
 _HTTP_SUCCESS_MAX = 300
 
 
-def _zarr_stream_kwargs(client: Any, path: str, accept: str) -> dict[str, Any]:
-    base_url: httpx.URL = client._base_url
-    parsed = httpx.URL(path)
-    if parsed.is_absolute_url:
-        _ensure_same_origin_continuation(parsed, base_url)
-        url = parsed
-    else:
-        url = base_url.copy_with(raw_path=encode_request_path(join_base_path(base_url, path)))
-    extensions: dict[str, Any] = {"honua_stream_bounded": True}
-    opt_retries = getattr(client, "_options_max_retries", None)
-    if opt_retries is not None:
-        extensions["honua_max_retries"] = opt_retries
-    kwargs: dict[str, Any] = {
-        "method": "GET",
-        "url": url,
-        "headers": {"Accept": accept},
-        "follow_redirects": False,
-        "extensions": extensions,
-    }
-    opt_timeout = getattr(client, "_options_timeout", None)
-    if opt_timeout is not None:
-        kwargs["timeout"] = httpx.Timeout(opt_timeout)
-    return kwargs
-
-
 def _stream_meta(resp: httpx.Response, limit: int) -> tuple[int, dict[str, str], str]:
     validate_content_length(resp.headers.get("content-length"), limit)
     return resp.status_code, {k.lower(): v for k, v in resp.headers.items()}, str(resp.url)
@@ -138,23 +115,25 @@ class ZarrClient(_SyncProtocol):
         self.options = normalize_client_options(options)
 
     def _stream_get(self, path: str, accept: str, limit: int) -> tuple[int, dict[str, str], bytes, str]:
-        http_client = getattr(self.client, "_client", None)
-        if not isinstance(http_client, httpx.Client):
+        if not isinstance(self.client, SupportsSyncStream):
             resp = self.client._request("GET", path, headers={"Accept": accept})
             body = enforce_byte_limit(resp.content, resp.headers.get("content-length"), limit)
             return resp.status_code, {k.lower(): v for k, v in resp.headers.items()}, body, str(resp.url)
-        try:
-            with http_client.stream(**_zarr_stream_kwargs(self.client, path, accept)) as resp:
-                if not (_HTTP_SUCCESS_MIN <= resp.status_code < _HTTP_SUCCESS_MAX):
-                    _read_error_body(resp)
-                    raise _to_http_error(resp)
-                status, hdrs, url = _stream_meta(resp, limit)
-                buf = bytearray()
-                for chunk in resp.iter_bytes():
-                    _append_bounded_zarr(buf, chunk, limit)
-                return status, hdrs, bytes(buf), url
-        except httpx.HTTPError as exc:
-            raise _to_transport_error(exc) from exc
+        with self.client.stream_request(
+            "GET",
+            path,
+            headers={"Accept": accept},
+            follow_redirects=False,
+            extensions={"honua_stream_bounded": True},
+        ) as resp:
+            if not (_HTTP_SUCCESS_MIN <= resp.status_code < _HTTP_SUCCESS_MAX):
+                _read_error_body(resp)
+                raise _to_http_error(resp)
+            status, hdrs, url = _stream_meta(resp, limit)
+            buf = bytearray()
+            for chunk in resp.iter_bytes():
+                _append_bounded_zarr(buf, chunk, limit)
+            return status, hdrs, bytes(buf), url
 
     def assess(self, registration: ZarrStoreRegistration, options: ZarrReadinessOptions) -> ZarrMaturityAssessment:
         """Evaluate whether scanned store metadata is ready for datacube tile serving."""
@@ -215,10 +194,10 @@ class ZarrClient(_SyncProtocol):
         _, _, raw_bytes, url = self._stream_get(path, "application/octet-stream", limit)
         return build_chunk_result(chunk, (raw_bytes, limit), url)
 
-    def to_xarray(self, store_path: str, *, group: str | None = None, **kwargs: Any) -> Any:
+    def to_xarray(self, store_path: str, *, group: str | None = None, **kwargs: Any) -> "xr.Dataset":
         """Open a consolidated Honua Zarr store as an ``xarray.Dataset`` (``consolidated=False`` unsupported)."""
         store = HonuaZarrStore(self, store_path)
-        return open_zarr_dataset(store, group=group, open_kwargs=kwargs)
+        return cast("xr.Dataset", open_zarr_dataset(store, group=group, open_kwargs=kwargs))
 
 
 class AsyncZarrClient(_AsyncProtocol):
@@ -233,23 +212,25 @@ class AsyncZarrClient(_AsyncProtocol):
         self.options = normalize_client_options(options)
 
     async def _stream_get(self, path: str, accept: str, limit: int) -> tuple[int, dict[str, str], bytes, str]:
-        http_client = getattr(self.client, "_client", None)
-        if not isinstance(http_client, httpx.AsyncClient):
+        if not isinstance(self.client, SupportsAsyncStream):
             resp = await self.client._request("GET", path, headers={"Accept": accept})
             body = enforce_byte_limit(resp.content, resp.headers.get("content-length"), limit)
             return resp.status_code, {k.lower(): v for k, v in resp.headers.items()}, body, str(resp.url)
-        try:
-            async with http_client.stream(**_zarr_stream_kwargs(self.client, path, accept)) as resp:
-                if not (_HTTP_SUCCESS_MIN <= resp.status_code < _HTTP_SUCCESS_MAX):
-                    await _read_error_body_async(resp)
-                    raise _to_http_error(resp)
-                status, hdrs, url = _stream_meta(resp, limit)
-                buf = bytearray()
-                async for chunk in resp.aiter_bytes():
-                    _append_bounded_zarr(buf, chunk, limit)
-                return status, hdrs, bytes(buf), url
-        except httpx.HTTPError as exc:
-            raise _to_transport_error(exc) from exc
+        async with self.client.stream_request(
+            "GET",
+            path,
+            headers={"Accept": accept},
+            follow_redirects=False,
+            extensions={"honua_stream_bounded": True},
+        ) as resp:
+            if not (_HTTP_SUCCESS_MIN <= resp.status_code < _HTTP_SUCCESS_MAX):
+                await _read_error_body_async(resp)
+                raise _to_http_error(resp)
+            status, hdrs, url = _stream_meta(resp, limit)
+            buf = bytearray()
+            async for chunk in resp.aiter_bytes():
+                _append_bounded_zarr(buf, chunk, limit)
+            return status, hdrs, bytes(buf), url
 
     def assess(self, registration: ZarrStoreRegistration, options: ZarrReadinessOptions) -> ZarrMaturityAssessment:
         """Evaluate whether scanned store metadata is ready for datacube tile serving."""
@@ -310,7 +291,7 @@ class AsyncZarrClient(_AsyncProtocol):
         _, _, raw_bytes, url = await self._stream_get(path, "application/octet-stream", limit)
         return build_chunk_result(chunk, (raw_bytes, limit), url)
 
-    async def to_xarray(self, store_path: str, *, group: str | None = None, **kwargs: Any) -> Any:
+    async def to_xarray(self, store_path: str, *, group: str | None = None, **kwargs: Any) -> "xr.Dataset":
         """Open a consolidated Honua Zarr store as an ``xarray.Dataset`` (``consolidated=False`` unsupported)."""
         store = HonuaZarrStore(self, store_path)
-        return await open_zarr_dataset_async(store, group=group, open_kwargs=kwargs)
+        return cast("xr.Dataset", await open_zarr_dataset_async(store, group=group, open_kwargs=kwargs))

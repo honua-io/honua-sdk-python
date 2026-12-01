@@ -16,7 +16,7 @@ from . import _endpoints
 from ._arrow_pager import ArrowPageOptions
 from ._auth_refresh import build_auth_refresh_hook
 from ._endpoints import ColumnarQueryOptions, ParquetQueryOptions
-from ._grpc_pool import get_or_create_grpc_pool, resolve_client_grpc_config
+from ._grpc_pool import get_or_create_grpc_pool, pop_owned_grpc_pool, resolve_client_grpc_config
 from ._http import (
     _apply_sensitive_auth_headers,
     _build_sensitive_auth_headers,
@@ -273,12 +273,12 @@ class HonuaClient:
 
     def close(self) -> None:
         """Release underlying HTTP and pooled gRPC resources owned by this instance."""
-        pool = getattr(self, "_grpc_pool_state", None)
+        pool = pop_owned_grpc_pool(self)
         try:
             if self._owns_client:
                 self._client.close()
         finally:
-            if pool is not None and pool.owner is self:
+            if pool is not None:
                 pool.close()
 
     def with_options(

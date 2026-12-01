@@ -349,3 +349,21 @@ def test_grpc_channel_pool_closes_all_channels_when_one_raises() -> None:
             client.close()
         assert ch1.close.call_count == 1
         assert ch2.close.call_count == 1
+
+
+def test_grpc_channel_pool_shared_when_clone_opens_before_parent() -> None:
+    fake_channel = MagicMock()
+    with (
+        patch("honua_sdk.grpc._client.grpc.secure_channel", return_value=fake_channel) as mock_secure,
+        patch("honua_sdk.grpc._client.grpc.ssl_channel_credentials", return_value=object()),
+        patch("honua_sdk.grpc._generated.geospatial.v1.feature_service_pb2_grpc.FeatureServiceStub"),
+    ):
+        with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda r: httpx.Response(200))) as c:
+            clone = c.with_options(timeout=60.0)
+            g1 = clone.grpc()
+            g2 = c.grpc()
+            assert g1._channel is g2._channel
+            assert mock_secure.call_count == 1
+            clone.close()
+            assert fake_channel.close.call_count == 0
+        assert fake_channel.close.call_count == 1

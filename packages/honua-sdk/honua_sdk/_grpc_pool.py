@@ -3,17 +3,22 @@
 from __future__ import annotations
 
 import contextlib
+import weakref
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from ._async_retry import AsyncRetryTransport
 from ._http import _ensure_grpc_credential_target, _insecure_http_opted_in_by_env
+from ._retry import RetryTransport
+
+_POOLS_BY_HTTP_CLIENT: weakref.WeakKeyDictionary[Any, "GrpcChannelPool"] = weakref.WeakKeyDictionary()
 
 
 class GrpcChannelPool:
     """Owner-scoped lazy pool of gRPC channels keyed by ``(target, insecure, credentials)``."""
 
-    def __init__(self, owner: object) -> None:
-        self.owner = owner
+    def __init__(self, owner: Any) -> None:
+        self.owner: Any = owner
         self._channels: list[tuple[str, bool, Any, Any]] = []
 
     def acquire(
@@ -88,10 +93,41 @@ def resolve_client_grpc_config(
     return resolved_target, metadata, _ChannelOptions(credentials=credentials, insecure=use_insecure)
 
 
+def _is_sdk_managed_http_client(http_client: Any) -> bool:
+    transport = getattr(http_client, "_transport", None)
+    return isinstance(transport, (RetryTransport, AsyncRetryTransport))
+
+
 def get_or_create_grpc_pool(client: Any) -> GrpcChannelPool:
-    """Return *client*'s existing gRPC channel pool or attach a new owner-bound pool."""
+    """Return the gRPC channel pool shared across *client* and its transport-sharing clones."""
+    http_client = getattr(client, "_client", None)
+    if http_client is not None:
+        pool = _POOLS_BY_HTTP_CLIENT.get(http_client)
+        if pool is None:
+            pool = GrpcChannelPool(owner=client)
+            _POOLS_BY_HTTP_CLIENT[http_client] = pool
+        return pool
     pool = getattr(client, "_grpc_pool_state", None)
     if not isinstance(pool, GrpcChannelPool):
         pool = GrpcChannelPool(owner=client)
         client._grpc_pool_state = pool
     return pool
+
+
+def pop_owned_grpc_pool(client: Any) -> GrpcChannelPool | None:
+    """Pop and return *client*'s gRPC channel pool if *client* is responsible for closing it."""
+    http_client = getattr(client, "_client", None)
+    if http_client is not None:
+        if getattr(client, "_owns_client", False):
+            return _POOLS_BY_HTTP_CLIENT.pop(http_client, None)
+        if _is_sdk_managed_http_client(http_client):
+            return None
+        pool = _POOLS_BY_HTTP_CLIENT.get(http_client)
+        if pool is not None and pool.owner is client:
+            return _POOLS_BY_HTTP_CLIENT.pop(http_client, None)
+        return None
+    pool = getattr(client, "_grpc_pool_state", None)
+    if isinstance(pool, GrpcChannelPool) and pool.owner is client:
+        client._grpc_pool_state = None
+        return pool
+    return None

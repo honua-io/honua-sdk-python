@@ -76,19 +76,15 @@ class QueryOptions(TypedDict, total=False):
     """Typed keyword options forwarded to :class:`Source` / :class:`AsyncSource` analytics helpers."""
 
     where: str | None
-    cql_filter: str | None
-    bbox: str | Sequence[int | float] | None
-    spatial_filter: Mapping[str, Any] | None
     out_fields: str | Sequence[str] | None
     return_geometry: bool | None
-    out_sr: int | str | Mapping[str, Any] | None
-    order_by: str | Sequence[str] | None
-    pagination: Any
+    bbox: str | Sequence[int | float] | None
+    spatial_filter: Mapping[str, Any] | None
     limit: int | None
-    offset: int | None
     page_size: int | None
     max_pages: int | None
-    aggregation: Mapping[str, Any] | None
+    cql_filter: str | None
+    where_as_cql: bool | None
     extra_params: Mapping[str, Any] | None
     timeout: float | Any | None
     extra_headers: Mapping[str, str] | None

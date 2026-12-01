@@ -171,7 +171,7 @@ def test_grpc_source_schema_and_arrow_iter_sync(monkeypatch: pytest.MonkeyPatch)
         assert src.to_arrow(where="1=1") == {"rows": 1}
         assert src.to_polars(where="1=1") == {"polars_rows": 1}
         assert src.to_duckdb(where="1=1") == {"duckdb_rows": 1}
-        assert list(src.iter_arrow(where="1=1")) == [{"rows": 1}]
+        assert list(src.iter_arrow(where="1=1", idempotency_key="idem-1")) == [{"rows": 1}]
 
 
 @pytest.mark.anyio
@@ -284,3 +284,68 @@ async def test_geoprocessing_chain_run_dismiss_on_cancel_async() -> None:
     with pytest.raises(asyncio.CancelledError):
         await chain.run(timeout=5.0, dismiss_on_cancel=True)
     assert dismissed == ["async-job-1"]
+
+
+def test_geoprocessing_chain_dismiss_error_never_masks_cancel_sync() -> None:
+    class _FailingDismissGp:
+        def _ensure_succeeded(self, terminal: GeoprocessingJob, opts: ExecutionOptions) -> GeoprocessingJob:
+            return terminal
+
+        def submit_request(self, process_id: str, inputs: Any, options: Any = None) -> GeoprocessingJob:
+            return GeoprocessingJob(job_id="job-err", status="running", process_id=process_id)
+
+        def wait_for_job(self, job: GeoprocessingJob | str, options: WaitOptions | None = None) -> GeoprocessingJob:
+            raise KeyboardInterrupt
+
+        def dismiss(self, job_id: str) -> None:
+            raise RuntimeError("dismiss failed")
+
+        def results(self, job_id: Any) -> dict[str, Any]:
+            return {}
+
+    chain = GeoprocessingChain(_FailingDismissGp(), initial_chain_state(LayerReference.from_catalog_layer(42), None)).buffer(10)
+    with pytest.raises(KeyboardInterrupt):
+        chain.run(dismiss_on_cancel=True)
+
+
+@pytest.mark.anyio
+async def test_geoprocessing_chain_dismiss_error_never_masks_cancel_async() -> None:
+    class _FailingDismissAsyncGp:
+        def _ensure_succeeded(self, terminal: GeoprocessingJob, opts: ExecutionOptions) -> GeoprocessingJob:
+            return terminal
+
+        async def submit_request(self, process_id: str, inputs: Any, options: Any = None) -> GeoprocessingJob:
+            return GeoprocessingJob(job_id="async-err", status="running", process_id=process_id)
+
+        async def wait_for_job(self, job: GeoprocessingJob | str, options: WaitOptions | None = None) -> GeoprocessingJob:
+            raise asyncio.CancelledError
+
+        async def dismiss(self, job_id: str) -> None:
+            raise RuntimeError("dismiss failed")
+
+        async def results(self, job_id: Any) -> dict[str, Any]:
+            return {}
+
+    chain = AsyncGeoprocessingChain(
+        _FailingDismissAsyncGp(), initial_chain_state(LayerReference.from_catalog_layer(42), None)
+    ).buffer(10)
+    with pytest.raises(asyncio.CancelledError):
+        await chain.run(dismiss_on_cancel=True)
+
+
+def test_grpc_channel_pool_closes_all_channels_when_one_raises() -> None:
+    ch1 = MagicMock()
+    ch1.close.side_effect = RuntimeError("ch1 close failed")
+    ch2 = MagicMock()
+    with (
+        patch("honua_sdk.grpc._client.grpc.secure_channel", side_effect=[ch1, ch2]),
+        patch("honua_sdk.grpc._client.grpc.ssl_channel_credentials", return_value=object()),
+        patch("honua_sdk.grpc._generated.geospatial.v1.feature_service_pb2_grpc.FeatureServiceStub"),
+    ):
+        client = HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda r: httpx.Response(200)))
+        client.grpc(target="demo.honua.io:443")
+        client.grpc(target="demo.honua.io:8443")
+        with pytest.raises(RuntimeError, match="ch1 close failed"):
+            client.close()
+        assert ch1.close.call_count == 1
+        assert ch2.close.call_count == 1

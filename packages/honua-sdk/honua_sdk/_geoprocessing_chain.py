@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -317,15 +318,27 @@ def _budgeted_execution(
 
 
 def _best_effort_dismiss_sync(gp: Any, job_id: str) -> None:
+    safe_fn = getattr(gp, "_safe_dismiss", None)
+    if callable(safe_fn):
+        with contextlib.suppress(Exception):
+            safe_fn(job_id)
+        return
     dismiss_fn = getattr(gp, "dismiss", None)
     if callable(dismiss_fn):
-        dismiss_fn(job_id)
+        with contextlib.suppress(Exception):
+            dismiss_fn(job_id)
 
 
 async def _best_effort_dismiss_async(gp: Any, job_id: str) -> None:
+    safe_fn = getattr(gp, "_safe_dismiss", None)
+    if callable(safe_fn):
+        with contextlib.suppress(Exception):
+            await asyncio.shield(safe_fn(job_id))
+        return
     dismiss_fn = getattr(gp, "dismiss", None)
     if callable(dismiss_fn):
-        await asyncio.shield(dismiss_fn(job_id))
+        with contextlib.suppress(Exception):
+            await asyncio.shield(dismiss_fn(job_id))
 
 
 class GeoprocessingChain(_BaseGeoprocessingChain):

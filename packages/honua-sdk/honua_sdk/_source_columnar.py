@@ -148,6 +148,7 @@ def build_columnar_source_call(
     kw = dict(query_kwargs)
     timeout = kw.pop("timeout", None)
     extra_headers = kw.pop("extra_headers", None)
+    kw.pop("idempotency_key", None)
     resolved = _coerce_query(query, **kw)
     feature_query = _feature_query_for_source(descriptor, resolved)
     service_ref = _service_reference(
@@ -286,6 +287,7 @@ def _source_iter_arrow_args(
     offset = kw.pop("offset", None)
     timeout = kw.pop("timeout", None)
     extra_headers = kw.pop("extra_headers", None)
+    kw.pop("idempotency_key", None)
     resolved = _coerce_query(query, **kw)
     call_kwargs = {
         key: val
@@ -320,6 +322,7 @@ def source_iter_arrow(source_obj: Any, query: Any, query_kwargs: Mapping[str, An
         kw = dict(query_kwargs)
         timeout = kw.pop("timeout", None)
         kw.pop("extra_headers", None)
+        kw.pop("idempotency_key", None)
         return grpc_iter_arrow_sync(source_obj, _coerce_query(query, **kw), timeout=timeout)
     service_ref, layer_id, where, options = _source_iter_arrow_args(source_obj.descriptor, query, query_kwargs)
     return ArrowPager(source_obj._client, service_ref, layer_id).iter_pages(where=where, options=options)
@@ -334,6 +337,7 @@ def async_source_iter_arrow(source_obj: Any, query: Any, query_kwargs: Mapping[s
         kw = dict(query_kwargs)
         timeout = kw.pop("timeout", None)
         kw.pop("extra_headers", None)
+        kw.pop("idempotency_key", None)
         return grpc_iter_arrow_async(source_obj, _coerce_query(query, **kw), timeout=timeout)
     service_ref, layer_id, where, options = _source_iter_arrow_args(source_obj.descriptor, query, query_kwargs)
     return AsyncArrowPager(source_obj._client, service_ref, layer_id).iter_pages(where=where, options=options)

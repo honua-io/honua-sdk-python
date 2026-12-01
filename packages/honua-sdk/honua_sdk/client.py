@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import logging
 import warnings
@@ -277,8 +278,9 @@ class HonuaClient:
     def _close_grpc_channels(self) -> None:
         channels = list(self._grpc_channels)
         self._grpc_channels.clear()
-        for _target, _insecure, _creds, channel in channels:
-            channel.close()
+        with contextlib.ExitStack() as stack:
+            for _target, _insecure, _creds, channel in channels:
+                stack.callback(channel.close)
 
     def _pooled_grpc_channel(self, target: str, options: Any) -> Any:
         from .grpc._client import HonuaGrpcClient

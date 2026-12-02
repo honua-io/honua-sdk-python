@@ -77,16 +77,16 @@ env:
   PYTHON_VERSION: "3.11"
   # Shared geospatial-grpc fixture pin (must equal conformance/FIXTURES_VERSION).
   # The fetch helper verifies the bundle's embedded VERSION equals this value.
-  CONFORMANCE_FIXTURES_VERSION: "1.0.3"
+  CONFORMANCE_FIXTURES_VERSION: "1.6.0"
   # Exact published wheel selected by the platform manifest. Keep version,
   # filename, registry digest and published tag source together as one identity.
   # A governed nightly dispatch (nightly_dispatch_id) supplies this identity as
   # sdk_package* / sdk_source_sha inputs instead: the run is the trunk harness
   # certifying that exact published package. Release uses the immutable manifest.
-  HONUA_SDK_PUBLIC_VERSION: "0.3.3"
-  HONUA_SDK_PUBLIC_WHEEL: "honua_sdk-0.3.3-py3-none-any.whl"
-  HONUA_SDK_PUBLIC_WHEEL_SHA256: "81da261feb5dbb3de986fe233f31ef33953456c109542ef9e5df223ca30db441"
-  HONUA_SDK_PUBLIC_SOURCE_SHA: "21a9ecb952e43ecc1450384e595259b1912f27b3"
+  HONUA_SDK_PUBLIC_VERSION: "0.5.1"
+  HONUA_SDK_PUBLIC_WHEEL: "honua_sdk-0.5.1-py3-none-any.whl"
+  HONUA_SDK_PUBLIC_WHEEL_SHA256: "a8a070345c795edf090600e2b958e2b81b54a2587590aeb245524c9b6421783d"
+  HONUA_SDK_PUBLIC_SOURCE_SHA: "11112f87bf25a1459cb660fa23e28de0ea659bfa"
   # Current nightly image and its exact embedded source revision. Update these as
   # one identity so scheduled evidence never joins a candidate to unrelated seed
   # fixtures. Release dispatches continue to override both explicitly.

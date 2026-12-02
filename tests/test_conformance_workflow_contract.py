@@ -41,8 +41,8 @@ def test_conformance_uses_candidate_on_pr_and_public_wheel_elsewhere() -> None:
     assert "pip install --upgrade" not in workflow
 
     assert "if: ${{ github.event_name != 'pull_request' }}" in workflow
-    assert 'HONUA_SDK_PUBLIC_VERSION: "0.3.3"' in workflow
-    assert 'HONUA_SDK_PUBLIC_WHEEL: "honua_sdk-0.3.3-py3-none-any.whl"' in workflow
+    assert 'HONUA_SDK_PUBLIC_VERSION: "0.5.1"' in workflow
+    assert 'HONUA_SDK_PUBLIC_WHEEL: "honua_sdk-0.5.1-py3-none-any.whl"' in workflow
     assert "python -m pip download" in workflow
     assert '"honua-sdk==${HONUA_SDK_PUBLIC_VERSION}"' in workflow
     assert "--only-binary=:all:" in workflow
@@ -60,8 +60,8 @@ def test_grpc_listener_is_published_from_the_same_candidate_container():
     assert 'port honua 5001' in workflow
     assert 'HONUA_GRPC_TARGET=localhost:${grpc_port##*:}' in workflow
     assert 'image_revision}" != "${seed_revision}' in workflow
-    assert 'HONUA_SDK_PUBLIC_SOURCE_SHA: "21a9ecb952e43ecc1450384e595259b1912f27b3"' in workflow
-    assert '81da261feb5dbb3de986fe233f31ef33953456c109542ef9e5df223ca30db441' in workflow
+    assert 'HONUA_SDK_PUBLIC_SOURCE_SHA: "11112f87bf25a1459cb660fa23e28de0ea659bfa"' in workflow
+    assert 'a8a070345c795edf090600e2b958e2b81b54a2587590aeb245524c9b6421783d' in workflow
 
 
 def test_explicitly_requested_certification_does_not_skip_missing_prerequisites():

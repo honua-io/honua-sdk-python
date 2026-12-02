@@ -452,6 +452,10 @@ jobs:
                 # exercise editing end-to-end. Test/CI only -- never in prod.
                 ASPNETCORE_ENVIRONMENT: Development
                 Licensing__DevGrantEdition: Enterprise
+                # The ephemeral eval harness submits dozens of GP jobs under
+                # one principal inside a minute; disable only the per-principal
+                # submission rate window so live runs are not throttled with 503.
+                ExecutionAdmission__MaxSubmissionsPerWindow: "0"
               ports:
                 - "5000:5000"
           YAML

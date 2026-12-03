@@ -213,3 +213,34 @@ async def test_sse_delayed_event_not_cancelled_by_heartbeat_ping_interval() -> N
             await client.close()
         assert len(received) == 1
         assert isinstance(received[0], FeatureChangeEvent) and received[0].resume_cursor == "9"
+
+
+class _UnterminatedOversizedSseStream(httpx.AsyncByteStream):
+    async def __aiter__(self):  # type: ignore[no-untyped-def]
+        yield b"data: " + b"x" * 40
+        yield b"x" * 40
+        raise AssertionError("Should reject oversized SSE data line before reading subsequent chunks!")
+
+
+@pytest.mark.anyio
+async def test_sse_bounds_unterminated_chunked_line_before_newline() -> None:
+    def handler(_req: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            headers={"Content-Type": "text/event-stream"},
+            stream=_UnterminatedOversizedSseStream(),
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as hc:
+        client = AsyncFeatureStreamClient(
+            FeatureStreamConfig(
+                base_url="https://demo.honua.io",
+                transport="sse",
+                max_message_bytes=64,
+                reconnect=ReconnectPolicy(enabled=False),
+                http_client=hc,
+            )
+        )
+        with pytest.raises(FeatureStreamError, match="message-too-large"):
+            async for _ in client:
+                pass

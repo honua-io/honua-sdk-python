@@ -9,11 +9,11 @@ from __future__ import annotations
 
 import importlib
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from honua_sdk.models._geometry import geometry_to_geo_interface
+from honua_sdk.models._geometry import geojson_to_geoservices_geometry, geometry_to_geo_interface
 
 __all__ = [
     "BufferOptions",
@@ -49,7 +49,6 @@ JoinStyle = Literal["round", "mitre", "bevel"]
 SimplifyMode = Literal["preserve", "fast"]
 
 _BBOX_LEN = 4
-_MIN_2D_COLS = 2
 _MIN_3D_COLS = 3
 _SHAPELY_EXTRA_HINT = (
     "shapely is required for geometry helpers. "
@@ -204,102 +203,6 @@ def _normalize_geojson_dict(mapping: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
-def _ring_signed_area(ring: Sequence[Sequence[Any]]) -> float:
-    total = 0.0
-    for idx in range(len(ring) - 1):
-        x1, y1 = float(ring[idx][0]), float(ring[idx][1])
-        x2, y2 = float(ring[idx + 1][0]), float(ring[idx + 1][1])
-        total += (x1 * y2) - (x2 * y1)
-    return 0.5 * total
-
-
-def _orient_ring_cw(ring: Sequence[Any]) -> list[Any]:
-    pts = _tuples_to_lists(ring)
-    return list(reversed(pts)) if _ring_signed_area(pts) > 0.0 else pts
-
-
-def _orient_ring_ccw(ring: Sequence[Any]) -> list[Any]:
-    pts = _tuples_to_lists(ring)
-    return list(reversed(pts)) if _ring_signed_area(pts) < 0.0 else pts
-
-
-def _orient_polygon_rings_geoservices(polygon_rings: Sequence[Any]) -> list[list[Any]]:
-    oriented: list[list[Any]] = []
-    for idx, ring in enumerate(polygon_rings):
-        oriented.append(_orient_ring_cw(ring) if idx == 0 else _orient_ring_ccw(ring))
-    return oriented
-
-
-def _coords_have_z(value: Any) -> bool:
-    if not isinstance(value, (list, tuple)) or not value:
-        return False
-    first = value[0]
-    if isinstance(first, (int, float)) and not isinstance(first, bool):
-        return len(value) >= _MIN_3D_COLS
-    return any(_coords_have_z(item) for item in value)
-
-
-def _point_to_geoservices(coords: Any) -> dict[str, Any]:
-    if not isinstance(coords, Sequence) or len(coords) < _MIN_2D_COLS:
-        raise ValueError("Point coordinates must contain at least x and y.")
-    result: dict[str, Any] = {"x": float(coords[0]), "y": float(coords[1])}
-    if len(coords) >= _MIN_3D_COLS:
-        result["z"] = float(coords[2])
-    return result
-
-
-def _multipoint_to_geoservices(coords: Any) -> dict[str, Any]:
-    points = _tuples_to_lists(coords or [])
-    out: dict[str, Any] = {"points": points}
-    if _coords_have_z(points):
-        out["hasZ"] = True
-    return out
-
-
-def _linestring_to_geoservices(coords: Any) -> dict[str, Any]:
-    path = _tuples_to_lists(coords or [])
-    out: dict[str, Any] = {"paths": [path]}
-    if _coords_have_z(path):
-        out["hasZ"] = True
-    return out
-
-
-def _multilinestring_to_geoservices(coords: Any) -> dict[str, Any]:
-    paths = _tuples_to_lists(coords or [])
-    out: dict[str, Any] = {"paths": paths}
-    if _coords_have_z(paths):
-        out["hasZ"] = True
-    return out
-
-
-def _polygon_to_geoservices(coords: Any) -> dict[str, Any]:
-    rings = _orient_polygon_rings_geoservices(coords or [])
-    out: dict[str, Any] = {"rings": rings}
-    if _coords_have_z(rings):
-        out["hasZ"] = True
-    return out
-
-
-def _multipolygon_to_geoservices(coords: Any) -> dict[str, Any]:
-    rings: list[list[Any]] = []
-    for polygon in coords or []:
-        rings.extend(_orient_polygon_rings_geoservices(polygon))
-    out: dict[str, Any] = {"rings": rings}
-    if _coords_have_z(rings):
-        out["hasZ"] = True
-    return out
-
-
-_GEOSERVICES_BUILDERS: dict[str, Callable[[Any], dict[str, Any]]] = {
-    "Point": _point_to_geoservices,
-    "MultiPoint": _multipoint_to_geoservices,
-    "LineString": _linestring_to_geoservices,
-    "MultiLineString": _multilinestring_to_geoservices,
-    "Polygon": _polygon_to_geoservices,
-    "MultiPolygon": _multipolygon_to_geoservices,
-}
-
-
 def to_geojson(geometry: Any) -> dict[str, Any]:
     """Convert a Shapely geometry, GeoServices JSON dict, GeoJSON dict, or feature into GeoJSON."""
     return _extract_geo_interface_dict(geometry)
@@ -328,12 +231,7 @@ def to_geoservices(
     spatial_reference: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Convert a Shapely geometry, GeoJSON dict, or feature into GeoServices JSON geometry."""
-    geo = _extract_geo_interface_dict(geometry)
-    geo_type = geo.get("type")
-    builder = _GEOSERVICES_BUILDERS.get(str(geo_type))
-    if builder is None:
-        raise ValueError(f"Cannot represent geometry type {geo_type!r} in GeoServices JSON.")
-    out = builder(geo.get("coordinates"))
+    out = geojson_to_geoservices_geometry(_extract_geo_interface_dict(geometry))
     if spatial_reference is not None:
         out["spatialReference"] = dict(spatial_reference)
     elif wkid is not None:

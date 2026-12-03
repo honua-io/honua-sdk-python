@@ -122,3 +122,37 @@ async def test_async_connect_source_standalone_and_honua_fallback() -> None:
         connect_source("https://user:pass@demo.honua.io/data.tif")
     with pytest.raises(ValueError, match="fragment"):
         connect_source("https://demo.honua.io/data.tif#band=1")
+
+
+@pytest.mark.anyio
+async def test_standalone_ogc_collection_source_queries_discovered_root() -> None:
+    seen: list[str] = []
+
+    def standalone_collection(req: httpx.Request) -> httpx.Response:
+        seen.append(req.url.path)
+        if req.url.path == "/api/collections/roads/items":
+            return httpx.Response(
+                200,
+                json={"type": "FeatureCollection", "features": [{"type": "Feature", "id": "r1", "properties": {"name": "Main"}, "geometry": None}]},
+            )
+        if req.url.path == "/api/collections/roads/queryables":
+            return httpx.Response(200, json={"title": "Roads", "properties": {"name": {"type": "string"}}})
+        return httpx.Response(404)
+
+    transport = httpx.MockTransport(standalone_collection)
+    with connect_source("https://example.com/api/collections/roads", transport=transport) as sync_conn:
+        res = sync_conn.source().query()
+        assert len(res.features) == 1
+        assert sync_conn.source().schema().name == "Roads"
+
+    async with async_connect_source("https://example.com/api/collections/roads", transport=transport) as async_conn:
+        async_res = await async_conn.source().query()
+        assert len(async_res.features) == 1
+        assert (await async_conn.source().schema()).name == "Roads"
+
+    assert seen == [
+        "/api/collections/roads/items",
+        "/api/collections/roads/queryables",
+        "/api/collections/roads/items",
+        "/api/collections/roads/queryables",
+    ]

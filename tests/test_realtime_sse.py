@@ -177,3 +177,39 @@ async def test_sse_size_limit_and_handshake_errors() -> None:
     assert endpoints.sse_base_url == "https://demo.honua.io/subpath/api/v1/streaming/features"
     with pytest.raises(ValueError, match="Unsupported transport mode"):
         FeatureStreamConfig(base_url="https://demo.honua.io", transport="grpc")  # type: ignore[arg-type]
+
+
+class _DelayedSseStream(httpx.AsyncByteStream):
+    async def __aiter__(self):  # type: ignore[no-untyped-def]
+        import anyio
+
+        await anyio.sleep(0.04)
+        yield b'id: 9\nevent: feature-change\ndata: {"cursor":9,"objectId":5}\n\n'
+
+
+@pytest.mark.anyio
+async def test_sse_delayed_event_not_cancelled_by_heartbeat_ping_interval() -> None:
+    def delayed_handler(_req: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            headers={"Content-Type": "text/event-stream"},
+            stream=_DelayedSseStream(),
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(delayed_handler)) as hc:
+        client = AsyncFeatureStreamClient(
+            FeatureStreamConfig(
+                base_url="https://demo.honua.io",
+                transport="sse",
+                heartbeat_interval_seconds=0.01,
+                heartbeat_timeout_seconds=0.25,
+                reconnect=ReconnectPolicy(enabled=False),
+                http_client=hc,
+            )
+        )
+        received = []
+        async for event in client:
+            received.append(event)
+            await client.close()
+        assert len(received) == 1
+        assert isinstance(received[0], FeatureChangeEvent) and received[0].resume_cursor == "9"

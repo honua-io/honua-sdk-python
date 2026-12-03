@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import codecs
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -65,13 +66,19 @@ def _base_mcp_headers(
 
 @dataclass
 class _SseRpcCollector:
-    """Incremental SSE reader stopping as soon as the matching JSON-RPC response arrives."""
+    """Byte-bounded incremental SSE reader stopping as soon as the matching JSON-RPC event arrives."""
 
     max_bytes: int
     expected_id: int | None = None
     data_lines: list[str] = field(default_factory=list)
     total_bytes: int = 0
     fallback: str | None = None
+    _decoder: codecs.IncrementalDecoder = field(
+        default_factory=lambda: codecs.getincrementaldecoder("utf-8")(errors="replace"),
+        init=False,
+        repr=False,
+    )
+    _pending: str = field(default="", init=False, repr=False)
 
     def _add_bytes(self, count: int, status_code: int) -> None:
         self.total_bytes += count
@@ -97,9 +104,7 @@ class _SseRpcCollector:
             self.fallback = stripped
         return stripped
 
-    def feed_line(self, raw_line: str, status_code: int) -> str | None:
-        line = raw_line.rstrip("\r\n")
-        self._add_bytes(len(raw_line.encode("utf-8")) + 1, status_code)
+    def _process_line(self, line: str) -> str | None:
         if not line:
             if not self.data_lines:
                 return None
@@ -115,7 +120,32 @@ class _SseRpcCollector:
             self.data_lines.append(value)
         return None
 
+    def feed_chunk(self, chunk: bytes, status_code: int) -> str | None:
+        if not chunk:
+            return None
+        self._add_bytes(len(chunk), status_code)
+        text = self._pending + self._decoder.decode(chunk, final=False)
+        if text.endswith("\r"):
+            carry = "\r"
+            text = text[:-1]
+        else:
+            carry = ""
+        parts = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+        self._pending = parts.pop() + carry
+        for line in parts:
+            matched = self._process_line(line)
+            if matched is not None:
+                return matched
+        return None
+
     def finalize(self) -> str | None:
+        tail = self._pending + self._decoder.decode(b"", final=True)
+        self._pending = ""
+        if tail:
+            for line in tail.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+                matched = self._process_line(line)
+                if matched is not None:
+                    return matched
         if self.data_lines:
             joined = "\n".join(self.data_lines)
             self.data_lines.clear()
@@ -127,11 +157,11 @@ class _SseRpcCollector:
 
 def extract_sse_jsonrpc_payload(body: str, expected_id: int | None = None) -> str | None:
     """Extract the matching JSON-RPC response payload from an MCP ``text/event-stream`` string."""
-    collector = _SseRpcCollector(max_bytes=len(body.encode("utf-8")) + 4096, expected_id=expected_id)
-    for line in body.splitlines():
-        matched = collector.feed_line(line, 200)
-        if matched is not None and expected_id is not None:
-            return matched
+    encoded = body.encode("utf-8")
+    collector = _SseRpcCollector(max_bytes=len(encoded) + 4096, expected_id=expected_id)
+    matched = collector.feed_chunk(encoded, 200)
+    if matched is not None and expected_id is not None:
+        return matched
     return collector.finalize()
 
 
@@ -160,8 +190,8 @@ def _read_mcp_payload_sync(
 
     if _is_sse_response(response):
         collector = _SseRpcCollector(max_bytes=max_bytes, expected_id=expected_id)
-        for line in response.iter_lines():
-            matched = collector.feed_line(line, response.status_code)
+        for chunk in response.iter_bytes():
+            matched = collector.feed_chunk(chunk, response.status_code)
             if matched is not None:
                 _attach_response_bytes(response, matched)
                 return matched
@@ -201,8 +231,8 @@ async def _read_mcp_payload_async(
 
     if _is_sse_response(response):
         collector = _SseRpcCollector(max_bytes=max_bytes, expected_id=expected_id)
-        async for line in response.aiter_lines():
-            matched = collector.feed_line(line, response.status_code)
+        async for chunk in response.aiter_bytes():
+            matched = collector.feed_chunk(chunk, response.status_code)
             if matched is not None:
                 _attach_response_bytes(response, matched)
                 return matched

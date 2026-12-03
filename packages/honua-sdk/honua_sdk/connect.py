@@ -7,7 +7,12 @@ from collections.abc import Coroutine, Generator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, TypedDict, Unpack
 from urllib.parse import urlsplit, urlunsplit
 
-from ._connect_source_handles import AsyncConnectedSource, ConnectedSource
+from ._connect_source_handles import (
+    AsyncConnectedSource,
+    ConnectedSource,
+    _build_standalone_async_client,
+    _build_standalone_sync_client,
+)
 from ._connect_source_probe import (
     ConnectedSourceProtocol,
     SourceInspection,
@@ -252,16 +257,17 @@ def connect_source(url: str, **options: Unpack[ConnectOptions]) -> ConnectedSour
     client_kwargs, grpc_target = _split_connect_options(options, caller="connect_source")
     hint = _detect_static_source_hint(parsed)
     if hint is not None:
-        client = _HonuaClient(hint.base_url, **client_kwargs)
-        client._default_grpc_target = grpc_target
-        return ConnectedSource(client, hint)
+        hint_client = _build_standalone_sync_client(hint.base_url, client_kwargs, hint.endpoint_root)
+        hint_client._default_grpc_target = grpc_target
+        return ConnectedSource(hint_client, hint)
 
-    origin_client = _HonuaClient(parsed.origin, **client_kwargs)
+    origin_client = _build_standalone_sync_client(parsed.origin, client_kwargs)
     try:
         landing = _get_json_or_none_sync(origin_client, parsed.path or "/")
         if isinstance(landing, Mapping):
             classified = _classify_json_probe(parsed, landing)
             if classified is not None:
+                origin_client._endpoint_root = classified.endpoint_root
                 origin_client._default_grpc_target = grpc_target
                 return ConnectedSource(origin_client, classified)
     except BaseException:
@@ -356,16 +362,17 @@ class _AsyncConnectSourceHandle(Coroutine[Any, Any, AsyncConnectedSource]):
         client_kwargs, grpc_target = _split_connect_options(self._options, caller="async_connect_source")
         hint = _detect_static_source_hint(parsed)
         if hint is not None:
-            client = _AsyncHonuaClient(hint.base_url, **client_kwargs)
-            client._default_grpc_target = grpc_target
-            return AsyncConnectedSource(client, hint)
+            hint_client = _build_standalone_async_client(hint.base_url, client_kwargs, hint.endpoint_root)
+            hint_client._default_grpc_target = grpc_target
+            return AsyncConnectedSource(hint_client, hint)
 
-        origin_client = _AsyncHonuaClient(parsed.origin, **client_kwargs)
+        origin_client = _build_standalone_async_client(parsed.origin, client_kwargs)
         try:
             landing = await _get_json_or_none_async(origin_client, parsed.path or "/")
             if isinstance(landing, Mapping):
                 classified = _classify_json_probe(parsed, landing)
                 if classified is not None:
+                    origin_client._endpoint_root = classified.endpoint_root
                     origin_client._default_grpc_target = grpc_target
                     return AsyncConnectedSource(origin_client, classified)
         except BaseException:

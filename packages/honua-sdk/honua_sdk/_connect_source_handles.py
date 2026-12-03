@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from types import TracebackType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from ._connect_source_probe import (
     ConnectedSourceProtocol,
@@ -11,6 +11,8 @@ from ._connect_source_probe import (
     _AsyncStandaloneOgcTransport,
     _SyncStandaloneOgcTransport,
 )
+from .async_client import AsyncHonuaClient as _AsyncHonuaClient
+from .client import HonuaClient as _HonuaClient
 
 if TYPE_CHECKING:
     from .async_client import AsyncHonuaClient
@@ -22,6 +24,88 @@ if TYPE_CHECKING:
     from .protocols.stac import AsyncStacClient, StacClient
     from .protocols.wfs import AsyncWfsClient, WfsClient
     from .source import AsyncSource, Source
+
+
+class _StandaloneHonuaClient(_HonuaClient):
+    """``HonuaClient`` subclass binding protocol wrappers to a discovered standalone root."""
+
+    _endpoint_root: str | None = None
+
+    def stac(self) -> StacClient:
+        wrapper = super().stac()
+        if self._endpoint_root is not None:
+            wrapper.root = self._endpoint_root
+        return wrapper
+
+    def odata(self) -> ODataClient:
+        wrapper = super().odata()
+        if self._endpoint_root is not None:
+            wrapper.root = self._endpoint_root
+        return wrapper
+
+    def wfs(self) -> WfsClient:
+        wrapper = super().wfs()
+        if self._endpoint_root is not None:
+            wrapper.path = self._endpoint_root or "/"
+        return wrapper
+
+    def ogc_features(self) -> HonuaOgcFeatures:
+        if self._endpoint_root is not None:
+            from .ogc import HonuaOgcFeatures as _SyncOgcFeatures  # noqa: PLC0415
+
+            return _SyncOgcFeatures(_SyncStandaloneOgcTransport(self, self._endpoint_root))
+        return super().ogc_features()
+
+
+class _StandaloneAsyncHonuaClient(_AsyncHonuaClient):
+    """``AsyncHonuaClient`` subclass binding protocol wrappers to a discovered standalone root."""
+
+    _endpoint_root: str | None = None
+
+    def stac(self) -> AsyncStacClient:
+        wrapper = super().stac()
+        if self._endpoint_root is not None:
+            wrapper.root = self._endpoint_root
+        return wrapper
+
+    def odata(self) -> AsyncODataClient:
+        wrapper = super().odata()
+        if self._endpoint_root is not None:
+            wrapper.root = self._endpoint_root
+        return wrapper
+
+    def wfs(self) -> AsyncWfsClient:
+        wrapper = super().wfs()
+        if self._endpoint_root is not None:
+            wrapper.path = self._endpoint_root or "/"
+        return wrapper
+
+    def ogc_features(self) -> AsyncHonuaOgcFeatures:
+        if self._endpoint_root is not None:
+            from .ogc import AsyncHonuaOgcFeatures as _AsyncOgcFeatures  # noqa: PLC0415
+
+            return _AsyncOgcFeatures(_AsyncStandaloneOgcTransport(self, self._endpoint_root))
+        return super().ogc_features()
+
+
+def _build_standalone_sync_client(
+    base_url: str,
+    client_kwargs: dict[str, Any],
+    endpoint_root: str | None = None,
+) -> _StandaloneHonuaClient:
+    client = _StandaloneHonuaClient(base_url, **client_kwargs)
+    client._endpoint_root = endpoint_root
+    return client
+
+
+def _build_standalone_async_client(
+    base_url: str,
+    client_kwargs: dict[str, Any],
+    endpoint_root: str | None = None,
+) -> _StandaloneAsyncHonuaClient:
+    client = _StandaloneAsyncHonuaClient(base_url, **client_kwargs)
+    client._endpoint_root = endpoint_root
+    return client
 
 
 class ConnectedSource:
@@ -57,28 +141,15 @@ class ConnectedSource:
         )
 
     def stac(self) -> StacClient:
-        wrapper = self._client.stac()
-        if self._inspection.endpoint_root is not None:
-            wrapper.root = self._inspection.endpoint_root
-        return wrapper
+        return self._client.stac()
 
     def odata(self) -> ODataClient:
-        wrapper = self._client.odata()
-        if self._inspection.endpoint_root is not None:
-            wrapper.root = self._inspection.endpoint_root
-        return wrapper
+        return self._client.odata()
 
     def wfs(self) -> WfsClient:
-        wrapper = self._client.wfs()
-        if self._inspection.endpoint_root is not None:
-            wrapper.path = self._inspection.endpoint_root or "/"
-        return wrapper
+        return self._client.wfs()
 
     def ogc_features(self) -> HonuaOgcFeatures:
-        if self._inspection.endpoint_root is not None:
-            from .ogc import HonuaOgcFeatures as _SyncOgcFeatures  # noqa: PLC0415
-
-            return _SyncOgcFeatures(_SyncStandaloneOgcTransport(self._client, self._inspection.endpoint_root))
         return self._client.ogc_features()
 
     def pmtiles(self) -> PmtilesClient:
@@ -135,28 +206,15 @@ class AsyncConnectedSource:
         )
 
     def stac(self) -> AsyncStacClient:
-        wrapper = self._client.stac()
-        if self._inspection.endpoint_root is not None:
-            wrapper.root = self._inspection.endpoint_root
-        return wrapper
+        return self._client.stac()
 
     def odata(self) -> AsyncODataClient:
-        wrapper = self._client.odata()
-        if self._inspection.endpoint_root is not None:
-            wrapper.root = self._inspection.endpoint_root
-        return wrapper
+        return self._client.odata()
 
     def wfs(self) -> AsyncWfsClient:
-        wrapper = self._client.wfs()
-        if self._inspection.endpoint_root is not None:
-            wrapper.path = self._inspection.endpoint_root or "/"
-        return wrapper
+        return self._client.wfs()
 
     def ogc_features(self) -> AsyncHonuaOgcFeatures:
-        if self._inspection.endpoint_root is not None:
-            from .ogc import AsyncHonuaOgcFeatures as _AsyncOgcFeatures  # noqa: PLC0415
-
-            return _AsyncOgcFeatures(_AsyncStandaloneOgcTransport(self._client, self._inspection.endpoint_root))
         return self._client.ogc_features()
 
     def pmtiles(self) -> AsyncPmtilesClient:

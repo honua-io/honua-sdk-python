@@ -274,7 +274,9 @@ class AsyncFeatureStreamClient:
 
     async def _recv_with_heartbeat(self) -> str | bytes:
         connection = self._require_connection()
-        ping_interval = self._config.heartbeat_interval_seconds
+        ping_interval = (
+            None if self._active_transport == "sse" else self._config.heartbeat_interval_seconds
+        )
         dead_timeout = self._config.heartbeat_timeout_seconds
         if ping_interval is None and dead_timeout is None:
             return await connection.recv()

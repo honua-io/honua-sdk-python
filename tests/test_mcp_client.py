@@ -219,3 +219,30 @@ def test_mcp_error_paths_and_config_validation() -> None:
     sse = 'data: {"jsonrpc":"2.0","id":7,"result":{"ok":true}}\n\n'
     assert extract_sse_jsonrpc_payload(sse, expected_id=7) == '{"jsonrpc":"2.0","id":7,"result":{"ok":true}}'
     assert extract_sse_jsonrpc_payload(sse, expected_id=99) is None
+
+
+@pytest.mark.anyio
+async def test_mcp_sse_enforces_byte_budget_before_line_buffering() -> None:
+    small_cfg = McpClientConfig(endpoint_url="https://demo.honua.io/mcp", max_response_bytes=64)
+
+    def unterminated_sync(_req: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            headers={"Content-Type": "text/event-stream"},
+            stream=_UnbufferedSyncStream([b"data: " + b"x" * 40, b"x" * 40], tail="hang"),
+        )
+
+    with HonuaMcpClient(small_cfg, transport=httpx.MockTransport(unterminated_sync)) as sync_client:
+        with pytest.raises(HonuaMcpError, match="exceeded maximum allowed size"):
+            sync_client.list_tools()
+
+    def unterminated_async(_req: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            headers={"Content-Type": "text/event-stream"},
+            stream=_UnbufferedAsyncStream([b"data: " + b"x" * 40, b"x" * 40], tail="hang"),
+        )
+
+    async with AsyncHonuaMcpClient(small_cfg, transport=httpx.MockTransport(unterminated_async)) as async_client:
+        with pytest.raises(HonuaMcpError, match="exceeded maximum allowed size"):
+            await async_client.list_tools()

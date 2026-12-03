@@ -191,7 +191,7 @@ jobs:
         run: |
           python -m pytest packages/honua-gp/tests -q --tb=short \
             --cov=honua_gp --cov-report=term \
-            --cov-fail-under=80
+            --cov-fail-under=93
 
   compatibility:
     runs-on: ubuntu-latest

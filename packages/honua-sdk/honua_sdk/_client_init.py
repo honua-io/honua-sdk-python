@@ -10,9 +10,9 @@ from typing import TYPE_CHECKING, Any, TypeVar
 import httpx
 
 from ._http import (
-    _ensure_secure_credential_transport,
-    _validate_auth_configuration,
-    _validate_external_client_auth_configuration,
+    ensure_secure_credential_transport,
+    validate_auth_configuration,
+    validate_external_client_auth_configuration,
 )
 
 if TYPE_CHECKING:
@@ -112,14 +112,14 @@ def apply_client_init(
     if spec.external_client is not None and spec.transport is not None:
         raise ValueError("Provide either `client` or `transport`, not both.")
     event_hooks = extract_event_hooks(options, external_client=spec.external_client)
-    _validate_auth_configuration(bearer_token=spec.bearer_token, auth_provider=spec.auth_provider)
-    _validate_external_client_auth_configuration(
+    validate_auth_configuration(bearer_token=spec.bearer_token, auth_provider=spec.auth_provider)
+    validate_external_client_auth_configuration(
         client=spec.external_client,
         api_key=spec.api_key,
         bearer_token=spec.bearer_token,
         auth_provider=spec.auth_provider,
     )
-    _ensure_secure_credential_transport(
+    ensure_secure_credential_transport(
         spec.base_url,
         has_credentials=bool(spec.api_key) or bool(spec.bearer_token) or spec.auth_provider is not None,
         allow_insecure_http=spec.allow_insecure_http,

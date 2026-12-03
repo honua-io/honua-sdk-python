@@ -33,12 +33,6 @@ class AdminServiceSummary:
         return cls(**_extract_fields(cls, d))
 
 
-# Deprecated alias preserved for back-compat with callers (and
-# honua_admin._client / _async_client) that still import ``ServiceSummary``
-# from this module. Prefer :class:`AdminServiceSummary` in new code.
-ServiceSummary = AdminServiceSummary
-
-
 @dataclass(frozen=True, slots=True)
 class ImportResult:
     """Completed file import, including logical and physical table identities.

@@ -12,7 +12,7 @@ from honua_sdk._client_protocol import (
     SupportsSyncRequest,
     SupportsSyncStream,
 )
-from honua_sdk._http import _to_http_error
+from honua_sdk._http import to_http_error
 from honua_sdk._stream_bounds import _read_error_body, _read_error_body_async
 from honua_sdk.errors import HonuaHttpError
 
@@ -128,7 +128,7 @@ class ZarrClient(_SyncProtocol):
         ) as resp:
             if not (_HTTP_SUCCESS_MIN <= resp.status_code < _HTTP_SUCCESS_MAX):
                 _read_error_body(resp)
-                raise _to_http_error(resp)
+                raise to_http_error(resp)
             status, hdrs, url = _stream_meta(resp, limit)
             buf = bytearray()
             for chunk in resp.iter_bytes():
@@ -225,7 +225,7 @@ class AsyncZarrClient(_AsyncProtocol):
         ) as resp:
             if not (_HTTP_SUCCESS_MIN <= resp.status_code < _HTTP_SUCCESS_MAX):
                 await _read_error_body_async(resp)
-                raise _to_http_error(resp)
+                raise to_http_error(resp)
             status, hdrs, url = _stream_meta(resp, limit)
             buf = bytearray()
             async for chunk in resp.aiter_bytes():

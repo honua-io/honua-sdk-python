@@ -13,15 +13,15 @@ import httpx
 from ._endpoints import parse_json_response_body
 from ._http import (
     _build_http_error,
-    _encode_path_segment,
     _ensure_same_origin_continuation,
-    _ensure_secure_credential_transport,
     _has_control_character,
-    _normalize_base_url,
-    _validate_external_client_auth_configuration,
+    encode_path_segment,
     encode_request_path,
+    ensure_secure_credential_transport,
     join_base_path,
     merge_request_headers,
+    normalize_base_url,
+    validate_external_client_auth_configuration,
 )
 from ._portal_models import (
     PortalClientConfig,
@@ -215,17 +215,17 @@ class _PortalClientBase:
         cfg = config or PortalClientConfig()
         if cfg.client is not None and cfg.transport is not None:
             raise ValueError("Provide either `client` or `transport`, not both.")
-        _validate_external_client_auth_configuration(
+        validate_external_client_auth_configuration(
             client=cfg.client, api_key=cfg.api_key, bearer_token=None, auth_provider=cfg.auth_provider
         )
         root_url, sharing_rest_url = _split_portal_urls(portal_url)
         has_creds = bool(token) or bool(cfg.api_key) or cfg.auth_provider is not None
-        _ensure_secure_credential_transport(
+        ensure_secure_credential_transport(
             sharing_rest_url, has_credentials=has_creds, allow_insecure_http=cfg.allow_insecure_http
         )
         self._root_url = root_url
         self._sharing_rest_url = sharing_rest_url
-        self._sharing_rest_base = httpx.URL(_normalize_base_url(sharing_rest_url))
+        self._sharing_rest_base = httpx.URL(normalize_base_url(sharing_rest_url))
         self._token: str | None = token or None
         self._credential: PortalTokenCredential | None = None
         self._config = cfg
@@ -268,7 +268,7 @@ class _PortalClientBase:
         password: str,
         options: PortalTokenOptions | None,
     ) -> _PortalHttpRequest:
-        _ensure_secure_credential_transport(
+        ensure_secure_credential_transport(
             self._sharing_rest_url,
             has_credentials=True,
             allow_insecure_http=self._config.allow_insecure_http,
@@ -313,11 +313,11 @@ class _PortalClientBase:
         return PortalSearchOptions(q=query or "", start=1, num=page_size)
 
     def _prepare_item_request(self, item_id: str, request: PortalRequestOptions | None) -> _PortalHttpRequest:
-        segment = _encode_path_segment(item_id)
+        segment = encode_path_segment(item_id)
         return _PortalHttpRequest("GET", f"/content/items/{segment}", params={"f": "json"}, request=request)
 
     def _prepare_item_data_request(self, item_id: str, request: PortalRequestOptions | None) -> _PortalHttpRequest:
-        segment = _encode_path_segment(item_id)
+        segment = encode_path_segment(item_id)
         return _PortalHttpRequest("GET", f"/content/items/{segment}/data", params={"f": "json"}, request=request)
 
     def _resolve_item_target(
@@ -335,7 +335,7 @@ class _PortalClientBase:
     def _build_request_kwargs(self, spec: _PortalHttpRequest) -> dict[str, Any]:
         kwargs = _build_portal_request_kwargs(self._sharing_rest_base, spec, self._token)
         if _has_sensitive_headers(kwargs.get("headers")):
-            _ensure_secure_credential_transport(
+            ensure_secure_credential_transport(
                 self._sharing_rest_url,
                 has_credentials=True,
                 allow_insecure_http=self._config.allow_insecure_http,

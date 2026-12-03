@@ -26,7 +26,7 @@ from honua_admin import (
     SecureConnectionDetail,
     SecureConnectionSummary,
     ServiceSettingsResponse,
-    ServiceSummary,
+    AdminServiceSummary,
     TableDiscoveryResponse,
     UpdateSecureConnectionRequest,
 )
@@ -88,7 +88,7 @@ async def test_async_list_services_returns_typed_summaries() -> None:
     assert seen["method"] == "GET"
     assert seen["path"] == "/api/v1/admin/services/"
     assert len(result) == 2
-    assert isinstance(result[0], ServiceSummary)
+    assert isinstance(result[0], AdminServiceSummary)
     assert result[0].service_name == "default"
     assert result[0].layer_count == 5
     assert result[1].service_name == "testing"

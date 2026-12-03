@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
-from honua_sdk._http import _encode_path_segment
+from honua_sdk._http import encode_path_segment
 
 from ._base import FeatureId, JsonObject, Params, _params
 
@@ -207,7 +207,7 @@ def build_featureserver_h3_params(resolution: int, options: H3QueryOptions | Non
 
 
 def _ogc_h3_path(collection_id: FeatureId) -> str:
-    return f"/ogc/features/collections/{_encode_path_segment(str(collection_id))}/h3"
+    return f"/ogc/features/collections/{encode_path_segment(str(collection_id))}/h3"
 
 
 class _SyncOgcH3Mixin:

@@ -9,10 +9,10 @@ import httpx
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from honua_sdk._http import (
     _ensure_same_origin_continuation,
-    _to_http_error,
-    _to_transport_error,
     encode_request_path,
     join_base_path,
+    to_http_error,
+    to_transport_error,
 )
 from honua_sdk._stream_bounds import _read_error_body, _read_error_body_async
 
@@ -169,14 +169,14 @@ class PmtilesClient(_SyncProtocol):
             with http_client.stream(**_stream_request_kwargs(self.client, path, byte_range)) as resp:
                 if not (_HTTP_SUCCESS_MIN <= resp.status_code < _HTTP_SUCCESS_MAX):
                     _read_error_body(resp)
-                    raise _to_http_error(resp)
+                    raise to_http_error(resp)
                 meta, cap = _stream_header_and_cap(byte_range, resp, budget)
                 buf = bytearray()
                 for chunk in resp.iter_bytes():
                     _append_bounded_chunk(buf, chunk, cap)
                 return build_validated_range_result(meta, bytes(buf))
         except httpx.HTTPError as exc:
-            raise _to_transport_error(exc) from exc
+            raise to_transport_error(exc) from exc
 
     def _budgeted_range(self, path: str, byte_range: PmtilesByteRange, budget: TransferBudget) -> PmtilesRangeResult:
         budget.reserve_request(byte_range)
@@ -272,14 +272,14 @@ class AsyncPmtilesClient(_AsyncProtocol):
             async with http_client.stream(**_stream_request_kwargs(self.client, path, byte_range)) as resp:
                 if not (_HTTP_SUCCESS_MIN <= resp.status_code < _HTTP_SUCCESS_MAX):
                     await _read_error_body_async(resp)
-                    raise _to_http_error(resp)
+                    raise to_http_error(resp)
                 meta, cap = _stream_header_and_cap(byte_range, resp, budget)
                 buf = bytearray()
                 async for chunk in resp.aiter_bytes():
                     _append_bounded_chunk(buf, chunk, cap)
                 return build_validated_range_result(meta, bytes(buf))
         except httpx.HTTPError as exc:
-            raise _to_transport_error(exc) from exc
+            raise to_transport_error(exc) from exc
 
     async def _budgeted_range(
         self, path: str, byte_range: PmtilesByteRange, budget: TransferBudget

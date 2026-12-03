@@ -25,8 +25,8 @@ if TYPE_CHECKING:
     import httpx
 
 from ._http import (
-    _encode_path_segment,
     build_idempotency_headers,
+    encode_path_segment,
     raise_for_geoservices_error,
 )
 from .models import (
@@ -73,7 +73,7 @@ def parse_capabilities(payload: Mapping[str, Any]) -> DataPlaneCapabilities:
 def build_list_services_request(*, response_format: str = "json", folder_name: str | None = None) -> PreparedRequest:
     if folder_name is not None and (not folder_name.strip() or folder_name in {".", ".."}):
         raise ValueError("A Folder name must be a non-empty path segment other than a dot segment.")
-    path = "/rest/services" if folder_name is None else f"/rest/services/{_encode_path_segment(folder_name)}"
+    path = "/rest/services" if folder_name is None else f"/rest/services/{encode_path_segment(folder_name)}"
     return PreparedRequest(
         method="GET",
         path=path,

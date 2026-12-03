@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_admin_models_package_preserves_public_module_metadata() -> None:
-    assert admin_models.ServiceSummary.__module__ == "honua_admin._models"
+    assert admin_models.AdminServiceSummary.__module__ == "honua_admin._models"
     assert admin_models.MigrationSourceInventoryArtifact.__module__ == "honua_admin._models"
     assert admin_models.ToolboxTranslationReport.__module__ == "honua_admin._models"
     assert admin_models.evaluate_admin_compatibility.__module__ == "honua_admin._models"

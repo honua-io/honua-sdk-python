@@ -11,7 +11,7 @@ import httpx
 
 from ._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from ._endpoints import parse_json_response_body
-from ._http import _encode_path_segment
+from ._http import encode_path_segment
 from .protocols._base import _resolve_continuation_href
 from .protocols._h3 import (
     _AsyncOgcCollectionH3Mixin,
@@ -92,11 +92,11 @@ def _item_params(
 
 
 def _collection_path(collection_id: FeatureId) -> str:
-    return f"/ogc/features/collections/{_encode_path_segment(str(collection_id))}"
+    return f"/ogc/features/collections/{encode_path_segment(str(collection_id))}"
 
 
 def _item_path(collection_id: FeatureId, feature_id: FeatureId) -> str:
-    return f"{_collection_path(collection_id)}/items/{_encode_path_segment(str(feature_id))}"
+    return f"{_collection_path(collection_id)}/items/{encode_path_segment(str(feature_id))}"
 
 
 def _features_from_collection(response: Mapping[str, Any]) -> list[JsonObject]:
@@ -691,7 +691,7 @@ class HonuaOgcFeatureCollection(_SyncOgcCollectionH3Mixin):
         used_next_link = False
         response_url = (
             f"{str(self.client._base_url).rstrip('/')}/ogc/features/collections/"
-            f"{_encode_path_segment(str(self.collection_id))}/items"
+            f"{encode_path_segment(str(self.collection_id))}/items"
         )
         for page in _iter_page_indices(max_pages):
             remaining = effective_page_size if total_limit is None else max(0, total_limit - fetched)
@@ -1370,7 +1370,7 @@ class AsyncHonuaOgcFeatureCollection(_AsyncOgcCollectionH3Mixin):
         used_next_link = False
         response_url = (
             f"{str(self.client._base_url).rstrip('/')}/ogc/features/collections/"
-            f"{_encode_path_segment(str(self.collection_id))}/items"
+            f"{encode_path_segment(str(self.collection_id))}/items"
         )
         for page in _iter_page_indices(max_pages):
             remaining = effective_page_size if total_limit is None else max(0, total_limit - fetched)

@@ -96,7 +96,7 @@ def test_admin_job_diagnostics_rejects_malformed_bodies(response: httpx.Response
             admin.job_diagnostics().diagnostics("job-42")
 
 
-def test_data_plane_job_diagnostics_alias_and_deprecation_warnings_sync() -> None:
+def test_data_plane_job_diagnostics_and_workflow_deprecation_sync() -> None:
     transport = httpx.MockTransport(_diagnostics_handler)
     with HonuaClient("https://admin.example.test", api_key="admin-secret", transport=transport) as client:
         with warnings.catch_warnings(record=True) as caught:
@@ -106,16 +106,12 @@ def test_data_plane_job_diagnostics_alias_and_deprecation_warnings_sync() -> Non
             assert diag.diagnostics("job-42").job_id == "job-42"
         assert not caught
 
-        with pytest.warns(DeprecationWarning, match=r"geoprocessing\(\).*job_diagnostics\(\)"):
-            legacy = client.gp
-        assert isinstance(legacy, GpDiagnostics)
-
         with pytest.warns(DeprecationWarning, match="/api/v1/console"):
             client.workflow()
 
 
 @pytest.mark.anyio
-async def test_data_plane_job_diagnostics_alias_and_deprecation_warnings_async() -> None:
+async def test_data_plane_job_diagnostics_and_workflow_deprecation_async() -> None:
     transport = httpx.MockTransport(_diagnostics_handler)
     async with AsyncHonuaClient("https://admin.example.test", api_key="admin-secret", transport=transport) as client:
         with warnings.catch_warnings(record=True) as caught:
@@ -124,10 +120,6 @@ async def test_data_plane_job_diagnostics_alias_and_deprecation_warnings_async()
             assert isinstance(diag, AsyncGpDiagnostics)
             assert (await diag.diagnostics("job-42")).job_id == "job-42"
         assert not caught
-
-        with pytest.warns(DeprecationWarning, match=r"geoprocessing\(\).*job_diagnostics\(\)"):
-            legacy = client.gp
-        assert isinstance(legacy, AsyncGpDiagnostics)
 
         with pytest.warns(DeprecationWarning, match="/api/v1/console"):
             client.workflow()

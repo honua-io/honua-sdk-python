@@ -8,7 +8,7 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-from honua_sdk._http import _encode_path_segment
+from honua_sdk._http import encode_path_segment
 
 from ._base import FeatureId, Params, _params
 from ._coverage_models import (
@@ -173,7 +173,7 @@ def build_ogc_coverage_query(request: CoverageRequest) -> tuple[dict[str, Any], 
 def resolve_wcs_path(service_id: str, base_path: str | None) -> str:
     """Resolve the WCS 2.0 KVP endpoint path for *service_id* or an explicit *base_path*."""
     if base_path is None:
-        return f"/ogc/services/{_encode_path_segment(_require_identifier(service_id, 'service_id'))}/wcs"
+        return f"/ogc/services/{encode_path_segment(_require_identifier(service_id, 'service_id'))}/wcs"
     cleaned = base_path.strip()
     if not cleaned or cleaned.startswith(("http://", "https://", "//")):
         raise ValueError("base_path must be a relative same-origin path (e.g. '/ogc/services/7/wcs').")

@@ -7,7 +7,7 @@ import uuid
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from honua_sdk._http import _encode_path_segment
+from honua_sdk._http import encode_path_segment
 from honua_sdk.models import ServiceAddress
 
 from ._base import _bool_text, _service_path
@@ -56,7 +56,7 @@ def normalize_guid_segment(raw_guid: str, field_name: str = "version_guid") -> s
         parsed = uuid.UUID(stripped)
     except ValueError as exc:
         raise HonuaVersionManagementError(f"{field_name} is not a valid GUID: {raw_guid!r}.") from exc
-    return _encode_path_segment(str(parsed))
+    return encode_path_segment(str(parsed))
 
 
 def build_create_form(options: CreateVersionOptions) -> dict[str, str]:

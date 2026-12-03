@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from honua_sdk import AsyncHonuaClient, HonuaClient
-from honua_sdk._http import _to_transport_error
+from honua_sdk._http import to_transport_error
 from honua_sdk._query import _bbox_values, feature_server_extra_params, query_feature_from_feature_server
 from honua_sdk.auth import BearerToken
 from honua_sdk.models import FeatureQuery, FeatureSet
@@ -120,7 +120,7 @@ async def test_async_grpc_enforces_host_binding_and_transport_security() -> None
             client.grpc(insecure=True)
 
 
-# 3. Secret redaction in BearerToken and _to_transport_error
+# 3. Secret redaction in BearerToken and to_transport_error
 
 
 def test_bearer_token_repr_omits_access_token() -> None:
@@ -133,7 +133,7 @@ def test_to_transport_error_sanitizes_sensitive_query_params() -> None:
     url = "https://example.test/rest/services/roads/FeatureServer/0/query?f=json&token=tok123&api_key=key456&access_token=acc789"
     request = httpx.Request("GET", url)
     err = httpx.ConnectError(f"failed connecting to {url}", request=request)
-    mapped = _to_transport_error(err)
+    mapped = to_transport_error(err)
 
     assert "tok123" not in str(mapped)
     assert "key456" not in str(mapped)

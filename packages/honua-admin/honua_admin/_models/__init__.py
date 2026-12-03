@@ -139,7 +139,6 @@ from ._services import (
     SecureConnectionDetail,
     SecureConnectionSummary,
     ServiceSettingsResponse,
-    ServiceSummary,
     TimeInfoResponse,
 )
 
@@ -309,7 +308,6 @@ __all__ = [
     "SecureConnectionDetail",
     "SecureConnectionSummary",
     "ServiceSettingsResponse",
-    "ServiceSummary",
     "StyleEncoding",
     "TableDiscoveryResponse",
     "TableInfo",

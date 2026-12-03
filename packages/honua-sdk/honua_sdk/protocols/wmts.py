@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
-from honua_sdk._http import _encode_path_segment
+from honua_sdk._http import encode_path_segment
 
 from ._base import (
     BinaryResponse,
@@ -23,7 +23,7 @@ class WmtsClient(_SyncProtocol):
     def __init__(self, client: SupportsSyncRequest, service_id: str) -> None:
         super().__init__(client)
         self.service_id = service_id
-        self.path = f"/ogc/services/{_encode_path_segment(service_id)}/wmts"
+        self.path = f"/ogc/services/{encode_path_segment(service_id)}/wmts"
 
     def request(self, operation: str, *, params: Params = None) -> bytes:
         return self._bytes(self.path, params=_params({"service": "WMTS", "version": "1.0.0", "request": operation}, params))
@@ -73,7 +73,7 @@ class AsyncWmtsClient(_AsyncProtocol):
     def __init__(self, client: SupportsAsyncRequest, service_id: str) -> None:
         super().__init__(client)
         self.service_id = service_id
-        self.path = f"/ogc/services/{_encode_path_segment(service_id)}/wmts"
+        self.path = f"/ogc/services/{encode_path_segment(service_id)}/wmts"
 
     async def request(self, operation: str, *, params: Params = None) -> bytes:
         return await self._bytes(self.path, params=_params({"service": "WMTS", "version": "1.0.0", "request": operation}, params))

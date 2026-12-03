@@ -16,12 +16,12 @@ from ._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from ._geoprocessing_models import _is_strict_int, is_feature_stream_uri
 from ._http import (
     _ensure_same_origin_continuation,
-    _extract_trusted_authority,
     _is_loopback_host,
-    _to_http_error,
-    _to_transport_error,
     encode_request_path,
+    extract_trusted_authority,
     join_base_path,
+    to_http_error,
+    to_transport_error,
 )
 from ._retry import NonClosingTransport
 from ._stream_bounds import (
@@ -90,7 +90,7 @@ def normalize_approved_origins(origins: Sequence[str]) -> frozenset[TrustedOrigi
             raise ValueError(
                 f"Approved artifact origin {raw!r} must use https:// (plain http:// is allowed only for loopback)."
             )
-        normalized.add(_extract_trusted_authority(parsed))
+        normalized.add(extract_trusted_authority(parsed))
     return frozenset(normalized)
 
 
@@ -132,8 +132,8 @@ def _is_approved_off_origin(
     if not (parsed.scheme or parsed.netloc):
         return False
     target = httpx.URL(href)
-    authority = _extract_trusted_authority(target)
-    if authority == _extract_trusted_authority(base_url):
+    authority = extract_trusted_authority(target)
+    if authority == extract_trusted_authority(base_url):
         return False
     if authority in approved_origins:
         return True
@@ -148,7 +148,7 @@ def _check_artifact_head_sync(response: httpx.Response, max_bytes: int) -> bytes
         )
     if not response.is_success:
         _read_error_body(response)
-        raise _to_http_error(response)
+        raise to_http_error(response)
     return _read_bounded(response, max_bytes)
 
 
@@ -159,7 +159,7 @@ async def _check_artifact_head_async(response: httpx.Response, max_bytes: int) -
         )
     if not response.is_success:
         await _read_error_body_async(response)
-        raise _to_http_error(response)
+        raise to_http_error(response)
     return await _read_bounded_async(response, max_bytes)
 
 
@@ -179,7 +179,7 @@ def _fetch_approved_artifact_sync(
         ):
             return _check_artifact_head_sync(response, max_bytes)
     except httpx.HTTPError as exc:
-        raise _to_transport_error(exc) from exc
+        raise to_transport_error(exc) from exc
 
 
 async def _fetch_approved_artifact_async(
@@ -198,7 +198,7 @@ async def _fetch_approved_artifact_async(
         ):
             return await _check_artifact_head_async(response, max_bytes)
     except httpx.HTTPError as exc:
-        raise _to_transport_error(exc) from exc
+        raise to_transport_error(exc) from exc
 
 
 def _same_origin_artifact_stream_kwargs(
@@ -249,10 +249,10 @@ def fetch_result_href_sync(
             with http_client.stream(**_same_origin_artifact_stream_kwargs(client, path, params)) as response:
                 if not response.is_success:
                     _read_error_body(response)
-                    raise _to_http_error(response)
+                    raise to_http_error(response)
                 return _read_bounded(response, max_bytes)
         except httpx.HTTPError as exc:
-            raise _to_transport_error(exc) from exc
+            raise to_transport_error(exc) from exc
     content = client._request("GET", path, params=params).content
     if len(content) > max_bytes:
         raise HonuaError(f"Response exceeded {max_bytes}-byte limit.")
@@ -275,10 +275,10 @@ async def fetch_result_href_async(
             async with http_client.stream(**_same_origin_artifact_stream_kwargs(client, path, params)) as response:
                 if not response.is_success:
                     await _read_error_body_async(response)
-                    raise _to_http_error(response)
+                    raise to_http_error(response)
                 return await _read_bounded_async(response, max_bytes)
         except httpx.HTTPError as exc:
-            raise _to_transport_error(exc) from exc
+            raise to_transport_error(exc) from exc
     response = await client._request("GET", path, params=params)
     if len(response.content) > max_bytes:
         raise HonuaError(f"Response exceeded {max_bytes}-byte limit.")

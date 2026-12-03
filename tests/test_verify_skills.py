@@ -163,7 +163,7 @@ def test_public_api_only_enforcement_including_submodules() -> None:
     body = (
         "```python\n"
         "from honua_sdk import HonuaClient, NonExistentSymbol\n"
-        "from honua_sdk._http import _encode_path_segment\n"
+        "from honua_sdk._http import encode_path_segment\n"
         "from honua_sdk.ogc import HonuaOgcFeatures, NotInOgc\n"
         "from honua_sdk.not_a_real_module import MissingClass\n"
         "```\n"

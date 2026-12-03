@@ -12,9 +12,9 @@ import httpx
 
 from honua_sdk._auth_core import normalize_auth_headers
 from honua_sdk._http import (
-    _build_sensitive_auth_headers,
     _resolve_dynamic_auth_headers_async,
-    _to_http_error,
+    build_sensitive_auth_headers,
+    to_http_error,
 )
 from honua_sdk._stream_bounds import _read_bounded, _read_bounded_async, _validate_content_length_bound
 from honua_sdk.auth import AuthProvider
@@ -52,7 +52,7 @@ def _base_mcp_headers(
     }
     headers.update(config.extra_headers)
     headers.update(
-        _build_sensitive_auth_headers(
+        build_sensitive_auth_headers(
             api_key=config.api_key,
             bearer_token=config.bearer_token,
         )
@@ -259,7 +259,7 @@ async def _read_mcp_payload_async(
 def _receipt_from_response(response: httpx.Response) -> TerminalFailureReceipt | None:
     if not hasattr(response, "_content"):
         response._content = b""
-    return _to_http_error(response).receipt
+    return to_http_error(response).receipt
 
 
 def _raise_rpc_error(err: Mapping[str, Any], *, response: httpx.Response, fallback_label: str) -> None:

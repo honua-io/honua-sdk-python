@@ -137,7 +137,6 @@
         "ServiceListPage",
         "ServiceListQuery",
         "ServiceSettingsResponse",
-        "ServiceSummary",
         "ShareExportDestinationType",
         "ShareExportRunStatus",
         "ShareExportScheduleState",
@@ -651,7 +650,7 @@
             },
             "list": {
               "kind": "method",
-              "signature": "(self, **options: 'Unpack[AdminCallOptions]') -> 'list[ServiceSummary]'"
+              "signature": "(self, **options: 'Unpack[AdminCallOptions]') -> 'list[AdminServiceSummary]'"
             },
             "list_page": {
               "kind": "method",
@@ -1823,7 +1822,7 @@
             "list": {
               "async": true,
               "kind": "method",
-              "signature": "(self, **options: 'Unpack[AdminCallOptions]') -> 'list[ServiceSummary]'"
+              "signature": "(self, **options: 'Unpack[AdminCallOptions]') -> 'list[AdminServiceSummary]'"
             },
             "list_page": {
               "async": true,
@@ -2024,10 +2023,6 @@
               "kind": "method",
               "signature": "(self) -> 'None'"
             },
-            "copy": {
-              "kind": "method",
-              "signature": "(self, *, timeout: 'float | None' = None, max_retries: 'int | None' = None, base_url: 'str | None' = None) -> \"'AsyncHonuaAdminClient'\""
-            },
             "create_connection": {
               "async": true,
               "kind": "method",
@@ -2135,7 +2130,7 @@
             "list_services": {
               "async": true,
               "kind": "method",
-              "signature": "(self, *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[ServiceSummary]'"
+              "signature": "(self, *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[AdminServiceSummary]'"
             },
             "list_services_page": {
               "async": true,
@@ -2960,10 +2955,6 @@
               "kind": "method",
               "signature": "(self) -> 'None'"
             },
-            "copy": {
-              "kind": "method",
-              "signature": "(self, *, timeout: 'float | None' = None, max_retries: 'int | None' = None, base_url: 'str | None' = None) -> \"'HonuaAdminClient'\""
-            },
             "create_connection": {
               "kind": "method",
               "signature": "(self, request: 'CreateSecureConnectionRequest', *, idempotency_key: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'SecureConnectionSummary'"
@@ -3050,7 +3041,7 @@
             },
             "list_services": {
               "kind": "method",
-              "signature": "(self, *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[ServiceSummary]'"
+              "signature": "(self, *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[AdminServiceSummary]'"
             },
             "list_services_page": {
               "kind": "method",
@@ -6509,61 +6500,6 @@
           "qualname": "ServiceSettingsResponse",
           "signature": "(service_name: 'str', enabled_protocols: 'list[str]', available_protocols: 'list[str]', access_policy: 'AccessPolicyResponse | None', time_info: 'TimeInfoResponse | None', map_server: 'MapServerSettings | None') -> None"
         },
-        "ServiceSummary": {
-          "fields": [
-            {
-              "annotation": "str",
-              "name": "service_name"
-            },
-            {
-              "annotation": "str | None",
-              "name": "description"
-            },
-            {
-              "annotation": "int",
-              "name": "layer_count"
-            },
-            {
-              "annotation": "list[str]",
-              "name": "enabled_protocols"
-            },
-            {
-              "annotation": "str | None",
-              "default": "None",
-              "name": "folder_id"
-            },
-            {
-              "annotation": "str | None",
-              "default": "None",
-              "name": "folder_name"
-            },
-            {
-              "annotation": "str | None",
-              "default": "None",
-              "name": "public_name"
-            },
-            {
-              "annotation": "str | None",
-              "default": "None",
-              "name": "title"
-            },
-            {
-              "annotation": "list[str]",
-              "defaultFactory": "list",
-              "name": "folder_mutation_issues"
-            }
-          ],
-          "kind": "class",
-          "methods": {
-            "from_dict": {
-              "kind": "classmethod",
-              "signature": "(cls, data: 'dict[str, Any]') -> 'AdminServiceSummary'"
-            }
-          },
-          "module": "honua_admin._models",
-          "qualname": "AdminServiceSummary",
-          "signature": "(service_name: 'str', description: 'str | None', layer_count: 'int', enabled_protocols: 'list[str]', folder_id: 'str | None' = None, folder_name: 'str | None' = None, public_name: 'str | None' = None, title: 'str | None' = None, folder_mutation_issues: 'list[str]' = <factory>) -> None"
-        },
         "ShareExportDestinationType": {
           "kind": "enum",
           "members": {
@@ -8581,10 +8517,6 @@
               "kind": "method",
               "signature": "(self, collection_id: 'str', *, protocol: 'str' = 'ogc-features') -> \"'AsyncSource'\""
             },
-            "copy": {
-              "kind": "method",
-              "signature": "(self, *, timeout: 'float | None' = None, max_retries: 'int | None' = None, base_url: 'str | None' = None) -> \"'AsyncHonuaClient'\""
-            },
             "default_grpc_target": {
               "kind": "property"
             },
@@ -8619,9 +8551,6 @@
             "geoprocessing": {
               "kind": "method",
               "signature": "(self) -> \"'AsyncHonuaGeoprocessing'\""
-            },
-            "gp": {
-              "kind": "property"
             },
             "grpc": {
               "kind": "method",
@@ -10270,10 +10199,6 @@
               "kind": "method",
               "signature": "(self, collection_id: 'str', *, protocol: 'str' = 'ogc-features') -> \"'Source'\""
             },
-            "copy": {
-              "kind": "method",
-              "signature": "(self, *, timeout: 'float | None' = None, max_retries: 'int | None' = None, base_url: 'str | None' = None) -> \"'HonuaClient'\""
-            },
             "default_grpc_target": {
               "kind": "property"
             },
@@ -10303,9 +10228,6 @@
             "geoprocessing": {
               "kind": "method",
               "signature": "(self) -> \"'HonuaGeoprocessing'\""
-            },
-            "gp": {
-              "kind": "property"
             },
             "grpc": {
               "kind": "method",

@@ -61,8 +61,7 @@ wire metadata).
 
 For admin-level job diagnostics (`GET /api/v1/admin/jobs/{jobId}/diagnostics`),
 prefer `HonuaAdminClient.job_diagnostics()` in `honua-admin` (or
-`client.job_diagnostics()` on `HonuaClient`). The legacy `client.gp` property is
-deprecated to prevent confusion with `client.geoprocessing()`.
+`client.job_diagnostics()` on `HonuaClient`).
 
 ## Typed handles and vector chaining
 

@@ -8,7 +8,7 @@ from typing import Any, TypedDict
 
 import httpx
 
-from honua_sdk._http import _ensure_secure_credential_transport
+from honua_sdk._http import ensure_secure_credential_transport
 from honua_sdk.auth import AsyncAuthProvider, AuthProvider
 from honua_sdk.errors import HonuaError, TerminalFailureReceipt
 
@@ -292,4 +292,4 @@ class McpClientConfig:
             raise ValueError("timeout must be a positive number.")
         has_creds = bool(self.api_key or self.bearer_token or self.auth_provider is not None)
         if has_creds and not self.allow_insecure_http:
-            _ensure_secure_credential_transport(parsed, has_credentials=True)
+            ensure_secure_credential_transport(parsed, has_credentials=True)

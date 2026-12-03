@@ -9,7 +9,7 @@ from typing import Literal
 
 import httpx
 
-from honua_sdk._http import _encode_path_segment
+from honua_sdk._http import encode_path_segment
 from honua_sdk._stream_bounds import validate_positive_byte_budget
 from honua_sdk.errors import HonuaError
 
@@ -137,7 +137,7 @@ def _encode_service_id(service_id: str) -> str:
     if not isinstance(service_id, str) or not service_id.strip():
         raise HonuaStaticMapError("service_id must be a non-empty string.")
     try:
-        return _encode_path_segment(service_id.strip())
+        return encode_path_segment(service_id.strip())
     except ValueError as exc:
         raise HonuaStaticMapError(str(exc)) from exc
 

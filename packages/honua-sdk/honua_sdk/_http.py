@@ -35,7 +35,7 @@ from .errors import (
 )
 
 
-def _normalize_base_url(base_url: str) -> str:
+def normalize_base_url(base_url: str) -> str:
     return base_url.rstrip("/") + "/"
 
 
@@ -43,7 +43,7 @@ def _has_control_character(value: str) -> bool:
     return any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value)
 
 
-def _encode_path_segment(value: str) -> str:
+def encode_path_segment(value: str) -> str:
     if not value or not value.strip():
         raise ValueError("Path segment must be a non-empty string.")
     if value in {".", ".."}:
@@ -145,7 +145,7 @@ def merge_request_headers(
     return merged
 
 
-def _build_sensitive_auth_headers(
+def build_sensitive_auth_headers(
     *,
     api_key: str | None,
     bearer_token: str | None,
@@ -158,7 +158,7 @@ def _build_sensitive_auth_headers(
     return headers
 
 
-def _validate_auth_configuration(
+def validate_auth_configuration(
     *,
     bearer_token: str | None,
     auth_provider: AuthProvider | None,
@@ -239,7 +239,7 @@ def _insecure_http_opted_in_by_env() -> bool:
     return os.environ.get(INSECURE_HTTP_OPT_IN_ENV, "").strip().lower() in _TRUTHY_ENV_VALUES
 
 
-def _ensure_secure_credential_transport(
+def ensure_secure_credential_transport(
     base_url: str | httpx.URL,
     *,
     has_credentials: bool,
@@ -272,7 +272,7 @@ def _ensure_secure_credential_transport(
     )
 
 
-def _validate_external_client_auth_configuration(
+def validate_external_client_auth_configuration(
     *,
     client: object | None,
     api_key: str | None,
@@ -290,7 +290,7 @@ def _validate_external_client_auth_configuration(
     )
 
 
-def _extract_trusted_authority(url: httpx.URL) -> tuple[str, str, int | None]:
+def extract_trusted_authority(url: httpx.URL) -> tuple[str, str, int | None]:
     """Return ``(scheme, host, port)`` from *url* for use as a trusted-origin key.
 
     Including the **scheme** alongside host and port prevents two distinct
@@ -314,7 +314,7 @@ def _ensure_same_origin_continuation(url: httpx.URL, base_url: httpx.URL) -> Non
     link to another ``(scheme, host, port)`` would leak those credentials.
     Fail closed for every client instead of following it.
     """
-    if _extract_trusted_authority(url) == _extract_trusted_authority(base_url):
+    if extract_trusted_authority(url) == extract_trusted_authority(base_url):
         return
     raise HonuaError(
         f"Refusing request URL {url.scheme}://{url.netloc.decode('ascii')} "
@@ -323,7 +323,7 @@ def _ensure_same_origin_continuation(url: httpx.URL, base_url: httpx.URL) -> Non
     )
 
 
-def _apply_sensitive_auth_headers(
+def apply_sensitive_auth_headers(
     request: httpx.Request,
     *,
     trusted_authority: tuple[str, str, int | None] | None,
@@ -377,14 +377,14 @@ async def _resolve_dynamic_auth_headers_async(
     return normalize_auth_headers(headers)
 
 
-async def _apply_sensitive_auth_headers_async(
+async def apply_sensitive_auth_headers_async(
     request: httpx.Request,
     *,
     trusted_authority: tuple[str, str, int | None] | None,
     auth_headers: Mapping[str, str],
     auth_provider: AuthProvider | None = None,
 ) -> None:
-    """Async variant of :func:`_apply_sensitive_auth_headers`.
+    """Async variant of :func:`apply_sensitive_auth_headers`.
 
     Resolves dynamic provider headers via
     :func:`_resolve_dynamic_auth_headers_async` so a refreshable bearer
@@ -452,11 +452,6 @@ def parse_retry_after(value: str | None) -> float | None:
     return max(0.0, (target - datetime.now(UTC)).total_seconds())
 
 
-# Back-compat alias for callers still pinned to the underscore spelling
-# (re-exported from ``honua_sdk._shared`` and ``honua_sdk.http``).
-_parse_retry_after = parse_retry_after
-
-
 def _dispatch_error_from_context(ctx: HttpErrorContext) -> HonuaHttpError:
     specialized = build_specialized_raster_error(ctx)
     if specialized is not None:
@@ -510,7 +505,7 @@ def _build_http_error(
         or response.headers.get("x-correlation-id")
     )
     headers = _sanitize_headers(response.headers)
-    retry_after = _parse_retry_after(response.headers.get("retry-after"))
+    retry_after = parse_retry_after(response.headers.get("retry-after"))
     receipt = _http_failure_receipt(
         transport_status=response.status_code,
         body=body,
@@ -538,7 +533,7 @@ def _first_non_empty_str(mapping: Mapping[str, Any], keys: tuple[str, ...]) -> s
     return None
 
 
-def _to_http_error(response: httpx.Response) -> HonuaHttpError:
+def to_http_error(response: httpx.Response) -> HonuaHttpError:
     body: Any | None = None
     message = response.reason_phrase or "Request failed"
 
@@ -653,7 +648,7 @@ def _build_geoservices_error(
     )
     headers = _sanitize_headers(response.headers)
     status_code = _normalize_geoservices_status(error_code)
-    retry_after = _parse_retry_after(response.headers.get("retry-after"))
+    retry_after = parse_retry_after(response.headers.get("retry-after"))
     receipt = _http_failure_receipt(
         transport_status=getattr(response, "status_code", 200),
         body=body,
@@ -704,7 +699,7 @@ def _sanitize_transport_message(message: str) -> str:
     return _SENSITIVE_QUERY_RE.sub(r"\1[REDACTED]", message)
 
 
-def _to_transport_error(error: httpx.HTTPError) -> HonuaTransportError:
+def to_transport_error(error: httpx.HTTPError) -> HonuaTransportError:
     """Map an httpx transport-level error to the Honua exception hierarchy.
 
     ``httpx.TimeoutException`` becomes :class:`HonuaTimeoutError`; every

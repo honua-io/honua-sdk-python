@@ -62,7 +62,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from ._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
-from ._http import _encode_path_segment
+from ._http import encode_path_segment
 
 JsonObject = dict[str, Any]
 
@@ -153,7 +153,7 @@ def _node_registry_path() -> str:
 
 
 def _node_path(node_type_id: str) -> str:
-    return f"{_ROOT}/workflow-node-registry/{_encode_path_segment(node_type_id)}"
+    return f"{_ROOT}/workflow-node-registry/{encode_path_segment(node_type_id)}"
 
 
 def _drafts_path() -> str:
@@ -161,7 +161,7 @@ def _drafts_path() -> str:
 
 
 def _draft_path(workflow_id: str) -> str:
-    return f"{_drafts_path()}/{_encode_path_segment(workflow_id)}"
+    return f"{_drafts_path()}/{encode_path_segment(workflow_id)}"
 
 
 def _versions_path(workflow_id: str) -> str:
@@ -181,7 +181,7 @@ def _publications_path() -> str:
 
 
 def _publication_runs_path(publication_id: str) -> str:
-    return f"{_publications_path()}/{_encode_path_segment(publication_id)}/runs"
+    return f"{_publications_path()}/{encode_path_segment(publication_id)}/runs"
 
 
 class HonuaWorkflow:

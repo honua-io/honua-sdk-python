@@ -29,7 +29,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from honua_sdk._http import _encode_path_segment
+from honua_sdk._http import encode_path_segment
 
 from . import _scene_dispatch as _sd
 from . import _scene_open as _so
@@ -450,7 +450,7 @@ def _require_dataset_id(dataset_id: str) -> str:
 
 
 def _tileset_path(scene_id: str) -> str:
-    return f"{_DEFAULT_TILESET_ROOT}/{_encode_path_segment(scene_id)}/tileset.json"
+    return f"{_DEFAULT_TILESET_ROOT}/{encode_path_segment(scene_id)}/tileset.json"
 
 
 def _scene_asset_path(scene_id: str, asset_path: str) -> str:
@@ -465,8 +465,8 @@ def _scene_asset_path(scene_id: str, asset_path: str) -> str:
         query = f"?{split.query}"
         cleaned = split.path
     normalized = _normalize_scene_relative_path(cleaned.lstrip("/"), original=asset_path)
-    segments = "/".join(_encode_path_segment(segment) for segment in normalized.split("/"))
-    return f"{_DEFAULT_TILESET_ROOT}/{_encode_path_segment(scene_id)}/{segments}{query}"
+    segments = "/".join(encode_path_segment(segment) for segment in normalized.split("/"))
+    return f"{_DEFAULT_TILESET_ROOT}/{encode_path_segment(scene_id)}/{segments}{query}"
 
 
 class SceneClient(_SyncProtocol):
@@ -503,7 +503,7 @@ class SceneClient(_SyncProtocol):
         extra_headers: Mapping[str, str] | None = None,
     ) -> HonuaSceneMetadata:
         resolved = _require_scene_id(scene_id)
-        path = f"{self.root}/{_encode_path_segment(resolved)}"
+        path = f"{self.root}/{encode_path_segment(resolved)}"
         response = self._json("GET", path, params={"f": "json"}, timeout=timeout, extra_headers=extra_headers)
         return parse_scene_metadata(response)
 
@@ -519,7 +519,7 @@ class SceneClient(_SyncProtocol):
         extra_headers: Mapping[str, str] | None = None,
     ) -> HonuaSceneResolution:
         resolved = _require_scene_id(scene_id)
-        path = f"{self.root}/{_encode_path_segment(resolved)}/resolve"
+        path = f"{self.root}/{encode_path_segment(resolved)}/resolve"
         params = _scene_resolve_params(required_capabilities, include_terrain, response_format, extra_params)
         response = self._json("GET", path, params=params, timeout=timeout, extra_headers=extra_headers)
         resolution = parse_scene_resolution(response, resolved)
@@ -698,7 +698,7 @@ class ElevationClient(_SyncProtocol):
         extra_headers: Mapping[str, str] | None = None,
     ) -> ElevationValue:
         resolved = _require_dataset_id(dataset_id)
-        path = f"{self.root}/{_encode_path_segment(resolved)}/value"
+        path = f"{self.root}/{encode_path_segment(resolved)}/value"
         params = _elevation_value_params(x, y, srid, mosaic_rule, extra_params)
         response = self._json("GET", path, params=params, timeout=timeout, extra_headers=extra_headers)
         return parse_elevation_value(response)
@@ -717,7 +717,7 @@ class ElevationClient(_SyncProtocol):
         extra_headers: Mapping[str, str] | None = None,
     ) -> ElevationProfile:
         resolved = _require_dataset_id(dataset_id)
-        path = f"{self.root}/{_encode_path_segment(resolved)}/profile"
+        path = f"{self.root}/{encode_path_segment(resolved)}/profile"
         params = _elevation_profile_params(
             line,
             sample_count=sample_count,
@@ -757,7 +757,7 @@ class AsyncSceneClient(_AsyncProtocol):
         extra_headers: Mapping[str, str] | None = None,
     ) -> HonuaSceneMetadata:
         resolved = _require_scene_id(scene_id)
-        path = f"{self.root}/{_encode_path_segment(resolved)}"
+        path = f"{self.root}/{encode_path_segment(resolved)}"
         response = await self._json("GET", path, params={"f": "json"}, timeout=timeout, extra_headers=extra_headers)
         return parse_scene_metadata(response)
 
@@ -773,7 +773,7 @@ class AsyncSceneClient(_AsyncProtocol):
         extra_headers: Mapping[str, str] | None = None,
     ) -> HonuaSceneResolution:
         resolved = _require_scene_id(scene_id)
-        path = f"{self.root}/{_encode_path_segment(resolved)}/resolve"
+        path = f"{self.root}/{encode_path_segment(resolved)}/resolve"
         params = _scene_resolve_params(required_capabilities, include_terrain, response_format, extra_params)
         response = await self._json("GET", path, params=params, timeout=timeout, extra_headers=extra_headers)
         resolution = parse_scene_resolution(response, resolved)
@@ -930,7 +930,7 @@ class AsyncElevationClient(_AsyncProtocol):
         extra_headers: Mapping[str, str] | None = None,
     ) -> ElevationValue:
         resolved = _require_dataset_id(dataset_id)
-        path = f"{self.root}/{_encode_path_segment(resolved)}/value"
+        path = f"{self.root}/{encode_path_segment(resolved)}/value"
         params = _elevation_value_params(x, y, srid, mosaic_rule, extra_params)
         response = await self._json("GET", path, params=params, timeout=timeout, extra_headers=extra_headers)
         return parse_elevation_value(response)
@@ -949,7 +949,7 @@ class AsyncElevationClient(_AsyncProtocol):
         extra_headers: Mapping[str, str] | None = None,
     ) -> ElevationProfile:
         resolved = _require_dataset_id(dataset_id)
-        path = f"{self.root}/{_encode_path_segment(resolved)}/profile"
+        path = f"{self.root}/{encode_path_segment(resolved)}/profile"
         params = _elevation_profile_params(
             line,
             sample_count=sample_count,

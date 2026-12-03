@@ -216,17 +216,9 @@ _COMMON_RULES: tuple[Rule, ...] = (
     _rule(r"\baiter_bytes\b", "iter_bytes"),
     _rule(r"\bhandle_async_request\b", "handle_request"),
     #
-    # The async client uses the awaitable auth-application helper; its sync
-    # mirror calls the synchronous one. The ``_async`` suffix is lowercase and
-    # underscore-prefixed, so the generic ``\bAsync`` strip never fires on it.
-    _rule(
-        r"\b_apply_sensitive_auth_headers_async\b",
-        "_apply_sensitive_auth_headers",
-    ),
-    # honua-admin imports the public (non-underscore) async applier from
-    # ``honua_sdk.http`` and awaits it; its generated sync mirror calls the
-    # synchronous public applier. Matched separately from the underscore rule
-    # above (whose ``\b_`` prefix never fires on the public name).
+    # The async clients await the auth-application helper; their sync mirrors
+    # call the synchronous one. The lowercase ``_async`` suffix escapes the
+    # generic ``\bAsync`` strip.
     _rule(
         r"\bapply_sensitive_auth_headers_async\b",
         "apply_sensitive_auth_headers",

@@ -23,18 +23,18 @@ from ._geocoding_models import (
     _parse_forward_candidates,
 )
 from ._http import (
-    _apply_sensitive_auth_headers_async,
-    _build_sensitive_auth_headers,
-    _encode_path_segment,
-    _ensure_secure_credential_transport,
-    _extract_trusted_authority,
-    _normalize_base_url,
-    _to_http_error,
-    _to_transport_error,
-    _validate_auth_configuration,
-    _validate_external_client_auth_configuration,
+    apply_sensitive_auth_headers_async,
+    build_sensitive_auth_headers,
+    encode_path_segment,
     encode_request_path,
+    ensure_secure_credential_transport,
+    extract_trusted_authority,
     join_base_path,
+    normalize_base_url,
+    to_http_error,
+    to_transport_error,
+    validate_auth_configuration,
+    validate_external_client_auth_configuration,
 )
 from .auth import AuthProvider
 
@@ -69,14 +69,14 @@ class AsyncHonuaGeocodingClient:
     ) -> None:
         if client is not None and transport is not None:
             raise ValueError("Provide either `client` or `transport`, not both.")
-        _validate_auth_configuration(bearer_token=bearer_token, auth_provider=auth_provider)
-        _validate_external_client_auth_configuration(
+        validate_auth_configuration(bearer_token=bearer_token, auth_provider=auth_provider)
+        validate_external_client_auth_configuration(
             client=client,
             api_key=api_key,
             bearer_token=bearer_token,
             auth_provider=auth_provider,
         )
-        _ensure_secure_credential_transport(
+        ensure_secure_credential_transport(
             base_url,
             has_credentials=bool(api_key) or bool(bearer_token) or auth_provider is not None,
             allow_insecure_http=allow_insecure_http,
@@ -88,12 +88,12 @@ class AsyncHonuaGeocodingClient:
             self._client = client
             return
 
-        normalized_base_url = _normalize_base_url(base_url)
-        trusted_authority = _extract_trusted_authority(httpx.URL(normalized_base_url))
-        auth_headers = _build_sensitive_auth_headers(api_key=api_key, bearer_token=bearer_token)
+        normalized_base_url = normalize_base_url(base_url)
+        trusted_authority = extract_trusted_authority(httpx.URL(normalized_base_url))
+        auth_headers = build_sensitive_auth_headers(api_key=api_key, bearer_token=bearer_token)
 
         async def _request_hook(request: httpx.Request) -> None:
-            await _apply_sensitive_auth_headers_async(
+            await apply_sensitive_auth_headers_async(
                 request,
                 trusted_authority=trusted_authority,
                 auth_headers=auth_headers,
@@ -164,7 +164,7 @@ class AsyncHonuaGeocodingClient:
             HonuaHttpError: The server returned a non-success status.
             HonuaTransportError: The request failed at the transport layer.
         """
-        locator_segment = _encode_path_segment(self._locator_name)
+        locator_segment = encode_path_segment(self._locator_name)
         params: dict[str, Any] = {
             "f": "json",
             "singleLine": address,
@@ -213,7 +213,7 @@ class AsyncHonuaGeocodingClient:
             HonuaHttpError: The server returned a non-success status.
             HonuaTransportError: The request failed at the transport layer.
         """
-        locator_segment = _encode_path_segment(self._locator_name)
+        locator_segment = encode_path_segment(self._locator_name)
         params: dict[str, Any] = {
             "f": "json",
             "location": f"{longitude},{latitude}",
@@ -276,7 +276,7 @@ class AsyncHonuaGeocodingClient:
             HonuaHttpError: The server returned a non-success status.
             HonuaTransportError: The request failed at the transport layer.
         """
-        locator_segment = _encode_path_segment(self._locator_name)
+        locator_segment = encode_path_segment(self._locator_name)
         params: dict[str, Any] = {
             "f": "json",
             "text": text,
@@ -323,7 +323,7 @@ class AsyncHonuaGeocodingClient:
         try:
             response = await self._client.request(**kwargs)
         except httpx.HTTPError as exc:
-            raise _to_transport_error(exc) from exc
+            raise to_transport_error(exc) from exc
         return _geocoding_batch.parse_batch_response(expected, response, opts.spatial_reference_wkid)
 
     async def _request_json(
@@ -390,7 +390,7 @@ class AsyncHonuaGeocodingClient:
         try:
             response = await self._client.request(**request_kwargs)
         except httpx.HTTPError as exc:
-            raise _to_transport_error(exc) from exc
+            raise to_transport_error(exc) from exc
         if response.status_code >= 400:
-            raise _to_http_error(response)
+            raise to_http_error(response)
         return response

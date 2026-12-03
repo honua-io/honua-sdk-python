@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from ._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
-from ._http import _encode_path_segment
+from ._http import encode_path_segment
 from .errors import HonuaAuthError, HonuaError, HonuaHttpError, HonuaTransportError
 
 SCHEMA_ID = "honua.job-diagnostics/v1"
@@ -641,11 +641,6 @@ def run_gp_diagnostics_command(
         return code
 
 
-def _diagnostics_client(client: Any) -> Any:
-    getter = getattr(client, "job_diagnostics", None)
-    return getter() if callable(getter) else client.gp
-
-
 def _inspect_page(
     args: argparse.Namespace,
     local: Path | None,
@@ -655,7 +650,7 @@ def _inspect_page(
         return load_local_receipt(local, events=args.events, event_cursor=args.event_cursor)
     _require_base_url(args)
     with client_factory(args) as client:
-        page = _diagnostics_client(client).diagnostics(args.job, events=args.events, event_cursor=args.event_cursor)
+        page = client.job_diagnostics().diagnostics(args.job, events=args.events, event_cursor=args.event_cursor)
         return cast(JobDiagnostics, page)
 
 
@@ -697,7 +692,7 @@ def _log_pages(
         return
     _require_base_url(args)
     with client_factory(args) as client:
-        yield from _diagnostics_client(client).iter_event_pages(args.job, events=args.events, event_cursor=cursor)
+        yield from client.job_diagnostics().iter_event_pages(args.job, events=args.events, event_cursor=cursor)
 
 
 def _write_inspect(page: JobDiagnostics, *, as_json: bool, secrets: Sequence[str], stdout: Any) -> None:
@@ -759,7 +754,7 @@ def _require_base_url(args: argparse.Namespace) -> None:
 def _diagnostics_path(job_id: str) -> str:
     if not isinstance(job_id, str) or not job_id.strip():
         raise ValueError("job_id is required")
-    return f"/api/v1/admin/jobs/{_encode_path_segment(job_id)}/diagnostics"
+    return f"/api/v1/admin/jobs/{encode_path_segment(job_id)}/diagnostics"
 
 
 def _diagnostics_params(events: int, event_cursor: str | None) -> JsonObject:

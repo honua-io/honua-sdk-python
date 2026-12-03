@@ -10,7 +10,7 @@ from honua_sdk._client_protocol import (
     SupportsSyncRequest,
     SupportsSyncStream,
 )
-from honua_sdk._http import _to_http_error
+from honua_sdk._http import to_http_error
 from honua_sdk._stream_bounds import (
     _read_bounded,
     _read_bounded_async,
@@ -118,7 +118,7 @@ class StaticMapClient(_SyncProtocol):
             ) as response:
                 if not response.is_success:
                     _read_error_body(response)
-                    raise _to_http_error(response)
+                    raise to_http_error(response)
                 body = _read_bounded(response, budget)
                 return _build_image(response, body)
         response = self.client._request("GET", path, params=params or None, **call_kwargs)
@@ -165,7 +165,7 @@ class AsyncStaticMapClient(_AsyncProtocol):
             ) as response:
                 if not response.is_success:
                     await _read_error_body_async(response)
-                    raise _to_http_error(response)
+                    raise to_http_error(response)
                 body = await _read_bounded_async(response, budget)
                 return _build_image(response, body)
         response = await self.client._request("GET", path, params=params or None, **call_kwargs)

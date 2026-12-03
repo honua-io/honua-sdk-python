@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from honua_sdk._http import _encode_path_segment
+from honua_sdk._http import encode_path_segment
 from honua_sdk.models import ServiceAddress
 
 from ._base import _service_path
@@ -75,7 +75,7 @@ def build_style_resource_path(base_path: str, resource_path: str) -> str:
     parts = [part for part in cleaned.split("/") if part]
     if any(part in {".", ".."} for part in parts):
         raise HonuaVectorTileError("resource_path must not contain dot traversal segments.")
-    segments = [_encode_path_segment(part) for part in parts]
+    segments = [encode_path_segment(part) for part in parts]
     return f"{base_path}/resources/styles/{'/'.join(segments)}"
 
 
@@ -84,7 +84,7 @@ def build_sprite_path(base_path: str, sprite_resource: str) -> str:
     cleaned = sprite_resource.strip()
     if not cleaned or "/" in cleaned or cleaned in {".", ".."}:
         raise HonuaVectorTileError("sprite_resource must be a single filename such as 'sprite.json'.")
-    return f"{base_path}/resources/sprites/{_encode_path_segment(cleaned)}"
+    return f"{base_path}/resources/sprites/{encode_path_segment(cleaned)}"
 
 
 def build_glyph_path(base_path: str, fontstack: str, glyph_range: str) -> str:
@@ -97,7 +97,7 @@ def build_glyph_path(base_path: str, fontstack: str, glyph_range: str) -> str:
         raise HonuaVectorTileError("glyph_range must be a non-empty range such as '0-255'.")
     if rng.endswith(".pbf"):
         rng = rng[:-4]
-    return f"{base_path}/resources/fonts/{_encode_path_segment(stack)}/{_encode_path_segment(rng)}.pbf"
+    return f"{base_path}/resources/fonts/{encode_path_segment(stack)}/{encode_path_segment(rng)}.pbf"
 
 
 def _parse_spatial_reference(raw: Any) -> VectorTileSpatialReference | None:

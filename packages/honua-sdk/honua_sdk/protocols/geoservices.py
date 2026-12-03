@@ -18,7 +18,7 @@ from honua_sdk._client_protocol import (
     SupportsSyncRequest,
     client_base_url,
 )
-from honua_sdk._http import _encode_path_segment
+from honua_sdk._http import encode_path_segment
 from honua_sdk.models import Feature, FeatureSet, LayerSchema, ServiceAddress
 
 from . import _geoservices_feature as _feature
@@ -574,7 +574,7 @@ class GeoServicesGeometryServerClient(_SyncProtocol):
         response_format: str = "json",
     ) -> JsonObject:
         request_params = _params({"f": response_format}, params)
-        return self._json(method, f"{self.path}/{_encode_path_segment(name)}", params=request_params, json_body=json_body)
+        return self._json(method, f"{self.path}/{encode_path_segment(name)}", params=request_params, json_body=json_body)
 
     def project(
         self,
@@ -1121,7 +1121,7 @@ class AsyncGeoServicesGeometryServerClient(_AsyncProtocol):
         response_format: str = "json",
     ) -> JsonObject:
         request_params = _params({"f": response_format}, params)
-        return await self._json(method, f"{self.path}/{_encode_path_segment(name)}", params=request_params, json_body=json_body)
+        return await self._json(method, f"{self.path}/{encode_path_segment(name)}", params=request_params, json_body=json_body)
 
     async def project(
         self,

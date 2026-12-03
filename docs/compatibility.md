@@ -114,8 +114,7 @@ When a public API change is intentional:
 ## First-Party Internal Utility Boundary
 
 `honua_sdk.http` is the supported cross-package import boundary for first-party
-packages that need SDK HTTP/auth/error/retry behavior (`honua_sdk._shared` is
-retained as a deprecated back-compat alias emitting `DeprecationWarning`).
+packages that need SDK HTTP/auth/error/retry behavior.
 `honua-admin` imports shared request helpers, auth types, HTTP errors, and
 retry transports from `honua_sdk.http` instead of depending on lower-level
 implementation modules such as `honua_sdk._http`, `honua_sdk._retry`, or

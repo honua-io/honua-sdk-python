@@ -15,9 +15,7 @@ from honua_sdk import (
     Result,
     SourceDescriptor,
     SourceLocator,
-    _http,
 )
-from honua_sdk.http import warn_deprecated_bearer_token
 from honua_sdk.protocols import AsyncZarrClient, ZarrClient
 from honua_sdk.realtime import (
     WS_CLOSE_NORMAL,
@@ -158,11 +156,6 @@ async def test_ogc_query_h3_alias_async() -> None:
 
     assert res1.cells[0].count == 9
     assert res2.resolution == 5
-
-
-def test_dead_bearer_warning_removed_from_internal_http_and_compat_shim_kept() -> None:
-    assert not hasattr(_http, "_warn_deprecated_bearer_token")
-    warn_deprecated_bearer_token("tok")
 
 
 def test_source_schema_routes_ogc_queryables_and_rejects_unsupported_protocols_sync() -> None:

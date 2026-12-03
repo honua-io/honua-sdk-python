@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import cast
-
 from ._subclient_connections import AsyncAdminConnectionsClient
 from ._subclient_proposals import AsyncAdminProposalsClient
 from ._subclient_styles import AsyncAdminStylesClient
@@ -32,46 +30,46 @@ class AsyncAdminSubclientsMixin:
     """Resource-scoped sub-client properties mixed into :class:`AsyncHonuaAdminClient`."""
 
     @property
-    def services(self) -> AsyncAdminServicesClient:
+    def services(self: SupportsAsyncAdminTransport) -> AsyncAdminServicesClient:
         """Return the service-management sub-client."""
-        return AsyncAdminServicesClient(cast("SupportsAsyncAdminTransport", self))
+        return AsyncAdminServicesClient(self)
 
     @property
-    def layers(self) -> AsyncAdminLayersClient:
+    def layers(self: SupportsAsyncAdminLayerTransport) -> AsyncAdminLayersClient:
         """Return the layer-publishing and styling sub-client."""
-        return AsyncAdminLayersClient(cast("SupportsAsyncAdminLayerTransport", self))
+        return AsyncAdminLayersClient(self)
 
     @property
-    def connections(self) -> AsyncAdminConnectionsClient:
+    def connections(self: SupportsAsyncAdminTransport) -> AsyncAdminConnectionsClient:
         """Return the secure-connections sub-client."""
-        return AsyncAdminConnectionsClient(cast("SupportsAsyncAdminTransport", self))
+        return AsyncAdminConnectionsClient(self)
 
     @property
-    def folders(self) -> AsyncAdminFoldersClient:
+    def folders(self: SupportsAsyncAdminTransport) -> AsyncAdminFoldersClient:
         """Return the catalog-folders sub-client."""
-        return AsyncAdminFoldersClient(cast("SupportsAsyncAdminTransport", self))
+        return AsyncAdminFoldersClient(self)
 
     @property
-    def styles(self) -> AsyncAdminStylesClient:
+    def styles(self: SupportsAsyncAdminTransport) -> AsyncAdminStylesClient:
         """Return the OGC and layer-styles sub-client."""
-        return AsyncAdminStylesClient(cast("SupportsAsyncAdminTransport", self))
+        return AsyncAdminStylesClient(self)
 
     @property
-    def proposals(self) -> AsyncAdminProposalsClient:
+    def proposals(self: SupportsAsyncAdminTransport) -> AsyncAdminProposalsClient:
         """Return the operation-proposals sub-client."""
-        return AsyncAdminProposalsClient(cast("SupportsAsyncAdminTransport", self))
+        return AsyncAdminProposalsClient(self)
 
     @property
-    def alerts(self) -> AsyncAlertsClient:
+    def alerts(self: SupportsAsyncAdminTransport) -> AsyncAlertsClient:
         """Return the alert zones, rules, and incident-lifecycle sub-client."""
-        return AsyncAlertsClient(cast("SupportsAsyncAdminTransport", self))
+        return AsyncAlertsClient(self)
 
     @property
-    def webhooks(self) -> AsyncWebhookChannelsClient:
+    def webhooks(self: SupportsAsyncAdminTransport) -> AsyncWebhookChannelsClient:
         """Return the alert webhook and notification channels sub-client."""
-        return AsyncWebhookChannelsClient(cast("SupportsAsyncAdminTransport", self))
+        return AsyncWebhookChannelsClient(self)
 
     @property
-    def schedules(self) -> AsyncSchedulesClient:
+    def schedules(self: SupportsAsyncAdminTransport) -> AsyncSchedulesClient:
         """Return the scheduled Share exports sub-client."""
-        return AsyncSchedulesClient(cast("SupportsAsyncAdminTransport", self))
+        return AsyncSchedulesClient(self)

@@ -18,6 +18,7 @@ from .models import ServiceAddress
 
 if TYPE_CHECKING:
     import httpx
+
     from .async_client import AsyncHonuaClient
     from .client import HonuaClient
     from .cog import AsyncCogSession, CogSession
@@ -55,11 +56,10 @@ def _merge_default_params(
     return merged
 
 
-def _service_target(inspection: SourceInspection) -> str | ServiceAddress:
+def _service_target(inspection: SourceInspection, service_id: str) -> str | ServiceAddress:
     if inspection.service_url is not None:
         return ServiceAddress(inspection.service_url)
-    assert inspection.service_id is not None
-    return inspection.service_id
+    return service_id
 
 
 class _StandaloneHonuaClient(_HonuaClient):
@@ -185,7 +185,10 @@ class ConnectedSource:
 
     def source(self) -> Source:
         if self._inspection.service_id is not None and self._inspection.layer_id is not None:
-            return self._client.layer(_service_target(self._inspection), self._inspection.layer_id)
+            return self._client.layer(
+                _service_target(self._inspection, self._inspection.service_id),
+                self._inspection.layer_id,
+            )
         if self._inspection.collection_id is not None:
             return self._client.collection(self._inspection.collection_id)
         raise ValueError(
@@ -250,7 +253,10 @@ class AsyncConnectedSource:
 
     def source(self) -> AsyncSource:
         if self._inspection.service_id is not None and self._inspection.layer_id is not None:
-            return self._client.layer(_service_target(self._inspection), self._inspection.layer_id)
+            return self._client.layer(
+                _service_target(self._inspection, self._inspection.service_id),
+                self._inspection.layer_id,
+            )
         if self._inspection.collection_id is not None:
             return self._client.collection(self._inspection.collection_id)
         raise ValueError(

@@ -342,3 +342,16 @@ def parse_multidimensional_info(payload: Mapping[str, Any]) -> tuple[Multidimens
     return tuple(
         MultidimensionalVariable.from_dict(variable) for variable in variables_raw if isinstance(variable, Mapping)
     )
+
+
+__all__ = [
+    "MultidimensionalDimension",
+    "MultidimensionalVariable",
+    "find_raster_output",
+    "geotiff_to_xarray",
+    "inline_raster_bytes",
+    "open_geotiff",
+    "parse_multidimensional_info",
+    "raster_href",
+    "xarray_to_geotiff",
+]

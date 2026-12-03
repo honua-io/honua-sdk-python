@@ -36,21 +36,21 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from .._audit import _shape_of, record_call
-from .._compat import anchor_for, entry_for
-from .._dispatch import (
+from honua_gp._audit import _shape_of, record_call
+from honua_gp._compat import anchor_for, entry_for
+from honua_gp._dispatch import (
     dispatch_session,
     raise_unsupported,
 )
-from .._errors import (
+from honua_gp._errors import (
     ExecuteError,
     HonuaGpConfigurationError,
     HonuaGpResolveError,
 )
-from .._output_artifact import output_source_for
-from .._process_tools import Result, run_layer_process
-from .._resolve import descriptor_mapping, resolve
-from .._session import HonuaSession, LayerAlias, get_session
+from honua_gp._output_artifact import output_source_for
+from honua_gp._process_tools import Result, run_layer_process
+from honua_gp._resolve import descriptor_mapping, resolve
+from honua_gp._session import HonuaSession, LayerAlias, get_session
 
 # Session-backed (alias) functions
 
@@ -150,8 +150,6 @@ def SelectLayerByAttribute(
     where_clause: str | None = None,
     invert_where_clause: bool | None = None,
 ) -> Selection:
-    from .._audit import _shape_of, record_call
-
     qualified = "management.SelectLayerByAttribute"
     entry = entry_for(qualified)
     if entry is None:
@@ -240,13 +238,12 @@ def _apply_selection(existing: str | None, selection_type: str, where: str | Non
         return existing
     if selection_type == "NEW_SELECTION" or not existing:
         return where
-    if selection_type == "ADD_TO_SELECTION":
-        return f"({existing}) OR ({where})"
-    if selection_type == "SUBSET_SELECTION":
-        return f"({existing}) AND ({where})"
-    if selection_type == "REMOVE_FROM_SELECTION":
-        return f"({existing}) AND NOT ({where})"
-    return where
+    combiners = {
+        "ADD_TO_SELECTION": f"({existing}) OR ({where})",
+        "SUBSET_SELECTION": f"({existing}) AND ({where})",
+        "REMOVE_FROM_SELECTION": f"({existing}) AND NOT ({where})",
+    }
+    return combiners.get(selection_type, where)
 
 
 def _layer_count(session: HonuaSession, alias: LayerAlias, where: str | None) -> int:
@@ -278,8 +275,6 @@ def _layer_count(session: HonuaSession, alias: LayerAlias, where: str | None) ->
 
 
 def GetCount(in_rows: Any) -> int:
-    from .._audit import _shape_of, record_call
-
     qualified = "management.GetCount"
     session = get_session()
 
@@ -378,10 +373,10 @@ def Merge(*args: Any, **kwargs: Any) -> Result:
 # source of truth). These thin re-exports make ``management.ProjectRaster``
 # resolve for drop-in scripts, mirroring the ``CopyFeatures = Copy`` alias
 # pattern.
-from ..sa import Clip as Clip  # noqa: E402 -- alias re-export after the management defs.
-from ..sa import Mosaic as Mosaic  # noqa: E402
-from ..sa import ProjectRaster as ProjectRaster  # noqa: E402
-from ..sa import Resample as Resample  # noqa: E402
+from honua_gp.sa import Clip as Clip  # noqa: E402 -- alias re-export after the management defs.
+from honua_gp.sa import Mosaic as Mosaic  # noqa: E402
+from honua_gp.sa import ProjectRaster as ProjectRaster  # noqa: E402
+from honua_gp.sa import Resample as Resample  # noqa: E402
 
 # The scripting API also exposes the new-raster variant name; both map to raster.mosaic.
 MosaicToNewRaster = Mosaic
@@ -743,7 +738,7 @@ def Rename(*args: Any, **kwargs: Any) -> Any:
 
 
 def SelectLayerByLocation(*args: Any, **kwargs: Any) -> Selection:
-    from .._spatial_select import select_layer_by_location
+    from honua_gp._spatial_select import select_layer_by_location
 
     return select_layer_by_location(*args, **kwargs)
 

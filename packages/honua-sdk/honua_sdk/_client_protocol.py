@@ -11,7 +11,7 @@ or its private internals into the facade.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, AbstractContextManager
 from typing import Any, Protocol, TypedDict, Unpack, runtime_checkable
 
@@ -20,6 +20,16 @@ import httpx
 from .models import ServiceAddress
 
 Params = Mapping[str, Any] | None
+
+
+def client_base_url(client: SupportsSyncRequest | SupportsAsyncRequest) -> httpx.URL:
+    """Return the host client's public ``base_url`` property, falling back to ``_base_url``."""
+    public = getattr(client, "base_url", None)
+    if isinstance(public, httpx.URL):
+        return public
+    if isinstance(public, str):
+        return httpx.URL(public)
+    return client._base_url
 
 
 class SupportsSyncRequest(Protocol):
@@ -94,6 +104,18 @@ class SupportsAsyncRequest(Protocol):
         extra_headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
     ) -> httpx.Response: ...
+
+
+class ClientEventHookOptions(TypedDict, total=False):
+    """Optional extensibility keyword arguments for client construction."""
+
+    event_hooks: Mapping[str, Sequence[Callable[..., Any]]] | None
+
+
+class ClientGrpcOptions(TypedDict, total=False):
+    """Optional extensibility keyword arguments for ``client.grpc()``."""
+
+    interceptors: Sequence[Any] | None
 
 
 class StreamRequestOptions(TypedDict, total=False):

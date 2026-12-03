@@ -77,6 +77,72 @@ def _path_map() -> dict[str, str]:
     return {str(key): str(value) for key, value in parsed.items()}
 
 
+_SERVICE_LAYER_PARTS_MIN = 2
+
+
+def _resolve_feature_server_path(path: str, raw: str) -> ResolvedSource | None:
+    feature_layer = _FEATURE_SERVER_LAYER_RE.search(path)
+    if feature_layer is None:
+        return None
+    service = unquote(feature_layer.group("service").strip("/"))
+    if "/" in service:
+        # The SDK addresses a service as ONE escaped path segment, so a
+        # foldered id would reach the server as ``folder%2Fname`` and 404.
+        raise HonuaGpResolveError(
+            raw,
+            hint=(
+                "Foldered GeoServices REST services (rest/services/<folder>/<service>/FeatureServer) "
+                "are not addressable through honua_gp; map this URL to "
+                "honua://services/<service>/<layer> with HONUA_GP_PATH_MAP."
+            ),
+        )
+    layer = feature_layer.group("layer")
+    prefix = path[: feature_layer.start()]
+    split = urlsplit(prefix)
+    server_url = prefix.rstrip("/") if split.scheme and split.netloc else None
+    return ResolvedSource(
+        source=f"honua://services/{service}/{layer}",
+        kind="honua-uri",
+        layer=layer,
+        raw=raw,
+        server_url=server_url,
+    )
+
+
+def _resolve_filesystem_or_relative(path: str, raw: str, session: HonuaSession) -> ResolvedSource:
+    # 5. in_memory / memory layer.
+    lowered = path.lower()
+    if lowered.startswith(_IN_MEMORY_PREFIXES):
+        tail = path.rsplit("/", maxsplit=1)[-1].rsplit("\\", maxsplit=1)[-1]
+        return ResolvedSource(source=f"in_memory:{tail}", kind="in-memory", raw=raw)
+
+    # 6. Absolute Windows / POSIX path.
+    if _WINDOWS_ABSOLUTE.match(path) or path.startswith("/") or path.startswith("\\\\"):
+        normalized = path.replace("\\", "/")
+        layer = normalized.rsplit("/", 1)[-1]
+        workspace_match = _GDB_RE.search(normalized) or _SDE_RE.search(normalized)
+        workspace = None
+        if workspace_match is not None:
+            workspace_end = workspace_match.end(0)
+            workspace = normalized[: workspace_end - 1].rsplit("/", 1)[-1]
+        return ResolvedSource(
+            source=layer,
+            kind="absolute",
+            workspace=workspace or session.workspace,
+            layer=layer,
+            raw=raw,
+        )
+
+    # 7. Fall back to workspace-relative name.
+    return ResolvedSource(
+        source=path,
+        kind="workspace-relative",
+        workspace=session.workspace,
+        layer=path,
+        raw=raw,
+    )
+
+
 def resolve(path: Any, *, session: HonuaSession | None = None) -> ResolvedSource:
     """Resolve a workspace path / layer-name into a Honua source string."""
 
@@ -107,8 +173,7 @@ def resolve(path: Any, *, session: HonuaSession | None = None) -> ResolvedSource
         raise HonuaGpResolveError(raw, hint=unbound_reason)
 
     # 2. Explicit honua:// URI.
-    match = _HONUA_URI.match(path)
-    if match is not None:
+    if _HONUA_URI.match(path) is not None:
         return ResolvedSource(source=path, kind="honua-uri", raw=raw)
 
     # 3. HONUA_GP_PATH_MAP override.
@@ -116,67 +181,12 @@ def resolve(path: Any, *, session: HonuaSession | None = None) -> ResolvedSource
     if path in overrides:
         return ResolvedSource(source=overrides[path], kind="honua-uri", raw=raw)
 
-    # 4. GeoServices REST FeatureServer layer URL/path. Scripting-API callers commonly pass
-    # the same live URL they use with the real scripting API module; canonicalize it to
-    # the shim's existing source URI instead of treating the URL as a workspace
-    # name and sending it as a service id.
-    feature_layer = _FEATURE_SERVER_LAYER_RE.search(path)
-    if feature_layer is not None:
-        service = unquote(feature_layer.group("service").strip("/"))
-        if "/" in service:
-            # The SDK addresses a service as ONE escaped path segment, so a
-            # foldered id would reach the server as ``folder%2Fname`` and 404.
-            raise HonuaGpResolveError(
-                raw,
-                hint=(
-                    "Foldered GeoServices REST services (rest/services/<folder>/<service>/FeatureServer) "
-                    "are not addressable through honua_gp; map this URL to "
-                    "honua://services/<service>/<layer> with HONUA_GP_PATH_MAP."
-                ),
-            )
-        layer = feature_layer.group("layer")
-        prefix = path[: feature_layer.start()]
-        split = urlsplit(prefix)
-        server_url = prefix.rstrip("/") if split.scheme and split.netloc else None
-        return ResolvedSource(
-            source=f"honua://services/{service}/{layer}",
-            kind="honua-uri",
-            layer=layer,
-            raw=raw,
-            server_url=server_url,
-        )
+    # 4. GeoServices REST FeatureServer layer URL/path.
+    feature_layer_resolved = _resolve_feature_server_path(path, raw)
+    if feature_layer_resolved is not None:
+        return feature_layer_resolved
 
-    # 5. in_memory / memory layer.
-    lowered = path.lower()
-    if lowered.startswith(_IN_MEMORY_PREFIXES):
-        tail = path.split("/")[-1].split("\\")[-1]
-        return ResolvedSource(source=f"in_memory:{tail}", kind="in-memory", raw=raw)
-
-    # 6. Absolute Windows / POSIX path.
-    if _WINDOWS_ABSOLUTE.match(path) or path.startswith("/") or path.startswith("\\\\"):
-        normalized = path.replace("\\", "/")
-        layer = normalized.rsplit("/", 1)[-1]
-        workspace_match = _GDB_RE.search(normalized) or _SDE_RE.search(normalized)
-        workspace = None
-        if workspace_match is not None:
-            workspace_end = workspace_match.end(0)
-            workspace = normalized[: workspace_end - 1].rsplit("/", 1)[-1]
-        return ResolvedSource(
-            source=layer,
-            kind="absolute",
-            workspace=workspace or session.workspace,
-            layer=layer,
-            raw=raw,
-        )
-
-    # 7. Fall back to workspace-relative name.
-    return ResolvedSource(
-        source=path,
-        kind="workspace-relative",
-        workspace=session.workspace,
-        layer=path,
-        raw=raw,
-    )
+    return _resolve_filesystem_or_relative(path, raw, session)
 
 
 def resolve_or_register_output(path: Any, *, session: HonuaSession | None = None) -> ResolvedSource:
@@ -326,7 +336,7 @@ def descriptor_mapping(
         parts = [part for part in rest.split("/") if part]
         if parts:
             service_id = parts[0]
-        if len(parts) >= 2:
+        if len(parts) >= _SERVICE_LAYER_PARTS_MIN:
             try:
                 layer_id = int(parts[1])
             except ValueError as exc:

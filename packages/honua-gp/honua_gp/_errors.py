@@ -99,7 +99,7 @@ class HonuaGpResolveError(ExecuteError):
 __all__ = [
     "ExecuteError",
     "ExecuteWarning",
-    "HonuaGpUnsupportedError",
     "HonuaGpConfigurationError",
     "HonuaGpResolveError",
+    "HonuaGpUnsupportedError",
 ]

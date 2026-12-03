@@ -18,12 +18,35 @@ ROOT = Path(__file__).resolve().parents[1]
 API_SNAPSHOT_PATH = ROOT / "compatibility" / "public-api.json"
 MATRIX_PATH = ROOT / "compatibility" / "server-matrix.json"
 PROTOCOL_FACTORY_SNAPSHOT_PATH = ROOT / "compatibility" / "protocol-factories.json"
-PUBLIC_MODULES = ("honua_sdk", "honua_sdk.grpc", "honua_admin")
+PUBLIC_MODULES = (
+    "honua_sdk",
+    "honua_sdk.grpc",
+    "honua_sdk.protocols",
+    "honua_sdk.ogc",
+    "honua_sdk.geoprocessing",
+    "honua_sdk.io",
+    "honua_sdk.agent_tools",
+    "honua_sdk.agent_tools.adapters",
+    "honua_sdk.compat",
+    "honua_sdk.geopandas",
+    "honua_sdk.arrow",
+    "honua_sdk.raster",
+    "honua_sdk.geometry",
+    "honua_sdk.realtime",
+    "honua_sdk.cog",
+    "honua_admin",
+    "honua_gp",
+)
 PROTOCOL_FACTORY_RETURN_SUFFIXES = ("Client", "Features")
 
 
 def _add_source_paths() -> None:
-    for path in (ROOT / "scripts", ROOT / "packages" / "honua-admin", ROOT / "packages" / "honua-sdk"):
+    for path in (
+        ROOT / "scripts",
+        ROOT / "packages" / "honua-gp",
+        ROOT / "packages" / "honua-admin",
+        ROOT / "packages" / "honua-sdk",
+    ):
         value = str(path)
         if value not in sys.path:
             sys.path.insert(0, value)
@@ -137,7 +160,29 @@ def _collect_class(export_name: str, cls: type[Any]) -> dict[str, Any]:
     return item
 
 
+def _stable_repr(value: Any) -> str:
+    """Return a hash-seed-independent ``repr`` for constant snapshot values."""
+    if isinstance(value, frozenset):
+        items = ", ".join(_stable_repr(item) for item in sorted(value, key=repr))
+        return f"frozenset({{{items}}})" if items else "frozenset()"
+    if isinstance(value, set):
+        items = ", ".join(_stable_repr(item) for item in sorted(value, key=repr))
+        return f"{{{items}}}" if items else "set()"
+    if isinstance(value, dict):
+        entries = ", ".join(f"{_stable_repr(k)}: {_stable_repr(v)}" for k, v in value.items())
+        return f"{{{entries}}}"
+    if isinstance(value, tuple):
+        if len(value) == 1:
+            return f"({_stable_repr(value[0])},)"
+        return "(" + ", ".join(_stable_repr(item) for item in value) + ")"
+    if isinstance(value, list):
+        return "[" + ", ".join(_stable_repr(item) for item in value) + "]"
+    return repr(value)
+
+
 def _collect_export(module_name: str, export_name: str, value: Any) -> dict[str, Any]:
+    if inspect.ismodule(value):
+        return {"kind": "module", "module": value.__name__}
     if inspect.isclass(value):
         return _collect_class(export_name, value)
     if inspect.isfunction(value):
@@ -152,7 +197,10 @@ def _collect_export(module_name: str, export_name: str, value: Any) -> dict[str,
         return item
     if export_name == "__version__":
         return {"kind": "constant", "type": type(value).__name__}
-    return {"kind": "constant", "type": type(value).__name__, "value": repr(value)}
+    rendered = _stable_repr(value)
+    if " at 0x" in rendered:
+        return {"kind": "constant", "type": f"{type(value).__module__}.{type(value).__qualname__}"}
+    return {"kind": "constant", "type": type(value).__name__, "value": rendered}
 
 
 def collect_public_api_surface() -> dict[str, Any]:

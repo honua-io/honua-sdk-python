@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
+from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest, client_base_url
 from honua_sdk.models import ServiceAddress
 
 from ._base import _AsyncProtocol, _iter_page_indices, _SyncProtocol
@@ -173,7 +173,7 @@ class ReplicaSyncClient(_SyncProtocol):
     def __init__(self, client: SupportsSyncRequest, service_id: str | ServiceAddress) -> None:
         super().__init__(client)
         self.service_id = service_id
-        self.path = resolve_replica_service_path(service_id, base_url=str(client._base_url))
+        self.path = resolve_replica_service_path(service_id, base_url=str(client_base_url(client)))
 
     def list_replicas(self) -> tuple[ReplicaSummary, ...]:
         """List replicas registered on the service."""
@@ -268,7 +268,7 @@ class ReplicaSyncClient(_SyncProtocol):
     ) -> LocalReplicaState:
         """Resume and drain gRPC replica pages into ``store`` until a checkpoint completes."""
         service_id = _service_label(self.service_id)
-        replica_id, state = _init_grpc_state((str(self.client._base_url), service_id), store, options)
+        replica_id, state = _init_grpc_state((str(client_base_url(self.client)), service_id), store, options)
         for _ in _iter_page_indices(options.max_pages):
             request = next_grpc_page_request(service_id, state, options)
             page = self.download_replica_page(request, grpc_channel, options.grpc_options)
@@ -285,7 +285,7 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
     def __init__(self, client: SupportsAsyncRequest, service_id: str | ServiceAddress) -> None:
         super().__init__(client)
         self.service_id = service_id
-        self.path = resolve_replica_service_path(service_id, base_url=str(client._base_url))
+        self.path = resolve_replica_service_path(service_id, base_url=str(client_base_url(client)))
 
     async def list_replicas(self) -> tuple[ReplicaSummary, ...]:
         """List replicas registered on the service."""
@@ -380,7 +380,7 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
     ) -> LocalReplicaState:
         """Resume and drain gRPC replica pages into ``store`` until a checkpoint completes."""
         service_id = _service_label(self.service_id)
-        replica_id, state = _init_grpc_state((str(self.client._base_url), service_id), store, options)
+        replica_id, state = _init_grpc_state((str(client_base_url(self.client)), service_id), store, options)
         for _ in _iter_page_indices(options.max_pages):
             request = next_grpc_page_request(service_id, state, options)
             page = await self.download_replica_page(request, grpc_channel, options.grpc_options)

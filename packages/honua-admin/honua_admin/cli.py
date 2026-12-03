@@ -526,5 +526,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     return run_command(args, sys.stdout)
 
 
+__all__ = [
+    "TERMINAL_PROPOSAL_STATUSES",
+    "CliUsageError",
+    "Command",
+    "add_operator_commands",
+    "build_parser",
+    "main",
+    "run_command",
+]
+
+
 if __name__ == "__main__":  # pragma: no cover
     raise SystemExit(main())

@@ -103,7 +103,7 @@ class Result:
             return self.output
         raise IndexError(f"Result has no output at index {index}.")
 
-    def getOutput(self, index: int) -> Any:  # noqa: N802 -- scripting API name.
+    def getOutput(self, index: int) -> Any:
         return self[index]
 
 
@@ -528,7 +528,9 @@ def _parse_search_radius(value: Any) -> float:
     if isinstance(value, (int, float)):
         magnitude = float(value)
         if not math.isfinite(magnitude) or magnitude < 0:
-            raise HonuaGpConfigurationError(f"SpatialJoin search_radius {value!r} must be a non-negative finite number.")
+            raise HonuaGpConfigurationError(
+                f"SpatialJoin search_radius {value!r} must be a non-negative finite number."
+            )
         return magnitude
     if not isinstance(value, str) or not value.strip():
         raise HonuaGpConfigurationError(

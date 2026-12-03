@@ -262,7 +262,10 @@ COMPAT: dict[str, FunctionEntry] = {
     "analysis.PointDistance": FunctionEntry(
         backend="not_implemented",
         status="stub",
-        notes="All-pairs point-to-point distance matrix; proximity.near-table only computes the single nearest neighbor.",
+        notes=(
+            "All-pairs point-to-point distance matrix; proximity.near-table "
+            "only computes the single nearest neighbor."
+        ),
         replacement_hint="Use honua_sdk.Source.query(...) and compute pairwise distances client-side.",
         tracking=_SERVER_GP_EPIC_URL,
     ),
@@ -298,7 +301,10 @@ COMPAT: dict[str, FunctionEntry] = {
         backend="not_implemented",
         status="stub",
         notes="Replaces input geometries with updater layer features; no single-call honua-server process exists.",
-        replacement_hint="Compose honua_gp.analysis.Erase(in_features, update_features, ...) with honua_gp.management.Merge.",
+        replacement_hint=(
+            "Compose honua_gp.analysis.Erase(in_features, update_features, ...) "
+            "with honua_gp.management.Merge."
+        ),
         tracking=_SERVER_GP_EPIC_URL,
     ),
     "analysis.Identity": FunctionEntry(
@@ -373,15 +379,27 @@ COMPAT: dict[str, FunctionEntry] = {
     "management.AddField": FunctionEntry(
         backend="not_implemented",
         status="stub",
-        notes="Schema-mutating field add; HonuaAdminClient has no add_field/apply_manifest path that mutates layer schemas today.",
-        replacement_hint="File a honua-server ticket for layer-schema mutation; meanwhile run schema changes through your manifest publishing flow.",
+        notes=(
+            "Schema-mutating field add; HonuaAdminClient has no add_field/apply_manifest "
+            "path that mutates layer schemas today."
+        ),
+        replacement_hint=(
+            "File a honua-server ticket for layer-schema mutation; meanwhile run schema "
+            "changes through your manifest publishing flow."
+        ),
         tracking=_SERVER_GP_EPIC_URL,
     ),
     "management.DeleteField": FunctionEntry(
         backend="not_implemented",
         status="stub",
-        notes="Schema-mutating field delete; HonuaAdminClient has no delete_field/apply_manifest path that mutates layer schemas today.",
-        replacement_hint="File a honua-server ticket for layer-schema mutation; meanwhile run schema changes through your manifest publishing flow.",
+        notes=(
+            "Schema-mutating field delete; HonuaAdminClient has no delete_field/apply_manifest "
+            "path that mutates layer schemas today."
+        ),
+        replacement_hint=(
+            "File a honua-server ticket for layer-schema mutation; meanwhile run schema "
+            "changes through your manifest publishing flow."
+        ),
         tracking=_SERVER_GP_EPIC_URL,
     ),
     "management.Append": _PROMOTED["management.Append"],
@@ -465,7 +483,10 @@ COMPAT: dict[str, FunctionEntry] = {
         backend="not_implemented",
         status="stub",
         notes="Resource rename; HonuaAdminClient exposes apply_manifest but no rename_resource translation today.",
-        replacement_hint="Republish the resource under the new name via honua_admin.HonuaAdminClient.apply_manifest and delete the old entry.",
+        replacement_hint=(
+            "Republish the resource under the new name via "
+            "honua_admin.HonuaAdminClient.apply_manifest and delete the old entry."
+        ),
         tracking=_SERVER_GP_EPIC_URL,
     ),
     "management.CreateFeatureclass": FunctionEntry(
@@ -539,7 +560,10 @@ COMPAT: dict[str, FunctionEntry] = {
     "management.GetCount": FunctionEntry(
         backend="source",
         status="partial",
-        notes="Returns a row count via Source.query; currently materializes the full result set because Source has no count-only helper yet.",
+        notes=(
+            "Returns a row count via Source.query; currently materializes the full "
+            "result set because Source has no count-only helper yet."
+        ),
         param_map={"in_rows": "layer_name"},
     ),
     "management.ListFields": FunctionEntry(
@@ -604,7 +628,10 @@ COMPAT: dict[str, FunctionEntry] = {
     "da.UpdateCursor": FunctionEntry(
         backend="source",
         status="supported",
-        notes="Buffered updates; flush on __exit__ or explicit cursor.flush(). Deviates from the scripting API's per-row commit.",
+        notes=(
+            "Buffered updates; flush on __exit__ or explicit cursor.flush(). "
+            "Deviates from the scripting API's per-row commit."
+        ),
         param_map={
             "in_table": "layer_name",
             "field_names": "fields",
@@ -624,7 +651,10 @@ COMPAT: dict[str, FunctionEntry] = {
         backend="not_implemented",
         status="stub",
         notes="Workspace-level edit session context manager.",
-        replacement_hint="Wrap honua_sdk.Source.apply_edits calls in a try/except; per-workspace transactions are not yet exposed.",
+        replacement_hint=(
+            "Wrap honua_sdk.Source.apply_edits calls in a try/except; "
+            "per-workspace transactions are not yet exposed."
+        ),
         tracking=_SDK_GP_ISSUE_URL,
     ),
     "da.Walk": FunctionEntry(
@@ -643,7 +673,13 @@ COMPAT: dict[str, FunctionEntry] = {
             "OID@, and '*'. Partial: requires optional 'numpy' (`pip install honua-gp[numpy]`); "
             "geometry tokens (SHAPE@*) raise HonuaGpConfigurationError."
         ),
-        param_map={"in_table": "layer_name", "field_names": "fields", "where_clause": "where", "skip_nulls": "skip_nulls", "null_value": "null_value"},
+        param_map={
+            "in_table": "layer_name",
+            "field_names": "fields",
+            "where_clause": "where",
+            "skip_nulls": "skip_nulls",
+            "null_value": "null_value",
+        },
     ),
     "da.FeatureClassToNumPyArray": FunctionEntry(
         backend="source",
@@ -654,7 +690,15 @@ COMPAT: dict[str, FunctionEntry] = {
             "OID@, '*', and SHAPE@X/SHAPE@Y/SHAPE@XY/SHAPE@JSON/SHAPE@. Partial: requires optional "
             "'numpy' (`pip install honua-gp[numpy]`); explode_to_points=True raises HonuaGpUnsupportedError."
         ),
-        param_map={"in_table": "layer_name", "field_names": "fields", "where_clause": "where", "spatial_reference": "spatial_reference", "explode_to_points": "explode_to_points", "skip_nulls": "skip_nulls", "null_value": "null_value"},
+        param_map={
+            "in_table": "layer_name",
+            "field_names": "fields",
+            "where_clause": "where",
+            "spatial_reference": "spatial_reference",
+            "explode_to_points": "explode_to_points",
+            "skip_nulls": "skip_nulls",
+            "null_value": "null_value",
+        },
     ),
     "da.NumPyArrayToTable": FunctionEntry(
         backend="not_implemented",

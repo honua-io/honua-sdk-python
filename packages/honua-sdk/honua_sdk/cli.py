@@ -793,5 +793,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     return int(result)
 
 
+__all__ = [
+    "JS_CLI_COMMANDS",
+    "build_parser",
+    "main",
+]
+
+
 if __name__ == "__main__":  # pragma: no cover
     raise SystemExit(main())

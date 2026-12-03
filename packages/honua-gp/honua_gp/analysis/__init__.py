@@ -23,8 +23,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from .._dispatch import raise_unsupported
-from .._process_tools import Result, run_layer_process
+from honua_gp._dispatch import raise_unsupported
+from honua_gp._process_tools import Result, run_layer_process
 
 
 def Buffer(*args: Any, **kwargs: Any) -> Result:

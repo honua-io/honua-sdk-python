@@ -107,3 +107,17 @@ def test_writer_rotates_on_new_utc_day(tmp_path: Path) -> None:
     writer.write({"function": "y"}, now=day_two)
     files = sorted(p.name for p in tmp_path.glob("audit-*.jsonl"))
     assert files == ["audit-20260521.jsonl", "audit-20260522.jsonl"]
+
+
+def test_default_audit_writer_does_not_pollute_cwd_without_opt_in(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("HONUA_GP_AUDIT_DIR", raising=False)
+
+    writer = AuditWriter()
+    with record_call("analysis.Buffer", args=("roads", "out"), kwargs={"distance": 25}, writer=writer):
+        pass
+
+    assert not (tmp_path / ".honua-gp").exists()
+    assert list(tmp_path.iterdir()) == []

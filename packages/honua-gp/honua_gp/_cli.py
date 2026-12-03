@@ -13,6 +13,7 @@ from pathlib import Path
 
 from ._compat import COMPAT, FunctionEntry
 
+
 def render_compat_matrix() -> str:
     """Render the compatibility manifest as a Markdown document."""
 

@@ -14,9 +14,9 @@ from __future__ import annotations
 
 import inspect
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from typing import Any, Callable, Iterator
+from typing import Any
 
 from ._audit import _shape_of, record_call
 from ._compat import COMPAT, FunctionEntry, anchor_for
@@ -212,12 +212,12 @@ def _rollback_output_registrations(
 
     if not log:
         return
-    with session._lock:  # noqa: SLF001 -- intentional cross-module rollback under the same lock.
+    with session._lock:
         for name, prior in reversed(log):
             if prior is None:
-                session._layers.pop(name, None)  # noqa: SLF001
+                session._layers.pop(name, None)
             else:
-                session._layers[name] = prior  # noqa: SLF001
+                session._layers[name] = prior
 
 
 def dispatch_process(

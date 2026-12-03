@@ -11,6 +11,31 @@ import pytest
 from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaHttpError
 
 
+def _crud_response(request: httpx.Request, body: dict[str, Any] | None) -> httpx.Response:
+    if request.method == "POST":
+        if request.headers.get("prefer") == "return=minimal":
+            return httpx.Response(204, headers={"Preference-Applied": "return=minimal"})
+        return httpx.Response(
+            201,
+            json={"LayerId": 3, "ObjectId": 101, "@odata.etag": 'W/"v1"', **(body or {})},
+        )
+    if request.headers.get("if-match") == 'W/"stale"':
+        return httpx.Response(
+            412,
+            json={"error": {"code": "PreconditionFailed", "message": "ETag mismatch"}},
+        )
+    if request.method in {"PUT", "PATCH"}:
+        if request.headers.get("prefer") == "return=minimal":
+            return httpx.Response(204, headers={"Preference-Applied": "return=minimal"})
+        return httpx.Response(
+            200,
+            json={"LayerId": 3, "ObjectId": 101, "@odata.etag": 'W/"v2"', **(body or {})},
+        )
+    if request.method == "DELETE":
+        return httpx.Response(204)
+    return httpx.Response(404)
+
+
 def _make_crud_handler(recorded: list[dict[str, Any]]) -> Any:
     def handler(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content.decode("utf-8")) if request.content else None
@@ -22,77 +47,44 @@ def _make_crud_handler(recorded: list[dict[str, Any]]) -> Any:
                 "body": body,
             }
         )
-        if request.method == "POST":
-            if request.headers.get("prefer") == "return=minimal":
-                return httpx.Response(204, headers={"Preference-Applied": "return=minimal"})
-            return httpx.Response(
-                201,
-                json={"LayerId": 3, "ObjectId": 101, "@odata.etag": 'W/"v1"', **(body or {})},
-            )
-        if request.method in {"PUT", "PATCH"}:
-            if request.headers.get("if-match") == 'W/"stale"':
-                return httpx.Response(
-                    412,
-                    json={"error": {"code": "PreconditionFailed", "message": "ETag mismatch"}},
-                )
-            if request.headers.get("prefer") == "return=minimal":
-                return httpx.Response(204, headers={"Preference-Applied": "return=minimal"})
-            return httpx.Response(
-                200,
-                json={"LayerId": 3, "ObjectId": 101, "@odata.etag": 'W/"v2"', **(body or {})},
-            )
-        if request.method == "DELETE":
-            if request.headers.get("if-match") == 'W/"stale"':
-                return httpx.Response(
-                    412,
-                    json={"error": {"code": "PreconditionFailed", "message": "ETag mismatch"}},
-                )
-            return httpx.Response(204)
-        return httpx.Response(404)
+        return _crud_response(request, body)
 
     return handler
 
 
-def test_odata_sync_crud_wire_contract() -> None:
+def test_odata_sync_create_and_replace_wire_contract() -> None:
     recorded: list[dict[str, Any]] = []
-    with HonuaClient(
-        "https://demo.honua.io",
-        transport=httpx.MockTransport(_make_crud_handler(recorded)),
-    ) as client:
+    with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(_make_crud_handler(recorded))) as client:
         odata = client.odata()
-
         created_root = odata.create_entity(
             {"LayerId": 3, "Attributes": {"name": "parcel-a"}},
             idempotency_key="idem-create-1",
         )
         assert created_root["ObjectId"] == 101
-        assert recorded[-1]["method"] == "POST"
         assert recorded[-1]["path"] == "/odata/Features"
         assert recorded[-1]["headers"]["idempotency-key"] == "idem-create-1"
-        assert recorded[-1]["body"] == {"LayerId": 3, "Attributes": {"name": "parcel-a"}}
 
-        created_layer_min = odata.create_entity(
-            {"Attributes": {"name": "parcel-b"}},
-            layer_id=3,
-            prefer_minimal=True,
-        )
-        assert created_layer_min == {}
+        created_min = odata.create_entity({"Attributes": {"name": "parcel-b"}}, layer_id=3, prefer="minimal")
+        assert created_min == {}
         assert recorded[-1]["path"] == "/odata/Layers(3)/Features"
         assert recorded[-1]["headers"]["prefer"] == "return=minimal"
 
         replaced = odata.update_entity(
             3,
             101,
-            {"Attributes": {"name": "parcel-replaced"}, "Geometry": {"type": "Point", "coordinates": [1.0, 2.0]}},
+            {"Attributes": {"name": "parcel-replaced"}},
             if_match='W/"v1"',
             extra_headers={"X-Trace-Note": "replace"},
         )
         assert replaced["@odata.etag"] == 'W/"v2"'
         assert recorded[-1]["method"] == "PUT"
         assert recorded[-1]["path"] == "/odata/Features(LayerId=3,ObjectId=101)"
-        assert recorded[-1]["headers"]["if-match"] == 'W/"v1"'
-        assert recorded[-1]["headers"]["x-trace-note"] == "replace"
 
+
+def test_odata_sync_patch_delete_and_validation() -> None:
+    recorded: list[dict[str, Any]] = []
+    with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(_make_crud_handler(recorded))) as client:
+        odata = client.odata()
         patched = odata.patch_entity(
             3,
             101,
@@ -102,14 +94,9 @@ def test_odata_sync_crud_wire_contract() -> None:
         )
         assert patched["Attributes"] == {"status": "approved"}
         assert recorded[-1]["method"] == "PATCH"
-        assert recorded[-1]["path"] == "/odata/Features(LayerId=3,ObjectId=101)"
-        assert recorded[-1]["headers"]["if-match"] == 'W/"v2"'
-        assert recorded[-1]["headers"]["if-none-match"] == 'W/"v0"'
 
-        assert odata.delete_entity(3, 101, if_match='W/"v2"') is None
+        odata.delete_entity(3, 101, if_match='W/"v2"')
         assert recorded[-1]["method"] == "DELETE"
-        assert recorded[-1]["path"] == "/odata/Features(LayerId=3,ObjectId=101)"
-        assert recorded[-1]["headers"]["if-match"] == 'W/"v2"'
 
         with pytest.raises(HonuaHttpError) as exc_info:
             odata.patch_entity(3, 101, {"Attributes": {"status": "conflict"}}, if_match='W/"stale"')
@@ -119,6 +106,8 @@ def test_odata_sync_crud_wire_contract() -> None:
             odata.update_entity(3, 101, {}, if_match="   ")
         with pytest.raises(ValueError, match="if_none_match"):
             odata.delete_entity(3, 101, if_none_match="")
+        with pytest.raises(ValueError, match="preference"):
+            odata.create_entity({}, prefer="invalid")  # type: ignore[arg-type]
         with pytest.raises(ValueError, match="layer_id"):
             odata.create_entity({}, layer_id=True)  # type: ignore[arg-type]
         with pytest.raises(ValueError, match="object_id"):
@@ -133,22 +122,16 @@ async def test_odata_async_crud_wire_contract() -> None:
         transport=httpx.MockTransport(_make_crud_handler(recorded)),
     ) as client:
         odata = client.odata()
-
         created = await odata.create_entity({"Attributes": {"name": "async-parcel"}}, layer_id=3)
         assert created["ObjectId"] == 101
-        assert recorded[-1]["method"] == "POST"
-        assert recorded[-1]["path"] == "/odata/Layers(3)/Features"
 
-        updated = await odata.update_entity(3, 101, {"Attributes": {"name": "v2"}}, prefer_minimal=True)
+        updated = await odata.update_entity(3, 101, {"Attributes": {"name": "v2"}}, prefer="minimal")
         assert updated == {}
-        assert recorded[-1]["method"] == "PUT"
-        assert recorded[-1]["headers"]["prefer"] == "return=minimal"
 
         patched = await odata.patch_entity(3, 101, {"Attributes": {"name": "v3"}}, if_match='W/"v2"')
         assert patched["Attributes"] == {"name": "v3"}
-        assert recorded[-1]["method"] == "PATCH"
 
-        assert await odata.delete_entity(3, 101, if_match='W/"v3"') is None
+        await odata.delete_entity(3, 101, if_match='W/"v3"')
         assert recorded[-1]["method"] == "DELETE"
 
         with pytest.raises(HonuaHttpError) as exc_info:

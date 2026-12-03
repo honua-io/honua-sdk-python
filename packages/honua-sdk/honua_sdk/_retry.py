@@ -155,11 +155,7 @@ class RetryTransport(httpx.BaseTransport):
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         telemetry = get_telemetry()
-        with telemetry.observe_http_request(
-            method=request.method,
-            url_or_path=request.url,
-            headers=request.headers,
-        ) as observation:
+        with telemetry.observe_http_request(request) as observation:
             response = self._dispatch_with_retries(request)
             observation.record_response(response.status_code)
             return response

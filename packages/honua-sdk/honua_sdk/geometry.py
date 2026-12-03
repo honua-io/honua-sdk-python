@@ -9,12 +9,17 @@ from __future__ import annotations
 
 import importlib
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any, Literal
 
 from honua_sdk.models._geometry import geometry_to_geo_interface
 
 __all__ = [
+    "BufferOptions",
+    "CapStyle",
+    "JoinStyle",
+    "SimplifyMode",
     "area",
     "bbox_of",
     "buffer",
@@ -41,8 +46,10 @@ __all__ = [
 
 CapStyle = Literal["round", "flat", "square"]
 JoinStyle = Literal["round", "mitre", "bevel"]
+SimplifyMode = Literal["preserve", "fast"]
 
 _BBOX_LEN = 4
+_MIN_2D_COLS = 2
 _MIN_3D_COLS = 3
 _SHAPELY_EXTRA_HINT = (
     "shapely is required for geometry helpers. "
@@ -54,6 +61,27 @@ _PYPROJ_EXTRA_HINT = (
 )
 _CAP_STYLES = frozenset({"round", "flat", "square"})
 _JOIN_STYLES = frozenset({"round", "mitre", "bevel"})
+_SIMPLIFY_MODES = frozenset({"preserve", "fast"})
+
+
+@dataclass(frozen=True)
+class BufferOptions:
+    """Configuration options for :func:`buffer`."""
+
+    quad_segs: int = 16
+    cap_style: CapStyle = "round"
+    join_style: JoinStyle = "round"
+    mitre_limit: float = 5.0
+    single_sided: bool = False
+
+    def __post_init__(self) -> None:
+        _finite_float(self.mitre_limit, "mitre_limit")
+        if isinstance(self.quad_segs, bool) or not isinstance(self.quad_segs, int) or self.quad_segs <= 0:
+            raise ValueError("quad_segs must be a positive integer.")
+        if self.cap_style not in _CAP_STYLES:
+            raise ValueError(f"Unsupported cap_style {self.cap_style!r}.")
+        if self.join_style not in _JOIN_STYLES:
+            raise ValueError(f"Unsupported join_style {self.join_style!r}.")
 
 
 def _require_shapely() -> tuple[Any, Any, Any]:
@@ -138,9 +166,7 @@ def _coerce_shapely(geometry: Any, shapely_geometry: Any) -> Any:
 
 
 def _tuples_to_lists(value: Any) -> Any:
-    if isinstance(value, tuple):
-        return [_tuples_to_lists(item) for item in value]
-    if isinstance(value, list):
+    if isinstance(value, (tuple, list)):
         return [_tuples_to_lists(item) for item in value]
     return value
 
@@ -149,8 +175,7 @@ def _extract_geo_interface_dict(geometry: Any) -> dict[str, Any]:
     if geometry is None:
         raise ValueError("Geometry must not be None.")
     if isinstance(geometry, Mapping):
-        geo_type = geometry.get("type")
-        if geo_type == "Feature":
+        if geometry.get("type") == "Feature":
             inner = geometry.get("geometry")
             if not isinstance(inner, Mapping):
                 raise ValueError("GeoJSON Feature has no geometry.")
@@ -179,6 +204,102 @@ def _normalize_geojson_dict(mapping: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _ring_signed_area(ring: Sequence[Sequence[Any]]) -> float:
+    total = 0.0
+    for idx in range(len(ring) - 1):
+        x1, y1 = float(ring[idx][0]), float(ring[idx][1])
+        x2, y2 = float(ring[idx + 1][0]), float(ring[idx + 1][1])
+        total += (x1 * y2) - (x2 * y1)
+    return 0.5 * total
+
+
+def _orient_ring_cw(ring: Sequence[Any]) -> list[Any]:
+    pts = _tuples_to_lists(ring)
+    return list(reversed(pts)) if _ring_signed_area(pts) > 0.0 else pts
+
+
+def _orient_ring_ccw(ring: Sequence[Any]) -> list[Any]:
+    pts = _tuples_to_lists(ring)
+    return list(reversed(pts)) if _ring_signed_area(pts) < 0.0 else pts
+
+
+def _orient_polygon_rings_geoservices(polygon_rings: Sequence[Any]) -> list[list[Any]]:
+    oriented: list[list[Any]] = []
+    for idx, ring in enumerate(polygon_rings):
+        oriented.append(_orient_ring_cw(ring) if idx == 0 else _orient_ring_ccw(ring))
+    return oriented
+
+
+def _coords_have_z(value: Any) -> bool:
+    if not isinstance(value, (list, tuple)) or not value:
+        return False
+    first = value[0]
+    if isinstance(first, (int, float)) and not isinstance(first, bool):
+        return len(value) >= _MIN_3D_COLS
+    return any(_coords_have_z(item) for item in value)
+
+
+def _point_to_geoservices(coords: Any) -> dict[str, Any]:
+    if not isinstance(coords, Sequence) or len(coords) < _MIN_2D_COLS:
+        raise ValueError("Point coordinates must contain at least x and y.")
+    result: dict[str, Any] = {"x": float(coords[0]), "y": float(coords[1])}
+    if len(coords) >= _MIN_3D_COLS:
+        result["z"] = float(coords[2])
+    return result
+
+
+def _multipoint_to_geoservices(coords: Any) -> dict[str, Any]:
+    points = _tuples_to_lists(coords or [])
+    out: dict[str, Any] = {"points": points}
+    if _coords_have_z(points):
+        out["hasZ"] = True
+    return out
+
+
+def _linestring_to_geoservices(coords: Any) -> dict[str, Any]:
+    path = _tuples_to_lists(coords or [])
+    out: dict[str, Any] = {"paths": [path]}
+    if _coords_have_z(path):
+        out["hasZ"] = True
+    return out
+
+
+def _multilinestring_to_geoservices(coords: Any) -> dict[str, Any]:
+    paths = _tuples_to_lists(coords or [])
+    out: dict[str, Any] = {"paths": paths}
+    if _coords_have_z(paths):
+        out["hasZ"] = True
+    return out
+
+
+def _polygon_to_geoservices(coords: Any) -> dict[str, Any]:
+    rings = _orient_polygon_rings_geoservices(coords or [])
+    out: dict[str, Any] = {"rings": rings}
+    if _coords_have_z(rings):
+        out["hasZ"] = True
+    return out
+
+
+def _multipolygon_to_geoservices(coords: Any) -> dict[str, Any]:
+    rings: list[list[Any]] = []
+    for polygon in coords or []:
+        rings.extend(_orient_polygon_rings_geoservices(polygon))
+    out: dict[str, Any] = {"rings": rings}
+    if _coords_have_z(rings):
+        out["hasZ"] = True
+    return out
+
+
+_GEOSERVICES_BUILDERS: dict[str, Callable[[Any], dict[str, Any]]] = {
+    "Point": _point_to_geoservices,
+    "MultiPoint": _multipoint_to_geoservices,
+    "LineString": _linestring_to_geoservices,
+    "MultiLineString": _multilinestring_to_geoservices,
+    "Polygon": _polygon_to_geoservices,
+    "MultiPolygon": _multipolygon_to_geoservices,
+}
+
+
 def to_geojson(geometry: Any) -> dict[str, Any]:
     """Convert a Shapely geometry, GeoServices JSON dict, GeoJSON dict, or feature into GeoJSON."""
     return _extract_geo_interface_dict(geometry)
@@ -200,15 +321,6 @@ def from_geoservices(geometry: Mapping[str, Any]) -> Any:
     return _coerce_geo_mapping(geometry, shapely_geometry)
 
 
-def _point_to_geoservices(coords: Sequence[Any]) -> dict[str, Any]:
-    if len(coords) < 2:  # noqa: PLR2004
-        raise ValueError("Point coordinates must contain at least x and y.")
-    result: dict[str, Any] = {"x": float(coords[0]), "y": float(coords[1])}
-    if len(coords) >= _MIN_3D_COLS:
-        result["z"] = float(coords[2])
-    return result
-
-
 def to_geoservices(
     geometry: Any,
     *,
@@ -218,26 +330,10 @@ def to_geoservices(
     """Convert a Shapely geometry, GeoJSON dict, or feature into GeoServices JSON geometry."""
     geo = _extract_geo_interface_dict(geometry)
     geo_type = geo.get("type")
-    coords = geo.get("coordinates")
-
-    if geo_type == "Point":
-        out = _point_to_geoservices(coords or [])
-    elif geo_type == "MultiPoint":
-        out = {"points": _tuples_to_lists(coords or [])}
-    elif geo_type == "LineString":
-        out = {"paths": [_tuples_to_lists(coords or [])]}
-    elif geo_type == "MultiLineString":
-        out = {"paths": _tuples_to_lists(coords or [])}
-    elif geo_type == "Polygon":
-        out = {"rings": _tuples_to_lists(coords or [])}
-    elif geo_type == "MultiPolygon":
-        rings: list[Any] = []
-        for polygon in coords or []:
-            rings.extend(_tuples_to_lists(polygon))
-        out = {"rings": rings}
-    else:
+    builder = _GEOSERVICES_BUILDERS.get(str(geo_type))
+    if builder is None:
         raise ValueError(f"Cannot represent geometry type {geo_type!r} in GeoServices JSON.")
-
+    out = builder(geo.get("coordinates"))
     if spatial_reference is not None:
         out["spatialReference"] = dict(spatial_reference)
     elif wkid is not None:
@@ -281,11 +377,7 @@ def transform_bbox(
 
 
 def to_crs(geometry: Any, src_crs: Any, dst_crs: Any) -> Any:
-    """Reproject a geometry from ``src_crs`` to ``dst_crs`` using Shapely and PyProj.
-
-    Accepts a Shapely geometry, a GeoJSON or GeoServices JSON mapping, or any
-    object exposing ``__geo_interface__``, and returns a Shapely geometry.
-    """
+    """Reproject a geometry from ``src_crs`` to ``dst_crs`` using Shapely and PyProj."""
     shapely, shapely_geometry, numpy = _require_shapely()
     pyproj = _require_pyproj()
     geom = _coerce_shapely(geometry, shapely_geometry)
@@ -307,43 +399,30 @@ def to_crs(geometry: Any, src_crs: Any, dst_crs: Any) -> Any:
     return shapely.transform(geom, _transform_coords, include_z=bool(geom.has_z))
 
 
-def buffer(  # noqa: PLR0913 - mirrors Shapely buffer keyword options
+def buffer(
     geometry: Any,
     distance: float,
-    *,
-    quad_segs: int = 16,
-    cap_style: CapStyle = "round",
-    join_style: JoinStyle = "round",
-    mitre_limit: float = 5.0,
-    single_sided: bool = False,
+    options: BufferOptions | None = None,
 ) -> Any:
     """Compute a planar buffer around *geometry* and return a Shapely geometry."""
     dist = _finite_float(distance, "distance")
-    mitre = _finite_float(mitre_limit, "mitre_limit")
-    if isinstance(quad_segs, bool) or not isinstance(quad_segs, int) or quad_segs <= 0:
-        raise ValueError("quad_segs must be a positive integer.")
-    if cap_style not in _CAP_STYLES:
-        raise ValueError(f"Unsupported cap_style {cap_style!r}.")
-    if join_style not in _JOIN_STYLES:
-        raise ValueError(f"Unsupported join_style {join_style!r}.")
+    cfg = options or BufferOptions()
     _, shapely_geometry, _ = _require_shapely()
     geom = _coerce_shapely(geometry, shapely_geometry)
     return geom.buffer(
         dist,
-        quad_segs=quad_segs,
-        cap_style=cap_style,
-        join_style=join_style,
-        mitre_limit=mitre,
-        single_sided=single_sided,
+        quad_segs=cfg.quad_segs,
+        cap_style=cfg.cap_style,
+        join_style=cfg.join_style,
+        mitre_limit=cfg.mitre_limit,
+        single_sided=cfg.single_sided,
     )
 
 
 def intersection(geom_a: Any, geom_b: Any) -> Any:
     """Return the planar geometric intersection of *geom_a* and *geom_b* as a Shapely geometry."""
     _, shapely_geometry, _ = _require_shapely()
-    left = _coerce_shapely(geom_a, shapely_geometry)
-    right = _coerce_shapely(geom_b, shapely_geometry)
-    return left.intersection(right)
+    return _coerce_shapely(geom_a, shapely_geometry).intersection(_coerce_shapely(geom_b, shapely_geometry))
 
 
 def union(geom_a: Any, geom_b: Any | None = None) -> Any:
@@ -354,25 +433,21 @@ def union(geom_a: Any, geom_b: Any | None = None) -> Any:
             items = [_coerce_shapely(item, shapely_geometry) for item in geom_a]
             return shapely.union_all(items)
         return _coerce_shapely(geom_a, shapely_geometry)
-    left = _coerce_shapely(geom_a, shapely_geometry)
-    right = _coerce_shapely(geom_b, shapely_geometry)
-    return left.union(right)
+    return _coerce_shapely(geom_a, shapely_geometry).union(_coerce_shapely(geom_b, shapely_geometry))
 
 
 def difference(geom_a: Any, geom_b: Any) -> Any:
     """Return the planar geometric difference (*geom_a* minus *geom_b*) as a Shapely geometry."""
     _, shapely_geometry, _ = _require_shapely()
-    left = _coerce_shapely(geom_a, shapely_geometry)
-    right = _coerce_shapely(geom_b, shapely_geometry)
-    return left.difference(right)
+    return _coerce_shapely(geom_a, shapely_geometry).difference(_coerce_shapely(geom_b, shapely_geometry))
 
 
 def symmetric_difference(geom_a: Any, geom_b: Any) -> Any:
     """Return the planar symmetric difference of *geom_a* and *geom_b* as a Shapely geometry."""
     _, shapely_geometry, _ = _require_shapely()
-    left = _coerce_shapely(geom_a, shapely_geometry)
-    right = _coerce_shapely(geom_b, shapely_geometry)
-    return left.symmetric_difference(right)
+    return _coerce_shapely(geom_a, shapely_geometry).symmetric_difference(
+        _coerce_shapely(geom_b, shapely_geometry)
+    )
 
 
 def area(geometry: Any) -> float:
@@ -393,46 +468,40 @@ def centroid(geometry: Any) -> Any:
     return _coerce_shapely(geometry, shapely_geometry).centroid
 
 
-def simplify(geometry: Any, tolerance: float, *, preserve_topology: bool = True) -> Any:
+def simplify(geometry: Any, tolerance: float, *, mode: SimplifyMode = "preserve") -> Any:
     """Simplify *geometry* using Douglas-Peucker within planar *tolerance*."""
     tol = _finite_float(tolerance, "tolerance")
     if tol < 0:
         raise ValueError("tolerance must be non-negative.")
+    if mode not in _SIMPLIFY_MODES:
+        raise ValueError(f"Unsupported simplify mode {mode!r}.")
     _, shapely_geometry, _ = _require_shapely()
     geom = _coerce_shapely(geometry, shapely_geometry)
-    return geom.simplify(tol, preserve_topology=preserve_topology)
+    return geom.simplify(tol, preserve_topology=(mode == "preserve"))
 
 
 def contains(geom_a: Any, geom_b: Any) -> bool:
     """Return ``True`` if *geom_a* spatially contains *geom_b*."""
     _, shapely_geometry, _ = _require_shapely()
-    left = _coerce_shapely(geom_a, shapely_geometry)
-    right = _coerce_shapely(geom_b, shapely_geometry)
-    return bool(left.contains(right))
+    return bool(_coerce_shapely(geom_a, shapely_geometry).contains(_coerce_shapely(geom_b, shapely_geometry)))
 
 
 def within(geom_a: Any, geom_b: Any) -> bool:
     """Return ``True`` if *geom_a* is spatially within *geom_b*."""
     _, shapely_geometry, _ = _require_shapely()
-    left = _coerce_shapely(geom_a, shapely_geometry)
-    right = _coerce_shapely(geom_b, shapely_geometry)
-    return bool(left.within(right))
+    return bool(_coerce_shapely(geom_a, shapely_geometry).within(_coerce_shapely(geom_b, shapely_geometry)))
 
 
 def intersects(geom_a: Any, geom_b: Any) -> bool:
     """Return ``True`` if *geom_a* and *geom_b* spatially intersect."""
     _, shapely_geometry, _ = _require_shapely()
-    left = _coerce_shapely(geom_a, shapely_geometry)
-    right = _coerce_shapely(geom_b, shapely_geometry)
-    return bool(left.intersects(right))
+    return bool(_coerce_shapely(geom_a, shapely_geometry).intersects(_coerce_shapely(geom_b, shapely_geometry)))
 
 
 def distance(geom_a: Any, geom_b: Any) -> float:
     """Return the minimum planar distance between *geom_a* and *geom_b*."""
     _, shapely_geometry, _ = _require_shapely()
-    left = _coerce_shapely(geom_a, shapely_geometry)
-    right = _coerce_shapely(geom_b, shapely_geometry)
-    return float(left.distance(right))
+    return float(_coerce_shapely(geom_a, shapely_geometry).distance(_coerce_shapely(geom_b, shapely_geometry)))
 
 
 def is_valid(geometry: Any) -> bool:
@@ -444,5 +513,4 @@ def is_valid(geometry: Any) -> bool:
 def make_valid(geometry: Any) -> Any:
     """Repair an invalid geometry and return a valid Shapely geometry."""
     shapely, shapely_geometry, _ = _require_shapely()
-    geom = _coerce_shapely(geometry, shapely_geometry)
-    return shapely.make_valid(geom)
+    return shapely.make_valid(_coerce_shapely(geometry, shapely_geometry))

@@ -35,6 +35,14 @@ class SseConnectRequest:
     last_event_id: str | None = None
 
 
+@dataclass(frozen=True)
+class _SseStreamHandle:
+    stream_cm: Any
+    response: httpx.Response
+    max_message_bytes: int
+    owned_client: httpx.AsyncClient | None = None
+
+
 def _inject_event_metadata(data: str, *, event_type: str | None, event_id: str | None) -> str:
     """Merge SSE ``event:`` / ``id:`` metadata into a JSON frame when absent."""
     if not event_type and not event_id:
@@ -107,21 +115,10 @@ class _SseEventBuffer:
 class _HttpxSseConnection:
     """Unidirectional SSE connection adapting an ``httpx`` streaming response to :class:`WebSocketConnection`."""
 
-    def __init__(
-        self,
-        *,
-        client: httpx.AsyncClient,
-        owns_client: bool,
-        stream_cm: Any,
-        response: httpx.Response,
-        max_message_bytes: int,
-    ) -> None:
-        self._client = client
-        self._owns_client = owns_client
-        self._stream_cm = stream_cm
-        self._response = response
-        self._max_message_bytes = max_message_bytes
-        self._lines: AsyncIterator[str] = response.aiter_lines()
+    def __init__(self, handle: _SseStreamHandle) -> None:
+        self._handle = handle
+        self._lines: AsyncIterator[str] = handle.response.aiter_lines()
+        self._exhausted = False
         self._closed = False
         self._last_event_id: str | None = None
 
@@ -136,39 +133,44 @@ class _HttpxSseConnection:
             "SSE FeatureStream transport is unidirectional; control frames require WebSocket.",
         )
 
+    def _consume_flushed(self, flushed: tuple[str, str | None]) -> str:
+        payload, event_id = flushed
+        if event_id is not None:
+            self._last_event_id = event_id
+        return payload
+
+    async def _read_next_event(self, buf: _SseEventBuffer) -> str | None:
+        async for raw_line in self._lines:
+            line = raw_line.rstrip("\r")
+            if line:
+                buf.feed_line(line)
+                continue
+            flushed = buf.flush()
+            if flushed is not None:
+                return self._consume_flushed(flushed)
+            buf.reset()
+        trailing = buf.flush()
+        return self._consume_flushed(trailing) if trailing is not None else None
+
     async def recv(self) -> str | bytes:
-        if self._closed:
+        if self._closed or self._exhausted:
             raise WebSocketClosedError(WS_CLOSE_NORMAL, "SSE stream closed")
 
-        buf = _SseEventBuffer(max_bytes=self._max_message_bytes)
+        buf = _SseEventBuffer(max_bytes=self._handle.max_message_bytes)
         try:
-            async for raw_line in self._lines:
-                line = raw_line.rstrip("\r")
-                if not line:
-                    flushed = buf.flush()
-                    if flushed is not None:
-                        payload, event_id = flushed
-                        if event_id is not None:
-                            self._last_event_id = event_id
-                        return payload
-                    buf.reset()
-                    continue
-                buf.feed_line(line)
+            event_payload = await self._read_next_event(buf)
         except FeatureStreamError:
             raise
         except httpx.TimeoutException as exc:
             raise TimeoutError(_sanitize_transport_message(str(exc))) from exc
         except httpx.HTTPError as exc:
+            self._exhausted = True
             raise WebSocketClosedError(1006, _sanitize_transport_message(str(exc))) from exc
 
-        flushed = buf.flush()
-        if flushed is not None:
-            payload, event_id = flushed
-            if event_id is not None:
-                self._last_event_id = event_id
-            return payload
+        if event_payload is not None:
+            return event_payload
 
-        self._closed = True
+        self._exhausted = True
         raise WebSocketClosedError(1006, "SSE stream ended")
 
     async def close(self, code: int = WS_CLOSE_NORMAL, reason: str = "") -> None:
@@ -176,11 +178,30 @@ class _HttpxSseConnection:
         if self._closed:
             return
         self._closed = True
+        self._exhausted = True
         try:
-            await self._stream_cm.__aexit__(None, None, None)
+            await self._handle.stream_cm.__aexit__(None, None, None)
         finally:
-            if self._owns_client:
-                await self._client.aclose()
+            if self._handle.owned_client is not None:
+                await self._handle.owned_client.aclose()
+
+
+def _create_sse_client(
+    request: SseConnectRequest,
+    http_client: httpx.AsyncClient | None,
+) -> tuple[httpx.AsyncClient, httpx.AsyncClient | None]:
+    if http_client is not None:
+        return http_client, None
+    owned = httpx.AsyncClient(
+        timeout=httpx.Timeout(
+            connect=request.open_timeout_seconds,
+            read=None,
+            write=request.open_timeout_seconds,
+            pool=request.open_timeout_seconds,
+        ),
+        follow_redirects=False,
+    )
+    return owned, owned
 
 
 async def open_sse_stream_connection(
@@ -195,26 +216,17 @@ async def open_sse_stream_connection(
     if request.last_event_id:
         headers.setdefault("Last-Event-ID", request.last_event_id)
 
-    owns_client = http_client is None
-    client = http_client or httpx.AsyncClient(
-        timeout=httpx.Timeout(
-            connect=request.open_timeout_seconds,
-            read=None,
-            write=request.open_timeout_seconds,
-            pool=request.open_timeout_seconds,
-        ),
-        follow_redirects=False,
-    )
+    client, owned_client = _create_sse_client(request, http_client)
     stream_cm = client.stream("GET", request.url, headers=headers)
     try:
         response = await stream_cm.__aenter__()
     except httpx.TimeoutException as exc:
-        if owns_client:
-            await client.aclose()
+        if owned_client is not None:
+            await owned_client.aclose()
         raise TimeoutError(_sanitize_transport_message(str(exc))) from exc
     except httpx.HTTPError as exc:
-        if owns_client:
-            await client.aclose()
+        if owned_client is not None:
+            await owned_client.aclose()
         raise WebSocketHandshakeError(
             f"SSE stream connection failed ({_sanitize_transport_message(str(exc))}).",
             disposition="retryable",
@@ -223,8 +235,8 @@ async def open_sse_stream_connection(
     if response.is_error:
         status_code = response.status_code
         await stream_cm.__aexit__(None, None, None)
-        if owns_client:
-            await client.aclose()
+        if owned_client is not None:
+            await owned_client.aclose()
         disposition: HandshakeDisposition = (
             "retryable" if status_code in _RETRYABLE_SSE_STATUSES else "terminal"
         )
@@ -235,9 +247,10 @@ async def open_sse_stream_connection(
         )
 
     return _HttpxSseConnection(
-        client=client,
-        owns_client=owns_client,
-        stream_cm=stream_cm,
-        response=response,
-        max_message_bytes=request.max_message_bytes,
+        _SseStreamHandle(
+            stream_cm=stream_cm,
+            response=response,
+            max_message_bytes=request.max_message_bytes,
+            owned_client=owned_client,
+        )
     )

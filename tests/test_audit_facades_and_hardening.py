@@ -294,6 +294,30 @@ class TestGrpcInterceptorsAndFrozenGeometry:
         assert isinstance(empty_feat.geometry, MappingProxyType)
         assert empty_feat.geometry == {}
 
+    def test_frozen_feature_geometry_preserves_embedded_spatial_reference_in_filters(self) -> None:
+        import json
+
+        from honua_sdk._geoservices_query import coerce_geometry
+        from honua_sdk.grpc._proto_adapter import _extract_spatial_reference, _to_proto_geometry
+        from honua_sdk.grpc._generated.geospatial.v1 import common_pb2
+
+        feat = Feature(
+            id=3,
+            geometry={"x": -157.8, "y": 21.3, "spatialReference": {"wkid": 4326, "latestWkid": 4326}},
+        )
+        assert feat.geometry is not None
+        assert isinstance(feat.geometry["spatialReference"], MappingProxyType)
+
+        direct_sr = _extract_spatial_reference(feat.geometry, common_pb2)
+        assert direct_sr is not None and direct_sr.wkid == 4326
+
+        _proto_geom, filter_sr = _to_proto_geometry(feat.geometry)
+        assert filter_sr is not None and filter_sr.wkid == 4326 and filter_sr.latest_wkid == 4326
+
+        plain_geom, geom_type = coerce_geometry(feat.geometry)
+        assert geom_type == "esriGeometryPoint"
+        assert json.loads(json.dumps(plain_geom))["spatialReference"]["wkid"] == 4326
+
 
 class TestModuleExportsAndExtras:
     """Verify __all__ coverage across public modules, client_base_url, and ai extra."""

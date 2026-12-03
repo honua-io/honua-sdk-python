@@ -144,7 +144,7 @@ class GrpcConnection:
         features = [Feature(id=1, attributes={"name": "alpha", "count": 1}, geometry={"x": -122.49, "y": 37.71}),
                     Feature(id=2, attributes={"name": "beta", "count": 2}, geometry={"x": -122.475, "y": 37.72})]
         if self.fault == "wrong-seed":
-            features[0].geometry["x"] = 0
+            features[0] = Feature(id=1, attributes={"name": "alpha", "count": 1}, geometry={"x": 0, "y": 37.71})
         if self.fault == "empty":
             features = []
         return QueryFeaturesResponse(object_id_field_name="objectid", features=features, spatial_reference=SpatialReference(wkid=4326))

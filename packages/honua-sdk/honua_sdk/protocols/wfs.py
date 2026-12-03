@@ -62,3 +62,9 @@ class AsyncWfsClient(_AsyncProtocol):
     async def transaction(self, xml: str | bytes, *, content_type: str = "application/xml") -> str:
         # See WfsClient.transaction: declare the XML content type explicitly.
         return await self._text("POST", self.path, content=xml, extra_headers={"Content-Type": content_type})
+
+
+__all__ = [
+    "AsyncWfsClient",
+    "WfsClient",
+]

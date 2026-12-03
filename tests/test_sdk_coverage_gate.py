@@ -234,16 +234,31 @@ def test_snapshot_omits_untouched_capabilities() -> None:
     snapshot = gen_sdk_coverage.collect_snapshot()
     keys = {entry["key"] for entry in snapshot["capabilities"]}
 
-    # Capabilities this SDK does not touch must not
-    # appear at all, e.g. alerts/channels/dr/ai/caching
-    # protocols this client has no surface for.
-    for untouched_prefix in ("alerts.", "channels.", "dr.", "ai.", "caching.", "fieldops."):
+    # Capabilities this SDK does not touch must not appear at all, e.g.
+    # disaster-recovery, caching, collaboration, enrichment, external warehouse
+    # providers, and server plugin SDKs.
+    for untouched_prefix in ("dr.", "caching.", "collaboration.", "enrichment.", "provider.", "plugin."):
         assert not any(key.startswith(untouched_prefix) for key in keys), untouched_prefix
-    assert "routing.solve" in keys
-    assert "identity.portal-token" in keys
-    assert "identity.portal-sharing" in keys
+    for shipped_key in (
+        "routing.solve",
+        "identity.portal-token",
+        "identity.portal-sharing",
+        "identity.oidc",
+        "editing.branch-versioning",
+        "fieldops.offline-sync",
+        "streaming.feature-subscriptions",
+        "alerts.evaluation",
+        "channels.webhook",
+        "ai.agent-operations",
+        "raster.terrain-rgb",
+        "serve.terrain-quantized-mesh",
+        "serve.geoservices-vectortileserver",
+        "operations.proposals",
+    ):
+        assert shipped_key in keys
     assert not any(
-        key.startswith("identity.") and key not in {"identity.portal-token", "identity.portal-sharing"}
+        key.startswith("identity.")
+        and key not in {"identity.portal-token", "identity.portal-sharing", "identity.oidc"}
         for key in keys
     )
 

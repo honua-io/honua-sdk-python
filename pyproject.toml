@@ -26,9 +26,6 @@ line-length = 120
 target-version = "py311"
 extend-exclude = [
   "packages/honua-sdk/honua_sdk/grpc/_generated",
-  # honua-gp is a separately-developed package; it is linted under its
-  # own (lenient) gate rather than this workspace-root strict rule set.
-  "packages/honua-gp",
 ]
 
 [tool.ruff.lint]
@@ -44,6 +41,9 @@ ignore = []
 # usefully apply to fixtures, demos, or one-shot scripts. Long lines are
 # also routine inside fixture data.
 "tests/**" = ["E501", "PLR0913", "PLR2004", "SIM", "B017", "PLC0415", "I001", "UP037", "UP017", "F401", "E402", "E741", "PLR0911", "PLR0915", "PLR0912", "RUF022", "RUF043", "PLW0108", "PLR5501", "S101", "S105", "S106"]
+"packages/honua-gp/tests/**" = ["E501", "PLR0913", "PLR2004", "SIM", "B017", "B905", "PLC0415", "I001", "UP037", "UP017", "F401", "E402", "E741", "PLR0911", "PLR0915", "PLR0912", "RUF005", "RUF007", "RUF012", "RUF022", "RUF043", "RUF059", "RUF100", "PLW0108", "PLR5501", "S101", "S105", "S106", "S603"]
+"packages/honua-gp/eval/**" = ["E501", "PLR0913", "PLR0917", "PLR2004", "PLC0415", "I001", "UP035", "UP037", "UP017", "F401", "E402", "E741", "PLR0911", "PLR0915", "PLR0912", "RUF012", "RUF022", "RUF043", "RUF100", "PLW0108", "PLR5501", "SIM105", "SIM108", "S101", "S105", "S106", "S110", "S603", "S607"]
+"packages/honua-gp/examples/**" = ["E501", "PLR0913", "PLR2004", "PLC0415", "I001", "UP037", "UP017", "F401", "E402", "E741", "PLR0911", "PLR0915", "PLR0912", "RUF022", "RUF043", "PLW0108", "PLR5501", "SIM108", "SIM105", "S105", "S106"]
 "examples/**" = ["E501", "PLR0913", "PLR2004", "PLC0415", "I001", "UP037", "UP017", "F401", "E402", "E741", "PLR0911", "PLR0915", "PLR0912", "RUF022", "RUF043", "PLW0108", "PLR5501", "SIM108", "SIM105", "S105", "S106"]
 "scripts/**" = ["E501", "PLR0913", "PLR2004", "PLC0415", "I001", "UP037", "UP017", "F401", "E402", "E741", "PLR0911", "PLR0915", "PLR0912", "RUF022", "RUF043", "RUF100", "PLW0108", "PLR5501", "SIM108", "SIM105", "S101", "S603", "S607"]
 # Jupytext py:percent notebook mirrors render display cells as bare trailing
@@ -64,7 +64,6 @@ ignore = []
 # Protocol, so it forwards the same many optional knobs (PLR0913).
 "packages/honua-sdk/honua_sdk/_client_protocol.py" = ["PLR0913"]
 "packages/honua-sdk/honua_sdk/source.py" = ["E501", "PLC0415"]
-"packages/honua-sdk/honua_sdk/models.py" = ["E501"]
 # cursors.py: the UpdateCursor constructors forward the same many optional
 # query knobs (fields/where/geometry_filter/batch_size/...) as the Source query
 # surface (PLR0913), matching the public-API rationale above.
@@ -92,6 +91,18 @@ ignore = []
 "packages/honua-sdk/honua_sdk/grpc/_proto_adapter.py" = ["PLC0415", "PLR2004"]
 "packages/honua-admin/honua_admin/_client.py" = ["PLC0415", "PLR0913", "PLR2004"]
 "packages/honua-admin/honua_admin/_async_client.py" = ["PLC0415", "PLR0913", "PLR2004"]
+# honua-gp narrow per-file allowances: wide scripting-API-compatible signatures
+# (PLR0913/PLR0917) and intentional lazy imports for optional deps or cycle breaks (PLC0415).
+"packages/honua-gp/honua_gp/__init__.py" = ["PLR0913"]
+"packages/honua-gp/honua_gp/_dispatch.py" = ["PLR0913"]
+"packages/honua-gp/honua_gp/_numpy_bridge.py" = ["PLC0415"]
+"packages/honua-gp/honua_gp/_process_jobs.py" = ["PLR0913", "PLR0917"]
+"packages/honua-gp/honua_gp/_raster_tools.py" = ["PLC0415", "PLR0913", "PLR0917"]
+"packages/honua-gp/honua_gp/_session.py" = ["PLC0415", "PLR0913"]
+"packages/honua-gp/honua_gp/_spatial_select.py" = ["PLC0415"]
+"packages/honua-gp/honua_gp/da/__init__.py" = ["PLC0415", "PLR0913", "PLR0917"]
+"packages/honua-gp/honua_gp/management/__init__.py" = ["PLC0415"]
+"packages/honua-gp/honua_gp/sa/__init__.py" = ["PLR0913"]
 # UP037: keep quoted forward refs in package source. The compatibility-gate snapshot
 # captures inspect.signature output, which renders quoted annotations differently
 # from bare references even with `from __future__ import annotations`. Stripping
@@ -110,7 +121,7 @@ python_version = "3.11"
 strict = true
 warn_unused_configs = true
 ignore_missing_imports = true
-packages = ["honua_sdk", "honua_admin"]
+packages = ["honua_sdk", "honua_admin", "honua_gp"]
 
 # Generated protobuf shims are untyped upstream; exempt them from the strict
 # ratchets so we do not regenerate code just to add annotations (or suppress

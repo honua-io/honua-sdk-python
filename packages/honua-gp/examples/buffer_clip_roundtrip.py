@@ -46,7 +46,7 @@ def main() -> int:
     # ``configure_from_env`` -- otherwise the env-driven reconfigure would
     # invalidate the cached stub client and force a real network call.
     session = gp.get_session()
-    has_client = session._client is not None  # noqa: SLF001 -- intentional white-box check
+    has_client = session._client is not None
     if not has_client:
         base_url = os.environ.get("HONUA_BASE_URL")
         if not base_url:

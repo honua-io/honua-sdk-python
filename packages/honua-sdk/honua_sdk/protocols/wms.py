@@ -199,3 +199,9 @@ class AsyncWmsClient(_AsyncProtocol):
         # spec-compliant servers reject the request.
         params = _params({"layers": _csv(layers), "styles": styles, "query_layers": _csv(query_layers), "crs": crs, "info_format": info_format, "i": i, "j": j, "bbox": _bbox(bbox), "width": width, "height": height}, extra_params)
         return await self.request_response("GetFeatureInfo", params=params)
+
+
+__all__ = [
+    "AsyncWmsClient",
+    "WmsClient",
+]

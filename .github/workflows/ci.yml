@@ -107,9 +107,10 @@ jobs:
           python -m pip install --require-hashes --only-binary=:all: -r .github/requirements/ci.lock
           pip install --no-deps --no-build-isolation -e "packages/honua-sdk[grpc]"
           pip install --no-deps --no-build-isolation -e "packages/honua-admin"
+          pip install --no-deps --no-build-isolation -e "packages/honua-gp"
 
       - name: Run mypy
-        run: python -m mypy packages/honua-sdk/honua_sdk packages/honua-admin/honua_admin
+        run: python -m mypy packages/honua-sdk/honua_sdk packages/honua-admin/honua_admin packages/honua-gp/honua_gp
 
   test:
     runs-on: ${{ matrix.os }}

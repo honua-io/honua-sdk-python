@@ -170,7 +170,7 @@
 {"code": "PLR0913", "path": "packages/honua-gp/honua_gp/sa/__init__.py", "message": "Too many arguments in function definition (4 > 3)", "context": "Contour", "source": "def Contour(", "count": 1},
 {"code": "PLR0913", "path": "packages/honua-gp/honua_gp/sa/__init__.py", "message": "Too many arguments in function definition (4 > 3)", "context": "Mosaic", "source": "def Mosaic(", "count": 1},
 {"code": "PLR0913", "path": "packages/honua-gp/honua_gp/sa/__init__.py", "message": "Too many arguments in function definition (4 > 3)", "context": "ProjectRaster", "source": "def ProjectRaster(", "count": 1},
-{"code": "PLR0913", "path": "packages/honua-gp/honua_gp/sa/__init__.py", "message": "Too many arguments in function definition (4 > 3)", "context": "Slope", "source": "def Slope(in_raster: Any, *, units: Any = None, z_factor: Any = None, parameters: Mapping[str, Any] | None = None) -> RasterResult:", "count": 1},
+{"code": "PLR0913", "path": "packages/honua-gp/honua_gp/sa/__init__.py", "message": "Too many arguments in function definition (4 > 3)", "context": "Slope", "source": "def Slope(", "count": 1},
 {"code": "PLR0913", "path": "packages/honua-gp/honua_gp/sa/__init__.py", "message": "Too many arguments in function definition (5 > 3)", "context": "Hillshade", "source": "def Hillshade(", "count": 1},
 {"code": "PLR0913", "path": "packages/honua-gp/honua_gp/sa/__init__.py", "message": "Too many arguments in function definition (5 > 3)", "context": "RasterCalculator", "source": "def RasterCalculator(", "count": 1},
 {"code": "PLR0913", "path": "packages/honua-gp/honua_gp/sa/__init__.py", "message": "Too many arguments in function definition (5 > 3)", "context": "Resample", "source": "def Resample(", "count": 1},

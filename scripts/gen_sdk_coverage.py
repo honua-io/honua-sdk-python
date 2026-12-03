@@ -111,10 +111,9 @@ class CoverageEntry:
 # capability", not that the capability is implemented server-side.
 #
 # Every capability NOT listed here is intentionally omitted (status "none",
-# never padded) -- e.g. every ``alerts.*``, ``channels.*``, ``dr.*``,
-# ``analytics.*``, ``fieldops.*``, ``ai.*``, ``caching.*``, and untouched
-# ``identity.*`` keys outside the Portal facade, because this SDK has no
-# client surface for them yet.
+# never padded) -- e.g. ``dr.*``, ``caching.*``, ``collaboration.*``,
+# ``enrichment.*``, ``provider.*``, ``plugin.*``, and untouched ``identity.*``
+# protocols (SAML, SCIM, mTLS) that this SDK has no client surface for yet.
 COVERAGE: tuple[CoverageEntry, ...] = (
     CoverageEntry(
         key="serve.grpc",
@@ -122,6 +121,7 @@ COVERAGE: tuple[CoverageEntry, ...] = (
         entrypoints=(
             "honua_sdk.grpc.HonuaGrpcClient",
             "honua_sdk.grpc.HonuaGrpcAsyncClient",
+            "honua_sdk.grpc.AsyncHonuaGrpcClient",
             "honua_sdk.HonuaClient.grpc",
             "honua_sdk.AsyncHonuaClient.grpc",
         ),
@@ -161,6 +161,16 @@ COVERAGE: tuple[CoverageEntry, ...] = (
             "honua_sdk.AsyncHonuaClient.query_parquet",
             "honua_sdk.arrow.decode_parquet",
             "honua_sdk.geopandas.parquet_to_geodataframe",
+        ),
+    ),
+    CoverageEntry(
+        key="editing.branch-versioning",
+        status="covered",
+        entrypoints=(
+            "honua_sdk.protocols.VersionManagementClient",
+            "honua_sdk.protocols.AsyncVersionManagementClient",
+            "honua_sdk.HonuaClient.version_management",
+            "honua_sdk.AsyncHonuaClient.version_management",
         ),
     ),
     CoverageEntry(
@@ -235,14 +245,29 @@ COVERAGE: tuple[CoverageEntry, ...] = (
             "honua_sdk.protocols.GeoServicesImageServerClient.multidimensional_info",
             "honua_sdk.protocols.ZarrClient",
             "honua_sdk.protocols.AsyncZarrClient",
+            "honua_sdk.protocols.HonuaZarrStore",
+            "honua_sdk.HonuaClient.zarr",
             "honua_sdk.AsyncHonuaClient.zarr",
         ),
         note=(
             "Covers ImageServer multidimensionalInfo queries plus data-plane "
             "Zarr datacube PNG tiles, Zarr v2/v3 array metadata and bounded "
-            "chunk reads, and client-side readiness checks (control-plane "
-            "store registration lives in honua-admin). NetCDF4/HDF5 "
-            "registration remains outside the client surface."
+            "chunk reads, xarray/Zarr store mapping, and client-side readiness "
+            "checks (control-plane store registration lives in honua-admin). "
+            "NetCDF4/HDF5 registration remains outside the client surface."
+        ),
+    ),
+    CoverageEntry(
+        key="raster.terrain-rgb",
+        status="covered",
+        entrypoints=(
+            "honua_sdk.protocols.TerrainClient.terrain_rgb_metadata",
+            "honua_sdk.protocols.TerrainClient.terrain_rgb_tile",
+            "honua_sdk.protocols.AsyncTerrainClient.terrain_rgb_metadata",
+            "honua_sdk.protocols.AsyncTerrainClient.terrain_rgb_tile",
+            "honua_sdk.protocols.decode_terrain_rgb",
+            "honua_sdk.HonuaClient.terrain",
+            "honua_sdk.AsyncHonuaClient.terrain",
         ),
     ),
     CoverageEntry(
@@ -257,18 +282,49 @@ COVERAGE: tuple[CoverageEntry, ...] = (
         ),
     ),
     CoverageEntry(
+        key="serve.geoservices-geocodeserver",
+        status="covered",
+        entrypoints=(
+            "honua_sdk.geocoding.HonuaGeocodingClient",
+            "honua_sdk.async_geocoding.AsyncHonuaGeocodingClient",
+            "honua_sdk.HonuaClient.geocoder",
+            "honua_sdk.AsyncHonuaClient.geocoder",
+        ),
+    ),
+    CoverageEntry(
+        key="serve.geoservices-vectortileserver",
+        status="covered",
+        entrypoints=(
+            "honua_sdk.protocols.VectorTileServerClient",
+            "honua_sdk.protocols.AsyncVectorTileServerClient",
+            "honua_sdk.HonuaClient.vector_tiles",
+            "honua_sdk.AsyncHonuaClient.vector_tiles",
+        ),
+    ),
+    CoverageEntry(
+        key="serve.terrain-quantized-mesh",
+        status="covered",
+        entrypoints=(
+            "honua_sdk.protocols.TerrainClient.quantized_mesh_metadata",
+            "honua_sdk.protocols.TerrainClient.quantized_mesh_tile",
+            "honua_sdk.protocols.AsyncTerrainClient.quantized_mesh_metadata",
+            "honua_sdk.protocols.AsyncTerrainClient.quantized_mesh_tile",
+            "honua_sdk.HonuaClient.terrain",
+            "honua_sdk.AsyncHonuaClient.terrain",
+        ),
+    ),
+    CoverageEntry(
         key="serve.vector-tiles",
-        status="partial",
+        status="covered",
         entrypoints=(
             "honua_sdk.protocols.PmtilesClient",
             "honua_sdk.protocols.AsyncPmtilesClient",
+            "honua_sdk.HonuaClient.pmtiles",
             "honua_sdk.AsyncHonuaClient.pmtiles",
-        ),
-        note=(
-            "Covers TileJSON discovery (/tiles/{layerId}/tile.json) and "
-            "bounded PMTiles v3 archive inspection and HTTP byte-range tile "
-            "reads (/api/v1/tiles/pmtiles/*). GeoServices VectorTileServer "
-            "style and raw MVT tile wrapper methods are not yet exposed."
+            "honua_sdk.protocols.VectorTileServerClient",
+            "honua_sdk.protocols.AsyncVectorTileServerClient",
+            "honua_sdk.HonuaClient.vector_tiles",
+            "honua_sdk.AsyncHonuaClient.vector_tiles",
         ),
     ),
     CoverageEntry(
@@ -453,8 +509,149 @@ COVERAGE: tuple[CoverageEntry, ...] = (
         entrypoints=(
             "honua_admin.AsyncHonuaAdminClient",
             "honua_admin.HonuaAdminClient",
+            "honua_admin.SchedulesClient",
+            "honua_admin.AsyncSchedulesClient",
             "honua_admin.raw.AsyncRawAdminClient",
             "honua_admin.raw.RawAdminClient",
+        ),
+    ),
+    CoverageEntry(
+        key="operations.proposals",
+        status="covered",
+        entrypoints=(
+            "honua_admin.HonuaAdminClient.proposals",
+            "honua_admin.AsyncHonuaAdminClient.proposals",
+        ),
+    ),
+    CoverageEntry(
+        key="alerts.evaluation",
+        status="covered",
+        entrypoints=(
+            "honua_admin.AlertsClient",
+            "honua_admin.AsyncAlertsClient",
+            "honua_admin.HonuaAdminClient.alerts",
+            "honua_admin.AsyncHonuaAdminClient.alerts",
+        ),
+    ),
+    CoverageEntry(
+        key="alerts.enter-exit",
+        status="covered",
+        entrypoints=(
+            "honua_admin.AlertsClient.create_zone",
+            "honua_admin.AlertsClient.create_rule",
+            "honua_admin.AsyncAlertsClient.create_zone",
+            "honua_admin.AsyncAlertsClient.create_rule",
+        ),
+    ),
+    CoverageEntry(
+        key="alerts.dwell",
+        status="covered",
+        entrypoints=(
+            "honua_admin.AlertsClient.create_rule",
+            "honua_admin.AsyncAlertsClient.create_rule",
+            "honua_admin.AlertRuleRequest",
+        ),
+    ),
+    CoverageEntry(
+        key="alerts.threshold",
+        status="covered",
+        entrypoints=(
+            "honua_admin.AlertsClient.create_rule",
+            "honua_admin.AsyncAlertsClient.create_rule",
+            "honua_admin.AlertRuleRequest",
+        ),
+    ),
+    CoverageEntry(
+        key="channels.webhook",
+        status="covered",
+        entrypoints=(
+            "honua_admin.WebhookChannelsClient",
+            "honua_admin.AsyncWebhookChannelsClient",
+            "honua_admin.WebhookDestinationConfig",
+            "honua_admin.HonuaAdminClient.webhooks",
+            "honua_admin.AsyncHonuaAdminClient.webhooks",
+        ),
+    ),
+    CoverageEntry(
+        key="fieldops.offline-sync",
+        status="partial",
+        entrypoints=(
+            "honua_sdk.protocols.ReplicaSyncClient",
+            "honua_sdk.protocols.AsyncReplicaSyncClient",
+            "honua_sdk.protocols.LocalReplicaStore",
+            "honua_sdk.HonuaClient.replica_sync",
+            "honua_sdk.AsyncHonuaClient.replica_sync",
+        ),
+        note=(
+            "Covers GeoServices FeatureServer replica lifecycle and delta sync "
+            "(create, extract changes, synchronize, push/pull), SQLite "
+            "LocalReplicaStore, and gRPC paged replica sync. Disconnected "
+            "field-form packages and FieldCollection cursors are not wrapped."
+        ),
+    ),
+    CoverageEntry(
+        key="streaming.feature-subscriptions",
+        status="partial",
+        entrypoints=(
+            "honua_sdk.AsyncFeatureStreamClient",
+            "honua_sdk.AsyncHonuaClient.feature_stream",
+            "honua_sdk.AsyncHonuaClient.realtime",
+        ),
+        note=(
+            "Covers asynchronous WebSocket real-time feature subscriptions, "
+            "snapshots, reconnect policies, and resume cursors via "
+            "AsyncFeatureStreamClient. Synchronous streaming and SSE transport "
+            "fallback are not yet exposed."
+        ),
+    ),
+    CoverageEntry(
+        key="ai.agent-operations",
+        status="partial",
+        entrypoints=(
+            "honua_sdk.agent_tools.ToolRegistry",
+            "honua_sdk.agent_tools.HonuaAgentToolkit",
+            "honua_sdk.agent_tools.AgentSafetyPolicy",
+            "honua_sdk.agent_tools.adapters.to_langchain_tools",
+            "honua_sdk.agent_tools.adapters.to_pydantic_ai_tools",
+        ),
+        note=(
+            "Covers client-side governed agent tool schemas, safety policy "
+            "guardrails, read-only/approval checks, and LangChain/PydanticAI/MCP "
+            "adapters. Server-side spec apply and natural-language grounding "
+            "endpoints are not wrapped."
+        ),
+    ),
+    CoverageEntry(
+        key="ai.mcp-discovery",
+        status="partial",
+        entrypoints=(
+            "honua_sdk.agent_tools.ToolRegistry.to_mcp_tools",
+            "honua_sdk.agent_tools.adapters.create_mcp_tool_handlers",
+            "honua_sdk.agent_tools.adapters.register_mcp_tools",
+        ),
+        note=(
+            "Covers MCP tool descriptor generation and mounting governed "
+            "discovery/query tools onto FastMCP or mcp.server.Server instances. "
+            "A standalone MCP HTTP/SSE client is not yet exposed."
+        ),
+    ),
+    CoverageEntry(
+        key="identity.oidc",
+        status="partial",
+        entrypoints=(
+            "honua_sdk.OidcDiscovery",
+            "honua_sdk.OAuth2PkceAuthProvider",
+            "honua_sdk.AsyncOAuth2PkceAuthProvider",
+            "honua_sdk.ClientCredentialsAuthProvider",
+            "honua_sdk.AsyncClientCredentialsAuthProvider",
+            "honua_sdk.DeviceCodeAuthProvider",
+            "honua_sdk.AsyncDeviceCodeAuthProvider",
+        ),
+        note=(
+            "Covers client-side OIDC discovery and OAuth2 Authorization Code + "
+            "PKCE, Client Credentials, and Device Code auth providers with "
+            "automatic token refresh. Control-plane OIDC provider registration "
+            "is only reachable through honua_admin.raw."
         ),
     ),
     CoverageEntry(
@@ -518,6 +715,16 @@ COVERAGE: tuple[CoverageEntry, ...] = (
         key="staticmap.rich-overlays",
         status="covered",
         entrypoints=("honua_sdk.protocols.StaticMapClient", "honua_sdk.protocols.AsyncStaticMapClient"),
+    ),
+    CoverageEntry(
+        key="temporal.extent-discovery",
+        status="covered",
+        entrypoints=(
+            "honua_sdk.protocols.HonuaTemporalClient.capabilities",
+            "honua_sdk.protocols.AsyncHonuaTemporalClient.capabilities",
+            "honua_sdk.protocols.HonuaTemporalClient.feature_timeline",
+            "honua_sdk.protocols.AsyncHonuaTemporalClient.feature_timeline",
+        ),
     ),
     CoverageEntry(
         key="temporal.filtering",

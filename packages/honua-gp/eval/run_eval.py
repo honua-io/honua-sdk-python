@@ -190,8 +190,8 @@ def _capture_request(audit_root: Path, script: Path) -> list[dict[str, Any]]:
     if not audit_dir.exists():
         return requests
     for file in sorted(audit_dir.glob("audit-*.jsonl")):
-        for line in file.open(encoding="utf-8"):
-            line = line.strip()
+        for raw_line in file.open(encoding="utf-8"):
+            line = raw_line.strip()
             if not line:
                 continue
             try:

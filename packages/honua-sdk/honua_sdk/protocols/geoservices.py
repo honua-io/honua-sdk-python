@@ -16,6 +16,7 @@ from honua_sdk._client_protocol import (
     SupportsSyncFeatureService,
     SupportsSyncMapService,
     SupportsSyncRequest,
+    client_base_url,
 )
 from honua_sdk._http import _encode_path_segment
 from honua_sdk.models import Feature, FeatureSet, LayerSchema, ServiceAddress
@@ -89,7 +90,7 @@ class GeoServicesFeatureServerClient(_SyncProtocol):
 
     @property
     def path(self) -> str:
-        return _service_path(self.service_id, "FeatureServer", str(self.client._base_url))
+        return _service_path(self.service_id, "FeatureServer", str(client_base_url(self.client)))
 
     def metadata(self, *, response_format: str = "json", extra_params: Params = None) -> JsonObject:
         return self._json("GET", self.path, params=_params({"f": response_format}, extra_params))
@@ -355,7 +356,7 @@ class GeoServicesMapServerClient(_SyncProtocol):
 
     @property
     def path(self) -> str:
-        return _service_path(self.service_id, "MapServer", str(self.client._base_url))
+        return _service_path(self.service_id, "MapServer", str(client_base_url(self.client)))
 
     def metadata(self, *, response_format: str = "json", extra_params: Params = None) -> JsonObject:
         return self._json("GET", self.path, params=_params({"f": response_format}, extra_params))
@@ -426,7 +427,7 @@ class GeoServicesImageServerClient(_SyncProtocol):
     def path(self) -> str:
         if self.service_id is None:
             return "/rest/services/ImageServer"
-        return _service_path(self.service_id, "ImageServer", str(self.client._base_url))
+        return _service_path(self.service_id, "ImageServer", str(client_base_url(self.client)))
 
     def metadata(self, *, response_format: str = "json", extra_params: Params = None) -> JsonObject:
         return self._json("GET", self.path, params=_params({"f": response_format}, extra_params))
@@ -628,7 +629,7 @@ class AsyncGeoServicesFeatureServerClient(_AsyncProtocol):
 
     @property
     def path(self) -> str:
-        return _service_path(self.service_id, "FeatureServer", str(self.client._base_url))
+        return _service_path(self.service_id, "FeatureServer", str(client_base_url(self.client)))
 
     async def metadata(self, *, response_format: str = "json", extra_params: Params = None) -> JsonObject:
         return await self._json("GET", self.path, params=_params({"f": response_format}, extra_params))
@@ -902,7 +903,7 @@ class AsyncGeoServicesMapServerClient(_AsyncProtocol):
 
     @property
     def path(self) -> str:
-        return _service_path(self.service_id, "MapServer", str(self.client._base_url))
+        return _service_path(self.service_id, "MapServer", str(client_base_url(self.client)))
 
     async def metadata(self, *, response_format: str = "json", extra_params: Params = None) -> JsonObject:
         return await self._json("GET", self.path, params=_params({"f": response_format}, extra_params))
@@ -973,7 +974,7 @@ class AsyncGeoServicesImageServerClient(_AsyncProtocol):
     def path(self) -> str:
         if self.service_id is None:
             return "/rest/services/ImageServer"
-        return _service_path(self.service_id, "ImageServer", str(self.client._base_url))
+        return _service_path(self.service_id, "ImageServer", str(client_base_url(self.client)))
 
     async def metadata(self, *, response_format: str = "json", extra_params: Params = None) -> JsonObject:
         return await self._json("GET", self.path, params=_params({"f": response_format}, extra_params))

@@ -69,34 +69,41 @@ def _geoservices_rings_to_geojson(
     return {"type": "MultiPolygon", "coordinates": polygons}
 
 
+def _geoservices_point_to_geojson(geom: Mapping[str, Any], *, dimensions: int) -> dict[str, Any] | None:
+    x, y = geom.get("x"), geom.get("y")
+    if x is None or y is None:
+        return None
+    has_z_coord = geom.get("z") is not None and geom.get("hasZ") is not False
+    point_dims = _DIMENSIONS_3D if (dimensions == _DIMENSIONS_3D or has_z_coord) else _DIMENSIONS_2D
+    raw_point = [x, y, geom.get("z")] if point_dims == _DIMENSIONS_3D else [x, y]
+    return {"type": "Point", "coordinates": _vertex(raw_point, dimensions=point_dims)}
+
+
+def _geoservices_paths_to_geojson(paths: Sequence[Any], *, dimensions: int) -> dict[str, Any] | None:
+    if not paths:
+        return None
+    lines = [[_vertex(v, dimensions=dimensions) for v in path] for path in paths]
+    if len(lines) == 1:
+        return {"type": "LineString", "coordinates": lines[0]}
+    return {"type": "MultiLineString", "coordinates": lines}
+
+
 def _geoservices_to_geojson(geom: Mapping[str, Any]) -> dict[str, Any] | None:
     dimensions = _DIMENSIONS_3D if geom.get("hasZ") else _DIMENSIONS_2D
     if "x" in geom and "y" in geom:
-        x, y = geom.get("x"), geom.get("y")
-        if x is None or y is None:
-            return None
-        has_z_coord = geom.get("z") is not None and geom.get("hasZ") is not False
-        point_dims = _DIMENSIONS_3D if (dimensions == _DIMENSIONS_3D or has_z_coord) else _DIMENSIONS_2D
-        raw_point = [x, y, geom.get("z")] if point_dims == _DIMENSIONS_3D else [x, y]
-        return {"type": "Point", "coordinates": _vertex(raw_point, dimensions=point_dims)}
+        return _geoservices_point_to_geojson(geom, dimensions=dimensions)
     if "points" in geom:
         points = geom.get("points") or []
-        if not points:
-            return None
-        return {"type": "MultiPoint", "coordinates": [_vertex(p, dimensions=dimensions) for p in points]}
+        return (
+            {"type": "MultiPoint", "coordinates": [_vertex(p, dimensions=dimensions) for p in points]}
+            if points
+            else None
+        )
     if "paths" in geom:
-        paths = geom.get("paths") or []
-        if not paths:
-            return None
-        lines = [[_vertex(v, dimensions=dimensions) for v in path] for path in paths]
-        if len(lines) == 1:
-            return {"type": "LineString", "coordinates": lines[0]}
-        return {"type": "MultiLineString", "coordinates": lines}
+        return _geoservices_paths_to_geojson(geom.get("paths") or (), dimensions=dimensions)
     if "rings" in geom:
         rings = geom.get("rings") or []
-        if not rings:
-            return None
-        return _geoservices_rings_to_geojson(rings, dimensions=dimensions)
+        return _geoservices_rings_to_geojson(rings, dimensions=dimensions) if rings else None
     return None
 
 
@@ -323,6 +330,12 @@ def _lines_centroid(lines: Sequence[Sequence[Sequence[Any]]]) -> tuple[float, fl
     return sum(p[0] for p in fallback_pts) / len(fallback_pts), sum(p[1] for p in fallback_pts) / len(fallback_pts)
 
 
+def _mean_xy(points: Sequence[tuple[float, float]]) -> tuple[float, float] | None:
+    if not points:
+        return None
+    return sum(p[0] for p in points) / len(points), sum(p[1] for p in points) / len(points)
+
+
 def geometry_centroid_xy(geometry: Any) -> tuple[float, float] | None:
     """Compute the planar centroid ``(x, y)`` of a GeoJSON or GeoServices geometry."""
 
@@ -331,23 +344,24 @@ def geometry_centroid_xy(geometry: Any) -> tuple[float, float] | None:
         return None
     gtype = geojson.get("type")
     coords = geojson.get("coordinates")
+    result: tuple[float, float] | None = None
     if gtype == "Point" and isinstance(coords, Sequence) and not isinstance(coords, (str, bytes)):
-        return (float(coords[0]), float(coords[1])) if len(coords) >= _DIMENSIONS_2D else None
-    if gtype == "MultiPoint" and isinstance(coords, Sequence):
+        result = (float(coords[0]), float(coords[1])) if len(coords) >= _DIMENSIONS_2D else None
+    elif gtype == "MultiPoint" and isinstance(coords, Sequence):
         pts = [(float(p[0]), float(p[1])) for p in coords if isinstance(p, Sequence) and len(p) >= _DIMENSIONS_2D]
-        return (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)) if pts else None
-    if gtype == "LineString" and isinstance(coords, Sequence):
-        return _lines_centroid((coords,))
-    if gtype == "MultiLineString" and isinstance(coords, Sequence):
-        return _lines_centroid(coords)
-    if gtype == "Polygon" and isinstance(coords, Sequence):
-        return _polygon_centroid((coords,))
-    if gtype == "MultiPolygon" and isinstance(coords, Sequence):
-        return _polygon_centroid(coords)
-    if gtype == "GeometryCollection":
+        result = _mean_xy(pts)
+    elif gtype == "LineString" and isinstance(coords, Sequence):
+        result = _lines_centroid((coords,))
+    elif gtype == "MultiLineString" and isinstance(coords, Sequence):
+        result = _lines_centroid(coords)
+    elif gtype == "Polygon" and isinstance(coords, Sequence):
+        result = _polygon_centroid((coords,))
+    elif gtype == "MultiPolygon" and isinstance(coords, Sequence):
+        result = _polygon_centroid(coords)
+    elif gtype == "GeometryCollection":
         centers = [c for m in (geojson.get("geometries") or ()) if (c := geometry_centroid_xy(m)) is not None]
-        return (sum(p[0] for p in centers) / len(centers), sum(p[1] for p in centers) / len(centers)) if centers else None
-    return None
+        result = _mean_xy(centers)
+    return result
 
 
 __all__ = [

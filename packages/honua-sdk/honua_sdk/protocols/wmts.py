@@ -117,3 +117,9 @@ class AsyncWmtsClient(_AsyncProtocol):
         # selects the layer's advertised default style.
         params = _params({"layer": layer, "style": style, "tileMatrixSet": tile_matrix_set, "tileMatrix": tile_matrix, "tileRow": tile_row, "tileCol": tile_col, "format": image_format}, extra_params)
         return await self.request_response("GetTile", params=params)
+
+
+__all__ = [
+    "AsyncWmtsClient",
+    "WmtsClient",
+]

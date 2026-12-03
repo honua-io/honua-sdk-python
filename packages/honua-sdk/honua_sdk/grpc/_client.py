@@ -1,7 +1,7 @@
 """gRPC clients for Honua FeatureService."""
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterator, Mapping
+from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, TypedDict, Unpack
 
@@ -105,10 +105,11 @@ def _merge_provider_metadata(
 
 
 class GrpcAuthOptions(TypedDict, total=False):
-    """Optional shorthand authentication kwargs accepted by gRPC clients."""
+    """Optional shorthand authentication and interceptor kwargs accepted by gRPC clients."""
 
     api_key: str | None
     bearer_token: str | None
+    interceptors: Sequence[Any] | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,6 +117,7 @@ class _ChannelOptions:
     credentials: grpc.ChannelCredentials | None = None
     insecure: bool = False
     compression: grpc.Compression | None = grpc.Compression.Gzip
+    interceptors: tuple[Any, ...] = ()
 
 
 def _resolve_initial_metadata(
@@ -123,7 +125,7 @@ def _resolve_initial_metadata(
     auth_provider: AuthProvider | None,
     auth_options: GrpcAuthOptions,
 ) -> list[tuple[str, str]]:
-    unexpected = sorted(set(auth_options) - {"api_key", "bearer_token"})
+    unexpected = sorted(set(auth_options) - {"api_key", "bearer_token", "interceptors"})
     if unexpected:
         raise TypeError(f"Unexpected keyword argument {unexpected[0]!r}")
     api_key = auth_options.get("api_key")
@@ -167,6 +169,7 @@ class _BaseGrpcClient:
         self._auth_provider = config["auth_provider"]
         self._timeout = config["timeout"]
         channel = config["channel"]
+        interceptors = tuple(config["auth_options"].get("interceptors") or ())
         self._owns_channel = channel is None
         self._channel = (
             channel
@@ -177,10 +180,16 @@ class _BaseGrpcClient:
                     credentials=config["credentials"],
                     insecure=config["insecure"],
                     compression=config["compression"],
+                    interceptors=interceptors,
                 ),
             )
         )
-        self._stub = _build_stub(self._channel)
+        stub_channel = self._apply_interceptors(self._channel, interceptors, external_channel=channel is not None)
+        self._stub = _build_stub(stub_channel)
+
+    @staticmethod
+    def _apply_interceptors(channel: Any, interceptors: tuple[Any, ...], *, external_channel: bool) -> Any:
+        return channel
 
 
 def _resolve_channel_credentials(options: _ChannelOptions) -> grpc.ChannelCredentials | None:
@@ -200,6 +209,12 @@ class HonuaGrpcClient(_BaseGrpcClient):
         if creds is None:
             return grpc.insecure_channel(target, compression=options.compression)
         return grpc.secure_channel(target, creds, compression=options.compression)
+
+    @staticmethod
+    def _apply_interceptors(channel: Any, interceptors: tuple[Any, ...], *, external_channel: bool) -> Any:
+        if not interceptors:
+            return channel
+        return grpc.intercept_channel(channel, *interceptors)
 
     def __init__(
         self,
@@ -306,9 +321,21 @@ class HonuaGrpcAsyncClient(_BaseGrpcClient):
     @staticmethod
     def _open_channel(target: str, options: _ChannelOptions) -> grpc.aio.Channel:
         creds = _resolve_channel_credentials(options)
+        extra_kwargs: dict[str, Any] = {}
+        if options.interceptors:
+            extra_kwargs["interceptors"] = list(options.interceptors)
         if creds is None:
-            return grpc.aio.insecure_channel(target, compression=options.compression)
-        return grpc.aio.secure_channel(target, creds, compression=options.compression)
+            return grpc.aio.insecure_channel(target, compression=options.compression, **extra_kwargs)
+        return grpc.aio.secure_channel(target, creds, compression=options.compression, **extra_kwargs)
+
+    @staticmethod
+    def _apply_interceptors(channel: Any, interceptors: tuple[Any, ...], *, external_channel: bool) -> Any:
+        if interceptors and external_channel:
+            raise ValueError(
+                "Cannot pass `interceptors` alongside a pre-built async `channel`; "
+                "attach interceptors when creating the grpc.aio channel instead."
+            )
+        return channel
 
     def __init__(
         self,

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
+from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest, client_base_url
 from honua_sdk.models import ServiceAddress
 
 from ._base import BinaryResponse, JsonObject, _AsyncProtocol, _SyncProtocol
@@ -57,7 +57,7 @@ class VectorTileServerClient(_SyncProtocol):
     def __init__(self, client: SupportsSyncRequest, service_id: str | ServiceAddress) -> None:
         super().__init__(client)
         self.service_id = service_id
-        self.path = resolve_vector_tile_service_path(service_id, base_url=str(client._base_url))
+        self.path = resolve_vector_tile_service_path(service_id, base_url=str(client_base_url(client)))
 
     def metadata(self) -> VectorTileServerMetadata:
         """Fetch VectorTileServer service metadata (``tileInfo``, extents, style/tilemap paths)."""
@@ -97,7 +97,7 @@ class AsyncVectorTileServerClient(_AsyncProtocol):
     def __init__(self, client: SupportsAsyncRequest, service_id: str | ServiceAddress) -> None:
         super().__init__(client)
         self.service_id = service_id
-        self.path = resolve_vector_tile_service_path(service_id, base_url=str(client._base_url))
+        self.path = resolve_vector_tile_service_path(service_id, base_url=str(client_base_url(client)))
 
     async def metadata(self) -> VectorTileServerMetadata:
         """Fetch VectorTileServer service metadata (``tileInfo``, extents, style/tilemap paths)."""

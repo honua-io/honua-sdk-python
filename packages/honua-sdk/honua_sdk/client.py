@@ -7,9 +7,9 @@ from __future__ import annotations
 import copy
 import logging
 import warnings
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Any, Unpack
+from typing import TYPE_CHECKING, Any, TypedDict, Unpack
 
 import httpx
 
@@ -83,6 +83,21 @@ from .models import (
 _LOGGER = logging.getLogger("honua_sdk.client")
 _grpc_target_from_base_url = grpc_target_from_base_url
 
+
+class ClientEventHookOptions(TypedDict, total=False):
+    """Optional extensibility keyword arguments for client construction."""
+
+    event_hooks: Mapping[str, Sequence[Callable[..., Any]]] | None
+
+
+class ClientGrpcOptions(TypedDict, total=False):
+    """Optional extensibility keyword arguments for :meth:`HonuaClient.grpc`."""
+
+    interceptors: Sequence[Any] | None
+
+
+__all__ = ["HonuaClient"]
+
 if TYPE_CHECKING:
     import pyarrow as pa
 
@@ -109,10 +124,14 @@ if TYPE_CHECKING:
         OgcTilesClient,
         PmtilesClient,
         PrintingClient,
+        ReplicaSyncClient,
         RoutingClient,
         SceneClient,
         StacClient,
         StaticMapClient,
+        TerrainClient,
+        VectorTileServerClient,
+        VersionManagementClient,
         WcsClient,
         WfsClient,
         WmsClient,
@@ -180,9 +199,16 @@ class HonuaClient:
         transport: httpx.BaseTransport | None = None,
         max_retries: int = 3,
         allow_insecure_http: bool = False,
+        **options: Unpack[ClientEventHookOptions],
     ) -> None:
+        unexpected_options = sorted(set(options) - {"event_hooks"})
+        if unexpected_options:
+            raise TypeError(f"Unexpected keyword argument {unexpected_options[0]!r}")
+        event_hooks = options.get("event_hooks")
         if client is not None and transport is not None:
             raise ValueError("Provide either `client` or `transport`, not both.")
+        if client is not None and event_hooks is not None:
+            raise ValueError("Provide `event_hooks` only when not passing a pre-built `client`.")
         _validate_auth_configuration(bearer_token=bearer_token, auth_provider=auth_provider)
         _validate_external_client_auth_configuration(
             client=client,
@@ -207,6 +233,11 @@ class HonuaClient:
         self._init_transport = transport
         self._init_max_retries = max_retries
         self._init_allow_insecure_http = allow_insecure_http
+        self._init_event_hooks: dict[str, tuple[Callable[..., Any], ...]] | None = (
+            {name: tuple(hooks) for name, hooks in event_hooks.items()}
+            if event_hooks is not None
+            else None
+        )
 
         self._owns_client = client is None
         # Per-request overrides set by ``with_options``; ``None`` means the
@@ -253,12 +284,21 @@ class HonuaClient:
         effective_transport: httpx.BaseTransport = retry_transport
         self._retry_methods = retry_transport.retry_methods
 
+        merged_event_hooks: dict[str, list[Callable[..., Any]]] = {"request": [_request_hook]}
+        if self._init_event_hooks is not None:
+            for hook_name, callbacks in self._init_event_hooks.items():
+                if hook_name not in ("request", "response"):
+                    raise ValueError(
+                        f"Unsupported event_hooks key {hook_name!r}; expected 'request' or 'response'."
+                    )
+                merged_event_hooks.setdefault(hook_name, []).extend(callbacks)
+
         self._client = httpx.Client(
             base_url=self._base_url,
             timeout=timeout,
             follow_redirects=follow_redirects,
             transport=effective_transport,
-            event_hooks={"request": [_request_hook]},
+            event_hooks=merged_event_hooks,
         )
 
     def __enter__(self) -> "HonuaClient":
@@ -380,6 +420,7 @@ class HonuaClient:
                 transport=clone_transport,
                 max_retries=self._init_max_retries,
                 allow_insecure_http=self._init_allow_insecure_http,
+                event_hooks=self._init_event_hooks,
             )
             clone._options_timeout = (
                 timeout if timeout is not None else self._options_timeout
@@ -953,6 +994,30 @@ class HonuaClient:
 
         return HonuaTemporalClient(self)
 
+    def version_management(self, service_id: str | ServiceAddress) -> "VersionManagementClient":
+        """Return a GeoServices VersionManagementServer branch versioning wrapper."""
+        from .protocols import VersionManagementClient
+
+        return VersionManagementClient(self, service_id)
+
+    def replica_sync(self, service_id: str | ServiceAddress) -> "ReplicaSyncClient":
+        """Return a FeatureServer offline replica lifecycle and sync wrapper."""
+        from .protocols import ReplicaSyncClient
+
+        return ReplicaSyncClient(self, service_id)
+
+    def terrain(self) -> "TerrainClient":
+        """Return a Terrain-RGB, Quantized-Mesh, and elevation wrapper."""
+        from .protocols import TerrainClient
+
+        return TerrainClient(self)
+
+    def vector_tiles(self, service_id: str | ServiceAddress) -> "VectorTileServerClient":
+        """Return a GeoServices VectorTileServer wrapper."""
+        from .protocols import VectorTileServerClient
+
+        return VectorTileServerClient(self, service_id)
+
 
     def grpc(
         self,
@@ -962,6 +1027,7 @@ class HonuaClient:
         credentials: Any = None,
         timeout: float | None = 30.0,
         extra_metadata: Mapping[str, str] | None = None,
+        **options: Unpack[ClientGrpcOptions],
     ) -> "HonuaGrpcClient":
         """Return a gRPC FeatureService client bound to this client's config.
 
@@ -1008,6 +1074,11 @@ class HonuaClient:
         """
         from .grpc import HonuaGrpcClient
 
+        unexpected_options = sorted(set(options) - {"interceptors"})
+        if unexpected_options:
+            raise TypeError(f"Unexpected keyword argument {unexpected_options[0]!r}")
+        interceptors = options.get("interceptors")
+
         overrides = {
             "target": target, "insecure": insecure, "credentials": credentials, "extra_metadata": extra_metadata,
         }
@@ -1016,6 +1087,16 @@ class HonuaClient:
             self._init_auth_provider, self._init_allow_insecure_http,
         )
         resolved_target, metadata, channel_options = resolve_client_grpc_config(host, overrides)
+        if interceptors:
+            return HonuaGrpcClient(
+                resolved_target,
+                credentials=channel_options.credentials,
+                insecure=channel_options.insecure,
+                metadata=metadata,
+                auth_provider=self._init_auth_provider,
+                timeout=timeout,
+                interceptors=interceptors,
+            )
         channel = get_or_create_grpc_pool(GrpcPoolBinding(self, self._client, self._owns_client)).acquire(
             resolved_target, channel_options, HonuaGrpcClient._open_channel
         )
@@ -1265,40 +1346,40 @@ class HonuaClient:
             return
 
         if normalized_protocol == "ogc-features":
-            for feature in self.ogc_features().collection(query.source).iter_items(  # type: ignore[assignment]
+            for ogc_item in self.ogc_features().collection(query.source).iter_items(
                 **ogc_features_items_kwargs(
                     query, timeout=timeout, extra_headers=extra_headers
                 ),
             ):
                 yield query_feature_from_geojson(
-                    feature,  # type: ignore[arg-type]
+                    ogc_item,
                     source=query.source,
                     protocol=normalized_protocol,
                 )
             return
 
         if normalized_protocol == "stac":
-            for feature in self.stac().iter_items(  # type: ignore[assignment]
+            for stac_item in self.stac().iter_items(
                 query.source,
                 **stac_items_kwargs(
                     query, timeout=timeout, extra_headers=extra_headers
                 ),
             ):
                 yield query_feature_from_geojson(
-                    feature,  # type: ignore[arg-type]
+                    stac_item,
                     source=query.source,
                     protocol=normalized_protocol,
                 )
             return
 
         reject_odata_bbox(query)
-        for feature in self.odata().iter_features(  # type: ignore[assignment]
+        for odata_row in self.odata().iter_features(
             **odata_items_kwargs(
                 query, timeout=timeout, extra_headers=extra_headers
             ),
         ):
             yield query_feature_from_mapping(
-                feature,  # type: ignore[arg-type]
+                odata_row,
                 source=query.source,
                 protocol=normalized_protocol,
             )

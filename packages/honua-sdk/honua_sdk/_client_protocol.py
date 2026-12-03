@@ -22,6 +22,16 @@ from .models import ServiceAddress
 Params = Mapping[str, Any] | None
 
 
+def client_base_url(client: SupportsSyncRequest | SupportsAsyncRequest) -> httpx.URL:
+    """Return the host client's public ``base_url`` property, falling back to ``_base_url``."""
+    public = getattr(client, "base_url", None)
+    if isinstance(public, httpx.URL):
+        return public
+    if isinstance(public, str):
+        return httpx.URL(public)
+    return client._base_url
+
+
 class SupportsSyncRequest(Protocol):
     """The synchronous request surface a facade client depends on."""
 

@@ -28,11 +28,12 @@ site claims ledger and other producer snapshots in this ecosystem:
 - **Never pad.** A capability this SDK's client source does not touch is
   omitted from the snapshot entirely -- there is no `status: "none"`
   entry to skim past.
-- **Honest `sinceVersion`.** Both [`honua-sdk`](https://pypi.org/project/honua-sdk/0.3.2/)
-  and [`honua-admin`](https://pypi.org/project/honua-admin/0.3.2/) have published
-  PyPI releases. This snapshot describes current source coverage, not
-  installed-package certification. Per-capability first release versions have
-  not been verified, so every entry retains the literal string
+- **Honest `sinceVersion`.** Both [`honua-sdk`](https://pypi.org/project/honua-sdk/)
+  and [`honua-admin`](https://pypi.org/project/honua-admin/) have published
+  PyPI releases (for example `honua-sdk 0.5.1` and `honua-admin 0.4.3`).
+  This snapshot describes current source coverage, not installed-package
+  certification. Per-capability first release versions have not been verified,
+  so every entry retains the literal string
   `"unreleased (per-capability first release unverified)"`. The `unreleased`
   marker does not mean the packages are unavailable.
 
@@ -82,11 +83,17 @@ capability is implemented server-side. The mapping in
 `scripts/gen_sdk_coverage.py::COVERAGE` was built by reading the SDK
 source (`packages/honua-sdk`, `packages/honua-admin`) against every one of
 honua-server's published capability keys, one at a time, during
-honua-sdk-python#182. Server-side-only capabilities this SDK's clients
-have no surface for at all (identity/SSO protocols, alert/channel
-delivery, disaster recovery, printing/staticmap rendering, most
-`analytics.*` named processes, plugin SDKs, data import jobs, etc.) are
-omitted rather than marked `none`.
+honua-sdk-python#182. Server-side-only or unimplemented capabilities this SDK's clients have no
+surface for at all (disaster recovery, output/Redis caching, SAML/SCIM/mTLS
+identity protocols, collaboration sessions, data enrichment, external SQL
+warehouse providers, server plugin SDKs, and unexposed `analytics.*` named
+processes) are omitted rather than marked `none`. Shipped Wave 2 and Wave 2.5
+client surfaces — including branch versioning, offline replica sync,
+Terrain-RGB and Quantized-Mesh terrain, VectorTileServer, real-time
+FeatureStream subscriptions, OIDC/OAuth2 auth providers, PrintingTools, static
+maps, temporal history, Zarr datacubes, governed AI/MCP agent tools, and admin
+alerts, webhook channels, proposals, and scheduled exports — are recorded in
+`COVERAGE` and validated against the installed packages.
 
 ## Drift protection
 

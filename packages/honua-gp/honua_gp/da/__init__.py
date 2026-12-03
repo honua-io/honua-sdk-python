@@ -21,26 +21,27 @@ them.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+import logging
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager
 from types import TracebackType
 from typing import Any, cast
 
 from honua_sdk.errors import HonuaError
 
-from .._audit import _shape_of, record_call
-from .._compat import anchor_for
-from .._dispatch import raise_unsupported
-from .._errors import (
+from honua_gp._audit import _shape_of, record_call
+from honua_gp._compat import anchor_for
+from honua_gp._dispatch import raise_unsupported
+from honua_gp._errors import (
     ExecuteError,
     HonuaGpConfigurationError,
     HonuaGpResolveError,
     HonuaGpUnsupportedError,
 )
-from .._geojson import geometry_centroid_xy
-from .._output_artifact import OUTPUT_READ_ONLY_REASON, OutputArtifactSource, output_source_for
-from .._resolve import descriptor_mapping, resolve
-from .._session import get_session
+from honua_gp._geojson import geometry_centroid_xy
+from honua_gp._output_artifact import OUTPUT_READ_ONLY_REASON, OutputArtifactSource, output_source_for
+from honua_gp._resolve import descriptor_mapping, resolve
+from honua_gp._session import get_session
 
 
 def _wrap_source_error(qualified: str, exc: BaseException) -> ExecuteError:
@@ -95,6 +96,28 @@ def _combine_where(*clauses: str | None) -> str | None:
 
 _DEFAULT_OID_FIELD = "OBJECTID"
 _OID_KEYS: tuple[str, ...] = ("OBJECTID", "objectid", "objectId", "oid", "FID")
+_MAX_EDIT_FAILURE_SUMMARY = 5
+_SQL_CLAUSE_TUPLE_LEN = 2
+_LOGGER = logging.getLogger("honua_gp.da")
+
+
+def _extract_oid_from_mapping(mapping: Mapping[str, Any]) -> str | None:
+    for key in ("objectIdFieldName", "objectIdField"):
+        candidate = mapping.get(key)
+        if isinstance(candidate, str) and candidate.strip():
+            return candidate.strip()
+    return None
+
+
+def _extract_oid_from_fields(fields: Any) -> str | None:
+    if not isinstance(fields, Sequence) or isinstance(fields, (str, bytes)):
+        return None
+    for entry in fields:
+        field_type = entry.get("type") if isinstance(entry, Mapping) else getattr(entry, "type", None)
+        field_name = entry.get("name") if isinstance(entry, Mapping) else getattr(entry, "name", None)
+        if field_type in ("esriFieldTypeOID", "oid") and isinstance(field_name, str) and field_name.strip():
+            return field_name.strip()
+    return None
 
 
 def _resolve_oid_field(source: Any) -> str:
@@ -120,29 +143,16 @@ def _resolve_oid_field(source: Any) -> str:
         return direct.strip()
 
     raw = getattr(schema, "raw", None)
-    if isinstance(raw, Mapping):
-        for key in ("objectIdFieldName", "objectIdField"):
-            candidate = raw.get(key)
-            if isinstance(candidate, str) and candidate.strip():
-                return candidate.strip()
-
-    if isinstance(schema, Mapping):
-        for key in ("objectIdFieldName", "objectIdField"):
-            candidate = schema.get(key)
-            if isinstance(candidate, str) and candidate.strip():
-                return candidate.strip()
+    for mapping in (raw, schema):
+        if isinstance(mapping, Mapping):
+            found = _extract_oid_from_mapping(mapping)
+            if found is not None:
+                return found
 
     fields = getattr(schema, "fields", None)
     if fields is None and isinstance(schema, Mapping):
         fields = schema.get("fields")
-    if isinstance(fields, Sequence) and not isinstance(fields, (str, bytes)):
-        for entry in fields:
-            field_type = entry.get("type") if isinstance(entry, Mapping) else getattr(entry, "type", None)
-            field_name = entry.get("name") if isinstance(entry, Mapping) else getattr(entry, "name", None)
-            if field_type in ("esriFieldTypeOID", "oid") and isinstance(field_name, str) and field_name.strip():
-                return field_name.strip()
-
-    return _DEFAULT_OID_FIELD
+    return _extract_oid_from_fields(fields) or _DEFAULT_OID_FIELD
 
 
 def _check_apply_edits_result(result: Any, *, qualified_name: str) -> dict[str, Any]:
@@ -176,8 +186,8 @@ def _check_apply_edits_result(result: Any, *, qualified_name: str) -> dict[str, 
         failures.append("apply_edits reported one or more failed edit operations")
 
     if failures:
-        summary = "; ".join(failures[:5])
-        if len(failures) > 5:
+        summary = "; ".join(failures[:_MAX_EDIT_FAILURE_SUMMARY])
+        if len(failures) > _MAX_EDIT_FAILURE_SUMMARY:
             summary += f"; ... ({len(failures)} total failures)"
         raise ExecuteError(
             f"{qualified_name} apply_edits failed: {summary}",
@@ -267,22 +277,20 @@ def _values_for_row(
     return tuple(out)
 
 
-def _shape_value(geometry: Any, token: str) -> Any:
+def _shape_value(geometry: Any, shape_field: str) -> Any:
     if geometry is None:
         return None
-    if token == "SHAPE@JSON":
+    if shape_field == "SHAPE@JSON":
         try:
             return json.dumps(geometry)
         except (TypeError, ValueError):
             return None
-    if token == "SHAPE@":
+    if shape_field == "SHAPE@":
         return geometry
     xy = geometry_centroid_xy(geometry)
     if xy is None:
         return None
-    if token == "SHAPE@X":
-        return xy[0]
-    return xy[1] if token == "SHAPE@Y" else xy
+    return xy[0] if shape_field == "SHAPE@X" else (xy[1] if shape_field == "SHAPE@Y" else xy)
 
 
 def _payload_for_row(
@@ -353,7 +361,7 @@ def _unsupported_search_cursor_option(option: str, detail: str) -> None:
 def _order_by_from_sql_clause(sql_clause: Any) -> str | None:
     if sql_clause is None:
         return None
-    if not isinstance(sql_clause, (tuple, list)) or len(sql_clause) != 2:
+    if not isinstance(sql_clause, (tuple, list)) or len(sql_clause) != _SQL_CLAUSE_TUPLE_LEN:
         _unsupported_search_cursor_option(
             "sql_clause",
             "Pass a two-item (prefix, postfix) tuple; only ORDER BY postfix clauses are translated.",
@@ -429,8 +437,8 @@ class _BaseCursor:
             if cm is not None:
                 try:
                     cm.__exit__(type(exc), exc, exc.__traceback__)
-                except BaseException:
-                    pass
+                except Exception:
+                    _LOGGER.debug("Ignoring audit context exit failure during cursor open", exc_info=True)
             raise
         return self
 
@@ -497,8 +505,9 @@ class _BaseCursor:
 
     def _ensure_open(self) -> None:
         if not self._entered:
+            cursor_name = self.qualified_name.split(".")[-1]
             raise HonuaGpConfigurationError(
-                f"{self.qualified_name} must be used as a context manager: with da.{self.qualified_name.split('.')[-1]}(...) as cursor:"
+                f"{self.qualified_name} must be used as a context manager: with da.{cursor_name}(...) as cursor:"
             )
 
 
@@ -810,13 +819,13 @@ def Walk(*args: Any, **kwargs: Any) -> Any:
 
 
 def TableToNumPyArray(*args: Any, **kwargs: Any) -> Any:
-    from .._numpy_bridge import table_to_numpy_array
+    from honua_gp._numpy_bridge import table_to_numpy_array
 
     return table_to_numpy_array(*args, **kwargs)
 
 
 def FeatureClassToNumPyArray(*args: Any, **kwargs: Any) -> Any:
-    from .._numpy_bridge import feature_class_to_numpy_array
+    from honua_gp._numpy_bridge import feature_class_to_numpy_array
 
     return feature_class_to_numpy_array(*args, **kwargs)
 

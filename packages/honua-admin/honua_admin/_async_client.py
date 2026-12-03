@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-import warnings
 from collections.abc import Mapping
 from types import EllipsisType
 from typing import TYPE_CHECKING, Any, BinaryIO
@@ -28,7 +27,6 @@ from honua_sdk.http import (
     to_transport_error,
     validate_auth_configuration,
     validate_external_client_auth_configuration,
-    warn_deprecated_bearer_token,
 )
 
 from . import _endpoints
@@ -41,6 +39,7 @@ from ._models import (
     AdminCompatibilityBaseline,
     AdminCompatibilityCheckResult,
     AdminCompatibilityFeatureFlags,
+    AdminServiceSummary,
     AdminVersionResponse,
     BackgroundImportResponse,
     ConnectionTestResult,
@@ -63,7 +62,6 @@ from ._models import (
     SecureConnectionDetail,
     SecureConnectionSummary,
     ServiceSettingsResponse,
-    ServiceSummary,
     StyleEncoding,
     TableDiscoveryResponse,
     ToolboxTranslationManifest,
@@ -182,7 +180,6 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         if client is not None and transport is not None:
             raise ValueError("Provide either `client` or `transport`, not both.")
         validate_auth_configuration(bearer_token=bearer_token, auth_provider=auth_provider)
-        warn_deprecated_bearer_token(bearer_token)
         validate_external_client_auth_configuration(
             client=client,
             api_key=api_key,
@@ -353,21 +350,17 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
                 if self._init_transport is not None
                 else None
             )
-            # Suppress the re-fired bearer_token deprecation on the internal
-            # clone path; the caller acknowledged it at original construction.
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore", DeprecationWarning)
-                clone = self.__class__(
-                    base_url if base_url is not None else self._init_base_url,
-                    timeout=effective_timeout,
-                    api_key=self._init_api_key,
-                    bearer_token=self._init_bearer_token,
-                    auth_provider=self._init_auth_provider,
-                    follow_redirects=self._init_follow_redirects,
-                    transport=clone_transport,
-                    max_retries=self._init_max_retries,
-                    allow_insecure_http=self._init_allow_insecure_http,
-                )
+            clone = self.__class__(
+                base_url if base_url is not None else self._init_base_url,
+                timeout=effective_timeout,
+                api_key=self._init_api_key,
+                bearer_token=self._init_bearer_token,
+                auth_provider=self._init_auth_provider,
+                follow_redirects=self._init_follow_redirects,
+                transport=clone_transport,
+                max_retries=self._init_max_retries,
+                allow_insecure_http=self._init_allow_insecure_http,
+            )
             clone._options_timeout = (
                 timeout if timeout is not None else self._options_timeout
             )
@@ -388,23 +381,6 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
             max_retries if max_retries is not None else self._options_max_retries
         )
         return clone
-
-    def copy(
-        self,
-        *,
-        timeout: float | None = None,
-        max_retries: int | None = None,
-        base_url: str | None = None,
-    ) -> "AsyncHonuaAdminClient":
-        """Alias for :meth:`with_options`.
-
-        Provided for parity with the stripe-python convention. The
-        semantics are identical to :meth:`with_options`; see that method
-        for the full contract.
-        """
-        return self.with_options(
-            timeout=timeout, max_retries=max_retries, base_url=base_url
-        )
 
     @property
     def raw(self) -> "AsyncRawAdminClient":
@@ -663,7 +639,7 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         *,
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
-    ) -> list[ServiceSummary]:
+    ) -> list[AdminServiceSummary]:
         """Read every page of the admin service list."""
         return await self.services.list(timeout=timeout, extra_headers=extra_headers)
 

@@ -13,7 +13,7 @@ from honua_sdk.errors import HonuaTransportError
 from honua_admin import (
     HonuaAdminClient,
     ServiceSettingsResponse,
-    ServiceSummary,
+    AdminServiceSummary,
 )
 from .conftest import make_api_response, service_page
 
@@ -51,7 +51,7 @@ def test_list_services_returns_typed_summaries(make_client) -> None:
     assert seen["params"]["page"] == "1"
     assert seen["params"]["pageSize"] == "100"
     assert len(result) == 2
-    assert isinstance(result[0], ServiceSummary)
+    assert isinstance(result[0], AdminServiceSummary)
     assert result[0].service_name == "default"
     assert result[0].layer_count == 5
     assert result[0].enabled_protocols == ["FeatureServer", "MapServer"]

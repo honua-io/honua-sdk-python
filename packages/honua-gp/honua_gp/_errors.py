@@ -60,13 +60,10 @@ class HonuaGpUnsupportedError(ExecuteError):
         *,
         compat_anchor: str,
         replacement_hint: str | None = None,
-        tracking: str | None = None,
     ) -> None:
         suffix_parts: list[str] = []
         if replacement_hint:
             suffix_parts.append(f"Suggested replacement: {replacement_hint}")
-        if tracking:
-            suffix_parts.append(f"Tracking: {tracking}")
         suffix = (" " + " ".join(suffix_parts)) if suffix_parts else ""
         super().__init__(
             f"{function} is not implemented by honua-gp. See {compat_anchor}.{suffix}",
@@ -75,7 +72,6 @@ class HonuaGpUnsupportedError(ExecuteError):
             compat_anchor=compat_anchor,
         )
         self.replacement_hint = replacement_hint
-        self.tracking = tracking
 
 
 class HonuaGpConfigurationError(ExecuteError):

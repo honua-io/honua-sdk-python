@@ -119,7 +119,7 @@ def test_unconfigured_session_without_environment_still_raises(monkeypatch) -> N
 
 
 def test_configure_invalidates_lazy_client_cache_on_base_url_change() -> None:
-    """Changing ``base_url`` must drop any previously cached client so the
+    """Changing ``base_url`` must drop the cached client so the
     next ``client()`` call rebuilds against the new endpoint. Without this,
     code that runs after a reconfigure keeps sending traffic to the old
     deployment.

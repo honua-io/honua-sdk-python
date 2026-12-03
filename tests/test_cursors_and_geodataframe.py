@@ -61,9 +61,6 @@ def _edit_transport(edits: list[dict[str, Any]]) -> httpx.MockTransport:
     return httpx.MockTransport(handler)
 
 
-# SearchCursor
-
-
 def test_search_cursor_yields_rows() -> None:
     with HonuaClient("http://example.test", transport=_query_transport()) as client:
         source = client.source(_descriptor())
@@ -139,9 +136,6 @@ def test_search_cursor_context_manager() -> None:
         with source.search_cursor() as cursor:
             rows = list(cursor.rows())
     assert len(rows) == 2
-
-
-# InsertCursor
 
 
 def test_insert_cursor_batches_and_flushes_on_exit() -> None:

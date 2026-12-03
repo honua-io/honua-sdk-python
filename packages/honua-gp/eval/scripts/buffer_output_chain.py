@@ -1,4 +1,4 @@
-"""Buffer, read the bound output with GetCount/SearchCursor, then Dissolve (#226)."""
+"""Buffer, read the bound output with GetCount/SearchCursor, then Dissolve."""
 
 import sys
 from pathlib import Path

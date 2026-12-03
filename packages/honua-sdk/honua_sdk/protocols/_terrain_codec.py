@@ -6,7 +6,7 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from honua_sdk._http import _encode_path_segment
+from honua_sdk._http import encode_path_segment
 
 from ._json_parsers import int_tuple, opt_float, opt_int, opt_str, str_tuple
 from ._terrain_models import (
@@ -53,7 +53,7 @@ def require_dataset_id(dataset_id: str | int) -> str:
 
 def terrain_dataset_path(root: str, dataset_id: str | int, suffix: str) -> str:
     """Build an escaped ``/terrain/{datasetId}/{suffix}`` request path."""
-    segment = _encode_path_segment(require_dataset_id(dataset_id))
+    segment = encode_path_segment(require_dataset_id(dataset_id))
     return f"{root.rstrip('/')}/{segment}/{suffix.lstrip('/')}"
 
 

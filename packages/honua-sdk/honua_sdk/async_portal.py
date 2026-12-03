@@ -13,11 +13,11 @@ from . import _portal_urls as _pu
 from ._async_retry import AsyncNonClosingTransport, AsyncRetryTransport
 from ._auth_refresh import build_auth_refresh_hook_async
 from ._http import (
-    _apply_sensitive_auth_headers_async,
-    _build_sensitive_auth_headers,
-    _extract_trusted_authority,
-    _to_http_error,
-    _to_transport_error,
+    apply_sensitive_auth_headers_async,
+    build_sensitive_auth_headers,
+    extract_trusted_authority,
+    to_http_error,
+    to_transport_error,
 )
 from .async_client import AsyncHonuaClient
 from .models import ServiceAddress
@@ -93,12 +93,12 @@ class AsyncHonuaPortalClient(_pu._PortalClientBase):
         return transport
 
     def _build_owned_client(self) -> httpx.AsyncClient:
-        trusted_authority = _extract_trusted_authority(self._sharing_rest_base)
-        auth_headers = _build_sensitive_auth_headers(api_key=self._config.api_key, bearer_token=None)
+        trusted_authority = extract_trusted_authority(self._sharing_rest_base)
+        auth_headers = build_sensitive_auth_headers(api_key=self._config.api_key, bearer_token=None)
         auth_provider = self._config.auth_provider
 
         async def _request_hook(request: httpx.Request) -> None:
-            await _apply_sensitive_auth_headers_async(
+            await apply_sensitive_auth_headers_async(
                 request,
                 trusted_authority=trusted_authority,
                 auth_headers=auth_headers,
@@ -247,9 +247,9 @@ class AsyncHonuaPortalClient(_pu._PortalClientBase):
         try:
             response = await self._client.request(**kwargs)
         except httpx.HTTPError as exc:
-            raise _to_transport_error(exc) from exc
+            raise to_transport_error(exc) from exc
         if not response.is_success:
-            raise _to_http_error(response)
+            raise to_http_error(response)
         return _pu._parse_portal_json(response)
 
 

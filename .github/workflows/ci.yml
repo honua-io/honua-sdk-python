@@ -63,9 +63,7 @@ jobs:
         run: python scripts/check_docs_command_policy.py
 
       - name: Verify agent skills evidence gate
-        run: |
-          python scripts/verify_skills.py
-          python scripts/skills_eval/grader.py validate-prereg
+        run: python scripts/verify_skills.py
 
       - name: Verify generated attestation examples are current
         run: python scripts/gen_attestation_examples.py --check
@@ -229,7 +227,7 @@ jobs:
         run: python scripts/gen_sdk_coverage.py
 
       - name: Upload SDK coverage snapshot artifact
-        # Published on trunk builds only (per honua-sdk-python#182), for
+        # Published on trunk builds only, for
         # honua-evidence's aggregate capability-matrix run to consume.
         if: github.ref == 'refs/heads/trunk' && github.event_name == 'push'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

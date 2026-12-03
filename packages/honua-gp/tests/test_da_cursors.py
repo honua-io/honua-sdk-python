@@ -534,9 +534,8 @@ def test_cursor_open_failure_reports_real_error_kind(tmp_path) -> None:
 
 def test_search_cursor_next_before_enter_raises_configuration_error() -> None:
     """Direct ``next(cursor)`` on a cursor that never entered its context
-    must raise the documented configuration error, not the bare
-    ``AttributeError`` that ``_wrap_source_error`` previously mislabelled
-    as a backend ``ExecuteError``."""
+    must raise the documented configuration error, not a bare
+    ``AttributeError`` mislabelled as a backend ``ExecuteError``."""
 
     cursor = honua_gp.da.SearchCursor("roads", ["OID@"])
     with pytest.raises(honua_gp.HonuaGpConfigurationError):

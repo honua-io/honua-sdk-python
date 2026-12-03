@@ -127,9 +127,6 @@ class TestClientConstruction:
         mock_channel.close.assert_called_once()
 
 
-# query_features
-
-
 class TestQueryFeatures:
     """Tests for the unary query_features method."""
 
@@ -244,9 +241,6 @@ class TestQueryFeatures:
         call_kwargs = mock_stub.QueryFeatures.call_args[1]
         assert call_kwargs["timeout"] == pytest.approx(7.5)
         client.close()
-
-
-# query_features_stream
 
 
 class TestQueryFeaturesStream:
@@ -627,9 +621,6 @@ class TestPerCallAuthMetadata:
         assert ("authorization", "Bearer async-1") in first
         assert ("authorization", "Bearer async-2") in second
         assert provider.calls == 2
-
-
-# HonuaGrpcError
 
 
 class TestHonuaGrpcError:

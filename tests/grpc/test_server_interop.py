@@ -1,4 +1,4 @@
-"""Regression for #259: sync/async unary/stream calls must reach geospatial.v1."""
+"""Sync/async unary/stream calls must reach geospatial.v1."""
 from __future__ import annotations
 
 import asyncio

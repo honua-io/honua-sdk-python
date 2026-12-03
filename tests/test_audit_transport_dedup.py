@@ -1,17 +1,16 @@
-"""Regression tests for the pre-release transport/auth/de-duplication audit.
+"""Transport, auth and de-duplication tests.
 
 Covers:
 
-* #125 — request-path encoding: a non-ASCII (server-controlled next-link) path
-  no longer crashes ``_request`` with an unwrapped ``UnicodeEncodeError``.
-* #125 — geocoding installs the retry transport consistently (always-on, even
-  at ``max_retries=0``), matching the core client.
-* #126 — the async client refreshes auth tokens without blocking the loop:
-  an :class:`AsyncRefreshableBearerTokenProvider` is awaited, and a plain
+* request-path encoding: a non-ASCII (server-controlled next-link) path does
+  not crash ``_request`` with an unwrapped ``UnicodeEncodeError``.
+* geocoding installs the retry transport consistently (always-on, even at
+  ``max_retries=0``), matching the core client.
+* the async client refreshes auth tokens without blocking the loop: an
+  :class:`AsyncRefreshableBearerTokenProvider` is awaited, and a plain
   synchronous provider is offloaded to a worker thread.
-* #129 (AUD-162) — protocol ``_text`` requests honour per-call options
-  (``with_options(max_retries=…)``), which previously only applied to the JSON
-  path because ``_text`` bypassed the client's request path.
+* protocol ``_text`` requests honour per-call options
+  (``with_options(max_retries=…)``) through the client's request path.
 """
 
 from __future__ import annotations

@@ -301,9 +301,6 @@ def test_async_admin_with_options_base_url_returns_independent_client() -> None:
     asyncio.run(_run())
 
 
-# RetryTransport.retry_methods public property
-
-
 def test_retry_transport_exposes_public_retry_methods_property() -> None:
     from honua_sdk._async_retry import AsyncRetryTransport
     from honua_sdk._retry import RetryTransport

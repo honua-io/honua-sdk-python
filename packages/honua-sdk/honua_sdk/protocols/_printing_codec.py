@@ -7,7 +7,7 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from honua_sdk._http import _encode_path_segment
+from honua_sdk._http import encode_path_segment
 from honua_sdk._stream_bounds import validate_positive_byte_budget
 from honua_sdk.models import ServiceAddress
 
@@ -51,7 +51,7 @@ def resolve_printing_service_path(service_id: str | ServiceAddress, base_url: st
     encoded_segments: list[str] = []
     for segment in service_id.strip().split("/"):
         try:
-            encoded_segments.append(_encode_path_segment(segment.strip()))
+            encoded_segments.append(encode_path_segment(segment.strip()))
         except ValueError as exc:
             raise HonuaPrintingError(f"Invalid service_id segment {segment!r}: {exc}") from exc
     return f"/rest/services/{'/'.join(encoded_segments)}/GPServer"
@@ -59,7 +59,7 @@ def resolve_printing_service_path(service_id: str | ServiceAddress, base_url: st
 
 def encode_task_segment(task_name: str) -> str:
     """URL-encode a GPServer task name as a single path segment."""
-    return _encode_path_segment(task_name)
+    return encode_path_segment(task_name)
 
 
 def validate_job_id(job_id: str) -> str:
@@ -67,7 +67,7 @@ def validate_job_id(job_id: str) -> str:
     if not isinstance(job_id, str) or not job_id.strip():
         raise HonuaPrintingError("job_id must be a non-empty string.")
     try:
-        return _encode_path_segment(job_id.strip())
+        return encode_path_segment(job_id.strip())
     except ValueError as exc:
         raise HonuaPrintingError(str(exc)) from exc
 

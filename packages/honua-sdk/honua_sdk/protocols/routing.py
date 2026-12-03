@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest, client_base_url
-from honua_sdk._http import _encode_path_segment
+from honua_sdk._http import encode_path_segment
 from honua_sdk.models import ServiceAddress
 
 from ._base import JsonObject, _AsyncProtocol, _service_path, _SyncProtocol
@@ -77,7 +77,7 @@ __all__ = [
 def _validate_layer_name(layer_name: str) -> str:
     if not isinstance(layer_name, str) or not layer_name.strip():
         raise HonuaRoutingError("layer_name must be a non-empty string.")
-    return _encode_path_segment(layer_name.strip())
+    return encode_path_segment(layer_name.strip())
 
 
 # gen_sync: begin RoutingClient from AsyncRoutingClient

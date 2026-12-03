@@ -28,7 +28,7 @@ Pass --renew to rebuild a fresh window from the descriptor URL already stored in
 HONUA_CLIENT_COMPAT_BINDING_JSON. Expiry on that stored blob is ignored; the URL
 is the only field kept. Timestamps, the descriptor digest, and the target are
 rebuilt from the current staging variables and re-checked by the same validator.
-A descriptor that no longer matches those variables still fails. Nothing here
+A descriptor that disagrees with those variables fails. Nothing here
 writes the repository variable back: stdout is the binding for this run.
 """
 

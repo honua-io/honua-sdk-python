@@ -1,7 +1,7 @@
 """First-class geoprocessing (GP) clients for Honua Server.
 
-Honua exposes geoprocessing through **OGC API Processes**. On the reconciled
-server (honua-server #1228 / #1185) a process execution is:
+Honua exposes geoprocessing through **OGC API Processes**. A process
+execution is:
 
 * ``POST /ogc/processes/processes/{processId}/execution`` with a
   ``{"inputs": {...}}`` body -> returns ``201 Created`` with an OGC
@@ -142,7 +142,7 @@ from ._geoprocessing_vector_analytics import (
     SpatialJoinPredicate,
     SummarizeOptions,
 )
-from ._http import _encode_path_segment
+from ._http import encode_path_segment
 from .errors import HonuaError, TerminalFailureReceipt
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -529,7 +529,7 @@ def _processes_path(root: str) -> str:
 
 
 def _process_path(root: str, process_id: str) -> str:
-    return f"{root}/processes/{_encode_path_segment(process_id)}"
+    return f"{root}/processes/{encode_path_segment(process_id)}"
 
 
 def _execution_path(root: str, process_id: str) -> str:
@@ -537,7 +537,7 @@ def _execution_path(root: str, process_id: str) -> str:
 
 
 def _job_path(root: str, job_id: str) -> str:
-    return f"{root}/jobs/{_encode_path_segment(job_id)}"
+    return f"{root}/jobs/{encode_path_segment(job_id)}"
 
 
 def _job_results_path(root: str, job_id: str) -> str:

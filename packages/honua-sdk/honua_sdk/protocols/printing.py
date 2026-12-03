@@ -11,7 +11,7 @@ import httpx
 
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from honua_sdk._geoprocessing_lifecycle import href_path_and_params
-from honua_sdk._http import _to_http_error, _to_transport_error
+from honua_sdk._http import to_http_error, to_transport_error
 from honua_sdk._stream_bounds import (
     _read_bounded,
     _read_bounded_async,
@@ -274,10 +274,10 @@ class PrintingClient(_SyncProtocol):
                 with http_client.stream(**kwargs) as response:
                     if not response.is_success:
                         _read_error_body(response)
-                        raise _to_http_error(response)
+                        raise to_http_error(response)
                     return _build_downloaded_file(response, _read_bounded(response, budget))
             except httpx.HTTPError as exc:
-                raise _to_transport_error(exc) from exc
+                raise to_transport_error(exc) from exc
         call_kwargs = _per_call_kwargs(
             timeout=options.timeout if options is not None else None,
             extra_headers=options.extra_headers if options is not None else None,
@@ -383,10 +383,10 @@ class AsyncPrintingClient(_AsyncProtocol):
                 async with http_client.stream(**kwargs) as response:
                     if not response.is_success:
                         await _read_error_body_async(response)
-                        raise _to_http_error(response)
+                        raise to_http_error(response)
                     return _build_downloaded_file(response, await _read_bounded_async(response, budget))
             except httpx.HTTPError as exc:
-                raise _to_transport_error(exc) from exc
+                raise to_transport_error(exc) from exc
         call_kwargs = _per_call_kwargs(
             timeout=options.timeout if options is not None else None,
             extra_headers=options.extra_headers if options is not None else None,

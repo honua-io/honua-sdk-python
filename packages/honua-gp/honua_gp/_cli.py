@@ -61,8 +61,6 @@ def render_compat_matrix() -> str:
             cell = entry.notes
             if entry.replacement_hint:
                 cell = f"{cell}<br>**hint:** {entry.replacement_hint}"
-            if entry.tracking:
-                cell = f"{cell}<br>**tracking:** `{entry.tracking}`"
             lines.append(
                 f"| <a id=\"{anchor_id}\"></a>`{name}` | {status} | `{backend}` | {cell} |"
             )
@@ -86,7 +84,7 @@ def render_compat_matrix() -> str:
 def _status_legend() -> str:
     return (
         "Statuses: **Supported** runs against Honua, **Partial** runs with documented deviations, "
-        "**Stub** raises ``HonuaGpUnsupportedError`` with a replacement hint and tracking ticket."
+        "**Stub** raises ``HonuaGpUnsupportedError`` with a replacement hint."
     )
 
 

@@ -34,9 +34,6 @@ def anyio_backend() -> str:
     return "asyncio"
 
 
-# Private helpers
-
-
 class TestPrivateHelpers:
     def test_features_from_collection_handles_missing_or_malformed(self) -> None:
         assert _features_from_collection({}) == []
@@ -360,10 +357,9 @@ def test_sync_items_pages_max_pages_cutoff() -> None:
 def test_sync_items_pages_unbounded_walks_past_legacy_cap() -> None:
     """``max_pages=None`` must walk every advertised page, not stop at 100.
 
-    The cursor-based walkers previously normalized ``None`` to a hard 100-page
-    cap and silently truncated, diverging from the FeatureServer walker (which
-    treats ``None`` as unbounded). Walking 150 advertised pages proves the cap
-    is gone.
+    The cursor-based walkers treat ``None`` as unbounded, like the
+    FeatureServer walker. Walking 150 advertised pages proves there is no
+    100-page cap.
 
     The cursor must *advance* between pages (a distinct ``rel=next`` href each
     time); a real paginating server does this, and the non-advancing-cursor

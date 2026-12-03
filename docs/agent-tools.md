@@ -144,14 +144,7 @@ or MCP servers (`FastMCP` / `mcp.server.Server`) with zero hard dependencies,
 see [AI Framework Adapters and Local Geospatial I/O](ai-adapters-and-local-io.md)
 and [`examples/ai_adapters_and_local_io.py`](https://github.com/honua-io/honua-sdk-python/blob/trunk/examples/ai_adapters_and_local_io.py).
 
-## Skills benchmark harness
+## Agent skills gate
 
-Draft agent skill templates live under `scripts/skills_eval/candidates/` until
-they pass the preregistered paired-run evaluation against `https://demo.honua.io`.
-Validate candidate skills and score paired-run bundles with:
-
-```bash
-python scripts/skills_eval/run_benchmark.py lint-candidates
-python scripts/skills_eval/grader.py validate-prereg
-python scripts/verify_skills.py
-```
+`python scripts/verify_skills.py` checks every skill admitted under `skills/`
+against its evidence entry in `skills/manifest.json`.

@@ -82,8 +82,7 @@ drop-in safe:
      callers an explicit, tested import path.
 4. **Cross-package and wire compatibility:**
    - **First-party HTTP boundary:** `honua_sdk.http` is the supported
-     cross-package utility boundary consumed by `honua-admin` (with
-     `honua_sdk._shared` retained as a deprecated re-export shim).
+     cross-package utility boundary consumed by `honua-admin`.
    - **gRPC (`geospatial.v1`):** Native gRPC clients target the vendor-neutral
      `geospatial.v1` protobuf contract from
      [geospatial-grpc](https://github.com/honua-io/geospatial-grpc); wire
@@ -98,8 +97,6 @@ drop-in safe:
 
 | Deprecated API | Replacement | Behavior Today |
 |---|---|---|
-| `honua_sdk._shared` | `honua_sdk.http` | Re-exports `honua_sdk.http` and emits `DeprecationWarning` on import |
-| `HonuaClient.gp` / `AsyncHonuaClient.gp` | `client.geoprocessing()` for GP jobs; `admin.job_diagnostics()` (or `client.job_diagnostics()`) for diagnostics | Delegates to `job_diagnostics()` and emits `DeprecationWarning` |
 | `HonuaClient.workflow()` / `AsyncHonuaClient.workflow()` | Admin control-plane workflow management | Delegates to workflow client and emits `DeprecationWarning` |
 | Root `honua_sdk.HonuaPortalClient` imports | `from honua_sdk.compat import HonuaPortalClient` | Quarantined under `honua_sdk.compat` |
 

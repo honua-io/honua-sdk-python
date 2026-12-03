@@ -53,7 +53,7 @@ def test_segment_goldens_record_calendar_dates_as_dateonly() -> None:
 
 
 def test_every_supported_script_has_a_response_oracle() -> None:
-    """A supported script must record what the server returned (#202).
+    """A supported script must record what the server returned.
 
     Stub CI never grades the response layer, so without this check a new
     supported script with no ``response`` block would only surface in the live
@@ -142,7 +142,7 @@ def test_grade_expected_failure_honours_golden_audit_lines(tmp_path: Path) -> No
 
 def test_grade_request_fingerprint_mismatch_fails(tmp_path: Path) -> None:
     """The request fingerprint diff catches a dispatch/parameter-mapping
-    regression -- a projected input that no longer matches golden -- in BOTH
+    regression -- a projected input that differs from golden -- in BOTH
     stub and live mode, since the projection is transport-independent."""
 
     script = tmp_path / "buffer_widget.py"
@@ -245,7 +245,7 @@ def test_grade_response_value_diff_is_live_only(tmp_path: Path) -> None:
 
 
 def test_grade_live_supported_script_without_response_oracle_fails(tmp_path: Path) -> None:
-    """Live mode never passes a supported script as "unblessed" (#202)."""
+    """Live mode never passes a supported script as "unblessed"."""
 
     script = tmp_path / "make_widget_view.py"
     script.write_text("", encoding="utf-8")
@@ -289,10 +289,8 @@ def test_run_script_always_rebuilds_pythonpath_when_host_sets_it(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """``_run_script`` must always append the sibling-package paths to
-    ``PYTHONPATH`` -- previously it used ``env.setdefault(...)``, which
-    left a host-provided PYTHONPATH untouched so eval scripts on CI / shell
-    hosts with PYTHONPATH already set could fail to import
-    ``honua_gp`` / ``honua_sdk`` / ``honua_admin``.
+    ``PYTHONPATH``, even when the host already set one, so eval scripts can
+    import ``honua_gp`` / ``honua_sdk`` / ``honua_admin``.
     """
 
     import subprocess

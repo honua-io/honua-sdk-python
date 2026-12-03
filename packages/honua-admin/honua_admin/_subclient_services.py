@@ -9,7 +9,7 @@ from honua_sdk.http import encode_path_segment
 
 from . import _endpoints
 from ._catalog import ServiceListPage, ServiceListQuery
-from ._models import ServiceSettingsResponse, ServiceSummary, _to_camel
+from ._models import AdminServiceSummary, ServiceSettingsResponse, _to_camel
 from ._subclient_folders import AdminFoldersClient, AsyncAdminFoldersClient
 from ._subclient_options import (
     AccessPolicyUpdateOptions,
@@ -138,9 +138,9 @@ class AdminServicesClient:
     def __init__(self, client: SupportsSyncAdminTransport) -> None:
         self._client = client
 
-    def list(self, **options: Unpack[AdminCallOptions]) -> list[ServiceSummary]:
+    def list(self, **options: Unpack[AdminCallOptions]) -> list[AdminServiceSummary]:
         """List all published services."""
-        collected: list[ServiceSummary] = []
+        collected: list[AdminServiceSummary] = []
         page_number = _endpoints.DEFAULT_CATALOG_PAGE
         while True:
             page = self.list_page(ServiceListQuery(page=page_number), **options)
@@ -168,7 +168,7 @@ class AdminServicesClient:
     def update_access_policy(
         self, name: str, **options: Unpack[AccessPolicyUpdateOptions]
     ) -> ServiceSettingsResponse:
-        """Update the access policy for *name*."""
+        """Apply new access-policy settings to service *name*."""
         return dispatch_json_sync(self._client, _update_access_policy_spec(name, options))
 
     def update_mapserver_settings(
@@ -190,9 +190,9 @@ class AsyncAdminServicesClient:
     def __init__(self, client: SupportsAsyncAdminTransport) -> None:
         self._client = client
 
-    async def list(self, **options: Unpack[AdminCallOptions]) -> list[ServiceSummary]:
+    async def list(self, **options: Unpack[AdminCallOptions]) -> list[AdminServiceSummary]:
         """List all published services."""
-        collected: list[ServiceSummary] = []
+        collected: list[AdminServiceSummary] = []
         page_number = _endpoints.DEFAULT_CATALOG_PAGE
         while True:
             page = await self.list_page(ServiceListQuery(page=page_number), **options)
@@ -220,7 +220,7 @@ class AsyncAdminServicesClient:
     async def update_access_policy(
         self, name: str, **options: Unpack[AccessPolicyUpdateOptions]
     ) -> ServiceSettingsResponse:
-        """Update the access policy for *name*."""
+        """Apply new access-policy settings to service *name*."""
         return await dispatch_json_async(self._client, _update_access_policy_spec(name, options))
 
     async def update_mapserver_settings(

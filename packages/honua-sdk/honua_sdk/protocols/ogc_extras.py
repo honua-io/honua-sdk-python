@@ -8,7 +8,7 @@ from collections.abc import AsyncIterator, Iterator, Mapping
 from typing import Any
 
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
-from honua_sdk._http import _encode_path_segment
+from honua_sdk._http import encode_path_segment
 
 from ._base import (
     BboxValue,
@@ -113,14 +113,14 @@ class OgcMapsClient(_SyncProtocol):
         response_format: str = "png",
         extra_params: Params = None,
     ) -> bytes:
-        path = f"{_ogc_collection_path(self.root, collection_id)}/styles/{_encode_path_segment(style_id)}/map"
+        path = f"{_ogc_collection_path(self.root, collection_id)}/styles/{encode_path_segment(style_id)}/map"
         return self._bytes(path, params=_params({"f": response_format, "bbox": _bbox(bbox)}, extra_params))
 
     def collection_tilesets(self, collection_id: FeatureId) -> JsonObject:
         return self._json("GET", f"{_ogc_collection_path(self.root, collection_id)}/map/tiles")
 
     def collection_tileset(self, collection_id: FeatureId, tile_matrix_set_id: str) -> JsonObject:
-        path = f"{_ogc_collection_path(self.root, collection_id)}/map/tiles/{_encode_path_segment(tile_matrix_set_id)}"
+        path = f"{_ogc_collection_path(self.root, collection_id)}/map/tiles/{encode_path_segment(tile_matrix_set_id)}"
         return self._json("GET", path)
 
 
@@ -145,7 +145,7 @@ class OgcTilesClient(_SyncProtocol):
         return self._json("GET", f"{self.root}/tileMatrixSets")
 
     def tile_matrix_set(self, tile_matrix_set_id: str) -> JsonObject:
-        return self._json("GET", f"{self.root}/tileMatrixSets/{_encode_path_segment(tile_matrix_set_id)}")
+        return self._json("GET", f"{self.root}/tileMatrixSets/{encode_path_segment(tile_matrix_set_id)}")
 
     def dataset_tilesets(self) -> JsonObject:
         return self._json("GET", f"{self.root}/tiles")
@@ -173,7 +173,7 @@ class OgcTilesClient(_SyncProtocol):
         the historical request URL unchanged.
         """
         prefix = f"{self.root}/tiles" if collection_id is None else f"{_ogc_collection_path(self.root, collection_id)}/tiles"
-        path = f"{prefix}/{_encode_path_segment(tile_matrix_set_id)}/{_encode_path_segment(tile_matrix)}/{row}/{col}"
+        path = f"{prefix}/{encode_path_segment(tile_matrix_set_id)}/{encode_path_segment(tile_matrix)}/{row}/{col}"
         if response_format is None and extra_params is None:
             return self._bytes(path)
         defaults = {"f": response_format} if response_format is not None else None
@@ -267,22 +267,22 @@ class OgcProcessesClient(_SyncProtocol):
         return self._json("GET", f"{self.root}/processes")
 
     def process(self, process_id: str) -> JsonObject:
-        return self._json("GET", f"{self.root}/processes/{_encode_path_segment(process_id)}")
+        return self._json("GET", f"{self.root}/processes/{encode_path_segment(process_id)}")
 
     def execute(self, process_id: str, payload: Mapping[str, Any]) -> JsonObject:
-        return self._json("POST", f"{self.root}/processes/{_encode_path_segment(process_id)}/execution", json_body=payload)
+        return self._json("POST", f"{self.root}/processes/{encode_path_segment(process_id)}/execution", json_body=payload)
 
     def jobs(self) -> JsonObject:
         return self._json("GET", f"{self.root}/jobs")
 
     def job(self, job_id: str) -> JsonObject:
-        return self._json("GET", f"{self.root}/jobs/{_encode_path_segment(job_id)}")
+        return self._json("GET", f"{self.root}/jobs/{encode_path_segment(job_id)}")
 
     def job_results(self, job_id: str) -> JsonObject:
-        return self._json("GET", f"{self.root}/jobs/{_encode_path_segment(job_id)}/results")
+        return self._json("GET", f"{self.root}/jobs/{encode_path_segment(job_id)}/results")
 
     def dismiss_job(self, job_id: str) -> None:
-        self._json("DELETE", f"{self.root}/jobs/{_encode_path_segment(job_id)}")
+        self._json("DELETE", f"{self.root}/jobs/{encode_path_segment(job_id)}")
 
 
 class AsyncOgcMapsClient(_AsyncProtocol):
@@ -315,14 +315,14 @@ class AsyncOgcMapsClient(_AsyncProtocol):
         response_format: str = "png",
         extra_params: Params = None,
     ) -> bytes:
-        path = f"{_ogc_collection_path(self.root, collection_id)}/styles/{_encode_path_segment(style_id)}/map"
+        path = f"{_ogc_collection_path(self.root, collection_id)}/styles/{encode_path_segment(style_id)}/map"
         return await self._bytes(path, params=_params({"f": response_format, "bbox": _bbox(bbox)}, extra_params))
 
     async def collection_tilesets(self, collection_id: FeatureId) -> JsonObject:
         return await self._json("GET", f"{_ogc_collection_path(self.root, collection_id)}/map/tiles")
 
     async def collection_tileset(self, collection_id: FeatureId, tile_matrix_set_id: str) -> JsonObject:
-        path = f"{_ogc_collection_path(self.root, collection_id)}/map/tiles/{_encode_path_segment(tile_matrix_set_id)}"
+        path = f"{_ogc_collection_path(self.root, collection_id)}/map/tiles/{encode_path_segment(tile_matrix_set_id)}"
         return await self._json("GET", path)
 
 
@@ -347,7 +347,7 @@ class AsyncOgcTilesClient(_AsyncProtocol):
         return await self._json("GET", f"{self.root}/tileMatrixSets")
 
     async def tile_matrix_set(self, tile_matrix_set_id: str) -> JsonObject:
-        return await self._json("GET", f"{self.root}/tileMatrixSets/{_encode_path_segment(tile_matrix_set_id)}")
+        return await self._json("GET", f"{self.root}/tileMatrixSets/{encode_path_segment(tile_matrix_set_id)}")
 
     async def dataset_tilesets(self) -> JsonObject:
         return await self._json("GET", f"{self.root}/tiles")
@@ -371,7 +371,7 @@ class AsyncOgcTilesClient(_AsyncProtocol):
         See :meth:`OgcTilesClient.tile` for parameter semantics.
         """
         prefix = f"{self.root}/tiles" if collection_id is None else f"{_ogc_collection_path(self.root, collection_id)}/tiles"
-        path = f"{prefix}/{_encode_path_segment(tile_matrix_set_id)}/{_encode_path_segment(tile_matrix)}/{row}/{col}"
+        path = f"{prefix}/{encode_path_segment(tile_matrix_set_id)}/{encode_path_segment(tile_matrix)}/{row}/{col}"
         if response_format is None and extra_params is None:
             return await self._bytes(path)
         defaults = {"f": response_format} if response_format is not None else None
@@ -465,22 +465,22 @@ class AsyncOgcProcessesClient(_AsyncProtocol):
         return await self._json("GET", f"{self.root}/processes")
 
     async def process(self, process_id: str) -> JsonObject:
-        return await self._json("GET", f"{self.root}/processes/{_encode_path_segment(process_id)}")
+        return await self._json("GET", f"{self.root}/processes/{encode_path_segment(process_id)}")
 
     async def execute(self, process_id: str, payload: Mapping[str, Any]) -> JsonObject:
-        return await self._json("POST", f"{self.root}/processes/{_encode_path_segment(process_id)}/execution", json_body=payload)
+        return await self._json("POST", f"{self.root}/processes/{encode_path_segment(process_id)}/execution", json_body=payload)
 
     async def jobs(self) -> JsonObject:
         return await self._json("GET", f"{self.root}/jobs")
 
     async def job(self, job_id: str) -> JsonObject:
-        return await self._json("GET", f"{self.root}/jobs/{_encode_path_segment(job_id)}")
+        return await self._json("GET", f"{self.root}/jobs/{encode_path_segment(job_id)}")
 
     async def job_results(self, job_id: str) -> JsonObject:
-        return await self._json("GET", f"{self.root}/jobs/{_encode_path_segment(job_id)}/results")
+        return await self._json("GET", f"{self.root}/jobs/{encode_path_segment(job_id)}/results")
 
     async def dismiss_job(self, job_id: str) -> None:
-        await self._json("DELETE", f"{self.root}/jobs/{_encode_path_segment(job_id)}")
+        await self._json("DELETE", f"{self.root}/jobs/{encode_path_segment(job_id)}")
 
 
 class OgcRecordsClient(_SyncProtocol):
@@ -576,7 +576,7 @@ class OgcRecordsClient(_SyncProtocol):
         response_format: str = "json",
         extra_params: Params = None,
     ) -> JsonObject:
-        path = f"{_ogc_collection_path(self.root, collection_id)}/items/{_encode_path_segment(str(record_id))}"
+        path = f"{_ogc_collection_path(self.root, collection_id)}/items/{encode_path_segment(str(record_id))}"
         return self._json("GET", path, params=_params({"f": response_format}, extra_params))
 
     def item(self, collection_id: FeatureId, record_id: FeatureId, **kwargs: Any) -> JsonObject:
@@ -911,7 +911,7 @@ class AsyncOgcRecordsClient(_AsyncProtocol):
         response_format: str = "json",
         extra_params: Params = None,
     ) -> JsonObject:
-        path = f"{_ogc_collection_path(self.root, collection_id)}/items/{_encode_path_segment(str(record_id))}"
+        path = f"{_ogc_collection_path(self.root, collection_id)}/items/{encode_path_segment(str(record_id))}"
         return await self._json("GET", path, params=_params({"f": response_format}, extra_params))
 
     async def item(self, collection_id: FeatureId, record_id: FeatureId, **kwargs: Any) -> JsonObject:

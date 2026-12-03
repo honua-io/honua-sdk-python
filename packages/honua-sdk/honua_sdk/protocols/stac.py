@@ -9,7 +9,7 @@ from typing import Any
 
 import httpx
 
-from honua_sdk._http import _encode_path_segment
+from honua_sdk._http import encode_path_segment
 
 from ._base import (
     FeatureId,
@@ -71,7 +71,7 @@ class StacClient(_SyncProtocol):
         return self._json("GET", f"{self.root}/collections")
 
     def collection(self, collection_id: FeatureId) -> JsonObject:
-        return self._json("GET", f"{self.root}/collections/{_encode_path_segment(str(collection_id))}")
+        return self._json("GET", f"{self.root}/collections/{encode_path_segment(str(collection_id))}")
 
     def items(
         self,
@@ -83,7 +83,7 @@ class StacClient(_SyncProtocol):
     ) -> JsonObject:
         return self._json(
             "GET",
-            f"{self.root}/collections/{_encode_path_segment(str(collection_id))}/items",
+            f"{self.root}/collections/{encode_path_segment(str(collection_id))}/items",
             params=extra_params,
             timeout=timeout,
             extra_headers=extra_headers,
@@ -128,7 +128,7 @@ class StacClient(_SyncProtocol):
                 params = _params(extra_params, {"limit": page_limit, "offset": offset})
                 page, response_url = self._json_page(
                     "GET",
-                    f"{self.root}/collections/{_encode_path_segment(str(collection_id))}/items",
+                    f"{self.root}/collections/{encode_path_segment(str(collection_id))}/items",
                     params=params,
                     timeout=timeout,
                     extra_headers=extra_headers,
@@ -211,7 +211,7 @@ class StacClient(_SyncProtocol):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> JsonObject:
-        path = f"{self.root}/collections/{_encode_path_segment(str(collection_id))}/items/{_encode_path_segment(str(item_id))}"
+        path = f"{self.root}/collections/{encode_path_segment(str(collection_id))}/items/{encode_path_segment(str(item_id))}"
         return self._json("GET", path, timeout=timeout, extra_headers=extra_headers)
 
     def search(
@@ -392,7 +392,7 @@ class AsyncStacClient(_AsyncProtocol):
         return await self._json("GET", f"{self.root}/collections")
 
     async def collection(self, collection_id: FeatureId) -> JsonObject:
-        return await self._json("GET", f"{self.root}/collections/{_encode_path_segment(str(collection_id))}")
+        return await self._json("GET", f"{self.root}/collections/{encode_path_segment(str(collection_id))}")
 
     async def items(
         self,
@@ -404,7 +404,7 @@ class AsyncStacClient(_AsyncProtocol):
     ) -> JsonObject:
         return await self._json(
             "GET",
-            f"{self.root}/collections/{_encode_path_segment(str(collection_id))}/items",
+            f"{self.root}/collections/{encode_path_segment(str(collection_id))}/items",
             params=extra_params,
             timeout=timeout,
             extra_headers=extra_headers,
@@ -449,7 +449,7 @@ class AsyncStacClient(_AsyncProtocol):
                 params = _params(extra_params, {"limit": page_limit, "offset": offset})
                 page, response_url = await self._json_page(
                     "GET",
-                    f"{self.root}/collections/{_encode_path_segment(str(collection_id))}/items",
+                    f"{self.root}/collections/{encode_path_segment(str(collection_id))}/items",
                     params=params,
                     timeout=timeout,
                     extra_headers=extra_headers,
@@ -533,7 +533,7 @@ class AsyncStacClient(_AsyncProtocol):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> JsonObject:
-        path = f"{self.root}/collections/{_encode_path_segment(str(collection_id))}/items/{_encode_path_segment(str(item_id))}"
+        path = f"{self.root}/collections/{encode_path_segment(str(collection_id))}/items/{encode_path_segment(str(item_id))}"
         return await self._json("GET", path, timeout=timeout, extra_headers=extra_headers)
 
     async def search(

@@ -993,9 +993,8 @@ def test_http_429_raises_rate_limit_error_with_retry_after() -> None:
 def test_dispatcher_rejects_silent_where_to_cql_forwarding(protocol: str) -> None:
     """Mirror ``Source.query``: legacy dispatcher must not silently route SQL ``where`` to CQL.
 
-    The dispatcher previously fed ``where`` directly into the OGC/STAC
-    ``filter`` slot, which silently mis-typed SQL as CQL2-text. The
-    canonical :class:`Source` facade raises here; this test pins the
+    Feeding ``where`` into the OGC/STAC ``filter`` slot would silently
+    mis-type SQL as CQL2-text. The canonical :class:`Source` facade raises here; this test pins the
     same shape on :meth:`HonuaClient.query` / :meth:`HonuaClient.iter_query`.
     """
     transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"features": []}))

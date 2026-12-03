@@ -15,9 +15,7 @@ verification against a real seeded server surfaced them:
 - ``measure_operation`` is a required parameter on :meth:`measure` (no
   default) -- ``ImageServerMeasureHandler.TryParseRequest`` 400s
   ("measureOperation parameter is required.") without it.
-- Several previously-exposed parameters were removed because no
-  honua-server handler reads them at all (silently ignored, not just
-  "not yet implemented"): ``measure``'s ``mosaic_rule``/``pixel_size``;
+- Parameters no honua-server handler reads are not exposed: ``measure``'s ``mosaic_rule``/``pixel_size``;
   ``get_samples``'s ``geometry_type``/``sample_distance``/
   ``return_first_value_only``/``interpolation``/``out_fields``; and
   ``compute_histograms``/``compute_statistics_histograms``'s ``pixel_size``.

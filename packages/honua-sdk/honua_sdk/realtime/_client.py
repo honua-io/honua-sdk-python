@@ -12,10 +12,10 @@ import anyio
 import httpx
 
 from honua_sdk._http import (
-    _build_sensitive_auth_headers,
     _resolve_dynamic_auth_headers_async,
     _sanitize_transport_message,
-    _to_http_error,
+    build_sensitive_auth_headers,
+    to_http_error,
 )
 
 from ._events import (
@@ -233,7 +233,7 @@ class AsyncFeatureStreamClient:
         except httpx.HTTPError as exc:
             raise FeatureStreamError("capabilities-failed", _sanitize_transport_message(str(exc))) from exc
         if response.is_error:
-            raise _to_http_error(response)
+            raise to_http_error(response)
         payload = response.json()
         if not isinstance(payload, Mapping):
             raise FeatureStreamError("invalid-capabilities", "Capabilities response must be a JSON object.")
@@ -359,7 +359,7 @@ class AsyncFeatureStreamClient:
 
     async def _build_headers(self) -> dict[str, str]:
         headers: dict[str, str] = dict(self._config.extra_headers)
-        headers.update(_build_sensitive_auth_headers(api_key=self._config.api_key, bearer_token=None))
+        headers.update(build_sensitive_auth_headers(api_key=self._config.api_key, bearer_token=None))
         if self._config.auth_provider is not None:
             headers.update(await _resolve_dynamic_auth_headers_async(self._config.auth_provider))
         return headers

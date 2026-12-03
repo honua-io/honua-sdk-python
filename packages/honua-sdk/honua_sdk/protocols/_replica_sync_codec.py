@@ -6,7 +6,7 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from honua_sdk._http import _encode_path_segment
+from honua_sdk._http import encode_path_segment
 from honua_sdk.models import ServiceAddress
 
 from ._base import _bool_text, _csv, _service_path
@@ -50,7 +50,7 @@ def require_replica_id(replica_id: str) -> str:
 
 def encode_replica_id_segment(replica_id: str) -> str:
     """Validate and URL-encode a replica identifier path segment."""
-    return _encode_path_segment(require_replica_id(replica_id))
+    return encode_path_segment(require_replica_id(replica_id))
 
 
 def _serialize_layer_server_gens(gens: Sequence[ReplicaLayerServerGen]) -> str:

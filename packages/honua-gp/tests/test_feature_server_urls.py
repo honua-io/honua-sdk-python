@@ -1,4 +1,4 @@
-"""GetCount over FeatureServer layer URLs with environment-only configuration (#205).
+"""GetCount over FeatureServer layer URLs with environment-only configuration.
 
 A compatibility probe set ``HONUA_BASE_URL``, imported the shim and
 called ``GetCount`` on a live FeatureServer layer URL. The shim raised a

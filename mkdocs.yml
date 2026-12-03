@@ -76,8 +76,6 @@ nav:
           - Clients: reference/honua-admin/clients.md
           - Models: reference/honua-admin/models.md
           - Errors: reference/honua-admin/errors.md
-  - Project:
-      - Operating cadence: operating-cadence.md
 
 plugins:
   - search

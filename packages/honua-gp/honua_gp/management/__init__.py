@@ -460,12 +460,11 @@ class DescribeResult:
     raw: dict[str, Any] | None = None
 
 
-# Schema introspection (source-backed: FeatureServer layer metadata)
-# Describe / ListFields fetch a typed LayerSchema via
-# honua_sdk.HonuaClient.feature_server(service_id).schema(layer_id) -- the
-# same FeatureServer layer-metadata endpoint honua_admin/honua_sdk already
-# expose. The dataset argument resolves through the same alias / path-map /
-# workspace machinery every other shim function uses (``_resolve.resolve`` +
+# Schema introspection, backed by FeatureServer layer metadata.
+# Describe / ListFields fetch a typed LayerSchema from the FeatureServer
+# layer-metadata endpoint that honua_admin and honua_sdk expose. The dataset
+# argument resolves through the same alias / path-map / workspace machinery
+# every other shim function uses (``_resolve.resolve`` +
 # ``_resolve.descriptor_mapping``), so a MakeFeatureLayer alias, a
 # ``honua://services/<svc>/<layer>`` URI, or a plain workspace-relative name
 # all work identically.

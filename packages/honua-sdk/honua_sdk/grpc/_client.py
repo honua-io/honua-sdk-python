@@ -8,9 +8,9 @@ from typing import Any, TypedDict, Unpack
 import grpc
 
 from honua_sdk._http import (
-    _build_sensitive_auth_headers,
     _resolve_dynamic_auth_headers_async,
-    _validate_auth_configuration,
+    build_sensitive_auth_headers,
+    validate_auth_configuration,
 )
 from honua_sdk.auth import AuthProvider, normalize_auth_headers
 from honua_sdk.errors import HonuaGrpcError
@@ -60,8 +60,8 @@ def build_grpc_metadata(
     but no synchronous ``auth_headers``) cannot be resolved here and raises a
     clear ``ValueError`` rather than an opaque ``AttributeError``.
     """
-    _validate_auth_configuration(bearer_token=bearer_token, auth_provider=auth_provider)
-    headers = _build_sensitive_auth_headers(api_key=api_key, bearer_token=bearer_token)
+    validate_auth_configuration(bearer_token=bearer_token, auth_provider=auth_provider)
+    headers = build_sensitive_auth_headers(api_key=api_key, bearer_token=bearer_token)
     if auth_provider is not None:
         for name, value in _provider_auth_headers_sync(auth_provider).items():
             headers.setdefault(name, value)
@@ -133,7 +133,7 @@ def _resolve_initial_metadata(
     base = list(metadata or ())
     if api_key is None and bearer_token is None:
         return base
-    _validate_auth_configuration(bearer_token=bearer_token, auth_provider=auth_provider)
+    validate_auth_configuration(bearer_token=bearer_token, auth_provider=auth_provider)
     auth_meta = build_grpc_metadata(api_key=api_key, bearer_token=bearer_token)
     present = {name for name, _ in base}
     for name, value in auth_meta:

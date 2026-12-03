@@ -37,12 +37,12 @@ from ._grpc_pool import (
     resolve_client_grpc_config,
 )
 from ._http import (
-    _apply_sensitive_auth_headers_async,
-    _build_sensitive_auth_headers,
-    _extract_trusted_authority,
-    _normalize_base_url,
-    _to_http_error,
-    _to_transport_error,
+    apply_sensitive_auth_headers_async,
+    build_sensitive_auth_headers,
+    extract_trusted_authority,
+    normalize_base_url,
+    to_http_error,
+    to_transport_error,
 )
 from ._query import (
     feature_server_service,
@@ -210,13 +210,13 @@ class AsyncHonuaClient(_HonuaClientState):
             self._base_url = httpx.URL(client.base_url)
             return
 
-        normalized_base_url = _normalize_base_url(base_url)
+        normalized_base_url = normalize_base_url(base_url)
         self._base_url = httpx.URL(normalized_base_url)
-        trusted_authority = _extract_trusted_authority(self._base_url)
-        auth_headers = _build_sensitive_auth_headers(api_key=api_key, bearer_token=bearer_token)
+        trusted_authority = extract_trusted_authority(self._base_url)
+        auth_headers = build_sensitive_auth_headers(api_key=api_key, bearer_token=bearer_token)
 
         async def _request_hook(request: httpx.Request) -> None:
-            await _apply_sensitive_auth_headers_async(
+            await apply_sensitive_auth_headers_async(
                 request,
                 trusted_authority=trusted_authority,
                 auth_headers=auth_headers,
@@ -327,24 +327,6 @@ class AsyncHonuaClient(_HonuaClientState):
             client_label="httpx.AsyncClient",
         )
         return clone_client_with_options(self, overrides, AsyncNonClosingTransport)
-
-    def copy(
-        self,
-        *,
-        timeout: float | None = None,
-        max_retries: int | None = None,
-        base_url: str | None = None,
-    ) -> "AsyncHonuaClient":
-        """Alias for :meth:`with_options`.
-
-        Provided for parity with the stripe-python convention, where both
-        ``client.copy(...)`` and ``client.with_options(...)`` return a
-        reconfigured clone. The semantics are identical to
-        :meth:`with_options`; see that method for the full contract.
-        """
-        return self.with_options(
-            timeout=timeout, max_retries=max_retries, base_url=base_url
-        )
 
     async def readiness(
         self,
@@ -712,18 +694,6 @@ class AsyncHonuaClient(_HonuaClientState):
         from .gp_diagnostics import AsyncGpDiagnostics
 
         return AsyncGpDiagnostics(self)
-
-    @property
-    def gp(self) -> "AsyncGpDiagnostics":
-        """Deprecated alias for :meth:`job_diagnostics`. Use :meth:`geoprocessing` for GP jobs."""
-        warnings.warn(
-            "AsyncHonuaClient.gp is deprecated because it reads admin job diagnostics rather than running "
-            "geoprocessing jobs; use client.geoprocessing() for GP jobs, or "
-            "honua_admin.AsyncHonuaAdminClient.job_diagnostics() (or client.job_diagnostics()) for diagnostics.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return self.job_diagnostics()
 
     def geoprocessing(self) -> "AsyncHonuaGeoprocessing":
         """Return an async geoprocessing (OGC API Processes) client.
@@ -1478,10 +1448,10 @@ class AsyncHonuaClient(_HonuaClientState):
             async with self._client.stream(**kwargs) as response:
                 if not response.is_success:
                     await _read_error_body_async(response)
-                    raise _to_http_error(response)
+                    raise to_http_error(response)
                 await _read_bounded_async(response, max_bytes)
         except httpx.HTTPError as exc:
-            raise _to_transport_error(exc) from exc
+            raise to_transport_error(exc) from exc
         _endpoints.check_binary_response_for_error(response)
         return response
 
@@ -1738,7 +1708,7 @@ class AsyncHonuaClient(_HonuaClientState):
             async with self._client.stream(**request_kwargs) as response:
                 yield response
         except httpx.HTTPError as exc:
-            raise _to_transport_error(exc) from exc
+            raise to_transport_error(exc) from exc
 
     async def _request(
         self,
@@ -1765,7 +1735,7 @@ class AsyncHonuaClient(_HonuaClientState):
         try:
             response = await self._client.request(**request_kwargs)
         except httpx.HTTPError as exc:
-            raise _to_transport_error(exc) from exc
+            raise to_transport_error(exc) from exc
         if not response.is_success:
-            raise _to_http_error(response)
+            raise to_http_error(response)
         return response

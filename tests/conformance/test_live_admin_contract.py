@@ -1,4 +1,4 @@
-"""Live admin compatibility contract against a running Honua Server (issue #219).
+"""Live admin compatibility contract against a running Honua Server.
 
 Opt-in: set ``HONUA_CONTRACT_LIVE_URL`` (and an admin ``HONUA_CONTRACT_LIVE_API_KEY``)
 and pass ``--run-integration``. The expected verdict is derived from the raw

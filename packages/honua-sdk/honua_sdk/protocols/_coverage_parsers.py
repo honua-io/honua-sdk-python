@@ -14,10 +14,10 @@ import httpx
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from honua_sdk._http import (
     _ensure_same_origin_continuation,
-    _to_http_error,
-    _to_transport_error,
     encode_request_path,
     join_base_path,
+    to_http_error,
+    to_transport_error,
 )
 from honua_sdk._raster_errors import parse_ows_exception, parse_xml_attributes, strip_xml_tags
 from honua_sdk.errors import HonuaError, HonuaWcsExceptionError, WcsExceptionDetails
@@ -349,14 +349,14 @@ def fetch_coverage_sync(client: SupportsSyncRequest, path: str, spec: CoverageFe
         with http_client.stream("GET", **_build_stream_kwargs(client, path, spec)) as response:
             if not response.is_success:
                 response.read()
-                raise _to_http_error(response)
+                raise to_http_error(response)
             _validate_declared_coverage_size(response, spec.max_response_bytes)
             chunks = bytearray()
             for chunk in response.iter_bytes():
                 _append_bounded_chunk(chunks, chunk, spec.max_response_bytes)
             return _finalize_coverage_bytes(response, bytes(chunks), spec)
     except httpx.HTTPError as exc:
-        raise _to_transport_error(exc) from exc
+        raise to_transport_error(exc) from exc
 
 
 async def fetch_coverage_async(client: SupportsAsyncRequest, path: str, spec: CoverageFetchSpec) -> CoverageResult:
@@ -369,11 +369,11 @@ async def fetch_coverage_async(client: SupportsAsyncRequest, path: str, spec: Co
         async with http_client.stream("GET", **_build_stream_kwargs(client, path, spec)) as response:
             if not response.is_success:
                 await response.aread()
-                raise _to_http_error(response)
+                raise to_http_error(response)
             _validate_declared_coverage_size(response, spec.max_response_bytes)
             chunks = bytearray()
             async for chunk in response.aiter_bytes():
                 _append_bounded_chunk(chunks, chunk, spec.max_response_bytes)
             return _finalize_coverage_bytes(response, bytes(chunks), spec)
     except httpx.HTTPError as exc:
-        raise _to_transport_error(exc) from exc
+        raise to_transport_error(exc) from exc

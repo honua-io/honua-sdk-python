@@ -3,7 +3,7 @@ name: Notify honua-evidence
 # Fires a repository_dispatch (type producer-updated) to honua-io/honua-evidence
 # whenever this repo's SDK coverage snapshot changes on trunk, so
 # honua-evidence re-aggregates promptly instead of waiting for its daily
-# schedule fallback (honua-io/honua-evidence#3).
+# schedule fallback.
 #
 # Secrets required:
 #   HONUA_EVIDENCE_DISPATCH_TOKEN — fine-grained PAT with write access

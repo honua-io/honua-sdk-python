@@ -1,4 +1,4 @@
-"""GeoJSON -> WKB encoding for the ``geometry.*`` processes (#226).
+"""GeoJSON -> WKB encoding for the ``geometry.*`` processes.
 
 Expected bytes are written out by hand from the OGC Simple Features WKB layout
 (byte order, uint32 type, counts, float64 ordinates), not produced by the

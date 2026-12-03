@@ -1,16 +1,16 @@
-"""Regression tests for the pre-release performance / resource-lifecycle audit (#131).
+"""Performance and resource-lifecycle tests.
 
 Covers:
 
-* geopandas conversion no longer boxes a pandas Series per row (columnar
-  records + one geometry pass) and still produces identical output, including
-  the geometry-only and null-geometry edge cases.
+* geopandas conversion builds columnar records with one geometry pass instead
+  of a pandas Series per row, and produces identical output, including the
+  geometry-only and null-geometry edge cases.
 * the FeatureServer non-advancing-cursor guard compares against the previous
   page only, so its tracking set stays bounded on the streaming path while
   still stopping a server that ignores ``resultOffset``.
-* with_options/copy independent clones reuse a caller-supplied transport
-  without closing it, so closing the clone no longer tears down the original's
-  connection pool.
+* with_options independent clones reuse a caller-supplied transport
+  without closing it, so closing the clone leaves the original's connection
+  pool open.
 """
 
 from __future__ import annotations

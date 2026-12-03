@@ -10,7 +10,7 @@ from urllib.parse import urljoin
 import httpx
 
 from honua_sdk._async_retry import AsyncNonClosingTransport
-from honua_sdk._http import _to_http_error, _to_transport_error
+from honua_sdk._http import to_http_error, to_transport_error
 from honua_sdk._retry import NonClosingTransport
 from honua_sdk._stream_bounds import (
     _read_bounded,
@@ -116,7 +116,7 @@ def _redact_json_value(value: Any, secret: str) -> Any:
 
 
 def _sanitize_http_error(response: httpx.Response, secret: str, extra_headers: tuple[str, ...]) -> HonuaHttpError:
-    base = _to_http_error(response)
+    base = to_http_error(response)
     message = redact_sensitive_text(base.message, secret)
     body = _redact_json_value(base.body, secret) if base.body is not None else None
     headers = sanitize_scene_headers(base.headers, extra_headers)
@@ -150,7 +150,7 @@ def _sanitize_http_error(response: httpx.Response, secret: str, extra_headers: t
 
 
 def _sanitize_transport_error(exc: httpx.HTTPError, secret: str) -> HonuaTransportError:
-    mapped = _to_transport_error(exc)
+    mapped = to_transport_error(exc)
     redacted_msg = redact_sensitive_text(str(mapped), secret)
     clean_exc = type(mapped)(redacted_msg)
     clean_exc.cause_type = getattr(mapped, "cause_type", exc.__class__.__name__)  # type: ignore[attr-defined]
@@ -231,7 +231,7 @@ def _evaluate_public_hop(
         next_method = "GET" if response.status_code == HTTP_SEE_OTHER and method != "HEAD" else method
         return (next_method, canonical_next_url), None
     if not HTTP_SUCCESS_MIN <= response.status_code < HTTP_SUCCESS_MAX:
-        raise _to_http_error(response)
+        raise to_http_error(response)
     return None, _sanitize_binary_response(response, ())
 
 
@@ -245,7 +245,7 @@ def _fetch_public_endpoint_sync(host_client: Any, url: str, config: Mapping[str,
             try:
                 response = _send_session_request_sync(http_client, request, max_bytes=opts.max_response_bytes)
             except httpx.HTTPError as exc:
-                raise _to_transport_error(exc) from exc
+                raise to_transport_error(exc) from exc
             redirect, result = _evaluate_public_hop((method, current_url), response, error_cls)
             if result is not None:
                 return result
@@ -268,7 +268,7 @@ async def _fetch_public_endpoint_async(host_client: Any, url: str, config: Mappi
             try:
                 response = await _send_session_request_async(http_client, request, max_bytes=opts.max_response_bytes)
             except httpx.HTTPError as exc:
-                raise _to_transport_error(exc) from exc
+                raise to_transport_error(exc) from exc
             redirect, result = _evaluate_public_hop((method, current_url), response, error_cls)
             if result is not None:
                 return result

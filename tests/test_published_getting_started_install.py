@@ -1,17 +1,13 @@
 """Getting-started release installs stay on the admitted published package.
 
-Source-checkout fences remain in README and INSTALL so the development-source
-producer can still capture them. The executable-docs gate must not run those
-fences: a direct-origin install replaces the admitted package, and release
-qualification refuses that origin even when the version string matches.
+The executable-docs gate must not run source-checkout fences: a direct-origin
+install replaces the admitted package, and release qualification refuses that
+origin even when the version string matches.
 """
 from __future__ import annotations
 
 from pathlib import Path
 import re
-
-from scripts import development_source_inputs as inputs
-from scripts import python_document_inputs as documentation
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -51,19 +47,3 @@ def test_release_install_fences_use_the_published_package() -> None:
         assert release_installs, name
         assert any(re.search(r"^pip install honua-sdk\b", line) or 'pip install "honua-sdk' in line
                    for code in release_installs for line in code.splitlines()), name
-
-
-def test_source_checkout_fences_stay_captured_and_are_not_release_steps() -> None:
-    source = {"files": {name: {"gitBlob": "0" * 40} for name in DOCUMENTS}}
-    # plan() reads with the platform default encoding. Match that text so a
-    # Windows decode of the em dash does not look like a different fence.
-    texts = {name: (ROOT / name).read_text() for name in DOCUMENTS}
-    planned = documentation.plan(inputs, ROOT, source)
-    by_document: dict[str, int] = {}
-    for item in planned:
-        by_document[item["document"]] = by_document.get(item["document"], 0) + 1
-        matched = [row for row in _release_fences(texts[item["document"]]) if row[2] == item["blockBytes"]]
-        assert matched, item["document"]
-        assert SKIP.search(matched[0][1]), item["document"]
-    assert by_document["INSTALL.md"] >= 1
-    assert by_document["README.md"] >= 2

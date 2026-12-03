@@ -49,7 +49,6 @@ def raise_unsupported(
     args: Sequence[Any] = (),
     kwargs: Mapping[str, Any] | None = None,
     replacement_hint: str | None = None,
-    tracking: str | None = None,
     compat_anchor: str | None = None,
 ) -> None:
     """Raise ``HonuaGpUnsupportedError`` and record an audit line.
@@ -60,7 +59,7 @@ def raise_unsupported(
     ones the shim immediately refuses -- writes one line with
     ``status="error"`` and a meaningful ``error_kind``.
 
-    Explicit ``replacement_hint`` / ``tracking`` / ``compat_anchor``
+    Explicit ``replacement_hint`` / ``compat_anchor``
     overrides take precedence over the manifest values so callers can
     scope the error to a specific function variant (e.g.
     ``SWITCH_SELECTION``) without claiming the whole function is
@@ -71,17 +70,14 @@ def raise_unsupported(
     effective_hint: str | None
     if entry is None or entry.backend != "not_implemented":
         effective_hint = replacement_hint or "Function is not registered in the compatibility manifest."
-        effective_tracking = tracking
     else:
         effective_hint = replacement_hint if replacement_hint is not None else entry.replacement_hint
-        effective_tracking = tracking if tracking is not None else entry.tracking
     effective_anchor = compat_anchor or anchor_for(qualified_name)
 
     error = HonuaGpUnsupportedError(
         qualified_name,
         compat_anchor=effective_anchor,
         replacement_hint=effective_hint,
-        tracking=effective_tracking,
     )
 
     writer = None

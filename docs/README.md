@@ -43,8 +43,3 @@ This file is the directory map for people browsing the repository.
 - [examples.md](examples.md), [demo-suite.md](demo-suite.md) — runnable demos.
 - [honua-gp/](honua-gp/README.md) — the Apache-2.0 desktop GIS Python API shim.
 - [reference/](reference/honua-sdk/clients.md) — generated API reference.
-
-## Project process
-
-- [operating-cadence.md](operating-cadence.md) -- release, review, and audit
-  cadence followed by the SDK maintainers.

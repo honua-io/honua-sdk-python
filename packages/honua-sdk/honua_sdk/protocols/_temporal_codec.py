@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any, TypeGuard, get_args
 
-from honua_sdk._http import _encode_path_segment
+from honua_sdk._http import encode_path_segment
 
 from ._base import JsonObject
 from ._temporal_models import (
@@ -70,7 +70,7 @@ def layer_path(layer: TemporalLayerRef, suffix: str) -> str:
     if not isinstance(layer.service_id, str) or not layer.service_id.strip():
         raise HonuaTemporalError("service_id must be a non-empty string.")
     layer_id = _non_negative(layer.layer_id, "layer_id")
-    service = _encode_path_segment(layer.service_id.strip())
+    service = encode_path_segment(layer.service_id.strip())
     return f"{_TEMPORAL_ROOT}/{service}/layers/{layer_id}/{suffix}"
 
 

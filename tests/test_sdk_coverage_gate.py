@@ -1,4 +1,4 @@
-"""Tests for the SDK capability coverage snapshot gate (honua-sdk-python#182)."""
+"""Tests for the SDK capability coverage snapshot gate."""
 
 from __future__ import annotations
 

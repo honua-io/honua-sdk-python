@@ -305,7 +305,7 @@ def test_pages_keep_cursors_truncation_and_missing_evidence() -> None:
         return httpx.Response(200, json=pages[cursor])
 
     with _client(handler) as client:
-        tail = client.gp.diagnostics("job-1", events=2)
+        tail = client.job_diagnostics().diagnostics("job-1", events=2)
         assert [item.message for item in tail.events.items] == ["event 601", "event 602"]
         assert tail.events.mode == "tail"
         assert tail.events.next_cursor is None
@@ -317,7 +317,7 @@ def test_pages_keep_cursors_truncation_and_missing_evidence() -> None:
 
         seen: list[tuple[Any, ...]] = []
         messages: list[str] = []
-        for page in client.gp.iter_event_pages("job-1", events=2):
+        for page in client.job_diagnostics().iter_event_pages("job-1", events=2):
             seen.append(
                 (
                     page.events.mode,
@@ -354,9 +354,9 @@ def test_diagnostics_rejects_unbounded_event_page_before_calling_the_server() ->
 
     with _client(handler) as client:
         with pytest.raises(ValueError, match="events"):
-            client.gp.diagnostics("job-1", events=0)
+            client.job_diagnostics().diagnostics("job-1", events=0)
         with pytest.raises(ValueError, match="events"):
-            client.gp.diagnostics("job-1", events=501)
+            client.job_diagnostics().diagnostics("job-1", events=501)
 
 
 def _write_receipt(directory: Path, *, secret: str = _SECRET) -> Path:
@@ -683,7 +683,7 @@ def test_403_is_unauthorized_not_missing_evidence(
 
     with _client(handler, api_key=_SECRET) as client:
         with pytest.raises(HonuaAuthError) as caught:
-            client.gp.diagnostics("job-1")
+            client.job_diagnostics().diagnostics("job-1")
     assert caught.value.status_code == 403
 
     monkeypatch.setattr(cli, "_make_client", lambda _args: _client(handler, api_key=_SECRET))
@@ -771,11 +771,11 @@ async def test_async_client_pages_the_same_projection() -> None:
         transport=httpx.MockTransport(handler),
         max_retries=0,
     ) as client:
-        tail = await client.gp.diagnostics("job-1", events=2)
+        tail = await client.job_diagnostics().diagnostics("job-1", events=2)
         assert tail.events.first_cursor == "start"
         assert tail.evidence.missing
         collected = []
-        async for page in client.gp.iter_event_pages("job-1", events=2):
+        async for page in client.job_diagnostics().iter_event_pages("job-1", events=2):
             collected.append(page.events.next_cursor)
             assert page.evidence.notes == ("kept-note",)
     assert collected == ["c1", None]

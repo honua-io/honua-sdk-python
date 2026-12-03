@@ -316,20 +316,13 @@ def parse_multidimensional_info(payload: Mapping[str, Any]) -> tuple[Multidimens
 
     This describes the coverage's **dimensions and variables** -- discovery /
     introspection metadata for driving a time slider or variable picker --
-    and nothing else. It does **not** fetch pixel data, and is not a
-    replacement for one: honua-server#1869 ("per-slice multidimensional pixel
-    subsetting") closed via honua-server#1939, which wired the ImageServer
-    ``getSamples`` ``multidimensionalDefinition`` path to a real
-    ``ZarrPointSampler`` point read for layers backed by a servable Zarr
-    store -- ``getSamples`` now returns an actual sampled value for those,
-    not a 501. Layers with no readable Zarr store registered still get a 501
-    from ``getSamples`` (metadata-only, same as before #1939), and even where
-    sampling works it is a single-point value read, not an array/slice
-    fetch -- there is still no operation that returns a whole pixel array for
-    a time/depth slice. This helper only parses the *metadata* document
-    above; a follow-up client wrapper around ``getSamples``/``ZarrPointSampler``
-    point reads is a legitimately separate, more complex piece of work and is
-    not attempted here.
+    and nothing else. It does **not** fetch pixel data. The ImageServer
+    ``getSamples`` ``multidimensionalDefinition`` path returns a sampled
+    value for layers backed by a servable Zarr store; layers with no readable
+    Zarr store get a 501 from ``getSamples``, and even where sampling works it
+    is a single-point value read, not an array/slice fetch -- no operation
+    returns a whole pixel array for a time/depth slice. This helper only
+    parses the *metadata* document above.
     """
     document: Mapping[str, Any] = payload
     inner = payload.get("multidimensionalInfo")

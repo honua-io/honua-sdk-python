@@ -12,10 +12,10 @@ import httpx
 
 from honua_sdk._http import (
     INSECURE_HTTP_OPT_IN_ENV,
-    _ensure_secure_credential_transport,
     _has_control_character,
     _insecure_http_opted_in_by_env,
     _is_loopback_host,
+    ensure_secure_credential_transport,
     join_base_path,
 )
 from honua_sdk.errors import HonuaError
@@ -152,7 +152,7 @@ def _ensure_secure_websocket_transport(
     if http_equivalent.scheme != "http" or _is_loopback_host(http_equivalent.host):
         return
     try:
-        _ensure_secure_credential_transport(http_equivalent, has_credentials=True)
+        ensure_secure_credential_transport(http_equivalent, has_credentials=True)
     except ValueError as exc:
         raise ValueError(
             f"Refusing to send credentials over cleartext WebSocket/HTTP to {http_equivalent.host!r}. "

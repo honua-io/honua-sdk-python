@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 import honua_gp
 from honua_gp._compat import COMPAT
 
 _README_PATH = Path(honua_gp.__file__).resolve().parent.parent / "README.md"
-_GITHUB_ISSUE_URL_RE = re.compile(r"^https://github\.com/honua-io/[A-Za-z0-9_.-]+/issues/\d+$")
 
 
 def test_manifest_covers_all_functions_across_families() -> None:
@@ -36,15 +34,10 @@ def test_process_entries_carry_process_id() -> None:
             assert entry.process_id, f"{name}: {entry.backend} backend missing process_id"
 
 
-def test_stub_entries_carry_replacement_hint_and_tracking() -> None:
+def test_stub_entries_carry_replacement_hint() -> None:
     for name, entry in COMPAT.items():
         if entry.status == "stub":
             assert entry.replacement_hint, f"{name}: stub missing replacement_hint"
-            assert entry.tracking, f"{name}: stub missing tracking"
-            assert _GITHUB_ISSUE_URL_RE.fullmatch(entry.tracking), (
-                f"{name}: stub tracking {entry.tracking!r} must be a real GitHub issue URL, "
-                "not a pseudo-id like 'honua-server#...'."
-            )
 
 
 def test_public_top_level_reexports_exist() -> None:

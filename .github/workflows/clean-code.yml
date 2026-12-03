@@ -3,6 +3,8 @@ name: Clean code
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [trunk]
 
 permissions:
   contents: read
@@ -14,3 +16,48 @@ permissions:
 jobs:
   clean-code:
     uses: honua-io/.github/.github/workflows/clean-code.yml@59eaa6c5bd779ab6b66f51319f1792e36c49484e # v1.2.0
+
+  # The PR check above judges only the lines a PR adds. This job runs the same
+  # tool over every eligible tracked source file (diffing HEAD against the empty
+  # tree) and holds each rule to scripts/clean-code-tree-budget.json, which a PR
+  # may lower but never raise above its base branch's copy.
+  whole-tree:
+    name: Clean code (whole tree)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLEAN_CODE_TOOL_SHA: 59eaa6c5bd779ab6b66f51319f1792e36c49484e
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Check out the clean-code tool
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: honua-io/.github
+          ref: ${{ env.CLEAN_CODE_TOOL_SHA }}
+          path: .clean-code-tool
+          sparse-checkout: clean-code
+          persist-credentials: false
+      - name: Install the pinned linters
+        run: .clean-code-tool/clean-code/install.sh "$RUNNER_TEMP/clean-code-venv" >> "$GITHUB_PATH"
+      - name: Scan the whole tree
+        run: |
+          empty_tree=$(git hash-object -t tree /dev/null)
+          python3 -I .clean-code-tool/clean-code/check_clean_code.py --base "$empty_tree" --head HEAD \
+            --xml-docs public-summary \
+            --exclude 'packages/honua-sdk/honua_sdk/grpc/_generated/**' \
+            --exclude 'examples/notebooks/*.py' \
+            --json "$RUNNER_TEMP/clean-code-tree.json" > /dev/null || true
+          test -s "$RUNNER_TEMP/clean-code-tree.json"
+      - name: Read the base branch budget
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags --depth=1 origin "refs/heads/${BASE_REF}"
+          if git show FETCH_HEAD:scripts/clean-code-tree-budget.json > "$RUNNER_TEMP/base-budget.json" 2>/dev/null; then
+            echo "CEILING_ARGS=--ceiling $RUNNER_TEMP/base-budget.json" >> "$GITHUB_ENV"
+          fi
+      - name: Hold findings to the per-rule budget
+        run: python3 scripts/check_clean_code_tree.py "$RUNNER_TEMP/clean-code-tree.json" $CEILING_ARGS

@@ -142,8 +142,7 @@ def test_select_layer_by_attribute_validation_failures_are_audited(stub_clients)
     """Pre-dispatch validation failures (missing alias, unknown selection_type)
     must still write one JSONL audit line under the base function name so the
     every-shim-call audit contract documented in
-    ``docs/honua-gp/README.md`` holds. Previously these paths raised
-    before entering ``record_call`` and produced no audit record at all."""
+    ``docs/honua-gp/README.md`` holds."""
 
     import json
     import os

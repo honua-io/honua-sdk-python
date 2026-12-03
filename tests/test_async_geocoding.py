@@ -36,9 +36,6 @@ def _async_client_with_transport(
     return AsyncHonuaGeocodingClient(base_url, locator_name=locator_name, client=external)
 
 
-# Forward geocode
-
-
 async def test_forward_geocode_returns_candidates() -> None:
     seen: dict[str, Any] = {}
 
@@ -122,9 +119,6 @@ async def test_forward_geocode_error_payload() -> None:
     err = exc_info.value
     assert err.status_code == 500
     assert err.message == "Internal geocode failure"
-
-
-# Reverse geocode
 
 
 async def test_reverse_geocode_success() -> None:
@@ -353,9 +347,6 @@ async def test_close_is_noop_for_external_client() -> None:
         assert response.status_code == 200
     finally:
         await external.aclose()
-
-
-# HTTP errors
 
 
 async def test_http_error_404_on_suggest() -> None:

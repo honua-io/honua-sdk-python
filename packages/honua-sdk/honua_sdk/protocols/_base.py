@@ -17,7 +17,7 @@ import httpx
 # its attributes) here and resolve ``parse_json_response_body`` at call time.
 from honua_sdk import _endpoints
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
-from honua_sdk._http import _encode_path_segment
+from honua_sdk._http import encode_path_segment
 from honua_sdk.models import ServiceAddress
 
 JsonObject = dict[str, Any]
@@ -143,11 +143,11 @@ def _service_path(service_id: str | ServiceAddress, service_type: str, base_url:
         if service_id.url.startswith("/") and not base_url:
             raise ValueError("A root-relative Service address requires the configured base URL.")
         return urljoin(base_url or "", service_id.url).rstrip("/")
-    return f"/rest/services/{_encode_path_segment(service_id)}/{service_type}"
+    return f"/rest/services/{encode_path_segment(service_id)}/{service_type}"
 
 
 def _ogc_collection_path(root: str, collection_id: FeatureId) -> str:
-    return f"{root}/collections/{_encode_path_segment(str(collection_id))}"
+    return f"{root}/collections/{encode_path_segment(str(collection_id))}"
 
 
 def _values_from_page(response: Mapping[str, Any], key: str = "value") -> list[JsonObject]:

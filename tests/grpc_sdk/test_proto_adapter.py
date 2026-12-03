@@ -22,9 +22,6 @@ from honua_sdk.grpc._models import (
 )
 
 
-# to_proto_request
-
-
 class TestToProtoRequest:
     """Tests for domain -> proto request conversion."""
 
@@ -217,9 +214,6 @@ class TestToProtoRequest:
         assert signed_area < 0, "envelope ring must be clockwise (Esri exterior)"
 
 
-# from_proto_response
-
-
 class TestFromProtoResponse:
     """Tests for proto -> domain response conversion."""
 
@@ -316,9 +310,6 @@ class TestFromProtoResponse:
 
         result = adapter.from_proto_response(resp)
         assert result.fields[0].field_type == FieldType.UNSPECIFIED
-
-
-# from_proto_page
 
 
 class TestFromProtoPage:

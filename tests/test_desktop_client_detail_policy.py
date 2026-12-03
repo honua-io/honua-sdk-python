@@ -26,7 +26,6 @@ PROHIBITED_TESTING_DETAIL = (
     "arcpy-level output parity",
     "license-gated",
 )
-EVIDENCE_IDENTIFIER = "honua-release#425"
 
 
 def _tracked_files() -> list[Path]:
@@ -49,7 +48,6 @@ def test_neutralised_files_exclude_desktop_client_testing_detail(path: Path) -> 
     found = _found_detail(content)
 
     assert not found, f"{path.relative_to(ROOT)} contains private desktop-client testing detail: {found}"
-    assert EVIDENCE_IDENTIFIER in content
 
 
 def test_public_tree_excludes_desktop_client_testing_detail() -> None:

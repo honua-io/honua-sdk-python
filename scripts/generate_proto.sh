@@ -45,8 +45,8 @@ else
   exit 2
 fi
 
-# Generate all FeatureService dependencies as well: shared types no longer live
-# in feature_service.proto. Stage output before replacing the committed binding.
+# Generate all FeatureService dependencies as well: shared types live outside
+# feature_service.proto. Stage output before replacing the committed binding.
 "$PYTHON" - "$PROTO_ROOT" "$WORK_DIR/generated" <<'PY'
 import re
 import sys

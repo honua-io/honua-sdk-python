@@ -16,7 +16,7 @@ from ._geocoding_models import (
     BatchGeocodeResult,
     _extract_location_xy,
 )
-from ._http import _encode_path_segment, _to_http_error, encode_request_path, join_base_path
+from ._http import encode_path_segment, encode_request_path, join_base_path, to_http_error
 
 _HTTP_ERROR_STATUS = 400
 
@@ -120,7 +120,7 @@ def _apply_optional_batch_params(form: dict[str, str], options: BatchGeocodeOpti
 
 def build_batch_geocode_url(base_url: httpx.URL, locator_name: str) -> httpx.URL:
     """Build the encoded ``GeocodeServer/geocodeAddresses`` request URL."""
-    locator_segment = _encode_path_segment(locator_name)
+    locator_segment = encode_path_segment(locator_name)
     raw_path = join_base_path(base_url, f"/rest/services/{locator_segment}/GeocodeServer/geocodeAddresses")
     return base_url.copy_with(raw_path=encode_request_path(raw_path))
 
@@ -166,7 +166,7 @@ def build_batch_geocode_kwargs(
 def parse_batch_http_response(response: httpx.Response) -> dict[str, Any]:
     """Check HTTP status and parse the GeocodeServer JSON envelope."""
     if response.status_code >= _HTTP_ERROR_STATUS:
-        raise _to_http_error(response)
+        raise to_http_error(response)
     return parse_json_response_body(response)
 
 

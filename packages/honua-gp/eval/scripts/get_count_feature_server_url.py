@@ -1,4 +1,4 @@
-"""GetCount on a FeatureServer layer URL with environment-only configuration (#205)."""
+"""GetCount on a FeatureServer layer URL with environment-only configuration."""
 
 import sys
 from pathlib import Path

@@ -75,8 +75,8 @@ def test_honua_path_map_override(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_feature_server_layer_paths_resolve_to_service_and_layer(
     path: str, source: str, server_url: str | None, locator: dict[str, object]
 ) -> None:
-    """#205: the licensed GetCount probe passed both of the first forms and got
-    ``workspace-relative`` back, so GetCount queried the URL as a service id."""
+    """FeatureServer layer URLs resolve to a service and layer, never to a
+    ``workspace-relative`` name that GetCount would query as a service id."""
 
     resolved = resolve(path)
     assert resolved.kind == "honua-uri"

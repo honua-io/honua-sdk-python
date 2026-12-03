@@ -10,7 +10,7 @@ from typing import Any, Literal, TypedDict
 
 import httpx
 
-from honua_sdk._http import _encode_path_segment
+from honua_sdk._http import encode_path_segment
 
 from ._base import JsonObject
 
@@ -212,4 +212,4 @@ def _extract_media_type(response: httpx.Response) -> str | None:
 
 
 def _style_path(root: str, style_id: str) -> str:
-    return f"{root}/{_encode_path_segment(_validate_style_id(style_id))}"
+    return f"{root}/{encode_path_segment(_validate_style_id(style_id))}"

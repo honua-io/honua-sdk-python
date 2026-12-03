@@ -21,7 +21,7 @@ from ._cog_models import (
     CogTransferLimits,
     evaluate_cog_tile_matrix_set,
 )
-from ._http import _encode_path_segment, _ensure_secure_credential_transport, _to_http_error
+from ._http import encode_path_segment, ensure_secure_credential_transport, to_http_error
 from .auth import SENSITIVE_AUTH_HEADER_NAMES
 from .errors import HonuaCogError
 
@@ -79,7 +79,7 @@ def validate_cog_header_transport(url: str, headers: Mapping[str, str] | None) -
     if not headers:
         return
     has_credentials = any(key.lower() in SENSITIVE_AUTH_HEADER_NAMES for key in headers)
-    _ensure_secure_credential_transport(url, has_credentials=has_credentials)
+    ensure_secure_credential_transport(url, has_credentials=has_credentials)
 
 
 def extract_stac_cog_url(asset: Mapping[str, Any]) -> str:
@@ -161,7 +161,7 @@ def build_cloud_raster_tile_path(
     max_index = (1 << request.z) - 1
     if request.x > max_index or request.y > max_index:
         raise ValueError(f"Tile coordinates ({request.x}, {request.y}) exceed zoom {request.z} bounds.")
-    tms_seg = _encode_path_segment(request.tile_matrix_set)
+    tms_seg = encode_path_segment(request.tile_matrix_set)
     path = f"/api/v1/cloud-rasters/{cloud_raster_id}/tiles/{tms_seg}/{request.z}/{request.x}/{request.y}.{fmt}"
     params = dict(request.extra_params) if request.extra_params else None
     return (path, params)
@@ -220,7 +220,7 @@ class RangeLedgerTracker:
             )
         if status != _HTTP_PARTIAL_CONTENT:
             self._append_rejection(meta, response, "http-error")
-            raise _to_http_error(response)
+            raise to_http_error(response)
         self._validate_content_range(meta, response)
         self._validate_declared_length(meta, response)
         self._validate_etag_stability(meta, response)

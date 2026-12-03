@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Iterator, Mapping
+from typing import Any
 
 import httpx
 
@@ -24,19 +25,52 @@ from ._base import (
     _values_from_page,
 )
 
+__all__ = [
+    "AsyncODataClient",
+    "ODataClient",
+]
 
+
+def _odata_write_headers(
+    *,
+    if_match: str | None = None,
+    if_none_match: str | None = None,
+    prefer_minimal: bool = False,
+) -> dict[str, str] | None:
+    headers: dict[str, str] = {}
+    if if_match is not None:
+        if not if_match.strip():
+            raise ValueError("if_match must be a non-empty ETag or '*'.")
+        headers["If-Match"] = if_match.strip()
+    if if_none_match is not None:
+        if not if_none_match.strip():
+            raise ValueError("if_none_match must be a non-empty ETag or '*'.")
+        headers["If-None-Match"] = if_none_match.strip()
+    if prefer_minimal:
+        headers["Prefer"] = "return=minimal"
+    return headers or None
+
+
+def _odata_feature_entity_path(root: str, layer_id: int, object_id: int) -> str:
+    if isinstance(layer_id, bool) or not isinstance(layer_id, int):
+        raise ValueError("layer_id must be an integer.")
+    if isinstance(object_id, bool) or not isinstance(object_id, int):
+        raise ValueError("object_id must be an integer.")
+    return f"{root}/Features(LayerId={layer_id},ObjectId={object_id})"
+
+
+def _odata_create_path(root: str, layer_id: int | None) -> str:
+    if layer_id is None:
+        return f"{root}/Features"
+    if isinstance(layer_id, bool) or not isinstance(layer_id, int):
+        raise ValueError("layer_id must be an integer.")
+    return f"{root}/Layers({layer_id})/Features"
+
+
+# gen_sync: begin ODataClient from AsyncODataClient
+# AUTO-GENERATED from AsyncODataClient by scripts/gen_sync.py — do not edit by hand.
 class ODataClient(_SyncProtocol):
-    """Synchronous OData v4 wrapper.
-
-    Wraps the OData v4 surface rooted at ``/odata``: service document,
-    ``$metadata``, the ``Layers`` and ``Features`` entity sets, and
-    keyed lookups by ``LayerId``/``ObjectId``. Pagination helpers
-    (``features_pages``, ``iter_features``, ``layer_pages``) drive the
-    ``$top``/``$skip`` window and follow ``@odata.nextLink`` cursors when
-    present. Pass an :class:`ODataQuery` (or per-call ``filter``/
-    ``select``/``orderby`` kwargs) to assemble OData query options. Reach
-    this via :meth:`HonuaClient.odata`.
-    """
+    """Synchronous OData v4 wrapper."""
 
     root = "/odata"
 
@@ -46,7 +80,9 @@ class ODataClient(_SyncProtocol):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> JsonObject:
-        return self._json("GET", self.root, timeout=timeout, extra_headers=extra_headers)
+        return self._json(
+            "GET", self.root, timeout=timeout, extra_headers=extra_headers
+        )
 
     def metadata(
         self,
@@ -160,8 +196,9 @@ class ODataClient(_SyncProtocol):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> list[JsonObject]:
-        return list(
-            self.iter_layers(
+        return [
+            layer
+            for layer in self.iter_layers(
                 query=query,
                 filter=filter,
                 select=select,
@@ -173,7 +210,7 @@ class ODataClient(_SyncProtocol):
                 timeout=timeout,
                 extra_headers=extra_headers,
             )
-        )
+        ]
 
     def layer(self, layer_id: int, *, extra_params: Params = None) -> JsonObject:
         return self._json("GET", f"{self.root}/Layers({layer_id})", params=extra_params)
@@ -320,8 +357,9 @@ class ODataClient(_SyncProtocol):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> list[JsonObject]:
-        return list(
-            self.iter_features(
+        return [
+            feature
+            for feature in self.iter_features(
                 layer_id=layer_id,
                 query=query,
                 filter=filter,
@@ -334,7 +372,7 @@ class ODataClient(_SyncProtocol):
                 timeout=timeout,
                 extra_headers=extra_headers,
             )
-        )
+        ]
 
     def feature(
         self,
@@ -346,9 +384,113 @@ class ODataClient(_SyncProtocol):
     ) -> JsonObject:
         return self._json(
             "GET",
-            f"{self.root}/Features(LayerId={layer_id},ObjectId={object_id})",
+            _odata_feature_entity_path(self.root, layer_id, object_id),
             timeout=timeout,
             extra_headers=extra_headers,
+        )
+
+    def create_entity(
+        self,
+        entity: Mapping[str, Any],
+        *,
+        layer_id: int | None = None,
+        prefer_minimal: bool = False,
+        timeout: float | httpx.Timeout | None = None,
+        extra_headers: Mapping[str, str] | None = None,
+        idempotency_key: str | None = None,
+    ) -> JsonObject:
+        """Create a new feature entity via OData ``POST``.
+
+        Posts to ``/odata/Layers({layer_id})/Features`` when ``layer_id`` is
+        given, or ``/odata/Features`` otherwise (requiring ``LayerId`` in the
+        entity payload). Returns ``{}`` when ``prefer_minimal=True`` and the
+        server replies ``204 No Content``.
+        """
+        return self._json(
+            "POST",
+            _odata_create_path(self.root, layer_id),
+            json_body=entity,
+            headers=_odata_write_headers(prefer_minimal=prefer_minimal),
+            timeout=timeout,
+            extra_headers=extra_headers,
+            idempotency_key=idempotency_key,
+        )
+
+    def update_entity(
+        self,
+        layer_id: int,
+        object_id: int,
+        entity: Mapping[str, Any],
+        *,
+        if_match: str | None = None,
+        if_none_match: str | None = None,
+        prefer_minimal: bool = False,
+        timeout: float | httpx.Timeout | None = None,
+        extra_headers: Mapping[str, str] | None = None,
+        idempotency_key: str | None = None,
+    ) -> JsonObject:
+        """Replace an existing feature entity via OData ``PUT``."""
+        return self._json(
+            "PUT",
+            _odata_feature_entity_path(self.root, layer_id, object_id),
+            json_body=entity,
+            headers=_odata_write_headers(
+                if_match=if_match,
+                if_none_match=if_none_match,
+                prefer_minimal=prefer_minimal,
+            ),
+            timeout=timeout,
+            extra_headers=extra_headers,
+            idempotency_key=idempotency_key,
+        )
+
+    def patch_entity(
+        self,
+        layer_id: int,
+        object_id: int,
+        patch: Mapping[str, Any],
+        *,
+        if_match: str | None = None,
+        if_none_match: str | None = None,
+        prefer_minimal: bool = False,
+        timeout: float | httpx.Timeout | None = None,
+        extra_headers: Mapping[str, str] | None = None,
+        idempotency_key: str | None = None,
+    ) -> JsonObject:
+        """Partially update an existing feature entity via OData ``PATCH``."""
+        return self._json(
+            "PATCH",
+            _odata_feature_entity_path(self.root, layer_id, object_id),
+            json_body=patch,
+            headers=_odata_write_headers(
+                if_match=if_match,
+                if_none_match=if_none_match,
+                prefer_minimal=prefer_minimal,
+            ),
+            timeout=timeout,
+            extra_headers=extra_headers,
+            idempotency_key=idempotency_key,
+        )
+
+    def delete_entity(
+        self,
+        layer_id: int,
+        object_id: int,
+        *,
+        if_match: str | None = None,
+        if_none_match: str | None = None,
+        timeout: float | httpx.Timeout | None = None,
+        extra_headers: Mapping[str, str] | None = None,
+        idempotency_key: str | None = None,
+    ) -> None:
+        """Delete an existing feature entity via OData ``DELETE``."""
+        self._json(
+            "DELETE",
+            _odata_feature_entity_path(self.root, layer_id, object_id),
+            headers=_odata_write_headers(if_match=if_match, if_none_match=if_none_match),
+            timeout=timeout,
+            extra_headers=extra_headers,
+            idempotency_key=idempotency_key,
         )
 
     def _odata_pages(
@@ -425,6 +567,7 @@ class ODataClient(_SyncProtocol):
                 if len(page_values) < page_limit:
                     break
                 skip += len(page_values)
+# gen_sync: end ODataClient
 
 
 class AsyncODataClient(_AsyncProtocol):
@@ -745,9 +888,113 @@ class AsyncODataClient(_AsyncProtocol):
     ) -> JsonObject:
         return await self._json(
             "GET",
-            f"{self.root}/Features(LayerId={layer_id},ObjectId={object_id})",
+            _odata_feature_entity_path(self.root, layer_id, object_id),
             timeout=timeout,
             extra_headers=extra_headers,
+        )
+
+    async def create_entity(
+        self,
+        entity: Mapping[str, Any],
+        *,
+        layer_id: int | None = None,
+        prefer_minimal: bool = False,
+        timeout: float | httpx.Timeout | None = None,
+        extra_headers: Mapping[str, str] | None = None,
+        idempotency_key: str | None = None,
+    ) -> JsonObject:
+        """Create a new feature entity via OData ``POST``.
+
+        Posts to ``/odata/Layers({layer_id})/Features`` when ``layer_id`` is
+        given, or ``/odata/Features`` otherwise (requiring ``LayerId`` in the
+        entity payload). Returns ``{}`` when ``prefer_minimal=True`` and the
+        server replies ``204 No Content``.
+        """
+        return await self._json(
+            "POST",
+            _odata_create_path(self.root, layer_id),
+            json_body=entity,
+            headers=_odata_write_headers(prefer_minimal=prefer_minimal),
+            timeout=timeout,
+            extra_headers=extra_headers,
+            idempotency_key=idempotency_key,
+        )
+
+    async def update_entity(
+        self,
+        layer_id: int,
+        object_id: int,
+        entity: Mapping[str, Any],
+        *,
+        if_match: str | None = None,
+        if_none_match: str | None = None,
+        prefer_minimal: bool = False,
+        timeout: float | httpx.Timeout | None = None,
+        extra_headers: Mapping[str, str] | None = None,
+        idempotency_key: str | None = None,
+    ) -> JsonObject:
+        """Replace an existing feature entity via OData ``PUT``."""
+        return await self._json(
+            "PUT",
+            _odata_feature_entity_path(self.root, layer_id, object_id),
+            json_body=entity,
+            headers=_odata_write_headers(
+                if_match=if_match,
+                if_none_match=if_none_match,
+                prefer_minimal=prefer_minimal,
+            ),
+            timeout=timeout,
+            extra_headers=extra_headers,
+            idempotency_key=idempotency_key,
+        )
+
+    async def patch_entity(
+        self,
+        layer_id: int,
+        object_id: int,
+        patch: Mapping[str, Any],
+        *,
+        if_match: str | None = None,
+        if_none_match: str | None = None,
+        prefer_minimal: bool = False,
+        timeout: float | httpx.Timeout | None = None,
+        extra_headers: Mapping[str, str] | None = None,
+        idempotency_key: str | None = None,
+    ) -> JsonObject:
+        """Partially update an existing feature entity via OData ``PATCH``."""
+        return await self._json(
+            "PATCH",
+            _odata_feature_entity_path(self.root, layer_id, object_id),
+            json_body=patch,
+            headers=_odata_write_headers(
+                if_match=if_match,
+                if_none_match=if_none_match,
+                prefer_minimal=prefer_minimal,
+            ),
+            timeout=timeout,
+            extra_headers=extra_headers,
+            idempotency_key=idempotency_key,
+        )
+
+    async def delete_entity(
+        self,
+        layer_id: int,
+        object_id: int,
+        *,
+        if_match: str | None = None,
+        if_none_match: str | None = None,
+        timeout: float | httpx.Timeout | None = None,
+        extra_headers: Mapping[str, str] | None = None,
+        idempotency_key: str | None = None,
+    ) -> None:
+        """Delete an existing feature entity via OData ``DELETE``."""
+        await self._json(
+            "DELETE",
+            _odata_feature_entity_path(self.root, layer_id, object_id),
+            headers=_odata_write_headers(if_match=if_match, if_none_match=if_none_match),
+            timeout=timeout,
+            extra_headers=extra_headers,
+            idempotency_key=idempotency_key,
         )
 
     async def _odata_pages(

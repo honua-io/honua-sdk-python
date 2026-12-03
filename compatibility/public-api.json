@@ -7496,6 +7496,9 @@
             "active_subscriptions": {
               "kind": "property"
             },
+            "active_transport": {
+              "kind": "property"
+            },
             "close": {
               "async": true,
               "kind": "method",
@@ -9009,6 +9012,11 @@
               "annotation": "Callable[[float], Awaitable[None]] | None",
               "default": "None",
               "name": "sleep"
+            },
+            {
+              "annotation": "StreamTransportMode",
+              "default": "'websocket'",
+              "name": "transport"
             }
           ],
           "kind": "class",
@@ -9022,7 +9030,7 @@
           },
           "module": "honua_sdk.realtime._models",
           "qualname": "FeatureStreamConfig",
-          "signature": "(base_url: 'str', subscription: 'SubscriptionFilter | None' = None, client_label: 'str | None' = None, api_key: 'str | None' = None, auth_provider: 'AuthProvider | AsyncAuthProvider | None' = None, allow_insecure_http: 'bool' = False, max_message_bytes: 'int' = 4194304, max_control_frame_bytes: 'int' = 65536, open_timeout_seconds: 'float' = 30.0, heartbeat_interval_seconds: 'float | None' = 30.0, heartbeat_timeout_seconds: 'float | None' = 90.0, reconnect: 'ReconnectPolicy' = <factory>, extra_headers: 'Mapping[str, str]' = <factory>, connection_factory: 'WebSocketConnectionFactory | None' = None, http_client: 'httpx.AsyncClient | None' = None, sleep: 'Callable[[float], Awaitable[None]] | None' = None) -> None"
+          "signature": "(base_url: 'str', subscription: 'SubscriptionFilter | None' = None, client_label: 'str | None' = None, api_key: 'str | None' = None, auth_provider: 'AuthProvider | AsyncAuthProvider | None' = None, allow_insecure_http: 'bool' = False, max_message_bytes: 'int' = 4194304, max_control_frame_bytes: 'int' = 65536, open_timeout_seconds: 'float' = 30.0, heartbeat_interval_seconds: 'float | None' = 30.0, heartbeat_timeout_seconds: 'float | None' = 90.0, reconnect: 'ReconnectPolicy' = <factory>, extra_headers: 'Mapping[str, str]' = <factory>, connection_factory: 'WebSocketConnectionFactory | None' = None, http_client: 'httpx.AsyncClient | None' = None, sleep: 'Callable[[float], Awaitable[None]] | None' = None, transport: 'StreamTransportMode' = 'websocket') -> None"
         },
         "FeatureStreamError": {
           "kind": "class",

@@ -365,11 +365,53 @@ _TWIN_EXTRA_RULES: tuple[Rule, ...] = (
     _rule(r"\b_AsyncAdminDiagnosticsTransport\b", "_SyncAdminDiagnosticsTransport"),
     _rule(r"\bgrpc\.aio\.Channel\b", "grpc.Channel"),
     _rule(r"\bauth_headers_async\b", "auth_headers"),
+    _rule(r"\bAsync OData v4 wrapper\.", "Synchronous OData v4 wrapper."),
+    _rule(r"\bAsync(?=[A-Z])", ""),
 )
 _TWIN_RULES: tuple[Rule, ...] = _COMMON_RULES + _TWIN_EXTRA_RULES
 
+
+@dataclass(frozen=True)
+class GeneratedTwin:
+    """An intra-file sync class generated directly from its ``Async*`` twin in the same module.
+
+    The module delineates the generated sync class with::
+
+        # gen_sync: begin <sync_class> from <async_class>
+        ...
+        # gen_sync: end <sync_class>
+
+    ``scripts/gen_sync.py`` extracts ``async_class`` from the module, applies
+    ``rules``, and replaces the marked block. ``--check`` fails with a diff if
+    the committed block diverges from the regenerated output.
+    """
+
+    source: Path
+    async_class: str
+    sync_class: str
+    rules: tuple[Rule, ...] = field(default=_TWIN_RULES)
+
+    @property
+    def source_rel(self) -> str:
+        return self.source.relative_to(ROOT).as_posix()
+
+
 _SDK_ROOT = ROOT / "packages/honua-sdk/honua_sdk"
 _ADMIN_ROOT = ROOT / "packages/honua-admin/honua_admin"
+
+GENERATED_TWINS: tuple[GeneratedTwin, ...] = (
+    GeneratedTwin(_SDK_ROOT / "protocols/odata.py", "AsyncODataClient", "ODataClient"),
+    GeneratedTwin(_SDK_ROOT / "protocols/ogc_styles.py", "AsyncOgcStylesClient", "OgcStylesClient"),
+    GeneratedTwin(_SDK_ROOT / "protocols/terrain.py", "AsyncTerrainClient", "TerrainClient"),
+    GeneratedTwin(_SDK_ROOT / "protocols/vector_tiles.py", "AsyncVectorTileServerClient", "VectorTileServerClient"),
+    GeneratedTwin(_SDK_ROOT / "protocols/routing.py", "AsyncRoutingClient", "RoutingClient"),
+    GeneratedTwin(_SDK_ROOT / "protocols/temporal.py", "AsyncHonuaTemporalClient", "HonuaTemporalClient"),
+    GeneratedTwin(_SDK_ROOT / "protocols/static_map.py", "AsyncStaticMapClient", "StaticMapClient"),
+    GeneratedTwin(_SDK_ROOT / "protocols/version_management.py", "AsyncVersionManagementClient", "VersionManagementClient"),
+    GeneratedTwin(_SDK_ROOT / "protocols/replica_sync.py", "AsyncReplicaSyncClient", "ReplicaSyncClient"),
+    GeneratedTwin(_ADMIN_ROOT / "webhooks.py", "AsyncWebhookChannelsClient", "WebhookChannelsClient"),
+    GeneratedTwin(_ADMIN_ROOT / "schedules.py", "AsyncSchedulesClient", "SchedulesClient"),
+)
 
 
 @dataclass(frozen=True)
@@ -422,6 +464,8 @@ TWIN_TARGETS: tuple[Twin, ...] = (
     ),
     Twin(_SDK_ROOT / "protocols/coverages.py", (("AsyncWcsClient", "WcsClient"),)),
     Twin(_SDK_ROOT / "protocols/odata.py", (("AsyncODataClient", "ODataClient"),)),
+    Twin(_SDK_ROOT / "protocols/ogc_styles.py", (("AsyncOgcStylesClient", "OgcStylesClient"),)),
+    Twin(_SDK_ROOT / "agent_tools/mcp_client.py", (("AsyncHonuaMcpClient", "HonuaMcpClient"),)),
     Twin(
         _SDK_ROOT / "protocols/ogc_extras.py",
         (
@@ -493,6 +537,8 @@ TWIN_TARGETS: tuple[Twin, ...] = (
             ("AsyncAdminJobDiagnostics", "AdminJobDiagnostics"),
         ),
     ),
+    Twin(_ADMIN_ROOT / "webhooks.py", (("AsyncWebhookChannelsClient", "WebhookChannelsClient"),)),
+    Twin(_ADMIN_ROOT / "schedules.py", (("AsyncSchedulesClient", "SchedulesClient"),)),
 )
 
 
@@ -659,6 +705,81 @@ def _docstring_end_index(lines: list[str]) -> int:
     return 0
 
 
+_FOR_HEADER_RE = re.compile(r"^([ \t]+)for ([A-Za-z_]\w*) in (.+)$")
+
+
+def _collapse_multiline_for_yield(text: str) -> str:
+    """Collapse multi-line ``for var in (<call>):\\n    yield var`` into ``yield from <call>`` in O(N)."""
+    lines = text.splitlines(keepends=True)
+    out: list[str] = []
+    idx = 0
+    total = len(lines)
+    while idx < total:
+        match = _FOR_HEADER_RE.match(lines[idx].rstrip("\r\n"))
+        if match and not lines[idx].rstrip().endswith(":"):
+            indent, var_name, head_expr = match.groups()
+            scan = idx + 1
+            while scan < total and not lines[scan].rstrip().endswith(":"):
+                scan += 1
+            if scan + 1 < total and lines[scan + 1].rstrip("\r\n") == f"{indent}    yield {var_name}":
+                closing = lines[scan].rstrip("\r\n")[:-1] + "\n"
+                out.append(f"{indent}yield from {head_expr}\n")
+                out.extend(lines[idx + 1 : scan])
+                out.append(closing)
+                idx = scan + 2
+                continue
+        out.append(lines[idx])
+        idx += 1
+    return "".join(out)
+
+
+def generate_twin_file(source_text: str, twins: tuple[GeneratedTwin, ...]) -> str:
+    """Regenerate every ``GeneratedTwin`` marker block inside *source_text*."""
+    tree = ast.parse(source_text)
+    lines = source_text.splitlines(keepends=True)
+    updated = source_text
+    for twin in twins:
+        async_node = _class_def(tree, twin.async_class)
+        start_line = min(
+            [async_node.lineno, *(dec.lineno for dec in async_node.decorator_list)]
+        )
+        end_line = async_node.end_lineno
+        if end_line is None:
+            raise ValueError(f"{twin.source_rel}: unable to determine end line of {twin.async_class}")
+        raw_async = "".join(lines[start_line - 1 : end_line])
+        raw_async = _ASYNC_ONLY_BLOCK_RE.sub("", raw_async)
+        rendered = raw_async
+        for rule in twin.rules:
+            rendered = rule.apply(rendered)
+        rendered = _collapse_multiline_for_yield(rendered)
+        if not rendered.endswith("\n"):
+            rendered += "\n"
+        begin_marker = f"# gen_sync: begin {twin.sync_class} from {twin.async_class}\n"
+        end_marker = f"# gen_sync: end {twin.sync_class}\n"
+        banner = (
+            f"# AUTO-GENERATED from {twin.async_class} by scripts/gen_sync.py "
+            "— do not edit by hand.\n"
+        )
+        pattern = re.compile(
+            re.escape(begin_marker) + r".*?" + re.escape(end_marker),
+            re.DOTALL,
+        )
+        if not pattern.search(updated):
+            raise ValueError(
+                f"{twin.source_rel}: missing markers {begin_marker.strip()!r} .. {end_marker.strip()!r}"
+            )
+        replacement = f"{begin_marker}{banner}{rendered}{end_marker}"
+        updated = pattern.sub(lambda _m, rep=replacement: rep, updated, count=1)
+    return updated
+
+
+def _grouped_generated_twins() -> list[tuple[Path, tuple[GeneratedTwin, ...]]]:
+    grouped: dict[Path, list[GeneratedTwin]] = {}
+    for twin in GENERATED_TWINS:
+        grouped.setdefault(twin.source, []).append(twin)
+    return [(path, tuple(items)) for path, items in grouped.items()]
+
+
 def generate(target: Target) -> str:
     return _transform(target)
 
@@ -668,6 +789,12 @@ def write_all() -> None:
         generated = generate(target)
         target.dest.write_text(generated, encoding="utf-8")
         print(f"wrote {target.dest_rel} (from {target.source_rel})")
+    for path, twins in _grouped_generated_twins():
+        current = path.read_text(encoding="utf-8")
+        regenerated = generate_twin_file(current, twins)
+        path.write_text(regenerated, encoding="utf-8")
+        names = ", ".join(t.sync_class for t in twins)
+        print(f"updated {path.relative_to(ROOT).as_posix()} ({names})")
 
 
 def check_all() -> int:
@@ -682,6 +809,20 @@ def check_all() -> int:
                 generated.splitlines(keepends=True),
                 fromfile=f"{target.dest_rel} (committed)",
                 tofile=f"{target.dest_rel} (regenerated)",
+            )
+            sys.stderr.writelines(diff)
+
+    for path, twins in _grouped_generated_twins():
+        rel = path.relative_to(ROOT).as_posix()
+        current = path.read_text(encoding="utf-8")
+        regenerated = generate_twin_file(current, twins)
+        if regenerated != current:
+            stale.append(rel)
+            diff = difflib.unified_diff(
+                current.splitlines(keepends=True),
+                regenerated.splitlines(keepends=True),
+                fromfile=f"{rel} (committed)",
+                tofile=f"{rel} (regenerated)",
             )
             sys.stderr.writelines(diff)
 

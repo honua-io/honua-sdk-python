@@ -51,6 +51,8 @@ __all__ = [
 ]
 
 
+# gen_sync: begin VectorTileServerClient from AsyncVectorTileServerClient
+# AUTO-GENERATED from AsyncVectorTileServerClient by scripts/gen_sync.py — do not edit by hand.
 class VectorTileServerClient(_SyncProtocol):
     """Synchronous client for Honua GeoServices ``VectorTileServer`` endpoints."""
 
@@ -89,6 +91,7 @@ class VectorTileServerClient(_SyncProtocol):
             build_tile_path(self.path, coord),
             extra_headers={"Accept": MVT_CONTENT_TYPE},
         )
+# gen_sync: end VectorTileServerClient
 
 
 class AsyncVectorTileServerClient(_AsyncProtocol):

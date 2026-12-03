@@ -37,6 +37,7 @@ from ._retry_core import (
     should_retry_response,
 )
 from ._stream_bounds import _read_envelope_bounded, _read_error_body
+from .telemetry import get_telemetry
 
 __all__ = [
     "NonClosingTransport",
@@ -153,6 +154,17 @@ class RetryTransport(httpx.BaseTransport):
         self._auth_refresh = hook
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
+        telemetry = get_telemetry()
+        with telemetry.observe_http_request(
+            method=request.method,
+            url_or_path=request.url,
+            headers=request.headers,
+        ) as observation:
+            response = self._dispatch_with_retries(request)
+            observation.record_response(response.status_code)
+            return response
+
+    def _dispatch_with_retries(self, request: httpx.Request) -> httpx.Response:
         budget = self._resolve_retry_budget(request)
         state = _RetryState(request=request, budget=budget, remaining=budget)
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ._client import AsyncFeatureStreamClient
+from ._client import ActiveStreamTransport, AsyncFeatureStreamClient
 from ._events import (
     DEFAULT_MAX_CONTROL_FRAME_BYTES,
     DEFAULT_MAX_MESSAGE_BYTES,
@@ -26,9 +26,11 @@ from ._models import (
     FeatureStreamLayerCapability,
     FilterLanguage,
     ReconnectPolicy,
+    StreamTransportMode,
     SubscriptionFilter,
     SubscriptionMode,
 )
+from ._sse import SseConnectRequest, open_sse_stream_connection
 from ._transport import (
     FEATURE_STREAM_CAPABILITIES_PATH,
     FEATURE_STREAM_PATH,
@@ -52,6 +54,7 @@ __all__ = [
     "WS_CLOSE_NORMAL",
     "WS_CLOSE_POLICY_VIOLATION",
     "WS_CLOSE_SERVICE_RESTART",
+    "ActiveStreamTransport",
     "AsyncFeatureStreamClient",
     "FeatureChangeEvent",
     "FeatureStreamCapabilities",
@@ -67,9 +70,11 @@ __all__ = [
     "SnapshotEndEvent",
     "SnapshotEvent",
     "SnapshotFeatureEvent",
+    "SseConnectRequest",
     "StreamErrorEvent",
     "StreamResetEvent",
     "StreamStatusEvent",
+    "StreamTransportMode",
     "SubscriptionFilter",
     "SubscriptionMode",
     "UnknownStreamEvent",
@@ -78,6 +83,7 @@ __all__ = [
     "WebSocketConnection",
     "WebSocketConnectionFactory",
     "WebSocketHandshakeError",
+    "open_sse_stream_connection",
     "parse_stream_frame",
     "resolve_stream_endpoints",
 ]

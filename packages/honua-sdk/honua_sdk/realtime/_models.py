@@ -27,9 +27,11 @@ DEFAULT_HEARTBEAT_TIMEOUT_SECONDS = 90.0
 
 SubscriptionMode = Literal["delta", "snapshot", "snapshot-then-delta"]
 FilterLanguage = Literal["cql2-text", "cql2-json"]
+StreamTransportMode = Literal["websocket", "sse", "auto"]
 
 _VALID_MODES = frozenset({"delta", "snapshot", "snapshot-then-delta"})
 _VALID_FILTER_LANGS = frozenset({"cql2-text", "cql2-json"})
+_VALID_TRANSPORTS = frozenset({"websocket", "sse", "auto"})
 
 
 def _validate_non_negative_finite(value: float, field_name: str) -> None:
@@ -226,8 +228,11 @@ class FeatureStreamConfig:
     connection_factory: WebSocketConnectionFactory | None = field(default=None, repr=False)
     http_client: httpx.AsyncClient | None = field(default=None, repr=False)
     sleep: Callable[[float], Awaitable[None]] | None = field(default=None, repr=False)
+    transport: StreamTransportMode = "websocket"
 
     def __post_init__(self) -> None:
+        if self.transport not in _VALID_TRANSPORTS:
+            raise ValueError(f"Unsupported transport mode {self.transport!r}.")
         if isinstance(self.max_message_bytes, bool) or self.max_message_bytes <= 0:
             raise ValueError("max_message_bytes must be a positive integer.")
         if isinstance(self.max_control_frame_bytes, bool) or self.max_control_frame_bytes <= 0:

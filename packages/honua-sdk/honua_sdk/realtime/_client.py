@@ -6,7 +6,7 @@ import json
 import uuid
 from collections.abc import AsyncIterator, Mapping
 from types import TracebackType
-from typing import Any
+from typing import Any, Literal
 
 import anyio
 import httpx
@@ -36,6 +36,7 @@ from ._models import (
     FeatureStreamConfig,
     SubscriptionFilter,
 )
+from ._sse import SseConnectRequest, open_sse_stream_connection
 from ._transport import (
     WS_CLOSE_NORMAL,
     WS_CLOSE_POLICY_VIOLATION,
@@ -49,6 +50,8 @@ from ._transport import (
 )
 
 _NON_RETRYABLE_CLOSE_CODES = frozenset({WS_CLOSE_NORMAL, WS_CLOSE_POLICY_VIOLATION})
+_AUTH_ERROR_STATUSES = frozenset({401, 403})
+ActiveStreamTransport = Literal["websocket", "sse"]
 
 
 class AsyncFeatureStreamClient:
@@ -62,6 +65,7 @@ class AsyncFeatureStreamClient:
             insecure_policy=config.insecure_policy,
         )
         self._connection: WebSocketConnection | None = None
+        self._active_transport: ActiveStreamTransport | None = None
         self._closed = False
         self._session_id: str | None = None
         self._last_resume_cursor: str | None = (
@@ -77,6 +81,11 @@ class AsyncFeatureStreamClient:
     @property
     def is_connected(self) -> bool:
         return self._connection is not None and not self._closed
+
+    @property
+    def active_transport(self) -> ActiveStreamTransport | None:
+        """Transport currently backing the open stream (``'websocket'`` or ``'sse'``)."""
+        return self._active_transport if self.is_connected else None
 
     @property
     def session_id(self) -> str | None:
@@ -107,12 +116,40 @@ class AsyncFeatureStreamClient:
         await self.close()
 
     async def connect(self) -> None:
-        """Open the WebSocket connection and restore dynamic subscriptions."""
+        """Open the FeatureStream connection (WebSocket, SSE, or auto fallback) and restore dynamic subscriptions."""
         self._closed = False
         if self._connection is not None:
             return
         headers = await self._build_headers()
         query = self._build_initial_query_params()
+        mode = self._config.transport
+        if mode == "sse":
+            await self._connect_sse(headers=headers, query=query)
+            return
+        if mode == "websocket":
+            await self._connect_websocket(headers=headers, query=query)
+            return
+        # ``auto``: try WebSocket first, fall back to SSE on upgrade/dependency/network failure
+        # (never bypassing explicit 401/403 authentication rejections).
+        try:
+            await self._connect_websocket(headers=headers, query=query)
+        except FeatureStreamError as exc:
+            if exc.code != "missing-dependency":
+                raise
+            await self._connect_sse(headers=headers, query=query)
+        except WebSocketHandshakeError as exc:
+            if exc.status_code in _AUTH_ERROR_STATUSES:
+                raise
+            await self._connect_sse(headers=headers, query=query)
+        except (OSError, TimeoutError):
+            await self._connect_sse(headers=headers, query=query)
+
+    async def _connect_websocket(
+        self,
+        *,
+        headers: Mapping[str, str],
+        query: Mapping[str, str],
+    ) -> None:
         url = build_stream_connect_url(self._endpoints.websocket_base_url, query)
         request = WebSocketConnectRequest(
             url=url,
@@ -122,7 +159,31 @@ class AsyncFeatureStreamClient:
         )
         factory = self._config.connection_factory or default_websocket_connect
         self._connection = await factory(request)
+        self._active_transport = "websocket"
         await self._replay_dynamic_subscriptions()
+
+    async def _connect_sse(
+        self,
+        *,
+        headers: Mapping[str, str],
+        query: Mapping[str, str],
+    ) -> None:
+        sse_base = self._endpoints.sse_base_url or self._endpoints.websocket_base_url.replace(
+            "wss://", "https://", 1
+        ).replace("ws://", "http://", 1)
+        url = build_stream_connect_url(sse_base, query)
+        sse_request = SseConnectRequest(
+            url=url,
+            headers=headers,
+            max_message_bytes=self._config.max_message_bytes,
+            open_timeout_seconds=self._config.open_timeout_seconds,
+            last_event_id=self._last_resume_cursor,
+        )
+        self._connection = await open_sse_stream_connection(
+            sse_request,
+            http_client=self._config.http_client,
+        )
+        self._active_transport = "sse"
 
     async def close(self) -> None:
         """Close the stream and suppress further reconnect attempts."""
@@ -229,7 +290,7 @@ class AsyncFeatureStreamClient:
             idle_elapsed += wait_budget
             if dead_timeout is not None and idle_elapsed >= dead_timeout:
                 raise TimeoutError("FeatureStream heartbeat liveness timeout exceeded.")
-            if ping_interval is not None:
+            if ping_interval is not None and self._active_transport != "sse":
                 await self.ping()
 
     async def _reconnect_after_failure(self, previous_attempt: int, cause: BaseException) -> int:
@@ -266,6 +327,7 @@ class AsyncFeatureStreamClient:
     async def _drop_connection(self, reason: str) -> None:
         connection = self._connection
         self._connection = None
+        self._active_transport = None
         if connection is not None:
             try:
                 await connection.close(WS_CLOSE_NORMAL, reason)

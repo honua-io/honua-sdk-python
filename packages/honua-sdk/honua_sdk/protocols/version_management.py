@@ -110,6 +110,8 @@ def _version_name_form(version_name: str) -> dict[str, str]:
     return {"f": "json", "versionName": cleaned}
 
 
+# gen_sync: begin VersionManagementClient from AsyncVersionManagementClient
+# AUTO-GENERATED from AsyncVersionManagementClient by scripts/gen_sync.py — do not edit by hand.
 class VersionManagementClient(_SyncProtocol):
     """Synchronous client for Honua ``VersionManagementServer`` branch versioning."""
 
@@ -147,7 +149,8 @@ class VersionManagementClient(_SyncProtocol):
 
     def delete_version(self, version_guid: str) -> VersionMoment:
         """Delete a branch version by GUID."""
-        return parse_moment(self._json("POST", self._version_path(version_guid, "delete"), data={"f": "json"}))
+        path = self._version_path(version_guid, "delete")
+        return parse_moment(self._json("POST", path, data={"f": "json"}))
 
     def delete_version_by_name(self, version_name: str) -> VersionMoment:
         """Delete a branch version by owner-qualified or caller-scoped name."""
@@ -161,15 +164,18 @@ class VersionManagementClient(_SyncProtocol):
 
     def start_reading(self, version_guid: str) -> VersionMoment:
         """Begin a read session against a branch version."""
-        return parse_moment(self._json("POST", self._version_path(version_guid, "startReading"), data={"f": "json"}))
+        path = self._version_path(version_guid, "startReading")
+        return parse_moment(self._json("POST", path, data={"f": "json"}))
 
     def stop_reading(self, version_guid: str) -> VersionMoment:
         """End a read session against a branch version."""
-        return parse_moment(self._json("POST", self._version_path(version_guid, "stopReading"), data={"f": "json"}))
+        path = self._version_path(version_guid, "stopReading")
+        return parse_moment(self._json("POST", path, data={"f": "json"}))
 
     def start_editing(self, version_guid: str) -> VersionMoment:
         """Begin an edit session against a branch version."""
-        return parse_moment(self._json("POST", self._version_path(version_guid, "startEditing"), data={"f": "json"}))
+        path = self._version_path(version_guid, "startEditing")
+        return parse_moment(self._json("POST", path, data={"f": "json"}))
 
     def stop_editing(self, version_guid: str, options: StopEditingOptions | None = None) -> VersionMoment:
         """End an edit session against a branch version."""
@@ -182,9 +188,10 @@ class VersionManagementClient(_SyncProtocol):
         version_guid: str,
         options: ReconcileOptions | None = None,
     ) -> ReconcileResult | VersionJobStatus:
-        """Reconcile a branch version against DEFAULT (sync result or async job handle)."""
+        """Reconcile a branch version against DEFAULT (sync result or job handle)."""
         form = build_reconcile_form(options)
-        return parse_reconcile_response(self._json("POST", self._version_path(version_guid, "reconcile"), data=form))
+        path = self._version_path(version_guid, "reconcile")
+        return parse_reconcile_response(self._json("POST", path, data=form))
 
     def inspect_conflicts(self, version_guid: str) -> InspectConflictsResult:
         """Retrieve pending reconcile conflicts for a branch version."""
@@ -207,7 +214,7 @@ class VersionManagementClient(_SyncProtocol):
         return parse_post_response(self._json("POST", self._version_path(version_guid, "post"), data=form))
 
     def job_status(self, version_guid: str, job_id: str) -> VersionJobStatus:
-        """Poll the status of an asynchronous reconcile or post job."""
+        """Poll the status of an synchronous reconcile or post job."""
         job_segment = normalize_guid_segment(job_id, field_name="job_id")
         path = self._version_path(version_guid, f"jobs/{job_segment}")
         return parse_job_status(self._json("GET", path, params={"f": "json"}))
@@ -224,7 +231,7 @@ class VersionManagementClient(_SyncProtocol):
 
     @contextmanager
     def edit_session(self, version_guid: str, *, save_edits: bool = True) -> Iterator[VersionSession]:
-        """Manage a branch edit session; discards edits if an exception escapes the block."""
+        """Manage a branch edit session; discards edits if an exception escapes."""
         started = self.start_editing(version_guid)
         session = VersionSession(
             version_guid=version_guid,
@@ -238,6 +245,7 @@ class VersionManagementClient(_SyncProtocol):
             succeeded = True
         finally:
             self.stop_editing(version_guid, StopEditingOptions(save_edits=save_edits if succeeded else False))
+# gen_sync: end VersionManagementClient
 
 
 class AsyncVersionManagementClient(_AsyncProtocol):

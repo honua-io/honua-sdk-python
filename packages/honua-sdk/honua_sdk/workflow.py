@@ -483,3 +483,14 @@ class AsyncHonuaWorkflow:
                 "POST", _publication_runs_path(publication_id), json_body=body
             )
         )
+
+
+__all__ = [
+    "PUBLICATION_TARGET_JOB",
+    "PUBLICATION_TARGET_PROCESS_ENDPOINT",
+    "PUBLICATION_TARGET_SCHEDULE",
+    "WORKFLOW_SCHEMA_VERSION",
+    "AsyncHonuaWorkflow",
+    "HonuaWorkflow",
+    "JsonObject",
+]

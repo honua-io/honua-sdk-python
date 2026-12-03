@@ -824,3 +824,9 @@ class AsyncODataClient(_AsyncProtocol):
                 if len(page_values) < page_limit:
                     break
                 skip += len(page_values)
+
+
+__all__ = [
+    "AsyncODataClient",
+    "ODataClient",
+]

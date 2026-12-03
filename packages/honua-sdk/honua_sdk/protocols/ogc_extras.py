@@ -1154,3 +1154,19 @@ class AsyncOgcRecordsCollectionClient:
     async def iter_items(self, **kwargs: Any) -> AsyncIterator[JsonObject]:
         async for record in self.iter_records(**kwargs):
             yield record
+
+
+__all__ = [
+    "AsyncOgcCoveragesClient",
+    "AsyncOgcMapsClient",
+    "AsyncOgcProcessesClient",
+    "AsyncOgcRecordsClient",
+    "AsyncOgcRecordsCollectionClient",
+    "AsyncOgcTilesClient",
+    "OgcCoveragesClient",
+    "OgcMapsClient",
+    "OgcProcessesClient",
+    "OgcRecordsClient",
+    "OgcRecordsCollectionClient",
+    "OgcTilesClient",
+]

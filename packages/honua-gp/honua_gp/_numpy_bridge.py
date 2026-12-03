@@ -204,6 +204,29 @@ def _empty_column_dtype(field: str, schema_type: str | None) -> Any:
     return "O"
 
 
+def _infer_value_column_spec(col_values: list[Any], schema_type: str | None) -> tuple[Any, list[Any]]:
+    non_null = [val for val in col_values if val is not None]
+    has_null = len(non_null) < len(col_values)
+    if not non_null:
+        return ("f8", [math.nan] * len(col_values)) if schema_type in _FLOAT_SCHEMA_TYPES else ("O", col_values)
+    if not has_null and all(isinstance(val, bool) for val in non_null):
+        return "?", col_values
+    if not has_null and all(isinstance(val, int) and not isinstance(val, bool) for val in non_null):
+        return "i8", col_values
+    if all(isinstance(val, (int, float)) and not isinstance(val, bool) for val in non_null):
+        use_float = (
+            not has_null
+            or any(isinstance(val, float) for val in non_null)
+            or schema_type in _FLOAT_SCHEMA_TYPES
+        )
+        coerced = [math.nan if val is None else float(val) for val in col_values] if use_float else col_values
+        return ("f8" if use_float else "O"), coerced
+    if not has_null and all(isinstance(val, str) for val in non_null):
+        max_len = max((len(val) for val in non_null), default=1)
+        return f"U{max(1, max_len)}", col_values
+    return "O", col_values
+
+
 def _infer_column_spec(field: str, col_values: list[Any], schema_type: str | None) -> tuple[Any, list[Any]]:
     upper = field.upper()
     if not col_values:
@@ -216,21 +239,7 @@ def _infer_column_spec(field: str, col_values: list[Any], schema_type: str | Non
         return "f8", [math.nan if val is None else float(val) for val in col_values]
     if upper == "SHAPE@":
         return "O", col_values
-    non_null = [val for val in col_values if val is not None]
-    has_null = len(non_null) < len(col_values)
-    if not non_null:
-        return ("f8", [math.nan] * len(col_values)) if schema_type in _FLOAT_SCHEMA_TYPES else ("O", col_values)
-    if not has_null and all(isinstance(val, bool) for val in non_null):
-        return "?", col_values
-    if not has_null and all(isinstance(val, int) and not isinstance(val, bool) for val in non_null):
-        return "i8", col_values
-    if all(isinstance(val, (int, float)) and not isinstance(val, bool) for val in non_null):
-        if not has_null or any(isinstance(val, float) for val in non_null) or schema_type in _FLOAT_SCHEMA_TYPES:
-            return "f8", [math.nan if val is None else float(val) for val in col_values]
-        return "O", col_values
-    if not has_null and all(isinstance(val, str) for val in non_null):
-        return f"U{max(1, max(len(val) for val in non_null))}", col_values
-    return "O", col_values
+    return _infer_value_column_spec(col_values, schema_type)
 
 
 def _build_structured_array(
@@ -307,7 +316,7 @@ def _export_to_numpy(qualified: str, args: Sequence[Any], kwargs: Mapping[str, A
                 compat_anchor=anchor_for(qualified),
                 cause=exc,
             ) from exc
-        record["result_shape"] = _shape_of({"rows": int(len(array)), "fields": len(fields)})
+        record["result_shape"] = _shape_of({"rows": len(array), "fields": len(fields)})
         return array
 
 

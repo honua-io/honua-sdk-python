@@ -13,23 +13,26 @@ Every call to a supported shim function produces one JSON line. The shape is::
       "error_kind": "..."                     # only when status == "error"
     }
 
-The file path is ``${HONUA_GP_AUDIT_DIR:-./.honua-gp/audit}/audit-YYYYMMDD.jsonl``
-in UTC, written append-only with one writer at a time per process. Redaction
-delegates to :mod:`honua_admin._redaction` so we don't reinvent path /
-secret heuristics.
+The file path is ``${HONUA_GP_AUDIT_DIR}/audit-YYYYMMDD.jsonl`` in UTC (or
+``base_dir/audit-YYYYMMDD.jsonl`` when an explicit ``AuditWriter(base_dir=...)``
+is configured). Audit file writing is opt-in: when neither ``HONUA_GP_AUDIT_DIR``
+nor an explicit ``base_dir`` is set, no files or directories are created in the
+caller's working directory. Redaction delegates to :mod:`honua_admin._redaction`
+so we don't reinvent path / secret heuristics.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 # Import failure must stop the process before any audit line is written.
 # A local substitute returns URLs unchanged and would record credentials.
@@ -42,40 +45,46 @@ from honua_admin._redaction import (
     _redact_url,
 )
 
-
 _AUDIT_LOCK = threading.Lock()
 _AUDIT_DIR_ENV = "HONUA_GP_AUDIT_DIR"
-_AUDIT_DEFAULT_DIR = Path(".honua-gp") / "audit"
+_LOGGER = logging.getLogger("honua_gp.audit")
 
 
-def _audit_dir() -> Path:
-    override = os.environ.get(_AUDIT_DIR_ENV)
+def _audit_dir() -> Path | None:
+    override = os.environ.get(_AUDIT_DIR_ENV, "").strip()
     if override:
         return Path(override)
-    return _AUDIT_DEFAULT_DIR
+    return None
 
 
-def _audit_path(now: datetime | None = None) -> Path:
-    moment = now or datetime.now(timezone.utc)
-    return _audit_dir() / f"audit-{moment.strftime('%Y%m%d')}.jsonl"
+def _audit_path(now: datetime | None = None) -> Path | None:
+    directory = _audit_dir()
+    if directory is None:
+        return None
+    moment = now or datetime.now(UTC)
+    return directory / f"audit-{moment.strftime('%Y%m%d')}.jsonl"
 
 
 def _utc_timestamp(now: datetime | None = None) -> str:
-    moment = now or datetime.now(timezone.utc)
+    moment = now or datetime.now(UTC)
     return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _redact_str(value: str, *, context: str | None = None) -> str:
+    if _is_sensitive_context(context):
+        return "<redacted>"
+    if _looks_like_url(value):
+        return _redact_url(value)
+    if _looks_like_bare_secret(value):
+        return "<redacted>"
+    if _looks_like_path(value):
+        return _redact_path(value)
+    return value
 
 
 def _redact_value(value: Any, *, context: str | None = None) -> Any:
     if isinstance(value, str):
-        if _is_sensitive_context(context):
-            return "<redacted>"
-        if _looks_like_url(value):
-            return _redact_url(value)
-        if _looks_like_bare_secret(value):
-            return "<redacted>"
-        if _looks_like_path(value):
-            return _redact_path(value)
-        return value
+        return _redact_str(value, context=context)
     if isinstance(value, Mapping):
         return {str(key): _redact_value(item, context=str(key)) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
@@ -111,14 +120,16 @@ class AuditWriter:
         self._current_handle: Any = None
         self._lock = threading.Lock()
 
-    def _resolve_path(self, now: datetime | None = None) -> Path:
+    def _resolve_path(self, now: datetime | None = None) -> Path | None:
         if self._base_dir_override is not None:
-            moment = now or datetime.now(timezone.utc)
+            moment = now or datetime.now(UTC)
             return self._base_dir_override / f"audit-{moment.strftime('%Y%m%d')}.jsonl"
         return _audit_path(now)
 
     def write(self, record: Mapping[str, Any], *, now: datetime | None = None) -> None:
         path = self._resolve_path(now)
+        if path is None:
+            return
         line = json.dumps(record, ensure_ascii=False, sort_keys=True)
         with self._lock:
             if self._current_path != path or self._current_handle is None:
@@ -138,20 +149,19 @@ class AuditWriter:
                 self._current_path = None
 
 
-_DEFAULT_WRITER = AuditWriter()
+_DEFAULT_WRITER_SLOT: list[AuditWriter] = [AuditWriter()]
 
 
 def set_audit_writer(writer: AuditWriter) -> AuditWriter:
     """Replace the module-default writer. Returns the previous instance."""
 
-    global _DEFAULT_WRITER
-    previous = _DEFAULT_WRITER
-    _DEFAULT_WRITER = writer
+    previous = _DEFAULT_WRITER_SLOT[0]
+    _DEFAULT_WRITER_SLOT[0] = writer
     return previous
 
 
 def default_writer() -> AuditWriter:
-    return _DEFAULT_WRITER
+    return _DEFAULT_WRITER_SLOT[0]
 
 
 @contextmanager
@@ -169,7 +179,7 @@ def record_call(
     failures land with ``status="error"`` plus ``error_kind``.
     """
 
-    target = writer or _DEFAULT_WRITER
+    target = writer or _DEFAULT_WRITER_SLOT[0]
     redacted_args = [_redact_value(value, context=f"arg{index}") for index, value in enumerate(args)]
     redacted_kwargs = {
         str(key): _redact_value(value, context=str(key))
@@ -198,14 +208,14 @@ def record_call(
         except Exception:
             # Audit is observability; never let a logging failure mask the
             # real call's outcome or success.
-            pass
+            _LOGGER.debug("Ignoring audit log write failure", exc_info=True)
 
 
 __all__ = [
     "AuditWriter",
+    "_redact_value",
+    "_shape_of",
     "default_writer",
     "record_call",
     "set_audit_writer",
-    "_redact_value",
-    "_shape_of",
 ]

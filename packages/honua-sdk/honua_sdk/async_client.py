@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import copy
 import logging
 import warnings
 from collections.abc import AsyncIterator, Mapping, Sequence
@@ -15,7 +14,19 @@ from . import _endpoints
 from ._arrow_pager import ArrowPageOptions
 from ._async_retry import AsyncNonClosingTransport, AsyncRetryTransport
 from ._auth_refresh import build_auth_refresh_hook_async
-from ._client_protocol import StreamRequestOptions
+from ._client_init import (
+    ClientCloneOverrides,
+    ClientInitSpec,
+    _HonuaClientState,
+    apply_client_init,
+    clone_client_with_options,
+    merge_event_hooks,
+)
+from ._client_protocol import (
+    ClientEventHookOptions,
+    ClientGrpcOptions,
+    StreamRequestOptions,
+)
 from ._endpoints import ColumnarQueryOptions, ParquetQueryOptions
 from ._grpc_pool import (
     GrpcHostConfig,
@@ -28,13 +39,10 @@ from ._grpc_pool import (
 from ._http import (
     _apply_sensitive_auth_headers_async,
     _build_sensitive_auth_headers,
-    _ensure_secure_credential_transport,
     _extract_trusted_authority,
     _normalize_base_url,
     _to_http_error,
     _to_transport_error,
-    _validate_auth_configuration,
-    _validate_external_client_auth_configuration,
 )
 from ._query import (
     feature_server_service,
@@ -80,6 +88,7 @@ from .models import (
 
 _LOGGER = logging.getLogger("honua_sdk.client")
 _grpc_target_from_base_url = grpc_target_from_base_url
+__all__ = ["AsyncHonuaClient"]
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -107,10 +116,14 @@ if TYPE_CHECKING:
         AsyncOgcTilesClient,
         AsyncPmtilesClient,
         AsyncPrintingClient,
+        AsyncReplicaSyncClient,
         AsyncRoutingClient,
         AsyncSceneClient,
         AsyncStacClient,
         AsyncStaticMapClient,
+        AsyncTerrainClient,
+        AsyncVectorTileServerClient,
+        AsyncVersionManagementClient,
         AsyncWcsClient,
         AsyncWfsClient,
         AsyncWmsClient,
@@ -128,7 +141,7 @@ if TYPE_CHECKING:
 # gen_sync: async-only-end
 
 
-class AsyncHonuaClient:
+class AsyncHonuaClient(_HonuaClientState):
     """Task-oriented asynchronous client for common Honua data-plane workflows.
 
     Async counterpart to :class:`honua_sdk.HonuaClient`: wraps the Honua
@@ -183,51 +196,18 @@ class AsyncHonuaClient:
         transport: httpx.AsyncBaseTransport | None = None,
         max_retries: int = 3,
         allow_insecure_http: bool = False,
+        **options: Unpack[ClientEventHookOptions],
     ) -> None:
-        if client is not None and transport is not None:
-            raise ValueError("Provide either `client` or `transport`, not both.")
-        _validate_auth_configuration(bearer_token=bearer_token, auth_provider=auth_provider)
-        _validate_external_client_auth_configuration(
-            client=client,
-            api_key=api_key,
-            bearer_token=bearer_token,
-            auth_provider=auth_provider,
+        spec = ClientInitSpec(
+            base_url=base_url, timeout=timeout, api_key=api_key, bearer_token=bearer_token,
+            auth_provider=auth_provider, follow_redirects=follow_redirects, transport=transport,
+            max_retries=max_retries, allow_insecure_http=allow_insecure_http, external_client=client,
         )
-        _ensure_secure_credential_transport(
-            base_url,
-            has_credentials=bool(api_key) or bool(bearer_token) or auth_provider is not None,
-            allow_insecure_http=allow_insecure_http,
-        )
-
-        # Stash constructor inputs so ``with_options`` can build an
-        # independent clone without re-deriving these from ``self``.
-        self._init_base_url = base_url
-        self._init_timeout = timeout
-        self._init_api_key = api_key
-        self._init_bearer_token = bearer_token
-        self._init_auth_provider = auth_provider
-        self._init_follow_redirects = follow_redirects
-        self._init_transport = transport
-        self._init_max_retries = max_retries
-        self._init_allow_insecure_http = allow_insecure_http
-
-        self._owns_client = client is None
-        # Per-request overrides set by ``with_options``; ``None`` means the
-        # underlying client's defaults apply. ``_options_max_retries`` is
-        # forwarded to the retry transport via ``request.extensions``.
-        self._options_timeout: float | None = None
-        self._options_max_retries: int | None = None
-        self._discovered_capabilities: DataPlaneCapabilities | None = None
-        self._default_grpc_target: str | None = None
-        # Track whether the retry transport opted POST in so that mutating
-        # helpers (apply_edits) can auto-generate idempotency keys.
-        self._retry_methods: frozenset[str] = frozenset()
+        apply_client_init(self, spec, options)
+        self._init_transport: httpx.AsyncBaseTransport | None = transport
         if client is not None:
             self._client = client
-            # Capture the public ``base_url`` from the supplied client so we
-            # never reach into the private ``_base_url`` attribute of
-            # :class:`httpx.AsyncClient` from request-time code paths.
-            self._base_url: httpx.URL = httpx.URL(client.base_url)
+            self._base_url = httpx.URL(client.base_url)
             return
 
         normalized_base_url = _normalize_base_url(base_url)
@@ -261,7 +241,7 @@ class AsyncHonuaClient:
             timeout=timeout,
             follow_redirects=follow_redirects,
             transport=effective_transport,
-            event_hooks={"request": [_request_hook]},
+            event_hooks=merge_event_hooks(_request_hook, self._init_event_hooks),
         )
 
     async def __aenter__(self) -> "AsyncHonuaClient":
@@ -340,74 +320,13 @@ class AsyncHonuaClient:
             supplied or when ``timeout`` is smaller than the parent's
             configured timeout.
         """
-        if self._init_base_url is None and base_url is None and self._base_url is None:
-            raise ValueError(
-                "with_options() requires base_url when the original client was "
-                "constructed with a pre-built httpx.AsyncClient."
-            )
-        needs_independent_clone = base_url is not None or (
-            timeout is not None and timeout < self._init_timeout
+        overrides = ClientCloneOverrides(
+            timeout=timeout,
+            max_retries=max_retries,
+            base_url=base_url,
+            client_label="httpx.AsyncClient",
         )
-        if needs_independent_clone:
-            # Independent clone: build a fresh httpx.AsyncClient so the new
-            # base_url is honored end-to-end (URL resolution, authority-bound
-            # timeouts, event hooks, connection pool keys), or so a smaller
-            # transport timeout is actually applied (the parent's bound
-            # timeout floors per-request overrides on the shared client).
-            # The clone owns the new client and must be closed independently
-            # of the original.
-            effective_timeout = (
-                timeout
-                if (timeout is not None and timeout < self._init_timeout)
-                else self._init_timeout
-            )
-            # A caller-supplied transport is owned by the original client. The
-            # clone owns its OWN httpx.AsyncClient, so if it reused the raw
-            # caller transport, closing the clone would tear down the shared
-            # connection pool the original still depends on. Wrap it so the
-            # clone reuses the transport (preserving custom transports / a
-            # smaller transport-level timeout) without closing it. When no
-            # transport was supplied, pass ``None`` so the clone builds its own
-            # independent transport.
-            clone_transport = (
-                AsyncNonClosingTransport(self._init_transport)
-                if self._init_transport is not None
-                else None
-            )
-            clone = self.__class__(
-                base_url if base_url is not None else self._init_base_url,
-                timeout=effective_timeout,
-                api_key=self._init_api_key,
-                bearer_token=self._init_bearer_token,
-                auth_provider=self._init_auth_provider,
-                follow_redirects=self._init_follow_redirects,
-                transport=clone_transport,
-                max_retries=self._init_max_retries,
-                allow_insecure_http=self._init_allow_insecure_http,
-            )
-            clone._options_timeout = (
-                timeout if timeout is not None else self._options_timeout
-            )
-            clone._options_max_retries = (
-                max_retries if max_retries is not None else self._options_max_retries
-            )
-            if base_url is None:
-                clone._discovered_capabilities = self._discovered_capabilities
-                clone._default_grpc_target = self._default_grpc_target
-            return clone
-
-        # Shallow-copy ``self`` so future ``_init_*`` slots ride along
-        # automatically; see the sync ``HonuaClient.with_options`` for
-        # the full rationale.
-        clone = copy.copy(self)
-        clone._owns_client = False  # clone never closes the shared transport
-        clone._options_timeout = (
-            timeout if timeout is not None else self._options_timeout
-        )
-        clone._options_max_retries = (
-            max_retries if max_retries is not None else self._options_max_retries
-        )
-        return clone
+        return clone_client_with_options(self, overrides, AsyncNonClosingTransport)
 
     def copy(
         self,
@@ -957,6 +876,30 @@ class AsyncHonuaClient:
 
         return AsyncHonuaTemporalClient(self)
 
+    def version_management(self, service_id: str | ServiceAddress) -> "AsyncVersionManagementClient":
+        """Return an async GeoServices VersionManagementServer branch versioning wrapper."""
+        from .protocols import AsyncVersionManagementClient
+
+        return AsyncVersionManagementClient(self, service_id)
+
+    def replica_sync(self, service_id: str | ServiceAddress) -> "AsyncReplicaSyncClient":
+        """Return an async FeatureServer offline replica lifecycle and sync wrapper."""
+        from .protocols import AsyncReplicaSyncClient
+
+        return AsyncReplicaSyncClient(self, service_id)
+
+    def terrain(self) -> "AsyncTerrainClient":
+        """Return an async Terrain-RGB, Quantized-Mesh, and elevation wrapper."""
+        from .protocols import AsyncTerrainClient
+
+        return AsyncTerrainClient(self)
+
+    def vector_tiles(self, service_id: str | ServiceAddress) -> "AsyncVectorTileServerClient":
+        """Return an async GeoServices VectorTileServer wrapper."""
+        from .protocols import AsyncVectorTileServerClient
+
+        return AsyncVectorTileServerClient(self, service_id)
+
     # gen_sync: async-only-start
     def feature_stream(
         self,
@@ -974,6 +917,14 @@ class AsyncHonuaClient:
         return AsyncFeatureStreamClient(
             build_feature_stream_config(host, self._client, {**options, "subscription": subscription})
         )
+
+    def realtime(
+        self,
+        subscription: "SubscriptionFilter | None" = None,
+        **options: "Unpack[FeatureStreamOptions]",
+    ) -> "AsyncFeatureStreamClient":
+        """Alias for :meth:`feature_stream` returning an async real-time FeatureStream client."""
+        return self.feature_stream(subscription, **options)
     # gen_sync: async-only-end
 
     def grpc(
@@ -984,6 +935,7 @@ class AsyncHonuaClient:
         credentials: Any = None,
         timeout: float | None = 30.0,
         extra_metadata: Mapping[str, str] | None = None,
+        **options: Unpack[ClientGrpcOptions],
     ) -> "HonuaGrpcAsyncClient":
         """Return a gRPC FeatureService client bound to this client's config.
 
@@ -1031,7 +983,8 @@ class AsyncHonuaClient:
         from .grpc import HonuaGrpcAsyncClient
 
         overrides = {
-            "target": target, "insecure": insecure, "credentials": credentials, "extra_metadata": extra_metadata,
+            "target": target, "insecure": insecure, "credentials": credentials,
+            "extra_metadata": extra_metadata, "options": options,
         }
         host = GrpcHostConfig(
             self._base_url, self._init_api_key, self._init_bearer_token,
@@ -1287,40 +1240,40 @@ class AsyncHonuaClient:
             return
 
         if normalized_protocol == "ogc-features":
-            async for feature in self.ogc_features().collection(query.source).iter_items(  # type: ignore[assignment]
+            async for ogc_item in self.ogc_features().collection(query.source).iter_items(
                 **ogc_features_items_kwargs(
                     query, timeout=timeout, extra_headers=extra_headers
                 ),
             ):
                 yield query_feature_from_geojson(
-                    feature,  # type: ignore[arg-type]
+                    ogc_item,
                     source=query.source,
                     protocol=normalized_protocol,
                 )
             return
 
         if normalized_protocol == "stac":
-            async for feature in self.stac().iter_items(  # type: ignore[assignment]
+            async for stac_item in self.stac().iter_items(
                 query.source,
                 **stac_items_kwargs(
                     query, timeout=timeout, extra_headers=extra_headers
                 ),
             ):
                 yield query_feature_from_geojson(
-                    feature,  # type: ignore[arg-type]
+                    stac_item,
                     source=query.source,
                     protocol=normalized_protocol,
                 )
             return
 
         reject_odata_bbox(query)
-        async for feature in self.odata().iter_features(  # type: ignore[assignment]
+        async for odata_row in self.odata().iter_features(
             **odata_items_kwargs(
                 query, timeout=timeout, extra_headers=extra_headers
             ),
         ):
             yield query_feature_from_mapping(
-                feature,  # type: ignore[arg-type]
+                odata_row,
                 source=query.source,
                 protocol=normalized_protocol,
             )

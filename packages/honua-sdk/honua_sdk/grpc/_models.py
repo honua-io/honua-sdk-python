@@ -15,6 +15,18 @@ from typing import Any, Protocol
 _EMPTY_MAPPING: Mapping[str, Any] = MappingProxyType({})
 
 
+def _freeze_value(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        if not value:
+            return _EMPTY_MAPPING
+        return MappingProxyType({k: _freeze_value(v) for k, v in value.items()})
+    if isinstance(value, list):
+        return tuple(_freeze_value(item) for item in value)
+    if isinstance(value, tuple):
+        return tuple(_freeze_value(item) for item in value)
+    return value
+
+
 class _SupportsGeoInterface(Protocol):
     @property
     def __geo_interface__(self) -> Mapping[str, Any]: ...
@@ -159,6 +171,8 @@ class Feature:
         if not isinstance(self.attributes, MappingProxyType):
             wrapped = _EMPTY_MAPPING if not self.attributes else MappingProxyType(dict(self.attributes))
             object.__setattr__(self, "attributes", wrapped)
+        if isinstance(self.geometry, Mapping) and not isinstance(self.geometry, MappingProxyType):
+            object.__setattr__(self, "geometry", _freeze_value(self.geometry))
 
 
 @dataclass(frozen=True, slots=True)

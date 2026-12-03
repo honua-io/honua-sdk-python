@@ -1,7 +1,8 @@
 {
   "allowedAsyncMissing": {},
   "allowedSyncMissing": {
-    "feature_stream": "FeatureStream WebSocket streaming is async-only (AsyncFeatureStreamClient)."
+    "feature_stream": "FeatureStream WebSocket streaming is async-only (AsyncFeatureStreamClient).",
+    "realtime": "FeatureStream WebSocket streaming is async-only (AsyncFeatureStreamClient); alias for feature_stream()."
   },
   "clients": {
     "async": {
@@ -36,9 +37,9 @@
         "signature": "(self) -> \"'AsyncGeoServicesGeometryServerClient'\""
       },
       "grpc": {
-        "parameters": "(self, *, target: 'str | None' = None, insecure: 'bool | None' = None, credentials: 'Any' = None, timeout: 'float | None' = 30.0, extra_metadata: 'Mapping[str, str] | None' = None)",
+        "parameters": "(self, *, target: 'str | None' = None, insecure: 'bool | None' = None, credentials: 'Any' = None, timeout: 'float | None' = 30.0, extra_metadata: 'Mapping[str, str] | None' = None, **options: 'Unpack[ClientGrpcOptions]')",
         "returns": "HonuaGrpcAsyncClient",
-        "signature": "(self, *, target: 'str | None' = None, insecure: 'bool | None' = None, credentials: 'Any' = None, timeout: 'float | None' = 30.0, extra_metadata: 'Mapping[str, str] | None' = None) -> \"'HonuaGrpcAsyncClient'\""
+        "signature": "(self, *, target: 'str | None' = None, insecure: 'bool | None' = None, credentials: 'Any' = None, timeout: 'float | None' = 30.0, extra_metadata: 'Mapping[str, str] | None' = None, **options: 'Unpack[ClientGrpcOptions]') -> \"'HonuaGrpcAsyncClient'\""
       },
       "image_server": {
         "parameters": "(self, service_id: 'str | ServiceAddress | None' = None)",
@@ -100,6 +101,16 @@
         "returns": "AsyncPrintingClient",
         "signature": "(self, service_id: 'str | ServiceAddress' = 'Utilities/PrintingTools') -> \"'AsyncPrintingClient'\""
       },
+      "realtime": {
+        "parameters": "(self, subscription: \"'SubscriptionFilter | None'\" = None, **options: \"'Unpack[FeatureStreamOptions]'\")",
+        "returns": "AsyncFeatureStreamClient",
+        "signature": "(self, subscription: \"'SubscriptionFilter | None'\" = None, **options: \"'Unpack[FeatureStreamOptions]'\") -> \"'AsyncFeatureStreamClient'\""
+      },
+      "replica_sync": {
+        "parameters": "(self, service_id: 'str | ServiceAddress')",
+        "returns": "AsyncReplicaSyncClient",
+        "signature": "(self, service_id: 'str | ServiceAddress') -> \"'AsyncReplicaSyncClient'\""
+      },
       "routing": {
         "parameters": "(self, service_id: 'str | ServiceAddress' = 'Routing')",
         "returns": "AsyncRoutingClient",
@@ -124,6 +135,21 @@
         "parameters": "(self)",
         "returns": "AsyncHonuaTemporalClient",
         "signature": "(self) -> \"'AsyncHonuaTemporalClient'\""
+      },
+      "terrain": {
+        "parameters": "(self)",
+        "returns": "AsyncTerrainClient",
+        "signature": "(self) -> \"'AsyncTerrainClient'\""
+      },
+      "vector_tiles": {
+        "parameters": "(self, service_id: 'str | ServiceAddress')",
+        "returns": "AsyncVectorTileServerClient",
+        "signature": "(self, service_id: 'str | ServiceAddress') -> \"'AsyncVectorTileServerClient'\""
+      },
+      "version_management": {
+        "parameters": "(self, service_id: 'str | ServiceAddress')",
+        "returns": "AsyncVersionManagementClient",
+        "signature": "(self, service_id: 'str | ServiceAddress') -> \"'AsyncVersionManagementClient'\""
       },
       "wcs": {
         "parameters": "(self, service_id: 'str', *, base_path: 'str | None' = None)",
@@ -178,9 +204,9 @@
         "signature": "(self) -> \"'GeoServicesGeometryServerClient'\""
       },
       "grpc": {
-        "parameters": "(self, *, target: 'str | None' = None, insecure: 'bool | None' = None, credentials: 'Any' = None, timeout: 'float | None' = 30.0, extra_metadata: 'Mapping[str, str] | None' = None)",
+        "parameters": "(self, *, target: 'str | None' = None, insecure: 'bool | None' = None, credentials: 'Any' = None, timeout: 'float | None' = 30.0, extra_metadata: 'Mapping[str, str] | None' = None, **options: 'Unpack[ClientGrpcOptions]')",
         "returns": "HonuaGrpcClient",
-        "signature": "(self, *, target: 'str | None' = None, insecure: 'bool | None' = None, credentials: 'Any' = None, timeout: 'float | None' = 30.0, extra_metadata: 'Mapping[str, str] | None' = None) -> \"'HonuaGrpcClient'\""
+        "signature": "(self, *, target: 'str | None' = None, insecure: 'bool | None' = None, credentials: 'Any' = None, timeout: 'float | None' = 30.0, extra_metadata: 'Mapping[str, str] | None' = None, **options: 'Unpack[ClientGrpcOptions]') -> \"'HonuaGrpcClient'\""
       },
       "image_server": {
         "parameters": "(self, service_id: 'str | ServiceAddress | None' = None)",
@@ -242,6 +268,11 @@
         "returns": "PrintingClient",
         "signature": "(self, service_id: 'str | ServiceAddress' = 'Utilities/PrintingTools') -> \"'PrintingClient'\""
       },
+      "replica_sync": {
+        "parameters": "(self, service_id: 'str | ServiceAddress')",
+        "returns": "ReplicaSyncClient",
+        "signature": "(self, service_id: 'str | ServiceAddress') -> \"'ReplicaSyncClient'\""
+      },
       "routing": {
         "parameters": "(self, service_id: 'str | ServiceAddress' = 'Routing')",
         "returns": "RoutingClient",
@@ -266,6 +297,21 @@
         "parameters": "(self)",
         "returns": "HonuaTemporalClient",
         "signature": "(self) -> \"'HonuaTemporalClient'\""
+      },
+      "terrain": {
+        "parameters": "(self)",
+        "returns": "TerrainClient",
+        "signature": "(self) -> \"'TerrainClient'\""
+      },
+      "vector_tiles": {
+        "parameters": "(self, service_id: 'str | ServiceAddress')",
+        "returns": "VectorTileServerClient",
+        "signature": "(self, service_id: 'str | ServiceAddress') -> \"'VectorTileServerClient'\""
+      },
+      "version_management": {
+        "parameters": "(self, service_id: 'str | ServiceAddress')",
+        "returns": "VersionManagementClient",
+        "signature": "(self, service_id: 'str | ServiceAddress') -> \"'VersionManagementClient'\""
       },
       "wcs": {
         "parameters": "(self, service_id: 'str', *, base_path: 'str | None' = None)",

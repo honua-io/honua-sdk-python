@@ -701,3 +701,9 @@ class AsyncStacClient(_AsyncProtocol):
                     return
                 yield item
                 emitted += 1
+
+
+__all__ = [
+    "AsyncStacClient",
+    "StacClient",
+]

@@ -89,6 +89,15 @@ _GEOJSON_TO_GEOSERVICES_TYPE = {
 }
 
 
+def _thaw_json_value(value: Any) -> Any:
+    """Recursively convert nested read-only mappings/tuples into plain JSON containers."""
+    if isinstance(value, Mapping):
+        return {k: _thaw_json_value(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_thaw_json_value(item) for item in value]
+    return value
+
+
 def coerce_geometry(geometry: Any, *, default_type: str | None = None) -> tuple[dict[str, Any], str]:
     """Coerce a geometry to ``(geometry_json, geometry_type)``.
 
@@ -124,9 +133,10 @@ def coerce_geometry(geometry: Any, *, default_type: str | None = None) -> tuple[
             str(geometry.get("type")), "esriGeometryPolygon"
         )
 
+    plain = _thaw_json_value(geometry)
     if default_type is not None:
-        return dict(geometry), default_type
-    return dict(geometry), _geoservices_geometry_type(geometry)
+        return plain, default_type
+    return plain, _geoservices_geometry_type(plain)
 
 
 def _geoservices_geometry_type(geometry: Mapping[str, Any]) -> str:

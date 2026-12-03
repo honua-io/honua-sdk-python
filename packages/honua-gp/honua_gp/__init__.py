@@ -11,13 +11,17 @@ from __future__ import annotations
 
 from typing import Any
 
+# Re-export the raster input model from honua_sdk so callers can build raster
+# references (layer id / raster id / GeoTIFF bytes) without importing the SDK
+# module directly: ``honua_gp.RasterReference.from_layer_id(...)``.
+from honua_sdk.geoprocessing import LayerReference, RasterReference
+
 from . import analysis as analysis  # re-export sub-package
 from . import da as da
 from . import management as management
 from . import sa as sa
 from ._audit import AuditWriter, default_writer, set_audit_writer
 from ._compat import COMPAT, FunctionEntry, anchor_for, entry_for
-from ._raster_tools import RasterResult
 from ._errors import (
     ExecuteError,
     ExecuteWarning,
@@ -25,6 +29,7 @@ from ._errors import (
     HonuaGpResolveError,
     HonuaGpUnsupportedError,
 )
+from ._raster_tools import RasterResult
 from ._resolve import ResolvedSource, resolve
 from ._session import HonuaSession, LayerAlias, get_session
 from .env import env
@@ -40,11 +45,6 @@ from .management import (
     Selection,
     SpatialReferenceInfo,
 )
-
-# Re-export the raster input model from honua_sdk so callers can build raster
-# references (layer id / raster id / GeoTIFF bytes) without importing the SDK
-# module directly: ``honua_gp.RasterReference.from_layer_id(...)``.
-from honua_sdk.geoprocessing import LayerReference, RasterReference
 
 try:
     from importlib.metadata import version as _meta_version
@@ -143,44 +143,61 @@ globals().update(_SUFFIX_ALIASES)
 
 
 __all__ = [
-    "__version__",
-    "analysis",
-    "da",
-    "management",
-    "sa",
-    "env",
-    "configure",
-    "configure_from_env",
-    "close",
-    "reset",
-    "AuditWriter",
     "COMPAT",
+    "Append_management",
+    "AuditWriter",
+    "Buffer_analysis",
+    "CalculateField_management",
+    "Clip_analysis",
+    "CopyFeatures_management",
+    "Copy_management",
+    "Delete_management",
+    "Describe",
+    "DescribeResult",
+    "Dissolve_management",
+    "Erase_analysis",
     "ExecuteError",
     "ExecuteWarning",
+    "FieldDescribe",
     "FunctionEntry",
+    "GetCount",
+    "GetCount_management",
     "HonuaGpConfigurationError",
     "HonuaGpResolveError",
     "HonuaGpUnsupportedError",
     "HonuaSession",
+    "Intersect_analysis",
     "LayerAlias",
-    "ResolvedSource",
-    "anchor_for",
-    "default_writer",
-    "entry_for",
-    "get_session",
-    "resolve",
-    "set_audit_writer",
-    # scripting-API-compatible re-exports
-    "Describe",
-    "DescribeResult",
-    "FieldDescribe",
-    "GetCount",
     "LayerReference",
     "ListFields",
+    "MakeFeatureLayer_management",
+    "MakeTableView_management",
+    "Merge_management",
+    "Near_analysis",
+    "Project_management",
     "RasterReference",
     "RasterResult",
+    "ResolvedSource",
+    "SelectLayerByAttribute_management",
+    "SelectLayerByLocation_management",
     "Selection",
+    "SpatialJoin_analysis",
     "SpatialReferenceInfo",
-    # Legacy suffix-form aliases (the real scripting API exposes both)
-    *_SUFFIX_ALIASES.keys(),
+    "Union_analysis",
+    "__version__",
+    "analysis",
+    "anchor_for",
+    "close",
+    "configure",
+    "configure_from_env",
+    "da",
+    "default_writer",
+    "entry_for",
+    "env",
+    "get_session",
+    "management",
+    "reset",
+    "resolve",
+    "sa",
+    "set_audit_writer",
 ]

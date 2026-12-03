@@ -120,7 +120,12 @@ def project_calculate_field(bound: Mapping[str, Any], *, session: HonuaSession, 
     reject_flag(
         "management.CalculateField enforce_domains",
         bound.get("enforce_domains"),
-        expected=("false", "ENFORCE_DOMAINS", "NO_ENFORCE_DOMAINS", "domains are not enforced by transform.computed-field."),
+        expected=(
+            "false",
+            "ENFORCE_DOMAINS",
+            "NO_ENFORCE_DOMAINS",
+            "domains are not enforced by transform.computed-field.",
+        ),
     )
     in_table = bound.get("in_table")
     field_name = bound.get("field")

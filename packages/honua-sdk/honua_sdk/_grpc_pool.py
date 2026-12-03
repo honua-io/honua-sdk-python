@@ -43,6 +43,7 @@ class GrpcChannelPool:
     def __init__(self, owner: Any) -> None:
         self.owner: Any = owner
         self._channels: list[tuple[str, bool, Any, Any]] = []
+        self._tracked_channels: list[Any] = []
 
     def acquire(
         self,
@@ -51,6 +52,10 @@ class GrpcChannelPool:
         opener: Callable[[str, Any], Any],
     ) -> Any:
         """Return a cached channel for ``(target, options)`` or open and pool a new one."""
+        if getattr(options, "interceptors", ()):
+            channel = opener(target, options)
+            self._tracked_channels.append(channel)
+            return channel
         for cached_target, cached_insecure, cached_creds, channel in self._channels:
             if (
                 cached_target == target
@@ -64,18 +69,22 @@ class GrpcChannelPool:
 
     def close(self) -> None:
         """Close every pooled sync channel, ensuring all channels close even if one raises."""
-        channels = list(self._channels)
+        channels = [channel for _target, _insecure, _creds, channel in self._channels]
+        channels.extend(self._tracked_channels)
         self._channels.clear()
+        self._tracked_channels.clear()
         with contextlib.ExitStack() as stack:
-            for _target, _insecure, _creds, channel in channels:
+            for channel in channels:
                 stack.callback(channel.close)
 
     async def aclose(self) -> None:
         """Close every pooled async channel, ensuring all channels close even if one raises."""
-        channels = list(self._channels)
+        channels = [channel for _target, _insecure, _creds, channel in self._channels]
+        channels.extend(self._tracked_channels)
         self._channels.clear()
+        self._tracked_channels.clear()
         async with contextlib.AsyncExitStack() as stack:
-            for _target, _insecure, _creds, channel in channels:
+            for channel in channels:
                 stack.push_async_callback(channel.close)
 
 
@@ -106,6 +115,11 @@ def resolve_client_grpc_config(
     insecure = overrides.get("insecure")
     credentials = overrides.get("credentials")
     extra_metadata = overrides.get("extra_metadata")
+    raw_options = overrides.get("options") or {}
+    unexpected_options = sorted(set(raw_options) - {"interceptors"})
+    if unexpected_options:
+        raise TypeError(f"Unexpected keyword argument {unexpected_options[0]!r}")
+    interceptors = tuple(raw_options.get("interceptors") or ())
 
     resolved_target = target or grpc_target_from_base_url(config.base_url)
     has_credentials = (
@@ -127,7 +141,11 @@ def resolve_client_grpc_config(
         bearer_token=config.bearer_token,
         extra_metadata=extra_metadata,
     )
-    return resolved_target, metadata, _ChannelOptions(credentials=credentials, insecure=use_insecure)
+    return (
+        resolved_target,
+        metadata,
+        _ChannelOptions(credentials=credentials, insecure=use_insecure, interceptors=interceptors),
+    )
 
 
 def _is_sdk_managed_http_client(http_client: Any) -> bool:

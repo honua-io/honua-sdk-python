@@ -279,7 +279,7 @@ class RasterResult:
 
     def to_geodataframe(self) -> "gpd.GeoDataFrame":
         """Return the FeatureLayer output as a GeoDataFrame (``geopandas`` extra)."""
-        return self._consumer()._result_geodataframe(self.results)  # noqa: SLF001
+        return self._consumer()._result_geodataframe(self.results)
 
     @property
     def raster_bytes(self) -> bytes:

@@ -3,7 +3,8 @@
 Import the namespace with ``from honua_gp import sa`` and call tools as
 ``sa.Slope(...)``; a script written with a wildcard import needs its call sites
 prefixed with ``sa.``. Each tool projects its scripting-API signature onto one
-of honua-server's raster/surface GDAL-worker processes and runs it as an asynchronous OGC API Processes job, auto-wrapped as a single
+of honua-server's raster/surface GDAL-worker processes and runs it as an
+asynchronous OGC API Processes job, auto-wrapped as a single
 ``geoprocess`` step inside the canonical ``honua-geoprocessing`` plan (raster
 process ids 404 on direct execution). See :mod:`honua_gp._raster_tools` for the
 dispatch lifecycle and :mod:`honua_gp._compat` for the per-tool status.
@@ -27,9 +28,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, cast
 
-from .._compat import entry_for
-from .._dispatch import raise_unsupported
-from .._raster_tools import (
+from honua_gp._compat import entry_for
+from honua_gp._dispatch import raise_unsupported
+from honua_gp._raster_tools import (
     RasterResult,
     as_raster_reference,
     encode_feature_collection,
@@ -78,7 +79,13 @@ def _run_single_source(
 # Surface (DEM-derived) tools -- single 'source' raster in, raster out
 
 
-def Slope(in_raster: Any, *, units: Any = None, z_factor: Any = None, parameters: Mapping[str, Any] | None = None) -> RasterResult:
+def Slope(
+    in_raster: Any,
+    *,
+    units: Any = None,
+    z_factor: Any = None,
+    parameters: Mapping[str, Any] | None = None,
+) -> RasterResult:
     """sa.Slope -> honua-server ``surface.slope`` (units: degrees/percent)."""
     return _as_raster_result(
         _run_single_source("sa.Slope", in_raster, named={"units": units, "z_factor": z_factor}, parameters=parameters)
@@ -153,7 +160,12 @@ def Viewshed(
     )
 
 
-def Roughness(in_raster: Any, *, window_radius: Any = None, parameters: Mapping[str, Any] | None = None) -> RasterResult:
+def Roughness(
+    in_raster: Any,
+    *,
+    window_radius: Any = None,
+    parameters: Mapping[str, Any] | None = None,
+) -> RasterResult:
     """Roughness -> honua-server ``surface.roughness`` (server supports windowRadius=1)."""
     return _as_raster_result(
         _run_single_source("sa.Roughness", in_raster, named={"window_radius": window_radius}, parameters=parameters)
@@ -369,6 +381,8 @@ def SpectralIndex(*args: Any, **kwargs: Any) -> Any:
 
 
 __all__ = [
+    "TPI",
+    "TRI",
     "Aspect",
     "Clip",
     "Contour",
@@ -385,8 +399,6 @@ __all__ = [
     "Roughness",
     "Slope",
     "SpectralIndex",
-    "TPI",
-    "TRI",
     "Viewshed",
     "ZonalStatisticsAsTable",
 ]

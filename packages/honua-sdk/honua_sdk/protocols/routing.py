@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
+from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest, client_base_url
 from honua_sdk._http import _encode_path_segment
 from honua_sdk.models import ServiceAddress
 
@@ -86,7 +86,7 @@ class RoutingClient(_SyncProtocol):
     def __init__(self, client: SupportsSyncRequest, service_id: str | ServiceAddress = "Routing") -> None:
         super().__init__(client)
         self.service_id = service_id
-        self.path = _service_path(service_id, "NAServer", str(client._base_url))
+        self.path = _service_path(service_id, "NAServer", str(client_base_url(client)))
 
     def service_info(self) -> RoutingServiceInfo:
         """Describe the NAServer service and its advertised analysis layers."""
@@ -145,7 +145,7 @@ class AsyncRoutingClient(_AsyncProtocol):
     def __init__(self, client: SupportsAsyncRequest, service_id: str | ServiceAddress = "Routing") -> None:
         super().__init__(client)
         self.service_id = service_id
-        self.path = _service_path(service_id, "NAServer", str(client._base_url))
+        self.path = _service_path(service_id, "NAServer", str(client_base_url(client)))
 
     async def service_info(self) -> RoutingServiceInfo:
         """Describe the NAServer service and its advertised analysis layers."""

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Mapping
+from types import MappingProxyType
+from typing import Any, ClassVar
 
 from ._session import get_session
 
@@ -12,13 +14,15 @@ class _EnvProxy:
 
     __slots__ = ()
 
-    _ALIASES: dict[str, str] = {
-        "workspace": "workspace",
-        "scratchWorkspace": "scratch_workspace",
-        "outputCoordinateSystem": "output_coordinate_system",
-        "overwriteOutput": "overwrite_output",
-        "parallelProcessingFactor": "parallel_processing_factor",
-    }
+    _ALIASES: ClassVar[Mapping[str, str]] = MappingProxyType(
+        {
+            "workspace": "workspace",
+            "scratchWorkspace": "scratch_workspace",
+            "outputCoordinateSystem": "output_coordinate_system",
+            "overwriteOutput": "overwrite_output",
+            "parallelProcessingFactor": "parallel_processing_factor",
+        }
+    )
 
     def __getattr__(self, name: str) -> Any:
         session = get_session()

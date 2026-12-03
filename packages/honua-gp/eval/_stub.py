@@ -74,8 +74,7 @@ class _StubSource:
         return _StubResult(features=list(self._features))
 
     def iter_features(self, where: str | None = None, **_: Any) -> Any:
-        for feature in self.query(where=where).features:
-            yield feature
+        yield from self.query(where=where).features
 
     def apply_edits(
         self,

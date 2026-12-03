@@ -399,9 +399,9 @@ def _to_proto_coordinate(
     return coordinate
 
 
-def _extract_spatial_reference(geom: dict[str, Any], pb2_module: Any) -> common.SpatialReference | None:
+def _extract_spatial_reference(geom: Mapping[str, Any], pb2_module: Any) -> common.SpatialReference | None:
     spatial_reference = geom.get("spatialReference")
-    if not isinstance(spatial_reference, dict):
+    if not isinstance(spatial_reference, Mapping):
         return None
 
     sr = pb2_module.SpatialReference()

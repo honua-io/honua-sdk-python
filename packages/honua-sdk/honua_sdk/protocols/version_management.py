@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Iterator, Sequence
 from contextlib import asynccontextmanager, contextmanager
 
-from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
+from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest, client_base_url
 from honua_sdk.models import ServiceAddress
 
 from ._base import _AsyncProtocol, _bool_text, _SyncProtocol
@@ -116,7 +116,7 @@ class VersionManagementClient(_SyncProtocol):
     def __init__(self, client: SupportsSyncRequest, service_id: str | ServiceAddress) -> None:
         super().__init__(client)
         self.service_id = service_id
-        self.path = resolve_version_management_path(service_id, base_url=str(client._base_url))
+        self.path = resolve_version_management_path(service_id, base_url=str(client_base_url(client)))
 
     def _version_path(self, version_guid: str, suffix: str = "") -> str:
         segment = normalize_guid_segment(version_guid)
@@ -246,7 +246,7 @@ class AsyncVersionManagementClient(_AsyncProtocol):
     def __init__(self, client: SupportsAsyncRequest, service_id: str | ServiceAddress) -> None:
         super().__init__(client)
         self.service_id = service_id
-        self.path = resolve_version_management_path(service_id, base_url=str(client._base_url))
+        self.path = resolve_version_management_path(service_id, base_url=str(client_base_url(client)))
 
     def _version_path(self, version_guid: str, suffix: str = "") -> str:
         segment = normalize_guid_segment(version_guid)

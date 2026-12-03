@@ -106,9 +106,12 @@ def _count(items: Sequence[Any]) -> bytes:
     return struct.pack("<I", len(items))
 
 
+_DIMENSION_3D = 3
+
+
 def _encode(geometry: Any, dimension: int) -> bytes:
     kind = _kind(geometry)
-    code = _TYPE_CODES[kind] + (_Z_OFFSET if dimension == 3 else 0)
+    code = _TYPE_CODES[kind] + (_Z_OFFSET if dimension == _DIMENSION_3D else 0)
     head = struct.pack("<BI", 1, code)
     if kind == "GeometryCollection":
         members = _members(geometry)

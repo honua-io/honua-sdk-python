@@ -1954,11 +1954,12 @@ site claims ledger and other producer snapshots in this ecosystem:</p>
 <li><strong>Never pad.</strong> A capability this SDK's client source does not touch is
   omitted from the snapshot entirely -- there is no <code>status: "none"</code>
   entry to skim past.</li>
-<li><strong>Honest <code>sinceVersion</code>.</strong> Both <a href="https://pypi.org/project/honua-sdk/0.3.2/"><code>honua-sdk</code></a>
-  and <a href="https://pypi.org/project/honua-admin/0.3.2/"><code>honua-admin</code></a> have published
-  PyPI releases. This snapshot describes current source coverage, not
-  installed-package certification. Per-capability first release versions have
-  not been verified, so every entry retains the literal string
+<li><strong>Honest <code>sinceVersion</code>.</strong> Both <a href="https://pypi.org/project/honua-sdk/"><code>honua-sdk</code></a>
+  and <a href="https://pypi.org/project/honua-admin/"><code>honua-admin</code></a> have published
+  PyPI releases (for example <code>honua-sdk 0.5.1</code> and <code>honua-admin 0.4.3</code>).
+  This snapshot describes current source coverage, not installed-package
+  certification. Per-capability first release versions have not been verified,
+  so every entry retains the literal string
   <code>"unreleased (per-capability first release unverified)"</code>. The <code>unreleased</code>
   marker does not mean the packages are unavailable.</li>
 </ul>
@@ -2032,11 +2033,17 @@ capability is implemented server-side. The mapping in
 <code>scripts/gen_sdk_coverage.py::COVERAGE</code> was built by reading the SDK
 source (<code>packages/honua-sdk</code>, <code>packages/honua-admin</code>) against every one of
 honua-server's published capability keys, one at a time, during
-honua-sdk-python#182. Server-side-only capabilities this SDK's clients
-have no surface for at all (identity/SSO protocols, alert/channel
-delivery, disaster recovery, printing/staticmap rendering, most
-<code>analytics.*</code> named processes, plugin SDKs, data import jobs, etc.) are
-omitted rather than marked <code>none</code>.</p>
+honua-sdk-python#182. Server-side-only or unimplemented capabilities this SDK's clients have no
+surface for at all (disaster recovery, output/Redis caching, SAML/SCIM/mTLS
+identity protocols, collaboration sessions, data enrichment, external SQL
+warehouse providers, server plugin SDKs, and unexposed <code>analytics.*</code> named
+processes) are omitted rather than marked <code>none</code>. Shipped Wave 2 and Wave 2.5
+client surfaces — including branch versioning, offline replica sync,
+Terrain-RGB and Quantized-Mesh terrain, VectorTileServer, real-time
+FeatureStream subscriptions, OIDC/OAuth2 auth providers, PrintingTools, static
+maps, temporal history, Zarr datacubes, governed AI/MCP agent tools, and admin
+alerts, webhook channels, proposals, and scheduled exports — are recorded in
+<code>COVERAGE</code> and validated against the installed packages.</p>
 <h2 id="drift-protection">Drift protection<a class="headerlink" href="#drift-protection" title="Permanent link">&para;</a></h2>
 <p>Three independent checks run every time the gate executes
 (<code>python scripts/gen_sdk_coverage.py</code>), and all three are exercised by

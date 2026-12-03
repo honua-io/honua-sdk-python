@@ -120,8 +120,9 @@ class _HttpxSseConnection:
     def __init__(self, handle: _SseStreamHandle) -> None:
         self._handle = handle
         self._chunks: AsyncIterator[bytes] = handle.response.aiter_bytes()
+        self._buf = _SseEventBuffer(max_bytes=handle.max_message_bytes)
         self._line_buf = bytearray()
-        self._ready_lines: deque[str] = deque()
+        self._ready_events: deque[str] = deque()
         self._saw_cr = False
         self._chunks_done = False
         self._exhausted = False
@@ -145,32 +146,45 @@ class _HttpxSseConnection:
             self._last_event_id = event_id
         return payload
 
-    def _flush_line_buf(self) -> None:
-        self._ready_lines.append(bytes(self._line_buf).decode("utf-8", errors="replace"))
+    def _complete_line(self) -> None:
+        line = bytes(self._line_buf).decode("utf-8", errors="replace")
         self._line_buf.clear()
+        if line:
+            self._buf.feed_line(line)
+            return
+        flushed = self._buf.flush()
+        if flushed is not None:
+            self._ready_events.append(self._consume_flushed(flushed))
+            return
+        self._buf.reset()
 
-    def _append_bounded_segment(self, segment: bytes, current_buffered: int) -> None:
+    def _append_bounded_segment(self, segment: bytes) -> None:
         if not segment:
             return
+        current_buffered = self._buf.buffered_bytes
         new_len = len(self._line_buf) + len(segment)
         head = bytes(self._line_buf[:6]) + segment[: max(0, 6 - len(self._line_buf))]
         if head.startswith(b"data:"):
             prefix_len = 6 if head.startswith(b"data: ") else 5
             payload_bytes = max(0, new_len - prefix_len) + (1 if current_buffered > 0 else 0)
             if current_buffered + payload_bytes > self._handle.max_message_bytes:
+                self._line_buf.clear()
+                self._buf.reset()
                 raise FeatureStreamError(
                     "message-too-large",
                     f"Received SSE event exceeding limit of {self._handle.max_message_bytes} bytes.",
                 )
         elif new_len > max(self._handle.max_message_bytes, _MAX_CONTROL_LINE_BYTES):
             limit = max(self._handle.max_message_bytes, _MAX_CONTROL_LINE_BYTES)
+            self._line_buf.clear()
+            self._buf.reset()
             raise FeatureStreamError(
                 "message-too-large",
                 f"Received SSE line exceeding limit of {limit} bytes.",
             )
         self._line_buf.extend(segment)
 
-    def _feed_chunk_bytes(self, chunk: bytes, current_buffered: int) -> None:
+    def _feed_chunk_bytes(self, chunk: bytes) -> None:
         if not chunk:
             return
         pos = 0
@@ -183,11 +197,11 @@ class _HttpxSseConnection:
             nl = chunk.find(b"\n", pos)
             cr = chunk.find(b"\r", pos)
             if nl == -1 and cr == -1:
-                self._append_bounded_segment(chunk[pos:], current_buffered)
+                self._append_bounded_segment(chunk[pos:])
                 return
             if cr != -1 and (nl == -1 or cr < nl):
-                self._append_bounded_segment(chunk[pos:cr], current_buffered)
-                self._flush_line_buf()
+                self._append_bounded_segment(chunk[pos:cr])
+                self._complete_line()
                 if cr + 1 < total and chunk[cr + 1 : cr + 2] == b"\n":
                     pos = cr + 2
                 elif cr + 1 == total:
@@ -196,48 +210,32 @@ class _HttpxSseConnection:
                 else:
                     pos = cr + 1
             else:
-                self._append_bounded_segment(chunk[pos:nl], current_buffered)
-                self._flush_line_buf()
+                self._append_bounded_segment(chunk[pos:nl])
+                self._complete_line()
                 pos = nl + 1
 
-    def _drain_ready_lines(self, buf: _SseEventBuffer) -> str | None:
-        while self._ready_lines:
-            line = self._ready_lines.popleft()
-            if line:
-                buf.feed_line(line)
-                continue
-            flushed = buf.flush()
-            if flushed is not None:
-                return self._consume_flushed(flushed)
-            buf.reset()
-        return None
-
-    async def _read_next_event(self, buf: _SseEventBuffer) -> str | None:
-        queued = self._drain_ready_lines(buf)
-        if queued is not None:
-            return queued
+    async def _read_next_event(self) -> str | None:
+        if self._ready_events:
+            return self._ready_events.popleft()
         if not self._chunks_done:
             async for chunk in self._chunks:
-                self._feed_chunk_bytes(chunk, buf.buffered_bytes)
-                ready = self._drain_ready_lines(buf)
-                if ready is not None:
-                    return ready
+                self._feed_chunk_bytes(chunk)
+                if self._ready_events:
+                    return self._ready_events.popleft()
             self._chunks_done = True
             if self._line_buf:
-                self._flush_line_buf()
-                ready = self._drain_ready_lines(buf)
-                if ready is not None:
-                    return ready
-        trailing = buf.flush()
+                self._complete_line()
+                if self._ready_events:
+                    return self._ready_events.popleft()
+        trailing = self._buf.flush()
         return self._consume_flushed(trailing) if trailing is not None else None
 
     async def recv(self) -> str | bytes:
         if self._closed or self._exhausted:
             raise WebSocketClosedError(WS_CLOSE_NORMAL, "SSE stream closed")
 
-        buf = _SseEventBuffer(max_bytes=self._handle.max_message_bytes)
         try:
-            event_payload = await self._read_next_event(buf)
+            event_payload = await self._read_next_event()
         except FeatureStreamError:
             raise
         except httpx.TimeoutException as exc:

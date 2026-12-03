@@ -156,3 +156,31 @@ async def test_standalone_ogc_collection_source_queries_discovered_root() -> Non
         "/api/collections/roads/items",
         "/api/collections/roads/queryables",
     ]
+
+
+def test_standalone_hyphenated_stac_and_odata_paths_probe_and_bind_root() -> None:
+    stac_paths: list[str] = []
+
+    def stac_api(req: httpx.Request) -> httpx.Response:
+        stac_paths.append(req.url.path)
+        if req.url.path == "/stac-api":
+            return httpx.Response(200, json={"stac_version": "1.0.0", "id": "cat", "links": []})
+        return httpx.Response(404)
+
+    with connect_source("https://example.com/stac-api", transport=httpx.MockTransport(stac_api)) as conn:
+        assert conn.protocol == "stac"
+        assert conn.stac().catalog()["id"] == "cat"
+    assert stac_paths == ["/stac-api", "/stac-api"]
+
+    odata_paths: list[str] = []
+
+    def odata_v4(req: httpx.Request) -> httpx.Response:
+        odata_paths.append(req.url.path)
+        if req.url.path == "/odata-v4":
+            return httpx.Response(200, json={"@odata.context": "https://example.com/odata-v4/$metadata", "value": []})
+        return httpx.Response(404)
+
+    with connect_source("https://example.com/odata-v4", transport=httpx.MockTransport(odata_v4)) as conn:
+        assert conn.protocol == "odata"
+        assert conn.odata().service_document()["value"] == []
+    assert odata_paths == ["/odata-v4", "/odata-v4"]

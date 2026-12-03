@@ -244,3 +244,41 @@ async def test_sse_bounds_unterminated_chunked_line_before_newline() -> None:
         with pytest.raises(FeatureStreamError, match="message-too-large"):
             async for _ in client:
                 pass
+
+
+class _CrossBoundaryMultiEventSseStream(httpx.AsyncByteStream):
+    async def __aiter__(self):  # type: ignore[no-untyped-def]
+        ev1 = b'{"type":"feature-change","cursor":1,"objectId":1}'  # 49 bytes <= 64
+        ev2 = b'{"type":"feature-change","cursor":2,"objectId":2}'  # 49 bytes <= 64
+        yield b"data: " + ev1
+        yield b"\n\ndata: " + ev2 + b"\n\n"
+
+
+@pytest.mark.anyio
+async def test_sse_resets_byte_budget_across_event_boundaries_within_chunk() -> None:
+    def handler(_req: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            headers={"Content-Type": "text/event-stream"},
+            stream=_CrossBoundaryMultiEventSseStream(),
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as hc:
+        client = AsyncFeatureStreamClient(
+            FeatureStreamConfig(
+                base_url="https://demo.honua.io",
+                transport="sse",
+                max_message_bytes=64,
+                reconnect=ReconnectPolicy(enabled=False),
+                http_client=hc,
+            )
+        )
+        received = []
+        async for event in client:
+            received.append(event)
+            if len(received) == 2:
+                await client.close()
+        assert [ev.resume_cursor for ev in received if isinstance(ev, FeatureChangeEvent)] == [
+            "features:1",
+            "features:2",
+        ]

@@ -23,6 +23,8 @@ _OGC_COLLECTION_RE = re.compile(
     r"^(?P<prefix>.*?)(?:/ogc/features)?/collections/(?P<collection>[^/]+)(?:/items)?/?$",
     re.IGNORECASE,
 )
+_ODATA_SEG_RE = re.compile(r"/odata(?=/|$)", re.IGNORECASE)
+_STAC_SEG_RE = re.compile(r"/stac(?=/|$)", re.IGNORECASE)
 _COG_EXTS = (".tif", ".tiff", ".cog")
 _PMTILES_EXTS = (".pmtiles",)
 _GEOPARQUET_EXTS = (".parquet", ".geoparquet")
@@ -101,22 +103,25 @@ def _validate_source_url(url: str) -> _ParsedSourceUrl:
 
 def _detect_protocol_path_hint(parsed: _ParsedSourceUrl) -> SourceInspection | None:
     lower_path = parsed.lower_path
-    path = parsed.path
+    trimmed_path = parsed.path.rstrip("/")
     origin = parsed.origin
     if parsed.query_map.get("service", "").lower() == "wfs" or lower_path.endswith("/wfs"):
-        base = f"{origin}{path[: -len('/wfs')].rstrip('/')}" if lower_path.endswith("/wfs") else parsed.base_url
+        base = f"{origin}{trimmed_path[: -len('/wfs')].rstrip('/')}" if lower_path.endswith("/wfs") else parsed.base_url
         ep_root = None if lower_path.endswith("/wfs") else ""
         return SourceInspection(protocol="wfs", url=parsed.raw, base_url=base, endpoint_root=ep_root)
-    if "/odata" in lower_path:
-        prefix = path[: lower_path.index("/odata")].rstrip("/")
+    odata_match = _ODATA_SEG_RE.search(trimmed_path)
+    if odata_match:
+        prefix = trimmed_path[: odata_match.start()].rstrip("/")
         return SourceInspection(protocol="odata", url=parsed.raw, base_url=f"{origin}{prefix}")
-    if "/stac" in lower_path:
-        prefix = path[: lower_path.index("/stac")].rstrip("/")
+    stac_match = _STAC_SEG_RE.search(trimmed_path)
+    if stac_match:
+        prefix = trimmed_path[: stac_match.start()].rstrip("/")
         return SourceInspection(protocol="stac", url=parsed.raw, base_url=f"{origin}{prefix}")
-    ogc_match = _OGC_COLLECTION_RE.match(path)
+    ogc_match = _OGC_COLLECTION_RE.match(trimmed_path)
     if ogc_match:
         prefix = ogc_match.group("prefix").rstrip("/")
-        has_honua_ogc = "/ogc/features" in path[: path.lower().index("/collections/")].lower()
+        before_collections = trimmed_path[: trimmed_path.lower().index("/collections/")].rstrip("/").lower()
+        has_honua_ogc = before_collections.endswith("/ogc/features")
         return SourceInspection(
             protocol="ogc-features",
             url=parsed.raw,
@@ -125,7 +130,7 @@ def _detect_protocol_path_hint(parsed: _ParsedSourceUrl) -> SourceInspection | N
             endpoint_root=None if has_honua_ogc else "",
         )
     if lower_path.endswith("/ogc/features"):
-        prefix = path[: -len("/ogc/features")].rstrip("/")
+        prefix = trimmed_path[: -len("/ogc/features")].rstrip("/")
         return SourceInspection(protocol="ogc-features", url=parsed.raw, base_url=f"{origin}{prefix}")
     return None
 

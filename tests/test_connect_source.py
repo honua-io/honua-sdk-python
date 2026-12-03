@@ -184,3 +184,17 @@ def test_standalone_hyphenated_stac_and_odata_paths_probe_and_bind_root() -> Non
         assert conn.protocol == "odata"
         assert conn.odata().service_document()["value"] == []
     assert odata_paths == ["/odata-v4", "/odata-v4"]
+
+    encoded_paths: list[str] = []
+
+    def encoded_handler(req: httpx.Request) -> httpx.Response:
+        encoded_paths.append(req.url.raw_path.decode("ascii").split("?", 1)[0])
+        return httpx.Response(200, json={"type": "FeatureCollection", "features": []})
+
+    with connect_source(
+        "https://example.com/api/collections/road%20network",
+        transport=httpx.MockTransport(encoded_handler),
+    ) as enc_conn:
+        assert enc_conn.inspection.collection_id == "road network"
+        enc_conn.source().query()
+    assert encoded_paths == ["/api/collections/road%20network/items"]

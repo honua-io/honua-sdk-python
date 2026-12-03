@@ -124,7 +124,7 @@ class AsyncFeatureStreamClient:
         query = self._build_initial_query_params()
         mode = self._config.transport
         if mode == "sse":
-            await self._connect_sse(headers=headers, query=query)
+            await self._connect_sse(headers=headers)
             return
         if mode == "websocket":
             await self._connect_websocket(headers=headers, query=query)
@@ -136,13 +136,13 @@ class AsyncFeatureStreamClient:
         except FeatureStreamError as exc:
             if exc.code != "missing-dependency":
                 raise
-            await self._connect_sse(headers=headers, query=query)
+            await self._connect_sse(headers=headers)
         except WebSocketHandshakeError as exc:
             if exc.status_code in _AUTH_ERROR_STATUSES:
                 raise
-            await self._connect_sse(headers=headers, query=query)
+            await self._connect_sse(headers=headers)
         except (OSError, TimeoutError):
-            await self._connect_sse(headers=headers, query=query)
+            await self._connect_sse(headers=headers)
 
     async def _connect_websocket(
         self,
@@ -162,12 +162,8 @@ class AsyncFeatureStreamClient:
         self._active_transport = "websocket"
         await self._replay_dynamic_subscriptions()
 
-    async def _connect_sse(
-        self,
-        *,
-        headers: Mapping[str, str],
-        query: Mapping[str, str],
-    ) -> None:
+    async def _connect_sse(self, *, headers: Mapping[str, str]) -> None:
+        query, resume_cursor = self._build_sse_query_params()
         sse_base = self._endpoints.sse_base_url or self._endpoints.websocket_base_url.replace(
             "wss://", "https://", 1
         ).replace("ws://", "http://", 1)
@@ -177,7 +173,7 @@ class AsyncFeatureStreamClient:
             headers=headers,
             max_message_bytes=self._config.max_message_bytes,
             open_timeout_seconds=self._config.open_timeout_seconds,
-            last_event_id=self._last_resume_cursor,
+            last_event_id=resume_cursor,
         )
         self._connection = await open_sse_stream_connection(
             sse_request,
@@ -368,6 +364,24 @@ class AsyncFeatureStreamClient:
             headers.update(await _resolve_dynamic_auth_headers_async(self._config.auth_provider))
         return headers
 
+    def _build_sse_query_params(self) -> tuple[dict[str, str], str | None]:
+        if self._dynamic_subscriptions:
+            if self._config.subscription is not None or len(self._dynamic_subscriptions) > 1:
+                raise FeatureStreamError(
+                    "unsupported-operation",
+                    "SSE fallback cannot multiplex multiple subscriptions; WebSocket transport is required.",
+                )
+            sub_id, sub_filter = next(iter(self._dynamic_subscriptions.items()))
+            resume = self._subscription_cursors.get(sub_id) or self._last_resume_cursor
+            return (
+                sub_filter.to_query_params(
+                    cursor_override=resume,
+                    client_label=self._config.client_label,
+                ),
+                resume,
+            )
+        return self._build_initial_query_params(), self._last_resume_cursor
+
     def _build_initial_query_params(self) -> dict[str, str]:
         if self._config.subscription is not None:
             return self._config.subscription.to_query_params(
@@ -403,5 +417,9 @@ class AsyncFeatureStreamClient:
             return
         if subscription_id and subscription_id in self._dynamic_subscriptions:
             self._subscription_cursors[subscription_id] = resume_cursor
+        elif self._active_transport == "sse" and len(self._dynamic_subscriptions) == 1:
+            only_sub_id = next(iter(self._dynamic_subscriptions))
+            self._subscription_cursors[only_sub_id] = resume_cursor
+            self._last_resume_cursor = resume_cursor
         else:
             self._last_resume_cursor = resume_cursor

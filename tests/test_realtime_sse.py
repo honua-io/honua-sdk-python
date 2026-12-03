@@ -282,3 +282,71 @@ async def test_sse_resets_byte_budget_across_event_boundaries_within_chunk() -> 
             "features:1",
             "features:2",
         ]
+
+
+class _DroppingWsConnection:
+    def __init__(self) -> None:
+        self._sent: list[str] = []
+        self._done = False
+
+    async def send(self, data: str) -> None:
+        self._sent.append(data)
+
+    async def recv(self) -> str:
+        if not self._done:
+            self._done = True
+            return '{"type":"feature-change","subscriptionId":"sub-1","resumeCursor":"cur-7","objectId":1}'
+        from honua_sdk.realtime import WebSocketClosedError
+
+        raise WebSocketClosedError(1006, "dropped")
+
+    async def close(self, code: int = 1000, reason: str = "") -> None:
+        del code, reason
+
+
+@pytest.mark.anyio
+async def test_auto_reconnect_sse_fallback_preserves_dynamic_subscription() -> None:
+    sse_urls: list[str] = []
+    ws_attempts = 0
+
+    async def ws_factory(_req: object) -> _DroppingWsConnection:
+        nonlocal ws_attempts
+        ws_attempts += 1
+        if ws_attempts == 1:
+            return _DroppingWsConnection()
+        raise WebSocketHandshakeError("ws unavailable", status_code=501, disposition="terminal")
+
+    def sse_handler(req: httpx.Request) -> httpx.Response:
+        sse_urls.append(str(req.url))
+        return httpx.Response(
+            200,
+            headers={"Content-Type": "text/event-stream"},
+            content=b'data: {"type":"feature-change","cursor":8,"resumeCursor":"cur-8","objectId":2}\n\n',
+        )
+
+    async def no_sleep(_d: float) -> None:
+        return None
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(sse_handler)) as hc:
+        client = AsyncFeatureStreamClient(
+            FeatureStreamConfig(
+                base_url="https://demo.honua.io",
+                transport="auto",
+                connection_factory=ws_factory,  # type: ignore[arg-type]
+                http_client=hc,
+                reconnect=ReconnectPolicy(enabled=True, max_attempts=2, initial_delay_seconds=0.0),
+                sleep=no_sleep,
+            )
+        )
+        await client.connect()
+        await client.subscribe(SubscriptionFilter(service_id="roads", layer_ids=(3,)), subscription_id="sub-1")
+        seen = []
+        async for ev in client:
+            seen.append(ev)
+            if len(seen) == 2:
+                await client.close()
+
+        assert len(sse_urls) == 1
+        assert "serviceId=roads" in sse_urls[0]
+        assert "layers=3" in sse_urls[0]
+        assert "cursor=features%3A7" in sse_urls[0] or "cursor=cur-7" in sse_urls[0]

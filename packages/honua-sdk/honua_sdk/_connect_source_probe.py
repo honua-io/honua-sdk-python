@@ -6,7 +6,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
-from urllib.parse import parse_qsl, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, unquote, urlsplit, urlunsplit
 
 if TYPE_CHECKING:
     import httpx
@@ -126,7 +126,7 @@ def _detect_protocol_path_hint(parsed: _ParsedSourceUrl) -> SourceInspection | N
             protocol="ogc-features",
             url=parsed.raw,
             base_url=f"{origin}{prefix}",
-            collection_id=ogc_match.group("collection"),
+            collection_id=unquote(ogc_match.group("collection")),
             endpoint_root=None if has_honua_ogc else "",
         )
     if lower_path.endswith("/ogc/features"):
@@ -148,7 +148,7 @@ def _detect_static_source_hint(parsed: _ParsedSourceUrl) -> SourceInspection | N
             protocol="geoservices-feature-service",
             url=parsed.raw,
             base_url=f"{parsed.origin}{prefix}",
-            service_id=fs_match.group("service"),
+            service_id="/".join(unquote(seg) for seg in fs_match.group("service").split("/")),
             layer_id=int(layer_str) if layer_str is not None else None,
         )
 

@@ -153,6 +153,7 @@ jobs:
             -r .github/requirements/${{ contains(matrix.extras, 'geopandas') && 'ci-geopandas.lock' || 'ci.lock' }}
           pip install --no-deps --no-build-isolation -e "packages/honua-sdk[${{ matrix.extras }}]"
           pip install --no-deps --no-build-isolation -e "packages/honua-admin"
+          pip install --no-deps --no-build-isolation -e "packages/honua-gp"
 
       - name: Run tests with combined coverage gate
         shell: bash
@@ -184,6 +185,13 @@ jobs:
           python -m pytest tests/admin -q --tb=short \
             --cov=honua_admin --cov-report=term \
             --cov-fail-under=93
+
+      - name: Per-package coverage floor (honua_gp)
+        shell: bash
+        run: |
+          python -m pytest packages/honua-gp/tests -q --tb=short \
+            --cov=honua_gp --cov-report=term \
+            --cov-fail-under=80
 
   compatibility:
     runs-on: ubuntu-latest

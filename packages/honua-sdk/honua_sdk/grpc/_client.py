@@ -171,10 +171,11 @@ class _BaseGrpcClient:
         channel = config["channel"]
         interceptors = tuple(config["auth_options"].get("interceptors") or ())
         self._owns_channel = channel is None
-        self._channel = (
-            channel
-            if channel is not None
-            else self._open_channel(
+        if channel is not None:
+            self._channel = channel
+            stub_channel = self._wrap_external_channel(channel, interceptors)
+        else:
+            self._channel = self._open_channel(
                 target,
                 _ChannelOptions(
                     credentials=config["credentials"],
@@ -183,12 +184,11 @@ class _BaseGrpcClient:
                     interceptors=interceptors,
                 ),
             )
-        )
-        stub_channel = self._apply_interceptors(self._channel, interceptors, external_channel=channel is not None)
+            stub_channel = self._channel
         self._stub = _build_stub(stub_channel)
 
     @staticmethod
-    def _apply_interceptors(channel: Any, interceptors: tuple[Any, ...], *, external_channel: bool) -> Any:
+    def _wrap_external_channel(channel: Any, interceptors: tuple[Any, ...]) -> Any:
         return channel
 
 
@@ -206,12 +206,17 @@ class HonuaGrpcClient(_BaseGrpcClient):
     @staticmethod
     def _open_channel(target: str, options: _ChannelOptions) -> grpc.Channel:
         creds = _resolve_channel_credentials(options)
-        if creds is None:
-            return grpc.insecure_channel(target, compression=options.compression)
-        return grpc.secure_channel(target, creds, compression=options.compression)
+        raw_channel = (
+            grpc.insecure_channel(target, compression=options.compression)
+            if creds is None
+            else grpc.secure_channel(target, creds, compression=options.compression)
+        )
+        if options.interceptors:
+            return grpc.intercept_channel(raw_channel, *options.interceptors)
+        return raw_channel
 
     @staticmethod
-    def _apply_interceptors(channel: Any, interceptors: tuple[Any, ...], *, external_channel: bool) -> Any:
+    def _wrap_external_channel(channel: Any, interceptors: tuple[Any, ...]) -> Any:
         if not interceptors:
             return channel
         return grpc.intercept_channel(channel, *interceptors)
@@ -329,8 +334,8 @@ class HonuaGrpcAsyncClient(_BaseGrpcClient):
         return grpc.aio.secure_channel(target, creds, compression=options.compression, **extra_kwargs)
 
     @staticmethod
-    def _apply_interceptors(channel: Any, interceptors: tuple[Any, ...], *, external_channel: bool) -> Any:
-        if interceptors and external_channel:
+    def _wrap_external_channel(channel: Any, interceptors: tuple[Any, ...]) -> Any:
+        if interceptors:
             raise ValueError(
                 "Cannot pass `interceptors` alongside a pre-built async `channel`; "
                 "attach interceptors when creating the grpc.aio channel instead."

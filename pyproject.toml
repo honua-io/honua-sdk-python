@@ -21,6 +21,13 @@ markers = [
     "conformance: shared geospatial-grpc fixtures checked against a pinned live server",
 ]
 
+[tool.coverage.run]
+source = [
+    "packages/honua-sdk/honua_sdk",
+    "packages/honua-admin/honua_admin",
+    "packages/honua-gp/honua_gp",
+]
+
 [tool.ruff]
 line-length = 120
 target-version = "py311"

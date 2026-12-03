@@ -13,10 +13,12 @@ Every call to a supported shim function produces one JSON line. The shape is::
       "error_kind": "..."                     # only when status == "error"
     }
 
-The file path is ``${HONUA_GP_AUDIT_DIR:-./.honua-gp/audit}/audit-YYYYMMDD.jsonl``
-in UTC, written append-only with one writer at a time per process. Redaction
-delegates to :mod:`honua_admin._redaction` so we don't reinvent path /
-secret heuristics.
+The file path is ``${HONUA_GP_AUDIT_DIR}/audit-YYYYMMDD.jsonl`` in UTC (or
+``base_dir/audit-YYYYMMDD.jsonl`` when an explicit ``AuditWriter(base_dir=...)``
+is configured). Audit file writing is opt-in: when neither ``HONUA_GP_AUDIT_DIR``
+nor an explicit ``base_dir`` is set, no files or directories are created in the
+caller's working directory. Redaction delegates to :mod:`honua_admin._redaction`
+so we don't reinvent path / secret heuristics.
 """
 
 from __future__ import annotations
@@ -45,20 +47,22 @@ from honua_admin._redaction import (
 
 _AUDIT_LOCK = threading.Lock()
 _AUDIT_DIR_ENV = "HONUA_GP_AUDIT_DIR"
-_AUDIT_DEFAULT_DIR = Path(".honua-gp") / "audit"
 _LOGGER = logging.getLogger("honua_gp.audit")
 
 
-def _audit_dir() -> Path:
-    override = os.environ.get(_AUDIT_DIR_ENV)
+def _audit_dir() -> Path | None:
+    override = os.environ.get(_AUDIT_DIR_ENV, "").strip()
     if override:
         return Path(override)
-    return _AUDIT_DEFAULT_DIR
+    return None
 
 
-def _audit_path(now: datetime | None = None) -> Path:
+def _audit_path(now: datetime | None = None) -> Path | None:
+    directory = _audit_dir()
+    if directory is None:
+        return None
     moment = now or datetime.now(UTC)
-    return _audit_dir() / f"audit-{moment.strftime('%Y%m%d')}.jsonl"
+    return directory / f"audit-{moment.strftime('%Y%m%d')}.jsonl"
 
 
 def _utc_timestamp(now: datetime | None = None) -> str:
@@ -116,7 +120,7 @@ class AuditWriter:
         self._current_handle: Any = None
         self._lock = threading.Lock()
 
-    def _resolve_path(self, now: datetime | None = None) -> Path:
+    def _resolve_path(self, now: datetime | None = None) -> Path | None:
         if self._base_dir_override is not None:
             moment = now or datetime.now(UTC)
             return self._base_dir_override / f"audit-{moment.strftime('%Y%m%d')}.jsonl"
@@ -124,6 +128,8 @@ class AuditWriter:
 
     def write(self, record: Mapping[str, Any], *, now: datetime | None = None) -> None:
         path = self._resolve_path(now)
+        if path is None:
+            return
         line = json.dumps(record, ensure_ascii=False, sort_keys=True)
         with self._lock:
             if self._current_path != path or self._current_handle is None:

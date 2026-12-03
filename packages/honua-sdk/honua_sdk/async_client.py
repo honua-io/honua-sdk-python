@@ -5,9 +5,9 @@ from __future__ import annotations
 import copy
 import logging
 import warnings
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING, Any, TypedDict, Unpack
+from typing import TYPE_CHECKING, Any, Unpack
 
 import httpx
 
@@ -15,7 +15,13 @@ from . import _endpoints
 from ._arrow_pager import ArrowPageOptions
 from ._async_retry import AsyncNonClosingTransport, AsyncRetryTransport
 from ._auth_refresh import build_auth_refresh_hook_async
-from ._client_protocol import StreamRequestOptions
+from ._client_protocol import (
+    ClientEventHookOptions,
+    ClientGrpcOptions,
+    StreamRequestOptions,
+    extract_event_hooks,
+    merge_event_hooks,
+)
 from ._endpoints import ColumnarQueryOptions, ParquetQueryOptions
 from ._grpc_pool import (
     GrpcHostConfig,
@@ -80,20 +86,6 @@ from .models import (
 
 _LOGGER = logging.getLogger("honua_sdk.client")
 _grpc_target_from_base_url = grpc_target_from_base_url
-
-
-class ClientEventHookOptions(TypedDict, total=False):
-    """Optional extensibility keyword arguments for client construction."""
-
-    event_hooks: Mapping[str, Sequence[Callable[..., Any]]] | None
-
-
-class ClientGrpcOptions(TypedDict, total=False):
-    """Optional extensibility keyword arguments for :meth:`AsyncHonuaClient.grpc`."""
-
-    interceptors: Sequence[Any] | None
-
-
 __all__ = ["AsyncHonuaClient"]
 
 if TYPE_CHECKING:
@@ -204,14 +196,9 @@ class AsyncHonuaClient:
         allow_insecure_http: bool = False,
         **options: Unpack[ClientEventHookOptions],
     ) -> None:
-        unexpected_options = sorted(set(options) - {"event_hooks"})
-        if unexpected_options:
-            raise TypeError(f"Unexpected keyword argument {unexpected_options[0]!r}")
-        event_hooks = options.get("event_hooks")
         if client is not None and transport is not None:
             raise ValueError("Provide either `client` or `transport`, not both.")
-        if client is not None and event_hooks is not None:
-            raise ValueError("Provide `event_hooks` only when not passing a pre-built `client`.")
+        self._init_event_hooks = extract_event_hooks(options, external_client=client)
         _validate_auth_configuration(bearer_token=bearer_token, auth_provider=auth_provider)
         _validate_external_client_auth_configuration(
             client=client,
@@ -236,11 +223,6 @@ class AsyncHonuaClient:
         self._init_transport = transport
         self._init_max_retries = max_retries
         self._init_allow_insecure_http = allow_insecure_http
-        self._init_event_hooks: dict[str, tuple[Callable[..., Any], ...]] | None = (
-            {name: tuple(hooks) for name, hooks in event_hooks.items()}
-            if event_hooks is not None
-            else None
-        )
 
         self._owns_client = client is None
         # Per-request overrides set by ``with_options``; ``None`` means the
@@ -287,21 +269,12 @@ class AsyncHonuaClient:
         effective_transport: httpx.AsyncBaseTransport = retry_transport
         self._retry_methods = retry_transport.retry_methods
 
-        merged_event_hooks: dict[str, list[Callable[..., Any]]] = {"request": [_request_hook]}
-        if self._init_event_hooks is not None:
-            for hook_name, callbacks in self._init_event_hooks.items():
-                if hook_name not in ("request", "response"):
-                    raise ValueError(
-                        f"Unsupported event_hooks key {hook_name!r}; expected 'request' or 'response'."
-                    )
-                merged_event_hooks.setdefault(hook_name, []).extend(callbacks)
-
         self._client = httpx.AsyncClient(
             base_url=self._base_url,
             timeout=timeout,
             follow_redirects=follow_redirects,
             transport=effective_transport,
-            event_hooks=merged_event_hooks,
+            event_hooks=merge_event_hooks(_request_hook, self._init_event_hooks),
         )
 
     async def __aenter__(self) -> "AsyncHonuaClient":
@@ -1104,29 +1077,15 @@ class AsyncHonuaClient:
         """
         from .grpc import HonuaGrpcAsyncClient
 
-        unexpected_options = sorted(set(options) - {"interceptors"})
-        if unexpected_options:
-            raise TypeError(f"Unexpected keyword argument {unexpected_options[0]!r}")
-        interceptors = options.get("interceptors")
-
         overrides = {
-            "target": target, "insecure": insecure, "credentials": credentials, "extra_metadata": extra_metadata,
+            "target": target, "insecure": insecure, "credentials": credentials,
+            "extra_metadata": extra_metadata, "options": options,
         }
         host = GrpcHostConfig(
             self._base_url, self._init_api_key, self._init_bearer_token,
             self._init_auth_provider, self._init_allow_insecure_http,
         )
         resolved_target, metadata, channel_options = resolve_client_grpc_config(host, overrides)
-        if interceptors:
-            return HonuaGrpcAsyncClient(
-                resolved_target,
-                credentials=channel_options.credentials,
-                insecure=channel_options.insecure,
-                metadata=metadata,
-                auth_provider=self._init_auth_provider,
-                timeout=timeout,
-                interceptors=interceptors,
-            )
         channel = get_or_create_grpc_pool(GrpcPoolBinding(self, self._client, self._owns_client)).acquire(
             resolved_target, channel_options, HonuaGrpcAsyncClient._open_channel
         )

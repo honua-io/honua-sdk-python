@@ -184,28 +184,65 @@ class TestGrpcInterceptorsAndFrozenGeometry:
         assert captured["interceptors"] == (interceptor,)
         assert client._stub == ("stub", intercepted_channel)
 
-    def test_sync_honua_client_grpc_interceptors(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        opened: list[tuple[str, Any]] = []
+    def test_sync_honua_client_grpc_interceptors_tracked_for_parent_cleanup(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        closed: list[str] = []
+
+        class _FakeChannel:
+            def __init__(self, label: str) -> None:
+                self.label = label
+
+            def close(self) -> None:
+                closed.append(self.label)
+
         intercepted: list[tuple[Any, ...]] = []
 
-        monkeypatch.setattr(
-            HonuaGrpcClient,
-            "_open_channel",
-            staticmethod(lambda target, opts: opened.append((target, opts)) or object()),
-        )
+        monkeypatch.setattr(grpc, "secure_channel", lambda target, creds, **kw: _FakeChannel(f"raw:{target}"))
         monkeypatch.setattr(
             grpc,
             "intercept_channel",
-            lambda ch, *ints: intercepted.append(ints) or ch,
+            lambda ch, *ints: intercepted.append(ints) or _FakeChannel(f"intercepted:{ch.label}"),
         )
         monkeypatch.setattr("honua_sdk.grpc._client._build_stub", lambda ch: ch)
 
         interceptor = object()
         with HonuaClient("https://example.test") as client:
             grpc_client = client.grpc(interceptors=[interceptor])
-            assert len(opened) == 1
             assert intercepted == [(interceptor,)]
-            assert grpc_client._owns_channel is True
+            assert grpc_client._owns_channel is False
+            assert closed == []
+        assert closed == ["intercepted:raw:example.test:443"]
+
+    @pytest.mark.anyio
+    async def test_async_honua_client_grpc_interceptors_tracked_for_parent_cleanup(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        closed: list[str] = []
+
+        class _FakeAsyncChannel:
+            def __init__(self, label: str) -> None:
+                self.label = label
+
+            async def close(self) -> None:
+                closed.append(self.label)
+
+        captured: list[dict[str, Any]] = []
+
+        def fake_secure_channel(target: str, creds: Any, **kw: Any) -> _FakeAsyncChannel:
+            captured.append({"target": target, **kw})
+            return _FakeAsyncChannel(f"async:{target}")
+
+        monkeypatch.setattr(grpc.aio, "secure_channel", fake_secure_channel)
+        monkeypatch.setattr("honua_sdk.grpc._client._build_stub", lambda ch: ch)
+
+        interceptor = object()
+        async with AsyncHonuaClient("https://example.test") as client:
+            grpc_client = client.grpc(interceptors=[interceptor])
+            assert captured[0]["interceptors"] == [interceptor]
+            assert grpc_client._owns_channel is False
+            assert closed == []
+        assert closed == ["async:example.test:443"]
 
     def test_async_grpc_interceptors_forwarding_and_external_channel_rejection(
         self, monkeypatch: pytest.MonkeyPatch

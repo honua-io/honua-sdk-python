@@ -16,27 +16,34 @@ from ._base import (
     Params,
     _AsyncProtocol,
     _iter_page_indices,
-    _next_link,
     _normalize_page_limit,
     _normalize_total_limit,
     _odata_params,
     _SyncProtocol,
     _values_from_page,
 )
+from ._odata_crud import (
+    ODataCreateOptions,
+    ODataReturnPreference,
+    ODataWriteOptions,
+    _AsyncODataCrudMixin,
+    _ODataPageState,
+    _SyncODataCrudMixin,
+)
+
+__all__ = [
+    "AsyncODataClient",
+    "ODataClient",
+    "ODataCreateOptions",
+    "ODataReturnPreference",
+    "ODataWriteOptions",
+]
 
 
-class ODataClient(_SyncProtocol):
-    """Synchronous OData v4 wrapper.
-
-    Wraps the OData v4 surface rooted at ``/odata``: service document,
-    ``$metadata``, the ``Layers`` and ``Features`` entity sets, and
-    keyed lookups by ``LayerId``/``ObjectId``. Pagination helpers
-    (``features_pages``, ``iter_features``, ``layer_pages``) drive the
-    ``$top``/``$skip`` window and follow ``@odata.nextLink`` cursors when
-    present. Pass an :class:`ODataQuery` (or per-call ``filter``/
-    ``select``/``orderby`` kwargs) to assemble OData query options. Reach
-    this via :meth:`HonuaClient.odata`.
-    """
+# gen_sync: begin ODataClient from AsyncODataClient
+# AUTO-GENERATED from AsyncODataClient by scripts/gen_sync.py — do not edit by hand.
+class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
+    """Synchronous OData v4 wrapper."""
 
     root = "/odata"
 
@@ -46,7 +53,9 @@ class ODataClient(_SyncProtocol):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> JsonObject:
-        return self._json("GET", self.root, timeout=timeout, extra_headers=extra_headers)
+        return self._json(
+            "GET", self.root, timeout=timeout, extra_headers=extra_headers
+        )
 
     def metadata(
         self,
@@ -366,68 +375,47 @@ class ODataClient(_SyncProtocol):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> Iterator[JsonObject]:
-        effective_page_size = _normalize_page_limit(page_size, limit)
         total_limit = _normalize_total_limit(limit)
         if total_limit == 0:
             return
-
-        fetched = 0
-        next_href: str | None = None
-        previous_next_href: str | None = None
-        # URL the current page was actually served from (post-redirect); a
-        # relative ``@odata.nextLink`` resolves against it.
-        response_url: str | None = None
-        skip = int((extra_params or {}).get("$skip", 0))
+        base_params = _odata_params(
+            query=query,
+            filter=filter,
+            select=select,
+            orderby=orderby,
+            extra_params=extra_params,
+        )
+        state = _ODataPageState(
+            effective_page_size=_normalize_page_limit(page_size, limit),
+            total_limit=total_limit,
+            skip=int((extra_params or {}).get("$skip", 0)),
+        )
         for _ in _iter_page_indices(max_pages):
-            remaining = effective_page_size if total_limit is None else max(0, total_limit - fetched)
-            if remaining < 1:
+            page_limit = state.next_page_limit()
+            if page_limit is None:
                 break
-            page_limit = min(effective_page_size, remaining)
-            if next_href is not None:
-                page, response_url = self._json_href_page(
-                    next_href,
-                    response_url=response_url,
+            if state.next_href is not None:
+                page, resp_url = self._json_href_page(
+                    state.next_href,
+                    response_url=state.response_url,
                     timeout=timeout,
                     extra_headers=extra_headers,
                 )
             else:
-                page_params = _odata_params(
-                    query=query,
-                    filter=filter,
-                    select=select,
-                    orderby=orderby,
-                    extra_params=extra_params,
-                )
-                page_params["$top"] = page_limit
-                page_params["$skip"] = skip
-                page, response_url = self._json_page(
+                page, resp_url = self._json_page(
                     "GET",
                     path,
-                    params=page_params,
+                    params=state.with_window(base_params, page_limit),
                     timeout=timeout,
                     extra_headers=extra_headers,
                 )
-            followed_continuation = next_href is not None
             yield page
-            page_values = _values_from_page(page)
-            fetched += len(page_values)
-            next_href = _next_link(page)
-            # Guard against a self-referential / non-advancing cursor: if the
-            # server keeps returning the same non-null next link, stop instead
-            # of fetching the same page forever (matches the FeatureServer
-            # query_pages id-subset guard).
-            if next_href is not None and next_href == previous_next_href:
+            if not state.advance(page, response_url=resp_url, page_limit=page_limit):
                 return
-            previous_next_href = next_href
-            if next_href is None:
-                if followed_continuation:
-                    break
-                if len(page_values) < page_limit:
-                    break
-                skip += len(page_values)
+# gen_sync: end ODataClient
 
 
-class AsyncODataClient(_AsyncProtocol):
+class AsyncODataClient(_AsyncODataCrudMixin, _AsyncProtocol):
     """Async OData v4 wrapper."""
 
     root = "/odata"
@@ -765,68 +753,40 @@ class AsyncODataClient(_AsyncProtocol):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> AsyncIterator[JsonObject]:
-        effective_page_size = _normalize_page_limit(page_size, limit)
         total_limit = _normalize_total_limit(limit)
         if total_limit == 0:
             return
-
-        fetched = 0
-        next_href: str | None = None
-        previous_next_href: str | None = None
-        # URL the current page was actually served from (post-redirect); a
-        # relative ``@odata.nextLink`` resolves against it.
-        response_url: str | None = None
-        skip = int((extra_params or {}).get("$skip", 0))
+        base_params = _odata_params(
+            query=query,
+            filter=filter,
+            select=select,
+            orderby=orderby,
+            extra_params=extra_params,
+        )
+        state = _ODataPageState(
+            effective_page_size=_normalize_page_limit(page_size, limit),
+            total_limit=total_limit,
+            skip=int((extra_params or {}).get("$skip", 0)),
+        )
         for _ in _iter_page_indices(max_pages):
-            remaining = effective_page_size if total_limit is None else max(0, total_limit - fetched)
-            if remaining < 1:
+            page_limit = state.next_page_limit()
+            if page_limit is None:
                 break
-            page_limit = min(effective_page_size, remaining)
-            if next_href is not None:
-                page, response_url = await self._json_href_page(
-                    next_href,
-                    response_url=response_url,
+            if state.next_href is not None:
+                page, resp_url = await self._json_href_page(
+                    state.next_href,
+                    response_url=state.response_url,
                     timeout=timeout,
                     extra_headers=extra_headers,
                 )
             else:
-                page_params = _odata_params(
-                    query=query,
-                    filter=filter,
-                    select=select,
-                    orderby=orderby,
-                    extra_params=extra_params,
-                )
-                page_params["$top"] = page_limit
-                page_params["$skip"] = skip
-                page, response_url = await self._json_page(
+                page, resp_url = await self._json_page(
                     "GET",
                     path,
-                    params=page_params,
+                    params=state.with_window(base_params, page_limit),
                     timeout=timeout,
                     extra_headers=extra_headers,
                 )
-            followed_continuation = next_href is not None
             yield page
-            page_values = _values_from_page(page)
-            fetched += len(page_values)
-            next_href = _next_link(page)
-            # Guard against a self-referential / non-advancing cursor: if the
-            # server keeps returning the same non-null next link, stop instead
-            # of fetching the same page forever (matches the FeatureServer
-            # query_pages id-subset guard).
-            if next_href is not None and next_href == previous_next_href:
+            if not state.advance(page, response_url=resp_url, page_limit=page_limit):
                 return
-            previous_next_href = next_href
-            if next_href is None:
-                if followed_continuation:
-                    break
-                if len(page_values) < page_limit:
-                    break
-                skip += len(page_values)
-
-
-__all__ = [
-    "AsyncODataClient",
-    "ODataClient",
-]

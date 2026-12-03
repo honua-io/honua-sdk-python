@@ -92,10 +92,11 @@ WebSocketConnectionFactory = Callable[[WebSocketConnectRequest], Awaitable[WebSo
 
 @dataclass(frozen=True)
 class ResolvedStreamEndpoints:
-    """Normalized WebSocket stream URL and HTTP capabilities URL."""
+    """Normalized WebSocket stream URL, SSE stream URL, and HTTP capabilities URL."""
 
     websocket_base_url: str
     capabilities_url: str
+    sse_base_url: str = ""
 
 
 def resolve_stream_endpoints(
@@ -124,8 +125,13 @@ def resolve_stream_endpoints(
     stream_path = _resolve_endpoint_path(http_base, FEATURE_STREAM_PATH)
     caps_path = _resolve_endpoint_path(http_base, FEATURE_STREAM_CAPABILITIES_PATH)
     ws_url = str(http_base.copy_with(scheme=ws_scheme, path=stream_path))
+    sse_url = str(http_base.copy_with(scheme=http_scheme, path=stream_path))
     caps_url = str(http_base.copy_with(scheme=http_scheme, path=caps_path))
-    return ResolvedStreamEndpoints(websocket_base_url=ws_url, capabilities_url=caps_url)
+    return ResolvedStreamEndpoints(
+        websocket_base_url=ws_url,
+        capabilities_url=caps_url,
+        sse_base_url=sse_url,
+    )
 
 
 def _resolve_endpoint_path(base: httpx.URL, target_path: str) -> str:

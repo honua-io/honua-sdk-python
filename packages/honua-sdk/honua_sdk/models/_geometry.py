@@ -22,7 +22,7 @@ ring model robustly even when a service emits inconsistent winding.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -33,7 +33,8 @@ _SHAPELY_IMPORT_ERROR = (
     "pip install honua-sdk[geopandas]"
 )
 
-#: A vertex carries a Z ordinate only when it has at least three components.
+#: Minimum coordinate components for planar (2-D) and volumetric (3-D) vertices.
+_MIN_2D_LEN = 2
 _MIN_3D_LEN = 3
 
 
@@ -221,3 +222,105 @@ def geometry_to_shapely(
         return None
     shapely_geometry = _require_shapely()
     return shapely_geometry.shape(geo)
+
+
+def _plain_coords(value: Any) -> Any:
+    if isinstance(value, (tuple, list)):
+        return [_plain_coords(item) for item in value]
+    return value
+
+
+def _coords_have_z(value: Any) -> bool:
+    if not isinstance(value, (list, tuple)) or not value:
+        return False
+    first = value[0]
+    if isinstance(first, (int, float)) and not isinstance(first, bool):
+        return len(value) >= _MIN_3D_LEN
+    return any(_coords_have_z(item) for item in value)
+
+
+def _orient_ring_cw(ring: Sequence[Any]) -> list[Any]:
+    pts = _plain_coords(ring)
+    return list(reversed(pts)) if _ring_signed_area(pts) > 0.0 else pts
+
+
+def _orient_ring_ccw(ring: Sequence[Any]) -> list[Any]:
+    pts = _plain_coords(ring)
+    return list(reversed(pts)) if _ring_signed_area(pts) < 0.0 else pts
+
+
+def _orient_polygon_rings_geoservices(polygon_rings: Sequence[Any]) -> list[list[Any]]:
+    return [
+        _orient_ring_cw(ring) if idx == 0 else _orient_ring_ccw(ring)
+        for idx, ring in enumerate(polygon_rings)
+    ]
+
+
+def _point_to_geoservices(coords: Any) -> dict[str, Any]:
+    if not isinstance(coords, Sequence) or len(coords) < _MIN_2D_LEN:
+        raise ValueError("Point coordinates must contain at least x and y.")
+    result: dict[str, Any] = {"x": coords[0], "y": coords[1]}
+    if len(coords) >= _MIN_3D_LEN and coords[2] is not None:
+        result["z"] = coords[2]
+    return result
+
+
+def _multipoint_to_geoservices(coords: Any) -> dict[str, Any]:
+    points = _plain_coords(coords or [])
+    out: dict[str, Any] = {"points": points}
+    if _coords_have_z(points):
+        out["hasZ"] = True
+    return out
+
+
+def _linestring_to_geoservices(coords: Any) -> dict[str, Any]:
+    path = _plain_coords(coords or [])
+    out: dict[str, Any] = {"paths": [path]}
+    if _coords_have_z(path):
+        out["hasZ"] = True
+    return out
+
+
+def _multilinestring_to_geoservices(coords: Any) -> dict[str, Any]:
+    paths = _plain_coords(coords or [])
+    out: dict[str, Any] = {"paths": paths}
+    if _coords_have_z(paths):
+        out["hasZ"] = True
+    return out
+
+
+def _polygon_to_geoservices(coords: Any) -> dict[str, Any]:
+    rings = _orient_polygon_rings_geoservices(coords or [])
+    out: dict[str, Any] = {"rings": rings}
+    if _coords_have_z(rings):
+        out["hasZ"] = True
+    return out
+
+
+def _multipolygon_to_geoservices(coords: Any) -> dict[str, Any]:
+    rings: list[list[Any]] = []
+    for polygon in coords or []:
+        rings.extend(_orient_polygon_rings_geoservices(polygon))
+    out: dict[str, Any] = {"rings": rings}
+    if _coords_have_z(rings):
+        out["hasZ"] = True
+    return out
+
+
+_GEOSERVICES_BUILDERS: dict[str, Callable[[Any], dict[str, Any]]] = {
+    "Point": _point_to_geoservices,
+    "MultiPoint": _multipoint_to_geoservices,
+    "LineString": _linestring_to_geoservices,
+    "MultiLineString": _multilinestring_to_geoservices,
+    "Polygon": _polygon_to_geoservices,
+    "MultiPolygon": _multipolygon_to_geoservices,
+}
+
+
+def geojson_to_geoservices_geometry(geometry: Mapping[str, Any]) -> dict[str, Any]:
+    """Convert a GeoJSON geometry mapping to GeoServices JSON (CW exteriors, CCW holes, 3D ``hasZ``)."""
+    gtype = str(geometry.get("type"))
+    builder = _GEOSERVICES_BUILDERS.get(gtype)
+    if builder is None:
+        raise ValueError(f"Unsupported GeoJSON geometry type: {gtype!r}.")
+    return builder(geometry.get("coordinates"))

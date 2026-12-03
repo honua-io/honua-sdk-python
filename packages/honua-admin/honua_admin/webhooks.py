@@ -84,6 +84,8 @@ def _find_channel(states: list[AlertChannelState], channel: str) -> AlertChannel
     return None
 
 
+# gen_sync: begin WebhookChannelsClient from AsyncWebhookChannelsClient
+# AUTO-GENERATED from AsyncWebhookChannelsClient by scripts/gen_sync.py — do not edit by hand.
 class WebhookChannelsClient:
     """Synchronous admin sub-client for alert webhook and notification channels."""
 
@@ -95,7 +97,11 @@ class WebhookChannelsClient:
         payload = self._client._request_json("GET", _CHANNELS_BASE, **options)
         return [AlertChannelState.from_dict(item) for item in payload or ()]
 
-    def get(self, channel: AlertChannelType | str, **options: Unpack[AdminCallOptions]) -> AlertChannelState | None:
+    def get(
+        self,
+        channel: AlertChannelType | str,
+        **options: Unpack[AdminCallOptions],
+    ) -> AlertChannelState | None:
         """Fetch the current pause state for a single alert channel, or ``None`` if absent."""
         normalized = _normalize_channel(channel)
         return _find_channel(self.list(**options), normalized)
@@ -118,7 +124,7 @@ class WebhookChannelsClient:
         **options: Unpack[AdminCallOptions],
     ) -> tuple[AlertChannelValidation, ...]:
         """Validate channel configuration and entitlements against a draft alert rule."""
-        return AlertsClient(self._client).test_rule(request, **options).delivery_channels
+        return (AlertsClient(self._client).test_rule(request, **options)).delivery_channels
 
     def redrive_dead_letters(
         self,
@@ -128,6 +134,7 @@ class WebhookChannelsClient:
     ) -> AlertDispatchRedriveResult:
         """Redrive dead-lettered channel notifications back into the dispatch queue."""
         return AlertsClient(self._client).redrive_dead_letters(max_count=max_count, **options)
+# gen_sync: end WebhookChannelsClient
 
 
 class AsyncWebhookChannelsClient:

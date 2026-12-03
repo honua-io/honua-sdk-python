@@ -1,4 +1,4 @@
-"""Zero-boilerplate connection front door for Honua servers."""
+"""Zero-boilerplate connection front door for Honua servers and standalone geospatial sources."""
 
 from __future__ import annotations
 
@@ -7,6 +7,20 @@ from collections.abc import Coroutine, Generator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, TypedDict, Unpack
 from urllib.parse import urlsplit, urlunsplit
 
+from ._connect_source_handles import (
+    AsyncConnectedSource,
+    ConnectedSource,
+    _build_standalone_async_client,
+    _build_standalone_sync_client,
+    _filter_persistent_query_params,
+)
+from ._connect_source_probe import (
+    ConnectedSourceProtocol,
+    SourceInspection,
+    _classify_json_probe,
+    _detect_static_source_hint,
+    _validate_source_url,
+)
 from .async_client import AsyncHonuaClient as _AsyncHonuaClient
 from .client import HonuaClient as _HonuaClient
 from .errors import HonuaHttpError
@@ -26,9 +40,15 @@ _HTTP_NOT_FOUND = 404
 
 _ENDPOINT_SUFFIX_RE = re.compile(
     r"(?:"
-    r"/rest/services(?:/.*)?/(?:FeatureServer|MapServer|ImageServer)(?:/\d+)?|"
+    r"/rest/services(?:/.*)?/(?:FeatureServer|MapServer|ImageServer|VectorTileServer)(?:/\d+)?|"
     r"/rest/services|"
-    r"/ogc/features(?:/collections(?:/.*)?)?|"
+    r"/ogc/(?:features|styles|tiles|maps|records|processes|coverages)(?:/.*)?|"
+    r"/odata(?:/.*)?|"
+    r"/stac(?:/.*)?|"
+    r"/wfs|"
+    r"/wms|"
+    r"/wmts|"
+    r"/wcs|"
     r"/api/v1/capabilities(?:/manifest)?"
     r")/?$",
     re.IGNORECASE,
@@ -62,14 +82,14 @@ class _BaseConnectOptions(TypedDict, total=False):
 
 
 class ConnectOptions(_BaseConnectOptions, total=False):
-    """Keyword options accepted by :func:`connect`."""
+    """Keyword options accepted by :func:`connect` and :func:`connect_source`."""
 
     client: "httpx.Client | None"
     transport: "httpx.BaseTransport | None"
 
 
 class AsyncConnectOptions(_BaseConnectOptions, total=False):
-    """Keyword options accepted by :func:`async_connect`."""
+    """Keyword options accepted by :func:`async_connect` and :func:`async_connect_source`."""
 
     client: "httpx.AsyncClient | None"
     transport: "httpx.AsyncBaseTransport | None"
@@ -232,6 +252,57 @@ def connect(url: str, **options: Unpack[ConnectOptions]) -> "HonuaClient":
             client.close()
 
 
+def connect_source(url: str, **options: Unpack[ConnectOptions]) -> ConnectedSource:
+    """Connect to any Honua server or standalone STAC/COG/PMTiles/GeoParquet/WFS/OData/OGC URL."""
+    parsed = _validate_source_url(url)
+    client_kwargs, grpc_target = _split_connect_options(options, caller="connect_source")
+    hint = _detect_static_source_hint(parsed)
+    if hint is not None:
+        hint_opts = {
+            **client_kwargs,
+            "_default_params": _filter_persistent_query_params(
+                parsed.query_params, protocol=hint.protocol
+            ),
+        }
+        hint_client = _build_standalone_sync_client(hint.base_url, hint_opts, hint.endpoint_root)
+        hint_client._default_grpc_target = grpc_target
+        return ConnectedSource(hint_client, hint)
+
+    probe_opts = {**client_kwargs, "_default_params": _filter_persistent_query_params(parsed.query_params)}
+    origin_client = _build_standalone_sync_client(parsed.origin, probe_opts)
+    try:
+        landing = _get_json_or_none_sync(origin_client, parsed.path or "/")
+        if isinstance(landing, Mapping):
+            classified = _classify_json_probe(parsed, landing)
+            if classified is not None:
+                origin_client._endpoint_root = classified.endpoint_root
+                origin_client._default_grpc_target = grpc_target
+                return ConnectedSource(origin_client, classified)
+    except BaseException:
+        origin_client.close()
+        raise
+    origin_client.close()
+
+    base_url = parsed.base_url
+    client = _HonuaClient(base_url, **client_kwargs)
+    succeeded = False
+    try:
+        capabilities = _probe_capabilities_sync(client)
+        client._discovered_capabilities = capabilities
+        client._default_grpc_target = grpc_target or _extract_grpc_target(capabilities)
+        inspection = SourceInspection(
+            protocol="honua-server",
+            url=parsed.raw,
+            base_url=base_url,
+            capabilities=capabilities,
+        )
+        succeeded = True
+        return ConnectedSource(client, inspection)
+    finally:
+        if not succeeded:
+            client.close()
+
+
 class _AsyncConnectHandle(Coroutine[Any, Any, "_AsyncHonuaClient"]):
     """Dual coroutine and async context manager returned by :func:`async_connect`."""
 
@@ -285,14 +356,112 @@ class _AsyncConnectHandle(Coroutine[Any, Any, "_AsyncHonuaClient"]):
             await client.close()
 
 
+class _AsyncConnectSourceHandle(Coroutine[Any, Any, AsyncConnectedSource]):
+    """Dual coroutine and async context manager returned by :func:`async_connect_source`."""
+
+    def __init__(self, url: str, options: AsyncConnectOptions) -> None:
+        self._url = url
+        self._options = options
+        self._connected: AsyncConnectedSource | None = None
+        self._coro: Coroutine[Any, Any, AsyncConnectedSource] | None = None
+
+    async def _open(self) -> AsyncConnectedSource:
+        parsed = _validate_source_url(self._url)
+        client_kwargs, grpc_target = _split_connect_options(self._options, caller="async_connect_source")
+        hint = _detect_static_source_hint(parsed)
+        if hint is not None:
+            hint_opts = {
+                **client_kwargs,
+                "_default_params": _filter_persistent_query_params(
+                    parsed.query_params, protocol=hint.protocol
+                ),
+            }
+            hint_client = _build_standalone_async_client(hint.base_url, hint_opts, hint.endpoint_root)
+            hint_client._default_grpc_target = grpc_target
+            return AsyncConnectedSource(hint_client, hint)
+
+        probe_opts = {**client_kwargs, "_default_params": _filter_persistent_query_params(parsed.query_params)}
+        origin_client = _build_standalone_async_client(parsed.origin, probe_opts)
+        try:
+            landing = await _get_json_or_none_async(origin_client, parsed.path or "/")
+            if isinstance(landing, Mapping):
+                classified = _classify_json_probe(parsed, landing)
+                if classified is not None:
+                    origin_client._endpoint_root = classified.endpoint_root
+                    origin_client._default_grpc_target = grpc_target
+                    return AsyncConnectedSource(origin_client, classified)
+        except BaseException:
+            await origin_client.close()
+            raise
+        await origin_client.close()
+
+        base_url = parsed.base_url
+        client = _AsyncHonuaClient(base_url, **client_kwargs)
+        succeeded = False
+        try:
+            capabilities = await _probe_capabilities_async(client)
+            client._discovered_capabilities = capabilities
+            client._default_grpc_target = grpc_target or _extract_grpc_target(capabilities)
+            inspection = SourceInspection(
+                protocol="honua-server",
+                url=parsed.raw,
+                base_url=base_url,
+                capabilities=capabilities,
+            )
+            succeeded = True
+            return AsyncConnectedSource(client, inspection)
+        finally:
+            if not succeeded:
+                await client.close()
+
+    def _get_coro(self) -> Coroutine[Any, Any, AsyncConnectedSource]:
+        if self._coro is None:
+            self._coro = self._open()
+        return self._coro
+
+    def send(self, value: Any) -> Any:
+        return self._get_coro().send(value)
+
+    def throw(self, *args: Any) -> Any:
+        return self._get_coro().throw(*args)
+
+    def close(self) -> None:
+        if self._coro is not None:
+            self._coro.close()
+
+    def __await__(self) -> Generator[Any, None, AsyncConnectedSource]:
+        return self._get_coro().__await__()
+
+    async def __aenter__(self) -> AsyncConnectedSource:
+        self._connected = await self._open()
+        return self._connected
+
+    async def __aexit__(self, *_exc_info: object) -> None:
+        if self._connected is not None:
+            connected = self._connected
+            self._connected = None
+            await connected.close()
+
+
 def async_connect(url: str, **options: Unpack[AsyncConnectOptions]) -> "_AsyncConnectHandle":
     """Connect asynchronously to a Honua server, returning an awaitable async context manager."""
     return _AsyncConnectHandle(url, options)
 
 
+def async_connect_source(url: str, **options: Unpack[AsyncConnectOptions]) -> _AsyncConnectSourceHandle:
+    """Connect asynchronously to any Honua server or standalone geospatial source URL."""
+    return _AsyncConnectSourceHandle(url, options)
+
+
 __all__ = [
     "AsyncConnectOptions",
+    "AsyncConnectedSource",
     "ConnectOptions",
+    "ConnectedSource",
+    "ConnectedSourceProtocol",
+    "SourceInspection",
     "async_connect",
+    "async_connect_source",
     "connect",
+    "connect_source",
 ]

@@ -8497,6 +8497,9 @@
             "active_subscriptions": {
               "kind": "property"
             },
+            "active_transport": {
+              "kind": "property"
+            },
             "close": {
               "async": true,
               "kind": "method",
@@ -10030,6 +10033,11 @@
               "annotation": "Callable[[float], Awaitable[None]] | None",
               "default": "None",
               "name": "sleep"
+            },
+            {
+              "annotation": "StreamTransportMode",
+              "default": "'websocket'",
+              "name": "transport"
             }
           ],
           "kind": "class",
@@ -10043,7 +10051,7 @@
           },
           "module": "honua_sdk.realtime._models",
           "qualname": "FeatureStreamConfig",
-          "signature": "(base_url: 'str', subscription: 'SubscriptionFilter | None' = None, client_label: 'str | None' = None, api_key: 'str | None' = None, auth_provider: 'AuthProvider | AsyncAuthProvider | None' = None, allow_insecure_http: 'bool' = False, max_message_bytes: 'int' = 4194304, max_control_frame_bytes: 'int' = 65536, open_timeout_seconds: 'float' = 30.0, heartbeat_interval_seconds: 'float | None' = 30.0, heartbeat_timeout_seconds: 'float | None' = 90.0, reconnect: 'ReconnectPolicy' = <factory>, extra_headers: 'Mapping[str, str]' = <factory>, connection_factory: 'WebSocketConnectionFactory | None' = None, http_client: 'httpx.AsyncClient | None' = None, sleep: 'Callable[[float], Awaitable[None]] | None' = None) -> None"
+          "signature": "(base_url: 'str', subscription: 'SubscriptionFilter | None' = None, client_label: 'str | None' = None, api_key: 'str | None' = None, auth_provider: 'AuthProvider | AsyncAuthProvider | None' = None, allow_insecure_http: 'bool' = False, max_message_bytes: 'int' = 4194304, max_control_frame_bytes: 'int' = 65536, open_timeout_seconds: 'float' = 30.0, heartbeat_interval_seconds: 'float | None' = 30.0, heartbeat_timeout_seconds: 'float | None' = 90.0, reconnect: 'ReconnectPolicy' = <factory>, extra_headers: 'Mapping[str, str]' = <factory>, connection_factory: 'WebSocketConnectionFactory | None' = None, http_client: 'httpx.AsyncClient | None' = None, sleep: 'Callable[[float], Awaitable[None]] | None' = None, transport: 'StreamTransportMode' = 'websocket') -> None"
         },
         "FeatureStreamError": {
           "kind": "class",
@@ -14126,16 +14134,177 @@
     },
     "honua_sdk.geometry": {
       "exports": [
+        "BufferOptions",
+        "CapStyle",
+        "JoinStyle",
+        "SimplifyMode",
+        "area",
         "bbox_of",
+        "buffer",
+        "centroid",
+        "contains",
+        "difference",
+        "distance",
+        "from_geojson",
+        "from_geoservices",
+        "intersection",
+        "intersects",
+        "is_valid",
+        "length",
+        "make_valid",
+        "simplify",
+        "symmetric_difference",
         "to_crs",
-        "transform_bbox"
+        "to_geojson",
+        "to_geoservices",
+        "transform_bbox",
+        "union",
+        "within"
       ],
       "symbols": {
+        "BufferOptions": {
+          "fields": [
+            {
+              "annotation": "int",
+              "default": "16",
+              "name": "quad_segs"
+            },
+            {
+              "annotation": "CapStyle",
+              "default": "'round'",
+              "name": "cap_style"
+            },
+            {
+              "annotation": "JoinStyle",
+              "default": "'round'",
+              "name": "join_style"
+            },
+            {
+              "annotation": "float",
+              "default": "5.0",
+              "name": "mitre_limit"
+            },
+            {
+              "annotation": "bool",
+              "default": "False",
+              "name": "single_sided"
+            }
+          ],
+          "kind": "class",
+          "module": "honua_sdk.geometry",
+          "qualname": "BufferOptions",
+          "signature": "(quad_segs: 'int' = 16, cap_style: 'CapStyle' = 'round', join_style: 'JoinStyle' = 'round', mitre_limit: 'float' = 5.0, single_sided: 'bool' = False) -> None"
+        },
+        "CapStyle": {
+          "kind": "constant",
+          "type": "_LiteralGenericAlias",
+          "value": "typing.Literal['round', 'flat', 'square']"
+        },
+        "JoinStyle": {
+          "kind": "constant",
+          "type": "_LiteralGenericAlias",
+          "value": "typing.Literal['round', 'mitre', 'bevel']"
+        },
+        "SimplifyMode": {
+          "kind": "constant",
+          "type": "_LiteralGenericAlias",
+          "value": "typing.Literal['preserve', 'fast']"
+        },
+        "area": {
+          "kind": "function",
+          "module": "honua_sdk.geometry",
+          "qualname": "area",
+          "signature": "(geometry: 'Any') -> 'float'"
+        },
         "bbox_of": {
           "kind": "function",
           "module": "honua_sdk.geometry",
           "qualname": "bbox_of",
           "signature": "(geometry: 'Any') -> 'tuple[float, float, float, float]'"
+        },
+        "buffer": {
+          "kind": "function",
+          "module": "honua_sdk.geometry",
+          "qualname": "buffer",
+          "signature": "(geometry: 'Any', distance: 'float', options: 'BufferOptions | None' = None) -> 'Any'"
+        },
+        "centroid": {
+          "kind": "function",
+          "module": "honua_sdk.geometry",
+          "qualname": "centroid",
+          "signature": "(geometry: 'Any') -> 'Any'"
+        },
+        "contains": {
+          "kind": "function",
+          "module": "honua_sdk.geometry",
+          "qualname": "contains",
+          "signature": "(geom_a: 'Any', geom_b: 'Any') -> 'bool'"
+        },
+        "difference": {
+          "kind": "function",
+          "module": "honua_sdk.geometry",
+          "qualname": "difference",
+          "signature": "(geom_a: 'Any', geom_b: 'Any') -> 'Any'"
+        },
+        "distance": {
+          "kind": "function",
+          "module": "honua_sdk.geometry",
+          "qualname": "distance",
+          "signature": "(geom_a: 'Any', geom_b: 'Any') -> 'float'"
+        },
+        "from_geojson": {
+          "kind": "function",
+          "module": "honua_sdk.geometry",
+          "qualname": "from_geojson",
+          "signature": "(geojson: 'Mapping[str, Any]') -> 'Any'"
+        },
+        "from_geoservices": {
+          "kind": "function",
+          "module": "honua_sdk.geometry",
+          "qualname": "from_geoservices",
+          "signature": "(geometry: 'Mapping[str, Any]') -> 'Any'"
+        },
+        "intersection": {
+          "kind": "function",
+          "module": "honua_sdk.geometry",
+          "qualname": "intersection",
+          "signature": "(geom_a: 'Any', geom_b: 'Any') -> 'Any'"
+        },
+        "intersects": {
+          "kind": "function",
+          "module": "honua_sdk.geometry",
+          "qualname": "intersects",
+          "signature": "(geom_a: 'Any', geom_b: 'Any') -> 'bool'"
+        },
+        "is_valid": {
+          "kind": "function",
+          "module": "honua_sdk.geometry",
+          "qualname": "is_valid",
+          "signature": "(geometry: 'Any') -> 'bool'"
+        },
+        "length": {
+          "kind": "function",
+          "module": "honua_sdk.geometry",
+          "qualname": "length",
+          "signature": "(geometry: 'Any') -> 'float'"
+        },
+        "make_valid": {
+          "kind": "function",
+          "module": "honua_sdk.geometry",
+          "qualname": "make_valid",
+          "signature": "(geometry: 'Any') -> 'Any'"
+        },
+        "simplify": {
+          "kind": "function",
+          "module": "honua_sdk.geometry",
+          "qualname": "simplify",
+          "signature": "(geometry: 'Any', tolerance: 'float', *, mode: 'SimplifyMode' = 'preserve') -> 'Any'"
+        },
+        "symmetric_difference": {
+          "kind": "function",
+          "module": "honua_sdk.geometry",
+          "qualname": "symmetric_difference",
+          "signature": "(geom_a: 'Any', geom_b: 'Any') -> 'Any'"
         },
         "to_crs": {
           "kind": "function",
@@ -14143,11 +14312,35 @@
           "qualname": "to_crs",
           "signature": "(geometry: 'Any', src_crs: 'Any', dst_crs: 'Any') -> 'Any'"
         },
+        "to_geojson": {
+          "kind": "function",
+          "module": "honua_sdk.geometry",
+          "qualname": "to_geojson",
+          "signature": "(geometry: 'Any') -> 'dict[str, Any]'"
+        },
+        "to_geoservices": {
+          "kind": "function",
+          "module": "honua_sdk.geometry",
+          "qualname": "to_geoservices",
+          "signature": "(geometry: 'Any', *, wkid: 'int | None' = None, spatial_reference: 'Mapping[str, Any] | None' = None) -> 'dict[str, Any]'"
+        },
         "transform_bbox": {
           "kind": "function",
           "module": "honua_sdk.geometry",
           "qualname": "transform_bbox",
           "signature": "(bbox: 'Sequence[float]', src_crs: 'Any', dst_crs: 'Any') -> 'tuple[float, float, float, float]'"
+        },
+        "union": {
+          "kind": "function",
+          "module": "honua_sdk.geometry",
+          "qualname": "union",
+          "signature": "(geom_a: 'Any', geom_b: 'Any | None' = None) -> 'Any'"
+        },
+        "within": {
+          "kind": "function",
+          "module": "honua_sdk.geometry",
+          "qualname": "within",
+          "signature": "(geom_a: 'Any', geom_b: 'Any') -> 'bool'"
         }
       }
     },
@@ -29422,6 +29615,7 @@
     },
     "honua_sdk.realtime": {
       "exports": [
+        "ActiveStreamTransport",
         "AsyncFeatureStreamClient",
         "DEFAULT_MAX_CONTROL_FRAME_BYTES",
         "DEFAULT_MAX_MESSAGE_BYTES",
@@ -29441,9 +29635,11 @@
         "SnapshotEndEvent",
         "SnapshotEvent",
         "SnapshotFeatureEvent",
+        "SseConnectRequest",
         "StreamErrorEvent",
         "StreamResetEvent",
         "StreamStatusEvent",
+        "StreamTransportMode",
         "SubscriptionFilter",
         "SubscriptionMode",
         "UnknownStreamEvent",
@@ -29455,14 +29651,23 @@
         "WebSocketConnection",
         "WebSocketConnectionFactory",
         "WebSocketHandshakeError",
+        "open_sse_stream_connection",
         "parse_stream_frame",
         "resolve_stream_endpoints"
       ],
       "symbols": {
+        "ActiveStreamTransport": {
+          "kind": "constant",
+          "type": "_LiteralGenericAlias",
+          "value": "typing.Literal['websocket', 'sse']"
+        },
         "AsyncFeatureStreamClient": {
           "kind": "class",
           "methods": {
             "active_subscriptions": {
+              "kind": "property"
+            },
+            "active_transport": {
               "kind": "property"
             },
             "close": {
@@ -29833,6 +30038,11 @@
               "annotation": "Callable[[float], Awaitable[None]] | None",
               "default": "None",
               "name": "sleep"
+            },
+            {
+              "annotation": "StreamTransportMode",
+              "default": "'websocket'",
+              "name": "transport"
             }
           ],
           "kind": "class",
@@ -29846,7 +30056,7 @@
           },
           "module": "honua_sdk.realtime._models",
           "qualname": "FeatureStreamConfig",
-          "signature": "(base_url: 'str', subscription: 'SubscriptionFilter | None' = None, client_label: 'str | None' = None, api_key: 'str | None' = None, auth_provider: 'AuthProvider | AsyncAuthProvider | None' = None, allow_insecure_http: 'bool' = False, max_message_bytes: 'int' = 4194304, max_control_frame_bytes: 'int' = 65536, open_timeout_seconds: 'float' = 30.0, heartbeat_interval_seconds: 'float | None' = 30.0, heartbeat_timeout_seconds: 'float | None' = 90.0, reconnect: 'ReconnectPolicy' = <factory>, extra_headers: 'Mapping[str, str]' = <factory>, connection_factory: 'WebSocketConnectionFactory | None' = None, http_client: 'httpx.AsyncClient | None' = None, sleep: 'Callable[[float], Awaitable[None]] | None' = None) -> None"
+          "signature": "(base_url: 'str', subscription: 'SubscriptionFilter | None' = None, client_label: 'str | None' = None, api_key: 'str | None' = None, auth_provider: 'AuthProvider | AsyncAuthProvider | None' = None, allow_insecure_http: 'bool' = False, max_message_bytes: 'int' = 4194304, max_control_frame_bytes: 'int' = 65536, open_timeout_seconds: 'float' = 30.0, heartbeat_interval_seconds: 'float | None' = 30.0, heartbeat_timeout_seconds: 'float | None' = 90.0, reconnect: 'ReconnectPolicy' = <factory>, extra_headers: 'Mapping[str, str]' = <factory>, connection_factory: 'WebSocketConnectionFactory | None' = None, http_client: 'httpx.AsyncClient | None' = None, sleep: 'Callable[[float], Awaitable[None]] | None' = None, transport: 'StreamTransportMode' = 'websocket') -> None"
         },
         "FeatureStreamError": {
           "kind": "class",
@@ -29984,12 +30194,17 @@
             {
               "annotation": "str",
               "name": "capabilities_url"
+            },
+            {
+              "annotation": "str",
+              "default": "''",
+              "name": "sse_base_url"
             }
           ],
           "kind": "class",
           "module": "honua_sdk.realtime._transport",
           "qualname": "ResolvedStreamEndpoints",
-          "signature": "(websocket_base_url: 'str', capabilities_url: 'str') -> None"
+          "signature": "(websocket_base_url: 'str', capabilities_url: 'str', sse_base_url: 'str' = '') -> None"
         },
         "SnapshotBeginEvent": {
           "fields": [
@@ -30209,6 +30424,38 @@
           "qualname": "SnapshotFeatureEvent",
           "signature": "(snapshot_id: 'str', subscription_id: 'str', sequence: 'int', cursor: 'int', service_id: 'str', layer_id: 'int', feature_id: 'str', object_id: 'int', geometry: 'Mapping[str, Any] | None' = None, geometry_crs: 'str | None' = None, attributes: 'Mapping[str, Any] | None' = None, type: \"Literal['snapshot-feature']\" = 'snapshot-feature') -> None"
         },
+        "SseConnectRequest": {
+          "fields": [
+            {
+              "annotation": "str",
+              "name": "url"
+            },
+            {
+              "annotation": "Mapping[str, str]",
+              "defaultFactory": "dict",
+              "name": "headers"
+            },
+            {
+              "annotation": "int",
+              "default": "4194304",
+              "name": "max_message_bytes"
+            },
+            {
+              "annotation": "float",
+              "default": "30.0",
+              "name": "open_timeout_seconds"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "last_event_id"
+            }
+          ],
+          "kind": "class",
+          "module": "honua_sdk.realtime._sse",
+          "qualname": "SseConnectRequest",
+          "signature": "(url: 'str', headers: 'Mapping[str, str]' = <factory>, max_message_bytes: 'int' = 4194304, open_timeout_seconds: 'float' = 30.0, last_event_id: 'str | None' = None) -> None"
+        },
         "StreamErrorEvent": {
           "fields": [
             {
@@ -30296,6 +30543,11 @@
           "module": "honua_sdk.realtime._events",
           "qualname": "StreamStatusEvent",
           "signature": "(status: 'str', message: 'str', timestamp: 'str' = '', session_id: 'str | None' = None, subscription_id: 'str | None' = None, cursor: 'int | None' = None, type: \"Literal['status']\" = 'status') -> None"
+        },
+        "StreamTransportMode": {
+          "kind": "constant",
+          "type": "_LiteralGenericAlias",
+          "value": "typing.Literal['websocket', 'sse', 'auto']"
         },
         "SubscriptionFilter": {
           "fields": [
@@ -30467,6 +30719,12 @@
           "module": "honua_sdk.realtime._transport",
           "qualname": "WebSocketHandshakeError",
           "signature": "(message: 'str', *, status_code: 'int | None' = None, disposition: 'HandshakeDisposition' = 'terminal') -> 'None'"
+        },
+        "open_sse_stream_connection": {
+          "kind": "function",
+          "module": "honua_sdk.realtime._sse",
+          "qualname": "open_sse_stream_connection",
+          "signature": "(request: 'SseConnectRequest', *, http_client: 'httpx.AsyncClient | None' = None) -> 'WebSocketConnection'"
         },
         "parse_stream_frame": {
           "kind": "function",

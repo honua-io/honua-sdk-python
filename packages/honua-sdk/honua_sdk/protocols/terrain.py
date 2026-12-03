@@ -79,6 +79,8 @@ __all__ = [
 _DEFAULT_TERRAIN_ROOT = "/terrain"
 
 
+# gen_sync: begin TerrainClient from AsyncTerrainClient
+# AUTO-GENERATED from AsyncTerrainClient by scripts/gen_sync.py — do not edit by hand.
 class TerrainClient(_SyncProtocol):
     """Synchronous client for Honua Terrain-RGB, Quantized-Mesh, and elevation endpoints."""
 
@@ -141,6 +143,7 @@ class TerrainClient(_SyncProtocol):
             srid=query.srid,
             mosaic_rule=query.mosaic_rule,
         )
+# gen_sync: end TerrainClient
 
 
 class AsyncTerrainClient(_AsyncProtocol):

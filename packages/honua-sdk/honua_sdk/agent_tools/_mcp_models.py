@@ -1,0 +1,295 @@
+"""Typed models, configuration, and structured errors for MCP HTTP + SSE clients."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Any, TypedDict
+
+import httpx
+
+from honua_sdk._http import _ensure_secure_credential_transport
+from honua_sdk.auth import AsyncAuthProvider, AuthProvider
+from honua_sdk.errors import HonuaError, TerminalFailureReceipt
+
+MCP_SESSION_HEADER = "Mcp-Session-Id"
+MCP_PROTOCOL_VERSION_HEADER = "MCP-Protocol-Version"
+DEFAULT_MCP_PROTOCOL_VERSION = "2025-03-26"
+DEFAULT_MCP_MAX_RESPONSE_BYTES = 10 * 1024 * 1024
+
+
+class McpErrorDetails(TypedDict, total=False):
+    """Structured error metadata attached to :class:`HonuaMcpError`."""
+
+    status_code: int | None
+    rpc_code: int | None
+    rpc_data: Any
+    receipt: TerminalFailureReceipt | None
+
+
+class HonuaMcpError(HonuaError):
+    """Error raised for MCP HTTP transport, SSE framing, or JSON-RPC failures."""
+
+    def __init__(self, message: str, *, details: McpErrorDetails | None = None) -> None:
+        info = details or {}
+        self.status_code: int | None = info.get("status_code")
+        self.rpc_code: int | None = info.get("rpc_code")
+        self.rpc_data: Any = info.get("rpc_data")
+        self.receipt: TerminalFailureReceipt | None = info.get("receipt")
+        super().__init__(message)
+
+
+@dataclass(frozen=True)
+class McpImplementationInfo:
+    """MCP client or server implementation identity."""
+
+    name: str
+    version: str
+
+    def to_dict(self) -> dict[str, str]:
+        return {"name": self.name, "version": self.version}
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> McpImplementationInfo:
+        return cls(name=str(data.get("name", "")), version=str(data.get("version", "")))
+
+
+@dataclass(frozen=True)
+class McpInitializeResult:
+    """Typed result of the MCP ``initialize`` handshake."""
+
+    protocol_version: str
+    capabilities: Mapping[str, Any] = field(default_factory=dict)
+    server_info: McpImplementationInfo | None = None
+    instructions: str | None = None
+    session_id: str | None = None
+    raw: Mapping[str, Any] = field(default_factory=dict, repr=False)
+
+    @classmethod
+    def from_dict(
+        cls,
+        data: Mapping[str, Any],
+        *,
+        session_id: str | None = None,
+    ) -> McpInitializeResult:
+        raw_caps = data.get("capabilities")
+        raw_info = data.get("serverInfo")
+        raw_instructions = data.get("instructions")
+        return cls(
+            protocol_version=str(data.get("protocolVersion", "")),
+            capabilities=dict(raw_caps) if isinstance(raw_caps, Mapping) else {},
+            server_info=McpImplementationInfo.from_dict(raw_info) if isinstance(raw_info, Mapping) else None,
+            instructions=str(raw_instructions) if isinstance(raw_instructions, str) else None,
+            session_id=session_id,
+            raw=dict(data),
+        )
+
+
+@dataclass(frozen=True)
+class McpToolInfo:
+    """Descriptor for one tool returned by ``tools/list``."""
+
+    name: str
+    description: str | None = None
+    input_schema: Mapping[str, Any] = field(default_factory=dict)
+    annotations: Mapping[str, Any] | None = None
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> McpToolInfo:
+        raw_desc = data.get("description")
+        raw_schema = data.get("inputSchema")
+        raw_annotations = data.get("annotations")
+        return cls(
+            name=str(data.get("name", "")),
+            description=str(raw_desc) if isinstance(raw_desc, str) else None,
+            input_schema=dict(raw_schema) if isinstance(raw_schema, Mapping) else {},
+            annotations=dict(raw_annotations) if isinstance(raw_annotations, Mapping) else None,
+        )
+
+
+@dataclass(frozen=True)
+class McpListToolsResult:
+    """Paginated response from MCP ``tools/list``."""
+
+    tools: tuple[McpToolInfo, ...] = ()
+    next_cursor: str | None = None
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> McpListToolsResult:
+        raw_tools = data.get("tools")
+        tools = (
+            tuple(McpToolInfo.from_dict(item) for item in raw_tools if isinstance(item, Mapping))
+            if isinstance(raw_tools, list)
+            else ()
+        )
+        raw_cursor = data.get("nextCursor")
+        return cls(
+            tools=tools,
+            next_cursor=str(raw_cursor) if isinstance(raw_cursor, str) and raw_cursor else None,
+        )
+
+
+@dataclass(frozen=True)
+class McpContentBlock:
+    """Content item returned inside an MCP ``tools/call`` result."""
+
+    type: str
+    text: str | None = None
+    data: str | None = None
+    mime_type: str | None = None
+    raw: Mapping[str, Any] = field(default_factory=dict, repr=False)
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> McpContentBlock:
+        raw_text = data.get("text")
+        raw_data = data.get("data")
+        raw_mime = data.get("mimeType")
+        return cls(
+            type=str(data.get("type", "text")),
+            text=str(raw_text) if isinstance(raw_text, str) else None,
+            data=str(raw_data) if isinstance(raw_data, str) else None,
+            mime_type=str(raw_mime) if isinstance(raw_mime, str) else None,
+            raw=dict(data),
+        )
+
+
+@dataclass(frozen=True)
+class McpCallToolResult:
+    """Typed response from MCP ``tools/call``."""
+
+    content: tuple[McpContentBlock, ...] = ()
+    is_error: bool = False
+    structured_content: Mapping[str, Any] | None = None
+    raw: Mapping[str, Any] = field(default_factory=dict, repr=False)
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> McpCallToolResult:
+        raw_content = data.get("content")
+        blocks = (
+            tuple(McpContentBlock.from_dict(item) for item in raw_content if isinstance(item, Mapping))
+            if isinstance(raw_content, list)
+            else ()
+        )
+        raw_structured = data.get("structuredContent")
+        return cls(
+            content=blocks,
+            is_error=bool(data.get("isError", False)),
+            structured_content=dict(raw_structured) if isinstance(raw_structured, Mapping) else None,
+            raw=dict(data),
+        )
+
+
+@dataclass(frozen=True)
+class McpResourceInfo:
+    """Descriptor for one resource returned by ``resources/list``."""
+
+    uri: str
+    name: str
+    description: str | None = None
+    mime_type: str | None = None
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> McpResourceInfo:
+        raw_desc = data.get("description")
+        raw_mime = data.get("mimeType")
+        return cls(
+            uri=str(data.get("uri", "")),
+            name=str(data.get("name", "")),
+            description=str(raw_desc) if isinstance(raw_desc, str) else None,
+            mime_type=str(raw_mime) if isinstance(raw_mime, str) else None,
+        )
+
+
+@dataclass(frozen=True)
+class McpListResourcesResult:
+    """Paginated response from MCP ``resources/list``."""
+
+    resources: tuple[McpResourceInfo, ...] = ()
+    next_cursor: str | None = None
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> McpListResourcesResult:
+        raw_resources = data.get("resources")
+        resources = (
+            tuple(McpResourceInfo.from_dict(item) for item in raw_resources if isinstance(item, Mapping))
+            if isinstance(raw_resources, list)
+            else ()
+        )
+        raw_cursor = data.get("nextCursor")
+        return cls(
+            resources=resources,
+            next_cursor=str(raw_cursor) if isinstance(raw_cursor, str) and raw_cursor else None,
+        )
+
+
+@dataclass(frozen=True)
+class McpResourceContent:
+    """Single resource body item returned by ``resources/read``."""
+
+    uri: str
+    mime_type: str | None = None
+    text: str | None = None
+    blob: str | None = None
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> McpResourceContent:
+        raw_mime = data.get("mimeType")
+        raw_text = data.get("text")
+        raw_blob = data.get("blob")
+        return cls(
+            uri=str(data.get("uri", "")),
+            mime_type=str(raw_mime) if isinstance(raw_mime, str) else None,
+            text=str(raw_text) if isinstance(raw_text, str) else None,
+            blob=str(raw_blob) if isinstance(raw_blob, str) else None,
+        )
+
+
+@dataclass(frozen=True)
+class McpReadResourceResult:
+    """Typed response from MCP ``resources/read``."""
+
+    contents: tuple[McpResourceContent, ...] = ()
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> McpReadResourceResult:
+        raw_contents = data.get("contents")
+        contents = (
+            tuple(McpResourceContent.from_dict(item) for item in raw_contents if isinstance(item, Mapping))
+            if isinstance(raw_contents, list)
+            else ()
+        )
+        return cls(contents=contents)
+
+
+@dataclass(frozen=True)
+class McpClientConfig:
+    """Configuration for :class:`HonuaMcpClient` and :class:`AsyncHonuaMcpClient`."""
+
+    endpoint_url: str
+    protocol_version: str = DEFAULT_MCP_PROTOCOL_VERSION
+    client_name: str = "honua-sdk-python"
+    client_version: str = "0.5.1"
+    max_response_bytes: int = DEFAULT_MCP_MAX_RESPONSE_BYTES
+    timeout: float = 30.0
+    api_key: str | None = field(default=None, repr=False)
+    bearer_token: str | None = field(default=None, repr=False)
+    auth_provider: AuthProvider | AsyncAuthProvider | None = field(default=None, repr=False)
+    allow_insecure_http: bool = False
+    extra_headers: Mapping[str, str] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        cleaned = self.endpoint_url.strip()
+        if not cleaned:
+            raise ValueError("endpoint_url must be a non-empty HTTP or HTTPS URL.")
+        parsed = httpx.URL(cleaned)
+        if parsed.scheme.lower() not in {"http", "https"} or not parsed.host:
+            raise ValueError("endpoint_url must use http:// or https:// with a valid host.")
+        if parsed.username or parsed.password:
+            raise ValueError("endpoint_url must not embed credentials.")
+        if isinstance(self.max_response_bytes, bool) or self.max_response_bytes <= 0:
+            raise ValueError("max_response_bytes must be a positive integer.")
+        if isinstance(self.timeout, bool) or self.timeout <= 0:
+            raise ValueError("timeout must be a positive number.")
+        has_creds = bool(self.api_key or self.bearer_token or self.auth_provider is not None)
+        if has_creds and not self.allow_insecure_http:
+            _ensure_secure_credential_transport(parsed, has_credentials=True)

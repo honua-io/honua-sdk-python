@@ -165,6 +165,8 @@ def _init_grpc_state(
     return replica_id, state
 
 
+# gen_sync: begin ReplicaSyncClient from AsyncReplicaSyncClient
+# AUTO-GENERATED from AsyncReplicaSyncClient by scripts/gen_sync.py — do not edit by hand.
 class ReplicaSyncClient(_SyncProtocol):
     """Synchronous client for Honua FeatureServer offline replica lifecycle and sync."""
 
@@ -274,6 +276,7 @@ class ReplicaSyncClient(_SyncProtocol):
             if page.is_complete:
                 break
         return state
+# gen_sync: end ReplicaSyncClient
 
 
 class AsyncReplicaSyncClient(_AsyncProtocol):

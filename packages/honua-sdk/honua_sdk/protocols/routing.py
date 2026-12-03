@@ -80,6 +80,8 @@ def _validate_layer_name(layer_name: str) -> str:
     return _encode_path_segment(layer_name.strip())
 
 
+# gen_sync: begin RoutingClient from AsyncRoutingClient
+# AUTO-GENERATED from AsyncRoutingClient by scripts/gen_sync.py — do not edit by hand.
 class RoutingClient(_SyncProtocol):
     """Synchronous Honua network routing client targeting ``NAServer`` endpoints."""
 
@@ -137,6 +139,7 @@ class RoutingClient(_SyncProtocol):
         return parse_closest_facility(
             self._json("POST", f"{self.path}/ClosestFacility/solveClosestFacility", data=form)
         )
+# gen_sync: end RoutingClient
 
 
 class AsyncRoutingClient(_AsyncProtocol):

@@ -78,6 +78,8 @@ def _build_image(response: httpx.Response, body: bytes) -> StaticMapImage:
     )
 
 
+# gen_sync: begin StaticMapClient from AsyncStaticMapClient
+# AUTO-GENERATED from AsyncStaticMapClient by scripts/gen_sync.py — do not edit by hand.
 class StaticMapClient(_SyncProtocol):
     """Synchronous Honua static map URL builder and bounded image client."""
 
@@ -122,6 +124,7 @@ class StaticMapClient(_SyncProtocol):
         response = self.client._request("GET", path, params=params or None, **call_kwargs)
         body = _read_bounded(response, budget)
         return _build_image(response, body)
+# gen_sync: end StaticMapClient
 
 
 class AsyncStaticMapClient(_AsyncProtocol):

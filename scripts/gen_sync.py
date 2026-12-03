@@ -53,6 +53,18 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from re import Match
 
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from _gen_sync_twins import (  # noqa: E402
+    GENERATED_TWINS,
+    GeneratedTwin,
+    TwinGeneratorContext,
+    check_generated_twins,
+    generate_twin_file as _generate_twin_file_impl,
+    write_generated_twins,
+)
+
 ROOT = Path(__file__).resolve().parents[1]
 
 AUTO_GENERATED_BANNER = (
@@ -239,7 +251,10 @@ _COMMON_RULES: tuple[Rule, ...] = (
     # Async-only sibling modules collapse onto their sync equivalents.
     _rule(r"\b_async_client\b", "_client"),
     _rule(r"\b_async_cog\b", "_cog"),
+    _rule(r"\b_async_mcp\b", "_mcp"),
     _rule(r"\b_async_retry\b", "_retry"),
+    _rule(r"\b_read_mcp_payload_async\b", "_read_mcp_payload_sync"),
+    _rule(r"\b_resolve_async_auth_headers\b", "_resolve_sync_auth_headers"),
     _rule(r"\b_subclients_catalog_async\b", "_subclients_catalog_sync"),
     _rule(r"\b_subclients_ops_async\b", "_subclients_ops_sync"),
     _rule(r"\b_transfer_async\b", "_transfer_sync"),
@@ -311,6 +326,10 @@ TARGETS: tuple[Target, ...] = (
         dest=ROOT / "packages/honua-sdk/honua_sdk/_retry.py",
     ),
     Target(
+        source=ROOT / "packages/honua-sdk/honua_sdk/agent_tools/_async_mcp.py",
+        dest=ROOT / "packages/honua-sdk/honua_sdk/agent_tools/_mcp.py",
+    ),
+    Target(
         source=ROOT / "packages/honua-admin/honua_admin/_async_client.py",
         dest=ROOT / "packages/honua-admin/honua_admin/_client.py",
     ),
@@ -362,9 +381,12 @@ TARGETS: tuple[Target, ...] = (
 _TWIN_EXTRA_RULES: tuple[Rule, ...] = (
     _rule(r"\bSupportsAsync", "SupportsSync"),
     _rule(r"\b_AsyncProtocol\b", "_SyncProtocol"),
+    _rule(r"\b_AsyncODataCrudMixin\b", "_SyncODataCrudMixin"),
     _rule(r"\b_AsyncAdminDiagnosticsTransport\b", "_SyncAdminDiagnosticsTransport"),
     _rule(r"\bgrpc\.aio\.Channel\b", "grpc.Channel"),
     _rule(r"\bauth_headers_async\b", "auth_headers"),
+    _rule(r"\bAsync OData v4 wrapper\.", "Synchronous OData v4 wrapper."),
+    _rule(r"\bAsync(?=[A-Z])", ""),
 )
 _TWIN_RULES: tuple[Rule, ...] = _COMMON_RULES + _TWIN_EXTRA_RULES
 
@@ -421,7 +443,9 @@ TWIN_TARGETS: tuple[Twin, ...] = (
         ),
     ),
     Twin(_SDK_ROOT / "protocols/coverages.py", (("AsyncWcsClient", "WcsClient"),)),
+    Twin(_SDK_ROOT / "protocols/_odata_crud.py", (("_AsyncODataCrudMixin", "_SyncODataCrudMixin"),)),
     Twin(_SDK_ROOT / "protocols/odata.py", (("AsyncODataClient", "ODataClient"),)),
+    Twin(_SDK_ROOT / "protocols/ogc_styles.py", (("AsyncOgcStylesClient", "OgcStylesClient"),)),
     Twin(
         _SDK_ROOT / "protocols/ogc_extras.py",
         (
@@ -493,6 +517,8 @@ TWIN_TARGETS: tuple[Twin, ...] = (
             ("AsyncAdminJobDiagnostics", "AdminJobDiagnostics"),
         ),
     ),
+    Twin(_ADMIN_ROOT / "webhooks.py", (("AsyncWebhookChannelsClient", "WebhookChannelsClient"),)),
+    Twin(_ADMIN_ROOT / "schedules.py", (("AsyncSchedulesClient", "SchedulesClient"),)),
 )
 
 
@@ -659,6 +685,14 @@ def _docstring_end_index(lines: list[str]) -> int:
     return 0
 
 
+def _twin_ctx() -> TwinGeneratorContext:
+    return TwinGeneratorContext(rules=_TWIN_RULES, async_only_re=_ASYNC_ONLY_BLOCK_RE)
+
+
+def generate_twin_file(source_text: str, twins: tuple[GeneratedTwin, ...]) -> str:
+    return _generate_twin_file_impl(source_text, twins, _twin_ctx())
+
+
 def generate(target: Target) -> str:
     return _transform(target)
 
@@ -668,6 +702,7 @@ def write_all() -> None:
         generated = generate(target)
         target.dest.write_text(generated, encoding="utf-8")
         print(f"wrote {target.dest_rel} (from {target.source_rel})")
+    write_generated_twins(_twin_ctx())
 
 
 def check_all() -> int:
@@ -684,6 +719,8 @@ def check_all() -> int:
                 tofile=f"{target.dest_rel} (regenerated)",
             )
             sys.stderr.writelines(diff)
+
+    stale.extend(check_generated_twins(_twin_ctx()))
 
     twin_problems = check_twins()
 

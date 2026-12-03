@@ -78,6 +78,8 @@ __all__ = [
 ]
 
 
+# gen_sync: begin HonuaTemporalClient from AsyncHonuaTemporalClient
+# AUTO-GENERATED from AsyncHonuaTemporalClient by scripts/gen_sync.py — do not edit by hand.
 class HonuaTemporalClient(_SyncProtocol):
     """Synchronous client for Honua temporal data history endpoints."""
 
@@ -132,6 +134,7 @@ class HonuaTemporalClient(_SyncProtocol):
         body = build_execute_body(plan, approval)
         path = layer_path(plan_layer(plan), "rollback")
         return parse_rollback_job(self._json("POST", path, json_body=body))
+# gen_sync: end HonuaTemporalClient
 
 
 class AsyncHonuaTemporalClient(_AsyncProtocol):

@@ -31,6 +31,8 @@ def _require_id(value: str, label: str) -> str:
     return encode_path_segment(trimmed)
 
 
+# gen_sync: begin SchedulesClient from AsyncSchedulesClient
+# AUTO-GENERATED from AsyncSchedulesClient by scripts/gen_sync.py — do not edit by hand.
 class SchedulesClient:
     """Synchronous admin sub-client for scheduled Share exports and run history."""
 
@@ -103,15 +105,20 @@ class SchedulesClient:
         """List execution history for *export_id*."""
         segment = _require_id(export_id, "export_id")
         params = query.to_params() if query is not None else None
-        payload = self._client._request_json("GET", f"{_SHARE_EXPORTS_BASE}/{segment}/runs", params=params, **options)
+        payload = self._client._request_json(
+            "GET", f"{_SHARE_EXPORTS_BASE}/{segment}/runs", params=params, **options
+        )
         return ScheduledExportRunPage.from_dict(payload)
 
     def get_run(self, export_id: str, run_id: str, **options: Unpack[AdminCallOptions]) -> ScheduledExportRun:
         """Fetch detail for a single execution run of *export_id*."""
         export_seg = _require_id(export_id, "export_id")
         run_seg = _require_id(run_id, "run_id")
-        payload = self._client._request_json("GET", f"{_SHARE_EXPORTS_BASE}/{export_seg}/runs/{run_seg}", **options)
+        payload = self._client._request_json(
+            "GET", f"{_SHARE_EXPORTS_BASE}/{export_seg}/runs/{run_seg}", **options
+        )
         return ScheduledExportRun.from_dict(payload)
+# gen_sync: end SchedulesClient
 
 
 class AsyncSchedulesClient:

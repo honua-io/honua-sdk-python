@@ -20,8 +20,7 @@ stray files.
 
 The response fingerprint is pinned to the honua-server client-compat seed. It
 verifies that ``honua_gp`` round-trips correctly against the real Honua
-server; desktop-client compatibility evidence is recorded separately as
-honua-release#425.
+server.
 """
 
 from __future__ import annotations

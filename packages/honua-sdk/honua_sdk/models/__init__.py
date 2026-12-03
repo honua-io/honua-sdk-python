@@ -14,8 +14,7 @@ submodules grouped by resource:
   :class:`FeatureQuery`, :class:`QueryFeature`, :class:`FeatureQueryResult`.
 * :mod:`._edits` — :class:`EditOperationResult`, :class:`ApplyEditsResult`.
 
-Every public name that previously lived at ``honua_sdk.models`` is re-exported
-here unchanged, so ``from honua_sdk.models import Query`` (and the top-level
+Every public name is re-exported from ``honua_sdk.models``, so ``from honua_sdk.models import Query`` (and the top-level
 ``from honua_sdk import Query``) keep working. Each re-exported symbol's
 ``__module__`` is pinned back to ``honua_sdk.models`` so the public-API
 snapshot, ``repr()``, and ``pickle`` identity stay byte-for-byte stable across
@@ -52,8 +51,7 @@ from ._query import DegradedReason, Pagination, Query, Result
 from ._schema import Extent, Field, FieldType, LayerSchema, normalize_field_type
 from ._sources import ServiceAddress, SourceDescriptor, SourceLocator
 
-#: Backwards-compatible alias for the result element type variable that used to
-#: be a module-level name in the former ``models.py``.
+#: Result element type variable.
 T = TypeVar("T")
 
 # Pin ``__module__`` back to this package for every public symbol so the

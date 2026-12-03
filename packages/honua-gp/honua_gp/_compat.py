@@ -32,7 +32,6 @@ class FunctionEntry:
     process_id: str | None = None
     notes: str = ""
     replacement_hint: str | None = None
-    tracking: str | None = None
     param_map: dict[str, str] = field(default_factory=dict)
     positional_params: tuple[str, ...] = ()
     """Complete ordered positional signature of a process-backed tool.
@@ -110,9 +109,6 @@ def anchor_for(qualified_name: str) -> str:
 # output feature class -- the dispatcher caches the resolved source under
 # those names so the next call can use the same workspace-relative path.
 
-
-_SERVER_GP_EPIC_URL = "https://github.com/honua-io/honua-server/issues/3276"
-_SDK_GP_ISSUE_URL = "https://github.com/honua-io/honua-sdk-python/issues/196"
 
 _OUTPUT_BINDING_NOTE = (
     "Output: the named output is bound to the job's inline FeatureLayer result "
@@ -233,7 +229,6 @@ COMPAT: dict[str, FunctionEntry] = {
         status="stub",
         notes="Average nearest neighbor; requires a dedicated honua-server analytics process.",
         replacement_hint="Use honua_gp.analysis.Near or honua_sdk.Source.query(...) and compute the ratio client-side.",
-        tracking=_SERVER_GP_EPIC_URL,
     ),
     "analysis.Near": _PROMOTED["analysis.Near"],
     "analysis.TabulateIntersection": FunctionEntry(
@@ -241,7 +236,6 @@ COMPAT: dict[str, FunctionEntry] = {
         status="stub",
         notes="Cross-tabulates area / length of intersection; no single-call honua-server process exists.",
         replacement_hint="Run honua_gp.analysis.Intersect and aggregate area/length by zone client-side.",
-        tracking=_SERVER_GP_EPIC_URL,
     ),
     "analysis.MultipleRingBuffer": FunctionEntry(
         backend="not_implemented",
@@ -257,7 +251,6 @@ COMPAT: dict[str, FunctionEntry] = {
             "Call honua_gp.analysis.Buffer(...) once per distance band and combine "
             "the per-band outputs with honua_gp.analysis.Erase / management.Merge."
         ),
-        tracking=_SERVER_GP_EPIC_URL,
     ),
     "analysis.PointDistance": FunctionEntry(
         backend="not_implemented",
@@ -267,7 +260,6 @@ COMPAT: dict[str, FunctionEntry] = {
             "only computes the single nearest neighbor."
         ),
         replacement_hint="Use honua_sdk.Source.query(...) and compute pairwise distances client-side.",
-        tracking=_SERVER_GP_EPIC_URL,
     ),
     "analysis.SummarizeWithin": FunctionEntry(
         backend="not_implemented",
@@ -281,7 +273,6 @@ COMPAT: dict[str, FunctionEntry] = {
             "Use honua_gp.analysis.SpatialJoin or submit analytics.spatial-join-managed "
             "via honua_sdk.protocols.OgcProcessesClient for attribute-only summaries."
         ),
-        tracking=_SERVER_GP_EPIC_URL,
     ),
     "analysis.SymmetricalDifference": FunctionEntry(
         backend="not_implemented",
@@ -295,7 +286,6 @@ COMPAT: dict[str, FunctionEntry] = {
             "honua_gp.analysis.Erase(b, a, ...), then combine with "
             "honua_gp.management.Merge."
         ),
-        tracking=_SERVER_GP_EPIC_URL,
     ),
     "analysis.Update": FunctionEntry(
         backend="not_implemented",
@@ -305,7 +295,6 @@ COMPAT: dict[str, FunctionEntry] = {
             "Compose honua_gp.analysis.Erase(in_features, update_features, ...) "
             "with honua_gp.management.Merge."
         ),
-        tracking=_SERVER_GP_EPIC_URL,
     ),
     "analysis.Identity": FunctionEntry(
         backend="not_implemented",
@@ -315,7 +304,6 @@ COMPAT: dict[str, FunctionEntry] = {
             "Compose honua_gp.analysis.Intersect and honua_gp.analysis.Erase, then "
             "combine the pieces with honua_gp.management.Merge."
         ),
-        tracking=_SERVER_GP_EPIC_URL,
     ),
     # management.* (20)
     "management.MakeFeatureLayer": FunctionEntry(
@@ -387,7 +375,6 @@ COMPAT: dict[str, FunctionEntry] = {
             "File a honua-server ticket for layer-schema mutation; meanwhile run schema "
             "changes through your manifest publishing flow."
         ),
-        tracking=_SERVER_GP_EPIC_URL,
     ),
     "management.DeleteField": FunctionEntry(
         backend="not_implemented",
@@ -400,7 +387,6 @@ COMPAT: dict[str, FunctionEntry] = {
             "File a honua-server ticket for layer-schema mutation; meanwhile run schema "
             "changes through your manifest publishing flow."
         ),
-        tracking=_SERVER_GP_EPIC_URL,
     ),
     "management.Append": _PROMOTED["management.Append"],
     "management.Merge": _PROMOTED["management.Merge"],
@@ -461,7 +447,6 @@ COMPAT: dict[str, FunctionEntry] = {
             "through honua_sdk.protocols.OgcProcessesClient on deployments where copy-features "
             "succeeds for your target storage binding."
         ),
-        tracking=_SERVER_GP_EPIC_URL,
     ),
     "management.Delete": FunctionEntry(
         backend="not_implemented",
@@ -477,7 +462,6 @@ COMPAT: dict[str, FunctionEntry] = {
             "delete-resource manifest entry. To delete features inside a layer, use "
             "honua_gp.da.UpdateCursor or honua_sdk.Source.apply_edits(deletes=...)."
         ),
-        tracking=_SERVER_GP_EPIC_URL,
     ),
     "management.Rename": FunctionEntry(
         backend="not_implemented",
@@ -487,21 +471,18 @@ COMPAT: dict[str, FunctionEntry] = {
             "Republish the resource under the new name via "
             "honua_admin.HonuaAdminClient.apply_manifest and delete the old entry."
         ),
-        tracking=_SERVER_GP_EPIC_URL,
     ),
     "management.CreateFeatureclass": FunctionEntry(
         backend="not_implemented",
         status="stub",
         notes="Creates a new feature class; schema translation is the hard part.",
         replacement_hint="Use honua_admin.HonuaAdminClient.apply_manifest with a create-resource entry.",
-        tracking=_SERVER_GP_EPIC_URL,
     ),
     "management.CreateTable": FunctionEntry(
         backend="not_implemented",
         status="stub",
         notes="Creates a new table; schema translation is the hard part.",
         replacement_hint="Use honua_admin.HonuaAdminClient.apply_manifest with a create-resource entry.",
-        tracking=_SERVER_GP_EPIC_URL,
     ),
     "management.Project": FunctionEntry(
         backend="process",
@@ -543,7 +524,6 @@ COMPAT: dict[str, FunctionEntry] = {
         status="stub",
         notes="Sorts feature class rows by one or more fields.",
         replacement_hint="Use honua_sdk.Source.query(order_by=...) and write with apply_edits.",
-        tracking=_SERVER_GP_EPIC_URL,
     ),
     "management.MakeTableView": FunctionEntry(
         backend="session",
@@ -655,14 +635,12 @@ COMPAT: dict[str, FunctionEntry] = {
             "Wrap honua_sdk.Source.apply_edits calls in a try/except; "
             "per-workspace transactions are not yet exposed."
         ),
-        tracking=_SDK_GP_ISSUE_URL,
     ),
     "da.Walk": FunctionEntry(
         backend="not_implemented",
         status="stub",
         notes="Walks a workspace directory tree for datasets.",
         replacement_hint="Use honua_admin.HonuaAdminClient.list_services / list_metadata_resources.",
-        tracking=_SDK_GP_ISSUE_URL,
     ),
     "da.TableToNumPyArray": FunctionEntry(
         backend="source",
@@ -705,21 +683,18 @@ COMPAT: dict[str, FunctionEntry] = {
         status="stub",
         notes="Writes a NumPy structured array into a table.",
         replacement_hint="Use honua_sdk.Source.apply_edits with rows derived from the structured array.",
-        tracking=_SDK_GP_ISSUE_URL,
     ),
     "da.NumPyArrayToFeatureClass": FunctionEntry(
         backend="not_implemented",
         status="stub",
         notes="Writes a NumPy structured array into a feature class.",
         replacement_hint="Use honua_sdk.Source.apply_edits with feature rows derived from the structured array.",
-        tracking=_SDK_GP_ISSUE_URL,
     ),
     "da.ExtendTable": FunctionEntry(
         backend="not_implemented",
         status="stub",
         notes="Joins a NumPy array onto an existing table.",
         replacement_hint="Use admin apply_manifest with a field-add + apply_edits update sequence.",
-        tracking=_SDK_GP_ISSUE_URL,
     ),
     # sa.* -- Spatial Analyst / raster-surface tools (18)
     # These wrap honua-server's raster/surface (GDAL-worker) processes. Each
@@ -963,7 +938,6 @@ COMPAT: dict[str, FunctionEntry] = {
             "server-side, submit raster.interpolate-kriging directly via "
             "honua_sdk.HonuaClient.geoprocessing().execute_raster_process(...)."
         ),
-        tracking=_SERVER_GP_EPIC_URL,
     ),
     "sa.ZonalStatisticsAsTable": FunctionEntry(
         backend="raster",
@@ -1004,7 +978,6 @@ COMPAT: dict[str, FunctionEntry] = {
             "'raster.histogram', RasterReference.from_...(...)) and read the Scalar "
             "JSON output with consume_result(...)."
         ),
-        tracking=_SERVER_GP_EPIC_URL,
     ),
     "sa.SpectralIndex": FunctionEntry(
         backend="not_implemented",
@@ -1023,7 +996,6 @@ COMPAT: dict[str, FunctionEntry] = {
             "'raster.spectral-index', RasterReference.from_...(band), parameters={"
             "'index': 'NDVI', ...}), or compose the band math with sa.RasterCalculator."
         ),
-        tracking=_SERVER_GP_EPIC_URL,
     ),
 }
 

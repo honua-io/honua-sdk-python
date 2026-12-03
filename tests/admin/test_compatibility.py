@@ -70,7 +70,7 @@ def anyio_backend() -> str:
 async def test_reported_ga_server_contract_at_client_boundary(
     make_client, client_mode, overrides, expected_reasons
 ) -> None:
-    """Issue #219: expectations follow the version/API policy, not evaluator output."""
+    """Expectations follow the version/API policy, not evaluator output."""
     values = {"server_version": RELEASE_SERVER_VERSION, **overrides}
     payload = _make_capabilities_payload(**values)
     seen: list[str] = []
@@ -133,10 +133,9 @@ VERSION_POLICY_CASES = [
     ids=[case[0] for case in VERSION_POLICY_CASES],
 )
 def test_version_floor_applies_to_every_release_line(make_client, server_version, expected_supported) -> None:
-    """Issue #219: the year-led 2026.1 identity must clear the first-release floor.
+    """The year-led 2026.1 identity must clear the first-release floor.
 
-    A hard-coded 2026.3.0 CalVer cutoff rejected the actual 2026.1.1 release
-    server; the SDK now holds every identity to one SemVer floor.
+    The SDK holds every identity to one SemVer floor.
     """
     def handler(_: httpx.Request) -> httpx.Response:
         payload = _make_capabilities_payload(server_version=server_version)

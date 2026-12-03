@@ -17,7 +17,7 @@ on:
         required: false
         default: ""
   schedule:
-    # Moving canary (#201): the current nightly-aot build against its own seed
+    # Moving canary: the current nightly-aot build against its own seed
     # revision. See the ephemeral-server-smoke job comment.
     - cron: "17 14 * * *"
   push:
@@ -105,8 +105,7 @@ jobs:
           #
           # This lane does NOT verify response round-trip correctness (the stub
           # returns a canned href, not real geometry). The live-server value
-          # diff runs in the ``ephemeral-server-smoke`` job. Desktop-client
-          # compatibility evidence is recorded separately as honua-release#425.
+          # diff runs in the ``ephemeral-server-smoke`` job.
           #
           # ``--require-supported-pass-rate 1.0`` makes this blocking per-PR
           # lane fail on ANY regression in a *supported* (mapped) script,
@@ -158,17 +157,14 @@ jobs:
   # run. The lane therefore always spins up a fresh, ephemeral, per-run Docker
   # target. ``vars.HONUA_GP_EVAL_BASE_URL`` (a persistent target) is honoured
   # ONLY on a manual workflow_dispatch: a persistent server has no identity
-  # this job can bind, so it can never carry a push/pull_request verdict
-  # (#201), and the seed-pinned oracles drift against a non-fresh database
+  # this job can bind, so it can never carry a push/pull_request verdict,
+  # and the seed-pinned oracles drift against a non-fresh database
   # (see docs/golden-eval.md). It deliberately does NOT read the generic
   # ``vars.HONUA_BASE_URL`` other lanes point at shared staging.
   #
-  # BASELINE DECISION (#201): this lane may NOT consume a moving upstream while
-  # it blocks a commit. It used to default to the moving ``nightly-aot`` tag
-  # plus an unpinned honua-server seed checkout (default-branch HEAD at run
-  # time), so a commit's verdict depended on whatever honua-server merged that
-  # day -- the class of problem honua-sdk-dotnet#300 fixed. It now runs in one
-  # of two modes:
+  # BASELINE: this lane may NOT consume a moving upstream while it blocks a
+  # commit, so a commit's verdict never depends on whatever honua-server merged
+  # that day. It runs in one of two modes:
   #
   #   * pinned (push / pull_request / default dispatch) -- BLOCKING. The server
   #     image digest and the seed revision below are one identity: the seed is
@@ -192,17 +188,11 @@ jobs:
   # ``not-executed``. Only ``passed`` -- every script executed live and passed
   # -- counts as success.
   #
-  # PINNED IDENTITY: promoted from the 2026-10-29 moving canary
-  # (run 40941850041, smoke-identity.json). That run pulled
-  # ghcr.io/honua-io/honua-server:nightly-aot and recorded digest
-  # sha256:c8d7aef98761618145725530b6a4e4b25ea4a9ae121da168362f9be4cf5f7d37
-  # with revision a4bde4b8c5ee8cc3dec05ad8b3d4f84470c1ea6e. The only oracle
-  # drift was event_date: the server advertises calendar Date fields using
-  # esriFieldTypeDateOnly, which the workflow layer already maps to DateOnly.
-  # created_at stayed Date. The previous pin was 548b7a52 =
-  # sha256:29974ee7.... (honua-release PR #349, 2026-09-15), which collapsed
-  # Date and DateTime into esriFieldTypeDate. Goldens and both pins move
-  # together so the blocking lane and the canary grade the same contract.
+  # PINNED IDENTITY: the image digest and seed revision in
+  # HONUA_GP_EVAL_PINNED_IMAGE / HONUA_GP_EVAL_PINNED_SEED_REVISION below. The
+  # server advertises calendar Date fields as esriFieldTypeDateOnly, which the
+  # workflow layer maps to DateOnly. Goldens and both pins move together so the
+  # blocking lane and the canary grade the same contract.
   #
   # PROMOTION PATH -- move the pin only in a reviewed PR, both values together:
   #   1. Pick the new identity: the governed candidate in honua-release's
@@ -220,9 +210,6 @@ jobs:
   #      upstream, refresh eval/golden in the same PR with the evidence.
   #   4. Update HONUA_GP_EVAL_PINNED_IMAGE and HONUA_GP_EVAL_PINNED_SEED_REVISION
   #      below, in that PR.
-  #
-  # Desktop-client compatibility evidence is recorded separately as
-  # honua-release#425.
   ephemeral-server-smoke:
     name: ${{ (github.event_name == 'schedule' || inputs.mode == 'canary') && 'gp-eval-moving-canary' || 'ephemeral-server-smoke' }}
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
@@ -402,7 +389,7 @@ jobs:
           services:
             seed:
               image: client-compat-seed:latest
-              # honua-server#4185/#3899 hardened PostgresCoreSchemaGuard to fail
+              # PostgresCoreSchemaGuard fails
               # startup migrations when a migration-owned table exists without a
               # matching journal row ("SchemaExistsWithoutJournal") -- exactly
               # what happens if this one-shot seed job (which mirrors several
@@ -448,7 +435,7 @@ jobs:
                 # Licensing:DevGrantEdition is fail-closed in Production. Granting
                 # the Enterprise edition without a signed license lets the write
                 # eval scripts (da.InsertCursor -> FeatureServer applyEdits, gated
-                # on ``editing.featureserver-edits`` since honua-server#1591)
+                # on ``editing.featureserver-edits``)
                 # exercise editing end-to-end. Test/CI only -- never in prod.
                 ASPNETCORE_ENVIRONMENT: Development
                 Licensing__DevGrantEdition: Enterprise
@@ -723,7 +710,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-  # Drift destination for the moving canary (#201). Keys off the smoke job's
+  # Drift destination for the moving canary. Keys off the smoke job's
   # verdict output, not its result: the canary job always concludes success.
   # An empty verdict (the canary was skipped, cancelled or timed out) is not
   # ``passed`` and therefore raises the alert. This job itself may fail: a
@@ -777,7 +764,7 @@ jobs:
             echo
             echo "Verdicts: \`environment-startup-failure\` means the image/seed/stack never came up (no GP was evaluated); \`gp-correctness-failure\` means a live GP script returned a wrong result; \`eval-incomplete\` / \`not-executed\` mean there is no full verdict."
             echo
-            echo "This canary deliberately does not fail its check-run (#201): the blocking \`ephemeral-server-smoke\` lane stays on its pinned identity. Triage against honua-server; promote the pin only through the promotion path in \`.github/workflows/honua-gp-eval.yml\`."
+            echo "This canary deliberately does not fail its check-run: the blocking \`ephemeral-server-smoke\` lane stays on its pinned identity. Triage against honua-server; promote the pin only through the promotion path in \`.github/workflows/honua-gp-eval.yml\`."
           } > "${body_file}"
 
           if [[ -n "${existing}" ]]; then

@@ -1,4 +1,4 @@
-"""Tests for the ``honua-admin`` operator CLI (honua-sdk-python#258).
+"""Tests for the ``honua-admin`` operator CLI.
 
 Every command runs through :func:`honua_admin.cli.main` against an in-memory
 admin server behind :class:`httpx.MockTransport`, so the argument parsing,

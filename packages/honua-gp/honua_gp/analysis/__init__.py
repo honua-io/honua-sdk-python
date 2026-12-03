@@ -16,7 +16,7 @@ Seven analysis tools are process-backed via the projection adapter
 The remaining analytics stubs (NearestNeighbor, TabulateIntersection,
 MultipleRingBuffer, PointDistance, SummarizeWithin, SymmetricalDifference,
 Update, Identity) have no single-call server process and stay honest
-``HonuaGpUnsupportedError`` stubs with real tracking issue URLs.
+``HonuaGpUnsupportedError`` stubs.
 """
 
 from __future__ import annotations

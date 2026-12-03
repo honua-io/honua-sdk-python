@@ -624,7 +624,7 @@ def geodataframe_to_features(
         ready for the ``adds`` or ``updates`` parameter of
         ``apply_edits``. The frame's CRS is preserved by stamping an explicit
         GeoServices REST ``spatialReference`` onto each emitted geometry, so a non-WGS84
-        frame is no longer silently mislabelled as ``EPSG:4326``.
+        frame is never mislabelled as ``EPSG:4326``.
     """
     _ensure_deps()
 

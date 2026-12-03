@@ -1,8 +1,7 @@
 name: Python SDK Conformance
 run-name: ${{ inputs.nightly_dispatch_id && format('Python SDK Conformance [{0}]', inputs.nightly_dispatch_id) || 'Python SDK Conformance' }}
 
-# Blocking live-server conformance lane (issue #81, epic geospatial-grpc#18 —
-# the cross-repo Compatibility Train). It runs the *shared* geospatial-grpc
+# Blocking live-server conformance lane. It runs the *shared* geospatial-grpc
 # conformance fixtures against a PINNED honua-server:nightly through the httpx
 # clients (HonuaClient / AsyncHonuaClient) and fails on contract drift.
 #
@@ -334,8 +333,7 @@ jobs:
           echo "HONUA_ENTITLEMENT_MODE=${entitlement_mode}" >> "${GITHUB_ENV}"
 
           # Override the one-shot seed to apply the canonical client-compat seed
-          # (schema + test_service / layer 0 with JSONB feature attributes — the
-          # honua-server#1238 path) and pin honua to the immutable nightly tag.
+          # (schema + test_service / layer 0 with JSONB feature attributes) and pin honua to the immutable nightly tag.
           #
           # ASPNETCORE_ENVIRONMENT=Development matches the metadata-v2 snapshot
           # the seed activates (it activates 'default'/'Development'/'Test', not

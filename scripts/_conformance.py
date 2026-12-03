@@ -1,9 +1,8 @@
 """Live-server conformance harness for the shared geospatial-grpc fixtures.
 
-This module powers the blocking ``conformance`` CI lane (issue #81, epic
-``geospatial-grpc#18`` — the cross-repo Compatibility Train). It consumes the
-*shared* conformance fixtures published by ``geospatial-grpc`` (issue #19,
-fetched with ``conformance/fetch-fixtures.sh``) and exercises them against a
+This module powers the blocking ``conformance`` CI lane. It consumes the
+*shared* conformance fixtures published by ``geospatial-grpc`` (fetched with
+``conformance/fetch-fixtures.sh``) and exercises them against a
 **pinned live candidate** through the public REST and gRPC clients,
 failing on any contract drift. PRs use a built wheel; release certification
 uses the exact public wheel and records its registry digest and source.
@@ -19,9 +18,8 @@ concrete public SDK call and assert against the live server. A fixture maps 1:1 
 ``geospatial.v1`` schema release (``conformance/FIXTURES_VERSION``), so when the
 pinned nightly drifts from that contract, the lane goes red.
 
-The honua-server#1238 class of regression (FeatureServer/OGC query of a
-JSONB-attribute layer failing with ``column ... does not exist``, closed
-2026-05-31 and re-verified live 2026-07-10) is caught because the seeded
+A FeatureServer/OGC query of a JSONB-attribute layer failing with
+``column ... does not exist`` is caught because the seeded
 ``test_service`` layer stores every attribute in a JSONB column and a
 dedicated ``*_jsonb_projection`` case projects the JSON-typed
 ``tags``/``numbers`` fields out of it — kept structurally separate from the
@@ -275,34 +273,18 @@ def load_target_from_env() -> ConformanceTarget:
 #: Tracked nightly server gaps. A case bound to one of these is reported as a
 #: known gap (xfail at the pytest layer) until the server fix lands, at which
 #: point the case flips to required. Keep references explicit — never silent.
-#:
-#: honua-server#1238 (JSONB-attribute projection) and honua-server#1237
-#: (analysis process list/estimate) were closed 2026-05-31 and re-verified
-#: live against a seeded honua-server:nightly-20260530 target on 2026-07-10:
-#: both now genuinely pass, so no case references them any more (removed
-#: rather than left dangling).
 KNOWN_SERVER_GAPS: dict[str, str] = {
     "honua-server#2643": (
         "client-compat-v1.sql seed does not set timeInfo for test_service "
         "layer 0, so FeatureServer time= queries 400 as non-time-aware "
-        "(by-design per honua-server#1444) instead of filtering. NOTE: the "
-        "temporal_query case previously carried honua-server#1166, which was "
-        "re-verified 2026-07-10 to be an unrelated, already-closed as-of/"
-        "diff/rollback history API with no bearing on the time= query filter; "
-        "honua-server#2643 is the correct, newly-filed reference for the "
-        "actual seed gap this case hits."
+        "(by design) instead of filtering."
     ),
     "honua-server#2645": (
         "client-compat-v1.sql seed hardcodes an empty Metadata-V2 'options' "
         "object for test_service, so the already-implemented Sync capability "
         "advertisement (BuildServiceCapabilitiesV2/ServiceSupportsSyncV2) can "
         "never surface a 'Sync' token / syncEnabled field for the seeded "
-        "layer. NOTE: the replica_sync_surface case previously carried "
-        "honua-server#1167, which was re-verified 2026-07-10 to be an "
-        "unrelated, already-closed admin conflict-review/named-replica API "
-        "with no bearing on FeatureServer capability advertisement; "
-        "honua-server#2645 is the correct, newly-filed reference for the "
-        "actual seed gap this case hits."
+        "layer."
     ),
 }
 
@@ -537,7 +519,7 @@ def _run_feature_query_jsonb_projection(
     core read contract) is attributable to the right failure mode instead of
     both being hidden behind one ``known_gap`` xfail. Projecting
     ``out_fields=["*"]`` over the seeded JSONB-attribute layer is the
-    honua-server#1238 path: a regression there makes the live query fail
+    JSONB projection path: a regression there makes the live query fail
     outright or silently drop the 'tags'/'numbers' fields.
     """
     response = client.query_features(
@@ -987,7 +969,7 @@ def _run_ogc_features_items_jsonb_projection(
     """JSON/JSONB-typed attribute projection over the OGC API Features surface.
 
     Cross-protocol confirmation that the JSONB-attribute layer projects
-    through the OGC items path too (honua-server#1238 also manifests here).
+    through the OGC items path too.
     Split out from :func:`_run_ogc_features_items` so a regression here is
     attributable to the right failure mode instead of hiding the core OGC
     read contract behind the same xfail.
@@ -1012,7 +994,7 @@ def _run_ogc_features_items_jsonb_projection(
 def _run_temporal_query(
     client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle
 ) -> dict[str, Any]:
-    """Temporal-filtered feature query contract (honua-server#2643).
+    """Temporal-filtered feature query contract.
 
     The seeded layer carries temporal attributes (``created_at``/``event_date``).
     A FeatureServer ``time``-bounded query must actually *constrain* results by
@@ -1022,16 +1004,10 @@ def _run_temporal_query(
     set for the disjoint window as for the unfiltered query, which fails the
     probe instead of producing a false green PASS.
 
-    Re-verified 2026-07-10: this previously carried honua-server#1166, but that
-    issue is closed and delivers an unrelated as-of/diff/rollback temporal
-    *history* API — it has no bearing on the classic FeatureServer ``time=``
-    query filter. Live re-run against a seeded honua-server:nightly-20260530
-    target shows the *actual* blocker is that ``tests/seed/client-compat-v1.sql``
-    never sets ``timeInfo`` on ``test_service`` layer 0, so the layer is not
-    time-aware and any non-empty ``time=`` value 400s by design (see
-    honua-server#1444, closed "by design"). honua-server#2643 tracks that seed
-    gap; until it lands, this case stays a known gap under the corrected
-    reference.
+    ``tests/seed/client-compat-v1.sql`` never sets ``timeInfo`` on
+    ``test_service`` layer 0, so the layer is not time-aware and any non-empty
+    ``time=`` value 400s by design. Until the seed sets it, this case stays a
+    known gap.
     """
     path = f"/rest/services/{target.service_id}/FeatureServer/{target.layer_id}/query"
 
@@ -1093,24 +1069,18 @@ def _run_temporal_query(
 def _run_replica_surface(
     client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle
 ) -> dict[str, Any]:
-    """Replica / offline-sync surface contract (honua-server#2645).
+    """Replica / offline-sync surface contract.
 
     FeatureServer advertises its sync capability through a ``createReplica``
     operation. Probe the service metadata for the replica capability; absence is
     the tracked gap.
 
-    Re-verified 2026-07-10: this previously carried honua-server#1167, but
-    that issue is closed and delivers an unrelated admin conflict-review /
-    named-replica-listing API — it has no bearing on the FeatureServer
-    ``capabilities``/``syncEnabled`` advertisement checked here. Live re-run
-    against a seeded honua-server:nightly-20260530 target shows the *actual*
-    blocker is that ``tests/seed/client-compat-v1.sql``'s synthetic
-    Metadata-V2 snapshot hardcodes an empty ``options`` object for
+    ``tests/seed/client-compat-v1.sql``'s synthetic Metadata-V2 snapshot
+    hardcodes an empty ``options`` object for
     ``test_service``, so the already-implemented Sync-capability advertisement
     (``BuildServiceCapabilitiesV2``/``ServiceSupportsSyncV2``, gated on
     ``Options["capabilities"]``) can never surface a ``"Sync"`` token for this
-    seeded layer. honua-server#2645 tracks that seed gap; until it lands, this
-    case stays a known gap under the corrected reference.
+    seeded layer. Until the seed sets it, this case stays a known gap.
     """
     metadata = client.feature_server(target.service_id).metadata()
     _require(isinstance(metadata, Mapping), "feature server metadata is not an object")
@@ -1140,10 +1110,8 @@ def _run_analysis_process_surface(
     """Analysis (process) list/estimate surface contract.
 
     Realizes the ``ExecutePlan``/process fixture family's read-side: the OGC
-    Processes list must advertise an analysis process catalog. Previously
-    tracked as honua-server#1237 (closed 2026-05-31); re-verified passing live
-    2026-07-10 against a seeded honua-server:nightly-20260530 target, so this
-    is now an unconditionally required assertion.
+    Processes list must advertise an analysis process catalog. This is an
+    unconditionally required assertion.
     """
     request = bundle.request("process_execute_plan")
     plan = request.get("plan") if isinstance(request, Mapping) else None

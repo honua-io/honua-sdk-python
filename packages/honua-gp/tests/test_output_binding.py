@@ -1,4 +1,4 @@
-"""honua-sdk-python#226: a GP tool's output binds to the job's real result.
+"""A GP tool's output binds to the job's real result.
 
 honua-server returns a layer-aware tool's FeatureLayer output by value in the
 job results document (``outputFeatureLayer.value``); nothing is persisted as a

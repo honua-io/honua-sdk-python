@@ -2,9 +2,9 @@
 
 A GP tool authored against the scripting API reaches for ``Describe`` /
 ``ListFields`` to discover a layer's fields, geometry type, spatial
-reference, and extent before mapping outputs. The Honua SDK previously only
-returned the raw ``FeatureServer`` ``layer_metadata`` JSON, forcing every tool
-to hand-parse ``fields[]`` / ``geometryType`` / ``extent`` / ``spatialReference``.
+reference, and extent before mapping outputs, without hand-parsing
+``fields[]`` / ``geometryType`` / ``extent`` / ``spatialReference`` from the
+raw ``FeatureServer`` ``layer_metadata`` JSON.
 
 :class:`LayerSchema` (built from that JSON via :meth:`LayerSchema.from_metadata`)
 gives the same information as a typed model: typed :class:`Field` entries,

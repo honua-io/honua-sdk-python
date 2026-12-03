@@ -724,7 +724,7 @@ def check_all() -> int:
         )
     if twin_problems:
         sys.stderr.write(
-            "\nSync/async twin drift (intra-file mirrors, issue #129):\n"
+            "\nSync/async twin drift (intra-file mirrors):\n"
             + "\n".join(f"  - {problem}" for problem in twin_problems)
             + "\nReconcile the divergent twin so both classes expose the same "
             "method surface.\n"

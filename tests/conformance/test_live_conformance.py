@@ -1,4 +1,4 @@
-"""Blocking live-server conformance lane (issue #81, epic geospatial-grpc#18).
+"""Blocking live-server conformance lane.
 
 Each test asserts one shared geospatial-grpc fixture's contract against a pinned
 live ``honua-server:nightly`` exercised through the ``httpx`` clients. Drift in a

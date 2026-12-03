@@ -1,6 +1,6 @@
 """Guard that the async->sync codegen registry stays complete.
 
-AUD-160 (issue #129): ``scripts/gen_sync.py`` is the anti-duplication
+``scripts/gen_sync.py`` is the anti-duplication
 mechanism for the async/sync *file-pair* mirrors — but its drift guard
 (``gen_sync.py --check``, run in CI) only protects the pairs listed in
 ``TARGETS``. A new ``async_*`` / ``_async_*`` source module added without a

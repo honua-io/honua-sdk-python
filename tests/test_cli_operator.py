@@ -1,4 +1,4 @@
-"""``honua query`` and the operator groups mounted on ``honua`` (honua-sdk-python#258)."""
+"""``honua query`` and the operator groups mounted on ``honua``."""
 
 from __future__ import annotations
 

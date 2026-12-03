@@ -1,7 +1,7 @@
 """Tests for the admin toolbox-translation validation endpoint client.
 
-Wire contract: ``POST /api/v1/admin/import/toolbox/translation/validate``
-(honua-server#2145 / #3040). The server owns the round-trip proof against the
+Wire contract: ``POST /api/v1/admin/import/toolbox/translation/validate``.
+The server owns the round-trip proof against the
 canonical process catalog; this client only has to speak the manifest/report
 shapes exactly and go through the existing admin credential path.
 """
@@ -207,7 +207,7 @@ def test_report_from_dict_never_synthesises_a_missing_artifact_identity() -> Non
     Defaulting these to the expected values would make a malformed or
     non-translation-report response indistinguishable from a genuine v1 report,
     and the attestation layer -- which consumes ``to_dict()`` -- would then have
-    nothing left to reject it on (honua-sdk-python#188 review).
+    nothing left to reject it on.
     """
 
     from honua_admin import ToolboxTranslationReport

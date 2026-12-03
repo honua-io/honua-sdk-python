@@ -1,7 +1,7 @@
 """First-class geoprocessing (GP) clients for Honua Server.
 
-Honua exposes geoprocessing through **OGC API Processes**. On the reconciled
-server (honua-server #1228 / #1185) a process execution is:
+Honua exposes geoprocessing through **OGC API Processes**. A process
+execution is:
 
 * ``POST /ogc/processes/processes/{processId}/execution`` with a
   ``{"inputs": {...}}`` body -> returns ``201 Created`` with an OGC

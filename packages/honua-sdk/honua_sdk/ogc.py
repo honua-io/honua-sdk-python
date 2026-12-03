@@ -187,9 +187,7 @@ def _iter_page_indices(max_pages: int | None) -> Iterator[int]:
 
     ``max_pages=None`` means *unbounded* -- the loop walks every page the server
     advertises (the next-link / short-page guard is what stops it), matching the
-    FeatureServer walker. Previously ``None`` was silently capped at 100 pages,
-    quietly truncating results when the server still advertised a ``rel=next``.
-    A positive ``int`` caps the walk; ``max_pages <= 0`` yields nothing.
+    FeatureServer walker. A positive ``int`` caps the walk; ``max_pages <= 0`` yields nothing.
     """
     if max_pages is None:
         return itertools.count()

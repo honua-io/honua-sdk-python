@@ -146,7 +146,7 @@
 {"code": "PLR0913", "path": "packages/honua-gp/honua_gp/_audit.py", "message": "Too many arguments in function definition (4 > 3)", "context": "record_call", "source": "def record_call(", "count": 1},
 {"code": "PLR0913", "path": "packages/honua-gp/honua_gp/_dispatch.py", "message": "Too many arguments in function definition (4 > 3)", "context": "_project_to_process_inputs", "source": "def _project_to_process_inputs(", "count": 1},
 {"code": "PLR0913", "path": "packages/honua-gp/honua_gp/_dispatch.py", "message": "Too many arguments in function definition (4 > 3)", "context": "bind_arguments", "source": "def bind_arguments(", "count": 1},
-{"code": "PLR0913", "path": "packages/honua-gp/honua_gp/_dispatch.py", "message": "Too many arguments in function definition (6 > 3)", "context": "raise_unsupported", "source": "def raise_unsupported(", "count": 1},
+{"code": "PLR0913", "path": "packages/honua-gp/honua_gp/_dispatch.py", "message": "Too many arguments in function definition (5 > 3)", "context": "raise_unsupported", "source": "def raise_unsupported(", "count": 1},
 {"code": "PLR0913", "path": "packages/honua-gp/honua_gp/_errors.py", "message": "Too many arguments in function definition (4 > 3)", "context": "HonuaGpUnsupportedError.__init__", "source": "def __init__(", "count": 1},
 {"code": "PLR0913", "path": "packages/honua-gp/honua_gp/_errors.py", "message": "Too many arguments in function definition (5 > 3)", "context": "ExecuteError.__init__", "source": "def __init__(", "count": 1},
 {"code": "PLR0913", "path": "packages/honua-gp/honua_gp/_output_artifact.py", "message": "Too many arguments in function definition (4 > 3)", "context": "read_output_artifact", "source": "def read_output_artifact(", "count": 1},

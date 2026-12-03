@@ -1,4 +1,4 @@
-"""Installed-package proof for #205.
+"""Installed-package proof for environment-only FeatureServer URL configuration.
 
 Builds non-editable installs of honua-sdk, honua-admin and honua-gp into a
 throwaway directory, then runs a consumer script in a separate interpreter,

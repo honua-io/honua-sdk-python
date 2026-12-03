@@ -56,14 +56,12 @@ def test_downgraded_process_entries_raise_unsupported(
 ) -> None:
     """Tools without a single-call OGC-callable server process must stay
     honest stubs that raise ``HonuaGpUnsupportedError`` and write a JSONL
-    audit line with ``status="error"`` / ``error_kind="unsupported"`` plus a
-    real GitHub issue tracking URL."""
+    audit line with ``status="error"`` / ``error_kind="unsupported"``."""
 
     with pytest.raises(honua_gp.HonuaGpUnsupportedError) as info:
         invoke()
     err = info.value
     assert err.function == qualified
-    assert err.tracking and err.tracking.startswith("https://github.com/honua-io/")
     assert err.replacement_hint, f"{qualified} stub must carry a replacement hint"
 
     lines = _audit_lines(_isolated_audit_dir)
@@ -328,4 +326,3 @@ def test_stub_raises_unsupported_with_anchor_and_hint() -> None:
     assert err.function == "analysis.PointDistance"
     assert "compatibility-matrix" in (err.compat_anchor or "")
     assert err.replacement_hint and "Source.query" in err.replacement_hint
-    assert err.tracking and err.tracking.startswith("https://github.com/honua-io/")

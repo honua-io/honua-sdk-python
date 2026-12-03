@@ -2,17 +2,14 @@
 
 This package fans out the FeatureServer/MapServer/ImageServer/GeometryServer,
 OGC API Maps/Tiles/Coverages/Processes, STAC, WFS, WMS, WMTS, and OData clients
-across focused submodules. The same public names that used to live at
-``honua_sdk.protocols`` (e.g. :class:`FeatureServerClient`,
-:class:`BinaryResponse`, :class:`ODataQuery`) are re-exported here for
-backward compatibility, so callers can keep importing them from
-``honua_sdk.protocols`` unchanged.
+across focused submodules and re-exports their public names (e.g.
+:class:`FeatureServerClient`, :class:`BinaryResponse`, :class:`ODataQuery`)
+from ``honua_sdk.protocols``.
 """
 
-# Re-exports below intentionally surface private helpers (``_SyncProtocol``,
-# ``_per_call_kwargs``, etc.) so callers that imported them from the legacy
-# ``protocols.py`` monolith continue to work; F401 fires on names that are
-# not in ``__all__`` even though importers rely on them.
+# Re-exports below include private helpers (``_SyncProtocol``,
+# ``_per_call_kwargs``, etc.) that sibling modules import from this package;
+# F401 fires on names that are not in ``__all__``.
 # ruff: noqa: F401
 
 from __future__ import annotations

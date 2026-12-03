@@ -3,7 +3,7 @@
 The GeoServices REST protocol reports failures as an HTTP 200 response
 whose body is ``{"error": {"code": <int>, "message": <str>, ...}}``. These
 tests pin that such envelopes raise :class:`HonuaHttpError` instead of being
-returned to callers as success data (audit AUD-091, issue #122).
+returned to callers as success data.
 """
 
 from __future__ import annotations

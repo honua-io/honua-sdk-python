@@ -1,4 +1,4 @@
-"""honua-release#233: the runtime server floor is a declaration of the capability baseline.
+"""The runtime server floor is a declaration of the capability baseline.
 
 `release/sdk-capability-baseline.json` is what the release lock reads; the constant the
 client enforces, the server matrix the compatibility gate replays and the documented

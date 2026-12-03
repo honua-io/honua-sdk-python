@@ -13,8 +13,7 @@ The cursor classes and NumPy bridges operate on top of the
   the optional ``numpy`` dependency).
 
 The remaining 5 entries (Editor, Walk, the NumPy writers, ExtendTable) raise
-:class:`~honua_gp._errors.HonuaGpUnsupportedError` with a tracking
-ticket. They are listed in the compatibility manifest so the matrix shows
+:class:`~honua_gp._errors.HonuaGpUnsupportedError`. They are listed in the compatibility manifest so the matrix shows
 them.
 """
 

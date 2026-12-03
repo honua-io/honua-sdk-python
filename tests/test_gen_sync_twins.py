@@ -1,6 +1,6 @@
 """Guard that the intra-file sync/async twins stay in lockstep.
 
-AUD-160/161 (issue #129): ``scripts/gen_sync.py`` fully generates the async→sync
+``scripts/gen_sync.py`` fully generates the async→sync
 *file-pair* mirrors, but the protocol / source / ogc / workflow / geoprocessing
 facades keep a hand-written sync class next to its ``Async`` twin *inside a
 single module*. Those twins are not whole-file generated (a few methods diverge

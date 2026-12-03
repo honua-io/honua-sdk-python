@@ -1,4 +1,4 @@
-"""OGC/STAC request-conformance regressions (issue #127, AUD-163/164/165).
+"""OGC/STAC request-conformance regressions.
 
 These pin the mandatory parameters that spec-compliant WMS/WMTS servers require
 by default, and the STAC POST ``/search`` method+body pagination contract.

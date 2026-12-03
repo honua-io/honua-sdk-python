@@ -1,4 +1,4 @@
-"""Tests for pagination-signal total-count coercion (issue #107).
+"""Tests for pagination-signal total-count coercion.
 
 Servers occasionally emit ``numberMatched`` / ``@odata.count`` as a JSON
 float (e.g. ``1000.0``) rather than an integer. The coercion must accept

@@ -4,9 +4,7 @@ The Honua FeatureServer (GeoServices REST) ``query`` endpoint already supports
 arbitrary-geometry spatial filters (``geometry`` + ``geometryType`` +
 ``spatialRel`` + ``inSR`` + ``distance``/``units``) and server-side
 statistics/aggregation (``outStatistics`` + ``groupByFieldsForStatistics`` +
-``returnDistinctValues`` + ``returnCountOnly``). The SDK previously only
-emitted the bbox-envelope form of a spatial filter and exposed
-statistics/aggregation solely on the gRPC surface.
+``returnDistinctValues`` + ``returnCountOnly``).
 
 This module is the SDK-side translation layer that turns a Pythonic
 spatial-filter mapping (accepting GeoServices JSON, GeoJSON, or any object exposing

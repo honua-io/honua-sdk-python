@@ -1,8 +1,7 @@
 """Generator + CI gate for ``compatibility/sdk-coverage.v1.json``.
 
 Publishes this SDK's per-capability coverage snapshot against the canonical
-capability key vocabulary owned by honua-io/honua-server (see
-honua-server#2893 / #2892 and honua-sdk-python#182). Consumers of the
+capability key vocabulary owned by honua-io/honua-server. Consumers of the
 snapshot (honua-evidence's aggregate run, the capability matrix) join on
 ``key``.
 

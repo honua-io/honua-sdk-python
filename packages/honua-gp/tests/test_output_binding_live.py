@@ -1,4 +1,4 @@
-"""Live-server proof for honua-sdk-python#226: GP outputs bind to real job results.
+"""Live-server proof that GP outputs bind to real job results.
 
 Skipped unless ``HONUA_GP_LIVE_BASE_URL`` points at a seeded client-compat
 honua-server (see ``test_describe_list_fields_live.py`` for the docker recipe).

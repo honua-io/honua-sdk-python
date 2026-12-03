@@ -1,26 +1,13 @@
-"""Generate the 50 representative gp eval scripts.
+"""Generate the representative gp eval scripts and their golden references.
 
 Run once from the package root:
 
     python eval/_generate_scripts.py
 
-The generator emits 52 scripts plus matching golden references that
-exercise the *currently* supported surface of ``honua_gp`` --
-session-backed (MakeFeatureLayer, MakeTableView), source-backed
-(SelectLayerByAttribute, GetCount, SearchCursor, UpdateCursor,
-InsertCursor) -- plus a large set of ``expected_failure_*`` scripts
-that catch ``HonuaGpUnsupportedError`` from the stubbed process /
-admin entries (Buffer, Clip, Intersect, Union, Erase, SpatialJoin,
-Dissolve, Copy, Delete, Project, CalculateField, plus the schema-mutation
-admin stubs).
-
-Audit pass 8 caught the analysis.* / management.* process-backed shims
-emitting a payload that did not match honua-server's
-``BuiltInProcessCatalog`` contract. Those entries are now stubs until
-the gp-to-server projection adapter lands, and the eval distribution
-is rebalanced accordingly: every script that previously dispatched a
-mismatched process now lives in the ``expected_failure_*`` block so the
-suite tracks the migration surface honestly.
+Supported cases exercise the shim functions ``honua_gp`` maps onto Honua
+(session-, source- and process-backed). ``expected_failure_*`` scripts call
+the manifest's stub entries and must catch ``HonuaGpUnsupportedError``, so the
+suite tracks the remaining migration surface.
 """
 
 from __future__ import annotations
@@ -191,7 +178,7 @@ print(f"get_count_roads ok count={count}")
 _supported(
     "get_count_feature_server_url",
     "transport",
-    "GetCount on a FeatureServer layer URL with environment-only configuration (#205).",
+    "GetCount on a FeatureServer layer URL with environment-only configuration.",
     """import os
 
 from honua_gp._resolve import descriptor_mapping, resolve
@@ -216,7 +203,7 @@ print(f"get_count_feature_server_url ok full={full_count} relative={relative_cou
 _supported(
     "buffer_output_chain",
     "transport",
-    "Buffer, read the bound output with GetCount/SearchCursor, then Dissolve (#226).",
+    "Buffer, read the bound output with GetCount/SearchCursor, then Dissolve.",
     """import json
 
 input_count = int(gp.management.GetCount("roads"))

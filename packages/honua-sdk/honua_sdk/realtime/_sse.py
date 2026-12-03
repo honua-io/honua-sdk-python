@@ -22,6 +22,7 @@ from ._transport import (
 )
 
 _RETRYABLE_SSE_STATUSES = frozenset({408, 429, 500, 502, 503, 504})
+_HTTP_OK = 200
 _SSE_ACCEPT = "text/event-stream"
 _MAX_CONTROL_LINE_BYTES = 4096
 
@@ -309,7 +310,7 @@ async def open_sse_stream_connection(
             disposition="retryable",
         ) from exc
 
-    if response.is_error:
+    if response.status_code != _HTTP_OK:
         status_code = response.status_code
         await stream_cm.__aexit__(None, None, None)
         if owned_client is not None:

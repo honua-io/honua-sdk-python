@@ -248,3 +248,12 @@ def test_auto_discovers_installed_opentelemetry_api(monkeypatch: pytest.MonkeyPa
         obs.record_response(503)
     assert req.headers["traceparent"] == propagator.traceparent
     assert disable_telemetry().active is False
+
+    # Explicit TelemetryConfig(tracer=...) also resolves SpanKind.CLIENT and Status/StatusCode.ERROR
+    explicit_tracer = _FakeTracer()
+    explicit_tel = HonuaTelemetry(TelemetryConfig(tracer=explicit_tracer))
+    err_req = httpx.Request("GET", "https://demo.honua.io/odata/Layers")
+    with explicit_tel.observe_http_request(err_req) as err_obs:
+        err_obs.record_response(500)
+    assert explicit_tracer.spans[0].kind == "CLIENT"
+    assert explicit_tracer.spans[0].status == (("Status", "OTEL_ERROR", "HTTP 500"), None)

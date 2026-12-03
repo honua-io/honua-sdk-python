@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from types import TracebackType
 from typing import TYPE_CHECKING, Any
 
@@ -13,8 +14,10 @@ from ._connect_source_probe import (
 )
 from .async_client import AsyncHonuaClient as _AsyncHonuaClient
 from .client import HonuaClient as _HonuaClient
+from .models import ServiceAddress
 
 if TYPE_CHECKING:
+    import httpx
     from .async_client import AsyncHonuaClient
     from .client import HonuaClient
     from .cog import AsyncCogSession, CogSession
@@ -26,10 +29,49 @@ if TYPE_CHECKING:
     from .source import AsyncSource, Source
 
 
+_PROTOCOL_ONLY_QUERY_KEYS = frozenset({"service", "request", "version", "f"})
+
+
+def _filter_persistent_query_params(
+    query_params: Mapping[str, str],
+    *,
+    protocol: str | None = None,
+) -> dict[str, str]:
+    excluded = _PROTOCOL_ONLY_QUERY_KEYS if protocol == "wfs" else frozenset({"f"})
+    return {k: v for k, v in query_params.items() if k.lower() not in excluded}
+
+
+def _merge_default_params(
+    defaults: Mapping[str, str],
+    call_params: Mapping[str, Any] | None,
+) -> Mapping[str, Any] | None:
+    if not defaults:
+        return call_params
+    if call_params is None:
+        return dict(defaults)
+    existing_lower = {str(k).lower() for k in call_params}
+    merged: dict[str, Any] = {k: v for k, v in defaults.items() if k.lower() not in existing_lower}
+    merged.update(call_params)
+    return merged
+
+
+def _service_target(inspection: SourceInspection) -> str | ServiceAddress:
+    if inspection.service_url is not None:
+        return ServiceAddress(inspection.service_url)
+    assert inspection.service_id is not None
+    return inspection.service_id
+
+
 class _StandaloneHonuaClient(_HonuaClient):
     """``HonuaClient`` subclass binding protocol wrappers to a discovered standalone root."""
 
     _endpoint_root: str | None = None
+    _default_params: Mapping[str, str] = {}
+
+    def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
+        if self._default_params:
+            kwargs["params"] = _merge_default_params(self._default_params, kwargs.get("params"))
+        return super()._request(method, path, **kwargs)
 
     def stac(self) -> StacClient:
         wrapper = super().stac()
@@ -61,6 +103,12 @@ class _StandaloneAsyncHonuaClient(_AsyncHonuaClient):
     """``AsyncHonuaClient`` subclass binding protocol wrappers to a discovered standalone root."""
 
     _endpoint_root: str | None = None
+    _default_params: Mapping[str, str] = {}
+
+    async def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
+        if self._default_params:
+            kwargs["params"] = _merge_default_params(self._default_params, kwargs.get("params"))
+        return await super()._request(method, path, **kwargs)
 
     def stac(self) -> AsyncStacClient:
         wrapper = super().stac()
@@ -93,8 +141,10 @@ def _build_standalone_sync_client(
     client_kwargs: dict[str, Any],
     endpoint_root: str | None = None,
 ) -> _StandaloneHonuaClient:
+    default_params: Mapping[str, str] = client_kwargs.pop("_default_params", {})
     client = _StandaloneHonuaClient(base_url, **client_kwargs)
     client._endpoint_root = endpoint_root
+    client._default_params = default_params
     return client
 
 
@@ -103,8 +153,10 @@ def _build_standalone_async_client(
     client_kwargs: dict[str, Any],
     endpoint_root: str | None = None,
 ) -> _StandaloneAsyncHonuaClient:
+    default_params: Mapping[str, str] = client_kwargs.pop("_default_params", {})
     client = _StandaloneAsyncHonuaClient(base_url, **client_kwargs)
     client._endpoint_root = endpoint_root
+    client._default_params = default_params
     return client
 
 
@@ -133,7 +185,7 @@ class ConnectedSource:
 
     def source(self) -> Source:
         if self._inspection.service_id is not None and self._inspection.layer_id is not None:
-            return self._client.layer(self._inspection.service_id, self._inspection.layer_id)
+            return self._client.layer(_service_target(self._inspection), self._inspection.layer_id)
         if self._inspection.collection_id is not None:
             return self._client.collection(self._inspection.collection_id)
         raise ValueError(
@@ -198,7 +250,7 @@ class AsyncConnectedSource:
 
     def source(self) -> AsyncSource:
         if self._inspection.service_id is not None and self._inspection.layer_id is not None:
-            return self._client.layer(self._inspection.service_id, self._inspection.layer_id)
+            return self._client.layer(_service_target(self._inspection), self._inspection.layer_id)
         if self._inspection.collection_id is not None:
             return self._client.collection(self._inspection.collection_id)
         raise ValueError(

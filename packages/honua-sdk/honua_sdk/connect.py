@@ -12,6 +12,7 @@ from ._connect_source_handles import (
     ConnectedSource,
     _build_standalone_async_client,
     _build_standalone_sync_client,
+    _filter_persistent_query_params,
 )
 from ._connect_source_probe import (
     ConnectedSourceProtocol,
@@ -257,11 +258,18 @@ def connect_source(url: str, **options: Unpack[ConnectOptions]) -> ConnectedSour
     client_kwargs, grpc_target = _split_connect_options(options, caller="connect_source")
     hint = _detect_static_source_hint(parsed)
     if hint is not None:
-        hint_client = _build_standalone_sync_client(hint.base_url, client_kwargs, hint.endpoint_root)
+        hint_opts = {
+            **client_kwargs,
+            "_default_params": _filter_persistent_query_params(
+                parsed.query_params, protocol=hint.protocol
+            ),
+        }
+        hint_client = _build_standalone_sync_client(hint.base_url, hint_opts, hint.endpoint_root)
         hint_client._default_grpc_target = grpc_target
         return ConnectedSource(hint_client, hint)
 
-    origin_client = _build_standalone_sync_client(parsed.origin, client_kwargs)
+    probe_opts = {**client_kwargs, "_default_params": _filter_persistent_query_params(parsed.query_params)}
+    origin_client = _build_standalone_sync_client(parsed.origin, probe_opts)
     try:
         landing = _get_json_or_none_sync(origin_client, parsed.path or "/")
         if isinstance(landing, Mapping):
@@ -362,11 +370,18 @@ class _AsyncConnectSourceHandle(Coroutine[Any, Any, AsyncConnectedSource]):
         client_kwargs, grpc_target = _split_connect_options(self._options, caller="async_connect_source")
         hint = _detect_static_source_hint(parsed)
         if hint is not None:
-            hint_client = _build_standalone_async_client(hint.base_url, client_kwargs, hint.endpoint_root)
+            hint_opts = {
+                **client_kwargs,
+                "_default_params": _filter_persistent_query_params(
+                    parsed.query_params, protocol=hint.protocol
+                ),
+            }
+            hint_client = _build_standalone_async_client(hint.base_url, hint_opts, hint.endpoint_root)
             hint_client._default_grpc_target = grpc_target
             return AsyncConnectedSource(hint_client, hint)
 
-        origin_client = _build_standalone_async_client(parsed.origin, client_kwargs)
+        probe_opts = {**client_kwargs, "_default_params": _filter_persistent_query_params(parsed.query_params)}
+        origin_client = _build_standalone_async_client(parsed.origin, probe_opts)
         try:
             landing = await _get_json_or_none_async(origin_client, parsed.path or "/")
             if isinstance(landing, Mapping):

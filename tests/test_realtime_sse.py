@@ -173,6 +173,17 @@ async def test_sse_size_limit_and_handshake_errors() -> None:
             await c503.connect()
         assert exc_info.value.retryable is True
 
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _r: httpx.Response(302, headers={"Location": "/login"}))
+    ) as hc_redir:
+        c302 = AsyncFeatureStreamClient(
+            FeatureStreamConfig(base_url="https://demo.honua.io", transport="sse", http_client=hc_redir)
+        )
+        with pytest.raises(WebSocketHandshakeError) as redir_exc:
+            await c302.connect()
+        assert redir_exc.value.status_code == 302 and redir_exc.value.retryable is False
+        assert c302.is_connected is False
+
     endpoints = resolve_stream_endpoints("wss://demo.honua.io/subpath")
     assert endpoints.sse_base_url == "https://demo.honua.io/subpath/api/v1/streaming/features"
     with pytest.raises(ValueError, match="Unsupported transport mode"):

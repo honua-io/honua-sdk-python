@@ -57,6 +57,7 @@ class SourceInspection:
     base_url: str
     title: str | None = None
     service_id: str | None = None
+    service_url: str | None = None
     layer_id: int | None = None
     collection_id: str | None = None
     endpoint_root: str | None = None
@@ -71,6 +72,7 @@ class _ParsedSourceUrl:
     path: str
     lower_path: str
     query_map: Mapping[str, str]
+    query_params: Mapping[str, str] = field(default_factory=dict)
 
     @property
     def base_url(self) -> str:
@@ -91,13 +93,16 @@ def _validate_source_url(url: str) -> _ParsedSourceUrl:
     if parts.fragment:
         raise ValueError("connect_source() url must not include a URL fragment.")
     origin = urlunsplit((parts.scheme, parts.netloc, "", "", ""))
-    query_map = {k.lower(): v for k, v in parse_qsl(parts.query, keep_blank_values=True)}
+    raw_pairs = parse_qsl(parts.query, keep_blank_values=True)
+    query_map = {k.lower(): v for k, v in raw_pairs}
+    query_params = dict(raw_pairs)
     return _ParsedSourceUrl(
         raw=raw,
         origin=origin,
         path=parts.path,
         lower_path=parts.path.rstrip("/").lower(),
         query_map=query_map,
+        query_params=query_params,
     )
 
 
@@ -143,12 +148,14 @@ def _detect_static_source_hint(parsed: _ParsedSourceUrl) -> SourceInspection | N
     fs_match = _FEATURESERVER_RE.match(parsed.path)
     if fs_match:
         prefix = fs_match.group("prefix").rstrip("/")
+        raw_service = fs_match.group("service")
         layer_str = fs_match.group("layer")
         return SourceInspection(
             protocol="geoservices-feature-service",
             url=parsed.raw,
             base_url=f"{parsed.origin}{prefix}",
-            service_id="/".join(unquote(seg) for seg in fs_match.group("service").split("/")),
+            service_id="/".join(unquote(seg) for seg in raw_service.split("/")),
+            service_url=f"{parsed.origin}{prefix}/rest/services/{raw_service}/FeatureServer",
             layer_id=int(layer_str) if layer_str is not None else None,
         )
 

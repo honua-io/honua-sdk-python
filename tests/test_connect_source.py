@@ -198,3 +198,39 @@ def test_standalone_hyphenated_stac_and_odata_paths_probe_and_bind_root() -> Non
         assert enc_conn.inspection.collection_id == "road network"
         enc_conn.source().query()
     assert encoded_paths == ["/api/collections/road%20network/items"]
+
+
+@pytest.mark.anyio
+async def test_folder_featureserver_and_signed_query_params_preserved() -> None:
+    fs_paths: list[str] = []
+
+    def fs_handler(req: httpx.Request) -> httpx.Response:
+        fs_paths.append(req.url.raw_path.decode("ascii").split("?", 1)[0])
+        return httpx.Response(200, json={"features": []})
+
+    fs_url = "https://example.com/gis/rest/services/Transport/Roads/FeatureServer/0"
+    with connect_source(fs_url, transport=httpx.MockTransport(fs_handler)) as fs_conn:
+        assert fs_conn.inspection.service_id == "Transport/Roads"
+        fs_conn.source().query()
+    async with async_connect_source(fs_url, transport=httpx.MockTransport(fs_handler)) as afs_conn:
+        await afs_conn.source().query()
+    assert fs_paths == [
+        "/gis/rest/services/Transport/Roads/FeatureServer/0/query",
+        "/gis/rest/services/Transport/Roads/FeatureServer/0/query",
+    ]
+
+    signed_urls: list[str] = []
+
+    def signed_stac(req: httpx.Request) -> httpx.Response:
+        signed_urls.append(str(req.url))
+        if req.url.params.get("sig") != "abc":
+            return httpx.Response(401, json={"detail": "missing signature"})
+        return httpx.Response(200, json={"stac_version": "1.0.0", "id": "secure-cat", "links": []})
+
+    with connect_source("https://example.com/catalog?sig=abc", transport=httpx.MockTransport(signed_stac)) as sconn:
+        assert sconn.stac().catalog()["id"] == "secure-cat"
+    async with async_connect_source(
+        "https://example.com/catalog?sig=abc", transport=httpx.MockTransport(signed_stac)
+    ) as asconn:
+        assert (await asconn.stac().catalog())["id"] == "secure-cat"
+    assert all("sig=abc" in u for u in signed_urls) and len(signed_urls) == 4

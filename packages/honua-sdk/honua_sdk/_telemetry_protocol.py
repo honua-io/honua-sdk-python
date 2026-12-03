@@ -77,6 +77,13 @@ _PROTOCOL_PATH_PREFIXES: tuple[tuple[str, str], ...] = (
 )
 
 
+def _load_trace_module() -> Any | None:
+    try:
+        return importlib.import_module("opentelemetry.trace")
+    except ImportError:
+        return None
+
+
 def _load_otel_modules() -> tuple[Any, Any, Any] | None:
     try:
         trace_mod = importlib.import_module("opentelemetry.trace")

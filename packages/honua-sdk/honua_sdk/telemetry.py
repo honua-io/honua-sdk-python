@@ -29,6 +29,7 @@ from ._telemetry_protocol import (
     _build_base_attributes,
     _format_traceparent,
     _load_otel_modules,
+    _load_trace_module,
     _RequestObservation,
     infer_protocol,
     is_otel_available,
@@ -81,6 +82,7 @@ class HonuaTelemetry:
             self._active = False
             self._initialized = True
         elif cfg.tracer is not None or cfg.meter is not None or cfg.propagator is not None:
+            self._trace_mod = _load_trace_module()
             self._active = True
             self._initialized = True
             self._init_instruments()

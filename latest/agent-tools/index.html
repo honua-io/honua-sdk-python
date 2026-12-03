@@ -357,26 +357,6 @@
   
 
       
-        
-  
-  
-  
-  
-    
-    
-      <li class="md-tabs__item">
-        <a href="../operating-cadence/" class="md-tabs__link">
-          
-  
-  
-  Project
-
-        </a>
-      </li>
-    
-  
-
-      
     </ul>
   </div>
 </nav>
@@ -1029,10 +1009,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#skills-benchmark-harness" class="md-nav__link">
+  <a href="#agent-skills-gate" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Skills benchmark harness
+        Agent skills gate
       
     </span>
   </a>
@@ -1740,93 +1720,6 @@
   
 
     
-      
-      
-  
-  
-  
-  
-    
-    
-    
-    
-      
-      
-        
-      
-    
-    
-    <li class="md-nav__item md-nav__item--nested">
-      
-        
-        
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" >
-        
-          
-          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
-            
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Project
-  
-
-    
-  </span>
-  
-  
-
-            <span class="md-nav__icon md-icon"></span>
-          </label>
-        
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_8">
-            <span class="md-nav__icon md-icon"></span>
-            
-  
-    Project
-  
-
-          </label>
-          <ul class="md-nav__list" data-md-scrollfix>
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../operating-cadence/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Operating cadence
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-          </ul>
-        </nav>
-      
-    </li>
-  
-
-    
   </ul>
 </nav>
                   </div>
@@ -1920,10 +1813,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#skills-benchmark-harness" class="md-nav__link">
+  <a href="#agent-skills-gate" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Skills benchmark harness
+        Agent skills gate
       
     </span>
   </a>
@@ -2116,14 +2009,9 @@ and actionable <code>guidance</code>.</p>
 or MCP servers (<code>FastMCP</code> / <code>mcp.server.Server</code>) with zero hard dependencies,
 see <a href="../ai-adapters-and-local-io/">AI Framework Adapters and Local Geospatial I/O</a>
 and <a href="https://github.com/honua-io/honua-sdk-python/blob/trunk/examples/ai_adapters_and_local_io.py"><code>examples/ai_adapters_and_local_io.py</code></a>.</p>
-<h2 id="skills-benchmark-harness">Skills benchmark harness<a class="headerlink" href="#skills-benchmark-harness" title="Permanent link">&para;</a></h2>
-<p>Draft agent skill templates live under <code>scripts/skills_eval/candidates/</code> until
-they pass the preregistered paired-run evaluation against <code>https://demo.honua.io</code>.
-Validate candidate skills and score paired-run bundles with:</p>
-<div class="highlight"><pre><span></span><code>python<span class="w"> </span>scripts/skills_eval/run_benchmark.py<span class="w"> </span>lint-candidates
-python<span class="w"> </span>scripts/skills_eval/grader.py<span class="w"> </span>validate-prereg
-python<span class="w"> </span>scripts/verify_skills.py
-</code></pre></div>
+<h2 id="agent-skills-gate">Agent skills gate<a class="headerlink" href="#agent-skills-gate" title="Permanent link">&para;</a></h2>
+<p><code>python scripts/verify_skills.py</code> checks every skill admitted under <code>skills/</code>
+against its evidence entry in <code>skills/manifest.json</code>.</p>
 
 
 

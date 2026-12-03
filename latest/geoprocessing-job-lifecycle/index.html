@@ -357,26 +357,6 @@
   
 
       
-        
-  
-  
-  
-  
-    
-    
-      <li class="md-tabs__item">
-        <a href="../operating-cadence/" class="md-tabs__link">
-          
-  
-  
-  Project
-
-        </a>
-      </li>
-    
-  
-
-      
     </ul>
   </div>
 </nav>
@@ -1740,93 +1720,6 @@
   
 
     
-      
-      
-  
-  
-  
-  
-    
-    
-    
-    
-      
-      
-        
-      
-    
-    
-    <li class="md-nav__item md-nav__item--nested">
-      
-        
-        
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" >
-        
-          
-          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
-            
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Project
-  
-
-    
-  </span>
-  
-  
-
-            <span class="md-nav__icon md-icon"></span>
-          </label>
-        
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_8">
-            <span class="md-nav__icon md-icon"></span>
-            
-  
-    Project
-  
-
-          </label>
-          <ul class="md-nav__list" data-md-scrollfix>
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../operating-cadence/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Operating cadence
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-          </ul>
-        </nav>
-      
-    </li>
-  
-
-    
   </ul>
 </nav>
                   </div>
@@ -2033,8 +1926,7 @@ process discovery, call <code>gp.list_processes()</code> (<code>list[ProcessSumm
 wire metadata).</p>
 <p>For admin-level job diagnostics (<code>GET /api/v1/admin/jobs/{jobId}/diagnostics</code>),
 prefer <code>HonuaAdminClient.job_diagnostics()</code> in <code>honua-admin</code> (or
-<code>client.job_diagnostics()</code> on <code>HonuaClient</code>). The legacy <code>client.gp</code> property is
-deprecated to prevent confusion with <code>client.geoprocessing()</code>.</p>
+<code>client.job_diagnostics()</code> on <code>HonuaClient</code>).</p>
 <h2 id="typed-handles-and-vector-chaining">Typed handles and vector chaining<a class="headerlink" href="#typed-handles-and-vector-chaining" title="Permanent link">&para;</a></h2>
 <p>Construct catalog-layer inputs, selections, CRS handles, result references, and
 governed destinations with the typed models in <code>honua_sdk.geoprocessing</code>:</p>

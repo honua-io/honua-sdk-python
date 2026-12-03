@@ -118,40 +118,6 @@ class ClientGrpcOptions(TypedDict, total=False):
     interceptors: Sequence[Any] | None
 
 
-def extract_event_hooks(
-    options: Mapping[str, Any],
-    *,
-    external_client: object | None,
-) -> dict[str, tuple[Callable[..., Any], ...]] | None:
-    """Validate and freeze caller-supplied ``event_hooks`` kwargs for client init."""
-    unexpected = sorted(set(options) - {"event_hooks"})
-    if unexpected:
-        raise TypeError(f"Unexpected keyword argument {unexpected[0]!r}")
-    raw = options.get("event_hooks")
-    if raw is None:
-        return None
-    if external_client is not None:
-        raise ValueError("Provide `event_hooks` only when not passing a pre-built `client`.")
-    normalized: dict[str, tuple[Callable[..., Any], ...]] = {}
-    for hook_name, callbacks in raw.items():
-        if hook_name not in ("request", "response"):
-            raise ValueError(f"Unsupported event_hooks key {hook_name!r}; expected 'request' or 'response'.")
-        normalized[hook_name] = tuple(callbacks)
-    return normalized
-
-
-def merge_event_hooks(
-    sdk_request_hook: Callable[..., Any],
-    user_hooks: Mapping[str, Sequence[Callable[..., Any]]] | None,
-) -> dict[str, list[Callable[..., Any]]]:
-    """Merge SDK auth request hook ahead of any user-supplied httpx event hooks."""
-    merged: dict[str, list[Callable[..., Any]]] = {"request": [sdk_request_hook]}
-    if user_hooks:
-        for hook_name, callbacks in user_hooks.items():
-            merged.setdefault(hook_name, []).extend(callbacks)
-    return merged
-
-
 class StreamRequestOptions(TypedDict, total=False):
     """Optional keyword arguments accepted by ``stream_request(...)``."""
 

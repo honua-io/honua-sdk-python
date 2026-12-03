@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import copy
 import logging
 import warnings
 from collections.abc import Iterator, Mapping, Sequence
@@ -16,12 +15,18 @@ import httpx
 from . import _endpoints
 from ._arrow_pager import ArrowPageOptions
 from ._auth_refresh import build_auth_refresh_hook
+from ._client_init import (
+    ClientCloneOverrides,
+    ClientInitSpec,
+    _HonuaClientState,
+    apply_client_init,
+    clone_client_with_options,
+    merge_event_hooks,
+)
 from ._client_protocol import (
     ClientEventHookOptions,
     ClientGrpcOptions,
     StreamRequestOptions,
-    extract_event_hooks,
-    merge_event_hooks,
 )
 from ._endpoints import ColumnarQueryOptions, ParquetQueryOptions
 from ._grpc_pool import (
@@ -35,13 +40,10 @@ from ._grpc_pool import (
 from ._http import (
     _apply_sensitive_auth_headers,
     _build_sensitive_auth_headers,
-    _ensure_secure_credential_transport,
     _extract_trusted_authority,
     _normalize_base_url,
     _to_http_error,
     _to_transport_error,
-    _validate_auth_configuration,
-    _validate_external_client_auth_configuration,
 )
 from ._query import (
     feature_server_service,
@@ -136,7 +138,7 @@ if TYPE_CHECKING:
 
 
 
-class HonuaClient:
+class HonuaClient(_HonuaClientState):
     """Task-oriented synchronous client for common Honua data-plane workflows.
 
     Wraps the Honua
@@ -193,51 +195,16 @@ class HonuaClient:
         allow_insecure_http: bool = False,
         **options: Unpack[ClientEventHookOptions],
     ) -> None:
-        if client is not None and transport is not None:
-            raise ValueError("Provide either `client` or `transport`, not both.")
-        self._init_event_hooks = extract_event_hooks(options, external_client=client)
-        _validate_auth_configuration(bearer_token=bearer_token, auth_provider=auth_provider)
-        _validate_external_client_auth_configuration(
-            client=client,
-            api_key=api_key,
-            bearer_token=bearer_token,
-            auth_provider=auth_provider,
+        spec = ClientInitSpec(
+            base_url=base_url, timeout=timeout, api_key=api_key, bearer_token=bearer_token,
+            auth_provider=auth_provider, follow_redirects=follow_redirects, transport=transport,
+            max_retries=max_retries, allow_insecure_http=allow_insecure_http, external_client=client,
         )
-        _ensure_secure_credential_transport(
-            base_url,
-            has_credentials=bool(api_key) or bool(bearer_token) or auth_provider is not None,
-            allow_insecure_http=allow_insecure_http,
-        )
-
-        # Stash constructor inputs so ``with_options`` can build an
-        # independent clone without re-deriving these from ``self``.
-        self._init_base_url = base_url
-        self._init_timeout = timeout
-        self._init_api_key = api_key
-        self._init_bearer_token = bearer_token
-        self._init_auth_provider = auth_provider
-        self._init_follow_redirects = follow_redirects
-        self._init_transport = transport
-        self._init_max_retries = max_retries
-        self._init_allow_insecure_http = allow_insecure_http
-
-        self._owns_client = client is None
-        # Per-request overrides set by ``with_options``; ``None`` means the
-        # underlying client's defaults apply. ``_options_max_retries`` is
-        # forwarded to the retry transport via ``request.extensions``.
-        self._options_timeout: float | None = None
-        self._options_max_retries: int | None = None
-        self._discovered_capabilities: DataPlaneCapabilities | None = None
-        self._default_grpc_target: str | None = None
-        # Track whether the retry transport opted POST in so that mutating
-        # helpers (apply_edits) can auto-generate idempotency keys.
-        self._retry_methods: frozenset[str] = frozenset()
+        apply_client_init(self, spec, options)
+        self._init_transport: httpx.BaseTransport | None = transport
         if client is not None:
             self._client = client
-            # Capture the public ``base_url`` from the supplied client so we
-            # never reach into the private ``_base_url`` attribute of
-            # :class:`httpx.Client` from request-time code paths.
-            self._base_url: httpx.URL = httpx.URL(client.base_url)
+            self._base_url = httpx.URL(client.base_url)
             return
 
         normalized_base_url = _normalize_base_url(base_url)
@@ -349,75 +316,13 @@ class HonuaClient:
             supplied or when ``timeout`` is smaller than the parent's
             configured timeout.
         """
-        if self._init_base_url is None and base_url is None and self._base_url is None:
-            raise ValueError(
-                "with_options() requires base_url when the original client was "
-                "constructed with a pre-built httpx.Client."
-            )
-        needs_independent_clone = base_url is not None or (
-            timeout is not None and timeout < self._init_timeout
+        overrides = ClientCloneOverrides(
+            timeout=timeout,
+            max_retries=max_retries,
+            base_url=base_url,
+            client_label="httpx.Client",
         )
-        if needs_independent_clone:
-            # Independent clone: build a fresh httpx.Client so the new
-            # base_url is honored end-to-end (URL resolution, authority-bound
-            # timeouts, event hooks, connection pool keys), or so a smaller
-            # transport timeout is actually applied (the parent's bound
-            # timeout floors per-request overrides on the shared client).
-            # The clone owns the new client and must be closed independently
-            # of the original.
-            effective_timeout = (
-                timeout
-                if (timeout is not None and timeout < self._init_timeout)
-                else self._init_timeout
-            )
-            # A caller-supplied transport is owned by the original client. The
-            # clone owns its OWN httpx.Client, so if it reused the raw
-            # caller transport, closing the clone would tear down the shared
-            # connection pool the original still depends on. Wrap it so the
-            # clone reuses the transport (preserving custom transports / a
-            # smaller transport-level timeout) without closing it. When no
-            # transport was supplied, pass ``None`` so the clone builds its own
-            # independent transport.
-            clone_transport = (
-                NonClosingTransport(self._init_transport)
-                if self._init_transport is not None
-                else None
-            )
-            clone = self.__class__(
-                base_url if base_url is not None else self._init_base_url,
-                timeout=effective_timeout,
-                api_key=self._init_api_key,
-                bearer_token=self._init_bearer_token,
-                auth_provider=self._init_auth_provider,
-                follow_redirects=self._init_follow_redirects,
-                transport=clone_transport,
-                max_retries=self._init_max_retries,
-                allow_insecure_http=self._init_allow_insecure_http,
-                event_hooks=self._init_event_hooks,
-            )
-            clone._options_timeout = (
-                timeout if timeout is not None else self._options_timeout
-            )
-            clone._options_max_retries = (
-                max_retries if max_retries is not None else self._options_max_retries
-            )
-            if base_url is None:
-                clone._discovered_capabilities = self._discovered_capabilities
-                clone._default_grpc_target = self._default_grpc_target
-            return clone
-
-        # Shallow-copy ``self`` so future ``_init_*`` slots ride along
-        # automatically; see the sync ``HonuaClient.with_options`` for
-        # the full rationale.
-        clone = copy.copy(self)
-        clone._owns_client = False  # clone never closes the shared transport
-        clone._options_timeout = (
-            timeout if timeout is not None else self._options_timeout
-        )
-        clone._options_max_retries = (
-            max_retries if max_retries is not None else self._options_max_retries
-        )
-        return clone
+        return clone_client_with_options(self, overrides, NonClosingTransport)
 
     def copy(
         self,

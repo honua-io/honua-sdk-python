@@ -22,7 +22,6 @@
 * [Authenticate a client](auth.md)
 * [Manage branch versions with VersionManagementClient](branch-versioning.md)
 * [Run the operator workflow from a terminal](cli/operator-workflow.md)
-* [Produce immutable development source inputs](contributor/development-source-inputs.md)
 * [Develop and test the Python SDKs](contributor/development.md)
 * [Collect a support bundle](diagnostic-bundles.md)
 * [Import the geoprocessing package](migration/gp-import.md)

@@ -15,9 +15,7 @@
           "jsonpath": "$.clientVersion"
         },
         { "type": "generic", "path": "/packages/honua-admin/pyproject.toml" },
-        { "type": "generic", "path": "/packages/honua-gp/pyproject.toml" },
-        { "type": "generic", "path": "/scripts/skills_eval/candidates/build-a-map-app/SKILL.md" },
-        { "type": "generic", "path": "/scripts/skills_eval/candidates/connect-data/SKILL.md" }
+        { "type": "generic", "path": "/packages/honua-gp/pyproject.toml" }
       ],
       "changelog-sections": [
         { "type": "feat", "section": "Features" },

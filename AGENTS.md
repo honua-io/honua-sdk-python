@@ -52,7 +52,6 @@ pip-audit, honua-gp): `docs/contributor/development.md`.
 - Conformance lane, known server gaps, lint/type settings, layout, release declarations:
   `docs/contributor/development.md`.
 - Public-API and breaking-change policy: `docs/compatibility.md`.
-- Review-only development source inputs: `docs/contributor/development-source-inputs.md`.
 
 ## Review guidelines
 

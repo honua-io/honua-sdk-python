@@ -7,10 +7,9 @@ admitted to `skills/` until it passes the paired-run evidence gate below.
 ## Admission status
 
 **No agent skills are admitted yet.** The verification gate
-(`scripts/verify_skills.py`), evidence ledger (`skills/manifest.json`),
-and preregistered Maui evaluation harness (`scripts/skills_eval/preregistration.json`,
-`scripts/skills_eval/grader.py`) are live in CI. Skill bodies will be admitted
-only after preregistered paired multi-model runs against
+(`scripts/verify_skills.py`) and evidence ledger (`skills/manifest.json`) are
+live in CI. Skill bodies will be admitted only after preregistered paired
+multi-model runs against
 `https://demo.honua.io` pass every required check, beat their unaided runs, and
 publish redacted receipts as a GitHub Release asset.
 
@@ -27,9 +26,9 @@ Every admitted skill must satisfy the same paired-run standard established by
 3. **Proven by paired runs** (with-skill vs unaided) on the same real task
    against `https://demo.honua.io` across at least two distinct models, with
    exact PyPI package and server fingerprints recorded before and after.
-4. **Independently graded** against preregistered pass and beat bars (see
-   `scripts/skills_eval/preregistration.json`). A skill that misses the bar or
-   fails to beat its unaided run is deleted rather than shipped.
+4. **Independently graded** against preregistered pass and beat bars. A skill
+   that misses the bar or fails to beat its unaided run is deleted rather than
+   shipped.
 5. **Redacted receipts kept as GitHub Release assets**, never committed to this
    repository. `skills/manifest.json` records each admitted skill's
    `SKILL.md` SHA-256 digest, pinned SDK version, tested models, and GitHub
@@ -72,8 +71,6 @@ Release asset, record the entry in `skills/manifest.json`, and run
 python scripts/verify_skills.py                  # offline gate (runs in PR CI)
 python scripts/verify_skills.py --write-readme   # regenerate the managed table above
 HONUA_SKILLS_REGISTRY_LIVE_ENABLED=true python scripts/verify_skills.py  # opt-in PyPI lookup
-python scripts/skills_eval/grader.py validate-prereg                     # verify preregistration spec
-python scripts/skills_eval/grader.py capture-fingerprint                 # capture demo.honua.io fingerprint
 ```
 
 ## Installing an admitted skill

@@ -192,8 +192,6 @@ class HonuaWorkflow:
     def __init__(self, client: SupportsSyncRequest) -> None:
         self.client = client
 
-    # -- node registry -----------------------------------------------------
-
     def node_registry(self) -> JsonObject:
         """Get the server-owned workflow node registry snapshot."""
         return _unwrap(self.client._request_json("GET", _node_registry_path()))
@@ -349,8 +347,6 @@ class AsyncHonuaWorkflow:
 
     def __init__(self, client: SupportsAsyncRequest) -> None:
         self.client = client
-
-    # -- node registry -----------------------------------------------------
 
     async def node_registry(self) -> JsonObject:
         """Get the server-owned workflow node registry snapshot."""

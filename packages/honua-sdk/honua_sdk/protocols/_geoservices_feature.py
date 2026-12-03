@@ -11,7 +11,7 @@ from anyio import to_thread
 
 from honua_sdk.models import Feature, FeatureSet
 
-from ._base import CsvValue, JsonObject, Params, _bool_text, _csv, _iter_page_indices, _params
+from ._base import CsvValue, JsonObject, Params, _csv, _iter_page_indices, _params
 from ._geoservices_common import (
     AttachmentFile,
     AttachmentInfo,
@@ -182,7 +182,7 @@ def query_attachments_params(
     ids = _resolve_object_ids(object_id, options.get("object_ids"))
     params: dict[str, Any] = {"f": options.get("response_format", "json"), "objectIds": ids}
     if options.get("return_url", False):
-        params["returnUrl"] = _bool_text(True)
+        params["returnUrl"] = "true"
     attachment_types = options.get("attachment_types")
     if attachment_types is not None:
         params["attachmentTypes"] = _csv(attachment_types)

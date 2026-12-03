@@ -232,9 +232,6 @@ class TestShapelyToGeoServices:
             _shapely_to_geoservices_geometry(_NotAGeometry())
 
 
-# _json_safe_value
-
-
 class TestJsonSafeValue:
     def test_none(self) -> None:
         assert _json_safe_value(None) is None

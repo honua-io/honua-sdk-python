@@ -315,9 +315,6 @@ async def test_async_coverage_windowed_read() -> None:
     assert seen[0]["query"]["scale-size"] == "x(64),y(64)"
 
 
-# Raster write stance
-
-
 def test_raster_write_documented_stance() -> None:
     """The SDK intentionally exposes no public raster/coverage WRITE method.
 

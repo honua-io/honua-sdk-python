@@ -34,9 +34,6 @@ def anyio_backend() -> str:
     return "asyncio"
 
 
-# Private helpers
-
-
 class TestPrivateHelpers:
     def test_features_from_collection_handles_missing_or_malformed(self) -> None:
         assert _features_from_collection({}) == []

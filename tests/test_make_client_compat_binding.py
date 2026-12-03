@@ -154,7 +154,7 @@ def test_renew_uses_the_smoke_loader_defaults_when_service_and_layer_are_unset(
 
 
 def test_renew_rejects_a_descriptor_that_disagrees_with_staging(staging_env: None) -> None:
-    """Renewal must not extend a window whose descriptor no longer matches the target."""
+    """Renewal must not extend a window whose descriptor disagrees with the target."""
     stale = _expired(maker.build(DESCRIPTOR_URL, sha256(descriptor()).hexdigest(), 30))
     disagreed = descriptor(profile="demo")
     payload = json.loads(disagreed)

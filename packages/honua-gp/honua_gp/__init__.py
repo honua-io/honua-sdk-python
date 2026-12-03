@@ -105,8 +105,7 @@ def reset() -> None:
     get_session().reset()
 
 
-# Module-level shorthand mirroring the real scripting API:
-#   GetCount_management(...) -> management.GetCount(...)
+# Module-level shorthand for management.GetCount, as the scripting API offers.
 GetCount = management.GetCount
 
 

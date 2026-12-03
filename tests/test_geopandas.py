@@ -156,9 +156,6 @@ STAC_ITEM_COLLECTION: dict = {
 }
 
 
-# Point features
-
-
 class TestPointFeatures:
     def test_point_features_to_geodataframe(self) -> None:
         gdf = features_to_geodataframe(POINT_RESPONSE)
@@ -177,9 +174,6 @@ class TestPointFeatures:
         gdf = features_to_geodataframe(POINT_RESPONSE)
         assert gdf.crs is not None
         assert gdf.crs.to_epsg() == 4326
-
-
-# Polygon features
 
 
 class TestPolygonFeatures:
@@ -348,9 +342,6 @@ class TestStacItems:
         assert gdf.crs.to_epsg() == 4326
 
 
-# CRS detection
-
-
 class TestCrsDetection:
     def test_latest_wkid_preferred(self) -> None:
         """latestWkid should be checked first (more current EPSG code)."""
@@ -379,9 +370,6 @@ class TestCrsDetection:
         gdf = features_to_geodataframe(response)
         assert gdf.crs is not None
         assert gdf.crs.to_epsg() == 32632
-
-
-# Round-trip
 
 
 class TestRoundTrip:
@@ -446,9 +434,6 @@ class TestRoundTrip:
         assert type(attrs["count"]) is int
         assert attrs["missing"] is None
         assert attrs["observed_at"] == "2026-04-27T12:00:00+00:00"
-
-
-
 
 
 class TestExportReprojection:
@@ -521,9 +506,6 @@ class TestExportReprojection:
         assert "spatialReference" not in features[0]["geometry"]
 
 
-
-
-
 class TestEsriRingWinding:
     def test_features_export_orients_rings_esri_convention(self) -> None:
         from shapely.geometry import LinearRing
@@ -553,9 +535,6 @@ class TestEsriRingWinding:
         fc = geodataframe_to_geojson(gdf)
 
         assert fc["features"][0]["geometry"] == mapping(poly)
-
-
-
 
 
 class TestNaNPointCoords:

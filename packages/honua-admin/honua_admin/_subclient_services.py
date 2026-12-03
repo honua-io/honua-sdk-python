@@ -168,7 +168,7 @@ class AdminServicesClient:
     def update_access_policy(
         self, name: str, **options: Unpack[AccessPolicyUpdateOptions]
     ) -> ServiceSettingsResponse:
-        """Update the access policy for *name*."""
+        """Apply new access-policy settings to service *name*."""
         return dispatch_json_sync(self._client, _update_access_policy_spec(name, options))
 
     def update_mapserver_settings(
@@ -220,7 +220,7 @@ class AsyncAdminServicesClient:
     async def update_access_policy(
         self, name: str, **options: Unpack[AccessPolicyUpdateOptions]
     ) -> ServiceSettingsResponse:
-        """Update the access policy for *name*."""
+        """Apply new access-policy settings to service *name*."""
         return await dispatch_json_async(self._client, _update_access_policy_spec(name, options))
 
     async def update_mapserver_settings(

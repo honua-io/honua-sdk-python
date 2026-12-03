@@ -53,9 +53,6 @@ def _async_admin_client(handler: Any) -> AsyncHonuaAdminClient:
     return AsyncHonuaAdminClient("http://test.honua.io", transport=transport)
 
 
-# list_services
-
-
 async def test_async_list_services_returns_typed_summaries() -> None:
     seen: dict[str, Any] = {}
 
@@ -122,9 +119,6 @@ async def test_async_list_services_transport_error() -> None:
     async with _async_admin_client(handler) as client:
         with pytest.raises(HonuaTransportError):
             await client.list_services()
-
-
-# get_capability_flags
 
 
 async def test_async_get_capability_flags_with_compat_block() -> None:
@@ -906,8 +900,6 @@ async def test_async_get_config_returns_empty_dict_for_non_mapping() -> None:
     assert result == {}
 
 
-# Async auth providers on the admin client.
-#
 # The admin async client must apply request-time auth headers through the
 # awaitable applier so that (1) async-only providers exposing
 # ``auth_headers_async`` work without raising ``AttributeError`` and (2) a
@@ -968,8 +960,6 @@ async def test_async_admin_client_offloads_sync_auth_provider_off_the_loop() -> 
     assert call_threads and all(tid != loop_thread for tid in call_threads)
 
 
-# Async auth providers on the admin client.
-#
 # The admin async client must apply request-time auth headers through the
 # awaitable applier so that (1) async-only providers exposing
 # auth_headers_async work without raising AttributeError and (2) a

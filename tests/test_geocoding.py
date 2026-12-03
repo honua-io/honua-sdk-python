@@ -10,9 +10,6 @@ from honua_sdk.errors import HonuaTransportError
 from honua_sdk.geocoding import GeocodeResult, GeocodeSuggestion, ReverseGeocodeResult
 
 
-# Forward geocode
-
-
 def test_forward_geocode_returns_candidates() -> None:
     seen: dict[str, Any] = {}
 
@@ -115,9 +112,6 @@ def test_forward_geocode_country_code_option() -> None:
         client.forward_geocode("123 Main St", country_codes="US,CA")
 
     assert seen["query"]["countryCode"] == "US,CA"
-
-
-# Reverse geocode
 
 
 def test_reverse_geocode_success() -> None:
@@ -229,9 +223,6 @@ def test_suggest_empty_results() -> None:
     assert results == []
 
 
-# Auth headers
-
-
 def test_auth_headers_api_key() -> None:
     seen: dict[str, str] = {}
 
@@ -282,9 +273,6 @@ def test_custom_http_client_rejects_sdk_auth_options() -> None:
             HonuaGeocodingClient("http://ignored.test", client=client, api_key="geo-test-key")
     finally:
         client.close()
-
-
-# HTTP errors
 
 
 def test_http_error_404() -> None:

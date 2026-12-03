@@ -55,9 +55,6 @@ def _envelope(data: Any) -> dict[str, Any]:
     return {"success": True, "data": data, "message": None, "timestamp": "2026-05-25T00:00:00Z"}
 
 
-# Node registry
-
-
 def test_node_registry_and_node() -> None:
     seen: list[tuple[str, str]] = []
 
@@ -245,9 +242,6 @@ def test_publish_version_schedule_carries_cron() -> None:
     assert captured["target"] == "Schedule"
     assert captured["schedule"]["cronExpression"] == "0 * * * *"
     assert captured["enabled"] is False
-
-
-# Publications + runs
 
 
 def test_publications_and_run() -> None:

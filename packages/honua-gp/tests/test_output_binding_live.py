@@ -164,7 +164,7 @@ class _DismissOnSubmit(_Delegate):
 
 
 class _ResultsGone(_Delegate):
-    """Fetches results the server no longer has.
+    """Fetches results for a job id the server does not hold.
 
     honua-server refuses to dismiss a terminal job (HTTP 409); asking for the
     results of a job id the server does not know returns the not-found
@@ -383,7 +383,7 @@ def test_results_gone_after_success_are_a_typed_missing_output(
         assert info.value.error_kind == "missing_output"
         assert isinstance(info.value.__cause__, HonuaHttpError)
         assert info.value.__cause__.status_code == 404
-    # Both jobs really succeeded before their records were removed.
+    # Both jobs succeeded before _JobRecordLost deleted their records.
     assert lost.statuses == ["successful", "successful"]
 
     honua_gp.configure(processes_client=real)

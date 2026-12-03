@@ -58,6 +58,9 @@ pip-audit, honua-gp): `docs/contributor/development.md`.
 Reviews (people, Codex, Claude) judge the lines a PR adds or changes by Robert C. Martin's *Clean Code*
 and cite smell codes ([rubric](https://github.com/honua-io/.github/blob/main/clean-code/RUBRIC.md)). The
 `Clean code` PR check enforces what a tool can decide; `quality-exception: <reason>` in the PR body is logged.
+The `Clean code (whole tree)` job runs the same tool over every eligible tracked source file and holds
+each rule to `scripts/clean-code-tree-budget.json`; a PR may lower a budget but never raise it. After
+fixing findings, run `scripts/check_clean_code_tree.py --update <report>` and commit the lower budget.
 
 BLOCKING:
 

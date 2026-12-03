@@ -25,13 +25,12 @@ Design, mirroring ``scripts/compatibility_gate.py``:
 
   1. ``HONUA_CAPABILITY_KEY_LIST_URL`` env var, if set -- fetched live.
      CI sets this to honua-server's published raw URL on every run, so
-     PRs validate against current upstream truth (satisfies "unknown keys
-     fail" from #182).
+     PRs validate against current upstream truth, so unknown keys fail.
   2. ``compatibility/capability-keys.fixture.json`` -- a pinned,
      point-in-time offline copy, used for local/offline dev so this
      script never *requires* network access to run.
 
-Rules from #182, enforced below:
+Rules enforced below:
 
 - ``partial`` requires a non-empty ``note`` saying where coverage stops.
 - Capabilities the SDK does not touch are omitted entirely -- never

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "honua-gp"
-version = "0.2.0"
+version = "0.3.0"
 description = "Honua geoprocessing compatibility layer -- a drop-in-style API for teams moving Python geoprocessing scripts to Honua services"
 readme = "README.md"
 license = "Apache-2.0"
@@ -26,7 +26,7 @@ classifiers = [
 ]
 dependencies = [
   # The floor tracks the honua-sdk release (release-please generic updater).
-  "honua-sdk>=0.5.1",  # x-release-please-version
+  "honua-sdk>=0.6.0",  # x-release-please-version
   "honua-admin~=0.4.0",
 ]
 

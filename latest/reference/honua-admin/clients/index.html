@@ -4644,9 +4644,14 @@ Do not supply a multipart Content-Type header: httpx generates it,
 including the boundary. <code>content_type</code> applies to the file part.</p>
 <p>Returns a completed :class:<code>ImportResult</code> for HTTP 200, or a
 :class:<code>BackgroundImportResponse</code> for HTTP 202 when the server queues
-a large file. A completed result can have <code>success=False</code>; inspect
-its error and validation fields. HTTP/transport errors follow the
-same <code>HonuaHttpError</code> / <code>HonuaTransportError</code> policy as other calls.</p>
+a large file. A refused import raises <code>HonuaHttpError</code> from the
+server's problem response (422 bad data, 409 conflict, 413 too large,
+500 server fault): <code>machine_code</code> holds the import error code and
+<code>field_errors</code> the per-row errors (<code>path</code> <code>/features/{index}</code>)
+and warnings (code <code>import.warning</code>). Servers that predate the
+problem response return HTTP 200 with <code>success=False</code> instead;
+inspect its error and validation fields. Transport errors follow the
+same <code>HonuaTransportError</code> policy as other calls.</p>
 
 
     </div>
@@ -6477,9 +6482,14 @@ Do not supply a multipart Content-Type header: httpx generates it,
 including the boundary. <code>content_type</code> applies to the file part.</p>
 <p>Returns a completed :class:<code>ImportResult</code> for HTTP 200, or a
 :class:<code>BackgroundImportResponse</code> for HTTP 202 when the server queues
-a large file. A completed result can have <code>success=False</code>; inspect
-its error and validation fields. HTTP/transport errors follow the
-same <code>HonuaHttpError</code> / <code>HonuaTransportError</code> policy as other calls.</p>
+a large file. A refused import raises <code>HonuaHttpError</code> from the
+server's problem response (422 bad data, 409 conflict, 413 too large,
+500 server fault): <code>machine_code</code> holds the import error code and
+<code>field_errors</code> the per-row errors (<code>path</code> <code>/features/{index}</code>)
+and warnings (code <code>import.warning</code>). Servers that predate the
+problem response return HTTP 200 with <code>success=False</code> instead;
+inspect its error and validation fields. Transport errors follow the
+same <code>HonuaTransportError</code> policy as other calls.</p>
 
 
     </div>

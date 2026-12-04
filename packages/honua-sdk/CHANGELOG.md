@@ -26,6 +26,25 @@
   | `WORKFLOW_PACKAGE_SCHEMA_VERSION` | `WORKFLOW_SCHEMA_VERSION` |
 
   The renames apply to `HonuaWorkflow` and `AsyncHonuaWorkflow`. The server routes and the `packageId` wire field are unchanged.
+## [0.6.0](https://github.com/honua-io/honua-sdk-python/compare/python-sdk-v0.5.1...python-sdk-v0.6.0) (2026-12-04)
+
+
+### ⚠ BREAKING CHANGES
+
+* strip issue links and ticket and history comments
+* remove deprecated aliases and shims
+
+### refactor
+
+* remove deprecated aliases and shims ([393fd94](https://github.com/honua-io/honua-sdk-python/commit/393fd94ee1edf7abb69912905c9e82177454e59f))
+* strip issue links and ticket and history comments ([39b32a2](https://github.com/honua-io/honua-sdk-python/commit/39b32a265a49d502c71922c5235ec8f0f21725bb))
+
+
+### Features
+
+* **sdk:** add OData CRUD, OpenTelemetry, SSE/MCP/OGC Styles parity, geometry ops, and sync codegen ([#499](https://github.com/honua-io/honua-sdk-python/issues/499)) ([2618e82](https://github.com/honua-io/honua-sdk-python/commit/2618e82fd3ce22b881243905c26695f99d4e7d7d))
+* **sdk:** wire Wave 2 factories, expand compat gate, lint honua-gp, and reconcile coverage ([#500](https://github.com/honua-io/honua-sdk-python/issues/500)) ([42a01f5](https://github.com/honua-io/honua-sdk-python/commit/42a01f5d32a7f01bb0d1354db23f0188dfae6adb))
+
 ## [0.5.1](https://github.com/honua-io/honua-sdk-python/compare/python-sdk-v0.5.0...python-sdk-v0.5.1) (2026-12-01)
 
 

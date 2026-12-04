@@ -53,6 +53,7 @@ async def test_spatial_query_cookbook_exercises_protocol_patterns() -> None:
     class FakeResult:
         def __init__(self, features: list[FakeFeature]) -> None:
             self.features = features
+            self.total_count = len(features)
 
     class FakeAsyncSource:
         def __init__(self, features: list[FakeFeature]) -> None:

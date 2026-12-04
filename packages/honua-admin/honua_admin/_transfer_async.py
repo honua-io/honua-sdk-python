@@ -80,7 +80,14 @@ class AsyncAdminTransferMixin:
         poll: TransferPollOptions | None = None,
         request_options: TransferRequestOptions | None = None,
     ) -> DatasetImportOutcome:
-        """Import a dataset from a file upload or remote URL, optionally polling to completion."""
+        """Import a dataset from a file upload or remote URL, optionally polling to completion.
+
+        A refused synchronous import raises ``HonuaHttpError`` carrying the
+        server's problem: ``machine_code`` and ``field_errors`` hold the import
+        error code, per-row errors and warnings. A ``failed`` outcome comes from
+        a failed background job, or from servers that still answer HTTP 200 with
+        ``success=False``.
+        """
         outcome = await self._submit_import(request, request_options)
         if poll is None or outcome.status != "queued" or outcome.job_id is None:
             return outcome

@@ -523,9 +523,14 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
 
         Returns a completed :class:`ImportResult` for HTTP 200, or a
         :class:`BackgroundImportResponse` for HTTP 202 when the server queues
-        a large file. A completed result can have ``success=False``; inspect
-        its error and validation fields. HTTP/transport errors follow the
-        same ``HonuaHttpError`` / ``HonuaTransportError`` policy as other calls.
+        a large file. A refused import raises ``HonuaHttpError`` from the
+        server's problem response (422 bad data, 409 conflict, 413 too large,
+        500 server fault): ``machine_code`` holds the import error code and
+        ``field_errors`` the per-row errors (``path`` ``/features/{index}``)
+        and warnings (code ``import.warning``). Servers that predate the
+        problem response return HTTP 200 with ``success=False`` instead;
+        inspect its error and validation fields. Transport errors follow the
+        same ``HonuaTransportError`` policy as other calls.
         """
         if not filename.strip():
             raise ValueError("filename must not be empty.")

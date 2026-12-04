@@ -25,7 +25,7 @@ _sym_db = _symbol_database.Default()
 from honua_sdk.grpc._generated.geospatial.v1 import common_pb2 as geospatial_dot_v1_dot_common__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n!geospatial/v1/spatial_types.proto\x12\rgeospatial.v1\x1a\x1ageospatial/v1/common.proto\"\xa2\x02\n\x08Geometry\x12-\n\x05point\x18\x01 \x01(\x0b\x32\x1c.geospatial.v1.PointGeometryH\x00\x12\x38\n\x0bmulti_point\x18\x02 \x01(\x0b\x32!.geospatial.v1.MultiPointGeometryH\x00\x12\x33\n\x08polyline\x18\x03 \x01(\x0b\x32\x1f.geospatial.v1.PolylineGeometryH\x00\x12\x31\n\x07polygon\x18\x04 \x01(\x0b\x32\x1e.geospatial.v1.PolygonGeometryH\x00\x12<\n\rmulti_polygon\x18\x05 \x01(\x0b\x32#.geospatial.v1.MultiPolygonGeometryH\x00\x42\x07\n\x05shape\"Q\n\rPointGeometry\x12\t\n\x01x\x18\x01 \x01(\x01\x12\t\n\x01y\x18\x02 \x01(\x01\x12\x0e\n\x01z\x18\x03 \x01(\x01H\x00\x88\x01\x01\x12\x0e\n\x01m\x18\x04 \x01(\x01H\x01\x88\x01\x01\x42\x04\n\x02_zB\x04\n\x02_m\"B\n\x12MultiPointGeometry\x12,\n\x06points\x18\x01 \x03(\x0b\x32\x1c.geospatial.v1.PointGeometry\"N\n\nCoordinate\x12\t\n\x01x\x18\x01 \x01(\x01\x12\t\n\x01y\x18\x02 \x01(\x01\x12\x0e\n\x01z\x18\x03 \x01(\x01H\x00\x88\x01\x01\x12\x0e\n\x01m\x18\x04 \x01(\x01H\x01\x88\x01\x01\x42\x04\n\x02_zB\x04\n\x02_m\"?\n\x12\x43oordinateSequence\x12)\n\x06\x63oords\x18\x01 \x03(\x0b\x32\x19.geospatial.v1.Coordinate\"D\n\x10PolylineGeometry\x12\x30\n\x05paths\x18\x01 \x03(\x0b\x32!.geospatial.v1.CoordinateSequence\"C\n\x0fPolygonGeometry\x12\x30\n\x05rings\x18\x01 \x03(\x0b\x32!.geospatial.v1.CoordinateSequence\"H\n\x14MultiPolygonGeometry\x12\x30\n\x08polygons\x18\x01 \x03(\x0b\x32\x1e.geospatial.v1.PolygonGeometry\"\xae\x02\n\rSpatialFilter\x12)\n\x08geometry\x18\x01 \x01(\x0b\x32\x17.geospatial.v1.Geometry\x12@\n\x14spatial_relationship\x18\x02 \x01(\x0e\x32\".geospatial.v1.SpatialRelationship\x12:\n\x11spatial_reference\x18\x03 \x01(\x0b\x32\x1f.geospatial.v1.SpatialReference\x12\x10\n\x08\x64istance\x18\x04 \x01(\x01\x12\x32\n\rdistance_unit\x18\x05 \x01(\x0e\x32\x1b.geospatial.v1.DistanceUnit\x12\x15\n\rnearest_count\x18\x06 \x01(\x05\x12\x17\n\x0freturn_distance\x18\x07 \x01(\x08\"\xce\x01\n\x07\x46\x65\x61ture\x12\n\n\x02id\x18\x01 \x01(\x03\x12:\n\nattributes\x18\x02 \x03(\x0b\x32&.geospatial.v1.Feature.AttributesEntry\x12)\n\x08geometry\x18\x03 \x01(\x0b\x32\x17.geospatial.v1.Geometry\x1aP\n\x0f\x41ttributesEntry\x12\x0b\n\x03key\x18\x01 \x01(\t\x12,\n\x05value\x18\x02 \x01(\x0b\x32\x1d.geospatial.v1.AttributeValue:\x02\x38\x01\x62\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n!geospatial/v1/spatial_types.proto\x12\rgeospatial.v1\x1a\x1ageospatial/v1/common.proto\"\xa2\x02\n\x08Geometry\x12-\n\x05point\x18\x01 \x01(\x0b\x32\x1c.geospatial.v1.PointGeometryH\x00\x12\x38\n\x0bmulti_point\x18\x02 \x01(\x0b\x32!.geospatial.v1.MultiPointGeometryH\x00\x12\x33\n\x08polyline\x18\x03 \x01(\x0b\x32\x1f.geospatial.v1.PolylineGeometryH\x00\x12\x31\n\x07polygon\x18\x04 \x01(\x0b\x32\x1e.geospatial.v1.PolygonGeometryH\x00\x12<\n\rmulti_polygon\x18\x05 \x01(\x0b\x32#.geospatial.v1.MultiPolygonGeometryH\x00\x42\x07\n\x05shape\"Q\n\rPointGeometry\x12\t\n\x01x\x18\x01 \x01(\x01\x12\t\n\x01y\x18\x02 \x01(\x01\x12\x0e\n\x01z\x18\x03 \x01(\x01H\x00\x88\x01\x01\x12\x0e\n\x01m\x18\x04 \x01(\x01H\x01\x88\x01\x01\x42\x04\n\x02_zB\x04\n\x02_m\"B\n\x12MultiPointGeometry\x12,\n\x06points\x18\x01 \x03(\x0b\x32\x1c.geospatial.v1.PointGeometry\"N\n\nCoordinate\x12\t\n\x01x\x18\x01 \x01(\x01\x12\t\n\x01y\x18\x02 \x01(\x01\x12\x0e\n\x01z\x18\x03 \x01(\x01H\x00\x88\x01\x01\x12\x0e\n\x01m\x18\x04 \x01(\x01H\x01\x88\x01\x01\x42\x04\n\x02_zB\x04\n\x02_m\"\x96\x01\n\x12\x43oordinateSequence\x12)\n\x06\x63oords\x18\x01 \x03(\x0b\x32\x19.geospatial.v1.Coordinate\x12\x11\n\tordinates\x18\x02 \x03(\x01\x12\x14\n\x0c\x64\x65lta_coords\x18\x03 \x03(\x12\x12\x0e\n\x06stride\x18\x04 \x01(\r\x12\r\n\x05has_z\x18\x05 \x01(\x08\x12\r\n\x05has_m\x18\x06 \x01(\x08\"D\n\x10PolylineGeometry\x12\x30\n\x05paths\x18\x01 \x03(\x0b\x32!.geospatial.v1.CoordinateSequence\"C\n\x0fPolygonGeometry\x12\x30\n\x05rings\x18\x01 \x03(\x0b\x32!.geospatial.v1.CoordinateSequence\"H\n\x14MultiPolygonGeometry\x12\x30\n\x08polygons\x18\x01 \x03(\x0b\x32\x1e.geospatial.v1.PolygonGeometry\"\xae\x02\n\rSpatialFilter\x12)\n\x08geometry\x18\x01 \x01(\x0b\x32\x17.geospatial.v1.Geometry\x12@\n\x14spatial_relationship\x18\x02 \x01(\x0e\x32\".geospatial.v1.SpatialRelationship\x12:\n\x11spatial_reference\x18\x03 \x01(\x0b\x32\x1f.geospatial.v1.SpatialReference\x12\x10\n\x08\x64istance\x18\x04 \x01(\x01\x12\x32\n\rdistance_unit\x18\x05 \x01(\x0e\x32\x1b.geospatial.v1.DistanceUnit\x12\x15\n\rnearest_count\x18\x06 \x01(\x05\x12\x17\n\x0freturn_distance\x18\x07 \x01(\x08\"\x9a\x02\n\x07\x46\x65\x61ture\x12\n\n\x02id\x18\x01 \x01(\x03\x12:\n\nattributes\x18\x02 \x03(\x0b\x32&.geospatial.v1.Feature.AttributesEntry\x12)\n\x08geometry\x18\x03 \x01(\x0b\x32\x17.geospatial.v1.Geometry\x12\x11\n\tglobal_id\x18\x04 \x01(\t\x12\x37\n\x10\x61ttribute_values\x18\x05 \x03(\x0b\x32\x1d.geospatial.v1.AttributeValue\x1aP\n\x0f\x41ttributesEntry\x12\x0b\n\x03key\x18\x01 \x01(\t\x12,\n\x05value\x18\x02 \x01(\x0b\x32\x1d.geospatial.v1.AttributeValue:\x02\x38\x01\x62\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -42,18 +42,18 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_MULTIPOINTGEOMETRY']._serialized_end=522
   _globals['_COORDINATE']._serialized_start=524
   _globals['_COORDINATE']._serialized_end=602
-  _globals['_COORDINATESEQUENCE']._serialized_start=604
-  _globals['_COORDINATESEQUENCE']._serialized_end=667
-  _globals['_POLYLINEGEOMETRY']._serialized_start=669
-  _globals['_POLYLINEGEOMETRY']._serialized_end=737
-  _globals['_POLYGONGEOMETRY']._serialized_start=739
-  _globals['_POLYGONGEOMETRY']._serialized_end=806
-  _globals['_MULTIPOLYGONGEOMETRY']._serialized_start=808
-  _globals['_MULTIPOLYGONGEOMETRY']._serialized_end=880
-  _globals['_SPATIALFILTER']._serialized_start=883
-  _globals['_SPATIALFILTER']._serialized_end=1185
-  _globals['_FEATURE']._serialized_start=1188
-  _globals['_FEATURE']._serialized_end=1394
-  _globals['_FEATURE_ATTRIBUTESENTRY']._serialized_start=1314
-  _globals['_FEATURE_ATTRIBUTESENTRY']._serialized_end=1394
+  _globals['_COORDINATESEQUENCE']._serialized_start=605
+  _globals['_COORDINATESEQUENCE']._serialized_end=755
+  _globals['_POLYLINEGEOMETRY']._serialized_start=757
+  _globals['_POLYLINEGEOMETRY']._serialized_end=825
+  _globals['_POLYGONGEOMETRY']._serialized_start=827
+  _globals['_POLYGONGEOMETRY']._serialized_end=894
+  _globals['_MULTIPOLYGONGEOMETRY']._serialized_start=896
+  _globals['_MULTIPOLYGONGEOMETRY']._serialized_end=968
+  _globals['_SPATIALFILTER']._serialized_start=971
+  _globals['_SPATIALFILTER']._serialized_end=1273
+  _globals['_FEATURE']._serialized_start=1276
+  _globals['_FEATURE']._serialized_end=1558
+  _globals['_FEATURE_ATTRIBUTESENTRY']._serialized_start=1478
+  _globals['_FEATURE_ATTRIBUTESENTRY']._serialized_end=1558
 # @@protoc_insertion_point(module_scope)

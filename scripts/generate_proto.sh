@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Regenerate the FeatureService binding and its complete import closure.
-# Canonical protocol: honua-io/geospatial-grpc v1.0.0 (the candidate server's pin).
+# Canonical protocol: honua-io/geospatial-grpc v1.7.0.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SDK_DIR="$(dirname "$SCRIPT_DIR")"
 OUT_DIR="$SDK_DIR/packages/honua-sdk/honua_sdk/grpc/_generated"
-PROTO_REVISION="0f701ecc6b0c41a5ea43e2dff3c46ce654312576"
+PROTO_REVISION="c10a9fbe89c2ee112797fe31e4a68f214d06f1a2"
 PYTHON="${PYTHON:-python3}"
 
 # Keep generated runtime requirements within honua-sdk[grpc]'s declared floor.
@@ -90,4 +90,4 @@ PY
 mkdir -p "$OUT_DIR"
 rm -rf "$OUT_DIR/honua" "$OUT_DIR/geospatial"
 cp -R "$WORK_DIR/generated/geospatial" "$OUT_DIR/"
-echo "Generated geospatial.v1 FeatureService from $PROTO_REVISION (v1.0.0) in $OUT_DIR"
+echo "Generated geospatial.v1 FeatureService from $PROTO_REVISION (v1.7.0) in $OUT_DIR"

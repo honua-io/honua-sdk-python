@@ -17,7 +17,10 @@ from honua_sdk.grpc._proto_adapter import to_proto_request
 def test_canonical_feature_service_contract() -> None:
     assert pb2.DESCRIPTOR.package == "geospatial.v1"
     assert list(pb2.DESCRIPTOR.services_by_name["FeatureService"].methods_by_name) == [
-        "QueryFeatures", "QueryFeaturesStream", "ApplyEdits",
+        "DescribeService", "DescribeLayer", "QueryFeatures", "QueryFeaturesStream", "DownloadReplicaPage",
+        "QueryRelatedRecords", "ApplyServiceEdits", "ApplyEdits", "ListAttachments", "GetAttachmentUrl",
+        "UploadAttachment", "BeginAttachmentUpload", "UploadAttachmentChunk", "CommitAttachmentUpload",
+        "AbortAttachmentUpload", "DeleteAttachment",
     ]
     fields = pb2.QueryFeaturesRequest.DESCRIPTOR.fields_by_name
     assert "result_offset" not in fields
@@ -31,10 +34,11 @@ def test_canonical_feature_service_contract() -> None:
 def test_stub_dispatches_canonical_routes() -> None:
     channel = MagicMock()
     feature_service_pb2_grpc.FeatureServiceStub(channel)
-    assert [call.args[0] for call in channel.unary_unary.call_args_list] == [
-        "/geospatial.v1.FeatureService/QueryFeatures", "/geospatial.v1.FeatureService/ApplyEdits",
-    ]
-    assert channel.unary_stream.call_args.args[0] == "/geospatial.v1.FeatureService/QueryFeaturesStream"
+    unary_routes = [call.args[0] for call in channel.unary_unary.call_args_list]
+    assert "/geospatial.v1.FeatureService/QueryFeatures" in unary_routes
+    assert "/geospatial.v1.FeatureService/ApplyEdits" in unary_routes
+    stream_routes = [call.args[0] for call in channel.unary_stream.call_args_list]
+    assert "/geospatial.v1.FeatureService/QueryFeaturesStream" in stream_routes
 
 
 @pytest.mark.parametrize("value", [0, 2**31 + 1])

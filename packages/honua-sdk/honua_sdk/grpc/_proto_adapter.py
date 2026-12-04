@@ -1,6 +1,7 @@
 """Bidirectional conversion between domain models and proto messages."""
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, cast
 
@@ -185,6 +186,8 @@ def _convert_attribute(attr: Any) -> Any:  # noqa: PLR0911 -- proto oneof dispat
         return attr.datetime_value  # UTC milliseconds since epoch
     elif which == "bytes_value":
         return bytes(attr.bytes_value)
+    elif which == "json_value":
+        return json.loads(attr.json_value)
     elif which == "null_value":
         return None
     return None

@@ -70,6 +70,7 @@ def test_focused_example_submits_polls_and_fetches_results() -> None:
         ({"schemaVersion": "honua.feature-crs/v1", "state": "mixed"}, None),
         ({"schemaVersion": "honua.feature-crs/v1", "state": "known", "srid": True}, None),
         ({"wkid": 102100}, 3857),
+        ({"wkid": "102100"}, 3857),
         ({}, 4326),
         ({"wkid": []}, 4326),
         (None, 4326),
@@ -128,4 +129,27 @@ def test_feature_collection_output_takes_precedence_over_single_feature() -> Non
         "rows": {"value": collection},
     }
     with HonuaClient("https://example.test") as client:
+        assert client.geoprocessing().result_feature_collection(outputs) == collection
+
+
+
+def test_named_feature_output_decodes_without_kind() -> None:
+    feature = {"type": "Feature", "geometry": None}
+    with HonuaClient("https://example.test") as client:
+        result = client.geoprocessing().result_feature_collection({"derived": {"value": json.dumps(feature)}})
+    assert result["features"] == [feature]
+
+
+def test_linked_primary_output_precedes_secondary_single_feature() -> None:
+    collection = {"type": "FeatureCollection", "features": []}
+    outputs = {
+        "rows": {"kind": "FeatureLayer", "href": "https://example.test/rows.geojson"},
+        "diagnostic": {"kind": "FeatureLayer", "value": {"type": "Feature", "geometry": None}},
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/rows.geojson"
+        return httpx.Response(200, json=collection)
+
+    with HonuaClient("https://example.test", transport=httpx.MockTransport(handler)) as client:
         assert client.geoprocessing().result_feature_collection(outputs) == collection

@@ -68,6 +68,7 @@ _WKID_TO_EPSG: dict[int, str] = {
     4326: "EPSG:4326",
 }
 _GEOJSON_DEFAULT_CRS = "EPSG:4326"
+_MAX_WKID_DIGITS = len(str(2**31 - 1))
 #: EPSG code for WGS84 longitude/latitude (the GeoJSON default CRS).
 _WGS84_EPSG = 4326
 #: EPSG code for Web Mercator, and the legacy non-EPSG ``wkid`` for the same CRS.
@@ -128,10 +129,10 @@ def _crs_from_legacy_feature_artifact(reference: Any) -> str | None:
     if not isinstance(reference, Mapping):
         return None
     codes = {
-        key: code
+        key: int(code)
         for key in ("latestWkid", "wkid")
         if (type(code := reference.get(key)) is int and code > 0)
-        or (isinstance(code, str) and code.isascii() and code.isdecimal())
+        or (isinstance(code, str) and len(code) <= _MAX_WKID_DIGITS and code.isdecimal() and int(code) > 0)
     }
     return _crs_from_spatial_reference(codes)
 

@@ -262,7 +262,7 @@ def _feature_collection_from_results(results: Mapping[str, Any]) -> JsonObject:
 
 def _feature_collection_from_output(results: Mapping[str, Any]) -> JsonObject | None:
     """Best-effort, pure attempt to find a FeatureCollection in a results document."""
-    member = _primary_output_member(results)
+    member = _primary_output_member(results) or _sniff_output_member(results)
     data = _output_json_bytes(member) if member is not None else None
     parsed = decode_json_payload(data, "output") if data is not None else None
     if _is_feature_collection(parsed):
@@ -270,6 +270,8 @@ def _feature_collection_from_output(results: Mapping[str, Any]) -> JsonObject | 
     try:
         return _feature_collection_from_results(results)
     except HonuaError:
+        if _fetchable_output_href(results) is not None:
+            return None
         return _as_feature_collection(parsed) or _single_feature_from_results(results)
 
 

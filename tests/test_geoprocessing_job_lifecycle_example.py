@@ -136,15 +136,25 @@ def test_feature_collection_output_takes_precedence(primary: str, encoding: str)
         "diagnostic": {"kind": "FeatureLayer", **candidates[primary]},
         "rows": {"value": value},
     }
-    with HonuaClient("https://example.test") as client:
-        assert client.geoprocessing().result_feature_collection(outputs) == collection
+    linked_collection = {"type": "FeatureCollection", "features": []}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/diagnostic.geojson"
+        return httpx.Response(200, json=linked_collection)
+
+    expected = linked_collection if primary == "linked" and encoding == "json" else collection
+    with HonuaClient("https://example.test", transport=httpx.MockTransport(handler)) as client:
+        assert client.geoprocessing().result_feature_collection(outputs) == expected
 
 
 def test_named_feature_output_decodes_without_kind() -> None:
     feature = {"type": "Feature", "geometry": None}
+    outputs = {"summary": {"value": {"count": 7}}, "derived": {"value": json.dumps(feature)}}
     with HonuaClient("https://example.test") as client:
-        result = client.geoprocessing().result_feature_collection({"summary": {"value": 42}, "derived": {"value": json.dumps(feature)}})
-    assert result["features"] == [feature]
+        gp = client.geoprocessing()
+        assert gp.consume_result(outputs) == {"count": 7}
+        assert gp.result_feature_collection({"derived": outputs["derived"]})["features"] == [feature]
+
 
 
 def test_linked_primary_output_precedes_secondary_single_feature() -> None:

@@ -284,14 +284,21 @@ def _feature_collection_from_output(results: Mapping[str, Any]) -> JsonObject | 
 
 
 def _feature_from_named_outputs(results: Mapping[str, Any], primary: Any) -> JsonObject | None:
-    primary_member = _primary_output_member(results) or _sniff_output_member(results) or results
+    typed_member = _primary_output_member(results)
+    primary_member = typed_member or _sniff_output_member(results) or results
     primary_feature = (
         _as_feature_collection(primary)
         or _as_feature_collection(primary_member)
         or _as_feature_collection(primary_member.get("value"))
     )
+    if _fetchable_output_href(results) is not None:
+        return primary_feature
     single_feature = primary_feature
-    for member in (results, *results.values()):
+    if typed_member is not None or primary_member is results:
+        candidates = (results, *results.values())
+    else:
+        candidates = (primary_member,)
+    for member in candidates:
         if not isinstance(member, Mapping):
             continue
         try:
@@ -306,7 +313,7 @@ def _feature_from_named_outputs(results: Mapping[str, Any], primary: Any) -> Jso
                 or _as_feature_collection(member.get("value"))
                 or _as_feature_collection(payload)
             )
-    return primary_feature if _fetchable_output_href(results) is not None else single_feature
+    return single_feature
 
 
 def _decode_inline_output(member: Mapping[str, Any] | None) -> Any:

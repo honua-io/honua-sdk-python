@@ -198,10 +198,29 @@ def test_non_epsg_process_artifact_uses_its_authority() -> None:
 
 
 
-def test_inline_feature_precedes_link_on_same_output() -> None:
-    feature = {"type": "Feature", "geometry": None}
+def test_primary_link_precedes_single_feature_on_same_output() -> None:
+    feature = {"type": "Feature", "id": 1, "geometry": None}
+    collection = {"type": "FeatureCollection", "features": [{"type": "Feature", "id": 2, "geometry": None}]}
     outputs = {
-        "derived": {"kind": "FeatureLayer", "value": feature, "href": "https://example.test/expired.geojson"},
+        "derived": {"kind": "FeatureLayer", "value": feature, "href": "https://example.test/selected.geojson"},
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/selected.geojson"
+        return httpx.Response(200, json=collection)
+
+    with HonuaClient("https://example.test", transport=httpx.MockTransport(handler)) as client:
+        assert client.geoprocessing().result_feature_collection(outputs) == collection
+
+
+def test_explicit_geojson_crs_precedes_artifact_frame() -> None:
+    pytest.importorskip("geopandas")
+    collection = {
+        "type": "FeatureCollection",
+        "features": [],
+        "crs": "EPSG:3857",
+        "honua:spatialReference": {"schemaVersion": "honua.feature-crs/v1", "state": "unknown"},
     }
     with HonuaClient("https://example.test") as client:
-        assert client.geoprocessing().result_feature_collection(outputs)["features"] == [feature]
+        frame = client.geoprocessing().consume_result({"derived": {"kind": "FeatureLayer", "value": collection}})
+    assert frame.crs.to_epsg() == 3857

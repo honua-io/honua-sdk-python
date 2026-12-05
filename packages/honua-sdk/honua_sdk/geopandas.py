@@ -98,12 +98,11 @@ def _crs_from_spatial_reference(
 
 def _crs_from_geojson(feature_collection: Mapping[str, Any]) -> str | None:
     """Derive a CRS string from a GeoJSON feature collection."""
-    reference = feature_collection.get("honua:spatialReference")
-    if isinstance(reference, Mapping) and reference.get("schemaVersion") == "honua.feature-crs/v1":
-        return _crs_from_feature_artifact(reference)
-
     raw_crs = feature_collection.get("crs") or feature_collection.get("coordRefSys")
     if raw_crs is None:
+        reference = feature_collection.get("honua:spatialReference")
+        if isinstance(reference, Mapping) and reference.get("schemaVersion") == "honua.feature-crs/v1":
+            return _crs_from_feature_artifact(reference)
         return _crs_from_legacy_feature_artifact(reference) or _GEOJSON_DEFAULT_CRS
 
     if isinstance(raw_crs, str):

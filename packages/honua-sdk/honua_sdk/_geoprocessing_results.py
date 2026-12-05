@@ -269,23 +269,19 @@ def _has_legacy_feature_collection(results: Mapping[str, Any]) -> bool:
 
 def _feature_collection_from_output(results: Mapping[str, Any]) -> JsonObject | None:
     """Best-effort, pure attempt to find a FeatureCollection in a results document."""
-    primary_error = None
     try:
         parsed = _decode_inline_output(_primary_output_member(results))
-    except HonuaError as exc:
-        primary_error = exc
-        parsed = None
+    except HonuaError:
+        if _fetchable_output_href(results) is None:
+            raise
+        return None
     if _is_feature_collection(parsed):
         return dict(parsed)
-    collection = _feature_collection_from_results(results) or _feature_from_named_outputs(results, parsed)
-    if collection is None and primary_error is not None and _fetchable_output_href(results) is None:
-        raise primary_error
-    return collection
+    return _feature_collection_from_results(results) or _feature_from_named_outputs(results, parsed)
 
 
 def _feature_from_named_outputs(results: Mapping[str, Any], primary: Any) -> JsonObject | None:
-    typed_member = _primary_output_member(results)
-    primary_member = typed_member or _sniff_output_member(results) or results
+    primary_member = _primary_output_member(results) or _sniff_output_member(results) or results
     if _fetchable_output_href(results) is not None:
         return None
     single_feature = (
@@ -293,11 +289,7 @@ def _feature_from_named_outputs(results: Mapping[str, Any], primary: Any) -> Jso
         or _as_feature_collection(primary_member)
         or _as_feature_collection(primary_member.get("value"))
     )
-    if typed_member is not None or primary_member is results:
-        candidates = (results, *results.values())
-    else:
-        candidates = (primary_member,)
-    for member in candidates:
+    for member in (results, *results.values()):
         if not isinstance(member, Mapping):
             continue
         try:

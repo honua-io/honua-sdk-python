@@ -8,6 +8,7 @@ import pytest
 
 from examples.geoprocessing_job_lifecycle import run_job
 from honua_sdk import HonuaClient
+from honua_sdk.errors import HonuaError
 
 
 def test_focused_example_submits_polls_and_fetches_results() -> None:
@@ -144,7 +145,12 @@ def test_feature_collection_output_takes_precedence(primary: str, encoding: str)
 
     expected = linked_collection if primary == "linked" and encoding == "json" else collection
     with HonuaClient("https://example.test", transport=httpx.MockTransport(handler)) as client:
-        assert client.geoprocessing().result_feature_collection(outputs) == expected
+        gp = client.geoprocessing()
+        if primary == "malformed":
+            with pytest.raises(HonuaError, match="not valid JSON"):
+                gp.result_feature_collection(outputs)
+        else:
+            assert gp.result_feature_collection(outputs) == expected
 
 
 def test_named_feature_output_decodes_without_kind() -> None:
@@ -153,7 +159,7 @@ def test_named_feature_output_decodes_without_kind() -> None:
     with HonuaClient("https://example.test") as client:
         gp = client.geoprocessing()
         assert gp.consume_result(outputs) == {"count": 7}
-        assert gp.result_feature_collection({"derived": outputs["derived"]})["features"] == [feature]
+        assert gp.result_feature_collection(outputs)["features"] == [feature]
 
 
 

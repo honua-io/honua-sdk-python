@@ -74,6 +74,7 @@ def test_focused_example_submits_polls_and_fetches_results() -> None:
         ({"wkid": 102100}, 3857),
         ({"wkid": 102100.0}, 3857),
         ({"wkid": 2147483647}, None),
+        ({"wkid": "0002147483647"}, None),
         ({"wkid": " +102100 "}, 3857),
         ({}, 4326),
         ({"wkid": []}, 4326),

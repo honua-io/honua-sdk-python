@@ -138,7 +138,7 @@ def _crs_from_legacy_feature_artifact(reference: Any) -> str | None:
     for key in ("latestWkid", "wkid"):
         code = reference.get(key)
         if isinstance(code, str):
-            code = code.strip().removeprefix("+")
+            code = code.strip().removeprefix("+").lstrip("0")
             if len(code) <= _MAX_WKID_DIGITS and code.isdecimal():
                 code = int(code)
         if type(code) is float and code.is_integer():

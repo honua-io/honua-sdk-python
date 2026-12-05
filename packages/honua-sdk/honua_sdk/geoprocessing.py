@@ -576,6 +576,7 @@ def _results_to_dataframe(
     """Build the GeoDataFrame for a geoprocessing result with the right output CRS."""
     from .geopandas import ogc_features_to_geodataframe
 
+    collection: JsonObject | None
     try:
         collection = _feature_collection_from_results(result)
     except HonuaError:

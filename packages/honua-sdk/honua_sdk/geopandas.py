@@ -100,10 +100,7 @@ def _crs_from_geojson(feature_collection: Mapping[str, Any]) -> str | None:
     """Derive a CRS string from a GeoJSON feature collection."""
     raw_crs = feature_collection.get("crs") or feature_collection.get("coordRefSys")
     if raw_crs is None:
-        reference = feature_collection.get("honua:spatialReference")
-        if isinstance(reference, Mapping) and reference.get("schemaVersion") == "honua.feature-crs/v1":
-            return _crs_from_feature_artifact(reference)
-        return _crs_from_legacy_feature_artifact(reference) or _GEOJSON_DEFAULT_CRS
+        return _geojson_fallback_crs(feature_collection)
 
     if isinstance(raw_crs, str):
         return _normalize_geojson_crs_identifier(raw_crs)
@@ -122,6 +119,15 @@ def _crs_from_geojson(feature_collection: Mapping[str, Any]) -> str | None:
                 return _normalize_geojson_crs_identifier(value)
 
     return None
+
+
+def _geojson_fallback_crs(feature_collection: Mapping[str, Any]) -> str | None:
+    if feature_collection.get("crs") is not None:
+        return _GEOJSON_DEFAULT_CRS
+    reference = feature_collection.get("honua:spatialReference")
+    if isinstance(reference, Mapping) and reference.get("schemaVersion") == "honua.feature-crs/v1":
+        return _crs_from_feature_artifact(reference)
+    return _crs_from_legacy_feature_artifact(reference) or _GEOJSON_DEFAULT_CRS
 
 
 def _crs_from_legacy_feature_artifact(reference: Any) -> str | None:

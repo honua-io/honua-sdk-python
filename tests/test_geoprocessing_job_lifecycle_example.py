@@ -213,14 +213,22 @@ def test_primary_link_precedes_single_feature_on_same_output() -> None:
         assert client.geoprocessing().result_feature_collection(outputs) == collection
 
 
-def test_explicit_geojson_crs_precedes_artifact_frame() -> None:
+@pytest.mark.parametrize(
+    "frame_case",
+    [
+        ("EPSG:3857", {"schemaVersion": "honua.feature-crs/v1", "state": "unknown"}, 3857),
+        ({}, {"wkid": 3857}, 4326),
+    ],
+)
+def test_explicit_geojson_crs_precedes_artifact_frame(frame_case: tuple[object, dict[str, object], int]) -> None:
     pytest.importorskip("geopandas")
+    crs, reference, epsg = frame_case
     collection = {
         "type": "FeatureCollection",
         "features": [],
-        "crs": "EPSG:3857",
-        "honua:spatialReference": {"schemaVersion": "honua.feature-crs/v1", "state": "unknown"},
+        "crs": crs,
+        "honua:spatialReference": reference,
     }
     with HonuaClient("https://example.test") as client:
         frame = client.geoprocessing().consume_result({"derived": {"kind": "FeatureLayer", "value": collection}})
-    assert frame.crs.to_epsg() == 3857
+    assert frame.crs.to_epsg() == epsg

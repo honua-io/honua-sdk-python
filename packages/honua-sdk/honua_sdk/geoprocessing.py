@@ -953,9 +953,8 @@ class HonuaGeoprocessing(_SyncFluentGeoprocessingMixin):
         found = _feature_collection_from_output(results)
         if found is not None:
             return found
-        member = _primary_output_member(results) or _sniff_output_member(results)
-        href = member.get("href") if member is not None else None
-        if isinstance(href, str) and href and not href.startswith("data:"):
+        href = _fetchable_output_href(results)
+        if href is not None:
             raw = fetch_result_href_sync(self.client, href, self._approved_artifact_origins)
             collection = _as_feature_collection(decode_json_payload(raw, "feature collection"))
             if collection is not None:
@@ -1505,9 +1504,8 @@ class AsyncHonuaGeoprocessing(_AsyncFluentGeoprocessingMixin):
         found = _feature_collection_from_output(results)
         if found is not None:
             return found
-        member = _primary_output_member(results) or _sniff_output_member(results)
-        href = member.get("href") if member is not None else None
-        if isinstance(href, str) and href and not href.startswith("data:"):
+        href = _fetchable_output_href(results)
+        if href is not None:
             raw = await fetch_result_href_async(self.client, href, self._approved_artifact_origins)
             collection = _as_feature_collection(decode_json_payload(raw, "feature collection"))
             if collection is not None:

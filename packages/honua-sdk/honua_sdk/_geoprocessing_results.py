@@ -7,7 +7,7 @@ import binascii
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Literal, TypeGuard, cast
+from typing import Any, Literal, TypeGuard
 from urllib.parse import unquote
 
 from ._geoprocessing_lifecycle import (
@@ -233,17 +233,26 @@ def _is_feature_collection(value: Any) -> TypeGuard[Mapping[str, Any]]:
     )
 
 
+def _as_feature_collection(value: Any) -> JsonObject | None:
+    if _is_feature_collection(value):
+        return dict(value)
+    if not isinstance(value, Mapping) or value.get("type") != "Feature" or "geometry" not in value:
+        return None
+    collection = {key: value[key] for key in ("crs", "coordRefSys", "honua:spatialReference") if key in value}
+    return {**collection, "type": "FeatureCollection", "features": [dict(value)]}
+
+
 def _feature_collection_from_results(results: Mapping[str, Any]) -> JsonObject:
-    """Select the FeatureCollection output from an OGC Processes results document."""
-    if _is_feature_collection(results):
-        return cast(JsonObject, dict(results))
+    """Select the feature output from an OGC Processes results document."""
+    collection = _as_feature_collection(results)
+    if collection is not None:
+        return collection
     for member in results.values():
-        if _is_feature_collection(member):
-            return cast(JsonObject, dict(member))
-        if isinstance(member, Mapping):
-            wrapped = member.get("value")
-            if _is_feature_collection(wrapped):
-                return cast(JsonObject, dict(wrapped))
+        collection = _as_feature_collection(member)
+        if collection is None and isinstance(member, Mapping):
+            collection = _as_feature_collection(member.get("value"))
+        if collection is not None:
+            return collection
     raise HonuaError(
         "Geoprocessing results document does not contain a FeatureCollection output; "
         f"got output keys {sorted(results)!r}. "
@@ -257,9 +266,9 @@ def _feature_collection_from_output(results: Mapping[str, Any]) -> JsonObject | 
     if member is not None:
         data = _output_json_bytes(member)
         if data is not None:
-            parsed = decode_json_payload(data, "output")
-            if _is_feature_collection(parsed):
-                return cast(JsonObject, parsed)
+            collection = _as_feature_collection(decode_json_payload(data, "output"))
+            if collection is not None:
+                return collection
     try:
         return _feature_collection_from_results(results)
     except HonuaError:
@@ -303,6 +312,7 @@ def _decode_fetched_feature_layer(raw: bytes, results: Mapping[str, Any]) -> Com
     parsed = decode_json_payload(raw, "feature layer output")
     if is_committed_sink_payload(parsed):
         return CommittedSinkReceipt.from_payload(parsed)
-    if _is_feature_collection(parsed):
-        return cast(JsonObject, parsed)
+    collection = _as_feature_collection(parsed)
+    if collection is not None:
+        return collection
     raise _missing_feature_collection_error(results)

@@ -50,7 +50,7 @@ import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote, urlsplit
 
 import httpx
@@ -117,13 +117,13 @@ from ._geoprocessing_results import (
     LayerDestination,
     RasterReference,
     RasterReferenceKind,
+    _as_feature_collection,
     _data_uri_bytes,
     _decode_fetched_feature_layer,
     _feature_collection_from_output,
     _feature_collection_from_results,
     _fetchable_output_href,
     _inline_committed_sink_receipt,
-    _is_feature_collection,
     _missing_feature_collection_error,
     _output_json_bytes,
     _primary_output_member,
@@ -507,11 +507,11 @@ def _job_from_response(response: Any) -> GeoprocessingJob:
     # completed outputs or synthesize a durable id for synchronous execution.
     if response.status_code == HTTPStatus.OK and not isinstance(body.get("status"), str):
         has_outputs = bool(body) and all(
-            _is_feature_collection(member)
+            _as_feature_collection(member) is not None
             or (isinstance(member, Mapping) and ("value" in member or "href" in member))
             for member in body.values()
         )
-        if not (_is_feature_collection(body) or has_outputs):
+        if not (_as_feature_collection(body) is not None or has_outputs):
             raise HonuaError("Synchronous execution response must contain outputs or a FeatureCollection.")
         return GeoprocessingJob(
             job_id=location_id or "", status="successful", raw=dict(body), inline_results=dict(body)
@@ -950,16 +950,16 @@ class HonuaGeoprocessing(_SyncFluentGeoprocessingMixin):
         href = member.get("href") if member is not None else None
         if isinstance(href, str) and href and not href.startswith("data:"):
             raw = fetch_result_href_sync(self.client, href, self._approved_artifact_origins)
-            parsed = decode_json_payload(raw, "feature collection")
-            if _is_feature_collection(parsed):
-                return cast(JsonObject, parsed)
+            collection = _as_feature_collection(decode_json_payload(raw, "feature collection"))
+            if collection is not None:
+                return collection
         raise HonuaError(
             "Geoprocessing results document does not contain a FeatureCollection output; "
             f"got output keys {sorted(results)!r}."
         )
 
     def result_feature_collection(self, results: Mapping[str, Any]) -> JsonObject:
-        """Retrieve and validate the GeoJSON ``FeatureCollection`` from *results*."""
+        """Retrieve a GeoJSON feature output from *results* as a ``FeatureCollection``."""
         return self._result_feature_collection(results)
 
     def result_committed_sink(self, results: Mapping[str, Any]) -> CommittedSinkReceipt:
@@ -1502,16 +1502,16 @@ class AsyncHonuaGeoprocessing(_AsyncFluentGeoprocessingMixin):
         href = member.get("href") if member is not None else None
         if isinstance(href, str) and href and not href.startswith("data:"):
             raw = await fetch_result_href_async(self.client, href, self._approved_artifact_origins)
-            parsed = decode_json_payload(raw, "feature collection")
-            if _is_feature_collection(parsed):
-                return cast(JsonObject, parsed)
+            collection = _as_feature_collection(decode_json_payload(raw, "feature collection"))
+            if collection is not None:
+                return collection
         raise HonuaError(
             "Geoprocessing results document does not contain a FeatureCollection output; "
             f"got output keys {sorted(results)!r}."
         )
 
     async def result_feature_collection(self, results: Mapping[str, Any]) -> JsonObject:
-        """Retrieve and validate the GeoJSON ``FeatureCollection`` from *results*."""
+        """Retrieve a GeoJSON feature output from *results* as a ``FeatureCollection``."""
         return await self._result_feature_collection(results)
 
     async def result_committed_sink(self, results: Mapping[str, Any]) -> CommittedSinkReceipt:

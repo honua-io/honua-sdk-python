@@ -63,21 +63,26 @@ def test_focused_example_submits_polls_and_fetches_results() -> None:
 
 
 @pytest.mark.parametrize(
-    ("reference", "epsg"),
+    "frame_case",
     [
         ({"schemaVersion": "honua.feature-crs/v1", "state": "known", "srid": 3857}, 3857),
         ({"schemaVersion": "honua.feature-crs/v1", "state": "unknown"}, None),
         ({"schemaVersion": "honua.feature-crs/v1", "state": "mixed"}, None),
         ({"schemaVersion": "honua.feature-crs/v1", "state": "known", "srid": True}, None),
         ({"wkid": 102100}, 3857),
+        ({}, 4326),
+        (None, 4326),
     ],
 )
+@pytest.mark.parametrize("shape", ["FeatureCollection", "Feature"])
 def test_completed_feature_artifact_retains_coordinate_frame(
-    reference: dict[str, object], epsg: int | None, tmp_path: Path
+    frame_case: tuple[dict[str, object] | None, int | None], shape: str, tmp_path: Path
 ) -> None:
     pytest.importorskip("geopandas")
+    reference, epsg = frame_case
     feature = {
         "type": "Feature",
+        "honua:spatialReference": reference,
         "id": 5,
         "properties": {"note": None, "label": ""},
         "geometry": {
@@ -96,7 +101,7 @@ def test_completed_feature_artifact_retains_coordinate_frame(
         if request.url.path == "/ogc/processes/jobs/completed":
             return httpx.Response(200, json={"jobID": "completed", "status": "successful"})
         assert request.url.path == "/ogc/processes/jobs/completed/results"
-        return httpx.Response(200, json={"derived": {"kind": "FeatureLayer", "value": payload}})
+        return httpx.Response(200, json={"derived": {"kind": "FeatureLayer", "value": payload if shape == "FeatureCollection" else feature}})
 
     with HonuaClient("https://example.test", transport=httpx.MockTransport(handler)) as client:
         gp = client.geoprocessing()

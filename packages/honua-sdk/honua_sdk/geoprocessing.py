@@ -50,7 +50,7 @@ import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote, urlsplit
 
 import httpx
@@ -117,13 +117,16 @@ from ._geoprocessing_results import (
     LayerDestination,
     RasterReference,
     RasterReferenceKind,
+    _as_feature_collection,
     _data_uri_bytes,
     _decode_fetched_feature_layer,
     _feature_collection_from_output,
     _feature_collection_from_results,
     _fetchable_output_href,
+    _has_legacy_feature_collection,
     _inline_committed_sink_receipt,
     _is_feature_collection,
+    _is_single_feature,
     _missing_feature_collection_error,
     _output_json_bytes,
     _primary_output_member,
@@ -508,10 +511,11 @@ def _job_from_response(response: Any) -> GeoprocessingJob:
     if response.status_code == HTTPStatus.OK and not isinstance(body.get("status"), str):
         has_outputs = bool(body) and all(
             _is_feature_collection(member)
+            or _is_single_feature(member)
             or (isinstance(member, Mapping) and ("value" in member or "href" in member))
             for member in body.values()
         )
-        if not (_is_feature_collection(body) or has_outputs):
+        if not (_is_feature_collection(body) or _is_single_feature(body) or has_outputs):
             raise HonuaError("Synchronous execution response must contain outputs or a FeatureCollection.")
         return GeoprocessingJob(
             job_id=location_id or "", status="successful", raw=dict(body), inline_results=dict(body)
@@ -571,19 +575,12 @@ def _results_to_dataframe(
     parameters: Mapping[str, Any] | None,
 ) -> "gpd.GeoDataFrame":
     """Build the GeoDataFrame for a geoprocessing result with the right output CRS."""
-    from .geopandas import _crs_from_spatial_reference, ogc_features_to_geodataframe
+    from .geopandas import ogc_features_to_geodataframe
 
-    feature_collection = _feature_collection_from_results(result)
-    out = ogc_features_to_geodataframe(feature_collection)
-    honua_sr = feature_collection.get("honua:spatialReference")
-    if (
-        feature_collection.get("crs") is None
-        and feature_collection.get("coordRefSys") is None
-        and isinstance(honua_sr, Mapping)
-    ):
-        payload_crs = _crs_from_spatial_reference(dict(honua_sr))
-        if payload_crs is not None:
-            out = out.set_crs(payload_crs, allow_override=True)
+    collection = _feature_collection_from_results(result) or _feature_collection_from_output(result)
+    if collection is None:
+        raise _missing_feature_collection_error(result)
+    out = ogc_features_to_geodataframe(collection)
     has_param_crs = bool(
         parameters
         and any(str(key).lower() in _OUTPUT_CRS_PARAM_KEYS and value is not None for key, value in parameters.items())
@@ -956,20 +953,19 @@ class HonuaGeoprocessing(_SyncFluentGeoprocessingMixin):
         found = _feature_collection_from_output(results)
         if found is not None:
             return found
-        member = _primary_output_member(results) or _sniff_output_member(results)
-        href = member.get("href") if member is not None else None
-        if isinstance(href, str) and href and not href.startswith("data:"):
+        href = _fetchable_output_href(results)
+        if href is not None:
             raw = fetch_result_href_sync(self.client, href, self._approved_artifact_origins)
-            parsed = decode_json_payload(raw, "feature collection")
-            if _is_feature_collection(parsed):
-                return cast(JsonObject, parsed)
+            collection = _as_feature_collection(decode_json_payload(raw, "feature collection"))
+            if collection is not None:
+                return collection
         raise HonuaError(
             "Geoprocessing results document does not contain a FeatureCollection output; "
             f"got output keys {sorted(results)!r}."
         )
 
     def result_feature_collection(self, results: Mapping[str, Any]) -> JsonObject:
-        """Retrieve and validate the GeoJSON ``FeatureCollection`` from *results*."""
+        """Retrieve a GeoJSON feature output from *results* as a ``FeatureCollection``."""
         return self._result_feature_collection(results)
 
     def result_committed_sink(self, results: Mapping[str, Any]) -> CommittedSinkReceipt:
@@ -1037,7 +1033,7 @@ class HonuaGeoprocessing(_SyncFluentGeoprocessingMixin):
             pass
         else:
             return self.result_to_xarray(results)
-        if _feature_collection_from_output(results) is not None:
+        if _has_legacy_feature_collection(results):
             return self._result_geodataframe(results)
         return self._result_json_value(results)
 
@@ -1508,20 +1504,19 @@ class AsyncHonuaGeoprocessing(_AsyncFluentGeoprocessingMixin):
         found = _feature_collection_from_output(results)
         if found is not None:
             return found
-        member = _primary_output_member(results) or _sniff_output_member(results)
-        href = member.get("href") if member is not None else None
-        if isinstance(href, str) and href and not href.startswith("data:"):
+        href = _fetchable_output_href(results)
+        if href is not None:
             raw = await fetch_result_href_async(self.client, href, self._approved_artifact_origins)
-            parsed = decode_json_payload(raw, "feature collection")
-            if _is_feature_collection(parsed):
-                return cast(JsonObject, parsed)
+            collection = _as_feature_collection(decode_json_payload(raw, "feature collection"))
+            if collection is not None:
+                return collection
         raise HonuaError(
             "Geoprocessing results document does not contain a FeatureCollection output; "
             f"got output keys {sorted(results)!r}."
         )
 
     async def result_feature_collection(self, results: Mapping[str, Any]) -> JsonObject:
-        """Retrieve and validate the GeoJSON ``FeatureCollection`` from *results*."""
+        """Retrieve a GeoJSON feature output from *results* as a ``FeatureCollection``."""
         return await self._result_feature_collection(results)
 
     async def result_committed_sink(self, results: Mapping[str, Any]) -> CommittedSinkReceipt:
@@ -1587,7 +1582,7 @@ class AsyncHonuaGeoprocessing(_AsyncFluentGeoprocessingMixin):
             pass
         else:
             return await self.result_to_xarray(results)
-        if _feature_collection_from_output(results) is not None:
+        if _has_legacy_feature_collection(results):
             return await self._result_geodataframe(results)
         return await self._result_json_value(results)
 

@@ -35,6 +35,8 @@ __all__ = [
 try:
     import geopandas as gpd
     import pandas as pd
+    from pyproj import CRS
+    from pyproj.exceptions import CRSError
     from shapely.geometry import (
         LinearRing,
         MultiLineString,
@@ -68,6 +70,7 @@ _WKID_TO_EPSG: dict[int, str] = {
     4326: "EPSG:4326",
 }
 _GEOJSON_DEFAULT_CRS = "EPSG:4326"
+_MAX_WKID_DIGITS = len(str(2**31 - 1))
 #: EPSG code for WGS84 longitude/latitude (the GeoJSON default CRS).
 _WGS84_EPSG = 4326
 #: EPSG code for Web Mercator, and the legacy non-EPSG ``wkid`` for the same CRS.
@@ -99,7 +102,7 @@ def _crs_from_geojson(feature_collection: Mapping[str, Any]) -> str | None:
     """Derive a CRS string from a GeoJSON feature collection."""
     raw_crs = feature_collection.get("crs") or feature_collection.get("coordRefSys")
     if raw_crs is None:
-        return _GEOJSON_DEFAULT_CRS
+        return _geojson_fallback_crs(feature_collection)
 
     if isinstance(raw_crs, str):
         return _normalize_geojson_crs_identifier(raw_crs)
@@ -117,6 +120,63 @@ def _crs_from_geojson(feature_collection: Mapping[str, Any]) -> str | None:
             if isinstance(value, str):
                 return _normalize_geojson_crs_identifier(value)
 
+    return None
+
+
+def _geojson_fallback_crs(feature_collection: Mapping[str, Any]) -> str | None:
+    if feature_collection.get("crs") is not None:
+        return _GEOJSON_DEFAULT_CRS
+    reference = feature_collection.get("honua:spatialReference")
+    if isinstance(reference, Mapping) and reference.get("schemaVersion") == "honua.feature-crs/v1":
+        return _crs_from_feature_artifact(reference)
+    return _crs_from_legacy_feature_artifact(reference)
+
+
+def _crs_from_legacy_feature_artifact(reference: Any) -> str | None:
+    if not isinstance(reference, Mapping):
+        return _GEOJSON_DEFAULT_CRS
+    fallback: str | None = _GEOJSON_DEFAULT_CRS
+    for key in ("latestWkid", "wkid"):
+        code = reference.get(key)
+        if isinstance(code, str):
+            code = code.strip().removeprefix("+").lstrip("0")
+            if len(code) <= _MAX_WKID_DIGITS and code.isdecimal():
+                code = int(code)
+        if type(code) is float and code.is_integer():
+            code = int(code)
+        if type(code) is not int or code <= 0:
+            continue
+        crs = _format_artifact_crs(code)
+        if crs is not None:
+            return crs
+        fallback = None
+    wkt = reference.get("wkt")
+    if not isinstance(wkt, str) or not wkt.strip():
+        return fallback
+
+    try:
+        return str(CRS.from_wkt(wkt).to_string())
+    except CRSError:
+        return fallback
+
+
+def _crs_from_feature_artifact(reference: Mapping[str, Any]) -> str | None:
+    if reference.get("state") != "known":
+        return None
+    srid = reference.get("srid")
+    if type(srid) is int and srid > 0:
+        return _format_artifact_crs(srid)
+    return None
+
+
+def _format_artifact_crs(srid: int) -> str | None:
+    if srid in _WKID_TO_EPSG:
+        return _WKID_TO_EPSG[srid]
+    for authority in ("EPSG", "ESRI"):
+        try:
+            return str(CRS.from_authority(authority, str(srid)).to_string())
+        except CRSError:
+            continue
     return None
 
 
@@ -494,8 +554,8 @@ def ogc_features_to_geodataframe(
         ``geometry`` column built from GeoJSON geometries, top-level
         feature ``id`` values preserved when they do not collide with
         property names, and CRS set from GeoJSON CRS metadata when
-        present. GeoJSON responses without explicit CRS metadata default
-        to ``EPSG:4326``.
+        present. GeoJSON responses without CRS metadata default to ``EPSG:4326``.
+        Honua feature artifacts with an unknown or mixed frame have no CRS.
     """
     return _geojson_feature_collection_to_geodataframe(
         response,

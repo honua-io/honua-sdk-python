@@ -123,6 +123,7 @@ from ._geoprocessing_results import (
     _feature_collection_from_output,
     _feature_collection_from_results,
     _fetchable_output_href,
+    _has_legacy_feature_collection,
     _inline_committed_sink_receipt,
     _is_feature_collection,
     _is_single_feature,
@@ -576,11 +577,7 @@ def _results_to_dataframe(
     """Build the GeoDataFrame for a geoprocessing result with the right output CRS."""
     from .geopandas import ogc_features_to_geodataframe
 
-    collection: JsonObject | None
-    try:
-        collection = _feature_collection_from_results(result)
-    except HonuaError:
-        collection = _feature_collection_from_output(result)
+    collection = _feature_collection_from_results(result) or _feature_collection_from_output(result)
     if collection is None:
         raise _missing_feature_collection_error(result)
     out = ogc_features_to_geodataframe(collection)
@@ -1037,7 +1034,7 @@ class HonuaGeoprocessing(_SyncFluentGeoprocessingMixin):
             pass
         else:
             return self.result_to_xarray(results)
-        if _feature_collection_from_output(results) is not None:
+        if _has_legacy_feature_collection(results):
             return self._result_geodataframe(results)
         return self._result_json_value(results)
 
@@ -1587,7 +1584,7 @@ class AsyncHonuaGeoprocessing(_AsyncFluentGeoprocessingMixin):
             pass
         else:
             return await self.result_to_xarray(results)
-        if _feature_collection_from_output(results) is not None:
+        if _has_legacy_feature_collection(results):
             return await self._result_geodataframe(results)
         return await self._result_json_value(results)
 

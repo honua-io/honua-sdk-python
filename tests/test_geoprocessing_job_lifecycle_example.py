@@ -157,6 +157,15 @@ def test_named_feature_output_decodes_without_kind() -> None:
 
 
 
+def test_untyped_encoded_collection_retains_json_result() -> None:
+    collection = {"type": "FeatureCollection", "features": []}
+    outputs = {"rows": {"value": json.dumps(collection)}, "summary": {"value": {"count": 0}}}
+    with HonuaClient("https://example.test") as client:
+        gp = client.geoprocessing()
+        assert gp.consume_result(outputs) == collection
+        assert gp.result_feature_collection({"rows": outputs["rows"]}) == collection
+
+
 def test_linked_primary_output_precedes_secondary_single_feature() -> None:
     collection = {"type": "FeatureCollection", "features": []}
     outputs = {

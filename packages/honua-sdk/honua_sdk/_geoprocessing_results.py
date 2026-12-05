@@ -246,7 +246,7 @@ def _as_feature_collection(value: Any) -> JsonObject | None:
     return {**collection, "type": "FeatureCollection", "features": [dict(value)]}
 
 
-def _feature_collection_from_results(results: Mapping[str, Any]) -> JsonObject:
+def _feature_collection_from_results(results: Mapping[str, Any]) -> JsonObject | None:
     """Select the FeatureCollection output from an OGC Processes results document."""
     if _is_feature_collection(results):
         return dict(results)
@@ -257,10 +257,13 @@ def _feature_collection_from_results(results: Mapping[str, Any]) -> JsonObject:
             wrapped = member.get("value")
             if _is_feature_collection(wrapped):
                 return dict(wrapped)
-    raise HonuaError(
-        "Geoprocessing results document does not contain a FeatureCollection output; "
-        f"got output keys {sorted(results)!r}. "
-        "execute_dataframe requires a feature-collection-out process."
+    return None
+
+
+def _has_legacy_feature_collection(results: Mapping[str, Any]) -> bool:
+    return (
+        _is_feature_collection(_decode_inline_output(_primary_output_member(results)))
+        or _feature_collection_from_results(results) is not None
     )
 
 
@@ -274,13 +277,10 @@ def _feature_collection_from_output(results: Mapping[str, Any]) -> JsonObject | 
         parsed = None
     if _is_feature_collection(parsed):
         return dict(parsed)
-    try:
-        return _feature_collection_from_results(results)
-    except HonuaError:
-        collection = _feature_from_named_outputs(results, parsed)
-        if collection is None and primary_error is not None and _fetchable_output_href(results) is None:
-            raise primary_error from None
-        return collection
+    collection = _feature_collection_from_results(results) or _feature_from_named_outputs(results, parsed)
+    if collection is None and primary_error is not None and _fetchable_output_href(results) is None:
+        raise primary_error
+    return collection
 
 
 def _feature_from_named_outputs(results: Mapping[str, Any], primary: Any) -> JsonObject | None:

@@ -74,6 +74,7 @@ def test_focused_example_submits_polls_and_fetches_results() -> None:
         ({"wkid": " +102100 "}, 3857),
         ({}, 4326),
         ({"wkid": []}, 4326),
+        ({"wkt": "invalid WKT"}, 4326),
         (None, 4326),
     ],
 )
@@ -170,6 +171,14 @@ def test_untyped_encoded_collection_retains_json_result() -> None:
         gp = client.geoprocessing()
         assert gp.consume_result(outputs) == collection
         assert gp.result_feature_collection({"rows": outputs["rows"]}) == collection
+
+
+def test_malformed_untyped_primary_prevents_secondary_encoded_output() -> None:
+    collection = {"type": "FeatureCollection", "features": []}
+    outputs = {"summary": {"value": "{unfinished"}, "derived": {"value": json.dumps(collection)}}
+    with HonuaClient("https://example.test") as client:
+        with pytest.raises(HonuaError, match="not valid JSON"):
+            client.geoprocessing().result_feature_collection(outputs)
 
 
 def test_linked_primary_output_precedes_secondary_single_feature() -> None:

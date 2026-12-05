@@ -269,15 +269,21 @@ def _has_legacy_feature_collection(results: Mapping[str, Any]) -> bool:
 
 def _feature_collection_from_output(results: Mapping[str, Any]) -> JsonObject | None:
     """Best-effort, pure attempt to find a FeatureCollection in a results document."""
+    typed_member = _primary_output_member(results)
     try:
-        parsed = _decode_inline_output(_primary_output_member(results))
+        parsed = _decode_inline_output(typed_member)
+        if _is_feature_collection(parsed):
+            return dict(parsed)
+        collection = _feature_collection_from_results(results)
+        if collection is not None:
+            return collection
+        if typed_member is None:
+            parsed = _decode_inline_output(_sniff_output_member(results))
     except HonuaError:
         if _fetchable_output_href(results) is None:
             raise
         return None
-    if _is_feature_collection(parsed):
-        return dict(parsed)
-    return _feature_collection_from_results(results) or _feature_from_named_outputs(results, parsed)
+    return _feature_from_named_outputs(results, parsed)
 
 
 def _feature_from_named_outputs(results: Mapping[str, Any], primary: Any) -> JsonObject | None:

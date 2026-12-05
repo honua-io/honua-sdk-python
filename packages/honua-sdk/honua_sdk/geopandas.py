@@ -142,7 +142,16 @@ def _crs_from_legacy_feature_artifact(reference: Any) -> str | None:
         if type(code) is int and code > 0:
             return _format_artifact_crs(code)
     wkt = reference.get("wkt")
-    return wkt if isinstance(wkt, str) and wkt.strip() else None
+    if not isinstance(wkt, str) or not wkt.strip():
+        return None
+
+    from pyproj import CRS
+    from pyproj.exceptions import CRSError
+
+    try:
+        return CRS.from_wkt(wkt).to_string()
+    except CRSError:
+        return None
 
 
 def _crs_from_feature_artifact(reference: Mapping[str, Any]) -> str | None:

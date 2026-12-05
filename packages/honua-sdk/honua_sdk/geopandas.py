@@ -129,12 +129,12 @@ def _geojson_fallback_crs(feature_collection: Mapping[str, Any]) -> str | None:
     reference = feature_collection.get("honua:spatialReference")
     if isinstance(reference, Mapping) and reference.get("schemaVersion") == "honua.feature-crs/v1":
         return _crs_from_feature_artifact(reference)
-    return _crs_from_legacy_feature_artifact(reference) or _GEOJSON_DEFAULT_CRS
+    return _crs_from_legacy_feature_artifact(reference)
 
 
 def _crs_from_legacy_feature_artifact(reference: Any) -> str | None:
     if not isinstance(reference, Mapping):
-        return None
+        return _GEOJSON_DEFAULT_CRS
     for key in ("latestWkid", "wkid"):
         code = reference.get(key)
         if isinstance(code, str):
@@ -145,12 +145,12 @@ def _crs_from_legacy_feature_artifact(reference: Any) -> str | None:
             return _format_artifact_crs(code)
     wkt = reference.get("wkt")
     if not isinstance(wkt, str) or not wkt.strip():
-        return None
+        return _GEOJSON_DEFAULT_CRS
 
     try:
         return CRS.from_wkt(wkt).to_string()
     except CRSError:
-        return None
+        return _GEOJSON_DEFAULT_CRS
 
 
 def _crs_from_feature_artifact(reference: Mapping[str, Any]) -> str | None:

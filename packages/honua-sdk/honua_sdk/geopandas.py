@@ -135,6 +135,7 @@ def _geojson_fallback_crs(feature_collection: Mapping[str, Any]) -> str | None:
 def _crs_from_legacy_feature_artifact(reference: Any) -> str | None:
     if not isinstance(reference, Mapping):
         return _GEOJSON_DEFAULT_CRS
+    fallback: str | None = _GEOJSON_DEFAULT_CRS
     for key in ("latestWkid", "wkid"):
         code = reference.get(key)
         if isinstance(code, str):
@@ -143,16 +144,20 @@ def _crs_from_legacy_feature_artifact(reference: Any) -> str | None:
                 code = int(code)
         if type(code) is float and code.is_integer():
             code = int(code)
-        if type(code) is int and code > 0:
-            return _format_artifact_crs(code)
+        if type(code) is not int or code <= 0:
+            continue
+        crs = _format_artifact_crs(code)
+        if crs is not None:
+            return crs
+        fallback = None
     wkt = reference.get("wkt")
     if not isinstance(wkt, str) or not wkt.strip():
-        return _GEOJSON_DEFAULT_CRS
+        return fallback
 
     try:
         return CRS.from_wkt(wkt).to_string()
     except CRSError:
-        return _GEOJSON_DEFAULT_CRS
+        return fallback
 
 
 def _crs_from_feature_artifact(reference: Mapping[str, Any]) -> str | None:

@@ -306,10 +306,13 @@ def _feature_from_named_outputs(results: Mapping[str, Any], primary: Any) -> Jso
             payload = None
         if _is_feature_collection(payload):
             return dict(payload)
+        value = member.get("value")
+        if _is_feature_collection(value):
+            return dict(value)
         if single_feature is None:
             single_feature = (
                 _as_feature_collection(member)
-                or _as_feature_collection(member.get("value"))
+                or _as_feature_collection(value)
                 or _as_feature_collection(payload)
             )
     return single_feature

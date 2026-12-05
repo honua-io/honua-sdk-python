@@ -73,6 +73,7 @@ def test_focused_example_submits_polls_and_fetches_results() -> None:
         ({"schemaVersion": "honua.feature-crs/v1", "state": "known", "srid": 2147483647}, None),
         ({"wkid": 102100}, 3857),
         ({"wkid": 102100.0}, 3857),
+        ({"latestWkid": 2147483647, "wkid": 3857}, 3857),
         ({"wkid": 2147483647}, None),
         ({"wkid": "0002147483647"}, None),
         ({"wkid": " +102100 "}, 3857),
@@ -216,6 +217,21 @@ def test_non_epsg_process_artifact_uses_its_authority() -> None:
     assert frame.crs.to_authority() == ("ESRI", "54009")
 
 
+def test_legacy_artifact_uses_wkt_after_unresolvable_wkids() -> None:
+    pytest.importorskip("geopandas")
+    from pyproj import CRS
+
+    collection = {
+        "type": "FeatureCollection",
+        "features": [],
+        "honua:spatialReference": {"latestWkid": 2147483647, "wkid": 2147483646, "wkt": CRS.from_epsg(3857).to_wkt()},
+    }
+    with HonuaClient("https://example.test") as client:
+        frame = client.geoprocessing().consume_result({"derived": {"kind": "FeatureLayer", "value": collection}})
+    assert frame.crs is not None
+    assert frame.crs.to_epsg() == 3857
+
+
 
 def test_primary_link_precedes_single_feature_on_same_output() -> None:
     feature = {"type": "Feature", "id": 1, "geometry": None}
@@ -275,6 +291,18 @@ def test_explicit_feature_selector_finds_nested_typed_output() -> None:
         gp = client.geoprocessing()
         assert gp.consume_result(outputs) == {"count": 0}
         assert gp.result_feature_collection(outputs) == collection
+
+
+@pytest.mark.parametrize("encoding", ["object", "json"])
+def test_nested_typed_collection_precedes_primary_single_feature(encoding: str) -> None:
+    collection = {"type": "FeatureCollection", "features": []}
+    value = json.dumps(collection) if encoding == "json" else collection
+    outputs = {
+        "primary": {"kind": "FeatureLayer", "value": {"type": "Feature", "geometry": None}},
+        "derived": {"value": {"kind": "FeatureLayer", "value": value}},
+    }
+    with HonuaClient("https://example.test") as client:
+        assert client.geoprocessing().result_feature_collection(outputs) == collection
 
 
 

@@ -277,11 +277,12 @@ def test_explicit_feature_selector_finds_nested_typed_output() -> None:
 
 
 
-def test_invalid_declared_geojson_cannot_select_encoded_alternative() -> None:
+@pytest.mark.parametrize("encoding", ["object", "json"])
+def test_invalid_declared_primary_geojson_cannot_select_alternative(encoding: str) -> None:
     collection = {"type": "FeatureCollection", "features": []}
     outputs = {
         "primary": {"kind": "FeatureLayer", "mediaType": "application/geo+json", "value": "invalid"},
-        "secondary": {"value": json.dumps(collection)},
+        "secondary": {"value": json.dumps(collection) if encoding == "json" else collection},
     }
     with HonuaClient("https://example.test") as client:
         with pytest.raises(HonuaError, match="not valid JSON"):

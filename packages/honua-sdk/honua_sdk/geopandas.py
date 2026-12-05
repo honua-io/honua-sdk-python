@@ -155,7 +155,7 @@ def _crs_from_legacy_feature_artifact(reference: Any) -> str | None:
         return fallback
 
     try:
-        return CRS.from_wkt(wkt).to_string()
+        return str(CRS.from_wkt(wkt).to_string())
     except CRSError:
         return fallback
 
@@ -174,7 +174,7 @@ def _format_artifact_crs(srid: int) -> str | None:
         return _WKID_TO_EPSG[srid]
     for authority in ("EPSG", "ESRI"):
         try:
-            return CRS.from_authority(authority, str(srid)).to_string()
+            return str(CRS.from_authority(authority, str(srid)).to_string())
         except CRSError:
             continue
     return None

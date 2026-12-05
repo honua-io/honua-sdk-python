@@ -121,9 +121,11 @@ from ._geoprocessing_results import (
     _data_uri_bytes,
     _decode_fetched_feature_layer,
     _feature_collection_from_output,
+    _feature_collection_from_results,
     _fetchable_output_href,
     _inline_committed_sink_receipt,
     _is_feature_collection,
+    _is_single_feature,
     _missing_feature_collection_error,
     _output_json_bytes,
     _primary_output_member,
@@ -508,10 +510,11 @@ def _job_from_response(response: Any) -> GeoprocessingJob:
     if response.status_code == HTTPStatus.OK and not isinstance(body.get("status"), str):
         has_outputs = bool(body) and all(
             _is_feature_collection(member)
+            or _is_single_feature(member)
             or (isinstance(member, Mapping) and ("value" in member or "href" in member))
             for member in body.values()
         )
-        if not (_is_feature_collection(body) or has_outputs):
+        if not (_is_feature_collection(body) or _is_single_feature(body) or has_outputs):
             raise HonuaError("Synchronous execution response must contain outputs or a FeatureCollection.")
         return GeoprocessingJob(
             job_id=location_id or "", status="successful", raw=dict(body), inline_results=dict(body)
@@ -573,7 +576,10 @@ def _results_to_dataframe(
     """Build the GeoDataFrame for a geoprocessing result with the right output CRS."""
     from .geopandas import ogc_features_to_geodataframe
 
-    collection = _feature_collection_from_output(result)
+    try:
+        collection = _feature_collection_from_results(result)
+    except HonuaError:
+        collection = _feature_collection_from_output(result)
     if collection is None:
         raise _missing_feature_collection_error(result)
     out = ogc_features_to_geodataframe(collection)

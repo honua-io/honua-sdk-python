@@ -233,10 +233,14 @@ def _is_feature_collection(value: Any) -> TypeGuard[Mapping[str, Any]]:
     )
 
 
+def _is_single_feature(value: Any) -> TypeGuard[Mapping[str, Any]]:
+    return isinstance(value, Mapping) and value.get("type") == "Feature" and "geometry" in value
+
+
 def _as_feature_collection(value: Any) -> JsonObject | None:
     if _is_feature_collection(value):
         return dict(value)
-    if not isinstance(value, Mapping) or value.get("type") != "Feature" or "geometry" not in value:
+    if not _is_single_feature(value):
         return None
     collection = {key: value[key] for key in ("crs", "coordRefSys", "honua:spatialReference") if key in value}
     return {**collection, "type": "FeatureCollection", "features": [dict(value)]}
@@ -274,7 +278,7 @@ def _feature_collection_from_output(results: Mapping[str, Any]) -> JsonObject | 
         return _feature_collection_from_results(results)
     except HonuaError:
         collection = _feature_from_named_outputs(results, parsed)
-        if collection is None and primary_error is not None:
+        if collection is None and primary_error is not None and _fetchable_output_href(results) is None:
             raise primary_error from None
         return collection
 

@@ -150,7 +150,7 @@ def test_named_feature_output_decodes_without_kind() -> None:
 def test_linked_primary_output_precedes_secondary_single_feature() -> None:
     collection = {"type": "FeatureCollection", "features": []}
     outputs = {
-        "rows": {"kind": "FeatureLayer", "href": "https://example.test/rows.geojson"},
+        "rows": {"kind": "FeatureLayer", "href": "https://example.test/rows.geojson", "value": "{unfinished"},
         "diagnostic": {"kind": "FeatureLayer", "value": {"type": "Feature", "geometry": None}},
     }
 

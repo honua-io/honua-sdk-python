@@ -874,9 +874,10 @@ async def test_async_results_rejects_missing_durable_identity() -> None:
 
 @pytest.mark.parametrize("wrapped", [False, True])
 @pytest.mark.parametrize("method", ["submit_inputs", "submit_raw"])
-def test_synchronous_execution_accepts_unqualified_geojson(wrapped: bool, method: str) -> None:
-    collection: dict[str, Any] = {"type": "FeatureCollection", "features": []}
-    outputs = {"outputFeatureLayer": collection} if wrapped else collection
+@pytest.mark.parametrize("shape", ["Feature", "FeatureCollection"])
+def test_synchronous_execution_accepts_unqualified_geojson(wrapped: bool, method: str, shape: str) -> None:
+    payload = FEATURE_COLLECTION["features"][0] if shape == "Feature" else FEATURE_COLLECTION
+    outputs = {"outputFeatureLayer": payload} if wrapped else payload
 
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.method == "POST"
@@ -893,9 +894,10 @@ def test_synchronous_execution_accepts_unqualified_geojson(wrapped: bool, method
 @pytest.mark.anyio
 @pytest.mark.parametrize("wrapped", [False, True])
 @pytest.mark.parametrize("method", ["submit_inputs", "submit_raw"])
-async def test_async_synchronous_execution_accepts_unqualified_geojson(wrapped: bool, method: str) -> None:
-    collection: dict[str, Any] = {"type": "FeatureCollection", "features": []}
-    outputs = {"outputFeatureLayer": collection} if wrapped else collection
+@pytest.mark.parametrize("shape", ["Feature", "FeatureCollection"])
+async def test_async_synchronous_execution_accepts_unqualified_geojson(wrapped: bool, method: str, shape: str) -> None:
+    payload = FEATURE_COLLECTION["features"][0] if shape == "Feature" else FEATURE_COLLECTION
+    outputs = {"outputFeatureLayer": payload} if wrapped else payload
 
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.method == "POST"

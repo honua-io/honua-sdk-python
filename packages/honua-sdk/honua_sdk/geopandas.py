@@ -141,6 +141,8 @@ def _crs_from_legacy_feature_artifact(reference: Any) -> str | None:
             code = code.strip().removeprefix("+")
             if len(code) <= _MAX_WKID_DIGITS and code.isdecimal():
                 code = int(code)
+        if type(code) is float and code.is_integer():
+            code = int(code)
         if type(code) is int and code > 0:
             return _format_artifact_crs(code)
     wkt = reference.get("wkt")

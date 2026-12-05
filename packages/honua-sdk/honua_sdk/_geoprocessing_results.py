@@ -279,6 +279,9 @@ def _feature_collection_from_output(results: Mapping[str, Any]) -> JsonObject | 
             return collection
         if typed_member is None:
             parsed = _decode_inline_output(_sniff_output_member(results))
+        if parsed is None:
+            member = typed_member or _sniff_output_member(results)
+            parsed = _decode_declared_json_value(member)
     except HonuaError:
         if _fetchable_output_href(results) is None:
             raise
@@ -316,6 +319,18 @@ def _feature_from_named_outputs(results: Mapping[str, Any], primary: Any) -> Jso
 def _decode_inline_output(member: Mapping[str, Any] | None) -> Any:
     data = _output_json_bytes(member) if member is not None else None
     return decode_json_payload(data, "output") if data is not None else None
+
+
+def _decode_declared_json_value(member: Mapping[str, Any] | None) -> Any:
+    if member is None:
+        return None
+    value = member.get("value")
+    content_type = member.get("mediaType")
+    if isinstance(value, str) and isinstance(content_type, str):
+        media_type = content_type.split(";", maxsplit=1)[0].strip().lower()
+        if media_type in {"application/json", "application/geo+json"}:
+            return decode_json_payload(value.encode("utf-8"), "output")
+    return None
 
 
 def _inline_committed_sink_receipt(results: Mapping[str, Any]) -> CommittedSinkReceipt | None:

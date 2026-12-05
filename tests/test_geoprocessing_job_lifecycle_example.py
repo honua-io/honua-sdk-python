@@ -72,6 +72,7 @@ def test_focused_example_submits_polls_and_fetches_results() -> None:
         ({"schemaVersion": "honua.feature-crs/v1", "state": "known", "srid": True}, None),
         ({"schemaVersion": "honua.feature-crs/v1", "state": "known", "srid": 2147483647}, None),
         ({"wkid": 102100}, 3857),
+        ({"wkid": 102100.0}, 3857),
         ({"wkid": 2147483647}, None),
         ({"wkid": " +102100 "}, 3857),
         ({}, 4326),
@@ -273,3 +274,15 @@ def test_explicit_feature_selector_finds_nested_typed_output() -> None:
         gp = client.geoprocessing()
         assert gp.consume_result(outputs) == {"count": 0}
         assert gp.result_feature_collection(outputs) == collection
+
+
+
+def test_invalid_declared_geojson_cannot_select_encoded_alternative() -> None:
+    collection = {"type": "FeatureCollection", "features": []}
+    outputs = {
+        "primary": {"kind": "FeatureLayer", "mediaType": "application/geo+json", "value": "invalid"},
+        "secondary": {"value": json.dumps(collection)},
+    }
+    with HonuaClient("https://example.test") as client:
+        with pytest.raises(HonuaError, match="not valid JSON"):
+            client.geoprocessing().result_feature_collection(outputs)

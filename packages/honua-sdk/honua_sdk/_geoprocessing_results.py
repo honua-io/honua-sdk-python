@@ -274,6 +274,8 @@ def _feature_collection_from_output(results: Mapping[str, Any]) -> JsonObject | 
         parsed = _decode_inline_output(typed_member)
         if _is_feature_collection(parsed):
             return dict(parsed)
+        if typed_member is not None and _is_feature_collection(value := typed_member.get("value")):
+            return dict(value)
         collection = _feature_collection_from_results(results)
         if collection is not None:
             return collection

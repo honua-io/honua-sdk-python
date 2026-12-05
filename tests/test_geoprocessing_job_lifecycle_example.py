@@ -307,6 +307,19 @@ def test_nested_typed_collection_precedes_primary_single_feature(encoding: str) 
 
 
 @pytest.mark.parametrize("encoding", ["object", "json"])
+def test_nested_primary_collection_precedes_later_direct_collection(encoding: str) -> None:
+    primary = {"type": "FeatureCollection", "features": [{"type": "Feature", "id": 1, "geometry": None}]}
+    later = {"type": "FeatureCollection", "features": [{"type": "Feature", "id": 2, "geometry": None}]}
+    value = json.dumps(primary) if encoding == "json" else primary
+    outputs = {
+        "primary": {"value": {"kind": "FeatureLayer", "value": value}},
+        "later": {"kind": "FeatureLayer", "value": later},
+    }
+    with HonuaClient("https://example.test") as client:
+        assert client.geoprocessing().result_feature_collection(outputs) == primary
+
+
+@pytest.mark.parametrize("encoding", ["object", "json"])
 def test_invalid_declared_primary_geojson_cannot_select_alternative(encoding: str) -> None:
     collection = {"type": "FeatureCollection", "features": []}
     outputs = {

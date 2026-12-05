@@ -103,8 +103,7 @@ def _crs_from_geojson(feature_collection: Mapping[str, Any]) -> str | None:
 
     raw_crs = feature_collection.get("crs") or feature_collection.get("coordRefSys")
     if raw_crs is None:
-        legacy_crs = _crs_from_spatial_reference(dict(reference)) if isinstance(reference, Mapping) else None
-        return legacy_crs or _GEOJSON_DEFAULT_CRS
+        return _crs_from_legacy_feature_artifact(reference) or _GEOJSON_DEFAULT_CRS
 
     if isinstance(raw_crs, str):
         return _normalize_geojson_crs_identifier(raw_crs)
@@ -123,6 +122,18 @@ def _crs_from_geojson(feature_collection: Mapping[str, Any]) -> str | None:
                 return _normalize_geojson_crs_identifier(value)
 
     return None
+
+
+def _crs_from_legacy_feature_artifact(reference: Any) -> str | None:
+    if not isinstance(reference, Mapping):
+        return None
+    codes = {
+        key: code
+        for key in ("latestWkid", "wkid")
+        if (type(code := reference.get(key)) is int and code > 0)
+        or (isinstance(code, str) and code.isascii() and code.isdecimal())
+    }
+    return _crs_from_spatial_reference(codes)
 
 
 def _crs_from_feature_artifact(reference: Mapping[str, Any]) -> str | None:

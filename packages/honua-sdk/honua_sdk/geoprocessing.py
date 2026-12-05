@@ -124,6 +124,7 @@ from ._geoprocessing_results import (
     _feature_collection_from_results,
     _fetchable_output_href,
     _inline_committed_sink_receipt,
+    _is_feature_collection,
     _missing_feature_collection_error,
     _output_json_bytes,
     _primary_output_member,
@@ -507,11 +508,11 @@ def _job_from_response(response: Any) -> GeoprocessingJob:
     # completed outputs or synthesize a durable id for synchronous execution.
     if response.status_code == HTTPStatus.OK and not isinstance(body.get("status"), str):
         has_outputs = bool(body) and all(
-            _as_feature_collection(member) is not None
+            _is_feature_collection(member)
             or (isinstance(member, Mapping) and ("value" in member or "href" in member))
             for member in body.values()
         )
-        if not (_as_feature_collection(body) is not None or has_outputs):
+        if not (_is_feature_collection(body) or has_outputs):
             raise HonuaError("Synchronous execution response must contain outputs or a FeatureCollection.")
         return GeoprocessingJob(
             job_id=location_id or "", status="successful", raw=dict(body), inline_results=dict(body)

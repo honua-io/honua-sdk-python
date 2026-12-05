@@ -243,16 +243,16 @@ def _as_feature_collection(value: Any) -> JsonObject | None:
 
 
 def _feature_collection_from_results(results: Mapping[str, Any]) -> JsonObject:
-    """Select the feature output from an OGC Processes results document."""
-    collection = _as_feature_collection(results)
-    if collection is not None:
-        return collection
+    """Select the FeatureCollection output from an OGC Processes results document."""
+    if _is_feature_collection(results):
+        return dict(results)
     for member in results.values():
-        collection = _as_feature_collection(member)
-        if collection is None and isinstance(member, Mapping):
-            collection = _as_feature_collection(member.get("value"))
-        if collection is not None:
-            return collection
+        if _is_feature_collection(member):
+            return dict(member)
+        if isinstance(member, Mapping):
+            wrapped = member.get("value")
+            if _is_feature_collection(wrapped):
+                return dict(wrapped)
     raise HonuaError(
         "Geoprocessing results document does not contain a FeatureCollection output; "
         f"got output keys {sorted(results)!r}. "
@@ -263,16 +263,25 @@ def _feature_collection_from_results(results: Mapping[str, Any]) -> JsonObject:
 def _feature_collection_from_output(results: Mapping[str, Any]) -> JsonObject | None:
     """Best-effort, pure attempt to find a FeatureCollection in a results document."""
     member = _primary_output_member(results)
-    if member is not None:
-        data = _output_json_bytes(member)
-        if data is not None:
-            collection = _as_feature_collection(decode_json_payload(data, "output"))
-            if collection is not None:
-                return collection
+    data = _output_json_bytes(member) if member is not None else None
+    parsed = decode_json_payload(data, "output") if data is not None else None
+    if _is_feature_collection(parsed):
+        return dict(parsed)
     try:
         return _feature_collection_from_results(results)
     except HonuaError:
-        return None
+        return _as_feature_collection(parsed) or _single_feature_from_results(results)
+
+
+def _single_feature_from_results(results: Mapping[str, Any]) -> JsonObject | None:
+    if collection := _as_feature_collection(results):
+        return collection
+    for member in results.values():
+        if isinstance(member, Mapping) and (
+            collection := _as_feature_collection(member) or _as_feature_collection(member.get("value"))
+        ):
+            return collection
+    return None
 
 
 def _inline_committed_sink_receipt(results: Mapping[str, Any]) -> CommittedSinkReceipt | None:

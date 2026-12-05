@@ -71,6 +71,7 @@ def test_focused_example_submits_polls_and_fetches_results() -> None:
         ({"schemaVersion": "honua.feature-crs/v1", "state": "known", "srid": True}, None),
         ({"wkid": 102100}, 3857),
         ({}, 4326),
+        ({"wkid": []}, 4326),
         (None, 4326),
     ],
 )
@@ -117,3 +118,14 @@ def test_completed_feature_artifact_retains_coordinate_frame(
     assert frame.geometry.iloc[0].area == 200
     assert frame.loc[0, ["id", "note", "label"]].tolist() == [5, None, ""]
     assert json.loads(path.read_text()) == payload
+
+
+
+def test_feature_collection_output_takes_precedence_over_single_feature() -> None:
+    collection = {"type": "FeatureCollection", "features": []}
+    outputs = {
+        "diagnostic": {"kind": "FeatureLayer", "value": '{"type":"Feature","geometry":null}'},
+        "rows": {"value": collection},
+    }
+    with HonuaClient("https://example.test") as client:
+        assert client.geoprocessing().result_feature_collection(outputs) == collection

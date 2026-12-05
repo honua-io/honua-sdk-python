@@ -571,19 +571,9 @@ def _results_to_dataframe(
     parameters: Mapping[str, Any] | None,
 ) -> "gpd.GeoDataFrame":
     """Build the GeoDataFrame for a geoprocessing result with the right output CRS."""
-    from .geopandas import _crs_from_spatial_reference, ogc_features_to_geodataframe
+    from .geopandas import ogc_features_to_geodataframe
 
-    feature_collection = _feature_collection_from_results(result)
-    out = ogc_features_to_geodataframe(feature_collection)
-    honua_sr = feature_collection.get("honua:spatialReference")
-    if (
-        feature_collection.get("crs") is None
-        and feature_collection.get("coordRefSys") is None
-        and isinstance(honua_sr, Mapping)
-    ):
-        payload_crs = _crs_from_spatial_reference(dict(honua_sr))
-        if payload_crs is not None:
-            out = out.set_crs(payload_crs, allow_override=True)
+    out = ogc_features_to_geodataframe(_feature_collection_from_results(result))
     has_param_crs = bool(
         parameters
         and any(str(key).lower() in _OUTPUT_CRS_PARAM_KEYS and value is not None for key, value in parameters.items())

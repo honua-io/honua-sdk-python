@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import httpx
+import pytest
 
 from examples.geoprocessing_job_lifecycle import run_job
+from honua_sdk import HonuaClient
 
 
 def test_focused_example_submits_polls_and_fetches_results() -> None:
@@ -57,3 +60,55 @@ def test_focused_example_submits_polls_and_fetches_results() -> None:
         ("GET", "/ogc/processes/jobs/job-1"),
         ("GET", "/ogc/processes/jobs/job-1/results"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("reference", "epsg"),
+    [
+        ({"schemaVersion": "honua.feature-crs/v1", "state": "known", "srid": 3857}, 3857),
+        ({"schemaVersion": "honua.feature-crs/v1", "state": "unknown"}, None),
+        ({"schemaVersion": "honua.feature-crs/v1", "state": "mixed"}, None),
+        ({"schemaVersion": "honua.feature-crs/v1", "state": "known", "srid": True}, None),
+        ({"wkid": 102100}, 3857),
+    ],
+)
+def test_completed_feature_artifact_retains_coordinate_frame(
+    reference: dict[str, object], epsg: int | None, tmp_path: Path
+) -> None:
+    pytest.importorskip("geopandas")
+    feature = {
+        "type": "Feature",
+        "id": 5,
+        "properties": {"note": None, "label": ""},
+        "geometry": {
+            "type": "Polygon",
+            "coordinates": [[[11000, 12500], [11020, 12500], [11000, 12520], [11000, 12500]]],
+        },
+    }
+    payload = {
+        "type": "FeatureCollection",
+        "honua:spatialReference": reference,
+        "features": [feature],
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET"
+        if request.url.path == "/ogc/processes/jobs/completed":
+            return httpx.Response(200, json={"jobID": "completed", "status": "successful"})
+        assert request.url.path == "/ogc/processes/jobs/completed/results"
+        return httpx.Response(200, json={"derived": {"kind": "FeatureLayer", "value": payload}})
+
+    with HonuaClient("https://example.test", transport=httpx.MockTransport(handler)) as client:
+        gp = client.geoprocessing()
+        job = gp.wait_for_job("completed")
+        assert job.status == "successful"
+        results = gp.results(job.job_id)
+        frame = gp.consume_result(results)
+        path = tmp_path / "derived.geojson"
+        path.write_text(json.dumps(gp.result_feature_collection({"derived": results["derived"]})))
+
+    assert (frame.crs.to_epsg() if frame.crs is not None else None) == epsg
+    assert frame.total_bounds.tolist() == [11000, 12500, 11020, 12520]
+    assert frame.geometry.iloc[0].area == 200
+    assert frame.loc[0, ["id", "note", "label"]].tolist() == [5, None, ""]
+    assert json.loads(path.read_text()) == payload

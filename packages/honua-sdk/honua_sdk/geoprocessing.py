@@ -121,7 +121,6 @@ from ._geoprocessing_results import (
     _data_uri_bytes,
     _decode_fetched_feature_layer,
     _feature_collection_from_output,
-    _feature_collection_from_results,
     _fetchable_output_href,
     _inline_committed_sink_receipt,
     _is_feature_collection,
@@ -574,7 +573,10 @@ def _results_to_dataframe(
     """Build the GeoDataFrame for a geoprocessing result with the right output CRS."""
     from .geopandas import ogc_features_to_geodataframe
 
-    out = ogc_features_to_geodataframe(_feature_collection_from_results(result))
+    collection = _feature_collection_from_output(result)
+    if collection is None:
+        raise _missing_feature_collection_error(result)
+    out = ogc_features_to_geodataframe(collection)
     has_param_crs = bool(
         parameters
         and any(str(key).lower() in _OUTPUT_CRS_PARAM_KEYS and value is not None for key, value in parameters.items())

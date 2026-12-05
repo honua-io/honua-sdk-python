@@ -70,7 +70,7 @@ def test_focused_example_submits_polls_and_fetches_results() -> None:
         ({"schemaVersion": "honua.feature-crs/v1", "state": "mixed"}, None),
         ({"schemaVersion": "honua.feature-crs/v1", "state": "known", "srid": True}, None),
         ({"wkid": 102100}, 3857),
-        ({"wkid": "102100"}, 3857),
+        ({"wkid": " +102100 "}, 3857),
         ({}, 4326),
         ({"wkid": []}, 4326),
         (None, 4326),
@@ -122,12 +122,14 @@ def test_completed_feature_artifact_retains_coordinate_frame(
 
 
 
-def test_feature_collection_output_takes_precedence_over_single_feature() -> None:
-    collection = {"type": "FeatureCollection", "features": []}
+@pytest.mark.parametrize("encoding", ["object", "json"])
+def test_feature_collection_output_takes_precedence_over_single_feature(encoding: str) -> None:
+    collection = {"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": None}]}
+    value = json.dumps(collection) if encoding == "json" else collection
     outputs = {
         "diagnostic": {"kind": "FeatureLayer", "value": '{"type":"Feature","geometry":null}'},
         "untyped_diagnostic": {"value": "{unfinished"},
-        "rows": {"value": collection},
+        "rows": {"value": value},
     }
     with HonuaClient("https://example.test") as client:
         assert client.geoprocessing().result_feature_collection(outputs) == collection

@@ -130,8 +130,10 @@ def _crs_from_legacy_feature_artifact(reference: Any) -> str | None:
         return None
     for key in ("latestWkid", "wkid"):
         code = reference.get(key)
-        if isinstance(code, str) and len(code) <= _MAX_WKID_DIGITS and code.isdecimal():
-            code = int(code)
+        if isinstance(code, str):
+            code = code.strip().removeprefix("+")
+            if len(code) <= _MAX_WKID_DIGITS and code.isdecimal():
+                code = int(code)
         if type(code) is int and code > 0:
             return _format_artifact_crs(code)
     return None

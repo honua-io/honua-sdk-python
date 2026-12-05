@@ -529,8 +529,9 @@ def test_execute_dataframe_roundtrip() -> None:
     assert sent["features"][0]["geometry"]["type"] == "Point"
 
 
-def test_execute_dataframe_selects_value_wrapped_output() -> None:
-    """An OGC ``value``-wrapped output member is unwrapped to a FeatureCollection."""
+@pytest.mark.parametrize("shape", ["Feature", "FeatureCollection"])
+def test_execute_dataframe_selects_value_wrapped_output(shape: str) -> None:
+    """Convert a named, value-wrapped feature artifact to a dataframe."""
     gpd = pytest.importorskip("geopandas")
     from shapely.geometry import Point
 
@@ -538,7 +539,7 @@ def test_execute_dataframe_selects_value_wrapped_output() -> None:
     # Document-mode outputs map where the member wraps the data under "value".
     results_outputs_map = {
         "outputFeatureLayer": {
-            "value": FEATURE_COLLECTION,
+            "value": FEATURE_COLLECTION["features"][0] if shape == "Feature" else FEATURE_COLLECTION,
             "mediaType": "application/geo+json",
         }
     }

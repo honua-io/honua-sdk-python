@@ -295,9 +295,11 @@ def _feature_from_named_outputs(results: Mapping[str, Any], primary: Any) -> Jso
         or _as_feature_collection(primary_member)
         or _as_feature_collection(primary_member.get("value"))
     )
+    seen: set[int] = set()
     for member in (results, *results.values(), *_output_members(results)):
-        if not isinstance(member, Mapping):
+        if not isinstance(member, Mapping) or id(member) in seen:
             continue
+        seen.add(id(member))
         try:
             payload = _decode_inline_output(member)
         except HonuaError:
@@ -319,6 +321,8 @@ def _decode_inline_output(member: Mapping[str, Any] | None) -> Any:
     data = _output_json_bytes(member)
     if data is not None:
         return decode_json_payload(data, "output")
+    if not isinstance(member.get("kind"), str):
+        return None
     value = member.get("value")
     content_type = member.get("mediaType")
     if isinstance(value, str) and isinstance(content_type, str):

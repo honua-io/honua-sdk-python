@@ -287,3 +287,14 @@ def test_invalid_declared_primary_geojson_cannot_select_alternative(encoding: st
     with HonuaClient("https://example.test") as client:
         with pytest.raises(HonuaError, match="not valid JSON"):
             client.geoprocessing().result_feature_collection(outputs)
+
+
+
+def test_untyped_diagnostic_text_preserves_legacy_collection_routing() -> None:
+    pytest.importorskip("geopandas")
+    outputs = {
+        "diagnostic": {"kind": None, "mediaType": "application/json", "value": "pending"},
+        "rows": {"value": {"type": "FeatureCollection", "features": []}},
+    }
+    with HonuaClient("https://example.test") as client:
+        assert client.geoprocessing().consume_result(outputs).empty

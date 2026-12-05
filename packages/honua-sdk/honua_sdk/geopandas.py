@@ -162,11 +162,15 @@ def _crs_from_feature_artifact(reference: Mapping[str, Any]) -> str | None:
     return None
 
 
-def _format_artifact_crs(srid: int) -> str:
+def _format_artifact_crs(srid: int) -> str | None:
     if srid in _WKID_TO_EPSG:
         return _WKID_TO_EPSG[srid]
-    authority = "ESRI" if srid in range(53000, 55000) or srid in range(102000, 104000) else "EPSG"
-    return f"{authority}:{srid}"
+    for authority in ("EPSG", "ESRI"):
+        try:
+            return CRS.from_authority(authority, str(srid)).to_string()
+        except CRSError:
+            continue
+    return None
 
 
 def _normalize_geojson_crs_identifier(identifier: str) -> str | None:

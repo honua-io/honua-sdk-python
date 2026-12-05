@@ -70,6 +70,7 @@ def test_focused_example_submits_polls_and_fetches_results() -> None:
         ({"schemaVersion": "honua.feature-crs/v1", "state": "unknown"}, None),
         ({"schemaVersion": "honua.feature-crs/v1", "state": "mixed"}, None),
         ({"schemaVersion": "honua.feature-crs/v1", "state": "known", "srid": True}, None),
+        ({"schemaVersion": "honua.feature-crs/v1", "state": "known", "srid": 2147483647}, None),
         ({"wkid": 102100}, 3857),
         ({"wkid": " +102100 "}, 3857),
         ({}, 4326),

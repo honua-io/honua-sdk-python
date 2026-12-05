@@ -262,7 +262,7 @@ def _feature_collection_from_results(results: Mapping[str, Any]) -> JsonObject:
 
 def _feature_collection_from_output(results: Mapping[str, Any]) -> JsonObject | None:
     """Best-effort, pure attempt to find a FeatureCollection in a results document."""
-    member = _primary_output_member(results) or _sniff_output_member(results)
+    member = _primary_output_member(results)
     data = _output_json_bytes(member) if member is not None else None
     parsed = decode_json_payload(data, "output") if data is not None else None
     if _is_feature_collection(parsed):
@@ -272,17 +272,21 @@ def _feature_collection_from_output(results: Mapping[str, Any]) -> JsonObject | 
     except HonuaError:
         if _fetchable_output_href(results) is not None:
             return None
-        return _as_feature_collection(parsed) or _single_feature_from_results(results)
+        return _as_feature_collection(parsed) or _feature_from_named_outputs(results)
 
 
-def _single_feature_from_results(results: Mapping[str, Any]) -> JsonObject | None:
-    if collection := _as_feature_collection(results):
-        return collection
-    for member in results.values():
-        if isinstance(member, Mapping) and (
-            collection := _as_feature_collection(member) or _as_feature_collection(member.get("value"))
-        ):
+def _feature_from_named_outputs(results: Mapping[str, Any]) -> JsonObject | None:
+    for member in (results, *results.values()):
+        if not isinstance(member, Mapping):
+            continue
+        if collection := _as_feature_collection(member) or _as_feature_collection(member.get("value")):
             return collection
+        try:
+            data = _output_json_bytes(member)
+            if data is not None and (collection := _as_feature_collection(decode_json_payload(data, "output"))):
+                return collection
+        except HonuaError:
+            continue
     return None
 
 

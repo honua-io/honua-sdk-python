@@ -128,13 +128,13 @@ def _crs_from_geojson(feature_collection: Mapping[str, Any]) -> str | None:
 def _crs_from_legacy_feature_artifact(reference: Any) -> str | None:
     if not isinstance(reference, Mapping):
         return None
-    codes = {
-        key: int(code)
-        for key in ("latestWkid", "wkid")
-        if (type(code := reference.get(key)) is int and code > 0)
-        or (isinstance(code, str) and len(code) <= _MAX_WKID_DIGITS and code.isdecimal() and int(code) > 0)
-    }
-    return _crs_from_spatial_reference(codes)
+    for key in ("latestWkid", "wkid"):
+        code = reference.get(key)
+        if isinstance(code, str) and len(code) <= _MAX_WKID_DIGITS and code.isdecimal():
+            code = int(code)
+        if type(code) is int and code > 0:
+            return _format_artifact_crs(code)
+    return None
 
 
 def _crs_from_feature_artifact(reference: Mapping[str, Any]) -> str | None:
@@ -142,8 +142,15 @@ def _crs_from_feature_artifact(reference: Mapping[str, Any]) -> str | None:
         return None
     srid = reference.get("srid")
     if type(srid) is int and srid > 0:
-        return _WKID_TO_EPSG.get(srid, f"EPSG:{srid}")
+        return _format_artifact_crs(srid)
     return None
+
+
+def _format_artifact_crs(srid: int) -> str:
+    if srid in _WKID_TO_EPSG:
+        return _WKID_TO_EPSG[srid]
+    authority = "ESRI" if srid in range(53000, 55000) or srid in range(102000, 104000) else "EPSG"
+    return f"{authority}:{srid}"
 
 
 def _normalize_geojson_crs_identifier(identifier: str) -> str | None:

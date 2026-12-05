@@ -126,6 +126,7 @@ def test_feature_collection_output_takes_precedence_over_single_feature() -> Non
     collection = {"type": "FeatureCollection", "features": []}
     outputs = {
         "diagnostic": {"kind": "FeatureLayer", "value": '{"type":"Feature","geometry":null}'},
+        "untyped_diagnostic": {"value": "{unfinished"},
         "rows": {"value": collection},
     }
     with HonuaClient("https://example.test") as client:
@@ -136,7 +137,7 @@ def test_feature_collection_output_takes_precedence_over_single_feature() -> Non
 def test_named_feature_output_decodes_without_kind() -> None:
     feature = {"type": "Feature", "geometry": None}
     with HonuaClient("https://example.test") as client:
-        result = client.geoprocessing().result_feature_collection({"derived": {"value": json.dumps(feature)}})
+        result = client.geoprocessing().result_feature_collection({"summary": {"value": 42}, "derived": {"value": json.dumps(feature)}})
     assert result["features"] == [feature]
 
 
@@ -153,3 +154,16 @@ def test_linked_primary_output_precedes_secondary_single_feature() -> None:
 
     with HonuaClient("https://example.test", transport=httpx.MockTransport(handler)) as client:
         assert client.geoprocessing().result_feature_collection(outputs) == collection
+
+
+
+def test_non_epsg_process_artifact_uses_its_authority() -> None:
+    pytest.importorskip("geopandas")
+    feature = {
+        "type": "Feature",
+        "geometry": {"type": "Point", "coordinates": [100, 200]},
+        "honua:spatialReference": {"schemaVersion": "honua.feature-crs/v1", "state": "known", "srid": 54009},
+    }
+    with HonuaClient("https://example.test") as client:
+        frame = client.geoprocessing().consume_result({"derived": {"kind": "FeatureLayer", "value": feature}})
+    assert frame.crs.to_authority() == ("ESRI", "54009")

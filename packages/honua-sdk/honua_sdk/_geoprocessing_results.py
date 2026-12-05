@@ -272,18 +272,13 @@ def _feature_collection_from_output(results: Mapping[str, Any]) -> JsonObject | 
     typed_member = _primary_output_member(results)
     try:
         parsed = _decode_inline_output(typed_member)
-        if parsed is None:
-            parsed = _decode_declared_json_value(typed_member)
         if _is_feature_collection(parsed):
             return dict(parsed)
         collection = _feature_collection_from_results(results)
         if collection is not None:
             return collection
         if typed_member is None:
-            member = _sniff_output_member(results)
-            parsed = _decode_inline_output(member)
-            if parsed is None:
-                parsed = _decode_declared_json_value(member)
+            parsed = _decode_inline_output(_sniff_output_member(results))
     except HonuaError:
         if _fetchable_output_href(results) is None:
             raise
@@ -319,13 +314,11 @@ def _feature_from_named_outputs(results: Mapping[str, Any], primary: Any) -> Jso
 
 
 def _decode_inline_output(member: Mapping[str, Any] | None) -> Any:
-    data = _output_json_bytes(member) if member is not None else None
-    return decode_json_payload(data, "output") if data is not None else None
-
-
-def _decode_declared_json_value(member: Mapping[str, Any] | None) -> Any:
     if member is None:
         return None
+    data = _output_json_bytes(member)
+    if data is not None:
+        return decode_json_payload(data, "output")
     value = member.get("value")
     content_type = member.get("mediaType")
     if isinstance(value, str) and isinstance(content_type, str):

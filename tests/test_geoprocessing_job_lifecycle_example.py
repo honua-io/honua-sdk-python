@@ -122,18 +122,22 @@ def test_completed_feature_artifact_retains_coordinate_frame(
 
 
 
+@pytest.mark.parametrize("primary", ["single-feature", "malformed", "linked"])
 @pytest.mark.parametrize("encoding", ["object", "json"])
-def test_feature_collection_output_takes_precedence_over_single_feature(encoding: str) -> None:
+def test_feature_collection_output_takes_precedence(primary: str, encoding: str) -> None:
     collection = {"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": None}]}
     value = json.dumps(collection) if encoding == "json" else collection
+    candidates = {
+        "single-feature": {"value": '{"type":"Feature","geometry":null}'},
+        "malformed": {"value": "{unfinished"},
+        "linked": {"href": "https://example.test/diagnostic.geojson"},
+    }
     outputs = {
-        "diagnostic": {"kind": "FeatureLayer", "value": '{"type":"Feature","geometry":null}'},
-        "untyped_diagnostic": {"value": "{unfinished"},
+        "diagnostic": {"kind": "FeatureLayer", **candidates[primary]},
         "rows": {"value": value},
     }
     with HonuaClient("https://example.test") as client:
         assert client.geoprocessing().result_feature_collection(outputs) == collection
-
 
 
 def test_named_feature_output_decodes_without_kind() -> None:

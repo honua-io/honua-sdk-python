@@ -262,17 +262,21 @@ def _feature_collection_from_results(results: Mapping[str, Any]) -> JsonObject:
 
 def _feature_collection_from_output(results: Mapping[str, Any]) -> JsonObject | None:
     """Best-effort, pure attempt to find a FeatureCollection in a results document."""
-    member = _primary_output_member(results)
-    data = _output_json_bytes(member) if member is not None else None
-    parsed = decode_json_payload(data, "output") if data is not None else None
+    primary_error = None
+    try:
+        parsed = _decode_inline_output(_primary_output_member(results))
+    except HonuaError as exc:
+        primary_error = exc
+        parsed = None
     if _is_feature_collection(parsed):
         return dict(parsed)
     try:
         return _feature_collection_from_results(results)
     except HonuaError:
-        if _fetchable_output_href(results) is not None:
-            return None
-        return _feature_from_named_outputs(results, parsed)
+        collection = _feature_from_named_outputs(results, parsed)
+        if collection is None and primary_error is not None:
+            raise primary_error from None
+        return collection
 
 
 def _feature_from_named_outputs(results: Mapping[str, Any], primary: Any) -> JsonObject | None:
@@ -280,7 +284,10 @@ def _feature_from_named_outputs(results: Mapping[str, Any], primary: Any) -> Jso
     for member in (results, *results.values()):
         if not isinstance(member, Mapping):
             continue
-        payload = _decode_inline_output(member)
+        try:
+            payload = _decode_inline_output(member)
+        except HonuaError:
+            continue
         if _is_feature_collection(payload):
             return dict(payload)
         if single_feature is None:
@@ -289,15 +296,12 @@ def _feature_from_named_outputs(results: Mapping[str, Any], primary: Any) -> Jso
                 or _as_feature_collection(member.get("value"))
                 or _as_feature_collection(payload)
             )
-    return single_feature
+    return None if _fetchable_output_href(results) is not None else single_feature
 
 
-def _decode_inline_output(member: Mapping[str, Any]) -> Any:
-    try:
-        data = _output_json_bytes(member)
-        return decode_json_payload(data, "output") if data is not None else None
-    except HonuaError:
-        return None
+def _decode_inline_output(member: Mapping[str, Any] | None) -> Any:
+    data = _output_json_bytes(member) if member is not None else None
+    return decode_json_payload(data, "output") if data is not None else None
 
 
 def _inline_committed_sink_receipt(results: Mapping[str, Any]) -> CommittedSinkReceipt | None:

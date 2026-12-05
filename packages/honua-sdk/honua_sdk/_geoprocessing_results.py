@@ -284,14 +284,20 @@ def _feature_collection_from_output(results: Mapping[str, Any]) -> JsonObject | 
 
 
 def _feature_from_named_outputs(results: Mapping[str, Any], primary: Any) -> JsonObject | None:
-    single_feature = _as_feature_collection(primary)
+    primary_member = _primary_output_member(results) or _sniff_output_member(results) or results
+    primary_feature = (
+        _as_feature_collection(primary)
+        or _as_feature_collection(primary_member)
+        or _as_feature_collection(primary_member.get("value"))
+    )
+    single_feature = primary_feature
     for member in (results, *results.values()):
         if not isinstance(member, Mapping):
             continue
         try:
             payload = _decode_inline_output(member)
         except HonuaError:
-            continue
+            payload = None
         if _is_feature_collection(payload):
             return dict(payload)
         if single_feature is None:
@@ -300,7 +306,7 @@ def _feature_from_named_outputs(results: Mapping[str, Any], primary: Any) -> Jso
                 or _as_feature_collection(member.get("value"))
                 or _as_feature_collection(payload)
             )
-    return None if _fetchable_output_href(results) is not None else single_feature
+    return primary_feature if _fetchable_output_href(results) is not None else single_feature
 
 
 def _decode_inline_output(member: Mapping[str, Any] | None) -> Any:
@@ -311,11 +317,12 @@ def _decode_inline_output(member: Mapping[str, Any] | None) -> Any:
 def _inline_committed_sink_receipt(results: Mapping[str, Any]) -> CommittedSinkReceipt | None:
     """Return a :class:`CommittedSinkReceipt` when *results* carries one inline."""
     member = _primary_output_member(results) or _sniff_output_member(results) or results
-    data = _output_json_bytes(member)
-    if data is not None:
-        parsed = decode_json_payload(data, "sink receipt")
-        if is_committed_sink_payload(parsed):
-            return CommittedSinkReceipt.from_payload(parsed)
+    try:
+        parsed = _decode_inline_output(member)
+    except HonuaError:
+        parsed = None
+    if is_committed_sink_payload(parsed):
+        return CommittedSinkReceipt.from_payload(parsed)
     value = member.get("value")
     if is_committed_sink_payload(value):
         return CommittedSinkReceipt.from_payload(value)

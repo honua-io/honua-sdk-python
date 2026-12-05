@@ -158,8 +158,11 @@ def test_linked_primary_output_precedes_secondary_single_feature() -> None:
         assert request.url.path == "/rows.geojson"
         return httpx.Response(200, json=collection)
 
+    pytest.importorskip("geopandas")
     with HonuaClient("https://example.test", transport=httpx.MockTransport(handler)) as client:
-        assert client.geoprocessing().result_feature_collection(outputs) == collection
+        gp = client.geoprocessing()
+        assert gp.result_feature_collection(outputs) == collection
+        assert gp.consume_result(outputs).empty
 
 
 
@@ -173,3 +176,13 @@ def test_non_epsg_process_artifact_uses_its_authority() -> None:
     with HonuaClient("https://example.test") as client:
         frame = client.geoprocessing().consume_result({"derived": {"kind": "FeatureLayer", "value": feature}})
     assert frame.crs.to_authority() == ("ESRI", "54009")
+
+
+
+def test_inline_feature_precedes_link_on_same_output() -> None:
+    feature = {"type": "Feature", "geometry": None}
+    outputs = {
+        "derived": {"kind": "FeatureLayer", "value": feature, "href": "https://example.test/expired.geojson"},
+    }
+    with HonuaClient("https://example.test") as client:
+        assert client.geoprocessing().result_feature_collection(outputs)["features"] == [feature]

@@ -247,3 +247,27 @@ def test_explicit_geojson_crs_precedes_artifact_frame(frame_case: tuple[object, 
     with HonuaClient("https://example.test") as client:
         frame = client.geoprocessing().consume_result({"derived": {"kind": "FeatureLayer", "value": collection}})
     assert frame.crs.to_epsg() == epsg
+
+
+
+def test_malformed_primary_does_not_become_successful_sink_receipt() -> None:
+    outputs = {
+        "processId": "sink.honua-layer",
+        "committed": True,
+        "derived": {"kind": "FeatureLayer", "value": "{unfinished"},
+    }
+    with HonuaClient("https://example.test") as client:
+        with pytest.raises(HonuaError, match="not valid JSON"):
+            client.geoprocessing().consume_result(outputs)
+
+
+def test_explicit_feature_selector_finds_nested_typed_output() -> None:
+    collection = {"type": "FeatureCollection", "features": []}
+    outputs = {
+        "summary": {"kind": "Scalar", "value": {"count": 0}},
+        "derived": {"value": {"kind": "FeatureLayer", "value": json.dumps(collection)}},
+    }
+    with HonuaClient("https://example.test") as client:
+        gp = client.geoprocessing()
+        assert gp.consume_result(outputs) == {"count": 0}
+        assert gp.result_feature_collection(outputs) == collection

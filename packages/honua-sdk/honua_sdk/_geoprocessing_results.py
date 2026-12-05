@@ -295,7 +295,7 @@ def _feature_from_named_outputs(results: Mapping[str, Any], primary: Any) -> Jso
         or _as_feature_collection(primary_member)
         or _as_feature_collection(primary_member.get("value"))
     )
-    for member in (results, *results.values()):
+    for member in (results, *results.values(), *_output_members(results)):
         if not isinstance(member, Mapping):
             continue
         try:
@@ -324,7 +324,9 @@ def _inline_committed_sink_receipt(results: Mapping[str, Any]) -> CommittedSinkR
     try:
         parsed = _decode_inline_output(member)
     except HonuaError:
-        parsed = None
+        if _fetchable_output_href(results) is None:
+            raise
+        return None
     if is_committed_sink_payload(parsed):
         return CommittedSinkReceipt.from_payload(parsed)
     value = member.get("value")

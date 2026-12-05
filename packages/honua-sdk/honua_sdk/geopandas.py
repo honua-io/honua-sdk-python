@@ -35,6 +35,8 @@ __all__ = [
 try:
     import geopandas as gpd
     import pandas as pd
+    from pyproj import CRS
+    from pyproj.exceptions import CRSError
     from shapely.geometry import (
         LinearRing,
         MultiLineString,
@@ -144,9 +146,6 @@ def _crs_from_legacy_feature_artifact(reference: Any) -> str | None:
     wkt = reference.get("wkt")
     if not isinstance(wkt, str) or not wkt.strip():
         return None
-
-    from pyproj import CRS
-    from pyproj.exceptions import CRSError
 
     try:
         return CRS.from_wkt(wkt).to_string()

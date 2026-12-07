@@ -54,6 +54,7 @@ class _RetryState:
     remaining: int
     attempt: int = 0
     auth_refreshed: bool = False
+    observation: object = None
 
 
 class NonClosingTransport(httpx.BaseTransport):
@@ -156,13 +157,17 @@ class RetryTransport(httpx.BaseTransport):
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         telemetry = get_telemetry()
         with telemetry.observe_http_request(request) as observation:
-            response = self._dispatch_with_retries(request)
-            observation.record_response(response.status_code)
+            response = self._dispatch_with_retries(request, observation)
+            observation.record_http_response(response)
             return response
 
-    def _dispatch_with_retries(self, request: httpx.Request) -> httpx.Response:
+    def _dispatch_with_retries(
+        self,
+        request: httpx.Request,
+        observation: object = None,
+    ) -> httpx.Response:
         budget = self._resolve_retry_budget(request)
-        state = _RetryState(request=request, budget=budget, remaining=budget)
+        state = _RetryState(request=request, budget=budget, remaining=budget, observation=observation)
 
         while True:
             try:
@@ -207,6 +212,10 @@ class RetryTransport(httpx.BaseTransport):
 
     def _wait_after_transport_error(self, exc: Exception, state: _RetryState) -> None:
         delay = self._compute_backoff(state.attempt)
+        if state.observation is not None:
+            record_retry = getattr(state.observation, "record_retry", None)
+            if callable(record_retry):
+                record_retry(delay, reason=exc.__class__.__name__)
         _LOGGER.debug(
             "Retrying %s %s after transport error %s (attempt %s/%s, delay %.3fs)",
             state.request.method,
@@ -222,11 +231,16 @@ class RetryTransport(httpx.BaseTransport):
 
     def _wait_after_response(self, response: httpx.Response, state: _RetryState) -> None:
         delay = self._compute_delay(response, state.attempt)
+        trigger = retry_trigger_label(response)
+        if state.observation is not None:
+            record_retry = getattr(state.observation, "record_retry", None)
+            if callable(record_retry):
+                record_retry(delay, reason=trigger, status_code=response.status_code)
         _LOGGER.debug(
             "Retrying %s %s after %s (attempt %s/%s, delay %.3fs)",
             state.request.method,
             state.request.url.path,
-            retry_trigger_label(response),
+            trigger,
             state.attempt + 1,
             state.budget,
             delay,

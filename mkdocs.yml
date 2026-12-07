@@ -62,6 +62,7 @@ nav:
       - SDK capability coverage: sdk-coverage.md
       - Troubleshooting: troubleshooting.md
       - Diagnostic bundles: diagnostic-bundles.md
+      - OpenTelemetry observability: observability.md
   - Examples: examples.md
   - Deep dives:
       - Retries and timeouts: retries-and-timeouts.md

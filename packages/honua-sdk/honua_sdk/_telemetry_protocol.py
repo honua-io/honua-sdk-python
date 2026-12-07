@@ -1,15 +1,17 @@
-"""Semantic constants, protocol inference, and no-op span primitives for HonuaTelemetry."""
+"""Semantic constants, protocol inference, and W3C propagation helpers for HonuaTelemetry."""
 
 from __future__ import annotations
 
 import importlib
-from dataclasses import dataclass
+from collections.abc import Mapping, MutableMapping, Sequence
 from typing import Any, Protocol
 
 SOURCE_NAME = "Honua.Sdk"
 METER_NAME = "Honua.Sdk"
+REQUEST_COUNT_METRIC_NAME = "honua.client.requests"
 REQUEST_DURATION_METRIC_NAME = "honua.client.request.duration"
 REQUEST_ERRORS_METRIC_NAME = "honua.client.request.errors"
+REQUEST_RETRIES_METRIC_NAME = "honua.client.request.retries"
 
 ATTR_PROTOCOL = "honua.sdk.protocol"
 ATTR_STATUS_CODE = "honua.sdk.status_code"
@@ -17,7 +19,20 @@ ATTR_ERROR_TYPE = "error.type"
 ATTR_HTTP_METHOD = "http.request.method"
 ATTR_URL_PATH = "url.path"
 
-_HTTP_ERROR_STATUS_THRESHOLD = 400
+ATTR_RPC_SYSTEM = "rpc.system"
+ATTR_RPC_SERVICE = "rpc.service"
+ATTR_RPC_METHOD = "rpc.method"
+ATTR_RPC_GRPC_STATUS_CODE = "rpc.grpc.status_code"
+
+ATTR_RETRY_COUNT = "honua.sdk.retry.count"
+ATTR_RETRY_BACKOFF_SECONDS = "honua.sdk.retry.backoff_seconds"
+ATTR_RETRY_REASON = "honua.sdk.retry.reason"
+
+ATTR_FAILURE_KIND = "honua.failure.kind"
+ATTR_FAILURE_CODE = "honua.failure.code"
+ATTR_FAILURE_RETRYABLE = "honua.failure.retryable"
+ATTR_FAILURE_CORRELATION_ID = "honua.failure.correlation_id"
+ATTR_FAILURE_RETRY_AFTER_SECONDS = "honua.failure.retry_after_seconds"
 
 
 class TelemetrySpan(Protocol):
@@ -102,6 +117,13 @@ def is_otel_available() -> bool:
     return _load_otel_modules() is not None
 
 
+def _is_span_recording(span: Any) -> bool:
+    if span is None or span is _NOOP_SPAN:
+        return False
+    checker = getattr(span, "is_recording", None)
+    return bool(checker()) if callable(checker) else True
+
+
 def infer_protocol(url_or_path: Any) -> str:
     """Infer a canonical ``honua.sdk.protocol`` tag from a request URL or path."""
     raw = str(getattr(url_or_path, "path", url_or_path) or "")
@@ -117,11 +139,15 @@ def infer_protocol(url_or_path: Any) -> str:
     return "http"
 
 
-def _format_traceparent(span: Any) -> str | None:
+def _span_context(span: Any) -> Any | None:
     get_ctx = getattr(span, "get_span_context", None)
     if not callable(get_ctx):
         return None
-    ctx = get_ctx()
+    return get_ctx()
+
+
+def _format_traceparent(span: Any) -> str | None:
+    ctx = _span_context(span)
     if ctx is None:
         return None
     trace_id = getattr(ctx, "trace_id", 0)
@@ -133,6 +159,24 @@ def _format_traceparent(span: Any) -> str | None:
     return f"00-{trace_id:032x}-{span_id:016x}-{flags & 0xFF:02x}"
 
 
+def _format_tracestate(span: Any) -> str | None:
+    ctx = _span_context(span)
+    raw = getattr(ctx, "trace_state", None) if ctx is not None else None
+    if raw is None:
+        return None
+    to_header = getattr(raw, "to_header", None)
+    if callable(to_header):
+        rendered = str(to_header()).strip()
+        return rendered or None
+    if isinstance(raw, str):
+        stripped = raw.strip()
+        return stripped or None
+    if isinstance(raw, Mapping):
+        pairs = [f"{k}={v}" for k, v in raw.items() if str(k).strip() and str(v).strip()]
+        return ",".join(pairs) if pairs else None
+    return None
+
+
 def _build_base_attributes(protocol: str, status_code: str | int | None = None) -> dict[str, str]:
     attrs: dict[str, str] = {ATTR_PROTOCOL: protocol}
     if status_code is not None:
@@ -142,25 +186,63 @@ def _build_base_attributes(protocol: str, status_code: str | int | None = None) 
     return attrs
 
 
-@dataclass
-class _RequestObservation:
-    """Mutable state carried inside a :meth:`HonuaTelemetry.observe_http_request` block."""
+def _inject_from_propagator(
+    propagator: Any,
+    headers: MutableMapping[str, str],
+    existing_lower: set[str],
+) -> None:
+    inject = getattr(propagator, "inject", None)
+    if not callable(inject):
+        return
+    carrier: dict[str, str] = {}
+    inject(carrier)
+    for key, value in carrier.items():
+        lowered = key.lower()
+        if lowered not in existing_lower and value:
+            headers[key] = value
+            existing_lower.add(lowered)
 
-    span: Any
-    protocol: str
-    start_time: float
-    status_code: int | None = None
-    error_type: str | None = None
-    error_description: str | None = None
 
-    def record_response(self, status_code: int) -> None:
-        self.status_code = status_code
-        if self.span is not _NOOP_SPAN:
-            self.span.set_attribute(ATTR_STATUS_CODE, str(status_code))
-        if status_code >= _HTTP_ERROR_STATUS_THRESHOLD:
-            self.error_type = str(status_code)
-            self.error_description = f"HTTP {status_code}"
+def _inject_w3c_headers(
+    headers: MutableMapping[str, str],
+    propagator: Any | None,
+    span: Any | None,
+) -> None:
+    existing_lower = {k.lower() for k in headers}
+    if "traceparent" in existing_lower:
+        return
+    if propagator is not None:
+        _inject_from_propagator(propagator, headers, existing_lower)
+    if span is None or span is _NOOP_SPAN:
+        return
+    if "traceparent" not in existing_lower:
+        formatted = _format_traceparent(span)
+        if formatted is not None:
+            headers["traceparent"] = formatted
+            existing_lower.add("traceparent")
+    if "traceparent" in existing_lower and "tracestate" not in existing_lower:
+        tracestate = _format_tracestate(span)
+        if tracestate is not None:
+            headers["tracestate"] = tracestate
 
-    def record_exception(self, exc: BaseException) -> None:
-        self.error_type = type(exc).__name__
-        self.error_description = str(exc) or type(exc).__name__
+
+def _inject_w3c_grpc_metadata(
+    metadata: Sequence[tuple[str, str]],
+    propagator: Any | None,
+    span: Any | None,
+) -> list[tuple[str, str]]:
+    result = list(metadata)
+    carrier: dict[str, str] = {}
+    existing_lower: set[str] = set()
+    for key, value in result:
+        lowered = key.lower()
+        existing_lower.add(lowered)
+        if lowered in {"traceparent", "tracestate"} and lowered not in carrier:
+            carrier[lowered] = value
+    _inject_w3c_headers(carrier, propagator, span)
+    for key, value in carrier.items():
+        lowered = key.lower()
+        if lowered not in existing_lower and value:
+            result.append((lowered, value))
+            existing_lower.add(lowered)
+    return result

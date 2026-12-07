@@ -49,6 +49,16 @@ from typing import Any
 from urllib.parse import quote, urljoin, urlsplit
 
 from honua_sdk import HonuaClient, HonuaHttpError
+from scripts._conformance_catalog import (
+    LIVE_CERTIFICATION_OWNER,
+    PROTOCOL_FACTORY_CATALOG,
+    CatalogedOperation,
+    ConformanceCatalogError,
+    build_protocol_context,
+    load_protocol_factory_modes,
+    uncovered_operation_rows,
+    validate_protocol_factory_catalog,
+)
 
 # --------------------------------------------------------------------------- #
 # Fixture set: version pin + on-disk layout
@@ -1361,45 +1371,41 @@ REQUIRED_CERTIFICATION_OPERATIONS: frozenset[tuple[str, str]] = frozenset(
 )
 
 # Factories in compatibility/protocol-factories.json that already have a certification
-# surface. Every other public factory is an uncovered row, never a pass.
+# surface with executing cases. Every cataloged operation without an executing case stays skip.
 COVERED_PROTOCOL_FACTORIES: dict[str, str] = {
     "feature_server": "geoservices-featureserver",
     "grpc": "grpc-feature-service",
     "ogc_features": "ogc-api-features",
     "ogc_processes": "ogc-api-processes",
 }
-UNCOVERED_CERTIFICATION_OWNER = "https://github.com/honua-io/honua-sdk-python/issues/282"
+UNCOVERED_CERTIFICATION_OWNER = LIVE_CERTIFICATION_OWNER
 
 
 def _protocol_factory_names() -> set[str]:
-    path = Path(__file__).resolve().parents[1] / "compatibility" / "protocol-factories.json"
     try:
-        document = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ConformanceFixturesError(f"protocol factories are unreadable: {path}") from exc
-    clients = document.get("clients") if isinstance(document, dict) else None
-    if not isinstance(clients, dict) or not clients:
-        raise ConformanceFixturesError("protocol factories are missing clients")
-    names: set[str] = set()
-    for side in clients.values():
-        if not isinstance(side, dict) or not side:
-            raise ConformanceFixturesError("protocol factory client list is empty")
-        names.update(str(name) for name in side)
-    unknown = set(COVERED_PROTOCOL_FACTORIES) - names
-    if unknown:
-        raise ConformanceFixturesError(
-            "covered factories are not in protocol-factories.json: " + ", ".join(sorted(unknown))
-        )
-    return names
+        modes = load_protocol_factory_modes()
+        validate_protocol_factory_catalog(modes, COVERED_PROTOCOL_FACTORIES, CASE_CERTIFICATION)
+    except ConformanceCatalogError as exc:
+        raise ConformanceFixturesError(str(exc)) from exc
+    return set(modes)
+
+
+def cataloged_certification_operations() -> dict[tuple[str, str], CatalogedOperation]:
+    """Return every addressable public SDK operation after checking factory parity."""
+    try:
+        modes = load_protocol_factory_modes()
+        return validate_protocol_factory_catalog(modes, COVERED_PROTOCOL_FACTORIES, CASE_CERTIFICATION)
+    except ConformanceCatalogError as exc:
+        raise ConformanceFixturesError(str(exc)) from exc
+
+
+CATALOGED_CERTIFICATION_OPERATIONS = cataloged_certification_operations()
 
 
 def uncovered_certification_operations() -> frozenset[tuple[str, str]]:
-    """Public factories with no certification case. Presence in the harness is not coverage."""
-    return frozenset(
-        ("sdk-factory", name.replace("_", "-"))
-        for name in _protocol_factory_names()
-        if name not in COVERED_PROTOCOL_FACTORIES
-    )
+    """Cataloged public operations with no executing certification case."""
+    covered = {(surface, operation) for _, surface, operation, _ in CASE_CERTIFICATION.values()}
+    return frozenset(CATALOGED_CERTIFICATION_OPERATIONS) - covered
 
 
 UNCOVERED_CERTIFICATION_OPERATIONS = uncovered_certification_operations()
@@ -1424,7 +1430,7 @@ def _required_certification_operations() -> frozenset[tuple[str, str]]:
 def _operation_scope(
     case_results: Sequence[tuple[ConformanceCase, CaseResult]],
 ) -> dict[str, Any]:
-    """Complete only when every required operation passed. Uncovered factories stay skip."""
+    """Complete only when every required operation passed. Uncovered catalog rows stay skip."""
     required = _required_certification_operations()
     passed = _passed_certification_operations(case_results)
     uncovered = sorted(UNCOVERED_CERTIFICATION_OPERATIONS)
@@ -1432,38 +1438,36 @@ def _operation_scope(
         "complete": passed == required,
         "owner_issue": CERTIFICATION_SCOPE_OWNER,
         "disposition": (
-            "Passing harness cases do not complete the scope. A public protocol factory "
-            "without an executing case stays non-pass under the uncovered owner, and a "
-            "failed or skipped case does not count."
+            "Passing harness cases do not complete the scope. Every cataloged public SDK "
+            "operation without an executing case stays non-pass under the uncovered owner, "
+            "and a failed or skipped case does not count."
         ),
+        "catalog_summary": {
+            "factories_cataloged": len(PROTOCOL_FACTORY_CATALOG),
+            "factories_covered": len(COVERED_PROTOCOL_FACTORIES),
+            "cataloged_operations_total": len(CATALOGED_CERTIFICATION_OPERATIONS),
+            "covered_operations_total": len(CASE_CERTIFICATION),
+            "uncovered_operations_total": len(uncovered),
+        },
         "required_operations": [
             {"surface": surface, "operation": operation}
             for surface, operation in sorted(required)
         ],
-        "uncovered_operations": [
-            {
-                "surface": surface,
-                "operation": operation,
-                "result": "skip",
-                "owner_issue": UNCOVERED_CERTIFICATION_OWNER,
-                "reason": "No executing certification case. This row is not a pass.",
-            }
-            for surface, operation in uncovered
-        ],
+        "uncovered_operations": uncovered_operation_rows(
+            uncovered,
+            CATALOGED_CERTIFICATION_OPERATIONS,
+            UNCOVERED_CERTIFICATION_OWNER,
+        ),
     }
 
 
-CERTIFICATION_SCOPE_OWNER = "https://github.com/honua-io/honua-sdk-python/issues/21"
+CERTIFICATION_SCOPE_OWNER = LIVE_CERTIFICATION_OWNER
 CERTIFICATION_AUTH_POLICY_REVISION = "anonymous-public-v1"
 CERTIFICATION_CLIENT_ID = "Honua SDK Python"
 CERTIFICATION_RUNNER_LANE = "sdk-python-certification"
-CERTIFICATION_PROTOCOL_CONTEXT: dict[str, tuple[str, str]] = {
-    "geoservices-root": ("11.0", "GeoServices REST"),
-    "geoservices-featureserver": ("11.0", "GeoServices REST"),
-    "ogc-api-features": ("1.0", "core"),
-    "ogc-api-processes": ("1.0", "core"),
-    "grpc-feature-service": ("1.0", "geospatial.v1.FeatureService"),
-}
+CERTIFICATION_PROTOCOL_CONTEXT: dict[str, tuple[str, str]] = build_protocol_context(
+    PROTOCOL_FACTORY_CATALOG
+)
 _CANDIDATE_CUT_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 _CERTIFICATION_REQUIREMENTS_SCHEMA = "honua.protocol-certification-requirements/v1"
 _CERTIFICATION_MATURITIES = {

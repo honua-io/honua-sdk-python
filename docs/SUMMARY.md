@@ -26,6 +26,7 @@
 * [Collect a support bundle](diagnostic-bundles.md)
 * [Import the geoprocessing package](migration/gp-import.md)
 * [Start with gRPC and cloud-native files](native-data-paths.md)
+* [OpenTelemetry tracing and metrics](observability.md)
 * [Sync offline replicas with ReplicaSyncClient and LocalReplicaStore](offline-replica-sync.md)
 * [Repoint Portal /sharing/rest workflows](portal-facade.md)
 * [Print map layouts and render static map images](printing-and-static-maps.md)

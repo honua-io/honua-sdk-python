@@ -14,10 +14,13 @@ from honua_sdk._http import (
 )
 from honua_sdk.auth import AuthProvider, normalize_auth_headers
 from honua_sdk.errors import HonuaGrpcError
+from honua_sdk.telemetry import get_telemetry
 
 from . import _models as models
 from . import _proto_adapter as adapter
 from ._edits import ApplyEditsRequest, ApplyEditsResponse, from_proto_edits, to_proto_edits
+
+_GRPC_FEATURE_SERVICE = "geospatial.v1.FeatureService"
 
 
 def _rpc_metadata(error: grpc.RpcError, attribute: str) -> dict[str, list[object]]:
@@ -274,12 +277,15 @@ class HonuaGrpcClient(_BaseGrpcClient):
         No mutation retry or REST fallback is performed.
         """
         proto_request = to_proto_edits(request)
-        try:
-            response = self._stub.ApplyEdits(
-                proto_request, metadata=self._request_metadata(), timeout=self._timeout,
-            )
-        except grpc.RpcError as error:
-            raise _grpc_error(error) from error
+        with get_telemetry().observe_grpc_call(
+            _GRPC_FEATURE_SERVICE, "ApplyEdits", metadata=self._request_metadata()
+        ) as observation:
+            try:
+                response = self._stub.ApplyEdits(
+                    proto_request, metadata=observation.metadata, timeout=self._timeout,
+                )
+            except grpc.RpcError as error:
+                raise _grpc_error(error) from error
         return from_proto_edits(response)
 
     def query_features(
@@ -287,14 +293,17 @@ class HonuaGrpcClient(_BaseGrpcClient):
     ) -> models.QueryFeaturesResponse:
         """Execute a unary feature query and return the full response."""
         proto_request = adapter.to_proto_request(request)
-        try:
-            proto_response = self._stub.QueryFeatures(
-                proto_request,
-                metadata=self._request_metadata(),
-                timeout=self._timeout,
-            )
-        except grpc.RpcError as e:
-            raise _grpc_error(e) from e
+        with get_telemetry().observe_grpc_call(
+            _GRPC_FEATURE_SERVICE, "QueryFeatures", metadata=self._request_metadata()
+        ) as observation:
+            try:
+                proto_response = self._stub.QueryFeatures(
+                    proto_request,
+                    metadata=observation.metadata,
+                    timeout=self._timeout,
+                )
+            except grpc.RpcError as e:
+                raise _grpc_error(e) from e
         return adapter.from_proto_response(proto_response)
 
     def query_features_stream(
@@ -303,21 +312,24 @@ class HonuaGrpcClient(_BaseGrpcClient):
         """Yield pages and release the RPC when the iterator finishes or is closed."""
         proto_request = adapter.to_proto_request(request)
         stream = None
-        try:
-            stream = self._stub.QueryFeaturesStream(
-                proto_request,
-                metadata=self._request_metadata(),
-                timeout=self._timeout,
-            )
-            for page in stream:
-                yield adapter.from_proto_page(page)
-                if page.is_last_page:
-                    break
-        except grpc.RpcError as e:
-            raise _grpc_error(e) from e
-        finally:
-            if stream is not None:
-                stream.cancel()
+        with get_telemetry().observe_grpc_call(
+            _GRPC_FEATURE_SERVICE, "QueryFeaturesStream", metadata=self._request_metadata()
+        ) as observation:
+            try:
+                stream = self._stub.QueryFeaturesStream(
+                    proto_request,
+                    metadata=observation.metadata,
+                    timeout=self._timeout,
+                )
+                for page in stream:
+                    yield adapter.from_proto_page(page)
+                    if page.is_last_page:
+                        break
+            except grpc.RpcError as e:
+                raise _grpc_error(e) from e
+            finally:
+                if stream is not None:
+                    stream.cancel()
 
 
 class HonuaGrpcAsyncClient(_BaseGrpcClient):
@@ -395,12 +407,16 @@ class HonuaGrpcAsyncClient(_BaseGrpcClient):
         No mutation retry or REST fallback is performed.
         """
         proto_request = to_proto_edits(request)
-        try:
-            response = await self._stub.ApplyEdits(
-                proto_request, metadata=await self._request_metadata(), timeout=self._timeout,
-            )
-        except grpc.aio.AioRpcError as error:
-            raise _grpc_error(error) from error
+        metadata = await self._request_metadata()
+        with get_telemetry().observe_grpc_call(
+            _GRPC_FEATURE_SERVICE, "ApplyEdits", metadata=metadata
+        ) as observation:
+            try:
+                response = await self._stub.ApplyEdits(
+                    proto_request, metadata=observation.metadata, timeout=self._timeout,
+                )
+            except grpc.aio.AioRpcError as error:
+                raise _grpc_error(error) from error
         return from_proto_edits(response)
 
     async def query_features(
@@ -408,14 +424,18 @@ class HonuaGrpcAsyncClient(_BaseGrpcClient):
     ) -> models.QueryFeaturesResponse:
         """Execute a unary feature query and return the full response."""
         proto_request = adapter.to_proto_request(request)
-        try:
-            proto_response = await self._stub.QueryFeatures(
-                proto_request,
-                metadata=await self._request_metadata(),
-                timeout=self._timeout,
-            )
-        except grpc.aio.AioRpcError as e:
-            raise _grpc_error(e) from e
+        metadata = await self._request_metadata()
+        with get_telemetry().observe_grpc_call(
+            _GRPC_FEATURE_SERVICE, "QueryFeatures", metadata=metadata
+        ) as observation:
+            try:
+                proto_response = await self._stub.QueryFeatures(
+                    proto_request,
+                    metadata=observation.metadata,
+                    timeout=self._timeout,
+                )
+            except grpc.aio.AioRpcError as e:
+                raise _grpc_error(e) from e
         return adapter.from_proto_response(proto_response)
 
     async def query_features_stream(
@@ -425,21 +445,24 @@ class HonuaGrpcAsyncClient(_BaseGrpcClient):
         proto_request = adapter.to_proto_request(request)
         metadata = await self._request_metadata()
         stream = None
-        try:
-            stream = self._stub.QueryFeaturesStream(
-                proto_request,
-                metadata=metadata,
-                timeout=self._timeout,
-            )
-            async for page in stream:
-                yield adapter.from_proto_page(page)
-                if page.is_last_page:
-                    break
-        except grpc.aio.AioRpcError as e:
-            raise _grpc_error(e) from e
-        finally:
-            if stream is not None:
-                stream.cancel()
+        with get_telemetry().observe_grpc_call(
+            _GRPC_FEATURE_SERVICE, "QueryFeaturesStream", metadata=metadata
+        ) as observation:
+            try:
+                stream = self._stub.QueryFeaturesStream(
+                    proto_request,
+                    metadata=observation.metadata,
+                    timeout=self._timeout,
+                )
+                async for page in stream:
+                    yield adapter.from_proto_page(page)
+                    if page.is_last_page:
+                        break
+            except grpc.aio.AioRpcError as e:
+                raise _grpc_error(e) from e
+            finally:
+                if stream is not None:
+                    stream.cancel()
 
 
 #: Idiomatic alias matching ``AsyncHonuaClient`` / ``AsyncHonuaAdminClient``.

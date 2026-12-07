@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import inspect
+import json
 import pickle
+import re
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -63,3 +66,12 @@ def test_sdkpy_low_generate_proto_preserves_grpc_service_name() -> None:
     source = inspect.getsource(feature_service_pb2_grpc.add_FeatureServiceServicer_to_server)
     assert "'geospatial.v1.FeatureService'" in source
     assert "'honua_sdk.grpc._generated.geospatial.v1.FeatureService'" not in source
+
+
+def test_component_versions_declares_generated_grpc_schema_version() -> None:
+    root = Path(__file__).resolve().parents[2]
+    generator = (root / "scripts" / "generate_proto.sh").read_text(encoding="utf-8")
+    match = re.search(r"honua-io/geospatial-grpc v(\d+\.\d+\.\d+)", generator)
+    assert match is not None
+    declaration = json.loads((root / "release" / "component-versions.json").read_text(encoding="utf-8"))
+    assert declaration["schemaVersions"]["geospatial.v1"] == match.group(1)

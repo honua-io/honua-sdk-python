@@ -529,8 +529,9 @@ def test_execute_dataframe_roundtrip() -> None:
     assert sent["features"][0]["geometry"]["type"] == "Point"
 
 
-def test_execute_dataframe_selects_value_wrapped_output() -> None:
-    """An OGC ``value``-wrapped output member is unwrapped to a FeatureCollection."""
+@pytest.mark.parametrize("shape", ["Feature", "FeatureCollection"])
+def test_execute_dataframe_selects_value_wrapped_output(shape: str) -> None:
+    """Convert a named, value-wrapped feature artifact to a dataframe."""
     gpd = pytest.importorskip("geopandas")
     from shapely.geometry import Point
 
@@ -538,7 +539,7 @@ def test_execute_dataframe_selects_value_wrapped_output() -> None:
     # Document-mode outputs map where the member wraps the data under "value".
     results_outputs_map = {
         "outputFeatureLayer": {
-            "value": FEATURE_COLLECTION,
+            "value": FEATURE_COLLECTION["features"][0] if shape == "Feature" else FEATURE_COLLECTION,
             "mediaType": "application/geo+json",
         }
     }
@@ -871,11 +872,12 @@ async def test_async_results_rejects_missing_durable_identity() -> None:
             await client.geoprocessing().results("")
 
 
-@pytest.mark.parametrize("wrapped", [False, True])
+@pytest.mark.parametrize("envelope", ["bare", "named"])
 @pytest.mark.parametrize("method", ["submit_inputs", "submit_raw"])
-def test_synchronous_execution_accepts_unqualified_geojson(wrapped: bool, method: str) -> None:
-    collection: dict[str, Any] = {"type": "FeatureCollection", "features": []}
-    outputs = {"outputFeatureLayer": collection} if wrapped else collection
+@pytest.mark.parametrize("shape", ["Feature", "FeatureCollection"])
+def test_synchronous_execution_accepts_unqualified_geojson(envelope: str, method: str, shape: str) -> None:
+    payload = FEATURE_COLLECTION["features"][0] if shape == "Feature" else FEATURE_COLLECTION
+    outputs = {"outputFeatureLayer": payload} if envelope == "named" else payload
 
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.method == "POST"
@@ -890,11 +892,12 @@ def test_synchronous_execution_accepts_unqualified_geojson(wrapped: bool, method
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("wrapped", [False, True])
+@pytest.mark.parametrize("envelope", ["bare", "named"])
 @pytest.mark.parametrize("method", ["submit_inputs", "submit_raw"])
-async def test_async_synchronous_execution_accepts_unqualified_geojson(wrapped: bool, method: str) -> None:
-    collection: dict[str, Any] = {"type": "FeatureCollection", "features": []}
-    outputs = {"outputFeatureLayer": collection} if wrapped else collection
+@pytest.mark.parametrize("shape", ["Feature", "FeatureCollection"])
+async def test_async_synchronous_execution_accepts_unqualified_geojson(envelope: str, method: str, shape: str) -> None:
+    payload = FEATURE_COLLECTION["features"][0] if shape == "Feature" else FEATURE_COLLECTION
+    outputs = {"outputFeatureLayer": payload} if envelope == "named" else payload
 
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.method == "POST"

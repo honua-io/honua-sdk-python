@@ -87,8 +87,8 @@ async def run_spatial_query_cookbook(client: Any, config: CookbookConfig) -> lis
         RecipeResult(
             name="feature-server-filter-summary",
             protocol="FeatureServer",
-            response_shape="features",
-            row_count=len(feature_summary_result.features),
+            response_shape="count",
+            row_count=feature_summary_result.total_count,
         )
     )
 

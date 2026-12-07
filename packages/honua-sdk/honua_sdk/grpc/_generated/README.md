@@ -1,7 +1,6 @@
-These bindings are generated from **honua-io/geospatial-grpc v1.0.0**, revision
-`0f701ecc6b0c41a5ea43e2dff3c46ce654312576`, using `grpcio-tools==1.70.0`
-(protobuf compiler 5.29.0). This matches the `Geospatial.Grpc` package pinned by
-honua-server `ff5f5671903e96e13cffac7b73546c3ed0f853c5` (`nightly-ff5f567`).
+These bindings are generated from **honua-io/geospatial-grpc v1.7.0**, revision
+`c10a9fbe89c2ee112797fe31e4a68f214d06f1a2`, using `grpcio-tools==1.70.0`
+(protobuf compiler 5.29.0), matching the `Geospatial.Grpc` 1.7.0 package.
 
 The SDK owns generation in `scripts/generate_proto.sh`; the protocol repository
 owns the schema. The script fetches the immutable revision, generates

@@ -1,6 +1,7 @@
 """Bidirectional conversion between domain models and proto messages."""
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, cast
 
@@ -166,27 +167,21 @@ def _convert_feature(f: Any) -> models.Feature:
     return models.Feature(id=f.id, attributes=attributes, geometry=geometry)
 
 
-def _convert_attribute(attr: Any) -> Any:  # noqa: PLR0911 -- proto oneof dispatch
+# Oneof cases whose Python value is the field itself; datetime_value is UTC milliseconds since epoch.
+_SCALAR_ATTRIBUTE_CASES = frozenset(
+    {"string_value", "int32_value", "int64_value", "double_value", "float_value", "bool_value", "datetime_value"}
+)
+
+
+def _convert_attribute(attr: Any) -> Any:
     """Convert a proto AttributeValue to a Python value."""
     which = attr.WhichOneof("value")
-    if which == "string_value":
-        return attr.string_value
-    elif which == "int32_value":
-        return attr.int32_value
-    elif which == "int64_value":
-        return attr.int64_value
-    elif which == "double_value":
-        return attr.double_value
-    elif which == "float_value":
-        return attr.float_value
-    elif which == "bool_value":
-        return attr.bool_value
-    elif which == "datetime_value":
-        return attr.datetime_value  # UTC milliseconds since epoch
-    elif which == "bytes_value":
+    if which in _SCALAR_ATTRIBUTE_CASES:
+        return getattr(attr, which)
+    if which == "bytes_value":
         return bytes(attr.bytes_value)
-    elif which == "null_value":
-        return None
+    if which == "json_value":
+        return json.loads(attr.json_value)
     return None
 
 

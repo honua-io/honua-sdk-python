@@ -51,10 +51,20 @@ class Coordinate(_message.Message):
     def __init__(self, x: _Optional[float] = ..., y: _Optional[float] = ..., z: _Optional[float] = ..., m: _Optional[float] = ...) -> None: ...
 
 class CoordinateSequence(_message.Message):
-    __slots__ = ("coords",)
+    __slots__ = ("coords", "ordinates", "delta_coords", "stride", "has_z", "has_m")
     COORDS_FIELD_NUMBER: _ClassVar[int]
+    ORDINATES_FIELD_NUMBER: _ClassVar[int]
+    DELTA_COORDS_FIELD_NUMBER: _ClassVar[int]
+    STRIDE_FIELD_NUMBER: _ClassVar[int]
+    HAS_Z_FIELD_NUMBER: _ClassVar[int]
+    HAS_M_FIELD_NUMBER: _ClassVar[int]
     coords: _containers.RepeatedCompositeFieldContainer[Coordinate]
-    def __init__(self, coords: _Optional[_Iterable[_Union[Coordinate, _Mapping]]] = ...) -> None: ...
+    ordinates: _containers.RepeatedScalarFieldContainer[float]
+    delta_coords: _containers.RepeatedScalarFieldContainer[int]
+    stride: int
+    has_z: bool
+    has_m: bool
+    def __init__(self, coords: _Optional[_Iterable[_Union[Coordinate, _Mapping]]] = ..., ordinates: _Optional[_Iterable[float]] = ..., delta_coords: _Optional[_Iterable[int]] = ..., stride: _Optional[int] = ..., has_z: bool = ..., has_m: bool = ...) -> None: ...
 
 class PolylineGeometry(_message.Message):
     __slots__ = ("paths",)
@@ -93,7 +103,7 @@ class SpatialFilter(_message.Message):
     def __init__(self, geometry: _Optional[_Union[Geometry, _Mapping]] = ..., spatial_relationship: _Optional[_Union[_common_pb2.SpatialRelationship, str]] = ..., spatial_reference: _Optional[_Union[_common_pb2.SpatialReference, _Mapping]] = ..., distance: _Optional[float] = ..., distance_unit: _Optional[_Union[_common_pb2.DistanceUnit, str]] = ..., nearest_count: _Optional[int] = ..., return_distance: bool = ...) -> None: ...
 
 class Feature(_message.Message):
-    __slots__ = ("id", "attributes", "geometry")
+    __slots__ = ("id", "attributes", "geometry", "global_id", "attribute_values")
     class AttributesEntry(_message.Message):
         __slots__ = ("key", "value")
         KEY_FIELD_NUMBER: _ClassVar[int]
@@ -104,7 +114,11 @@ class Feature(_message.Message):
     ID_FIELD_NUMBER: _ClassVar[int]
     ATTRIBUTES_FIELD_NUMBER: _ClassVar[int]
     GEOMETRY_FIELD_NUMBER: _ClassVar[int]
+    GLOBAL_ID_FIELD_NUMBER: _ClassVar[int]
+    ATTRIBUTE_VALUES_FIELD_NUMBER: _ClassVar[int]
     id: int
     attributes: _containers.MessageMap[str, _common_pb2.AttributeValue]
     geometry: Geometry
-    def __init__(self, id: _Optional[int] = ..., attributes: _Optional[_Mapping[str, _common_pb2.AttributeValue]] = ..., geometry: _Optional[_Union[Geometry, _Mapping]] = ...) -> None: ...
+    global_id: str
+    attribute_values: _containers.RepeatedCompositeFieldContainer[_common_pb2.AttributeValue]
+    def __init__(self, id: _Optional[int] = ..., attributes: _Optional[_Mapping[str, _common_pb2.AttributeValue]] = ..., geometry: _Optional[_Union[Geometry, _Mapping]] = ..., global_id: _Optional[str] = ..., attribute_values: _Optional[_Iterable[_Union[_common_pb2.AttributeValue, _Mapping]]] = ...) -> None: ...

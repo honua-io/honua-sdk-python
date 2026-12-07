@@ -172,7 +172,7 @@ def test_partial_results_and_attribute_validation(native_server):
         assert requests[0][0].adds[0].attributes["bytes"].bytes_value == b"abc"
         invalid_request = ApplyEditsRequest(
             service_id="parks",
-            adds=[Feature(attributes={"bytes": b"abc", "invalid": [1, 2]})],
+            adds=[Feature(attributes={"bytes": b"abc", "invalid": {1, 2}})],
             deletes=[43],
             rollback_on_failure=False,
         )

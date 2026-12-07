@@ -24,35 +24,37 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1ageospatial/v1/common.proto\x12\rgeospatial.v1\"\x85\x02\n\x0e\x41ttributeValue\x12\x16\n\x0cstring_value\x18\x01 \x01(\tH\x00\x12\x15\n\x0bint32_value\x18\x02 \x01(\x05H\x00\x12\x15\n\x0bint64_value\x18\x03 \x01(\x03H\x00\x12\x16\n\x0c\x64ouble_value\x18\x04 \x01(\x01H\x00\x12\x15\n\x0b\x66loat_value\x18\x05 \x01(\x02H\x00\x12\x14\n\nbool_value\x18\x06 \x01(\x08H\x00\x12\x18\n\x0e\x64\x61tetime_value\x18\x07 \x01(\x03H\x00\x12\x15\n\x0b\x62ytes_value\x18\x08 \x01(\x0cH\x00\x12.\n\nnull_value\x18\t \x01(\x0e\x32\x18.geospatial.v1.NullValueH\x00\x42\x07\n\x05value\"B\n\x10SpatialReference\x12\x0c\n\x04wkid\x18\x01 \x01(\x05\x12\x13\n\x0blatest_wkid\x18\x02 \x01(\x05\x12\x0b\n\x03wkt\x18\x03 \x01(\t\"~\n\x0f\x46ieldDefinition\x12\x0c\n\x04name\x18\x01 \x01(\t\x12,\n\nfield_type\x18\x02 \x01(\x0e\x32\x18.geospatial.v1.FieldType\x12\x0e\n\x06length\x18\x03 \x01(\x05\x12\x10\n\x08nullable\x18\x04 \x01(\x08\x12\r\n\x05\x61lias\x18\x05 \x01(\t\"\x89\x01\n\x13StatisticDefinition\x12\x1a\n\x12on_statistic_field\x18\x01 \x01(\t\x12\x34\n\x0estatistic_type\x18\x02 \x01(\x0e\x32\x1c.geospatial.v1.StatisticType\x12 \n\x18out_statistic_field_name\x18\x03 \x01(\t\"|\n\x06\x45xtent\x12\x0c\n\x04xmin\x18\x01 \x01(\x01\x12\x0c\n\x04ymin\x18\x02 \x01(\x01\x12\x0c\n\x04xmax\x18\x03 \x01(\x01\x12\x0c\n\x04ymax\x18\x04 \x01(\x01\x12:\n\x11spatial_reference\x18\x05 \x01(\x0b\x32\x1f.geospatial.v1.SpatialReference*\x1b\n\tNullValue\x12\x0e\n\nNULL_VALUE\x10\x00*\xd5\x02\n\tFieldType\x12\x1a\n\x16\x46IELD_TYPE_UNSPECIFIED\x10\x00\x12\x15\n\x11\x46IELD_TYPE_STRING\x10\x01\x12\x16\n\x12\x46IELD_TYPE_INTEGER\x10\x02\x12\x1a\n\x16\x46IELD_TYPE_BIG_INTEGER\x10\x03\x12\x15\n\x11\x46IELD_TYPE_DOUBLE\x10\x04\x12\x14\n\x10\x46IELD_TYPE_FLOAT\x10\x05\x12\x16\n\x12\x46IELD_TYPE_BOOLEAN\x10\x06\x12\x18\n\x14\x46IELD_TYPE_DATE_TIME\x10\x07\x12\x13\n\x0f\x46IELD_TYPE_DATE\x10\x08\x12\x13\n\x0f\x46IELD_TYPE_TIME\x10\t\x12\x17\n\x13\x46IELD_TYPE_GEOMETRY\x10\n\x12\x13\n\x0f\x46IELD_TYPE_JSON\x10\x0b\x12\x15\n\x11\x46IELD_TYPE_BINARY\x10\x0c\x12\x13\n\x0f\x46IELD_TYPE_UUID\x10\r*\xa4\x02\n\x0cGeometryType\x12\x1d\n\x19GEOMETRY_TYPE_UNSPECIFIED\x10\x00\x12\x17\n\x13GEOMETRY_TYPE_POINT\x10\x01\x12\x1d\n\x19GEOMETRY_TYPE_MULTI_POINT\x10\x02\x12\x1d\n\x19GEOMETRY_TYPE_LINE_STRING\x10\x03\x12#\n\x1fGEOMETRY_TYPE_MULTI_LINE_STRING\x10\x04\x12\x19\n\x15GEOMETRY_TYPE_POLYGON\x10\x05\x12\x1f\n\x1bGEOMETRY_TYPE_MULTI_POLYGON\x10\x06\x12%\n!GEOMETRY_TYPE_GEOMETRY_COLLECTION\x10\x07\x12\x16\n\x12GEOMETRY_TYPE_NONE\x10\x08*\xfc\x03\n\x13SpatialRelationship\x12$\n SPATIAL_RELATIONSHIP_UNSPECIFIED\x10\x00\x12#\n\x1fSPATIAL_RELATIONSHIP_INTERSECTS\x10\x01\x12\x1f\n\x1bSPATIAL_RELATIONSHIP_WITHIN\x10\x02\x12!\n\x1dSPATIAL_RELATIONSHIP_CONTAINS\x10\x03\x12,\n(SPATIAL_RELATIONSHIP_ENVELOPE_INTERSECTS\x10\x04\x12 \n\x1cSPATIAL_RELATIONSHIP_CROSSES\x10\x05\x12 \n\x1cSPATIAL_RELATIONSHIP_TOUCHES\x10\x06\x12!\n\x1dSPATIAL_RELATIONSHIP_OVERLAPS\x10\x07\x12!\n\x1dSPATIAL_RELATIONSHIP_DISJOINT\x10\x08\x12\x1f\n\x1bSPATIAL_RELATIONSHIP_EQUALS\x10\t\x12(\n$SPATIAL_RELATIONSHIP_WITHIN_DISTANCE\x10\n\x12(\n$SPATIAL_RELATIONSHIP_BEYOND_DISTANCE\x10\x0b\x12)\n%SPATIAL_RELATIONSHIP_NEAREST_NEIGHBOR\x10\x0c*\x96\x01\n\x0c\x44istanceUnit\x12\x1d\n\x19\x44ISTANCE_UNIT_UNSPECIFIED\x10\x00\x12\x18\n\x14\x44ISTANCE_UNIT_METERS\x10\x01\x12\x16\n\x12\x44ISTANCE_UNIT_FEET\x10\x02\x12\x1c\n\x18\x44ISTANCE_UNIT_KILOMETERS\x10\x03\x12\x17\n\x13\x44ISTANCE_UNIT_MILES\x10\x04*\xdc\x01\n\rStatisticType\x12\x1e\n\x1aSTATISTIC_TYPE_UNSPECIFIED\x10\x00\x12\x18\n\x14STATISTIC_TYPE_COUNT\x10\x01\x12\x16\n\x12STATISTIC_TYPE_SUM\x10\x02\x12\x16\n\x12STATISTIC_TYPE_MIN\x10\x03\x12\x16\n\x12STATISTIC_TYPE_MAX\x10\x04\x12\x16\n\x12STATISTIC_TYPE_AVG\x10\x05\x12\x19\n\x15STATISTIC_TYPE_STDDEV\x10\x06\x12\x16\n\x12STATISTIC_TYPE_VAR\x10\x07*a\n\x08Severity\x12\x18\n\x14SEVERITY_UNSPECIFIED\x10\x00\x12\x11\n\rSEVERITY_INFO\x10\x01\x12\x14\n\x10SEVERITY_WARNING\x10\x02\x12\x12\n\x0eSEVERITY_ERROR\x10\x03\x62\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1ageospatial/v1/common.proto\x12\rgeospatial.v1\"\x82\x03\n\x0e\x41ttributeValue\x12\x16\n\x0cstring_value\x18\x01 \x01(\tH\x00\x12\x15\n\x0bint32_value\x18\x02 \x01(\x05H\x00\x12\x15\n\x0bint64_value\x18\x03 \x01(\x03H\x00\x12\x16\n\x0c\x64ouble_value\x18\x04 \x01(\x01H\x00\x12\x15\n\x0b\x66loat_value\x18\x05 \x01(\x02H\x00\x12\x14\n\nbool_value\x18\x06 \x01(\x08H\x00\x12\x18\n\x0e\x64\x61tetime_value\x18\x07 \x01(\x03H\x00\x12\x15\n\x0b\x62ytes_value\x18\x08 \x01(\x0cH\x00\x12.\n\nnull_value\x18\t \x01(\x0e\x32\x18.geospatial.v1.NullValueH\x00\x12\x14\n\ndate_value\x18\n \x01(\tH\x00\x12\x14\n\ntime_value\x18\x0b \x01(\tH\x00\x12 \n\x16timestamp_offset_value\x18\x0c \x01(\tH\x00\x12\x17\n\rdecimal_value\x18\r \x01(\tH\x00\x12\x14\n\njson_value\x18\x0e \x01(\tH\x00\x42\x07\n\x05value\"m\n\x10SpatialReference\x12\x0c\n\x04wkid\x18\x01 \x01(\x05\x12\x13\n\x0blatest_wkid\x18\x02 \x01(\x05\x12\x0b\n\x03wkt\x18\x03 \x01(\t\x12\x10\n\x08vcs_wkid\x18\x04 \x01(\x05\x12\x17\n\x0flatest_vcs_wkid\x18\x05 \x01(\x05\"\xf9\x01\n\x13\x43oordinateTransform\x12\x0f\n\x07scale_x\x18\x01 \x01(\x01\x12\x0f\n\x07scale_y\x18\x02 \x01(\x01\x12\x14\n\x07scale_z\x18\x03 \x01(\x01H\x00\x88\x01\x01\x12\x14\n\x07scale_m\x18\x04 \x01(\x01H\x01\x88\x01\x01\x12\x13\n\x0btranslate_x\x18\x05 \x01(\x01\x12\x13\n\x0btranslate_y\x18\x06 \x01(\x01\x12\x18\n\x0btranslate_z\x18\x07 \x01(\x01H\x02\x88\x01\x01\x12\x18\n\x0btranslate_m\x18\x08 \x01(\x01H\x03\x88\x01\x01\x42\n\n\x08_scale_zB\n\n\x08_scale_mB\x0e\n\x0c_translate_zB\x0e\n\x0c_translate_m\"~\n\x0f\x46ieldDefinition\x12\x0c\n\x04name\x18\x01 \x01(\t\x12,\n\nfield_type\x18\x02 \x01(\x0e\x32\x18.geospatial.v1.FieldType\x12\x0e\n\x06length\x18\x03 \x01(\x05\x12\x10\n\x08nullable\x18\x04 \x01(\x08\x12\r\n\x05\x61lias\x18\x05 \x01(\t\"\x89\x01\n\x13StatisticDefinition\x12\x1a\n\x12on_statistic_field\x18\x01 \x01(\t\x12\x34\n\x0estatistic_type\x18\x02 \x01(\x0e\x32\x1c.geospatial.v1.StatisticType\x12 \n\x18out_statistic_field_name\x18\x03 \x01(\t\"|\n\x06\x45xtent\x12\x0c\n\x04xmin\x18\x01 \x01(\x01\x12\x0c\n\x04ymin\x18\x02 \x01(\x01\x12\x0c\n\x04xmax\x18\x03 \x01(\x01\x12\x0c\n\x04ymax\x18\x04 \x01(\x01\x12:\n\x11spatial_reference\x18\x05 \x01(\x0b\x32\x1f.geospatial.v1.SpatialReference*\x1b\n\tNullValue\x12\x0e\n\nNULL_VALUE\x10\x00*\x8e\x03\n\tFieldType\x12\x1a\n\x16\x46IELD_TYPE_UNSPECIFIED\x10\x00\x12\x15\n\x11\x46IELD_TYPE_STRING\x10\x01\x12\x16\n\x12\x46IELD_TYPE_INTEGER\x10\x02\x12\x1a\n\x16\x46IELD_TYPE_BIG_INTEGER\x10\x03\x12\x15\n\x11\x46IELD_TYPE_DOUBLE\x10\x04\x12\x14\n\x10\x46IELD_TYPE_FLOAT\x10\x05\x12\x16\n\x12\x46IELD_TYPE_BOOLEAN\x10\x06\x12\x18\n\x14\x46IELD_TYPE_DATE_TIME\x10\x07\x12\x13\n\x0f\x46IELD_TYPE_DATE\x10\x08\x12\x13\n\x0f\x46IELD_TYPE_TIME\x10\t\x12\x17\n\x13\x46IELD_TYPE_GEOMETRY\x10\n\x12\x13\n\x0f\x46IELD_TYPE_JSON\x10\x0b\x12\x15\n\x11\x46IELD_TYPE_BINARY\x10\x0c\x12\x13\n\x0f\x46IELD_TYPE_UUID\x10\r\x12\x1f\n\x1b\x46IELD_TYPE_TIMESTAMP_OFFSET\x10\x0e\x12\x16\n\x12\x46IELD_TYPE_DECIMAL\x10\x0f*\xa4\x02\n\x0cGeometryType\x12\x1d\n\x19GEOMETRY_TYPE_UNSPECIFIED\x10\x00\x12\x17\n\x13GEOMETRY_TYPE_POINT\x10\x01\x12\x1d\n\x19GEOMETRY_TYPE_MULTI_POINT\x10\x02\x12\x1d\n\x19GEOMETRY_TYPE_LINE_STRING\x10\x03\x12#\n\x1fGEOMETRY_TYPE_MULTI_LINE_STRING\x10\x04\x12\x19\n\x15GEOMETRY_TYPE_POLYGON\x10\x05\x12\x1f\n\x1bGEOMETRY_TYPE_MULTI_POLYGON\x10\x06\x12%\n!GEOMETRY_TYPE_GEOMETRY_COLLECTION\x10\x07\x12\x16\n\x12GEOMETRY_TYPE_NONE\x10\x08*\xfc\x03\n\x13SpatialRelationship\x12$\n SPATIAL_RELATIONSHIP_UNSPECIFIED\x10\x00\x12#\n\x1fSPATIAL_RELATIONSHIP_INTERSECTS\x10\x01\x12\x1f\n\x1bSPATIAL_RELATIONSHIP_WITHIN\x10\x02\x12!\n\x1dSPATIAL_RELATIONSHIP_CONTAINS\x10\x03\x12,\n(SPATIAL_RELATIONSHIP_ENVELOPE_INTERSECTS\x10\x04\x12 \n\x1cSPATIAL_RELATIONSHIP_CROSSES\x10\x05\x12 \n\x1cSPATIAL_RELATIONSHIP_TOUCHES\x10\x06\x12!\n\x1dSPATIAL_RELATIONSHIP_OVERLAPS\x10\x07\x12!\n\x1dSPATIAL_RELATIONSHIP_DISJOINT\x10\x08\x12\x1f\n\x1bSPATIAL_RELATIONSHIP_EQUALS\x10\t\x12(\n$SPATIAL_RELATIONSHIP_WITHIN_DISTANCE\x10\n\x12(\n$SPATIAL_RELATIONSHIP_BEYOND_DISTANCE\x10\x0b\x12)\n%SPATIAL_RELATIONSHIP_NEAREST_NEIGHBOR\x10\x0c*\xd7\x01\n\x0c\x44istanceUnit\x12\x1d\n\x19\x44ISTANCE_UNIT_UNSPECIFIED\x10\x00\x12\x18\n\x14\x44ISTANCE_UNIT_METERS\x10\x01\x12\x16\n\x12\x44ISTANCE_UNIT_FEET\x10\x02\x12\x1c\n\x18\x44ISTANCE_UNIT_KILOMETERS\x10\x03\x12\x17\n\x13\x44ISTANCE_UNIT_MILES\x10\x04\x12\x1d\n\x19\x44ISTANCE_UNIT_SURVEY_FEET\x10\x05\x12 \n\x1c\x44ISTANCE_UNIT_NAUTICAL_MILES\x10\x06*\xdc\x01\n\rStatisticType\x12\x1e\n\x1aSTATISTIC_TYPE_UNSPECIFIED\x10\x00\x12\x18\n\x14STATISTIC_TYPE_COUNT\x10\x01\x12\x16\n\x12STATISTIC_TYPE_SUM\x10\x02\x12\x16\n\x12STATISTIC_TYPE_MIN\x10\x03\x12\x16\n\x12STATISTIC_TYPE_MAX\x10\x04\x12\x16\n\x12STATISTIC_TYPE_AVG\x10\x05\x12\x19\n\x15STATISTIC_TYPE_STDDEV\x10\x06\x12\x16\n\x12STATISTIC_TYPE_VAR\x10\x07*a\n\x08Severity\x12\x18\n\x14SEVERITY_UNSPECIFIED\x10\x00\x12\x11\n\rSEVERITY_INFO\x10\x01\x12\x14\n\x10SEVERITY_WARNING\x10\x02\x12\x12\n\x0eSEVERITY_ERROR\x10\x03\x62\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
 _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'honua_sdk.grpc._generated.geospatial.v1.common_pb2', _globals)
 if not _descriptor._USE_C_DESCRIPTORS:
   DESCRIPTOR._loaded_options = None
-  _globals['_NULLVALUE']._serialized_start=771
-  _globals['_NULLVALUE']._serialized_end=798
-  _globals['_FIELDTYPE']._serialized_start=801
-  _globals['_FIELDTYPE']._serialized_end=1142
-  _globals['_GEOMETRYTYPE']._serialized_start=1145
-  _globals['_GEOMETRYTYPE']._serialized_end=1437
-  _globals['_SPATIALRELATIONSHIP']._serialized_start=1440
-  _globals['_SPATIALRELATIONSHIP']._serialized_end=1948
-  _globals['_DISTANCEUNIT']._serialized_start=1951
-  _globals['_DISTANCEUNIT']._serialized_end=2101
-  _globals['_STATISTICTYPE']._serialized_start=2104
-  _globals['_STATISTICTYPE']._serialized_end=2324
-  _globals['_SEVERITY']._serialized_start=2326
-  _globals['_SEVERITY']._serialized_end=2423
+  _globals['_NULLVALUE']._serialized_start=1191
+  _globals['_NULLVALUE']._serialized_end=1218
+  _globals['_FIELDTYPE']._serialized_start=1221
+  _globals['_FIELDTYPE']._serialized_end=1619
+  _globals['_GEOMETRYTYPE']._serialized_start=1622
+  _globals['_GEOMETRYTYPE']._serialized_end=1914
+  _globals['_SPATIALRELATIONSHIP']._serialized_start=1917
+  _globals['_SPATIALRELATIONSHIP']._serialized_end=2425
+  _globals['_DISTANCEUNIT']._serialized_start=2428
+  _globals['_DISTANCEUNIT']._serialized_end=2643
+  _globals['_STATISTICTYPE']._serialized_start=2646
+  _globals['_STATISTICTYPE']._serialized_end=2866
+  _globals['_SEVERITY']._serialized_start=2868
+  _globals['_SEVERITY']._serialized_end=2965
   _globals['_ATTRIBUTEVALUE']._serialized_start=46
-  _globals['_ATTRIBUTEVALUE']._serialized_end=307
-  _globals['_SPATIALREFERENCE']._serialized_start=309
-  _globals['_SPATIALREFERENCE']._serialized_end=375
-  _globals['_FIELDDEFINITION']._serialized_start=377
-  _globals['_FIELDDEFINITION']._serialized_end=503
-  _globals['_STATISTICDEFINITION']._serialized_start=506
-  _globals['_STATISTICDEFINITION']._serialized_end=643
-  _globals['_EXTENT']._serialized_start=645
-  _globals['_EXTENT']._serialized_end=769
+  _globals['_ATTRIBUTEVALUE']._serialized_end=432
+  _globals['_SPATIALREFERENCE']._serialized_start=434
+  _globals['_SPATIALREFERENCE']._serialized_end=543
+  _globals['_COORDINATETRANSFORM']._serialized_start=546
+  _globals['_COORDINATETRANSFORM']._serialized_end=795
+  _globals['_FIELDDEFINITION']._serialized_start=797
+  _globals['_FIELDDEFINITION']._serialized_end=923
+  _globals['_STATISTICDEFINITION']._serialized_start=926
+  _globals['_STATISTICDEFINITION']._serialized_end=1063
+  _globals['_EXTENT']._serialized_start=1065
+  _globals['_EXTENT']._serialized_end=1189
 # @@protoc_insertion_point(module_scope)

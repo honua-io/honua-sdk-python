@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.3.0](https://github.com/honua-io/honua-sdk-python/compare/python-gp-v0.2.0...python-gp-v0.3.0) (2026-12-07)
+
+
+### ⚠ BREAKING CHANGES
+
+* strip issue links and ticket and history comments
+
+### refactor
+
+* strip issue links and ticket and history comments ([39b32a2](https://github.com/honua-io/honua-sdk-python/commit/39b32a265a49d502c71922c5235ec8f0f21725bb))
+
+
+### Features
+
+* **sdk:** wire Wave 2 factories, expand compat gate, lint honua-gp, and reconcile coverage ([#500](https://github.com/honua-io/honua-sdk-python/issues/500)) ([42a01f5](https://github.com/honua-io/honua-sdk-python/commit/42a01f5d32a7f01bb0d1354db23f0188dfae6adb))
+
 ## [0.2.0](https://github.com/honua-io/honua-sdk-python/compare/python-gp-v0.1.5...python-gp-v0.2.0) (2026-12-01)
 
 

@@ -10,6 +10,28 @@
 
 - Replace `layer unpublish` with `layer disable` in `honua-admin` and in `honua` when this admin package is installed. The command disables serving and retains the Layer definition; `layer enable` restores serving. Update scripts to use `disable`. The `datasource` command path remains unchanged and manages Connections.
 
+## [0.5.0](https://github.com/honua-io/honua-sdk-python/compare/python-admin-v0.4.3...python-admin-v0.5.0) (2026-12-07)
+
+
+### ⚠ BREAKING CHANGES
+
+* remove deprecated aliases and shims
+
+### refactor
+
+* remove deprecated aliases and shims ([393fd94](https://github.com/honua-io/honua-sdk-python/commit/393fd94ee1edf7abb69912905c9e82177454e59f))
+
+
+### Features
+
+* **sdk:** add OData CRUD, OpenTelemetry, SSE/MCP/OGC Styles parity, geometry ops, and sync codegen ([#499](https://github.com/honua-io/honua-sdk-python/issues/499)) ([2618e82](https://github.com/honua-io/honua-sdk-python/commit/2618e82fd3ce22b881243905c26695f99d4e7d7d))
+* **sdk:** wire Wave 2 factories, expand compat gate, lint honua-gp, and reconcile coverage ([#500](https://github.com/honua-io/honua-sdk-python/issues/500)) ([42a01f5](https://github.com/honua-io/honua-sdk-python/commit/42a01f5d32a7f01bb0d1354db23f0188dfae6adb))
+
+
+### Documentation
+
+* **admin:** describe problem responses from file import ([#504](https://github.com/honua-io/honua-sdk-python/issues/504)) ([20173aa](https://github.com/honua-io/honua-sdk-python/commit/20173aa00964abbbc9fd142672fe94a8cb57dfec))
+
 ## [0.4.3](https://github.com/honua-io/honua-sdk-python/compare/python-admin-v0.4.2...python-admin-v0.4.3) (2026-12-01)
 
 

@@ -23,6 +23,9 @@ Every admitted skill must satisfy the same paired-run standard established by
    submodules — never private `_` internals or raw HTTP workarounds).
 2. **Pinned to the published PyPI release** recorded in
    `.release-please-manifest.json` and `packages/honua-sdk/pyproject.toml`.
+   Record the downloaded wheel's SHA-256 and immutable release-source revision.
+   Check referenced APIs against that wheel: a later checkout or local build can
+   report the same version while containing unreleased changes.
 3. **Proven by paired runs** (with-skill vs unaided) on the same real task
    against `https://demo.honua.io` across at least two distinct models, with
    exact PyPI package and server fingerprints recorded before and after.

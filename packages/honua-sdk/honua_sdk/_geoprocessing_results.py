@@ -7,7 +7,7 @@ import binascii
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Literal, TypeGuard, cast
+from typing import Any, Literal, TypeGuard
 from urllib.parse import unquote
 
 from ._geoprocessing_lifecycle import (
@@ -233,47 +233,121 @@ def _is_feature_collection(value: Any) -> TypeGuard[Mapping[str, Any]]:
     )
 
 
-def _feature_collection_from_results(results: Mapping[str, Any]) -> JsonObject:
+def _is_single_feature(value: Any) -> TypeGuard[Mapping[str, Any]]:
+    return isinstance(value, Mapping) and value.get("type") == "Feature" and "geometry" in value
+
+
+def _as_feature_collection(value: Any) -> JsonObject | None:
+    if _is_feature_collection(value):
+        return dict(value)
+    if not _is_single_feature(value):
+        return None
+    collection = {key: value[key] for key in ("crs", "coordRefSys", "honua:spatialReference") if key in value}
+    return {**collection, "type": "FeatureCollection", "features": [dict(value)]}
+
+
+def _feature_collection_from_results(results: Mapping[str, Any]) -> JsonObject | None:
     """Select the FeatureCollection output from an OGC Processes results document."""
     if _is_feature_collection(results):
-        return cast(JsonObject, dict(results))
+        return dict(results)
     for member in results.values():
         if _is_feature_collection(member):
-            return cast(JsonObject, dict(member))
+            return dict(member)
         if isinstance(member, Mapping):
             wrapped = member.get("value")
             if _is_feature_collection(wrapped):
-                return cast(JsonObject, dict(wrapped))
-    raise HonuaError(
-        "Geoprocessing results document does not contain a FeatureCollection output; "
-        f"got output keys {sorted(results)!r}. "
-        "execute_dataframe requires a feature-collection-out process."
+                return dict(wrapped)
+    return None
+
+
+def _has_legacy_feature_collection(results: Mapping[str, Any]) -> bool:
+    return (
+        _is_feature_collection(_decode_inline_output(_primary_output_member(results)))
+        or _feature_collection_from_results(results) is not None
     )
 
 
 def _feature_collection_from_output(results: Mapping[str, Any]) -> JsonObject | None:
     """Best-effort, pure attempt to find a FeatureCollection in a results document."""
-    member = _primary_output_member(results)
-    if member is not None:
-        data = _output_json_bytes(member)
-        if data is not None:
-            parsed = decode_json_payload(data, "output")
-            if _is_feature_collection(parsed):
-                return cast(JsonObject, parsed)
+    typed_member = _primary_output_member(results)
     try:
-        return _feature_collection_from_results(results)
+        parsed = _decode_inline_output(typed_member)
+        if _is_feature_collection(parsed):
+            return dict(parsed)
+        if typed_member is not None and _is_feature_collection(value := typed_member.get("value")):
+            return dict(value)
+        collection = _feature_collection_from_results(results)
+        if collection is not None:
+            return collection
+        if typed_member is None:
+            parsed = _decode_inline_output(_sniff_output_member(results))
     except HonuaError:
+        if _fetchable_output_href(results) is None:
+            raise
         return None
+    return _feature_from_named_outputs(results, parsed)
+
+
+def _feature_from_named_outputs(results: Mapping[str, Any], primary: Any) -> JsonObject | None:
+    primary_member = _primary_output_member(results) or _sniff_output_member(results) or results
+    if _fetchable_output_href(results) is not None:
+        return None
+    single_feature = (
+        _as_feature_collection(primary)
+        or _as_feature_collection(primary_member)
+        or _as_feature_collection(primary_member.get("value"))
+    )
+    seen: set[int] = set()
+    for member in (results, *results.values(), *_output_members(results)):
+        if not isinstance(member, Mapping) or id(member) in seen:
+            continue
+        seen.add(id(member))
+        try:
+            payload = _decode_inline_output(member)
+        except HonuaError:
+            payload = None
+        if _is_feature_collection(payload):
+            return dict(payload)
+        value = member.get("value")
+        if _is_feature_collection(value):
+            return dict(value)
+        if single_feature is None:
+            single_feature = (
+                _as_feature_collection(member)
+                or _as_feature_collection(value)
+                or _as_feature_collection(payload)
+            )
+    return single_feature
+
+
+def _decode_inline_output(member: Mapping[str, Any] | None) -> Any:
+    if member is None:
+        return None
+    data = _output_json_bytes(member)
+    if data is not None:
+        return decode_json_payload(data, "output")
+    if not isinstance(member.get("kind"), str):
+        return None
+    value = member.get("value")
+    content_type = member.get("mediaType")
+    if isinstance(value, str) and isinstance(content_type, str):
+        media_type = content_type.split(";", maxsplit=1)[0].strip().lower()
+        if media_type in {"application/json", "application/geo+json"}:
+            return decode_json_payload(value.encode("utf-8"), "output")
+    return None
 
 
 def _inline_committed_sink_receipt(results: Mapping[str, Any]) -> CommittedSinkReceipt | None:
     """Return a :class:`CommittedSinkReceipt` when *results* carries one inline."""
     member = _primary_output_member(results) or _sniff_output_member(results) or results
-    data = _output_json_bytes(member)
-    if data is not None:
-        parsed = decode_json_payload(data, "sink receipt")
-        if is_committed_sink_payload(parsed):
-            return CommittedSinkReceipt.from_payload(parsed)
+    try:
+        parsed = _decode_inline_output(member)
+    except HonuaError:
+        if _fetchable_output_href(results) is None:
+            raise
+        return None
+    if is_committed_sink_payload(parsed):
+        return CommittedSinkReceipt.from_payload(parsed)
     value = member.get("value")
     if is_committed_sink_payload(value):
         return CommittedSinkReceipt.from_payload(value)
@@ -303,6 +377,7 @@ def _decode_fetched_feature_layer(raw: bytes, results: Mapping[str, Any]) -> Com
     parsed = decode_json_payload(raw, "feature layer output")
     if is_committed_sink_payload(parsed):
         return CommittedSinkReceipt.from_payload(parsed)
-    if _is_feature_collection(parsed):
-        return cast(JsonObject, parsed)
+    collection = _as_feature_collection(parsed)
+    if collection is not None:
+        return collection
     raise _missing_feature_collection_error(results)

@@ -1,6 +1,7 @@
 """Domain models and versioned protobuf conversion for native feature edits."""
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from types import MappingProxyType
@@ -81,21 +82,28 @@ class ApplyEditsResponse:
         object.__setattr__(self, "delete_results", tuple(self.delete_results))
 
 
+# bool before int: a bool is also an int.
+_SCALAR_CASES: tuple[tuple[type, str], ...] = (
+    (bool, "bool_value"),
+    (int, "int64_value"),
+    (float, "double_value"),
+    (str, "string_value"),
+    (bytes, "bytes_value"),
+)
+
+
 def _attribute(value: object) -> common.AttributeValue:
     from ._generated.geospatial.v1 import common_pb2 as common  # noqa: PLC0415 -- optional protobuf dependency
 
     if value is None:
         return common.AttributeValue(null_value=common.NULL_VALUE)
-    if isinstance(value, bool):
-        return common.AttributeValue(bool_value=value)
-    if isinstance(value, int):
-        return common.AttributeValue(int64_value=value)
-    if isinstance(value, float):
-        return common.AttributeValue(double_value=value)
-    if isinstance(value, str):
-        return common.AttributeValue(string_value=value)
-    if isinstance(value, bytes):
-        return common.AttributeValue(bytes_value=value)
+    if isinstance(value, (dict, list)):
+        return common.AttributeValue(json_value=json.dumps(value, separators=(",", ":"), allow_nan=False))
+    for kind, case in _SCALAR_CASES:
+        if isinstance(value, kind):
+            attribute = common.AttributeValue()
+            setattr(attribute, case, value)
+            return attribute
     raise TypeError(f"Unsupported native edit attribute type: {type(value).__name__}")
 
 

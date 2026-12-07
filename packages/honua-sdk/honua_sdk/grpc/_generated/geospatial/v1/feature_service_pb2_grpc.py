@@ -3,6 +3,7 @@
 import grpc
 import warnings
 
+from honua_sdk.grpc._generated.geospatial.v1 import attachment_types_pb2 as geospatial_dot_v1_dot_attachment__types__pb2
 from honua_sdk.grpc._generated.geospatial.v1 import feature_service_pb2 as geospatial_dot_v1_dot_feature__service__pb2
 
 GRPC_GENERATED_VERSION = '1.70.0'
@@ -36,6 +37,16 @@ class FeatureServiceStub(object):
         Args:
             channel: A grpc.Channel.
         """
+        self.DescribeService = channel.unary_unary(
+                '/geospatial.v1.FeatureService/DescribeService',
+                request_serializer=geospatial_dot_v1_dot_feature__service__pb2.DescribeServiceRequest.SerializeToString,
+                response_deserializer=geospatial_dot_v1_dot_feature__service__pb2.DescribeServiceResponse.FromString,
+                _registered_method=True)
+        self.DescribeLayer = channel.unary_unary(
+                '/geospatial.v1.FeatureService/DescribeLayer',
+                request_serializer=geospatial_dot_v1_dot_feature__service__pb2.DescribeLayerRequest.SerializeToString,
+                response_deserializer=geospatial_dot_v1_dot_feature__service__pb2.DescribeLayerResponse.FromString,
+                _registered_method=True)
         self.QueryFeatures = channel.unary_unary(
                 '/geospatial.v1.FeatureService/QueryFeatures',
                 request_serializer=geospatial_dot_v1_dot_feature__service__pb2.QueryFeaturesRequest.SerializeToString,
@@ -46,10 +57,65 @@ class FeatureServiceStub(object):
                 request_serializer=geospatial_dot_v1_dot_feature__service__pb2.QueryFeaturesRequest.SerializeToString,
                 response_deserializer=geospatial_dot_v1_dot_feature__service__pb2.FeaturePage.FromString,
                 _registered_method=True)
+        self.DownloadReplicaPage = channel.unary_unary(
+                '/geospatial.v1.FeatureService/DownloadReplicaPage',
+                request_serializer=geospatial_dot_v1_dot_feature__service__pb2.DownloadReplicaPageRequest.SerializeToString,
+                response_deserializer=geospatial_dot_v1_dot_feature__service__pb2.DownloadReplicaPageResponse.FromString,
+                _registered_method=True)
+        self.QueryRelatedRecords = channel.unary_unary(
+                '/geospatial.v1.FeatureService/QueryRelatedRecords',
+                request_serializer=geospatial_dot_v1_dot_feature__service__pb2.QueryRelatedRecordsRequest.SerializeToString,
+                response_deserializer=geospatial_dot_v1_dot_feature__service__pb2.QueryRelatedRecordsResponse.FromString,
+                _registered_method=True)
+        self.ApplyServiceEdits = channel.unary_unary(
+                '/geospatial.v1.FeatureService/ApplyServiceEdits',
+                request_serializer=geospatial_dot_v1_dot_feature__service__pb2.ApplyServiceEditsRequest.SerializeToString,
+                response_deserializer=geospatial_dot_v1_dot_feature__service__pb2.ApplyServiceEditsResponse.FromString,
+                _registered_method=True)
         self.ApplyEdits = channel.unary_unary(
                 '/geospatial.v1.FeatureService/ApplyEdits',
                 request_serializer=geospatial_dot_v1_dot_feature__service__pb2.ApplyEditsRequest.SerializeToString,
                 response_deserializer=geospatial_dot_v1_dot_feature__service__pb2.ApplyEditsResponse.FromString,
+                _registered_method=True)
+        self.ListAttachments = channel.unary_unary(
+                '/geospatial.v1.FeatureService/ListAttachments',
+                request_serializer=geospatial_dot_v1_dot_attachment__types__pb2.ListAttachmentsRequest.SerializeToString,
+                response_deserializer=geospatial_dot_v1_dot_attachment__types__pb2.ListAttachmentsResponse.FromString,
+                _registered_method=True)
+        self.GetAttachmentUrl = channel.unary_unary(
+                '/geospatial.v1.FeatureService/GetAttachmentUrl',
+                request_serializer=geospatial_dot_v1_dot_attachment__types__pb2.GetAttachmentUrlRequest.SerializeToString,
+                response_deserializer=geospatial_dot_v1_dot_attachment__types__pb2.GetAttachmentUrlResponse.FromString,
+                _registered_method=True)
+        self.UploadAttachment = channel.unary_unary(
+                '/geospatial.v1.FeatureService/UploadAttachment',
+                request_serializer=geospatial_dot_v1_dot_attachment__types__pb2.UploadAttachmentRequest.SerializeToString,
+                response_deserializer=geospatial_dot_v1_dot_attachment__types__pb2.UploadAttachmentResponse.FromString,
+                _registered_method=True)
+        self.BeginAttachmentUpload = channel.unary_unary(
+                '/geospatial.v1.FeatureService/BeginAttachmentUpload',
+                request_serializer=geospatial_dot_v1_dot_attachment__types__pb2.BeginAttachmentUploadRequest.SerializeToString,
+                response_deserializer=geospatial_dot_v1_dot_attachment__types__pb2.BeginAttachmentUploadResponse.FromString,
+                _registered_method=True)
+        self.UploadAttachmentChunk = channel.unary_unary(
+                '/geospatial.v1.FeatureService/UploadAttachmentChunk',
+                request_serializer=geospatial_dot_v1_dot_attachment__types__pb2.UploadAttachmentChunkRequest.SerializeToString,
+                response_deserializer=geospatial_dot_v1_dot_attachment__types__pb2.UploadAttachmentChunkResponse.FromString,
+                _registered_method=True)
+        self.CommitAttachmentUpload = channel.unary_unary(
+                '/geospatial.v1.FeatureService/CommitAttachmentUpload',
+                request_serializer=geospatial_dot_v1_dot_attachment__types__pb2.CommitAttachmentUploadRequest.SerializeToString,
+                response_deserializer=geospatial_dot_v1_dot_attachment__types__pb2.CommitAttachmentUploadResponse.FromString,
+                _registered_method=True)
+        self.AbortAttachmentUpload = channel.unary_unary(
+                '/geospatial.v1.FeatureService/AbortAttachmentUpload',
+                request_serializer=geospatial_dot_v1_dot_attachment__types__pb2.AbortAttachmentUploadRequest.SerializeToString,
+                response_deserializer=geospatial_dot_v1_dot_attachment__types__pb2.AbortAttachmentUploadResponse.FromString,
+                _registered_method=True)
+        self.DeleteAttachment = channel.unary_unary(
+                '/geospatial.v1.FeatureService/DeleteAttachment',
+                request_serializer=geospatial_dot_v1_dot_attachment__types__pb2.DeleteAttachmentRequest.SerializeToString,
+                response_deserializer=geospatial_dot_v1_dot_attachment__types__pb2.DeleteAttachmentResponse.FromString,
                 _registered_method=True)
 
 
@@ -57,6 +123,20 @@ class FeatureServiceServicer(object):
     """FeatureService provides typed RPC access to geospatial feature queries and editing.
     This service defines the core geospatial operations for feature data access.
     """
+
+    def DescribeService(self, request, context):
+        """DescribeService returns authorized service metadata and a bounded page of layers.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def DescribeLayer(self, request, context):
+        """DescribeLayer returns the canonical schema and effective capabilities of one layer.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
 
     def QueryFeatures(self, request, context):
         """QueryFeatures executes a feature query and returns all results in a single response.
@@ -72,8 +152,85 @@ class FeatureServiceServicer(object):
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def DownloadReplicaPage(self, request, context):
+        """DownloadReplicaPage downloads one page of a feature snapshot or its subsequent changes.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def QueryRelatedRecords(self, request, context):
+        """QueryRelatedRecords returns a bounded page grouped by origin feature identity.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ApplyServiceEdits(self, request, context):
+        """ApplyServiceEdits applies ordered layer batches within one service.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def ApplyEdits(self, request, context):
         """ApplyEdits applies add/update/delete mutations and returns per-operation results.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ListAttachments(self, request, context):
+        """ListAttachments returns a bounded page of attachment metadata for one feature.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetAttachmentUrl(self, request, context):
+        """GetAttachmentUrl grants a short-lived signed download URL after authorization.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def UploadAttachment(self, request, context):
+        """UploadAttachment validates and publishes a bounded unary upload.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def BeginAttachmentUpload(self, request, context):
+        """BeginAttachmentUpload starts or resumes a durable large-file upload session.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def UploadAttachmentChunk(self, request, context):
+        """UploadAttachmentChunk appends or replays one bounded unary upload chunk.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def CommitAttachmentUpload(self, request, context):
+        """CommitAttachmentUpload validates and atomically publishes the completed file.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def AbortAttachmentUpload(self, request, context):
+        """AbortAttachmentUpload discards temporary content without deleting a published file.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def DeleteAttachment(self, request, context):
+        """DeleteAttachment removes one attachment with caller-scoped retry protection.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -82,6 +239,16 @@ class FeatureServiceServicer(object):
 
 def add_FeatureServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
+            'DescribeService': grpc.unary_unary_rpc_method_handler(
+                    servicer.DescribeService,
+                    request_deserializer=geospatial_dot_v1_dot_feature__service__pb2.DescribeServiceRequest.FromString,
+                    response_serializer=geospatial_dot_v1_dot_feature__service__pb2.DescribeServiceResponse.SerializeToString,
+            ),
+            'DescribeLayer': grpc.unary_unary_rpc_method_handler(
+                    servicer.DescribeLayer,
+                    request_deserializer=geospatial_dot_v1_dot_feature__service__pb2.DescribeLayerRequest.FromString,
+                    response_serializer=geospatial_dot_v1_dot_feature__service__pb2.DescribeLayerResponse.SerializeToString,
+            ),
             'QueryFeatures': grpc.unary_unary_rpc_method_handler(
                     servicer.QueryFeatures,
                     request_deserializer=geospatial_dot_v1_dot_feature__service__pb2.QueryFeaturesRequest.FromString,
@@ -92,10 +259,65 @@ def add_FeatureServiceServicer_to_server(servicer, server):
                     request_deserializer=geospatial_dot_v1_dot_feature__service__pb2.QueryFeaturesRequest.FromString,
                     response_serializer=geospatial_dot_v1_dot_feature__service__pb2.FeaturePage.SerializeToString,
             ),
+            'DownloadReplicaPage': grpc.unary_unary_rpc_method_handler(
+                    servicer.DownloadReplicaPage,
+                    request_deserializer=geospatial_dot_v1_dot_feature__service__pb2.DownloadReplicaPageRequest.FromString,
+                    response_serializer=geospatial_dot_v1_dot_feature__service__pb2.DownloadReplicaPageResponse.SerializeToString,
+            ),
+            'QueryRelatedRecords': grpc.unary_unary_rpc_method_handler(
+                    servicer.QueryRelatedRecords,
+                    request_deserializer=geospatial_dot_v1_dot_feature__service__pb2.QueryRelatedRecordsRequest.FromString,
+                    response_serializer=geospatial_dot_v1_dot_feature__service__pb2.QueryRelatedRecordsResponse.SerializeToString,
+            ),
+            'ApplyServiceEdits': grpc.unary_unary_rpc_method_handler(
+                    servicer.ApplyServiceEdits,
+                    request_deserializer=geospatial_dot_v1_dot_feature__service__pb2.ApplyServiceEditsRequest.FromString,
+                    response_serializer=geospatial_dot_v1_dot_feature__service__pb2.ApplyServiceEditsResponse.SerializeToString,
+            ),
             'ApplyEdits': grpc.unary_unary_rpc_method_handler(
                     servicer.ApplyEdits,
                     request_deserializer=geospatial_dot_v1_dot_feature__service__pb2.ApplyEditsRequest.FromString,
                     response_serializer=geospatial_dot_v1_dot_feature__service__pb2.ApplyEditsResponse.SerializeToString,
+            ),
+            'ListAttachments': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListAttachments,
+                    request_deserializer=geospatial_dot_v1_dot_attachment__types__pb2.ListAttachmentsRequest.FromString,
+                    response_serializer=geospatial_dot_v1_dot_attachment__types__pb2.ListAttachmentsResponse.SerializeToString,
+            ),
+            'GetAttachmentUrl': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetAttachmentUrl,
+                    request_deserializer=geospatial_dot_v1_dot_attachment__types__pb2.GetAttachmentUrlRequest.FromString,
+                    response_serializer=geospatial_dot_v1_dot_attachment__types__pb2.GetAttachmentUrlResponse.SerializeToString,
+            ),
+            'UploadAttachment': grpc.unary_unary_rpc_method_handler(
+                    servicer.UploadAttachment,
+                    request_deserializer=geospatial_dot_v1_dot_attachment__types__pb2.UploadAttachmentRequest.FromString,
+                    response_serializer=geospatial_dot_v1_dot_attachment__types__pb2.UploadAttachmentResponse.SerializeToString,
+            ),
+            'BeginAttachmentUpload': grpc.unary_unary_rpc_method_handler(
+                    servicer.BeginAttachmentUpload,
+                    request_deserializer=geospatial_dot_v1_dot_attachment__types__pb2.BeginAttachmentUploadRequest.FromString,
+                    response_serializer=geospatial_dot_v1_dot_attachment__types__pb2.BeginAttachmentUploadResponse.SerializeToString,
+            ),
+            'UploadAttachmentChunk': grpc.unary_unary_rpc_method_handler(
+                    servicer.UploadAttachmentChunk,
+                    request_deserializer=geospatial_dot_v1_dot_attachment__types__pb2.UploadAttachmentChunkRequest.FromString,
+                    response_serializer=geospatial_dot_v1_dot_attachment__types__pb2.UploadAttachmentChunkResponse.SerializeToString,
+            ),
+            'CommitAttachmentUpload': grpc.unary_unary_rpc_method_handler(
+                    servicer.CommitAttachmentUpload,
+                    request_deserializer=geospatial_dot_v1_dot_attachment__types__pb2.CommitAttachmentUploadRequest.FromString,
+                    response_serializer=geospatial_dot_v1_dot_attachment__types__pb2.CommitAttachmentUploadResponse.SerializeToString,
+            ),
+            'AbortAttachmentUpload': grpc.unary_unary_rpc_method_handler(
+                    servicer.AbortAttachmentUpload,
+                    request_deserializer=geospatial_dot_v1_dot_attachment__types__pb2.AbortAttachmentUploadRequest.FromString,
+                    response_serializer=geospatial_dot_v1_dot_attachment__types__pb2.AbortAttachmentUploadResponse.SerializeToString,
+            ),
+            'DeleteAttachment': grpc.unary_unary_rpc_method_handler(
+                    servicer.DeleteAttachment,
+                    request_deserializer=geospatial_dot_v1_dot_attachment__types__pb2.DeleteAttachmentRequest.FromString,
+                    response_serializer=geospatial_dot_v1_dot_attachment__types__pb2.DeleteAttachmentResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -109,6 +331,60 @@ class FeatureService(object):
     """FeatureService provides typed RPC access to geospatial feature queries and editing.
     This service defines the core geospatial operations for feature data access.
     """
+
+    @staticmethod
+    def DescribeService(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/geospatial.v1.FeatureService/DescribeService',
+            geospatial_dot_v1_dot_feature__service__pb2.DescribeServiceRequest.SerializeToString,
+            geospatial_dot_v1_dot_feature__service__pb2.DescribeServiceResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def DescribeLayer(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/geospatial.v1.FeatureService/DescribeLayer',
+            geospatial_dot_v1_dot_feature__service__pb2.DescribeLayerRequest.SerializeToString,
+            geospatial_dot_v1_dot_feature__service__pb2.DescribeLayerResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
 
     @staticmethod
     def QueryFeatures(request,
@@ -165,6 +441,87 @@ class FeatureService(object):
             _registered_method=True)
 
     @staticmethod
+    def DownloadReplicaPage(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/geospatial.v1.FeatureService/DownloadReplicaPage',
+            geospatial_dot_v1_dot_feature__service__pb2.DownloadReplicaPageRequest.SerializeToString,
+            geospatial_dot_v1_dot_feature__service__pb2.DownloadReplicaPageResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def QueryRelatedRecords(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/geospatial.v1.FeatureService/QueryRelatedRecords',
+            geospatial_dot_v1_dot_feature__service__pb2.QueryRelatedRecordsRequest.SerializeToString,
+            geospatial_dot_v1_dot_feature__service__pb2.QueryRelatedRecordsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ApplyServiceEdits(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/geospatial.v1.FeatureService/ApplyServiceEdits',
+            geospatial_dot_v1_dot_feature__service__pb2.ApplyServiceEditsRequest.SerializeToString,
+            geospatial_dot_v1_dot_feature__service__pb2.ApplyServiceEditsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
     def ApplyEdits(request,
             target,
             options=(),
@@ -181,6 +538,222 @@ class FeatureService(object):
             '/geospatial.v1.FeatureService/ApplyEdits',
             geospatial_dot_v1_dot_feature__service__pb2.ApplyEditsRequest.SerializeToString,
             geospatial_dot_v1_dot_feature__service__pb2.ApplyEditsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListAttachments(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/geospatial.v1.FeatureService/ListAttachments',
+            geospatial_dot_v1_dot_attachment__types__pb2.ListAttachmentsRequest.SerializeToString,
+            geospatial_dot_v1_dot_attachment__types__pb2.ListAttachmentsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetAttachmentUrl(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/geospatial.v1.FeatureService/GetAttachmentUrl',
+            geospatial_dot_v1_dot_attachment__types__pb2.GetAttachmentUrlRequest.SerializeToString,
+            geospatial_dot_v1_dot_attachment__types__pb2.GetAttachmentUrlResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def UploadAttachment(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/geospatial.v1.FeatureService/UploadAttachment',
+            geospatial_dot_v1_dot_attachment__types__pb2.UploadAttachmentRequest.SerializeToString,
+            geospatial_dot_v1_dot_attachment__types__pb2.UploadAttachmentResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def BeginAttachmentUpload(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/geospatial.v1.FeatureService/BeginAttachmentUpload',
+            geospatial_dot_v1_dot_attachment__types__pb2.BeginAttachmentUploadRequest.SerializeToString,
+            geospatial_dot_v1_dot_attachment__types__pb2.BeginAttachmentUploadResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def UploadAttachmentChunk(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/geospatial.v1.FeatureService/UploadAttachmentChunk',
+            geospatial_dot_v1_dot_attachment__types__pb2.UploadAttachmentChunkRequest.SerializeToString,
+            geospatial_dot_v1_dot_attachment__types__pb2.UploadAttachmentChunkResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def CommitAttachmentUpload(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/geospatial.v1.FeatureService/CommitAttachmentUpload',
+            geospatial_dot_v1_dot_attachment__types__pb2.CommitAttachmentUploadRequest.SerializeToString,
+            geospatial_dot_v1_dot_attachment__types__pb2.CommitAttachmentUploadResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def AbortAttachmentUpload(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/geospatial.v1.FeatureService/AbortAttachmentUpload',
+            geospatial_dot_v1_dot_attachment__types__pb2.AbortAttachmentUploadRequest.SerializeToString,
+            geospatial_dot_v1_dot_attachment__types__pb2.AbortAttachmentUploadResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def DeleteAttachment(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/geospatial.v1.FeatureService/DeleteAttachment',
+            geospatial_dot_v1_dot_attachment__types__pb2.DeleteAttachmentRequest.SerializeToString,
+            geospatial_dot_v1_dot_attachment__types__pb2.DeleteAttachmentResponse.FromString,
             options,
             channel_credentials,
             insecure,

@@ -15,8 +15,10 @@ from scripts._conformance import (
     ConformanceCase,
     ConformanceTarget,
     FixtureBundle,
+    LIVE_CERTIFICATION_OWNER,
     build_cases,
     build_certification_fragment,
+    pinned_fixture_version,
     validate_candidate_cut_at,
     validate_release_certification_fragment,
 )
@@ -125,7 +127,7 @@ def test_build_certification_fragment_normalizes_identity_and_results(monkeypatc
         "cut_at": "2026-08-20T00:00:00Z",
     }
     assert fragment["operation_scope"]["complete"] is False
-    assert fragment["operation_scope"]["owner_issue"].endswith("/issues/21")
+    assert fragment["operation_scope"]["owner_issue"] == LIVE_CERTIFICATION_OWNER
     with pytest.raises(AssertionError, match="operation scope is incomplete"):
         validate_release_certification_fragment(fragment)
     passed, failed = fragment["observations"]
@@ -552,6 +554,7 @@ def test_machine_readable_certification_contract_matches_case_mapping() -> None:
     ) == expected
     assert contract["canonicalClient"] == "Honua SDK Python"
     assert contract["clientVersion"] == package["project"]["version"]
+    assert contract["fixtureRevision"] == f"geospatial-grpc@{pinned_fixture_version()}"
 
 
 def test_public_factories_without_a_case_cannot_pass_or_complete_scope(monkeypatch) -> None:
@@ -596,13 +599,20 @@ def test_public_factories_without_a_case_cannot_pass_or_complete_scope(monkeypat
         (row["surface"], row["operation"])
         for row in fragment["operation_scope"]["uncovered_operations"]
     }
-    assert listed == {("sdk-factory", name.replace("_", "-")) for name in uncovered_names}
+    assert set(conformance.PROTOCOL_FACTORY_CATALOG) == names
+    assert listed == set(conformance.UNCOVERED_CERTIFICATION_OPERATIONS)
     observed = {(row["surface"], row["operation"]) for row in fragment["observations"]}
     assert observed.isdisjoint(listed)
+    assert observed | listed == set(conformance.CATALOGED_CERTIFICATION_OPERATIONS)
     for row in fragment["operation_scope"]["uncovered_operations"]:
         assert row["result"] == "skip"
         assert row["result"] != "pass"
-        assert row["owner_issue"].endswith("/issues/282")
+        assert row["capability_key"]
+        assert row["owner_issue"] == LIVE_CERTIFICATION_OWNER
+    summary = fragment["operation_scope"]["catalog_summary"]
+    assert summary["factories_cataloged"] == len(names)
+    assert summary["factories_covered"] == len(conformance.COVERED_PROTOCOL_FACTORIES)
+    assert summary["uncovered_operations_total"] == len(listed)
     assert fragment["operation_scope"]["complete"] is False
     with pytest.raises(AssertionError, match="operation scope is incomplete"):
         validate_release_certification_fragment(fragment)
@@ -731,7 +741,7 @@ def test_apply_edits_stays_required_when_grpc_cases_join_the_harness(monkeypatch
     assert ("geoservices-featureserver", "apply-edits") not in observed
     assert observed == (required - uncovered) - {("geoservices-featureserver", "apply-edits")}
     assert fragment["operation_scope"]["complete"] is False
-    assert all(row["result"] == "skip" and row["owner_issue"].endswith("/issues/282")
+    assert all(row["result"] == "skip" and row["owner_issue"] == LIVE_CERTIFICATION_OWNER
                for row in fragment["operation_scope"]["uncovered_operations"])
     sync = next(row for row in fragment["observations"] if row["capability_key"] == "sync.featureserver-replicas")
     assert sync["operation"] == "sync-capability"

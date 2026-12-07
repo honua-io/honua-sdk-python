@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import inspect
+import json
 import pickle
+import re
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -17,7 +20,10 @@ from honua_sdk.grpc._proto_adapter import to_proto_request
 def test_canonical_feature_service_contract() -> None:
     assert pb2.DESCRIPTOR.package == "geospatial.v1"
     assert list(pb2.DESCRIPTOR.services_by_name["FeatureService"].methods_by_name) == [
-        "QueryFeatures", "QueryFeaturesStream", "ApplyEdits",
+        "DescribeService", "DescribeLayer", "QueryFeatures", "QueryFeaturesStream", "DownloadReplicaPage",
+        "QueryRelatedRecords", "ApplyServiceEdits", "ApplyEdits", "ListAttachments", "GetAttachmentUrl",
+        "UploadAttachment", "BeginAttachmentUpload", "UploadAttachmentChunk", "CommitAttachmentUpload",
+        "AbortAttachmentUpload", "DeleteAttachment",
     ]
     fields = pb2.QueryFeaturesRequest.DESCRIPTOR.fields_by_name
     assert "result_offset" not in fields
@@ -31,10 +37,11 @@ def test_canonical_feature_service_contract() -> None:
 def test_stub_dispatches_canonical_routes() -> None:
     channel = MagicMock()
     feature_service_pb2_grpc.FeatureServiceStub(channel)
-    assert [call.args[0] for call in channel.unary_unary.call_args_list] == [
-        "/geospatial.v1.FeatureService/QueryFeatures", "/geospatial.v1.FeatureService/ApplyEdits",
-    ]
-    assert channel.unary_stream.call_args.args[0] == "/geospatial.v1.FeatureService/QueryFeaturesStream"
+    unary_routes = [call.args[0] for call in channel.unary_unary.call_args_list]
+    assert "/geospatial.v1.FeatureService/QueryFeatures" in unary_routes
+    assert "/geospatial.v1.FeatureService/ApplyEdits" in unary_routes
+    stream_routes = [call.args[0] for call in channel.unary_stream.call_args_list]
+    assert "/geospatial.v1.FeatureService/QueryFeaturesStream" in stream_routes
 
 
 @pytest.mark.parametrize("value", [0, 2**31 + 1])
@@ -59,3 +66,12 @@ def test_sdkpy_low_generate_proto_preserves_grpc_service_name() -> None:
     source = inspect.getsource(feature_service_pb2_grpc.add_FeatureServiceServicer_to_server)
     assert "'geospatial.v1.FeatureService'" in source
     assert "'honua_sdk.grpc._generated.geospatial.v1.FeatureService'" not in source
+
+
+def test_component_versions_declares_generated_grpc_schema_version() -> None:
+    root = Path(__file__).resolve().parents[2]
+    generator = (root / "scripts" / "generate_proto.sh").read_text(encoding="utf-8")
+    match = re.search(r"honua-io/geospatial-grpc v(\d+\.\d+\.\d+)", generator)
+    assert match is not None
+    declaration = json.loads((root / "release" / "component-versions.json").read_text(encoding="utf-8"))
+    assert declaration["schemaVersions"]["geospatial.v1"] == match.group(1)

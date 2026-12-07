@@ -3,7 +3,7 @@
   "sourceRepository": "honua-io/honua-sdk-python",
   "canonicalClient": "Honua SDK Python",
   "clientVersion": "0.5.1",
-  "fixtureRevision": "geospatial-grpc@1.0.3",
+  "fixtureRevision": "geospatial-grpc@1.6.0",
   "operations": [
     {
       "capability_key": "serve.geoservices-root",

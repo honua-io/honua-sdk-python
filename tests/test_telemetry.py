@@ -177,21 +177,46 @@ def test_tracestate_propagation_and_caller_header_preservation() -> None:
         assert req.headers["tracestate"] == expected
 
 
-def test_sync_http_retries_and_failure_receipt_attributes(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_sync_http_retry_attributes_events_and_counter(monkeypatch: pytest.MonkeyPatch) -> None:
+    tracer, meter = _FakeTracer(), _FakeMeter()
+    configure_telemetry(TelemetryConfig(tracer=tracer, meter=meter))
+    monkeypatch.setattr(time, "sleep", lambda _delay: None)
+    attempts = 0
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(503, headers={"Retry-After": "0.25"}, json={"error": "warming"})
+        return httpx.Response(200, json={"value": []})
+
+    transport = RetryTransport(httpx.MockTransport(handler), max_retries=1, backoff_initial=0.1, backoff_max=2.0, jitter=False)
+    with HonuaClient(
+        "https://demo.honua.io",
+        client=httpx.Client(base_url="https://demo.honua.io", transport=transport),
+    ) as client:
+        assert client._request_json("GET", "/odata/retry-ok") == {"value": []}
+
+    retry_span = tracer.spans[0]
+    assert retry_span.attributes[ATTR_RETRY_COUNT] == 1
+    assert retry_span.attributes[ATTR_RETRY_BACKOFF_SECONDS] == pytest.approx(0.25)
+    assert retry_span.attributes[ATTR_RETRY_REASON] == "HTTP 503"
+    assert retry_span.events == [
+        ("honua.sdk.retry", {ATTR_RETRY_COUNT: 1, ATTR_RETRY_BACKOFF_SECONDS: pytest.approx(0.25), ATTR_RETRY_REASON: "HTTP 503"})
+    ]
+    assert meter.counters[REQUEST_RETRIES_METRIC_NAME].adds == [
+        (1, {ATTR_PROTOCOL: "odata", ATTR_STATUS_CODE: "503", ATTR_RETRY_REASON: "HTTP 503"})
+    ]
+    assert meter.counters[REQUEST_ERRORS_METRIC_NAME].adds == []
+
+
+def test_sync_http_failure_receipt_attributes(monkeypatch: pytest.MonkeyPatch) -> None:
     tracer, meter = _FakeTracer(), _FakeMeter()
     configure_telemetry(TelemetryConfig(tracer=tracer, meter=meter))
     monkeypatch.setattr(time, "sleep", lambda _delay: None)
 
-    calls = {"retry_ok": 0, "throttled": 0}
-
     def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/odata/retry-ok":
-            calls["retry_ok"] += 1
-            if calls["retry_ok"] == 1:
-                return httpx.Response(503, headers={"Retry-After": "0.25"}, json={"error": "warming"})
-            return httpx.Response(200, json={"value": []})
         if request.url.path == "/odata/throttled":
-            calls["throttled"] += 1
             return httpx.Response(
                 429,
                 headers={"Retry-After": "2", "X-Correlation-ID": "hdr-corr"},
@@ -215,21 +240,12 @@ def test_sync_http_retries_and_failure_receipt_attributes(monkeypatch: pytest.Mo
         "https://demo.honua.io",
         client=httpx.Client(base_url="https://demo.honua.io", transport=transport),
     ) as client:
-        assert client._request_json("GET", "/odata/retry-ok") == {"value": []}
         with pytest.raises(HonuaHttpError):
             client._request_json("GET", "/odata/throttled")
         with pytest.raises(HonuaHttpError):
             client._request_json("GET", "/rest/services/parcels/FeatureServer/0/query")
 
-    retry_span = tracer.spans[0]
-    assert retry_span.attributes[ATTR_RETRY_COUNT] == 1
-    assert retry_span.attributes[ATTR_RETRY_BACKOFF_SECONDS] == pytest.approx(0.25)
-    assert retry_span.attributes[ATTR_RETRY_REASON] == "HTTP 503"
-    assert retry_span.events == [
-        ("honua.sdk.retry", {ATTR_RETRY_COUNT: 1, ATTR_RETRY_BACKOFF_SECONDS: pytest.approx(0.25), ATTR_RETRY_REASON: "HTTP 503"})
-    ]
-
-    throttled_span = tracer.spans[1]
+    throttled_span, geo_span = tracer.spans
     assert throttled_span.attributes[ATTR_RETRY_COUNT] == 1
     assert throttled_span.attributes[ATTR_FAILURE_KIND] == "throttled"
     assert throttled_span.attributes[ATTR_FAILURE_CODE] == "quota_exceeded"
@@ -237,16 +253,13 @@ def test_sync_http_retries_and_failure_receipt_attributes(monkeypatch: pytest.Mo
     assert throttled_span.attributes[ATTR_FAILURE_CORRELATION_ID] == "corr-429"
     assert throttled_span.attributes[ATTR_FAILURE_RETRY_AFTER_SECONDS] == pytest.approx(2.0)
 
-    geo_span = tracer.spans[2]
     assert geo_span.attributes[ATTR_ERROR_TYPE] == "498"
     assert geo_span.attributes[ATTR_FAILURE_KIND] == "authentication"
     assert geo_span.attributes[ATTR_FAILURE_CODE] == "authentication_required"
     assert geo_span.attributes[ATTR_FAILURE_RETRYABLE] is False
     assert geo_span.attributes[ATTR_FAILURE_CORRELATION_ID] == "geo-req-1"
-
     assert meter.counters[REQUEST_RETRIES_METRIC_NAME].adds == [
-        (1, {ATTR_PROTOCOL: "odata", ATTR_STATUS_CODE: "503", ATTR_RETRY_REASON: "HTTP 503"}),
-        (1, {ATTR_PROTOCOL: "odata", ATTR_STATUS_CODE: "429", ATTR_RETRY_REASON: "HTTP 429"}),
+        (1, {ATTR_PROTOCOL: "odata", ATTR_STATUS_CODE: "429", ATTR_RETRY_REASON: "HTTP 429"})
     ]
     assert len(meter.counters[REQUEST_ERRORS_METRIC_NAME].adds) == 2
 

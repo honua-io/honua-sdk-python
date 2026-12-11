@@ -332,8 +332,10 @@ jobs:
           licensing_mode="$(jq -er '.licensingMode | select(. == "Disabled" or . == "Enabled")' <<< "${entitlement_profile}")"
           echo "HONUA_ENTITLEMENT_MODE=${entitlement_mode}" >> "${GITHUB_ENV}"
 
-          # Override the one-shot seed to apply the canonical client-compat seed
-          # (schema + test_service / layer 0 with JSONB feature attributes) and pin honua to the immutable nightly tag.
+          # The seed runs the server's own client-compat seed entrypoint: the base SQL,
+          # the YAML catalogs, the protocol overlay, and the PMTiles, COG and scene
+          # artifacts that every cataloged SDK operation reads. Honua is pinned to the
+          # immutable candidate image.
           #
           # ASPNETCORE_ENVIRONMENT=Development matches the metadata-v2 snapshot
           # the seed activates (it activates 'default'/'Development'/'Test', not
@@ -343,21 +345,6 @@ jobs:
           services:
             seed:
               image: client-compat-seed:latest
-              entrypoint:
-                - /bin/sh
-                - -c
-                - |
-                  set -eu
-                  echo "Waiting for postgres postgres:5432..."
-                  for attempt in \$(seq 1 30); do
-                    if pg_isready -h postgres -p 5432 -U postgres >/dev/null 2>&1; then
-                      break
-                    fi
-                    sleep 2
-                  done
-                  echo "Applying conformance seed: tests/seed/client-compat-v1.sql"
-                  psql -v ON_ERROR_STOP=1 -f tests/seed/client-compat-v1.sql
-                  echo "Conformance seed complete."
             honua:
               image: ${HONUA_SERVER_IMAGE}
               ports:
@@ -365,6 +352,8 @@ jobs:
                 - "127.0.0.1::5001"
               environment:
                 ASPNETCORE_ENVIRONMENT: Development
+                # Replica sync is an experimental capability; the seed's test_service advertises Sync.
+                Capabilities__Experimental__sync.offline__Enabled: "true"
                 # Rehearsal still sets a development grant. Release clears it and boots Disabled.
                 Licensing__DevGrantEdition: "${dev_grant}"
                 Licensing__Mode: ${licensing_mode}
@@ -470,6 +459,20 @@ jobs:
             -rsxX \
             --tb=short \
             --junitxml=conformance-junit.xml
+
+      - name: Probe surfaces (temporary)
+        if: ${{ always() }}
+        run: |
+          python -m venv "${RUNNER_TEMP}/probe"
+          "${RUNNER_TEMP}/probe/bin/pip" install -q "packages/honua-sdk[grpc]"
+          "${RUNNER_TEMP}/probe/bin/python" scripts/_probe_surfaces.py probe.json || true
+
+      - name: Upload probe
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: probe-${{ github.run_id }}
+          path: probe.json
 
       - name: Enforce release evidence outcomes
         if: ${{ github.event.inputs.certification_tier == 'release' }}

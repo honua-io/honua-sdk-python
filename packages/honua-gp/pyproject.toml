@@ -26,7 +26,7 @@ classifiers = [
 ]
 dependencies = [
   # The floor tracks the honua-sdk release (release-please generic updater).
-  "honua-sdk>=0.6.0",  # x-release-please-version
+  "honua-sdk>=0.6.1",  # x-release-please-version
   "honua-admin~=0.4.0",
 ]
 

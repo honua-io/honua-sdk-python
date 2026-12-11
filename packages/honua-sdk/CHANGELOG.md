@@ -26,6 +26,13 @@
   | `WORKFLOW_PACKAGE_SCHEMA_VERSION` | `WORKFLOW_SCHEMA_VERSION` |
 
   The renames apply to `HonuaWorkflow` and `AsyncHonuaWorkflow`. The server routes and the `packageId` wire field are unchanged.
+## [0.6.1](https://github.com/honua-io/honua-sdk-python/compare/python-sdk-v0.6.0...python-sdk-v0.6.1) (2026-12-11)
+
+
+### Features
+
+* **grpc:** add a gRPC-Web transport and select it for HTTPS servers ([#515](https://github.com/honua-io/honua-sdk-python/issues/515)) ([6f9b08c](https://github.com/honua-io/honua-sdk-python/commit/6f9b08ca5649ea5fb37eecc5aca84b921dc49bcf))
+
 ## [0.6.0](https://github.com/honua-io/honua-sdk-python/compare/python-sdk-v0.5.1...python-sdk-v0.6.0) (2026-12-07)
 
 

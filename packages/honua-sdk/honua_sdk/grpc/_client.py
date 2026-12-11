@@ -190,7 +190,6 @@ class _BaseGrpcClient:
                     insecure=config["insecure"],
                     compression=config["compression"],
                     interceptors=interceptors,
-                    transport=config["transport"],
                 ),
             )
             stub_channel = self._channel
@@ -207,7 +206,7 @@ def _grpc_web_base_url(target: str, options: _ChannelOptions) -> str:
             "`credentials` and `interceptors` apply to native gRPC channels; "
             "the grpc-web transport uses HTTPS and per-call metadata."
         )
-    return grpc_web_base_url(target, insecure=options.insecure)
+    return grpc_web_base_url(target, "http" if options.insecure else "https")
 
 
 def _resolve_channel_credentials(options: _ChannelOptions) -> grpc.ChannelCredentials | None:
@@ -245,14 +244,13 @@ class HonuaGrpcClient(_BaseGrpcClient):
         self,
         target: str,
         *,
-        channel: grpc.Channel | None = None,
+        channel: grpc.Channel | GrpcWebChannel | None = None,
         credentials: grpc.ChannelCredentials | None = None,
         insecure: bool = False,
         metadata: list[tuple[str, str]] | None = None,
         auth_provider: AuthProvider | None = None,
         timeout: float | None = 30.0,
         compression: grpc.Compression | None = grpc.Compression.Gzip,
-        transport: GrpcTransport = "grpc",
         **auth_options: Unpack[GrpcAuthOptions],
     ) -> None:
         self._init_client(
@@ -260,7 +258,7 @@ class HonuaGrpcClient(_BaseGrpcClient):
             {
                 "channel": channel, "credentials": credentials, "insecure": insecure,
                 "metadata": metadata, "auth_provider": auth_provider, "timeout": timeout,
-                "compression": compression, "transport": transport, "auth_options": auth_options,
+                "compression": compression, "auth_options": auth_options,
             },
         )
 
@@ -378,14 +376,13 @@ class HonuaGrpcAsyncClient(_BaseGrpcClient):
         self,
         target: str,
         *,
-        channel: grpc.aio.Channel | None = None,
+        channel: grpc.aio.Channel | AsyncGrpcWebChannel | None = None,
         credentials: grpc.ChannelCredentials | None = None,
         insecure: bool = False,
         metadata: list[tuple[str, str]] | None = None,
         auth_provider: AuthProvider | None = None,
         timeout: float | None = 30.0,
         compression: grpc.Compression | None = grpc.Compression.Gzip,
-        transport: GrpcTransport = "grpc",
         **auth_options: Unpack[GrpcAuthOptions],
     ) -> None:
         self._init_client(
@@ -393,7 +390,7 @@ class HonuaGrpcAsyncClient(_BaseGrpcClient):
             {
                 "channel": channel, "credentials": credentials, "insecure": insecure,
                 "metadata": metadata, "auth_provider": auth_provider, "timeout": timeout,
-                "compression": compression, "transport": transport, "auth_options": auth_options,
+                "compression": compression, "auth_options": auth_options,
             },
         )
 

@@ -15,7 +15,13 @@ import httpx
 import pytest
 
 from honua_sdk import HonuaClient
-from honua_sdk.grpc import HonuaGrpcAsyncClient, HonuaGrpcClient, QueryFeaturesRequest
+from honua_sdk.grpc import (
+    AsyncGrpcWebChannel,
+    GrpcWebChannel,
+    HonuaGrpcAsyncClient,
+    HonuaGrpcClient,
+    QueryFeaturesRequest,
+)
 from honua_sdk.grpc._generated.geospatial.v1 import feature_service_pb2 as pb2
 from honua_sdk.errors import HonuaGrpcError
 
@@ -96,7 +102,10 @@ _AUTH = [("x-api-key", "secret")]
 
 def test_sync_unary_and_stream_reach_grpc_web_only_server(edge_url: str) -> None:
     request = QueryFeaturesRequest(service_id="parcels", layer_id=0)
-    with HonuaGrpcClient(edge_url, transport="grpc-web", metadata=_AUTH, timeout=5) as client:
+    with (
+        GrpcWebChannel(edge_url) as channel,
+        HonuaGrpcClient(edge_url, channel=channel, metadata=_AUTH, timeout=5) as client,
+    ):
         response = client.query_features(request)
         pages = list(client.query_features_stream(request))
 
@@ -110,7 +119,10 @@ def test_sync_unary_and_stream_reach_grpc_web_only_server(edge_url: str) -> None
 def test_async_unary_and_stream_reach_grpc_web_only_server(edge_url: str) -> None:
     async def run() -> tuple[int, list[int]]:
         request = QueryFeaturesRequest(service_id="roads", layer_id=0)
-        async with HonuaGrpcAsyncClient(edge_url, transport="grpc-web", metadata=_AUTH) as client:
+        async with (
+            AsyncGrpcWebChannel(edge_url) as channel,
+            HonuaGrpcAsyncClient(edge_url, channel=channel, metadata=_AUTH) as client,
+        ):
             response = await client.query_features(request)
             pages = [page.features[0].id async for page in client.query_features_stream(request)]
         return response.features[0].id, pages
@@ -122,7 +134,7 @@ def test_async_unary_and_stream_reach_grpc_web_only_server(edge_url: str) -> Non
 
 
 def test_grpc_status_in_trailers_raises_honua_grpc_error(edge_url: str) -> None:
-    with HonuaGrpcClient(edge_url, transport="grpc-web") as client:
+    with GrpcWebChannel(edge_url) as channel, HonuaGrpcClient(edge_url, channel=channel) as client:
         with pytest.raises(HonuaGrpcError) as raised:
             client.query_features(QueryFeaturesRequest(service_id="parcels", layer_id=0))
 
@@ -132,7 +144,7 @@ def test_grpc_status_in_trailers_raises_honua_grpc_error(edge_url: str) -> None:
 
 def test_async_grpc_status_in_trailers_raises_honua_grpc_error(edge_url: str) -> None:
     async def run() -> None:
-        async with HonuaGrpcAsyncClient(edge_url, transport="grpc-web") as client:
+        async with AsyncGrpcWebChannel(edge_url) as channel, HonuaGrpcAsyncClient(edge_url, channel=channel) as client:
             await client.query_features(QueryFeaturesRequest(service_id="parcels", layer_id=0))
 
     with pytest.raises(HonuaGrpcError) as raised:
@@ -157,8 +169,11 @@ def test_client_grpc_transport_option_reaches_grpc_web_server(edge_url: str) -> 
 
 
 def test_grpc_web_refuses_native_only_channel_options() -> None:
-    with pytest.raises(ValueError, match="native gRPC"):
-        HonuaGrpcClient("example.com:443", transport="grpc-web", credentials=grpc.ssl_channel_credentials())
+    with HonuaClient(
+        "https://honua.example.com", transport=httpx.MockTransport(lambda r: httpx.Response(200))
+    ) as client:
+        with pytest.raises(ValueError, match="native gRPC"):
+            client.grpc(transport="grpc-web", interceptors=[object()])
 
 
 def _closed_port_url() -> str:
@@ -169,7 +184,7 @@ def _closed_port_url() -> str:
 
 
 def test_unreachable_server_raises_unavailable() -> None:
-    with HonuaGrpcClient(_closed_port_url(), transport="grpc-web") as client:
+    with GrpcWebChannel(_closed_port_url()) as channel, HonuaGrpcClient("closed", channel=channel) as client:
         with pytest.raises(HonuaGrpcError) as raised:
             client.query_features(QueryFeaturesRequest(service_id="parcels", layer_id=0))
 
@@ -178,7 +193,10 @@ def test_unreachable_server_raises_unavailable() -> None:
 
 def test_async_unreachable_server_raises_unavailable() -> None:
     async def run() -> None:
-        async with HonuaGrpcAsyncClient(_closed_port_url(), transport="grpc-web") as client:
+        async with (
+            AsyncGrpcWebChannel(_closed_port_url()) as channel,
+            HonuaGrpcAsyncClient("closed", channel=channel) as client,
+        ):
             await client.query_features(QueryFeaturesRequest(service_id="parcels", layer_id=0))
 
     with pytest.raises(HonuaGrpcError) as raised:
@@ -189,7 +207,7 @@ def test_async_unreachable_server_raises_unavailable() -> None:
 
 def test_metadata_cannot_replace_protocol_headers_and_binary_values_are_base64(edge_url: str) -> None:
     metadata = [*_AUTH, ("content-type", "application/grpc"), ("trace-bin", "\x01\x02")]
-    with HonuaGrpcClient(edge_url, transport="grpc-web", metadata=metadata) as client:
+    with GrpcWebChannel(edge_url) as channel, HonuaGrpcClient(edge_url, channel=channel, metadata=metadata) as client:
         client.query_features(QueryFeaturesRequest(service_id="parcels", layer_id=0))
 
     assert _EdgeHandler.seen[0]["content-type"] == "application/grpc-web+proto"
@@ -199,7 +217,10 @@ def test_metadata_cannot_replace_protocol_headers_and_binary_values_are_base64(e
 def test_async_stream_closed_early_releases_the_response(edge_url: str) -> None:
     async def run() -> list[int]:
         request = QueryFeaturesRequest(service_id="roads", layer_id=0)
-        async with HonuaGrpcAsyncClient(edge_url, transport="grpc-web", metadata=_AUTH) as client:
+        async with (
+            AsyncGrpcWebChannel(edge_url) as channel,
+            HonuaGrpcAsyncClient(edge_url, channel=channel, metadata=_AUTH) as client,
+        ):
             stream = client.query_features_stream(request)
             first = [page.features[0].id async for page in _take_one(stream)]
             response = await client.query_features(request)
@@ -218,9 +239,11 @@ async def _take_one(stream: AsyncIterator[Any]) -> AsyncIterator[Any]:
 def test_explicit_target_keeps_native_grpc_for_https_clients() -> None:
     from honua_sdk._grpc_pool import _resolve_transport
 
-    https = httpx.URL("https://honua.example.com")
-    assert _resolve_transport(None, native_only=True, base_url=https) == "grpc"
-    assert _resolve_transport(None, native_only=False, base_url=https) == "grpc-web"
-    assert _resolve_transport("grpc-web", native_only=True, base_url=https) == "grpc-web"
+    with HonuaClient(
+        "https://honua.example.com", transport=httpx.MockTransport(lambda r: httpx.Response(200))
+    ) as client:
+        assert isinstance(client.grpc(target="honua.example.com:50051")._channel, grpc.Channel)
+    assert _resolve_transport(None, "grpc-web") == "grpc-web"
+    assert _resolve_transport("grpc", "grpc-web") == "grpc"
     with pytest.raises(ValueError, match="Unsupported gRPC transport"):
-        _resolve_transport("http3", native_only=False, base_url=https)
+        _resolve_transport("http3", "grpc")

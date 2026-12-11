@@ -16020,6 +16020,7 @@
       "exports": [
         "ApplyEditsRequest",
         "ApplyEditsResponse",
+        "AsyncGrpcWebChannel",
         "AsyncHonuaGrpcClient",
         "DistanceUnit",
         "EditError",
@@ -16030,6 +16031,7 @@
         "FieldDefinition",
         "FieldType",
         "GeometryType",
+        "GrpcWebChannel",
         "HonuaGrpcAsyncClient",
         "HonuaGrpcClient",
         "HonuaGrpcError",
@@ -16119,6 +16121,31 @@
           "qualname": "ApplyEditsResponse",
           "signature": "(add_results: 'tuple[EditResult, ...]' = (), update_results: 'tuple[EditResult, ...]' = (), delete_results: 'tuple[EditResult, ...]' = (), error: 'EditError | None' = None) -> None"
         },
+        "AsyncGrpcWebChannel": {
+          "kind": "class",
+          "methods": {
+            "close": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self) -> 'None'"
+            },
+            "stream": {
+              "kind": "method",
+              "signature": "(self, call: '_Call') -> 'AsyncGenerator[Any, None]'"
+            },
+            "unary_stream": {
+              "kind": "method",
+              "signature": "(self, method: 'str', request_serializer: 'Serializer', response_deserializer: 'Deserializer', **_: 'Any') -> '_AsyncUnaryStream'"
+            },
+            "unary_unary": {
+              "kind": "method",
+              "signature": "(self, method: 'str', request_serializer: 'Serializer', response_deserializer: 'Deserializer', **_: 'Any') -> '_AsyncUnaryUnary'"
+            }
+          },
+          "module": "honua_sdk.grpc._web",
+          "qualname": "AsyncGrpcWebChannel",
+          "signature": "(base_url: 'str', *, http_client: 'httpx.AsyncClient | None' = None) -> 'None'"
+        },
         "AsyncHonuaGrpcClient": {
           "kind": "class",
           "methods": {
@@ -16144,7 +16171,7 @@
           },
           "module": "honua_sdk.grpc._client",
           "qualname": "HonuaGrpcAsyncClient",
-          "signature": "(target: 'str', *, channel: 'grpc.aio.Channel | None' = None, credentials: 'grpc.ChannelCredentials | None' = None, insecure: 'bool' = False, metadata: 'list[tuple[str, str]] | None' = None, auth_provider: 'AuthProvider | None' = None, timeout: 'float | None' = 30.0, compression: 'grpc.Compression | None' = <Compression.Gzip: 2>, transport: 'GrpcTransport' = 'grpc', **auth_options: 'Unpack[GrpcAuthOptions]') -> 'None'"
+          "signature": "(target: 'str', *, channel: 'grpc.aio.Channel | AsyncGrpcWebChannel | None' = None, credentials: 'grpc.ChannelCredentials | None' = None, insecure: 'bool' = False, metadata: 'list[tuple[str, str]] | None' = None, auth_provider: 'AuthProvider | None' = None, timeout: 'float | None' = 30.0, compression: 'grpc.Compression | None' = <Compression.Gzip: 2>, **auth_options: 'Unpack[GrpcAuthOptions]') -> 'None'"
         },
         "DistanceUnit": {
           "kind": "enum",
@@ -16398,6 +16425,30 @@
           "module": "honua_sdk.grpc._models",
           "qualname": "GeometryType"
         },
+        "GrpcWebChannel": {
+          "kind": "class",
+          "methods": {
+            "close": {
+              "kind": "method",
+              "signature": "(self) -> 'None'"
+            },
+            "stream": {
+              "kind": "method",
+              "signature": "(self, call: '_Call') -> 'Iterator[Any]'"
+            },
+            "unary_stream": {
+              "kind": "method",
+              "signature": "(self, method: 'str', request_serializer: 'Serializer', response_deserializer: 'Deserializer', **_: 'Any') -> '_UnaryStream'"
+            },
+            "unary_unary": {
+              "kind": "method",
+              "signature": "(self, method: 'str', request_serializer: 'Serializer', response_deserializer: 'Deserializer', **_: 'Any') -> '_UnaryUnary'"
+            }
+          },
+          "module": "honua_sdk.grpc._web",
+          "qualname": "GrpcWebChannel",
+          "signature": "(base_url: 'str', *, http_client: 'httpx.Client | None' = None) -> 'None'"
+        },
         "HonuaGrpcAsyncClient": {
           "kind": "class",
           "methods": {
@@ -16423,7 +16474,7 @@
           },
           "module": "honua_sdk.grpc._client",
           "qualname": "HonuaGrpcAsyncClient",
-          "signature": "(target: 'str', *, channel: 'grpc.aio.Channel | None' = None, credentials: 'grpc.ChannelCredentials | None' = None, insecure: 'bool' = False, metadata: 'list[tuple[str, str]] | None' = None, auth_provider: 'AuthProvider | None' = None, timeout: 'float | None' = 30.0, compression: 'grpc.Compression | None' = <Compression.Gzip: 2>, transport: 'GrpcTransport' = 'grpc', **auth_options: 'Unpack[GrpcAuthOptions]') -> 'None'"
+          "signature": "(target: 'str', *, channel: 'grpc.aio.Channel | AsyncGrpcWebChannel | None' = None, credentials: 'grpc.ChannelCredentials | None' = None, insecure: 'bool' = False, metadata: 'list[tuple[str, str]] | None' = None, auth_provider: 'AuthProvider | None' = None, timeout: 'float | None' = 30.0, compression: 'grpc.Compression | None' = <Compression.Gzip: 2>, **auth_options: 'Unpack[GrpcAuthOptions]') -> 'None'"
         },
         "HonuaGrpcClient": {
           "kind": "class",
@@ -16447,7 +16498,7 @@
           },
           "module": "honua_sdk.grpc._client",
           "qualname": "HonuaGrpcClient",
-          "signature": "(target: 'str', *, channel: 'grpc.Channel | None' = None, credentials: 'grpc.ChannelCredentials | None' = None, insecure: 'bool' = False, metadata: 'list[tuple[str, str]] | None' = None, auth_provider: 'AuthProvider | None' = None, timeout: 'float | None' = 30.0, compression: 'grpc.Compression | None' = <Compression.Gzip: 2>, transport: 'GrpcTransport' = 'grpc', **auth_options: 'Unpack[GrpcAuthOptions]') -> 'None'"
+          "signature": "(target: 'str', *, channel: 'grpc.Channel | GrpcWebChannel | None' = None, credentials: 'grpc.ChannelCredentials | None' = None, insecure: 'bool' = False, metadata: 'list[tuple[str, str]] | None' = None, auth_provider: 'AuthProvider | None' = None, timeout: 'float | None' = 30.0, compression: 'grpc.Compression | None' = <Compression.Gzip: 2>, **auth_options: 'Unpack[GrpcAuthOptions]') -> 'None'"
         },
         "HonuaGrpcError": {
           "kind": "class",

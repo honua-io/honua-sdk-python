@@ -116,6 +116,8 @@ class ClientGrpcOptions(TypedDict, total=False):
     """Optional extensibility keyword arguments for ``client.grpc()``."""
 
     interceptors: Sequence[Any] | None
+    # "grpc-web" (default for an https base URL) passes CDN edges that forward over HTTP/1.1;
+    # "grpc" (default for http, an explicit target, credentials or interceptors) is native HTTP/2.
     transport: Literal["grpc", "grpc-web"] | None
 
 

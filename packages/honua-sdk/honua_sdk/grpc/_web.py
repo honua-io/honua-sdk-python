@@ -55,11 +55,11 @@ class GrpcWebRpcError(grpc.RpcError):  # type: ignore[misc]
         return self._status.trailing_metadata
 
 
-def grpc_web_base_url(target: str, *, insecure: bool) -> str:
+def grpc_web_base_url(target: str, scheme: str) -> str:
     """Return the HTTP origin for a ``host:port`` target, or the target itself when it is a URL."""
     if target.startswith(("http://", "https://")):
         return target.rstrip("/")
-    return f"{'http' if insecure else 'https'}://{target}"
+    return f"{scheme}://{target}"
 
 
 def _frame(message: bytes) -> bytes:
@@ -196,6 +196,14 @@ class _Method:
     deserializer: Deserializer
 
 
+@dataclass(frozen=True, slots=True)
+class _Call:
+    method: _Method
+    request: Any
+    metadata: Metadata | None
+    timeout: float | None
+
+
 class _UnaryUnary:
     def __init__(self, channel: GrpcWebChannel, method: _Method) -> None:
         self._channel = channel
@@ -204,7 +212,7 @@ class _UnaryUnary:
     def __call__(
         self, request: Any, *, metadata: Metadata | None = None, timeout: float | None = None, **_: Any
     ) -> Any:
-        messages = list(self._channel.stream(self._method, request, metadata, timeout))
+        messages = list(self._channel.stream(_Call(self._method, request, metadata, timeout)))
         if not messages:
             raise GrpcWebRpcError(GrpcWebStatus(grpc.StatusCode.INTERNAL, "gRPC-Web response had no message.", (), ()))
         return messages[0]
@@ -218,7 +226,7 @@ class _UnaryStream:
     def __call__(
         self, request: Any, *, metadata: Metadata | None = None, timeout: float | None = None, **_: Any
     ) -> _StreamCall:
-        return _StreamCall(self._channel.stream(self._method, request, metadata, timeout))
+        return _StreamCall(self._channel.stream(_Call(self._method, request, metadata, timeout)))
 
 
 class _StreamCall:
@@ -256,18 +264,18 @@ class GrpcWebChannel:
     ) -> _UnaryStream:
         return _UnaryStream(self, _Method(method, request_serializer, response_deserializer))
 
-    def stream(self, method: _Method, request: Any, metadata: Metadata | None, timeout: float | None) -> Iterator[Any]:
+    def stream(self, call: _Call) -> Iterator[Any]:
         with (
             _transport_errors(),
             self._http.stream(
                 "POST",
-                self._base_url + method.path,
-                content=_frame(method.serializer(request)),
-                headers=_request_headers(metadata, timeout),
-                timeout=timeout,
+                self._base_url + call.method.path,
+                content=_frame(call.method.serializer(call.request)),
+                headers=_request_headers(call.metadata, call.timeout),
+                timeout=call.timeout,
             ) as response,
         ):
-            decoder = _CallDecoder(response, method.deserializer)
+            decoder = _CallDecoder(response, call.method.deserializer)
             for chunk in response.iter_bytes():
                 yield from decoder.feed(chunk)
             decoder.finish()
@@ -275,6 +283,12 @@ class GrpcWebChannel:
     def close(self) -> None:
         if self._owns_client:
             self._http.close()
+
+    def __enter__(self) -> GrpcWebChannel:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
 
 
 def _aio_error(error: GrpcWebRpcError) -> grpc.aio.AioRpcError:
@@ -294,7 +308,7 @@ class _AsyncUnaryUnary:
     async def __call__(
         self, request: Any, *, metadata: Metadata | None = None, timeout: float | None = None, **_: Any
     ) -> Any:
-        messages = [message async for message in self._channel.stream(self._method, request, metadata, timeout)]
+        messages = [message async for message in self._channel.stream(_Call(self._method, request, metadata, timeout))]
         if messages:
             return messages[0]
         raise _aio_error(
@@ -310,7 +324,7 @@ class _AsyncUnaryStream:
     def __call__(
         self, request: Any, *, metadata: Metadata | None = None, timeout: float | None = None, **_: Any
     ) -> _AsyncStreamCall:
-        return _AsyncStreamCall(self._channel.stream(self._method, request, metadata, timeout))
+        return _AsyncStreamCall(self._channel.stream(_Call(self._method, request, metadata, timeout)))
 
 
 class _AsyncStreamCall:
@@ -342,19 +356,17 @@ class AsyncGrpcWebChannel:
     ) -> _AsyncUnaryStream:
         return _AsyncUnaryStream(self, _Method(method, request_serializer, response_deserializer))
 
-    async def stream(
-        self, method: _Method, request: Any, metadata: Metadata | None, timeout: float | None
-    ) -> AsyncGenerator[Any, None]:
+    async def stream(self, call: _Call) -> AsyncGenerator[Any, None]:
         try:
             with _transport_errors():
                 async with self._http.stream(
                     "POST",
-                    self._base_url + method.path,
-                    content=_frame(method.serializer(request)),
-                    headers=_request_headers(metadata, timeout),
-                    timeout=timeout,
+                    self._base_url + call.method.path,
+                    content=_frame(call.method.serializer(call.request)),
+                    headers=_request_headers(call.metadata, call.timeout),
+                    timeout=call.timeout,
                 ) as response:
-                    decoder = _CallDecoder(response, method.deserializer)
+                    decoder = _CallDecoder(response, call.method.deserializer)
                     async for chunk in response.aiter_bytes():
                         for message in decoder.feed(chunk):
                             yield message
@@ -365,3 +377,9 @@ class AsyncGrpcWebChannel:
     async def close(self) -> None:
         if self._owns_client:
             await self._http.aclose()
+
+    async def __aenter__(self) -> AsyncGrpcWebChannel:
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        await self.close()

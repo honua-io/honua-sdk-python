@@ -113,8 +113,8 @@ def default_grpc_transport(base_url: httpx.URL) -> "GrpcTransport":
     return "grpc-web" if base_url.scheme == "https" else "grpc"
 
 
-def _resolve_transport(requested: Any, *, native_only: bool, base_url: httpx.URL) -> "GrpcTransport":
-    transport = requested or ("grpc" if native_only else default_grpc_transport(base_url))
+def _resolve_transport(requested: Any, default: "GrpcTransport") -> "GrpcTransport":
+    transport = requested or default
     if transport not in ("grpc", "grpc-web"):
         raise ValueError(f"Unsupported gRPC transport {transport!r}; use 'grpc' or 'grpc-web'.")
     return cast("GrpcTransport", transport)
@@ -138,7 +138,9 @@ def resolve_client_grpc_config(
         raise TypeError(f"Unexpected keyword argument {unexpected_options[0]!r}")
     interceptors = tuple(raw_options.get("interceptors") or ())
     native_only = bool(interceptors) or credentials is not None or target is not None
-    transport = _resolve_transport(raw_options.get("transport"), native_only=native_only, base_url=config.base_url)
+    transport = _resolve_transport(
+        raw_options.get("transport"), "grpc" if native_only else default_grpc_transport(config.base_url)
+    )
 
     resolved_target = target or grpc_target_from_base_url(config.base_url)
     has_credentials = (

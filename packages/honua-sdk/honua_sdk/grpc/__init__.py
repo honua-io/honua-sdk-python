@@ -21,10 +21,12 @@ from ._models import (
     StatisticDefinition,
     StatisticType,
 )
+from ._web import AsyncGrpcWebChannel, GrpcWebChannel
 
 __all__ = [
     "ApplyEditsRequest",
     "ApplyEditsResponse",
+    "AsyncGrpcWebChannel",
     "AsyncHonuaGrpcClient",
     "DistanceUnit",
     "EditError",
@@ -35,6 +37,7 @@ __all__ = [
     "FieldDefinition",
     "FieldType",
     "GeometryType",
+    "GrpcWebChannel",
     "HonuaGrpcAsyncClient",
     "HonuaGrpcClient",
     "HonuaGrpcError",

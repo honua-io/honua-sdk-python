@@ -36,10 +36,15 @@ from ._mcp_models import (
     McpClientConfig,
     McpContentBlock,
     McpErrorDetails,
+    McpGetPromptResult,
     McpImplementationInfo,
     McpInitializeResult,
+    McpListPromptsResult,
     McpListResourcesResult,
     McpListToolsResult,
+    McpPromptArgument,
+    McpPromptInfo,
+    McpPromptMessage,
     McpReadResourceResult,
     McpResourceContent,
     McpResourceInfo,
@@ -57,10 +62,15 @@ __all__ = [
     "McpClientConfig",
     "McpContentBlock",
     "McpErrorDetails",
+    "McpGetPromptResult",
     "McpImplementationInfo",
     "McpInitializeResult",
+    "McpListPromptsResult",
     "McpListResourcesResult",
     "McpListToolsResult",
+    "McpPromptArgument",
+    "McpPromptInfo",
+    "McpPromptMessage",
     "McpReadResourceResult",
     "McpResourceContent",
     "McpResourceInfo",
@@ -196,6 +206,30 @@ class HonuaMcpClient:
             protocol_version=self._negotiated_protocol_version,
         )
         return McpReadResourceResult.from_dict(payload)
+
+    def list_prompts(self, *, cursor: str | None = None) -> McpListPromptsResult:
+        """List remote prompts via MCP ``prompts/list``."""
+        params = {"cursor": cursor} if cursor is not None else None
+        payload, _ = self._send_rpc(
+            "prompts/list", params, protocol_version=self._negotiated_protocol_version
+        )
+        return McpListPromptsResult.from_dict(payload)
+
+    def get_prompt(
+        self,
+        name: str,
+        arguments: Mapping[str, str] | None = None,
+    ) -> McpGetPromptResult:
+        """Retrieve a rendered remote prompt via MCP ``prompts/get``."""
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("Prompt name must be a non-empty string.")
+        params: dict[str, Any] = {"name": name.strip()}
+        if arguments is not None:
+            params["arguments"] = {str(key): str(val) for key, val in arguments.items()}
+        payload, _ = self._send_rpc(
+            "prompts/get", params, protocol_version=self._negotiated_protocol_version
+        )
+        return McpGetPromptResult.from_dict(payload)
 
     def terminate_session(self) -> None:
         """Terminate the active Streamable-HTTP MCP session via HTTP ``DELETE``."""

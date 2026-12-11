@@ -446,7 +446,7 @@ def test_ogc_records_builds_discovery_search_and_detail_requests() -> None:
             extra_params={"filter-lang": "cql2-text"},
         )["ok"] is True
         assert records.record("metadata/catalog", "record/1")["ok"] is True
-        assert records.search(json_body={"q": "shoreline", "limit": 1})["ok"] is True
+        assert records.search("metadata/catalog", params={"q": "shoreline", "limit": 1})["ok"] is True
         assert records.collection("metadata/catalog").search(params={"q": "roads"})["ok"] is True
 
     assert [(entry["method"], entry["raw_path"]) for entry in seen] == [
@@ -457,7 +457,7 @@ def test_ogc_records_builds_discovery_search_and_detail_requests() -> None:
         ("GET", "/ogc/records/collections/metadata%2Fcatalog/queryables"),
         ("GET", "/ogc/records/collections/metadata%2Fcatalog/items"),
         ("GET", "/ogc/records/collections/metadata%2Fcatalog/items/record%2F1"),
-        ("POST", "/ogc/records/search"),
+        ("GET", "/ogc/records/collections/metadata%2Fcatalog/items"),
         ("GET", "/ogc/records/collections/metadata%2Fcatalog/items"),
     ]
     assert seen[5]["query"] == {

@@ -458,15 +458,9 @@ from .wfs import AsyncWfsClient, WfsClient
 from .wms import AsyncWmsClient, WmsClient
 from .wmts import AsyncWmtsClient, WmtsClient
 from .zarr import (
-    DEFAULT_ZARR_CHUNK_BYTES,
-    DEFAULT_ZARR_METADATA_BYTES,
     DEFAULT_ZARR_TILE_BYTES,
     AsyncZarrClient,
     HonuaZarrError,
-    HonuaZarrStore,
-    ZarrArrayMetadata,
-    ZarrChunkData,
-    ZarrChunkRequest,
     ZarrClient,
     ZarrClientOptions,
     ZarrMaturityAssessment,
@@ -478,14 +472,13 @@ from .zarr import (
     ZarrTileRequest,
     ZarrTileResult,
     ZarrVariableMetadata,
-    decode_zarr_chunk_numpy,
 )
 
 __all__ = [
     "CURRENT_PACKAGE_SCHEMA_VERSION", "DEFAULT_COVERAGE_MAX_BYTES", "DEFAULT_PMTILES_MAX_DECOMPRESSED_BYTES",
     "DEFAULT_PMTILES_MAX_RANGE_BYTES", "DEFAULT_PMTILES_MAX_REQUESTS", "DEFAULT_PMTILES_MAX_TOTAL_BYTES",
     "DEFAULT_PRINT_DOWNLOAD_MAX_BYTES", "DEFAULT_PRINT_SERVICE_ID", "DEFAULT_STATIC_MAP_MAX_BYTES",
-    "DEFAULT_VERSION_GUID", "DEFAULT_VERSION_NAME", "DEFAULT_ZARR_CHUNK_BYTES", "DEFAULT_ZARR_METADATA_BYTES",
+    "DEFAULT_VERSION_GUID", "DEFAULT_VERSION_NAME",
     "DEFAULT_ZARR_TILE_BYTES", "FAILED_PRINT_JOB_STATUSES", "GRPC_DOWNLOAD_REPLICA_PAGE_METHOD",
     "H3_MAX_K_RING_DISTANCE", "H3_MAX_RESOLUTION", "H3_MIN_RESOLUTION", "MAX_GRPC_REPLICA_PAGE_SIZE",
     "MAX_TILEMAP_DIMENSION", "MVT_CONTENT_TYPE", "OCT_VERTEX_NORMALS_EXTENSION", "PMTILES_CONTENT_TYPE",
@@ -523,7 +516,7 @@ __all__ = [
     "HonuaScenePackageValidationCodes", "HonuaScenePackageValidationIssue", "HonuaScenePackageValidationResult",
     "HonuaScenePackageValidationSeverity", "HonuaSceneResolution", "HonuaSceneServingFormats", "HonuaSceneSummary",
     "HonuaStaticMapError", "HonuaTemporalClient", "HonuaTemporalError", "HonuaTerrainError", "HonuaTilesetContent",
-    "HonuaVectorTileError", "HonuaVersionManagementError", "HonuaZarrError", "HonuaZarrStore",
+    "HonuaVectorTileError", "HonuaVersionManagementError", "HonuaZarrError",
     "InspectConflictsResult", "JsonObject", "JsonResponseFormat", "LocalConflictResolution", "LocalConflictStatus",
     "LocalEditDraft", "LocalEditOperation", "LocalFeatureRecord", "LocalReplicaState", "LocalReplicaStore",
     "ODataClient", "ODataOrderBy", "ODataQuery", "OdCostMatrixEntry", "OdCostMatrixOptions", "OdCostMatrixResult",
@@ -569,10 +562,10 @@ __all__ = [
     "VersionJobStatus", "VersionManagementCapabilities", "VersionManagementClient", "VersionManagementServiceInfo",
     "VersionMoment", "VersionReconcilePolicy", "VersionSession", "WcsCapabilities", "WcsCapabilitiesRequest",
     "WcsClient", "WcsCoverageDescription", "WcsGetCoverageRequest", "WfsClient", "WfsVersion", "WmsClient",
-    "WmsVersion", "WmtsClient", "WmtsVersion", "ZarrArrayMetadata", "ZarrChunkData", "ZarrChunkRequest",
+    "WmsVersion", "WmtsClient", "WmtsVersion",
     "ZarrClient", "ZarrClientOptions", "ZarrMaturityAssessment", "ZarrMaturityFailure", "ZarrMaturityFailureCode",
     "ZarrReadinessOptions", "ZarrStorageProvider", "ZarrStoreRegistration", "ZarrTileRequest", "ZarrTileResult",
-    "ZarrVariableMetadata", "decode_terrain_rgb", "decode_zarr_chunk_numpy", "encode_terrain_rgb",
+    "ZarrVariableMetadata", "decode_terrain_rgb", "encode_terrain_rgb",
     "enumerate_tileset_contents", "is_url_in_asset_scope", "normalize_portal_url", "parse_scene_package_manifest",
     "resolve_feature_service_url", "resolve_nested_scene_url", "validate_scene_package_manifest",
 ]

@@ -89,10 +89,8 @@ def test_root_client_operations_are_cataloged() -> None:
     root_keys = {(item.surface, item.operation) for item in catalog_mod.ROOT_CLIENT_OPERATIONS}
     assert root_keys <= set(conformance.CATALOGED_CERTIFICATION_OPERATIONS)
     assert ("geoservices-root", "list-services") in root_keys
-    assert ("sdk-root", "readiness") in conformance.UNCOVERED_CERTIFICATION_OPERATIONS
-    assert ("sdk-root", "capabilities") in conformance.UNCOVERED_CERTIFICATION_OPERATIONS
-    assert ("sdk-root", "query-arrow") in conformance.UNCOVERED_CERTIFICATION_OPERATIONS
-    assert ("sdk-root", "query-parquet") in conformance.UNCOVERED_CERTIFICATION_OPERATIONS
+    certified = {(surface, operation) for _, surface, operation, _ in conformance.CASE_CERTIFICATION.values()}
+    assert {("sdk-root", op) for op in ("readiness", "capabilities", "query-arrow", "query-parquet")} <= certified
 
 
 def test_validation_rejects_uncataloged_factory() -> None:
@@ -133,13 +131,13 @@ def test_validation_rejects_sync_async_mode_drift() -> None:
 
 def test_validation_rejects_covered_factory_without_executing_case() -> None:
     modes = catalog_mod.load_protocol_factory_modes()
-    inflated = {**conformance.COVERED_PROTOCOL_FACTORIES, "stac": "stac"}
+    without_stac = {name: cell for name, cell in conformance.CASE_CERTIFICATION.items() if cell[1] != "stac"}
 
     with pytest.raises(catalog_mod.ConformanceCatalogError, match="no executing case"):
         catalog_mod.validate_protocol_factory_catalog(
             modes,
-            inflated,
-            conformance.CASE_CERTIFICATION,
+            conformance.COVERED_PROTOCOL_FACTORIES,
+            without_stac,
         )
 
 

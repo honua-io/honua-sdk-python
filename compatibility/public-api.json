@@ -17331,8 +17331,6 @@
         "DEFAULT_STATIC_MAP_MAX_BYTES",
         "DEFAULT_VERSION_GUID",
         "DEFAULT_VERSION_NAME",
-        "DEFAULT_ZARR_CHUNK_BYTES",
-        "DEFAULT_ZARR_METADATA_BYTES",
         "DEFAULT_ZARR_TILE_BYTES",
         "DeleteAttachmentResult",
         "DirectionStep",
@@ -17410,7 +17408,6 @@
         "HonuaVectorTileError",
         "HonuaVersionManagementError",
         "HonuaZarrError",
-        "HonuaZarrStore",
         "InspectConflictsResult",
         "JsonObject",
         "JsonResponseFormat",
@@ -17642,9 +17639,6 @@
         "WmsVersion",
         "WmtsClient",
         "WmtsVersion",
-        "ZarrArrayMetadata",
-        "ZarrChunkData",
-        "ZarrChunkRequest",
         "ZarrClient",
         "ZarrClientOptions",
         "ZarrMaturityAssessment",
@@ -17657,7 +17651,6 @@
         "ZarrTileResult",
         "ZarrVariableMetadata",
         "decode_terrain_rgb",
-        "decode_zarr_chunk_numpy",
         "encode_terrain_rgb",
         "enumerate_tileset_contents",
         "is_url_in_asset_scope",
@@ -18422,7 +18415,7 @@
             "search": {
               "async": true,
               "kind": "method",
-              "signature": "(self, *, collection_id: 'FeatureId | None' = None, params: 'Params' = None, json_body: 'Mapping[str, Any] | None' = None) -> 'JsonObject'"
+              "signature": "(self, collection_id: 'FeatureId', *, params: 'Params' = None) -> 'JsonObject'"
             }
           },
           "module": "honua_sdk.protocols.ogc_extras",
@@ -18487,7 +18480,7 @@
             "search": {
               "async": true,
               "kind": "method",
-              "signature": "(self, *, params: 'Params' = None, json_body: 'Mapping[str, Any] | None' = None) -> 'JsonObject'"
+              "signature": "(self, *, params: 'Params' = None) -> 'JsonObject'"
             }
           },
           "module": "honua_sdk.protocols.ogc_extras",
@@ -19325,16 +19318,6 @@
               "kind": "method",
               "signature": "(self, registration: 'ZarrStoreRegistration', options: 'ZarrReadinessOptions') -> 'ZarrMaturityAssessment'"
             },
-            "read_array_metadata": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self, store_path: 'str', array_path: 'str' = '', zarr_format: 'Literal[2, 3] | None' = None) -> 'ZarrArrayMetadata'"
-            },
-            "read_chunk": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self, store_path: 'str', chunk: 'ZarrChunkRequest') -> 'ZarrChunkData'"
-            },
             "tile": {
               "async": true,
               "kind": "method",
@@ -19343,11 +19326,6 @@
             "tile_url": {
               "kind": "method",
               "signature": "(self, request: 'ZarrTileRequest') -> 'str'"
-            },
-            "to_xarray": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self, store_path: 'str', *, group: 'str | None' = None, **kwargs: 'Any') -> \"'xr.Dataset'\""
             }
           },
           "module": "honua_sdk.protocols.zarr",
@@ -20176,16 +20154,6 @@
           "kind": "constant",
           "type": "str",
           "value": "'sde.DEFAULT'"
-        },
-        "DEFAULT_ZARR_CHUNK_BYTES": {
-          "kind": "constant",
-          "type": "int",
-          "value": "4194304"
-        },
-        "DEFAULT_ZARR_METADATA_BYTES": {
-          "kind": "constant",
-          "type": "int",
-          "value": "2097152"
         },
         "DEFAULT_ZARR_TILE_BYTES": {
           "kind": "constant",
@@ -22220,74 +22188,6 @@
           "qualname": "HonuaZarrError",
           "signature": "(code: 'ZarrErrorCode', message: 'str', detail: 'Mapping[str, Any] | None' = None) -> 'None'"
         },
-        "HonuaZarrStore": {
-          "kind": "class",
-          "methods": {
-            "aread_bytes": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self, key: 'str', byte_range: 'Any' = None) -> 'bytes | None'"
-            },
-            "close": {
-              "kind": "method",
-              "signature": "(self) -> 'None'"
-            },
-            "delete": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self, key: 'str') -> 'None'"
-            },
-            "exists": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self, key: 'str') -> 'bool'"
-            },
-            "get": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self, key: 'str', prototype: 'Any', byte_range: 'Any' = None) -> 'Any'"
-            },
-            "get_partial_values": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self, prototype: 'Any', key_ranges: 'Iterable[tuple[str, Any]]') -> 'list[Any]'"
-            },
-            "list": {
-              "kind": "method",
-              "signature": "(self) -> 'AsyncIterator[str]'"
-            },
-            "list_dir": {
-              "kind": "method",
-              "signature": "(self, prefix: 'str') -> 'AsyncIterator[str]'"
-            },
-            "list_prefix": {
-              "kind": "method",
-              "signature": "(self, prefix: 'str') -> 'AsyncIterator[str]'"
-            },
-            "read_bytes": {
-              "kind": "method",
-              "signature": "(self, key: 'str', byte_range: 'Any' = None) -> 'bytes | None'"
-            },
-            "read_only": {
-              "kind": "property"
-            },
-            "set": {
-              "async": true,
-              "kind": "method",
-              "signature": "(self, key: 'str', value: 'Any') -> 'None'"
-            },
-            "store_path": {
-              "kind": "property"
-            },
-            "to_zarr_store": {
-              "kind": "method",
-              "signature": "(self) -> 'Any'"
-            }
-          },
-          "module": "honua_sdk.protocols._zarr_store",
-          "qualname": "HonuaZarrStore",
-          "signature": "(client: 'ZarrClient | AsyncZarrClient', store_path: 'str', *, max_bytes: 'int | None' = None) -> 'None'"
-        },
         "InspectConflictsResult": {
           "fields": [
             {
@@ -22970,7 +22870,7 @@
             },
             "search": {
               "kind": "method",
-              "signature": "(self, *, collection_id: 'FeatureId | None' = None, params: 'Params' = None, json_body: 'Mapping[str, Any] | None' = None) -> 'JsonObject'"
+              "signature": "(self, collection_id: 'FeatureId', *, params: 'Params' = None) -> 'JsonObject'"
             }
           },
           "module": "honua_sdk.protocols.ogc_extras",
@@ -23026,7 +22926,7 @@
             },
             "search": {
               "kind": "method",
-              "signature": "(self, *, params: 'Params' = None, json_body: 'Mapping[str, Any] | None' = None) -> 'JsonObject'"
+              "signature": "(self, *, params: 'Params' = None) -> 'JsonObject'"
             }
           },
           "module": "honua_sdk.protocols.ogc_extras",
@@ -28941,142 +28841,6 @@
           "type": "_UnionGenericAlias",
           "value": "typing.Union[typing.Literal['1.0.0'], str]"
         },
-        "ZarrArrayMetadata": {
-          "fields": [
-            {
-              "annotation": "Literal[2, 3]",
-              "name": "zarr_format"
-            },
-            {
-              "annotation": "tuple[int, ...]",
-              "name": "shape"
-            },
-            {
-              "annotation": "tuple[int, ...]",
-              "name": "chunks"
-            },
-            {
-              "annotation": "str",
-              "name": "dtype"
-            },
-            {
-              "annotation": "str | None",
-              "name": "compressor"
-            },
-            {
-              "annotation": "Any",
-              "name": "fill_value"
-            },
-            {
-              "annotation": "Literal['C', 'F']",
-              "name": "order"
-            },
-            {
-              "annotation": "tuple[str, ...]",
-              "name": "dimension_names"
-            },
-            {
-              "annotation": "Literal['.', '/']",
-              "name": "chunk_key_separator"
-            },
-            {
-              "annotation": "str",
-              "name": "chunk_key_prefix"
-            },
-            {
-              "annotation": "Mapping[str, Any]",
-              "name": "raw"
-            },
-            {
-              "annotation": "Literal['little', 'big']",
-              "default": "'little'",
-              "name": "byte_order"
-            }
-          ],
-          "kind": "class",
-          "module": "honua_sdk.protocols._zarr_models",
-          "qualname": "ZarrArrayMetadata",
-          "signature": "(zarr_format: 'Literal[2, 3]', shape: 'tuple[int, ...]', chunks: 'tuple[int, ...]', dtype: 'str', compressor: 'str | None', fill_value: 'Any', order: \"Literal['C', 'F']\", dimension_names: 'tuple[str, ...]', chunk_key_separator: \"Literal['.', '/']\", chunk_key_prefix: 'str', raw: 'Mapping[str, Any]', byte_order: \"Literal['little', 'big']\" = 'little') -> None"
-        },
-        "ZarrChunkData": {
-          "fields": [
-            {
-              "annotation": "bytes",
-              "name": "content"
-            },
-            {
-              "annotation": "tuple[int, ...]",
-              "name": "coords"
-            },
-            {
-              "annotation": "tuple[int, ...] | None",
-              "default": "None",
-              "name": "shape"
-            },
-            {
-              "annotation": "str | None",
-              "default": "None",
-              "name": "dtype"
-            },
-            {
-              "annotation": "Literal['C', 'F']",
-              "default": "'C'",
-              "name": "order"
-            },
-            {
-              "annotation": "str | None",
-              "default": "None",
-              "name": "compressor"
-            },
-            {
-              "annotation": "str",
-              "default": "''",
-              "name": "request_url"
-            },
-            {
-              "annotation": "Literal['little', 'big']",
-              "default": "'little'",
-              "name": "byte_order"
-            }
-          ],
-          "kind": "class",
-          "methods": {
-            "to_numpy": {
-              "kind": "method",
-              "signature": "(self) -> 'Any'"
-            }
-          },
-          "module": "honua_sdk.protocols._zarr_models",
-          "qualname": "ZarrChunkData",
-          "signature": "(content: 'bytes', coords: 'tuple[int, ...]', shape: 'tuple[int, ...] | None' = None, dtype: 'str | None' = None, order: \"Literal['C', 'F']\" = 'C', compressor: 'str | None' = None, request_url: 'str' = '', byte_order: \"Literal['little', 'big']\" = 'little') -> None"
-        },
-        "ZarrChunkRequest": {
-          "fields": [
-            {
-              "annotation": "tuple[int, ...]",
-              "name": "coords"
-            },
-            {
-              "annotation": "str",
-              "default": "''",
-              "name": "array_path"
-            },
-            {
-              "annotation": "ZarrArrayMetadata | None",
-              "default": "None",
-              "name": "metadata"
-            },
-            {
-              "annotation": "int | None",
-              "default": "None",
-              "name": "max_response_bytes"
-            }
-          ],
-          "kind": "class",
-          "module": "honua_sdk.protocols._zarr_models",
-          "qualname": "ZarrChunkRequest",
-          "signature": "(coords: 'tuple[int, ...]', array_path: 'str' = '', metadata: 'ZarrArrayMetadata | None' = None, max_response_bytes: 'int | None' = None) -> None"
-        },
         "ZarrClient": {
           "kind": "class",
           "methods": {
@@ -29088,14 +28852,6 @@
               "kind": "method",
               "signature": "(self, registration: 'ZarrStoreRegistration', options: 'ZarrReadinessOptions') -> 'ZarrMaturityAssessment'"
             },
-            "read_array_metadata": {
-              "kind": "method",
-              "signature": "(self, store_path: 'str', array_path: 'str' = '', zarr_format: 'Literal[2, 3] | None' = None) -> 'ZarrArrayMetadata'"
-            },
-            "read_chunk": {
-              "kind": "method",
-              "signature": "(self, store_path: 'str', chunk: 'ZarrChunkRequest') -> 'ZarrChunkData'"
-            },
             "tile": {
               "kind": "method",
               "signature": "(self, request: 'ZarrTileRequest') -> 'ZarrTileResult'"
@@ -29103,10 +28859,6 @@
             "tile_url": {
               "kind": "method",
               "signature": "(self, request: 'ZarrTileRequest') -> 'str'"
-            },
-            "to_xarray": {
-              "kind": "method",
-              "signature": "(self, store_path: 'str', *, group: 'str | None' = None, **kwargs: 'Any') -> \"'xr.Dataset'\""
             }
           },
           "module": "honua_sdk.protocols.zarr",
@@ -29123,23 +28875,13 @@
             {
               "annotation": "int",
               "default": "2097152",
-              "name": "max_metadata_response_bytes"
-            },
-            {
-              "annotation": "int",
-              "default": "2097152",
               "name": "max_tile_response_bytes"
-            },
-            {
-              "annotation": "int",
-              "default": "4194304",
-              "name": "max_chunk_response_bytes"
             }
           ],
           "kind": "class",
           "module": "honua_sdk.protocols._zarr_models",
           "qualname": "ZarrClientOptions",
-          "signature": "(datacube_base_path: 'str' = '/api/v1/datacubes', max_metadata_response_bytes: 'int' = 2097152, max_tile_response_bytes: 'int' = 2097152, max_chunk_response_bytes: 'int' = 4194304) -> None"
+          "signature": "(datacube_base_path: 'str' = '/api/v1/datacubes', max_tile_response_bytes: 'int' = 2097152) -> None"
         },
         "ZarrMaturityAssessment": {
           "fields": [
@@ -29394,12 +29136,6 @@
           "module": "honua_sdk.protocols._terrain_codec",
           "qualname": "decode_terrain_rgb",
           "signature": "(pixel: 'Sequence[int]') -> 'float | None'"
-        },
-        "decode_zarr_chunk_numpy": {
-          "kind": "function",
-          "module": "honua_sdk.protocols._zarr_models",
-          "qualname": "decode_zarr_chunk_numpy",
-          "signature": "(chunk: 'ZarrChunkData') -> 'Any'"
         },
         "encode_terrain_rgb": {
           "kind": "function",

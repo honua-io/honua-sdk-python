@@ -187,7 +187,8 @@ jobs:
           "${RUNNER_TEMP}/honua-sdk-certification/bin/python" -m pip install \
             --require-hashes \
             --only-binary=:all: \
-            -r .github/requirements/publish-python.lock
+            -r .github/requirements/publish-python.lock \
+            -r .github/requirements/conformance-extras.lock
           "${RUNNER_TEMP}/honua-sdk-certification/bin/python" -m pip install \
             --require-hashes \
             --no-deps \
@@ -233,7 +234,8 @@ jobs:
           "${RUNNER_TEMP}/honua-sdk-certification/bin/python" -m pip install \
             --require-hashes \
             --only-binary=:all: \
-            -r .github/requirements/publish-python.lock
+            -r .github/requirements/publish-python.lock \
+            -r .github/requirements/conformance-extras.lock
           "${RUNNER_TEMP}/honua-sdk-certification/bin/python" -m pip install \
             --require-hashes \
             --no-deps \
@@ -332,8 +334,10 @@ jobs:
           licensing_mode="$(jq -er '.licensingMode | select(. == "Disabled" or . == "Enabled")' <<< "${entitlement_profile}")"
           echo "HONUA_ENTITLEMENT_MODE=${entitlement_mode}" >> "${GITHUB_ENV}"
 
-          # Override the one-shot seed to apply the canonical client-compat seed
-          # (schema + test_service / layer 0 with JSONB feature attributes) and pin honua to the immutable nightly tag.
+          # The seed runs the server's own client-compat seed entrypoint: the base SQL,
+          # the YAML catalogs, the protocol overlay, and the PMTiles, COG and scene
+          # artifacts that every cataloged SDK operation reads. Honua is pinned to the
+          # immutable candidate image.
           #
           # ASPNETCORE_ENVIRONMENT=Development matches the metadata-v2 snapshot
           # the seed activates (it activates 'default'/'Development'/'Test', not
@@ -341,23 +345,13 @@ jobs:
           # snapshot has been activated for environment 'Production'".
           cat > "${override_file}" <<YAML
           services:
+            postgres:
+              # PostGIS 3.4 on PostgreSQL 16 with pgRouting, for the routing network.
+              image: pgrouting/pgrouting@sha256:40ab96510c284ca753958bb41d39962a076be779dda73426c814e496afe3594d
+              volumes:
+                - ${GITHUB_WORKSPACE}/conformance/seed/init-postgis.sql:/docker-entrypoint-initdb.d/10-postgis.sql:ro
             seed:
               image: client-compat-seed:latest
-              entrypoint:
-                - /bin/sh
-                - -c
-                - |
-                  set -eu
-                  echo "Waiting for postgres postgres:5432..."
-                  for attempt in \$(seq 1 30); do
-                    if pg_isready -h postgres -p 5432 -U postgres >/dev/null 2>&1; then
-                      break
-                    fi
-                    sleep 2
-                  done
-                  echo "Applying conformance seed: tests/seed/client-compat-v1.sql"
-                  psql -v ON_ERROR_STOP=1 -f tests/seed/client-compat-v1.sql
-                  echo "Conformance seed complete."
             honua:
               image: ${HONUA_SERVER_IMAGE}
               ports:
@@ -365,6 +359,11 @@ jobs:
                 - "127.0.0.1::5001"
               environment:
                 ASPNETCORE_ENVIRONMENT: Development
+                # Replica sync is an experimental capability; the seed's test_service advertises Sync.
+                Capabilities__Experimental__sync.offline__Enabled: "true"
+                Capabilities__Experimental__scene.catalog__Enabled: "true"
+                Capabilities__Experimental__versioning.branch__Enabled: "true"
+                Capabilities__Experimental__realtime.feature-streams__Enabled: "true"
                 # Rehearsal still sets a development grant. Release clears it and boots Disabled.
                 Licensing__DevGrantEdition: "${dev_grant}"
                 Licensing__Mode: ${licensing_mode}
@@ -396,6 +395,8 @@ jobs:
 
           # The post-migration seed must also leave the target ready for clients.
           curl -fsS http://localhost:5000/healthz/ready >/dev/null
+
+          HONUA_API_KEY='ClientCompatAdmin123!' bash conformance/seed/apply.sh -f "${compose_file}" -f "${override_file}"
 
           resolved_image="$(docker image inspect "${HONUA_SERVER_IMAGE}" --format '{{ index .RepoDigests 0 }}' 2>/dev/null || true)"
           image_digest="${resolved_image##*@}"

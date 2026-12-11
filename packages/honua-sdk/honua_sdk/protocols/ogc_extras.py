@@ -582,20 +582,9 @@ class OgcRecordsClient(_SyncProtocol):
     def item(self, collection_id: FeatureId, record_id: FeatureId, **kwargs: Any) -> JsonObject:
         return self.record(collection_id, record_id, **kwargs)
 
-    def search(
-        self,
-        *,
-        collection_id: FeatureId | None = None,
-        params: Params = None,
-        json_body: Mapping[str, Any] | None = None,
-    ) -> JsonObject:
-        if collection_id is None:
-            path = f"{self.root}/search"
-        else:
-            path = f"{_ogc_collection_path(self.root, collection_id)}/items"
-        if json_body is not None:
-            return self._json("POST", path, params=params, json_body=json_body)
-        return self._json("GET", path, params=params)
+    def search(self, collection_id: FeatureId, *, params: Params = None) -> JsonObject:
+        """Search one catalog collection with OGC Records query parameters (``q``, ``bbox``, ``datetime``)."""
+        return self._json("GET", f"{_ogc_collection_path(self.root, collection_id)}/items", params=params)
 
     def record_pages(
         self,
@@ -713,12 +702,8 @@ class OgcRecordsCollectionClient:
     def item(self, record_id: FeatureId, **kwargs: Any) -> JsonObject:
         return self.record(record_id, **kwargs)
 
-    def search(self, *, params: Params = None, json_body: Mapping[str, Any] | None = None) -> JsonObject:
-        return OgcRecordsClient(self.client).search(
-            collection_id=self.collection_id,
-            params=params,
-            json_body=json_body,
-        )
+    def search(self, *, params: Params = None) -> JsonObject:
+        return OgcRecordsClient(self.client).search(self.collection_id, params=params)
 
     def record_pages(
         self,
@@ -917,20 +902,9 @@ class AsyncOgcRecordsClient(_AsyncProtocol):
     async def item(self, collection_id: FeatureId, record_id: FeatureId, **kwargs: Any) -> JsonObject:
         return await self.record(collection_id, record_id, **kwargs)
 
-    async def search(
-        self,
-        *,
-        collection_id: FeatureId | None = None,
-        params: Params = None,
-        json_body: Mapping[str, Any] | None = None,
-    ) -> JsonObject:
-        if collection_id is None:
-            path = f"{self.root}/search"
-        else:
-            path = f"{_ogc_collection_path(self.root, collection_id)}/items"
-        if json_body is not None:
-            return await self._json("POST", path, params=params, json_body=json_body)
-        return await self._json("GET", path, params=params)
+    async def search(self, collection_id: FeatureId, *, params: Params = None) -> JsonObject:
+        """Search one catalog collection with OGC Records query parameters (``q``, ``bbox``, ``datetime``)."""
+        return await self._json("GET", f"{_ogc_collection_path(self.root, collection_id)}/items", params=params)
 
     async def record_pages(
         self,
@@ -1050,12 +1024,8 @@ class AsyncOgcRecordsCollectionClient:
     async def item(self, record_id: FeatureId, **kwargs: Any) -> JsonObject:
         return await self.record(record_id, **kwargs)
 
-    async def search(self, *, params: Params = None, json_body: Mapping[str, Any] | None = None) -> JsonObject:
-        return await AsyncOgcRecordsClient(self.client).search(
-            collection_id=self.collection_id,
-            params=params,
-            json_body=json_body,
-        )
+    async def search(self, *, params: Params = None) -> JsonObject:
+        return await AsyncOgcRecordsClient(self.client).search(self.collection_id, params=params)
 
     async def record_pages(
         self,

@@ -192,7 +192,7 @@ _FACTORY_SPECS: tuple[ProtocolFactorySpec, ...] = (
     ProtocolFactorySpec("wmts", "wmts", "serve.wmts", "1.0.0", "core", ("capabilities", "tile")),
     ProtocolFactorySpec(
         "zarr", "zarr", "raster.multidim-coverage", "3.0", "Zarr v2/v3 HTTP",
-        ("assess", "read-array-metadata", "read-chunk", "tile"),
+        ("assess", "tile"),
     ),
 )
 

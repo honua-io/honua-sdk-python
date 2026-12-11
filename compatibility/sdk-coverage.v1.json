@@ -352,11 +352,10 @@
         "honua_sdk.protocols.GeoServicesImageServerClient.multidimensional_info",
         "honua_sdk.protocols.ZarrClient",
         "honua_sdk.protocols.AsyncZarrClient",
-        "honua_sdk.protocols.HonuaZarrStore",
         "honua_sdk.HonuaClient.zarr",
         "honua_sdk.AsyncHonuaClient.zarr"
       ],
-      "note": "Covers ImageServer multidimensionalInfo queries plus data-plane Zarr datacube PNG tiles, Zarr v2/v3 array metadata and bounded chunk reads, xarray/Zarr store mapping, and client-side readiness checks (control-plane store registration lives in honua-admin). NetCDF4/HDF5 registration remains outside the client surface."
+      "note": "Covers ImageServer multidimensionalInfo queries plus data-plane Zarr datacube PNG tiles and client-side readiness checks (control-plane store registration lives in honua-admin). NetCDF4/HDF5 registration remains outside the client surface."
     },
     {
       "key": "raster.temporal-mosaic",

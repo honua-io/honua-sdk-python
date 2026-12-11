@@ -29,10 +29,10 @@ server capability floor in `release/sdk-capability-baseline.json`. Inspect
 ## Zarr datacubes and chunks
 
 `ZarrClient` is strictly data-plane: it reads datacube PNG tiles
-(`/api/v1/datacubes/{layerId}/tiles/{tileMatrixSetId}/{z}/{x}/{y}`), direct
-Zarr v2/v3 array metadata (`zarr.json` / `.zarray`), and bounded array chunks
-with optional NumPy decoding, plus pure client-side readiness helpers
-(`assess`, `assert_tile_ready`).
+(`/api/v1/datacubes/{layerId}/tiles/{tileMatrixSetId}/{z}/{x}/{y}`) and offers
+pure client-side readiness helpers (`assess`, `assert_tile_ready`). Honua serves
+rendered datacube tiles, not raw Zarr store objects, so the client does not read
+array metadata or chunks.
 
 Control-plane store registration (`/api/v1/admin/zarr-stores`) lives in
 `honua-admin` (`honua_admin.raw` operations `registerZarrStore`,
@@ -41,7 +41,7 @@ Control-plane store registration (`/api/v1/admin/zarr-stores`) lives in
 
 ```python
 from honua_sdk import HonuaClient
-from honua_sdk.protocols.zarr import ZarrChunkRequest, ZarrTileRequest
+from honua_sdk.protocols.zarr import ZarrTileRequest
 
 with HonuaClient("https://demo.honua.io", api_key="...") as client:
     zarr = client.zarr()
@@ -49,15 +49,6 @@ with HonuaClient("https://demo.honua.io", api_key="...") as client:
         ZarrTileRequest(layer_id=42, tile_matrix_set_id="WorldCRS84Quad", z=2, x=1, y=1)
     )
     print(tile.status_code, len(tile.content))
-
-    # Direct array metadata + bounded chunk decoding (requires optional numpy)
-    meta = zarr.read_array_metadata("/api/v1/datacubes/42/raw", array_path="temperature")
-    chunk = zarr.read_chunk(
-        "/api/v1/datacubes/42/raw",
-        ZarrChunkRequest(coords=(0, 0), array_path="temperature", metadata=meta),
-    )
-    values = chunk.to_numpy()
-    print(values.shape, values.dtype)
 ```
 
 ## Network routing (NAServer)

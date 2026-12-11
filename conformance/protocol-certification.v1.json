@@ -6,9 +6,64 @@
   "fixtureRevision": "geospatial-grpc@1.6.0",
   "operations": [
     {
-      "capability_key": "serve.geoservices-root",
-      "surface": "geoservices-root",
-      "operation": "list-services",
+      "capability_key": "raster.cloud-cog-serving",
+      "surface": "cog",
+      "operation": "check-support",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "raster.cloud-cog-serving",
+      "surface": "cog",
+      "operation": "open-url",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "raster.cloud-cog-serving",
+      "surface": "cog",
+      "operation": "tile",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "serve.elevation",
+      "surface": "elevation",
+      "operation": "profile",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.elevation",
+      "surface": "elevation",
+      "operation": "value",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "editing.featureserver-edits",
+      "surface": "geoservices-featureserver",
+      "operation": "apply-edits",
+      "scenario_facets": [
+        "positive",
+        "negative",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "serve.geoservices-featureserver",
+      "surface": "geoservices-featureserver",
+      "operation": "attachments",
       "scenario_facets": [
         "positive",
         "metadata"
@@ -18,6 +73,15 @@
       "capability_key": "serve.geoservices-featureserver",
       "surface": "geoservices-featureserver",
       "operation": "layer-metadata",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.geoservices-featureserver",
+      "surface": "geoservices-featureserver",
+      "operation": "metadata",
       "scenario_facets": [
         "positive",
         "metadata"
@@ -51,6 +115,15 @@
       ]
     },
     {
+      "capability_key": "serve.geoservices-featureserver",
+      "surface": "geoservices-featureserver",
+      "operation": "related-records",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
       "capability_key": "sync.featureserver-replicas",
       "surface": "geoservices-featureserver",
       "operation": "sync-capability",
@@ -69,30 +142,390 @@
       ]
     },
     {
-      "capability_key": "serve.ogc-api-features",
-      "surface": "ogc-api-features",
-      "operation": "items",
+      "capability_key": "serve.geoservices-geocodeserver",
+      "surface": "geoservices-geocodeserver",
+      "operation": "batch-geocode",
       "scenario_facets": [
         "positive",
-        "pagination"
+        "metadata"
       ]
     },
     {
-      "capability_key": "serve.ogc-api-features",
-      "surface": "ogc-api-features",
-      "operation": "items-json-fields",
+      "capability_key": "serve.geoservices-geocodeserver",
+      "surface": "geoservices-geocodeserver",
+      "operation": "forward-geocode",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.geoservices-geocodeserver",
+      "surface": "geoservices-geocodeserver",
+      "operation": "reverse-geocode",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.geoservices-geocodeserver",
+      "surface": "geoservices-geocodeserver",
+      "operation": "suggest",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.geoservices-geometry-service",
+      "surface": "geoservices-geometryserver",
+      "operation": "buffer",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.geoservices-geometry-service",
+      "surface": "geoservices-geometryserver",
+      "operation": "metadata",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.geoservices-geometry-service",
+      "surface": "geoservices-geometryserver",
+      "operation": "project",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.geoservices-geometry-service",
+      "surface": "geoservices-geometryserver",
+      "operation": "simplify",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.geoservices-imageserver",
+      "surface": "geoservices-imageserver",
+      "operation": "export-image",
       "scenario_facets": [
         "positive",
         "media-schema"
       ]
     },
     {
-      "capability_key": "process.ogc-api-processes",
-      "surface": "ogc-api-processes",
-      "operation": "list-processes",
+      "capability_key": "serve.geoservices-imageserver",
+      "surface": "geoservices-imageserver",
+      "operation": "identify",
       "scenario_facets": [
         "positive",
         "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.geoservices-imageserver",
+      "surface": "geoservices-imageserver",
+      "operation": "metadata",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.geoservices-imageserver",
+      "surface": "geoservices-imageserver",
+      "operation": "query",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.geoservices-imageserver",
+      "surface": "geoservices-imageserver",
+      "operation": "tile",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "serve.geoservices-mapserver",
+      "surface": "geoservices-mapserver",
+      "operation": "export",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "serve.geoservices-mapserver",
+      "surface": "geoservices-mapserver",
+      "operation": "identify",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.geoservices-mapserver",
+      "surface": "geoservices-mapserver",
+      "operation": "layer-metadata",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.geoservices-mapserver",
+      "surface": "geoservices-mapserver",
+      "operation": "metadata",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.geoservices-mapserver",
+      "surface": "geoservices-mapserver",
+      "operation": "tile",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "printing.pdf-output",
+      "surface": "geoservices-printing",
+      "operation": "export-map",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "printing.pdf-output",
+      "surface": "geoservices-printing",
+      "operation": "job-result",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "printing.pdf-output",
+      "surface": "geoservices-printing",
+      "operation": "job-status",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "printing.pdf-output",
+      "surface": "geoservices-printing",
+      "operation": "list-templates",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "printing.pdf-output",
+      "surface": "geoservices-printing",
+      "operation": "submit-job",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "printing.pdf-output",
+      "surface": "geoservices-printing",
+      "operation": "task-info",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "fieldops.offline-sync",
+      "surface": "geoservices-replica-sync",
+      "operation": "create-replica",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "fieldops.offline-sync",
+      "surface": "geoservices-replica-sync",
+      "operation": "extract-changes",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "fieldops.offline-sync",
+      "surface": "geoservices-replica-sync",
+      "operation": "synchronize",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "fieldops.offline-sync",
+      "surface": "geoservices-replica-sync",
+      "operation": "unregister-replica",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.geoservices-root",
+      "surface": "geoservices-root",
+      "operation": "list-services",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.geoservices-vectortileserver",
+      "surface": "geoservices-vectortileserver",
+      "operation": "glyphs",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "serve.geoservices-vectortileserver",
+      "surface": "geoservices-vectortileserver",
+      "operation": "metadata",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.geoservices-vectortileserver",
+      "surface": "geoservices-vectortileserver",
+      "operation": "sprite",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.geoservices-vectortileserver",
+      "surface": "geoservices-vectortileserver",
+      "operation": "style",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.geoservices-vectortileserver",
+      "surface": "geoservices-vectortileserver",
+      "operation": "tile",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "serve.geoservices-vectortileserver",
+      "surface": "geoservices-vectortileserver",
+      "operation": "tilemap",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "editing.branch-versioning",
+      "surface": "geoservices-version-management",
+      "operation": "create-version",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "editing.branch-versioning",
+      "surface": "geoservices-version-management",
+      "operation": "delete-version",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "editing.branch-versioning",
+      "surface": "geoservices-version-management",
+      "operation": "get-version",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "editing.branch-versioning",
+      "surface": "geoservices-version-management",
+      "operation": "list-versions",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "editing.branch-versioning",
+      "surface": "geoservices-version-management",
+      "operation": "post",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "editing.branch-versioning",
+      "surface": "geoservices-version-management",
+      "operation": "reconcile",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "editing.branch-versioning",
+      "surface": "geoservices-version-management",
+      "operation": "service-info",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.grpc",
+      "surface": "grpc-feature-service",
+      "operation": "apply-edits",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
       ]
     },
     {
@@ -116,12 +549,938 @@
       ]
     },
     {
-      "capability_key": "editing.featureserver-edits",
-      "surface": "geoservices-featureserver",
-      "operation": "apply-edits",
+      "capability_key": "serve.odata",
+      "surface": "odata",
+      "operation": "create-entity",
       "scenario_facets": [
         "positive",
-        "negative",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "serve.odata",
+      "surface": "odata",
+      "operation": "delete-entity",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "serve.odata",
+      "surface": "odata",
+      "operation": "features",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "serve.odata",
+      "surface": "odata",
+      "operation": "layers",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.odata",
+      "surface": "odata",
+      "operation": "metadata",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.odata",
+      "surface": "odata",
+      "operation": "service-document",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.odata",
+      "surface": "odata",
+      "operation": "update-entity",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "serve.ogc-api-coverages",
+      "surface": "ogc-api-coverages",
+      "operation": "collections",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.ogc-api-coverages",
+      "surface": "ogc-api-coverages",
+      "operation": "conformance",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.ogc-api-coverages",
+      "surface": "ogc-api-coverages",
+      "operation": "get-coverage",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "serve.ogc-api-coverages",
+      "surface": "ogc-api-coverages",
+      "operation": "landing",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.ogc-api-features",
+      "surface": "ogc-api-features",
+      "operation": "collections",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.ogc-api-features",
+      "surface": "ogc-api-features",
+      "operation": "conformance",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.ogc-api-features",
+      "surface": "ogc-api-features",
+      "operation": "create-item",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "serve.ogc-api-features",
+      "surface": "ogc-api-features",
+      "operation": "delete-item",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "serve.ogc-api-features",
+      "surface": "ogc-api-features",
+      "operation": "item",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "serve.ogc-api-features",
+      "surface": "ogc-api-features",
+      "operation": "items",
+      "scenario_facets": [
+        "positive",
+        "pagination"
+      ]
+    },
+    {
+      "capability_key": "serve.ogc-api-features",
+      "surface": "ogc-api-features",
+      "operation": "items-json-fields",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "serve.ogc-api-features",
+      "surface": "ogc-api-features",
+      "operation": "landing",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.ogc-api-features",
+      "surface": "ogc-api-features",
+      "operation": "patch-item",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "serve.ogc-api-features",
+      "surface": "ogc-api-features",
+      "operation": "replace-item",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "serve.ogc-api-maps",
+      "surface": "ogc-api-maps",
+      "operation": "collection-map",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "serve.ogc-api-maps",
+      "surface": "ogc-api-maps",
+      "operation": "conformance",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.ogc-api-maps",
+      "surface": "ogc-api-maps",
+      "operation": "landing",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "process.ogc-api-processes",
+      "surface": "ogc-api-processes",
+      "operation": "conformance",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "process.ogc-api-processes",
+      "surface": "ogc-api-processes",
+      "operation": "dismiss-job",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "process.ogc-api-processes",
+      "surface": "ogc-api-processes",
+      "operation": "execute",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "process.ogc-api-processes",
+      "surface": "ogc-api-processes",
+      "operation": "job",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "process.ogc-api-processes",
+      "surface": "ogc-api-processes",
+      "operation": "job-results",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "process.ogc-api-processes",
+      "surface": "ogc-api-processes",
+      "operation": "jobs",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "process.ogc-api-processes",
+      "surface": "ogc-api-processes",
+      "operation": "landing",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "process.ogc-api-processes",
+      "surface": "ogc-api-processes",
+      "operation": "list-processes",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "process.ogc-api-processes",
+      "surface": "ogc-api-processes",
+      "operation": "process",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.ogc-api-records",
+      "surface": "ogc-api-records",
+      "operation": "collections",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.ogc-api-records",
+      "surface": "ogc-api-records",
+      "operation": "conformance",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.ogc-api-records",
+      "surface": "ogc-api-records",
+      "operation": "items",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "serve.ogc-api-records",
+      "surface": "ogc-api-records",
+      "operation": "landing",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.ogc-api-records",
+      "surface": "ogc-api-records",
+      "operation": "search",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "serve.ogc-api-tiles",
+      "surface": "ogc-api-tiles",
+      "operation": "collections",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.ogc-api-tiles",
+      "surface": "ogc-api-tiles",
+      "operation": "conformance",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.ogc-api-tiles",
+      "surface": "ogc-api-tiles",
+      "operation": "landing",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.ogc-api-tiles",
+      "surface": "ogc-api-tiles",
+      "operation": "tile",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "serve.ogc-api-tiles",
+      "surface": "ogc-api-tiles",
+      "operation": "tile-matrix-sets",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.vector-tiles",
+      "surface": "pmtiles",
+      "operation": "describe",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.vector-tiles",
+      "surface": "pmtiles",
+      "operation": "header",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "serve.vector-tiles",
+      "surface": "pmtiles",
+      "operation": "tile",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "serve.vector-tiles",
+      "surface": "pmtiles",
+      "operation": "tilejson",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "identity.portal-sharing",
+      "surface": "portal-sharing",
+      "operation": "generate-token",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "identity.portal-sharing",
+      "surface": "portal-sharing",
+      "operation": "info",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "identity.portal-sharing",
+      "surface": "portal-sharing",
+      "operation": "item",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "identity.portal-sharing",
+      "surface": "portal-sharing",
+      "operation": "item-data",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "identity.portal-sharing",
+      "surface": "portal-sharing",
+      "operation": "portal-self",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "identity.portal-sharing",
+      "surface": "portal-sharing",
+      "operation": "search",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "streaming.feature-subscriptions",
+      "surface": "realtime",
+      "operation": "capabilities",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "streaming.feature-subscriptions",
+      "surface": "realtime",
+      "operation": "subscribe",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "streaming.feature-subscriptions",
+      "surface": "realtime",
+      "operation": "unsubscribe",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "routing.solve",
+      "surface": "routing",
+      "operation": "closest-facility",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "routing.solve",
+      "surface": "routing",
+      "operation": "od-cost-matrix",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "routing.solve",
+      "surface": "routing",
+      "operation": "service-area",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "routing.solve",
+      "surface": "routing",
+      "operation": "service-info",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "routing.solve",
+      "surface": "routing",
+      "operation": "solve",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.3d-tiles-scene",
+      "surface": "scenes",
+      "operation": "fetch-tile",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "serve.3d-tiles-scene",
+      "surface": "scenes",
+      "operation": "get-scene",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.3d-tiles-scene",
+      "surface": "scenes",
+      "operation": "get-tileset",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.3d-tiles-scene",
+      "surface": "scenes",
+      "operation": "list-scenes",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.3d-tiles-scene",
+      "surface": "scenes",
+      "operation": "resolve-scene",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "discovery.capability-manifest",
+      "surface": "sdk-root",
+      "operation": "capabilities",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "format.geoarrow",
+      "surface": "sdk-root",
+      "operation": "query-arrow",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "format.geoparquet",
+      "surface": "sdk-root",
+      "operation": "query-parquet",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "ops.health",
+      "surface": "sdk-root",
+      "operation": "readiness",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.stac",
+      "surface": "stac",
+      "operation": "catalog",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.stac",
+      "surface": "stac",
+      "operation": "collection",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.stac",
+      "surface": "stac",
+      "operation": "collections",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.stac",
+      "surface": "stac",
+      "operation": "item",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "serve.stac",
+      "surface": "stac",
+      "operation": "items",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "serve.stac",
+      "surface": "stac",
+      "operation": "search",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "staticmap.high-dpi",
+      "surface": "static-map",
+      "operation": "fetch",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "staticmap.high-dpi",
+      "surface": "static-map",
+      "operation": "url",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "temporal.filtering",
+      "surface": "temporal",
+      "operation": "capabilities",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "temporal.filtering",
+      "surface": "temporal",
+      "operation": "diff",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "temporal.filtering",
+      "surface": "temporal",
+      "operation": "execute-rollback",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "temporal.filtering",
+      "surface": "temporal",
+      "operation": "feature-timeline",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "temporal.filtering",
+      "surface": "temporal",
+      "operation": "plan-rollback",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "temporal.filtering",
+      "surface": "temporal",
+      "operation": "query-as-of",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.terrain-quantized-mesh",
+      "surface": "terrain",
+      "operation": "elevation-profile",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.terrain-quantized-mesh",
+      "surface": "terrain",
+      "operation": "elevation-value",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.terrain-quantized-mesh",
+      "surface": "terrain",
+      "operation": "quantized-mesh-metadata",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.terrain-quantized-mesh",
+      "surface": "terrain",
+      "operation": "quantized-mesh-tile",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "serve.terrain-quantized-mesh",
+      "surface": "terrain",
+      "operation": "terrain-rgb-metadata",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.terrain-quantized-mesh",
+      "surface": "terrain",
+      "operation": "terrain-rgb-tile",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "serve.wcs",
+      "surface": "wcs",
+      "operation": "capabilities",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.wcs",
+      "surface": "wcs",
+      "operation": "describe-coverage",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.wcs",
+      "surface": "wcs",
+      "operation": "get-coverage",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "serve.wfs",
+      "surface": "wfs",
+      "operation": "capabilities",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.wfs",
+      "surface": "wfs",
+      "operation": "describe-feature-type",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.wfs",
+      "surface": "wfs",
+      "operation": "get-feature",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "serve.wfs",
+      "surface": "wfs",
+      "operation": "transaction",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "serve.wms",
+      "surface": "wms",
+      "operation": "capabilities",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.wms",
+      "surface": "wms",
+      "operation": "feature-info",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.wms",
+      "surface": "wms",
+      "operation": "map",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "serve.wmts",
+      "surface": "wmts",
+      "operation": "capabilities",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "serve.wmts",
+      "surface": "wmts",
+      "operation": "tile",
+      "scenario_facets": [
+        "positive",
+        "media-schema"
+      ]
+    },
+    {
+      "capability_key": "raster.multidim-coverage",
+      "surface": "zarr",
+      "operation": "assess",
+      "scenario_facets": [
+        "positive",
+        "metadata"
+      ]
+    },
+    {
+      "capability_key": "raster.multidim-coverage",
+      "surface": "zarr",
+      "operation": "tile",
+      "scenario_facets": [
+        "positive",
         "media-schema"
       ]
     }

@@ -22,6 +22,7 @@ from scripts._conformance import (
     validate_candidate_cut_at,
     validate_release_certification_fragment,
 )
+from scripts._conformance_catalog import build_protocol_context
 
 
 def _case(name: str, known_gap_issue: str | None = None) -> ConformanceCase:
@@ -111,7 +112,7 @@ def test_build_certification_fragment_normalizes_identity_and_results(monkeypatc
     )
     cases_by_name = {case.name: case for case in build_cases()}
     passing = cases_by_name["feature_query_envelope"]
-    gap = cases_by_name["temporal_query"]
+    gap = cases_by_name["temporal_query_as_of"]
 
     fragment = build_certification_fragment(
         FixtureBundle(Path("."), "fixture-v1"),
@@ -170,7 +171,7 @@ def test_build_certification_fragment_normalizes_identity_and_results(monkeypatc
         facet == {"result": "pass", "evidence_digest": passed["evidence_digest"]}
         for facet in passed["facet_results"].values()
     )
-    assert failed["operation"] == "temporal-query"
+    assert failed["operation"] == "query-as-of"
     assert failed["result"] == "skip"
     assert failed["skip_reason"] == gap.known_gap_issue
     assert failed["evidence_digest"] is None
@@ -204,6 +205,7 @@ def test_every_observation_satisfies_truthful_identity_ingest_rules(monkeypatch)
         "ogc-api-processes": ("1.0", "core"),
         "grpc-feature-service": ("1.0", "geospatial.v1.FeatureService"),
     }
+    expected_protocol_context = {**build_protocol_context(), **expected_protocol_context}
 
     for observation in fragment["observations"]:
         assert observation["client_id"] == observation["canonical_client"]
@@ -557,8 +559,25 @@ def test_machine_readable_certification_contract_matches_case_mapping() -> None:
     assert contract["fixtureRevision"] == f"geospatial-grpc@{pinned_fixture_version()}"
 
 
+def _release_target() -> ConformanceTarget:
+    return ConformanceTarget(
+        base_url="http://localhost:5000",
+        entitlement_mode="signed",
+        grpc_target="localhost:5001",
+        server_commit="a" * 40,
+        server_image_digest="sha256:" + "b" * 64,
+        sdk_source_sha="c" * 40,
+        sdk_wheel_filename="honua_sdk-9.9.9-py3-none-any.whl",
+        sdk_wheel_sha256="d" * 64,
+        sdk_wheel_source="pypi",
+        evidence_uri="https://evidence.invalid/run/1",
+        candidate_cut_at="2026-08-20T00:00:00Z",
+        certification_tier="release",
+    )
+
+
 def test_public_factories_without_a_case_cannot_pass_or_complete_scope(monkeypatch) -> None:
-    """A harness that passes every existing case still does not cover factories with no runner."""
+    """A harness that passes every other case still does not cover a factory with no runner."""
     import scripts._conformance as conformance
 
     monkeypatch.setattr(importlib.metadata, "version", lambda _: "9.9.9")
@@ -574,44 +593,35 @@ def test_public_factories_without_a_case_cannot_pass_or_complete_scope(monkeypat
     for factory, surface in conformance.COVERED_PROTOCOL_FACTORIES.items():
         assert factory in names
         assert surface in surfaces
-    uncovered_names = names - set(conformance.COVERED_PROTOCOL_FACTORIES)
-    assert uncovered_names
-    target = ConformanceTarget(
-        base_url="http://localhost:5000",
-        entitlement_mode="signed",
-        grpc_target="localhost:5001",
-        server_commit="a" * 40,
-        server_image_digest="sha256:" + "b" * 64,
-        sdk_source_sha="c" * 40,
-        sdk_wheel_filename="honua_sdk-9.9.9-py3-none-any.whl",
-        sdk_wheel_sha256="d" * 64,
-        sdk_wheel_source="pypi",
-        evidence_uri="https://evidence.invalid/run/1",
-        candidate_cut_at="2026-08-20T00:00:00Z",
-        certification_tier="release",
-    )
-    fragment = build_certification_fragment(
+    assert set(conformance.PROTOCOL_FACTORY_CATALOG) == names
+    assert names == set(conformance.COVERED_PROTOCOL_FACTORIES)
+    assert not conformance.UNCOVERED_CERTIFICATION_OPERATIONS
+
+    stac_ops = frozenset(key for key in conformance.CATALOGED_CERTIFICATION_OPERATIONS if key[0] == "stac")
+    covered = {factory: surface for factory, surface in conformance.COVERED_PROTOCOL_FACTORIES.items()
+               if surface != "stac"}
+    monkeypatch.setattr(conformance, "UNCOVERED_CERTIFICATION_OPERATIONS", stac_ops)
+    monkeypatch.setattr(conformance, "COVERED_PROTOCOL_FACTORIES", covered)
+    fragment = conformance.build_certification_fragment(
         FixtureBundle(Path("."), "fixture-v1"),
-        target,
-        [(_case(name), _result(name, "passed")) for name in CASE_CERTIFICATION],
+        _release_target(),
+        [(_case(name), _result(name, "passed")) for name, cell in CASE_CERTIFICATION.items() if cell[1] != "stac"],
     )
     listed = {
         (row["surface"], row["operation"])
         for row in fragment["operation_scope"]["uncovered_operations"]
     }
-    assert set(conformance.PROTOCOL_FACTORY_CATALOG) == names
-    assert listed == set(conformance.UNCOVERED_CERTIFICATION_OPERATIONS)
+    assert listed == set(stac_ops)
     observed = {(row["surface"], row["operation"]) for row in fragment["observations"]}
     assert observed.isdisjoint(listed)
     assert observed | listed == set(conformance.CATALOGED_CERTIFICATION_OPERATIONS)
     for row in fragment["operation_scope"]["uncovered_operations"]:
         assert row["result"] == "skip"
-        assert row["result"] != "pass"
         assert row["capability_key"]
         assert row["owner_issue"] == LIVE_CERTIFICATION_OWNER
     summary = fragment["operation_scope"]["catalog_summary"]
     assert summary["factories_cataloged"] == len(names)
-    assert summary["factories_covered"] == len(conformance.COVERED_PROTOCOL_FACTORIES)
+    assert summary["factories_covered"] == len(covered)
     assert summary["uncovered_operations_total"] == len(listed)
     assert fragment["operation_scope"]["complete"] is False
     with pytest.raises(AssertionError, match="operation scope is incomplete"):
@@ -704,7 +714,7 @@ def test_apply_edits_stays_required_when_grpc_cases_join_the_harness(monkeypatch
 
     extended = {
         name: cell for name, cell in conformance.CASE_CERTIFICATION.items()
-        if cell[2] != "apply-edits"
+        if cell[1:3] != ("geoservices-featureserver", "apply-edits")
     }
     monkeypatch.setattr(importlib.metadata, "version", lambda _: "9.9.9")
     target = ConformanceTarget(
@@ -735,14 +745,11 @@ def test_apply_edits_stays_required_when_grpc_cases_join_the_harness(monkeypatch
         (row["surface"], row["operation"])
         for row in fragment["operation_scope"]["uncovered_operations"]
     }
-    assert uncovered
-    assert observed.isdisjoint(uncovered)
+    assert not uncovered
     assert ("geoservices-featureserver", "apply-edits") in required
     assert ("geoservices-featureserver", "apply-edits") not in observed
-    assert observed == (required - uncovered) - {("geoservices-featureserver", "apply-edits")}
+    assert observed == required - {("geoservices-featureserver", "apply-edits")}
     assert fragment["operation_scope"]["complete"] is False
-    assert all(row["result"] == "skip" and row["owner_issue"] == LIVE_CERTIFICATION_OWNER
-               for row in fragment["operation_scope"]["uncovered_operations"])
     sync = next(row for row in fragment["observations"] if row["capability_key"] == "sync.featureserver-replicas")
     assert sync["operation"] == "sync-capability"
     with pytest.raises(AssertionError, match="operation scope is incomplete"):

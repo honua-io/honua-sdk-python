@@ -55,10 +55,12 @@ from scripts._conformance_catalog import (
     CatalogedOperation,
     ConformanceCatalogError,
     build_protocol_context,
+    cataloged_operations,
     load_protocol_factory_modes,
     uncovered_operation_rows,
     validate_protocol_factory_catalog,
 )
+from scripts._conformance_surfaces import surface_cases, surface_certification
 
 # --------------------------------------------------------------------------- #
 # Fixture set: version pin + on-disk layout
@@ -284,18 +286,17 @@ def load_target_from_env() -> ConformanceTarget:
 #: known gap (xfail at the pytest layer) until the server fix lands, at which
 #: point the case flips to required. Keep references explicit — never silent.
 KNOWN_SERVER_GAPS: dict[str, str] = {
-    "honua-server#2643": (
-        "client-compat-v1.sql seed does not set timeInfo for test_service "
-        "layer 0, so FeatureServer time= queries 400 as non-time-aware "
-        "(by design) instead of filtering."
+    "honua-server#10964": (
+        "temporal as-of and diff serialize JSONB attribute values (JsonElement) through "
+        "source-generated contexts that do not register JsonElement, so both endpoints "
+        "fail on every layer published onto the shared features table."
     ),
-    "honua-server#2645": (
-        "client-compat-v1.sql seed hardcodes an empty Metadata-V2 'options' "
-        "object for test_service, so the already-implemented Sync capability "
-        "advertisement (BuildServiceCapabilitiesV2/ServiceSupportsSyncV2) can "
-        "never surface a 'Sync' token / syncEnabled field for the seeded "
-        "layer."
-    ),
+}
+
+#: Surface cases bound to a tracked server defect.
+SURFACE_CASE_GAPS: dict[str, str] = {
+    "temporal_query_as_of": "honua-server#10964",
+    "temporal_diff": "honua-server#10964",
 }
 
 
@@ -1249,7 +1250,6 @@ def build_cases() -> list[ConformanceCase]:
             sdk_method="HonuaClient.query_features(time=...)",
             request_path=fs_query_path,
             runner=_run_temporal_query,
-            known_gap_issue="honua-server#2643",
         ),
         ConformanceCase(
             name="replica_sync_surface",
@@ -1259,7 +1259,6 @@ def build_cases() -> list[ConformanceCase]:
             # feature_server(...).metadata(), which never touches a layer path
             request_path=fs_service_path,
             runner=_run_replica_surface,
-            known_gap_issue="honua-server#2645",
         ),
         ConformanceCase(
             name="grpc_query_features", fixture="feature_query",
@@ -1283,6 +1282,13 @@ def build_cases() -> list[ConformanceCase]:
             sdk_method="HonuaClient.ogc_processes().processes",
             request_path="/ogc/processes/v1/processes",
             runner=_run_analysis_process_surface,
+        ),
+        *(
+            ConformanceCase(
+                name=case.name, fixture=case.fixture, sdk_method=f"HonuaClient.{case.sdk_method}",
+                request_path=case.request_path, runner=case.runner, known_gap_issue=SURFACE_CASE_GAPS.get(case.name),
+            )
+            for case in surface_cases()
         ),
     ]
 
@@ -1357,6 +1363,8 @@ CASE_CERTIFICATION: dict[str, tuple[str, str, str, list[str]]] = {
     ),
 }
 
+CASE_CERTIFICATION.update(surface_certification(cataloged_operations()))
+
 # This denominator is deliberately independent of the cases implemented by this
 # harness. Public gRPC reads and FeatureServer applyEdits stay independently
 # required, so omitted or partial producer evidence still fails closed. replica_sync_surface is a
@@ -1370,13 +1378,12 @@ REQUIRED_CERTIFICATION_OPERATIONS: frozenset[tuple[str, str]] = frozenset(
     }
 )
 
-# Factories in compatibility/protocol-factories.json that already have a certification
-# surface with executing cases. Every cataloged operation without an executing case stays skip.
+# Factories in compatibility/protocol-factories.json whose certification surface has executing
+# cases. Every cataloged operation without an executing case stays skip.
 COVERED_PROTOCOL_FACTORIES: dict[str, str] = {
-    "feature_server": "geoservices-featureserver",
-    "grpc": "grpc-feature-service",
-    "ogc_features": "ogc-api-features",
-    "ogc_processes": "ogc-api-processes",
+    factory: spec.surface
+    for factory, spec in PROTOCOL_FACTORY_CATALOG.items()
+    if spec.surface in {surface for _, surface, _, _ in CASE_CERTIFICATION.values()}
 }
 UNCOVERED_CERTIFICATION_OWNER = LIVE_CERTIFICATION_OWNER
 

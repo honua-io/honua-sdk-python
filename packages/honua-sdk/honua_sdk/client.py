@@ -909,6 +909,10 @@ class HonuaClient(_HonuaClientState):
             timeout: Per-call gRPC timeout in seconds.
             extra_metadata: Additional metadata entries merged onto the
                 auth-derived metadata.
+            transport: ``"grpc-web"`` (the default for an ``https`` base URL)
+                works through CDN edges that downgrade requests to HTTP/1.1;
+                ``"grpc"`` (the default for ``http``, or when ``credentials``
+                or ``interceptors`` are given) opens a native HTTP/2 channel.
 
         Returns:
             A :class:`HonuaGrpcClient` ready to issue feature queries.

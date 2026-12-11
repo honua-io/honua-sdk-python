@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, AbstractContextManager
-from typing import Any, Protocol, TypedDict, Unpack, runtime_checkable
+from typing import Any, Literal, Protocol, TypedDict, Unpack, runtime_checkable
 
 import httpx
 
@@ -116,6 +116,7 @@ class ClientGrpcOptions(TypedDict, total=False):
     """Optional extensibility keyword arguments for ``client.grpc()``."""
 
     interceptors: Sequence[Any] | None
+    transport: Literal["grpc", "grpc-web"] | None
 
 
 class StreamRequestOptions(TypedDict, total=False):

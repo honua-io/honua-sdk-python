@@ -22,6 +22,7 @@ wait_ready() {
     sleep 2
   done
   echo "::error::Honua did not become ready" >&2
+  "${compose[@]}" logs --tail 80 honua >&2 || true
   return 1
 }
 

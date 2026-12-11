@@ -14,7 +14,53 @@ if TYPE_CHECKING:
 _GEOARROW_EXTENSION_NAME_KEY = "ARROW:extension:name"
 _GEOARROW_EXTENSION_METADATA_KEY = "ARROW:extension:metadata"
 _GEOARROW_PREFIX = "geoarrow."
+_PARQUET_NATIVE_GEOMETRY_EXTENSIONS = frozenset(
+    {
+        "parquet.geometry",
+        "parquet.geography",
+        "arrow.parquet.geometry",
+        "arrow.parquet.geography",
+    }
+)
 _PARQUET_MAGIC = b"PAR1"
+
+
+def _field_extension_name(field: Any) -> str | None:
+    ext_name = _schema_metadata_str(field.metadata, _GEOARROW_EXTENSION_NAME_KEY)
+    if ext_name:
+        return ext_name
+    type_ext = getattr(getattr(field, "type", None), "extension_name", None)
+    return type_ext if isinstance(type_ext, str) and type_ext else None
+
+
+def _is_geoarrow_extension(ext_name: str | None) -> bool:
+    return bool(ext_name and (ext_name.startswith(_GEOARROW_PREFIX) or ext_name == "ogc.wkb"))
+
+
+def _is_parquet_native_geometry_extension(ext_name: str | None) -> bool:
+    return bool(ext_name and ext_name in _PARQUET_NATIVE_GEOMETRY_EXTENSIONS)
+
+
+def _is_geometry_extension(ext_name: str | None) -> bool:
+    return _is_geoarrow_extension(ext_name) or _is_parquet_native_geometry_extension(ext_name)
+
+
+def _field_extension_metadata(field: Any) -> Mapping[str, Any] | None:
+    parsed = _parse_json_metadata(_schema_metadata_str(field.metadata, _GEOARROW_EXTENSION_METADATA_KEY))
+    if parsed is not None:
+        return parsed
+    serializer = getattr(getattr(field, "type", None), "__arrow_ext_serialize__", None)
+    if callable(serializer):
+        try:
+            raw = serializer()
+        except (AttributeError, RuntimeError, TypeError, ValueError):
+            return None
+        if isinstance(raw, bytes):
+            try:
+                return _parse_json_metadata(raw.decode("utf-8"))
+            except UnicodeDecodeError:
+                return None
+    return None
 
 
 def _schema_metadata_str(metadata: Mapping[Any, Any] | None, key: str) -> str | None:
@@ -47,6 +93,22 @@ def _crs_id_fallback(raw_crs: Mapping[str, Any]) -> str | None:
     return f"{authority}:{code}" if authority and code is not None else None
 
 
+def _crs_from_str(raw_crs: str) -> Any:
+    text = raw_crs.strip()
+    if not text:
+        return None
+    if text.startswith("{"):
+        parsed = _parse_json_metadata(text)
+        if parsed is not None:
+            return _crs_from_projjson_or_value(parsed)
+    try:
+        from pyproj import CRS
+
+        return CRS.from_user_input(text)
+    except (ImportError, RuntimeError, TypeError, ValueError):
+        return _crs_for_typed(text)
+
+
 def _crs_from_projjson_or_value(raw_crs: Any) -> Any:
     if raw_crs is None:
         return None
@@ -57,7 +119,9 @@ def _crs_from_projjson_or_value(raw_crs: Any) -> Any:
             return CRS.from_json_dict(dict(raw_crs))
         except (ImportError, RuntimeError, TypeError, ValueError):
             return _crs_id_fallback(raw_crs)
-    if isinstance(raw_crs, (int, str)):
+    if isinstance(raw_crs, str):
+        return _crs_from_str(raw_crs)
+    if isinstance(raw_crs, int):
         return _crs_for_typed(raw_crs)
     return raw_crs
 
@@ -86,8 +150,7 @@ def _resolve_arrow_geometry_column(
         return geometry_column
 
     for field in table.schema:
-        ext_name = _schema_metadata_str(field.metadata, _GEOARROW_EXTENSION_NAME_KEY)
-        if ext_name and (ext_name.startswith(_GEOARROW_PREFIX) or ext_name == "ogc.wkb"):
+        if _is_geometry_extension(_field_extension_name(field)):
             return str(field.name)
 
     primary = geo_meta.get("primary_column") if geo_meta is not None else None
@@ -117,10 +180,19 @@ def _resolve_arrow_crs(
     if geom_col is None:
         return None
     field = table.schema.field(geom_col)
-    ext_meta = _parse_json_metadata(_schema_metadata_str(field.metadata, _GEOARROW_EXTENSION_METADATA_KEY))
+    ext_name = _field_extension_name(field)
+    ext_meta = _field_extension_metadata(field)
     if ext_meta is not None and "crs" in ext_meta:
-        return _crs_from_projjson_or_value(ext_meta["crs"])
-    return _crs_from_geoparquet_meta(geo_meta, geom_col)
+        raw_crs = ext_meta["crs"]
+        if raw_crs is None:
+            return None
+        if not (isinstance(raw_crs, str) and not raw_crs.strip()):
+            return _crs_from_projjson_or_value(raw_crs)
+    if geo_meta is not None:
+        return _crs_from_geoparquet_meta(geo_meta, geom_col)
+    if _is_parquet_native_geometry_extension(ext_name):
+        return _GEOJSON_DEFAULT_CRS
+    return None
 
 
 def _nullable_integer_dtype(dtype: Any) -> Any:
@@ -147,6 +219,17 @@ def _try_geopandas_from_arrow(table: Any) -> gpd.GeoDataFrame | None:
         return None
 
 
+def _column_to_wkb_values(column: Any) -> list[Any]:
+    values: list[Any] = []
+    chunks = getattr(column, "chunks", None)
+    iterable = chunks if chunks is not None else (column,)
+    for chunk in iterable:
+        storage = getattr(chunk, "storage", chunk)
+        for value in storage.to_pylist():
+            values.append(bytes(value) if isinstance(value, (bytearray, memoryview)) else value)
+    return values
+
+
 def _decode_wkb_column(column: Any, extension_name: str | None) -> list[Any]:
     import shapely
 
@@ -159,10 +242,7 @@ def _decode_wkb_column(column: Any, extension_name: str | None) -> list[Any]:
         except (AttributeError, ImportError, NotImplementedError, TypeError, ValueError):
             pass
 
-    raw_values = [
-        bytes(value) if isinstance(value, (bytearray, memoryview)) else value
-        for value in target.to_pylist()
-    ]
+    raw_values = _column_to_wkb_values(target)
     return list(shapely.from_wkb(raw_values)) if raw_values else []
 
 
@@ -192,8 +272,8 @@ def arrow_to_geodataframe(
 
     Prefers :meth:`geopandas.GeoDataFrame.from_arrow` (and ``geoarrow-pyarrow``
     when available for non-WKB GeoArrow encodings), falling back to vectorized
-    Shapely WKB decoding with CRS metadata resolved from GeoArrow field
-    extension metadata or GeoParquet ``geo`` schema metadata.
+    Shapely WKB decoding with CRS metadata resolved from GeoArrow/Parquet-native
+    field extension metadata or GeoParquet ``geo`` schema metadata.
     """
     from .geopandas import _ensure_deps
 
@@ -209,8 +289,8 @@ def arrow_to_geodataframe(
     if geom_col is None:
         return gpd.GeoDataFrame(table.to_pandas(types_mapper=_nullable_integer_dtype))
 
-    ext_name = _schema_metadata_str(table.schema.field(geom_col).metadata, _GEOARROW_EXTENSION_NAME_KEY)
-    if ext_name and (ext_name.startswith(_GEOARROW_PREFIX) or ext_name == "ogc.wkb"):
+    ext_name = _field_extension_name(table.schema.field(geom_col))
+    if _is_geoarrow_extension(ext_name):
         gdf = _try_geopandas_from_arrow(table)
         if gdf is not None:
             if geometry_column is not None and gdf.geometry.name != geometry_column:

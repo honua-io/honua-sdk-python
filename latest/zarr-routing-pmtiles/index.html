@@ -1827,16 +1827,16 @@ server capability floor in <code>release/sdk-capability-baseline.json</code>. In
 <code>client.capabilities()</code> to check availability at runtime.</p>
 <h2 id="zarr-datacubes-and-chunks">Zarr datacubes and chunks<a class="headerlink" href="#zarr-datacubes-and-chunks" title="Permanent link">&para;</a></h2>
 <p><code>ZarrClient</code> is strictly data-plane: it reads datacube PNG tiles
-(<code>/api/v1/datacubes/{layerId}/tiles/{tileMatrixSetId}/{z}/{x}/{y}</code>), direct
-Zarr v2/v3 array metadata (<code>zarr.json</code> / <code>.zarray</code>), and bounded array chunks
-with optional NumPy decoding, plus pure client-side readiness helpers
-(<code>assess</code>, <code>assert_tile_ready</code>).</p>
+(<code>/api/v1/datacubes/{layerId}/tiles/{tileMatrixSetId}/{z}/{x}/{y}</code>) and offers
+pure client-side readiness helpers (<code>assess</code>, <code>assert_tile_ready</code>). Honua serves
+rendered datacube tiles, not raw Zarr store objects, so the client does not read
+array metadata or chunks.</p>
 <p>Control-plane store registration (<code>/api/v1/admin/zarr-stores</code>) lives in
 <code>honua-admin</code> (<code>honua_admin.raw</code> operations <code>registerZarrStore</code>,
 <code>listZarrStores</code>, <code>getZarrStore</code>, <code>refreshZarrStore</code>, and
 <code>unregisterZarrStore</code>).</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaClient</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.protocols.zarr</span><span class="w"> </span><span class="kn">import</span> <span class="n">ZarrChunkRequest</span><span class="p">,</span> <span class="n">ZarrTileRequest</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.protocols.zarr</span><span class="w"> </span><span class="kn">import</span> <span class="n">ZarrTileRequest</span>
 
 <span class="k">with</span> <span class="n">HonuaClient</span><span class="p">(</span><span class="s2">"https://demo.honua.io"</span><span class="p">,</span> <span class="n">api_key</span><span class="o">=</span><span class="s2">"..."</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
     <span class="n">zarr</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">zarr</span><span class="p">()</span>
@@ -1844,15 +1844,6 @@ with optional NumPy decoding, plus pure client-side readiness helpers
         <span class="n">ZarrTileRequest</span><span class="p">(</span><span class="n">layer_id</span><span class="o">=</span><span class="mi">42</span><span class="p">,</span> <span class="n">tile_matrix_set_id</span><span class="o">=</span><span class="s2">"WorldCRS84Quad"</span><span class="p">,</span> <span class="n">z</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">x</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">y</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
     <span class="p">)</span>
     <span class="nb">print</span><span class="p">(</span><span class="n">tile</span><span class="o">.</span><span class="n">status_code</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">tile</span><span class="o">.</span><span class="n">content</span><span class="p">))</span>
-
-    <span class="c1"># Direct array metadata + bounded chunk decoding (requires optional numpy)</span>
-    <span class="n">meta</span> <span class="o">=</span> <span class="n">zarr</span><span class="o">.</span><span class="n">read_array_metadata</span><span class="p">(</span><span class="s2">"/api/v1/datacubes/42/raw"</span><span class="p">,</span> <span class="n">array_path</span><span class="o">=</span><span class="s2">"temperature"</span><span class="p">)</span>
-    <span class="n">chunk</span> <span class="o">=</span> <span class="n">zarr</span><span class="o">.</span><span class="n">read_chunk</span><span class="p">(</span>
-        <span class="s2">"/api/v1/datacubes/42/raw"</span><span class="p">,</span>
-        <span class="n">ZarrChunkRequest</span><span class="p">(</span><span class="n">coords</span><span class="o">=</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span> <span class="n">array_path</span><span class="o">=</span><span class="s2">"temperature"</span><span class="p">,</span> <span class="n">metadata</span><span class="o">=</span><span class="n">meta</span><span class="p">),</span>
-    <span class="p">)</span>
-    <span class="n">values</span> <span class="o">=</span> <span class="n">chunk</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">()</span>
-    <span class="nb">print</span><span class="p">(</span><span class="n">values</span><span class="o">.</span><span class="n">shape</span><span class="p">,</span> <span class="n">values</span><span class="o">.</span><span class="n">dtype</span><span class="p">)</span>
 </code></pre></div>
 <h2 id="network-routing-naserver">Network routing (NAServer)<a class="headerlink" href="#network-routing-naserver" title="Permanent link">&para;</a></h2>
 <p><code>RoutingClient</code> targets Honua Server's NAServer endpoints under

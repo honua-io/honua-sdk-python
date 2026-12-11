@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Extends the server's client-compat fixture with the data the SDK operation catalog reads:
-# local geocoder rows, a pgRouting network, a temporal column, and an S3 (LocalStack) COG
-# and Zarr datacube registered through the admin API. Writes the registered ids to $GITHUB_ENV.
+# local geocoder rows, a pgRouting network, a temporal column, and an S3 (LocalStack) Web Mercator
+# COG and Zarr datacube registered through the admin API. Writes the registered ids to $GITHUB_ENV.
 #
 # Usage: apply.sh <compose args...>   e.g. apply.sh -f compose.yml -f override.yml
 set -euo pipefail
@@ -38,7 +38,7 @@ done
 "${compose[@]}" restart honua
 wait_ready
 
-curl -fsS "${base_url}/api/v1/rasters/cog/cog/0/1.tif" -o "${work}/test-layer.tif"
+python3 "${seed_dir}/build_cog.py" "${work}/test-layer.tif"
 python3 "${seed_dir}/build_zarr_store.py" "${work}/certification.zarr"
 "${compose[@]}" cp "${work}/." localstack:/tmp/seed
 "${compose[@]}" exec -T localstack awslocal s3 mb "s3://${bucket}"

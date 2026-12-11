@@ -43,8 +43,7 @@ def probe(label, fn):
                     "tb": traceback.format_exc()[-600:]})
 
 
-RAW = ["/ogc/processes/processes/honua-geoprocessing", "/ogc/features/collections/0/items?limit=3",
-       "/odata/Features?$top=2", "/api/v1/streaming/features/capabilities"]
+RAW = ["/ogc/processes/jobs"]
 _UNUSED = [
     "/rest/services?f=json", "/rest/services/test_service/FeatureServer?f=json",
     "/rest/services/browser_compat/FeatureServer?f=json", "/rest/services/test_service/MapServer?f=json",
@@ -72,54 +71,64 @@ _UNUSED = [
 
 
 def sync_ops(c: HonuaClient) -> None:
-    from honua_sdk.protocols._temporal_models import TemporalLayerRef, TemporalDiffQuery, TemporalCheckpoint, TemporalRollbackApproval
-    from honua_sdk.protocols._zarr_models import ZarrStoreRegistration, ZarrReadinessOptions
-    from honua_sdk.protocols._terrain_models import ElevationPointQuery, ElevationProfileQuery
-    tp = c.temporal()
-    ref = TemporalLayerRef("test_service", 0)
-    caps = {}
-    probe("temporal.caps", lambda: caps.setdefault("c", tp.capabilities(ref)))
-    gen = lambda: caps["c"].current_generation
-    probe("temporal.diff", lambda: tp.diff(ref, TemporalDiffQuery(TemporalCheckpoint.at_generation(1))))
-    plan = {}
-    probe("temporal.plan", lambda: plan.setdefault("p", tp.plan_rollback(ref, TemporalCheckpoint.at_generation(gen()))))
-    probe("temporal.exec", lambda: tp.execute_rollback(plan["p"], TemporalRollbackApproval(reason="certification")))
-    tr = c.terrain()
-    probe("terrain.qm_meta", lambda: tr.quantized_mesh_metadata(2000))
-    probe("terrain.rgb_meta", lambda: tr.terrain_rgb_metadata(2000))
-    probe("terrain.value", lambda: tr.elevation_value(2000, ElevationPointQuery(-122.42, 37.77)))
-    probe("terrain.profile", lambda: tr.elevation_profile(2000, ElevationProfileQuery("LINESTRING(-122.43 37.76, -122.41 37.78)", sample_count=5)))
+    import re
+    import time
+    from honua_sdk._cog_models import CogTileRequest
+    from honua_sdk.protocols._zarr_models import ZarrTileRequest
+    from honua_sdk.protocols import PrintExportOptions
     cog_id = int(os.environ.get("HONUA_CERT_COG_ID") or 1)
-    probe("cog.tile", lambda: c.cog().tile(cog_id, __import__("honua_sdk._cog_models", fromlist=["x"]).CogTileRequest(0, 0, 0)))
-    probe("cog.check_support", lambda: c.cog().check_support(c.cog().open_url(BASE + "/api/v1/rasters/cog/cog/0/1.tif").inspect()))
+    probe("cog.tile0", lambda: c.cog().tile(cog_id, CogTileRequest(0, 0, 0)))
+    probe("cog.tile12", lambda: c.cog().tile(cog_id, CogTileRequest(12, 655, 1583)))
     zl = int(os.environ.get("HONUA_CERT_ZARR_LAYER_ID") or 0)
     raw(f"/api/v1/admin/zarr-stores?layerId={zl}")
-    raw(f"/api/v1/admin/cloud-rasters?layerId=2000")
-    probe("zarr.tile", lambda: c.zarr().tile(__import__("honua_sdk.protocols._zarr_models", fromlist=["x"]).ZarrTileRequest(layer_id=zl, tile_matrix_set_id="WebMercatorQuad", z=0, x=0, y=0)))
+    probe("zarr.tile0", lambda: c.zarr().tile(ZarrTileRequest(layer_id=zl, tile_matrix_set_id="WebMercatorQuad", z=0, x=0, y=0)))
+    probe("zarr.tile8", lambda: c.zarr().tile(ZarrTileRequest(layer_id=zl, tile_matrix_set_id="WebMercatorQuad", z=8, x=40, y=98, variable="temperature")))
+    caps = c.wfs().capabilities()
+    text = caps.decode() if isinstance(caps, (bytes, bytearray)) else str(caps)
+    blocks = re.findall(r"<(?:wfs:)?FeatureType>(.*?)</(?:wfs:)?FeatureType>", text, re.S)
+    OUT.append({"op": "wfs.types", "ok": short([(re.findall(r"<(?:wfs:)?Name>([^<]+)<", b), re.findall(r"<(?:wfs:)?Title>([^<]+)<", b)) for b in blocks], 3000)})
+    tname = next((re.findall(r"<(?:wfs:)?Name>([^<]+)<", b)[0] for b in blocks if "Test Layer" in b), "x")
+    probe("wfs.getf", lambda: c.wfs().get_feature(type_names=tname, extra_params={"count": 2, "outputFormat": "application/json"}))
+    ins = f'<wfs:Transaction service="WFS" version="2.0.0" xmlns:wfs="http://www.opengis.net/wfs/2.0" xmlns:gml="http://www.opengis.net/gml/3.2" xmlns:honua="http://honua.io/wfs"><wfs:Insert><honua:{tname.split(":")[-1]}><honua:name>probe-wfs</honua:name><honua:geometry><gml:Point srsName="urn:ogc:def:crs:EPSG::4326"><gml:pos>37.74 -122.44</gml:pos></gml:Point></honua:geometry></honua:{tname.split(":")[-1]}></wfs:Insert></wfs:Transaction>'
+    probe("wfs.tx_insert", lambda: c.wfs().transaction(ins))
     of = c.ogc_features()
     feat = {"type": "Feature", "geometry": {"type": "Point", "coordinates": [-122.45, 37.75]}, "properties": {"name": "probe-ogc", "status": "active"}}
     made = {}
-    def ocreate():
-        r = of.create_item("0", feat)
-        made["r"] = r
-        return r
-    probe("ogcf.create", ocreate)
-    probe("ogcf.items", lambda: of.items("0", params={"limit": 50}) if hasattr(of, "items") else None)
+    probe("ogcf.create", lambda: made.setdefault("id", of.create_item("0", feat)["id"]))
+    probe("ogcf.replace", lambda: of.replace_item("0", made["id"], {**feat, "properties": {"name": "probe-ogc-2", "status": "active"}}))
+    probe("ogcf.patch", lambda: of.patch_item("0", made["id"], {"properties": {"status": "retired"}}))
+    probe("ogcf.item", lambda: of.item("0", made["id"]))
+    probe("ogcf.delete", lambda: of.delete_item("0", made["id"]))
     od = c.odata()
-    probe("odata.create", lambda: od.create_entity({"name": "probe-odata", "Geometry": {"type": "Point", "coordinates": [-122.46, 37.76]}}, layer_id=0))
-    probe("wfs.tx", lambda: c.wfs().transaction('<wfs:Transaction service="WFS" version="2.0.0" xmlns:wfs="http://www.opengis.net/wfs/2.0" xmlns:fes="http://www.opengis.net/fes/2.0"><wfs:Delete typeName="honua:test_service_0"><fes:Filter><fes:ResourceId rid="test_service_0.999999"/></fes:Filter></wfs:Delete></wfs:Transaction>'))
-    raw("/wfs?service=WFS&request=GetCapabilities&version=2.0.0")
+    om = {}
+    probe("odata.create", lambda: om.setdefault("id", od.create_entity({"name": "probe-odata", "Geometry": {"type": "Point", "coordinates": [-122.46, 37.76]}}, layer_id=0)["ObjectId"]))
+    probe("odata.update", lambda: od.update_entity(0, om["id"], {"name": "probe-odata-2", "Geometry": {"type": "Point", "coordinates": [-122.46, 37.76]}}))
+    probe("odata.patch", lambda: od.patch_entity(0, om["id"], {"status": "retired"}))
+    probe("odata.delete", lambda: od.delete_entity(0, om["id"]))
     op = c.ogc_processes()
-    probe("ogcp.process", lambda: op.process("honua-geoprocessing"))
-    probe("ogcp.list", lambda: op.processes() if hasattr(op, "processes") else None)
+    plan = {"inputs": {"plan": {"planId": "sdk-cert", "steps": [{"stepId": "s1", "kind": "geoprocess", "processId": "geometry.buffer", "inputs": {"wkb": "AQEAAAAAAAAAAAAAAAAAAAAAAAAA", "srid": "4326", "distance": "100"}}]}}}
+    job = {}
+    probe("ogcp.execute", lambda: job.setdefault("r", op.execute("honua-geoprocessing", plan)))
+    def jid():
+        r = job["r"]
+        return r.get("jobID") or r.get("jobId") or r.get("id")
+    def poll():
+        for _ in range(30):
+            st = op.job(jid())
+            if st.get("status") in ("successful", "failed", "dismissed"):
+                return st
+            time.sleep(1)
+        return st
+    probe("ogcp.job", poll)
+    probe("ogcp.results", lambda: op.job_results(jid()))
+    probe("ogcp.dismiss", lambda: op.dismiss_job(jid()))
+    probe("ogcp.execute2", lambda: job.setdefault("r2", op.execute("honua-geoprocessing", plan)))
+    probe("ogcp.dismiss2", lambda: op.dismiss_job(job["r2"].get("jobID") or job["r2"].get("jobId")))
     pr = c.printing()
     web = {"mapOptions": {"extent": {"xmin": -122.5, "ymin": 37.7, "xmax": -122.35, "ymax": 37.84, "spatialReference": {"wkid": 4326}}}, "operationalLayers": [{"url": BASE + "/rest/services/test_service/MapServer", "id": "t"}], "exportOptions": {"outputSize": [400, 300], "dpi": 96}}
-    job = {}
-    probe("print.submit", lambda: job.setdefault("j", pr.submit_job(web)))
-    probe("print.wait", lambda: pr.wait_for_job(job["j"].job_id))
-    probe("print.status", lambda: pr.job_status(job["j"].job_id))
-    probe("print.result", lambda: pr.job_result(job["j"].job_id))
-    probe("print.download", lambda: pr.download_result(pr.job_result(job["j"].job_id)).content[:8])
+    sync = {}
+    probe("print.export", lambda: sync.setdefault("r", pr.export_map(web, PrintExportOptions(mode="sync"))))
+    probe("print.download_sync", lambda: pr.download_result(sync["r"]).content[:8])
 
 
 async def async_ops() -> None:

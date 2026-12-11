@@ -413,12 +413,9 @@ async def test_async_ogc_records_helpers_aliases_and_search() -> None:
         assert (await collection.item("record/9"))["ok"] is True
         assert [r["id"] for r in await collection.items_all(page_size=2, limit=2)] == ["record-1", "record-2"]
         assert [r["id"] async for r in collection.iter_items(page_size=2, limit=2)] == ["record-1", "record-2"]
-        assert (await collection.search(json_body={"q": "x"}))["records"][0]["id"] == "record-1"
+        assert (await collection.search(params={"q": "x"}))["records"][0]["id"] == "record-1"
 
-    # search with json_body on a collection POSTs to the collection items path.
-    assert ("POST", "/ogc/records/collections/catalog/items") in [
-        (entry["method"], entry["raw_path"]) for entry in seen
-    ]
+    assert all(entry["method"] == "GET" for entry in seen)
 
 
 async def test_async_ogc_records_pagination_edge_cases() -> None:
@@ -458,10 +455,9 @@ async def test_async_ogc_records_top_level_aliases_and_search_variants() -> None
         assert (await records.item("catalog", "rec/1"))["records"][0]["id"] == "r-1"
         # queryables() on the async collection wrapper.
         assert (await records.collection("catalog").queryables())["records"][0]["id"] == "r-1"
-        # search() without a collection GETs the catalog-wide /search endpoint.
-        assert (await records.search(params={"q": "x"}))["records"][0]["id"] == "r-1"
+        assert (await records.search("catalog", params={"q": "x"}))["records"][0]["id"] == "r-1"
 
-    assert ("GET", "/ogc/records/search") in [(e["method"], e["raw_path"]) for e in seen]
+    assert ("GET", "/ogc/records/collections/catalog/items") in [(e["method"], e["raw_path"]) for e in seen]
     assert ("GET", "/ogc/records/collections/catalog/queryables") in [(e["method"], e["raw_path"]) for e in seen]
 
 

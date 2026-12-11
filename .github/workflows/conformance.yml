@@ -346,6 +346,8 @@ jobs:
             postgres:
               # PostGIS 3.4 on PostgreSQL 16 with pgRouting, for the routing network.
               image: pgrouting/pgrouting@sha256:40ab96510c284ca753958bb41d39962a076be779dda73426c814e496afe3594d
+              volumes:
+                - ${GITHUB_WORKSPACE}/conformance/seed/init-postgis.sql:/docker-entrypoint-initdb.d/10-postgis.sql:ro
             seed:
               image: client-compat-seed:latest
             honua:

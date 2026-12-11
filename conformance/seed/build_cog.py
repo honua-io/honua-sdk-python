@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Write a small Cloud Optimized GeoTIFF in EPSG:3857 over the seeded San Francisco extent.
 
-Managed COG tile serving accepts Web Mercator, internally tiled sources with overviews. The file is
-one uint8 band, 512x512 at 10 m with one 256x256 overview, uncompressed 256x256 tiles, IFDs first and
-tile data after them. Pixel values are a diagonal gradient so rendered tiles are never blank.
-The extent sits inside web mercator tile z=12 x=655 y=1583. Standard library only.
+Managed COG tile serving accepts Web Mercator, internally tiled sources whose full-resolution tiles sit
+on the WebMercatorQuad grid. The file is one uint8 band, 512x512 at zoom 16 resolution with one 256x256
+overview, uncompressed 256x256 tiles, IFDs first and tile data after them. Its full-resolution tiles are
+WebMercatorQuad z=16 x=10482..10483 y=25332..25333 (the overview is z=15 x=5241 y=12666). Pixel values
+are a diagonal gradient so rendered tiles are never blank. Standard library only.
 """
 from __future__ import annotations
 
@@ -13,7 +14,11 @@ import struct
 import sys
 
 TILE = 256
-ORIGIN_X, ORIGIN_Y, PIXEL_METERS = -13627000.0, 4547000.0, 10.0
+WEB_MERCATOR_EXTENT = 20037508.342789244
+ZOOM, TILE_X, TILE_Y = 16, 10482, 25332
+PIXEL_METERS = 2 * WEB_MERCATOR_EXTENT / (TILE * 2**ZOOM)
+ORIGIN_X = -WEB_MERCATOR_EXTENT + TILE_X * TILE * PIXEL_METERS
+ORIGIN_Y = WEB_MERCATOR_EXTENT - TILE_Y * TILE * PIXEL_METERS
 SHORT, LONG, DOUBLE = 3, 4, 12
 _TYPE_SIZES = {SHORT: 2, LONG: 4, DOUBLE: 8}
 _TYPE_CODES = {SHORT: "H", LONG: "I", DOUBLE: "d"}

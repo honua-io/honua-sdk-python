@@ -26,7 +26,13 @@ wait_ready() {
 }
 
 admin_post() {
-  curl -sS --fail-with-body -X POST "${base_url}$1" -H "X-API-Key: ${api_key}" -H "Content-Type: application/json" -d "$2"
+  local body
+  if ! body="$(curl -sS --fail-with-body -X POST "${base_url}$1" -H "X-API-Key: ${api_key}" \
+    -H "Content-Type: application/json" -d "$2")"; then
+    echo "::error::POST $1 failed: ${body}" >&2
+    return 1
+  fi
+  printf '%s' "${body}"
 }
 
 for script in geocoder.sql routing.sql temporal.sql; do

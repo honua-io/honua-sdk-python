@@ -1,8 +1,6 @@
-"""Data-plane Zarr datacube tile, array metadata, and bounded chunk clients."""
+"""Data-plane Zarr datacube tile client and client-side tile-readiness assessment."""
 
 from __future__ import annotations
-
-from typing import TYPE_CHECKING, Any, Literal, cast
 
 import httpx
 
@@ -14,32 +12,19 @@ from honua_sdk._client_protocol import (
 )
 from honua_sdk._http import to_http_error
 from honua_sdk._stream_bounds import _read_error_body, _read_error_body_async
-from honua_sdk.errors import HonuaHttpError
 
 from ._base import _AsyncProtocol, _SyncProtocol
 from ._zarr_codec import (
-    HTTP_NOT_FOUND,
-    build_array_subpath,
-    build_chunk_key,
-    build_chunk_result,
     build_tile_path,
     enforce_byte_limit,
-    metadata_candidates,
     normalize_client_options,
-    parse_array_metadata,
-    parse_json_bytes,
     parse_tile_response,
     require_positive_int,
     validate_content_length,
 )
 from ._zarr_models import (
-    DEFAULT_ZARR_CHUNK_BYTES,
-    DEFAULT_ZARR_METADATA_BYTES,
     DEFAULT_ZARR_TILE_BYTES,
     HonuaZarrError,
-    ZarrArrayMetadata,
-    ZarrChunkData,
-    ZarrChunkRequest,
     ZarrClientOptions,
     ZarrMaturityAssessment,
     ZarrMaturityFailure,
@@ -52,27 +37,12 @@ from ._zarr_models import (
     ZarrVariableMetadata,
     assert_registration_ready,
     assess_registration,
-    decode_zarr_chunk_numpy,
 )
-from ._zarr_store import (
-    HonuaZarrStore,
-    open_zarr_dataset,
-    open_zarr_dataset_async,
-)
-
-if TYPE_CHECKING:
-    import xarray as xr
 
 __all__ = [
-    "DEFAULT_ZARR_CHUNK_BYTES",
-    "DEFAULT_ZARR_METADATA_BYTES",
     "DEFAULT_ZARR_TILE_BYTES",
     "AsyncZarrClient",
     "HonuaZarrError",
-    "HonuaZarrStore",
-    "ZarrArrayMetadata",
-    "ZarrChunkData",
-    "ZarrChunkRequest",
     "ZarrClient",
     "ZarrClientOptions",
     "ZarrMaturityAssessment",
@@ -84,7 +54,6 @@ __all__ = [
     "ZarrTileRequest",
     "ZarrTileResult",
     "ZarrVariableMetadata",
-    "decode_zarr_chunk_numpy",
 ]
 
 _HTTP_SUCCESS_MIN = 200
@@ -101,7 +70,6 @@ def _append_bounded_zarr(buf: bytearray, chunk: bytes, limit: int) -> None:
         msg = f"Zarr response exceeded {limit}-byte limit."
         raise HonuaZarrError("response-too-large", msg, {"limit": limit, "received": len(buf) + len(chunk)})
     buf.extend(chunk)
-
 
 class ZarrClient(_SyncProtocol):
     """Synchronous data-plane Zarr datacube tile, metadata, and chunk client.
@@ -161,45 +129,6 @@ class ZarrClient(_SyncProtocol):
         body, ctype, code = parse_tile_response(status, hdrs, content)
         return ZarrTileResult(content=body, content_type=ctype, status_code=code, request_url=url)
 
-    def read_array_metadata(
-        self, store_path: str, array_path: str = "", zarr_format: Literal[2, 3] | None = None
-    ) -> ZarrArrayMetadata:
-        """Read Zarr v3 ``zarr.json`` or v2 ``.zarray`` metadata from a store path."""
-        candidates = metadata_candidates(zarr_format)
-        limit = self.options.max_metadata_response_bytes
-        for idx, leaf in enumerate(candidates):
-            try:
-                _, _, content, _ = self._stream_get(
-                    build_array_subpath(store_path, array_path, leaf), "application/json", limit
-                )
-            except HonuaHttpError as exc:
-                if exc.status_code == HTTP_NOT_FOUND and idx + 1 < len(candidates):
-                    continue
-                raise
-            raw = parse_json_bytes(content, limit)
-            if not isinstance(raw, dict):
-                raise HonuaZarrError("invalid-response", f"Expected JSON object in {leaf}.")
-            return parse_array_metadata(raw)
-        raise HonuaZarrError("invalid-response", "No Zarr array metadata document was found.")
-
-    def read_chunk(self, store_path: str, chunk: ZarrChunkRequest) -> ZarrChunkData:
-        """Read one bounded Zarr array chunk and decompress known codecs."""
-        path = build_array_subpath(store_path, chunk.array_path, build_chunk_key(chunk))
-        raw_limit = (
-            self.options.max_chunk_response_bytes
-            if chunk.max_response_bytes is None
-            else chunk.max_response_bytes
-        )
-        limit = require_positive_int(raw_limit, "max_response_bytes")
-        _, _, raw_bytes, url = self._stream_get(path, "application/octet-stream", limit)
-        return build_chunk_result(chunk, (raw_bytes, limit), url)
-
-    def to_xarray(self, store_path: str, *, group: str | None = None, **kwargs: Any) -> "xr.Dataset":
-        """Open a consolidated Honua Zarr store as an ``xarray.Dataset`` (``consolidated=False`` unsupported)."""
-        store = HonuaZarrStore(self, store_path)
-        return cast("xr.Dataset", open_zarr_dataset(store, group=group, open_kwargs=kwargs))
-
-
 class AsyncZarrClient(_AsyncProtocol):
     """Asynchronous data-plane Zarr datacube tile, metadata, and chunk client.
 
@@ -258,40 +187,5 @@ class AsyncZarrClient(_AsyncProtocol):
         body, ctype, code = parse_tile_response(status, hdrs, content)
         return ZarrTileResult(content=body, content_type=ctype, status_code=code, request_url=url)
 
-    async def read_array_metadata(
-        self, store_path: str, array_path: str = "", zarr_format: Literal[2, 3] | None = None
-    ) -> ZarrArrayMetadata:
-        """Read Zarr v3 ``zarr.json`` or v2 ``.zarray`` metadata from a store path."""
-        candidates = metadata_candidates(zarr_format)
-        limit = self.options.max_metadata_response_bytes
-        for idx, leaf in enumerate(candidates):
-            try:
-                _, _, content, _ = await self._stream_get(
-                    build_array_subpath(store_path, array_path, leaf), "application/json", limit
-                )
-            except HonuaHttpError as exc:
-                if exc.status_code == HTTP_NOT_FOUND and idx + 1 < len(candidates):
-                    continue
-                raise
-            raw = parse_json_bytes(content, limit)
-            if not isinstance(raw, dict):
-                raise HonuaZarrError("invalid-response", f"Expected JSON object in {leaf}.")
-            return parse_array_metadata(raw)
-        raise HonuaZarrError("invalid-response", "No Zarr array metadata document was found.")
 
-    async def read_chunk(self, store_path: str, chunk: ZarrChunkRequest) -> ZarrChunkData:
-        """Read one bounded Zarr array chunk and decompress known codecs."""
-        path = build_array_subpath(store_path, chunk.array_path, build_chunk_key(chunk))
-        raw_limit = (
-            self.options.max_chunk_response_bytes
-            if chunk.max_response_bytes is None
-            else chunk.max_response_bytes
-        )
-        limit = require_positive_int(raw_limit, "max_response_bytes")
-        _, _, raw_bytes, url = await self._stream_get(path, "application/octet-stream", limit)
-        return build_chunk_result(chunk, (raw_bytes, limit), url)
 
-    async def to_xarray(self, store_path: str, *, group: str | None = None, **kwargs: Any) -> "xr.Dataset":
-        """Open a consolidated Honua Zarr store as an ``xarray.Dataset`` (``consolidated=False`` unsupported)."""
-        store = HonuaZarrStore(self, store_path)
-        return cast("xr.Dataset", await open_zarr_dataset_async(store, group=group, open_kwargs=kwargs))

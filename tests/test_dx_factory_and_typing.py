@@ -212,12 +212,6 @@ async def test_source_schema_routes_ogc_queryables_and_rejects_unsupported_proto
 
 def test_typed_return_annotations_replace_any() -> None:
     result_ret = str(inspect.signature(Result.to_geodataframe).return_annotation)
-    zarr_ret = str(inspect.signature(ZarrClient.to_xarray).return_annotation)
-    azarr_ret = str(inspect.signature(AsyncZarrClient.to_xarray).return_annotation)
 
     assert "GeoDataFrame" in result_ret
     assert "Any" not in result_ret
-    assert "Dataset" in zarr_ret
-    assert "Any" not in zarr_ret
-    assert "Dataset" in azarr_ret
-    assert "Any" not in azarr_ret

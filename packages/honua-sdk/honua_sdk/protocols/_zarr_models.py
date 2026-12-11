@@ -1,11 +1,10 @@
-"""Data models and errors for Honua Zarr store, tile, and array/chunk operations."""
+"""Data models and errors for Honua Zarr store registration, readiness, and datacube tiles."""
 
 from __future__ import annotations
 
-import importlib
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Literal
 
 from honua_sdk.errors import HonuaError
@@ -38,9 +37,7 @@ ZarrErrorCode = Literal[
     "service-error",
 ]
 
-DEFAULT_ZARR_METADATA_BYTES = 2 * 1024 * 1024
 DEFAULT_ZARR_TILE_BYTES = 2 * 1024 * 1024
-DEFAULT_ZARR_CHUNK_BYTES = 4 * 1024 * 1024
 
 
 class HonuaZarrError(HonuaError):
@@ -62,9 +59,7 @@ class ZarrClientOptions:
     """Data-plane path and response-size limits for :class:`ZarrClient`."""
 
     datacube_base_path: str = "/api/v1/datacubes"
-    max_metadata_response_bytes: int = DEFAULT_ZARR_METADATA_BYTES
     max_tile_response_bytes: int = DEFAULT_ZARR_TILE_BYTES
-    max_chunk_response_bytes: int = DEFAULT_ZARR_CHUNK_BYTES
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,117 +146,6 @@ class ZarrTileResult:
     content_type: Literal["image/png"] | None
     status_code: Literal[200, 204]
     request_url: str
-
-
-@dataclass(frozen=True, slots=True)
-class ZarrArrayMetadata:
-    """Parsed Zarr v2 (``.zarray``) or v3 (``zarr.json``) array descriptor."""
-
-    zarr_format: Literal[2, 3]
-    shape: tuple[int, ...]
-    chunks: tuple[int, ...]
-    dtype: str
-    compressor: str | None
-    fill_value: Any
-    order: Literal["C", "F"]
-    dimension_names: tuple[str, ...]
-    chunk_key_separator: Literal[".", "/"]
-    chunk_key_prefix: str
-    raw: Mapping[str, Any] = field(repr=False)
-    byte_order: Literal["little", "big"] = "little"
-
-
-@dataclass(frozen=True, slots=True)
-class ZarrChunkRequest:
-    """Coordinates and decoding metadata for reading one Zarr chunk."""
-
-    coords: tuple[int, ...]
-    array_path: str = ""
-    metadata: ZarrArrayMetadata | None = None
-    max_response_bytes: int | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class ZarrChunkData:
-    """Chunk bytes (decompressed when codec is known) with optional NumPy decoding."""
-
-    content: bytes
-    coords: tuple[int, ...]
-    shape: tuple[int, ...] | None = None
-    dtype: str | None = None
-    order: Literal["C", "F"] = "C"
-    compressor: str | None = None
-    request_url: str = ""
-    byte_order: Literal["little", "big"] = "little"
-
-    def to_numpy(self) -> Any:
-        """Decode this chunk into a NumPy ndarray (requires optional ``numpy``)."""
-        return decode_zarr_chunk_numpy(self)
-
-
-_V3_DTYPE_KIND_WIDTH: Mapping[str, tuple[str, int]] = {
-    "bool": ("b", 1),
-    "int8": ("i", 1),
-    "uint8": ("u", 1),
-    "int16": ("i", 2),
-    "uint16": ("u", 2),
-    "int32": ("i", 4),
-    "uint32": ("u", 4),
-    "int64": ("i", 8),
-    "uint64": ("u", 8),
-    "float16": ("f", 2),
-    "float32": ("f", 4),
-    "float64": ("f", 8),
-}
-_NUMERIC_V2_KIND_WIDTHS: Mapping[str, frozenset[int]] = {
-    "b": frozenset({1}),
-    "i": frozenset({1, 2, 4, 8}),
-    "u": frozenset({1, 2, 4, 8}),
-    "f": frozenset({2, 4, 8}),
-}
-
-
-def _resolve_numpy_dtype(dtype: str, byte_order: Literal["little", "big"]) -> str:
-    spec = _V3_DTYPE_KIND_WIDTH.get(dtype)
-    if spec is not None:
-        kind, width = spec
-        if width == 1:
-            return f"|{kind}1"
-        prefix = ">" if byte_order == "big" else "<"
-        return f"{prefix}{kind}{width}"
-    if len(dtype) == _V2_DTYPE_LEN and dtype[0] in {"<", ">", "|", "="} and dtype[2].isdigit():
-        kind, width = dtype[1], int(dtype[2])
-        if (dtype[0] != "|" or width == 1) and width in _NUMERIC_V2_KIND_WIDTHS.get(kind, frozenset()):
-            return dtype
-    raise HonuaZarrError("unsupported-dtype", f"Unsupported Zarr numeric dtype: {dtype!r}.")
-
-
-def decode_zarr_chunk_numpy(chunk: ZarrChunkData) -> Any:
-    """Decode raw Zarr chunk bytes into a shaped ``numpy.ndarray``."""
-    try:
-        np = importlib.import_module("numpy")
-    except ImportError as exc:
-        raise ImportError(
-            "Decoding Zarr chunks requires the optional 'numpy' dependency. "
-            "Install it with `pip install numpy`."
-        ) from exc
-    if not chunk.dtype:
-        raise HonuaZarrError("invalid-request", "Chunk metadata must include a dtype to decode with NumPy.")
-    resolved_dtype = _resolve_numpy_dtype(chunk.dtype, chunk.byte_order)
-    try:
-        array = np.frombuffer(chunk.content, dtype=np.dtype(resolved_dtype))
-    except (TypeError, ValueError) as exc:
-        raise HonuaZarrError("invalid-response", f"Failed to decode Zarr chunk buffer as {resolved_dtype!r}.") from exc
-    if chunk.shape is None:
-        return array
-    if any(isinstance(dim, bool) or not isinstance(dim, int) or dim < 0 for dim in chunk.shape):
-        raise HonuaZarrError("invalid-response", f"Invalid Zarr chunk shape: {chunk.shape!r}.")
-    if array.size != math.prod(chunk.shape):
-        raise HonuaZarrError(
-            "invalid-response",
-            f"Decoded element count ({array.size}) does not match shape {chunk.shape}.",
-        )
-    return array.reshape(chunk.shape, order=chunk.order)
 
 
 _ZARR_V2 = 2

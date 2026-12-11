@@ -18,11 +18,11 @@ from honua_sdk.grpc import FieldDefinition, FieldType, GeometryType, QueryFeatur
 from honua_sdk.protocols import (
     AsyncStaticMapClient,
     AsyncZarrClient,
-    HonuaZarrStore,
     StaticMapCenter,
     StaticMapClient,
     StaticMapRequest,
     ZarrClient,
+    ZarrTileRequest,
 )
 from honua_sdk.source import AsyncSourceClientProtocol, SourceClientProtocol
 
@@ -134,11 +134,7 @@ async def test_async_source_client_protocol_and_stream_protocol() -> None:
 
 def test_static_map_and_zarr_use_stream_request_protocol_without_private_client_snooping() -> None:
     def handler(req: httpx.Request) -> httpx.Response:
-        if req.url.path.startswith("/static"):
-            return httpx.Response(200, content=b"\x89PNG\r\n", headers={"content-type": "image/png"}, request=req)
-        if req.headers.get("range") == "bytes=0-3":
-            return httpx.Response(206, content=b"ABCD", request=req)
-        return httpx.Response(200, content=b"ABCDEFGH", request=req)
+        return httpx.Response(200, content=b"\x89PNG\r\n", headers={"content-type": "image/png"}, request=req)
 
     host = _ProtocolOnlySyncStreamHost(handler)
     assert not hasattr(host, "_client")
@@ -149,19 +145,15 @@ def test_static_map_and_zarr_use_stream_request_protocol_without_private_client_
     )
     assert img.content == b"\x89PNG\r\n"
 
-    store = HonuaZarrStore(ZarrClient(host), "/zarr/demo")
-    assert store.read_bytes("c/0", byte_range=(0, 4)) == b"ABCD"
+    tile = ZarrClient(host).tile(ZarrTileRequest(1, "WebMercatorQuad", 0, 0, 0))
+    assert tile.content == b"\x89PNG\r\n"
     assert host.stream_calls == 2
 
 
 @pytest.mark.anyio
 async def test_async_static_map_and_zarr_use_stream_request_protocol_without_private_client_snooping() -> None:
     def handler(req: httpx.Request) -> httpx.Response:
-        if req.url.path.startswith("/static"):
-            return httpx.Response(200, content=b"\x89PNG\r\n", headers={"content-type": "image/png"}, request=req)
-        if req.headers.get("range") == "bytes=0-3":
-            return httpx.Response(206, content=b"WXYZ", request=req)
-        return httpx.Response(200, content=b"WXYZ1234", request=req)
+        return httpx.Response(200, content=b"\x89PNG\r\n", headers={"content-type": "image/png"}, request=req)
 
     host = _ProtocolOnlyAsyncStreamHost(handler)
     assert not hasattr(host, "_client")
@@ -172,8 +164,8 @@ async def test_async_static_map_and_zarr_use_stream_request_protocol_without_pri
     )
     assert img.content == b"\x89PNG\r\n"
 
-    store = HonuaZarrStore(AsyncZarrClient(host), "/zarr/demo")
-    assert await store.aread_bytes("c/0", byte_range=(0, 4)) == b"WXYZ"
+    tile = await AsyncZarrClient(host).tile(ZarrTileRequest(1, "WebMercatorQuad", 0, 0, 0))
+    assert tile.content == b"\x89PNG\r\n"
     assert host.stream_calls == 2
 
 

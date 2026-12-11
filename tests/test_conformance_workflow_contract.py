@@ -101,7 +101,8 @@ def test_migration_owned_seed_waits_for_readiness_and_never_runs_after_timeout(t
 
     workflow = WORKFLOW.read_text()
     start = workflow.index('          docker compose -f "${compose_file}" -f "${override_file}" up -d --no-build honua')
-    end = workflow.index('          resolved_image=', start)
+    end = workflow.index("          HONUA_API_KEY='ClientCompatAdmin123!' bash conformance/seed/apply.sh", start)
+    assert "||" not in workflow[end:workflow.index("\n", end)], "the protocol seed must fail the run"
     script = "set -eu\n" + textwrap.dedent(workflow[start:end])
     events = tmp_path / "events"
     count = tmp_path / "count"

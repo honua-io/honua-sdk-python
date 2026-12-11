@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from scripts._conformance_surfaces import (
+    build_cases,
     SEED_BBOX,
     SEED_POINT,
     SurfaceCase,
@@ -34,14 +35,10 @@ def _feature_metadata(client: HonuaClient, target: ConformanceTarget, bundle: Fi
 
 
 def _feature_attachments(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle) -> dict[str, Any]:
-    response = client.feature_server(_RELATIONS_SERVICE).query_attachments(
+    result = client.feature_server(_RELATIONS_SERVICE).query_attachments(
         _ATTACHMENT_LAYER, object_ids=list(_ATTACHMENTS))
-    groups = items(mapping(response, "queryAttachments is not an object").get("attachmentGroups"),
-                   "queryAttachments returned no groups")
-    names = {group["parentObjectId"]: [info.get("name") for info in group.get("attachmentInfos", [])]
-             for group in groups}
-    require(names == {parent: [name] for parent, name in _ATTACHMENTS.items()},
-            f"queryAttachments returned {names}, not the seeded inspection files")
+    names = {info.parent_object_id: info.name for info in result.infos}
+    require(names == _ATTACHMENTS, f"queryAttachments returned {names}, not the seeded inspection files")
     return {"attachments": names}
 
 
@@ -219,15 +216,11 @@ def _print_status(client: HonuaClient, target: ConformanceTarget, bundle: Fixtur
 
 
 def _print_result(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle) -> dict[str, Any]:
-    result = client.printing().job_result(_submitted_job(client, target))
-    return {"output_bytes": _downloaded(client, result)}
-
-
-def _case(surface: str, operation: str, runner: Any, sdk_method: str, path: str, *, image: bool = False) -> SurfaceCase:
-    facets = ("positive", "media-schema") if image else ("positive", "metadata")
-    fixture = "tile_get_tile" if image else "feature_describe_service"
-    return SurfaceCase(f"{surface}_{operation}".replace("-", "_"), surface, operation, facets, fixture,
-                       sdk_method, path, runner)
+    job_id = _submitted_job(client, target)
+    result = client.printing().job_result(job_id)
+    require(result.job_id == job_id, "job result names another job")
+    require(str(result.url).lower().endswith((".png", ".pdf")), f"job result does not link a print file: {result.url}")
+    return {"url_suffix": str(result.url).rsplit(".", 1)[-1]}
 
 
 _FS = "/rest/services/{service}/FeatureServer"
@@ -235,41 +228,38 @@ _MS = "/rest/services/{service}/MapServer"
 _GS = "/rest/services/Utilities/Geometry/GeometryServer"
 _VT = "/rest/services/{service}/VectorTileServer"
 _PRINT = "/rest/services/Utilities/PrintingTools/GPServer/Export%20Web%20Map%20Task"
-CASES: tuple[SurfaceCase, ...] = (
-    _case("geoservices-featureserver", "metadata", _feature_metadata, "feature_server(...).metadata", _FS),
-    _case("geoservices-featureserver", "attachments", _feature_attachments, "feature_server(...).query_attachments",
-          "/rest/services/cert_relations/FeatureServer/20/queryAttachments"),
-    _case("geoservices-featureserver", "related-records", _feature_related,
-          "feature_server(...).query_related_records", "/rest/services/cert_relations/FeatureServer/21/queryRelatedRecords"),
-    _case("geoservices-mapserver", "metadata", _map_metadata, "map_server(...).metadata", _MS),
-    _case("geoservices-mapserver", "layer-metadata", _map_layer_metadata, "map_server(...).layer_metadata",
-          _MS + "/{layer}"),
-    _case("geoservices-mapserver", "export", _map_export, "map_server(...).export", _MS + "/export", image=True),
-    _case("geoservices-mapserver", "identify", _map_identify, "map_server(...).identify", _MS + "/identify"),
-    _case("geoservices-mapserver", "tile", _map_tile, "map_server(...).tile", _MS + "/tile/0/0/0", image=True),
-    _case("geoservices-geometryserver", "metadata", _geometry_metadata, "geometry_server().metadata", _GS),
-    _case("geoservices-geometryserver", "project", _geometry_project, "geometry_server().project", _GS + "/project"),
-    _case("geoservices-geometryserver", "buffer", _geometry_buffer, "geometry_server().buffer", _GS + "/buffer"),
-    _case("geoservices-geometryserver", "simplify", _geometry_simplify, "geometry_server().simplify",
-          _GS + "/simplify"),
-    _case("geoservices-vectortileserver", "metadata", _vector_metadata, "vector_tiles(...).metadata", _VT),
-    _case("geoservices-vectortileserver", "style", _vector_style, "vector_tiles(...).style",
-          _VT + "/resources/styles/root.json"),
-    _case("geoservices-vectortileserver", "tile", _vector_tile, "vector_tiles(...).tile", _VT + "/tile/0/0/0.pbf",
-          image=True),
-    _case("geoservices-vectortileserver", "tilemap", _vector_tilemap, "vector_tiles(...).tilemap",
-          _VT + "/tilemap/0/0/0/1/1"),
-    _case("geoservices-vectortileserver", "sprite", _vector_sprite, "vector_tiles(...).sprite",
-          _VT + "/resources/sprites/sprite.json"),
-    _case("geoservices-vectortileserver", "glyphs", _vector_glyphs, "vector_tiles(...).glyphs",
-          _VT + "/resources/fonts/Noto%20Sans%20Regular/0-255.pbf", image=True),
-    _case("geoservices-printing", "list-templates", _print_templates, "printing().list_templates",
-          "/rest/services/Utilities/PrintingTools/GPServer/Get%20Layout%20Templates%20Info%20Task/execute"),
-    _case("geoservices-printing", "task-info", _print_task_info, "printing().task_info", _PRINT),
-    _case("geoservices-printing", "export-map", _print_export, "printing().export_map", _PRINT + "/execute",
-          image=True),
-    _case("geoservices-printing", "submit-job", _print_submit, "printing().submit_job", _PRINT + "/submitJob"),
-    _case("geoservices-printing", "job-status", _print_status, "printing().job_status", _PRINT + "/jobs"),
-    _case("geoservices-printing", "job-result", _print_result, "printing().job_result", _PRINT + "/jobs",
-          image=True),
-)
+CASES: tuple[SurfaceCase, ...] = build_cases("metadata", (
+    ("geoservices-featureserver", "metadata", _feature_metadata, "feature_server(...).metadata", _FS),
+    ("geoservices-featureserver", "attachments", _feature_attachments,
+     "feature_server(...).query_attachments", "/rest/services/cert_relations/FeatureServer/20/queryAttachments"),
+    ("geoservices-featureserver", "related-records", _feature_related,
+     "feature_server(...).query_related_records", "/rest/services/cert_relations/FeatureServer/21/queryRelatedRecords"),
+    ("geoservices-mapserver", "metadata", _map_metadata, "map_server(...).metadata", _MS),
+    ("geoservices-mapserver", "layer-metadata", _map_layer_metadata,
+     "map_server(...).layer_metadata", _MS + "/{layer}"),
+    ("geoservices-mapserver", "identify", _map_identify, "map_server(...).identify", _MS + "/identify"),
+    ("geoservices-geometryserver", "metadata", _geometry_metadata, "geometry_server().metadata", _GS),
+    ("geoservices-geometryserver", "project", _geometry_project, "geometry_server().project", _GS + "/project"),
+    ("geoservices-geometryserver", "buffer", _geometry_buffer, "geometry_server().buffer", _GS + "/buffer"),
+    ("geoservices-geometryserver", "simplify", _geometry_simplify, "geometry_server().simplify", _GS + "/simplify"),
+    ("geoservices-vectortileserver", "metadata", _vector_metadata, "vector_tiles(...).metadata", _VT),
+    ("geoservices-vectortileserver", "style", _vector_style,
+     "vector_tiles(...).style", _VT + "/resources/styles/root.json"),
+    ("geoservices-vectortileserver", "tilemap", _vector_tilemap,
+     "vector_tiles(...).tilemap", _VT + "/tilemap/0/0/0/1/1"),
+    ("geoservices-vectortileserver", "sprite", _vector_sprite,
+     "vector_tiles(...).sprite", _VT + "/resources/sprites/sprite.json"),
+    ("geoservices-printing", "list-templates", _print_templates,
+     "printing().list_templates", "/rest/services/Utilities/PrintingTools/GPServer/Get%20Layout%20Templates%20Info%20Task/execute"),
+    ("geoservices-printing", "task-info", _print_task_info, "printing().task_info", _PRINT),
+    ("geoservices-printing", "submit-job", _print_submit, "printing().submit_job", _PRINT + "/submitJob"),
+    ("geoservices-printing", "job-status", _print_status, "printing().job_status", _PRINT + "/jobs"),
+)) + build_cases("media", (
+    ("geoservices-mapserver", "export", _map_export, "map_server(...).export", _MS + "/export"),
+    ("geoservices-mapserver", "tile", _map_tile, "map_server(...).tile", _MS + "/tile/0/0/0"),
+    ("geoservices-vectortileserver", "tile", _vector_tile, "vector_tiles(...).tile", _VT + "/tile/0/0/0.pbf"),
+    ("geoservices-vectortileserver", "glyphs", _vector_glyphs,
+     "vector_tiles(...).glyphs", _VT + "/resources/fonts/Noto%20Sans%20Regular/0-255.pbf"),
+    ("geoservices-printing", "export-map", _print_export, "printing().export_map", _PRINT + "/execute"),
+    ("geoservices-printing", "job-result", _print_result, "printing().job_result", _PRINT + "/jobs"),
+))

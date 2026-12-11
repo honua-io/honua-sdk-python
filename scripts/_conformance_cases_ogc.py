@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from scripts._conformance_surfaces import SEED_BBOX, SurfaceCase, items, mapping, require, require_png
+from scripts._conformance_surfaces import build_cases, SEED_BBOX, SurfaceCase, items, mapping, require, require_png
 
 if TYPE_CHECKING:
     from honua_sdk import HonuaClient
@@ -150,7 +150,7 @@ def _records_items(client: HonuaClient, target: ConformanceTarget, bundle: Fixtu
 
 
 def _records_search(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle) -> dict[str, Any]:
-    titles = _record_titles(client.ogc_records().search(collection_id=_RECORDS_COLLECTION, params={"q": "browser"}))
+    titles = _record_titles(client.ogc_records().search(_RECORDS_COLLECTION, params={"q": "browser"}))
     require(titles and all("browser" in title.lower() for title in titles), "records search did not filter by q")
     return {"matched_titles": titles}
 
@@ -214,60 +214,52 @@ def _stac_search(client: HonuaClient, target: ConformanceTarget, bundle: Fixture
     return {"item_ids": ids}
 
 
-def _case(surface: str, operation: str, runner: Any, sdk_method: str, path: str, fixture: str) -> SurfaceCase:
-    facets = ("positive", "metadata") if fixture == "feature_describe_service" else ("positive", "media-schema")
-    name = f"{surface}_{operation}".replace("-", "_")
-    return SurfaceCase(name, surface, operation, facets, fixture, sdk_method, path, runner)
-
-
 _META = "feature_describe_service"
 _QUERY = "feature_query"
 _TILE = "tile_get_tile"
-CASES: tuple[SurfaceCase, ...] = (
-    _case("ogc-api-features", "landing", _features_landing, "ogc_features().landing", "/ogc/features", _META),
-    _case("ogc-api-features", "conformance", _features_conformance, "ogc_features().conformance",
-          "/ogc/features/conformance", _META),
-    _case("ogc-api-features", "collections", _features_collections, "ogc_features().collections",
-          "/ogc/features/collections", _META),
-    _case("ogc-api-features", "item", _features_item, "ogc_features().item",
-          "/ogc/features/collections/{layer}/items/1", _QUERY),
-    _case("ogc-api-maps", "landing", _maps_landing, "ogc_maps().landing", "/ogc/maps", _META),
-    _case("ogc-api-maps", "conformance", _maps_conformance, "ogc_maps().conformance", "/ogc/maps/conformance", _META),
-    _case("ogc-api-maps", "collection-map", _maps_collection_map, "ogc_maps().collection_map",
-          "/ogc/maps/collections/{layer}/map", _TILE),
-    _case("ogc-api-tiles", "landing", _tiles_landing, "ogc_tiles().landing", "/ogc/tiles", _META),
-    _case("ogc-api-tiles", "conformance", _tiles_conformance, "ogc_tiles().conformance", "/ogc/tiles/conformance", _META),
-    _case("ogc-api-tiles", "collections", _tiles_collections, "ogc_tiles().collections",
-          "/ogc/tiles/collections", _META),
-    _case("ogc-api-tiles", "tile-matrix-sets", _tiles_matrix_sets, "ogc_tiles().tile_matrix_sets",
-          "/ogc/tiles/tileMatrixSets", _META),
-    _case("ogc-api-tiles", "tile", _tiles_tile, "ogc_tiles().tile",
-          "/ogc/tiles/collections/{layer}/tiles/WebMercatorQuad/0/0/0", _TILE),
-    _case("ogc-api-coverages", "landing", _coverages_landing, "ogc_coverages().landing", "/ogc/coverages", _META),
-    _case("ogc-api-coverages", "conformance", _coverages_conformance, "ogc_coverages().conformance",
-          "/ogc/coverages/conformance", _META),
-    _case("ogc-api-coverages", "collections", _coverages_collections, "ogc_coverages().collections",
-          "/ogc/coverages/collections", _META),
-    _case("ogc-api-coverages", "get-coverage", _coverages_get, "ogc_coverages().get_coverage",
-          "/ogc/coverages/collections/{layer}/coverage", _TILE),
-    _case("ogc-api-records", "landing", _records_landing, "ogc_records().landing", "/ogc/records", _META),
-    _case("ogc-api-records", "conformance", _records_conformance, "ogc_records().conformance",
-          "/ogc/records/conformance", _META),
-    _case("ogc-api-records", "collections", _records_collections, "ogc_records().collections",
-          "/ogc/records/collections", _META),
-    _case("ogc-api-records", "items", _records_items, "ogc_records().items",
-          "/ogc/records/collections/honua-catalog/items", _QUERY),
-    _case("ogc-api-records", "search", _records_search, "ogc_records().search",
-          "/ogc/records/collections/honua-catalog/items", _QUERY),
-    _case("ogc-api-processes", "landing", _processes_landing, "ogc_processes().landing", "/ogc/processes", _META),
-    _case("ogc-api-processes", "conformance", _processes_conformance, "ogc_processes().conformance",
-          "/ogc/processes/conformance", _META),
-    _case("ogc-api-processes", "process", _processes_process, "ogc_processes().process",
-          "/ogc/processes/processes/honua-geoprocessing", _META),
-    _case("stac", "catalog", _stac_catalog, "stac().catalog", "/stac", _META),
-    _case("stac", "collections", _stac_collections, "stac().collections", "/stac/collections", _META),
-    _case("stac", "collection", _stac_collection, "stac().collection", "/stac/collections/{layer}", _META),
-    _case("stac", "items", _stac_items, "stac().items", "/stac/collections/{layer}/items", _QUERY),
-    _case("stac", "item", _stac_item, "stac().item", "/stac/collections/{layer}/items/1", _QUERY),
-    _case("stac", "search", _stac_search, "stac().search", "/stac/search", _QUERY),
-)
+CASES: tuple[SurfaceCase, ...] = build_cases("metadata", (
+    ("ogc-api-features", "landing", _features_landing, "ogc_features().landing", "/ogc/features"),
+    ("ogc-api-features", "conformance", _features_conformance,
+     "ogc_features().conformance", "/ogc/features/conformance"),
+    ("ogc-api-features", "collections", _features_collections,
+     "ogc_features().collections", "/ogc/features/collections"),
+    ("ogc-api-maps", "landing", _maps_landing, "ogc_maps().landing", "/ogc/maps"),
+    ("ogc-api-maps", "conformance", _maps_conformance, "ogc_maps().conformance", "/ogc/maps/conformance"),
+    ("ogc-api-tiles", "landing", _tiles_landing, "ogc_tiles().landing", "/ogc/tiles"),
+    ("ogc-api-tiles", "conformance", _tiles_conformance, "ogc_tiles().conformance", "/ogc/tiles/conformance"),
+    ("ogc-api-tiles", "collections", _tiles_collections, "ogc_tiles().collections", "/ogc/tiles/collections"),
+    ("ogc-api-tiles", "tile-matrix-sets", _tiles_matrix_sets,
+     "ogc_tiles().tile_matrix_sets", "/ogc/tiles/tileMatrixSets"),
+    ("ogc-api-coverages", "landing", _coverages_landing, "ogc_coverages().landing", "/ogc/coverages"),
+    ("ogc-api-coverages", "conformance", _coverages_conformance,
+     "ogc_coverages().conformance", "/ogc/coverages/conformance"),
+    ("ogc-api-coverages", "collections", _coverages_collections,
+     "ogc_coverages().collections", "/ogc/coverages/collections"),
+    ("ogc-api-records", "landing", _records_landing, "ogc_records().landing", "/ogc/records"),
+    ("ogc-api-records", "conformance", _records_conformance, "ogc_records().conformance", "/ogc/records/conformance"),
+    ("ogc-api-records", "collections", _records_collections, "ogc_records().collections", "/ogc/records/collections"),
+    ("ogc-api-processes", "landing", _processes_landing, "ogc_processes().landing", "/ogc/processes"),
+    ("ogc-api-processes", "conformance", _processes_conformance,
+     "ogc_processes().conformance", "/ogc/processes/conformance"),
+    ("ogc-api-processes", "process", _processes_process,
+     "ogc_processes().process", "/ogc/processes/processes/honua-geoprocessing"),
+    ("stac", "catalog", _stac_catalog, "stac().catalog", "/stac"),
+    ("stac", "collections", _stac_collections, "stac().collections", "/stac/collections"),
+    ("stac", "collection", _stac_collection, "stac().collection", "/stac/collections/{layer}"),
+)) + build_cases("media", (
+    ("ogc-api-features", "item", _features_item,
+     "ogc_features().item", "/ogc/features/collections/{layer}/items/1", _QUERY),
+    ("ogc-api-maps", "collection-map", _maps_collection_map,
+     "ogc_maps().collection_map", "/ogc/maps/collections/{layer}/map"),
+    ("ogc-api-tiles", "tile", _tiles_tile,
+     "ogc_tiles().tile", "/ogc/tiles/collections/{layer}/tiles/WebMercatorQuad/0/0/0"),
+    ("ogc-api-coverages", "get-coverage", _coverages_get,
+     "ogc_coverages().get_coverage", "/ogc/coverages/collections/{layer}/coverage"),
+    ("ogc-api-records", "items", _records_items,
+     "ogc_records().items", "/ogc/records/collections/honua-catalog/items", _QUERY),
+    ("ogc-api-records", "search", _records_search,
+     "ogc_records().search", "/ogc/records/collections/honua-catalog/items", _QUERY),
+    ("stac", "items", _stac_items, "stac().items", "/stac/collections/{layer}/items", _QUERY),
+    ("stac", "item", _stac_item, "stac().item", "/stac/collections/{layer}/items/1", _QUERY),
+    ("stac", "search", _stac_search, "stac().search", "/stac/search", _QUERY),
+))

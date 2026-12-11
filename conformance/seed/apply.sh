@@ -58,9 +58,12 @@ cog="$(admin_post /api/v1/admin/cloud-rasters \
   "{\"layerId\":${raster_layer},\"name\":\"sdk-certification-cog\",\"provider\":\"AwsS3\",\"bucket\":\"${bucket}\",\"objectKey\":\"cog/test-layer.tif\"}")"
 zarr="$(admin_post /api/v1/admin/zarr-stores \
   "{\"layerId\":${raster_layer},\"name\":\"sdk-certification-zarr\",\"provider\":\"AwsS3\",\"bucket\":\"${bucket}\",\"rootPath\":\"zarr/certification.zarr\"}")"
+zarr_id="$(jq -er '.id' <<< "${zarr}")"
+# Datacube tiles serve only scanned stores; the scan reads the consolidated metadata from S3.
+scanned="$(admin_post "/api/v1/admin/zarr-stores/${zarr_id}/refresh" '{}')"
 echo "Registered cloud raster: ${cog}"
-echo "Registered Zarr store: ${zarr}"
+echo "Scanned Zarr store: ${scanned}"
 {
   echo "HONUA_CERT_COG_ID=$(jq -er '.id' <<< "${cog}")"
-  echo "HONUA_CERT_ZARR_LAYER_ID=$(jq -er '.layerId' <<< "${zarr}")"
+  echo "HONUA_CERT_ZARR_STORE_ID=${zarr_id}"
 } >> "${GITHUB_ENV:-/dev/null}"

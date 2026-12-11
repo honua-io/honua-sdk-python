@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any
 
-from scripts._conformance_surfaces import SEED_BBOX, SurfaceCase, items, mapping, require, require_png
+from scripts._conformance_surfaces import build_cases, SEED_BBOX, SurfaceCase, items, mapping, require, require_png
 
 if TYPE_CHECKING:
     from honua_sdk import HonuaClient
@@ -49,25 +49,27 @@ def _wfs_type_names(client: HonuaClient) -> list[str]:
     return re.findall(r"<(?:wfs:)?Name>([^<]+)</(?:wfs:)?Name>", text)
 
 
-def _wfs_test_type(client: HonuaClient) -> str:
-    names = [name for name in _wfs_type_names(client)
-             if "test" in name.lower() and not {"scratch", "insert"} & set(re.split(r"\W+", name.lower()))]
-    require(names, "WFS capabilities do not list the seeded test feature type")
-    return names[0]
+def wfs_test_type(client: HonuaClient) -> str:
+    """The WFS type name of the seeded layer titled ``Test Layer``."""
+    text = _xml_text(client.wfs().capabilities(), "WFS_Capabilities", "WFS")
+    for block in re.findall(r"<(?:wfs:)?FeatureType>(.*?)</(?:wfs:)?FeatureType>", text, re.S):
+        if re.search(r"<(?:wfs:)?Title>Test Layer</", block):
+            return str(re.findall(r"<(?:wfs:)?Name>([^<]+)<", block)[0])
+    raise AssertionError("WFS capabilities do not list the seeded Test Layer")
 
 
 def _wfs_capabilities(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle) -> dict[str, Any]:
-    return {"feature_type": _wfs_test_type(client), "type_count": len(_wfs_type_names(client))}
+    return {"feature_type": wfs_test_type(client), "type_count": len(_wfs_type_names(client))}
 
 
 def _wfs_describe(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle) -> dict[str, Any]:
-    text = _xml_text(client.wfs().describe_feature_type(_wfs_test_type(client)), "schema", "WFS DescribeFeatureType")
+    text = _xml_text(client.wfs().describe_feature_type(wfs_test_type(client)), "schema", "WFS DescribeFeatureType")
     require('name="name"' in text, "WFS schema does not describe the seeded name field")
     return {"schema_bytes": len(text)}
 
 
 def _wfs_get_feature(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle) -> dict[str, Any]:
-    result = client.wfs().get_feature(type_names=_wfs_test_type(client), extra_params={"count": 5,
+    result = client.wfs().get_feature(type_names=wfs_test_type(client), extra_params={"count": 5,
                                                                          "outputFormat": "application/json"})
     collection = mapping(result, "WFS GetFeature did not return GeoJSON")
     features = items(collection.get("features"), "WFS GetFeature returned no features")
@@ -144,30 +146,24 @@ def _odata_features(client: HonuaClient, target: ConformanceTarget, bundle: Fixt
     return {"object_id": rows[0]["ObjectId"]}
 
 
-def _case(surface: str, operation: str, runner: Any, sdk_method: str, path: str, *, image: bool = False) -> SurfaceCase:
-    facets = ("positive", "media-schema") if image else ("positive", "metadata")
-    fixture = "tile_get_tile" if image else "feature_describe_service"
-    return SurfaceCase(f"{surface}_{operation}".replace("-", "_"), surface, operation, facets, fixture,
-                       sdk_method, path, runner)
-
-
 _WMS = "/ogc/services/{service}/wms"
 _WMTS = "/ogc/services/{service}/wmts"
 _WCS = "/ogc/services/browser_compat/wcs"
-CASES: tuple[SurfaceCase, ...] = (
-    _case("wms", "capabilities", _wms_capabilities, "wms(...).capabilities", _WMS),
-    _case("wms", "map", _wms_map, "wms(...).map", _WMS, image=True),
-    _case("wms", "feature-info", _wms_feature_info, "wms(...).feature_info", _WMS),
-    _case("wfs", "capabilities", _wfs_capabilities, "wfs().capabilities", "/wfs"),
-    _case("wfs", "describe-feature-type", _wfs_describe, "wfs().describe_feature_type", "/wfs"),
-    _case("wfs", "get-feature", _wfs_get_feature, "wfs().get_feature", "/wfs", image=True),
-    _case("wcs", "capabilities", _wcs_capabilities, "wcs(...).capabilities", _WCS),
-    _case("wcs", "describe-coverage", _wcs_describe, "wcs(...).describe_coverage", _WCS),
-    _case("wcs", "get-coverage", _wcs_get_coverage, "wcs(...).get_coverage", _WCS, image=True),
-    _case("wmts", "capabilities", _wmts_capabilities, "wmts(...).capabilities", _WMTS),
-    _case("wmts", "tile", _wmts_tile, "wmts(...).tile", _WMTS, image=True),
-    _case("odata", "service-document", _odata_service_document, "odata().service_document", "/odata"),
-    _case("odata", "metadata", _odata_metadata, "odata().metadata", "/odata/$metadata"),
-    _case("odata", "layers", _odata_layers, "odata().layers", "/odata/Layers"),
-    _case("odata", "features", _odata_features, "odata().features", "/odata/Features", image=True),
-)
+CASES: tuple[SurfaceCase, ...] = build_cases("metadata", (
+    ("wms", "capabilities", _wms_capabilities, "wms(...).capabilities", _WMS),
+    ("wms", "feature-info", _wms_feature_info, "wms(...).feature_info", _WMS),
+    ("wfs", "capabilities", _wfs_capabilities, "wfs().capabilities", "/wfs"),
+    ("wfs", "describe-feature-type", _wfs_describe, "wfs().describe_feature_type", "/wfs"),
+    ("wcs", "capabilities", _wcs_capabilities, "wcs(...).capabilities", _WCS),
+    ("wcs", "describe-coverage", _wcs_describe, "wcs(...).describe_coverage", _WCS),
+    ("wmts", "capabilities", _wmts_capabilities, "wmts(...).capabilities", _WMTS),
+    ("odata", "service-document", _odata_service_document, "odata().service_document", "/odata"),
+    ("odata", "metadata", _odata_metadata, "odata().metadata", "/odata/$metadata"),
+    ("odata", "layers", _odata_layers, "odata().layers", "/odata/Layers"),
+)) + build_cases("media", (
+    ("wms", "map", _wms_map, "wms(...).map", _WMS),
+    ("wfs", "get-feature", _wfs_get_feature, "wfs().get_feature", "/wfs"),
+    ("wcs", "get-coverage", _wcs_get_coverage, "wcs(...).get_coverage", _WCS),
+    ("wmts", "tile", _wmts_tile, "wmts(...).tile", _WMTS),
+    ("odata", "features", _odata_features, "odata().features", "/odata/Features"),
+))

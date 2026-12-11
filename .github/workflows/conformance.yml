@@ -187,7 +187,8 @@ jobs:
           "${RUNNER_TEMP}/honua-sdk-certification/bin/python" -m pip install \
             --require-hashes \
             --only-binary=:all: \
-            -r .github/requirements/publish-python.lock
+            -r .github/requirements/publish-python.lock \
+            -r .github/requirements/conformance-extras.lock
           "${RUNNER_TEMP}/honua-sdk-certification/bin/python" -m pip install \
             --require-hashes \
             --no-deps \
@@ -233,7 +234,8 @@ jobs:
           "${RUNNER_TEMP}/honua-sdk-certification/bin/python" -m pip install \
             --require-hashes \
             --only-binary=:all: \
-            -r .github/requirements/publish-python.lock
+            -r .github/requirements/publish-python.lock \
+            -r .github/requirements/conformance-extras.lock
           "${RUNNER_TEMP}/honua-sdk-certification/bin/python" -m pip install \
             --require-hashes \
             --no-deps \
@@ -394,8 +396,7 @@ jobs:
           # The post-migration seed must also leave the target ready for clients.
           curl -fsS http://localhost:5000/healthz/ready >/dev/null
 
-          HONUA_API_KEY='ClientCompatAdmin123!' bash conformance/seed/apply.sh -f "${compose_file}" -f "${override_file}" \
-            || echo "::warning::seed extension failed"
+          HONUA_API_KEY='ClientCompatAdmin123!' bash conformance/seed/apply.sh -f "${compose_file}" -f "${override_file}"
 
           resolved_image="$(docker image inspect "${HONUA_SERVER_IMAGE}" --format '{{ index .RepoDigests 0 }}' 2>/dev/null || true)"
           image_digest="${resolved_image##*@}"
@@ -470,20 +471,6 @@ jobs:
             -rsxX \
             --tb=short \
             --junitxml=conformance-junit.xml
-
-      - name: Probe surfaces (temporary)
-        if: ${{ always() }}
-        run: |
-          python -m venv "${RUNNER_TEMP}/probe"
-          "${RUNNER_TEMP}/probe/bin/pip" install -q "packages/honua-sdk[grpc,arrow,realtime]"
-          "${RUNNER_TEMP}/probe/bin/python" scripts/_probe_surfaces.py probe.json || true
-
-      - name: Upload probe
-        if: ${{ always() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: probe-${{ github.run_id }}
-          path: probe.json
 
       - name: Enforce release evidence outcomes
         if: ${{ github.event.inputs.certification_tier == 'release' }}

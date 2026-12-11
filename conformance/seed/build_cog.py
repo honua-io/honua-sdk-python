@@ -9,11 +9,13 @@ are a diagonal gradient so rendered tiles are never blank. Standard library only
 """
 from __future__ import annotations
 
-from pathlib import Path
 import struct
 import sys
+from pathlib import Path
 
 TILE = 256
+#: Full-resolution width and height: two by two WebMercatorQuad tiles at the seeded zoom.
+FULL_SIZE = 2 * TILE
 WEB_MERCATOR_EXTENT = 20037508.342789244
 ZOOM, TILE_X, TILE_Y = 16, 10482, 25332
 PIXEL_METERS = 2 * WEB_MERCATOR_EXTENT / (TILE * 2**ZOOM)
@@ -37,7 +39,8 @@ def _tiles(size: int, scale: int) -> list[bytes]:
     return tiles
 
 
-def _ifd_tags(size: int, overview: bool, offsets: list[int], counts: list[int]) -> list[tuple[int, int, list[float]]]:
+def _ifd_tags(size: int, offsets: list[int], counts: list[int]) -> list[tuple[int, int, list[float]]]:
+    overview = size < FULL_SIZE
     tags: list[tuple[int, int, list[float]]] = [
         (254, LONG, [1 if overview else 0]), (256, LONG, [size]), (257, LONG, [size]), (258, SHORT, [8]),
         (259, SHORT, [1]), (262, SHORT, [1]), (277, SHORT, [1]), (284, SHORT, [1]), (322, SHORT, [TILE]),
@@ -50,8 +53,13 @@ def _ifd_tags(size: int, overview: bool, offsets: list[int], counts: list[int]) 
     return tags
 
 
+#: TIFF IFD entries hold values of up to four bytes inline; larger values go to an overflow area.
+_INLINE_BYTES = 4
+
+
 def _ifd_size(tags: list[tuple[int, int, list[float]]]) -> int:
-    overflow = sum(_TYPE_SIZES[kind] * len(values) for _, kind, values in tags if _TYPE_SIZES[kind] * len(values) > 4)
+    sizes = (_TYPE_SIZES[kind] * len(values) for _, kind, values in tags)
+    overflow = sum(size for size in sizes if size > _INLINE_BYTES)
     return 2 + 12 * len(tags) + 4 + overflow
 
 
@@ -60,8 +68,8 @@ def _encode_ifd(start: int, tags: list[tuple[int, int, list[float]]], next_ifd: 
     overflow_at = start + 2 + 12 * len(tags) + 4
     for tag, kind, values in tags:
         packed = struct.pack(f"<{len(values)}{_TYPE_CODES[kind]}", *values)
-        if len(packed) <= 4:
-            entries += struct.pack("<HHI", tag, kind, len(values)) + packed.ljust(4, b"\0")
+        if len(packed) <= _INLINE_BYTES:
+            entries += struct.pack("<HHI", tag, kind, len(values)) + packed.ljust(_INLINE_BYTES, b"\0")
         else:
             entries += struct.pack("<HHII", tag, kind, len(values), overflow_at + len(overflow))
             overflow += packed
@@ -69,17 +77,17 @@ def _encode_ifd(start: int, tags: list[tuple[int, int, list[float]]], next_ifd: 
 
 
 def build(path: Path) -> None:
-    levels = [(512, False, _tiles(512, 1)), (256, True, _tiles(256, 2))]
-    placeholder = [_ifd_tags(size, overview, [0] * len(tiles), [0] * len(tiles)) for size, overview, tiles in levels]
+    levels = [(FULL_SIZE, _tiles(FULL_SIZE, 1)), (FULL_SIZE // 2, _tiles(FULL_SIZE // 2, 2))]
+    placeholder = [_ifd_tags(size, [0] * len(tiles), [0] * len(tiles)) for size, tiles in levels]
     ifd_starts = [8, 8 + _ifd_size(placeholder[0])]
     data_at = ifd_starts[1] + _ifd_size(placeholder[1])
     output, data = bytearray(struct.pack("<2sHI", b"II", 42, ifd_starts[0])), bytearray()
-    for index, (size, overview, tiles) in enumerate(levels):
+    for index, (size, tiles) in enumerate(levels):
         offsets = []
         for tile in tiles:
             offsets.append(data_at + len(data))
             data += tile
-        tags = _ifd_tags(size, overview, offsets, [len(tile) for tile in tiles])
+        tags = _ifd_tags(size, offsets, [len(tile) for tile in tiles])
         next_ifd = ifd_starts[index + 1] if index + 1 < len(levels) else 0
         output += _encode_ifd(ifd_starts[index], tags, next_ifd)
     path.write_bytes(bytes(output + data))

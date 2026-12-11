@@ -7,9 +7,9 @@ The store holds one float32 ``temperature`` variable on a CF ``lat``/``lon`` gri
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import struct
 import sys
+from pathlib import Path
 
 ROWS, COLUMNS = 8, 8
 LON_MIN, LAT_MIN, STEP = -122.5, 37.7, 0.02
@@ -20,14 +20,15 @@ def _array_meta(shape: list[int], dtype: str) -> dict[str, object]:
             "fill_value": None, "filters": None, "order": "C"}
 
 
-def _write_array(root: Path, name: str, meta: dict[str, object], attrs: dict[str, object], payload: bytes) -> None:
-    folder = root / name
+def _write_array(folder: Path, array: tuple[dict[str, object], dict[str, object], bytes]) -> None:
+    meta, attrs, payload = array
     folder.mkdir(parents=True, exist_ok=True)
     (folder / ".zarray").write_text(json.dumps(meta), encoding="utf-8")
     (folder / ".zattrs").write_text(json.dumps(attrs), encoding="utf-8")
-    shape = meta["shape"]
-    assert isinstance(shape, list)
-    (folder / ".".join("0" for _ in shape)).write_bytes(payload)
+    dimensions = attrs["_ARRAY_DIMENSIONS"]
+    if not isinstance(dimensions, list):
+        raise TypeError(f"{folder.name} has no dimension list")
+    (folder / ".".join("0" for _ in dimensions)).write_bytes(payload)
 
 
 def build(root: Path) -> None:
@@ -49,7 +50,7 @@ def build(root: Path) -> None:
     (root / ".zattrs").write_text(json.dumps(group_attrs), encoding="utf-8")
     consolidated: dict[str, object] = {".zgroup": {"zarr_format": 2}, ".zattrs": group_attrs}
     for name, (meta, attrs, payload) in arrays.items():
-        _write_array(root, name, meta, attrs, payload)
+        _write_array(root / name, (meta, attrs, payload))
         consolidated[f"{name}/.zarray"] = meta
         consolidated[f"{name}/.zattrs"] = attrs
     (root / ".zmetadata").write_text(

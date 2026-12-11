@@ -1,0 +1,6 @@
+# Optional honua-sdk extras the live conformance certification exercises
+# (query_arrow / query_parquet need pyarrow, the feature stream needs websockets).
+# Installed on top of publish-python.lock in the certification venv; keep entries exact.
+pip==26.2.1
+pyarrow==21.0.0
+websockets==15.0.1

@@ -7,13 +7,14 @@ certify an operation under a different capability than the SDK factory declares.
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from honua_sdk import HonuaClient
     from scripts._conformance import ConformanceTarget, FixtureBundle
+    from scripts._conformance_catalog import CatalogedOperation
 
 Runner = Callable[["HonuaClient", "ConformanceTarget", "FixtureBundle"], dict[str, Any]]
 
@@ -34,6 +35,25 @@ class SurfaceCase:
     sdk_method: str
     request_path: str
     runner: Runner
+
+
+#: ``(surface, operation, runner, sdk_method, request_path)``, optionally followed by a fixture name.
+CaseSpec = tuple[Any, ...]
+_KINDS: dict[str, tuple[tuple[str, ...], str]] = {
+    "metadata": (("positive", "metadata"), "feature_describe_service"),
+    "media": (("positive", "media-schema"), "tile_get_tile"),
+}
+
+
+def build_cases(kind: str, specs: Iterable[CaseSpec]) -> tuple[SurfaceCase, ...]:
+    """Build cases of one kind: ``metadata`` documents or ``media`` payloads."""
+    facets, default_fixture = _KINDS[kind]
+    built = []
+    for surface, operation, runner, sdk_method, path, *fixture in specs:
+        name = f"{surface}_{operation}".replace("-", "_")
+        built.append(SurfaceCase(name, surface, operation, facets, fixture[0] if fixture else default_fixture,
+                                 sdk_method, path, runner))
+    return tuple(built)
 
 
 def require(condition: object, message: str) -> None:
@@ -67,6 +87,7 @@ def surface_cases() -> tuple[SurfaceCase, ...]:
         _conformance_cases_ogc,
         _conformance_cases_ows,
         _conformance_cases_platform,
+        _conformance_cases_sync,
         _conformance_cases_writes,
     )
 
@@ -76,5 +97,21 @@ def surface_cases() -> tuple[SurfaceCase, ...]:
         *_conformance_cases_imagery.CASES,
         *_conformance_cases_ogc.CASES,
         *_conformance_cases_ows.CASES,
+        *_conformance_cases_sync.CASES,
         *_conformance_cases_writes.CASES,
     )
+
+
+def surface_certification(
+    catalog: Mapping[tuple[str, str], CatalogedOperation],
+) -> dict[str, tuple[str, str, str, list[str]]]:
+    """Certification rows for every surface case, keyed by case name, capability from the catalog."""
+    rows: dict[str, tuple[str, str, str, list[str]]] = {}
+    for case in surface_cases():
+        operation = catalog.get((case.surface, case.operation))
+        if operation is None:
+            raise ValueError(f"surface case {case.name} targets uncataloged {case.surface}/{case.operation}")
+        if case.name in rows:
+            raise ValueError(f"duplicate surface case name {case.name}")
+        rows[case.name] = (operation.capability_key, case.surface, case.operation, list(case.facets))
+    return rows

@@ -6,13 +6,16 @@ import contextlib
 import weakref
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import httpx
 
 from ._async_retry import AsyncRetryTransport
 from ._http import _ensure_grpc_credential_target, _insecure_http_opted_in_by_env
 from ._retry import RetryTransport
+
+if TYPE_CHECKING:
+    from .grpc._client import GrpcTransport
 
 _POOLS_BY_SCOPE: weakref.WeakKeyDictionary[Any, "GrpcChannelPool"] = weakref.WeakKeyDictionary()
 
@@ -38,11 +41,11 @@ class GrpcPoolBinding:
 
 
 class GrpcChannelPool:
-    """Owner-scoped lazy pool of gRPC channels keyed by ``(target, insecure, credentials)``."""
+    """Owner-scoped lazy pool of gRPC channels keyed by ``(target, insecure, credentials, transport)``."""
 
     def __init__(self, owner: Any) -> None:
         self.owner: Any = owner
-        self._channels: list[tuple[str, bool, Any, Any]] = []
+        self._channels: list[tuple[tuple[str, bool, Any, str], Any]] = []
         self._tracked_channels: list[Any] = []
 
     def acquire(
@@ -56,20 +59,22 @@ class GrpcChannelPool:
             channel = opener(target, options)
             self._tracked_channels.append(channel)
             return channel
-        for cached_target, cached_insecure, cached_creds, channel in self._channels:
+        key = (target, options.insecure, options.credentials, options.transport)
+        for (cached_target, cached_insecure, cached_creds, cached_transport), channel in self._channels:
             if (
                 cached_target == target
                 and cached_insecure is options.insecure
                 and cached_creds is options.credentials
+                and cached_transport == options.transport
             ):
                 return channel
         channel = opener(target, options)
-        self._channels.append((target, options.insecure, options.credentials, channel))
+        self._channels.append((key, channel))
         return channel
 
     def close(self) -> None:
         """Close every pooled sync channel, ensuring all channels close even if one raises."""
-        channels = [channel for _target, _insecure, _creds, channel in self._channels]
+        channels = [channel for _key, channel in self._channels]
         channels.extend(self._tracked_channels)
         self._channels.clear()
         self._tracked_channels.clear()
@@ -79,7 +84,7 @@ class GrpcChannelPool:
 
     async def aclose(self) -> None:
         """Close every pooled async channel, ensuring all channels close even if one raises."""
-        channels = [channel for _target, _insecure, _creds, channel in self._channels]
+        channels = [channel for _key, channel in self._channels]
         channels.extend(self._tracked_channels)
         self._channels.clear()
         self._tracked_channels.clear()
@@ -103,6 +108,18 @@ def grpc_target_from_base_url(base_url: httpx.URL) -> str:
     return f"{host}:{port}"
 
 
+def default_grpc_transport(base_url: httpx.URL) -> "GrpcTransport":
+    """Pick gRPC-Web for HTTPS servers, whose CDN edge may downgrade native gRPC to HTTP/1.1."""
+    return "grpc-web" if base_url.scheme == "https" else "grpc"
+
+
+def _resolve_transport(requested: Any, default: "GrpcTransport") -> "GrpcTransport":
+    transport = requested or default
+    if transport not in ("grpc", "grpc-web"):
+        raise ValueError(f"Unsupported gRPC transport {transport!r}; use 'grpc' or 'grpc-web'.")
+    return cast("GrpcTransport", transport)
+
+
 def resolve_client_grpc_config(
     config: GrpcHostConfig,
     overrides: Mapping[str, Any],
@@ -116,10 +133,14 @@ def resolve_client_grpc_config(
     credentials = overrides.get("credentials")
     extra_metadata = overrides.get("extra_metadata")
     raw_options = overrides.get("options") or {}
-    unexpected_options = sorted(set(raw_options) - {"interceptors"})
+    unexpected_options = sorted(set(raw_options) - {"interceptors", "transport"})
     if unexpected_options:
         raise TypeError(f"Unexpected keyword argument {unexpected_options[0]!r}")
     interceptors = tuple(raw_options.get("interceptors") or ())
+    native_only = bool(interceptors) or credentials is not None or target is not None
+    transport = _resolve_transport(
+        raw_options.get("transport"), "grpc" if native_only else default_grpc_transport(config.base_url)
+    )
 
     resolved_target = target or grpc_target_from_base_url(config.base_url)
     has_credentials = (
@@ -144,7 +165,9 @@ def resolve_client_grpc_config(
     return (
         resolved_target,
         metadata,
-        _ChannelOptions(credentials=credentials, insecure=use_insecure, interceptors=interceptors),
+        _ChannelOptions(
+            credentials=credentials, insecure=use_insecure, interceptors=interceptors, transport=transport,
+        ),
     )
 
 

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, AbstractContextManager
-from typing import Any, Protocol, TypedDict, Unpack, runtime_checkable
+from typing import Any, Literal, Protocol, TypedDict, Unpack, runtime_checkable
 
 import httpx
 
@@ -116,6 +116,9 @@ class ClientGrpcOptions(TypedDict, total=False):
     """Optional extensibility keyword arguments for ``client.grpc()``."""
 
     interceptors: Sequence[Any] | None
+    # "grpc-web" (default for an https base URL) passes CDN edges that forward over HTTP/1.1;
+    # "grpc" (default for http, an explicit target, credentials or interceptors) is native HTTP/2.
+    transport: Literal["grpc", "grpc-web"] | None
 
 
 class StreamRequestOptions(TypedDict, total=False):

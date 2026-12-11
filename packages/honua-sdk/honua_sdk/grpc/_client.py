@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, TypedDict, Unpack
+from typing import Any, Literal, TypedDict, Unpack
 
 import grpc
 
@@ -19,8 +19,12 @@ from honua_sdk.telemetry import get_telemetry
 from . import _models as models
 from . import _proto_adapter as adapter
 from ._edits import ApplyEditsRequest, ApplyEditsResponse, from_proto_edits, to_proto_edits
+from ._web import AsyncGrpcWebChannel, GrpcWebChannel, grpc_web_base_url
 
 _GRPC_FEATURE_SERVICE = "geospatial.v1.FeatureService"
+
+GrpcTransport = Literal["grpc", "grpc-web"]
+"""``grpc`` opens a native HTTP/2 channel; ``grpc-web`` works through HTTP/1.1 proxies and CDNs."""
 
 
 def _rpc_metadata(error: grpc.RpcError, attribute: str) -> dict[str, list[object]]:
@@ -121,6 +125,7 @@ class _ChannelOptions:
     insecure: bool = False
     compression: grpc.Compression | None = grpc.Compression.Gzip
     interceptors: tuple[Any, ...] = ()
+    transport: GrpcTransport = "grpc"
 
 
 def _resolve_initial_metadata(
@@ -195,6 +200,15 @@ class _BaseGrpcClient:
         return channel
 
 
+def _grpc_web_base_url(target: str, options: _ChannelOptions) -> str:
+    if options.credentials is not None or options.interceptors:
+        raise ValueError(
+            "`credentials` and `interceptors` apply to native gRPC channels; "
+            "the grpc-web transport uses HTTPS and per-call metadata."
+        )
+    return grpc_web_base_url(target, "http" if options.insecure else "https")
+
+
 def _resolve_channel_credentials(options: _ChannelOptions) -> grpc.ChannelCredentials | None:
     if options.insecure and options.credentials is not None:
         raise ValueError("Pass either `credentials` or `insecure=True`, not both.")
@@ -207,7 +221,9 @@ class HonuaGrpcClient(_BaseGrpcClient):
     """Synchronous gRPC client for Honua FeatureService."""
 
     @staticmethod
-    def _open_channel(target: str, options: _ChannelOptions) -> grpc.Channel:
+    def _open_channel(target: str, options: _ChannelOptions) -> grpc.Channel | GrpcWebChannel:
+        if options.transport == "grpc-web":
+            return GrpcWebChannel(_grpc_web_base_url(target, options))
         creds = _resolve_channel_credentials(options)
         raw_channel = (
             grpc.insecure_channel(target, compression=options.compression)
@@ -228,7 +244,7 @@ class HonuaGrpcClient(_BaseGrpcClient):
         self,
         target: str,
         *,
-        channel: grpc.Channel | None = None,
+        channel: grpc.Channel | GrpcWebChannel | None = None,
         credentials: grpc.ChannelCredentials | None = None,
         insecure: bool = False,
         metadata: list[tuple[str, str]] | None = None,
@@ -336,7 +352,9 @@ class HonuaGrpcAsyncClient(_BaseGrpcClient):
     """Async gRPC client for Honua FeatureService."""
 
     @staticmethod
-    def _open_channel(target: str, options: _ChannelOptions) -> grpc.aio.Channel:
+    def _open_channel(target: str, options: _ChannelOptions) -> grpc.aio.Channel | AsyncGrpcWebChannel:
+        if options.transport == "grpc-web":
+            return AsyncGrpcWebChannel(_grpc_web_base_url(target, options))
         creds = _resolve_channel_credentials(options)
         extra_kwargs: dict[str, Any] = {}
         if options.interceptors:
@@ -358,7 +376,7 @@ class HonuaGrpcAsyncClient(_BaseGrpcClient):
         self,
         target: str,
         *,
-        channel: grpc.aio.Channel | None = None,
+        channel: grpc.aio.Channel | AsyncGrpcWebChannel | None = None,
         credentials: grpc.ChannelCredentials | None = None,
         insecure: bool = False,
         metadata: list[tuple[str, str]] | None = None,
@@ -462,7 +480,15 @@ class HonuaGrpcAsyncClient(_BaseGrpcClient):
                 raise _grpc_error(e) from e
             finally:
                 if stream is not None:
-                    stream.cancel()
+                    await _close_stream(stream)
+
+
+async def _close_stream(stream: Any) -> None:
+    aclose = getattr(stream, "aclose", None)
+    if aclose is not None:
+        await aclose()
+    else:
+        stream.cancel()
 
 
 #: Idiomatic alias matching ``AsyncHonuaClient`` / ``AsyncHonuaAdminClient``.

@@ -36,14 +36,14 @@ def test_grpc_channel_is_pooled_and_closed_with_sync_client() -> None:
         patch("honua_sdk.grpc._generated.geospatial.v1.feature_service_pb2_grpc.FeatureServiceStub"),
     ):
         with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda r: httpx.Response(200))) as c:
-            g1 = c.grpc()
-            g2 = c.grpc()
+            g1 = c.grpc(transport="grpc")
+            g2 = c.grpc(transport="grpc")
             assert g1._channel is g2._channel
             assert mock_secure.call_count == 1
             g1.close()
             assert fake_channel.close.call_count == 0
             clone = c.with_options(timeout=60.0)
-            g3 = clone.grpc()
+            g3 = clone.grpc(transport="grpc")
             assert g3._channel is g1._channel
             clone.close()
             assert fake_channel.close.call_count == 0
@@ -62,8 +62,8 @@ async def test_grpc_channel_is_pooled_and_closed_with_async_client() -> None:
         async with AsyncHonuaClient(
             "https://demo.honua.io", transport=httpx.MockTransport(lambda r: httpx.Response(200))
         ) as c:
-            g1 = c.grpc()
-            g2 = c.grpc()
+            g1 = c.grpc(transport="grpc")
+            g2 = c.grpc(transport="grpc")
             assert g1._channel is g2._channel
             assert mock_secure.call_count == 1
             await g1.close()
@@ -238,8 +238,8 @@ def test_grpc_channel_pool_closes_all_channels_when_one_raises() -> None:
         patch("honua_sdk.grpc._generated.geospatial.v1.feature_service_pb2_grpc.FeatureServiceStub"),
     ):
         client = HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda r: httpx.Response(200)))
-        client.grpc(target="demo.honua.io:443")
-        client.grpc(target="demo.honua.io:8443")
+        client.grpc(transport="grpc", target="demo.honua.io:443")
+        client.grpc(transport="grpc", target="demo.honua.io:8443")
         with pytest.raises(RuntimeError, match="ch1 close failed"):
             client.close()
         assert ch1.close.call_count == 1
@@ -255,8 +255,8 @@ def test_grpc_channel_pool_shared_when_clone_opens_before_parent() -> None:
     ):
         with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda r: httpx.Response(200))) as c:
             clone = c.with_options(timeout=60.0)
-            g1 = clone.grpc()
-            g2 = c.grpc()
+            g1 = clone.grpc(transport="grpc")
+            g2 = c.grpc(transport="grpc")
             assert g1._channel is g2._channel
             assert mock_secure.call_count == 1
             clone.close()

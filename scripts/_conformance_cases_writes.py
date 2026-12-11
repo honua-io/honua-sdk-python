@@ -28,6 +28,10 @@ _BUFFER_PLAN = {"inputs": {"plan": {"planId": "sdk-certification", "steps": [{
 _WFS_NAMESPACES = ('xmlns:wfs="http://www.opengis.net/wfs/2.0" xmlns:fes="http://www.opengis.net/fes/2.0" '
                    'xmlns:gml="http://www.opengis.net/gml/3.2" xmlns:honua="http://honua.io/wfs"')
 
+_HTTP_NOT_FOUND = 404
+_HTTP_CONFLICT = 409
+_COMPLETE_PERCENT = 100
+
 
 def _marker() -> str:
     return f"sdk-certification-{uuid.uuid4().hex}"
@@ -85,7 +89,7 @@ def _ogc_delete(client: HonuaClient, target: ConformanceTarget, bundle: FixtureB
     try:
         client.ogc_features().item(_COLLECTION, created["id"])
     except HonuaHttpError as error:
-        require(error.status_code == 404, f"deleted item answered {error.status_code}")
+        require(error.status_code == _HTTP_NOT_FOUND, f"deleted item answered {error.status_code}")
         return {"feature_id": created["id"], "readback_status": 404}
     raise AssertionError("deleted item still reads back")
 
@@ -183,7 +187,7 @@ def _process_execute(client: HonuaClient, target: ConformanceTarget, bundle: Fix
 def _process_job(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle) -> dict[str, Any]:
     job_id = _finished_job(client)
     status = mapping(client.ogc_processes().job(job_id), "job not an object")
-    require(status.get("processID") == _PROCESS_ID and status.get("progress") == 100, "job status differs")
+    require(status.get("processID") == _PROCESS_ID and status.get("progress") == _COMPLETE_PERCENT, "job status differs")
     return {"job_id": job_id}
 
 
@@ -209,7 +213,7 @@ def _process_dismiss(client: HonuaClient, target: ConformanceTarget, bundle: Fix
         try:
             client.ogc_processes().dismiss_job(job_id)
         except HonuaHttpError as error:
-            require(error.status_code == 409, f"dismiss answered {error.status_code}")
+            require(error.status_code == _HTTP_CONFLICT, f"dismiss answered {error.status_code}")
             continue
         status = mapping(client.ogc_processes().job(job_id), "job not an object").get("status")
         require(status == "dismissed", f"dismissed job reports {status}")

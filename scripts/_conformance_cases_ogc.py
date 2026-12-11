@@ -98,7 +98,7 @@ def _tiles_matrix_sets(client: HonuaClient, target: ConformanceTarget, bundle: F
 
 def _tiles_tile(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle) -> dict[str, Any]:
     tile = client.ogc_tiles().tile("WebMercatorQuad", "0", 0, 0, collection_id=_TEST_COLLECTION)
-    require(isinstance(tile, (bytes, bytearray)) and b"layer" in tile, "OGC tile is not a Mapbox vector tile")
+    require(isinstance(tile, (bytes, bytearray)) and b"layer" in tile, "OGC tile is not a vector tile")
     return {"tile_bytes": len(tile)}
 
 

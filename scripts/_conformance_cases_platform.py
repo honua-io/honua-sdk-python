@@ -17,6 +17,13 @@ _ALPHA_ADDRESS = "100 Alpha Street, San Francisco, CA, 94112"
 _ROUTE_START, _ROUTE_END = (-122.49, 37.71), (-122.475, 37.72)
 _PORTAL_ITEM = "svc-browser-compat-feature"
 
+_SEEDED_POINT_COUNT = 2
+_QUANTIZED_MESH_HEADER_BYTES = 88
+_SEEDED_ELEVATION = 180.0
+_PROFILE_SAMPLES = 5
+_SEEDED_ROUTE_MINUTES = 3.5
+_SERVICE_AREA_BREAK_MINUTES = 5.0
+
 
 def _readiness(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle) -> dict[str, Any]:
     payload = client.readiness()
@@ -33,7 +40,7 @@ def _capabilities(client: HonuaClient, target: ConformanceTarget, bundle: Fixtur
 
 def _query_arrow(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle) -> dict[str, Any]:
     table = client.query_arrow(target.service_id, target.layer_id)
-    require(table.num_rows >= 2 and "name" in table.column_names, "Arrow result lacks the seeded rows")
+    require(table.num_rows >= _SEEDED_POINT_COUNT and "name" in table.column_names, "Arrow result lacks the seeded rows")
     require({"alpha", "beta"} <= set(table.column("name").to_pylist()), "Arrow result lacks alpha/beta")
     return {"rows": table.num_rows, "columns": table.column_names}
 
@@ -211,7 +218,7 @@ def _qm_metadata(client: HonuaClient, target: ConformanceTarget, bundle: Fixture
 
 def _qm_tile(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle) -> dict[str, Any]:
     tile = client.terrain().quantized_mesh_tile(_RASTER_DATASET, _terrain_coord())
-    require(len(tile.content) > 88, "quantized-mesh tile is shorter than its header")
+    require(len(tile.content) > _QUANTIZED_MESH_HEADER_BYTES, "quantized-mesh tile is shorter than its header")
     return {"bytes": len(tile.content)}
 
 
@@ -219,7 +226,7 @@ def _terrain_value(client: HonuaClient, target: ConformanceTarget, bundle: Fixtu
     from honua_sdk.protocols import ElevationPointQuery
 
     value = client.terrain().elevation_value(_RASTER_DATASET, ElevationPointQuery(*_RASTER_POINT))
-    require(not value.no_data and value.elevation == 180.0, f"terrain value {value.elevation} is not the seeded 180")
+    require(not value.no_data and value.elevation == _SEEDED_ELEVATION, f"terrain value {value.elevation} is not the seeded 180")
     return {"elevation": value.elevation}
 
 
@@ -227,19 +234,19 @@ def _terrain_profile(client: HonuaClient, target: ConformanceTarget, bundle: Fix
     from honua_sdk.protocols import ElevationProfileQuery
 
     profile = client.terrain().elevation_profile(_RASTER_DATASET, ElevationProfileQuery(_RASTER_LINE, sample_count=5))
-    require(profile.sample_count == 5 and not profile.is_all_no_data, "terrain profile sampled no data")
+    require(profile.sample_count == _PROFILE_SAMPLES and not profile.is_all_no_data, "terrain profile sampled no data")
     return {"line_length_meters": profile.line_length_meters}
 
 
 def _elevation_value(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle) -> dict[str, Any]:
     value = client.elevation().value(str(_RASTER_DATASET), x=_RASTER_POINT[0], y=_RASTER_POINT[1])
-    require(not value.no_data and value.elevation == 180.0, f"elevation {value.elevation} is not the seeded 180")
+    require(not value.no_data and value.elevation == _SEEDED_ELEVATION, f"elevation {value.elevation} is not the seeded 180")
     return {"elevation": value.elevation}
 
 
 def _elevation_profile(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle) -> dict[str, Any]:
     profile = client.elevation().profile(str(_RASTER_DATASET), line=_RASTER_LINE, sample_count=5)
-    require(len(profile.samples) == 5 and not profile.is_all_no_data, "elevation profile sampled no data")
+    require(len(profile.samples) == _PROFILE_SAMPLES and not profile.is_all_no_data, "elevation profile sampled no data")
     return {"samples": len(profile.samples)}
 
 
@@ -265,7 +272,7 @@ def _suggest(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBund
 def _batch_geocode(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle) -> dict[str, Any]:
     batch = client.geocoder().batch_geocode(["100 Alpha Street", "200 Beta Avenue"])
     matched = [location.address for location in batch.locations if location.matched]
-    require(len(matched) == 2 and _ALPHA_ADDRESS in matched, f"batch geocode matched {matched}")
+    require(len(matched) == _SEEDED_POINT_COUNT and _ALPHA_ADDRESS in matched, f"batch geocode matched {matched}")
     return {"matched": matched}
 
 
@@ -277,25 +284,25 @@ def _routing_info(client: HonuaClient, target: ConformanceTarget, bundle: Fixtur
 
 def _route_solve(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle) -> dict[str, Any]:
     routes = items(list(client.routing().solve([_ROUTE_START, _ROUTE_END]).routes), "no route solved")
-    require(routes[0].total_travel_time_minutes == 3.5, "route cost differs from the seeded west+north edges")
+    require(routes[0].total_travel_time_minutes == _SEEDED_ROUTE_MINUTES, "route cost differs from the seeded west+north edges")
     return {"minutes": routes[0].total_travel_time_minutes}
 
 
 def _service_area(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle) -> dict[str, Any]:
     polygons = items(list(client.routing().service_area([_ROUTE_START], [5]).polygons), "no service area")
-    require(polygons[0].to_break == 5.0 and polygons[0].rings, "service area polygon is empty")
+    require(polygons[0].to_break == _SERVICE_AREA_BREAK_MINUTES and polygons[0].rings, "service area polygon is empty")
     return {"polygons": len(polygons)}
 
 
 def _closest_facility(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle) -> dict[str, Any]:
     routes = items(list(client.routing().closest_facility([_ROUTE_START], [_ROUTE_END]).routes), "no facility route")
-    require(routes[0].facility_rank == 1 and routes[0].total_travel_time_minutes == 3.5, "closest facility differs")
+    require(routes[0].facility_rank == 1 and routes[0].total_travel_time_minutes == _SEEDED_ROUTE_MINUTES, "closest facility differs")
     return {"minutes": routes[0].total_travel_time_minutes}
 
 
 def _od_cost_matrix(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle) -> dict[str, Any]:
     entries = items(list(client.routing().od_cost_matrix([_ROUTE_START], [_ROUTE_END]).entries), "no OD entries")
-    require(entries[0].total_time_minutes == 3.5, "OD cost differs from the seeded network")
+    require(entries[0].total_time_minutes == _SEEDED_ROUTE_MINUTES, "OD cost differs from the seeded network")
     return {"entries": len(entries)}
 
 

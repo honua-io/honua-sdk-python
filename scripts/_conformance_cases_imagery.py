@@ -21,6 +21,10 @@ _ZARR_EXTENT = (-122.5, 37.7, -122.34, 37.86)
 _TILE_MATRIX_SETS = {3857: "WebMercatorQuad", 4326: "WorldCRS84Quad"}
 _PMTILES = "/api/v1/tiles/pmtiles/pmtiles/test_service/0/WebMercatorQuad.pmtiles"
 
+_ARTIFACT_SRID = 4326
+_HTTP_OK = 200
+_PMTILES_SPEC_VERSION = 3
+
 
 def _seeded_id(name: str) -> int:
     value = os.environ.get(name)
@@ -58,7 +62,7 @@ def _image_tile(client: HonuaClient, target: ConformanceTarget, bundle: FixtureB
 
 def _cog_open_url(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle) -> dict[str, Any]:
     metadata = client.cog().open_url(f"{target.base_url.rstrip('/')}{_COG_ARTIFACT}").inspect()
-    require(metadata.srid == 4326 and metadata.tile_width > 0 and metadata.overviews, "COG artifact is not tiled")
+    require(metadata.srid == _ARTIFACT_SRID and metadata.tile_width > 0 and metadata.overviews, "COG artifact is not tiled")
     return {"width": metadata.width, "height": metadata.height, "compression": metadata.compression}
 
 
@@ -120,19 +124,19 @@ def _zarr_tile(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBu
     registration = _zarr_registration(target)
     tms = _TILE_MATRIX_SETS[int(registration.srid)]
     tile = client.zarr().tile(ZarrTileRequest(registration.layer_id, tms, 0, 0, 0, variable="temperature"))
-    require(tile.status_code == 200, f"datacube tile over the seeded cube answered {tile.status_code}")
+    require(tile.status_code == _HTTP_OK, f"datacube tile over the seeded cube answered {tile.status_code}")
     return {"tile_matrix_set": tms, "png_bytes": require_png(tile.content, "datacube tile is not a PNG")}
 
 
 def _pmtiles_header(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle) -> dict[str, Any]:
     header = client.pmtiles().header(_PMTILES)
-    require(header.spec_version == 3 and header.max_zoom >= header.min_zoom, "PMTiles header is not v3")
+    require(header.spec_version == _PMTILES_SPEC_VERSION and header.max_zoom >= header.min_zoom, "PMTiles header is not v3")
     return {"min_zoom": header.min_zoom, "max_zoom": header.max_zoom}
 
 
 def _pmtiles_describe(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle) -> dict[str, Any]:
     archive = client.pmtiles().describe(_PMTILES)
-    require(archive.header.spec_version == 3 and archive.vector_layers, "archive metadata lists no vector layers")
+    require(archive.header.spec_version == _PMTILES_SPEC_VERSION and archive.vector_layers, "archive metadata lists no vector layers")
     return {"tile_kind": str(archive.tile_kind), "vector_layers": len(archive.vector_layers)}
 
 

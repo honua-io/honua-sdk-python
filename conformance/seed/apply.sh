@@ -26,14 +26,14 @@ wait_ready() {
   return 1
 }
 
+# admin_post PATH JSON RESPONSE_FILE
 admin_post() {
-  local body
-  if ! body="$(curl -sS --fail-with-body -X POST "${base_url}$1" -H "X-API-Key: ${api_key}" \
-    -H "Content-Type: application/json" -d "$2")"; then
-    echo "::error::POST $1 failed: ${body}" >&2
+  if ! curl -sS --fail-with-body -o "$3" -X POST "${base_url}$1" -H "X-API-Key: ${api_key}" \
+    -H "Content-Type: application/json" -d "$2"; then
+    echo "::error::POST $1 failed:" >&2
+    cat "$3" >&2
     return 1
   fi
-  printf '%s' "${body}"
 }
 
 for script in geocoder.sql routing.sql temporal.sql; do
@@ -55,16 +55,21 @@ python3 "${seed_dir}/build_zarr_store.py" "${work}/certification.zarr"
 
 # Cloud rasters and Zarr stores bind to a positive storage layer id: the seeded raster layer.
 raster_layer=2000
-cog="$(admin_post /api/v1/admin/cloud-rasters \
-  "{\"layerId\":${raster_layer},\"name\":\"sdk-certification-cog\",\"provider\":\"AwsS3\",\"bucket\":\"${bucket}\",\"objectKey\":\"cog/test-layer.tif\"}")"
-zarr="$(admin_post /api/v1/admin/zarr-stores \
-  "{\"layerId\":${raster_layer},\"name\":\"sdk-certification-zarr\",\"provider\":\"AwsS3\",\"bucket\":\"${bucket}\",\"rootPath\":\"zarr/certification.zarr\"}")"
-zarr_id="$(jq -er '.id' <<< "${zarr}")"
+printf -v cog_request '{"layerId":%d,"name":"sdk-certification-cog","provider":"AwsS3","bucket":"%s","objectKey":"cog/test-layer.tif"}' \
+  "${raster_layer}" "${bucket}"
+printf -v zarr_request '{"layerId":%d,"name":"sdk-certification-zarr","provider":"AwsS3","bucket":"%s","rootPath":"zarr/certification.zarr"}' \
+  "${raster_layer}" "${bucket}"
+admin_post /api/v1/admin/cloud-rasters "${cog_request}" "${work}/cog.json"
+admin_post /api/v1/admin/zarr-stores "${zarr_request}" "${work}/zarr.json"
+cog_id=$(jq -er .id "${work}/cog.json")
+zarr_id=$(jq -er .id "${work}/zarr.json")
 # Datacube tiles serve only scanned stores; the scan reads the consolidated metadata from S3.
-scanned="$(admin_post "/api/v1/admin/zarr-stores/${zarr_id}/refresh" '{}')"
-echo "Registered cloud raster: ${cog}"
-echo "Scanned Zarr store: ${scanned}"
+admin_post "/api/v1/admin/zarr-stores/${zarr_id}/refresh" '{}' "${work}/scan.json"
+echo "Registered cloud raster ${cog_id}"
+echo "Scanned Zarr store ${zarr_id}:"
+cat "${work}/scan.json"
+echo
 {
-  echo "HONUA_CERT_COG_ID=$(jq -er '.id' <<< "${cog}")"
+  echo "HONUA_CERT_COG_ID=${cog_id}"
   echo "HONUA_CERT_ZARR_STORE_ID=${zarr_id}"
 } >> "${GITHUB_ENV:-/dev/null}"

@@ -26,6 +26,11 @@ _POINT_GEOMETRIES = {"geometryType": "esriGeometryPoint", "geometries": [{"x": S
 _EXTENT = {"xmin": SEED_BBOX[0], "ymin": SEED_BBOX[1], "xmax": SEED_BBOX[2], "ymax": SEED_BBOX[3],
            "spatialReference": {"wkid": 4326}}
 
+_PROJECTION_TOLERANCE_METERS = 0.01
+_MIN_BUFFER_VERTICES = 8
+_SPLIT_RING_COUNT = 2
+_STYLE_SPEC_VERSION = 8
+
 
 def _feature_metadata(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle) -> dict[str, Any]:
     metadata = mapping(client.feature_server(target.service_id).metadata(), "FeatureServer metadata is not an object")
@@ -96,7 +101,8 @@ def _geometry_project(client: HonuaClient, target: ConformanceTarget, bundle: Fi
     projected = mapping(client.geometry_server().project(_POINT_GEOMETRIES, in_sr=4326, out_sr=3857),
                         "project is not an object")
     point = mapping(items(projected.get("geometries"), "project returned no geometry")[0], "point")
-    require(abs(point["x"] - -13635524.4273) < 0.01 and abs(point["y"] - 4538539.1534) < 0.01,
+    require(abs(point["x"] - -13635524.4273) < _PROJECTION_TOLERANCE_METERS
+            and abs(point["y"] - 4538539.1534) < _PROJECTION_TOLERANCE_METERS,
             f"projected alpha point {point} differs from EPSG:3857")
     return {"x": point["x"], "y": point["y"]}
 
@@ -106,7 +112,7 @@ def _geometry_buffer(client: HonuaClient, target: ConformanceTarget, bundle: Fix
                                                         unit="9001"), "buffer is not an object")
     rings = mapping(items(buffered.get("geometries"), "buffer returned no geometry")[0], "polygon").get("rings")
     vertices = items(rings, "buffer polygon has no rings")[0]
-    require(len(vertices) > 8, "buffer polygon is degenerate")
+    require(len(vertices) > _MIN_BUFFER_VERTICES, "buffer polygon is degenerate")
     xs = [vertex[0] for vertex in vertices]
     require(min(xs) < SEED_POINT["x"] < max(xs), "buffer polygon does not surround the input point")
     return {"vertex_count": len(vertices)}
@@ -117,7 +123,7 @@ def _geometry_simplify(client: HonuaClient, target: ConformanceTarget, bundle: F
               "geometries": [{"rings": [[[0, 0], [1, 1], [1, 0], [0, 1], [0, 0]]]}]}
     simplified = mapping(client.geometry_server().simplify(bowtie, sr=4326), "simplify is not an object")
     rings = mapping(items(simplified.get("geometries"), "simplify returned no geometry")[0], "polygon").get("rings")
-    require(isinstance(rings, list) and len(rings) == 2, "simplify did not split the self-intersecting ring")
+    require(isinstance(rings, list) and len(rings) == _SPLIT_RING_COUNT, "simplify did not split the self-intersecting ring")
     return {"ring_count": len(rings)}
 
 
@@ -129,7 +135,7 @@ def _vector_metadata(client: HonuaClient, target: ConformanceTarget, bundle: Fix
 
 def _vector_style(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle) -> dict[str, Any]:
     style = mapping(client.vector_tiles(target.service_id).style(), "style is not an object")
-    require(style.get("version") == 8 and style.get("sources") and style.get("layers"), "style is not Mapbox GL v8")
+    require(style.get("version") == _STYLE_SPEC_VERSION and style.get("sources") and style.get("layers"), "style is not a version 8 style document")
     return {"sources": sorted(style["sources"])}
 
 

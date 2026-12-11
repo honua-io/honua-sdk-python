@@ -361,6 +361,7 @@ jobs:
                 Capabilities__Experimental__sync.offline__Enabled: "true"
                 Capabilities__Experimental__scene.catalog__Enabled: "true"
                 Capabilities__Experimental__versioning.branch__Enabled: "true"
+                Capabilities__Experimental__realtime.feature-streams__Enabled: "true"
                 # Rehearsal still sets a development grant. Release clears it and boots Disabled.
                 Licensing__DevGrantEdition: "${dev_grant}"
                 Licensing__Mode: ${licensing_mode}

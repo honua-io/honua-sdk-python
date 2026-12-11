@@ -26,7 +26,7 @@ wait_ready() {
 }
 
 admin_post() {
-  curl -fsS -X POST "${base_url}$1" -H "X-API-Key: ${api_key}" -H "Content-Type: application/json" -d "$2"
+  curl -sS --fail-with-body -X POST "${base_url}$1" -H "X-API-Key: ${api_key}" -H "Content-Type: application/json" -d "$2"
 }
 
 for script in geocoder.sql routing.sql temporal.sql; do
@@ -46,10 +46,12 @@ python3 "${seed_dir}/build_zarr_store.py" "${work}/certification.zarr"
 "${compose[@]}" exec -T localstack awslocal s3 cp --recursive /tmp/seed/certification.zarr \
   "s3://${bucket}/zarr/certification.zarr"
 
+# Cloud rasters and Zarr stores bind to a positive storage layer id: the seeded raster layer.
+raster_layer=2000
 cog="$(admin_post /api/v1/admin/cloud-rasters \
-  "{\"layerId\":0,\"name\":\"sdk-certification-cog\",\"provider\":\"AwsS3\",\"bucket\":\"${bucket}\",\"objectKey\":\"cog/test-layer.tif\"}")"
+  "{\"layerId\":${raster_layer},\"name\":\"sdk-certification-cog\",\"provider\":\"AwsS3\",\"bucket\":\"${bucket}\",\"objectKey\":\"cog/test-layer.tif\"}")"
 zarr="$(admin_post /api/v1/admin/zarr-stores \
-  "{\"layerId\":0,\"name\":\"sdk-certification-zarr\",\"provider\":\"AwsS3\",\"bucket\":\"${bucket}\",\"rootPath\":\"zarr/certification.zarr\"}")"
+  "{\"layerId\":${raster_layer},\"name\":\"sdk-certification-zarr\",\"provider\":\"AwsS3\",\"bucket\":\"${bucket}\",\"rootPath\":\"zarr/certification.zarr\"}")"
 echo "Registered cloud raster: ${cog}"
 echo "Registered Zarr store: ${zarr}"
 {

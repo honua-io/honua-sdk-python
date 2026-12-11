@@ -30,7 +30,7 @@ def short(value, limit=600):
 def raw(path):
     try:
         r = httpx.get(BASE + path, headers={"X-API-Key": KEY} if KEY else {}, timeout=30)
-        OUT.append({"raw": path, "status": r.status_code, "body": r.text[:1500]})
+        OUT.append({"raw": path, "status": r.status_code, "body": r.text[:4000]})
     except Exception as exc:  # noqa: BLE001
         OUT.append({"raw": path, "error": repr(exc)})
 
@@ -43,7 +43,9 @@ def probe(label, fn):
                     "tb": traceback.format_exc()[-600:]})
 
 
-RAW = [
+RAW = ["/ogc/processes/processes/honua-geoprocessing", "/ogc/features/collections/0/items?limit=3",
+       "/odata/Features?$top=2", "/api/v1/streaming/features/capabilities"]
+_UNUSED = [
     "/rest/services?f=json", "/rest/services/test_service/FeatureServer?f=json",
     "/rest/services/browser_compat/FeatureServer?f=json", "/rest/services/test_service/MapServer?f=json",
     "/rest/services/browser_compat/ImageServer?f=json", "/rest/services/test_service/ImageServer?f=json",
@@ -70,108 +72,71 @@ RAW = [
 
 
 def sync_ops(c: HonuaClient) -> None:
-    from honua_sdk.protocols._static_map_models import StaticMapRequest, StaticMapBbox
-    from honua_sdk.protocols._temporal_models import TemporalLayerRef, TemporalDiffQuery, TemporalCheckpoint
-    from honua_sdk.protocols._version_management_models import CreateVersionOptions
-    from honua_sdk.protocols._replica_sync_models import CreateReplicaOptions, ExtractChangesOptions, SynchronizeReplicaOptions
-    from honua_sdk._cog_models import CogTileRequest
-    from honua_sdk.protocols._zarr_models import ZarrTileRequest
-    from honua_sdk.protocols._terrain_models import TerrainTileCoord
-    bbox = (-122.5, 37.7, -122.35, 37.84)
-    probe("root.query_arrow", lambda: c.query_arrow("test_service", 0).num_rows)
-    probe("root.query_parquet", lambda: c.query_parquet("test_service", 0))
-    fs = c.feature_server("cert_relations")
-    probe("fs.attachments", lambda: fs.query_attachments(20, object_ids=[9001, 9002]))
-    probe("fs.related", lambda: fs.query_related_records(21, object_ids=[9101, 9102], relationship_id=1))
-    gc = c.geocoder()
-    probe("geocode.forward", lambda: gc.forward_geocode("100 Alpha Street"))
-    probe("geocode.reverse", lambda: gc.reverse_geocode(37.71, -122.49))
-    probe("geocode.suggest", lambda: gc.suggest("100 alp"))
-    probe("geocode.batch", lambda: gc.batch_geocode(["100 Alpha Street", "200 Beta Avenue"]))
-    vm = c.version_management("test_service")
-    probe("vm.service_info", vm.service_info)
-    probe("vm.list", vm.list_versions)
-    created = {}
-    def create():
-        r = vm.create_version(CreateVersionOptions(version_name="probe_v1"))
-        created["v"] = r
-        return r
-    probe("vm.create", create)
-    def guid():
-        v = created["v"]
-        return getattr(v, "version_guid", None) or getattr(getattr(v, "version_info", None), "version_guid", None)
-    probe("vm.get", lambda: vm.get_version(guid()))
-    probe("vm.reconcile", lambda: vm.reconcile(guid()))
-    probe("vm.post", lambda: vm.post(guid()))
-    probe("vm.delete", lambda: vm.delete_version(guid()))
-    rs = c.replica_sync("test_service")
-    rep = {}
-    def rcreate():
-        r = rs.create_replica(CreateReplicaOptions(replica_name="probe2", layers=[0]))
-        rep["r"] = r
-        return r
-    probe("rs.create", rcreate)
-    probe("rs.extract", lambda: rs.extract_changes(ExtractChangesOptions(replica_id=rep["r"].replica_id, layers=[0])))
-    probe("rs.sync", lambda: rs.synchronize(SynchronizeReplicaOptions(replica_id=rep["r"].replica_id)))
-    probe("rs.unregister", lambda: rs.unregister_replica(rep["r"].replica_id))
-    rt = c.routing()
-    probe("route.info", rt.service_info)
-    probe("route.solve", lambda: rt.solve([(-122.49, 37.71), (-122.475, 37.72)]))
-    probe("route.sa", lambda: rt.service_area([(-122.49, 37.71)], [5]))
-    probe("route.cf", lambda: rt.closest_facility([(-122.49, 37.71)], [(-122.475, 37.72)]))
-    probe("route.od", lambda: rt.od_cost_matrix([(-122.49, 37.71)], [(-122.475, 37.72)]))
-    tr = c.terrain()
-    probe("terrain.rgb_tile", lambda: tr.terrain_rgb_tile(2000, TerrainTileCoord(0, 0, 0)))
-    probe("terrain.qm_tile", lambda: tr.quantized_mesh_tile(2000, TerrainTileCoord(0, 0, 0)))
-    sc = c.scenes()
-    probe("scenes.list", sc.list_scenes)
-    probe("scenes.get", lambda: sc.get_scene("cert-browser-polygons"))
-    probe("scenes.resolve", lambda: sc.resolve_scene("cert-browser-polygons"))
-    probe("scenes.fetch_tile", lambda: sc.fetch_tile("cert-browser-polygons", "tile_0000.glb"))
-    cog_id = int(os.environ.get("HONUA_CERT_COG_ID") or 1)
-    cog = c.cog()
-    probe("cog.tile", lambda: cog.tile(cog_id, CogTileRequest(0, 0, 0)))
-    probe("cog.tile14", lambda: cog.tile(cog_id, CogTileRequest(12, 655, 1583)))
-    def cogmeta():
-        s = cog.open_url(BASE + "/api/v1/rasters/cog/cog/0/1.tif")
-        m = s.metadata() if callable(getattr(s, "metadata", None)) else getattr(s, "metadata", None)
-        return (repr(m)[:300], cog.check_support(m))
-    probe("cog.check_support", cogmeta)
-    zl = int(os.environ.get("HONUA_CERT_ZARR_LAYER_ID") or 0)
-    z = c.zarr()
-    probe("zarr.tile", lambda: z.tile(ZarrTileRequest(layer_id=zl, tile_matrix_set_id="WebMercatorQuad", z=0, x=0, y=0)))
-    probe("zarr.tile8", lambda: z.tile(ZarrTileRequest(layer_id=zl, tile_matrix_set_id="WebMercatorQuad", z=8, x=40, y=98, variable="temperature")))
-    sm = c.static_map()
-    probe("static.url", lambda: sm.url(StaticMapRequest(service_id="test_service", bbox=StaticMapBbox(*bbox))))
-    probe("static.fetch", lambda: sm.fetch(StaticMapRequest(service_id="test_service", bbox=StaticMapBbox(*bbox))))
+    from honua_sdk.protocols._temporal_models import TemporalLayerRef, TemporalDiffQuery, TemporalCheckpoint, TemporalRollbackApproval
+    from honua_sdk.protocols._zarr_models import ZarrStoreRegistration, ZarrReadinessOptions
+    from honua_sdk.protocols._terrain_models import ElevationPointQuery, ElevationProfileQuery
     tp = c.temporal()
     ref = TemporalLayerRef("test_service", 0)
-    probe("temporal.caps", lambda: tp.capabilities(ref))
-    probe("temporal.asof", lambda: tp.query_as_of(ref))
-    probe("temporal.timeline", lambda: tp.feature_timeline(ref, 1))
-    orc = c.ogc_records()
-    probe("ogcr.search", lambda: orc.search(collection_id="honua-catalog"))
-    probe("ogcr.items", lambda: orc.items("honua-catalog"))
-    po = c.portal()
-    probe("portal.item", lambda: po.item("svc-browser-compat-feature"))
-    probe("portal.item_data", lambda: po.item_data("svc-browser-compat-feature"))
-    probe("portal.token", lambda: po.generate_token("admin", KEY))
+    caps = {}
+    probe("temporal.caps", lambda: caps.setdefault("c", tp.capabilities(ref)))
+    gen = lambda: caps["c"].current_generation
+    probe("temporal.diff", lambda: tp.diff(ref, TemporalDiffQuery(TemporalCheckpoint.at_generation(1))))
+    plan = {}
+    probe("temporal.plan", lambda: plan.setdefault("p", tp.plan_rollback(ref, TemporalCheckpoint.at_generation(gen()))))
+    probe("temporal.exec", lambda: tp.execute_rollback(plan["p"], TemporalRollbackApproval(reason="certification")))
+    tr = c.terrain()
+    probe("terrain.qm_meta", lambda: tr.quantized_mesh_metadata(2000))
+    probe("terrain.rgb_meta", lambda: tr.terrain_rgb_metadata(2000))
+    probe("terrain.value", lambda: tr.elevation_value(2000, ElevationPointQuery(-122.42, 37.77)))
+    probe("terrain.profile", lambda: tr.elevation_profile(2000, ElevationProfileQuery("LINESTRING(-122.43 37.76, -122.41 37.78)", sample_count=5)))
+    cog_id = int(os.environ.get("HONUA_CERT_COG_ID") or 1)
+    probe("cog.tile", lambda: c.cog().tile(cog_id, __import__("honua_sdk._cog_models", fromlist=["x"]).CogTileRequest(0, 0, 0)))
+    probe("cog.check_support", lambda: c.cog().check_support(c.cog().open_url(BASE + "/api/v1/rasters/cog/cog/0/1.tif").inspect()))
+    zl = int(os.environ.get("HONUA_CERT_ZARR_LAYER_ID") or 0)
+    raw(f"/api/v1/admin/zarr-stores?layerId={zl}")
+    raw(f"/api/v1/admin/cloud-rasters?layerId=2000")
+    probe("zarr.tile", lambda: c.zarr().tile(__import__("honua_sdk.protocols._zarr_models", fromlist=["x"]).ZarrTileRequest(layer_id=zl, tile_matrix_set_id="WebMercatorQuad", z=0, x=0, y=0)))
+    of = c.ogc_features()
+    feat = {"type": "Feature", "geometry": {"type": "Point", "coordinates": [-122.45, 37.75]}, "properties": {"name": "probe-ogc", "status": "active"}}
+    made = {}
+    def ocreate():
+        r = of.create_item("0", feat)
+        made["r"] = r
+        return r
+    probe("ogcf.create", ocreate)
+    probe("ogcf.items", lambda: of.items("0", params={"limit": 50}) if hasattr(of, "items") else None)
+    od = c.odata()
+    probe("odata.create", lambda: od.create_entity({"name": "probe-odata", "Geometry": {"type": "Point", "coordinates": [-122.46, 37.76]}}, layer_id=0))
+    probe("wfs.tx", lambda: c.wfs().transaction('<wfs:Transaction service="WFS" version="2.0.0" xmlns:wfs="http://www.opengis.net/wfs/2.0" xmlns:fes="http://www.opengis.net/fes/2.0"><wfs:Delete typeName="honua:test_service_0"><fes:Filter><fes:ResourceId rid="test_service_0.999999"/></fes:Filter></wfs:Delete></wfs:Transaction>'))
+    raw("/wfs?service=WFS&request=GetCapabilities&version=2.0.0")
+    op = c.ogc_processes()
+    probe("ogcp.process", lambda: op.process("honua-geoprocessing"))
+    probe("ogcp.list", lambda: op.processes() if hasattr(op, "processes") else None)
     pr = c.printing()
-    probe("print.export", lambda: pr.export_map({"mapOptions": {"extent": {"xmin": -122.5, "ymin": 37.7, "xmax": -122.35, "ymax": 37.84, "spatialReference": {"wkid": 4326}}}, "operationalLayers": [{"url": BASE + "/rest/services/test_service/MapServer", "id": "t"}], "exportOptions": {"outputSize": [400, 300], "dpi": 96}}))
-    probe("ogcp.process", lambda: c.ogc_processes().process("honua-geoprocessing"))
+    web = {"mapOptions": {"extent": {"xmin": -122.5, "ymin": 37.7, "xmax": -122.35, "ymax": 37.84, "spatialReference": {"wkid": 4326}}}, "operationalLayers": [{"url": BASE + "/rest/services/test_service/MapServer", "id": "t"}], "exportOptions": {"outputSize": [400, 300], "dpi": 96}}
+    job = {}
+    probe("print.submit", lambda: job.setdefault("j", pr.submit_job(web)))
+    probe("print.wait", lambda: pr.wait_for_job(job["j"].job_id))
+    probe("print.status", lambda: pr.job_status(job["j"].job_id))
+    probe("print.result", lambda: pr.job_result(job["j"].job_id))
+    probe("print.download", lambda: pr.download_result(pr.job_result(job["j"].job_id)).content[:8])
 
 
 async def async_ops() -> None:
+    from honua_sdk.realtime import SubscriptionFilter
     async with AsyncHonuaClient(BASE, api_key=KEY) as ac:
         try:
             stream = ac.feature_stream()
             await asyncio.wait_for(stream.connect(), 20)
-            caps = await asyncio.wait_for(stream.get_capabilities(), 20)
-            OUT.append({"op": "stream.caps", "ok": short(caps)})
-            OUT.append({"op": "stream.sub", "ok": short(repr(await asyncio.wait_for(stream.subscribe(__import__("honua_sdk.realtime", fromlist=["SubscriptionFilter"]).SubscriptionFilter(service_id="test_service", layer_ids=(0,))), 20)))})
+            OUT.append({"op": "stream.caps", "ok": short(await asyncio.wait_for(stream.get_capabilities(), 20))})
+            sub = await asyncio.wait_for(stream.subscribe(SubscriptionFilter(service_id="test_service", layer_ids=(0,))), 20)
+            OUT.append({"op": "stream.sub", "ok": short(repr(sub))})
+            sid = getattr(sub, "subscription_id", None) or getattr(sub, "id", None) or sub
+            await asyncio.wait_for(stream.unsubscribe(sid), 20)
+            OUT.append({"op": "stream.unsub", "ok": "done"})
             await stream.close()
         except Exception as exc:  # noqa: BLE001
-            OUT.append({"op": "stream", "err": f"{type(exc).__name__}: {exc}"[:800]})
+            OUT.append({"op": "stream", "err": f"{type(exc).__name__}: {exc}"[:800], "tb": traceback.format_exc()[-900:]})
 
 
 def main() -> int:

@@ -1,6 +1,7 @@
 """OGC web services (WMS, WFS, WCS, WMTS) and OData read cases."""
 from __future__ import annotations
 
+import json
 import re
 from typing import TYPE_CHECKING, Any
 
@@ -37,7 +38,7 @@ def _wms_map(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBund
 def _wms_feature_info(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle) -> dict[str, Any]:
     info = client.wms(target.service_id).feature_info(
         layers=_WMS_LAYER, query_layers=_WMS_LAYER, i=50, j=50, bbox=_ALPHA_BBOX, width=101, height=101)
-    collection = mapping(info, "WMS GetFeatureInfo did not return GeoJSON")
+    collection = mapping(json.loads(info), "WMS GetFeatureInfo did not return GeoJSON")
     features = items(collection.get("features"), "WMS GetFeatureInfo found no feature at the alpha point")
     names = [mapping(feature.get("properties"), "feature has no properties").get("name") for feature in features]
     require("alpha" in names, f"WMS GetFeatureInfo returned {names}, not the seeded alpha feature")
@@ -71,7 +72,7 @@ def _wfs_describe(client: HonuaClient, target: ConformanceTarget, bundle: Fixtur
 def _wfs_get_feature(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle) -> dict[str, Any]:
     result = client.wfs().get_feature(type_names=wfs_test_type(client), extra_params={"count": 5,
                                                                          "outputFormat": "application/json"})
-    collection = mapping(result, "WFS GetFeature did not return GeoJSON")
+    collection = mapping(json.loads(result), "WFS GetFeature did not return GeoJSON")
     features = items(collection.get("features"), "WFS GetFeature returned no features")
     names = {mapping(feature.get("properties"), "feature has no properties").get("name") for feature in features}
     require({"alpha", "beta"} <= names, "WFS GetFeature does not return the seeded alpha/beta features")
@@ -86,10 +87,11 @@ def _wcs_capabilities(client: HonuaClient, target: ConformanceTarget, bundle: Fi
 
 
 def _wcs_describe(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle) -> dict[str, Any]:
-    text = _xml_text(client.wcs(_RASTER_SERVICE).describe_coverage(_RASTER_COVERAGE), "CoverageDescription",
-                     "WCS DescribeCoverage")
-    require(_RASTER_COVERAGE in text, "WCS DescribeCoverage does not describe the seeded coverage")
-    return {"description_bytes": len(text)}
+    descriptions = client.wcs(_RASTER_SERVICE).describe_coverage(_RASTER_COVERAGE)
+    require([item.coverage_id for item in descriptions] == [_RASTER_COVERAGE], "DescribeCoverage names other coverages")
+    description = descriptions[0]
+    require(description.fields and len(description.lower_corner) == len(description.axis_labels), "no grid extent")
+    return {"crs": description.crs, "axis_labels": list(description.axis_labels)}
 
 
 def _wcs_get_coverage(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle) -> dict[str, Any]:

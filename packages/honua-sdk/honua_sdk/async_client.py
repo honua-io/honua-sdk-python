@@ -941,7 +941,7 @@ class AsyncHonuaClient(_HonuaClientState):
                 auth-derived metadata.
             transport: ``"grpc-web"`` (the default for an ``https`` base URL)
                 works through CDN edges that downgrade requests to HTTP/1.1;
-                ``"grpc"`` (the default for ``http``, or when ``credentials``
+                ``"grpc"`` (the default for ``http``, or when ``target``, ``credentials``
                 or ``interceptors`` are given) opens a native HTTP/2 channel.
 
         Returns:

@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-import asyncio
+import base64
 import struct
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import unquote
@@ -17,6 +18,7 @@ _CONTENT_TYPE = "application/grpc-web+proto"
 _FRAME_HEADER = struct.Struct(">BI")
 _TRAILER_FLAG = 0x80
 _COMPRESSED_FLAG = 0x01
+_MAX_TIMEOUT_DIGITS = 99_999_999
 
 Metadata = Sequence[tuple[str, str]]
 Serializer = Callable[[Any], bytes]
@@ -64,13 +66,43 @@ def _frame(message: bytes) -> bytes:
     return _FRAME_HEADER.pack(0, len(message)) + message
 
 
-def _request_headers(metadata: Metadata | None, timeout: float | None) -> dict[str, str]:
-    headers = {"content-type": _CONTENT_TYPE, "accept": _CONTENT_TYPE, "x-grpc-web": "1"}
+def _grpc_timeout(timeout: float) -> str:
+    milliseconds = max(1, int(timeout * 1000))
+    if milliseconds <= _MAX_TIMEOUT_DIGITS:
+        return f"{milliseconds}m"
+    return f"{min(_MAX_TIMEOUT_DIGITS, int(timeout))}S"
+
+
+def _metadata_value(name: str, value: str | bytes) -> str:
+    if name.endswith("-bin"):
+        raw = value if isinstance(value, bytes) else value.encode()
+        return base64.b64encode(raw).decode("ascii")
+    return value.decode() if isinstance(value, bytes) else value
+
+
+_PROTOCOL_HEADERS = frozenset({"content-type", "accept", "x-grpc-web", "grpc-timeout"})
+
+
+def _request_headers(metadata: Metadata | None, timeout: float | None) -> list[tuple[str, str]]:
+    headers = [
+        (name.lower(), _metadata_value(name.lower(), value))
+        for name, value in metadata or ()
+        if name.lower() not in _PROTOCOL_HEADERS
+    ]
+    headers += [("content-type", _CONTENT_TYPE), ("accept", _CONTENT_TYPE), ("x-grpc-web", "1")]
     if timeout is not None:
-        headers["grpc-timeout"] = f"{max(1, int(timeout * 1000))}m"
-    for name, value in metadata or ():
-        headers[name.lower()] = value
+        headers.append(("grpc-timeout", _grpc_timeout(timeout)))
     return headers
+
+
+@contextmanager
+def _transport_errors() -> Iterator[None]:
+    try:
+        yield
+    except httpx.TimeoutException as error:
+        raise GrpcWebRpcError(GrpcWebStatus(grpc.StatusCode.DEADLINE_EXCEEDED, str(error), (), ())) from error
+    except httpx.TransportError as error:
+        raise GrpcWebRpcError(GrpcWebStatus(grpc.StatusCode.UNAVAILABLE, str(error), (), ())) from error
 
 
 def _parse_trailers(block: bytes) -> list[tuple[str, str]]:
@@ -107,7 +139,7 @@ class _CallDecoder:
 
     def __init__(self, response: httpx.Response, deserializer: Deserializer) -> None:
         self._deserializer = deserializer
-        self._buffer = b""
+        self._buffer = bytearray()
         self._trailers: list[tuple[str, str]] | None = None
         self._initial = tuple((name.lower(), value) for name, value in response.headers.multi_items())
         self._http_status = response.status_code
@@ -120,8 +152,8 @@ class _CallDecoder:
             end = _FRAME_HEADER.size + length
             if len(self._buffer) < end:
                 break
-            payload = self._buffer[_FRAME_HEADER.size : end]
-            self._buffer = self._buffer[end:]
+            payload = bytes(self._buffer[_FRAME_HEADER.size : end])
+            del self._buffer[:end]
             if flags & _TRAILER_FLAG:
                 self._trailers = _parse_trailers(payload)
             elif flags & _COMPRESSED_FLAG:
@@ -225,13 +257,16 @@ class GrpcWebChannel:
         return _UnaryStream(self, _Method(method, request_serializer, response_deserializer))
 
     def stream(self, method: _Method, request: Any, metadata: Metadata | None, timeout: float | None) -> Iterator[Any]:
-        with self._http.stream(
-            "POST",
-            self._base_url + method.path,
-            content=_frame(method.serializer(request)),
-            headers=_request_headers(metadata, timeout),
-            timeout=timeout,
-        ) as response:
+        with (
+            _transport_errors(),
+            self._http.stream(
+                "POST",
+                self._base_url + method.path,
+                content=_frame(method.serializer(request)),
+                headers=_request_headers(metadata, timeout),
+                timeout=timeout,
+            ) as response,
+        ):
             decoder = _CallDecoder(response, method.deserializer)
             for chunk in response.iter_bytes():
                 yield from decoder.feed(chunk)
@@ -259,12 +294,9 @@ class _AsyncUnaryUnary:
     async def __call__(
         self, request: Any, *, metadata: Metadata | None = None, timeout: float | None = None, **_: Any
     ) -> Any:
-        messages = self._channel.stream(self._method, request, metadata, timeout)
-        try:
-            async for message in messages:
-                return message
-        finally:
-            await messages.aclose()
+        messages = [message async for message in self._channel.stream(self._method, request, metadata, timeout)]
+        if messages:
+            return messages[0]
         raise _aio_error(
             GrpcWebRpcError(GrpcWebStatus(grpc.StatusCode.INTERNAL, "gRPC-Web response had no message.", (), ()))
         )
@@ -284,14 +316,12 @@ class _AsyncUnaryStream:
 class _AsyncStreamCall:
     def __init__(self, messages: AsyncGenerator[Any, None]) -> None:
         self._messages = messages
-        self._closing: asyncio.Task[None] | None = None
 
     def __aiter__(self) -> AsyncIterator[Any]:
         return self._messages
 
-    def cancel(self) -> bool:
-        self._closing = asyncio.ensure_future(self._messages.aclose())
-        return True
+    async def aclose(self) -> None:
+        await self._messages.aclose()
 
 
 class AsyncGrpcWebChannel:
@@ -315,21 +345,22 @@ class AsyncGrpcWebChannel:
     async def stream(
         self, method: _Method, request: Any, metadata: Metadata | None, timeout: float | None
     ) -> AsyncGenerator[Any, None]:
-        async with self._http.stream(
-            "POST",
-            self._base_url + method.path,
-            content=_frame(method.serializer(request)),
-            headers=_request_headers(metadata, timeout),
-            timeout=timeout,
-        ) as response:
-            decoder = _CallDecoder(response, method.deserializer)
-            try:
-                async for chunk in response.aiter_bytes():
-                    for message in decoder.feed(chunk):
-                        yield message
-                decoder.finish()
-            except GrpcWebRpcError as error:
-                raise _aio_error(error) from error
+        try:
+            with _transport_errors():
+                async with self._http.stream(
+                    "POST",
+                    self._base_url + method.path,
+                    content=_frame(method.serializer(request)),
+                    headers=_request_headers(metadata, timeout),
+                    timeout=timeout,
+                ) as response:
+                    decoder = _CallDecoder(response, method.deserializer)
+                    async for chunk in response.aiter_bytes():
+                        for message in decoder.feed(chunk):
+                            yield message
+                    decoder.finish()
+        except GrpcWebRpcError as error:
+            raise _aio_error(error) from error
 
     async def close(self) -> None:
         if self._owns_client:

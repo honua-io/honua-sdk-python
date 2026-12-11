@@ -483,7 +483,15 @@ class HonuaGrpcAsyncClient(_BaseGrpcClient):
                 raise _grpc_error(e) from e
             finally:
                 if stream is not None:
-                    stream.cancel()
+                    await _close_stream(stream)
+
+
+async def _close_stream(stream: Any) -> None:
+    aclose = getattr(stream, "aclose", None)
+    if aclose is not None:
+        await aclose()
+    else:
+        stream.cancel()
 
 
 #: Idiomatic alias matching ``AsyncHonuaClient`` / ``AsyncHonuaAdminClient``.

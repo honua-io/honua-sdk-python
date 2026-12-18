@@ -6,12 +6,12 @@
 # Usage: apply.sh <compose args...>   e.g. apply.sh -f compose.yml -f override.yml
 set -euo pipefail
 
-seed_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+seed_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 compose=(docker compose "$@")
 base_url="${HONUA_BASE_URL:-http://localhost:5000}"
 api_key="${HONUA_API_KEY:?HONUA_API_KEY is required}"
 bucket="honua-multidim-fixtures"
-work="$(mktemp -d)"
+work=$(mktemp -d)
 trap 'rm -rf "${work:?}"' EXIT
 
 wait_ready() {
@@ -27,8 +27,8 @@ wait_ready() {
 
 admin_post() {
   local body
-  if ! body="$(curl -sS --fail-with-body -X POST "${base_url}$1" -H "X-API-Key: ${api_key}" \
-    -H "Content-Type: application/json" -d "$2")"; then
+  if ! body=$(curl -sS --fail-with-body -X POST "${base_url}$1" -H "X-API-Key: ${api_key}" \
+    -H "Content-Type: application/json" -d "$2"); then
     echo "::error::POST $1 failed: ${body}" >&2
     return 1
   fi
@@ -54,16 +54,19 @@ python3 "${seed_dir}/build_zarr_store.py" "${work}/certification.zarr"
 
 # Cloud rasters and Zarr stores bind to a positive storage layer id: the seeded raster layer.
 raster_layer=2000
-cog="$(admin_post /api/v1/admin/cloud-rasters \
-  "{\"layerId\":${raster_layer},\"name\":\"sdk-certification-cog\",\"provider\":\"AwsS3\",\"bucket\":\"${bucket}\",\"objectKey\":\"cog/test-layer.tif\"}")"
-zarr="$(admin_post /api/v1/admin/zarr-stores \
-  "{\"layerId\":${raster_layer},\"name\":\"sdk-certification-zarr\",\"provider\":\"AwsS3\",\"bucket\":\"${bucket}\",\"rootPath\":\"zarr/certification.zarr\"}")"
-zarr_id="$(jq -er '.id' <<< "${zarr}")"
+cog_payload=$(printf '{"layerId":%s,"name":"sdk-certification-cog","provider":"AwsS3","bucket":"%s","objectKey":"cog/test-layer.tif"}' \
+  "${raster_layer}" "${bucket}")
+cog=$(admin_post /api/v1/admin/cloud-rasters "${cog_payload}")
+zarr_payload=$(printf '{"layerId":%s,"name":"sdk-certification-zarr","provider":"AwsS3","bucket":"%s","rootPath":"zarr/certification.zarr"}' \
+  "${raster_layer}" "${bucket}")
+zarr=$(admin_post /api/v1/admin/zarr-stores "${zarr_payload}")
+zarr_id=$(jq -er '.id' <<< "${zarr}")
+cog_id=$(jq -er '.id' <<< "${cog}")
 # Datacube tiles serve only scanned stores; the scan reads the consolidated metadata from S3.
-scanned="$(admin_post "/api/v1/admin/zarr-stores/${zarr_id}/refresh" '{}')"
+scanned=$(admin_post "/api/v1/admin/zarr-stores/${zarr_id}/refresh" '{}')
 echo "Registered cloud raster: ${cog}"
 echo "Scanned Zarr store: ${scanned}"
 {
-  echo "HONUA_CERT_COG_ID=$(jq -er '.id' <<< "${cog}")"
+  echo "HONUA_CERT_COG_ID=${cog_id}"
   echo "HONUA_CERT_ZARR_STORE_ID=${zarr_id}"
 } >> "${GITHUB_ENV:-/dev/null}"

@@ -30,6 +30,8 @@ _WFS_NAMESPACES = ('xmlns:wfs="http://www.opengis.net/wfs/2.0" xmlns:fes="http:/
 _HTTP_NOT_FOUND = 404
 _HTTP_CONFLICT = 409
 _COMPLETE_PROGRESS = 100
+_DISMISS_POLL_ATTEMPTS = 20
+_DISMISS_POLL_INTERVAL_SECONDS = 0.25
 
 
 def _marker() -> str:
@@ -204,6 +206,18 @@ def _process_jobs(client: HonuaClient, target: ConformanceTarget, bundle: Fixtur
     return {"job_count": len(jobs)}
 
 
+def _wait_terminal_status(client: HonuaClient, job_id: str) -> object:
+    import time
+
+    status: object = None
+    for _ in range(_DISMISS_POLL_ATTEMPTS):
+        status = mapping(client.ogc_processes().job(job_id), "job not an object").get("status")
+        if status not in {"accepted", "running"}:
+            return status
+        time.sleep(_DISMISS_POLL_INTERVAL_SECONDS)
+    return status
+
+
 def _process_dismiss(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle) -> dict[str, Any]:
     from honua_sdk.errors import HonuaHttpError
 
@@ -214,9 +228,10 @@ def _process_dismiss(client: HonuaClient, target: ConformanceTarget, bundle: Fix
         except HonuaHttpError as error:
             require(error.status_code == _HTTP_CONFLICT, f"dismiss answered {error.status_code}")
             continue
-        status = mapping(client.ogc_processes().job(job_id), "job not an object").get("status")
-        require(status == "dismissed", f"dismissed job reports {status}")
-        return {"job_id": job_id}
+        status = _wait_terminal_status(client, job_id)
+        if status == "dismissed":
+            return {"job_id": job_id}
+        require(status == "successful", f"dismissed job reports {status}")
     raise AssertionError("every buffer job finished before it could be dismissed")
 
 

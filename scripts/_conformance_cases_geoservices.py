@@ -143,8 +143,19 @@ def _vector_style(client: HonuaClient, target: ConformanceTarget, bundle: Fixtur
 def _vector_tile(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle) -> dict[str, Any]:
     from honua_sdk.protocols import VectorTileCoord
 
+    style = mapping(client.vector_tiles(target.service_id).style(), "style is not an object")
+    layers = items(style.get("layers"), "style has no layers")
+    source_layers = {
+        layer["source-layer"]
+        for layer in layers
+        if isinstance(layer, dict) and isinstance(layer.get("source-layer"), str)
+    }
+    require(source_layers, "style declares no source-layer names")
     tile = client.vector_tiles(target.service_id).tile(VectorTileCoord(0, 0, 0))
-    require(b"layer" in tile.content, "vector tile does not carry the seeded layer")
+    require(
+        any(name.encode("utf-8") in tile.content for name in source_layers),
+        f"vector tile does not carry any advertised source-layer ({sorted(source_layers)})",
+    )
     return {"bytes": len(tile.content), "content_type": tile.content_type}
 
 

@@ -15,6 +15,9 @@ _RASTER_SERVICE = "browser_compat"
 _RASTER_COVERAGE = "coverage_2000"
 _SEEDED_LAYER_TITLE = "Test Layer"
 _ALPHA_BBOX = (37.705, -122.495, 37.715, -122.485)
+# Layer 0 enables a temporal column for temporal conformance cases, so WMS GetFeatureInfo
+# would otherwise default TIME to the single latest timestamp and filter out earlier points.
+_OPEN_TIME_RANGE = "1970-01-01T00:00:00Z/2100-01-01T00:00:00Z"
 
 
 def _xml_text(document: object, root_tag: str, surface: str) -> str:
@@ -47,7 +50,8 @@ def _wms_map(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBund
 def _wms_feature_info(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle) -> dict[str, Any]:
     _, layer_name = _wms_test_layer(client, target.service_id)
     info = client.wms(target.service_id).feature_info(
-        layers=layer_name, query_layers=layer_name, i=50, j=50, bbox=_ALPHA_BBOX, width=101, height=101)
+        layers=layer_name, query_layers=layer_name, i=50, j=50, bbox=_ALPHA_BBOX, width=101, height=101,
+        extra_params={"time": _OPEN_TIME_RANGE})
     collection = mapping(json.loads(info), "WMS GetFeatureInfo did not return GeoJSON")
     features = items(collection.get("features"), "WMS GetFeatureInfo found no feature at the alpha point")
     names = [mapping(feature.get("properties"), "feature has no properties").get("name") for feature in features]

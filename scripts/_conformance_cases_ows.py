@@ -13,8 +13,11 @@ if TYPE_CHECKING:
 
 _RASTER_SERVICE = "browser_compat"
 _RASTER_COVERAGE = "coverage_2000"
-_WMS_LAYER = "0"
+_SEEDED_LAYER_TITLE = "Test Layer"
 _ALPHA_BBOX = (37.705, -122.495, 37.715, -122.485)
+# Layer 0 enables a temporal column for temporal conformance cases, so WMS GetFeatureInfo
+# would otherwise default TIME to the single latest timestamp and filter out earlier points.
+_OPEN_TIME_RANGE = "1970-01-01T00:00:00Z/2100-01-01T00:00:00Z"
 
 
 def _xml_text(document: object, root_tag: str, surface: str) -> str:
@@ -24,20 +27,31 @@ def _xml_text(document: object, root_tag: str, surface: str) -> str:
     return text
 
 
+def _wms_test_layer(client: HonuaClient, service_id: str) -> tuple[str, str]:
+    """Return ``(capabilities_xml, advertised_layer_name)`` for the seeded ``Test Layer``."""
+    text = _xml_text(client.wms(service_id).capabilities(), "WMS_Capabilities", "WMS")
+    for name, title in re.findall(r"<Layer\b[^>]*>\s*<Name>([^<]+)</Name>\s*<Title>([^<]+)</Title>", text):
+        if title == _SEEDED_LAYER_TITLE:
+            return text, name
+    raise AssertionError("WMS capabilities do not list the seeded layer")
+
+
 def _wms_capabilities(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle) -> dict[str, Any]:
-    text = _xml_text(client.wms(target.service_id).capabilities(), "WMS_Capabilities", "WMS")
-    require("<Name>0</Name>" in text, "WMS capabilities do not list the seeded layer")
-    return {"version_1_3_0": 'version="1.3.0"' in text}
+    text, layer_name = _wms_test_layer(client, target.service_id)
+    return {"layer": layer_name, "version_1_3_0": 'version="1.3.0"' in text}
 
 
 def _wms_map(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle) -> dict[str, Any]:
-    image = client.wms(target.service_id).map(layers=_WMS_LAYER, bbox=SEED_BBOX, width=64, height=64)
+    _, layer_name = _wms_test_layer(client, target.service_id)
+    image = client.wms(target.service_id).map(layers=layer_name, bbox=SEED_BBOX, width=64, height=64)
     return {"png_bytes": require_png(image, "WMS GetMap did not return a PNG")}
 
 
 def _wms_feature_info(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle) -> dict[str, Any]:
+    _, layer_name = _wms_test_layer(client, target.service_id)
     info = client.wms(target.service_id).feature_info(
-        layers=_WMS_LAYER, query_layers=_WMS_LAYER, i=50, j=50, bbox=_ALPHA_BBOX, width=101, height=101)
+        layers=layer_name, query_layers=layer_name, i=50, j=50, bbox=_ALPHA_BBOX, width=101, height=101,
+        extra_params={"time": _OPEN_TIME_RANGE})
     collection = mapping(json.loads(info), "WMS GetFeatureInfo did not return GeoJSON")
     features = items(collection.get("features"), "WMS GetFeatureInfo found no feature at the alpha point")
     names = [mapping(feature.get("properties"), "feature has no properties").get("name") for feature in features]
@@ -109,10 +123,22 @@ def _wmts_capabilities(client: HonuaClient, target: ConformanceTarget, bundle: F
     return {"capabilities_bytes": len(text)}
 
 
+def _wmts_test_layer(capabilities_xml: str) -> str:
+    """Return the advertised WMTS layer identifier for the seeded ``Test Layer``."""
+    title_pattern = rf"<(?:ows:)?Title>{re.escape(_SEEDED_LAYER_TITLE)}</(?:ows:)?Title>"
+    for block in re.findall(r"<Layer>(.*?)</Layer>", capabilities_xml, re.S):
+        if re.search(title_pattern, block):
+            ids = re.findall(r"<(?:ows:)?Identifier>([^<]+)</(?:ows:)?Identifier>", block)
+            if ids:
+                return str(ids[0])
+    raise AssertionError("WMTS capabilities do not list the seeded layer")
+
+
 def _wmts_tile(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle) -> dict[str, Any]:
     text = _xml_text(client.wmts(target.service_id).capabilities(), "Capabilities", "WMTS")
     matrix_set = "WebMercatorQuad" if "WebMercatorQuad" in text else "GoogleMapsCompatible"
-    tile = client.wmts(target.service_id).tile(layer=_WMS_LAYER, tile_matrix_set=matrix_set, tile_matrix="0",
+    layer_name = _wmts_test_layer(text)
+    tile = client.wmts(target.service_id).tile(layer=layer_name, tile_matrix_set=matrix_set, tile_matrix="0",
                                                 tile_row=0, tile_col=0)
     return {"tile_matrix_set": matrix_set, "png_bytes": require_png(tile, "WMTS GetTile did not return a PNG")}
 

@@ -150,7 +150,7 @@ def _records_items(client: HonuaClient, target: ConformanceTarget, bundle: Fixtu
 
 
 def _records_search(client: HonuaClient, target: ConformanceTarget, bundle: FixtureBundle) -> dict[str, Any]:
-    titles = _record_titles(client.ogc_records().search(_RECORDS_COLLECTION, params={"q": "browser"}))
+    titles = _record_titles(client.ogc_records().search(collection_id=_RECORDS_COLLECTION, params={"q": "browser"}))
     require(titles and all("browser" in title.lower() for title in titles), "records search did not filter by q")
     return {"matched_titles": titles}
 

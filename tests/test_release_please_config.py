@@ -479,8 +479,20 @@ def test_pre_publish_typecheck_and_gp_metadata_cover_honua_gp() -> None:
     assert "release-source/packages/honua-gp/honua_gp" in typecheck
 
     metadata = tomllib.loads((ROOT / "packages/honua-gp/pyproject.toml").read_text(encoding="utf-8"))
+    admin_metadata = tomllib.loads((ROOT / "packages/honua-admin/pyproject.toml").read_text(encoding="utf-8"))
+    sdk_version = tomllib.loads((ROOT / "packages/honua-sdk/pyproject.toml").read_text(encoding="utf-8"))[
+        "project"
+    ]["version"]
+    admin_version = admin_metadata["project"]["version"]
     classifiers = metadata["project"]["classifiers"]
     assert "Programming Language :: Python :: 3.13" in classifiers
     assert "Typing :: Typed" in classifiers
-    assert "honua-admin~=0.4.0" in metadata["project"]["dependencies"]
+    gp_deps = {Requirement(dep).name: Requirement(dep) for dep in metadata["project"]["dependencies"]}
+    admin_deps = {Requirement(dep).name: Requirement(dep) for dep in admin_metadata["project"]["dependencies"]}
+    assert "honua-admin" in gp_deps
+    assert admin_version in gp_deps["honua-admin"].specifier, (
+        f"honua-gp dependency {gp_deps['honua-admin']} must accept current honua-admin=={admin_version}"
+    )
+    assert sdk_version in gp_deps["honua-sdk"].specifier
+    assert sdk_version in admin_deps["honua-sdk"].specifier
     assert metadata["project"]["optional-dependencies"]["raster"] == ["honua-sdk[raster,geopandas]"]

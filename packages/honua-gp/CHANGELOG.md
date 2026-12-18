@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/honua-io/honua-sdk-python/compare/python-gp-v0.3.0...python-gp-v0.3.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* unblock trunk conformance, clean-code, and honua-gp resolution ([#523](https://github.com/honua-io/honua-sdk-python/issues/523)) ([b9f7554](https://github.com/honua-io/honua-sdk-python/commit/b9f7554be4f4fff5d35aa895978ec41507bb50f5))
+
 ## [0.3.0](https://github.com/honua-io/honua-sdk-python/compare/python-gp-v0.2.0...python-gp-v0.3.0) (2026-12-07)
 
 

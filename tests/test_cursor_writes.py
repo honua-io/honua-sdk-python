@@ -201,7 +201,7 @@ async def test_context_exception_discards_unflushed_edits_on_reuse(operation: st
 @pytest.mark.parametrize("operation", ["adds", "updates"])
 @pytest.mark.parametrize("batch_size", [1, 2])
 @pytest.mark.parametrize("explicit", [True, False])
-async def test_async_flush_chunks_and_records_every_result(operation: str, batch_size: int, explicit: bool) -> None:
+async def test_async_flush_chunks_and_records_every_result(operation: str, batch_size: int, *, explicit: bool) -> None:
     edits: list[dict[str, Any]] = []
     async with AsyncHonuaClient("http://example.test", transport=edit_transport(edits, {})) as client:
         source = client.layer("roads", 0)
@@ -219,7 +219,7 @@ async def test_async_flush_chunks_and_records_every_result(operation: str, batch
 
 @pytest.mark.parametrize("operation", ["adds", "updates"])
 @pytest.mark.parametrize("explicit", [True, False])
-async def test_async_failure_keeps_unsent_rows_only_for_explicit_flush(operation: str, explicit: bool) -> None:
+async def test_async_failure_keeps_unsent_rows_only_for_explicit_flush(operation: str, *, explicit: bool) -> None:
     submitted: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:

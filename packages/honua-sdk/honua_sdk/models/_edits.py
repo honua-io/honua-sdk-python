@@ -9,10 +9,10 @@ from typing import Any
 from ._helpers import _first_present, _optional_str
 
 
-def _object_id_field(attributes: Mapping[str, Any]) -> str | None:
-    keys = [name for name in attributes if name.casefold() == "objectid"]
+def _object_id_field(attributes: Mapping[str, Any], field_name: str = "OBJECTID") -> str | None:
+    keys = [name for name in attributes if name.casefold() == field_name.casefold()]
     if len(keys) > 1:
-        raise ValueError("Ambiguous OBJECTID fields.")
+        raise ValueError(f"Ambiguous OBJECTID fields for {field_name}.")
     return keys[0] if keys else None
 
 

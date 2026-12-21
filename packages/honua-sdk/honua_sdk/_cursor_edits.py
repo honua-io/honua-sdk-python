@@ -4,50 +4,69 @@ from __future__ import annotations
 
 from collections import deque
 from collections.abc import Awaitable, Callable, Iterator, Mapping
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Any, Generic, Self, TypeVar
 
 from .errors import HonuaError
 from .models import ApplyEditsResult, QueryFeature
-from .models._edits import _object_id_field, _object_id_value, _read_object_id
+from .models._edits import _object_id_field, _object_id_value
+from .models._features import _GeoServicesAttributes
+
+
+def _row_id_field(feature: QueryFeature) -> str:
+    attrs = feature.properties
+    field = attrs.object_id_field if isinstance(attrs, _GeoServicesAttributes) else "OBJECTID"
+    return _object_id_field(attrs, field) or field
 
 
 def _row_object_id(feature: QueryFeature) -> int | None:
-    key = _object_id_field(feature.properties)
-    if key is not None and feature.properties[key] is not None:
-        oid = _object_id_value(feature.properties[key])
-        if isinstance(feature.id, int) and feature.id != oid:
-            raise ValueError("Conflicting OBJECTID and feature id on cursor row.")
+    value = feature.properties.get(_row_id_field(feature))
+    feature_id = feature.id
+    if isinstance(feature_id, str) and not feature_id.strip().removeprefix("-").isdecimal():
+        feature_id = None
+    oid = _object_id_value(feature_id) if feature_id is not None else None
+    if value is None:
         return oid
-    return _object_id_value(feature.id) if isinstance(feature.id, int) else None
+    attr_id = _object_id_value(value)
+    if oid is not None and oid != attr_id:
+        raise ValueError("Conflicting OBJECTID and feature id on cursor row.")
+    return attr_id
+
+
+@dataclass(frozen=True)
+class _CursorEdit:
+    payload: dict[str, Any]
+    object_id: int | None
 
 
 def _geoservices_feature_from(
     attributes: Mapping[str, Any],
     geometry: Mapping[str, Any] | None,
-) -> dict[str, Any]:
+    object_id: int | None = None,
+) -> _CursorEdit:
     feature: dict[str, Any] = {"attributes": dict(attributes)}
     if geometry is not None:
         feature["geometry"] = dict(geometry)
-    return feature
+    return _CursorEdit(feature, object_id)
 
 
 def _update_feature(
     feature: QueryFeature,
     attributes: Mapping[str, Any] | None,
     geometry: Mapping[str, Any] | None,
-) -> dict[str, Any]:
+) -> _CursorEdit:
     oid = _row_object_id(feature)
     if oid is None:
         raise ValueError("Cannot update a row without an object id (OBJECTID).")
     changes = dict(attributes or {})
-    key = _object_id_field(changes)
+    field = _row_id_field(feature)
+    key = _object_id_field(changes, field)
     if key is not None and _object_id_value(changes.pop(key)) != oid:
         raise ValueError("Cannot change a cursor row's OBJECTID.")
     merged = {**feature.properties, **changes}
-    merged[_object_id_field(feature.properties) or "OBJECTID"] = oid
+    merged[field] = oid
     # Read coordinates may be projected. Only an explicit geometry is a write.
-    return _geoservices_feature_from(merged, geometry)
+    return _geoservices_feature_from(merged, geometry, oid)
 
 
 _Result = TypeVar("_Result")
@@ -61,7 +80,7 @@ class _BaseWriteCursor(Generic[_Result]):
             raise ValueError("batch_size must be greater than zero.")
         self._apply_edits = apply_edits
         self._batch_size = batch_size
-        self._pending: deque[dict[str, Any]] = deque()
+        self._pending: deque[_CursorEdit] = deque()
         self._results: list[ApplyEditsResult] = []
 
     @property
@@ -69,14 +88,14 @@ class _BaseWriteCursor(Generic[_Result]):
         """All :class:`ApplyEditsResult` envelopes returned by flushed batches."""
         return tuple(self._results)
 
-    def _batches(self) -> Iterator[list[dict[str, Any]]]:
+    def _batches(self) -> Iterator[list[_CursorEdit]]:
         # Never replay a submitted batch with an uncertain outcome. Later
         # batches stay queued until the caller resumes an interrupted flush.
         while self._pending:
             size = min(self._batch_size, len(self._pending))
             yield [self._pending.popleft() for _ in range(size)]
 
-    def _matches_batch(self, result: ApplyEditsResult, batch: list[dict[str, Any]]) -> bool:
+    def _matches_batch(self, result: ApplyEditsResult, batch: list[_CursorEdit]) -> bool:
         if result.error is not None or result.delete_results:
             return False
         if self._operation == "adds":
@@ -84,11 +103,11 @@ class _BaseWriteCursor(Generic[_Result]):
         if result.add_results or len(result.update_results) != len(batch):
             return False
         return all(
-            not receipt.success or receipt.object_id is None or receipt.object_id == _read_object_id(row["attributes"])
+            not receipt.success or receipt.object_id is None or receipt.object_id == row.object_id
             for receipt, row in zip(result.update_results, batch, strict=True)
         )
 
-    def _record_result(self, result: ApplyEditsResult, batch: list[dict[str, Any]]) -> None:
+    def _record_result(self, result: ApplyEditsResult, batch: list[_CursorEdit]) -> None:
         if not self._matches_batch(result, batch):
             message = f"Uncertain applyEdits outcome for {len(batch)} {self._operation}. Reconcile before retrying."
             self._results.append(replace(result, error=result.error or {"message": message}))
@@ -101,7 +120,7 @@ class _BaseWriteCursor(Generic[_Result]):
 
 
 class _SyncWriteCursor(_BaseWriteCursor[ApplyEditsResult]):
-    def _queue(self, feature: dict[str, Any]) -> None:
+    def _queue(self, feature: _CursorEdit) -> None:
         self._pending.append(feature)
         if len(self._pending) >= self._batch_size:
             self.flush()
@@ -110,7 +129,7 @@ class _SyncWriteCursor(_BaseWriteCursor[ApplyEditsResult]):
         """Write pending edits and return the last result, or ``None`` if empty."""
         result: ApplyEditsResult | None = None
         for batch in self._batches():
-            result = self._apply_edits(**{self._operation: batch})
+            result = self._apply_edits(**{self._operation: [edit.payload for edit in batch]})
             self._record_result(result, batch)
         return result
 
@@ -130,7 +149,7 @@ class _AsyncWriteCursor(_BaseWriteCursor[Awaitable[ApplyEditsResult]]):
         """Write in bounded batches. Return the last result and keep each in ``results``."""
         result: ApplyEditsResult | None = None
         for batch in self._batches():
-            result = await self._apply_edits(**{self._operation: batch})
+            result = await self._apply_edits(**{self._operation: [edit.payload for edit in batch]})
             self._record_result(result, batch)
         return result
 

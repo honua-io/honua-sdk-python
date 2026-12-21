@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
 from typing import Any
 
 import httpx
@@ -70,8 +71,49 @@ def test_update_cursor_validates_source_identity_and_preserves_zero() -> None:
             for fields in ({"objectId": 2}, {"objectId": 1, "objectid": 1}):
                 with pytest.raises(ValueError, match="OBJECTID"):
                     cursor.update_row(Row(QueryFeature(id=1, properties=fields)))
+            with pytest.raises(ValueError, match="OBJECTID"):
+                cursor.update_row(Row(QueryFeature(id="1", properties={"objectId": 2})))
             cursor.update_row(Row(QueryFeature(id=0, properties={})), attributes={"name": "new"})
     assert edits[0]["updates"] == [{"attributes": {"OBJECTID": 0, "name": "new"}}]
+
+
+def _update_custom_id(cursor: UpdateCursor | AsyncUpdateCursor, row: Row, raw: dict[str, Any]) -> None:
+    assert row.object_id == 1
+    assert row.feature.raw == raw
+    assert row.feature.properties == raw["attributes"]
+    for changes in ({"FID": 2}, {"fid": 2}, {"FID": 1, "Fid": 2}, {"fid": True}):
+        with pytest.raises(ValueError, match="OBJECTID"):
+            cursor.update_row(row, attributes=changes)
+    cursor.update_row(row, attributes={"fid": "1", "name": "new"})
+
+
+@pytest.mark.parametrize("attributes", [{"FID": 1, "name": "old"}, {"fId": 1, "OBJECTID": 99, "name": "old"}])
+@pytest.mark.parametrize("returned_id", [1, 99])
+async def test_update_cursors_use_advertised_id_for_edits_and_receipts(
+    attributes: dict[str, Any], returned_id: int
+) -> None:
+    raw = {"attributes": attributes}
+    submitted: list[list[dict[str, Any]]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/query"):
+            return httpx.Response(200, json={"objectIdFieldName": "FID", "features": [raw]})
+        submitted.append(json.loads(request.content)["updates"])
+        return httpx.Response(200, json={"updateResults": [{"objectId": returned_id, "success": True}]})
+
+    with HonuaClient("http://example.test", transport=httpx.MockTransport(handler)) as client:
+        sync_cursor = client.layer("roads", 0).update_cursor()
+        _update_custom_id(sync_cursor, next(iter(sync_cursor)), raw)
+        with nullcontext() if returned_id == 1 else pytest.raises(HonuaError, match="Reconcile"):
+            sync_cursor.flush()
+    async with AsyncHonuaClient("http://example.test", transport=httpx.MockTransport(handler)) as client:
+        cursor = client.layer("roads", 0).update_cursor()
+        _update_custom_id(cursor, await anext(aiter(cursor)), raw)
+        with nullcontext() if returned_id == 1 else pytest.raises(HonuaError, match="Reconcile"):
+            await cursor.flush()
+    for result in (sync_cursor.results[0], cursor.results[0]):
+        assert result.all_succeeded is (returned_id == 1)
+    assert submitted == [[{"attributes": {**attributes, "name": "new"}}]] * 2
 
 
 @pytest.mark.parametrize(

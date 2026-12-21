@@ -413,6 +413,8 @@ class _BaseCursor:
         self._closed = False
 
     def __enter__(self) -> "_BaseCursor":
+        if self._entered:
+            raise HonuaGpConfigurationError(f"{self.qualified_name} is already open.")
         self._record_cm = record_call(
             self.qualified_name,
             args=(self.in_table, list(self.fields), self.where_clause),
@@ -421,6 +423,7 @@ class _BaseCursor:
         )
         self._record = self._record_cm.__enter__()
         self._entered = True
+        self._closed = False
         try:
             self._open()
         except BaseException as exc:
@@ -447,6 +450,8 @@ class _BaseCursor:
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
+        if not self._entered:
+            return
         close_failure: BaseException | None = None
         try:
             self._close(exc_type, exc, tb)
@@ -634,6 +639,9 @@ class UpdateCursor(_BaseCursor):
         if isinstance(self._source, OutputArtifactSource):
             raise self._source.refusal(self.qualified_name, OUTPUT_READ_ONLY_REASON)
         self._oid_field = _resolve_oid_field(self._source)
+        self._reset()
+        self._updated = 0
+        self._deleted = 0
 
     def _reset(self) -> None:
         self._iterator = None
@@ -703,23 +711,22 @@ class UpdateCursor(_BaseCursor):
     def flush(self) -> dict[str, Any] | None:
         """Send buffered updates / deletes to the server. Safe to call repeatedly."""
 
+        self._ensure_open()
         if not self._updates and not self._deletes:
             return None
         if not hasattr(self._source, "apply_edits"):
             raise HonuaGpConfigurationError("Configured source does not expose apply_edits.")
         kwargs: dict[str, Any] = {}
         if self._updates:
-            kwargs["updates"] = list(self._updates)
+            kwargs["updates"], self._updates = self._updates, []
         if self._deletes:
-            kwargs["deletes"] = list(self._deletes)
+            kwargs["deletes"], self._deletes = self._deletes, []
         try:
             result = self._source.apply_edits(**kwargs)
         except (ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError):
             raise
         except Exception as exc:
             raise _wrap_source_error(self.qualified_name, exc) from exc
-        self._updates.clear()
-        self._deletes.clear()
         return _check_apply_edits_result(result, qualified_name=self.qualified_name)
 
     def _close(
@@ -728,9 +735,13 @@ class UpdateCursor(_BaseCursor):
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
-        if exc_type is not None:
-            return
-        self.flush()
+        try:
+            if exc_type is not None:
+                return
+            self.flush()
+        finally:
+            self._updates.clear()
+            self._deletes.clear()
         if self._record is not None and self._record.get("result_shape") is None:
             self._record["result_shape"] = _shape_of({
                 "rows": self._count,
@@ -759,6 +770,7 @@ class InsertCursor(_BaseCursor):
         if isinstance(self._source, OutputArtifactSource):
             raise self._source.refusal(self.qualified_name, OUTPUT_READ_ONLY_REASON)
         self._oid_field = _resolve_oid_field(self._source)
+        self._inserted = 0
 
     def reset(self) -> None:
         # Real ``da.InsertCursor`` does not expose ``reset()``: there is
@@ -780,17 +792,18 @@ class InsertCursor(_BaseCursor):
         return self._inserted  # The scripting API returns the new OID; this is a 1-based index before flush.
 
     def flush(self) -> dict[str, Any] | None:
+        self._ensure_open()
         if not self._inserts:
             return None
         if not hasattr(self._source, "apply_edits"):
             raise HonuaGpConfigurationError("Configured source does not expose apply_edits.")
+        inserts, self._inserts = self._inserts, []
         try:
-            result = self._source.apply_edits(adds=list(self._inserts))
+            result = self._source.apply_edits(adds=inserts)
         except (ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError):
             raise
         except Exception as exc:
             raise _wrap_source_error(self.qualified_name, exc) from exc
-        self._inserts.clear()
         return _check_apply_edits_result(result, qualified_name=self.qualified_name)
 
     def _close(
@@ -799,9 +812,12 @@ class InsertCursor(_BaseCursor):
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
-        if exc_type is not None:
-            return
-        self.flush()
+        try:
+            if exc_type is not None:
+                return
+            self.flush()
+        finally:
+            self._inserts.clear()
         if self._record is not None and self._record.get("result_shape") is None:
             self._record["result_shape"] = _shape_of({"inserts": self._inserted})
 

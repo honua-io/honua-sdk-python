@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 import httpx
 import pytest
+
+from _cursor_transport import edit_transport
 
 from honua_sdk import AsyncHonuaClient
 from honua_sdk.cursors import AsyncInsertCursor, AsyncSearchCursor, AsyncUpdateCursor
@@ -40,18 +41,8 @@ def _descriptor() -> SourceDescriptor:
     )
 
 
-def _edit_transport(edits: list[dict[str, Any]]) -> httpx.MockTransport:
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path.endswith("/applyEdits"):
-            edits.append(json.loads(request.content.decode("utf-8")))
-            return httpx.Response(200, json={"addResults": [{"success": True}], "updateResults": [{"success": True}]})
-        return httpx.Response(200, json=_PAGE)
-
-    return httpx.MockTransport(handler)
-
-
 async def test_async_search_cursor_yields_rows() -> None:
-    async with AsyncHonuaClient("http://example.test", transport=_edit_transport([])) as client:
+    async with AsyncHonuaClient("http://example.test", transport=edit_transport([], _PAGE)) as client:
         source = client.source(_descriptor())
         cursor = source.search_cursor()
         assert isinstance(cursor, AsyncSearchCursor)
@@ -60,7 +51,7 @@ async def test_async_search_cursor_yields_rows() -> None:
 
 
 async def test_async_iter_rows_alias() -> None:
-    async with AsyncHonuaClient("http://example.test", transport=_edit_transport([])) as client:
+    async with AsyncHonuaClient("http://example.test", transport=edit_transport([], _PAGE)) as client:
         source = client.source(_descriptor())
         oids = [row.object_id async for row in source.iter_rows()]
     assert oids == [1, 2]
@@ -68,7 +59,7 @@ async def test_async_iter_rows_alias() -> None:
 
 async def test_async_insert_cursor_flushes_on_exit() -> None:
     edits: list[dict[str, Any]] = []
-    async with AsyncHonuaClient("http://example.test", transport=_edit_transport(edits)) as client:
+    async with AsyncHonuaClient("http://example.test", transport=edit_transport(edits, _PAGE)) as client:
         source = client.source(_descriptor())
         async with source.insert_cursor() as cursor:
             assert isinstance(cursor, AsyncInsertCursor)
@@ -79,7 +70,7 @@ async def test_async_insert_cursor_flushes_on_exit() -> None:
 
 async def test_async_update_cursor_iterate_and_write_back() -> None:
     edits: list[dict[str, Any]] = []
-    async with AsyncHonuaClient("http://example.test", transport=_edit_transport(edits)) as client:
+    async with AsyncHonuaClient("http://example.test", transport=edit_transport(edits, _PAGE)) as client:
         source = client.source(_descriptor())
         async with source.update_cursor() as cursor:
             assert isinstance(cursor, AsyncUpdateCursor)
@@ -113,7 +104,7 @@ async def test_async_update_cursor_fetches_rows_lazily_per_batch() -> None:
 async def test_async_to_geodataframe() -> None:
     gpd = pytest.importorskip("geopandas")
     pytest.importorskip("shapely")
-    async with AsyncHonuaClient("http://example.test", transport=_edit_transport([])) as client:
+    async with AsyncHonuaClient("http://example.test", transport=edit_transport([], _PAGE)) as client:
         source = client.source(_descriptor())
         gdf = await source.to_geodataframe()
     assert isinstance(gdf, gpd.GeoDataFrame)

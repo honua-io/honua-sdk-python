@@ -17,6 +17,8 @@ from typing import Any
 import httpx
 import pytest
 
+from _cursor_transport import edit_transport
+
 from honua_sdk import HonuaClient
 from honua_sdk.cursors import SHAPE_TOKEN, InsertCursor, Row, SearchCursor, UpdateCursor
 from honua_sdk.errors import HonuaError
@@ -46,16 +48,6 @@ def _query_transport(captured: dict[str, Any] | None = None) -> httpx.MockTransp
     def handler(request: httpx.Request) -> httpx.Response:
         if captured is not None:
             captured["query_params"] = dict(request.url.params.multi_items())
-        return httpx.Response(200, json=_PAGE)
-
-    return httpx.MockTransport(handler)
-
-
-def _edit_transport(edits: list[dict[str, Any]]) -> httpx.MockTransport:
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path.endswith("/applyEdits"):
-            edits.append(json.loads(request.content.decode("utf-8")))
-            return httpx.Response(200, json={"addResults": [{"success": True}], "updateResults": [{"success": True}]})
         return httpx.Response(200, json=_PAGE)
 
     return httpx.MockTransport(handler)
@@ -140,7 +132,7 @@ def test_search_cursor_context_manager() -> None:
 
 def test_insert_cursor_batches_and_flushes_on_exit() -> None:
     edits: list[dict[str, Any]] = []
-    with HonuaClient("http://example.test", transport=_edit_transport(edits)) as client:
+    with HonuaClient("http://example.test", transport=edit_transport(edits, _PAGE)) as client:
         source = client.source(_descriptor())
         with source.insert_cursor(batch_size=2) as cursor:
             assert isinstance(cursor, InsertCursor)
@@ -156,7 +148,7 @@ def test_insert_cursor_batches_and_flushes_on_exit() -> None:
 
 
 def test_insert_cursor_empty_flush_returns_none() -> None:
-    with HonuaClient("http://example.test", transport=_edit_transport([])) as client:
+    with HonuaClient("http://example.test", transport=edit_transport([], _PAGE)) as client:
         source = client.source(_descriptor())
         cursor = source.insert_cursor()
         assert cursor.flush() is None
@@ -164,7 +156,7 @@ def test_insert_cursor_empty_flush_returns_none() -> None:
 
 
 def test_cursor_rejects_non_positive_batch_size() -> None:
-    with HonuaClient("http://example.test", transport=_edit_transport([])) as client:
+    with HonuaClient("http://example.test", transport=edit_transport([], _PAGE)) as client:
         source = client.source(_descriptor())
         with pytest.raises(ValueError, match="batch_size"):
             source.insert_cursor(batch_size=0)
@@ -175,7 +167,7 @@ def test_cursor_rejects_non_positive_batch_size() -> None:
 
 def test_update_cursor_iterates_and_writes_back() -> None:
     edits: list[dict[str, Any]] = []
-    with HonuaClient("http://example.test", transport=_edit_transport(edits)) as client:
+    with HonuaClient("http://example.test", transport=edit_transport(edits, _PAGE)) as client:
         source = client.source(_descriptor())
         with source.update_cursor() as cursor:
             assert isinstance(cursor, UpdateCursor)
@@ -196,7 +188,7 @@ def test_update_cursor_iterates_and_writes_back() -> None:
 
 def test_update_cursor_batch_size_flushes_mid_iteration() -> None:
     edits: list[dict[str, Any]] = []
-    with HonuaClient("http://example.test", transport=_edit_transport(edits)) as client:
+    with HonuaClient("http://example.test", transport=edit_transport(edits, _PAGE)) as client:
         source = client.source(_descriptor())
         cursor = source.update_cursor(batch_size=1)
         for row in cursor:
@@ -295,7 +287,7 @@ def test_sdkpy_006_insert_cursor_raises_for_row_failure() -> None:
 def test_update_row_without_object_id_raises() -> None:
     from honua_sdk.models import QueryFeature
 
-    with HonuaClient("http://example.test", transport=_edit_transport([])) as client:
+    with HonuaClient("http://example.test", transport=edit_transport([], _PAGE)) as client:
         source = client.source(_descriptor())
         cursor = source.update_cursor()
         row = Row(feature=QueryFeature(id=None, properties={"name": "no-oid"}))
@@ -307,7 +299,7 @@ def test_update_row_adds_canonical_objectid_only_when_absent() -> None:
     from honua_sdk.models import QueryFeature
 
     edits: list[dict[str, Any]] = []
-    with HonuaClient("http://example.test", transport=_edit_transport(edits)) as client:
+    with HonuaClient("http://example.test", transport=edit_transport(edits, _PAGE)) as client:
         source = client.source(_descriptor())
         cursor = source.update_cursor(batch_size=1)
         # OID present only via the feature id, not in properties -> canonical

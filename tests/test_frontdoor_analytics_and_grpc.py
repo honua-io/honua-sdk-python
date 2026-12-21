@@ -352,3 +352,47 @@ def test_apply_edits_result_batch_error_fails_all_succeeded(monkeypatch: pytest.
         assert res.error == {"code": 409, "message": "transaction rolled back"}
         assert res.raw["error"] == {"code": 409, "message": "transaction rolled back"}
         assert res.all_succeeded is False
+
+
+class _CappedGrpcClient(_FakeSyncGrpcClient):
+    def query_features_stream(self, req: Any) -> Any:
+        self.requests.append(req)
+        ids = list(range(1, 7))[:req.limit or None]
+        for start in range(0, len(ids), 2):
+            features = [GrpcFeature(id=oid, attributes={"objectid": oid}) for oid in ids[start : start + 2]]
+            yield FeaturePage(features=features, is_last_page=start + 2 >= len(ids))
+
+
+class _AsyncCappedGrpcClient(_CappedGrpcClient):
+    async def __aenter__(self) -> "_AsyncCappedGrpcClient":
+        return self
+
+    async def __aexit__(self, *args: object) -> None:
+        return None
+
+    async def query_features_stream(self, req: Any) -> Any:
+        for page in super().query_features_stream(req):
+            yield page
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("limit", [None, 3])
+async def test_grpc_streams_only_cap_total_rows_for_explicit_limit(monkeypatch: pytest.MonkeyPatch, limit: int | None) -> None:
+    _install_fake_pyarrow(monkeypatch)
+    sync_grpc = _CappedGrpcClient()
+    async_grpc = _AsyncCappedGrpcClient()
+    monkeypatch.setattr(HonuaClient, "grpc", lambda self, **kw: sync_grpc)
+    monkeypatch.setattr(AsyncHonuaClient, "grpc", lambda self, **kw: async_grpc)
+    expected = list(range(1, 7))[:limit]
+    with HonuaClient("http://example.test") as client:
+        source = client.layer("parcels", 0, protocol="grpc")
+        source.query(page_size=2)
+        assert sync_grpc.requests.pop().limit == 2
+        assert [feature.id for feature in source.stream(page_size=2, limit=limit)] == expected
+        assert sum(table.num_rows for table in source.iter_arrow(page_size=2, limit=limit)) == len(expected)
+    async with AsyncHonuaClient("http://example.test") as client:
+        source = client.layer("parcels", 0, protocol="grpc")
+        assert [feature.id async for feature in source.stream(page_size=2, limit=limit)] == expected
+        assert sum([table.num_rows async for table in source.iter_arrow(page_size=2, limit=limit)]) == len(expected)
+    for grpc in (sync_grpc, async_grpc):
+        assert [request.limit for request in grpc.requests] == [limit or 0, limit or 0]

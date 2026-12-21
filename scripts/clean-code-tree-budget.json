@@ -1,8 +1,8 @@
 {
-  "clean-code/duplication": 119,
-  "clean-code/flag-argument": 150,
+  "clean-code/duplication": 117,
+  "clean-code/flag-argument": 149,
   "clean-code/function-length": 89,
-  "clean-code/new-file-size": 95,
+  "clean-code/new-file-size": 93,
   "ruff/C901": 34,
   "ruff/PLR0913": 204,
   "ruff/PLR0915": 8,

@@ -1,0 +1,145 @@
+"""Shared request, response and buffering rules for feature write cursors."""
+
+from __future__ import annotations
+
+from collections import deque
+from collections.abc import Awaitable, Callable, Iterator, Mapping
+from dataclasses import replace
+from typing import Any, Generic, Self, TypeVar
+
+from .errors import HonuaError
+from .models import ApplyEditsResult, QueryFeature
+from .models._edits import _object_id_field, _object_id_value, _read_object_id
+
+
+def _row_object_id(feature: QueryFeature) -> int | None:
+    key = _object_id_field(feature.properties)
+    if key is not None and feature.properties[key] is not None:
+        oid = _object_id_value(feature.properties[key])
+        if isinstance(feature.id, int) and feature.id != oid:
+            raise ValueError("Conflicting OBJECTID and feature id on cursor row.")
+        return oid
+    return _object_id_value(feature.id) if isinstance(feature.id, int) else None
+
+
+def _geoservices_feature_from(
+    attributes: Mapping[str, Any],
+    geometry: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    feature: dict[str, Any] = {"attributes": dict(attributes)}
+    if geometry is not None:
+        feature["geometry"] = dict(geometry)
+    return feature
+
+
+def _update_feature(
+    feature: QueryFeature,
+    attributes: Mapping[str, Any] | None,
+    geometry: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    oid = _row_object_id(feature)
+    if oid is None:
+        raise ValueError("Cannot update a row without an object id (OBJECTID).")
+    changes = dict(attributes or {})
+    key = _object_id_field(changes)
+    if key is not None and _object_id_value(changes.pop(key)) != oid:
+        raise ValueError("Cannot change a cursor row's OBJECTID.")
+    merged = {**feature.properties, **changes}
+    merged[_object_id_field(feature.properties) or "OBJECTID"] = oid
+    # Read coordinates may be projected. Only an explicit geometry is a write.
+    return _geoservices_feature_from(merged, geometry)
+
+
+_Result = TypeVar("_Result")
+
+
+class _BaseWriteCursor(Generic[_Result]):
+    _operation: str
+
+    def __init__(self, apply_edits: Callable[..., _Result], *, batch_size: int) -> None:
+        if batch_size <= 0:
+            raise ValueError("batch_size must be greater than zero.")
+        self._apply_edits = apply_edits
+        self._batch_size = batch_size
+        self._pending: deque[dict[str, Any]] = deque()
+        self._results: list[ApplyEditsResult] = []
+
+    @property
+    def results(self) -> tuple[ApplyEditsResult, ...]:
+        """All :class:`ApplyEditsResult` envelopes returned by flushed batches."""
+        return tuple(self._results)
+
+    def _batches(self) -> Iterator[list[dict[str, Any]]]:
+        # Never replay a submitted batch with an uncertain outcome. Later
+        # batches stay queued until the caller resumes an interrupted flush.
+        while self._pending:
+            size = min(self._batch_size, len(self._pending))
+            yield [self._pending.popleft() for _ in range(size)]
+
+    def _matches_batch(self, result: ApplyEditsResult, batch: list[dict[str, Any]]) -> bool:
+        if result.error is not None or result.delete_results:
+            return False
+        if self._operation == "adds":
+            return len(result.add_results) == len(batch) and not result.update_results
+        if result.add_results or len(result.update_results) != len(batch):
+            return False
+        return all(
+            not receipt.success or receipt.object_id is None or receipt.object_id == _read_object_id(row["attributes"])
+            for receipt, row in zip(result.update_results, batch, strict=True)
+        )
+
+    def _record_result(self, result: ApplyEditsResult, batch: list[dict[str, Any]]) -> None:
+        if not self._matches_batch(result, batch):
+            message = f"Uncertain applyEdits outcome for {len(batch)} {self._operation}. Reconcile before retrying."
+            self._results.append(replace(result, error=result.error or {"message": message}))
+            raise HonuaError(message)
+        self._results.append(result)
+        if not result.all_succeeded:
+            groups = (result.add_results, result.update_results)
+            failed = sum(not item.success for group in groups for item in group)
+            raise HonuaError(f"applyEdits reported {failed} failed row operation(s).")
+
+
+class _SyncWriteCursor(_BaseWriteCursor[ApplyEditsResult]):
+    def _queue(self, feature: dict[str, Any]) -> None:
+        self._pending.append(feature)
+        if len(self._pending) >= self._batch_size:
+            self.flush()
+
+    def flush(self) -> ApplyEditsResult | None:
+        """Write pending edits and return the last result, or ``None`` if empty."""
+        result: ApplyEditsResult | None = None
+        for batch in self._batches():
+            result = self._apply_edits(**{self._operation: batch})
+            self._record_result(result, batch)
+        return result
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        try:
+            if exc[0] is None:
+                self.flush()
+        finally:
+            self._pending.clear()
+
+
+class _AsyncWriteCursor(_BaseWriteCursor[Awaitable[ApplyEditsResult]]):
+    async def flush(self) -> ApplyEditsResult | None:
+        """Write in bounded batches. Return the last result and keep each in ``results``."""
+        result: ApplyEditsResult | None = None
+        for batch in self._batches():
+            result = await self._apply_edits(**{self._operation: batch})
+            self._record_result(result, batch)
+        return result
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *exc: Any) -> None:
+        try:
+            if exc[0] is None:
+                await self.flush()
+        finally:
+            self._pending.clear()

@@ -12,6 +12,7 @@ from .errors import HonuaError
 from .models import ApplyEditsResult, QueryFeature
 from .models._edits import _object_id_field, _object_id_value
 from .models._features import _GeoServicesAttributes
+from .source import _coerce_query
 
 
 def _chunk_overrides(stream_kwargs: Mapping[str, Any], object_ids: Sequence[int]) -> dict[str, Any]:
@@ -21,9 +22,8 @@ def _chunk_overrides(stream_kwargs: Mapping[str, Any], object_ids: Sequence[int]
     snapshot drop out, and any caller offset is reset so it cannot skip rows
     inside the chunk.
     """
-    query = stream_kwargs.get("query")
-    base = (query.get("extra_params") if isinstance(query, Mapping) else getattr(query, "extra_params", None)) or {}
-    extra_params = {**dict(base), **dict(stream_kwargs.get("extra_params") or {})}
+    query = _coerce_query(stream_kwargs.get("query"), extra_params=stream_kwargs.get("extra_params"))
+    extra_params = dict(query.extra_params)
     # Raw GeoServices parameters take precedence over canonical query fields.
     extra_params.pop("objectIds", None)
     extra_params.pop("resultOffset", None)

@@ -343,3 +343,27 @@ async def test_geometry_edit_after_flush_preserves_previous_attribute_change() -
         [{"attributes": {"OBJECTID": 7, "name": "corrected"}}],
         [{"attributes": {"OBJECTID": 7}, "geometry": point}],
     ] * 2
+
+
+@pytest.mark.parametrize(
+    ("options", "expected_time"),
+    [
+        ({"query": {"extraParams": {"time": "1000,1003"}}}, "1000,1003"),
+        ({"query": {"extra_params": {"time": "1000,1003"}}}, "1000,1003"),
+        ({"query": {"extraParams": {"time": "1000,1003"}, "extra_params": {"time": "0,100"}}}, "1000,1003"),
+        ({"query": {"extra_params": {"time": "0,100"}}, "extra_params": {}}, None),
+    ],
+)
+async def test_update_cursor_refetch_preserves_query_filters(options: dict[str, Any], expected_time: str | None) -> None:
+    requests: list[tuple[str | None, str | None]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        params = request.url.params
+        requests.append((params.get("time"), params.get("objectIds")))
+        return httpx.Response(200, json={"features": [{"attributes": {"OBJECTID": 7}}]})
+
+    with HonuaClient("http://example.test", transport=httpx.MockTransport(handler)) as client:
+        assert [row.object_id for row in client.layer("roads", 0).update_cursor(**options)] == [7]
+    async with AsyncHonuaClient("http://example.test", transport=httpx.MockTransport(handler)) as async_client:
+        assert [row.object_id async for row in async_client.layer("roads", 0).update_cursor(**options)] == [7]
+    assert requests == [(expected_time, None), (expected_time, "7")] * 2

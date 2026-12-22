@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
+from contextlib import aclosing
 from dataclasses import fields as dataclass_fields
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Unpack, cast
@@ -157,7 +158,8 @@ class Source:
         """Run a canonical source query and collect normalized features.
 
         Accepts a :class:`Query` (or mapping) plus canonical keyword overrides
-        from :class:`QueryOptions`.
+        from :class:`QueryOptions`. For gRPC this is one unary response.
+        Use :meth:`query_all` or :meth:`stream` for all matching rows.
         """
         query_model, timeout, extra_headers, idempotency_key = _split_query_call(query, options)
         self._require("query")
@@ -175,7 +177,19 @@ class Source:
         **options: Unpack[QueryOptions],
     ) -> tuple[QueryFeature, ...]:
         """Return all normalized features for a canonical source query."""
-        return self.query(query, **options).features
+        result = self._collect(query, **options)
+        return result.features
+
+    def _collect(
+        self,
+        query: Query | Mapping[str, Any] | None,
+        **options: Unpack[QueryOptions],
+    ) -> Result[QueryFeature]:
+        if self.descriptor.protocol != "grpc":
+            return self.query(query, **options)
+        query_model, timeout, _, _ = _split_query_call(query, options)
+        self._require("query")
+        return _grpc.grpc_collect_sync(self, query_model, timeout)
 
     def stream(
         self,
@@ -446,8 +460,19 @@ class AsyncSource:
         **options: Unpack[QueryOptions],
     ) -> tuple[QueryFeature, ...]:
         """Return all normalized features for a canonical source query."""
-        result = await self.query(query, **options)
+        result = await self._collect(query, **options)
         return result.features
+
+    async def _collect(
+        self,
+        query: Query | Mapping[str, Any] | None,
+        **options: Unpack[QueryOptions],
+    ) -> Result[QueryFeature]:
+        if self.descriptor.protocol != "grpc":
+            return await self.query(query, **options)
+        query_model, timeout, _, _ = _split_query_call(query, options)
+        self._require("query")
+        return await _grpc.grpc_collect_async(self, query_model, timeout)
 
     async def stream(
         self,
@@ -458,8 +483,9 @@ class AsyncSource:
         query_model, timeout, extra_headers, idempotency_key = _split_query_call(query, options)
         self._require("stream")
         if self.descriptor.protocol == "grpc":
-            async for feature in _grpc.grpc_stream_async(self, query_model, timeout=timeout):
-                yield feature
+            async with aclosing(_grpc.grpc_stream_async(self, query_model, timeout=timeout)) as stream:
+                async for feature in stream:
+                    yield feature
             return
         feature_query = _feature_query_for_source(self.descriptor, query_model)
         async for feature in self._client.iter_query(

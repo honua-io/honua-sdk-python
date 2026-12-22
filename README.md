@@ -164,7 +164,10 @@ with connect("https://demo.honua.io") as client:
 `SourceDescriptor` / `SourceLocator` boilerplate (both remain available for
 serialization and explicit descriptor workflows). Pass `protocol="grpc"` to
 route `Source.query()`, `Source.stream()`, and `Source.apply_edits()` over
-native gRPC (`[grpc]` extra). In Jupyter, `Source`, `Result`, and `LayerSchema`
+native gRPC (`[grpc]` extra). On gRPC, `source.query()` returns one response,
+which the server may truncate. Call `source.query_all()` for all matching
+rows or `source.stream()` to iterate without buffering the full result.
+See [pagination](docs/pagination.md) for limits and offsets. In Jupyter, `Source`, `Result`, and `LayerSchema`
 render rich HTML summary cards via `_repr_html_()`.
 
 ### OGC API Features, Arrow/Parquet, Portal, Scenes, and Geoprocessing

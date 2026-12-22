@@ -250,7 +250,7 @@ def source_to_geodataframe(source_obj: Any, query: Any, options: Mapping[str, An
             from .geopandas import arrow_to_geodataframe
 
             return arrow_to_geodataframe(table)
-    return source_obj.query(query, **query_kwargs).to_geodataframe()
+    return source_obj._collect(query, **query_kwargs).to_geodataframe()
 
 
 async def async_source_to_geodataframe(source_obj: Any, query: Any, options: Mapping[str, Any]) -> Any:
@@ -271,7 +271,7 @@ async def async_source_to_geodataframe(source_obj: Any, query: Any, options: Map
             from .geopandas import arrow_to_geodataframe
 
             return arrow_to_geodataframe(table)
-    return (await source_obj.query(query, **query_kwargs)).to_geodataframe()
+    return (await source_obj._collect(query, **query_kwargs)).to_geodataframe()
 
 
 def source_to_arrow(source_obj: Any, query: Any, query_kwargs: Mapping[str, Any]) -> "pa.Table":
@@ -285,7 +285,7 @@ def source_to_arrow(source_obj: Any, query: Any, query_kwargs: Mapping[str, Any]
         except HonuaHttpError as exc:
             if exc.status_code not in _AUTO_FALLBACK_STATUSES:
                 raise
-    return result_to_arrow(source_obj.query(query, **query_kwargs))
+    return result_to_arrow(source_obj._collect(query, **query_kwargs))
 
 
 async def async_source_to_arrow(source_obj: Any, query: Any, query_kwargs: Mapping[str, Any]) -> "pa.Table":
@@ -301,7 +301,7 @@ async def async_source_to_arrow(source_obj: Any, query: Any, query_kwargs: Mappi
         except HonuaHttpError as exc:
             if exc.status_code not in _AUTO_FALLBACK_STATUSES:
                 raise
-    return result_to_arrow(await source_obj.query(query, **query_kwargs))
+    return result_to_arrow(await source_obj._collect(query, **query_kwargs))
 
 
 def _source_iter_arrow_args(
@@ -348,13 +348,10 @@ def source_iter_arrow(source_obj: Any, query: Any, query_kwargs: Mapping[str, An
     """Yield paginated GeoArrow tables from a synchronous :class:`Source`."""
     if source_obj.descriptor.protocol == "grpc":
         from ._source_grpc import grpc_iter_arrow_sync
-        from .source import _coerce_query
+        from .source import _split_query_call
 
-        kw = dict(query_kwargs)
-        timeout = kw.pop("timeout", None)
-        kw.pop("extra_headers", None)
-        kw.pop("idempotency_key", None)
-        return grpc_iter_arrow_sync(source_obj, _coerce_query(query, **kw), timeout=timeout)
+        resolved, timeout, _, _ = _split_query_call(query, query_kwargs)
+        return grpc_iter_arrow_sync(source_obj, resolved, timeout=timeout)
     service_ref, layer_id, where, options = _source_iter_arrow_args(source_obj.descriptor, query, query_kwargs)
     return ArrowPager(source_obj._client, service_ref, layer_id).iter_pages(where=where, options=options)
 
@@ -363,13 +360,10 @@ def async_source_iter_arrow(source_obj: Any, query: Any, query_kwargs: Mapping[s
     """Yield paginated GeoArrow tables from an :class:`AsyncSource`."""
     if source_obj.descriptor.protocol == "grpc":
         from ._source_grpc import grpc_iter_arrow_async
-        from .source import _coerce_query
+        from .source import _split_query_call
 
-        kw = dict(query_kwargs)
-        timeout = kw.pop("timeout", None)
-        kw.pop("extra_headers", None)
-        kw.pop("idempotency_key", None)
-        return grpc_iter_arrow_async(source_obj, _coerce_query(query, **kw), timeout=timeout)
+        resolved, timeout, _, _ = _split_query_call(query, query_kwargs)
+        return grpc_iter_arrow_async(source_obj, resolved, timeout=timeout)
     service_ref, layer_id, where, options = _source_iter_arrow_args(source_obj.descriptor, query, query_kwargs)
     return AsyncArrowPager(source_obj._client, service_ref, layer_id).iter_pages(where=where, options=options)
 

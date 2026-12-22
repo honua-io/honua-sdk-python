@@ -40,6 +40,7 @@ truncated result can contain fewer features than the server has in total.
 | GeoServices FeatureServer | `exceededTransferLimit: true` | `count` query | `resultOffset` / `resultRecordCount` |
 | OGC API Features | `next` link relation | `numberMatched` | `next` link URL (server-rendered) |
 | STAC | `next` link relation | `numberMatched` | `next` link URL |
+| Native gRPC | unary `exceeded_transfer_limit` | count-only request | stream until `is_last_page` or end of stream |
 | OData | `@odata.nextLink` | `@odata.count` | `@odata.nextLink` URL |
 
 The Source facade normalizes these onto `Result.exceeded_transfer_limit`
@@ -60,6 +61,19 @@ Three patterns are supported on every `Source`:
 The async counterpart (`AsyncSource`) exposes the same three: `await
 source.query(...)`, `await source.query_all(...)`, and `async for
 feature in source.stream(...)`.
+
+## Native gRPC
+
+A gRPC `source.query()` returns one unary response. A service may cap that
+response even when you request more rows. Use `query_all()` to collect
+the stream or `stream()` and `iter_arrow()` to process it incrementally.
+The stream starts at `offset`. The server chooses each page size. The SDK
+enforces `max_pages` and clips the final page to the remaining row `limit`.
+Omit `limit` to read all matching rows. Setting `limit=0` reads no rows.
+
+Count-only and statistics queries use the unary RPC. A count of zero is
+a valid total. If the server provides no total on a feature response,
+`total_count` remains `None`.
 
 ## Configure `Query.pagination`
 

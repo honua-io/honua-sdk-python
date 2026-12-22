@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any
 
 from ._cursor_edits import (
     _AsyncWriteCursor,
+    _chunk_overrides,
     _geoservices_feature_from,
     _row_object_id,
     _SyncWriteCursor,
@@ -109,24 +110,6 @@ def _snapshot_object_id(row: Row) -> int:
     if object_id is None:
         raise ValueError("UpdateCursor rows need an object id (OBJECTID) to snapshot the query.")
     return object_id
-
-
-def _chunk_overrides(stream_kwargs: Mapping[str, Any], object_ids: Sequence[int]) -> dict[str, Any]:
-    """Query overrides that re-fetch one snapshot chunk by object id.
-
-    The original predicate stays applied, so rows edited elsewhere since the
-    snapshot drop out, and any caller offset is reset so it cannot skip rows
-    inside the chunk.
-    """
-    query = stream_kwargs.get("query")
-    base = (query.get("extra_params") if isinstance(query, Mapping) else getattr(query, "extra_params", None)) or {}
-    extra_params = {
-        **dict(base),
-        **dict(stream_kwargs.get("extra_params") or {}),
-        "objectIds": ",".join(str(oid) for oid in object_ids),
-        "resultOffset": 0,
-    }
-    return {"extra_params": extra_params}
 
 
 class SearchCursor:
@@ -247,11 +230,16 @@ class UpdateCursor(_SyncWriteCursor):
         stream_kwargs = self._search._stream_kwargs()
         for start in range(0, len(object_ids), self._batch_size):
             chunk = object_ids[start : start + self._batch_size]
+            # Finish paging the chunk before a caller can edit its selection.
             wanted = set(chunk)
+            rows = []
             for row in self._search._rows(**_chunk_overrides(stream_kwargs, chunk)):
                 if row.object_id in wanted:
-                    wanted.discard(row.object_id)
-                    yield row
+                    wanted.remove(row.object_id)
+                    rows.append(row)
+                    if not wanted:
+                        break
+            yield from rows
 
     def update_row(
         self,
@@ -260,7 +248,7 @@ class UpdateCursor(_SyncWriteCursor):
         attributes: Mapping[str, Any] | None = None,
         geometry: Mapping[str, Any] | None = None,
     ) -> None:
-        """Queue an update for *row*, merging *attributes* over its current ones."""
+        """Queue only the supplied attributes and geometry for *row*."""
         self._queue(_update_feature(row.feature, attributes, geometry))
 
 
@@ -366,11 +354,17 @@ class AsyncUpdateCursor(_AsyncWriteCursor):
         stream_kwargs = self._search._stream_kwargs()
         for start in range(0, len(object_ids), self._batch_size):
             chunk = object_ids[start : start + self._batch_size]
+            # Finish paging the chunk before a caller can edit its selection.
             wanted = set(chunk)
+            rows = []
             async for row in self._search._rows(**_chunk_overrides(stream_kwargs, chunk)):
                 if row.object_id in wanted:
-                    wanted.discard(row.object_id)
-                    yield row
+                    wanted.remove(row.object_id)
+                    rows.append(row)
+                    if not wanted:
+                        break
+            for match in rows:
+                yield match
 
     def update_row(
         self,
@@ -379,7 +373,7 @@ class AsyncUpdateCursor(_AsyncWriteCursor):
         attributes: Mapping[str, Any] | None = None,
         geometry: Mapping[str, Any] | None = None,
     ) -> None:
-        """Queue an update for *row*, merging *attributes* over its current ones."""
+        """Queue only the supplied attributes and geometry for *row*."""
         self._pending.append(_update_feature(row.feature, attributes, geometry))
 
 

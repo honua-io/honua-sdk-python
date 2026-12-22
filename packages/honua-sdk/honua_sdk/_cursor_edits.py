@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from collections import deque
-from collections.abc import Awaitable, Callable, Iterator, Mapping
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+from copy import deepcopy
 from dataclasses import dataclass, replace
 from typing import Any, Generic, Self, TypeVar
 
@@ -11,6 +12,22 @@ from .errors import HonuaError
 from .models import ApplyEditsResult, QueryFeature
 from .models._edits import _object_id_field, _object_id_value
 from .models._features import _GeoServicesAttributes
+
+
+def _chunk_overrides(stream_kwargs: Mapping[str, Any], object_ids: Sequence[int]) -> dict[str, Any]:
+    """Query overrides that re-fetch one snapshot chunk by object id.
+
+    The original predicate stays applied, so rows edited elsewhere since the
+    snapshot drop out, and any caller offset is reset so it cannot skip rows
+    inside the chunk.
+    """
+    query = stream_kwargs.get("query")
+    base = (query.get("extra_params") if isinstance(query, Mapping) else getattr(query, "extra_params", None)) or {}
+    extra_params = {**dict(base), **dict(stream_kwargs.get("extra_params") or {})}
+    # Raw GeoServices parameters take precedence over canonical query fields.
+    extra_params.pop("objectIds", None)
+    extra_params.pop("resultOffset", None)
+    return {"ids": object_ids, "offset": 0, "extra_params": extra_params}
 
 
 def _row_id_field(feature: QueryFeature) -> str:
@@ -44,9 +61,9 @@ def _geoservices_feature_from(
     geometry: Mapping[str, Any] | None,
     object_id: int | None = None,
 ) -> _CursorEdit:
-    feature: dict[str, Any] = {"attributes": dict(attributes)}
+    feature: dict[str, Any] = {"attributes": deepcopy(dict(attributes))}
     if geometry is not None:
-        feature["geometry"] = dict(geometry)
+        feature["geometry"] = deepcopy(dict(geometry))
     return _CursorEdit(feature, object_id)
 
 
@@ -63,10 +80,10 @@ def _update_feature(
     key = _object_id_field(changes, field)
     if key is not None and _object_id_value(changes.pop(key)) != oid:
         raise ValueError("Cannot change a cursor row's OBJECTID.")
-    merged = {**feature.properties, **changes}
-    merged[field] = oid
-    # Read coordinates may be projected. Only an explicit geometry is a write.
-    return _geoservices_feature_from(merged, geometry, oid)
+    # Both transports preserve omitted fields. Replaying the read snapshot
+    # would undo an earlier write when the same row is used again.
+    changes[field] = oid
+    return _geoservices_feature_from(changes, geometry, oid)
 
 
 _Result = TypeVar("_Result")

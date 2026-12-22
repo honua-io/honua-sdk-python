@@ -144,10 +144,12 @@ def test_da_helpers_oid_edits_shape_payload_and_sql() -> None:
         ]
     }
     with pytest.raises(ExecuteError, match="6 total failures"):
-        da._check_apply_edits_result(many_fails, qualified_name="da.InsertCursor")
+        da._check_apply_edits_result(many_fails, {"addResults": [None] * 6}, qualified_name="da.InsertCursor")
 
     with pytest.raises(ExecuteError, match="one or more failed edit"):
-        da._check_apply_edits_result(SimpleNamespace(to_dict=lambda: {}, all_succeeded=False), qualified_name="da.UpdateCursor")
+        da._check_apply_edits_result(
+            SimpleNamespace(to_dict=lambda: {}, all_succeeded=False), {}, qualified_name="da.UpdateCursor"
+        )
 
     assert da._oid_from_attrs({"name": "a"}) is None
     assert da._attrs_for_feature(12345) == {}
@@ -157,7 +159,8 @@ def test_da_helpers_oid_edits_shape_payload_and_sql() -> None:
     assert da._shape_value({"unknown": True}, "SHAPE@X") is None
 
     assert da._payload_for_row(['{"x":1,"y":2}'], ["SHAPE@JSON"])["geometry"] == {"x": 1, "y": 2}
-    assert "geometry" not in da._payload_for_row(["{not-json"], ["SHAPE@JSON"])
+    with pytest.raises(HonuaGpConfigurationError, match="valid JSON"):
+        da._payload_for_row(["{not-json"], ["SHAPE@JSON"])
     assert da._payload_for_row([{"x": 3, "y": 4}], ["SHAPE@"])["geometry"] == {"x": 3, "y": 4}
     assert da._out_fields_for_cursor(["*", "name"]) is None
 
@@ -245,7 +248,7 @@ def test_da_flush_errors_and_stubs() -> None:
         def _apply_edits(self, **_kw: Any) -> dict[str, Any]:
             if self._fail_edits is not None:
                 raise self._fail_edits
-            return {"addResults": [{"success": True}], "updateResults": [{"success": True}]}
+            return {f"{key[:-1]}Results": [{"success": True} for _ in batch] for key, batch in _kw.items()}
 
     def _use(src: Any) -> None:
         honua_gp.configure(base_url="https://example.test", api_key="k", client=SimpleNamespace(source=lambda _d: src))

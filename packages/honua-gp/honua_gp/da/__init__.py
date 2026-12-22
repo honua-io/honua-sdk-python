@@ -23,9 +23,11 @@ import json
 import logging
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager
+from copy import deepcopy
 from types import TracebackType
-from typing import Any, cast
+from typing import Any
 
+from honua_sdk import Source
 from honua_sdk.errors import HonuaError
 
 from honua_gp._audit import _shape_of, record_call
@@ -41,6 +43,8 @@ from honua_gp._geojson import geometry_centroid_xy
 from honua_gp._output_artifact import OUTPUT_READ_ONLY_REASON, OutputArtifactSource, output_source_for
 from honua_gp._resolve import descriptor_mapping, resolve
 from honua_gp._session import get_session
+
+from ._edits import _check_apply_edits_result, _geometry_for_write
 
 
 def _wrap_source_error(qualified: str, exc: BaseException) -> ExecuteError:
@@ -95,7 +99,6 @@ def _combine_where(*clauses: str | None) -> str | None:
 
 _DEFAULT_OID_FIELD = "OBJECTID"
 _OID_KEYS: tuple[str, ...] = ("OBJECTID", "objectid", "objectId", "oid", "FID")
-_MAX_EDIT_FAILURE_SUMMARY = 5
 _SQL_CLAUSE_TUPLE_LEN = 2
 _LOGGER = logging.getLogger("honua_gp.da")
 
@@ -152,49 +155,6 @@ def _resolve_oid_field(source: Any) -> str:
     if fields is None and isinstance(schema, Mapping):
         fields = schema.get("fields")
     return _extract_oid_from_fields(fields) or _DEFAULT_OID_FIELD
-
-
-def _check_apply_edits_result(result: Any, *, qualified_name: str) -> dict[str, Any]:
-    """Validate an ``apply_edits`` response and raise ``ExecuteError`` on failed rows."""
-
-    result_dict = getattr(result, "to_dict", lambda: result)()
-    failures: list[str] = []
-
-    if isinstance(result_dict, Mapping):
-        for bucket in ("addResults", "updateResults", "deleteResults"):
-            items = result_dict.get(bucket)
-            if not isinstance(items, Sequence) or isinstance(items, (str, bytes)):
-                continue
-            for idx, item in enumerate(items):
-                if not isinstance(item, Mapping):
-                    continue
-                if item.get("success") is False:
-                    err = item.get("error")
-                    detail = ""
-                    if isinstance(err, Mapping):
-                        code = err.get("code")
-                        desc = err.get("description") or err.get("message")
-                        parts = [str(p) for p in (code, desc) if p is not None and str(p)]
-                        if parts:
-                            detail = f" ({': '.join(parts)})"
-                    elif err:
-                        detail = f" ({err})"
-                    failures.append(f"{bucket}[{idx}]{detail}")
-
-    if not failures and getattr(result, "all_succeeded", None) is False:
-        failures.append("apply_edits reported one or more failed edit operations")
-
-    if failures:
-        summary = "; ".join(failures[:_MAX_EDIT_FAILURE_SUMMARY])
-        if len(failures) > _MAX_EDIT_FAILURE_SUMMARY:
-            summary += f"; ... ({len(failures)} total failures)"
-        raise ExecuteError(
-            f"{qualified_name} apply_edits failed: {summary}",
-            function=qualified_name,
-            error_kind="apply_edits_failed",
-            compat_anchor=anchor_for(qualified_name),
-        )
-    return cast(dict[str, Any], result_dict)
 
 
 def _oid_from_attrs(attrs: Mapping[str, Any], *, oid_field: str = _DEFAULT_OID_FIELD) -> Any:
@@ -305,25 +265,22 @@ def _payload_for_row(
             f"{len(fields)}; the row must match the cursor's field list."
         )
     attributes: dict[str, Any] = {}
-    geometry: Any | None = None
+    tokens: dict[str, Any] = {}
     for value, field in zip(row, fields, strict=True):
         upper = field.upper()
-        if upper in {"SHAPE@", "SHAPE@JSON"}:
-            if isinstance(value, str) and upper == "SHAPE@JSON":
-                try:
-                    geometry = json.loads(value)
-                except (TypeError, ValueError):
-                    geometry = None
-            else:
-                geometry = value
+        if upper.startswith("SHAPE@"):
+            if upper in tokens:
+                raise HonuaGpConfigurationError(f"Duplicate geometry token {field}.")
+            tokens[upper] = value
         elif upper == "OID@":
             attributes[oid_field] = value
         else:
             attributes[field] = value
+    geometry = _geometry_for_write(tokens)
     payload: dict[str, Any] = {"attributes": attributes}
     if geometry is not None:
         payload["geometry"] = geometry
-    return payload
+    return deepcopy(payload)
 
 
 def _out_fields_for_cursor(
@@ -543,6 +500,7 @@ class SearchCursor(_BaseCursor):
         self._oid_field: str = _DEFAULT_OID_FIELD
 
     def _open(self) -> None:
+        self._reset()
         source, alias = _client_source(self.in_table)
         self._source = source
         self._alias = alias
@@ -610,6 +568,7 @@ class SearchCursor(_BaseCursor):
     ) -> None:
         if self._record is not None and self._record.get("result_shape") is None:
             self._record["result_shape"] = _shape_of({"rows": self._count})
+        self._reset()
 
 
 class UpdateCursor(_BaseCursor):
@@ -648,22 +607,26 @@ class UpdateCursor(_BaseCursor):
         self._current_feature = None
         self._count = 0
 
+    def _selection(self) -> Iterator[Any]:
+        where = _combine_where(getattr(self._alias, "where", None), self.where_clause)
+        kwargs: dict[str, Any] = {"include_geometry": _return_geometry_for_cursor(self.fields)}
+        if where:
+            kwargs["where"] = where
+        fields = _out_fields_for_cursor(self.fields, oid_field=self._oid_field)
+        if fields is not None:
+            kwargs["fields"] = fields if self._oid_field in fields else (*fields, self._oid_field)
+        if isinstance(self._source, Source):
+            # The SDK snapshots IDs and finishes paging each batch before
+            # yielding rows. A flush can safely change the selection mid-loop.
+            return (row.feature for row in self._source.update_cursor(**kwargs))
+        # Custom sources may expose only iter_features, without ID filtering.
+        return iter(tuple(self._source.iter_features(**kwargs)))
+
     def __next__(self) -> list[Any]:
-        # Same _ensure_open() guard as SearchCursor.__next__: protects against
-        # direct ``next(cursor)`` before ``__enter__`` or after ``__exit__``.
         self._ensure_open()
         if self._iterator is None:
-            kwargs: dict[str, Any] = {}
-            alias_where = getattr(self._alias, "where", None) if self._alias is not None else None
-            combined = _combine_where(alias_where, self.where_clause)
-            if combined:
-                kwargs["where"] = combined
-            out_fields = _out_fields_for_cursor(self.fields, oid_field=self._oid_field)
-            if out_fields is not None:
-                kwargs["fields"] = out_fields
-            kwargs["include_geometry"] = _return_geometry_for_cursor(self.fields)
             try:
-                self._iterator = iter(self._source.iter_features(**kwargs))
+                self._iterator = self._selection()
             except (ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError):
                 raise
             except Exception as exc:
@@ -716,6 +679,10 @@ class UpdateCursor(_BaseCursor):
             return None
         if not hasattr(self._source, "apply_edits"):
             raise HonuaGpConfigurationError("Configured source does not expose apply_edits.")
+        expected = {
+            "updateResults": [item["attributes"][self._oid_field] for item in self._updates],
+            "deleteResults": tuple(self._deletes),
+        }
         kwargs: dict[str, Any] = {}
         if self._updates:
             kwargs["updates"], self._updates = self._updates, []
@@ -727,7 +694,7 @@ class UpdateCursor(_BaseCursor):
             raise
         except Exception as exc:
             raise _wrap_source_error(self.qualified_name, exc) from exc
-        return _check_apply_edits_result(result, qualified_name=self.qualified_name)
+        return _check_apply_edits_result(result, expected, qualified_name=self.qualified_name)
 
     def _close(
         self,
@@ -798,13 +765,14 @@ class InsertCursor(_BaseCursor):
         if not hasattr(self._source, "apply_edits"):
             raise HonuaGpConfigurationError("Configured source does not expose apply_edits.")
         inserts, self._inserts = self._inserts, []
+        expected = {"addResults": [None] * len(inserts)}
         try:
             result = self._source.apply_edits(adds=inserts)
         except (ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError):
             raise
         except Exception as exc:
             raise _wrap_source_error(self.qualified_name, exc) from exc
-        return _check_apply_edits_result(result, qualified_name=self.qualified_name)
+        return _check_apply_edits_result(result, expected, qualified_name=self.qualified_name)
 
     def _close(
         self,

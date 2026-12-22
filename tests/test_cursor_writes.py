@@ -59,7 +59,7 @@ async def test_update_cursors_keep_row_identity_and_only_write_explicit_geometry
             _update_row(cursor, await anext(aiter(cursor)))
     expected = [
         {"attributes": {"objectid": 1, "name": "new"}},
-        {"attributes": {"objectid": 1, "name": "old"}, "geometry": {"x": 10, "y": 20, "spatialReference": {"wkid": 4326}}},
+        {"attributes": {"objectid": 1}, "geometry": {"x": 10, "y": 20, "spatialReference": {"wkid": 4326}}},
     ]
     assert [body["updates"] for body in edits] == [expected, expected]
 
@@ -113,7 +113,8 @@ async def test_update_cursors_use_advertised_id_for_edits_and_receipts(
             await cursor.flush()
     for result in (sync_cursor.results[0], cursor.results[0]):
         assert result.all_succeeded is (returned_id == 1)
-    assert submitted == [[{"attributes": {**attributes, "name": "new"}}]] * 2
+    field = next(key for key in attributes if key.casefold() == "fid")
+    assert submitted == [[{"attributes": {field: 1, "name": "new"}}]] * 2
 
 
 @pytest.mark.parametrize(
@@ -291,3 +292,54 @@ async def test_async_failure_keeps_unsent_rows_only_for_explicit_flush(operation
                 _queue(cursor, "new")
     assert submitted == ["one", "two", "three" if explicit else "new"]
     assert [result.all_succeeded for result in cursor.results] == [True, False, True]
+
+
+def _queue_lines(cursor: InsertCursor | AsyncInsertCursor | UpdateCursor | AsyncUpdateCursor) -> None:
+    geometry = {"paths": [[[0, 0], [1, 1]]]}
+    attributes = {"values": [1]}
+    for oid in (1, 2):
+        if isinstance(cursor, (InsertCursor, AsyncInsertCursor)):
+            cursor.insert_row(attributes, geometry)
+        else:
+            cursor.update_row(Row(QueryFeature(id=oid, properties={})), attributes=attributes, geometry=geometry)
+        geometry["paths"][0][1][0] += 2
+        attributes["values"][0] += 1
+
+
+async def test_cursors_snapshot_nested_values_when_queueing_each_edit() -> None:
+    edits: list[dict[str, Any]] = []
+    with HonuaClient("http://example.test", transport=edit_transport(edits, {})) as client:
+        source = client.layer("roads", 0)
+        with source.insert_cursor() as inserts, source.update_cursor() as updates:
+            _queue_lines(inserts)
+            _queue_lines(updates)
+    async with AsyncHonuaClient("http://example.test", transport=edit_transport(edits, {})) as client:
+        source = client.layer("roads", 0)
+        async with source.insert_cursor() as inserts, source.update_cursor() as updates:
+            _queue_lines(inserts)
+            _queue_lines(updates)
+    assert len(edits) == 4
+    for edit in edits:
+        features = edit.get("adds") or edit["updates"]
+        assert [feature["geometry"]["paths"][0][1] for feature in features] == [[1, 1], [3, 1]]
+        assert [feature["attributes"]["values"] for feature in features] == [[1], [2]]
+
+
+async def test_geometry_edit_after_flush_preserves_previous_attribute_change() -> None:
+    edits: list[dict[str, Any]] = []
+    row = Row(QueryFeature(id=7, properties={"name": "original"}))
+    point = {"x": 10, "y": 11}
+    with HonuaClient("http://example.test", transport=edit_transport(edits, {})) as client:
+        with client.layer("roads", 0).update_cursor() as cursor:
+            cursor.update_row(row, attributes={"name": "corrected"})
+            cursor.flush()
+            cursor.update_row(row, geometry=point)
+    async with AsyncHonuaClient("http://example.test", transport=edit_transport(edits, {})) as client:
+        async with client.layer("roads", 0).update_cursor() as cursor:
+            cursor.update_row(row, attributes={"name": "corrected"})
+            await cursor.flush()
+            cursor.update_row(row, geometry=point)
+    assert [edit["updates"] for edit in edits] == [
+        [{"attributes": {"OBJECTID": 7, "name": "corrected"}}],
+        [{"attributes": {"OBJECTID": 7}, "geometry": point}],
+    ] * 2

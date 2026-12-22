@@ -406,7 +406,7 @@ def test_update_cursor_preserves_zero_valued_oid_for_updates_and_deletes() -> No
 
         def apply_edits(self, **kwargs: Any) -> Any:
             edits.update(kwargs)
-            return {"ok": True}
+            return {f"{key[:-1]}Results": [{"success": True} for _ in batch] for key, batch in kwargs.items()}
 
     class _ZeroOidClient:
         def source(self, descriptor: Any) -> Any:
@@ -486,7 +486,7 @@ def test_update_cursor_extracts_oid_from_query_feature_id() -> None:
 
         def apply_edits(self, **kwargs: Any) -> Any:
             edits.update(kwargs)
-            return {"ok": True}
+            return {f"{key[:-1]}Results": [{"success": True} for _ in batch] for key, batch in kwargs.items()}
 
     class _QueryFeatureClient:
         def source(self, descriptor: Any) -> Any:
@@ -586,7 +586,7 @@ def test_insert_cursor_reset_refuses_to_drop_buffered_inserts() -> None:
     class _RecordingSource:
         def apply_edits(self, **kwargs: Any) -> Any:
             captured.update(kwargs)
-            return {"ok": True}
+            return {"addResults": [{"success": True}]}
 
     class _RecordingClient:
         def source(self, descriptor: Any) -> Any:
@@ -619,7 +619,7 @@ def test_insert_cursor_reset_does_not_clear_buffer_before_raising() -> None:
     class _RecordingSource:
         def apply_edits(self, **kwargs: Any) -> Any:
             flushed.append(dict(kwargs))
-            return {"ok": True}
+            return {"addResults": [{"success": True}]}
 
     class _RecordingClient:
         def source(self, descriptor: Any) -> Any:

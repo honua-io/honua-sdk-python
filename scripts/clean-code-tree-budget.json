@@ -3,7 +3,7 @@
   "clean-code/flag-argument": 149,
   "clean-code/function-length": 89,
   "clean-code/new-file-size": 93,
-  "ruff/C901": 34,
+  "ruff/C901": 33,
   "ruff/PLR0913": 204,
   "ruff/PLR0915": 8,
   "ruff/PLR2004": 57

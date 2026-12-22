@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Generator, Iterator, Mapping, Sequence
+from contextlib import aclosing, closing
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -20,6 +21,7 @@ from .models import (
     Result,
     SourceDescriptor,
 )
+from .models._edits import _object_id_field
 from .models._geometry import geometry_to_geo_interface
 
 _BBOX_LEN = 4
@@ -204,6 +206,23 @@ async def grpc_query_async(
     return _result_from_grpc_response(response, source_obj.descriptor, query)
 
 
+def _grpc_pages_sync(source_obj: Any, query: Query, timeout: Any) -> Generator[Any, None]:
+    request = _build_grpc_request(source_obj.descriptor, query, limit=query.limit or 0)
+    _reject_streaming_aggregation(request)
+    if query.limit == 0:
+        return
+    max_pages = query.max_pages
+    if max_pages is not None and max_pages <= 0:
+        return
+    yielded_pages = 0
+    with open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client:
+        for page in grpc_client.query_features_stream(request):
+            yield page
+            yielded_pages += 1
+            if max_pages is not None and yielded_pages >= max_pages:
+                return
+
+
 def grpc_stream_sync(
     source_obj: Any,
     query: Query,
@@ -211,18 +230,31 @@ def grpc_stream_sync(
     timeout: Any = None,
 ) -> Iterator[QueryFeature]:
     """Stream normalized features from a synchronous gRPC source."""
-    request = _build_grpc_request(source_obj.descriptor, query, limit=query.limit or 0)
-    _reject_streaming_aggregation(request)
-    if query.limit == 0:
-        return
     yielded = 0
-    with open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client:
-        for page in grpc_client.query_features_stream(request):
+    with closing(_grpc_pages_sync(source_obj, query, timeout)) as pages:
+        for page in pages:
             for feat in page.features:
                 yield _grpc_feature_to_query_feature(feat, source_obj.descriptor)
                 yielded += 1
                 if query.limit is not None and yielded >= query.limit:
                     return
+
+
+async def _grpc_pages_async(source_obj: Any, query: Query, timeout: Any) -> AsyncGenerator[Any, None]:
+    request = _build_grpc_request(source_obj.descriptor, query, limit=query.limit or 0)
+    _reject_streaming_aggregation(request)
+    if query.limit == 0:
+        return
+    max_pages = query.max_pages
+    if max_pages is not None and max_pages <= 0:
+        return
+    yielded_pages = 0
+    async with open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client:
+        async for page in grpc_client.query_features_stream(request):
+            yield page
+            yielded_pages += 1
+            if max_pages is not None and yielded_pages >= max_pages:
+                return
 
 
 async def grpc_stream_async(
@@ -232,13 +264,9 @@ async def grpc_stream_async(
     timeout: Any = None,
 ) -> AsyncIterator[QueryFeature]:
     """Stream normalized features from an asynchronous gRPC source."""
-    request = _build_grpc_request(source_obj.descriptor, query, limit=query.limit or 0)
-    _reject_streaming_aggregation(request)
-    if query.limit == 0:
-        return
     yielded = 0
-    async with open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client:
-        async for page in grpc_client.query_features_stream(request):
+    async with aclosing(_grpc_pages_async(source_obj, query, timeout)) as pages:
+        async for page in pages:
             for feat in page.features:
                 yield _grpc_feature_to_query_feature(feat, source_obj.descriptor)
                 yielded += 1
@@ -258,7 +286,8 @@ def _coerce_grpc_feature(item: Mapping[str, Any]) -> Any:
         geom = raw_geom
     else:
         geom = None
-    raw_id = item.get("id", attrs.get("OBJECTID", attrs.get("objectid", 0)))
+    field = _object_id_field(attrs)
+    raw_id = item.get("id", attrs[field] if field is not None else 0)
     return GrpcFeature(id=int(raw_id or 0), attributes=attrs, geometry=geom)
 
 
@@ -431,35 +460,13 @@ def _page_to_arrow(page: Any, descriptor: SourceDescriptor, query: Query) -> Any
 
 def grpc_iter_arrow_sync(source_obj: Any, query: Query, *, timeout: Any = None) -> Iterator[Any]:
     """Stream Arrow tables directly from gRPC ``QueryFeaturesStream`` pages."""
-    request = _build_grpc_request(source_obj.descriptor, query, limit=query.limit or 0)
-    _reject_streaming_aggregation(request)
-    if query.limit == 0:
-        return
-    max_pages = query.max_pages
-    if max_pages is not None and max_pages <= 0:
-        return
-    yielded_pages = 0
-    with open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client:
-        for page in grpc_client.query_features_stream(request):
+    with closing(_grpc_pages_sync(source_obj, query, timeout)) as pages:
+        for page in pages:
             yield _page_to_arrow(page, source_obj.descriptor, query)
-            yielded_pages += 1
-            if max_pages is not None and yielded_pages >= max_pages:
-                return
 
 
 async def grpc_iter_arrow_async(source_obj: Any, query: Query, *, timeout: Any = None) -> AsyncIterator[Any]:
     """Stream Arrow tables asynchronously from gRPC ``QueryFeaturesStream`` pages."""
-    request = _build_grpc_request(source_obj.descriptor, query, limit=query.limit or 0)
-    _reject_streaming_aggregation(request)
-    if query.limit == 0:
-        return
-    max_pages = query.max_pages
-    if max_pages is not None and max_pages <= 0:
-        return
-    yielded_pages = 0
-    async with open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client:
-        async for page in grpc_client.query_features_stream(request):
+    async with aclosing(_grpc_pages_async(source_obj, query, timeout)) as pages:
+        async for page in pages:
             yield _page_to_arrow(page, source_obj.descriptor, query)
-            yielded_pages += 1
-            if max_pages is not None and yielded_pages >= max_pages:
-                return

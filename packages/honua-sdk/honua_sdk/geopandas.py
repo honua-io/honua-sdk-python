@@ -463,26 +463,27 @@ def typed_features_to_geodataframe(
     return gdf
 
 
+def _result_crs(result: Any) -> str | None:
+    """Resolve the requested CRS, then explicit extent or response metadata."""
+    hint = getattr(getattr(result, "query", None), "crs", None)
+    if hint is not None:
+        return _crs_for_typed(hint, default_geojson=False)
+    for payload in (getattr(result, "extent", None), getattr(result, "raw", None)):
+        reference = payload.get("spatialReference") if isinstance(payload, Mapping) else None
+        if isinstance(reference, Mapping):
+            crs = _crs_from_spatial_reference(dict(reference))
+            if crs:
+                return crs
+    return None
+
+
 def result_to_geodataframe(result: Any) -> gpd.GeoDataFrame:
     """Convert a canonical :class:`~honua_sdk.models.Result` to a GeoDataFrame.
 
-    Backs :meth:`honua_sdk.models.Result.to_geodataframe`. The CRS is taken from
-    the result's ``query.crs`` when set, otherwise the result ``extent``'s
-    spatial reference, otherwise the GeoJSON default ``EPSG:4326``.
+    Use the requested output CRS, the extent or response spatial reference,
+    then the GeoJSON default ``EPSG:4326``.
     """
-    crs_hint: Any = None
-    query = getattr(result, "query", None)
-    if query is not None and getattr(query, "crs", None) is not None:
-        crs_hint = query.crs
-    extent = getattr(result, "extent", None)
-    if crs_hint is None and isinstance(extent, Mapping):
-        spatial_reference = extent.get("spatialReference")
-        if isinstance(spatial_reference, Mapping):
-            for key in ("latestWkid", "wkid"):
-                if spatial_reference.get(key) is not None:
-                    crs_hint = spatial_reference[key]
-                    break
-    return typed_features_to_geodataframe(result.features, crs=crs_hint)
+    return typed_features_to_geodataframe(result.features, crs=_result_crs(result))
 
 
 # Public API

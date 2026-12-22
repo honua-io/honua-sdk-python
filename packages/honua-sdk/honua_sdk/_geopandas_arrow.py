@@ -114,6 +114,18 @@ def _resolve_arrow_crs(
     return _crs_from_geoparquet_meta(geo_meta, geom_col)
 
 
+def _nullable_integer_dtype(dtype: Any) -> Any:
+    """Prevent nullable 64-bit identifiers from taking a lossy float64 detour."""
+    import pandas as pd
+    import pyarrow as pa
+
+    if pa.types.is_int64(dtype):
+        return pd.Int64Dtype()
+    if pa.types.is_uint64(dtype):
+        return pd.UInt64Dtype()
+    return None
+
+
 def _try_geopandas_from_arrow(table: Any) -> gpd.GeoDataFrame | None:
     import geopandas as gpd
 
@@ -121,7 +133,7 @@ def _try_geopandas_from_arrow(table: Any) -> gpd.GeoDataFrame | None:
     if not callable(from_arrow):
         return None
     try:
-        return from_arrow(table)
+        return from_arrow(table, to_pandas_kwargs={"types_mapper": _nullable_integer_dtype})
     except (AttributeError, ImportError, NotImplementedError, RuntimeError, TypeError, ValueError):
         return None
 
@@ -170,7 +182,7 @@ def arrow_to_geodataframe(
     resolved_crs = explicit_crs if crs is not None else _resolve_arrow_crs(table, geom_col, geo_meta)
 
     if geom_col is None:
-        return gpd.GeoDataFrame(table.to_pandas())
+        return gpd.GeoDataFrame(table.to_pandas(types_mapper=_nullable_integer_dtype))
 
     ext_name = _schema_metadata_str(table.schema.field(geom_col).metadata, _GEOARROW_EXTENSION_NAME_KEY)
     if ext_name and (ext_name.startswith(_GEOARROW_PREFIX) or ext_name == "ogc.wkb"):
@@ -186,7 +198,11 @@ def arrow_to_geodataframe(
 
     geometries = _decode_wkb_column(table.column(geom_col), ext_name)
     non_geom_table = table.drop_columns([geom_col])
-    frame = non_geom_table.to_pandas() if non_geom_table.num_columns > 0 else pd.DataFrame(index=range(len(geometries)))
+    frame = (
+        non_geom_table.to_pandas(types_mapper=_nullable_integer_dtype)
+        if non_geom_table.num_columns > 0
+        else pd.DataFrame(index=range(len(geometries)))
+    )
     frame[geom_col] = geometries
     gdf = gpd.GeoDataFrame(frame, geometry=geom_col)
     return gdf.set_crs(resolved_crs) if resolved_crs is not None else gdf

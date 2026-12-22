@@ -155,3 +155,13 @@ def test_published_layer_identity_and_invalid_paging(services):
             with pytest.raises(ValueError, match="offset"):
                 source.query_all(offset=-1)
     assert [(r.service_id, r.layer_id) for r in services[0].requests] == [(s, index) for s in IDENTITY["services"]]
+
+
+def test_each_streamed_batch_inherits_first_page_crs(services):
+    with HonuaClient("https://example.test") as client:
+        batches = list(client.layer("parks", 0, protocol="grpc").iter_arrow(page_size=CAP))
+    assert len(batches) > 1
+    for batch in batches:
+        field, _ = batch.columns[0]
+        metadata = field[2]
+        assert json.loads(metadata[b"ARROW:extension:metadata"])["crs"] == "EPSG:3857"

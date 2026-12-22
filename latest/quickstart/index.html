@@ -2187,10 +2187,9 @@ local install. Every read-only example on this page runs against it as written.<
 </tbody>
 </table>
 <p>It is a shared, read-only demo: <code>/api/v1/admin/*</code> returns <code>401</code>. The <strong>gRPC</strong>
-step and the <strong>editing</strong> recipe below therefore keep a <code>your-honua-server.com</code>
-placeholder and need a server of your own — see the
+step and the <strong>editing</strong> recipe below require your own server. See the
 <a href="https://github.com/honua-io/honua-server/blob/trunk/docs/get-started/quickstart.md">Honua Server quickstart</a>,
-whose gRPC listener is h2c on port <strong>8081</strong>.</p>
+which exposes gRPC over h2c at <code>127.0.0.1:18081</code> by default.</p>
 <h2 id="step-1-install-takes-a-minute-or-two-on-first-install">Step 1: Install (takes a minute or two on first install)<a class="headerlink" href="#step-1-install-takes-a-minute-or-two-on-first-install" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"honua-sdk[geopandas]"</span><span class="w"> </span>matplotlib
 <span class="c1"># Optional extras for columnar analytics, interactive notebook maps, gRPC, or everything:</span>
@@ -2322,10 +2321,10 @@ score. Each result exposes <code>address</code>, <code>latitude</code>, <code>lo
 and <code>attributes</code>.</p>
 <h2 id="step-6-query-via-grpc-native-application-path">Step 6: Query via gRPC (native application path)<a class="headerlink" href="#step-6-query-via-grpc-native-application-path" title="Permanent link">&para;</a></h2>
 <blockquote>
-<p><strong>Needs your own server.</strong> This step uses a <code>your-honua-server.com:8081</code>
-placeholder. Point it at your server's gRPC address (the Honua Server
-quickstart serves h2c on port 8081), and replace <code>maui-zoning</code> / <code>2</code> with
-the service and layer id of one of your published layers.</p>
+<p><strong>Needs your own server.</strong> These examples use the local quickstart address.
+If you changed <code>HONUA_GRPC_PORT</code>, use that host port. The separate development
+stack uses <code>127.0.0.1:8081</code>. Replace <code>maui-zoning</code> and <code>2</code> with the service
+name and layer index of a layer you published.</p>
 </blockquote>
 <p>If your Honua server exposes a gRPC endpoint, you can use <code>HonuaGrpcClient</code>
 for high-throughput streaming queries. Install the gRPC extras first:</p>
@@ -2337,7 +2336,7 @@ for high-throughput streaming queries. Install the gRPC extras first:</p>
 <!-- doc-run: blocked https://github.com/honua-io/honua-sdk-python/issues/259 -->
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.grpc</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaGrpcClient</span><span class="p">,</span> <span class="n">QueryFeaturesRequest</span>
 
-<span class="k">with</span> <span class="n">HonuaGrpcClient</span><span class="p">(</span><span class="s2">"your-honua-server.com:8081"</span><span class="p">,</span> <span class="n">insecure</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span> <span class="k">as</span> <span class="n">grpc_client</span><span class="p">:</span>
+<span class="k">with</span> <span class="n">HonuaGrpcClient</span><span class="p">(</span><span class="s2">"127.0.0.1:18081"</span><span class="p">,</span> <span class="n">insecure</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span> <span class="k">as</span> <span class="n">grpc_client</span><span class="p">:</span>
     <span class="c1"># Unary query</span>
     <span class="n">request</span> <span class="o">=</span> <span class="n">QueryFeaturesRequest</span><span class="p">(</span>
         <span class="n">service_id</span><span class="o">=</span><span class="s2">"maui-zoning"</span><span class="p">,</span>
@@ -2361,7 +2360,7 @@ for high-throughput streaming queries. Install the gRPC extras first:</p>
 <span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.grpc</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaGrpcAsyncClient</span><span class="p">,</span> <span class="n">QueryFeaturesRequest</span>
 
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-    <span class="k">async</span> <span class="k">with</span> <span class="n">HonuaGrpcAsyncClient</span><span class="p">(</span><span class="s2">"your-honua-server.com:8081"</span><span class="p">,</span> <span class="n">insecure</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span> <span class="k">as</span> <span class="n">grpc_client</span><span class="p">:</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">HonuaGrpcAsyncClient</span><span class="p">(</span><span class="s2">"127.0.0.1:18081"</span><span class="p">,</span> <span class="n">insecure</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span> <span class="k">as</span> <span class="n">grpc_client</span><span class="p">:</span>
         <span class="n">request</span> <span class="o">=</span> <span class="n">QueryFeaturesRequest</span><span class="p">(</span><span class="n">service_id</span><span class="o">=</span><span class="s2">"maui-zoning"</span><span class="p">,</span> <span class="n">layer_id</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
         <span class="n">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">grpc_client</span><span class="o">.</span><span class="n">query_features</span><span class="p">(</span><span class="n">request</span><span class="p">)</span>
         <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Received </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">response</span><span class="o">.</span><span class="n">features</span><span class="p">)</span><span class="si">}</span><span class="s2"> features via gRPC"</span><span class="p">)</span>

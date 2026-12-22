@@ -4301,7 +4301,7 @@ FeatureServer path. See :mod:<code>honua_sdk._geoservices_query</code>.</p>
 when available:</p>
 <ul>
 <li>GeoServices FeatureServer surfaces <code>exceededTransferLimit</code> on each
-  page; <code>total_count</code> defaults to <code>len(features)</code>.</li>
+  page, <code>count</code> for count queries and <code>spatialReference</code> when available.</li>
 <li>OGC Features / STAC surface <code>numberMatched</code> (total) and
   <code>numberReturned</code>; <code>exceeded_transfer_limit</code> is derived from a
   <code>next</code> link being present on the last page walked.</li>

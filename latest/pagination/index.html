@@ -1314,6 +1314,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#native-grpc" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Native gRPC
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#configure-querypagination" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1847,6 +1858,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#native-grpc" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Native gRPC
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#configure-querypagination" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1965,17 +1987,12 @@ protocol pagination wrappers it delegates to.</p>
   
       dataclass
   " href="../reference/honua-sdk/models/#honua_sdk.Result"><code>Result[QueryFeature]</code></a>
-whose <code>exceeded_transfer_limit</code> and <code>total_count</code> fields are sourced
-from <strong>real server signals</strong> — never fabricated from <code>len(features)</code>.
-See <code>_result_from_legacy</code> in <code>honua_sdk/source.py</code>:</p>
-<blockquote>
-<p>Pagination fidelity: <code>exceeded_transfer_limit</code> and <code>total_count</code> are
-sourced from the underlying <code>FeatureQueryResult</code> (which captures
-protocol-specific signals such as FeatureServer's
-<code>exceededTransferLimit</code>, OGC/STAC's <code>numberMatched</code> and next-link,
-and OData's <code>@odata.count</code> / <code>@odata.nextLink</code>) rather than being
-silently fabricated from <code>len(features)</code>.</p>
-</blockquote>
+whose <code>exceeded_transfer_limit</code> and <code>total_count</code> fields come from protocol
+paging signals. For GeoServices queries the collector also keeps the first
+<code>spatialReference</code> provided across pages in <code>result.raw["spatialReference"]</code>.
+Arrow and GeoPandas use that reference when <code>query.crs</code> is unset.
+If a feature already has a property named <code>geometry</code>, both conversions keep it
+and choose the first unused name for the geometry column, starting with <code>geometry_1</code>.</p>
 <p>When the server does not advertise a total count, <code>total_count</code> is <code>None</code>.
 Use <code>len(result.features)</code> for the number of returned features; a bounded or
 truncated result can contain fewer features than the server has in total.</p>
@@ -2007,6 +2024,12 @@ truncated result can contain fewer features than the server has in total.</p>
 <td><code>next</code> link relation</td>
 <td><code>numberMatched</code></td>
 <td><code>next</code> link URL</td>
+</tr>
+<tr>
+<td>Native gRPC</td>
+<td>unary <code>exceeded_transfer_limit</code></td>
+<td>count-only request</td>
+<td>stream until <code>is_last_page</code> or end of stream</td>
 </tr>
 <tr>
 <td>OData</td>
@@ -2051,6 +2074,16 @@ feature) for callers who need the underlying mechanics.</p>
 <p>The async counterpart (<code>AsyncSource</code>) exposes the same three: <code>await
 source.query(...)</code>, <code>await source.query_all(...)</code>, and <code>async for
 feature in source.stream(...)</code>.</p>
+<h2 id="native-grpc">Native gRPC<a class="headerlink" href="#native-grpc" title="Permanent link">&para;</a></h2>
+<p>A gRPC <code>source.query()</code> returns one unary response. A service may cap that
+response even when you request more rows. Use <code>query_all()</code> to collect
+the stream or <code>stream()</code> and <code>iter_arrow()</code> to process it incrementally.
+The stream starts at <code>offset</code>. The server chooses each page size. The SDK
+enforces <code>max_pages</code> and clips the final page to the remaining row <code>limit</code>.
+Omit <code>limit</code> to read all matching rows. Setting <code>limit=0</code> reads no rows.</p>
+<p>Count-only and statistics queries use the unary RPC. A count of zero is
+a valid total. If the server provides no total on a feature response,
+<code>total_count</code> remains <code>None</code>.</p>
 <h2 id="configure-querypagination">Configure <code>Query.pagination</code><a class="headerlink" href="#configure-querypagination" title="Permanent link">&para;</a></h2>
 <p>Construct <code>Query</code> with a <code>Pagination</code> object. Its <code>page_size</code> and
 <code>max_pages</code> fields control the underlying pagination loop; <code>Query.page_size</code>

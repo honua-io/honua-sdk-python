@@ -42,6 +42,17 @@ _SUCCESS = {"success": True, "objectId": 1}
 @pytest.mark.parametrize("result", [
     ApplyEditsResult.from_dict({"addResults": [_SUCCESS]}),
     {"addResults": [_SUCCESS]},
+])
+def test_flush_preserves_the_source_receipt(monkeypatch, result):
+    _source(monkeypatch, result)
+    with da.InsertCursor("roads", ["name"]) as cursor:
+        cursor.insertRow(["a"])
+        assert cursor.flush() is result
+
+
+@pytest.mark.parametrize("result", [
+    ApplyEditsResult.from_dict({"addResults": [_SUCCESS]}),
+    {"addResults": [_SUCCESS]},
     {"addResults": [_SUCCESS] * 3},
     {"addResults": [_SUCCESS, {}]},
     {"addResults": [_SUCCESS, _SUCCESS], "deleteResults": [_SUCCESS]},

@@ -14,6 +14,7 @@ from honua_gp._errors import ExecuteError, HonuaGpConfigurationError
 
 _MAX_EDIT_FAILURE_SUMMARY = 5
 _POINT_DIMENSIONS = 2
+_EditResponse = Mapping[str, Any] | ApplyEditsResult
 
 
 def _point(value: Any) -> dict[str, float]:
@@ -77,7 +78,7 @@ def _receipt_failures(
 
 def _check_apply_edits_result(
     result: Any, expected: Mapping[str, Sequence[Any]], *, qualified_name: str
-) -> Any:
+) -> _EditResponse:
     """Match each operation and returned target ID to the detached request."""
     response = getattr(result, "to_dict", lambda: result)()
     if isinstance(response, Mapping):
@@ -99,4 +100,4 @@ def _check_apply_edits_result(
             error_kind="apply_edits_failed",
             compat_anchor=anchor_for(qualified_name),
         )
-    return response
+    return response if isinstance(response, Mapping) else parsed

@@ -44,7 +44,7 @@ from honua_gp._output_artifact import OUTPUT_READ_ONLY_REASON, OutputArtifactSou
 from honua_gp._resolve import descriptor_mapping, resolve
 from honua_gp._session import get_session
 
-from ._edits import _check_apply_edits_result, _geometry_for_write
+from ._edits import _check_apply_edits_result, _EditResponse, _geometry_for_write
 
 
 def _wrap_source_error(qualified: str, exc: BaseException) -> ExecuteError:
@@ -671,7 +671,7 @@ class UpdateCursor(_BaseCursor):
         self._deletes.append(oid)
         self._deleted += 1
 
-    def flush(self) -> dict[str, Any] | None:
+    def flush(self) -> _EditResponse | None:
         """Send buffered updates / deletes to the server. Safe to call repeatedly."""
 
         self._ensure_open()
@@ -758,7 +758,7 @@ class InsertCursor(_BaseCursor):
         self._inserted += 1
         return self._inserted  # The scripting API returns the new OID; this is a 1-based index before flush.
 
-    def flush(self) -> dict[str, Any] | None:
+    def flush(self) -> _EditResponse | None:
         self._ensure_open()
         if not self._inserts:
             return None

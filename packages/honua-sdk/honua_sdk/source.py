@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
-from dataclasses import fields as dataclass_fields
+from contextlib import aclosing
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Unpack, cast
 
@@ -28,12 +28,16 @@ from . import _source_columnar as _col
 from . import _source_grpc as _grpc
 from ._source_columnar import QueryOptions
 from ._source_protocol import AsyncSourceClientProtocol, SourceClientProtocol
+from ._source_query import (
+    _NORMALIZED_QUERY_PROTOCOLS,
+    _feature_query_for_source,
+    _result_from_legacy,
+    _split_query_call,
+)
 from .errors import HonuaCapabilityNotSupportedError
 from .models import (
     ApplyEditsResult,
     Capability,
-    FeatureQuery,
-    FeatureQueryResult,
     LayerSchema,
     Protocol,
     Query,
@@ -53,23 +57,11 @@ __all__ = [
     "SourceClientProtocol",
 ]
 
-_NORMALIZED_QUERY_PROTOCOLS = frozenset(("geoservices-feature-service", "ogc-features", "stac", "odata", "grpc"))
 _FACADE_CAPABILITY_PROTOCOLS = {
     "query": _NORMALIZED_QUERY_PROTOCOLS,
     "stream": _NORMALIZED_QUERY_PROTOCOLS,
     "applyEdits": frozenset(("geoservices-feature-service", "grpc")),
 }
-_QUERY_FIELD_NAMES = frozenset(field.name for field in dataclass_fields(Query))
-
-def _split_query_call(
-    query: Query | Mapping[str, Any] | None,
-    options: Mapping[str, Any],
-) -> tuple[Query, float | httpx.Timeout | None, Mapping[str, str] | None, str | None]:
-    kw: dict[str, Any] = dict(options)
-    timeout: float | httpx.Timeout | None = kw.pop("timeout", None)
-    extra_headers: Mapping[str, str] | None = kw.pop("extra_headers", None)
-    idempotency_key: str | None = kw.pop("idempotency_key", None)
-    return _coerce_query(query, **kw), timeout, extra_headers, idempotency_key
 
 
 def _schema_from_ogc_queryables(collection_id: str, payload: Mapping[str, Any]) -> LayerSchema:
@@ -157,7 +149,8 @@ class Source:
         """Run a canonical source query and collect normalized features.
 
         Accepts a :class:`Query` (or mapping) plus canonical keyword overrides
-        from :class:`QueryOptions`.
+        from :class:`QueryOptions`. For gRPC this is one unary response.
+        Use :meth:`query_all` or :meth:`stream` for all matching rows.
         """
         query_model, timeout, extra_headers, idempotency_key = _split_query_call(query, options)
         self._require("query")
@@ -175,7 +168,19 @@ class Source:
         **options: Unpack[QueryOptions],
     ) -> tuple[QueryFeature, ...]:
         """Return all normalized features for a canonical source query."""
-        return self.query(query, **options).features
+        result = self._collect(query, **options)
+        return result.features
+
+    def _collect(
+        self,
+        query: Query | Mapping[str, Any] | None,
+        **options: Unpack[QueryOptions],
+    ) -> Result[QueryFeature]:
+        if self.descriptor.protocol != "grpc":
+            return self.query(query, **options)
+        query_model, timeout, _, _ = _split_query_call(query, options)
+        self._require("query")
+        return _grpc.grpc_collect_sync(self, query_model, timeout)
 
     def stream(
         self,
@@ -446,8 +451,19 @@ class AsyncSource:
         **options: Unpack[QueryOptions],
     ) -> tuple[QueryFeature, ...]:
         """Return all normalized features for a canonical source query."""
-        result = await self.query(query, **options)
+        result = await self._collect(query, **options)
         return result.features
+
+    async def _collect(
+        self,
+        query: Query | Mapping[str, Any] | None,
+        **options: Unpack[QueryOptions],
+    ) -> Result[QueryFeature]:
+        if self.descriptor.protocol != "grpc":
+            return await self.query(query, **options)
+        query_model, timeout, _, _ = _split_query_call(query, options)
+        self._require("query")
+        return await _grpc.grpc_collect_async(self, query_model, timeout)
 
     async def stream(
         self,
@@ -458,8 +474,9 @@ class AsyncSource:
         query_model, timeout, extra_headers, idempotency_key = _split_query_call(query, options)
         self._require("stream")
         if self.descriptor.protocol == "grpc":
-            async for feature in _grpc.grpc_stream_async(self, query_model, timeout=timeout):
-                yield feature
+            async with aclosing(_grpc.grpc_stream_async(self, query_model, timeout=timeout)) as stream:
+                async for feature in stream:
+                    yield feature
             return
         feature_query = _feature_query_for_source(self.descriptor, query_model)
         async for feature in self._client.iter_query(
@@ -683,273 +700,6 @@ def _coerce_descriptor(value: SourceDescriptor | Mapping[str, Any]) -> SourceDes
     raise TypeError("descriptor must be a SourceDescriptor or mapping.")
 
 
-_QUERY_OPTION_KEYS = frozenset(
-    {
-        "where",
-        "fields",
-        "include_geometry",
-        "crs",
-        "ids",
-        "order_by",
-        "bbox",
-        "spatial_filter",
-        "limit",
-        "offset",
-        "page_size",
-        "max_pages",
-        "cql_filter",
-        "where_as_cql",
-        "extra_params",
-    }
-)
-
-
-def _coerce_query(
-    value: Query | Mapping[str, Any] | None,
-    **options: Any,
-) -> Query:
-    unexpected = sorted(set(options) - _QUERY_OPTION_KEYS)
-    if unexpected:
-        raise TypeError(f"_coerce_query() got an unexpected keyword argument {unexpected[0]!r}")
-    if value is None:
-        query = Query()
-    elif isinstance(value, Query):
-        query = value
-    elif isinstance(value, Mapping):
-        query = Query.from_dict(value)
-    else:
-        raise TypeError("query must be a Query, mapping, or None.")
-
-    updates = {key: kw_value for key, kw_value in options.items() if kw_value is not None}
-    if not updates:
-        return query
-
-    data = {field_name: getattr(query, field_name) for field_name in _QUERY_FIELD_NAMES}
-    pagination_updates = {key: updates.pop(key) for key in ("limit", "offset", "page_size", "max_pages") if key in updates}
-    pagination = replace(query.pagination, **pagination_updates) if pagination_updates else query.pagination
-    data["pagination"] = pagination
-    data.update(updates)
-    return Query(**data)
-
-
-#: Protocols whose native filter syntax is SQL-style and consumed via the
-#: ``where`` field of :class:`~honua_sdk.models.FeatureQuery`.
-_SQL_WHERE_PROTOCOLS = frozenset(("geoservices-feature-service", "odata"))
-#: Protocols whose native filter syntax is OGC CQL-style and consumed via the
-#: ``filter`` field of :class:`~honua_sdk.models.FeatureQuery`.
-_CQL_FILTER_PROTOCOLS = frozenset(("ogc-features", "stac"))
-
-
-def _feature_query_for_source(descriptor: SourceDescriptor, query: Query) -> FeatureQuery:
-    """Build the legacy :class:`FeatureQuery` for a canonical ``Source.query``.
-
-    Filter routing precedence:
-
-    * On CQL-based protocols (OGC Features, STAC):
-
-      - ``query.cql_filter`` (if set) is routed to ``FeatureQuery.filter``
-        unconditionally.
-      - Otherwise, ``query.where`` is rejected with :class:`ValueError`
-        unless the caller has opted in with ``where_as_cql=True``. The
-        opt-in forwards ``where`` to ``filter`` unmodified.
-
-    * On SQL-style protocols (GeoServices FeatureServer, OData):
-
-      - ``query.where`` routes to ``FeatureQuery.where`` (SQL).
-      - ``query.cql_filter`` raises :class:`ValueError` — CQL2-text is not
-        valid for FeatureServer / OData and silently dropping it would
-        mask the bug.
-      - ``where_as_cql`` is a no-op (still routes ``where`` to SQL
-        ``where``).
-
-    Sending the same expression on both ``where`` and ``filter`` would
-    silently double-apply the predicate on protocols whose adapters honor
-    both, so we route to one and leave the other ``None``.
-    """
-    protocol = descriptor.protocol
-    if protocol not in _NORMALIZED_QUERY_PROTOCOLS:
-        raise HonuaCapabilityNotSupportedError(
-            "query",
-            protocol,
-            source_id=descriptor.id,
-            reason="Normalized Source.query is currently implemented for FeatureServer, OGC Features, STAC, and OData.",
-        )
-
-    if query.cql_filter is not None and protocol not in _CQL_FILTER_PROTOCOLS:
-        raise ValueError("cql_filter is only valid for CQL-based protocols")
-
-    if protocol in _CQL_FILTER_PROTOCOLS:
-        where_value = None
-        if query.cql_filter is not None:
-            filter_value = query.cql_filter
-        elif query.where is not None:
-            if not query.where_as_cql:
-                raise ValueError(
-                    "Query.where is a SQL-style filter; pass `cql_filter=...` "
-                    "(CQL2-text) when targeting OGC Features or STAC. To accept "
-                    "silent forwarding, pass where_as_cql=True explicitly."
-                )
-            filter_value = query.where
-        else:
-            filter_value = None
-    else:
-        where_value = query.where if protocol in _SQL_WHERE_PROTOCOLS else None
-        filter_value = None
-
-    spatial_filter, out_statistics, group_by, return_distinct, return_count_only = _analytic_fields_for_query(
-        protocol, query
-    )
-
-    return FeatureQuery(
-        source=_query_source(descriptor),
-        service_url=descriptor.locator.url,
-        protocol=protocol,
-        layer_id=_query_layer_id(descriptor),
-        where=where_value,
-        filter=filter_value,
-        bbox=query.bbox,
-        spatial_filter=spatial_filter,
-        fields=query.fields,
-        return_geometry=query.include_geometry,
-        out_statistics=out_statistics,
-        group_by=group_by,
-        return_distinct_values=return_distinct,
-        return_count_only=return_count_only,
-        page_size=query.page_size,
-        limit=query.limit,
-        # Default the page cap to 100 when the Query left it unset; ``None`` is
-        # reserved for an explicit unbounded walk so a million-feature iterate
-        # doesn't silently stop at a hidden cap.
-        max_pages=100 if query.max_pages is None else query.max_pages,
-        extra_params=_extra_params_for_query(protocol, query),
-    )
-
-
-#: The canonical query protocol whose REST surface supports arbitrary-geometry
-#: spatial filters and server-side statistics/aggregation (GeoServices).
-_ANALYTIC_PROTOCOL = "geoservices-feature-service"
-
-
-def _analytic_fields_for_query(
-    protocol: str, query: Query
-) -> tuple[Mapping[str, Any] | None, Sequence[Mapping[str, Any]] | None, str | Sequence[str] | None, bool, bool]:
-    """Resolve the FeatureServer spatial-filter + statistics slots from a ``Query``.
-
-    Reads :attr:`Query.spatial_filter` and the protocol-neutral
-    :attr:`Query.aggregation` mapping (``out_statistics`` / ``group_by`` /
-    ``return_distinct_values`` / ``return_count_only``) and returns them as the
-    typed :class:`FeatureQuery` slots. Both are GeoServices-only request shapes,
-    so a non-FeatureServer source that supplies either raises
-    :class:`ValueError` rather than silently dropping the predicate.
-    """
-    aggregation = query.aggregation or {}
-    out_statistics = _first_present_value(aggregation, "out_statistics", "outStatistics", "statistics")
-    group_by = _first_present_value(aggregation, "group_by", "groupBy", "groupByFieldsForStatistics")
-    return_distinct = bool(
-        _first_present_value(aggregation, "return_distinct_values", "returnDistinctValues", "distinct") or False
-    )
-    return_count_only = bool(
-        _first_present_value(aggregation, "return_count_only", "returnCountOnly", "count_only") or False
-    )
-
-    has_analytics = bool(
-        query.spatial_filter or out_statistics or group_by or return_distinct or return_count_only
-    )
-    if has_analytics and protocol != _ANALYTIC_PROTOCOL:
-        raise ValueError(
-            "spatial_filter and aggregation/statistics are only supported on the "
-            "GeoServices FeatureServer protocol; express spatial/analytic "
-            f"predicates natively for protocol {protocol!r}."
-        )
-
-    return query.spatial_filter, out_statistics, group_by, return_distinct, return_count_only
-
-
-def _first_present_value(mapping: Mapping[str, Any], *keys: str) -> Any:
-    for key in keys:
-        if key in mapping and mapping[key] is not None:
-            return mapping[key]
-    return None
-
-
-def _result_from_legacy(
-    legacy_result: FeatureQueryResult,
-    descriptor: SourceDescriptor,
-    query: Query,
-) -> Result[QueryFeature]:
-    """Translate a :class:`FeatureQueryResult` into the canonical :class:`Result`.
-
-    Pagination fidelity: ``exceeded_transfer_limit`` and ``total_count`` are
-    sourced from the underlying ``FeatureQueryResult`` (which captures
-    protocol-specific signals such as FeatureServer's
-    ``exceededTransferLimit``, OGC/STAC's ``numberMatched`` and next-link,
-    and OData's ``@odata.count`` / ``@odata.nextLink``) rather than being
-    silently fabricated from ``len(features)``.
-    """
-    normalized_features = tuple(
-        replace(feature, protocol=descriptor.protocol, source=descriptor.id)
-        for feature in legacy_result.features
-    )
-    return Result(
-        features=normalized_features,
-        exceeded_transfer_limit=bool(legacy_result.exceeded_transfer_limit),
-        total_count=legacy_result.total_count,
-        protocol=descriptor.protocol,
-        source_id=descriptor.id,
-        query=query,
-        raw_legacy=legacy_result,
-    )
-
-
-def _query_source(descriptor: SourceDescriptor) -> str:
-    locator = descriptor.locator
-    if descriptor.protocol == "geoservices-feature-service":
-        return locator.service_id or descriptor.id
-    if descriptor.protocol in {"ogc-features", "stac"}:
-        return locator.collection_id or descriptor.id
-    if descriptor.protocol == "odata":
-        if locator.layer_id is not None:
-            return str(locator.layer_id)
-        return locator.entity_set or descriptor.id
-    return descriptor.id
-
-
-def _query_layer_id(descriptor: SourceDescriptor) -> int | None:
-    if descriptor.protocol in {"geoservices-feature-service", "odata"}:
-        return descriptor.locator.layer_id
-    return None
-
-
-def _extra_params_for_query(protocol: str, query: Query) -> dict[str, Any]:
-    params = dict(query.extra_params)
-    if query.offset is not None:
-        if protocol == "geoservices-feature-service":
-            params.setdefault("resultOffset", query.offset)
-        elif protocol == "odata":
-            params.setdefault("$skip", query.offset)
-        else:
-            params.setdefault("offset", query.offset)
-    if query.crs is not None and protocol == "geoservices-feature-service":
-        params.setdefault("outSR", query.crs)
-    if query.ids is not None:
-        if protocol != "geoservices-feature-service":
-            raise HonuaCapabilityNotSupportedError(
-                "query",
-                protocol,
-                reason="ids filtering is supported on GeoServices FeatureServer and gRPC sources.",
-            )
-        params.setdefault("objectIds", ",".join(str(item) for item in query.ids))
-    if query.order_by is not None:
-        value = _csv(query.order_by)
-        if protocol == "geoservices-feature-service":
-            params.setdefault("orderByFields", value)
-        elif protocol == "odata":
-            params.setdefault("$orderby", value)
-        else:
-            params.setdefault("sortby", value)
-    return params
-
-
 _NOARG_PROTOCOL_METHODS: Mapping[str, str] = {
     "geoservices-geometry-service": "geometry_server",
     "ogc-tiles": "ogc_tiles",
@@ -998,9 +748,3 @@ def _service_id(descriptor: SourceDescriptor) -> str | ServiceAddress:
 
 def _layer_id(descriptor: SourceDescriptor) -> int:
     return 0 if descriptor.locator.layer_id is None else descriptor.locator.layer_id
-
-
-def _csv(value: str | Sequence[str]) -> str:
-    if isinstance(value, str):
-        return value
-    return ",".join(str(item) for item in value)

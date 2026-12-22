@@ -12,6 +12,8 @@ import json
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from ._geopandas_arrow import _available_geometry_column
+from ._result_crs import _result_crs
 from .errors import HonuaError
 
 if TYPE_CHECKING:
@@ -92,6 +94,23 @@ def _encode_feature_geometry(feature: Any) -> tuple[Any, bool]:
     return bytes(shapely.to_wkb(shape(geo))), True
 
 
+def _wkb_metadata(result: Any) -> dict[bytes, bytes]:
+    metadata = {b"ARROW:extension:name": b"geoarrow.wkb"}
+    crs = _result_crs(result)
+    if crs:
+        metadata[b"ARROW:extension:metadata"] = json.dumps({"crs": crs, "crs_type": "authority_code"}).encode()
+    return metadata
+
+
+def _feature_row(feature: Any) -> dict[str, Any]:
+    props = getattr(feature, "properties", None)
+    row = dict(props) if isinstance(props, Mapping) else {}
+    feature_id = getattr(feature, "id", None)
+    if feature_id is not None:
+        row.setdefault("id", feature_id)
+    return row
+
+
 def result_to_arrow(result: Any) -> "pa.Table":
     """Convert a canonical :class:`~honua_sdk.models.Result` into a :class:`pyarrow.Table`."""
     pa = ensure_pyarrow()
@@ -99,30 +118,36 @@ def result_to_arrow(result: Any) -> "pa.Table":
     if not features:
         return pa.table({})
 
-    rows: list[dict[str, Any]] = []
-    geometries: list[Any] = []
-    used_wkb = False
-    has_geometry = False
-    for feature in features:
-        props = getattr(feature, "properties", None)
-        row = dict(props) if isinstance(props, Mapping) else {}
-        feature_id = getattr(feature, "id", None)
-        if feature_id is not None and "id" not in row:
-            row["id"] = feature_id
-        rows.append(row)
-        geom_val, is_wkb = _encode_feature_geometry(feature)
-        if geom_val is not None:
-            has_geometry = True
-            used_wkb = used_wkb or is_wkb
-        geometries.append(geom_val)
+    rows = [_feature_row(feature) for feature in features]
+    # PyArrow infers column names from the first record alone. Later features
+    # can supply optional attributes, including an ID absent on the first row.
+    for row in rows:
+        for key in row:
+            rows[0].setdefault(key, None)
 
-    table = pa.Table.from_pylist(rows)
-    if not has_geometry:
+    # Empty dicts infer a zero-row table. Keep one row per geometry even
+    # when a projection omits every attribute and the feature ID.
+    table = pa.Table.from_pylist(rows) if rows[0] else pa.table({"_row": pa.nulls(len(rows))}).drop_columns(["_row"])
+    geometries = [_encode_feature_geometry(feature) for feature in features]
+    has_geometry = any(value is not None for value, _ in geometries)
+    if not has_geometry and not getattr(getattr(result, "query", None), "include_geometry", False):
         return table
+    used_wkb = not has_geometry or any(wkb for _, wkb in geometries)
     geom_type = pa.binary() if used_wkb else pa.string()
-    geom_meta = {b"ARROW:extension:name": b"geoarrow.wkb"} if used_wkb else None
-    geom_field = pa.field("geometry", geom_type, metadata=geom_meta)
-    return table.append_column(geom_field, pa.array(geometries, type=geom_type))
+    geom_meta = _wkb_metadata(result) if used_wkb else None
+    geom_field = pa.field(_available_geometry_column(rows[0]), geom_type, metadata=geom_meta)
+    return table.append_column(geom_field, pa.array([value for value, _ in geometries], type=geom_type))
+
+
+def _polars_storage(table: Any) -> Any:
+    """Expose WKB as binary in Polars without modifying the caller's Arrow table."""
+    for index, field in enumerate(getattr(table, "schema", ())):
+        metadata = dict(field.metadata or {})
+        if metadata.get(b"ARROW:extension:name") in {b"geoarrow.wkb", b"ogc.wkb"}:
+            metadata.pop(b"ARROW:extension:name")
+            metadata.pop(b"ARROW:extension:metadata", None)
+            table = table.set_column(index, field.with_metadata(metadata), table.column(index))
+    return table
 
 
 def arrow_to_polars(table: Any) -> Any:
@@ -131,7 +156,7 @@ def arrow_to_polars(table: Any) -> Any:
         import polars as pl
     except ImportError as exc:
         raise ImportError(_POLARS_INSTALL_MESSAGE) from exc
-    return pl.from_arrow(table)
+    return pl.from_arrow(_polars_storage(table))
 
 
 def arrow_to_duckdb(

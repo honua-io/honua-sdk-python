@@ -360,3 +360,43 @@ def test_source_to_geodataframe_columnar_sends_bbox_query_params() -> None:
     assert captured[0].url.params["spatialRel"] == "esriSpatialRelIntersects"
     assert captured[0].url.params["inSR"] == "4326"
     assert json.loads(captured[0].url.params["geometry"])["xmin"] == -158.0
+
+
+def test_sparse_attributes_null_geometry_and_nullable_ids_survive_columnar_roundtrip() -> None:
+    pytest.importorskip("pyarrow")
+    pytest.importorskip("geopandas")
+    from honua_sdk import QueryFeature
+    from honua_sdk.arrow import result_to_arrow
+    from honua_sdk.geopandas import arrow_to_geodataframe
+
+    object_id = 9_007_199_254_740_993
+    features = (QueryFeature(id=None, properties={}), QueryFeature(id=object_id, properties={"label": "West"}))
+    result = Result(features=features, query=Query(), raw={"spatialReference": {"wkid": 102100}})
+    table = result_to_arrow(result)
+    assert table["label"].to_pylist() == [None, "West"]
+    assert table["id"].to_pylist() == [None, object_id]
+    assert table["geometry"].to_pylist() == [None, None]
+    frame = arrow_to_geodataframe(table)
+    assert int(frame["id"][1]) == object_id
+    assert frame.geometry.isna().all()
+    assert frame.crs.to_epsg() == 3857
+
+
+def test_geometry_only_arrow_projection_keeps_rows_and_requested_crs() -> None:
+    pytest.importorskip("pyarrow")
+    pytest.importorskip("geopandas")
+    from honua_sdk import QueryFeature
+    from honua_sdk.arrow import result_to_arrow
+    from honua_sdk.geopandas import arrow_to_geodataframe
+
+    point = {"type": "Point", "coordinates": [123, 456]}
+    result = Result(
+        features=(QueryFeature(id=None, properties={}, geometry=point), QueryFeature(id=None, properties={})),
+        query=Query(crs=3857),
+        raw={"spatialReference": {"wkid": 4326}},
+    )
+    table = result_to_arrow(result)
+    assert table.column_names == ["geometry"]
+    frame = arrow_to_geodataframe(table)
+    assert frame.geometry[0].x == 123 and frame.geometry[1] is None
+    assert frame.crs.to_epsg() == 3857

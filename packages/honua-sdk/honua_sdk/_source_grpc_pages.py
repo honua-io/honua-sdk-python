@@ -1,0 +1,145 @@
+"""Normalize native gRPC responses and apply one row/page budget to every consumer."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
+from typing import TYPE_CHECKING, Any
+
+from ._source_grpc_filters import extract_grpc_aggregation
+from .models import Query, QueryFeature, Result, SourceDescriptor
+from .models._geometry import geometry_to_geo_interface
+
+if TYPE_CHECKING:
+    from .grpc import FeaturePage
+
+
+class PageWindow:
+    """Count actual transport pages. The wire limit of zero means unbounded."""
+
+    def __init__(self, query: Query) -> None:
+        self.rows = query.limit
+        self.pages = query.max_pages
+        self.last = False
+        self._reference: Any = None
+
+    @property
+    def done(self) -> bool:
+        return self.last or self.rows == 0 or (self.pages is not None and self.pages <= 0)
+
+    def take(self, page: FeaturePage) -> FeaturePage:
+        if self.pages is not None:
+            self.pages -= 1
+        self.last = page.is_last_page
+        if page.spatial_reference is not None:
+            self._reference = page.spatial_reference
+        elif self._reference is not None:
+            page = replace(page, spatial_reference=self._reference)
+        if self.rows is not None:
+            if len(page.features) > self.rows:
+                page = replace(page, features=page.features[: self.rows], is_last_page=False)
+            self.rows -= len(page.features)
+        return page
+
+
+def _response_metadata(response: Any) -> dict[str, Any]:
+    raw = {"object_id_field_name": response.object_id_field_name}
+    reference = response.spatial_reference
+    if reference is not None and reference.wkid:
+        raw["spatialReference"] = {"wkid": reference.wkid}
+    return raw
+
+
+def _grpc_feature_to_query_feature(feature: Any, descriptor: SourceDescriptor) -> QueryFeature:
+    attributes = dict(feature.attributes) if isinstance(feature.attributes, Mapping) else {}
+    raw_geom = dict(feature.geometry) if isinstance(feature.geometry, Mapping) else None
+    return QueryFeature(
+        id=feature.id,
+        properties=attributes,
+        geometry=geometry_to_geo_interface(raw_geom),
+        protocol="grpc",
+        source=descriptor.id,
+        raw={"id": feature.id, "attributes": attributes, "geometry": raw_geom},
+    )
+
+
+def _grpc_extent_dict(extent: Any) -> dict[str, Any] | None:
+    if extent is None:
+        return None
+    payload: dict[str, Any] = {
+        "xmin": extent.xmin,
+        "ymin": extent.ymin,
+        "xmax": extent.xmax,
+        "ymax": extent.ymax,
+    }
+    if extent.spatial_reference is not None and extent.spatial_reference.wkid:
+        payload["spatialReference"] = {"wkid": extent.spatial_reference.wkid}
+    return payload
+
+
+def _grpc_fields_tuple(fields: Sequence[Any]) -> tuple[dict[str, Any], ...]:
+    return tuple(
+        {
+            "name": field.name,
+            "type": field.field_type.name,
+            "length": field.length,
+            "nullable": field.nullable,
+        }
+        for field in fields
+    )
+
+
+def _result_from_grpc_response(
+    response: Any,
+    descriptor: SourceDescriptor,
+    query: Query,
+) -> Result[QueryFeature]:
+    agg = extract_grpc_aggregation(query.aggregation)
+    features = tuple(_grpc_feature_to_query_feature(feat, descriptor) for feat in response.features)
+    aggregate_rows = tuple(dict(feat.properties) for feat in features) if agg.get("out_statistics") else ()
+    if agg.get("return_count_only"):
+        total_count: int | None = int(response.count)
+    else:
+        # Proto3 scalar count defaults to zero even when the server omitted it.
+        total_count = response.count or None
+    return Result(
+        features=features,
+        exceeded_transfer_limit=bool(response.exceeded_transfer_limit),
+        total_count=total_count,
+        aggregate_rows=aggregate_rows,
+        extent=_grpc_extent_dict(response.extent),
+        fields=_grpc_fields_tuple(response.fields),
+        protocol="grpc",
+        source_id=descriptor.id,
+        query=query,
+        raw=_response_metadata(response),
+    )
+
+
+class CollectedRows:
+    """Keep schema from the first page, even when later pages omit it."""
+
+    def __init__(self, descriptor: SourceDescriptor, query: Query) -> None:
+        self.descriptor = descriptor
+        self.query = query
+        self._first: FeaturePage | None = None
+        self._more = False
+        self._features: list[QueryFeature] = []
+
+    def add(self, page: FeaturePage) -> None:
+        if self._first is None:
+            self._first = page
+        self._more = not page.is_last_page
+        self._features.extend(_grpc_feature_to_query_feature(item, self.descriptor) for item in page.features)
+
+    def result(self) -> Result[QueryFeature]:
+        first = self._first
+        return Result(
+            features=tuple(self._features),
+            exceeded_transfer_limit=self._more,
+            fields=_grpc_fields_tuple(first.fields) if first else (),
+            protocol="grpc",
+            source_id=self.descriptor.id,
+            query=self.query,
+            raw=_response_metadata(first) if first else {},
+        )

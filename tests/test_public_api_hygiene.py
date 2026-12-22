@@ -20,7 +20,7 @@ from honua_sdk import (
     normalize_capability,
     normalize_protocol,
 )
-from honua_sdk.source import _feature_query_for_source
+from honua_sdk._source_query import _feature_query_for_source
 
 
 # Trimmed __all__ / submodule namespacing

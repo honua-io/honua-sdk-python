@@ -43,10 +43,9 @@ local install. Every read-only example on this page runs against it as written.
 | Geocoding | `https://demo.honua.io` (`HonuaGeocodingClient`) |
 
 It is a shared, read-only demo: `/api/v1/admin/*` returns `401`. The **gRPC**
-step and the **editing** recipe below therefore keep a `your-honua-server.com`
-placeholder and need a server of your own — see the
+step and the **editing** recipe below require your own server. See the
 [Honua Server quickstart](https://github.com/honua-io/honua-server/blob/trunk/docs/get-started/quickstart.md),
-whose gRPC listener is h2c on port **8081**.
+which exposes gRPC over h2c at `127.0.0.1:18081` by default.
 
 ## Step 1: Install (takes a minute or two on first install)
 
@@ -209,11 +208,10 @@ and `attributes`.
 
 ## Step 6: Query via gRPC (native application path)
 
-> **Needs your own server.** This step uses a `your-honua-server.com:8081`
-> placeholder. Point it at your server's gRPC address (the Honua Server
-> quickstart serves h2c on port 8081), and replace `maui-zoning` / `2` with
-> the service and layer id of one of your published layers.
-
+> **Needs your own server.** These examples use the local quickstart address.
+> If you changed `HONUA_GRPC_PORT`, use that host port. The separate development
+> stack uses `127.0.0.1:8081`. Replace `maui-zoning` and `2` with the service
+> name and layer index of a layer you published.
 
 If your Honua server exposes a gRPC endpoint, you can use `HonuaGrpcClient`
 for high-throughput streaming queries. Install the gRPC extras first:
@@ -228,7 +226,7 @@ pip install "honua-sdk[grpc]"
 ```python
 from honua_sdk.grpc import HonuaGrpcClient, QueryFeaturesRequest
 
-with HonuaGrpcClient("your-honua-server.com:8081", insecure=True) as grpc_client:
+with HonuaGrpcClient("127.0.0.1:18081", insecure=True) as grpc_client:
     # Unary query
     request = QueryFeaturesRequest(
         service_id="maui-zoning",
@@ -254,7 +252,7 @@ import asyncio
 from honua_sdk.grpc import HonuaGrpcAsyncClient, QueryFeaturesRequest
 
 async def main() -> None:
-    async with HonuaGrpcAsyncClient("your-honua-server.com:8081", insecure=True) as grpc_client:
+    async with HonuaGrpcAsyncClient("127.0.0.1:18081", insecure=True) as grpc_client:
         request = QueryFeaturesRequest(service_id="maui-zoning", layer_id=2)
         response = await grpc_client.query_features(request)
         print(f"Received {len(response.features)} features via gRPC")

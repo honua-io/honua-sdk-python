@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Container, Mapping
 from typing import TYPE_CHECKING, Any
+
+from ._result_crs import _GEOJSON_DEFAULT_CRS, _crs_for_typed
 
 if TYPE_CHECKING:
     import geopandas as gpd
@@ -13,7 +15,6 @@ _GEOARROW_EXTENSION_NAME_KEY = "ARROW:extension:name"
 _GEOARROW_EXTENSION_METADATA_KEY = "ARROW:extension:metadata"
 _GEOARROW_PREFIX = "geoarrow."
 _PARQUET_MAGIC = b"PAR1"
-_GEOJSON_DEFAULT_CRS = "EPSG:4326"
 
 
 def _schema_metadata_str(metadata: Mapping[Any, Any] | None, key: str) -> str | None:
@@ -57,10 +58,18 @@ def _crs_from_projjson_or_value(raw_crs: Any) -> Any:
         except (ImportError, RuntimeError, TypeError, ValueError):
             return _crs_id_fallback(raw_crs)
     if isinstance(raw_crs, (int, str)):
-        from .geopandas import _crs_for_typed
-
-        return _crs_for_typed(raw_crs, default_geojson=False)
+        return _crs_for_typed(raw_crs)
     return raw_crs
+
+
+def _available_geometry_column(columns: Container[str]) -> str:
+    """Choose a geometry name without overwriting a feature attribute."""
+    name = "geometry"
+    suffix = 0
+    while name in columns:
+        suffix += 1
+        name = f"geometry_{suffix}"
+    return name
 
 
 def _resolve_arrow_geometry_column(
@@ -114,6 +123,18 @@ def _resolve_arrow_crs(
     return _crs_from_geoparquet_meta(geo_meta, geom_col)
 
 
+def _nullable_integer_dtype(dtype: Any) -> Any:
+    """Prevent nullable 64-bit identifiers from taking a lossy float64 detour."""
+    import pandas as pd
+    import pyarrow as pa
+
+    if pa.types.is_int64(dtype):
+        return pd.Int64Dtype()
+    if pa.types.is_uint64(dtype):
+        return pd.UInt64Dtype()
+    return None
+
+
 def _try_geopandas_from_arrow(table: Any) -> gpd.GeoDataFrame | None:
     import geopandas as gpd
 
@@ -121,7 +142,7 @@ def _try_geopandas_from_arrow(table: Any) -> gpd.GeoDataFrame | None:
     if not callable(from_arrow):
         return None
     try:
-        return from_arrow(table)
+        return from_arrow(table, to_pandas_kwargs={"types_mapper": _nullable_integer_dtype})
     except (AttributeError, ImportError, NotImplementedError, RuntimeError, TypeError, ValueError):
         return None
 
@@ -170,7 +191,7 @@ def arrow_to_geodataframe(
     resolved_crs = explicit_crs if crs is not None else _resolve_arrow_crs(table, geom_col, geo_meta)
 
     if geom_col is None:
-        return gpd.GeoDataFrame(table.to_pandas())
+        return gpd.GeoDataFrame(table.to_pandas(types_mapper=_nullable_integer_dtype))
 
     ext_name = _schema_metadata_str(table.schema.field(geom_col).metadata, _GEOARROW_EXTENSION_NAME_KEY)
     if ext_name and (ext_name.startswith(_GEOARROW_PREFIX) or ext_name == "ogc.wkb"):
@@ -186,7 +207,11 @@ def arrow_to_geodataframe(
 
     geometries = _decode_wkb_column(table.column(geom_col), ext_name)
     non_geom_table = table.drop_columns([geom_col])
-    frame = non_geom_table.to_pandas() if non_geom_table.num_columns > 0 else pd.DataFrame(index=range(len(geometries)))
+    frame = (
+        non_geom_table.to_pandas(types_mapper=_nullable_integer_dtype)
+        if non_geom_table.num_columns > 0
+        else pd.DataFrame(index=range(len(geometries)))
+    )
     frame[geom_col] = geometries
     gdf = gpd.GeoDataFrame(frame, geometry=geom_col)
     return gdf.set_crs(resolved_crs) if resolved_crs is not None else gdf

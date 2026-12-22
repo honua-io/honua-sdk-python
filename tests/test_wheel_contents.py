@@ -25,6 +25,7 @@ from contextlib import chdir
 from pathlib import Path
 
 import pytest
+import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PACKAGES_DIR = REPO_ROOT / "packages"
@@ -64,6 +65,23 @@ EXPECTED_CONSOLE_SCRIPTS: dict[str, tuple[str, ...]] = {
     "honua-sdk": ("honua = honua_sdk.cli:main",),
     "honua-admin": ("honua-admin = honua_admin.cli:main",),
 }
+
+
+def test_required_package_check_gates_every_python_version() -> None:
+    workflow = REPO_ROOT / ".github/workflows/ci.yml"
+    jobs = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
+    gate = jobs["package"]
+    assert gate.get("name", "package") == "package"
+    assert "strategy" not in gate
+    assert gate["if"] == "always()"
+    assert gate["needs"] == "package-matrix"
+    matrix = jobs["package-matrix"]
+    assert matrix["strategy"]["matrix"]["python"] == ["3.11", "3.12", "3.13"]
+    assert not matrix.get("continue-on-error")
+    assert any("check-wheel-consumers.sh" in step.get("run", "") for step in matrix["steps"])
+    (check,) = gate["steps"]
+    assert check["env"]["PACKAGE_RESULT"] == "${{ needs.package-matrix.result }}"
+    assert check["run"] == 'test "$PACKAGE_RESULT" = success'
 
 
 def _build_wheel(package_dir: Path, dest: Path) -> Path:

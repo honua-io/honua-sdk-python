@@ -21,17 +21,19 @@ from honua_sdk import (
     SourceDescriptor,
     SourceLocator,
 )
-from honua_sdk.errors import HonuaCapabilityNotSupportedError
-from honua_sdk.source import (
-    AsyncSource,
-    _coerce_descriptor,
+from honua_sdk._source_query import (
     _coerce_query,
     _csv,
     _extra_params_for_query,
     _feature_query_for_source,
+    _query_source,
+)
+from honua_sdk.errors import HonuaCapabilityNotSupportedError
+from honua_sdk.source import (
+    AsyncSource,
+    _coerce_descriptor,
     _layer_id,
     _protocol_client,
-    _query_source,
     _unsupported_facade_reason,
 )
 

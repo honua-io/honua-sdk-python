@@ -1,7 +1,7 @@
 """Tests for Source.query filter routing across SQL- and CQL-style protocols.
 
 Covers the precedence rules implemented in
-:func:`honua_sdk.source._feature_query_for_source`:
+:func:`honua_sdk._source_query._feature_query_for_source`:
 
 * ``cql_filter`` on an OGC/STAC source routes to ``FeatureQuery.filter``.
 * ``where`` (alone) on an OGC/STAC source raises ``ValueError`` — SQL
@@ -21,7 +21,7 @@ from __future__ import annotations
 import pytest
 
 from honua_sdk.models import Query, SourceDescriptor, SourceLocator
-from honua_sdk.source import _feature_query_for_source
+from honua_sdk._source_query import _feature_query_for_source
 
 
 def _ogc_descriptor() -> SourceDescriptor:

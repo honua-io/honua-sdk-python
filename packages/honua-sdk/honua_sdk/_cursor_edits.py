@@ -8,11 +8,11 @@ from copy import deepcopy
 from dataclasses import dataclass, replace
 from typing import Any, Generic, Self, TypeVar
 
+from ._source_query import _coerce_query
 from .errors import HonuaError
 from .models import ApplyEditsResult, QueryFeature
 from .models._edits import _object_id_field, _object_id_value
 from .models._features import _GeoServicesAttributes
-from .source import _coerce_query
 
 
 def _chunk_overrides(stream_kwargs: Mapping[str, Any], object_ids: Sequence[int]) -> dict[str, Any]:

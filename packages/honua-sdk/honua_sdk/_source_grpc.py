@@ -10,6 +10,13 @@ if TYPE_CHECKING:
     from .source import AsyncSourceClientProtocol, SourceClientProtocol
 
 from ._source_grpc_filters import build_grpc_spatial_filter, coerce_grpc_spatial_ref, extract_grpc_aggregation
+from ._source_grpc_pages import (
+    CollectedRows,
+    PageWindow,
+    _grpc_extent_dict,
+    _grpc_feature_to_query_feature,
+    _result_from_grpc_response,
+)
 from .models import (
     ApplyEditsResult,
     EditOperationResult,
@@ -22,7 +29,6 @@ from .models import (
     SourceDescriptor,
 )
 from .models._edits import _object_id_field
-from .models._geometry import geometry_to_geo_interface
 
 _BBOX_LEN = 4
 _WGS84_SRID = 4326
@@ -63,6 +69,10 @@ def _coerce_order_by(order_by: str | Sequence[str] | None) -> str:
 def _build_grpc_request(descriptor: SourceDescriptor, query: Query, *, limit: int) -> Any:
     from .grpc import QueryFeaturesRequest, SpatialFilter, SpatialReference, SpatialRelationship  # noqa: PLC0415
 
+    if query.limit is not None and query.limit < 0:
+        raise ValueError("limit must be non-negative")
+    if query.offset is not None and query.offset < 0:
+        raise ValueError("offset must be non-negative")
     if query.cql_filter is not None:
         raise ValueError("cql_filter is only valid for CQL-based protocols")
     spatial_filter = None
@@ -94,45 +104,6 @@ def _build_grpc_request(descriptor: SourceDescriptor, query: Query, *, limit: in
     )
 
 
-def _grpc_feature_to_query_feature(feature: Any, descriptor: SourceDescriptor) -> QueryFeature:
-    attributes = dict(feature.attributes) if isinstance(feature.attributes, Mapping) else {}
-    raw_geom = dict(feature.geometry) if isinstance(feature.geometry, Mapping) else None
-    return QueryFeature(
-        id=feature.id,
-        properties=attributes,
-        geometry=geometry_to_geo_interface(raw_geom),
-        protocol="grpc",
-        source=descriptor.id,
-        raw={"id": feature.id, "attributes": attributes, "geometry": raw_geom},
-    )
-
-
-def _grpc_extent_dict(extent: Any) -> dict[str, Any] | None:
-    if extent is None:
-        return None
-    payload: dict[str, Any] = {
-        "xmin": extent.xmin,
-        "ymin": extent.ymin,
-        "xmax": extent.xmax,
-        "ymax": extent.ymax,
-    }
-    if extent.spatial_reference is not None and extent.spatial_reference.wkid:
-        payload["spatialReference"] = {"wkid": extent.spatial_reference.wkid}
-    return payload
-
-
-def _grpc_fields_tuple(fields: Sequence[Any]) -> tuple[dict[str, Any], ...]:
-    return tuple(
-        {
-            "name": field.name,
-            "type": field.field_type.name,
-            "length": field.length,
-            "nullable": field.nullable,
-        }
-        for field in fields
-    )
-
-
 def open_grpc_client(
     client: SourceClientProtocol | AsyncSourceClientProtocol,
     descriptor: SourceDescriptor,
@@ -149,30 +120,9 @@ def open_grpc_client(
     return client.grpc(**kwargs)
 
 
-def _result_from_grpc_response(
-    response: Any,
-    descriptor: SourceDescriptor,
-    query: Query,
-) -> Result[QueryFeature]:
-    agg = extract_grpc_aggregation(query.aggregation)
-    features = tuple(_grpc_feature_to_query_feature(feat, descriptor) for feat in response.features)
-    aggregate_rows = tuple(dict(feat.properties) for feat in features) if agg.get("out_statistics") else ()
-    if agg.get("return_count_only"):
-        total_count: int | None = int(response.count)
-    else:
-        total_count = response.count if response.count else len(features)
-    return Result(
-        features=features,
-        exceeded_transfer_limit=bool(response.exceeded_transfer_limit),
-        total_count=total_count,
-        aggregate_rows=aggregate_rows,
-        extent=_grpc_extent_dict(response.extent),
-        fields=_grpc_fields_tuple(response.fields),
-        protocol="grpc",
-        source_id=descriptor.id,
-        query=query,
-        raw={"object_id_field_name": response.object_id_field_name},
-    )
+def _requires_unary(query: Query) -> bool:
+    aggregation = extract_grpc_aggregation(query.aggregation)
+    return bool(aggregation.get("return_count_only") or aggregation.get("out_statistics"))
 
 
 def _reject_streaming_aggregation(request: Any) -> None:
@@ -188,6 +138,8 @@ def grpc_query_sync(
 ) -> Result[QueryFeature]:
     """Execute a synchronous unary gRPC feature query and return a canonical :class:`Result`."""
     request = _build_grpc_request(source_obj.descriptor, query, limit=query.limit or query.page_size or 0)
+    if query.limit == 0 and not request.return_count_only:
+        return CollectedRows(source_obj.descriptor, query).result()
     with open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client:
         response = grpc_client.query_features(request)
     return _result_from_grpc_response(response, source_obj.descriptor, query)
@@ -201,6 +153,8 @@ async def grpc_query_async(
 ) -> Result[QueryFeature]:
     """Execute an asynchronous unary gRPC feature query and return a canonical :class:`Result`."""
     request = _build_grpc_request(source_obj.descriptor, query, limit=query.limit or query.page_size or 0)
+    if query.limit == 0 and not request.return_count_only:
+        return CollectedRows(source_obj.descriptor, query).result()
     async with open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client:
         response = await grpc_client.query_features(request)
     return _result_from_grpc_response(response, source_obj.descriptor, query)
@@ -209,17 +163,16 @@ async def grpc_query_async(
 def _grpc_pages_sync(source_obj: Any, query: Query, timeout: Any) -> Generator[Any, None]:
     request = _build_grpc_request(source_obj.descriptor, query, limit=query.limit or 0)
     _reject_streaming_aggregation(request)
-    if query.limit == 0:
+    window = PageWindow(query)
+    if window.done:
         return
-    max_pages = query.max_pages
-    if max_pages is not None and max_pages <= 0:
-        return
-    yielded_pages = 0
-    with open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client:
-        for page in grpc_client.query_features_stream(request):
-            yield page
-            yielded_pages += 1
-            if max_pages is not None and yielded_pages >= max_pages:
+    with (
+        open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client,
+        closing(grpc_client.query_features_stream(request)) as stream,
+    ):
+        for page in stream:
+            yield window.take(page)
+            if window.done:
                 return
 
 
@@ -230,30 +183,36 @@ def grpc_stream_sync(
     timeout: Any = None,
 ) -> Iterator[QueryFeature]:
     """Stream normalized features from a synchronous gRPC source."""
-    yielded = 0
     with closing(_grpc_pages_sync(source_obj, query, timeout)) as pages:
         for page in pages:
             for feat in page.features:
                 yield _grpc_feature_to_query_feature(feat, source_obj.descriptor)
-                yielded += 1
-                if query.limit is not None and yielded >= query.limit:
-                    return
+
+
+def grpc_collect_sync(source_obj: Any, query: Query, timeout: Any) -> Result[QueryFeature]:
+    """Materialize the complete row stream. Count and statistics use the unary RPC."""
+    if _requires_unary(query):
+        return grpc_query_sync(source_obj, query, timeout=timeout)
+    rows = CollectedRows(source_obj.descriptor, query)
+    with closing(_grpc_pages_sync(source_obj, query, timeout)) as pages:
+        for page in pages:
+            rows.add(page)
+    return rows.result()
 
 
 async def _grpc_pages_async(source_obj: Any, query: Query, timeout: Any) -> AsyncGenerator[Any, None]:
     request = _build_grpc_request(source_obj.descriptor, query, limit=query.limit or 0)
     _reject_streaming_aggregation(request)
-    if query.limit == 0:
+    window = PageWindow(query)
+    if window.done:
         return
-    max_pages = query.max_pages
-    if max_pages is not None and max_pages <= 0:
-        return
-    yielded_pages = 0
-    async with open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client:
-        async for page in grpc_client.query_features_stream(request):
-            yield page
-            yielded_pages += 1
-            if max_pages is not None and yielded_pages >= max_pages:
+    async with (
+        open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client,
+        aclosing(grpc_client.query_features_stream(request)) as stream,
+    ):
+        async for page in stream:
+            yield window.take(page)
+            if window.done:
                 return
 
 
@@ -262,16 +221,23 @@ async def grpc_stream_async(
     query: Query,
     *,
     timeout: Any = None,
-) -> AsyncIterator[QueryFeature]:
+) -> AsyncGenerator[QueryFeature, None]:
     """Stream normalized features from an asynchronous gRPC source."""
-    yielded = 0
     async with aclosing(_grpc_pages_async(source_obj, query, timeout)) as pages:
         async for page in pages:
             for feat in page.features:
                 yield _grpc_feature_to_query_feature(feat, source_obj.descriptor)
-                yielded += 1
-                if query.limit is not None and yielded >= query.limit:
-                    return
+
+
+async def grpc_collect_async(source_obj: Any, query: Query, timeout: Any) -> Result[QueryFeature]:
+    """Materialize the complete row stream. Count and statistics use the unary RPC."""
+    if _requires_unary(query):
+        return await grpc_query_async(source_obj, query, timeout=timeout)
+    rows = CollectedRows(source_obj.descriptor, query)
+    async with aclosing(_grpc_pages_async(source_obj, query, timeout)) as pages:
+        async for page in pages:
+            rows.add(page)
+    return rows.result()
 
 
 def _coerce_grpc_feature(item: Mapping[str, Any]) -> Any:
@@ -443,19 +409,9 @@ async def grpc_schema_async(client: Any, descriptor: SourceDescriptor, layer_id:
 def _page_to_arrow(page: Any, descriptor: SourceDescriptor, query: Query) -> Any:
     from .arrow import result_to_arrow  # noqa: PLC0415
 
-    features = tuple(_grpc_feature_to_query_feature(feat, descriptor) for feat in page.features)
-    return result_to_arrow(
-        Result(
-            features=features,
-            exceeded_transfer_limit=not bool(page.is_last_page),
-            total_count=len(features),
-            fields=_grpc_fields_tuple(page.fields),
-            protocol="grpc",
-            source_id=descriptor.id,
-            query=query,
-            raw={"object_id_field_name": page.object_id_field_name},
-        )
-    )
+    rows = CollectedRows(descriptor, query)
+    rows.add(page)
+    return result_to_arrow(rows.result())
 
 
 def grpc_iter_arrow_sync(source_obj: Any, query: Query, *, timeout: Any = None) -> Iterator[Any]:

@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
+from ._edits import _object_id_field
 from ._geometry import geometry_to_geo_interface, geometry_to_shapely
 from ._helpers import _optional_str
 from ._protocols import QueryProtocol
@@ -50,14 +51,9 @@ class Feature:
 
     @property
     def object_id(self) -> int | None:
-        if self.object_id_field is not None:
-            value = self.attributes.get(self.object_id_field)
-            return int(value) if value is not None else None
-        for key in ("objectid", "objectId", "OBJECTID"):
-            value = self.attributes.get(key)
-            if value is not None:
-                return int(value)
-        return None
+        key = _object_id_field(self.attributes, self.object_id_field or "OBJECTID")
+        value = self.attributes.get(key) if key is not None else None
+        return int(value) if value is not None else None
 
     @property
     def __geo_interface__(self) -> dict[str, Any] | None:
@@ -188,6 +184,12 @@ class FeatureQuery:
     max_pages: int | None = None
     extra_params: Mapping[str, Any] = field(default_factory=dict)
     service_url: str | None = None
+
+
+class _GeoServicesAttributes(dict[str, Any]):
+    """Keep layer identity metadata out of the feature's wire attributes."""
+
+    object_id_field: str
 
 
 @dataclass(frozen=True)

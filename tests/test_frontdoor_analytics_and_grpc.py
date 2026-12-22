@@ -10,88 +10,18 @@ from typing import Any
 import httpx
 import pytest
 
-from honua_sdk import AsyncHonuaClient, HonuaClient, Query, QueryFeature, Result
+from _frontdoor_fakes import _FakeArrowTable, _FakeSyncGrpcClient, _install_fake_pyarrow
+
+from honua_sdk import AsyncHonuaClient, HonuaClient, Pagination, Query, QueryFeature, Result
 from honua_sdk.arrow import arrow_to_duckdb, arrow_to_polars, result_to_arrow
 from honua_sdk.grpc import (
     ApplyEditsResponse,
     EditError,
     EditResult,
-    Extent as GrpcExtent,
     Feature as GrpcFeature,
     FeaturePage,
-    FieldDefinition,
-    FieldType,
     QueryFeaturesResponse,
-    SpatialReference,
 )
-
-
-class _FakeArrowTable:
-    def __init__(self, rows: list[dict[str, Any]]) -> None:
-        self.rows = list(rows)
-        self.num_rows = len(self.rows)
-        self.columns: list[tuple[Any, Any]] = []
-
-    def slice(self, offset: int, length: int) -> "_FakeArrowTable":
-        return _FakeArrowTable(self.rows[offset : offset + length])
-
-    def append_column(self, field: Any, array: Any) -> "_FakeArrowTable":
-        self.columns.append((field, array))
-        return self
-
-
-def _install_fake_pyarrow(monkeypatch: pytest.MonkeyPatch) -> types.SimpleNamespace:
-    class _FakeTableAPI:
-        @staticmethod
-        def from_pylist(rows: list[dict[str, Any]]) -> _FakeArrowTable:
-            return _FakeArrowTable(rows)
-
-    fake_pa = types.SimpleNamespace(
-        Table=_FakeTableAPI,
-        table=lambda data: _FakeArrowTable([]),
-        binary=lambda: "binary",
-        string=lambda: "string",
-        field=lambda name, dtype, metadata=None: (name, dtype, metadata),
-        array=lambda values, type=None: (list(values), type),
-    )
-    monkeypatch.setitem(sys.modules, "pyarrow", fake_pa)
-    return fake_pa
-
-
-class _FakeSyncGrpcClient:
-    def __init__(self) -> None:
-        self.requests: list[Any] = []
-        self.edits: list[Any] = []
-
-    def __enter__(self) -> "_FakeSyncGrpcClient":
-        return self
-
-    def __exit__(self, *args: object) -> None:
-        return None
-
-    def query_features(self, req: Any) -> QueryFeaturesResponse:
-        self.requests.append(req)
-        return QueryFeaturesResponse(
-            object_id_field_name="OBJECTID",
-            fields=[FieldDefinition(name="zone", field_type=FieldType.STRING, length=32, nullable=True)],
-            features=[GrpcFeature(id=10, attributes={"zone": "R1"}, geometry={"x": -156.5, "y": 20.8})],
-            exceeded_transfer_limit=True,
-            count=1,
-            extent=GrpcExtent(xmin=-157.0, ymin=20.0, xmax=-156.0, ymax=21.0, spatial_reference=SpatialReference(wkid=4326)),
-        )
-
-    def query_features_stream(self, req: Any) -> Any:
-        self.requests.append(req)
-        yield FeaturePage(features=[GrpcFeature(id=1, attributes={"zone": "A"}), GrpcFeature(id=2, attributes={"zone": "B"})])
-        yield FeaturePage(features=[GrpcFeature(id=3, attributes={"zone": "C"})], is_last_page=True)
-
-    def apply_edits(self, req: Any) -> ApplyEditsResponse:
-        self.edits.append(req)
-        return ApplyEditsResponse(
-            add_results=[EditResult(object_id=101, success=True)],
-            update_results=[EditResult(object_id=102, success=False, error=EditError(code=400, message="bad"))],
-            delete_results=[EditResult(object_id=103, success=True)],
-        )
 
 
 def test_iter_arrow_paginates_slices_limit_and_validates(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -321,7 +251,6 @@ async def test_grpc_behind_source_async(monkeypatch: pytest.MonkeyPatch) -> None
 
 
 def test_apply_edits_result_batch_error_fails_all_succeeded(monkeypatch: pytest.MonkeyPatch) -> None:
-    from honua_sdk.grpc import EditError
     from honua_sdk.models import ApplyEditsResult
 
     rest_result = ApplyEditsResult.from_dict(
@@ -352,3 +281,92 @@ def test_apply_edits_result_batch_error_fails_all_succeeded(monkeypatch: pytest.
         assert res.error == {"code": 409, "message": "transaction rolled back"}
         assert res.raw["error"] == {"code": 409, "message": "transaction rolled back"}
         assert res.all_succeeded is False
+
+
+class _CappedGrpcClient(_FakeSyncGrpcClient):
+    def query_features_stream(self, req: Any) -> Any:
+        self.requests.append(req)
+        ids = list(req.ids or range(1, 7))[req.offset:][:req.limit or None]
+        for start in range(0, len(ids), 2):
+            features = [GrpcFeature(id=oid, attributes={"ObjectId": oid}) for oid in ids[start : start + 2]]
+            yield FeaturePage(features=features, is_last_page=start + 2 >= len(ids))
+        if req.ids:
+            pytest.fail("The cursor read past the last requested ID")
+
+    def apply_edits(self, req: Any) -> ApplyEditsResponse:
+        self.edits.append(req)
+        return ApplyEditsResponse(update_results=[EditResult(object_id=f.id, success=True) for f in req.updates])
+
+
+class _AsyncCappedGrpcClient(_CappedGrpcClient):
+    async def __aenter__(self) -> "_AsyncCappedGrpcClient":
+        return self
+
+    async def __aexit__(self, *args: object) -> None:
+        return None
+
+    async def query_features_stream(self, req: Any) -> Any:
+        for page in super().query_features_stream(req):
+            yield page
+
+    async def apply_edits(self, req: Any) -> ApplyEditsResponse:
+        return super().apply_edits(req)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("limit", [None, 3])
+async def test_grpc_streams_only_cap_total_rows_for_explicit_limit(monkeypatch: pytest.MonkeyPatch, limit: int | None) -> None:
+    _install_fake_pyarrow(monkeypatch)
+    sync_grpc = _CappedGrpcClient()
+    async_grpc = _AsyncCappedGrpcClient()
+    monkeypatch.setattr(HonuaClient, "grpc", lambda self, **kw: sync_grpc)
+    monkeypatch.setattr(AsyncHonuaClient, "grpc", lambda self, **kw: async_grpc)
+    expected = list(range(1, 7))[:limit]
+    with HonuaClient("http://example.test") as client:
+        source = client.layer("parcels", 0, protocol="grpc")
+        source.query(page_size=2)
+        assert sync_grpc.requests.pop().limit == 2
+        assert [feature.id for feature in source.stream(page_size=2, limit=limit)] == expected
+        assert sum(table.num_rows for table in source.iter_arrow(page_size=2, limit=limit)) == len(expected)
+    async with AsyncHonuaClient("http://example.test") as client:
+        source = client.layer("parcels", 0, protocol="grpc")
+        assert [feature.id async for feature in source.stream(page_size=2, limit=limit)] == expected
+        assert sum([table.num_rows async for table in source.iter_arrow(page_size=2, limit=limit)]) == len(expected)
+    for grpc in (sync_grpc, async_grpc):
+        assert [request.limit for request in grpc.requests] == [limit or 0, limit or 0]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("max_pages", "limit"), [(0, None), (-1, None), (1, None), (2, 3), (2, 2), (None, None)])
+async def test_grpc_cursor_respects_selection_and_fetches_only_each_chunk(
+    monkeypatch: pytest.MonkeyPatch, max_pages: int | None, limit: int | None
+) -> None:
+    _install_fake_pyarrow(monkeypatch)
+    sync_grpc = _CappedGrpcClient()
+    async_grpc = _AsyncCappedGrpcClient()
+    monkeypatch.setattr(HonuaClient, "grpc", lambda self, **kw: sync_grpc)
+    monkeypatch.setattr(AsyncHonuaClient, "grpc", lambda self, **kw: async_grpc)
+    query = Query(pagination=Pagination(offset=1, page_size=2, limit=limit, max_pages=max_pages))
+    expected = list(range(2, 7))[:limit]
+    if max_pages is not None:
+        expected = expected[:max(0, max_pages) * 2]
+    with HonuaClient("http://example.test") as client:
+        source = client.layer("parcels", 0, protocol="grpc")
+        assert [f.id for f in source.stream(query)] == expected
+        assert sum(table.num_rows for table in source.iter_arrow(query)) == len(expected)
+        with source.update_cursor(query=query, batch_size=2) as cursor:
+            for row in cursor:
+                cursor.update_row(row, attributes={"zone": "B"})
+    async with AsyncHonuaClient("http://example.test") as client:
+        source = client.layer("parcels", 0, protocol="grpc")
+        assert [f.id async for f in source.stream(query)] == expected
+        assert sum([table.num_rows async for table in source.iter_arrow(query)]) == len(expected)
+        async with source.update_cursor(query=query, batch_size=2) as cursor:
+            async for row in cursor:
+                cursor.update_row(row, attributes={"zone": "B"})
+    chunks = [expected[i:i + 2] for i in range(0, len(expected), 2)]
+    for grpc in (sync_grpc, async_grpc):
+        selection = [(None, 1)] * 3 if expected else []
+        assert [(req.ids, req.offset) for req in grpc.requests] == selection + [(chunk, 0) for chunk in chunks]
+        assert [[feature.id for feature in req.updates] for req in grpc.edits] == chunks
+        assert [f.attributes["ObjectId"] for req in grpc.edits for f in req.updates] == expected

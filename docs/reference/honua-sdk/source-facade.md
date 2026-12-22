@@ -73,6 +73,34 @@ with source.insert_cursor() as cursor:
     cursor.insert_row({"NAME": "New"}, {"x": -100.0, "y": 40.0})
 ```
 
+An update keeps the row's original `OBJECTID`. Passing a different ID in
+`attributes` raises `ValueError`. To replace the geometry, pass `geometry`
+explicitly in the layer's coordinate system. Attribute-only updates omit
+geometry, even when you read the row in a projected coordinate system.
+Only supplied attributes and the row ID are sent. You can reuse a row for a
+later geometry change without restoring its old attributes. Cursors copy
+nested values when you queue each edit.
+
+Synchronous write cursors flush when they reach `batch_size`. Async cursors
+buffer rows until `await cursor.flush()` or a normal `async with` exit, then
+submit at most `batch_size` rows per request. Call `flush()` periodically to
+bound memory usage. It returns the last result, or `None` for an empty queue.
+Use `cursor.results` to inspect each batch response. If the server returns
+object IDs for updates, each must match the row submitted at that position.
+
+A failed flush raises an exception. The cursor never queues a submitted batch
+for replay. If a response is incomplete or malformed, reconcile the rows with
+the server before retrying. During an explicit flush, any later batches stay
+queued. If an exception escapes the context, including during the final flush,
+the cursor discards unsent rows. Earlier writes may already have committed.
+
+For gRPC feature and Arrow streams, use `source.stream(limit=2)` or
+`Query(pagination=Pagination(limit=2))` to cap the total number of rows.
+Import `Query` and `Pagination` from `honua_sdk`. Use `max_pages` to cap
+the number of server pages, including the initial update cursor selection.
+A zero page limit reads no pages. Setting `page_size` alone leaves the
+stream uncapped.
+
 `Source.schema()` returns a typed [`LayerSchema`][honua_sdk.LayerSchema]
 (`desktop GIS API.Describe` analogue) and `Source.to_geodataframe(...)` returns a GeoPandas
 `GeoDataFrame` in one call (the Spatially-Enabled-DataFrame equivalent; requires

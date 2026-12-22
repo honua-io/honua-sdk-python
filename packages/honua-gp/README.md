@@ -62,6 +62,29 @@ with gp.da.SearchCursor(dissolved[0], ["SHAPE@JSON"]) as cursor:
         print(shape_json)
 ```
 
+## Editing rows with cursors
+
+Each `with` block starts a fresh `SearchCursor` query. Before yielding rows,
+`UpdateCursor` snapshots the matching SDK object IDs and reads each batch
+in full. Calling `flush()` inside the loop can delete rows or change the
+selection field without skipping the next page. For custom sources that
+only provide `iter_features`, the cursor buffers the selected rows in memory.
+
+```python
+with gp.da.InsertCursor("stops", ["name", "SHAPE@XY"]) as cursor:
+    cursor.insertRow(["Start", (10, 11)])
+```
+
+Point coordinates use the layer's coordinate system. Use `SHAPE@XY` or
+both `SHAPE@X` and `SHAPE@Y`. Use `SHAPE@` or `SHAPE@JSON` for a complete
+geometry. Incomplete or conflicting shape tokens raise
+`HonuaGpConfigurationError` before the row is queued.
+
+Insert and update cursors check the receipt count for each operation and
+compare returned update and delete IDs to the submitted rows. If receipts
+are missing, extra or inconsistent, `flush()` raises `ExecuteError` and
+discards the submitted batch. Check what committed before retrying.
+
 ## Status
 
 The manifest contains 13 supported entries and 27 partial entries

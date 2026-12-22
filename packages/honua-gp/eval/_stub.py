@@ -34,6 +34,9 @@ class _StubApplyEditsResult:
             "adds": list(self.adds),
             "updates": list(self.updates),
             "deletes": list(self.deletes),
+            "addResults": [{"success": True} for _ in self.adds],
+            "updateResults": [{"success": True} for _ in self.updates],
+            "deleteResults": [{"success": True} for _ in self.deletes],
         }
 
 

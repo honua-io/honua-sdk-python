@@ -9,6 +9,7 @@ from typing import Any
 
 from ._geoservices_query import spatial_filter_params, statistics_params
 from .models import Feature, FeatureQuery, QueryFeature, QueryProtocol, ServiceAddress, normalize_protocol
+from .models._features import _GeoServicesAttributes
 from .models._sources import _service_reference
 
 
@@ -218,9 +219,11 @@ def query_feature_from_feature_server(feature: Feature, *, source: str, protocol
             geometry["hasZ"] = True
         if feature.has_m and "hasM" not in geometry:
             geometry["hasM"] = True
+    properties = _GeoServicesAttributes(feature.attributes)
+    properties.object_id_field = feature.object_id_field or "OBJECTID"
     return QueryFeature(
         id=feature.object_id,
-        properties=dict(feature.attributes),
+        properties=properties,
         geometry=geometry,
         protocol=protocol,
         source=source,

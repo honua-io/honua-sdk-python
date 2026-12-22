@@ -194,10 +194,9 @@ def test_da_cursors_use_layer_object_id_field_name_from_schema() -> None:
 
         def apply_edits(self, **kwargs: Any) -> dict[str, Any]:
             captured_edits.append(dict(kwargs))
-            return {
-                "addResults": [{"objectId": 43, "success": True}],
-                "updateResults": [{"objectId": 42, "success": True}],
-            }
+            if "adds" in kwargs:
+                return {"addResults": [{"objectId": 43, "success": True}]}
+            return {"updateResults": [{"objectId": 42, "success": True}]}
 
     class _CustomOidClient:
         def source(self, descriptor: Any) -> Any:

@@ -1,0 +1,103 @@
+"""Convert cursor geometry tokens and verify submitted batches against SDK receipts."""
+
+from __future__ import annotations
+
+import json
+import math
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from honua_sdk import ApplyEditsResult
+
+from honua_gp._compat import anchor_for
+from honua_gp._errors import ExecuteError, HonuaGpConfigurationError
+
+_MAX_EDIT_FAILURE_SUMMARY = 5
+_POINT_DIMENSIONS = 2
+_EditResponse = Mapping[str, Any] | ApplyEditsResult
+
+
+def _point(value: Any) -> dict[str, float]:
+    if not isinstance(value, (tuple, list)) or len(value) != _POINT_DIMENSIONS:
+        raise HonuaGpConfigurationError("SHAPE@XY requires a pair of coordinates.")
+    if any(isinstance(n, bool) or not isinstance(n, (int, float)) or not math.isfinite(n) for n in value):
+        raise HonuaGpConfigurationError("Point coordinates must be finite numbers.")
+    return {"x": value[0], "y": value[1]}
+
+
+def _geometry_for_write(tokens: dict[str, Any]) -> Any:
+    if not tokens:
+        return None
+    if tokens.keys() == {"SHAPE@X", "SHAPE@Y"}:
+        return _point((tokens["SHAPE@X"], tokens["SHAPE@Y"]))
+    if tokens.keys() == {"SHAPE@XY"}:
+        return _point(tokens["SHAPE@XY"])
+    if tokens.keys() == {"SHAPE@"}:
+        return tokens["SHAPE@"]
+    if tokens.keys() == {"SHAPE@JSON"}:
+        value = tokens["SHAPE@JSON"]
+        try:
+            return json.loads(value) if isinstance(value, str) else value
+        except ValueError as error:
+            raise HonuaGpConfigurationError("SHAPE@JSON requires valid JSON.") from error
+    raise HonuaGpConfigurationError(
+        "Use one of SHAPE@, SHAPE@JSON, SHAPE@XY or paired SHAPE@X and SHAPE@Y for cursor edits."
+    )
+
+
+def _failure_detail(error: Any) -> str:
+    if isinstance(error, Mapping):
+        parts = (error.get("code"), error.get("description") or error.get("message"))
+        error = ": ".join(str(part) for part in parts if part is not None and str(part))
+    return f" ({error})" if error else ""
+
+
+def _receipt_failures(
+    result: ApplyEditsResult, expected: Mapping[str, Sequence[Any]]
+) -> list[str]:
+    failures = []
+    for bucket, receipts in (
+        ("addResults", result.add_results),
+        ("updateResults", result.update_results),
+        ("deleteResults", result.delete_results),
+    ):
+        ids = expected.get(bucket, ())
+        if len(receipts) != len(ids):
+            failures.append(f"{bucket} expected {len(ids)} receipts, received {len(receipts)}")
+        for index, receipt in enumerate(receipts):
+            if receipt.success is not True or receipt.error is not None:
+                detail = _failure_detail(receipt.error or receipt.raw.get("error"))
+                failures.append(f"{bucket}[{index}]{detail}")
+            elif index < len(ids) and ids[index] is not None and receipt.object_id is not None:
+                if str(receipt.object_id) != str(ids[index]):
+                    failures.append(f"{bucket}[{index}] returned a different object ID")
+    if not failures and not result.all_succeeded:
+        failures.append("apply_edits reported one or more failed edit operations")
+    return failures
+
+
+def _check_apply_edits_result(
+    result: Any, expected: Mapping[str, Sequence[Any]], *, qualified_name: str
+) -> _EditResponse:
+    """Match each operation and returned target ID to the detached request."""
+    response = getattr(result, "to_dict", lambda: result)()
+    if isinstance(response, Mapping):
+        parsed = ApplyEditsResult.from_dict(response)
+    elif isinstance(response, ApplyEditsResult):
+        parsed = response
+    else:
+        parsed = ApplyEditsResult()
+    failures = _receipt_failures(parsed, expected)
+    if not failures and getattr(result, "all_succeeded", None) is False:
+        failures.append("apply_edits reported one or more failed edit operations")
+    if failures:
+        summary = "; ".join(failures[:_MAX_EDIT_FAILURE_SUMMARY])
+        if len(failures) > _MAX_EDIT_FAILURE_SUMMARY:
+            summary += f"; ... ({len(failures)} total failures)"
+        raise ExecuteError(
+            f"{qualified_name} apply_edits failed: {summary}. Reconcile the outcome before retrying.",
+            function=qualified_name,
+            error_kind="apply_edits_failed",
+            compat_anchor=anchor_for(qualified_name),
+        )
+    return response if isinstance(response, Mapping) else parsed

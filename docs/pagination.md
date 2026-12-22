@@ -22,6 +22,8 @@ whose `exceeded_transfer_limit` and `total_count` fields come from protocol
 paging signals. For GeoServices queries the collector also keeps the first
 `spatialReference` provided across pages in `result.raw["spatialReference"]`.
 Arrow and GeoPandas use that reference when `query.crs` is unset.
+If a feature already has a property named `geometry`, both conversions keep it
+and choose the first unused name for the geometry column, starting with `geometry_1`.
 
 When the server does not advertise a total count, `total_count` is `None`.
 Use `len(result.features)` for the number of returned features; a bounded or

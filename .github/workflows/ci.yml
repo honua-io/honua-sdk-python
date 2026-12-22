@@ -271,7 +271,7 @@ jobs:
           cat audit-requirements.txt
           python -m pip_audit --strict --requirement audit-requirements.txt
 
-  package:
+  package-matrix:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -395,3 +395,15 @@ jobs:
 
       - name: Exercise all three installed wheels with and without extras
         run: bash .github/scripts/check-wheel-consumers.sh wheelhouse
+
+  # Trunk requires the exact check name "package" across all Python versions.
+  package:
+    needs: package-matrix
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require every wheel build and consumer check to pass
+        env:
+          PACKAGE_RESULT: ${{ needs.package-matrix.result }}
+        run: test "$PACKAGE_RESULT" = success

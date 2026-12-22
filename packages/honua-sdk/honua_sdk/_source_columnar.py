@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, TypedDict, cast
 from urllib.parse import urlsplit
 
 from ._arrow_pager import ArrowPager, AsyncArrowPager
+from ._source_query import _coerce_query, _feature_query_for_source, _query_layer_id, _split_query_call
 from .errors import HonuaHttpError
 from .models import Query, ServiceAddress, SourceDescriptor, SourceLocator, normalize_protocol
 from .models._sources import _service_reference
@@ -173,8 +174,6 @@ def build_columnar_source_call(
 ) -> tuple[str | ServiceAddress, int, str, dict[str, Any]]:
     """Build ``(service_ref, layer_id, where, options)`` for ``query_arrow`` / ``query_parquet``."""
     from ._query import feature_server_extra_params
-    from .source import _coerce_query, _feature_query_for_source, _query_layer_id
-
     if descriptor.protocol != _FEATURE_SERVICE_PROTOCOL:
         raise ValueError(
             "Columnar Arrow/Parquet queries are only supported on 'geoservices-feature-service' sources; "
@@ -309,8 +308,6 @@ def _source_iter_arrow_args(
     query: Any,
     query_kwargs: Mapping[str, Any],
 ) -> tuple[str | ServiceAddress, int, str, dict[str, Any]]:
-    from .source import _coerce_query
-
     kw = dict(query_kwargs)
     page_size = kw.pop("page_size", None)
     max_pages = kw.pop("max_pages", None)
@@ -348,7 +345,6 @@ def source_iter_arrow(source_obj: Any, query: Any, query_kwargs: Mapping[str, An
     """Yield paginated GeoArrow tables from a synchronous :class:`Source`."""
     if source_obj.descriptor.protocol == "grpc":
         from ._source_grpc import grpc_iter_arrow_sync
-        from .source import _split_query_call
 
         resolved, timeout, _, _ = _split_query_call(query, query_kwargs)
         return grpc_iter_arrow_sync(source_obj, resolved, timeout=timeout)
@@ -360,7 +356,6 @@ def async_source_iter_arrow(source_obj: Any, query: Any, query_kwargs: Mapping[s
     """Yield paginated GeoArrow tables from an :class:`AsyncSource`."""
     if source_obj.descriptor.protocol == "grpc":
         from ._source_grpc import grpc_iter_arrow_async
-        from .source import _split_query_call
 
         resolved, timeout, _, _ = _split_query_call(query, query_kwargs)
         return grpc_iter_arrow_async(source_obj, resolved, timeout=timeout)

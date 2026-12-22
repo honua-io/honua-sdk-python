@@ -58,7 +58,7 @@ _CQL_FILTER_DISPATCH_PROTOCOLS = frozenset(("ogc-features", "stac"))
 def validate_query_routing(query: FeatureQuery, normalized_protocol: str) -> None:
     """Reject incompatible Service URLs and silent ``where``→CQL forwarding.
 
-    Mirrors the rule enforced by :func:`honua_sdk.source._feature_query_for_source`
+    Mirrors the rule enforced by :func:`honua_sdk._source_query._feature_query_for_source`
     so the legacy :meth:`HonuaClient.query` / :meth:`HonuaClient.iter_query`
     dispatcher does not quietly route a SQL-style ``where`` clause into a
     CQL2-text ``filter`` slot. The dispatcher operates on

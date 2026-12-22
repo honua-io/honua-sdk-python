@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 import honua_gp
-from honua_gp._compat import COMPAT
+from honua_gp._compat import COMPAT, anchor_for
 
 _README_PATH = Path(honua_gp.__file__).resolve().parent.parent / "README.md"
 
@@ -34,10 +36,21 @@ def test_process_entries_carry_process_id() -> None:
             assert entry.process_id, f"{name}: {entry.backend} backend missing process_id"
 
 
-def test_stub_entries_carry_replacement_hint() -> None:
-    for name, entry in COMPAT.items():
-        if entry.status == "stub":
-            assert entry.replacement_hint, f"{name}: stub missing replacement_hint"
+@pytest.mark.parametrize("name", sorted(COMPAT))
+def test_manifest_matches_public_tool_and_stub_guidance(name: str) -> None:
+    family, function = name.split(".")
+    tool = getattr(getattr(honua_gp, family), function)
+    assert callable(tool)
+    entry = COMPAT[name]
+    if entry.status != "stub":
+        return
+    assert entry.replacement_hint
+    with pytest.raises(honua_gp.HonuaGpUnsupportedError) as exc:
+        tool()
+    assert exc.value.function == name
+    assert exc.value.compat_anchor == anchor_for(name)
+    assert exc.value.replacement_hint == entry.replacement_hint
+    assert entry.replacement_hint in str(exc.value)
 
 
 def test_public_top_level_reexports_exist() -> None:

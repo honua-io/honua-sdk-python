@@ -1935,17 +1935,6 @@
   
 </li>
         
-          <li class="md-nav__item">
-  <a href="#honua_sdk.cursors.UpdateCursor.flush" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        flush
-      
-    </span>
-  </a>
-  
-</li>
-        
       </ul>
     </nav>
   
@@ -1968,17 +1957,6 @@
     <span class="md-ellipsis">
       
         insert_row
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#honua_sdk.cursors.InsertCursor.flush" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        flush
       
     </span>
   </a>
@@ -2774,17 +2752,6 @@
   
 </li>
         
-          <li class="md-nav__item">
-  <a href="#honua_sdk.cursors.UpdateCursor.flush" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        flush
-      
-    </span>
-  </a>
-  
-</li>
-        
       </ul>
     </nav>
   
@@ -2807,17 +2774,6 @@
     <span class="md-ellipsis">
       
         insert_row
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#honua_sdk.cursors.InsertCursor.flush" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        flush
       
     </span>
   </a>
@@ -2958,6 +2914,30 @@ queries and batched <code>apply_edits</code>:</p>
 <span class="k">with</span> <span class="n">source</span><span class="o">.</span><span class="n">insert_cursor</span><span class="p">()</span> <span class="k">as</span> <span class="n">cursor</span><span class="p">:</span>
     <span class="n">cursor</span><span class="o">.</span><span class="n">insert_row</span><span class="p">({</span><span class="s2">"NAME"</span><span class="p">:</span> <span class="s2">"New"</span><span class="p">},</span> <span class="p">{</span><span class="s2">"x"</span><span class="p">:</span> <span class="o">-</span><span class="mf">100.0</span><span class="p">,</span> <span class="s2">"y"</span><span class="p">:</span> <span class="mf">40.0</span><span class="p">})</span>
 </code></pre></div>
+<p>An update keeps the row's original <code>OBJECTID</code>. Passing a different ID in
+<code>attributes</code> raises <code>ValueError</code>. To replace the geometry, pass <code>geometry</code>
+explicitly in the layer's coordinate system. Attribute-only updates omit
+geometry, even when you read the row in a projected coordinate system.
+Only supplied attributes and the row ID are sent. You can reuse a row for a
+later geometry change without restoring its old attributes. Cursors copy
+nested values when you queue each edit.</p>
+<p>Synchronous write cursors flush when they reach <code>batch_size</code>. Async cursors
+buffer rows until <code>await cursor.flush()</code> or a normal <code>async with</code> exit, then
+submit at most <code>batch_size</code> rows per request. Call <code>flush()</code> periodically to
+bound memory usage. It returns the last result, or <code>None</code> for an empty queue.
+Use <code>cursor.results</code> to inspect each batch response. If the server returns
+object IDs for updates, each must match the row submitted at that position.</p>
+<p>A failed flush raises an exception. The cursor never queues a submitted batch
+for replay. If a response is incomplete or malformed, reconcile the rows with
+the server before retrying. During an explicit flush, any later batches stay
+queued. If an exception escapes the context, including during the final flush,
+the cursor discards unsent rows. Earlier writes may already have committed.</p>
+<p>For gRPC feature and Arrow streams, use <code>source.stream(limit=2)</code> or
+<code>Query(pagination=Pagination(limit=2))</code> to cap the total number of rows.
+Import <code>Query</code> and <code>Pagination</code> from <code>honua_sdk</code>. Use <code>max_pages</code> to cap
+the number of server pages, including the initial update cursor selection.
+A zero page limit reads no pages. Setting <code>page_size</code> alone leaves the
+stream uncapped.</p>
 <p><code>Source.schema()</code> returns a typed <a class="autorefs autorefs-internal" title="honua_sdk.LayerSchema
 
 
@@ -4015,7 +3995,7 @@ rows. Supports the context-manager and iterator protocols.</p>
 
     <div class="doc doc-contents first">
             <p class="doc doc-class-bases">
-              Bases: <code><span title="honua_sdk.cursors._BaseWriteCursor">_BaseWriteCursor</span></code></p>
+              Bases: <code><span title="honua_sdk._cursor_edits._SyncWriteCursor">_SyncWriteCursor</span></code></p>
 
 
 
@@ -4057,25 +4037,7 @@ the row's object id; queued updates flush in batches through
 
     <div class="doc doc-contents ">
 
-        <p>Queue an update for <em>row</em>, merging <em>attributes</em> over its current ones.</p>
-
-
-    </div>
-
-</div>
-
-<div class="doc doc-object doc-function">
-
-
-<h3 id="honua_sdk.cursors.UpdateCursor.flush" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">flush</span><span class="p">()</span></code>
-
-<a href="#honua_sdk.cursors.UpdateCursor.flush" class="headerlink" title="Permanent link">&para;</a></h3>
-
-
-    <div class="doc doc-contents ">
-
-        <p>Write any pending updates; returns the batch result or <code>None</code>.</p>
+        <p>Queue only the supplied attributes and geometry for <em>row</em>.</p>
 
 
     </div>
@@ -4103,7 +4065,7 @@ the row's object id; queued updates flush in batches through
 
     <div class="doc doc-contents first">
             <p class="doc doc-class-bases">
-              Bases: <code><span title="honua_sdk.cursors._BaseWriteCursor">_BaseWriteCursor</span></code></p>
+              Bases: <code><span title="honua_sdk._cursor_edits._SyncWriteCursor">_SyncWriteCursor</span></code></p>
 
 
 
@@ -4145,24 +4107,6 @@ the row's object id; queued updates flush in batches through
     <div class="doc doc-contents ">
 
         <p>Queue a feature for insertion, flushing when the batch fills.</p>
-
-
-    </div>
-
-</div>
-
-<div class="doc doc-object doc-function">
-
-
-<h3 id="honua_sdk.cursors.InsertCursor.flush" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">flush</span><span class="p">()</span></code>
-
-<a href="#honua_sdk.cursors.InsertCursor.flush" class="headerlink" title="Permanent link">&para;</a></h3>
-
-
-    <div class="doc doc-contents ">
-
-        <p>Write any pending inserts; returns the batch result or <code>None</code>.</p>
 
 
     </div>

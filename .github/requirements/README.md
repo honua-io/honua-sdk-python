@@ -22,3 +22,21 @@ locks disagree on its version.
 
 Review all transitive changes and verify the resulting lock installs with hash
 enforcement on the supported Python 3.11, 3.12, and 3.13 runners before merge.
+
+## Installed-wheel consumers
+
+The package job builds all three distributions and tests them outside the
+checkout on Python 3.11, 3.12 and 3.13. To reproduce after building the wheels,
+run from the repository root with the same interpreter that built them.
+
+```bash
+python -m pip download --require-hashes --only-binary=:all: -d wheelhouse \
+  -r .github/requirements/ci-geopandas.lock -r .github/requirements/analytics.lock
+bash .github/scripts/check-wheel-consumers.sh wheelhouse
+```
+
+Each profile resolves declared dependencies offline. The minimal install
+checks the optional dependency error, package imports, type markers, CLIs,
+and a Layer query. The extras install exercises gRPC models, GeoPandas, Arrow,
+Polars and DuckDB. To update the analytics wheels, review the pins in
+`analytics.in` and regenerate `analytics.lock` with the command in its header.

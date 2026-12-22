@@ -9817,12 +9817,17 @@
               "annotation": "int",
               "default": "0",
               "name": "pages_seen"
+            },
+            {
+              "annotation": "Mapping[str, Any] | None",
+              "default": "None",
+              "name": "spatial_reference"
             }
           ],
           "kind": "class",
           "module": "honua_sdk.models",
           "qualname": "FeatureQueryResult",
-          "signature": "(features: 'tuple[QueryFeature, ...]', protocol: 'str', source: 'str', query: 'FeatureQuery', exceeded_transfer_limit: 'bool' = False, total_count: 'int | None' = None, pages_seen: 'int' = 0) -> None"
+          "signature": "(features: 'tuple[QueryFeature, ...]', protocol: 'str', source: 'str', query: 'FeatureQuery', exceeded_transfer_limit: 'bool' = False, total_count: 'int | None' = None, pages_seen: 'int' = 0, spatial_reference: 'Mapping[str, Any] | None' = None) -> None"
         },
         "FeatureSet": {
           "fields": [

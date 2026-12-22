@@ -12,6 +12,8 @@ import json
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from ._geopandas_arrow import _available_geometry_column
+from ._result_crs import _result_crs
 from .errors import HonuaError
 
 if TYPE_CHECKING:
@@ -93,8 +95,6 @@ def _encode_feature_geometry(feature: Any) -> tuple[Any, bool]:
 
 
 def _wkb_metadata(result: Any) -> dict[bytes, bytes]:
-    from .geopandas import _result_crs
-
     metadata = {b"ARROW:extension:name": b"geoarrow.wkb"}
     crs = _result_crs(result)
     if crs:
@@ -135,7 +135,7 @@ def result_to_arrow(result: Any) -> "pa.Table":
     used_wkb = not has_geometry or any(wkb for _, wkb in geometries)
     geom_type = pa.binary() if used_wkb else pa.string()
     geom_meta = _wkb_metadata(result) if used_wkb else None
-    geom_field = pa.field("geometry", geom_type, metadata=geom_meta)
+    geom_field = pa.field(_available_geometry_column(rows[0]), geom_type, metadata=geom_meta)
     return table.append_column(geom_field, pa.array([value for value, _ in geometries], type=geom_type))
 
 

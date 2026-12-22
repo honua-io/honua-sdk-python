@@ -1043,13 +1043,7 @@ def test_dispatcher_accepts_filter_for_cql_protocols(protocol: str) -> None:
 
 @pytest.mark.parametrize("protocol", ["stac", "odata"])
 def test_shared_query_limit_zero_returns_empty_without_crash(protocol: str) -> None:
-    """limit=0 must short-circuit to an empty result for STAC/OData just like it
-    already does for FeatureServer/OGC, rather than raising UnboundLocalError.
-
-    The STAC/OData pagination generators return zero pages for limit=0, so the
-    ``last_page`` reference in ``_collect_query_pages`` must be initialized
-    before the loop or the signal-extraction call crashes.
-    """
+    """A zero limit returns no pages and requires no response metadata."""
 
     def handler(request: httpx.Request) -> httpx.Response:
         raise AssertionError(

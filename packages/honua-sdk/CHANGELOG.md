@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `FeatureQueryResult.spatial_reference` retains the GeoServices spatial reference across pages. Arrow and GeoPandas conversions use it when the request omits the output CRS.
+- When a feature attribute is named `geometry`, Arrow and GeoPandas conversions choose the first unused geometry name, starting at `geometry_1`.
+
 - Add synchronous and asynchronous native gRPC feature edits with typed batch and per-feature errors; preserve auth, rollback, cancellation and explicit unsupported-RPC failures (#400).
 
 ## Unreleased

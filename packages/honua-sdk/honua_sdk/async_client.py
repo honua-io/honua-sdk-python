@@ -53,7 +53,7 @@ from ._query import (
     resolve_feature_query,
 )
 from ._query_dispatch import (
-    collect_query_pages_async,
+    QueryPages,
     feature_server_items_kwargs,
     merge_idempotency_into_headers,
     merge_request_headers,
@@ -62,7 +62,6 @@ from ._query_dispatch import (
     reject_odata_bbox,
     stac_items_kwargs,
     validate_query_routing,
-    warn_if_truncated,
 )
 from ._source_columnar import LayerSourceOptions
 from ._stream_bounds import (
@@ -1074,48 +1073,15 @@ class AsyncHonuaClient(_HonuaClientState):
         )
         normalized_protocol = normalize_query_protocol(query.protocol)  # type: ignore[arg-type]
         validate_query_routing(query, normalized_protocol)
-        features, exceeded, total_count, pages_seen = await self._collect_query_pages(
-            query,
-            normalized_protocol,
+        pages = QueryPages(query, normalized_protocol)
+        async for page in pages.fetch(
+            self,
             timeout=timeout,
             extra_headers=merge_idempotency_into_headers(extra_headers, idempotency_key),
-        )
-        warn_if_truncated(query, exceeded=exceeded, pages_seen=pages_seen)
-        return FeatureQueryResult(
-            features=features,
-            protocol=normalized_protocol,
-            source=query.source,
-            query=query,
-            exceeded_transfer_limit=exceeded,
-            total_count=total_count,
-            pages_seen=pages_seen,
-        )
-
-    async def _collect_query_pages(
-        self,
-        query: FeatureQuery,
-        normalized_protocol: str,
-        *,
-        timeout: float | httpx.Timeout | None = None,
-        extra_headers: Mapping[str, str] | None = None,
-    ) -> tuple[tuple[QueryFeature, ...], bool, int | None, int]:
-        """Walk protocol pages and capture pagination signals (async).
-
-        Returns ``(features, exceeded_transfer_limit, total_count, pages_seen)``.
-
-        Per-call ``timeout`` / ``extra_headers`` are forwarded to every
-        protocol's pagination wrapper (FeatureServer, OGC Features, STAC,
-        OData). The kwarg construction for each protocol lives in
-        :mod:`._query_dispatch` so the sync and async dispatchers share
-        every non-IO step.
-        """
-        return await collect_query_pages_async(
-            self,
-            query,
-            normalized_protocol,
-            timeout=timeout,
-            extra_headers=extra_headers,
-        )
+        ):
+            if pages.add(page):
+                break
+        return pages.result()
 
     async def iter_query(
         self,

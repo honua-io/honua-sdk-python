@@ -257,7 +257,7 @@ class FeatureQueryResult:
     when available:
 
     * GeoServices FeatureServer surfaces ``exceededTransferLimit`` on each
-      page; ``total_count`` defaults to ``len(features)``.
+      page, ``count`` for count queries and ``spatialReference`` when available.
     * OGC Features / STAC surface ``numberMatched`` (total) and
       ``numberReturned``; ``exceeded_transfer_limit`` is derived from a
       ``next`` link being present on the last page walked.
@@ -275,3 +275,4 @@ class FeatureQueryResult:
     exceeded_transfer_limit: bool = False
     total_count: int | None = None
     pages_seen: int = 0
+    spatial_reference: Mapping[str, Any] | None = None

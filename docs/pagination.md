@@ -18,16 +18,10 @@ protocol pagination wrappers it delegates to.
 ## Canonical signals on `Result`
 
 `source.query(...)` returns a [`Result[QueryFeature]`][honua_sdk.Result]
-whose `exceeded_transfer_limit` and `total_count` fields are sourced
-from **real server signals** — never fabricated from `len(features)`.
-See `_result_from_legacy` in `honua_sdk/source.py`:
-
-> Pagination fidelity: `exceeded_transfer_limit` and `total_count` are
-> sourced from the underlying `FeatureQueryResult` (which captures
-> protocol-specific signals such as FeatureServer's
-> `exceededTransferLimit`, OGC/STAC's `numberMatched` and next-link,
-> and OData's `@odata.count` / `@odata.nextLink`) rather than being
-> silently fabricated from `len(features)`.
+whose `exceeded_transfer_limit` and `total_count` fields come from protocol
+paging signals. For GeoServices queries the collector also keeps the first
+`spatialReference` provided across pages in `result.raw["spatialReference"]`.
+Arrow and GeoPandas use that reference when `query.crs` is unset.
 
 When the server does not advertise a total count, `total_count` is `None`.
 Use `len(result.features)` for the number of returned features; a bounded or

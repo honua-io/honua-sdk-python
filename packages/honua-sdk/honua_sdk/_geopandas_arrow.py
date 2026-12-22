@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Container, Mapping
 from typing import TYPE_CHECKING, Any
+
+from ._result_crs import _GEOJSON_DEFAULT_CRS, _crs_for_typed
 
 if TYPE_CHECKING:
     import geopandas as gpd
@@ -13,7 +15,6 @@ _GEOARROW_EXTENSION_NAME_KEY = "ARROW:extension:name"
 _GEOARROW_EXTENSION_METADATA_KEY = "ARROW:extension:metadata"
 _GEOARROW_PREFIX = "geoarrow."
 _PARQUET_MAGIC = b"PAR1"
-_GEOJSON_DEFAULT_CRS = "EPSG:4326"
 
 
 def _schema_metadata_str(metadata: Mapping[Any, Any] | None, key: str) -> str | None:
@@ -57,10 +58,18 @@ def _crs_from_projjson_or_value(raw_crs: Any) -> Any:
         except (ImportError, RuntimeError, TypeError, ValueError):
             return _crs_id_fallback(raw_crs)
     if isinstance(raw_crs, (int, str)):
-        from .geopandas import _crs_for_typed
-
-        return _crs_for_typed(raw_crs, default_geojson=False)
+        return _crs_for_typed(raw_crs)
     return raw_crs
+
+
+def _available_geometry_column(columns: Container[str]) -> str:
+    """Choose a geometry name without overwriting a feature attribute."""
+    name = "geometry"
+    suffix = 0
+    while name in columns:
+        suffix += 1
+        name = f"geometry_{suffix}"
+    return name
 
 
 def _resolve_arrow_geometry_column(

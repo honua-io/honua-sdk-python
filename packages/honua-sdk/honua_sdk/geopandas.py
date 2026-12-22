@@ -8,15 +8,23 @@ This module requires the optional ``geopandas`` extra::
 from __future__ import annotations
 
 import math
-import re
 from collections.abc import Mapping
 from datetime import date, datetime
 from typing import Any
 
 from ._geopandas_arrow import (
+    _available_geometry_column,
     arrow_to_geodataframe,
     parquet_to_geodataframe,
     to_geodataframe,
+)
+from ._result_crs import (
+    _GEOJSON_DEFAULT_CRS,
+    _WKID_TO_EPSG,
+    _crs_for_typed,
+    _crs_from_spatial_reference,
+    _normalize_geojson_crs_identifier,
+    _result_crs,
 )
 
 __all__ = [
@@ -61,41 +69,12 @@ def _ensure_deps() -> None:
         )
 
 
-# Well-known GeoServices REST WKID -> EPSG mappings for spatial references that do not
-# map 1:1 to an EPSG code.
-_WKID_TO_EPSG: dict[int, str] = {
-    102100: "EPSG:3857",
-    102113: "EPSG:3857",
-    3857: "EPSG:3857",
-    4326: "EPSG:4326",
-}
-_GEOJSON_DEFAULT_CRS = "EPSG:4326"
 _MAX_WKID_DIGITS = len(str(2**31 - 1))
 #: EPSG code for WGS84 longitude/latitude (the GeoJSON default CRS).
 _WGS84_EPSG = 4326
 #: EPSG code for Web Mercator, and the legacy non-EPSG ``wkid`` for the same CRS.
 _WEB_MERCATOR_EPSG = 3857
 _WEB_MERCATOR_LEGACY_WKID = 102100
-
-
-def _crs_from_spatial_reference(
-    spatial_ref: dict[str, Any] | None,
-) -> str | None:
-    """Derive a CRS string from a GeoServices REST ``spatialReference`` dict.
-
-    Returns ``None`` when the spatial reference is absent or cannot be mapped.
-    """
-    if not spatial_ref:
-        return None
-
-    for key in ("latestWkid", "wkid"):
-        wkid = spatial_ref.get(key)
-        if wkid is not None:
-            if wkid in _WKID_TO_EPSG:
-                return _WKID_TO_EPSG[wkid]
-            return f"EPSG:{wkid}"
-
-    return None
 
 
 def _crs_from_geojson(feature_collection: Mapping[str, Any]) -> str | None:
@@ -178,25 +157,6 @@ def _format_artifact_crs(srid: int) -> str | None:
         except CRSError:
             continue
     return None
-
-
-def _normalize_geojson_crs_identifier(identifier: str) -> str | None:
-    value = identifier.strip()
-    if not value:
-        return None
-
-    upper_value = value.upper()
-    if upper_value in {"CRS84", "OGC:CRS84"} or upper_value.endswith(("/CRS84", ":CRS84")):
-        return _GEOJSON_DEFAULT_CRS
-
-    parts = [part for part in re.split(r"[:/]+", value) if part]
-    for idx, part in enumerate(parts):
-        if part.upper() == "EPSG":
-            epsg_codes = [candidate for candidate in parts[idx + 1 :] if candidate.isdigit()]
-            if epsg_codes:
-                return f"EPSG:{epsg_codes[-1]}"
-
-    return value
 
 
 # GeoServices JSON geometry -> Shapely
@@ -402,19 +362,6 @@ def _shapely_to_geoservices_geometry(geom: Any) -> dict[str, Any] | None:  # noq
 # Typed-model -> GeoDataFrame (the SEDF-equivalent first-class path)
 
 
-def _crs_for_typed(crs_hint: Any, *, default_geojson: bool) -> str | None:
-    """Resolve a CRS string from an explicit WKID/EPSG hint or GeoJSON default."""
-    if crs_hint is not None:
-        if isinstance(crs_hint, int):
-            return _WKID_TO_EPSG.get(crs_hint, f"EPSG:{crs_hint}")
-        if isinstance(crs_hint, str):
-            text = crs_hint.strip()
-            if text.isdigit():
-                return _WKID_TO_EPSG.get(int(text), f"EPSG:{text}")
-            return _normalize_geojson_crs_identifier(text)
-    return _GEOJSON_DEFAULT_CRS if default_geojson else None
-
-
 def typed_features_to_geodataframe(
     features: Any,
     *,
@@ -456,25 +403,13 @@ def typed_features_to_geodataframe(
         geometries.append(_shape(geo) if geo else None)
 
     frame = pd.DataFrame(rows, dtype=object)
-    gdf = gpd.GeoDataFrame(frame, geometry=geometries)
-    resolved = _crs_for_typed(crs, default_geojson=default_geojson_crs)
+    geometry_name = _available_geometry_column(frame.columns)
+    frame[geometry_name] = geometries
+    gdf = gpd.GeoDataFrame(frame, geometry=geometry_name)
+    resolved = _crs_for_typed(crs, fallback=_GEOJSON_DEFAULT_CRS if default_geojson_crs else None)
     if resolved is not None:
         gdf = gdf.set_crs(resolved)
     return gdf
-
-
-def _result_crs(result: Any) -> str | None:
-    """Resolve the requested CRS, then explicit extent or response metadata."""
-    hint = getattr(getattr(result, "query", None), "crs", None)
-    if hint is not None:
-        return _crs_for_typed(hint, default_geojson=False)
-    for payload in (getattr(result, "extent", None), getattr(result, "raw", None)):
-        reference = payload.get("spatialReference") if isinstance(payload, Mapping) else None
-        if isinstance(reference, Mapping):
-            crs = _crs_from_spatial_reference(dict(reference))
-            if crs:
-                return crs
-    return None
 
 
 def result_to_geodataframe(result: Any) -> gpd.GeoDataFrame:

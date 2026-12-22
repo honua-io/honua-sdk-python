@@ -207,6 +207,7 @@ def _result_from_legacy(
         protocol=descriptor.protocol,
         source_id=descriptor.id,
         query=query,
+        raw={"spatialReference": legacy_result.spatial_reference} if legacy_result.spatial_reference else {},
         raw_legacy=legacy_result,
     )
 

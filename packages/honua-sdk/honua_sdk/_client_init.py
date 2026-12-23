@@ -74,9 +74,10 @@ class _HonuaClientState:
 def _checked_grpc_target(grpc_target: str | None, *, has_credentials: bool) -> str | None:
     if grpc_target is not None and not isinstance(grpc_target, str):
         raise TypeError("grpc_target must be a string such as 'honua.example:8081'.")
-    if grpc_target and has_credentials:
-        grpc_addresses(grpc_target)
-    return grpc_target or None
+    named_target = (grpc_target or "").strip()
+    if named_target and has_credentials:
+        grpc_addresses(named_target)
+    return named_target or None
 
 
 def extract_event_hooks(

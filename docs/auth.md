@@ -119,6 +119,9 @@ with HonuaClient("https://honua.example", api_key="...", grpc_target="honua.exam
     client.layer("parcels", 0, protocol="grpc").query(limit=10)
 ```
 
+When the base URL has a path, such as `https://honua.example/gis`, gRPC calls go
+under that path too. An address in `grpc_target` has no path.
+
 ## Revocation
 
 Use `RefreshableBearerTokenProvider.revoke()` when a logout, token revocation,

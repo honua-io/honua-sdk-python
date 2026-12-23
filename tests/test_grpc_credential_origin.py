@@ -131,11 +131,12 @@ async def test_an_anonymous_client_opens_every_form_of_grpc_target(
 
 
 @pytest.mark.parametrize("client_type", CLIENT_TYPES)
-async def test_an_empty_target_means_the_origin_of_the_base_url(
-    client_type: type[Any], origins: tuple[_Origin, _Origin]
+@pytest.mark.parametrize("target", ["", "   "])
+async def test_a_blank_target_means_the_origin_of_the_base_url(
+    client_type: type[Any], target: str, origins: tuple[_Origin, _Origin]
 ) -> None:
     configured, _ = origins
-    client = client_type(f"http://{configured.address}", api_key=API_KEY, grpc_target="")
+    client = client_type(f"http://{configured.address}", api_key=API_KEY, grpc_target=target)
     await _finish(client.layer("parcels", 0, protocol="grpc").query())
     await _finish(client.close())
 
@@ -204,8 +205,9 @@ def test_a_target_that_is_not_an_address_is_refused(target: str) -> None:
     with HonuaClient("https://api.example.test", api_key=API_KEY) as client:
         with pytest.raises(ValueError, match="not a host with an optional port"):
             client.grpc(target=target)
-    with pytest.raises(ValueError, match="not a host with an optional port"):
-        HonuaClient("https://api.example.test", api_key=API_KEY, grpc_target=target)
+    if not target.isspace():
+        with pytest.raises(ValueError, match="not a host with an optional port"):
+            HonuaClient("https://api.example.test", api_key=API_KEY, grpc_target=target)
 
 
 def test_a_configured_target_that_is_not_text_is_refused() -> None:
@@ -290,4 +292,13 @@ async def test_a_connected_source_opens_its_layers_at_the_configured_grpc_addres
     with connect_source(url, grpc_target="api.example.test:8081") as source:
         assert source.client.default_grpc_target == "api.example.test:8081"
     async with await async_connect_source(url, grpc_target="api.example.test:8081") as source:
+        assert source.client.default_grpc_target == "api.example.test:8081"
+
+
+async def test_a_source_found_by_its_landing_page_keeps_the_configured_grpc_address() -> None:
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, json={"stac_version": "1.0.0", "id": "catalog"}))
+    options: Any = {"transport": transport, "grpc_target": "api.example.test:8081"}
+    with connect_source("https://api.example.test/catalog", **options) as source:
+        assert source.client.default_grpc_target == "api.example.test:8081"
+    async with await async_connect_source("https://api.example.test/catalog", **options) as source:
         assert source.client.default_grpc_target == "api.example.test:8081"

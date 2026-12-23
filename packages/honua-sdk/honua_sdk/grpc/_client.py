@@ -133,6 +133,7 @@ class _ChannelOptions:
     compression: grpc.Compression | None = grpc.Compression.Gzip
     interceptors: tuple[Any, ...] = ()
     transport: GrpcTransport = "grpc"
+    path_prefix: str = ""
 
 
 def _resolve_initial_metadata(

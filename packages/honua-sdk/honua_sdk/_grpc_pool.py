@@ -42,6 +42,20 @@ class GrpcPoolBinding:
     owns_scope: bool
 
 
+class _ChannelUnderPath:
+    """A gRPC channel to a server that is published under a path."""
+
+    def __init__(self, channel: Any, path_prefix: str) -> None:
+        self._channel = channel
+        self._path_prefix = path_prefix
+
+    def unary_unary(self, method: str, *serializers: Any, **options: Any) -> Any:
+        return self._channel.unary_unary(self._path_prefix + method, *serializers, **options)
+
+    def unary_stream(self, method: str, *serializers: Any, **options: Any) -> Any:
+        return self._channel.unary_stream(self._path_prefix + method, *serializers, **options)
+
+
 class GrpcChannelPool:
     """Owner-scoped lazy pool of gRPC channels keyed by ``(target, insecure, credentials, transport)``."""
 
@@ -56,6 +70,11 @@ class GrpcChannelPool:
         options: Any,
         opener: Callable[[str, Any], Any],
     ) -> Any:
+        """Return a channel for ``(target, options)``, whose calls go under the path prefix of *options*."""
+        channel = self._acquire_origin(target, options, opener)
+        return _ChannelUnderPath(channel, options.path_prefix) if options.path_prefix else channel
+
+    def _acquire_origin(self, target: str, options: Any, opener: Callable[[str, Any], Any]) -> Any:
         """Return a cached channel for ``(target, options)`` or open and pool a new one."""
         if getattr(options, "interceptors", ()):
             channel = opener(target, options)
@@ -170,6 +189,7 @@ def resolve_client_grpc_config(
         metadata,
         _ChannelOptions(
             credentials=credentials, insecure=use_insecure, interceptors=interceptors, transport=transport,
+            path_prefix="" if explicit_target else config.base_url.path.rstrip("/"),
         ),
     )
 

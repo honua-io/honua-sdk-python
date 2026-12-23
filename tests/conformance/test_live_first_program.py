@@ -15,7 +15,7 @@ pytestmark = [pytest.mark.integration, pytest.mark.conformance]
 
 
 def test_the_first_program_prints_rows_of_the_layer(conformance_client: HonuaClient, tmp_path: Path) -> None:
-    index = Path(__file__).resolve().parents[2] / "llms.txt"
+    index = Path(__file__).resolve().parents[2] / "docs" / "llms.txt"
     ((_line, program),) = python_blocks(index.read_text(encoding="utf-8"))
     run = subprocess.run(  # noqa: S603 -- runs the documented program with this interpreter
         [sys.executable, "-c", program], cwd=tmp_path, capture_output=True, text=True, timeout=60, check=False

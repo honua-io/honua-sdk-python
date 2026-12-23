@@ -38,7 +38,7 @@ jobs:
         run: mkdocs build --strict
 
       - name: Check that the site serves the agent index
-        run: cmp llms.txt site/llms.txt
+        run: cmp docs/llms.txt site/llms.txt
 
       - name: Check documentation sitemap
         run: python scripts/check_docs_sitemap.py site https://honua-io.github.io/honua-sdk-python/

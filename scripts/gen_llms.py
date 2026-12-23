@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate ``llms.txt``, the index that tells a coding agent how to use the SDK.
+"""Generate ``docs/llms.txt``, the index that tells a coding agent how to use the SDK.
 
 It joins the hand-written ``scripts/llms_header.md``, the pages listed in
 ``docs/SUMMARY.md`` and the public API that ``compatibility_gate.py`` collects.
@@ -28,7 +28,7 @@ except ModuleNotFoundError:
     from compatibility_gate import collect_public_api_surface
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT_PATH = ROOT / "llms.txt"
+OUTPUT_PATH = ROOT / "docs" / "llms.txt"
 HEADER_PATH = ROOT / "scripts" / "llms_header.md"
 SUMMARY_PATH = ROOT / "docs" / "SUMMARY.md"
 MAX_LINES = 199

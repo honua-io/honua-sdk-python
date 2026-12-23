@@ -190,7 +190,8 @@ def _normalize_host(host: str) -> str:
 
 
 _GRPC_DEFAULT_PORT = 443
-_GRPC_ADDRESS = re.compile(r"(?P<host>\[[0-9A-Fa-f:.%]+\]|[^\s/@:?#\[\]]+)(?::(?P<port>\d{1,5}))?")
+_HIGHEST_PORT = 65535
+_GRPC_ADDRESS = re.compile(r"(?P<host>\[[0-9A-Fa-f:.%]+\]|[\w.-]+)(?::(?P<port>\d{1,5}))?")
 
 
 class _GrpcOrigin(NamedTuple):
@@ -219,9 +220,10 @@ def _grpc_target_origins(target: str) -> tuple[_GrpcOrigin, ...]:
 
 def _grpc_origin(address: str, resolver: str, target: str) -> _GrpcOrigin:
     parts = _GRPC_ADDRESS.fullmatch(address)
-    if parts is None:
+    port = int(parts["port"] or _GRPC_DEFAULT_PORT) if parts else 0
+    if parts is None or not 0 < port <= _HIGHEST_PORT:
         raise ValueError(f"gRPC target {target!r} is not a host with an optional port.")
-    return _GrpcOrigin(_normalize_host(parts["host"]), int(parts["port"] or _GRPC_DEFAULT_PORT), resolver)
+    return _GrpcOrigin(_normalize_host(parts["host"]), port, resolver)
 
 
 def _ensure_grpc_credential_target(target: str, *, configured_target: str, refuse_plaintext: bool) -> None:

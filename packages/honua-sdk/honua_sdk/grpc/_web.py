@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import re
 import struct
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterator, Sequence
 from contextlib import contextmanager
@@ -57,11 +58,18 @@ class GrpcWebRpcError(grpc.RpcError):  # type: ignore[misc]
         return self._status.trailing_metadata
 
 
+_TARGET_PORT = re.compile(r":\d+$")
+
+
 def grpc_web_base_url(target: str, scheme: str) -> str:
-    """Return the HTTP origin for a ``host:port`` target, or the target itself when it is a URL."""
+    """Return the HTTP origin for a target, or the target itself when it is a URL.
+
+    A target without a port means port 443, as it does for a gRPC channel.
+    """
     if target.startswith(("http://", "https://")):
         return target.rstrip("/")
-    return f"{scheme}://{target}"
+    port = "" if _TARGET_PORT.search(target) else ":443"
+    return f"{scheme}://{target}{port}"
 
 
 def _frame(message: bytes) -> bytes:

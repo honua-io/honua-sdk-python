@@ -11,6 +11,7 @@ import httpx
 import pytest
 
 from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaError, async_connect, connect
+from honua_sdk.grpc._web import grpc_web_base_url
 
 grpc = pytest.importorskip("grpc")
 
@@ -138,13 +139,22 @@ def test_any_other_address_is_refused(target: str) -> None:
         "api.example.test:443/path",
         "api.example.test:443?query",
         "api.example.test:443#part",
+        "api.example.test:0",
+        "api.example.test:99999",
+        "api.example.test,other.example.test",
     ],
 )
-def test_a_target_that_is_not_an_address_is_refused(target: str) -> None:
-    options: dict[str, Any] = {"api_key": API_KEY, "grpc_target": target}
-    with HonuaClient("https://api.example.test", **options) as client:
+@pytest.mark.parametrize("place", ["call", "client"])
+def test_a_target_that_is_not_an_address_is_refused(target: str, place: str) -> None:
+    configured, opened = (target, None) if place == "client" else (None, target)
+    with HonuaClient("https://api.example.test", api_key=API_KEY, grpc_target=configured) as client:
         with pytest.raises(ValueError, match="not a host with an optional port"):
-            client.grpc(target=target, transport="grpc-web")
+            client.grpc(target=opened, transport="grpc-web")
+
+
+@pytest.mark.parametrize("target", ["127.0.0.1", "[::1]", "localhost:443"])
+def test_a_browser_transport_reads_a_target_without_a_port_as_a_grpc_channel_does(target: str) -> None:
+    assert httpx.URL(grpc_web_base_url(target, "http")).port == 443
 
 
 def test_an_ipv6_base_url_is_its_own_grpc_address() -> None:

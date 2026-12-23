@@ -269,7 +269,7 @@ pip install "honua-sdk[arrow]"
 pip install "honua-sdk[arrow,geopandas]"
 ```
 
-Use `query_arrow()` to decode `f=arrow` directly into a `pyarrow.Table`, or `query_parquet()` to decode `f=parquet` into a `pyarrow.Table` (pass `as_table=False` for raw GeoParquet bytes without installing `pyarrow`). Convert columnar results via the Arrow fast path with `to_geodataframe(..., source="arrow")` (uses `geopandas.GeoDataFrame.from_arrow` when available and falls back to vectorized WKB decoding while preserving CRS metadata):
+Use `query_arrow()` to decode `f=arrow` directly into a `pyarrow.Table`, or `query_parquet()` to decode `f=parquet` into a `pyarrow.Table` (pass `as_table=False` for raw GeoParquet bytes without installing `pyarrow`, except for a statistics query, whose JSON answer `pyarrow` turns into Parquet). Convert columnar results via the Arrow fast path with `to_geodataframe(..., source="arrow")` (uses `geopandas.GeoDataFrame.from_arrow` when available and falls back to vectorized WKB decoding while preserving CRS metadata):
 
 ```python
 from honua_sdk import HonuaClient

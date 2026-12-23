@@ -9,6 +9,7 @@ from typing import Any, TypedDict, Unpack
 from anyio import to_thread
 
 from honua_sdk import _endpoints
+from honua_sdk._geoservices_query import requests_statistics, statistics_order
 from honua_sdk._page_walk import PagePosition, PageReading, PageWindow, row_key_set
 from honua_sdk._responses import decode_model, required_rows
 from honua_sdk._retry_core import ReadForm
@@ -45,7 +46,10 @@ def feature_page_window(page_size: int, limit: int | None, extra_params: Params)
 
 
 def feature_page_params(extra_params: Params, position: PagePosition) -> dict[str, Any]:
-    return {**(extra_params or {}), "resultOffset": position.offset, "resultRecordCount": position.record_count}
+    filters = dict(extra_params or {})
+    if requests_statistics(filters) and (order := statistics_order(filters)):
+        filters["orderByFields"] = order
+    return {**filters, "resultOffset": position.offset, "resultRecordCount": position.record_count}
 
 
 def read_feature_page(payload: JsonObject) -> PageReading[FeatureSet]:

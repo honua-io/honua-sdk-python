@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Container, Iterator, Mapping, Sequence
+from collections.abc import Callable, Container, Iterator, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
@@ -93,7 +93,7 @@ def _draft_object_id(edit: LocalEditDraft, object_id_field: str | None) -> int |
 
 
 def checked_draft(
-    edit: LocalEditDraft, pending: Sequence[PendingLocalEdit], object_id_field: str | None
+    edit: LocalEditDraft, names_queued_add: Callable[[int], bool], object_id_field: str | None
 ) -> LocalEditDraft:
     """Return *edit* with its object ID resolved, or raise when it could never be applied.
 
@@ -106,9 +106,7 @@ def checked_draft(
         _check_payload(edit, object_id_field)
     object_id = _draft_object_id(edit, object_id_field)
     is_local_id = object_id is not None and object_id < 0
-    is_queued_add = any(
-        item.operation == "add" and item.layer_id == edit.layer_id and item.object_id == object_id for item in pending
-    )
+    is_queued_add = object_id is not None and object_id < 0 and names_queued_add(object_id)
     if edit.operation == "add":
         if object_id is not None and not is_local_id:
             raise HonuaReplicaSyncError("The object_id of an offline add is a local ID and must be negative.")
@@ -145,6 +143,21 @@ def unsendable_edits(pending: Sequence[PendingLocalEdit]) -> dict[int, str]:
         elif edit.object_id < 0 and (edit.layer_id, edit.object_id) not in created:
             reasons[edit.edit_id] = "The object ID of the feature that this edit changes is not known."
     return reasons
+
+
+def edits_behind_unknown_outcomes(edits: Sequence[PendingLocalEdit]) -> dict[int, str]:
+    """Return a reason for each of *edits* that has to wait for an earlier one to the same feature, keyed by edit ID."""
+    first_undecided: dict[tuple[int, int], int] = {}
+    for edit in edits:
+        if edit.outcome_unknown and edit.object_id is not None:
+            first_undecided.setdefault((edit.layer_id, edit.object_id), edit.edit_id)
+    return {
+        edit.edit_id: DEPENDS_ON_UNKNOWN_OUTCOME
+        for edit in edits
+        if edit.rejection is None
+        and edit.object_id is not None
+        and first_undecided.get((edit.layer_id, edit.object_id), edit.edit_id) < edit.edit_id
+    }
 
 
 def _of_operation(edits: Sequence[PendingLocalEdit], operation: LocalEditOperation) -> list[PendingLocalEdit]:

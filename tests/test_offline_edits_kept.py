@@ -364,3 +364,24 @@ async def test_the_async_client_keeps_and_resumes_the_same_way() -> None:
             state = store.get_replica(REPLICA)
             assert state is not None
             assert state.server_gen == 14
+
+
+@pytest.mark.parametrize("draft", [_add("last", -2000), _rename(-1, "last"), _delete(5)], ids=["add", "update", "delete"])
+def test_the_work_to_queue_an_edit_does_not_grow_with_the_queue(draft: LocalEditDraft) -> None:
+    def database_steps_to_queue(already_queued: int) -> int:
+        with LocalReplicaStore() as store:
+            store.set_object_id_fields(REPLICA, {0: OBJECT_ID_FIELD})
+            for local_id in range(1, already_queued + 1):
+                store.queue_edit(REPLICA, _add(f"hydrant {local_id}", -local_id))
+            steps = 0
+
+            def count_step() -> int:
+                nonlocal steps
+                steps += 1
+                return 0
+
+            store._conn.set_progress_handler(count_step, 1)
+            store.queue_edit(REPLICA, draft)
+            return steps
+
+    assert database_steps_to_queue(1000) < 2 * database_steps_to_queue(10)

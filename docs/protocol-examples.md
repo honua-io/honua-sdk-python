@@ -365,7 +365,8 @@ print(tile_response.content_type, tile_response.cache_control)
 
 OData service, layer, and feature resources return JSON dictionaries. The
 `$metadata` endpoint returns XML text. Common OData parameters can be passed as
-direct keyword arguments or grouped in `ODataQuery`.
+direct keyword arguments or grouped in `ODataQuery`. A read that follows pages
+returns at most `ODataQuery.top` rows in all, or `limit` rows if that is less.
 
 ```python
 from honua_sdk import HonuaClient

@@ -72,15 +72,27 @@ def decode_arrow_ipc(data: bytes) -> "pa.Table":
 def decode_parquet(data: bytes) -> "pa.Table":
     """Decode a GeoParquet 1.1.0 / Parquet payload into a :class:`pyarrow.Table`."""
     pa = ensure_pyarrow()
-    try:
-        import pyarrow.parquet as pq
-    except ImportError as exc:
-        raise ImportError(_ARROW_INSTALL_MESSAGE) from exc
+    pq = _pyarrow_parquet()
 
     if not data:
         raise HonuaError("Server returned an empty GeoParquet payload.")
 
     return pq.read_table(pa.BufferReader(data))
+
+
+def encode_parquet(table: "pa.Table") -> bytes:
+    """Return a :class:`pyarrow.Table` as the bytes of a Parquet file."""
+    sink = ensure_pyarrow().BufferOutputStream()
+    _pyarrow_parquet().write_table(table, sink)
+    return bytes(sink.getvalue())
+
+
+def _pyarrow_parquet() -> Any:
+    try:
+        import pyarrow.parquet as pq
+    except ImportError as exc:
+        raise ImportError(_ARROW_INSTALL_MESSAGE) from exc
+    return pq
 
 
 def _encode_feature_geometry(feature: Any, coordinate_crs: str | None) -> tuple[Any, bool]:

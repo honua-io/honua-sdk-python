@@ -45,6 +45,12 @@ _WEBP_VP8L_MIN = 25
 _WEBP_VP8_MAGIC = b"\x9d\x01\x2a"
 _WEBP_VP8L_SIG = 0x2F
 _JPEG_MARKER_PREFIX = 0xFF
+_JPEG_START = b"\xff\xd8"
+_JPEG_END = b"\xff\xd9"
+#: An Adobe segment up to its last byte, which says whether three components are RGB (0) or YCbCr (1).
+_JPEG_COLOR_SEGMENT = b"\xff\xee\x00\x0eAdobe\x00\x64\x00\x00\x00\x00"
+_JPEG_COLOR_TRANSFORMS: Mapping[int, int] = {2: 0, 6: 1}
+_RGB_BAND_COUNT = 3
 _MIN_SEG_LEN = 2
 
 
@@ -127,6 +133,17 @@ def _next_jpeg_marker(data: bytes, pos: int) -> tuple[int, int] | None:
     if pos >= end:
         return None
     return data[pos], pos + 1
+
+
+def complete_jpeg_tile(tile: bytes, tables: bytes, metadata: CogMetadata) -> bytes:
+    """Return a JPEG tile as an image of its own, with the tables and colour space that its TIFF directory holds."""
+    if not tile.startswith(_JPEG_START):
+        return tile
+    segments = tables.removeprefix(_JPEG_START).removesuffix(_JPEG_END)
+    transform = _JPEG_COLOR_TRANSFORMS.get(metadata.photometric)
+    if metadata.band_count == _RGB_BAND_COUNT and transform is not None:
+        segments = _JPEG_COLOR_SEGMENT + bytes([transform]) + segments
+    return _JPEG_START + segments + tile.removeprefix(_JPEG_START)
 
 
 def _parse_jpeg_dimensions(data: bytes) -> tuple[int, int] | None:
@@ -302,6 +319,8 @@ def _decode_via_rasterio(compressed: bytes, comp: str, spec: TileDecodeSpec) -> 
                     f"expected ({spec.metadata.band_count}x{spec.tile_height}x{spec.tile_width}).",
                 )
             arr = ds.read()
+            if spec.metadata.bits_per_sample == 1:
+                arr = importlib.import_module("numpy").packbits(arr, axis=2)
             raw = arr.transpose(1, 2, 0).tobytes() if getattr(arr, "ndim", 0) == _NDIM_3D else arr.tobytes()
     except HonuaCogError:
         raise

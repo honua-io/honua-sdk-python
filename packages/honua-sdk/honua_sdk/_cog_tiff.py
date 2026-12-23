@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import struct
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
-from ._cog_models import CogMetadata, CogOverviewLevel
+from ._cog_models import CogMask, CogMetadata, CogOverviewLevel
 from .errors import HonuaCogError
 
 _TIFF_MAGIC_CLASSIC = 42
@@ -14,6 +14,7 @@ _TIFF_MAGIC_BIG = 43
 _CLASSIC_HEADER_BYTES = 8
 _BIGTIFF_HEADER_BYTES = 16
 
+_TAG_NEW_SUBFILE_TYPE = 254
 _TAG_IMAGE_WIDTH = 256
 _TAG_IMAGE_LENGTH = 257
 _TAG_BITS_PER_SAMPLE = 258
@@ -27,15 +28,19 @@ _TAG_TILE_LENGTH = 323
 _TAG_TILE_OFFSETS = 324
 _TAG_TILE_BYTE_COUNTS = 325
 _TAG_SAMPLE_FORMAT = 339
+_TAG_JPEG_TABLES = 347
 _TAG_MODEL_PIXEL_SCALE = 33550
 _TAG_MODEL_TIEPOINT = 33922
 _TAG_MODEL_TRANSFORMATION = 34264
 _TAG_GEO_KEY_DIRECTORY = 34735
 _TAG_GDAL_NODATA = 42113
 
+_GEOKEY_RASTER_TYPE = 1025
 _GEOKEY_GEOGRAPHIC_TYPE = 2048
 _GEOKEY_PROJECTED_CS_TYPE = 3072
 _USER_DEFINED_EPSG = 32767
+_RASTER_PIXEL_IS_POINT = 2
+_MASK_SUBFILE_BIT = 4
 _BITS_PER_BYTE = 8
 _MIN_GEOKEY_ENTRIES = 4
 _TRANSFORMATION_MATRIX_SIZE = 16
@@ -218,27 +223,34 @@ def _int_tuple(tags: Mapping[int, tuple[object, ...]], tag: int) -> tuple[int, .
     return tuple(int(v) for v in values if isinstance(v, (int, float)))
 
 
-def _parse_srid(tags: Mapping[int, tuple[object, ...]]) -> int | None:
+def _inline_geo_keys(tags: Mapping[int, tuple[object, ...]]) -> dict[int, int]:
+    """Return the GeoKeys whose value is stored in the key directory itself."""
     keys = _int_tuple(tags, _TAG_GEO_KEY_DIRECTORY)
     if len(keys) < _MIN_GEOKEY_ENTRIES:
-        return None
-    projected: int | None = None
-    geographic: int | None = None
+        return {}
+    inline: dict[int, int] = {}
     for idx in range(keys[3]):
         base = _MIN_GEOKEY_ENTRIES + idx * _MIN_GEOKEY_ENTRIES
         if base + 3 >= len(keys):
             break
         key_id, tag_loc, _, val_offset = keys[base : base + 4]
-        if tag_loc != 0 or val_offset == _USER_DEFINED_EPSG:
-            continue
-        if key_id == _GEOKEY_PROJECTED_CS_TYPE:
-            projected = val_offset
-        elif key_id == _GEOKEY_GEOGRAPHIC_TYPE:
-            geographic = val_offset
-    return projected or geographic
+        if tag_loc == 0 and val_offset != _USER_DEFINED_EPSG:
+            inline[key_id] = val_offset
+    return inline
 
 
 def _parse_geo_transform(
+    tags: Mapping[int, tuple[object, ...]], geo_keys: Mapping[int, int]
+) -> tuple[float, float, float, float, float, float] | None:
+    """Return the transform from the top left corner of a pixel, also for a file that states it from the centre."""
+    stated = _stated_geo_transform(tags)
+    if stated is None or geo_keys.get(_GEOKEY_RASTER_TYPE) != _RASTER_PIXEL_IS_POINT:
+        return stated
+    ox, px, rot_x, oy, rot_y, py = stated
+    return (ox - (px + rot_x) / 2, px, rot_x, oy - (rot_y + py) / 2, rot_y, py)
+
+
+def _stated_geo_transform(
     tags: Mapping[int, tuple[object, ...]],
 ) -> tuple[float, float, float, float, float, float] | None:
     matrix = tags.get(_TAG_MODEL_TRANSFORMATION)
@@ -267,15 +279,20 @@ def _compute_bounds(
 ) -> tuple[float, float, float, float] | None:
     if geo_transform is None or width <= 0 or height <= 0:
         return None
-    ox, px, _, oy, _, py = geo_transform
-    x1, x2 = ox, ox + px * width
-    y1, y2 = oy, oy + py * height
-    return (min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2))
+    ox, px, rot_x, oy, rot_y, py = geo_transform
+    corners = [(col, row) for col in (0, width) for row in (0, height)]
+    xs = [ox + px * col + rot_x * row for col, row in corners]
+    ys = [oy + rot_y * col + py * row for col, row in corners]
+    return (min(xs), min(ys), max(xs), max(ys))
 
 
 def _build_overviews(ifds: list[dict[int, tuple[object, ...]]]) -> tuple[CogOverviewLevel, ...]:
     levels: list[CogOverviewLevel] = []
+    masks: dict[tuple[int, int], CogMask] = {}
     for idx, tags in enumerate(ifds):
+        if _first_int(tags, _TAG_NEW_SUBFILE_TYPE) & _MASK_SUBFILE_BIT:
+            masks[(_first_int(tags, _TAG_IMAGE_WIDTH), _first_int(tags, _TAG_IMAGE_LENGTH))] = _build_mask(tags)
+            continue
         lvl_tw = _first_int(tags, _TAG_TILE_WIDTH)
         lvl_th = _first_int(tags, _TAG_TILE_LENGTH)
         if lvl_tw <= 0 or lvl_th <= 0:
@@ -289,9 +306,26 @@ def _build_overviews(ifds: list[dict[int, tuple[object, ...]]]) -> tuple[CogOver
                 tile_height=lvl_th,
                 tile_offsets=_int_tuple(tags, _TAG_TILE_OFFSETS),
                 tile_byte_counts=_int_tuple(tags, _TAG_TILE_BYTE_COUNTS),
+                jpeg_tables=bytes(_int_tuple(tags, _TAG_JPEG_TABLES)),
             )
         )
-    return tuple(levels)
+    return tuple(replace(level, mask=masks.get((level.width, level.height))) for level in levels)
+
+
+def _build_mask(tags: Mapping[int, tuple[object, ...]]) -> CogMask:
+    return CogMask(
+        tile_width=_first_int(tags, _TAG_TILE_WIDTH),
+        tile_height=_first_int(tags, _TAG_TILE_LENGTH),
+        tile_offsets=_int_tuple(tags, _TAG_TILE_OFFSETS),
+        tile_byte_counts=_int_tuple(tags, _TAG_TILE_BYTE_COUNTS),
+        compression=_compression_name(tags),
+        bits_per_sample=_first_int(tags, _TAG_BITS_PER_SAMPLE, 1),
+    )
+
+
+def _compression_name(tags: Mapping[int, tuple[object, ...]]) -> str:
+    code = _first_int(tags, _TAG_COMPRESSION, 1)
+    return _COMPRESSION_NAMES.get(code, f"UNKNOWN({code})")
 
 
 def _collect_ifds(buf: bytes) -> tuple[TiffHeader, list[dict[int, tuple[object, ...]]]]:
@@ -337,8 +371,8 @@ def parse_ifd_chain(buf: bytes, *, size_bytes: int | None = None, etag: str | No
     if width <= 0 or height <= 0 or tile_width <= 0 or tile_height <= 0:
         raise HonuaCogError("unsupported-format", "Source GeoTIFF is not internally tiled (missing tile dimensions).")
     bits, sample_format, pixel_type = _resolve_pixel_type(header, primary)
-    compression_code = _first_int(primary, _TAG_COMPRESSION, 1)
-    geo_transform = _parse_geo_transform(primary)
+    geo_keys = _inline_geo_keys(primary)
+    geo_transform = _parse_geo_transform(primary, geo_keys)
     nodata_vals = primary.get(_TAG_GDAL_NODATA)
     return CogMetadata(
         width=width,
@@ -349,11 +383,11 @@ def parse_ifd_chain(buf: bytes, *, size_bytes: int | None = None, etag: str | No
         bits_per_sample=bits,
         sample_format=sample_format,
         pixel_type=pixel_type,
-        compression=_COMPRESSION_NAMES.get(compression_code, f"UNKNOWN({compression_code})"),
+        compression=_compression_name(primary),
         predictor=_first_int(primary, _TAG_PREDICTOR, 1),
         photometric=_first_int(primary, _TAG_PHOTOMETRIC, 1),
         planar_configuration=_first_int(primary, _TAG_PLANAR_CONFIGURATION, 1),
-        srid=_parse_srid(primary),
+        srid=geo_keys.get(_GEOKEY_PROJECTED_CS_TYPE) or geo_keys.get(_GEOKEY_GEOGRAPHIC_TYPE),
         geo_transform=geo_transform,
         bounds=_compute_bounds(geo_transform, width, height),
         nodata=str(nodata_vals[0]) if nodata_vals else None,

@@ -164,6 +164,116 @@ def test_an_undecided_answer_keeps_the_request_and_its_key(status: int) -> None:
     assert keys[0] == keys[1]
 
 
+def _refusal(status: int, message: str = "refused") -> httpx.Response:
+    return httpx.Response(status, json={"error": {"code": status, "message": message}})
+
+
+class _RefusesResends:
+    """Applies the first upload, loses the reply, and refuses the next requests before it looks at the key."""
+
+    def __init__(self, layers: _Layers, *refusals: httpx.Response) -> None:
+        self.uploads = LostReplyServer(layers.upload)
+        self._refusals = list(refusals)
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        if self.uploads.keys and self._refusals:
+            return self._refusals.pop(0)
+        return self.uploads(request)
+
+
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        _refusal(401),
+        _refusal(403),
+        httpx.Response(200, json={"error": {"code": 498, "message": "Invalid token"}}),
+        _refusal(404, "Replica 'rep-1' not found."),
+        _refusal(400, "Sync is not enabled for this service."),
+    ],
+    ids=["401", "403", "498", "404", "sync-disabled"],
+)
+def test_a_refused_resend_does_not_free_edits_that_may_be_applied(refusal: httpx.Response) -> None:
+    layers = _Layers()
+    server = _RefusesResends(layers, refusal)
+    with _client(server) as client, _open_store() as store:
+        sync = ReplicaSyncClient(client, "field_ops")
+        store.queue_edit(REPLICA, _add("hydrant"))
+        with pytest.raises(HonuaTransportError):
+            sync.push_edits(REPLICA, store=store)
+        with pytest.raises(HonuaHttpError):
+            sync.push_edits(REPLICA, store=store)
+        (edit,) = store.list_pending_edits(REPLICA)
+        with pytest.raises(HonuaReplicaSyncError, match="outcome"):
+            store.clear_pending_edits(REPLICA, [edit.edit_id])
+        assert sync.push_edits(REPLICA, store=store).applied_adds == 1
+        assert store.list_pending_edits(REPLICA) == ()
+    assert layers.names() == ["hydrant"]
+    assert server.uploads.keys[0] == server.uploads.keys[1]
+
+
+async def test_a_refused_resend_of_the_async_client_keeps_the_key() -> None:
+    layers = _Layers()
+    transport = httpx.MockTransport(_RefusesResends(layers, _refusal(401)))
+    async with AsyncHonuaClient("http://example.test", transport=transport) as client:
+        with _open_store() as store:
+            sync = AsyncReplicaSyncClient(client, "field_ops")
+            store.queue_edit(REPLICA, _add("hydrant"))
+            for expected in (HonuaTransportError, HonuaHttpError):
+                with pytest.raises(expected):
+                    await sync.push_edits(REPLICA, store=store)
+            assert (await sync.push_edits(REPLICA, store=store)).success
+    assert layers.names() == ["hydrant"]
+
+
+def test_a_refusal_after_a_retry_by_the_transport_keeps_the_key() -> None:
+    layers = _Layers()
+    transport = RetryTransport(
+        httpx.MockTransport(_RefusesResends(layers, _refusal(401))),
+        retry_methods=frozenset({"POST"}),
+        backoff_initial=0,
+        jitter=False,
+    )
+    with HonuaClient("http://example.test", transport=transport) as client, _open_store() as store:
+        sync = ReplicaSyncClient(client, "field_ops")
+        store.queue_edit(REPLICA, _add("hydrant"))
+        with pytest.raises(HonuaHttpError) as refused:
+            sync.push_edits(REPLICA, store=store)
+        assert refused.value.retries == 1
+        assert sync.push_edits(REPLICA, store=store).success
+    assert layers.names() == ["hydrant"]
+
+
+@pytest.mark.parametrize("status", [401, 403, 404])
+def test_a_refusal_of_the_first_attempt_frees_the_edits(status: int) -> None:
+    with _client(lambda _: _refusal(status)) as client, _open_store() as store:
+        store.queue_edit(REPLICA, _add("hydrant"))
+        with pytest.raises(HonuaHttpError):
+            ReplicaSyncClient(client, "field_ops").push_edits(REPLICA, store=store)
+        (edit,) = store.list_pending_edits(REPLICA)
+        assert store.clear_pending_edits(REPLICA, [edit.edit_id]) == 1
+
+
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        _refusal(400, "Uploaded replica edits failed to apply."),
+        _refusal(400, "Uploaded replica edits exceed the maximum of 1 features per operation."),
+        _refusal(413, "Request body too large."),
+    ],
+    ids=["not-applied", "too-many-edits", "body-too-large"],
+)
+def test_a_resend_refused_for_its_content_frees_the_edits(refusal: httpx.Response) -> None:
+    attempts = [httpx.Response(503), refusal]
+    with _client(lambda _: attempts.pop(0)) as client, _open_store() as store:
+        sync = ReplicaSyncClient(client, "field_ops")
+        store.queue_edit(REPLICA, _add("hydrant"))
+        for _ in range(2):
+            with pytest.raises(HonuaHttpError):
+                sync.push_edits(REPLICA, store=store)
+        (edit,) = store.list_pending_edits(REPLICA)
+        assert store.clear_pending_edits(REPLICA, [edit.edit_id]) == 1
+
+
 @pytest.mark.parametrize("http_status", [200, 400])
 def test_a_refused_request_leaves_the_edits_free_to_change(http_status: int) -> None:
     bodies: list[str] = []

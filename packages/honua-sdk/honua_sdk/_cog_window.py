@@ -5,10 +5,10 @@ from __future__ import annotations
 import math
 import struct
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 
-from ._cog_codecs import TileDecodeSpec, decompress_tile_payload, undo_floating_point_predictor
-from ._cog_models import CogMetadata, CogOverviewLevel
+from ._cog_codecs import TileDecodeSpec, complete_jpeg_tile, decompress_tile_payload, undo_floating_point_predictor
+from ._cog_models import CogMask, CogMetadata, CogOverviewLevel
 from ._cog_nodata import WindowNodata, mask_nodata_samples, sample_bytes
 from .errors import HonuaCogError
 
@@ -17,6 +17,7 @@ _FLOATING_POINT_PREDICTOR = 3
 _CHUNKY_PLANAR_CONFIG = 1
 _UINT16_BYTES = 2
 _UINT32_BYTES = 4
+_BITS_PER_BYTE = 8
 
 _PIXEL_BYTE_WIDTH: Mapping[str, int] = {
     "uint8": 1,
@@ -51,6 +52,7 @@ class WindowPlan:
     src_cols: tuple[int, ...]
     src_rows: tuple[int, ...]
     tiles: tuple[TileSliceTarget, ...]
+    mask_tiles: tuple[TileSliceTarget, ...] = ()
     nodata: WindowNodata | None = None
 
     @property
@@ -65,6 +67,14 @@ class WindowPlan:
         tile_rows = {row // level.tile_height for row in self.src_rows}
         present = {(tile.tile_col, tile.tile_row) for tile in self.tiles}
         return any((col, row) not in present for col in tile_cols for row in tile_rows)
+
+
+@dataclass(frozen=True, slots=True)
+class DecodedTiles:
+    """Decoded image tiles and mask tiles by their column and row."""
+
+    image: dict[tuple[int, int], bytes] = field(default_factory=dict)
+    mask: dict[tuple[int, int], bytes] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,6 +109,8 @@ def _select_overview(
     for level in metadata.overviews[1:]:
         if level.width <= 0 or level.height <= 0:
             continue
+        if metadata.overviews[0].mask is not None and level.mask is None:
+            continue
         scale_x = metadata.width / level.width
         scale_y = metadata.height / level.height
         if abs(px * scale_x) <= target_px_x and abs(py * scale_y) <= target_px_y:
@@ -120,25 +132,10 @@ def plan_window_read(
     col_min, col_max = min(col_a, col_b), max(col_a, col_b)
     row_min, row_max = min(row_a, row_b), max(row_a, row_b)
 
-    tiles_across = math.ceil(overview.width / overview.tile_width)
-    tiles_down = math.ceil(overview.height / overview.tile_height)
-    tx_start = max(0, math.floor(col_min / overview.tile_width))
-    tx_end = min(tiles_across - 1, math.floor(max(col_max - 1e-9, col_min) / overview.tile_width))
-    ty_start = max(0, math.floor(row_min / overview.tile_height))
-    ty_end = min(tiles_down - 1, math.floor(max(row_max - 1e-9, row_min) / overview.tile_height))
-
-    targets: list[TileSliceTarget] = []
-    for ty in range(ty_start, ty_end + 1):
-        for tx in range(tx_start, tx_end + 1):
-            tile_idx = ty * tiles_across + tx
-            if tile_idx >= len(overview.tile_offsets) or tile_idx >= len(overview.tile_byte_counts):
-                continue
-            byte_len = overview.tile_byte_counts[tile_idx]
-            if byte_len > 0:
-                targets.append(
-                    TileSliceTarget(tile_col=tx, tile_row=ty, offset=overview.tile_offsets[tile_idx], length=byte_len)
-                )
-
+    if overview.mask is not None:
+        _check_mask(overview.mask)
+    pixels = (col_min, row_min, col_max, row_max)
+    image_size = (overview.width, overview.height)
     return WindowPlan(
         overview=overview,
         bbox=bbox,
@@ -146,8 +143,42 @@ def plan_window_read(
         geo_transform=gt,
         src_cols=_source_indices(col_min, col_max, output_size[0]),
         src_rows=_source_indices(row_min, row_max, output_size[1]),
-        tiles=tuple(targets),
+        tiles=_intersecting_tiles(overview, image_size, pixels),
+        mask_tiles=() if overview.mask is None else _intersecting_tiles(overview.mask, image_size, pixels),
     )
+
+
+def _check_mask(mask: CogMask) -> None:
+    if mask.bits_per_sample != 1 or mask.tile_width <= 0 or mask.tile_height <= 0:
+        raise HonuaCogError("unsupported-format", "The internal mask of this COG is not made of tiles of single bits.")
+
+
+def _intersecting_tiles(
+    grid: CogOverviewLevel | CogMask,
+    image_size: tuple[int, int],
+    pixels: tuple[float, float, float, float],
+) -> tuple[TileSliceTarget, ...]:
+    """Return the stored tiles of *grid* that hold part of the ``(left, top, right, bottom)`` range of *pixels*."""
+    left, top, right, bottom = pixels
+    tiles_across = math.ceil(image_size[0] / grid.tile_width)
+    tiles_down = math.ceil(image_size[1] / grid.tile_height)
+    tx_start = max(0, math.floor(left / grid.tile_width))
+    tx_end = min(tiles_across - 1, math.floor(max(right - 1e-9, left) / grid.tile_width))
+    ty_start = max(0, math.floor(top / grid.tile_height))
+    ty_end = min(tiles_down - 1, math.floor(max(bottom - 1e-9, top) / grid.tile_height))
+
+    targets: list[TileSliceTarget] = []
+    for ty in range(ty_start, ty_end + 1):
+        for tx in range(tx_start, tx_end + 1):
+            tile_idx = ty * tiles_across + tx
+            if tile_idx >= len(grid.tile_offsets) or tile_idx >= len(grid.tile_byte_counts):
+                continue
+            byte_len = grid.tile_byte_counts[tile_idx]
+            if byte_len > 0:
+                targets.append(
+                    TileSliceTarget(tile_col=tx, tile_row=ty, offset=grid.tile_offsets[tile_idx], length=byte_len)
+                )
+    return tuple(targets)
 
 
 def _undo_horizontal_predictor(raw: bytearray, tile_width: int, metadata: CogMetadata) -> bytes:
@@ -209,12 +240,48 @@ def decode_tile_bytes(
     return raw
 
 
+def decode_level_tile(compressed: bytes, metadata: CogMetadata, level: CogOverviewLevel) -> bytes:
+    """Decode one tile of *level*, with the JPEG tables that its tiles share."""
+    if metadata.compression.upper() == "JPEG":
+        compressed = complete_jpeg_tile(compressed, level.jpeg_tables, metadata)
+    return decode_tile_bytes(compressed, metadata, (level.tile_width, level.tile_height))
+
+
+def decode_mask_tile(compressed: bytes, metadata: CogMetadata, mask: CogMask) -> bytes:
+    """Decompress one tile of an internal mask into rows of single bits."""
+    expected = mask.decoded_tile_bytes
+    single_bits = replace(metadata, band_count=1, bits_per_sample=1, pixel_type="uint8", photometric=1)
+    spec = TileDecodeSpec(single_bits, mask.tile_width, mask.tile_height, expected)
+    raw = decompress_tile_payload(compressed, mask.compression, spec)
+    if len(raw) < expected:
+        raise HonuaCogError(
+            "decoder-failed", f"Decoded COG mask tile is shorter than expected ({len(raw)} < {expected} bytes)."
+        )
+    return raw
+
+
+def _is_masked(mask: CogMask, tiles: Mapping[tuple[int, int], bytes], pixel: tuple[int, int]) -> bool:
+    col, row = pixel
+    tile_col, local_col = divmod(col, mask.tile_width)
+    tile_row, local_row = divmod(row, mask.tile_height)
+    tile = tiles.get((tile_col, tile_row))
+    if tile is None:
+        return True
+    byte, bit = divmod(local_col, _BITS_PER_BYTE)
+    return not tile[local_row * mask.row_bytes + byte] & (0x80 >> bit)
+
+
 def assemble_window(
     plan: WindowPlan,
-    tiles: Mapping[tuple[int, int], bytes],
+    tiles: DecodedTiles,
     metadata: CogMetadata,
 ) -> WindowSamples:
-    """Resample decoded tiles into band-major ``(bands, height, width)`` samples, with nodata in the gaps."""
+    """Resample decoded tiles into band-major ``(bands, height, width)`` samples.
+
+    Pixels that are missing or hidden by a mask get the nodata value.
+    Without one, a hidden pixel keeps its stored value.
+    """
+    mask = plan.overview.mask
     nodata = plan.nodata
     out_w, out_h = plan.output_size
     bands = metadata.band_count
@@ -233,10 +300,13 @@ def assemble_window(
             if src_x < 0 or src_x >= plan.overview.width:
                 continue
             tx, local_x = divmod(src_x, tw)
-            tile_buf = tiles.get((tx, ty))
+            tile_buf = tiles.image.get((tx, ty))
             if tile_buf is None:
                 continue
-            is_present[out_y * out_w + out_x] = 1
+            is_masked = mask is not None and _is_masked(mask, tiles.mask, (src_x, src_y))
+            if is_masked and nodata is not None:
+                continue
+            is_present[out_y * out_w + out_x] = not is_masked
             src_offset = (local_y * tw + local_x) * pixel_stride
             dst_offset = (out_y * out_w + out_x) * elem_bytes
             for band in range(bands):
@@ -247,4 +317,6 @@ def assemble_window(
         valid_mask = mask_nodata_samples(raw_samples, nodata.value, metadata.pixel_type)
     else:
         valid_mask = bytes(is_present) * bands
+        if 0 not in is_present:
+            nodata = None
     return WindowSamples(raw_samples, valid_mask, None if nodata is None else nodata.value)

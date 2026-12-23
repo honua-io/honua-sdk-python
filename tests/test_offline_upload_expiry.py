@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs
 
 import httpx
 import pytest
@@ -75,6 +78,10 @@ def _rename(object_id: int, name: str) -> LocalEditDraft:
     return LocalEditDraft(0, "update", object_id, {"attributes": {"name": name}})
 
 
+def _uploaded_rename(object_id: int, name: str) -> dict[str, Any]:
+    return {"attributes": {"name": name, OBJECT_ID_FIELD: object_id}}
+
+
 def test_an_upload_within_the_window_is_sent_again(clock: _Clock) -> None:
     with _after_a_lost_reply() as (server, sync, store):
         clock.now += 22 * HOUR
@@ -106,6 +113,44 @@ def test_an_upload_past_the_window_waits_for_a_decision(clock: _Clock, hours: fl
         assert store.clear_pending_edits(REPLICA, [edit.edit_id for edit in undecided]) == 2
         assert sync.push_edits(REPLICA, store=store).success
     assert len(server.uploads.keys) == 2
+
+
+def _planned_and_sent(
+    server: _FirstReplyLost, sync: ReplicaSyncClient, store: LocalReplicaStore
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    planned = [
+        {"adds": list(entry.adds), "updates": list(entry.updates), "deleteIds": list(entry.delete_ids)}
+        for entry in store.build_pending_layer_edits(REPLICA)
+    ]
+    already_sent = len(server.uploads.bodies)
+    sync.push_edits(REPLICA, store=store)
+    forms = [parse_qs(body.decode()) for body in server.uploads.bodies[already_sent:]]
+    sent = [json.loads(form["edits"][0])[0]["features"] for form in forms]
+    return [{name: items for name, items in entry.items() if items} for entry in planned], sent
+
+
+def test_the_plan_leaves_out_the_edits_that_the_push_keeps_back(clock: _Clock) -> None:
+    with _after_a_lost_reply() as (server, sync, store):
+        store.queue_edit(REPLICA, _rename(-1, "renamed"))
+        store.queue_edit(REPLICA, _rename(5, "new"))
+        clock.now += 24 * HOUR
+        planned, sent = _planned_and_sent(server, sync, store)
+        assert planned == sent == [{"updates": [_uploaded_rename(5, "new")]}]
+
+        store.queue_edit(REPLICA, _rename(-1, "renamed again"))
+        store.queue_edit(REPLICA, _rename(5, "newer"))
+        planned, sent = _planned_and_sent(server, sync, store)
+        assert planned == sent == [{"updates": [_uploaded_rename(5, "newer")]}]
+
+
+def test_the_plan_repeats_an_upload_as_it_was_sent(clock: _Clock) -> None:
+    with _after_a_lost_reply() as (server, sync, store):
+        store.queue_edit(REPLICA, _rename(5, "new"))
+        planned, sent = _planned_and_sent(server, sync, store)
+        assert planned == sent == [
+            {"adds": [{"attributes": {"name": "hydrant"}}]},
+            {"updates": [_uploaded_rename(5, "new")]},
+        ]
 
 
 def test_an_edit_named_in_a_requeue_is_sent_under_a_new_key(clock: _Clock) -> None:

@@ -22,11 +22,12 @@ _GEO_KEY = b"geo"
 _PAGE_SPECIFIC_GEO_KEYS = frozenset({"geometry_types", "bbox"})
 
 
-def join_pages(pages: Sequence["pa.Table"]) -> "pa.Table":
+def join_pages(pages: Sequence["pa.Table"], *, widen_numbers: bool = False) -> "pa.Table":
     """Return the rows of every page in order.
 
     A column that some pages leave out, or type as null because they hold no
-    value for it, is null for the rows of those pages.
+    value for it, is null for the rows of those pages. With ``widen_numbers``,
+    a column of integers on one page and of fractions on another holds floats.
 
     Raises:
         HonuaError: Two pages give one column different types, or describe
@@ -38,7 +39,7 @@ def join_pages(pages: Sequence["pa.Table"]) -> "pa.Table":
     pa = ensure_pyarrow()
     _check_geometry_descriptions(with_rows)
     try:
-        table = pa.concat_tables(with_rows, promote_options="default")
+        table = pa.concat_tables(with_rows, promote_options="permissive" if widen_numbers else "default")
     except (pa.ArrowInvalid, pa.ArrowTypeError) as exc:
         raise HonuaError(f"The server changed the columns between pages of one query: {exc}") from exc
     geo_metadata = _joined_geo_metadata([_geo_metadata(page) for page in with_rows])

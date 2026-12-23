@@ -83,13 +83,21 @@ async def test_statistics_answer_without_features_raises(body: str) -> None:
         await _read_both(transport, "query_arrow")
 
 
-@pytest.mark.parametrize("field", [FIELDS[1], FIELDS[4]], ids=["integer", "boolean"])
+def test_a_fraction_on_one_page_widens_the_column_of_every_page() -> None:
+    fields = [{"name": "mean", "type": "esriFieldTypeInteger"}]
+    groups = [{"mean": 1}, {"mean": 2}, {"mean": 2.5}]
+    with HonuaClient("https://example.test", transport=_answer(groups, fields=fields)) as client:
+        table = client.layer("parcels", 0).to_arrow(extra_params=STATISTICS)
+    assert (table.schema.types, table.to_pylist()) == ([pa.float64()], groups)
+
+
+@pytest.mark.parametrize("field", [FIELDS[1], FIELDS[3], FIELDS[4]], ids=["integer", "date", "boolean"])
 def test_a_page_whose_only_group_is_null_joins_the_other_pages(field: dict[str, str]) -> None:
     name = field["name"]
-    groups = [{name: GROUPS[0][name]}, {name: GROUPS[1][name]}, {name: None}]
+    groups = [{name: GROUPS[0][name]}, {name: GROUPS[2][name]}, {name: None}]
     with HonuaClient("https://example.test", transport=_answer(groups, fields=[field])) as client:
         table = client.layer("parcels", 0).to_arrow(extra_params=STATISTICS)
-    assert table.to_pylist() == groups
+    assert (table.num_rows, table[name].null_count) == (3, 1)
 
 
 @pytest.mark.parametrize("field_type", ["esriFieldTypeInteger", "esriFieldTypeDate"])

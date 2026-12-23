@@ -69,12 +69,11 @@ def statistics_table(feature_set: Mapping[str, Any]) -> "pa.Table":
 def _column(pa: Any, values: list[Any], field_type: str | None) -> Any:
     try:
         if field_type == _DATE_FIELD_TYPE:
-            milliseconds = pa.array(values).cast(pa.int64())
-            return milliseconds.cast(pa.timestamp("ms", tz="UTC")).cast(pa.timestamp("us", tz="UTC"))
+            return _date_column(pa, values)
         if field_type in _FLOAT_FIELD_TYPES:
             return pa.array([None if value is None else float(value) for value in values], type=pa.float64())
         if field_type in _INTEGER_FIELD_TYPES:
-            return _integer_column(pa, values)
+            return _whole_number_column(pa, values)
         if field_type in _TEXT_FIELD_TYPES:
             return pa.array(values, type=pa.string())
     except (ValueError, TypeError):
@@ -83,12 +82,25 @@ def _column(pa: Any, values: list[Any], field_type: str | None) -> Any:
     return pa.array(values)
 
 
-def _integer_column(pa: Any, values: list[Any]) -> Any:
-    """Leave a column without values untyped: servers declare booleans, sent as text, as integers too."""
-    has_only_nulls = bool(values) and all(value is None for value in values)
+def _date_column(pa: Any, values: list[Any]) -> Any:
+    milliseconds = _whole_number_column(pa, values)
+    if not pa.types.is_int64(milliseconds.type):
+        return milliseconds
+    return milliseconds.cast(pa.timestamp("ms", tz="UTC")).cast(pa.timestamp("us", tz="UTC"))
+
+
+def _whole_number_column(pa: Any, values: list[Any]) -> Any:
+    """Return an integer column, or the values as they came when they are text or all null.
+
+    Servers declare booleans, sent as text, as integers too. A page without
+    values cannot tell which it is, so it stays untyped and takes the type of
+    the pages it is joined to.
+    """
     column = pa.array(values)
+    if pa.types.is_string(column.type) or (values and pa.types.is_null(column.type)):
+        return column
     # A cast refuses a fraction, which building an integer array would cut off.
-    return column if has_only_nulls else column.cast(pa.int64())
+    return column.cast(pa.int64())
 
 
 __all__ = ["decode_columnar_response", "requests_statistics", "statistics_order", "statistics_table"]

@@ -153,6 +153,11 @@ def _object_ids(table: "pa.Table") -> frozenset[Any]:
     return row_key_set(table.column(names[0]).to_pylist()) if len(names) == 1 else frozenset()
 
 
+def _join(pages: list["pa.Table"], options: Mapping[str, Any] | None) -> "pa.Table":
+    """Join pages. The types of statistics come from the values of each page, so they can differ in width."""
+    return join_pages(pages, widen_numbers=requests_statistics((options or {}).get("extra_params")))
+
+
 class ArrowPager:
     """Read a layer's columnar pages with a synchronous client."""
 
@@ -175,7 +180,7 @@ class ArrowPager:
 
     def read_table(self, *, where: str = "1=1", options: Mapping[str, Any] | None = None) -> "pa.Table":
         """Return every row in one table, which has the layer's columns even when no row matches."""
-        return join_pages(list(self._walk(where, options or {})))
+        return _join(list(self._walk(where, options or {})), options)
 
     def _walk(self, where: str, options: Mapping[str, Any]) -> Iterator["pa.Table"]:
         from .arrow import ensure_pyarrow  # noqa: PLC0415
@@ -221,7 +226,7 @@ class AsyncArrowPager:
 
     async def read_table(self, *, where: str = "1=1", options: Mapping[str, Any] | None = None) -> "pa.Table":
         """Return every row in one table, which has the layer's columns even when no row matches."""
-        return join_pages([table async for table in self._walk(where, options or {})])
+        return _join([table async for table in self._walk(where, options or {})], options)
 
     async def _walk(self, where: str, options: Mapping[str, Any]) -> AsyncIterator["pa.Table"]:
         from .arrow import ensure_pyarrow  # noqa: PLC0415

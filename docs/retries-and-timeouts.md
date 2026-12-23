@@ -36,8 +36,7 @@ Only requests whose HTTP method is in `retry_methods` are retried. By
 default the set is the idempotent five (`GET`, `HEAD`, `PUT`, `DELETE`,
 `OPTIONS`) so mutations through `POST` are never silently duplicated.
 
-Callers who know their `POST`s are safe (for example, they carry an
-`Idempotency-Key` header) can opt in:
+Callers can opt `POST` in:
 
 ```python
 from honua_sdk import HonuaClient
@@ -51,10 +50,15 @@ transport = RetryTransport(
 client = HonuaClient("https://example.com", transport=transport)
 ```
 
-When `POST` is in `retry_methods`, mutating helpers such as
-[`HonuaClient.apply_edits`][honua_sdk.HonuaClient.apply_edits] auto-generate an
-`Idempotency-Key` (a fresh `uuid4().hex`) if the caller did not supply
-one — see `build_idempotency_headers` in `honua_sdk._endpoints`.
+A transport that retries `POST` adds one `Idempotency-Key` (a fresh `uuid4().hex`)
+to each write that carries none, and sends the same key with every attempt. The
+server then applies the write once, even when the first reply is lost. This holds
+for `HonuaClient`, `HonuaAdminClient` and their async forms, whether you pass the
+retry transport as `transport=` or inside your own `client=`.
+
+The key covers the attempts of one call. To repeat a call yourself, for example
+after a restart, pass the same `idempotency_key` to both calls. Queued offline
+edits do this for you: see [Offline Replica Sync](offline-replica-sync.md).
 
 ## Transport-exception retries
 
@@ -179,8 +183,8 @@ result = client.apply_edits(
 )
 ```
 
-If you opt POST into `retry_methods` and omit `idempotency_key`, the SDK
-auto-generates a fresh `uuid4().hex` per request.
+If you opt POST into `retry_methods` and omit `idempotency_key`, the retry
+transport generates a fresh `uuid4().hex` per call.
 
 ### Tighten timeout for a single hot path
 

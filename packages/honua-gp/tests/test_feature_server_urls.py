@@ -28,13 +28,16 @@ _EXPECTED_COUNT = 1234
 
 class _FeatureServerLayer:
     def __init__(self, prefix: str) -> None:
-        self.query_path = f"{prefix}/rest/services/test/FeatureServer/0/query"
+        self.service_path = f"{prefix}/rest/services/test/FeatureServer"
+        self.query_path = f"{self.service_path}/0/query"
         self.requests: list[str] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request.url.raw_path.decode().split("?", 1)[0])
         if request.headers.get("x-api-key") != _API_KEY:
             return httpx.Response(401, json={"error": {"code": 401, "message": "missing api key"}})
+        if request.url.path == self.service_path:
+            return httpx.Response(200, json={"layers": [{"id": 0, "name": "test"}]})
         if request.url.path != self.query_path:
             return httpx.Response(404, json={"error": {"code": 404, "message": "not found"}})
         params = {key: values[0] for key, values in parse_qs(request.url.query.decode()).items()}
@@ -73,7 +76,7 @@ def test_get_count_resolves_feature_server_url_from_environment(
     count = honua_gp.management.GetCount(path)
 
     assert count == _EXPECTED_COUNT
-    assert layer.requests == [layer.query_path, layer.query_path]
+    assert layer.requests == [layer.service_path, layer.query_path, layer.query_path]
 
 
 def test_get_count_for_url_on_another_server_sends_no_request(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -5,7 +5,7 @@ throwaway directory, then runs a consumer script in a separate interpreter,
 outside the repository, configured ONLY through the documented environment
 variables. The consumer calls ``GetCount`` first thing after import, with the
 full FeatureServer layer URL and with the relative ``rest/services`` path, against
-a real HTTP server that answers only that layer's query endpoint.
+a real HTTP server that answers only the service's layer list and that layer's query endpoint.
 """
 
 from __future__ import annotations
@@ -83,7 +83,11 @@ class _LayerHandler(BaseHTTPRequestHandler):
         if self.headers.get("X-API-Key") != _API_KEY:
             self._send(401, {"error": {"code": 401, "message": "missing api key"}})
             return
-        if split.path != f"{self.server.prefix}/rest/services/test/FeatureServer/0/query":
+        service_path = f"{self.server.prefix}/rest/services/test/FeatureServer"
+        if split.path == service_path:
+            self._send(200, {"layers": [{"id": 0, "name": "test"}]})
+            return
+        if split.path != f"{service_path}/0/query":
             self._send(404, {"error": {"code": 404, "message": "not found"}})
             return
         params = {key: values[0] for key, values in parse_qs(split.query).items()}
@@ -163,6 +167,7 @@ def test_installed_get_count_uses_environment_and_feature_server_urls(
     assert report["full"]["resolved"]["server_url"] == base_url
     assert report["relative"]["resolved"]["source"] == "honua://services/test/0"
     assert report["relative"]["resolved"]["server_url"] is None
-    query_path = f"{layer_server.prefix}/rest/services/test/FeatureServer/0/query"
-    # One page per GetCount, each on the layer endpoint with the key from HONUA_API_KEY.
-    assert layer_server.requests == [(query_path, _API_KEY)] * 2
+    service_path = f"{layer_server.prefix}/rest/services/test/FeatureServer"
+    query_path = f"{service_path}/0/query"
+    # The layer list once, then one page per GetCount, all with the key from HONUA_API_KEY.
+    assert layer_server.requests == [(service_path, _API_KEY), (query_path, _API_KEY), (query_path, _API_KEY)]

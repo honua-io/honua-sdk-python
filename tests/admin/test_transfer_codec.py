@@ -20,8 +20,8 @@ from honua_admin import (
     TransferRequestOptions,
     UrlImportSource,
 )
+from honua_admin._export_sink import ExportStreamSink
 from honua_admin._transfer_codec import (
-    ExportStreamSink,
     build_layer_export_path_and_params,
     build_multipart_import_fields,
     build_url_import_payload,
@@ -120,7 +120,7 @@ def test_import_builders_and_parsers() -> None:
     assert fields["DatumTransformationWkid"] == "1188"
     assert fields["DatumTransformationName"] == "NAD83"
     assert fields["CoordinateEpoch"] == "2025.0"
-    assert fields["OverwriteExisting"] == "true"
+    assert fields["LoadMode"] == "Replace"
     assert fields["ForceBackground"] == "true"
     assert fields["TrackProgress"] == "true"
     assert fields["UploadId"] == "up-1"
@@ -145,7 +145,7 @@ def test_import_builders_and_parsers() -> None:
     assert body["sourceUrl"] == "https://cdn.example/roads.parquet"
     assert body["fileName"] == "roads.parquet"
     assert body["tableName"] == "roads"
-    assert body["overwriteExisting"] is True
+    assert body["loadMode"] == "Replace"
     assert body["forceBackground"] is True
     assert body["trackProgress"] is True
 
@@ -196,7 +196,7 @@ def test_resolve_export_download_url_and_sink(tmp_path: Path) -> None:
     base = httpx.URL("https://admin.honua.io/prefix/")
     resolved, same = resolve_export_download_url("/downloads/file.csv", base)
     assert same is True
-    assert str(resolved) == "https://admin.honua.io/downloads/file.csv"
+    assert str(resolved) == "https://admin.honua.io/prefix/downloads/file.csv"
 
     resolved_same, same_abs = resolve_export_download_url("https://admin.honua.io/x.csv", base)
     assert same_abs is True

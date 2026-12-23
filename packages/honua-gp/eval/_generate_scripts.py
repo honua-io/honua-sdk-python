@@ -431,7 +431,7 @@ _supported(
     "buffer_roads",
     "transport",
     "Buffer roads via the layer-aware analytics.buffer-aggregate projection.",
-    """result = gp.analysis.Buffer("honua://services/transport/0", "roads_buffer", "25 Meters", dissolve_option="ALL")
+    """result = gp.analysis.Buffer("honua://services/test_service/0", "roads_buffer", "25 Meters", dissolve_option="ALL")
 print(f"buffer_roads ok output={result[0]}")
 """,
     1,
@@ -442,7 +442,7 @@ _supported(
     "buffer_legacy_suffix",
     "transport",
     "Buffer via the Buffer_analysis legacy suffix alias.",
-    """result = gp.Buffer_analysis("honua://services/transport/0", "trails_buffer", "15 Meters")
+    """result = gp.Buffer_analysis("honua://services/test_service/0", "trails_buffer", "15 Meters")
 print(f"buffer_legacy_suffix ok output={result[0]}")
 """,
     1,
@@ -458,7 +458,7 @@ _supported(
     "spatial_join_addresses_parcels",
     "transport",
     "Spatial join addresses to parcels via analytics.spatial-join.",
-    """result = gp.analysis.SpatialJoin("honua://services/addresses/0", "honua://services/parcels/1", "addresses_with_parcel", match_option="INTERSECT")
+    """result = gp.analysis.SpatialJoin("honua://services/test_service/0", "honua://services/test_service/1", "addresses_with_parcel", match_option="INTERSECT")
 print(f"spatial_join_addresses_parcels ok output={result[0]}")
 """,
     1,
@@ -469,7 +469,7 @@ _supported(
     "spatial_join_with_radius",
     "transport",
     "Spatial join within a distance via the dwithin predicate.",
-    """result = gp.analysis.SpatialJoin("honua://services/facilities/0", "honua://services/parcels/1", "out", match_option="WITHIN_A_DISTANCE", search_radius="100 Meters")
+    """result = gp.analysis.SpatialJoin("honua://services/test_service/0", "honua://services/test_service/1", "out", match_option="WITHIN_A_DISTANCE", search_radius="100 Meters")
 print(f"spatial_join_with_radius ok output={result[0]}")
 """,
     1,
@@ -480,7 +480,7 @@ _supported(
     "dissolve_parcels_by_zoning",
     "transport",
     "Dissolve parcels by zoning via generalization.dissolve.",
-    """result = gp.management.Dissolve("honua://services/parcels/0", "parcels_by_zoning", dissolve_field=["zoning_code"])
+    """result = gp.management.Dissolve("honua://services/test_service/0", "parcels_by_zoning", dissolve_field=["zoning_code"])
 print(f"dissolve_parcels_by_zoning ok output={result[0]}")
 """,
     1,
@@ -494,7 +494,7 @@ print(f"dissolve_parcels_by_zoning ok output={result[0]}")
 # expected-unsupported, not supported.
 _expected_failure(
     "copy_pavement_to_backup",
-    """    gp.management.Copy("honua://services/pavement/0", "pavement_backup")""",
+    """    gp.management.Copy("honua://services/test_service/0", "pavement_backup")""",
     "management.Copy",
     docstring="""Expected-failure: Copy has no standalone honua-server process.
 
@@ -522,7 +522,7 @@ _supported(
     "project_roads_to_wgs84",
     "transport",
     "Reproject a layer to WGS84 via conversion.feature-project.",
-    """result = gp.management.Project("honua://services/roads/0", "roads_wgs84", 4326)
+    """result = gp.management.Project("honua://services/test_service/0", "roads_wgs84", 4326)
 print(f"project_roads_to_wgs84 ok output={result[0]}")
 """,
     1,
@@ -546,8 +546,8 @@ _supported(
     "buffer_then_dissolve",
     "transport",
     "Buffer then Dissolve, both via the layer-aware projection.",
-    """gp.analysis.Buffer("honua://services/transport/0", "roads_buffer", "5 Meters", dissolve_option="ALL")
-result = gp.management.Dissolve("honua://services/transport/0", "roads_dissolved", dissolve_field=["class"])
+    """gp.analysis.Buffer("honua://services/test_service/0", "roads_buffer", "5 Meters", dissolve_option="ALL")
+result = gp.management.Dissolve("honua://services/test_service/0", "roads_dissolved", dissolve_field=["class"])
 print(f"buffer_then_dissolve ok output={result[0]}")
 """,
     2,
@@ -557,11 +557,17 @@ print(f"buffer_then_dissolve ok output={result[0]}")
 _supported(
     "buffer_numeric_distance",
     "transport",
-    "Buffer with a bare numeric distance (meters default).",
-    """result = gp.analysis.Buffer("honua://services/transport/0", "roads_buf_num", 50)
+    "Buffer a layer in degrees: a bare number asks for a unit, then the unit is written.",
+    """try:
+    gp.analysis.Buffer("honua://services/test_service/0", "roads_buf_num", 50)
+except gp.HonuaGpConfigurationError as exc:
+    print(f"unit needed: {exc}")
+else:
+    raise SystemExit("a bare number was accepted on a layer in degrees")
+result = gp.analysis.Buffer("honua://services/test_service/0", "roads_buf_num", "50 Meters")
 print(f"buffer_numeric_distance ok output={result[0]}")
 """,
-    1,
+    2,
     "buffer_numeric_distance ok",
     response_emit=_fl_emit("buffer_numeric_distance"),
 )
@@ -569,8 +575,8 @@ _supported(
     "project_kilometers_buffer",
     "transport",
     "Project a layer then buffer the projected output.",
-    """gp.management.Project("honua://services/parcels/0", "parcels_wgs", 4326)
-result = gp.analysis.Buffer("honua://services/parcels/0", "parcels_buf", "1 Kilometers")
+    """gp.management.Project("honua://services/test_service/0", "parcels_wgs", 4326)
+result = gp.analysis.Buffer("honua://services/test_service/0", "parcels_buf", "1 Kilometers")
 print(f"project_kilometers_buffer ok output={result[0]}")
 """,
     2,

@@ -31,26 +31,25 @@ have **no** layer-aware catalog counterpart, so they stay honest stubs; see
 from __future__ import annotations
 
 import json
-import math
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
 from ._audit import _redact_value, _shape_of, record_call
-from ._compat import FunctionEntry, anchor_for, entry_for
+from ._compat import anchor_for, entry_for
+from ._distance import METRES, is_blank, parse_distance
 from ._errors import (
     ExecuteError,
     HonuaGpConfigurationError,
     HonuaGpResolveError,
 )
+from ._layer_reads import dataset_srid, layer_alias, open_layer
 from ._management_projectors import MANAGEMENT_PROJECTORS
 from ._output_artifact import OutputArtifact, read_output_artifact
 from ._overlay_projectors import ANALYSIS_OVERLAY_PROJECTORS
 from ._process_jobs import JobOutcome, submit_and_wait
-from ._projector_helpers import (
-    combine_where as _combine_where,
-)
+from ._projector_helpers import bind_named_args, combine_where
 from ._projector_helpers import (
     layer_origin as _layer_origin,
 )
@@ -107,77 +106,13 @@ class Result:
         return self[index]
 
 
-def _bound(entry: FunctionEntry, args: Sequence[Any], kwargs: Mapping[str, Any]) -> dict[str, Any]:
-    """Bind positional and keyword arguments in the manifest's positional parameter order.
-
-    Uses the full ``positional_params`` signature (output + non-input params
-    included) so positional binding matches the real scripting API, not just the
-    ``param_map`` subset that the server-catalog contract validates.
-    """
-
-    ordered = list(entry.positional_params) or list(entry.param_map.keys())
-    bound: dict[str, Any] = {}
-    for index, value in enumerate(args):
-        if index < len(ordered):
-            bound[ordered[index]] = value
-        else:
-            bound[f"arg_{index + 1}"] = value
-    bound.update(kwargs)
-    return bound
-
-
-def _parse_linear_distance(value: Any) -> tuple[float, str]:
-    """Coerce a scripting-API linear-distance argument into a (value, unit) pair.
-
-    The scripting API accepts both a number (``25``) and a ``"25 Meters"`` linear-unit
-    string. honua-server's ``analytics.buffer-aggregate`` takes a numeric
-    ``distance`` plus a ``unit`` enum, so the shim splits the string form into
-    a value + unit. Only the unit families honua-server accepts
-    (meters/kilometers/feet/miles) are mapped; anything else raises so the
-    caller is not silently given a wrong-unit buffer.
-    """
-
-    if isinstance(value, bool):
-        raise HonuaGpConfigurationError(f"Buffer distance {value!r} is not a number.")
-    if isinstance(value, (int, float)):
-        return float(value), "meters"
-    if not isinstance(value, str) or not value.strip():
-        raise HonuaGpConfigurationError(
-            f"Buffer distance {value!r} is not a number or a scripting-API linear-unit string."
-        )
-    parts = value.split()
-    try:
-        magnitude = float(parts[0])
-    except ValueError as exc:
-        raise HonuaGpConfigurationError(
-            f"Buffer distance {value!r} does not start with a number."
-        ) from exc
-    unit_token = parts[1].lower() if len(parts) > 1 else "meters"
-    unit_map = {
-        "meters": "meters", "meter": "meters",
-        "kilometers": "kilometers", "kilometer": "kilometers",
-        "feet": "feet", "foot": "feet",
-        "miles": "miles", "mile": "miles",
-    }
-    unit = unit_map.get(unit_token)
-    if unit is None:
-        raise HonuaGpConfigurationError(
-            f"Buffer linear unit {unit_token!r} is not supported; honua-server's "
-            "analytics.buffer-aggregate accepts meters, kilometers, feet, or miles."
-        )
-    return magnitude, unit
-
-
 def _csv_fields(value: Any) -> str | None:
     """Normalize a scripting-API field-list argument into a comma-separated string."""
 
     if value is None:
         return None
-    if isinstance(value, str):
-        return value
-    if isinstance(value, (list, tuple)):
-        return ",".join(str(item) for item in value)
-    return str(value)
+    items = value if isinstance(value, (list, tuple)) else str(value).split(",")
+    return ",".join(name for item in items if item is not None and (name := str(item).strip())) or None
 
 
 @dataclass
@@ -273,6 +208,11 @@ def _bind_output(
 # submission) unless it is the scripting-API default the shim already implements.
 
 
+def _validate_where_clause(qualified: str, where_clause: Any) -> None:
+    if where_clause is not None and not isinstance(where_clause, str):
+        raise HonuaGpConfigurationError(f"{qualified} where_clause={where_clause!r} must be SQL text.")
+
+
 def _validate_buffer_options(bound: Mapping[str, Any]) -> None:
     _reject_token(
         "analysis.Buffer line_side", bound.get("line_side"),
@@ -290,6 +230,16 @@ def _validate_buffer_options(bound: Mapping[str, Any]) -> None:
         "analysis.Buffer method", bound.get("method"),
         spec=(("PLANAR",), "honua-server's buffer process is planar-only; GEODESIC is not modelled."),
     )
+    _reject_token(
+        "analysis.Buffer dissolve_option", bound.get("dissolve_option"),
+        spec=(("NONE", "ALL", "LIST"), "use NONE, ALL or LIST."),
+    )
+    by_field = str(bound.get("dissolve_option")).strip().upper() == "LIST"
+    has_fields = bool(_csv_fields(bound.get("dissolve_field")))
+    if has_fields and not by_field:
+        raise HonuaGpConfigurationError("analysis.Buffer dissolve_field applies only with dissolve_option='LIST'.")
+    if by_field and not has_fields:
+        raise HonuaGpConfigurationError("analysis.Buffer dissolve_option='LIST' needs a dissolve_field.")
 
 
 def _validate_spatial_join_options(bound: Mapping[str, Any]) -> None:
@@ -317,6 +267,12 @@ def _validate_spatial_join_options(bound: Mapping[str, Any]) -> None:
         "analysis.SpatialJoin distance_field_name", bound.get("distance_field_name"),
         reason="the join distance is not written back as an output field by analytics.spatial-join.",
     )
+    match_option = bound.get("match_option")
+    within_distance = match_option is not None and _match_option_to_predicate(match_option) == "dwithin"
+    if not within_distance and not is_blank(bound.get("search_radius")):
+        raise HonuaGpConfigurationError(
+            "analysis.SpatialJoin search_radius applies only with match_option='WITHIN_A_DISTANCE'."
+        )
 
 
 def _validate_dissolve_options(bound: Mapping[str, Any]) -> None:
@@ -400,30 +356,42 @@ def _validate_environment(qualified: str, session: HonuaSession) -> None:
             )
 
 
-def _selection_where(
-    value: Any,
-    *,
-    session: HonuaSession,
-    tool: str,
-    param: str,
-    filterable: bool = True,
-) -> str | None:
-    """Return the selection an input layer alias carries, if any.
+_SERVER_WHERE_LIMIT = 4000
+"""The longest ``where`` input, in characters, that honua-server's processes accept."""
 
-    ``filterable=False`` marks an input the process cannot filter; a selection
-    there is rejected instead of running the tool on every feature.
-    """
 
-    alias = session.get_layer(value) if isinstance(value, str) else None
-    where = alias.where if alias is not None else None
-    if not where:
-        return None
-    if not filterable:
+def _input_filter(param: str, bound: Mapping[str, Any], *, session: HonuaSession) -> str | None:
+    """SQL filter that keeps a server process inside the layer's filter, selection and ``where_clause``."""
+
+    value, where_clause = bound.get(param), bound.get("where_clause")
+    alias = layer_alias(value, session=session)
+    selected = alias.visible_ids if alias is not None else None
+    if alias is None or selected is None:
+        where = combine_where(alias and alias.where, where_clause)
+        cause, remedy = "a filter", "Shorten it."
+    else:
+        where = combine_where(open_layer(value, session=session).as_where(), where_clause)
+        cause = f"{len(selected)} selected features, which this tool sends as a filter"
+        remedy = "Select fewer features, or make a layer with a where_clause instead."
+    if where and len(where) > _SERVER_WHERE_LIMIT:
         raise HonuaGpConfigurationError(
-            f"{tool} {param}={value!r} has the selection {where!r}, but honua-server's process "
-            "cannot filter that input, so the tool would run on every feature. Clear the selection first."
+            f"{param}={value!r} has {cause} of {len(where):,} characters, and the server accepts at most "
+            f"{_SERVER_WHERE_LIMIT:,}. {remedy}"
         )
     return where
+
+
+def _reject_limited_input(label: str, value: Any, *, session: HonuaSession) -> None:
+    """Refuse a layer with a filter or a selection as an input the process cannot filter."""
+
+    alias = layer_alias(value, session=session)
+    if alias is None or (not alias.where and alias.visible_ids is None):
+        return
+    limit = f"the filter {alias.where!r}" if alias.where else "a selection"
+    raise HonuaGpConfigurationError(
+        f"{label}={value!r} has {limit}, but honua-server's process cannot filter that input, so the "
+        "tool would run on every feature. Pass a layer without a filter or selection."
+    )
 
 
 # Per-tool projections (scripting-API signature -> process inputs)
@@ -431,19 +399,21 @@ def _selection_where(
 
 def _project_buffer(bound: Mapping[str, Any], *, session: HonuaSession, projected: _ProjectedCall) -> None:
     _validate_buffer_options(bound)
+    distance, unit = parse_distance(
+        "analysis.Buffer buffer_distance_or_field",
+        bound.get("buffer_distance_or_field"),
+        lambda: dataset_srid(bound.get("in_features"), session=session),
+    ).for_server()
     layer_id = resolve_layer_id(bound.get("in_features"), session=session)
-    distance, unit = _parse_linear_distance(bound.get("buffer_distance_or_field"))
     inputs: dict[str, Any] = {"layerId": layer_id, "distance": distance, "unit": unit}
     # Scripting-API dissolve_option ALL/LIST -> dissolve=true; NONE -> dissolve=false.
     dissolve_option = bound.get("dissolve_option")
     if dissolve_option is not None:
-        inputs["dissolve"] = str(dissolve_option).upper() != "NONE"
-    if bound.get("dissolve_field"):
-        inputs["groupByFields"] = _csv_fields(bound.get("dissolve_field"))
-    where = _combine_where(
-        _selection_where(bound.get("in_features"), session=session, tool="analysis.Buffer", param="in_features"),
-        bound.get("where_clause"),
-    )
+        inputs["dissolve"] = str(dissolve_option).strip().upper() != "NONE"
+    group_fields = _csv_fields(bound.get("dissolve_field"))
+    if group_fields:
+        inputs["groupByFields"] = group_fields
+    where = _input_filter("in_features", bound, session=session)
     if where:
         inputs["where"] = where
     projected.inputs = inputs
@@ -453,26 +423,17 @@ def _project_buffer(bound: Mapping[str, Any], *, session: HonuaSession, projecte
 
 def _project_spatial_join(bound: Mapping[str, Any], *, session: HonuaSession, projected: _ProjectedCall) -> None:
     _validate_spatial_join_options(bound)
-    layer_id = resolve_layer_id(bound.get("target_features"), session=session)
-    join_id = resolve_layer_id(bound.get("join_features"), session=session)
-    inputs: dict[str, Any] = {"layerId": layer_id, "joinLayerId": join_id}
+    inputs: dict[str, Any] = {}
     # Map the scripting-API match_option vocabulary onto honua-server's predicate enum.
     match_option = bound.get("match_option")
     if match_option is not None:
-        predicate, distance = _match_option_to_predicate(match_option, bound.get("search_radius"))
-        inputs["predicate"] = predicate
-        if distance is not None:
-            inputs["distance"] = distance
-    _selection_where(
-        bound.get("join_features"), session=session, tool="analysis.SpatialJoin", param="join_features",
-        filterable=False,
-    )
-    where = _combine_where(
-        _selection_where(
-            bound.get("target_features"), session=session, tool="analysis.SpatialJoin", param="target_features"
-        ),
-        bound.get("where_clause"),
-    )
+        inputs["predicate"] = _match_option_to_predicate(match_option)
+        if inputs["predicate"] == "dwithin":
+            inputs["distance"] = _spatial_join_metres(bound, session=session)
+    _reject_limited_input("analysis.SpatialJoin join_features", bound.get("join_features"), session=session)
+    inputs["layerId"] = resolve_layer_id(bound.get("target_features"), session=session)
+    inputs["joinLayerId"] = resolve_layer_id(bound.get("join_features"), session=session)
+    where = _input_filter("target_features", bound, session=session)
     if where:
         inputs["where"] = where
     projected.inputs = inputs
@@ -480,92 +441,17 @@ def _project_spatial_join(bound: Mapping[str, Any], *, session: HonuaSession, pr
     _reserve_output(bound.get("out_feature_class"), session=session, projected=projected)
 
 
-_SEARCH_RADIUS_TO_METERS: dict[str, float] = {
-    "meters": 1.0,
-    "meter": 1.0,
-    "m": 1.0,
-    "kilometers": 1000.0,
-    "kilometer": 1000.0,
-    "km": 1000.0,
-    "feet": 0.3048,
-    "foot": 0.3048,
-    "ft": 0.3048,
-    "foot_us": 1200.0 / 3937.0,
-    "feet_us": 1200.0 / 3937.0,
-    "surveyfeet": 1200.0 / 3937.0,
-    "surveyfoot": 1200.0 / 3937.0,
-    "survey_feet": 1200.0 / 3937.0,
-    "survey_foot": 1200.0 / 3937.0,
-    "ussurveyfeet": 1200.0 / 3937.0,
-    "ussurveyfoot": 1200.0 / 3937.0,
-    "us_survey_feet": 1200.0 / 3937.0,
-    "us_survey_foot": 1200.0 / 3937.0,
-    "miles": 1609.344,
-    "mile": 1609.344,
-    "mi": 1609.344,
-    "miles_int": 1609.344,
-    "nauticalmiles": 1852.0,
-    "nauticalmile": 1852.0,
-    "nautical_miles": 1852.0,
-    "nautical_mile": 1852.0,
-    "nmi": 1852.0,
-    "yards": 0.9144,
-    "yard": 0.9144,
-    "yd": 0.9144,
-}
-
-
-def _parse_search_radius(value: Any) -> float:
-    """Convert a SpatialJoin ``search_radius`` argument into meters.
-
-    ``analytics.spatial-join`` accepts a numeric ``distance`` in meters with no
-    separate unit input. Accepts a numeric value (interpreted as meters) or a
-    linear-unit string such as ``"1 Mile"`` or ``"500 Feet"`` and converts to
-    meters so units are never discarded.
-    """
-    if isinstance(value, bool):
-        raise HonuaGpConfigurationError(f"SpatialJoin search_radius {value!r} is not a number.")
-    if isinstance(value, (int, float)):
-        magnitude = float(value)
-        if not math.isfinite(magnitude) or magnitude < 0:
-            raise HonuaGpConfigurationError(
-                f"SpatialJoin search_radius {value!r} must be a non-negative finite number."
-            )
-        return magnitude
-    if not isinstance(value, str) or not value.strip():
-        raise HonuaGpConfigurationError(
-            f"SpatialJoin search_radius {value!r} is not a number or a linear-unit string."
-        )
-    parts = value.strip().split()
-    try:
-        magnitude = float(parts[0])
-    except ValueError as exc:
-        raise HonuaGpConfigurationError(
-            f"SpatialJoin search_radius {value!r} does not start with a number."
-        ) from exc
-    if not math.isfinite(magnitude) or magnitude < 0:
-        raise HonuaGpConfigurationError(f"SpatialJoin search_radius {value!r} must be a non-negative finite number.")
-    unit_token = "_".join(parts[1:]).lower() if len(parts) > 1 else "meters"
-    factor = _SEARCH_RADIUS_TO_METERS.get(unit_token)
-    if factor is None:
-        raise HonuaGpConfigurationError(
-            f"SpatialJoin search_radius unit {unit_token!r} is not supported; "
-            "supported units: Meters, Kilometers, Feet, Foot_US/SurveyFeet, Miles, NauticalMiles, Yards."
-        )
-    return magnitude * factor
-
-
-def _match_option_to_predicate(match_option: Any, search_radius: Any) -> tuple[str, float | None]:
+def _match_option_to_predicate(match_option: Any) -> str:
     token = str(match_option).upper()
     # ArcPy SpatialJoin uses target-subject semantics ("CONTAINS" means target
     # contains join; "WITHIN" means target is within join), whereas honua-server
     # analytics.spatial-join uses join-subject semantics ("contains" means join
     # contains target; "within" means join is within target).
     mapping = {
-        "INTERSECT": ("intersects", None),
-        "CONTAINS": ("within", None),
-        "WITHIN": ("contains", None),
-        "WITHIN_A_DISTANCE": ("dwithin", None),
+        "INTERSECT": "intersects",
+        "CONTAINS": "within",
+        "WITHIN": "contains",
+        "WITHIN_A_DISTANCE": "dwithin",
     }
     if token not in mapping:
         raise HonuaGpConfigurationError(
@@ -573,16 +459,23 @@ def _match_option_to_predicate(match_option: Any, search_radius: Any) -> tuple[s
             "predicate equivalent; supported: INTERSECT, CONTAINS, WITHIN, "
             "WITHIN_A_DISTANCE."
         )
-    predicate, _ = mapping[token]
-    distance: float | None = None
-    if predicate == "dwithin":
-        if search_radius is None:
-            raise HonuaGpConfigurationError(
-                "SpatialJoin match_option=WITHIN_A_DISTANCE requires a "
-                "search_radius (e.g. '100 Meters')."
-            )
-        distance = _parse_search_radius(search_radius)
-    return predicate, distance
+    return mapping[token]
+
+
+def _spatial_join_metres(bound: Mapping[str, Any], *, session: HonuaSession) -> float:
+    search_radius = bound.get("search_radius")
+    if is_blank(search_radius):
+        raise HonuaGpConfigurationError(
+            "SpatialJoin match_option=WITHIN_A_DISTANCE requires a search_radius (e.g. '100 Meters')."
+        )
+    metres = parse_distance(
+        "analysis.SpatialJoin search_radius",
+        search_radius,
+        lambda: dataset_srid(bound.get("target_features"), session=session),
+    ).in_unit(METRES)
+    if metres <= 0:
+        raise HonuaGpConfigurationError(f"analysis.SpatialJoin search_radius={search_radius!r} must be more than zero.")
+    return metres
 
 
 _GEOMETRY_DISSOLVE = "geometry.dissolve"
@@ -602,7 +495,7 @@ def _project_dissolve_output(
 
     tool = "management.Dissolve"
     name = bound.get("in_features")
-    _selection_where(name, session=session, tool=tool, param="in_features", filterable=False)
+    _reject_limited_input(f"{tool} in_features", name, session=session)
     _reject_if_set(
         f"{tool} where_clause", bound.get("where_clause"),
         reason="honua_gp does not evaluate SQL against a GP job result.",
@@ -673,10 +566,7 @@ def _project_dissolve(bound: Mapping[str, Any], *, session: HonuaSession, projec
     group_fields = _csv_fields(bound.get("dissolve_field"))
     if group_fields:
         inputs["groupByFields"] = group_fields
-    where = _combine_where(
-        _selection_where(bound.get("in_features"), session=session, tool="management.Dissolve", param="in_features"),
-        bound.get("where_clause"),
-    )
+    where = _input_filter("in_features", bound, session=session)
     if where:
         inputs["where"] = where
     projected.inputs = inputs
@@ -686,19 +576,16 @@ def _project_dissolve(bound: Mapping[str, Any], *, session: HonuaSession, projec
 
 def _project_project(bound: Mapping[str, Any], *, session: HonuaSession, projected: _ProjectedCall) -> None:
     _validate_project_options(bound)
+    target_srid = _coerce_srid(bound.get("out_coor_system"))
+    _reject_limited_input("management.Project in_dataset", bound.get("in_dataset"), session=session)
     layer_id = resolve_layer_id(bound.get("in_dataset"), session=session)
-    target = bound.get("out_coor_system")
-    target_srid = _coerce_srid(target)
-    _selection_where(
-        bound.get("in_dataset"), session=session, tool="management.Project", param="in_dataset", filterable=False
-    )
     projected.inputs = {"layerId": layer_id, "targetSrid": target_srid}
     projected.origin = _layer_origin(bound.get("in_dataset"), session=session)
     _reserve_output(bound.get("out_dataset"), session=session, projected=projected)
 
 
 def _coerce_srid(value: Any) -> int:
-    """Coerce a scripting-API spatial-reference argument into an integer SRID.
+    """Coerce a scripting-API spatial-reference argument into a positive integer SRID.
 
     The scripting API's ``out_coor_system`` is usually an EPSG/WKID int (``4326``) or a
     numeric string. honua-server's ``conversion.feature-project`` takes a
@@ -707,17 +594,13 @@ def _coerce_srid(value: Any) -> int:
     message instead of POSTing an unparseable value.
     """
 
-    if isinstance(value, bool):
-        raise HonuaGpConfigurationError("Project out_coor_system must be an EPSG/WKID code, not a bool.")
-    if isinstance(value, int):
-        return value
-    if isinstance(value, str) and value.strip().isdigit():
-        return int(value.strip())
-    factory_code = getattr(value, "factoryCode", None)
-    if isinstance(factory_code, int):
-        return factory_code
+    code = getattr(value, "factoryCode", value)
+    if isinstance(code, str) and code.strip().isdigit():
+        code = int(code)
+    if isinstance(code, int) and not isinstance(code, bool) and code > 0:
+        return code
     raise HonuaGpConfigurationError(
-        f"Project out_coor_system {value!r} must be an EPSG/WKID code "
+        f"Project out_coor_system {value!r} must be a positive EPSG/WKID code "
         "(integer or numeric string); SpatialReference objects are not "
         "resolvable by the shim. Pass the WKID directly (e.g. 4326)."
     )
@@ -753,10 +636,11 @@ def run_layer_process(qualified: str, *args: Any, **kwargs: Any) -> Result:
         raise HonuaGpConfigurationError(f"No projection adapter registered for {qualified}.")
 
     session = get_session()
-    bound = _bound(entry, args, kwargs)
     anchor = anchor_for(qualified)
 
     with record_call(qualified, args=args, kwargs=kwargs, writer=session.audit_writer()) as record:
+        bound = bind_named_args(qualified, entry.positional_params, (args, kwargs))
+        _validate_where_clause(qualified, bound.get("where_clause"))
         projected = _ProjectedCall(inputs={})
         try:
             _mark_requested_output(bound, session)

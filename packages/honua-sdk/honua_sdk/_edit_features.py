@@ -1,0 +1,268 @@
+"""One encoder from the feature shapes a caller can hold to the features that applyEdits takes."""
+
+from __future__ import annotations
+
+import sys
+from collections.abc import Iterable, Mapping, Sequence
+from copy import deepcopy
+from numbers import Integral
+from typing import TYPE_CHECKING, Any, TypeAlias
+
+from ._query import query_feature_from_geojson
+from .errors import HonuaInvalidFeatureError
+from .models import Feature, QueryFeature
+from .models._edits import _object_id_field, _object_id_value
+from .models._features import _GeoServicesAttributes
+from .models._geometry import geojson_to_geoservices_geometry
+
+if TYPE_CHECKING:
+    import geopandas as gpd
+
+EditFeature: TypeAlias = "Mapping[str, Any] | Feature | QueryFeature"
+#: What ``adds`` and ``updates`` accept.
+EditFeatures: TypeAlias = "Iterable[EditFeature] | gpd.GeoDataFrame"
+
+_DEFAULT_OBJECT_ID_FIELD = "OBJECTID"
+_WIRE_FEATURE_KEYS = frozenset({"attributes", "geometry", "id"})
+_WIRE_GEOMETRY_KEYS = frozenset({"x", "points", "paths", "rings", "curvePaths", "curveRings"})
+_GEOJSON_SPATIAL_REFERENCE = {"wkid": 4326}
+_ACCEPTED_SHAPES = (
+    "Pass a Feature or QueryFeature, a GeoJSON Feature, a mapping with 'attributes' and 'geometry', or a GeoDataFrame."
+)
+
+
+def is_geodataframe(value: Any) -> bool:
+    """Whether *value* is a GeoDataFrame. A caller can only hold one when geopandas is imported."""
+    geopandas = sys.modules.get("geopandas")
+    return geopandas is not None and isinstance(value, geopandas.GeoDataFrame)
+
+
+def is_whole_feature(value: Any) -> bool:
+    """Whether *value* is a feature, as opposed to a plain mapping of attribute values."""
+    if isinstance(value, (Feature, QueryFeature)):
+        return True
+    return isinstance(value, Mapping) and (
+        value.get("type") == "Feature" or isinstance(value.get("attributes"), Mapping)
+    )
+
+
+def encode_adds(features: EditFeatures) -> list[dict[str, Any]]:
+    """Encode the features of an insert. A feature ``id`` is not sent, because the server assigns object IDs."""
+    return [feature for feature, _ in _encoded(features)]
+
+
+def encode_updates(features: EditFeatures) -> list[dict[str, Any]]:
+    """Encode the features of an update, each with its object ID among the attributes."""
+    return [_with_object_id(feature, identity) for feature, identity in _encoded(features)]
+
+
+def encode_geometry(geometry: Any) -> dict[str, Any] | None:
+    """Encode one edit geometry.
+
+    A GeoJSON mapping states longitude and latitude, so it is labelled EPSG:4326 and the
+    server projects it into the layer. A Shapely geometry or a GeoServices mapping without
+    a ``spatialReference`` is in the coordinates of the layer.
+    """
+    if geometry is None:
+        return None
+    if isinstance(geometry, Mapping):
+        if "type" in geometry:
+            return {**_from_geojson(geometry), "spatialReference": dict(_GEOJSON_SPATIAL_REFERENCE)}
+        if _WIRE_GEOMETRY_KEYS.isdisjoint(geometry):
+            raise HonuaInvalidFeatureError(f"Not a point, multipoint, polyline or polygon: {_shown(geometry)}.")
+        return _with_checked_reference(geometry)
+    interface = getattr(geometry, "__geo_interface__", None)
+    if not isinstance(interface, Mapping):
+        raise HonuaInvalidFeatureError(f"Not a geometry: {_shown(geometry)}.")
+    return None if getattr(geometry, "is_empty", False) else _from_geojson(interface)
+
+
+def _with_checked_reference(geometry: Mapping[str, Any]) -> dict[str, Any]:
+    encoded = deepcopy(dict(geometry))
+    reference = encoded.get("spatialReference")
+    if reference is None or reference == {}:
+        encoded.pop("spatialReference", None)
+        return encoded
+    wkids = [reference.get(key) for key in ("wkid", "latestWkid")] if isinstance(reference, Mapping) else []
+    stated = [wkid for wkid in wkids if wkid is not None]
+    wkt = reference.get("wkt") if isinstance(reference, Mapping) else None
+    is_named = bool(stated) or (isinstance(wkt, str) and bool(wkt.strip()))
+    if not is_named or any(isinstance(wkid, bool) or not isinstance(wkid, int) for wkid in stated):
+        raise HonuaInvalidFeatureError(f"Not a spatial reference: {_shown(reference)}.")
+    return encoded
+
+
+def _shown(value: Any) -> str:
+    text = repr(value)
+    return text if len(text) <= 80 else f"{text[:80]}..."  # noqa: PLR2004
+
+
+def _from_geojson(geometry: Mapping[str, Any]) -> dict[str, Any]:
+    try:
+        encoded = geojson_to_geoservices_geometry(geometry)
+    except (TypeError, ValueError, IndexError) as error:
+        raise HonuaInvalidFeatureError(f"Not a usable GeoJSON geometry: {_shown(geometry)}. {error}") from error
+    if encoded.get("z") is not None:
+        encoded["hasZ"] = True
+    return encoded
+
+
+def encode_with_ids(features: EditFeatures) -> list[tuple[dict[str, Any], int | None]]:
+    """Encode *features*, each next to the object ID that names it, if it has one."""
+    return [
+        (feature, object_id if object_id is not None else _object_id_in(feature["attributes"], field))
+        for feature, (field, object_id) in _encoded(features)
+    ]
+
+
+def _object_id_name(attributes: Mapping[str, Any], field: str) -> str | None:
+    unnamed = [name for name in attributes if not isinstance(name, str)]
+    if unnamed:
+        raise HonuaInvalidFeatureError(f"A field name must be text, not {_shown(unnamed[0])}.")
+    try:
+        return _object_id_field(attributes, field)
+    except ValueError as error:
+        raise HonuaInvalidFeatureError(str(error)) from error
+
+
+def _object_id_in(attributes: Mapping[str, Any], field: str) -> int | None:
+    name = _object_id_name(attributes, field)
+    if name is None or attributes[name] is None:
+        return None
+    try:
+        return _object_id_value(attributes[name])
+    except ValueError as error:
+        raise HonuaInvalidFeatureError(f"Not an object ID: {_shown(attributes[name])}.") from error
+
+
+#: The name of the object ID field and, when the feature carries its ID beside the attributes, the ID.
+_Identity: TypeAlias = "tuple[str, int | None]"
+
+
+def _encoded(features: EditFeatures) -> list[tuple[dict[str, Any], _Identity]]:
+    if is_geodataframe(features):
+        return _encode_frame(features)
+    if isinstance(features, (str, bytes, Mapping)) or not isinstance(features, Iterable):
+        raise HonuaInvalidFeatureError(f"Expected a list of features, not {_shown(features)}. {_ACCEPTED_SHAPES}")
+    return [_encode_one(feature, position) for position, feature in enumerate(features)]
+
+
+def _encode_one(feature: Any, position: int) -> tuple[dict[str, Any], _Identity]:
+    try:
+        if isinstance(feature, Feature):
+            return _encode_feature(feature), (feature.object_id_field or _DEFAULT_OBJECT_ID_FIELD, None)
+        if isinstance(feature, QueryFeature):
+            return _encode_query_feature(feature), _identity(feature)
+        if isinstance(feature, Mapping):
+            if feature.get("type") == "Feature":
+                return _encode_geojson_feature(feature)
+            return _encode_wire_feature(feature)
+    except HonuaInvalidFeatureError as error:
+        raise HonuaInvalidFeatureError(f"Feature {position}: {error}") from error
+    raise HonuaInvalidFeatureError(f"Feature {position} is not a feature: {_shown(feature)}. {_ACCEPTED_SHAPES}")
+
+
+def _wire(attributes: Mapping[str, Any], geometry: Mapping[str, Any] | None) -> dict[str, Any]:
+    feature: dict[str, Any] = {"attributes": deepcopy(dict(attributes))}
+    if geometry is not None:
+        feature["geometry"] = geometry
+    return feature
+
+
+def _encode_feature(feature: Feature) -> dict[str, Any]:
+    geometry = encode_geometry(feature.geometry)
+    if geometry is not None:
+        if feature.has_z:
+            geometry.setdefault("hasZ", True)
+        if feature.has_m:
+            geometry.setdefault("hasM", True)
+    return _wire(feature.attributes, geometry)
+
+
+def _encode_query_feature(feature: QueryFeature) -> dict[str, Any]:
+    geometry = encode_geometry(feature.geometry)
+    if geometry is not None and feature.protocol == "grpc" and "type" in (feature.geometry or {}):
+        # A gRPC read returns GeoJSON shapes in the coordinates of the layer.
+        geometry.pop("spatialReference", None)
+    return _wire(feature.properties, geometry)
+
+
+def _encode_geojson_feature(feature: Mapping[str, Any]) -> tuple[dict[str, Any], _Identity]:
+    for key in ("properties", "geometry"):
+        if feature.get(key) is not None and not isinstance(feature[key], Mapping):
+            raise HonuaInvalidFeatureError(f"The {key} of a GeoJSON Feature must be a mapping or null.")
+    parsed = query_feature_from_geojson(feature, source="", protocol="ogc-features")
+    return _encode_query_feature(parsed), _identity(parsed)
+
+
+def _encode_wire_feature(feature: Mapping[str, Any]) -> tuple[dict[str, Any], _Identity]:
+    unknown = [str(key) for key in feature if key not in _WIRE_FEATURE_KEYS]
+    attributes = feature.get("attributes", {})
+    if unknown or not isinstance(attributes, Mapping) or not feature.keys() & {"attributes", "geometry"}:
+        raise HonuaInvalidFeatureError(f"Not a feature mapping: {_shown(dict(feature))}. {_ACCEPTED_SHAPES}")
+    encoded: dict[str, Any] = {"attributes": deepcopy(dict(attributes))}
+    if "geometry" in feature:
+        encoded["geometry"] = encode_geometry(feature["geometry"])
+    return encoded, _identity_from(_DEFAULT_OBJECT_ID_FIELD, feature.get("id"))
+
+
+def _identity(feature: QueryFeature) -> _Identity:
+    return _identity_from(_field_of(feature.properties), feature.id)
+
+
+def _field_of(attributes: Mapping[str, Any]) -> str:
+    return attributes.object_id_field if isinstance(attributes, _GeoServicesAttributes) else _DEFAULT_OBJECT_ID_FIELD
+
+
+def _identity_from(field: str, feature_id: Any) -> _Identity:
+    try:
+        return field, _object_id_value(feature_id)
+    except ValueError:
+        return field, None
+
+
+def _with_object_id(feature: dict[str, Any], identity: _Identity) -> dict[str, Any]:
+    field, object_id = identity
+    if _object_id_name(feature["attributes"], field) is not None or object_id is None:
+        return feature
+    return {**feature, "attributes": {**feature["attributes"], field: object_id}}
+
+
+def _encode_frame(frame: Any) -> list[tuple[dict[str, Any], _Identity]]:
+    from .geopandas import (  # noqa: PLC0415 -- optional dependency
+        geodataframe_to_features,
+        geoservices_spatial_reference,
+        sdk_added_columns,
+        sdk_object_id_field,
+    )
+
+    try:
+        crs = frame.crs
+    except AttributeError as error:
+        raise HonuaInvalidFeatureError("The GeoDataFrame has no active geometry column.") from error
+    if crs is not None and geoservices_spatial_reference(crs) is None:
+        raise HonuaInvalidFeatureError(
+            f"The CRS of the GeoDataFrame has no EPSG or ESRI code: {_shown(crs.to_string())}."
+            " Reproject it with to_crs()."
+        )
+    try:
+        features = geodataframe_to_features(frame)
+    except (TypeError, ValueError, IndexError) as error:
+        raise HonuaInvalidFeatureError(f"The GeoDataFrame cannot be written: {error}") from error
+    field = sdk_object_id_field(frame) or _DEFAULT_OBJECT_ID_FIELD
+    for feature in features:
+        attributes = feature["attributes"]
+        name = _object_id_name(attributes, field)
+        if name is not None:
+            attributes[name] = _whole_number(attributes[name])
+    has_added_id = "id" in sdk_added_columns(frame) and "id" in frame.columns
+    ids: Sequence[Any] = frame["id"].tolist() if has_added_id else [None] * len(features)
+    return [
+        (feature, _identity_from(field, _whole_number(value))) for feature, value in zip(features, ids, strict=True)
+    ]
+
+
+def _whole_number(value: Any) -> Any:
+    """Undo pandas' change of an integer column to floats, which it makes when a row has no value."""
+    is_whole = value.is_integer() if isinstance(value, float) else isinstance(value, Integral)
+    return int(value) if is_whole and not isinstance(value, bool) else value

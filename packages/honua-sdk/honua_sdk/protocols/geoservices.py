@@ -20,6 +20,7 @@ from honua_sdk._client_protocol import (
     SupportsSyncRequest,
     client_base_url,
 )
+from honua_sdk._edit_features import EditFeatures
 from honua_sdk._http import encode_path_segment
 from honua_sdk._page_walk import PagePosition, PageReading
 from honua_sdk._page_walker import walk_pages, walk_rows
@@ -187,8 +188,8 @@ class GeoServicesFeatureServerClient(_SyncProtocol):
         self,
         layer_id: int,
         *,
-        adds: Sequence[Mapping[str, Any]] | None = None,
-        updates: Sequence[Mapping[str, Any]] | None = None,
+        adds: EditFeatures | None = None,
+        updates: EditFeatures | None = None,
         deletes: Sequence[int] | str | None = None,
         rollback_on_failure: bool = True,
         idempotency_key: str | None = None,
@@ -728,8 +729,8 @@ class AsyncGeoServicesFeatureServerClient(_AsyncProtocol):
         self,
         layer_id: int,
         *,
-        adds: Sequence[Mapping[str, Any]] | None = None,
-        updates: Sequence[Mapping[str, Any]] | None = None,
+        adds: EditFeatures | None = None,
+        updates: EditFeatures | None = None,
         deletes: Sequence[int] | str | None = None,
         rollback_on_failure: bool = True,
         idempotency_key: str | None = None,

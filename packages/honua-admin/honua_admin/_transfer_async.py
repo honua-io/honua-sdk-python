@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO
 
 import httpx
 from honua_sdk._stream_bounds import _read_bounded_async, _read_error_body_async
+from honua_sdk.errors import HonuaError
 from honua_sdk.http import (
     HTTP_LIBRARY_ERRORS,
     AsyncNonClosingTransport,
@@ -32,11 +33,11 @@ from ._export_models import (
     require_json_object,
     transfer_request_kwargs,
 )
+from ._export_sink import ExportStreamSink, check_export_is_complete
 from ._transfer_codec import (
     IMPORT_UPLOAD_URL_PATH,
     MAX_ACCEPTED_BODY_BYTES,
     MAX_ERROR_REPORT_BYTES,
-    ExportStreamSink,
     build_layer_export_path_and_params,
     build_multipart_import_fields,
     build_url_import_payload,
@@ -224,7 +225,9 @@ class AsyncAdminTransferMixin:
             poll=poll,
             request_options=request_options,
         )
-        if job.succeeded and job.download_url:
+        if job.succeeded:
+            if not job.download_url:
+                raise HonuaError(f"Export {accepted.operation_id!r} finished without a download address.")
             dl_target = StreamTarget(
                 destination=request.destination,
                 max_bytes=request.max_bytes,
@@ -339,4 +342,5 @@ class AsyncAdminTransferMixin:
             sink.write(bytes(head))
             async for chunk in chunks:
                 sink.write(chunk)
+            check_export_is_complete(response, sink.bytes_written)
         return sink.build_result(response.headers, target.metadata)

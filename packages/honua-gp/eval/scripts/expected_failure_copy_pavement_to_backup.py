@@ -30,7 +30,7 @@ gp.env.workspace = "honua://services/transport"
 gp.env.overwriteOutput = True
 
 try:
-    gp.management.Copy("honua://services/pavement/0", "pavement_backup")
+    gp.management.Copy("honua://services/test_service/0", "pavement_backup")
 except gp.HonuaGpUnsupportedError as exc:
     print(f"expected_failure_copy_pavement_to_backup caught {exc.function}")
     raise SystemExit(0) from exc

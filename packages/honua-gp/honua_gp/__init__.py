@@ -74,6 +74,10 @@ def configure(
     is ``localhost`` or a loopback address. Pass ``allow_insecure_http=True``
     (forwarded to the SDK clients) or set ``HONUA_ALLOW_INSECURE_HTTP=1`` to
     opt in.
+
+    A ``base_url`` for another server starts a clean session: the previous
+    sign-in details, client options and layer names are dropped. Pass the new
+    server's sign-in details in the same call.
     """
 
     get_session().configure(

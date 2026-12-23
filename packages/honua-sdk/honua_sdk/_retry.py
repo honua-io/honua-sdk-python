@@ -26,6 +26,7 @@ from ._retry_core import (
     _DEFAULT_RETRY_STATUSES,
     _RETRIABLE_TRANSPORT_EXCEPTIONS,
     AuthRefreshHook,
+    attach_idempotency_key,
     can_replay_request,
     compute_backoff,
     compute_delay,
@@ -93,8 +94,9 @@ class RetryTransport(httpx.BaseTransport):
     ``retry_methods`` (default: ``GET``, ``HEAD``, ``PUT``, ``DELETE``,
     ``OPTIONS``) are retried. ``POST`` and other non-idempotent methods
     are intentionally excluded so that mutations are never silently
-    duplicated. Callers who know their POSTs are safe (e.g. carry an
-    idempotency key) can opt-in by passing ``retry_methods`` explicitly.
+    duplicated. Callers can opt in by passing ``retry_methods`` explicitly.
+    The transport then sends one ``Idempotency-Key`` with every attempt of
+    a write, so a server that honours the key applies it once.
 
     **Backoff math.** For retry attempt ``n`` (0-indexed), the cap is
     ``min(backoff_initial * 2**n, backoff_max)``. When ``jitter`` is
@@ -169,6 +171,7 @@ class RetryTransport(httpx.BaseTransport):
         observation: object = None,
     ) -> httpx.Response:
         budget = self._resolve_retry_budget(request)
+        attach_idempotency_key(request, budget)
         state = _RetryState(request=request, budget=budget, remaining=budget, observation=observation)
 
         while True:

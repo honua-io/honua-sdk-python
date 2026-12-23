@@ -28,6 +28,7 @@ from ._errors import (
     HonuaGpResolveError,
     HonuaGpUnsupportedError,
 )
+from ._projector_helpers import bind_named_args
 from ._resolve import resolve, resolve_or_register_output
 from ._session import HonuaSession, LayerAlias, get_session
 
@@ -94,30 +95,6 @@ def raise_unsupported(
         raise error
     with record_call(qualified_name, args=args, kwargs=kwargs or {}, writer=writer):
         raise error
-
-
-def bind_arguments(
-    qualified_name: str,
-    args: Sequence[Any],
-    kwargs: Mapping[str, Any],
-    *,
-    entry: FunctionEntry | None = None,
-) -> dict[str, Any]:
-    """Bind positional and keyword arguments to the manifest's scripting-API parameter names."""
-
-    entry = entry or _entry_or_raise(qualified_name)
-    ordered_params = list(entry.param_map.keys())
-    bound: dict[str, Any] = {}
-
-    for index, value in enumerate(args):
-        if index < len(ordered_params):
-            bound[ordered_params[index]] = value
-        else:
-            bound[f"arg_{index + 1}"] = value
-
-    for key, value in kwargs.items():
-        bound[key] = value
-    return bound
 
 
 def _project_to_process_inputs(
@@ -231,9 +208,9 @@ def dispatch_process(
             f"dispatch_process invoked for {qualified_name} (backend={entry.backend})."
         )
     session = get_session()
-    bound = bind_arguments(qualified_name, args, kwargs, entry=entry)
 
     with record_call(qualified_name, args=args, kwargs=kwargs, writer=session.audit_writer()) as record:
+        bound = bind_named_args(qualified_name, tuple(entry.param_map), (args, kwargs))
         # Track outputs registered during projection so a failed execute()
         # does not leave a phantom alias behind and block retry.
         rollback_log: list[tuple[str, LayerAlias | None]] = []
@@ -290,8 +267,8 @@ def dispatch_admin(
             f"dispatch_admin invoked for {qualified_name} (backend={entry.backend})."
         )
     session = get_session()
-    bound = bind_arguments(qualified_name, args, kwargs, entry=entry)
     with record_call(qualified_name, args=args, kwargs=kwargs, writer=session.audit_writer()) as record:
+        bound = bind_named_args(qualified_name, tuple(entry.param_map), (args, kwargs))
         try:
             admin = session.admin_client()
             result = callable_factory(admin, bound)
@@ -329,8 +306,8 @@ def dispatch_source(
             f"dispatch_source invoked for {qualified_name} (backend={entry.backend})."
         )
     session = get_session()
-    bound = bind_arguments(qualified_name, args, kwargs, entry=entry)
     with record_call(qualified_name, args=args, kwargs=kwargs, writer=session.audit_writer()) as record:
+        bound = bind_named_args(qualified_name, tuple(entry.param_map), (args, kwargs))
         try:
             yield entry, bound, record
         except ExecuteError:
@@ -363,15 +340,14 @@ def dispatch_session(
             f"dispatch_session invoked for {qualified_name} (backend={entry.backend})."
         )
     session = get_session()
-    bound = bind_arguments(qualified_name, args, kwargs, entry=entry)
     with record_call(qualified_name, args=args, kwargs=kwargs, writer=session.audit_writer()) as record:
+        bound = bind_named_args(qualified_name, tuple(entry.param_map), (args, kwargs))
         result = handler(session, bound)
         record["result_shape"] = _shape_of(result)
         return result
 
 
 __all__ = [
-    "bind_arguments",
     "dispatch_admin",
     "dispatch_process",
     "dispatch_session",

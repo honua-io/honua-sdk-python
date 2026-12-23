@@ -45,6 +45,9 @@ class FakeFeatureServer:
         self._srid = srid
         self._layer_srids = layer_srids or {}
 
+    def metadata(self) -> dict[str, Any]:
+        return {"layers": [{"id": layer_id, "name": f"layer-{layer_id}"} for layer_id in range(4)]}
+
     def schema(self, layer_id: int) -> Any:
         return type("_Schema", (), {"srid": self._layer_srids.get(layer_id, self._srid), "layer_id": layer_id})()
 
@@ -72,6 +75,24 @@ class FakeClient:
         return FakeFeatureServer(self._srid, self._layer_srids)
 
 
+class NamedLayersClient:
+    """Client base whose every service lists the layers these tests name."""
+
+    layer_names = ("roads", "parcels", "shapes")
+
+    def feature_server(self, service_id: str) -> NamedLayersClient:
+        return self
+
+    def metadata(self) -> dict[str, Any]:
+        return {"layers": [{"id": layer_id, "name": name} for layer_id, name in enumerate(self.layer_names)]}
+
+
+class NumberedLayersClient(NamedLayersClient):
+    """Client whose every service lists layers 0 to 99."""
+
+    layer_names = tuple(f"layer-{layer_id}" for layer_id in range(100))
+
+
 class ScriptedProcesses:
     def __init__(self, *results: dict[str, Any], terminal_status: str = "successful") -> None:
         self._results = list(results)
@@ -80,7 +101,7 @@ class ScriptedProcesses:
 
     def execute(self, process_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         self.calls.append((process_id, payload))
-        return {"processID": process_id, "jobID": f"job-{len(self.calls)}", "status": "accepted"}
+        return {"processID": process_id, "jobID": f"job-{len(self.calls)}", "status": self._terminal_status}
 
     def job(self, job_id: str) -> dict[str, Any]:
         return {"jobID": job_id, "status": self._terminal_status}

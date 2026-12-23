@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 import honua_gp
+from _promoted_fakes import NamedLayersClient
 
 
 def test_make_feature_layer_registers_alias(stub_clients) -> None:
@@ -43,7 +44,7 @@ def test_get_count_uses_make_feature_layer_workspace() -> None:
 
             return _Result()
 
-    class _RecordingClient:
+    class _RecordingClient(NamedLayersClient):
         def source(self, descriptor: object) -> object:
             captured["descriptor"] = descriptor
             return _RecordingSource()
@@ -59,37 +60,44 @@ def test_get_count_uses_make_feature_layer_workspace() -> None:
     assert captured["descriptor"]["locator"] == {"serviceId": "transport", "layerId": 0}
 
 
-def test_select_layer_by_attribute_updates_where_and_returns_count(stub_clients) -> None:
+def test_select_layer_by_attribute_selects_ids_and_returns_count(stub_clients) -> None:
     honua_gp.management.MakeFeatureLayer("roads", "roads_lyr")
     selection = honua_gp.management.SelectLayerByAttribute(
         "roads_lyr", "NEW_SELECTION", "STATUS = 'OPEN'"
     )
     assert selection.layer_name == "roads_lyr"
     assert isinstance(selection.count, int)
-    assert honua_gp.get_session().get_layer("roads_lyr").where == "STATUS = 'OPEN'"
-
-    further = honua_gp.management.SelectLayerByAttribute(
-        "roads_lyr", "SUBSET_SELECTION", "name LIKE 'A%'"
-    )
-    assert "AND" in further.where
+    alias = honua_gp.get_session().get_layer("roads_lyr")
+    assert alias.where is None
+    assert alias.selection == frozenset(selection.object_ids)
 
 
-def test_select_layer_by_attribute_applies_invert_where_clause(stub_clients) -> None:
-    honua_gp.management.MakeFeatureLayer("roads", "roads_lyr")
-    selection = honua_gp.management.SelectLayerByAttribute(
+def test_select_layer_by_attribute_applies_invert_where_clause() -> None:
+    wheres: list[str] = []
+
+    class _RecordingSource:
+        def iter_features(self, where: str, **_: object) -> object:
+            wheres.append(where)
+            return iter(())
+
+    class _RecordingClient(NamedLayersClient):
+        def source(self, descriptor: object) -> object:
+            return _RecordingSource()
+
+    honua_gp.configure(client=_RecordingClient())
+    honua_gp.management.MakeFeatureLayer("honua://services/test_service/0", "roads_lyr")
+    honua_gp.management.SelectLayerByAttribute(
         "roads_lyr",
         "NEW_SELECTION",
         "STATUS = 'OPEN'",
         invert_where_clause=True,
     )
-    assert selection.where == "NOT (STATUS = 'OPEN')"
-    assert honua_gp.get_session().get_layer("roads_lyr").where == "NOT (STATUS = 'OPEN')"
+    assert wheres == ["NOT (STATUS = 'OPEN')"]
 
 
 def test_select_layer_by_attribute_switch_is_unsupported(stub_clients) -> None:
-    # The scripting API's SWITCH_SELECTION inverts the prior selection set (OIDs), which we
-    # cannot model as a SQL where clause; the previous behaviour silently
-    # cleared the selection. Surface it as unsupported instead.
+    # The scripting API's SWITCH_SELECTION inverts the prior selection set, which
+    # the shim does not implement; it must not silently clear the selection.
     honua_gp.management.MakeFeatureLayer("roads", "roads_lyr")
     with pytest.raises(honua_gp.HonuaGpUnsupportedError) as info:
         honua_gp.management.SelectLayerByAttribute("roads_lyr", "SWITCH_SELECTION")
@@ -177,21 +185,22 @@ def test_select_layer_by_attribute_validation_failures_are_audited(stub_clients)
 
 
 def test_select_layer_by_attribute_propagates_backend_failures() -> None:
-    # _layer_count must not swallow backend exceptions; a failure should
+    # Selecting must not swallow backend exceptions; a failure should
     # surface as ExecuteError with an audit error record.
     import json
     import os
     from pathlib import Path
 
     class _ExplodingSource:
-        def query(self, **_: object) -> object:
+        def iter_features(self, **_: object) -> object:
             raise RuntimeError("backend exploded")
 
-    class _ExplodingClient:
+    class _ExplodingClient(NamedLayersClient):
         def source(self, descriptor: object) -> object:
             return _ExplodingSource()
 
     honua_gp.configure(client=_ExplodingClient())
+    honua_gp.env.workspace = "honua://services/test_service"
     honua_gp.management.MakeFeatureLayer("roads", "roads_lyr")
 
     with pytest.raises(honua_gp.ExecuteError) as info:
@@ -210,7 +219,7 @@ def test_select_layer_by_attribute_propagates_backend_failures() -> None:
 
 
 def test_select_layer_by_attribute_rolls_back_alias_on_backend_failure() -> None:
-    """A failed selection must not leave the candidate where on the alias.
+    """A failed selection must not leave a selection on the alias.
 
     Subsequent cursors over the layer would otherwise apply a selection that
     never successfully reached the backend, silently filtering rows the user
@@ -218,30 +227,28 @@ def test_select_layer_by_attribute_rolls_back_alias_on_backend_failure() -> None
     """
 
     class _ExplodingSource:
-        def query(self, **_: object) -> object:
+        def iter_features(self, **_: object) -> object:
             raise RuntimeError("backend exploded")
 
-    class _ExplodingClient:
+    class _ExplodingClient(NamedLayersClient):
         def source(self, descriptor: object) -> object:
             return _ExplodingSource()
 
     honua_gp.configure(client=_ExplodingClient())
+    honua_gp.env.workspace = "honua://services/test_service"
     honua_gp.management.MakeFeatureLayer("roads", "roads_lyr", where_clause="STATUS = 'OPEN'")
 
     alias = honua_gp.get_session().get_layer("roads_lyr")
     assert alias is not None
     assert alias.where == "STATUS = 'OPEN'"
-    original_selection = dict(alias.selection)
 
     with pytest.raises(honua_gp.ExecuteError):
         honua_gp.management.SelectLayerByAttribute(
             "roads_lyr", "SUBSET_SELECTION", "name LIKE 'A%'"
         )
 
-    # The alias.where / alias.selection must still reflect the prior state,
-    # not the candidate where that the backend rejected.
     assert alias.where == "STATUS = 'OPEN'"
-    assert alias.selection == original_selection
+    assert alias.selection is None
 
 
 def test_get_count_with_and_without_selection(stub_clients) -> None:
@@ -422,21 +429,20 @@ def test_list_fields_no_match_returns_empty_list(stub_clients) -> None:
 
 
 def test_describe_dataset_not_found_raises_execute_error(stub_clients) -> None:
-    """A dataset the stub's catalog does not know about must surface as an
-    ``ExecuteError`` (mirroring how a real 404 from honua-server would be
-    wrapped), not a bare exception or a silent empty result."""
+    """A dataset the stub's catalog does not list must surface as an
+    ``ExecuteError`` that names it, not a bare exception or a silent empty result."""
 
     honua_gp.env.workspace = "honua://services/does-not-exist"
-    with pytest.raises(honua_gp.ExecuteError) as info:
+    with pytest.raises(honua_gp.ExecuteError, match="'segments'") as info:
         honua_gp.Describe("segments")
-    assert info.value.function == "management.Describe"
+    assert info.value.error_kind == "resolve"
 
 
 def test_list_fields_dataset_not_found_raises_execute_error(stub_clients) -> None:
     honua_gp.env.workspace = "honua://services/does-not-exist"
-    with pytest.raises(honua_gp.ExecuteError) as info:
+    with pytest.raises(honua_gp.ExecuteError, match="'segments'") as info:
         honua_gp.management.ListFields("segments")
-    assert info.value.function == "management.ListFields"
+    assert info.value.error_kind == "resolve"
 
 
 def test_describe_unconfigured_client_raises_configuration_error() -> None:

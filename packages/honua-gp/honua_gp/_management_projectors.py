@@ -14,11 +14,7 @@ from typing import Any
 
 from ._errors import HonuaGpConfigurationError
 from ._geojson import ensure_compatible_crs, materialize_feature_collection, parse_field_map
-from ._overlay_projectors import (
-    audit_collection_tag,
-    extract_single_source,
-    extract_two_layers,
-)
+from ._overlay_projectors import extract_single_source, extract_two_layers
 from ._projector_helpers import reject_flag, reject_if_set, reject_token, reserve_output
 from ._session import HonuaSession
 
@@ -60,8 +56,8 @@ def project_merge(bound: Mapping[str, Any], *, session: HonuaSession, projected:
     common_srid = ensure_compatible_crs(in_layer, merge_layer, tool="management.Merge")
     projected.inputs = {"input": in_layer.collection, "merge": merge_layer.collection}
     projected.audit_inputs = {
-        "input": audit_collection_tag(in_layer.where),
-        "merge": audit_collection_tag(merge_layer.where),
+        "input": in_layer.audit_tag,
+        "merge": merge_layer.audit_tag,
     }
     projected.origin = in_layer.origin
     projected.srid = common_srid
@@ -90,8 +86,8 @@ def project_append(bound: Mapping[str, Any], *, session: HonuaSession, projected
     common_srid = ensure_compatible_crs(target_layer, append_layer, tool="management.Append")
     inputs: dict[str, Any] = {"input": target_layer.collection, "append": append_layer.collection}
     audit_inputs: dict[str, Any] = {
-        "input": audit_collection_tag(target_layer.where),
-        "append": audit_collection_tag(append_layer.where),
+        "input": target_layer.audit_tag,
+        "append": append_layer.audit_tag,
     }
     if field_map is not None:
         inputs["fieldMap"] = field_map
@@ -140,7 +136,7 @@ def project_calculate_field(bound: Mapping[str, Any], *, session: HonuaSession, 
     in_layer = materialize_feature_collection(in_table, session=session, where=extra_where)
     projected.inputs = {"input": in_layer.collection, "target": target_field, "expression": expression}
     projected.audit_inputs = {
-        "input": audit_collection_tag(in_layer.where),
+        "input": in_layer.audit_tag,
         "target": target_field,
         "expression": expression,
     }

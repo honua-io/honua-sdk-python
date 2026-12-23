@@ -22,6 +22,9 @@ Transport-level failures derive from
 [`HonuaTimeoutError`][honua_sdk.errors.HonuaTimeoutError] for explicit
 deadline misses. A paged read that cannot reach its last row raises
 [`HonuaIncompleteResultError`][honua_sdk.errors.HonuaIncompleteResultError].
+An edit with a value that is not a feature raises
+[`HonuaInvalidFeatureError`][honua_sdk.errors.HonuaInvalidFeatureError] before a
+request is sent.
 
 The text of an HTTP error includes what the server explained, such as the name
 of an unknown field; ``error.details`` holds the same explanations as a tuple.
@@ -57,3 +60,4 @@ for retry recipes, and [Clients](clients.md) for how `timeout=` and
 ::: honua_sdk.errors.HonuaTransportError
 ::: honua_sdk.errors.HonuaTimeoutError
 ::: honua_sdk.errors.HonuaIncompleteResultError
+::: honua_sdk.errors.HonuaInvalidFeatureError

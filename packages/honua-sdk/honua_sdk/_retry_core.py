@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import math
 import random
+import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, TypeAlias
 
@@ -218,6 +219,19 @@ def should_retry_request(request: httpx.Request, retry_methods: frozenset[str]) 
     return method in retry_methods
 
 
+def attach_idempotency_key(request: httpx.Request, retry_budget: int) -> None:
+    """Give a write that may be sent more than once one ``Idempotency-Key``.
+
+    The transport is the only layer that knows whether it retries a request, so
+    the key is added here. Every attempt reuses *request* and therefore the key.
+    Reads and methods that are idempotent by definition do not need one, and a
+    key the caller supplied is kept.
+    """
+    if retry_budget <= 0 or should_retry_request(request, _DEFAULT_RETRY_METHODS):
+        return
+    request.headers.setdefault("Idempotency-Key", uuid.uuid4().hex)
+
+
 def should_retry_status(
     status_code: int,
     retry_statuses: frozenset[int],
@@ -301,6 +315,7 @@ __all__ = [
     "_RETRIABLE_TRANSPORT_EXCEPTIONS",
     "AsyncAuthRefreshHook",
     "AuthRefreshHook",
+    "attach_idempotency_key",
     "can_replay_request",
     "compute_backoff",
     "compute_delay",

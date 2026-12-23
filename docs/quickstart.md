@@ -123,8 +123,8 @@ with connect("https://demo.honua.io") as client:
     raw_parquet = client.query_parquet("maui-zoning", 2, where="island = 'Maui'", as_table=False)
 ```
 
-The reverse helper, `honua_sdk.geopandas.geodataframe_to_features`, turns an
-edited GeoDataFrame back into payloads ready for `apply_edits`.
+To write an edited GeoDataFrame back, pass it to `apply_edits` as `adds` or
+`updates`. See [Edits](core-client.md#edits) for the other shapes it accepts.
 
 If you prefer to skip the `geopandas` extra and stay on raw dicts, see the
 appendix at the bottom of this file for the manual GeoServices REST JSON conversion.

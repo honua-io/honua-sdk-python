@@ -188,3 +188,9 @@ def test_an_interrupted_read_gives_no_statistics(server: RowServer) -> None:
     source = client.source(SourceDescriptor(id="parcels", protocol=server.protocol, locator=locator))
     with pytest.raises(Exception, match="400"):
         source.query(Query(aggregation={"out_statistics": [SUM_OF_ACRES]}))
+
+
+def test_rows_are_not_grouped_by_an_object(server: RowServer) -> None:
+    server.rows = [{"zone": {"code": "R1"}, "acres": 1}]
+    with pytest.raises(ValueError, match="cannot be grouped by 'zone'"):
+        _source(server).query(Query(aggregation={"out_statistics": [SUM_OF_ACRES], "group_by": "zone"}))

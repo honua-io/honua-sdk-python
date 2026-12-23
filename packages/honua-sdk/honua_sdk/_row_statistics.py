@@ -109,6 +109,9 @@ class RowStatistics:
         for feature in features:
             self.rows_read += 1
             row = self._read(feature)
+            for name in self._group_fields:
+                if isinstance(row[name], (dict, list)):
+                    raise ValueError(f"Rows cannot be grouped by {name!r}, because it holds an object or a list.")
             group = self._values.setdefault(tuple(row[name] for name in self._group_fields), {})
             for name in self._statistic_fields:
                 values = group.setdefault(name, [])

@@ -47,6 +47,7 @@ def test_a_credential_that_contains_the_marker_is_masked(secret: str) -> None:
         ("Authorization: " + "a " * 5000, f"Authorization: {REDACTED} "),
         ("Cookie: " + "token=password: 'password: '" * 5000, REDACTED),
     ],
+    ids=["unknown-scheme", "nested-assignments"],
 )
 def test_masking_long_text_takes_a_bounded_number_of_passes(
     text: str, masked: str, monkeypatch: pytest.MonkeyPatch

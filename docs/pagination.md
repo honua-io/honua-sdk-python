@@ -210,12 +210,14 @@ For very large datasets, prefer `stream()` plus a row-wise builder so
 you don't materialize every page at once:
 
 ```python
+# Fragment. Needs parcels: Source
 features = list(parcels.iter_features(Query(where="1=1", pagination=Pagination(page_size=2000))))
 ```
 
 ### Cap pagination for a preview UI
 
 ```python
+# Fragment. Needs parcels: Source
 preview = parcels.query(Query(where="1=1", pagination=Pagination(page_size=50, limit=50)))
 # `preview.exceeded_transfer_limit` tells you whether to render a
 # "load more" affordance. `preview.total_count` is the server's count
@@ -230,6 +232,7 @@ FeatureServer, `$skip` for OData, and `offset` otherwise. Use it to resume
 a paginated drain:
 
 ```python
+# Fragment. Needs parcels: Source
 checkpoint = 4_000
 result = parcels.query(Query(where="1=1", pagination=Pagination(page_size=1000, offset=checkpoint)))
 ```

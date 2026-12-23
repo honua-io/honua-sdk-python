@@ -29,7 +29,7 @@ from honua_sdk import Pagination, Query
 
 q = Query(
     where="status = 'active'",
-    fields=["id", "name"],
+    fields=["objectid", "name"],
     pagination=Pagination(limit=100),
 )
 for feature in client.source(descriptor).iter_features(q):

@@ -113,7 +113,7 @@ def build_mock_transport() -> httpx.MockTransport:
         if raw_path == f"{_EXPORT_PATH}/execute":
             return httpx.Response(
                 200,
-                json={"results": [{"paramName": "Output_File", "dataType": "GPDataFile", "value": {"url": "https://demo.honua.example/output/map.pdf"}}]},
+                json={"results": [{"paramName": "Output_File", "dataType": "GPDataFile", "value": {"url": str(request.url.join("/output/map.pdf"))}}]},
             )
         if raw_path == f"{_EXPORT_PATH}/submitJob":
             return httpx.Response(200, json={"jobId": "print-job-42", "jobStatus": "esriJobSubmitted"})
@@ -124,7 +124,7 @@ def build_mock_transport() -> httpx.MockTransport:
         if raw_path == f"{_EXPORT_PATH}/jobs/print-job-42/results/Output_File":
             return httpx.Response(
                 200,
-                json={"paramName": "Output_File", "dataType": "GPDataFile", "value": {"url": "https://demo.honua.example/output/map.png"}},
+                json={"paramName": "Output_File", "dataType": "GPDataFile", "value": {"url": str(request.url.join("/output/map.png"))}},
             )
         if raw_path == "/output/map.pdf":
             return httpx.Response(200, content=b"%PDF-1.7\nHonuaPrintOutput", headers={"content-type": "application/pdf"})

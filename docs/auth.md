@@ -121,6 +121,8 @@ def revoke_token(token: BearerToken) -> None:
 
 
 auth = RefreshableBearerTokenProvider(refresh_token, revoke=revoke_token)
+with HonuaClient("https://honua.example", auth_provider=auth) as client:
+    client.list_services()
 auth.revoke()
 ```
 

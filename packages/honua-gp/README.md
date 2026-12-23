@@ -77,7 +77,7 @@ selection field without skipping the next page. For custom sources that
 only provide `iter_features`, the cursor buffers the selected rows in memory.
 
 ```python
-with gp.da.InsertCursor("stops", ["name", "SHAPE@XY"]) as cursor:
+with gp.da.InsertCursor("honua://services/transport/0", ["name", "SHAPE@XY"]) as cursor:
     cursor.insertRow(["Start", (10, 11)])
 ```
 

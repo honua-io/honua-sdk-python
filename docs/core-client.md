@@ -302,6 +302,7 @@ Columnar query formats are optional server capabilities (`format.geoarrow` for `
 delete outcomes in typed operation results:
 
 ```python
+# Fragment. Needs client: HonuaClient
 result = client.apply_edits_result(
     service_id="parcels",
     layer_id=0,

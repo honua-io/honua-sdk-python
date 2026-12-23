@@ -74,8 +74,8 @@ with HonuaClient("https://demo.honua.io") as client:
     )
     print([(defn.name, defn.mutating) for defn in definitions])
 
-    # Requires `pip install pydantic-ai`:
-    # pai_tools = to_pydantic_ai_tools(client, options=PydanticAiAdapterOptions(policy=policy))
+    pai_tools = to_pydantic_ai_tools(client, options=PydanticAiAdapterOptions(policy=policy))
+    print([tool.name for tool in pai_tools])
 ```
 
 ### MCP server bridge (`create_mcp_tool_handlers` / `register_mcp_tools`)
@@ -94,6 +94,8 @@ or `tool()` accepts, and `omitted_hints` on the result names what it could not c
 `("readOnlyHint", "destructiveHint")`:
 
 ```python
+from mcp.server import MCPServer
+
 from honua_sdk import HonuaClient
 from honua_sdk.agent_tools import AgentSafetyPolicy
 from honua_sdk.agent_tools.adapters import (
@@ -111,8 +113,9 @@ with HonuaClient("https://demo.honua.io") as client:
     handlers = create_mcp_tool_handlers(client, options=McpAdapterOptions(policy=policy))
     print("Registered MCP handlers:", sorted(handlers))
 
-    # Mount onto any FastMCP, MCPServer, or low-level Server instance:
-    # names = register_mcp_tools(mcp_server, client, options=McpAdapterOptions(policy=policy))
+    mcp_server = MCPServer("honua")  # with mcp 1.x: from mcp.server.fastmcp import FastMCP
+    registered = register_mcp_tools(mcp_server, client, options=McpAdapterOptions(policy=policy))
+    print("Mounted MCP tools:", sorted(registered))
 ```
 
 ## Local geospatial CSV and FlatGeobuf (`honua_sdk.io`)
@@ -171,13 +174,14 @@ from honua_sdk.io import (
     write_flatgeobuf,
 )
 
+# `result` holds the features read from CSV in the previous example.
 fgb_path = Path("stations.fgb")
-# Requires optional `pyogrio` (with geopandas for writes) or `fiona`:
-# write_flatgeobuf(result, fgb_path, options=FlatGeobufWriteOptions(crs="EPSG:4326", spatial_index=True))
-# subset = read_flatgeobuf(
-#     fgb_path,
-#     options=FlatGeobufReadOptions(bbox=(-158.0, 21.2, -157.7, 21.5), columns=("name",), max_features=100),
-# )
+write_flatgeobuf(result, fgb_path, options=FlatGeobufWriteOptions(crs="EPSG:4326", spatial_index=True))
+subset = read_flatgeobuf(
+    fgb_path,
+    options=FlatGeobufReadOptions(bbox=(-158.0, 21.2, -157.7, 21.35), columns=("name",), max_features=100),
+)
+print([feature.properties["name"] for feature in subset.features])
 ```
 
 ## Runnable example

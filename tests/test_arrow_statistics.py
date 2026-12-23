@@ -92,6 +92,13 @@ def test_a_page_whose_only_group_is_null_joins_the_other_pages(field: dict[str, 
     assert table.to_pylist() == groups
 
 
+@pytest.mark.parametrize("field_type", ["esriFieldTypeInteger", "esriFieldTypeDate"])
+async def test_a_fraction_survives_a_field_declared_without_one(field_type: str) -> None:
+    fields = [{"name": "mean", "type": field_type}]
+    for table in await _read_both(_answer([{"mean": 1.5}, {"mean": 2}], fields=fields), "query_arrow"):
+        assert table["mean"].to_pylist() == [1.5, 2.0]
+
+
 @pytest.mark.parametrize(
     ("groups", "requested", "sent"),
     [

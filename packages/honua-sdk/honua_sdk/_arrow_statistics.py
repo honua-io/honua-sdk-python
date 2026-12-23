@@ -69,7 +69,8 @@ def statistics_table(feature_set: Mapping[str, Any]) -> "pa.Table":
 def _column(pa: Any, values: list[Any], field_type: str | None) -> Any:
     try:
         if field_type == _DATE_FIELD_TYPE:
-            return pa.array(values, type=pa.timestamp("ms", tz="UTC")).cast(pa.timestamp("us", tz="UTC"))
+            milliseconds = pa.array(values).cast(pa.int64())
+            return milliseconds.cast(pa.timestamp("ms", tz="UTC")).cast(pa.timestamp("us", tz="UTC"))
         if field_type in _FLOAT_FIELD_TYPES:
             return pa.array([None if value is None else float(value) for value in values], type=pa.float64())
         if field_type in _INTEGER_FIELD_TYPES:
@@ -85,7 +86,9 @@ def _column(pa: Any, values: list[Any], field_type: str | None) -> Any:
 def _integer_column(pa: Any, values: list[Any]) -> Any:
     """Leave a column without values untyped: servers declare booleans, sent as text, as integers too."""
     has_only_nulls = bool(values) and all(value is None for value in values)
-    return pa.array(values, type=pa.null() if has_only_nulls else pa.int64())
+    column = pa.array(values)
+    # A cast refuses a fraction, which building an integer array would cut off.
+    return column if has_only_nulls else column.cast(pa.int64())
 
 
 __all__ = ["decode_columnar_response", "requests_statistics", "statistics_order", "statistics_table"]

@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from dataclasses import replace
 from itertools import chain
 
-from ._source_grpc_filters import extract_grpc_aggregation
+from ._source_query import _aggregation_fields
 from .models import Query, QueryFeature, Result
 
 _IDS_PER_REQUEST = 250
@@ -23,7 +23,7 @@ class SelectionBatches:
     def __init__(self, query: Query, protocol: str) -> None:
         self._query = query
         self._is_split = protocol in _ID_SPLITTING_PROTOCOLS and _can_be_split(query)
-        counts_only = extract_grpc_aggregation(query.aggregation).get("return_count_only")
+        *_, counts_only = _aggregation_fields(query)
         self._remaining = None if counts_only else query.limit
         self._results: list[Result[QueryFeature]] = []
         self._stopped_early = False
@@ -71,5 +71,5 @@ class SelectionBatches:
 def _can_be_split(query: Query) -> bool:
     if query.ids is None or len(query.ids) <= _IDS_PER_REQUEST or query.order_by or query.offset:
         return False
-    aggregation = extract_grpc_aggregation(query.aggregation)
-    return not (aggregation.get("out_statistics") or aggregation.get("return_distinct"))
+    out_statistics, _, return_distinct, _ = _aggregation_fields(query)
+    return not (out_statistics or return_distinct)

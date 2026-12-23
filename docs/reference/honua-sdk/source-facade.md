@@ -96,10 +96,9 @@ the cursor discards unsent rows. Earlier writes may already have committed.
 
 For gRPC feature and Arrow streams, use `source.stream(limit=2)` or
 `Query(pagination=Pagination(limit=2))` to cap the total number of rows.
-Import `Query` and `Pagination` from `honua_sdk`. Use `max_pages` to cap
-the number of server pages, including the initial update cursor selection.
-A zero page limit reads no pages. Setting `page_size` alone leaves the
-stream uncapped.
+Import `Query` and `Pagination` from `honua_sdk`. The limit also applies to
+the initial update cursor selection. A zero limit reads no rows. Setting
+`page_size` alone leaves the stream uncapped.
 
 `Source.schema()` returns a typed [`LayerSchema`][honua_sdk.LayerSchema]
 (`desktop GIS API.Describe` analogue) and `Source.to_geodataframe(...)` returns a GeoPandas

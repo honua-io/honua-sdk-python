@@ -989,7 +989,6 @@ class AsyncHonuaClient(_HonuaClientState):
         return_count_only: bool | None = None,
         page_size: int | None = None,
         limit: int | None = None,
-        max_pages: int | None = 100,
         extra_params: Mapping[str, Any] | None = None,
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
@@ -1027,10 +1026,6 @@ class AsyncHonuaClient(_HonuaClientState):
             return_count_only: Request only the matching count (FeatureServer).
             page_size: Page size hint for paginated protocols.
             limit: Maximum number of features to collect across all pages.
-            max_pages: Safety cap on pages walked; defaults to ``100``. Pass
-                ``None`` for an unbounded walk (FeatureServer) — a
-                ``ResourceWarning`` is emitted if a bounded walk stops with
-                more features still available on the server.
             extra_params: Additional protocol-specific query parameters
                 merged into each request.
             timeout: Per-call timeout override forwarded to every page
@@ -1048,6 +1043,8 @@ class AsyncHonuaClient(_HonuaClientState):
             features, resolved protocol, source, and the effective query.
 
         Raises:
+            HonuaIncompleteResultError: The server stopped advancing before
+                the last matching feature.
             HonuaHttpError: A page request returned a non-success status.
             HonuaTransportError: A page request failed at the transport layer.
         """
@@ -1067,7 +1064,6 @@ class AsyncHonuaClient(_HonuaClientState):
             return_count_only=return_count_only,
             page_size=page_size,
             limit=limit,
-            max_pages=max_pages,
             extra_params=extra_params,
         )
         normalized_protocol = normalize_query_protocol(query.protocol)  # type: ignore[arg-type]
@@ -1096,7 +1092,6 @@ class AsyncHonuaClient(_HonuaClientState):
         return_geometry: bool | None = None,
         page_size: int | None = None,
         limit: int | None = None,
-        max_pages: int | None = 100,
         extra_params: Mapping[str, Any] | None = None,
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
@@ -1124,8 +1119,6 @@ class AsyncHonuaClient(_HonuaClientState):
             return_geometry: Whether to include geometry (FeatureServer).
             page_size: Page size hint for paginated protocols.
             limit: Maximum number of features to yield across all pages.
-            max_pages: Safety cap on pages walked; defaults to ``100``. Pass
-                ``None`` for an unbounded walk (FeatureServer).
             extra_params: Protocol-specific query parameters merged into
                 each request.
 
@@ -1138,6 +1131,8 @@ class AsyncHonuaClient(_HonuaClientState):
             Normalized :class:`QueryFeature` objects.
 
         Raises:
+            HonuaIncompleteResultError: The server stopped advancing before
+                the last matching feature.
             HonuaHttpError: A page request returned a non-success status.
             HonuaTransportError: A page request failed at the transport layer.
         """
@@ -1153,7 +1148,6 @@ class AsyncHonuaClient(_HonuaClientState):
             return_geometry=return_geometry,
             page_size=page_size,
             limit=limit,
-            max_pages=max_pages,
             extra_params=extra_params,
         )
         normalized_protocol = normalize_query_protocol(query.protocol)  # type: ignore[arg-type]
@@ -1320,7 +1314,6 @@ class AsyncHonuaClient(_HonuaClientState):
         return_geometry: bool = True,
         page_size: int = 1000,
         limit: int | None = None,
-        max_pages: int = 100,
         extra_params: Mapping[str, Any] | None = None,
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
@@ -1328,9 +1321,8 @@ class AsyncHonuaClient(_HonuaClientState):
         """Page through FeatureServer query results and return typed features.
 
         Walks the FeatureServer ``query`` endpoint with ``resultOffset`` /
-        ``resultRecordCount`` until either ``limit`` is reached, the
-        server stops indicating that the transfer limit was exceeded, or
-        ``max_pages`` is hit.
+        ``resultRecordCount`` until either ``limit`` is reached or the
+        server stops indicating that the transfer limit was exceeded.
 
         Args:
             service_id: A one-segment identifier or explicit ServiceAddress.
@@ -1341,8 +1333,6 @@ class AsyncHonuaClient(_HonuaClientState):
             page_size: Page size hint forwarded as ``resultRecordCount``.
                 Must be greater than zero.
             limit: Optional cap on the total number of features returned.
-            max_pages: Safety cap on the number of pages walked. Must be
-                greater than zero.
             extra_params: Additional query parameters. Any
                 ``resultOffset`` value is honored as the starting offset.
 
@@ -1350,59 +1340,26 @@ class AsyncHonuaClient(_HonuaClientState):
             A list of typed :class:`Feature` objects up to ``limit``.
 
         Per-request options (``timeout`` / ``extra_headers``) are forwarded
-        to every page-level :meth:`query_feature_set` call.
+        to every page request.
 
         Raises:
-            ValueError: ``page_size`` or ``max_pages`` is not positive.
+            ValueError: ``page_size`` is not positive.
+            HonuaIncompleteResultError: The server stopped advancing before
+                the last matching feature.
             HonuaHttpError: A page request returned a non-success status.
             HonuaTransportError: A page request failed at the transport layer.
         """
-        _endpoints.validate_paging(page_size, max_pages)
-        if limit is not None and limit <= 0:
-            return []
-
-        features: list[Feature] = []
-        offset = _endpoints.initial_offset(extra_params)
-        base_extra_params = dict(extra_params or {})
-        previous_object_ids: set[int] = set()
-        for _ in range(max_pages):
-            remaining = None if limit is None else limit - len(features)
-            if remaining is not None and remaining <= 0:
-                break
-            record_count = _endpoints.page_record_count(page_size, remaining)
-            page = await self.query_feature_set(
-                service_id,
-                layer_id,
-                where=where,
-                out_fields=out_fields,
-                return_geometry=return_geometry,
-                extra_params=_endpoints.page_extra_params(
-                    base_extra_params,
-                    offset=offset,
-                    record_count=record_count,
-                ),
-                timeout=timeout,
-                extra_headers=extra_headers,
-            )
-            page_features = list(page.features)
-            # Non-advancing-cursor guard: a server that ignores ``resultOffset``
-            # keeps returning the same page with ``exceededTransferLimit=true``.
-            # Compare only with the previous page so the tracking set stays
-            # bounded to one page, matching the protocol wrapper.
-            new_object_ids = {
-                oid for f in page_features if (oid := f.object_id) is not None
-            }
-            if new_object_ids and new_object_ids.issubset(previous_object_ids):
-                break
-            previous_object_ids = new_object_ids
-            if remaining is not None:
-                page_features = page_features[:remaining]
-            features.extend(page_features)
-            if not page.features or not page.exceeded_transfer_limit:
-                break
-            offset += len(page.features)
-
-        return features
+        return await self.feature_server(service_id).query_all(
+            layer_id,
+            page_size=page_size,
+            limit=limit,
+            where=where,
+            out_fields=out_fields,
+            return_geometry=return_geometry,
+            extra_params=extra_params,
+            timeout=timeout,
+            extra_headers=extra_headers,
+        )
 
     async def _request_columnar(
         self, service_id: str | ServiceAddress, layer_id: int, options: Mapping[str, Any]

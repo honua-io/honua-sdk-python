@@ -10,11 +10,11 @@ keywords and the sync/async ``def`` declarations.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Hashable, Mapping, Sequence
 from typing import Any, Protocol, TypeVar
 
 import httpx
-from honua_sdk.http import build_idempotency_headers, merge_request_headers
+from honua_sdk.http import PageReading, PageWindow, build_idempotency_headers, merge_request_headers, row_key_set
 
 IMPORT_UPLOAD_PATH = "/api/v1/admin/import/upload"
 SERVICE_ACCESS_POLICY_PATH = "/api/v1/admin/services/{name}/access-policy"
@@ -23,6 +23,7 @@ SERVICE_ACCESS_POLICY_PATH = "/api/v1/admin/services/{name}/access-policy"
 DEFAULT_CATALOG_PAGE = 1
 DEFAULT_CATALOG_PAGE_SIZE = 100
 MAX_CATALOG_PAGE_SIZE = 100
+CATALOG_WINDOW = PageWindow(DEFAULT_CATALOG_PAGE_SIZE)
 MAX_CATALOG_NAME_QUERY_LENGTH = 200
 
 
@@ -51,11 +52,6 @@ def admin_catalog_params(
     return params
 
 
-def is_last_catalog_page(item_count: int, page_size: int, total: int, collected: int) -> bool:
-    """A short page, an empty page, or a full total ends the walk."""
-    return item_count == 0 or collected >= total or item_count < page_size
-
-
 _ItemT_co = TypeVar("_ItemT_co", covariant=True)
 
 
@@ -73,12 +69,17 @@ class _CatalogPage(Protocol[_ItemT_co]):
     def total(self) -> int: ...
 
 
-def _advance_catalog_page(collected: list[_ItemT_co], page: _CatalogPage[_ItemT_co]) -> int | None:
-    """Append this page and return the next page number, or None when the walk is done."""
-    collected.extend(page.items)
-    if is_last_catalog_page(len(page.items), page.page_size, page.total, len(collected)):
-        return None
-    return page.page + 1
+_CatalogPageT = TypeVar("_CatalogPageT", bound=_CatalogPage[Any])
+
+
+def catalog_page_reading(page: _CatalogPageT, row_key: Callable[[Any], Hashable]) -> PageReading[_CatalogPageT]:
+    """Read one page of a catalog, whose total counts every match."""
+    return PageReading(
+        page=page,
+        row_count=len(page.items),
+        row_keys=row_key_set(row_key(item) for item in page.items),
+        total=page.total,
+    )
 
 
 def _blank_to_none(value: str | None) -> str | None:
@@ -173,6 +174,5 @@ __all__ = [
     "assert_no_multipart_content_type",
     "build_idempotency_headers",
     "build_raw_request_kwargs",
-    "is_last_catalog_page",
     "unwrap_envelope",
 ]

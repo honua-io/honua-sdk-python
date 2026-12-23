@@ -201,6 +201,7 @@ _COMMON_RULES: tuple[Rule, ...] = (
     # ``Awaitable[T]`` → ``T`` (unwrap the awaitable). Handles a single level
     # of bracket nesting in the inner type, which is all the public surface
     # uses. (No occurrences today, but kept for completeness/safety.)
+    _rule(r"\bAwaitable, ", ""),
     _rule(r"\bAwaitable\[((?:[^\[\]]|\[[^\[\]]*\])*)\]", r"\1"),
     #
     # Handled by the generic ``\bAsync`` strip below
@@ -244,6 +245,8 @@ _COMMON_RULES: tuple[Rule, ...] = (
     _rule(r"\b_async_cog\b", "_cog"),
     _rule(r"\b_async_mcp\b", "_mcp"),
     _rule(r"\b_async_retry\b", "_retry"),
+    _rule(r"\b_async_page_walker\b", "_page_walker"),
+    _rule(r"\b(walk_\w+)_async\b", r"\1"),
     _rule(r"\b_read_mcp_payload_async\b", "_read_mcp_payload_sync"),
     _rule(r"\b_resolve_async_auth_headers\b", "_resolve_sync_auth_headers"),
     _rule(r"\b_subclients_catalog_async\b", "_subclients_catalog_sync"),
@@ -315,6 +318,10 @@ TARGETS: tuple[Target, ...] = (
     Target(
         source=ROOT / "packages/honua-sdk/honua_sdk/_async_retry.py",
         dest=ROOT / "packages/honua-sdk/honua_sdk/_retry.py",
+    ),
+    Target(
+        source=ROOT / "packages/honua-sdk/honua_sdk/_async_page_walker.py",
+        dest=ROOT / "packages/honua-sdk/honua_sdk/_page_walker.py",
     ),
     Target(
         source=ROOT / "packages/honua-sdk/honua_sdk/agent_tools/_async_mcp.py",

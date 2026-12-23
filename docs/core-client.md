@@ -233,12 +233,11 @@ with HonuaClient("https://honua.example") as client:
 The helper stops when:
 
 - the requested `limit` is reached
-- a page returns fewer features than requested
 - `exceededTransferLimit` is absent or false
-- `max_pages` is reached
 
-Use `max_pages` as a guardrail for broad queries. Keep `page_size` aligned with
-the server layer's configured maximum record count.
+It raises `HonuaIncompleteResultError` when the server still reports more rows
+but stops returning new ones. A layer may cap a page below `page_size`; the
+helper continues from the rows it received.
 
 The async client exposes the same methods:
 
@@ -290,7 +289,7 @@ with HonuaClient("https://honua.example") as client:
     raw_parquet = client.query_parquet("warehouse_parcels", 0, where="1=1", as_table=False)
 ```
 
-The `Source` facade also exposes the Arrow/Parquet fast path via `source.to_geodataframe(Query(...), source="arrow")` (and `await async_source.to_geodataframe(..., source="arrow")`). Both `HonuaClient` and `AsyncHonuaClient` raise a clear `ImportError` naming `honua-sdk[arrow]` when `pyarrow` is not installed.
+The `Source` facade also exposes the Arrow/Parquet fast path via `source.to_geodataframe(Query(...), source="arrow")` (and `await async_source.to_geodataframe(..., source="arrow")`). `to_arrow()`, `to_polars()`, `to_duckdb()` and `to_geodataframe()` read every page and join them into one table; they raise `HonuaIncompleteResultError` if the server stops early and `HonuaError` if its pages disagree about a column type or the geometry CRS. `query_arrow()` and `query_parquet()` return the single response the server sends. Both `HonuaClient` and `AsyncHonuaClient` raise a clear `ImportError` naming `honua-sdk[arrow]` when `pyarrow` is not installed.
 
 Columnar query formats are optional server capabilities (`format.geoarrow` for `f=arrow` and `format.geoparquet` for `f=parquet`) tracked in `compatibility/sdk-coverage.v1.json`. Because callers opt into them explicitly rather than requiring them for core SDK operation, they do not raise the base server floor in `release/sdk-capability-baseline.json`; inspect `client.capabilities()` when negotiating format support at runtime.
 

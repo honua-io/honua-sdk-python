@@ -1,9 +1,8 @@
-"""OData v4 CRUD helpers, write options, and shared pagination state."""
+"""OData v4 CRUD helpers and write options."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
 from typing import Any, Literal, TypedDict, Unpack
 
 import httpx
@@ -11,9 +10,7 @@ import httpx
 from ._base import (
     JsonObject,
     _AsyncProtocol,
-    _next_link,
     _SyncProtocol,
-    _values_from_page,
 )
 
 ODataReturnPreference = Literal["representation", "minimal"]
@@ -70,51 +67,6 @@ def _odata_create_path(root: str, layer_id: int | None) -> str:
     if isinstance(layer_id, bool) or not isinstance(layer_id, int):
         raise ValueError("layer_id must be an integer.")
     return f"{root}/Layers({layer_id})/Features"
-
-
-@dataclass
-class _ODataPageState:
-    """Shared pagination state eliminating duplication between sync and async ``_odata_pages``."""
-
-    effective_page_size: int
-    total_limit: int | None
-    skip: int
-    fetched: int = 0
-    next_href: str | None = None
-    previous_next_href: str | None = None
-    response_url: str | None = None
-
-    def next_page_limit(self) -> int | None:
-        remaining = (
-            self.effective_page_size
-            if self.total_limit is None
-            else max(0, self.total_limit - self.fetched)
-        )
-        if remaining < 1:
-            return None
-        return min(self.effective_page_size, remaining)
-
-    def with_window(self, base_params: Mapping[str, Any], page_limit: int) -> dict[str, Any]:
-        page_params = dict(base_params)
-        page_params["$top"] = page_limit
-        page_params["$skip"] = self.skip
-        return page_params
-
-    def advance(self, page: Mapping[str, Any], *, response_url: str, page_limit: int) -> bool:
-        """Update state after yielding *page*; return ``True`` to continue paging."""
-        followed_continuation = self.next_href is not None
-        self.response_url = response_url
-        page_values = _values_from_page(page)
-        self.fetched += len(page_values)
-        self.next_href = _next_link(page)
-        if self.next_href is not None and self.next_href == self.previous_next_href:
-            return False
-        self.previous_next_href = self.next_href
-        if self.next_href is None:
-            if followed_continuation or len(page_values) < page_limit:
-                return False
-            self.skip += len(page_values)
-        return True
 
 
 # gen_sync: begin _SyncODataCrudMixin from _AsyncODataCrudMixin

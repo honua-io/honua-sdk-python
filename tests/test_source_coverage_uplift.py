@@ -101,10 +101,9 @@ def test_coerce_query_applies_canonical_fields_and_where() -> None:
 
 
 def test_coerce_query_pagination_updates_propagate() -> None:
-    query = _coerce_query(None, limit=5, page_size=2, max_pages=7)
+    query = _coerce_query(None, limit=5, page_size=2)
     assert query.pagination.limit == 5
     assert query.pagination.page_size == 2
-    assert query.pagination.max_pages == 7
 
 
 def test_coerce_query_accepts_pagination_via_mapping() -> None:

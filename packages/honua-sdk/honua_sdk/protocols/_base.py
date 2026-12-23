@@ -4,21 +4,18 @@
 
 from __future__ import annotations
 
-import itertools
 import json
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, TypeAlias
-from urllib.parse import parse_qsl, urljoin, urlsplit, urlunsplit
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 
-# ``_endpoints`` imports this module while loading, so bind the module (not
-# its attributes) here and resolve ``parse_json_response_body`` at call time.
-from honua_sdk import _endpoints
 from honua_sdk._bbox import format_bbox
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from honua_sdk._http import encode_path_segment
+from honua_sdk._json_pages import dict_rows
 from honua_sdk.models import ServiceAddress
 
 JsonObject = dict[str, Any]
@@ -146,24 +143,15 @@ def _ogc_collection_path(root: str, collection_id: FeatureId) -> str:
 
 
 def _values_from_page(response: Mapping[str, Any], key: str = "value") -> list[JsonObject]:
-    values = response.get(key)
-    if not isinstance(values, list):
-        return []
-    return [value for value in values if isinstance(value, dict)]
+    return dict_rows(response, key)
 
 
 def _features_from_page(response: Mapping[str, Any]) -> list[JsonObject]:
-    features = response.get("features")
-    if not isinstance(features, list):
-        return []
-    return [feature for feature in features if isinstance(feature, dict)]
+    return dict_rows(response, "features")
 
 
 def _records_from_page(response: Mapping[str, Any]) -> list[JsonObject]:
-    records = response.get("records")
-    if isinstance(records, list):
-        return [record for record in records if isinstance(record, dict)]
-    return _features_from_page(response)
+    return dict_rows(response, "records" if isinstance(response.get("records"), list) else "features")
 
 
 def _ogc_records_params(
@@ -208,103 +196,6 @@ def _ogc_records_params(
     return params
 
 
-def _next_link(response: Mapping[str, Any]) -> str | None:
-    value = response.get("@odata.nextLink") or response.get("nextLink") or response.get("next")
-    if isinstance(value, str) and value:
-        return value
-    links = response.get("links")
-    if not isinstance(links, Sequence) or isinstance(links, str):
-        return None
-    for link in links:
-        if not isinstance(link, Mapping):
-            continue
-        if link.get("rel") == "next" and isinstance(link.get("href"), str):
-            return str(link["href"])
-    return None
-
-
-def _next_link_object(response: Mapping[str, Any]) -> Mapping[str, Any] | None:
-    """Return the full ``rel="next"`` link object from a STAC response, if any.
-
-    Unlike :func:`_next_link` (which only yields the ``href`` string), this
-    preserves the ``method``/``body``/``merge`` fields so STAC POST ``/search``
-    pagination can honor the spec's method+body continuation contract instead of
-    silently re-issuing the next link as a GET.
-    """
-    links = response.get("links")
-    if not isinstance(links, Sequence) or isinstance(links, str):
-        return None
-    for link in links:
-        if not isinstance(link, Mapping):
-            continue
-        if link.get("rel") == "next" and isinstance(link.get("href"), str):
-            return link
-    return None
-
-
-def _next_link_signature(next_link: Mapping[str, Any] | None, next_href: str | None) -> str | None:
-    """A stable signature for a STAC ``next`` link used to detect non-advancing cursors.
-
-    For STAC POST ``/search`` the continuation token lives in the link ``body``,
-    so two consecutive pages can share the same ``href`` while still advancing.
-    Fold the method/href/body into one comparable string so the pagination loop
-    only treats a page as non-advancing when the *entire* next link repeats.
-    Falls back to the bare ``href`` when no link object is available.
-    """
-    if next_link is None:
-        return next_href
-    method = str(next_link.get("method", "GET")).upper()
-    href = next_link.get("href")
-    href_str = href if isinstance(href, str) else (next_href or "")
-    body = next_link.get("body")
-    try:
-        body_sig = json.dumps(body, sort_keys=True, default=str) if body is not None else ""
-    except (TypeError, ValueError):
-        body_sig = repr(body)
-    return f"{method} {href_str} {body_sig}"
-
-
-def _path_and_params_from_href(href: str) -> tuple[str, dict[str, str]]:
-    parsed = urlsplit(href)
-    path = parsed.path or href
-    return path, dict(parse_qsl(parsed.query, keep_blank_values=True))
-
-
-def _normalize_page_limit(page_size: int | None, limit: int | None, default: int = 100) -> int:
-    if isinstance(page_size, int) and page_size > 0:
-        return page_size
-    if isinstance(limit, int) and limit > 0:
-        return limit
-    return default
-
-
-def _normalize_total_limit(limit: int | None) -> int | None:
-    if isinstance(limit, int):
-        return max(0, limit)
-    return None
-
-
-def _normalize_max_pages(max_pages: int | None) -> int:
-    if isinstance(max_pages, int) and max_pages > 0:
-        return max_pages
-    return 100
-
-
-def _iter_page_indices(max_pages: int | None) -> Iterator[int]:
-    """Yield page indices for a pagination loop, honouring an unbounded cap.
-
-    ``max_pages=None`` means *unbounded* — the loop walks every page the server
-    advertises (the wrapper's own ``exceededTransferLimit`` / next-link guard
-    is what stops it). A positive ``int`` caps the walk at that many pages.
-    ``max_pages <= 0`` yields nothing.
-    """
-    if max_pages is None:
-        return itertools.count()
-    if max_pages <= 0:
-        return iter(())
-    return iter(range(max_pages))
-
-
 def _per_call_kwargs(
     *,
     timeout: float | httpx.Timeout | None = None,
@@ -320,18 +211,6 @@ def _per_call_kwargs(
     if idempotency_key is not None:
         kwargs["idempotency_key"] = idempotency_key
     return kwargs
-
-
-def _resolve_continuation_href(href: str, response_url: str) -> tuple[str, dict[str, str]]:
-    """Resolve a pagination ``href`` against the URL of the page that held it.
-
-    Returns the absolute request URL (without query/fragment) and the query
-    parameters, so the client can re-encode them consistently.
-    """
-    resolved_href = urljoin(response_url, href)
-    _, params = _path_and_params_from_href(resolved_href)
-    url = urlunsplit(urlsplit(resolved_href)._replace(query="", fragment=""))
-    return url, params
 
 
 class _SyncProtocol:
@@ -368,61 +247,6 @@ class _SyncProtocol:
                 idempotency_key=idempotency_key,
             ),
         )
-
-    def _json_page(
-        self,
-        method: str,
-        path: str,
-        *,
-        params: Params = None,
-        json_body: Mapping[str, Any] | None = None,
-        timeout: float | httpx.Timeout | None = None,
-        extra_headers: Mapping[str, str] | None = None,
-    ) -> tuple[JsonObject, str]:
-        """Fetch a JSON page and return it with the final response URL.
-
-        The URL is the one the server actually answered from (after any
-        followed redirects), which is the base a relative continuation link
-        in the page must resolve against.
-        """
-        response = self.client._request(
-            method,
-            path,
-            params=params,
-            json_body=json_body,
-            **_per_call_kwargs(timeout=timeout, extra_headers=extra_headers),
-        )
-        return _endpoints.parse_json_response_body(response), str(response.url)
-
-    def _json_href_page(
-        self,
-        href: str,
-        *,
-        response_url: str | None = None,
-        timeout: float | httpx.Timeout | None = None,
-        extra_headers: Mapping[str, str] | None = None,
-    ) -> tuple[JsonObject, str]:
-        url, params = _resolve_continuation_href(href, response_url or str(self.client._base_url))
-        return self._json_page(
-            "GET",
-            url,
-            params=params,
-            timeout=timeout,
-            extra_headers=extra_headers,
-        )
-
-    def _json_href(
-        self,
-        href: str,
-        *,
-        response_url: str | None = None,
-        timeout: float | httpx.Timeout | None = None,
-        extra_headers: Mapping[str, str] | None = None,
-    ) -> JsonObject:
-        page, _ = self._json_href_page(
-            href, response_url=response_url, timeout=timeout, extra_headers=extra_headers
-        )
-        return page
 
     def _bytes(
         self,
@@ -516,61 +340,6 @@ class _AsyncProtocol:
                 idempotency_key=idempotency_key,
             ),
         )
-
-    async def _json_page(
-        self,
-        method: str,
-        path: str,
-        *,
-        params: Params = None,
-        json_body: Mapping[str, Any] | None = None,
-        timeout: float | httpx.Timeout | None = None,
-        extra_headers: Mapping[str, str] | None = None,
-    ) -> tuple[JsonObject, str]:
-        """Fetch a JSON page and return it with the final response URL.
-
-        The URL is the one the server actually answered from (after any
-        followed redirects), which is the base a relative continuation link
-        in the page must resolve against.
-        """
-        response = await self.client._request(
-            method,
-            path,
-            params=params,
-            json_body=json_body,
-            **_per_call_kwargs(timeout=timeout, extra_headers=extra_headers),
-        )
-        return _endpoints.parse_json_response_body(response), str(response.url)
-
-    async def _json_href_page(
-        self,
-        href: str,
-        *,
-        response_url: str | None = None,
-        timeout: float | httpx.Timeout | None = None,
-        extra_headers: Mapping[str, str] | None = None,
-    ) -> tuple[JsonObject, str]:
-        url, params = _resolve_continuation_href(href, response_url or str(self.client._base_url))
-        return await self._json_page(
-            "GET",
-            url,
-            params=params,
-            timeout=timeout,
-            extra_headers=extra_headers,
-        )
-
-    async def _json_href(
-        self,
-        href: str,
-        *,
-        response_url: str | None = None,
-        timeout: float | httpx.Timeout | None = None,
-        extra_headers: Mapping[str, str] | None = None,
-    ) -> JsonObject:
-        page, _ = await self._json_href_page(
-            href, response_url=response_url, timeout=timeout, extra_headers=extra_headers
-        )
-        return page
 
     async def _bytes(
         self,

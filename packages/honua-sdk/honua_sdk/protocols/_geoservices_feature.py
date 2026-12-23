@@ -1,17 +1,17 @@
-"""Internal FeatureServer request builders, pagination helpers, and attachment codecs."""
+"""Internal FeatureServer request builders, page readers, and attachment codecs."""
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Callable, Coroutine, Iterator, Mapping
-from dataclasses import dataclass
+from collections.abc import Mapping
 from functools import partial
 from typing import Any, TypedDict, Unpack
 
 from anyio import to_thread
 
+from honua_sdk._page_walk import PagePosition, PageReading, PageWindow, row_key_set
 from honua_sdk.models import Feature, FeatureSet
 
-from ._base import CsvValue, JsonObject, Params, _csv, _iter_page_indices, _params
+from ._base import CsvValue, JsonObject, Params, _csv, _params
 from ._geoservices_common import (
     AttachmentFile,
     AttachmentInfo,
@@ -19,16 +19,6 @@ from ._geoservices_common import (
     _resolve_object_ids,
 )
 from ._h3 import H3AggregationResult, H3QueryOptions, build_featureserver_h3_params, validate_h3_resolution
-
-
-@dataclass(frozen=True, slots=True)
-class PageSpec:
-    """Pagination parameters for FeatureServer page walks."""
-
-    page_size: int
-    limit: int | None
-    max_pages: int | None
-    extra_params: Params
 
 
 class RelatedRecordsOptions(TypedDict, total=False):
@@ -45,119 +35,27 @@ class QueryAttachmentsOptions(TypedDict, total=False):
     extra_params: Params
 
 
-def validate_pagination_args(spec: PageSpec) -> bool:
-    """Validate pagination bounds; return ``False`` when ``limit <= 0`` (yield nothing)."""
-    if spec.page_size <= 0:
-        raise ValueError("page_size must be greater than zero.")
-    if spec.max_pages is not None and spec.max_pages <= 0:
-        raise ValueError("max_pages must be greater than zero (or None for unbounded).")
-    return not (spec.limit is not None and spec.limit <= 0)
+def feature_page_window(page_size: int, limit: int | None, extra_params: Params) -> PageWindow:
+    """Honour a caller's ``resultOffset`` as the first row of the read."""
+    return PageWindow(page_size, limit, int((extra_params or {}).get("resultOffset", 0)))
 
 
-def iter_feature_pages_sync(
-    fetch_page: Callable[[dict[str, Any]], JsonObject],
-    spec: PageSpec,
-) -> Iterator[FeatureSet]:
-    """Paginate FeatureServer query responses synchronously with a non-advancing-cursor guard."""
-    if not validate_pagination_args(spec):
-        return
-    total = 0
-    base_extra = dict(spec.extra_params or {})
-    offset = int(base_extra.get("resultOffset", 0))
-    previous_object_ids: set[int] = set()
-    for _ in _iter_page_indices(spec.max_pages):
-        remaining = None if spec.limit is None else spec.limit - total
-        if remaining is not None and remaining <= 0:
-            break
-        record_count = spec.page_size if remaining is None else min(spec.page_size, remaining)
-        page_extra = {**base_extra, "resultOffset": offset, "resultRecordCount": record_count}
-        page = FeatureSet.from_dict(fetch_page(page_extra))
-        new_object_ids = {oid for f in page.features if (oid := f.object_id) is not None}
-        if new_object_ids and new_object_ids.issubset(previous_object_ids):
-            break
-        previous_object_ids = new_object_ids
-        yield page
-        page_count = len(page.features)
-        total += page_count
-        if page_count == 0 or not page.exceeded_transfer_limit:
-            break
-        offset += page_count
+def feature_page_params(extra_params: Params, position: PagePosition) -> dict[str, Any]:
+    return {**(extra_params or {}), "resultOffset": position.offset, "resultRecordCount": position.record_count}
 
 
-async def iter_feature_pages_async(
-    fetch_page: Callable[[dict[str, Any]], Coroutine[Any, Any, JsonObject]],
-    spec: PageSpec,
-) -> AsyncIterator[FeatureSet]:
-    """Paginate FeatureServer query responses asynchronously with a non-advancing-cursor guard."""
-    if not validate_pagination_args(spec):
-        return
-    total = 0
-    base_extra = dict(spec.extra_params or {})
-    offset = int(base_extra.get("resultOffset", 0))
-    previous_object_ids: set[int] = set()
-    for _ in _iter_page_indices(spec.max_pages):
-        remaining = None if spec.limit is None else spec.limit - total
-        if remaining is not None and remaining <= 0:
-            break
-        record_count = spec.page_size if remaining is None else min(spec.page_size, remaining)
-        page_extra = {**base_extra, "resultOffset": offset, "resultRecordCount": record_count}
-        page = FeatureSet.from_dict(await fetch_page(page_extra))
-        new_object_ids = {oid for f in page.features if (oid := f.object_id) is not None}
-        if new_object_ids and new_object_ids.issubset(previous_object_ids):
-            break
-        previous_object_ids = new_object_ids
-        yield page
-        page_count = len(page.features)
-        total += page_count
-        if page_count == 0 or not page.exceeded_transfer_limit:
-            break
-        offset += page_count
+def read_feature_page(payload: JsonObject) -> PageReading[FeatureSet]:
+    page = FeatureSet.from_dict(payload)
+    return PageReading(
+        page=page,
+        row_count=len(page.features),
+        row_keys=row_key_set(feature.object_id for feature in page.features),
+        more=page.exceeded_transfer_limit,
+    )
 
 
-def collect_all_features_sync(pages: Iterator[FeatureSet], limit: int | None) -> list[Feature]:
-    """Flatten pages into a bounded list of features."""
-    features: list[Feature] = []
-    for page in pages:
-        remaining = None if limit is None else limit - len(features)
-        page_features = list(page.features) if remaining is None else list(page.features)[:remaining]
-        features.extend(page_features)
-        if limit is not None and len(features) >= limit:
-            break
-    return features
-
-
-async def collect_all_features_async(pages: AsyncIterator[FeatureSet], limit: int | None) -> list[Feature]:
-    """Flatten async pages into a bounded list of features."""
-    features: list[Feature] = []
-    async for page in pages:
-        remaining = None if limit is None else limit - len(features)
-        page_features = list(page.features) if remaining is None else list(page.features)[:remaining]
-        features.extend(page_features)
-        if limit is not None and len(features) >= limit:
-            break
-    return features
-
-
-def iter_feature_items_sync(pages: Iterator[FeatureSet], limit: int | None) -> Iterator[Feature]:
-    """Yield individual features from pages up to *limit*."""
-    emitted = 0
-    for page in pages:
-        for feature in page.features:
-            if limit is not None and emitted >= limit:
-                return
-            yield feature
-            emitted += 1
-
-
-async def iter_feature_items_async(pages: AsyncIterator[FeatureSet], limit: int | None) -> AsyncIterator[Feature]:
-    """Yield individual features asynchronously from pages up to *limit*."""
-    emitted = 0
-    async for page in pages:
-        for feature in page.features:
-            if limit is not None and emitted >= limit:
-                return
-            yield feature
-            emitted += 1
+def features_of(page: FeatureSet) -> tuple[Feature, ...]:
+    return page.features
 
 
 def related_records_params(

@@ -1,0 +1,185 @@
+"""Requests for, and readings of, the pages of a JSON list resource."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Hashable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+from urllib.parse import parse_qsl, urljoin, urlsplit, urlunsplit
+
+import httpx
+
+from ._page_walk import Continuation, PagePosition, PageReading, PageWindow, row_key_set
+from ._query import _coerce_total_count
+
+JsonObject = dict[str, Any]
+QueryParams = dict[str, str | list[str]]
+
+_DEFAULT_PAGE_SIZE = 100
+_NEXT_LINK_KEYS = ("@odata.nextLink", "nextLink", "next")
+
+
+@dataclass(frozen=True, slots=True)
+class PageLayout:
+    """Where one protocol puts its rows, its match count and its paging parameters.
+
+    ``ends_without_link`` says that a page with links but no next link is the
+    last one. ``count_spans_links`` says that the requested row count covers a
+    whole chain of next links, not one page. A chain that goes past that count
+    was not bounded by it, so its last page is the last one. ``parse_page`` is
+    for a protocol whose responses say more about a page than their body does.
+    """
+
+    rows_of: Callable[[Mapping[str, Any]], list[JsonObject]]
+    row_key: Callable[[JsonObject], Hashable | None]
+    total_key: str = "numberMatched"
+    count_param: str = "limit"
+    offset_param: str = "offset"
+    ends_without_link: bool = False
+    count_spans_links: bool = False
+    parse_page: Callable[[httpx.Response], JsonObject] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class JsonPageRequest:
+    """One HTTP request for a page."""
+
+    method: str
+    url: str
+    params: Mapping[str, Any] | None = None
+    json_body: Mapping[str, Any] | None = None
+
+    @property
+    def key(self) -> Hashable:
+        """Equal for two requests that lead to the same page."""
+        content = json.dumps([self.params or {}, self.json_body], sort_keys=True, default=str)
+        return (self.method, self.url, content)
+
+
+def json_page_window(page_size: int | None, limit: int | None, offset: int | str | None = None) -> PageWindow:
+    """Return the rows to read, with the default page size when the caller chose none."""
+    return PageWindow(
+        page_size=next((size for size in (page_size, limit) if size is not None and size > 0), _DEFAULT_PAGE_SIZE),
+        limit=None if limit is None else max(0, limit),
+        start_offset=max(0, int(offset or 0)),
+    )
+
+
+class JsonPageSource:
+    """The pages of one read of a list resource.
+
+    The filters and order come from ``first``, the rows to read from ``window``.
+    """
+
+    def __init__(self, layout: PageLayout, first: JsonPageRequest, window: PageWindow) -> None:
+        self.layout = layout
+        self._first = first
+        self.window = window
+        self._rows_requested = 0
+        self._rows_received = 0
+
+    def request_at(self, position: PagePosition) -> JsonPageRequest:
+        if position.continuation is not None:
+            request: JsonPageRequest = position.continuation.target
+            return request
+        self._rows_requested = position.record_count
+        self._rows_received = 0
+        window = {self.layout.count_param: position.record_count, self.layout.offset_param: position.offset}
+        if self._first.json_body is not None:
+            return JsonPageRequest(
+                self._first.method, self._first.url, self._first.params, {**self._first.json_body, **window}
+            )
+        return JsonPageRequest(self._first.method, self._first.url, {**(self._first.params or {}), **window})
+
+    def read(self, page: JsonObject, response_url: str) -> PageReading[JsonObject]:
+        rows = self.layout.rows_of(page)
+        self._rows_received += len(rows)
+        continuation = self._continuation(page, response_url)
+        has_links = isinstance(page.get("links"), list)
+        more: bool | None = None
+        if self.layout.count_spans_links and self._rows_received <= self._rows_requested:
+            more = self._rows_received == self._rows_requested
+        elif has_links and self.layout.ends_without_link:
+            more = False
+        total = _coerce_total_count(page.get(self.layout.total_key))
+        return PageReading(
+            page=page,
+            row_count=len(rows),
+            row_keys=row_key_set(self.layout.row_key(row) for row in rows),
+            total=total,
+            more=more if total is None else None,
+            continuation=continuation,
+            ends_if_repeated=has_links,
+            offset_after_links=self.layout.count_spans_links,
+        )
+
+    def _continuation(self, page: Mapping[str, Any], response_url: str) -> Continuation | None:
+        link = next_link(page)
+        if link is None:
+            return None
+        url, params = resolve_continuation_href(str(link["href"]), response_url)
+        if str(link.get("method", "GET")).upper() == "POST":
+            request = JsonPageRequest("POST", url, params or None, self._linked_body(link))
+        else:
+            request = JsonPageRequest("GET", url, params)
+        return Continuation(request, request.key)
+
+    def _linked_body(self, link: Mapping[str, Any]) -> dict[str, Any]:
+        """The body of a link, laid over the caller's own body when the link says to merge them."""
+        body = link.get("body")
+        linked = dict(body) if isinstance(body, Mapping) else {}
+        return {**self._first.json_body, **linked} if link.get("merge") and self._first.json_body else linked
+
+
+def next_link(page: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """Return the link to the next page, whichever form the protocol gives it."""
+    for key in _NEXT_LINK_KEYS:
+        href = page.get(key)
+        if isinstance(href, str) and href:
+            return {"href": href}
+    links = page.get("links")
+    if not isinstance(links, Sequence) or isinstance(links, (str, bytes)):
+        return None
+    for link in links:
+        if isinstance(link, Mapping) and str(link.get("rel")).lower() == "next" and isinstance(link.get("href"), str):
+            return link
+    return None
+
+
+def resolve_continuation_href(href: str, response_url: str) -> tuple[str, QueryParams]:
+    """Resolve a pagination ``href`` against the URL of the page that held it.
+
+    Returns the absolute request URL (without query or fragment) and the query
+    parameters, so the client can re-encode them consistently. A key that the
+    link repeats keeps all of its values.
+    """
+    resolved = urlsplit(urljoin(response_url, href))
+    params: QueryParams = {}
+    for key, value in parse_qsl(resolved.query, keep_blank_values=True):
+        known = params.get(key)
+        if known is None:
+            params[key] = value
+        elif isinstance(known, list):
+            known.append(value)
+        else:
+            params[key] = [known, value]
+    return urlunsplit(resolved._replace(query="", fragment="")), params
+
+
+def dict_rows(page: Mapping[str, Any], key: str) -> list[JsonObject]:
+    """Return the objects listed under ``key``."""
+    rows = page.get(key)
+    return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+
+
+__all__ = [
+    "JsonObject",
+    "JsonPageRequest",
+    "JsonPageSource",
+    "PageLayout",
+    "dict_rows",
+    "json_page_window",
+    "next_link",
+    "resolve_continuation_href",
+]

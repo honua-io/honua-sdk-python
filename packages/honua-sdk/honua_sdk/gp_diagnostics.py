@@ -25,10 +25,19 @@ from http import HTTPStatus
 from pathlib import Path
 from typing import Any, cast
 
+from ._async_page_walker import walk_pages_async
 from ._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from ._http import encode_path_segment
+from ._page_walk import Continuation, PagePosition, PageReading, PageWindow
+from ._page_walker import walk_pages
 from ._redaction import redact_document, redact_text, text_leaf_masker
-from .errors import HonuaAuthError, HonuaError, HonuaHttpError, HonuaTransportError
+from .errors import (
+    HonuaAuthError,
+    HonuaError,
+    HonuaHttpError,
+    HonuaIncompleteResultError,
+    HonuaTransportError,
+)
 
 SCHEMA_ID = "honua.job-diagnostics/v1"
 DEFAULT_EVENT_LIMIT = 50
@@ -56,8 +65,6 @@ class GpDiagnosticsUsageError(HonuaError):
     """The inspect or logs command was invoked incorrectly."""
 
 
-class GpDiagnosticsStreamInterrupted(HonuaError):
-    """A bounded event stream stopped before a truthful end."""
 
 
 def parse_job_diagnostics(document: Mapping[str, Any]) -> JobDiagnostics:
@@ -163,15 +170,14 @@ def iter_local_event_pages(
 ) -> Iterator[JobDiagnostics]:
     """Yield bounded local event pages without dropping cursors or evidence."""
     directory = _receipt_directory(Path(path))
-    cursor = event_cursor
-    seen: set[str] = set()
-    while True:
-        cursor = _remember_cursor(cursor, seen)
-        page = parse_job_diagnostics(_local_document(directory, events=events, event_cursor=cursor))
-        yield page
-        cursor = page.events.next_cursor
-        if cursor is None:
-            return
+
+    def fetch(position: PagePosition) -> PageReading[JobDiagnostics]:
+        cursor = _cursor_at(position, event_cursor)
+        return _event_page_reading(
+            parse_job_diagnostics(_local_document(directory, events=events, event_cursor=cursor))
+        )
+
+    yield from walk_pages(fetch, _event_window(events, event_cursor))
 
 
 def local_receipt_directory(target: str) -> Path | None:
@@ -202,7 +208,7 @@ def diagnostics_failure(
         )
     if isinstance(exc, HonuaHttpError):
         return _http_failure(exc, secrets)
-    if isinstance(exc, GpDiagnosticsStreamInterrupted) or (
+    if isinstance(exc, HonuaIncompleteResultError) or (
         stream_started and isinstance(exc, HonuaTransportError | HonuaError)
     ):
         return EXIT_INTERRUPTED, _error_line(f"log stream interrupted: {redact_text(str(exc), secrets)}")
@@ -539,15 +545,12 @@ class GpDiagnostics:
         event_cursor: str | None = "start",
     ) -> Iterator[JobDiagnostics]:
         """Yield bounded event pages in append order until ``nextCursor`` ends."""
-        cursor = event_cursor
-        seen: set[str] = set()
-        while True:
-            cursor = _remember_cursor(cursor, seen)
-            page = self.diagnostics(job_id, events=events, event_cursor=cursor)
-            yield page
-            cursor = page.events.next_cursor
-            if cursor is None:
-                return
+
+        def fetch(position: PagePosition) -> PageReading[JobDiagnostics]:
+            cursor = _cursor_at(position, event_cursor)
+            return _event_page_reading(self.diagnostics(job_id, events=events, event_cursor=cursor))
+
+        yield from walk_pages(fetch, _event_window(events, event_cursor))
 
 
 class AsyncGpDiagnostics:
@@ -579,15 +582,13 @@ class AsyncGpDiagnostics:
         event_cursor: str | None = "start",
     ) -> AsyncIterator[JobDiagnostics]:
         """Yield bounded event pages in append order until ``nextCursor`` ends."""
-        cursor = event_cursor
-        seen: set[str] = set()
-        while True:
-            cursor = _remember_cursor(cursor, seen)
-            page = await self.diagnostics(job_id, events=events, event_cursor=cursor)
+
+        async def fetch(position: PagePosition) -> PageReading[JobDiagnostics]:
+            cursor = _cursor_at(position, event_cursor)
+            return _event_page_reading(await self.diagnostics(job_id, events=events, event_cursor=cursor))
+
+        async for page in walk_pages_async(fetch, _event_window(events, event_cursor)):
             yield page
-            cursor = page.events.next_cursor
-            if cursor is None:
-                return
 
 
 def run_gp_diagnostics_command(
@@ -748,13 +749,24 @@ def _validate_events(events: int) -> int:
     return events
 
 
-def _remember_cursor(cursor: str | None, seen: set[str]) -> str | None:
-    if cursor is None:
-        return None
-    if cursor in seen:
-        raise GpDiagnosticsStreamInterrupted("event stream repeated a cursor instead of ending")
-    seen.add(cursor)
-    return cursor
+def _event_window(events: int, event_cursor: str | None) -> PageWindow:
+    return PageWindow(_validate_events(events), start_key=event_cursor)
+
+
+def _cursor_at(position: PagePosition, event_cursor: str | None) -> str | None:
+    if position.continuation is None:
+        return event_cursor
+    return cast(str, position.continuation.target)
+
+
+def _event_page_reading(page: JobDiagnostics) -> PageReading[JobDiagnostics]:
+    cursor = page.events.next_cursor
+    return PageReading(
+        page=page,
+        row_count=len(page.events.items),
+        more=False,
+        continuation=None if cursor is None else Continuation(cursor, cursor),
+    )
 
 
 def _http_failure(exc: HonuaHttpError, secrets: Sequence[str]) -> tuple[int, str]:
@@ -1345,7 +1357,6 @@ __all__ = [
     "FailureView",
     "GpDiagnostics",
     "GpDiagnosticsContractError",
-    "GpDiagnosticsStreamInterrupted",
     "GpDiagnosticsUsageError",
     "JobDiagnostics",
     "JsonObject",

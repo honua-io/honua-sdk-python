@@ -36,17 +36,18 @@ If a feature already has a property named `geometry`, both conversions keep it
 and choose the first unused name for the geometry column, starting with `geometry_1`.
 
 When the server does not advertise a total count, `total_count` is `None`.
-Use `len(result.features)` for the number of returned features; a bounded or
-truncated result can contain fewer features than the server has in total.
+Use `len(result.features)` for the number of returned features; a result with a
+`limit` can contain fewer features than the server has in total.
 
 ## Per-protocol pagination signals
 
 | Protocol | "More data" signal | "Total" signal | Next-page mechanic |
 |----------|--------------------|----------------|--------------------|
 | GeoServices FeatureServer | `exceededTransferLimit: true` | `count` query | `resultOffset` / `resultRecordCount` |
+| GeoArrow and GeoParquet pages | rows read below the match count | one count-only request | `resultOffset` advanced by the rows received |
 | OGC API Features | `next` link relation | `numberMatched` | `next` link URL (server-rendered) |
 | STAC | `next` link relation | `numberMatched` | `next` link URL |
-| Native gRPC | unary `exceeded_transfer_limit` | count-only request | stream until `is_last_page` or end of stream |
+| Native gRPC | unary `exceeded_transfer_limit` | count-only request | stream until `is_last_page` |
 | OData | `@odata.nextLink` | `@odata.count` | `@odata.nextLink` URL |
 
 The Source facade normalizes these onto `Result.exceeded_transfer_limit`
@@ -60,7 +61,7 @@ Three patterns are supported on every `Source`:
 
 | Call | Returns | Use when |
 |------|---------|----------|
-| `source.query(q)` | `Result[QueryFeature]` (collected) | Page count is small and you want signals (`exceeded_transfer_limit`, `total_count`). |
+| `source.query(q)` | `Result[QueryFeature]` (collected) | The result fits in memory and you want signals (`exceeded_transfer_limit`, `total_count`). |
 | `source.query_all(q)` | `tuple[QueryFeature, ...]` | You want every page collected into memory, no signals needed. |
 | `source.stream(q)` / `source.iter_features(q)` | `Iterator[QueryFeature]` | You want to drain a large result set without buffering all pages. |
 
@@ -74,7 +75,8 @@ A gRPC `source.query()` returns one unary response. A service may cap that
 response even when you request more rows. Use `query_all()` to collect
 the stream or `stream()` and `iter_arrow()` to process it incrementally.
 The stream starts at `offset`. The server chooses each page size. The SDK
-enforces `max_pages` and clips the final page to the remaining row `limit`.
+clips the final page to the remaining row `limit`. If the stream closes before
+its last page, the read raises `HonuaIncompleteResultError`.
 Omit `limit` to read all matching rows. Setting `limit=0` reads no rows.
 
 Count-only and statistics queries use the unary RPC. A count of zero is
@@ -83,34 +85,49 @@ a valid total. If the server provides no total on a feature response,
 
 ## Configure `Query.pagination`
 
-Construct `Query` with a `Pagination` object. Its `page_size` and
-`max_pages` fields control the underlying pagination loop; `Query.page_size`
-and `Query.max_pages` are read-only accessors, not constructor arguments.
+Construct `Query` with a `Pagination` object. `Query.page_size`,
+`Query.limit` and `Query.offset` are read-only accessors, not constructor
+arguments.
 
 - **`page_size`** — maximum features requested per HTTP round-trip.
   Forwarded to FeatureServer's `resultRecordCount`, OGC/STAC's `limit`,
   and OData's `$top` (subject to server-side caps).
-- **`max_pages`** — upper bound on the number of pages the iterator
-  will fetch. The `client.query` / `client.iter_query` facades default
-  this cap to **100**; pass **`max_pages=None`** for an *unbounded* walk
-  that drains until the server stops advertising more pages. This applies
-  to those client methods; `Pagination(max_pages=None)` on the Source
-  facade selects its default cap of 100 pages. When a
-  bounded `client.query` walk stops at the cap while the server still
-  reports more features (`exceededTransferLimit`), a `ResourceWarning`
-  is emitted so a large iterate never silently truncates — raise
-  `max_pages`, set it to `None`, or pass a `limit` to acknowledge it.
+- **`limit`** — maximum number of rows for the whole read. Without a
+  `limit`, a read continues until it has the last matching row, however
+  many pages that takes.
+- **`offset`** — first row to read.
 
 ```python
 from honua_sdk import Pagination, Query
 
-q = Query(where="1=1", pagination=Pagination(page_size=500, max_pages=20))
+q = Query(where="1=1", pagination=Pagination(page_size=500, limit=10_000))
 for feature in source.iter_features(q):
     process(feature)
 
-# Unbounded drain (no hidden 100-page cap):
-for feature in client.iter_query("parcels", page_size=1000, max_pages=None):
+# Every matching row:
+for feature in client.iter_query("parcels", page_size=1000):
     process(feature)
+```
+
+## When a read cannot finish
+
+A read either reaches the last row or raises
+[`HonuaIncompleteResultError`][honua_sdk.errors.HonuaIncompleteResultError].
+Every paged protocol follows this rule, including portal search, replica
+changes and the admin lists. A read raises when the server returns the
+previous page again, repeats a link to the next page, or stops sending rows
+while it still reports more. The error holds `rows_read` and `resume_offset`,
+the offset of the first row that was not read. Rows already yielded by
+`stream()` or `iter_features()` stay valid.
+
+```python
+from honua_sdk import HonuaIncompleteResultError
+
+try:
+    features = source.query_all(page_size=1000)
+except HonuaIncompleteResultError as error:
+    print(error.reason, error.rows_read)
+    rest = source.query_all(page_size=1000, offset=error.resume_offset)
 ```
 
 ## Server-side spatial filters and statistics (FeatureServer)
@@ -187,7 +204,7 @@ features = list(parcels.iter_features(Query(where="1=1", pagination=Pagination(p
 ### Cap pagination for a preview UI
 
 ```python
-preview = parcels.query(Query(where="1=1", pagination=Pagination(page_size=50, max_pages=1)))
+preview = parcels.query(Query(where="1=1", pagination=Pagination(page_size=50, limit=50)))
 # `preview.exceeded_transfer_limit` tells you whether to render a
 # "load more" affordance. `preview.total_count` is the server's count
 # (numberMatched / @odata.count / FeatureServer count) when advertised.

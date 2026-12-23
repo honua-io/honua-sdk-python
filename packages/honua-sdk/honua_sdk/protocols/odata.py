@@ -4,9 +4,15 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterator, Mapping
+import json
+from collections.abc import AsyncIterator, Hashable, Iterator, Mapping
+from typing import Any
 
 import httpx
+
+from honua_sdk._async_page_walker import walk_json_pages_async, walk_rows_async
+from honua_sdk._json_pages import JsonPageRequest, JsonPageSource, PageLayout, json_page_window
+from honua_sdk._page_walker import walk_json_pages, walk_rows
 
 from ._base import (
     CsvValue,
@@ -15,9 +21,6 @@ from ._base import (
     ODataQuery,
     Params,
     _AsyncProtocol,
-    _iter_page_indices,
-    _normalize_page_limit,
-    _normalize_total_limit,
     _odata_params,
     _SyncProtocol,
     _values_from_page,
@@ -27,7 +30,6 @@ from ._odata_crud import (
     ODataReturnPreference,
     ODataWriteOptions,
     _AsyncODataCrudMixin,
-    _ODataPageState,
     _SyncODataCrudMixin,
 )
 
@@ -38,6 +40,27 @@ __all__ = [
     "ODataReturnPreference",
     "ODataWriteOptions",
 ]
+
+
+def _entity_key(entity: Mapping[str, Any]) -> Hashable | None:
+    """Identify a row; object ids are unique per layer, so without the layer the whole row has to match."""
+    object_id = entity.get("ObjectId")
+    if object_id is None:
+        key: Hashable | None = entity.get("@odata.id", entity.get("Id"))
+        return key
+    if entity.get("LayerId") is None:
+        return json.dumps(entity, sort_keys=True, default=str)
+    return (entity["LayerId"], object_id)
+
+
+_ENTITY_PAGES = PageLayout(
+    _values_from_page,
+    _entity_key,
+    total_key="@odata.count",
+    count_param="$top",
+    offset_param="$skip",
+    count_spans_links=True,
+)
 
 
 # gen_sync: begin ODataClient from AsyncODataClient
@@ -103,7 +126,6 @@ class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
         orderby: ODataOrderBy | None = None,
         page_size: int | None = None,
         limit: int | None = None,
-        max_pages: int | None = None,
         extra_params: Params = None,
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
@@ -116,7 +138,6 @@ class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
             orderby=orderby,
             page_size=page_size,
             limit=limit,
-            max_pages=max_pages,
             extra_params=extra_params,
             timeout=timeout,
             extra_headers=extra_headers,
@@ -131,29 +152,22 @@ class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
         orderby: ODataOrderBy | None = None,
         page_size: int | None = None,
         limit: int | None = None,
-        max_pages: int | None = None,
         extra_params: Params = None,
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> Iterator[JsonObject]:
-        emitted = 0
-        for page in self.layer_pages(
+        pages = self.layer_pages(
             query=query,
             filter=filter,
             select=select,
             orderby=orderby,
             page_size=page_size,
             limit=limit,
-            max_pages=max_pages,
             extra_params=extra_params,
             timeout=timeout,
             extra_headers=extra_headers,
-        ):
-            for layer in _values_from_page(page):
-                if limit is not None and emitted >= limit:
-                    return
-                yield layer
-                emitted += 1
+        )
+        yield from walk_rows(pages, _values_from_page, limit)
 
     def layers_all(
         self,
@@ -164,7 +178,6 @@ class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
         orderby: ODataOrderBy | None = None,
         page_size: int | None = None,
         limit: int | None = None,
-        max_pages: int | None = None,
         extra_params: Params = None,
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
@@ -177,7 +190,6 @@ class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
                 orderby=orderby,
                 page_size=page_size,
                 limit=limit,
-                max_pages=max_pages,
                 extra_params=extra_params,
                 timeout=timeout,
                 extra_headers=extra_headers,
@@ -230,7 +242,6 @@ class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
         orderby: ODataOrderBy | None = None,
         page_size: int | None = None,
         limit: int | None = None,
-        max_pages: int | None = None,
         extra_params: Params = None,
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
@@ -244,7 +255,6 @@ class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
             orderby=orderby,
             page_size=page_size,
             limit=limit,
-            max_pages=max_pages,
             extra_params=extra_params,
             timeout=timeout,
             extra_headers=extra_headers,
@@ -260,7 +270,6 @@ class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
         orderby: ODataOrderBy | None = None,
         page_size: int | None = None,
         limit: int | None = None,
-        max_pages: int | None = None,
         extra_params: Params = None,
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
@@ -273,7 +282,6 @@ class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
             orderby=orderby,
             page_size=page_size,
             limit=limit,
-            max_pages=max_pages,
             extra_params=extra_params,
             timeout=timeout,
             extra_headers=extra_headers,
@@ -289,13 +297,11 @@ class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
         orderby: ODataOrderBy | None = None,
         page_size: int | None = None,
         limit: int | None = None,
-        max_pages: int | None = None,
         extra_params: Params = None,
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> Iterator[JsonObject]:
-        emitted = 0
-        for page in self.features_pages(
+        pages = self.features_pages(
             layer_id=layer_id,
             query=query,
             filter=filter,
@@ -303,16 +309,11 @@ class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
             orderby=orderby,
             page_size=page_size,
             limit=limit,
-            max_pages=max_pages,
             extra_params=extra_params,
             timeout=timeout,
             extra_headers=extra_headers,
-        ):
-            for feature in _values_from_page(page):
-                if limit is not None and emitted >= limit:
-                    return
-                yield feature
-                emitted += 1
+        )
+        yield from walk_rows(pages, _values_from_page, limit)
 
     def features_all(
         self,
@@ -324,7 +325,6 @@ class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
         orderby: ODataOrderBy | None = None,
         page_size: int | None = None,
         limit: int | None = None,
-        max_pages: int | None = None,
         extra_params: Params = None,
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
@@ -338,7 +338,6 @@ class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
                 orderby=orderby,
                 page_size=page_size,
                 limit=limit,
-                max_pages=max_pages,
                 extra_params=extra_params,
                 timeout=timeout,
                 extra_headers=extra_headers,
@@ -370,48 +369,23 @@ class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
         orderby: ODataOrderBy | None,
         page_size: int | None,
         limit: int | None,
-        max_pages: int | None,
         extra_params: Params,
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> Iterator[JsonObject]:
-        total_limit = _normalize_total_limit(limit)
-        if total_limit == 0:
-            return
-        base_params = _odata_params(
+        params = _odata_params(
             query=query,
             filter=filter,
             select=select,
             orderby=orderby,
             extra_params=extra_params,
         )
-        state = _ODataPageState(
-            effective_page_size=_normalize_page_limit(page_size, limit),
-            total_limit=total_limit,
-            skip=int((extra_params or {}).get("$skip", 0)),
+        source = JsonPageSource(
+            _ENTITY_PAGES,
+            JsonPageRequest("GET", path, params),
+            json_page_window(page_size, limit, (extra_params or {}).get("$skip")),
         )
-        for _ in _iter_page_indices(max_pages):
-            page_limit = state.next_page_limit()
-            if page_limit is None:
-                break
-            if state.next_href is not None:
-                page, resp_url = self._json_href_page(
-                    state.next_href,
-                    response_url=state.response_url,
-                    timeout=timeout,
-                    extra_headers=extra_headers,
-                )
-            else:
-                page, resp_url = self._json_page(
-                    "GET",
-                    path,
-                    params=state.with_window(base_params, page_limit),
-                    timeout=timeout,
-                    extra_headers=extra_headers,
-                )
-            yield page
-            if not state.advance(page, response_url=resp_url, page_limit=page_limit):
-                return
+        yield from walk_json_pages(self.client, source, timeout=timeout, extra_headers=extra_headers)
 # gen_sync: end ODataClient
 
 
@@ -476,7 +450,6 @@ class AsyncODataClient(_AsyncODataCrudMixin, _AsyncProtocol):
         orderby: ODataOrderBy | None = None,
         page_size: int | None = None,
         limit: int | None = None,
-        max_pages: int | None = None,
         extra_params: Params = None,
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
@@ -489,7 +462,6 @@ class AsyncODataClient(_AsyncODataCrudMixin, _AsyncProtocol):
             orderby=orderby,
             page_size=page_size,
             limit=limit,
-            max_pages=max_pages,
             extra_params=extra_params,
             timeout=timeout,
             extra_headers=extra_headers,
@@ -505,29 +477,23 @@ class AsyncODataClient(_AsyncODataCrudMixin, _AsyncProtocol):
         orderby: ODataOrderBy | None = None,
         page_size: int | None = None,
         limit: int | None = None,
-        max_pages: int | None = None,
         extra_params: Params = None,
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> AsyncIterator[JsonObject]:
-        emitted = 0
-        async for page in self.layer_pages(
+        pages = self.layer_pages(
             query=query,
             filter=filter,
             select=select,
             orderby=orderby,
             page_size=page_size,
             limit=limit,
-            max_pages=max_pages,
             extra_params=extra_params,
             timeout=timeout,
             extra_headers=extra_headers,
-        ):
-            for layer in _values_from_page(page):
-                if limit is not None and emitted >= limit:
-                    return
-                yield layer
-                emitted += 1
+        )
+        async for layer in walk_rows_async(pages, _values_from_page, limit):
+            yield layer
 
     async def layers_all(
         self,
@@ -538,7 +504,6 @@ class AsyncODataClient(_AsyncODataCrudMixin, _AsyncProtocol):
         orderby: ODataOrderBy | None = None,
         page_size: int | None = None,
         limit: int | None = None,
-        max_pages: int | None = None,
         extra_params: Params = None,
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
@@ -552,7 +517,6 @@ class AsyncODataClient(_AsyncODataCrudMixin, _AsyncProtocol):
                 orderby=orderby,
                 page_size=page_size,
                 limit=limit,
-                max_pages=max_pages,
                 extra_params=extra_params,
                 timeout=timeout,
                 extra_headers=extra_headers,
@@ -605,7 +569,6 @@ class AsyncODataClient(_AsyncODataCrudMixin, _AsyncProtocol):
         orderby: ODataOrderBy | None = None,
         page_size: int | None = None,
         limit: int | None = None,
-        max_pages: int | None = None,
         extra_params: Params = None,
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
@@ -619,7 +582,6 @@ class AsyncODataClient(_AsyncODataCrudMixin, _AsyncProtocol):
             orderby=orderby,
             page_size=page_size,
             limit=limit,
-            max_pages=max_pages,
             extra_params=extra_params,
             timeout=timeout,
             extra_headers=extra_headers,
@@ -636,7 +598,6 @@ class AsyncODataClient(_AsyncODataCrudMixin, _AsyncProtocol):
         orderby: ODataOrderBy | None = None,
         page_size: int | None = None,
         limit: int | None = None,
-        max_pages: int | None = None,
         extra_params: Params = None,
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
@@ -649,7 +610,6 @@ class AsyncODataClient(_AsyncODataCrudMixin, _AsyncProtocol):
             orderby=orderby,
             page_size=page_size,
             limit=limit,
-            max_pages=max_pages,
             extra_params=extra_params,
             timeout=timeout,
             extra_headers=extra_headers,
@@ -666,13 +626,11 @@ class AsyncODataClient(_AsyncODataCrudMixin, _AsyncProtocol):
         orderby: ODataOrderBy | None = None,
         page_size: int | None = None,
         limit: int | None = None,
-        max_pages: int | None = None,
         extra_params: Params = None,
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> AsyncIterator[JsonObject]:
-        emitted = 0
-        async for page in self.features_pages(
+        pages = self.features_pages(
             layer_id=layer_id,
             query=query,
             filter=filter,
@@ -680,16 +638,12 @@ class AsyncODataClient(_AsyncODataCrudMixin, _AsyncProtocol):
             orderby=orderby,
             page_size=page_size,
             limit=limit,
-            max_pages=max_pages,
             extra_params=extra_params,
             timeout=timeout,
             extra_headers=extra_headers,
-        ):
-            for feature in _values_from_page(page):
-                if limit is not None and emitted >= limit:
-                    return
-                yield feature
-                emitted += 1
+        )
+        async for feature in walk_rows_async(pages, _values_from_page, limit):
+            yield feature
 
     async def features_all(
         self,
@@ -701,7 +655,6 @@ class AsyncODataClient(_AsyncODataCrudMixin, _AsyncProtocol):
         orderby: ODataOrderBy | None = None,
         page_size: int | None = None,
         limit: int | None = None,
-        max_pages: int | None = None,
         extra_params: Params = None,
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
@@ -716,7 +669,6 @@ class AsyncODataClient(_AsyncODataCrudMixin, _AsyncProtocol):
                 orderby=orderby,
                 page_size=page_size,
                 limit=limit,
-                max_pages=max_pages,
                 extra_params=extra_params,
                 timeout=timeout,
                 extra_headers=extra_headers,
@@ -748,45 +700,21 @@ class AsyncODataClient(_AsyncODataCrudMixin, _AsyncProtocol):
         orderby: ODataOrderBy | None,
         page_size: int | None,
         limit: int | None,
-        max_pages: int | None,
         extra_params: Params,
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> AsyncIterator[JsonObject]:
-        total_limit = _normalize_total_limit(limit)
-        if total_limit == 0:
-            return
-        base_params = _odata_params(
+        params = _odata_params(
             query=query,
             filter=filter,
             select=select,
             orderby=orderby,
             extra_params=extra_params,
         )
-        state = _ODataPageState(
-            effective_page_size=_normalize_page_limit(page_size, limit),
-            total_limit=total_limit,
-            skip=int((extra_params or {}).get("$skip", 0)),
+        source = JsonPageSource(
+            _ENTITY_PAGES,
+            JsonPageRequest("GET", path, params),
+            json_page_window(page_size, limit, (extra_params or {}).get("$skip")),
         )
-        for _ in _iter_page_indices(max_pages):
-            page_limit = state.next_page_limit()
-            if page_limit is None:
-                break
-            if state.next_href is not None:
-                page, resp_url = await self._json_href_page(
-                    state.next_href,
-                    response_url=state.response_url,
-                    timeout=timeout,
-                    extra_headers=extra_headers,
-                )
-            else:
-                page, resp_url = await self._json_page(
-                    "GET",
-                    path,
-                    params=state.with_window(base_params, page_limit),
-                    timeout=timeout,
-                    extra_headers=extra_headers,
-                )
+        async for page in walk_json_pages_async(self.client, source, timeout=timeout, extra_headers=extra_headers):
             yield page
-            if not state.advance(page, response_url=resp_url, page_limit=page_limit):
-                return

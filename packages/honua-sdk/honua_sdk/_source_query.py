@@ -40,7 +40,6 @@ _QUERY_OPTION_KEYS = frozenset(
         "limit",
         "offset",
         "page_size",
-        "max_pages",
         "cql_filter",
         "where_as_cql",
         "extra_params",
@@ -67,7 +66,7 @@ def _coerce_query(
     updates = {key: kw_value for key, kw_value in options.items() if kw_value is not None}
     if updates:
         pagination_updates = {
-            key: updates.pop(key) for key in ("limit", "offset", "page_size", "max_pages") if key in updates
+            key: updates.pop(key) for key in ("limit", "offset", "page_size") if key in updates
         }
         query = replace(query, pagination=replace(query.pagination, **pagination_updates), **updates)
     if selects_no_ids(query):
@@ -139,8 +138,6 @@ def _feature_query_for_source(descriptor: SourceDescriptor, query: Query) -> Fea
         return_count_only=return_count_only,
         page_size=query.page_size,
         limit=query.limit,
-        # Match the HTTP facade default when no cap was specified.
-        max_pages=100 if query.max_pages is None else query.max_pages,
         extra_params=_extra_params_for_query(protocol, query),
     )
 

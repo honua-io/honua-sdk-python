@@ -40,6 +40,14 @@ conversions always hold x, y, so they turn the coordinates of such a CRS. To loo
 up the axis order of a CRS other than WGS 84 or Web Mercator they need `pyproj`,
 which `honua-sdk[geometry]` installs.
 
+`create_item`, `replace_item` and `patch_item` of `client.ogc_features()` take the
+coordinate system of the geometry as `crs` and send it in the `Content-Crs` header.
+The coordinates are in the axis order that the CRS defines, so `"EPSG:4326"` means
+latitude first and `"CRS84"` longitude first. Without `crs` the client sends the
+`coordRefSys` of the feature, which `item(...)` sets. The features of a page state it
+only once, on the page, so name the `crs` when you write one of them back. A geometry
+without either is read as longitude, latitude.
+
 If a feature already has a property named `geometry`, both conversions keep it
 and choose the first unused name for the geometry column, starting with `geometry_1`.
 

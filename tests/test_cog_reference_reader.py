@@ -7,14 +7,17 @@ from typing import Any
 import pytest
 
 from _cog_samples import range_transport
+from _optional_libraries import use_only_decoder
 
 from honua_sdk import CogSession
 from honua_sdk.cog import CogSessionOptions, CogWindowData
+from honua_sdk.errors import HonuaCogError
 
 numpy = pytest.importorskip("numpy")
 rasterio = pytest.importorskip("rasterio")
 rasterio_io = pytest.importorskip("rasterio.io")
 rasterio_transform = pytest.importorskip("rasterio.transform")
+Affine = rasterio_transform.Affine
 
 WIDTH, HEIGHT = 300, 260
 _ORIGIN = (500_000.0, 4_200_000.0)
@@ -40,11 +43,15 @@ def _write(pixels: Any, *, tags: dict[str, str] | None = None, mask: Any = None,
         return bytes(file.getbuffer())
 
 
+def _open(payload: bytes) -> CogSession:
+    return CogSession.open("https://cdn.example/a.tif", options=CogSessionOptions(transport=range_transport(payload)))
+
+
 def _read_all(payload: bytes) -> tuple[CogWindowData, Any]:
     """Return the whole image as this package reads it, and as the reference reader does."""
     with rasterio_io.MemoryFile(payload) as file, file.open() as dataset:
         expected, bounds = dataset.read(), tuple(dataset.bounds)
-    with CogSession.open("https://cdn.example/a.tif", options=CogSessionOptions(transport=range_transport(payload))) as session:
+    with _open(payload) as session:
         return session.read_window(bounds, (WIDTH, HEIGHT)), expected
 
 
@@ -74,7 +81,7 @@ def test_a_reduced_window_comes_from_the_overview() -> None:
             bounds = tuple(dataset.bounds)
         with file.open(overview_level=0) as overview:
             expected = overview.read()
-    with CogSession.open("https://cdn.example/a.tif", options=CogSessionOptions(transport=range_transport(payload))) as session:
+    with _open(payload) as session:
         window = session.read_window(bounds, (expected.shape[2], expected.shape[1]))
     assert (window.to_numpy() == expected).all()
 
@@ -83,7 +90,7 @@ def test_a_reduced_window_takes_the_pixel_nearest_to_each_centre() -> None:
     payload = _write(_pixels("uint8", 1), driver="GTiff")
     with rasterio_io.MemoryFile(payload) as file, file.open() as dataset:
         expected, bounds = dataset.read(out_shape=(1, HEIGHT // 4, WIDTH // 3)), tuple(dataset.bounds)
-    with CogSession.open("https://cdn.example/a.tif", options=CogSessionOptions(transport=range_transport(payload))) as session:
+    with _open(payload) as session:
         window = session.read_window(bounds, (WIDTH // 3, HEIGHT // 4))
     assert (window.to_numpy() == expected).all()
 
@@ -97,13 +104,44 @@ def test_an_export_keeps_the_position_of_every_pixel() -> None:
     assert (raster.rio.crs.to_epsg(), raster.rio.nodata) == (32610, -9999)
 
 
-@pytest.mark.xfail(strict=True, reason="JPEG tiles that share their tables are not decoded yet")
-def test_jpeg_tiles_with_shared_tables() -> None:
-    window, expected = _read_all(_write(_pixels("uint8", 3), driver="GTiff", compress="JPEG", photometric="YCBCR"))
+@pytest.mark.parametrize("library", ["imagecodecs", "PIL", "rasterio"])
+@pytest.mark.parametrize("photometric", ["YCBCR", "RGB"])
+def test_jpeg_tiles_with_shared_tables(monkeypatch: pytest.MonkeyPatch, library: str, photometric: str) -> None:
+    stored_in_each_tile, shared_quantization, shared_tables = 0, 1, 3
+    files = []
+    for tables_mode in (stored_in_each_tile, shared_quantization, shared_tables):
+        options = {"compress": "JPEG", "photometric": photometric, "jpegtablesmode": tables_mode}
+        payload = _write(_pixels("uint8", 3), driver="GTiff", **options)
+        with rasterio_io.MemoryFile(payload) as file, file.open() as dataset:
+            files.append((payload, dataset.read()))
+    use_only_decoder(monkeypatch, library)
+    for payload, expected in files:
+        with _open(payload) as session:
+            window = session.read_window(session.inspect().bounds, (WIDTH, HEIGHT))
+        assert numpy.abs(window.to_numpy().astype(int) - expected).mean() < 6
+
+
+def test_a_jpeg_overview_is_decoded_with_its_own_tables() -> None:
+    payload = _write(_pixels("uint8", 3), compress="JPEG", quality=95, overview_quality=30, overview_resampling="nearest")
+    with rasterio_io.MemoryFile(payload) as file:
+        with file.open() as dataset:
+            bounds = tuple(dataset.bounds)
+        with file.open(overview_level=0) as overview:
+            expected = overview.read()
+    with _open(payload) as session:
+        tables = [level.jpeg_tables for level in session.inspect().overviews]
+        window = session.read_window(bounds, (expected.shape[2], expected.shape[1]))
+    assert tables[0] != tables[1]
     assert numpy.abs(window.to_numpy().astype(int) - expected).mean() < 6
 
 
-@pytest.mark.xfail(strict=True, reason="An internal mask is not told apart from an overview yet")
+def _west_hidden() -> Any:
+    """Return a mask that hides an edge inside a byte of the mask and inside a tile."""
+    mask = numpy.full((HEIGHT, WIDTH), 255, dtype="uint8")
+    mask[:, :101] = 0
+    return mask
+
+
 def test_pixels_hidden_by_an_internal_mask_are_missing() -> None:
     mask = numpy.full((HEIGHT, WIDTH), 255, dtype="uint8")
     mask[:, :100] = 0
@@ -111,10 +149,66 @@ def test_pixels_hidden_by_an_internal_mask_are_missing() -> None:
     assert (window.to_valid_mask()[0] == (mask == 255)).all()
 
 
-@pytest.mark.xfail(strict=True, reason="Pixels registered to their centre are placed half a pixel off")
+@pytest.mark.parametrize(("declared", "options"), [({}, {"fill_value": 255}), ({"nodata": 255}, {})])
+def test_masked_pixels_get_the_nodata_value(declared: dict[str, Any], options: dict[str, Any]) -> None:
+    mask, pixels = _west_hidden(), _pixels("uint8", 3)
+    payload = _write(pixels, driver="GTiff", mask=mask, **declared)
+    with _open(payload) as session:
+        window = session.read_window(session.inspect().bounds, (WIDTH, HEIGHT), **options)
+    assert window.nodata == 255
+    assert (window.to_valid_mask() == (mask == 255)).all()
+    assert (window.to_numpy() == numpy.where(mask == 255, pixels, 255)).all()
+
+
+def test_an_export_refuses_to_drop_the_mask() -> None:
+    window, expected = _read_all(_write(_pixels("uint8", 1), driver="GTiff", mask=_west_hidden()))
+    assert window.nodata is None
+    assert (window.to_numpy() == expected).all()
+    pytest.importorskip("rioxarray")
+    with pytest.raises(HonuaCogError, match="fill_value") as refused:
+        window.to_rioxarray()
+    assert refused.value.code == "nodata-undeclared"
+
+
+def test_a_window_without_hidden_pixels_has_no_gaps() -> None:
+    payload = _write(_pixels("uint8", 1), driver="GTiff", mask=_west_hidden())
+    with _open(payload) as session:
+        west, south, east, north = session.inspect().bounds
+        window = session.read_window((west + 1010, south, east, north), (WIDTH - 101, HEIGHT), fill_value=0)
+    assert (window.nodata, window.to_valid_mask().all()) == (None, True)
+
+
+def test_a_reduced_window_uses_the_mask_of_its_overview() -> None:
+    payload = _write(_pixels("uint8", 3), compress="JPEG", mask=_west_hidden(), overview_resampling="nearest")
+    with rasterio_io.MemoryFile(payload) as file:
+        with file.open() as dataset:
+            bounds = tuple(dataset.bounds)
+        with file.open(overview_level=0) as overview:
+            expected = overview.dataset_mask()
+    height, width = expected.shape
+    with _open(payload) as session:
+        assert all(level.mask is not None for level in session.inspect().overviews)
+        window = session.read_window(bounds, (width, height))
+    assert (window.to_valid_mask()[0] == (expected == 255)).all()
+
+
 def test_a_file_registered_to_pixel_centres() -> None:
     payload = _write(_pixels("uint8", 1), driver="GTiff", tags={"AREA_OR_POINT": "Point"})
     with rasterio_io.MemoryFile(payload) as file, file.open() as dataset:
         bounds = tuple(dataset.bounds)
-    with CogSession.open("https://cdn.example/a.tif", options=CogSessionOptions(transport=range_transport(payload))) as session:
+    with _open(payload) as session:
         assert session.inspect().bounds == pytest.approx(bounds)
+
+
+@pytest.mark.parametrize("registration", ["Area", "Point"])
+def test_a_rotated_file_states_its_extent_and_refuses_a_window(registration: str) -> None:
+    transform = Affine.translation(*_ORIGIN) * Affine.rotation(30) * Affine.scale(10, -10)
+    payload = _write(_pixels("uint8", 1), driver="GTiff", transform=transform, tags={"AREA_OR_POINT": registration})
+    corners = [transform @ (col, row) for col in (0, WIDTH) for row in (0, HEIGHT)]
+    xs, ys = zip(*corners, strict=True)
+    with _open(payload) as session:
+        metadata = session.inspect()
+        assert metadata.bounds == pytest.approx((min(xs), min(ys), max(xs), max(ys)))
+        with pytest.raises(HonuaCogError, match="Rotated") as refused:
+            session.read_window(metadata.bounds, (WIDTH, HEIGHT))
+    assert refused.value.code == "unsupported-extent"

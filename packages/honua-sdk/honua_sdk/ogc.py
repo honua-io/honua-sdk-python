@@ -15,6 +15,7 @@ from ._json_pages import JsonPageRequest, JsonPageSource, PageLayout, dict_rows,
 from ._page_walk import PageWindow
 from ._page_walker import walk_json_pages, walk_rows
 from ._responses import parse_json_response_body, with_rows
+from ._result_crs import crs_uri
 from .protocols._h3 import (
     _AsyncOgcCollectionH3Mixin,
     _AsyncOgcH3Mixin,
@@ -91,6 +92,20 @@ def _item_params(
     if crs is not None:
         params["crs"] = crs
     return params
+
+
+def _content_crs(
+    feature: Mapping[str, Any], crs: str | None, extra_headers: Mapping[str, str] | None
+) -> dict[str, str]:
+    """Return the header that names the CRS of the coordinates in *feature*, when the caller stated it.
+
+    Without ``crs``, a ``Content-Crs`` of the caller's own comes before the ``coordRefSys`` of the feature.
+    """
+    if crs is None and "content-crs" not in map(str.lower, extra_headers or ()):
+        crs = feature.get("coordRefSys")
+    if crs is not None and not (isinstance(crs, str) and crs.strip()):
+        raise ValueError(f"Name the coordinate system of the geometry with crs. This is not an identifier: {crs!r}.")
+    return {"Content-Crs": f"<{crs_uri(crs)}>"} if crs else {}
 
 
 def _collection_path(collection_id: FeatureId) -> str:
@@ -386,21 +401,28 @@ class HonuaOgcFeatures(_SyncOgcH3Mixin):
         *,
         response_format: str = "json",
         extra_params: Mapping[str, Any] | None = None,
+        crs: str | None = None,
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
     ) -> JsonObject:
-        """Create one GeoJSON feature in a collection."""
-        return self.client._request_json(
+        """Create one GeoJSON feature in a collection.
+
+        ``crs`` names the coordinate system of the geometry, whose coordinates are in the axis
+        order that this system defines. Without it, the ``coordRefSys`` of the feature counts,
+        which :meth:`item` sets. A geometry without either is longitude, latitude.
+        """
+        response = self.client._request(
             "POST",
             f"{_collection_path(collection_id)}/items",
             params=_metadata_params(response_format=response_format, extra_params=extra_params),
             json_body=feature,
-            headers={"Content-Type": "application/geo+json"},
+            headers={"Content-Type": "application/geo+json", **_content_crs(feature, crs, extra_headers)},
             timeout=timeout,
             extra_headers=extra_headers,
             idempotency_key=idempotency_key,
         )
+        return _json_with_crs(response)
 
     def replace_item(
         self,
@@ -415,17 +437,23 @@ class HonuaOgcFeatures(_SyncOgcH3Mixin):
         extra_headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
     ) -> JsonObject:
-        """Replace one GeoJSON feature in a collection."""
-        return self.client._request_json(
+        """Replace one GeoJSON feature in a collection.
+
+        ``crs`` names the coordinate system of the geometry, whose coordinates are in the axis
+        order that this system defines. Without it, the ``coordRefSys`` of the feature counts,
+        which :meth:`item` sets. A geometry without either is longitude, latitude.
+        """
+        response = self.client._request(
             "PUT",
             _item_path(collection_id, feature_id),
-            params=_item_params(response_format=response_format, extra_params=extra_params, crs=crs),
+            params=_metadata_params(response_format=response_format, extra_params=extra_params),
             json_body=feature,
-            headers={"Content-Type": "application/geo+json"},
+            headers={"Content-Type": "application/geo+json", **_content_crs(feature, crs, extra_headers)},
             timeout=timeout,
             extra_headers=extra_headers,
             idempotency_key=idempotency_key,
         )
+        return _json_with_crs(response)
 
     def patch_item(
         self,
@@ -440,17 +468,23 @@ class HonuaOgcFeatures(_SyncOgcH3Mixin):
         extra_headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
     ) -> JsonObject:
-        """Patch one GeoJSON feature in a collection."""
-        return self.client._request_json(
+        """Patch one GeoJSON feature in a collection.
+
+        ``crs`` names the coordinate system of the geometry, whose coordinates are in the axis
+        order that this system defines. Without it, the ``coordRefSys`` of the feature counts,
+        which :meth:`item` sets. A geometry without either is longitude, latitude.
+        """
+        response = self.client._request(
             "PATCH",
             _item_path(collection_id, feature_id),
-            params=_item_params(response_format=response_format, extra_params=extra_params, crs=crs),
+            params=_metadata_params(response_format=response_format, extra_params=extra_params),
             json_body=patch,
-            headers={"Content-Type": "application/merge-patch+json"},
+            headers={"Content-Type": "application/merge-patch+json", **_content_crs(patch, crs, extra_headers)},
             timeout=timeout,
             extra_headers=extra_headers,
             idempotency_key=idempotency_key,
         )
+        return _json_with_crs(response)
 
     def delete_item(
         self,
@@ -671,6 +705,7 @@ class HonuaOgcFeatureCollection(_SyncOgcCollectionH3Mixin):
         *,
         response_format: str = "json",
         extra_params: Mapping[str, Any] | None = None,
+        crs: str | None = None,
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
@@ -680,6 +715,7 @@ class HonuaOgcFeatureCollection(_SyncOgcCollectionH3Mixin):
             feature,
             response_format=response_format,
             extra_params=extra_params,
+            crs=crs,
             timeout=timeout,
             extra_headers=extra_headers,
             idempotency_key=idempotency_key,
@@ -1006,20 +1042,22 @@ class AsyncHonuaOgcFeatures(_AsyncOgcH3Mixin):
         *,
         response_format: str = "json",
         extra_params: Mapping[str, Any] | None = None,
+        crs: str | None = None,
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
     ) -> JsonObject:
-        return await self.client._request_json(
+        response = await self.client._request(
             "POST",
             f"{_collection_path(collection_id)}/items",
             params=_metadata_params(response_format=response_format, extra_params=extra_params),
             json_body=feature,
-            headers={"Content-Type": "application/geo+json"},
+            headers={"Content-Type": "application/geo+json", **_content_crs(feature, crs, extra_headers)},
             timeout=timeout,
             extra_headers=extra_headers,
             idempotency_key=idempotency_key,
         )
+        return _json_with_crs(response)
 
     async def replace_item(
         self,
@@ -1034,16 +1072,17 @@ class AsyncHonuaOgcFeatures(_AsyncOgcH3Mixin):
         extra_headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
     ) -> JsonObject:
-        return await self.client._request_json(
+        response = await self.client._request(
             "PUT",
             _item_path(collection_id, feature_id),
-            params=_item_params(response_format=response_format, extra_params=extra_params, crs=crs),
+            params=_metadata_params(response_format=response_format, extra_params=extra_params),
             json_body=feature,
-            headers={"Content-Type": "application/geo+json"},
+            headers={"Content-Type": "application/geo+json", **_content_crs(feature, crs, extra_headers)},
             timeout=timeout,
             extra_headers=extra_headers,
             idempotency_key=idempotency_key,
         )
+        return _json_with_crs(response)
 
     async def patch_item(
         self,
@@ -1058,16 +1097,17 @@ class AsyncHonuaOgcFeatures(_AsyncOgcH3Mixin):
         extra_headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
     ) -> JsonObject:
-        return await self.client._request_json(
+        response = await self.client._request(
             "PATCH",
             _item_path(collection_id, feature_id),
-            params=_item_params(response_format=response_format, extra_params=extra_params, crs=crs),
+            params=_metadata_params(response_format=response_format, extra_params=extra_params),
             json_body=patch,
-            headers={"Content-Type": "application/merge-patch+json"},
+            headers={"Content-Type": "application/merge-patch+json", **_content_crs(patch, crs, extra_headers)},
             timeout=timeout,
             extra_headers=extra_headers,
             idempotency_key=idempotency_key,
         )
+        return _json_with_crs(response)
 
     async def delete_item(
         self,
@@ -1290,6 +1330,7 @@ class AsyncHonuaOgcFeatureCollection(_AsyncOgcCollectionH3Mixin):
         *,
         response_format: str = "json",
         extra_params: Mapping[str, Any] | None = None,
+        crs: str | None = None,
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
@@ -1299,6 +1340,7 @@ class AsyncHonuaOgcFeatureCollection(_AsyncOgcCollectionH3Mixin):
             feature,
             response_format=response_format,
             extra_params=extra_params,
+            crs=crs,
             timeout=timeout,
             extra_headers=extra_headers,
             idempotency_key=idempotency_key,

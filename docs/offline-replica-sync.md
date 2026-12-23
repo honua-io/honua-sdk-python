@@ -140,6 +140,11 @@ server error, the outcome is unknown: `push_edits()` raises, the edits stay queu
 `push_edits()` sends the identical request with the same key, also after a restart. The server
 applies it once.
 
+A repeat that the server refuses, for example because your sign-in has expired, says nothing about
+the first attempt. The request keeps its key: sign in again as the same user and call
+`push_edits()`. The server recognises a key only for the user who sent it first, so another user's
+sign-in could apply the edits twice.
+
 The server remembers a key for 24 hours. If the first attempt is more than 23 hours old,
 `push_edits()` does not send the request again, because the server could apply it twice. Its edits,
 and later edits of the same features, stay in the queue with `outcome_unknown=True`. Other edits are
@@ -166,8 +171,9 @@ with LocalReplicaStore("field_cache.sqlite") as store:
 - If you discard an add, queue later edits of that feature again with the object ID that the server
   gave it.
 
-If the server refuses the request, `push_edits()` raises and the edits return to the queue, where
-you can discard them with `clear_pending_edits()`.
+If the server refuses the first attempt, or refuses a repeat because of the edits in it,
+`push_edits()` raises and the edits return to the queue, where you can discard them with
+`clear_pending_edits()`.
 
 ### How far a pull has come
 
@@ -229,6 +235,11 @@ with (
     )
     print("Synced checkpoint:", state.checkpoint, "features:", len(store.list_features(state.replica_id, 0)))
 ```
+
+A stored position is valid for a limited time. When the server cannot continue from it, for
+example after a device was offline for months, `sync_grpc_replica()` downloads the whole layer again
+and then replaces the stored features in one step, so rows deleted on the server also leave the local
+copy. If that download fails, the features you had stay. Queued edits always stay.
 
 Call `sync.download_replica_page(ReplicaPageRequest(...), channel)` directly when you need
 single-page control. `AsyncReplicaSyncClient` exposes the same REST and gRPC methods as

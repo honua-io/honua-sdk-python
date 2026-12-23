@@ -11,6 +11,7 @@ import httpx
 import pytest
 
 from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaIncompleteResultError, Query, connect
+from honua_sdk.errors import HonuaGrpcError
 from honua_sdk.grpc import Feature, FeaturePage, QueryFeaturesResponse, SpatialReference
 
 CONTRACT_PATH = Path(__file__).parent / "fixtures/sdk-contract/behavior.v1.json"
@@ -172,6 +173,53 @@ async def test_native_query_leaves_an_unchosen_page_size_to_the_server(services)
         assert len(result.features) == len(ROWS)
     for server in services:
         assert {request.limit for request in server.requests} == {0}
+
+
+SERVER_PAGE_MAXIMUM = 2000
+
+
+class _LargeLayerService(CappedService):
+    """Streams a layer of 5,000 rows and refuses a limit above the page maximum, as the server does."""
+
+    rows = tuple(Feature(id=object_id) for object_id in range(1, 5001))
+    batch = 700
+
+    def query_features_stream(self, request: Any) -> Any:
+        self.requests.append(request)
+        if request.limit > SERVER_PAGE_MAXIMUM:
+            raise HonuaGrpcError("INVALID_ARGUMENT", f"resultRecordCount cannot exceed {SERVER_PAGE_MAXIMUM}")
+        rows = self.rows[request.offset :][: request.limit or None]
+        self.active_streams += 1
+        try:
+            for start in range(0, len(rows), self.batch):
+                yield FeaturePage(features=rows[start : start + self.batch], is_last_page=start + self.batch >= len(rows))
+        finally:
+            self.active_streams -= 1
+
+
+class _AsyncLargeLayerService(_LargeLayerService, AsyncCappedService):
+    async def query_features_stream(self, request: Any) -> Any:
+        for page in _LargeLayerService.query_features_stream(self, request):
+            yield page
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("limit", "offset"), [(1000, 0), (2000, 0), (2001, 0), (3000, 1500), (9000, 0)])
+async def test_a_stream_limit_is_a_total_that_may_exceed_the_page_maximum(monkeypatch, limit, offset):
+    server, async_server = _LargeLayerService(), _AsyncLargeLayerService()
+    monkeypatch.setattr(HonuaClient, "grpc", lambda self, **kwargs: server)
+    monkeypatch.setattr(AsyncHonuaClient, "grpc", lambda self, **kwargs: async_server)
+    expected = list(range(1, 5001))[offset:][:limit]
+    options = {"limit": limit, "offset": offset}
+    with HonuaClient("https://example.test") as client:
+        source = client.layer("roads", 0, protocol="grpc")
+        assert [feature.id for feature in source.query_all(**options)] == expected
+        assert [feature.id for feature in source.stream(**options)] == expected
+    async with AsyncHonuaClient("https://example.test") as client:
+        source = client.layer("roads", 0, protocol="grpc")
+        assert [feature.id for feature in await source.query_all(**options)] == expected
+        assert [feature.id async for feature in source.iter_features(**options)] == expected
+    assert (server.active_streams, async_server.active_streams) == (0, 0)
 
 
 ROWS_WITHOUT_IDS = tuple(Feature(id=0, attributes={"zone": zone}) for zone in ("A", "B"))

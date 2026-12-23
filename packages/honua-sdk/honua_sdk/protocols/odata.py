@@ -70,6 +70,13 @@ _ENTITY_PAGES = PageLayout(
 )
 
 
+def _row_limit(limit: int | None, query: ODataQuery | None, extra_params: Params) -> int | None:
+    """Return the smaller of ``limit`` and the caller's ``$top``: each states how many rows to read in all."""
+    top = _odata_params(query=query, extra_params=extra_params).get("$top")
+    limits = [int(count) for count in (limit, top) if count is not None]
+    return min(limits, default=None)
+
+
 # gen_sync: begin ODataClient from AsyncODataClient
 # AUTO-GENERATED from AsyncODataClient by scripts/gen_sync.py — do not edit by hand.
 class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
@@ -175,7 +182,7 @@ class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
             timeout=timeout,
             extra_headers=extra_headers,
         )
-        yield from walk_rows(pages, _values_from_page, limit)
+        yield from walk_rows(pages, _values_from_page, _row_limit(limit, query, extra_params))
 
     def layers_all(
         self,
@@ -322,7 +329,7 @@ class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
             timeout=timeout,
             extra_headers=extra_headers,
         )
-        yield from walk_rows(pages, _values_from_page, limit)
+        yield from walk_rows(pages, _values_from_page, _row_limit(limit, query, extra_params))
 
     def features_all(
         self,
@@ -392,7 +399,7 @@ class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
         source = JsonPageSource(
             _ENTITY_PAGES,
             JsonPageRequest("GET", path, params),
-            json_page_window(page_size, limit, params.get("$skip")),
+            json_page_window(page_size, _row_limit(limit, query, extra_params), params.get("$skip")),
         )
         yield from walk_json_pages(self.client, source, timeout=timeout, extra_headers=extra_headers)
 # gen_sync: end ODataClient
@@ -502,7 +509,7 @@ class AsyncODataClient(_AsyncODataCrudMixin, _AsyncProtocol):
             timeout=timeout,
             extra_headers=extra_headers,
         )
-        async for layer in walk_rows_async(pages, _values_from_page, limit):
+        async for layer in walk_rows_async(pages, _values_from_page, _row_limit(limit, query, extra_params)):
             yield layer
 
     async def layers_all(
@@ -653,7 +660,7 @@ class AsyncODataClient(_AsyncODataCrudMixin, _AsyncProtocol):
             timeout=timeout,
             extra_headers=extra_headers,
         )
-        async for feature in walk_rows_async(pages, _values_from_page, limit):
+        async for feature in walk_rows_async(pages, _values_from_page, _row_limit(limit, query, extra_params)):
             yield feature
 
     async def features_all(
@@ -725,7 +732,7 @@ class AsyncODataClient(_AsyncODataCrudMixin, _AsyncProtocol):
         source = JsonPageSource(
             _ENTITY_PAGES,
             JsonPageRequest("GET", path, params),
-            json_page_window(page_size, limit, params.get("$skip")),
+            json_page_window(page_size, _row_limit(limit, query, extra_params), params.get("$skip")),
         )
         async for page in walk_json_pages_async(self.client, source, timeout=timeout, extra_headers=extra_headers):
             yield page

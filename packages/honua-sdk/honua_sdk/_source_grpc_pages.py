@@ -17,6 +17,8 @@ if TYPE_CHECKING:
 
 
 _DEFAULT_UNARY_PAGE_SIZE = 1000
+#: A server refuses a limit above its page maximum. This stays below the maximum that a server has by default.
+_LARGEST_REQUESTED_STREAM_LIMIT = _DEFAULT_UNARY_PAGE_SIZE
 
 
 def unary_window(query: Query) -> PageWindow:
@@ -51,6 +53,15 @@ def join_unary_pages(pages: Sequence[QueryFeaturesResponse], limit: int | None) 
         features=features[:limit],
         exceeded_transfer_limit=pages[-1].exceeded_transfer_limit or len(features) > len(features[:limit]),
     )
+
+
+def requested_stream_limit(query: Query) -> int:
+    """Return the limit to request for a stream, or zero to stream every row.
+
+    :class:`StreamWindow` ends the stream at a limit that is too large to request.
+    """
+    limit = query.limit or 0
+    return limit if limit <= _LARGEST_REQUESTED_STREAM_LIMIT else 0
 
 
 class StreamWindow:

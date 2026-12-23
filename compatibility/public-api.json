@@ -12502,6 +12502,7 @@
         "AsyncCogClient",
         "AsyncCogSession",
         "CogClient",
+        "CogMask",
         "CogMetadata",
         "CogOverviewLevel",
         "CogRangeRecord",
@@ -12642,6 +12643,46 @@
           "qualname": "CogClient",
           "signature": "(client: 'SupportsSyncRequest') -> 'None'"
         },
+        "CogMask": {
+          "fields": [
+            {
+              "annotation": "int",
+              "name": "tile_width"
+            },
+            {
+              "annotation": "int",
+              "name": "tile_height"
+            },
+            {
+              "annotation": "tuple[int, ...]",
+              "name": "tile_offsets"
+            },
+            {
+              "annotation": "tuple[int, ...]",
+              "name": "tile_byte_counts"
+            },
+            {
+              "annotation": "str",
+              "name": "compression"
+            },
+            {
+              "annotation": "int",
+              "name": "bits_per_sample"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "decoded_tile_bytes": {
+              "kind": "property"
+            },
+            "row_bytes": {
+              "kind": "property"
+            }
+          },
+          "module": "honua_sdk._cog_models",
+          "qualname": "CogMask",
+          "signature": "(tile_width: 'int', tile_height: 'int', tile_offsets: 'tuple[int, ...]', tile_byte_counts: 'tuple[int, ...]', compression: 'str', bits_per_sample: 'int') -> None"
+        },
         "CogMetadata": {
           "fields": [
             {
@@ -12762,12 +12803,22 @@
             {
               "annotation": "tuple[int, ...]",
               "name": "tile_byte_counts"
+            },
+            {
+              "annotation": "bytes",
+              "default": "b''",
+              "name": "jpeg_tables"
+            },
+            {
+              "annotation": "CogMask | None",
+              "default": "None",
+              "name": "mask"
             }
           ],
           "kind": "class",
           "module": "honua_sdk._cog_models",
           "qualname": "CogOverviewLevel",
-          "signature": "(index: 'int', width: 'int', height: 'int', tile_width: 'int', tile_height: 'int', tile_offsets: 'tuple[int, ...]', tile_byte_counts: 'tuple[int, ...]') -> None"
+          "signature": "(index: 'int', width: 'int', height: 'int', tile_width: 'int', tile_height: 'int', tile_offsets: 'tuple[int, ...]', tile_byte_counts: 'tuple[int, ...]', jpeg_tables: 'bytes' = b'', mask: 'CogMask | None' = None) -> None"
         },
         "CogRangeRecord": {
           "fields": [
@@ -17043,7 +17094,7 @@
             "create_item": {
               "async": true,
               "kind": "method",
-              "signature": "(self, feature: 'Mapping[str, Any]', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'JsonObject'"
+              "signature": "(self, feature: 'Mapping[str, Any]', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'JsonObject'"
             },
             "delete_item": {
               "async": true,
@@ -17118,7 +17169,7 @@
             "create_item": {
               "async": true,
               "kind": "method",
-              "signature": "(self, collection_id: 'FeatureId', feature: 'Mapping[str, Any]', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'JsonObject'"
+              "signature": "(self, collection_id: 'FeatureId', feature: 'Mapping[str, Any]', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'JsonObject'"
             },
             "delete_item": {
               "async": true,
@@ -17198,7 +17249,7 @@
           "methods": {
             "create_item": {
               "kind": "method",
-              "signature": "(self, feature: 'Mapping[str, Any]', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'JsonObject'"
+              "signature": "(self, feature: 'Mapping[str, Any]', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'JsonObject'"
             },
             "delete_item": {
               "kind": "method",
@@ -17262,7 +17313,7 @@
             },
             "create_item": {
               "kind": "method",
-              "signature": "(self, collection_id: 'FeatureId', feature: 'Mapping[str, Any]', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'JsonObject'"
+              "signature": "(self, collection_id: 'FeatureId', feature: 'Mapping[str, Any]', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'JsonObject'"
             },
             "delete_item": {
               "kind": "method",
@@ -22503,6 +22554,10 @@
             "release_upload": {
               "kind": "method",
               "signature": "(self, upload: 'QueuedUpload') -> 'None'"
+            },
+            "replace_with_replica_pages": {
+              "kind": "method",
+              "signature": "(self, replica_id: 'str', layer_id: 'int', pages: 'Sequence[ReplicaPageResponse]') -> 'LocalReplicaState'"
             },
             "requeue_edits": {
               "kind": "method",

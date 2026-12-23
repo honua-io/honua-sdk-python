@@ -12,10 +12,10 @@ from typing import Any
 
 from ._replica_edit_rules import (
     DEPENDS_ON_REJECTED_EDIT,
-    DEPENDS_ON_UNKNOWN_OUTCOME,
     OUTCOME_UNKNOWN,
     checked_draft,
     created_object_ids,
+    edits_behind_unknown_outcomes,
     payload_object_id,
     rejected_edits,
     unsendable_edits,
@@ -248,7 +248,9 @@ class LocalReplicaStore:
                 server could never apply it.
         """
         draft = checked_draft(
-            edit, self.list_pending_edits(replica_id), self.object_id_field(replica_id, edit.layer_id)
+            edit,
+            lambda local_id: self._is_queued_add(replica_id, edit.layer_id, local_id),
+            self.object_id_field(replica_id, edit.layer_id),
         )
         payload = dict(draft.payload) if draft.payload is not None else None
         created_at = now_ms()
@@ -277,6 +279,14 @@ class LocalReplicaStore:
             created_at=created_at,
         )
 
+    def _is_queued_add(self, replica_id: str, layer_id: int, local_id: int) -> bool:
+        found = self._conn.execute(
+            "SELECT 1 FROM pending_edits"
+            " WHERE replica_id = ? AND layer_id = ? AND object_id = ? AND operation = 'add' LIMIT 1",
+            (replica_id, layer_id, local_id),
+        ).fetchone()
+        return found is not None
+
     def list_pending_edits(self, replica_id: str) -> tuple[PendingLocalEdit, ...]:
         """List the offline edits that the server has not applied, in the order they were queued.
 
@@ -290,9 +300,22 @@ class LocalReplicaStore:
         return tuple(row_to_pending_edit(row) for row in rows)
 
     def build_pending_layer_edits(self, replica_id: str) -> tuple[ReplicaLayerEdits, ...]:
-        """Group the queued edits into the requests that upload them, in the order they are sent."""
-        remaining = self._sendable_edits(replica_id)
-        requests: list[ReplicaLayerEdits] = []
+        """Group the edits that the next push sends into its requests, in the order they are sent.
+
+        An edit that the push would keep back is not in them: see its ``rejection`` in
+        :meth:`list_pending_edits` after the push.
+        """
+        in_flight, forgotten = self._edits_of_stored_uploads(replica_id)
+        edits = [
+            replace(edit, rejection=OUTCOME_UNKNOWN, outcome_unknown=True) if edit.edit_id in forgotten else edit
+            for edit in map(self._with_object_id, self.list_pending_edits(replica_id))
+        ]
+        kept_back = edits_behind_unknown_outcomes(edits)
+        waiting = [edit for edit in edits if edit.rejection is None and edit.edit_id not in kept_back]
+        unsendable = unsendable_edits(waiting)
+        repeated = [edit for edit in waiting if edit.edit_id in in_flight]
+        requests = [self._layer_edits(replica_id, repeated)] if repeated else []
+        remaining = [edit for edit in waiting if edit.edit_id not in in_flight and edit.edit_id not in unsendable]
         while batch := next_upload_edits(remaining):
             requests.append(self._layer_edits(replica_id, batch))
             sent = {edit.edit_id for edit in batch}
@@ -302,10 +325,17 @@ class LocalReplicaStore:
     def _layer_edits(self, replica_id: str, edits: Sequence[PendingLocalEdit]) -> ReplicaLayerEdits:
         return build_layer_edits(edits, self._require_object_id_field(replica_id, edits[0].layer_id))
 
-    def _sendable_edits(self, replica_id: str) -> list[PendingLocalEdit]:
-        waiting = self._waiting_edits(replica_id)
-        unsendable = unsendable_edits(waiting)
-        return [edit for edit in waiting if edit.edit_id not in unsendable]
+    def _edits_of_stored_uploads(self, replica_id: str) -> tuple[set[int], set[int]]:
+        """Return the IDs of the edits whose upload will be repeated, and of those whose upload is too old for that."""
+        in_flight: set[int] = set()
+        forgotten: set[int] = set()
+        for row in self._conn.execute(
+            "SELECT edit_id, pending_uploads.created_at AS sent_at FROM pending_edits"
+            " JOIN pending_uploads USING (upload_key) WHERE pending_uploads.replica_id = ?",
+            (replica_id,),
+        ).fetchall():
+            (in_flight if may_repeat_upload(int(row["sent_at"]), now_ms()) else forgotten).add(int(row["edit_id"]))
+        return in_flight, forgotten
 
     def _waiting_edits(self, replica_id: str) -> list[PendingLocalEdit]:
         return [self._with_object_id(edit) for edit in self.list_pending_edits(replica_id) if edit.rejection is None]
@@ -351,7 +381,8 @@ class LocalReplicaStore:
                 if may_repeat_upload(int(row["created_at"]), now_ms()):
                     return upload
                 self._give_up_upload(upload)
-            self._hold_edits_behind_unknown_outcomes(replica_id)
+            edits_in_queue = [self._with_object_id(edit) for edit in self.list_pending_edits(replica_id)]
+            self._leave_undecided(edits_behind_unknown_outcomes(edits_in_queue))
             self._reject(unsendable_edits(self._waiting_edits(replica_id)))
             waiting = self._waiting_edits(replica_id)
             if last_edit_id is not None:
@@ -379,7 +410,9 @@ class LocalReplicaStore:
         (edit_count,) = self._conn.execute(
             "SELECT COUNT(*) FROM pending_edits WHERE upload_key = ?", (upload_key,)
         ).fetchone()
-        return QueuedUpload(upload_key, str(row["replica_id"]), json.loads(row["form_json"]), int(edit_count))
+        return QueuedUpload(
+            upload_key, str(row["replica_id"]), json.loads(row["form_json"]), int(edit_count), sent_before=True
+        )
 
     def settle_upload(self, upload: QueuedUpload, result: SynchronizeReplicaResult) -> None:
         """Record the server's answer to *upload*: drop the applied edits, keep the others with a reason."""
@@ -407,20 +440,6 @@ class LocalReplicaStore:
         edits = self._uploaded_edits(upload)
         self._forget_upload(upload)
         self._leave_undecided({edit.edit_id: OUTCOME_UNKNOWN for edit in edits})
-
-    def _hold_edits_behind_unknown_outcomes(self, replica_id: str) -> None:
-        first_undecided: dict[tuple[int, int], int] = {}
-        for edit in map(self._with_object_id, self.list_pending_edits(replica_id)):
-            if edit.outcome_unknown and edit.object_id is not None:
-                first_undecided.setdefault((edit.layer_id, edit.object_id), edit.edit_id)
-        self._leave_undecided(
-            {
-                edit.edit_id: DEPENDS_ON_UNKNOWN_OUTCOME
-                for edit in self._waiting_edits(replica_id)
-                if edit.object_id is not None
-                and first_undecided.get((edit.layer_id, edit.object_id), edit.edit_id) < edit.edit_id
-            }
-        )
 
     def _carry_outcome_to_later_edits(
         self, uploaded: PendingLocalEdit, rejected_ids: set[int | None], created_ids: Mapping[int, int]
@@ -581,9 +600,7 @@ class LocalReplicaStore:
         """
         if not result.replica_id:
             return None
-        existing = self.get_replica(result.replica_id)
-        if existing is None:
-            raise HonuaReplicaSyncError(f"Replica {result.replica_id!r} is not initialized in LocalReplicaStore.")
+        existing = self._require_replica(result.replica_id)
         if not result.success:
             return existing
         next_state = replace(_state_after(existing, result), updated_at=now_ms())
@@ -610,31 +627,52 @@ class LocalReplicaStore:
 
     def apply_replica_page(self, replica_id: str, layer_id: int, page: ReplicaPageResponse) -> LocalReplicaState:
         """Atomically persist a gRPC ``DownloadReplicaPageResponse`` and advance its resumable token."""
+        existing = self._require_replica(replica_id)
+        with self._conn:
+            self._write_replica_page(existing, layer_id, page)
+        return self.get_replica(replica_id) or existing
+
+    def replace_with_replica_pages(
+        self, replica_id: str, layer_id: int, pages: Sequence[ReplicaPageResponse]
+    ) -> LocalReplicaState:
+        """Atomically replace the stored features of a layer with the complete copy in *pages*. Queued edits stay."""
+        existing = self._require_replica(replica_id)
+        with self._conn:
+            self._conn.execute("DELETE FROM features WHERE replica_id = ? AND layer_id = ?", (replica_id, layer_id))
+            self._conn.execute(
+                "UPDATE replicas SET checkpoint = NULL, page_token = NULL WHERE replica_id = ?", (replica_id,)
+            )
+            for page in pages:
+                self._write_replica_page(existing, layer_id, page)
+        return self.get_replica(replica_id) or existing
+
+    def _require_replica(self, replica_id: str) -> LocalReplicaState:
         existing = self.get_replica(replica_id)
         if existing is None:
             raise HonuaReplicaSyncError(f"Replica {replica_id!r} is not initialized in LocalReplicaStore.")
-        upsert_rows = [
-            (
-                replica_id,
-                layer_id,
-                feat.object_id,
-                feat.global_id,
-                dumps_json(feat.attributes),
-                dumps_json(feat.geometry) if feat.geometry is not None else None,
-            )
-            for feat in page.upserts
-        ]
-        next_checkpoint = page.checkpoint if page.checkpoint is not None else existing.checkpoint
-        with self._conn:
-            if upsert_rows:
-                self._conn.executemany(UPSERT_FEATURE_SQL, upsert_rows)
-            if page.deleted_object_ids:
-                self._conn.executemany(
-                    "DELETE FROM features WHERE replica_id = ? AND layer_id = ? AND object_id = ?",
-                    [(replica_id, layer_id, int(oid)) for oid in page.deleted_object_ids],
+        return existing
+
+    def _write_replica_page(self, replica: LocalReplicaState, layer_id: int, page: ReplicaPageResponse) -> None:
+        self._conn.executemany(
+            UPSERT_FEATURE_SQL,
+            [
+                (
+                    replica.replica_id,
+                    layer_id,
+                    feat.object_id,
+                    feat.global_id,
+                    dumps_json(feat.attributes),
+                    dumps_json(feat.geometry) if feat.geometry is not None else None,
                 )
-            self._conn.execute(
-                "UPDATE replicas SET checkpoint = ?, page_token = ?, updated_at = ? WHERE replica_id = ?",
-                (next_checkpoint, page.next_page_token, now_ms(), replica_id),
-            )
-        return self.get_replica(replica_id) or existing
+                for feat in page.upserts
+            ],
+        )
+        self._conn.executemany(
+            "DELETE FROM features WHERE replica_id = ? AND layer_id = ? AND object_id = ?",
+            [(replica.replica_id, layer_id, int(oid)) for oid in page.deleted_object_ids],
+        )
+        self._conn.execute(
+            "UPDATE replicas SET checkpoint = COALESCE(?, checkpoint), page_token = ?, updated_at = ?"
+            " WHERE replica_id = ?",
+            (page.checkpoint, page.next_page_token, now_ms(), replica.replica_id),
+        )

@@ -5,9 +5,10 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
+from ._geoservices_query import requests_statistics
 from ._json_pages import dict_rows
 from ._responses import parse_json_response_body
-from .arrow import ensure_pyarrow
+from .arrow import encode_parquet, ensure_pyarrow
 
 if TYPE_CHECKING:
     import httpx
@@ -21,33 +22,26 @@ _TEXT_FIELD_TYPES = frozenset({"esriFieldTypeString", "esriFieldTypeGUID", "esri
 _DATE_FIELD_TYPE = "esriFieldTypeDate"
 
 
-def requests_statistics(extra_params: Mapping[str, Any] | None) -> bool:
-    return "outStatistics" in (extra_params or {})
-
-
-def statistics_order(extra_params: Mapping[str, Any]) -> str:
-    """Return an order that is the same for every page: the caller's own, then the group fields it leaves out.
-
-    A server need not keep unordered groups in one sequence between two
-    requests, so pages of them can overlap and miss others.
-    """
-    terms, group_fields = (
-        [term.strip() for term in str(extra_params.get(name) or "").split(",") if term.strip()]
-        for name in ("orderByFields", "groupByFieldsForStatistics")
-    )
-    ordered = {term.split()[0].casefold() for term in terms}
-    return ",".join([*terms, *(field for field in group_fields if field.casefold() not in ordered)])
-
-
 def decode_columnar_response(
     response: "httpx.Response",
     decode: Callable[[bytes], "pa.Table"],
     extra_params: Mapping[str, Any] | None,
 ) -> "pa.Table":
     """Decode a columnar response; a server may answer a statistics query in JSON whatever format it was asked for."""
-    if requests_statistics(extra_params) and "json" in response.headers.get("content-type", "").lower():
+    if _is_json_statistics(response, extra_params):
         return statistics_table(parse_json_response_body(response))
     return decode(response.content)
+
+
+def parquet_content(response: "httpx.Response", extra_params: Mapping[str, Any] | None) -> bytes:
+    """Return a response as Parquet, which a server may have answered in JSON for a statistics query."""
+    if _is_json_statistics(response, extra_params):
+        return encode_parquet(statistics_table(parse_json_response_body(response)))
+    return response.content
+
+
+def _is_json_statistics(response: "httpx.Response", extra_params: Mapping[str, Any] | None) -> bool:
+    return requests_statistics(extra_params) and "json" in response.headers.get("content-type", "").lower()
 
 
 def statistics_table(feature_set: Mapping[str, Any]) -> "pa.Table":
@@ -58,7 +52,7 @@ def statistics_table(feature_set: Mapping[str, Any]) -> "pa.Table":
     """
     pa = ensure_pyarrow()
     rows = [feature.get("attributes") or {} for feature in dict_rows(feature_set, "features")]
-    fields = dict_rows(feature_set, "fields") if "fields" in feature_set else []
+    fields = dict_rows(feature_set, "fields") if feature_set.get("fields") is not None else []
     declared = {str(field["name"]): field.get("type") for field in fields if "name" in field}
     names = dict.fromkeys([*declared, *(name for row in rows for name in row)])
     return pa.table({name: _column(pa, [row.get(name) for row in rows], declared.get(name)) for name in names})
@@ -101,4 +95,4 @@ def _whole_number_column(pa: Any, values: list[Any]) -> Any:
     return column.cast(pa.int64())
 
 
-__all__ = ["decode_columnar_response", "requests_statistics", "statistics_order", "statistics_table"]
+__all__ = ["decode_columnar_response", "parquet_content", "statistics_table"]

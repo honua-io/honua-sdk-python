@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import AsyncIterator, Iterable, Iterator, Sequence
 from dataclasses import replace
 from typing import Any
 
@@ -17,9 +17,11 @@ from ._base import _AsyncProtocol, _SyncProtocol
 from ._replica_downloads import PullWindows
 from ._replica_grpc_codec import (
     grpc_call_kwargs,
+    lost_position,
     make_unary_replica_callable,
     next_grpc_page_request,
     replica_page_reading,
+    resumable_states,
     validate_replica_page_request,
 )
 from ._replica_push import QueuePush
@@ -74,7 +76,7 @@ from ._replica_sync_models import (
     SynchronizeReplicaOptions,
     SynchronizeReplicaResult,
 )
-from ._replica_uploads import QueuedUpload, is_refusal
+from ._replica_uploads import QueuedUpload, proves_nothing_applied
 
 __all__ = [
     "GRPC_DOWNLOAD_REPLICA_PAGE_METHOD",
@@ -299,7 +301,7 @@ class ReplicaSyncClient(_SyncProtocol):
                 "POST", f"{self.path}/synchronizeReplica", data=upload.form, idempotency_key=upload.upload_key
             )
         except HonuaHttpError as error:
-            if is_refusal(error):
+            if proves_nothing_applied(error, upload):
                 store.release_upload(upload)
             raise
         result = parse_synchronize_replica(payload)
@@ -338,19 +340,40 @@ class ReplicaSyncClient(_SyncProtocol):
         grpc_channel: Any,
         options: ReplicaGrpcSyncOptions,
     ) -> LocalReplicaState:
-        """Resume and drain gRPC replica pages into ``store`` until a checkpoint completes."""
+        """Resume and drain gRPC replica pages into ``store`` until a checkpoint completes.
+
+        When the server cannot continue from the stored position, it asks for a new
+        replica. The whole layer is then downloaded again and replaces the stored features
+        once all of it has arrived. Queued edits stay.
+        """
         service_id = _service_label(self.service_id)
-        replica_id, state = _init_grpc_state((str(client_base_url(self.client)), service_id), store, options)
+        replica_id, stored = _init_grpc_state((str(client_base_url(self.client)), service_id), store, options)
+        for start in resumable_states(stored):
+            state = store.save_replica(start)
+            try:
+                for page in self._replica_pages(state, grpc_channel, options):
+                    state = store.apply_replica_page(replica_id, options.layer_id, page)
+                return state
+            except Exception as error:
+                if not lost_position(error, start):
+                    raise
+        beginning = replace(stored, checkpoint=None, page_token=None)
+        pages = [page for page in self._replica_pages(beginning, grpc_channel, options)]
+        return store.replace_with_replica_pages(replica_id, options.layer_id, pages)
 
-        def fetch(_: PagePosition) -> PageReading[LocalReplicaState]:
-            request = next_grpc_page_request(service_id, state, options)
+    def _replica_pages(
+        self, start: LocalReplicaState, grpc_channel: Any, options: ReplicaGrpcSyncOptions
+    ) -> Iterator[ReplicaPageResponse]:
+        state = start
+
+        def fetch(_: PagePosition) -> PageReading[ReplicaPageResponse]:
+            nonlocal state
+            request = next_grpc_page_request(state.service_id, state, options)
             page = self.download_replica_page(request, grpc_channel, options.grpc_options)
-            return replica_page_reading(page, store.apply_replica_page(replica_id, options.layer_id, page))
+            state = replace(state, page_token=page.next_page_token)
+            return replica_page_reading(page)
 
-        window = PageWindow(options.page_size, start_key=state.page_token)
-        for applied in walk_pages(fetch, window):
-            state = applied
-        return state
+        yield from walk_pages(fetch, PageWindow(options.page_size, start_key=start.page_token))
 # gen_sync: end ReplicaSyncClient
 
 
@@ -503,7 +526,7 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
                 "POST", f"{self.path}/synchronizeReplica", data=upload.form, idempotency_key=upload.upload_key
             )
         except HonuaHttpError as error:
-            if is_refusal(error):
+            if proves_nothing_applied(error, upload):
                 store.release_upload(upload)
             raise
         result = parse_synchronize_replica(payload)
@@ -542,16 +565,38 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
         grpc_channel: Any,
         options: ReplicaGrpcSyncOptions,
     ) -> LocalReplicaState:
-        """Resume and drain gRPC replica pages into ``store`` until a checkpoint completes."""
+        """Resume and drain gRPC replica pages into ``store`` until a checkpoint completes.
+
+        When the server cannot continue from the stored position, it asks for a new
+        replica. The whole layer is then downloaded again and replaces the stored features
+        once all of it has arrived. Queued edits stay.
+        """
         service_id = _service_label(self.service_id)
-        replica_id, state = _init_grpc_state((str(client_base_url(self.client)), service_id), store, options)
+        replica_id, stored = _init_grpc_state((str(client_base_url(self.client)), service_id), store, options)
+        for start in resumable_states(stored):
+            state = store.save_replica(start)
+            try:
+                async for page in self._replica_pages(state, grpc_channel, options):
+                    state = store.apply_replica_page(replica_id, options.layer_id, page)
+                return state
+            except Exception as error:
+                if not lost_position(error, start):
+                    raise
+        beginning = replace(stored, checkpoint=None, page_token=None)
+        pages = [page async for page in self._replica_pages(beginning, grpc_channel, options)]
+        return store.replace_with_replica_pages(replica_id, options.layer_id, pages)
 
-        async def fetch(_: PagePosition) -> PageReading[LocalReplicaState]:
-            request = next_grpc_page_request(service_id, state, options)
+    async def _replica_pages(
+        self, start: LocalReplicaState, grpc_channel: Any, options: ReplicaGrpcSyncOptions
+    ) -> AsyncIterator[ReplicaPageResponse]:
+        state = start
+
+        async def fetch(_: PagePosition) -> PageReading[ReplicaPageResponse]:
+            nonlocal state
+            request = next_grpc_page_request(state.service_id, state, options)
             page = await self.download_replica_page(request, grpc_channel, options.grpc_options)
-            return replica_page_reading(page, store.apply_replica_page(replica_id, options.layer_id, page))
+            state = replace(state, page_token=page.next_page_token)
+            return replica_page_reading(page)
 
-        window = PageWindow(options.page_size, start_key=state.page_token)
-        async for applied in walk_pages_async(fetch, window):
-            state = applied
-        return state
+        async for page in walk_pages_async(fetch, PageWindow(options.page_size, start_key=start.page_token)):
+            yield page

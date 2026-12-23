@@ -436,7 +436,11 @@ class HonuaHttpError(HonuaError):
             the failure originated from such an envelope. ``None`` for ordinary
             transport-level HTTP failures. Distinct from ``status_code`` because
             GeoServices codes are an application code space, not HTTP statuses.
+        retries: How often the client sent the request again after a lost reply or
+            a temporary failure. This error answers the last attempt only.
     """
+
+    retries: int = 0
 
     #: Machine code of a failure that the server gave no code and no known kind.
     _unnamed_failure_code: str = _default_code(FailureKind.UNKNOWN)

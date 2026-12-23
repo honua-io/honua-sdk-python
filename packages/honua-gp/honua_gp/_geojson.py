@@ -17,8 +17,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from ._errors import HonuaGpConfigurationError
-from ._projector_helpers import combine_where, layer_srid, origin_from_descriptor
-from ._resolve import descriptor_mapping, resolve
+from ._layer_reads import dataset_srid, layer_alias, open_layer
+from ._projector_helpers import combine_where, layer_origin
 from ._session import HonuaSession
 
 _DIMENSIONS_2D = 2
@@ -33,6 +33,15 @@ class MaterializedLayer:
     origin: str | None = None
     srid: int | None = None
     where: str | None = None
+    selected_count: int | None = None
+    """How many features a selection limited the input to; ``None`` without one."""
+
+    @property
+    def audit_tag(self) -> str:
+        details = [f"where={self.where!r}"] if self.where else []
+        if self.selected_count is not None:
+            details.append(f"selected={self.selected_count}")
+        return " ".join(["<GeoJSON FeatureCollection", *details]) + ">"
 
 
 def _ring_signed_area(ring: Sequence[Sequence[Any]]) -> float:
@@ -184,7 +193,7 @@ def materialize_feature_collection(
 ) -> MaterializedLayer:
     """Materialize a server layer or bound GP output as an inline GeoJSON FeatureCollection."""
 
-    alias = session.get_layer(value) if isinstance(value, str) else None
+    alias = layer_alias(value, session=session)
     if alias is not None and alias.output is not None:
         effective_where = combine_where(alias.where, where)
         if effective_where:
@@ -193,30 +202,22 @@ def materialize_feature_collection(
                 "honua_gp does not evaluate SQL against a GP job result."
             )
         features = [feature_to_geojson(item) for item in alias.output.features]
-        srid = alias.output.srid or layer_srid(alias.output.origin, session=session)
         return MaterializedLayer(
             collection={"type": "FeatureCollection", "features": features},
             origin=alias.output.origin,
-            srid=srid,
+            srid=dataset_srid(value, session=session),
         )
 
-    resolved = resolve(alias.name if alias is not None else value, session=session)
-    descriptor = descriptor_mapping(resolved, session=session)
-    effective_where = combine_where(alias.where if alias is not None else None, where)
-
-    client = session.client()
-    if not hasattr(client, "source"):
-        raise HonuaGpConfigurationError("Configured Honua client does not expose Source facade.")
-    source = client.source(descriptor)
-    rows = list(source.iter_features(where=effective_where) if effective_where else source.iter_features())
-    origin = origin_from_descriptor(descriptor)
-    srid = layer_srid(origin, session=session) or _srid_from_rows(rows)
+    layer = open_layer(value, session=session)
+    rows = list(layer.features(where))
+    srid = dataset_srid(value, session=session) or _srid_from_rows(rows)
     features = [feature_to_geojson(row) for row in rows]
     return MaterializedLayer(
         collection={"type": "FeatureCollection", "features": features},
-        origin=origin,
+        origin=layer_origin(value, session=session),
         srid=srid,
-        where=effective_where,
+        where=combine_where(layer.filter, where),
+        selected_count=None if layer.object_ids is None else len(layer.object_ids),
     )
 
 

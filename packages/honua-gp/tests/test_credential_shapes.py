@@ -47,8 +47,7 @@ def test_geoprocessing_log_masks_credentials(caplog: pytest.LogCaptureFixture, m
             raise RuntimeError(f"refused token={_SECRET}")
 
     monkeypatch.setattr(_dispatch, "get_session", _Session)
-    monkeypatch.setattr(_dispatch, "bind_arguments", lambda *_args, **_kwargs: {})
-    entry = SimpleNamespace(backend="admin")
+    entry = SimpleNamespace(backend="admin", param_map={})
     monkeypatch.setattr(_dispatch, "_entry_or_raise", lambda _name: entry)
     monkeypatch.setattr(_dispatch, "anchor_for", lambda _name: None)
     with caplog.at_level(logging.WARNING), pytest.raises(ExecuteError) as raised:

@@ -15,6 +15,7 @@ import json
 from pathlib import Path
 
 import pytest
+from _promoted_fakes import NumberedLayersClient
 
 import honua_gp
 from honua_gp._process_tools import Result
@@ -68,7 +69,7 @@ class _FakeProcessesClient:
 
 
 def _configure(proc: _FakeProcessesClient) -> None:
-    honua_gp.configure(processes_client=proc)
+    honua_gp.configure(client=NumberedLayersClient(), processes_client=proc)
     honua_gp.env.overwriteOutput = True
 
 
@@ -130,12 +131,21 @@ def test_buffer_dissolve_none_maps_to_dissolve_false(_isolated_audit_dir: Path) 
     proc = _FakeProcessesClient()
     _configure(proc)
 
-    honua_gp.analysis.Buffer("honua://services/t/0", "out", 10, dissolve_option="NONE")
+    honua_gp.analysis.Buffer("honua://services/t/0", "out", "10 Meters", dissolve_option="NONE")
 
     _, payload = proc.calls[0]
     assert payload["inputs"]["dissolve"] is False
     assert payload["inputs"]["distance"] == 10.0
     assert payload["inputs"]["unit"] == "meters"
+
+
+def test_a_blank_dissolve_field_is_not_sent(_isolated_audit_dir: Path) -> None:
+    proc = _FakeProcessesClient()
+    _configure(proc)
+
+    honua_gp.analysis.Buffer("honua://services/t/0", "out", "10 Meters", dissolve_option="NONE", dissolve_field=" ")
+
+    assert "groupByFields" not in proc.calls[0][1]["inputs"]
 
 
 def test_buffer_registers_output_alias(_isolated_audit_dir: Path) -> None:
@@ -455,7 +465,7 @@ def test_poll_loop_runs_until_terminal(_isolated_audit_dir: Path) -> None:
 
 def test_failed_job_rolls_back_output_alias(_isolated_audit_dir: Path) -> None:
     proc = _FakeProcessesClient(terminal_status="failed")
-    honua_gp.configure(processes_client=proc)
+    honua_gp.configure(client=NumberedLayersClient(), processes_client=proc)
     honua_gp.env.overwriteOutput = False
 
     with pytest.raises(honua_gp.ExecuteError):

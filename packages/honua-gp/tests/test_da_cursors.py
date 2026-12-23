@@ -7,6 +7,12 @@ from typing import Any
 import pytest
 
 import honua_gp
+from _promoted_fakes import NamedLayersClient
+
+
+@pytest.fixture(autouse=True)
+def _workspace(_reset_session: None) -> None:
+    honua_gp.env.workspace = "honua://services/test_service"
 
 
 def test_search_cursor_iterates_rows(stub_clients) -> None:
@@ -35,7 +41,7 @@ def test_search_cursor_inherits_alias_where_from_make_feature_layer() -> None:
             captured["where"] = where
             return iter(())
 
-    class _RecordingClient:
+    class _RecordingClient(NamedLayersClient):
         def source(self, descriptor: Any) -> Any:
             return _RecordingSource()
 
@@ -63,7 +69,7 @@ def test_search_cursor_uses_alias_workspace_after_env_workspace_changes() -> Non
         def iter_features(self, **_: Any) -> Any:
             return iter(())
 
-    class _RecordingClient:
+    class _RecordingClient(NamedLayersClient):
         def source(self, descriptor: Any) -> Any:
             captured["descriptor"] = descriptor
             return _RecordingSource()
@@ -85,17 +91,11 @@ def test_search_cursor_combines_alias_where_with_cursor_where() -> None:
     captured: dict[str, Any] = {}
 
     class _RecordingSource:
-        def iter_features(self, where: str | None = None, **_: Any) -> Any:
-            captured["where"] = where
-            return iter(())
+        def iter_features(self, where: str | None = None, **options: Any) -> Any:
+            captured.update(options, where=where)
+            return iter([{"attributes": {"OBJECTID": 7}}])
 
-        def query(self, **_: Any) -> Any:
-            class _R:
-                features: list[Any] = []
-                total_count = 0
-            return _R()
-
-    class _RecordingClient:
+    class _RecordingClient(NamedLayersClient):
         def source(self, descriptor: Any) -> Any:
             return _RecordingSource()
 
@@ -108,11 +108,8 @@ def test_search_cursor_combines_alias_where_with_cursor_where() -> None:
     with honua_gp.da.SearchCursor("roads_lyr", ["OID@"], where_clause="OBJECTID > 0") as cursor:
         list(cursor)
 
-    where = captured["where"]
-    assert where is not None
-    assert "STATUS = 'OPEN'" in where
-    assert "name LIKE 'A%'" in where
-    assert "OBJECTID > 0" in where
+    assert captured["where"] == "(STATUS = 'OPEN') AND (OBJECTID > 0)"
+    assert list(captured["ids"]) == [7]
 
 
 def test_search_cursor_forwards_supported_query_options() -> None:
@@ -123,7 +120,7 @@ def test_search_cursor_forwards_supported_query_options() -> None:
             captured.update(kwargs)
             return iter(())
 
-    class _RecordingClient:
+    class _RecordingClient(NamedLayersClient):
         def source(self, descriptor: Any) -> Any:
             return _RecordingSource()
 
@@ -152,7 +149,7 @@ def test_search_cursor_rejects_unsupported_options() -> None:
         def iter_features(self, **kwargs: Any) -> Any:
             return iter(())
 
-    class _RecordingClient:
+    class _RecordingClient(NamedLayersClient):
         def source(self, descriptor: Any) -> Any:
             return _RecordingSource()
 
@@ -178,7 +175,7 @@ def test_update_cursor_inherits_alias_where() -> None:
         def apply_edits(self, **_: Any) -> Any:
             return None
 
-    class _RecordingClient:
+    class _RecordingClient(NamedLayersClient):
         def source(self, descriptor: Any) -> Any:
             return _RecordingSource()
 
@@ -246,7 +243,7 @@ def test_search_cursor_wraps_iter_features_failures_in_execute_error() -> None:
         def iter_features(self, **_: Any) -> Any:
             raise RuntimeError("backend exploded")
 
-    class _ExplodingClient:
+    class _ExplodingClient(NamedLayersClient):
         def source(self, descriptor: Any) -> Any:
             return _ExplodingSource()
 
@@ -276,7 +273,7 @@ def test_update_cursor_flush_failure_wraps_in_execute_error_and_audits_error() -
         def apply_edits(self, **_: Any) -> Any:
             raise RuntimeError("apply_edits exploded")
 
-    class _ExplodingClient:
+    class _ExplodingClient(NamedLayersClient):
         def source(self, descriptor: Any) -> Any:
             return _ExplodingSource()
 
@@ -315,7 +312,7 @@ def test_insert_cursor_flush_failure_wraps_in_execute_error_and_audits_error() -
         def apply_edits(self, **_: Any) -> Any:
             raise RuntimeError("insert exploded")
 
-    class _ExplodingClient:
+    class _ExplodingClient(NamedLayersClient):
         def source(self, descriptor: Any) -> Any:
             return _ExplodingSource()
 
@@ -353,7 +350,7 @@ def test_search_cursor_preserves_zero_valued_objectid() -> None:
                 {"attributes": {"OBJECTID": 1, "STATUS": "CLOSED"}},
             ])
 
-    class _ZeroOidClient:
+    class _ZeroOidClient(NamedLayersClient):
         def source(self, descriptor: Any) -> Any:
             return _ZeroOidSource()
 
@@ -376,7 +373,7 @@ def test_search_cursor_preserves_zero_valued_fid_fallback() -> None:
                 {"attributes": {"FID": 0, "NAME": "first"}},
             ])
 
-    class _FidClient:
+    class _FidClient(NamedLayersClient):
         def source(self, descriptor: Any) -> Any:
             return _FidSource()
 
@@ -408,7 +405,7 @@ def test_update_cursor_preserves_zero_valued_oid_for_updates_and_deletes() -> No
             edits.update(kwargs)
             return {f"{key[:-1]}Results": [{"success": True} for _ in batch] for key, batch in kwargs.items()}
 
-    class _ZeroOidClient:
+    class _ZeroOidClient(NamedLayersClient):
         def source(self, descriptor: Any) -> Any:
             return _ZeroOidSource()
 
@@ -453,7 +450,7 @@ def test_search_cursor_reads_query_feature_properties() -> None:
                 QueryFeature(id=2, properties={"STATUS": "OPEN", "name": "Main St"}),
             ])
 
-    class _QueryFeatureClient:
+    class _QueryFeatureClient(NamedLayersClient):
         def source(self, descriptor: Any) -> Any:
             return _QueryFeatureSource()
 
@@ -488,7 +485,7 @@ def test_update_cursor_extracts_oid_from_query_feature_id() -> None:
             edits.update(kwargs)
             return {f"{key[:-1]}Results": [{"success": True} for _ in batch] for key, batch in kwargs.items()}
 
-    class _QueryFeatureClient:
+    class _QueryFeatureClient(NamedLayersClient):
         def source(self, descriptor: Any) -> Any:
             return _QueryFeatureSource()
 
@@ -588,7 +585,7 @@ def test_insert_cursor_reset_refuses_to_drop_buffered_inserts() -> None:
             captured.update(kwargs)
             return {"addResults": [{"success": True}]}
 
-    class _RecordingClient:
+    class _RecordingClient(NamedLayersClient):
         def source(self, descriptor: Any) -> Any:
             return _RecordingSource()
 
@@ -621,7 +618,7 @@ def test_insert_cursor_reset_does_not_clear_buffer_before_raising() -> None:
             flushed.append(dict(kwargs))
             return {"addResults": [{"success": True}]}
 
-    class _RecordingClient:
+    class _RecordingClient(NamedLayersClient):
         def source(self, descriptor: Any) -> Any:
             return _RecordingSource()
 

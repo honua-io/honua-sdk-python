@@ -110,6 +110,11 @@ def anchor_for(qualified_name: str) -> str:
 # those names so the next call can use the same workspace-relative path.
 
 
+_DISTANCE_NOTE = (
+    "A distance is a number in the layer's own linear unit, or a number and a unit "
+    "(Meters, Kilometers, Feet, SurveyFeet, Miles, Yards, NauticalMiles). A number "
+    "without a unit is refused when the layer is in degrees or its unit is not known. "
+)
 _OUTPUT_BINDING_NOTE = (
     "Output: the named output is bound to the job's inline FeatureLayer result "
     "(outputFeatureLayer); GetCount, SearchCursor, MakeFeatureLayer, the inline "
@@ -119,8 +124,9 @@ _OUTPUT_BINDING_NOTE = (
     "ListFields or another layerId-only tool against it are rejected because "
     "nothing is persisted server-side. A missing or unreadable output raises "
     "ExecuteError; a failed or cancelled job keeps any prior alias and otherwise "
-    "leaves the name unresolvable. A selection on an input the process cannot "
-    "filter and env outputCoordinateSystem / extent / XYTolerance / XYResolution "
+    "leaves the name unresolvable. A filter or selection on an input the process cannot "
+    "filter, a filter or selection that would pass the server's 4,000-character "
+    "limit, and env outputCoordinateSystem / extent / XYTolerance / XYResolution "
     "are rejected before submission."
 )
 
@@ -149,13 +155,16 @@ COMPAT: dict[str, FunctionEntry] = {
             "Projects analysis.Buffer onto honua-server's layer-aware "
             "analytics.buffer-aggregate process: in_features -> layerId, the "
             "linear distance is split into distance+unit, and dissolve_option "
-            "NONE/ALL maps to dissolve=false/true. Runs as an async OGC API "
+            "NONE maps to dissolve=false, ALL and LIST to dissolve=true; "
+            "dissolve_field is required by LIST and refused otherwise. Runs as an async OGC API "
             "Processes job (submit + poll). Deviation: the scripting API's per-feature "
             "FULL/LIST buffer side table is not modelled; dissolve is "
             "all-or-nothing plus optional groupByFields. line_side, "
             "line_end_type, and method are validated against their scripting-API "
             "defaults (FULL/ROUND/PLANAR) and rejected with "
             "HonuaGpConfigurationError otherwise -- never silently ignored. "
+            + _DISTANCE_NOTE
+            + "SurveyFeet are sent as feet, a difference of 2 parts per million. "
             + _OUTPUT_BINDING_NOTE
         ),
         param_map={
@@ -192,14 +201,16 @@ COMPAT: dict[str, FunctionEntry] = {
             "analytics.spatial-join: target_features -> layerId, join_features "
             "-> joinLayerId, and match_option -> predicate "
             "(INTERSECT/CONTAINS/WITHIN/WITHIN_A_DISTANCE+search_radius -> "
-            "intersects/contains/within/dwithin). Runs as an async job. "
+            "intersects/contains/within/dwithin); search_radius is refused with "
+            "any other match_option. Runs as an async job. "
             "Partial: the scripting API's join_operation (ONE_TO_ONE vs ONE_TO_MANY), "
             "join_type (KEEP_ALL/KEEP_COMMON), field_mapping, and "
             "distance_field_name are not modelled; the process emits the "
             "server's carry-field join shape. A nondefault value for any of "
             "those four raises HonuaGpConfigurationError before submission "
-            "instead of being silently dropped. A selection on join_features is "
-            "rejected; one on target_features is forwarded as where. "
+            "instead of being silently dropped. A filter or selection on "
+            "join_features is rejected; one on target_features is sent as where. "
+            + _DISTANCE_NOTE
             + _OUTPUT_BINDING_NOTE
         ),
         param_map={
@@ -309,7 +320,11 @@ COMPAT: dict[str, FunctionEntry] = {
     "management.MakeFeatureLayer": FunctionEntry(
         backend="session",
         status="supported",
-        notes="Creates an in-process layer alias; deviation: alias is bound to a Honua source descriptor.",
+        notes=(
+            "Creates an in-process layer alias bound to a Honua source. A layer made from "
+            "another layer keeps that layer's filter and, if it had a selection, only its "
+            "selected features."
+        ),
         param_map={
             "in_features": "source",
             "out_layer": "layer_name",
@@ -322,9 +337,12 @@ COMPAT: dict[str, FunctionEntry] = {
         backend="source",
         status="partial",
         notes=(
-            "Where-clause selection; updates the in-process layer state. "
-            "SWITCH_SELECTION is not supported because the shim cannot invert "
-            "the prior OID selection set as a SQL where clause."
+            "Selects the features that match where_clause (every feature when it is omitted) "
+            "within the layer's own filter. The selection is a set of object ids kept apart "
+            "from that filter: selection types combine sets, removing without a selection "
+            "leaves nothing selected, and CLEAR_SELECTION returns to the filter. Counts, "
+            "cursors and inline GeoJSON tools read a selection by id in batches of 200. Partial: "
+            "SWITCH_SELECTION raises HonuaGpUnsupportedError."
         ),
         param_map={
             "in_layer_or_view": "layer_name",
@@ -344,10 +362,11 @@ COMPAT: dict[str, FunctionEntry] = {
             "COMPLETELY_WITHIN, BOUNDARY_TOUCHES, CROSSED_BY_THE_OUTLINE_OF, "
             "OVERLAPS, ARE_IDENTICAL_TO, and ENVELOPE_INTERSECTS (mapping "
             "asymmetric target-subject CONTAINS/WITHIN to Honua's filter-subject "
-            "spatialRel), supports search_distance (Meters/Kilometers/Feet/Miles/"
-            "Yards/NauticalMiles) and invert_spatial_relationship, and commits "
-            "the matched OID set as a SQL where clause on the in-process layer "
-            "alias so downstream GetCount, cursors, and GP tools honour it. "
+            "spatialRel), supports search_distance and invert_spatial_relationship, "
+            "and combines the matched object ids with the layer's selection exactly "
+            "as SelectLayerByAttribute does. "
+            + _DISTANCE_NOTE
+            + "SurveyFeet are sent as feet, a difference of 2 parts per million. "
             "Partial: SWITCH_SELECTION raises HonuaGpUnsupportedError (matching "
             "SelectLayerByAttribute), inline GP job outputs cannot be selected "
             "as in_layer (though they may be used as select_features), and "
@@ -404,7 +423,7 @@ COMPAT: dict[str, FunctionEntry] = {
             "shape only when configured server-side. A nondefault "
             "statistics_fields / multi_part / unsplit_lines raises "
             "HonuaGpConfigurationError before submission instead of being "
-            "silently dropped. A selection on in_features is forwarded as where. "
+            "silently dropped. A filter or selection on in_features is sent as where. "
             "When in_features is the bound output of an earlier GP tool, its "
             "geometries are sent to the synchronous geometry.dissolve process as "
             "base64 WKB (wkbs, srid, groupKeys from dissolve_field) and the "
@@ -498,7 +517,7 @@ COMPAT: dict[str, FunctionEntry] = {
             "resolvable by the shim. transform_method, in_coor_system, "
             "preserve_shape, max_deviation, and vertical are not modelled; a "
             "nondefault value for any of them raises HonuaGpConfigurationError "
-            "before submission instead of being silently dropped. A selection on "
+            "before submission instead of being silently dropped. A filter or selection on "
             "in_dataset and env.geographicTransformations are rejected. "
             + _OUTPUT_BINDING_NOTE
         ),
@@ -718,7 +737,7 @@ COMPAT: dict[str, FunctionEntry] = {
         notes=(
             "Projects sa.Slope onto honua-server's surface.slope GDAL-worker "
             "process (DEM 'source' in, slope raster out). units maps to the server "
-            "units enum (degrees/percent; radians rejected server-side) and "
+            "units enum (degrees/percent; any other unit is refused) and "
             "z_factor -> zFactor. Returns a honua_gp.RasterResult handle."
         ),
         param_map={"units": "units", "z_factor": "zFactor"},

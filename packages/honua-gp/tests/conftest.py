@@ -50,4 +50,5 @@ def stub_clients() -> Any:
     client = StubHonuaClient()
     admin = _StubAdminClient()
     honua_gp.configure(client=client, admin_client=admin)
+    honua_gp.env.workspace = "honua://services/test_service"
     return client, admin

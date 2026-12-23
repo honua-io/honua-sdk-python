@@ -154,7 +154,7 @@ def test_near_binds_in_place_and_validates_radius(_isolated_audit_dir: Path) -> 
     _, proc = setup_session(SAMPLE_LAYERS, fc_result([near_feat]))
     honua_gp.env.overwriteOutput = False
 
-    result = honua_gp.analysis.Near(ROADS_URI, [STUDY_URI], search_radius=0.05)
+    result = honua_gp.analysis.Near(ROADS_URI, [STUDY_URI], search_radius="0.05 Meters")
 
     assert result[0] == ROADS_URI
     process_id, payload = proc.calls[0]
@@ -163,8 +163,6 @@ def test_near_binds_in_place_and_validates_radius(_isolated_audit_dir: Path) -> 
     with honua_gp.da.SearchCursor(ROADS_URI, ["NEAR_FID", "NEAR_DIST"]) as cursor:
         assert list(cursor) == [(1, 0.0)]
 
-    with pytest.raises(honua_gp.HonuaGpConfigurationError, match="linear unit"):
-        honua_gp.analysis.Near(ROADS_URI, STUDY_URI, search_radius="100 Meters")
     with pytest.raises(honua_gp.HonuaGpConfigurationError, match="method"):
         honua_gp.analysis.Near(ROADS_URI, STUDY_URI, method="GEODESIC")
     with pytest.raises(honua_gp.HonuaGpConfigurationError, match="location"):

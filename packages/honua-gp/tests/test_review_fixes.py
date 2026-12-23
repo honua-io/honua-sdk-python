@@ -7,9 +7,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from _promoted_fakes import NumberedLayersClient
 
 import honua_gp
-from honua_gp._process_tools import _parse_search_radius
+from _promoted_fakes import NamedLayersClient
 from honua_gp._resolve import resolve_layer_id
 from honua_gp._session import HonuaSession
 
@@ -90,7 +91,7 @@ def test_spatial_join_predicate_matches_server_join_subject_semantics(
     _isolated_audit_dir: Path, match_option: str, expected_predicate: str
 ) -> None:
     proc = _FakeProcessesClient()
-    honua_gp.configure(processes_client=proc)
+    honua_gp.configure(client=NumberedLayersClient(), processes_client=proc)
     honua_gp.env.overwriteOutput = True
 
     honua_gp.analysis.SpatialJoin(
@@ -106,7 +107,7 @@ def test_spatial_join_predicate_matches_server_join_subject_semantics(
 
 def test_spatial_join_rejects_closest_match_option(_isolated_audit_dir: Path) -> None:
     proc = _FakeProcessesClient()
-    honua_gp.configure(processes_client=proc)
+    honua_gp.configure(client=NumberedLayersClient(), processes_client=proc)
 
     with pytest.raises(honua_gp.HonuaGpConfigurationError):
         honua_gp.analysis.SpatialJoin(
@@ -119,34 +120,9 @@ def test_spatial_join_rejects_closest_match_option(_isolated_audit_dir: Path) ->
     assert proc.calls == []
 
 
-# GP-P1-9: _parse_search_radius unit conversions to meters
-
-
-@pytest.mark.parametrize(
-    ("raw", "expected_meters"),
-    [
-        (25, 25.0),
-        (12.5, 12.5),
-        ("100 Meters", 100.0),
-        ("2 Kilometers", 2000.0),
-        ("100 Feet", 30.48),
-        ("100 Foot_US", 100.0 * 1200.0 / 3937.0),
-        ("100 SurveyFeet", 100.0 * 1200.0 / 3937.0),
-        ("100 Survey Feet", 100.0 * 1200.0 / 3937.0),
-        ("1 Mile", 1609.344),
-        ("2 Miles", 3218.688),
-        ("1 NauticalMiles", 1852.0),
-        ("2 Nautical Miles", 3704.0),
-        ("10 Yards", 9.144),
-    ],
-)
-def test_parse_search_radius_converts_units_to_meters(raw: Any, expected_meters: float) -> None:
-    assert _parse_search_radius(raw) == pytest.approx(expected_meters)
-
-
 def test_spatial_join_converts_search_radius_miles_to_meters(_isolated_audit_dir: Path) -> None:
     proc = _FakeProcessesClient()
-    honua_gp.configure(processes_client=proc)
+    honua_gp.configure(client=NumberedLayersClient(), processes_client=proc)
     honua_gp.env.overwriteOutput = True
 
     honua_gp.analysis.SpatialJoin(
@@ -160,12 +136,6 @@ def test_spatial_join_converts_search_radius_miles_to_meters(_isolated_audit_dir
     inputs = proc.calls[0][1]["inputs"]
     assert inputs["predicate"] == "dwithin"
     assert inputs["distance"] == pytest.approx(1609.344)
-
-
-@pytest.mark.parametrize("bad_radius", ["10 Parsecs", "-5 Meters", True, ""])
-def test_parse_search_radius_rejects_invalid_values(bad_radius: Any) -> None:
-    with pytest.raises(honua_gp.HonuaGpConfigurationError):
-        _parse_search_radius(bad_radius)
 
 
 # GP-P1-9: da.UpdateCursor / InsertCursor OID field resolution & apply_edits error checking
@@ -198,7 +168,7 @@ def test_da_cursors_use_layer_object_id_field_name_from_schema() -> None:
                 return {"addResults": [{"objectId": 43, "success": True}]}
             return {"updateResults": [{"objectId": 42, "success": True}]}
 
-    class _CustomOidClient:
+    class _CustomOidClient(NamedLayersClient):
         def source(self, descriptor: Any) -> Any:
             return _CustomOidSource()
 
@@ -237,11 +207,12 @@ def test_da_update_cursor_raises_on_failed_update_or_delete_results() -> None:
                 ]
             }
 
-    class _Client:
+    class _Client(NamedLayersClient):
         def source(self, descriptor: Any) -> Any:
             return _FailingEditSource()
 
     honua_gp.configure(client=_Client())
+    honua_gp.env.workspace = "honua://services/test_service"
 
     with pytest.raises(honua_gp.ExecuteError, match="row locked") as exc_info:
         with honua_gp.da.UpdateCursor("roads", ["OID@", "STATUS"]) as cursor:
@@ -263,11 +234,12 @@ def test_da_insert_cursor_raises_on_failed_add_results() -> None:
                 ]
             }
 
-    class _Client:
+    class _Client(NamedLayersClient):
         def source(self, descriptor: Any) -> Any:
             return _FailingAddSource()
 
     honua_gp.configure(client=_Client())
+    honua_gp.env.workspace = "honua://services/test_service"
 
     with pytest.raises(honua_gp.ExecuteError, match="constraint failed") as exc_info:
         with honua_gp.da.InsertCursor("roads", ["STATUS"]) as cursor:
@@ -335,7 +307,7 @@ def test_resolve_layer_id_rejects_unresolved_bare_names() -> None:
 
 def test_spatial_join_rejects_bare_unresolved_layer_names(_isolated_audit_dir: Path) -> None:
     proc = _FakeProcessesClient()
-    honua_gp.configure(processes_client=proc)
+    honua_gp.configure(client=NumberedLayersClient(), processes_client=proc)
 
     with pytest.raises(honua_gp.HonuaGpResolveError):
         honua_gp.analysis.SpatialJoin("roads", "parcels", "joined")
@@ -345,6 +317,7 @@ def test_spatial_join_rejects_bare_unresolved_layer_names(_isolated_audit_dir: P
 def test_resolve_layer_id_accepts_int_numeric_str_and_service_layer_path(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    honua_gp.configure(client=NumberedLayersClient())
     assert resolve_layer_id(4) == 4
     assert resolve_layer_id("7") == 7
     assert resolve_layer_id("transport/3") == 3
@@ -366,6 +339,8 @@ def test_search_cursor_works_with_real_sdk_source_1_0_kwargs() -> None:
                 200,
                 json={"features": [{"attributes": {"OBJECTID": 1, "NAME": "A"}}], "exceededTransferLimit": False},
             )
+        if request.url.path.endswith("/FeatureServer"):
+            return httpx.Response(200, json={"layers": [{"id": 0, "name": "parcels"}]})
         return httpx.Response(200, json={"id": 0, "name": "parcels", "objectIdField": "OBJECTID", "fields": []})
 
     with HonuaClient("https://gis.example.com", transport=httpx.MockTransport(_handler)) as client:

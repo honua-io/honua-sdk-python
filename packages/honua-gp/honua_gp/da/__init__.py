@@ -27,9 +27,6 @@ from copy import deepcopy
 from types import TracebackType
 from typing import Any
 
-from honua_sdk import Source
-from honua_sdk.errors import HonuaError
-
 from honua_gp._audit import _shape_of, record_call
 from honua_gp._compat import anchor_for
 from honua_gp._dispatch import raise_unsupported
@@ -40,8 +37,9 @@ from honua_gp._errors import (
     HonuaGpUnsupportedError,
 )
 from honua_gp._geojson import geometry_centroid_xy
-from honua_gp._output_artifact import OUTPUT_READ_ONLY_REASON, OutputArtifactSource, output_source_for
-from honua_gp._resolve import descriptor_mapping, resolve
+from honua_gp._layer_reads import DEFAULT_OID_FIELD, LayerReader, attrs_for_feature, oid_from_feature
+from honua_gp._layer_reads import open_layer_source as _client_source
+from honua_gp._output_artifact import OUTPUT_READ_ONLY_REASON, OutputArtifactSource
 from honua_gp._session import get_session
 
 from ._edits import _check_apply_edits_result, _EditResponse, _geometry_for_write
@@ -67,158 +65,15 @@ def _wrap_source_error(qualified: str, exc: BaseException) -> ExecuteError:
     )
 
 
-def _client_source(name: str) -> Any:
-    session = get_session()
-    alias = session.get_layer(name)
-    output_source = output_source_for(alias)
-    if output_source is not None:
-        return output_source, alias
-    client = session.client()
-    if not hasattr(client, "source"):
-        raise HonuaGpConfigurationError("Configured Honua client does not expose Source facade.")
-    resolved = resolve(alias.name if alias is not None else name, session=session)
-    descriptor = descriptor_mapping(resolved, session=session)
-    return client.source(descriptor), alias
-
-
-def _combine_where(*clauses: str | None) -> str | None:
-    """AND-combine non-empty SQL clauses; returns None when all are empty.
-
-    Cursors compose the alias-resident where (from ``MakeFeatureLayer`` /
-    ``SelectLayerByAttribute``) with the cursor's own ``where_clause`` so a
-    selected layer cannot read, update, or delete rows outside the selection.
-    """
-
-    parts = [c for c in clauses if isinstance(c, str) and c.strip()]
-    if not parts:
-        return None
-    if len(parts) == 1:
-        return parts[0]
-    return " AND ".join(f"({clause})" for clause in parts)
-
-
-_DEFAULT_OID_FIELD = "OBJECTID"
-_OID_KEYS: tuple[str, ...] = ("OBJECTID", "objectid", "objectId", "oid", "FID")
 _SQL_CLAUSE_TUPLE_LEN = 2
 _LOGGER = logging.getLogger("honua_gp.da")
-
-
-def _extract_oid_from_mapping(mapping: Mapping[str, Any]) -> str | None:
-    for key in ("objectIdFieldName", "objectIdField"):
-        candidate = mapping.get(key)
-        if isinstance(candidate, str) and candidate.strip():
-            return candidate.strip()
-    return None
-
-
-def _extract_oid_from_fields(fields: Any) -> str | None:
-    if not isinstance(fields, Sequence) or isinstance(fields, (str, bytes)):
-        return None
-    for entry in fields:
-        field_type = entry.get("type") if isinstance(entry, Mapping) else getattr(entry, "type", None)
-        field_name = entry.get("name") if isinstance(entry, Mapping) else getattr(entry, "name", None)
-        if field_type in ("esriFieldTypeOID", "oid") and isinstance(field_name, str) and field_name.strip():
-            return field_name.strip()
-    return None
-
-
-def _resolve_oid_field(source: Any) -> str:
-    """Resolve the layer's actual ``objectIdFieldName`` from layer metadata.
-
-    Falls back to ``"OBJECTID"`` only when the source does not expose schema
-    metadata or the schema does not advertise an OID field name.
-    """
-
-    schema_fn = getattr(source, "schema", None)
-    if not callable(schema_fn):
-        return _DEFAULT_OID_FIELD
-    try:
-        schema = schema_fn()
-    except (HonuaError, HonuaGpUnsupportedError, NotImplementedError):
-        # Metadata unavailable or unsupported for this source: keep the default.
-        return _DEFAULT_OID_FIELD
-    if schema is None:
-        return _DEFAULT_OID_FIELD
-
-    direct = getattr(schema, "object_id_field", None)
-    if isinstance(direct, str) and direct.strip():
-        return direct.strip()
-
-    raw = getattr(schema, "raw", None)
-    for mapping in (raw, schema):
-        if isinstance(mapping, Mapping):
-            found = _extract_oid_from_mapping(mapping)
-            if found is not None:
-                return found
-
-    fields = getattr(schema, "fields", None)
-    if fields is None and isinstance(schema, Mapping):
-        fields = schema.get("fields")
-    return _extract_oid_from_fields(fields) or _DEFAULT_OID_FIELD
-
-
-def _oid_from_attrs(attrs: Mapping[str, Any], *, oid_field: str = _DEFAULT_OID_FIELD) -> Any:
-    """Return the first present OID-shaped value in ``attrs``.
-
-    Uses explicit key-presence checks so a valid zero-valued OID
-    (``OBJECTID = 0`` / ``FID = 0``) is preserved rather than collapsed to
-    ``None`` by a ``get(...) or ...`` falsy chain.
-    """
-
-    if oid_field in attrs:
-        return attrs[oid_field]
-    for key in _OID_KEYS:
-        if key in attrs:
-            return attrs[key]
-    return None
-
-
-def _attrs_for_feature(feature: Any) -> dict[str, Any]:
-    """Extract the attribute/property mapping from any feature shape a Source yields.
-
-    The eval stub's ``_StubFeature`` exposes ``.attributes``; the real
-    ``honua_sdk.models.QueryFeature`` (what ``Source.iter_features`` actually
-    yields against a live server) exposes GeoJSON-shaped ``.properties``
-    instead -- there is no ``.attributes``. Without the ``.properties``
-    fallback every live cursor read silently degraded to an empty mapping
-    (every field value ``None``), which stub-mode CI could never catch since
-    the stub always has ``.attributes``.
-    """
-
-    if hasattr(feature, "attributes"):
-        return dict(feature.attributes or {})
-    if hasattr(feature, "properties"):
-        return dict(feature.properties or {})
-    if isinstance(feature, dict):
-        return dict(feature.get("attributes") or feature.get("properties") or {})
-    return {}
-
-
-def _oid_from_feature(
-    feature: Any, attrs: Mapping[str, Any], *, oid_field: str = _DEFAULT_OID_FIELD
-) -> Any:
-    """Resolve a feature's OID, preferring the SDK's protocol-neutral ``.id``.
-
-    ``QueryFeature.id`` is the SDK's already-resolved stable identifier --
-    it does not depend on the server's object-id field name matching one of
-    ``_OID_KEYS`` (the client-compat seed's object-id field is the lower-case
-    ``objectid``, which ``_OID_KEYS`` never matched). Fall back to scanning
-    ``attrs`` for the stub's legacy shape, which has no ``.id``.
-    """
-
-    feature_id = getattr(feature, "id", None)
-    if feature_id is not None:
-        return feature_id
-    return _oid_from_attrs(attrs, oid_field=oid_field)
-
-
 _SHAPE_TOKENS = frozenset({"SHAPE@", "SHAPE@JSON", "SHAPE@X", "SHAPE@Y", "SHAPE@XY"})
 
 
 def _values_for_row(
-    feature: Any, fields: Sequence[str], *, oid_field: str = _DEFAULT_OID_FIELD
+    feature: Any, fields: Sequence[str], *, oid_field: str = DEFAULT_OID_FIELD
 ) -> tuple[Any, ...]:
-    attrs = _attrs_for_feature(feature)
+    attrs = attrs_for_feature(feature)
 
     geometry = getattr(feature, "geometry", None)
     if geometry is None and isinstance(feature, Mapping):
@@ -230,7 +85,7 @@ def _values_for_row(
         if upper in _SHAPE_TOKENS:
             out.append(_shape_value(geometry, upper))
         elif upper == "OID@":
-            out.append(_oid_from_feature(feature, attrs, oid_field=oid_field))
+            out.append(oid_from_feature(feature, attrs, oid_field=oid_field))
         else:
             out.append(attrs.get(field))
     return tuple(out)
@@ -253,7 +108,7 @@ def _shape_value(geometry: Any, shape_field: str) -> Any:
 
 
 def _payload_for_row(
-    row: Sequence[Any], fields: Sequence[str], *, oid_field: str = _DEFAULT_OID_FIELD
+    row: Sequence[Any], fields: Sequence[str], *, oid_field: str = DEFAULT_OID_FIELD
 ) -> dict[str, Any]:
     # Explicit length check so a short / long row surfaces as
     # HonuaGpConfigurationError (which subclasses ExecuteError) instead of
@@ -284,7 +139,7 @@ def _payload_for_row(
 
 
 def _out_fields_for_cursor(
-    fields: Sequence[str], *, oid_field: str = _DEFAULT_OID_FIELD
+    fields: Sequence[str], *, oid_field: str = DEFAULT_OID_FIELD
 ) -> tuple[str, ...] | None:
     if any(field == "*" for field in fields):
         return None
@@ -496,22 +351,15 @@ class SearchCursor(_BaseCursor):
         )
         self._iterator: Iterator[Any] | None = None
         self._count = 0
-        self._alias: Any | None = None
-        self._oid_field: str = _DEFAULT_OID_FIELD
+        self._oid_field: str = DEFAULT_OID_FIELD
 
     def _open(self) -> None:
         self._reset()
-        source, alias = _client_source(self.in_table)
-        self._source = source
-        self._alias = alias
-        self._oid_field = _resolve_oid_field(source)
+        self._layer = LayerReader(*_client_source(self.in_table))
+        self._oid_field = self._layer.oid_field
 
     def _query_kwargs(self) -> dict[str, Any]:
         kwargs: dict[str, Any] = {}
-        alias_where = getattr(self._alias, "where", None) if self._alias is not None else None
-        combined = _combine_where(alias_where, self.where_clause)
-        if combined:
-            kwargs["where"] = combined
         out_fields = _out_fields_for_cursor(self.fields, oid_field=self._oid_field)
         if out_fields is not None:
             kwargs["fields"] = out_fields
@@ -537,12 +385,12 @@ class SearchCursor(_BaseCursor):
         # ``__enter__`` ran or after ``__exit__`` closed the cursor). Without
         # it, a cursor object whose context exited can still yield rows from
         # the cached iterator, and a cursor used outside ``with`` raises a
-        # bare ``AttributeError`` for the missing ``_source`` that
+        # bare ``AttributeError`` for the missing ``_layer`` that
         # ``_wrap_source_error`` then mislabels as a backend failure.
         self._ensure_open()
         if self._iterator is None:
             try:
-                self._iterator = iter(self._source.iter_features(**self._query_kwargs()))
+                self._iterator = self._layer.features(self.where_clause, **self._query_kwargs())
             except (ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError):
                 raise
             except Exception as exc:
@@ -590,14 +438,14 @@ class UpdateCursor(_BaseCursor):
         self._count = 0
         self._updated = 0
         self._deleted = 0
-        self._alias: Any | None = None
-        self._oid_field: str = _DEFAULT_OID_FIELD
+        self._oid_field: str = DEFAULT_OID_FIELD
 
     def _open(self) -> None:
-        self._source, self._alias = _client_source(self.in_table)
+        self._layer = LayerReader(*_client_source(self.in_table))
+        self._source = self._layer.source
         if isinstance(self._source, OutputArtifactSource):
             raise self._source.refusal(self.qualified_name, OUTPUT_READ_ONLY_REASON)
-        self._oid_field = _resolve_oid_field(self._source)
+        self._oid_field = self._layer.oid_field
         self._reset()
         self._updated = 0
         self._deleted = 0
@@ -608,19 +456,11 @@ class UpdateCursor(_BaseCursor):
         self._count = 0
 
     def _selection(self) -> Iterator[Any]:
-        where = _combine_where(getattr(self._alias, "where", None), self.where_clause)
         kwargs: dict[str, Any] = {"include_geometry": _return_geometry_for_cursor(self.fields)}
-        if where:
-            kwargs["where"] = where
         fields = _out_fields_for_cursor(self.fields, oid_field=self._oid_field)
         if fields is not None:
             kwargs["fields"] = fields if self._oid_field in fields else (*fields, self._oid_field)
-        if isinstance(self._source, Source):
-            # The SDK snapshots IDs and finishes paging each batch before
-            # yielding rows. A flush can safely change the selection mid-loop.
-            return (row.feature for row in self._source.update_cursor(**kwargs))
-        # Custom sources may expose only iter_features, without ID filtering.
-        return iter(tuple(self._source.iter_features(**kwargs)))
+        return self._layer.editable_features(self.where_clause, **kwargs)
 
     def __next__(self) -> list[Any]:
         self._ensure_open()
@@ -717,7 +557,7 @@ class UpdateCursor(_BaseCursor):
             })
 
     def _extract_oid(self, feature: Any) -> Any:
-        return _oid_from_feature(feature, _attrs_for_feature(feature), oid_field=self._oid_field)
+        return oid_from_feature(feature, attrs_for_feature(feature), oid_field=self._oid_field)
 
 
 class InsertCursor(_BaseCursor):
@@ -729,14 +569,14 @@ class InsertCursor(_BaseCursor):
         super().__init__(in_table, field_names, None)
         self._inserts: list[dict[str, Any]] = []
         self._inserted = 0
-        self._alias: Any | None = None
-        self._oid_field: str = _DEFAULT_OID_FIELD
+        self._oid_field: str = DEFAULT_OID_FIELD
 
     def _open(self) -> None:
-        self._source, self._alias = _client_source(self.in_table)
+        self._layer = LayerReader(*_client_source(self.in_table))
+        self._source = self._layer.source
         if isinstance(self._source, OutputArtifactSource):
             raise self._source.refusal(self.qualified_name, OUTPUT_READ_ONLY_REASON)
-        self._oid_field = _resolve_oid_field(self._source)
+        self._oid_field = self._layer.oid_field
         self._inserted = 0
 
     def reset(self) -> None:

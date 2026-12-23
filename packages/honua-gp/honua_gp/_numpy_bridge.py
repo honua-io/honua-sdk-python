@@ -20,6 +20,7 @@ from ._audit import _shape_of, record_call
 from ._compat import anchor_for
 from ._dispatch import raise_unsupported
 from ._errors import ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError, HonuaGpUnsupportedError
+from ._layer_reads import attrs_for_feature, open_layer
 from ._projector_helpers import bind_named_args
 from ._session import get_session
 
@@ -145,11 +146,9 @@ def _schema_field_types(source: Any) -> tuple[list[str], dict[str, str]]:
 def _resolve_wildcard_fields(
     requested: tuple[str, ...], schema_names: list[str], features: Sequence[Any]
 ) -> tuple[str, ...]:
-    from .da import _attrs_for_feature
-
     if "*" not in requested:
         return requested
-    inferred = schema_names or list(dict.fromkeys(k for feat in features for k in _attrs_for_feature(feat)))
+    inferred = schema_names or list(dict.fromkeys(k for feat in features for k in attrs_for_feature(feat)))
     expanded = list(dict.fromkeys(col for name in requested for col in (inferred if name == "*" else (name,))))
     if not expanded:
         raise HonuaGpConfigurationError("Wildcard field_names='*' resolved to zero fields.")
@@ -260,15 +259,10 @@ def _build_structured_array(
 
 
 def _fetch_features(spec: _ExportSpec) -> tuple[list[Any], tuple[str, ...], str, dict[str, str]]:
-    from .da import _client_source, _combine_where, _resolve_oid_field
-
-    source, alias = _client_source(spec.in_table)
-    oid_field = _resolve_oid_field(source)
-    schema_names, schema_types = _schema_field_types(source)
+    layer = open_layer(spec.in_table)
+    oid_field = layer.oid_field
+    schema_names, schema_types = _schema_field_types(layer.source)
     query_kwargs: dict[str, Any] = {}
-    combined = _combine_where(getattr(alias, "where", None) if alias is not None else None, spec.where_clause)
-    if combined:
-        query_kwargs["where"] = combined
     if "*" not in spec.field_names:
         out_fields = [
             oid_field if name.upper() == "OID@" else name
@@ -280,7 +274,7 @@ def _fetch_features(spec: _ExportSpec) -> tuple[list[Any], tuple[str, ...], str,
     query_kwargs["include_geometry"] = any(name.upper() in _SUPPORTED_SHAPE_TOKENS for name in spec.field_names)
     if spec.spatial_reference is not None:
         query_kwargs["crs"] = spec.spatial_reference
-    features = list(source.iter_features(**query_kwargs))
+    features = list(layer.features(spec.where_clause, **query_kwargs))
     resolved_fields = _resolve_wildcard_fields(spec.field_names, schema_names, features)
     return features, resolved_fields, oid_field, schema_types
 

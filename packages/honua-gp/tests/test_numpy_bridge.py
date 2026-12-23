@@ -15,8 +15,14 @@ from typing import Any
 import pytest
 
 import honua_gp
+from _promoted_fakes import NamedLayersClient
 from honua_gp._output_artifact import OutputArtifact
 from honua_gp._session import LayerAlias
+
+
+@pytest.fixture(autouse=True)
+def _workspace(_reset_session: None) -> None:
+    honua_gp.env.workspace = "honua://services/test_service"
 
 
 @dataclass(frozen=True)
@@ -81,7 +87,7 @@ class _RecordingSource:
         return list(self._features)
 
 
-class _RecordingClient:
+class _RecordingClient(NamedLayersClient):
     def __init__(self, source: _RecordingSource) -> None:
         self._source = source
 

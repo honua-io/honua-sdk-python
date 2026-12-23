@@ -93,7 +93,7 @@ discards the submitted batch. Check what committed before retrying.
 
 ## Status
 
-The manifest contains 13 supported entries and 27 partial entries
+The manifest contains 11 supported entries and 29 partial entries
 (40 supported/partial) + 24 stubs.
 
 ## Distribution

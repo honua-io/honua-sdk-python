@@ -31,7 +31,6 @@ class LayerAlias:
     source: str
     where: str | None = None
     """The layer's own filter, from MakeFeatureLayer / MakeTableView."""
-    field_info: Any | None = None
     workspace: str | None = None
     kind: str = "layer"
     output: OutputArtifact | None = None

@@ -319,11 +319,12 @@ COMPAT: dict[str, FunctionEntry] = {
     # management.* (20)
     "management.MakeFeatureLayer": FunctionEntry(
         backend="session",
-        status="supported",
+        status="partial",
         notes=(
             "Creates an in-process layer alias bound to a Honua source. A layer made from "
             "another layer keeps that layer's filter and, if it had a selection, only its "
-            "selected features."
+            "selected features. field_info, which hides or renames fields, raises "
+            "HonuaGpConfigurationError."
         ),
         param_map={
             "in_features": "source",
@@ -546,8 +547,11 @@ COMPAT: dict[str, FunctionEntry] = {
     ),
     "management.MakeTableView": FunctionEntry(
         backend="session",
-        status="supported",
-        notes="Creates an in-process table-view alias; mirrors MakeFeatureLayer.",
+        status="partial",
+        notes=(
+            "Creates an in-process table-view alias; mirrors MakeFeatureLayer, which also "
+            "raises HonuaGpConfigurationError for field_info."
+        ),
         param_map={
             "in_table": "source",
             "out_view": "layer_name",

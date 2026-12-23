@@ -8,18 +8,10 @@ from typing import Any
 
 import pytest
 
-import honua_sdk
 from honua_sdk import AsyncHonuaClient, HonuaClient
 from scripts._conformance import ConformanceTarget
 
-pytestmark = [
-    pytest.mark.integration,
-    pytest.mark.conformance,
-    pytest.mark.skipif(
-        not hasattr(honua_sdk, "HonuaIncompleteResultError"),
-        reason="the installed release reads only the first page of a columnar query",
-    ),
-]
+pytestmark = [pytest.mark.integration, pytest.mark.conformance]
 
 ROW_COUNT = 12_000
 SERVICE_ID = "large_layer"

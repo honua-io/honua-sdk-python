@@ -7,8 +7,8 @@ run-name: ${{ inputs.nightly_dispatch_id && format('Python SDK Conformance [{0}]
 #
 # Unlike the scheduled, advisory staging-integration lane, this job runs on
 # every pull_request and push to trunk and is intended to be a required check.
-# PRs exercise the candidate wheel; trunk pushes and manual certification qualify
-# the exact public wheel separately.
+# Pull requests and trunk pushes test the wheel of their commit. A published wheel is tested only when
+# the release repository dispatches this workflow for an exact version and digest.
 
 on:
   push:
@@ -77,15 +77,8 @@ env:
   # Shared geospatial-grpc fixture pin (must equal conformance/FIXTURES_VERSION).
   # The fetch helper verifies the bundle's embedded VERSION equals this value.
   CONFORMANCE_FIXTURES_VERSION: "1.6.0"
-  # Exact published wheel selected by the platform manifest. Keep version,
-  # filename, registry digest and published tag source together as one identity.
-  # A governed nightly dispatch (nightly_dispatch_id) supplies this identity as
-  # sdk_package* / sdk_source_sha inputs instead: the run is the trunk harness
-  # certifying that exact published package. Release uses the immutable manifest.
-  HONUA_SDK_PUBLIC_VERSION: "0.6.0"
-  HONUA_SDK_PUBLIC_WHEEL: "honua_sdk-0.6.0-py3-none-any.whl"
-  HONUA_SDK_PUBLIC_WHEEL_SHA256: "0ada12db738db84ddd279f1d734751adea76894628f2ee0504786ba7d78b5bf2"
-  HONUA_SDK_PUBLIC_SOURCE_SHA: "07281439fe15883700d6906658bb6215d206d43d"
+  # The release repository names the published wheel it wants tested; every other run tests its own.
+  PUBLISHED_WHEEL_REQUESTED: ${{ inputs.nightly_dispatch_id != '' || inputs.certification_tier == 'release' }}
   # Current nightly image and its exact embedded source revision. Update these as
   # one identity so scheduled evidence never joins a candidate to unrelated seed
   # fixtures. Release dispatches continue to override both explicitly.
@@ -112,7 +105,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -z "${NIGHTLY_DISPATCH_ID}" ]]; then
-            echo "No nightly dispatch: certifying the repository-pinned public wheel."
+            echo "No nightly dispatch: nothing to bind."
             exit 0
           fi
           # The nightly runs this trunk harness against the exact published package it names.
@@ -168,42 +161,14 @@ jobs:
           python -m pip install --require-hashes --only-binary=:all: -r .github/requirements/development-inputs.lock
           python -m scripts.bind_release_wheel
 
-      - name: Build and install candidate honua-sdk wheel
-        if: ${{ github.event_name == 'pull_request' }}
-        run: |
-          set -euo pipefail
-          python -m pip install \
-            --require-hashes \
-            --only-binary=:all: \
-            -r .github/requirements/publish-python.lock
-          python -m build --wheel --no-isolation --outdir dist packages/honua-sdk
-          wheel="$(find dist -maxdepth 1 -name 'honua_sdk-*.whl' -type f -print -quit)"
-          [[ -n "${wheel}" ]]
-          wheel_filename="$(basename "${wheel}")"
-          wheel_sha256="$(sha256sum "${wheel}" | cut -d ' ' -f 1)"
-          wheel_requirement="${RUNNER_TEMP}/honua-sdk-wheel-requirement.txt"
-          printf '%s --hash=sha256:%s\n' "$(realpath "${wheel}")" "${wheel_sha256}" > "${wheel_requirement}"
-          python -m venv "${RUNNER_TEMP}/honua-sdk-certification"
-          "${RUNNER_TEMP}/honua-sdk-certification/bin/python" -m pip install \
-            --require-hashes \
-            --only-binary=:all: \
-            -r .github/requirements/publish-python.lock \
-            -r .github/requirements/conformance-extras.lock
-          "${RUNNER_TEMP}/honua-sdk-certification/bin/python" -m pip install \
-            --require-hashes \
-            --no-deps \
-            -r "${wheel_requirement}"
-          {
-            echo "HONUA_SDK_CERT_PYTHON=${RUNNER_TEMP}/honua-sdk-certification/bin/python"
-            echo "HONUA_SDK_INSTALL_ROOT=${RUNNER_TEMP}/honua-sdk-certification"
-            echo "HONUA_SDK_WHEEL_FILENAME=${wheel_filename}"
-            echo "HONUA_SDK_WHEEL_SHA256=${wheel_sha256}"
-            echo "HONUA_SDK_WHEEL_SOURCE=github-actions"
-            echo "HONUA_SDK_SOURCE_SHA=${GITHUB_SHA}"
-          } >> "${GITHUB_ENV}"
+      - name: Build and install the wheel of this commit
+        if: ${{ env.PUBLISHED_WHEEL_REQUESTED != 'true' }}
+        run: >-
+          conformance/install-built-wheel.sh "${RUNNER_TEMP}/honua-sdk-certification"
+          .github/requirements/publish-python.lock .github/requirements/conformance-extras.lock
 
       - name: Download and install exact public honua-sdk wheel
-        if: ${{ github.event_name != 'pull_request' }}
+        if: ${{ env.PUBLISHED_WHEEL_REQUESTED == 'true' }}
         env:
           CERTIFICATION_TIER: ${{ inputs.certification_tier || '' }}
           NIGHTLY_DISPATCH_ID: ${{ github.event.inputs.nightly_dispatch_id || '' }}

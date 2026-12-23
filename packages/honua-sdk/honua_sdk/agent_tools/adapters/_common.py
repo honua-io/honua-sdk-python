@@ -140,24 +140,21 @@ def _registry_executors(
     return _run_sync, _run_async
 
 
-def _toolkit_runners(
-    toolkit: HonuaAgentToolkit,
-) -> tuple[
-    Callable[[str, Mapping[str, Any]], ToolResult],
-    Callable[[str, Mapping[str, Any]], Awaitable[ToolResult]],
-    bool,
-]:
+def _resolved_toolkit(toolkit: HonuaAgentToolkit) -> ResolvedToolSource:
     is_async_native = isinstance(toolkit._client, AsyncHonuaClient)
-
-    def _run_sync(tool_name: str, arguments: Mapping[str, Any]) -> ToolResult:
-        return toolkit.invoke(tool_name, arguments)
 
     async def _run_async(tool_name: str, arguments: Mapping[str, Any]) -> ToolResult:
         if is_async_native:
             return await toolkit.ainvoke(tool_name, arguments)
         return await anyio.to_thread.run_sync(toolkit.invoke, tool_name, arguments)
 
-    return _run_sync, _run_async, is_async_native
+    return ResolvedToolSource(
+        specs=toolkit.list_tools(),
+        policy=toolkit.policy,
+        invoke_sync=toolkit.invoke,
+        invoke_async=_run_async,
+        is_async_native=is_async_native,
+    )
 
 
 def resolve_tool_source(
@@ -166,38 +163,16 @@ def resolve_tool_source(
     policy: AgentSafetyPolicy | None = None,
     executor: ToolExecutor | None = None,
 ) -> ResolvedToolSource:
-    """Resolve a toolkit, client, or registry into a policy-governed tool set."""
+    """Resolve a toolkit, client, or registry into a policy-governed tool set.
+
+    A *policy* given with a toolkit narrows the toolkit's own policy and tools; it never
+    widens them, and neither the toolkit nor its registry changes.
+    """
     if isinstance(source, HonuaAgentToolkit):
-        active_policy = policy or source.policy
-        specs = source.registry.list_tools(active_policy)
-        toolkit = (
-            source
-            if policy is None
-            else HonuaAgentToolkit(
-                source._client,
-                ToolkitOptions(policy=active_policy, registry=source.registry, admin_client=source._admin_client),
-            )
-        )
-        run_sync, run_async, is_async_native = _toolkit_runners(toolkit)
-        return ResolvedToolSource(
-            specs=specs,
-            policy=active_policy,
-            invoke_sync=run_sync,
-            invoke_async=run_async,
-            is_async_native=is_async_native,
-        )
+        return _resolved_toolkit(source if policy is None else source._narrowed_by(policy))
 
     if isinstance(source, HonuaClient | AsyncHonuaClient):
-        active_policy = policy or AgentSafetyPolicy()
-        toolkit = HonuaAgentToolkit(source, ToolkitOptions(policy=active_policy))
-        run_sync, run_async, is_async_native = _toolkit_runners(toolkit)
-        return ResolvedToolSource(
-            specs=toolkit.list_tools(),
-            policy=active_policy,
-            invoke_sync=run_sync,
-            invoke_async=run_async,
-            is_async_native=is_async_native,
-        )
+        return _resolved_toolkit(HonuaAgentToolkit(source, ToolkitOptions(policy=policy or AgentSafetyPolicy())))
 
     if isinstance(source, ToolRegistry):
         active_policy = policy or AgentSafetyPolicy()

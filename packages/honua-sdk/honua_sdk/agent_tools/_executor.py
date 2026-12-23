@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 from collections.abc import Callable, Generator, Mapping
+from copy import copy
 from dataclasses import dataclass, field
 from typing import Any, cast
 
@@ -220,11 +221,12 @@ class HonuaAgentToolkit:
         self._client = client
         self._policy = opts.policy
         self._admin_client = opts.admin_client
+        self._origin_policies: tuple[AgentSafetyPolicy, ...] = (opts.policy,)
         self._registry = opts.registry if opts.registry is not None else default_tool_registry()
         self._admin_ops: dict[str, str] = {}
         if opts.admin_client is not None or opts.admin_filter is not None:
             criteria = opts.admin_filter or AdminToolFilter(include_mutating=opts.policy.allow_mutations)
-            self._registry.register_many(build_admin_raw_tool_schemas(criteria))
+            self._registry = ToolRegistry((*self._registry.list_tools(), *build_admin_raw_tool_schemas(criteria)))
             self._admin_ops = build_admin_operation_map(criteria)
 
     @property
@@ -252,6 +254,13 @@ class HonuaAgentToolkit:
     def to_mcp_tools(self) -> list[dict[str, Any]]:
         """Export policy-permitted tools in MCP tool format."""
         return self._registry.to_mcp_tools(self._policy)
+
+    def _narrowed_by(self, policy: AgentSafetyPolicy) -> HonuaAgentToolkit:
+        """Return a toolkit over the same tools that also enforces *policy*."""
+        narrowed = copy(self)
+        narrowed._policy = self._policy._narrowed_by(policy)
+        narrowed._origin_policies = (*self._origin_policies, policy)
+        return narrowed
 
     def invoke(self, tool_name: str, arguments: Mapping[str, Any] | None = None) -> ToolResult:
         """Execute a registered tool synchronously and return a structured :class:`ToolResult`."""
@@ -293,7 +302,8 @@ class HonuaAgentToolkit:
                     ),
                 )
             )
-        self._policy.validate_origin(self._target_origin_url(tool_name), tool_name)
+        for policy in self._origin_policies:
+            policy.validate_origin(self._target_origin_url(tool_name), tool_name)
         return self._policy.authorize(spec, args_mapping)
 
     def _target_origin_url(self, tool_name: str) -> str:

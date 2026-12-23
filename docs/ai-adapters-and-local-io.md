@@ -20,6 +20,11 @@ geospatial files without adding hard dependencies to `honua-sdk`:
 Every adapter accepts a `HonuaClient`, `AsyncHonuaClient`, `HonuaAgentToolkit`, or `ToolRegistry`
 and enforces `AgentSafetyPolicy` on every tool call.
 
+A `HonuaAgentToolkit` keeps its own policy and tools when you convert it. A `policy` in the
+adapter options can only narrow them: a tool, origin, or mutation must be permitted by both
+policies, the smaller row and byte limits apply, and every confirmation either policy requires
+is asked for. Converting never changes the toolkit or its registry.
+
 ### LangChain (`to_langchain_tools`)
 
 Requires `pip install langchain-core` (or pass a duck-typed `tool_cls` in `LangChainAdapterOptions`):

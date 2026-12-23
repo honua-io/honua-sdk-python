@@ -8,7 +8,7 @@ import json
 import re
 import socket
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any, Protocol
 from urllib.parse import SplitResult, urlsplit
@@ -236,6 +236,13 @@ def sanitize_data(value: Any) -> Any:
     return redact_document(value, keep_features=True).value
 
 
+def _intersection(first: frozenset[str] | None, second: frozenset[str] | None) -> frozenset[str] | None:
+    """Combine two allowlists, where ``None`` allows everything."""
+    if first is None or second is None:
+        return second if first is None else first
+    return first & second
+
+
 def measure_json_bytes(payload: Any) -> int:
     """Return the UTF-8 byte length of *payload* encoded as compact JSON."""
     encoded = json.dumps(payload, separators=(",", ":"), sort_keys=True, ensure_ascii=False)
@@ -281,6 +288,59 @@ class AgentSafetyPolicy:
         if self.allowed_tools is not None and spec.name not in self.allowed_tools:
             return False
         return not (self._is_mutating(spec) and not self.allow_mutations)
+
+    def _narrowed_by(self, other: AgentSafetyPolicy) -> AgentSafetyPolicy:
+        """Return a policy that permits a call only when both policies permit it."""
+        return replace(
+            self,
+            allow_mutations=self.allow_mutations and other.allow_mutations,
+            allowed_tools=_intersection(self.allowed_tools, other.allowed_tools),
+            denied_tools=self.denied_tools | other.denied_tools,
+            max_features=min(self.max_features, other.max_features),
+            max_response_bytes=min(self.max_response_bytes, other.max_response_bytes),
+            **self._confirmation_combined_with(other),
+        )
+
+    def _confirmation_combined_with(self, other: AgentSafetyPolicy) -> dict[str, Any]:
+        """Return the settings that ask every policy requiring confirmation, and never replace this gate."""
+        both_gates_apply = (
+            self.require_confirmation_for_mutations
+            and other.require_confirmation_for_mutations
+            and self._can_confirm
+            and other._can_confirm
+            and self._confirmation_gate != other._confirmation_gate
+        )
+        if both_gates_apply:
+            return {
+                "require_confirmation_for_mutations": True,
+                "confirmation_token": None,
+                "confirmation_callback": lambda request: (
+                    self._is_confirmed(request) and other._is_confirmed(request)
+                ),
+            }
+        gate_owner = self if self.require_confirmation_for_mutations else other
+        return {
+            "require_confirmation_for_mutations": gate_owner.require_confirmation_for_mutations,
+            "confirmation_token": gate_owner.confirmation_token,
+            "confirmation_callback": gate_owner.confirmation_callback,
+        }
+
+    @property
+    def _confirmation_gate(self) -> tuple[ConfirmationCallback | None, str | None]:
+        return self.confirmation_callback, self.confirmation_token
+
+    @property
+    def _can_confirm(self) -> bool:
+        return self._confirmation_gate != (None, None)
+
+    def _is_confirmed(self, request: ConfirmationRequest) -> bool:
+        if self.confirmation_callback is not None:
+            return bool(self.confirmation_callback(request))
+        return (
+            self.confirmation_token is not None
+            and request.confirmation_token is not None
+            and hmac.compare_digest(request.confirmation_token, self.confirmation_token)
+        )
 
     def validate_origin(self, url: str, tool_name: str = "") -> str:
         """Validate a target URL against scheme, SSRF, and origin allowlist rules."""
@@ -421,21 +481,18 @@ class AgentSafetyPolicy:
             self._verify_confirmation(request)
 
     def _verify_confirmation(self, request: ConfirmationRequest) -> None:
-        if self.confirmation_callback is not None:
-            if not self.confirmation_callback(request):
-                raise AgentSafetyViolation(
-                    SafetyViolationInfo(
-                        code=SafetyViolationCode.CONFIRMATION_REJECTED,
-                        tool_name=request.tool_name,
-                        message=f"Confirmation callback rejected mutating tool {request.tool_name!r}.",
-                        guidance="Obtain explicit user approval before retrying this mutating tool.",
-                    )
-                )
+        if self._is_confirmed(request):
             return
+        if self.confirmation_callback is not None:
+            raise AgentSafetyViolation(
+                SafetyViolationInfo(
+                    code=SafetyViolationCode.CONFIRMATION_REJECTED,
+                    tool_name=request.tool_name,
+                    message=f"Confirmation callback rejected mutating tool {request.tool_name!r}.",
+                    guidance="Obtain explicit user approval before retrying this mutating tool.",
+                )
+            )
         if self.confirmation_token is not None:
-            token = request.confirmation_token
-            if token is not None and hmac.compare_digest(token, self.confirmation_token):
-                return
             raise AgentSafetyViolation(
                 SafetyViolationInfo(
                     code=SafetyViolationCode.CONFIRMATION_REJECTED,

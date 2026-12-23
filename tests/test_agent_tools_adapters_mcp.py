@@ -279,3 +279,50 @@ def test_executor_result_lists_every_masked_field() -> None:
     assert metadata["redacted_fields"] == ["owner.password", "token", "metadata.url"]
     for tool in ("honua_list_scenes", "honua_portal_search"):
         assert asyncio.run(handlers[tool].call({}))["isError"] is False
+
+
+class _PlainServer:
+    """Accept only what its ``add_tool`` declares."""
+
+    def __init__(self) -> None:
+        self.registered: dict[str, Any] = {}
+
+    def add_tool(self, fn: Any, *, name: str, description: str) -> None:
+        self.registered[name] = (fn, description)
+
+
+class _TitledServer(_PlainServer):
+    def add_tool(self, fn: Any, *, name: str, title: str) -> None:  # type: ignore[override]
+        self.registered[name] = (fn, title)
+
+
+class _PlainDecoratorServer:
+    def __init__(self) -> None:
+        self.registered: dict[str, Any] = {}
+
+    def tool(self, *, name: str, description: str) -> Any:
+        return lambda fn: self.registered.setdefault(name, (fn, description))
+
+
+class _OpenServer(_PlainServer):
+    def add_tool(self, fn: Any, **options: Any) -> None:
+        self.registered[options["name"]] = options
+
+
+@pytest.mark.parametrize(
+    ("server_type", "omitted_hints"),
+    [
+        (_PlainServer, ("title", "readOnlyHint", "destructiveHint")),
+        (_PlainDecoratorServer, ("title", "readOnlyHint", "destructiveHint")),
+        (_TitledServer, ("description", "readOnlyHint", "destructiveHint")),
+        (_OpenServer, ()),
+    ],
+)
+def test_registration_adapts_to_the_server_and_reports_omitted_hints(
+    server_type: Any, omitted_hints: tuple[str, ...]
+) -> None:
+    server = server_type()
+    registration = register_mcp_tools(server, default_tool_registry())
+    permitted = tuple(tool.name for tool in default_tool_registry().list_tools(AgentSafetyPolicy()))
+    assert tuple(server.registered) == registration == permitted
+    assert registration.omitted_hints == omitted_hints

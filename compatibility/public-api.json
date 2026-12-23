@@ -12218,6 +12218,7 @@
         "LangChainAdapterOptions",
         "McpAdapterOptions",
         "McpToolHandler",
+        "McpToolRegistration",
         "OutputFormat",
         "PydanticAiAdapterOptions",
         "PydanticAiToolDefinition",
@@ -12299,6 +12300,12 @@
           "module": "honua_sdk.agent_tools.adapters.mcp",
           "qualname": "McpToolHandler",
           "signature": "(spec: 'ToolSpec', schema: 'Mapping[str, Any]', call: 'Callable[[Mapping[str, Any] | None], Awaitable[dict[str, Any]]]') -> None"
+        },
+        "McpToolRegistration": {
+          "kind": "class",
+          "module": "honua_sdk.agent_tools.adapters.mcp",
+          "qualname": "McpToolRegistration",
+          "signature": "(tool_names: 'Iterable[str]', omitted_hints: 'Iterable[str]' = ()) -> 'McpToolRegistration'"
         },
         "OutputFormat": {
           "kind": "constant",
@@ -12396,7 +12403,7 @@
           "kind": "function",
           "module": "honua_sdk.agent_tools.adapters.mcp",
           "qualname": "register_mcp_tools",
-          "signature": "(mcp_server: 'Any', source: 'AdapterSource', *, options: 'McpAdapterOptions | None' = None) -> 'tuple[str, ...]'"
+          "signature": "(mcp_server: 'Any', source: 'AdapterSource', *, options: 'McpAdapterOptions | None' = None) -> 'McpToolRegistration'"
         },
         "to_langchain_tools": {
           "kind": "function",

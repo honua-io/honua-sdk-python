@@ -144,3 +144,8 @@ def test_name_clash_is_refused_and_leaves_the_server_unchanged() -> None:
     assert _exchange(server, lambda session: session.list_tools()) == before
     result = _exchange(server, lambda session: session.call_tool("honua_list_scenes", {"town": "Hilo"}))
     assert result["content"][0]["text"] == "own Hilo"
+
+
+def test_real_servers_carry_every_hint() -> None:
+    registration = register_mcp_tools(HighLevelServer("honua"), default_tool_registry())
+    assert registration.omitted_hints == ()

@@ -18,6 +18,11 @@ from ._common import AdapterSource, ResolvedToolSource, ToolExecutor, resolve_to
 _RESERVED_PREFIXES = ("_", "model_")
 """How a parameter name cannot start when the server validates arguments with ``pydantic``."""
 
+_HINTS_BY_TOOL_OPTION: Mapping[str, tuple[str, ...]] = {
+    "title": ("title",),
+    "description": ("description",),
+    "annotations": ("readOnlyHint", "destructiveHint"),
+}
 _JSON_TYPE_ANNOTATIONS: Mapping[str, Any] = {
     "string": str,
     "integer": int,
@@ -42,6 +47,18 @@ class McpToolHandler:
     spec: ToolSpec
     schema: Mapping[str, Any]
     call: Callable[[Mapping[str, Any] | None], Awaitable[dict[str, Any]]]
+
+
+class McpToolRegistration(tuple[str, ...]):
+    """The names of the registered tools, in order, and the hints their server has no room for."""
+
+    omitted_hints: tuple[str, ...]
+
+    def __new__(cls, tool_names: Iterable[str], omitted_hints: Iterable[str] = ()) -> McpToolRegistration:
+        """Create a registration of *tool_names* that lacks *omitted_hints*."""
+        registration = super().__new__(cls, tool_names)
+        registration.omitted_hints = tuple(omitted_hints)
+        return registration
 
 
 def _to_mcp_payload(result: ToolResult) -> dict[str, Any]:
@@ -117,8 +134,12 @@ def _parameter_names(properties: Mapping[str, Any]) -> dict[str, str]:
     """Return a parameter name a server accepts for each property, keyed by property name."""
     names: dict[str, str] = {}
     for position, property_name in enumerate(properties):
-        is_valid = property_name.isidentifier() and not keyword.iskeyword(property_name)
-        name = property_name if is_valid and not property_name.startswith(_RESERVED_PREFIXES) else f"aliased_argument_{position}"
+        is_accepted = (
+            property_name.isidentifier()
+            and not keyword.iskeyword(property_name)
+            and not property_name.startswith(_RESERVED_PREFIXES)
+        )
+        name = property_name if is_accepted else f"aliased_argument_{position}"
         while name != property_name and (name in properties or name in names.values()):
             name += "_"
         names[property_name] = name
@@ -185,6 +206,24 @@ def _high_level_tool_options(handler: McpToolHandler) -> dict[str, Any]:
     }
 
 
+def _unsupported_tool_options(register_tool: Callable[..., Any]) -> list[str]:
+    try:
+        parameters = inspect.signature(register_tool).parameters
+    except (TypeError, ValueError):
+        return []
+    if any(parameter.kind is inspect.Parameter.VAR_KEYWORD for parameter in parameters.values()):
+        return []
+    return [option for option in _HINTS_BY_TOOL_OPTION if option not in parameters]
+
+
+def _supported_tool_options(handler: McpToolHandler, unsupported: Iterable[str]) -> dict[str, Any]:
+    return {option: value for option, value in _high_level_tool_options(handler).items() if option not in unsupported}
+
+
+def _registration(handlers: Iterable[str], unsupported: Iterable[str]) -> McpToolRegistration:
+    return McpToolRegistration(handlers, [hint for option in unsupported for hint in _HINTS_BY_TOOL_OPTION[option]])
+
+
 def _registered_tool(mcp_server: Any, name: str) -> Any:
     tool_manager = getattr(mcp_server, "_tool_manager", None)
     return None if tool_manager is None else tool_manager.get_tool(name)
@@ -242,37 +281,40 @@ def register_mcp_tools(
     source: AdapterSource,
     *,
     options: McpAdapterOptions | None = None,
-) -> tuple[str, ...]:
+) -> McpToolRegistration:
     """Mount governed Honua agent tools onto a high-level, low-level, or duck-typed MCP server.
 
     High-level servers are ``FastMCP`` (``mcp`` 1.x) and ``MCPServer`` (``mcp`` 2.x); the
     low-level one is ``mcp.server.lowlevel.Server``. Clients see each tool's full input schema
     and its read-only and destructive hints, and a refused or failed call has ``isError`` set.
 
-    Returns the ordered tuple of registered tool names. Raises :class:`ValueError`, before
+    Returns the ordered tuple of registered tool names. Its ``omitted_hints`` names the metadata
+    the server's registration function has no parameter for. Raises :class:`ValueError`, before
     registering anything, when a high-level server already has a tool with one of the names.
     """
     handlers = create_mcp_tool_handlers(source, options=options)
     add_tool = getattr(mcp_server, "add_tool", None)
     if callable(add_tool):
         _refuse_name_clashes(mcp_server, handlers)
+        unsupported = _unsupported_tool_options(add_tool)
         for handler in handlers.values():
-            add_tool(_wrap_high_level_fn(handler), **_high_level_tool_options(handler))
+            add_tool(_wrap_high_level_fn(handler), **_supported_tool_options(handler, unsupported))
             _publish_exact_input_schema(mcp_server, handler)
-        return tuple(handlers)
+        return _registration(handlers, unsupported)
 
     has_tool_decorators = callable(getattr(mcp_server, "list_tools", None)) and callable(
         getattr(mcp_server, "call_tool", None)
     )
     if has_tool_decorators or callable(getattr(mcp_server, "add_request_handler", None)):
         _register_low_level_server(mcp_server, handlers)
-        return tuple(handlers)
+        return McpToolRegistration(handlers)
 
     tool_decorator = getattr(mcp_server, "tool", None)
     if callable(tool_decorator):
+        unsupported = _unsupported_tool_options(tool_decorator)
         for handler in handlers.values():
-            tool_decorator(**_high_level_tool_options(handler))(_wrap_high_level_fn(handler))
-        return tuple(handlers)
+            tool_decorator(**_supported_tool_options(handler, unsupported))(_wrap_high_level_fn(handler))
+        return _registration(handlers, unsupported)
 
     raise TypeError(
         "Unsupported mcp_server object. Expected a FastMCP or MCPServer exposing add_tool()/tool(), "
@@ -283,6 +325,7 @@ def register_mcp_tools(
 __all__ = [
     "McpAdapterOptions",
     "McpToolHandler",
+    "McpToolRegistration",
     "create_mcp_tool_handlers",
     "register_mcp_tools",
 ]

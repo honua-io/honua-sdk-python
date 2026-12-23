@@ -128,6 +128,36 @@ async def test_a_server_that_ignores_the_offset_is_reported(monkeypatch: pytest.
         await read(monkeypatch, layer, extra_params={"returnDistinctValues": "true"})
 
 
+class ZoneLayer(ArrowLayer):
+    """Rows without an object id, of which the first 25 are equal."""
+
+    def __init__(self, *, row_count: int, max_record_count: int, honours_offset: bool) -> None:
+        super().__init__(row_count=row_count, max_record_count=max_record_count)
+        self.honours_offset = honours_offset
+
+    def page(self, extra_params: dict[str, Any]) -> _FakeArrowTable:
+        rows = super().page(extra_params if self.honours_offset else {**extra_params, "resultOffset": 0}).rows
+        return _FakeArrowTable([{"id": 1 if row["id"] <= 25 else row["id"]} for row in rows])
+
+
+@pytest.mark.parametrize("read", [_read_sync, _read_async])
+@pytest.mark.parametrize("window", [{"page_size": 10}, {"page_size": 10, "limit": 15}])
+async def test_repeated_pages_without_object_ids_are_reported_despite_a_count(
+    monkeypatch: pytest.MonkeyPatch, read: Any, window: dict[str, int]
+) -> None:
+    layer = ZoneLayer(row_count=30, max_record_count=10, honours_offset=False)
+    with pytest.raises(HonuaIncompleteResultError, match="previous page again") as error:
+        await read(monkeypatch, layer, **window)
+    assert error.value.rows_read == 10
+
+
+async def test_equal_pages_from_a_server_that_honours_the_offset_are_all_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    layer = ZoneLayer(row_count=30, max_record_count=10, honours_offset=True)
+    expected = [1] * 25 + [26, 27, 28, 29, 30]
+    assert await _read_both(monkeypatch, layer, page_size=10) == (expected, expected)
+    assert layer.offsets == [0, 10, 30, 20] * 2
+
+
 @pytest.mark.parametrize("read", [_read_sync, _read_async])
 async def test_statistics_groups_are_read_past_a_page_cap(monkeypatch: pytest.MonkeyPatch, read: Any) -> None:
     layer = ArrowLayer(row_count=30, max_record_count=20)

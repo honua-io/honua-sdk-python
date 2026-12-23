@@ -56,6 +56,11 @@ class _ArrowRead:
         self._remaining = limit
         self._total: int | None = None
         self._row_count_requested = False
+        self._row_keys: frozenset[Any] = frozenset()
+        self._previous_rows: list[str] = []
+        self._pages_told_apart = 0
+        self._looks_repeated = False
+        self._offset_honoured = False
 
     @property
     def _is_distinct(self) -> bool:
@@ -86,11 +91,42 @@ class _ArrowRead:
         self._row_count_requested = True
         self._total = _coerce_total_count(payload.get("count"))
 
+    def identify(self, table: "pa.Table", position: PagePosition) -> None:
+        """Work out what tells this page from the one before it: its object ids, or else its whole content."""
+        self._row_keys = _object_ids(table)
+        self._looks_repeated = False
+        if self._row_keys or self._offset_honoured or table.num_rows == 0:
+            return
+        rows = [repr(row) for row in table.to_pylist()]
+        repeated_page_size = min(position.record_count, len(self._previous_rows))
+        if 0 < repeated_page_size <= len(rows) and rows == self._previous_rows[: len(rows)]:
+            self._looks_repeated = True
+        else:
+            self._pages_told_apart += 1
+            self._previous_rows = rows
+        self._row_keys = frozenset({("page", self._pages_told_apart)})
+
+    def offset_check_options(self, position: PagePosition) -> dict[str, Any] | None:
+        """Options for a query past the last row, or ``None`` when this page needs no such check.
+
+        Rows without object ids can be equal on two pages that the server read
+        correctly. Only a server that ignores the offset returns rows past the
+        last one.
+        """
+        if self._total is None or not self._looks_repeated:
+            return None
+        return self.page_options(PagePosition(self._total, position.record_count))
+
+    def record_offset_check(self, past_the_end: "pa.Table") -> None:
+        if past_the_end.num_rows == 0:
+            self._offset_honoured = True
+            self._row_keys = frozenset()
+
     def read(self, table: "pa.Table") -> PageReading["pa.Table"]:
         return PageReading(
             page=table,
             row_count=table.num_rows,
-            row_keys=_object_ids(table) or (_page_content(table) if self._total is None else frozenset()),
+            row_keys=self._row_keys,
             total=self._total,
             more=table.num_rows > 0 if self._total is None else None,
         )
@@ -108,11 +144,6 @@ class _ArrowRead:
 def _object_ids(table: "pa.Table") -> frozenset[Any]:
     names = [name for name in getattr(table, "column_names", ()) if name.casefold() == "objectid"]
     return row_key_set(table.column(names[0]).to_pylist()) if len(names) == 1 else frozenset()
-
-
-def _page_content(table: "pa.Table") -> frozenset[Any]:
-    """Identify a page without object ids, so a server that ignores the offset cannot repeat it forever."""
-    return frozenset({repr(table.to_pylist())}) if table.num_rows > 0 else frozenset()
 
 
 class ArrowPager:
@@ -147,9 +178,12 @@ class ArrowPager:
 
         def fetch(position: PagePosition) -> PageReading["pa.Table"]:
             table = self._query(*self._layer, where=where, **read.page_options(position))
+            read.identify(table, position)
             if read.needs_row_count(table):
                 payload = self._client.query_features(*self._layer, where=where, **read.row_count_options())
                 read.record_row_count(payload)
+            if (check := read.offset_check_options(position)) is not None:
+                read.record_offset_check(self._query(*self._layer, where=where, **check))
             return read.read(table)
 
         for page in walk_pages(fetch, read.window):
@@ -190,9 +224,12 @@ class AsyncArrowPager:
 
         async def fetch(position: PagePosition) -> PageReading["pa.Table"]:
             table = await self._query(*self._layer, where=where, **read.page_options(position))
+            read.identify(table, position)
             if read.needs_row_count(table):
                 payload = await self._client.query_features(*self._layer, where=where, **read.row_count_options())
                 read.record_row_count(payload)
+            if (check := read.offset_check_options(position)) is not None:
+                read.record_offset_check(await self._query(*self._layer, where=where, **check))
             return read.read(table)
 
         async for page in walk_pages_async(fetch, read.window):

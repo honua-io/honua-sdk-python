@@ -19,6 +19,7 @@ def _page(*blocks: str) -> str:
         ("def convert():\n    return 1", 4, "the body of this function or loop never ran"),
         ("async def fetch():\n    return 1\n\n\nfetch().close()", 4, "the body of this function or loop never ran"),
         ("value = 1\nfor row in []:\n    print(row)", 5, "the body of this function or loop never ran"),
+        ("while False:\n    print('again')", 4, "the body of this function or loop never ran"),
         ("# Fragment. Needs gadget: Any\nprint(gadget)", 4, "no value to run this fragment with: gadget"),
     ],
 )
@@ -51,5 +52,6 @@ def test_later_examples_use_the_names_of_earlier_ones_and_may_await() -> None:
         "import asyncio\n\nvalue = 1",
         "await asyncio.sleep(0)\nfor number in [value]:\n    assert number == 1",
         "# Fragment. Needs value: int\nassert value == 2",
+        "def describe():\n    'Say what this is.'\n    return describe.__doc__\n\n\nassert describe() == 'Say what this is.'",
     )
     assert run_page("page.md", page, Reader({"value": lambda: 2}, [])) == []

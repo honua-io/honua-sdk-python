@@ -25,11 +25,16 @@ _TRAILER = 0x80
 _SERVICE = "geospatial.v1.FeatureService"
 
 
-def _features(request: Any, context: grpc.ServicerContext) -> list[spatial.Feature]:
+def _layer(request: Any, context: grpc.ServicerContext) -> Layer:
     layer = LAYERS.get((request.service_id, request.layer_id))
     if layer is None:
         context.abort(grpc.StatusCode.NOT_FOUND, f"No Layer {request.service_id}/{request.layer_id}")
         raise AssertionError("abort() always raises")
+    return layer
+
+
+def _features(request: Any, context: grpc.ServicerContext) -> list[spatial.Feature]:
+    layer = _layer(request, context)
     return [_feature(layer, row) for row in range(len(SQUARES))]
 
 
@@ -56,7 +61,11 @@ def _query_stream(request: Any, context: grpc.ServicerContext) -> Iterator[messa
     yield messages.FeaturePage(features=rest, is_last_page=True)
 
 
-def _apply_edits(request: Any, _context: grpc.ServicerContext) -> messages.ApplyEditsResponse:
+def _apply_edits(request: Any, context: grpc.ServicerContext) -> messages.ApplyEditsResponse:
+    layer = _layer(request, context)
+    for feature in (*request.adds, *request.updates):
+        if unknown := layer.refused_fields(list(feature.attributes)):
+            context.abort(grpc.StatusCode.INVALID_ARGUMENT, f"Unknown fields: {', '.join(unknown)}")
     response = messages.ApplyEditsResponse()
     for index, _feature_to_add in enumerate(request.adds):
         response.add_results.add(object_id=100 + index, success=True)

@@ -12,7 +12,6 @@ from .layers import LAYERS, Layer, geojson_features
 from .routes import Answer, Routes, content, fixed
 
 _PNG = b"\x89PNG\r\n\x1a\nimage"
-_GEOTIFF = b"II*\x00coverage"
 _WFS = '<wfs:{0} xmlns:wfs="http://www.opengis.net/wfs/2.0"/>'
 _COLLECTIONS: dict[str, Layer] = {
     "parcels": LAYERS["parcels", 0],
@@ -77,13 +76,6 @@ ogc_api = Routes(
         "GET /ogc/tiles/tileMatrixSets": fixed({"tileMatrixSets": [{"id": "WebMercatorQuad", "links": []}]}),
         f"GET /ogc/tiles/collections/{_COLLECTION}/tiles": fixed(_TILESETS),
         f"GET /ogc/tiles/collections/{_COLLECTION}/tiles/WebMercatorQuad/0/0/0": content(_PNG, "image/png"),
-        "GET /ogc/coverages/collections": fixed({"collections": [_links("elevation"), _links("1")], "links": []}),
-        "GET /ogc/coverages/collections/elevation": fixed(_links("elevation")),
-        "GET /ogc/coverages/collections/elevation/coverage": lambda request, _match: (
-            httpx.Response(200, content=_GEOTIFF, headers={"content-type": "image/tiff; application=geotiff"})
-            if "tif" in request.url.params.get("f", "")
-            else httpx.Response(200, json={"type": "Coverage", "domain": {}, "ranges": {}})
-        ),
     }
 )
 

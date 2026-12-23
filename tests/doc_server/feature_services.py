@@ -92,7 +92,7 @@ def _apply_edits(request: httpx.Request, layer: Layer) -> httpx.Response:
         if unknown := layer.refused_fields(list(feature.get("attributes", {}))):
             return _refusal(f"Unknown fields: {', '.join(unknown)}")
     deletes = [int(object_id) for object_id in parameters.get("deletes", [])]
-    changed = [feature["attributes"][name] for feature in updates for name in feature["attributes"] if name.casefold() == layer.object_id_field]
+    changed = [feature["attributes"][name] for feature in updates for name in feature["attributes"] if name.casefold() == layer.object_id_field.casefold()]
     return httpx.Response(
         200,
         json={
@@ -136,11 +136,20 @@ def _describe_service(_request: httpx.Request, match: re.Match[str]) -> httpx.Re
 
 
 _SERVICES = [{"name": name, "type": "FeatureServer"} for name in dict.fromkeys(name for name, _ in LAYERS)]
+_FOLDER = "Survey"
+
+
+def _catalog(folder: str) -> dict[str, Any]:
+    services = [service for service in _SERVICES if service["name"].rpartition("/")[0] == folder]
+    return {"currentVersion": 11.0, "folders": [] if folder else [_FOLDER], "services": services}
+
+
 _FEATURE_SERVER = r"/rest/services/(?P<service>[\w/-]+)/FeatureServer"
 feature_services = Routes(
     {
         "GET /healthz/ready": fixed({"status": "Healthy"}),
-        "GET /rest/services": fixed({"currentVersion": 11.0, "folders": ["Survey"], "services": _SERVICES}),
+        "GET /rest/services": fixed(_catalog("")),
+        f"GET /rest/services/{_FOLDER}": fixed(_catalog(_FOLDER)),
         f"GET {_FEATURE_SERVER}": _describe_service,
         rf"GET {_FEATURE_SERVER}/(?P<layer>\d+)": _layer_answer(
             lambda _request, layer, match: httpx.Response(200, json=_describe_layer(int(match["layer"]), match["service"], layer))

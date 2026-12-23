@@ -15,7 +15,8 @@ from typing import Any
 from _doc_examples import fragment_needs, python_blocks
 
 _BODY_STARTED = "_doc_body_started"
-_STATEMENTS_WITH_A_BODY = (ast.FunctionDef, ast.AsyncFunctionDef, ast.For, ast.AsyncFor)
+_FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+_STATEMENTS_WITH_A_BODY = (*_FUNCTIONS, ast.For, ast.AsyncFor, ast.While)
 
 
 class _BodyMarker(ast.NodeTransformer):
@@ -28,7 +29,8 @@ class _BodyMarker(ast.NodeTransformer):
         self.generic_visit(node)
         if isinstance(node, _STATEMENTS_WITH_A_BODY):
             self.lines.add(node.lineno)
-            node.body.insert(0, ast.parse(f"{_BODY_STARTED}({node.lineno})").body[0])
+            after_docstring = int(isinstance(node, _FUNCTIONS) and ast.get_docstring(node) is not None)
+            node.body.insert(after_docstring, ast.parse(f"{_BODY_STARTED}({node.lineno})").body[0])
         return node
 
 

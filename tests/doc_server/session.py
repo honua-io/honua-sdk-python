@@ -31,7 +31,7 @@ from .grpc_service import grpc_service
 from .layers import SQUARES
 from .platform import platform, portal
 from .processes import ProcessServer
-from .rasters import coverages, scene_assets, tile_archives, tiles
+from .rasters import coverages, elevation, scene_assets, tile_archives, tiles
 from .routes import Handler, OfflineServer
 from .standards import odata, ogc_api, ogc_services, stac
 
@@ -107,6 +107,7 @@ def _handlers(grpc_web: Handler) -> list[Handler]:
         ogc_services,
         tiles,
         tile_archives,
+        elevation,
         coverages,
         ProcessServer(),
         _routing_handler([]),

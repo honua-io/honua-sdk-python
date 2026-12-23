@@ -9,11 +9,11 @@ on:
         options: [pinned, canary]
         default: pinned
       server_image:
-        description: "Override the honua-server image (repo:tag or repo@sha256:digest). Blank = the pinned candidate digest (pinned) or nightly-aot (canary)."
+        description: "Override the honua-server image (repo:tag or repo@sha256:digest). Blank = the image in conformance/server-pin.json (pinned) or nightly-aot (canary)."
         required: false
         default: ""
       seed_ref:
-        description: "pinned mode only: honua-server revision for the seed fixtures; required with server_image and must equal the image's org.opencontainers.image.revision label. The canary always seeds from that label."
+        description: "pinned mode only: honua-server revision the server_image was built from; required with server_image and checked against the image. The canary always seeds from that revision."
         required: false
         default: ""
   schedule:
@@ -167,7 +167,7 @@ jobs:
   # that day. It runs in one of two modes:
   #
   #   * pinned (push / pull_request / default dispatch) -- BLOCKING. The server
-  #     image digest and the seed revision below are one identity: the seed is
+  #     image digest and the seed revision are one identity: the seed is
   #     checked out at exactly the revision the image was built from, and the
   #     job fails if the pulled image's digest or its
   #     ``org.opencontainers.image.revision`` label disagree with the pin.
@@ -181,35 +181,17 @@ jobs:
   #
   # Both modes record the verdict in ``smoke-identity.json`` (uploaded with the
   # smoke artifacts) and the step summary, and separate the failure classes:
-  # ``environment-startup-failure`` (install, image identity, seed checkout,
-  # stack start/seed -- no GP was evaluated), ``gp-correctness-failure`` (the
+  # ``environment-startup-failure`` (install, stack start or seed -- no GP was
+  # evaluated), ``gp-correctness-failure`` (the
   # live eval ran and a script failed), ``eval-incomplete`` (the eval ran but
   # skipped scripts, ran in stub mode, or produced no results) and
   # ``not-executed``. Only ``passed`` -- every script executed live and passed
   # -- counts as success.
   #
-  # PINNED IDENTITY: the image digest and seed revision in
-  # HONUA_GP_EVAL_PINNED_IMAGE / HONUA_GP_EVAL_PINNED_SEED_REVISION below. The
-  # server advertises calendar Date fields as esriFieldTypeDateOnly, which the
-  # workflow layer maps to DateOnly. Goldens and both pins move together so the
-  # blocking lane and the canary grade the same contract.
-  #
-  # PROMOTION PATH -- move the pin only in a reviewed PR, both values together:
-  #   1. Pick the new identity: the governed candidate in honua-release's
-  #      platform-manifest.yaml (components.honua-server sha + digest), or a
-  #      nightly the canary reported ``passed`` for (its
-  #      ``smoke-identity.json`` records digest + revision).
-  #   2. Confirm the digest carries the revision label:
-  #        docker pull ghcr.io/honua-io/honua-server@<digest>
-  #        docker image inspect ghcr.io/honua-io/honua-server@<digest> \
-  #          --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'
-  #      and that the revision is fetchable from honua-server.
-  #   3. Dispatch this workflow on the PR branch with mode=pinned,
-  #      server_image=ghcr.io/honua-io/honua-server@<digest>, seed_ref=<revision>
-  #      and require verdict ``passed``. If oracles legitimately changed
-  #      upstream, refresh eval/golden in the same PR with the evidence.
-  #   4. Update HONUA_GP_EVAL_PINNED_IMAGE and HONUA_GP_EVAL_PINNED_SEED_REVISION
-  #      below, in that PR.
+  # PINNED IDENTITY: conformance/server-pin.json holds the image digest and seed
+  # revision for every live job. The canary reports whether a newer image still
+  # passes; moving the pin is a reviewed change to that file, with refreshed
+  # goldens in eval/golden in the same pull request when an oracle changes.
   ephemeral-server-smoke:
     name: ${{ (github.event_name == 'schedule' || inputs.mode == 'canary') && 'gp-eval-moving-canary' || 'ephemeral-server-smoke' }}
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
@@ -222,13 +204,10 @@ jobs:
     environment: staging
     outputs:
       verdict: ${{ steps.verdict.outputs.verdict }}
-      image: ${{ steps.identity.outputs.resolved }}
-      revision: ${{ steps.identity.outputs.revision }}
-      identity-source: ${{ steps.identity.outputs.source }}
+      image: ${{ steps.stack.outputs.image }}
+      revision: ${{ steps.stack.outputs.revision }}
     env:
       HONUA_GP_EVAL_MODE: ${{ (github.event_name == 'schedule' || inputs.mode == 'canary') && 'canary' || 'pinned' }}
-      HONUA_GP_EVAL_PINNED_IMAGE: ghcr.io/honua-io/honua-server@sha256:c8d7aef98761618145725530b6a4e4b25ea4a9ae121da168362f9be4cf5f7d37
-      HONUA_GP_EVAL_PINNED_SEED_REVISION: a4bde4b8c5ee8cc3dec05ad8b3d4f84470c1ea6e
       HONUA_GP_EVAL_CANARY_IMAGE: ghcr.io/honua-io/honua-server:nightly-aot
       # Persistent-target override: manual dispatch only -- see the job comment.
       HONUA_BASE_URL: ${{ github.event_name == 'workflow_dispatch' && vars.HONUA_GP_EVAL_BASE_URL || '' }}
@@ -279,244 +258,48 @@ jobs:
             } >> "${GITHUB_STEP_SUMMARY}"
           fi
 
-      - name: Resolve honua-server image identity
-        id: identity
+      - name: Start the seeded server
+        id: stack
         if: ${{ steps.target.outputs.local_stack == 'true' }}
         continue-on-error: ${{ env.HONUA_GP_EVAL_MODE == 'canary' }}
         env:
+          COMPOSE_PROJECT_NAME: honua-gp-smoke-${{ github.run_id }}-${{ github.run_attempt }}
           REQUESTED_IMAGE: ${{ inputs.server_image }}
           REQUESTED_SEED_REF: ${{ inputs.seed_ref }}
         run: |
           set -euo pipefail
           if [[ "${HONUA_GP_EVAL_MODE}" == "canary" ]]; then
-            image="${REQUESTED_IMAGE:-${HONUA_GP_EVAL_CANARY_IMAGE}}"
-            seed_ref=""
             source="moving-canary"
+            export HONUA_SERVER_IMAGE="${REQUESTED_IMAGE:-${HONUA_GP_EVAL_CANARY_IMAGE}}"
           elif [[ -n "${REQUESTED_IMAGE}${REQUESTED_SEED_REF}" ]]; then
             if [[ -z "${REQUESTED_IMAGE}" || -z "${REQUESTED_SEED_REF}" ]]; then
               echo "::error::server_image and seed_ref override the pinned baseline as one identity; pass both."
               exit 1
             fi
-            image="${REQUESTED_IMAGE}"
-            seed_ref="${REQUESTED_SEED_REF}"
             source="dispatch-override"
+            export HONUA_SERVER_IMAGE="${REQUESTED_IMAGE}" HONUA_SERVER_SEED_REF="${REQUESTED_SEED_REF}"
           else
-            image="${HONUA_GP_EVAL_PINNED_IMAGE}"
-            seed_ref="${HONUA_GP_EVAL_PINNED_SEED_REVISION}"
             source="pinned"
           fi
+          echo "source=${source}" >> "${GITHUB_OUTPUT}"
 
-          docker pull "${image}"
-          resolved="$(docker image inspect "${image}" --format '{{index .RepoDigests 0}}')"
-          digest="${resolved##*@}"
-          revision="$(docker image inspect "${image}" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')"
-          if [[ ! "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-            echo "::error::could not resolve an immutable digest for ${image} (got '${resolved}')."
-            exit 1
-          fi
-          if [[ ! "${revision}" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "::error::${image} carries no org.opencontainers.image.revision label (got '${revision}'); the seed fixtures cannot be bound to it."
-            exit 1
-          fi
-          if [[ "${source}" == "pinned" ]]; then
-            if [[ "${image}" != *"@${digest}" ]]; then
-              echo "::error::pulled digest ${digest} does not match the pinned image ${image}."
-              exit 1
-            fi
-            if [[ "${revision}" != "${seed_ref}" ]]; then
-              echo "::error::pinned image revision ${revision} does not match the pinned seed revision ${seed_ref}; update both pins together."
-              exit 1
-            fi
-          fi
-          # The canary seeds from the revision the moving image was built from,
-          # so image and seed still move as one identity.
-          seed_ref="${seed_ref:-${revision}}"
+          conformance/start-server.sh start
 
+          server_env=artifacts/conformance/server/server.env
+          cat "${server_env}" >> "${GITHUB_ENV}"
+          image="$(sed -n 's/^HONUA_SERVER_IMAGE=//p' "${server_env}")"
+          digest="$(sed -n 's/^HONUA_SERVER_IMAGE_DIGEST=//p' "${server_env}")"
+          revision="$(sed -n 's/^HONUA_SERVER_COMMIT=//p' "${server_env}")"
           {
-            echo "image=${image}"
-            echo "resolved=${resolved}"
+            echo "image=${image%%[@:]*}@${digest}"
             echo "digest=${digest}"
             echo "revision=${revision}"
-            echo "seed_ref=${seed_ref}"
-            echo "source=${source}"
           } >> "${GITHUB_OUTPUT}"
           {
             echo "- Identity source: \`${source}\`"
-            echo "- Server image: \`${image}\`"
-            echo "- Resolved digest: \`${resolved}\`"
-            echo "- Image revision: \`${revision}\`"
-            echo "- Seed ref: \`${seed_ref}\`"
+            echo "- Server image: \`${image}\` (\`${digest}\`)"
+            echo "- Server and seed revision: \`${revision}\`"
           } >> "${GITHUB_STEP_SUMMARY}"
-
-      - name: Checkout Honua Server seed fixtures
-        id: seed-checkout
-        if: ${{ steps.target.outputs.local_stack == 'true' && steps.identity.outcome == 'success' }}
-        continue-on-error: ${{ env.HONUA_GP_EVAL_MODE == 'canary' }}
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          repository: honua-io/honua-server
-          path: honua-server
-          # The exact revision the server image was built from (see the
-          # identity step) -- never the default branch.
-          ref: ${{ steps.identity.outputs.seed_ref }}
-
-      - name: Start seeded local Honua target
-        id: stack
-        if: ${{ steps.target.outputs.local_stack == 'true' && steps.seed-checkout.outcome == 'success' }}
-        continue-on-error: ${{ env.HONUA_GP_EVAL_MODE == 'canary' }}
-        env:
-          COMPOSE_PROJECT_NAME: honua-gp-smoke-${{ github.run_id }}-${{ github.run_attempt }}
-          # Digest-qualified, so compose runs exactly the image the identity
-          # step resolved even if the canary's moving tag advances meanwhile.
-          HONUA_LOCAL_SERVER_IMAGE: ${{ steps.identity.outputs.resolved }}
-          HONUA_SERVER_REVISION: ${{ steps.identity.outputs.revision }}
-        run: |
-          set -euo pipefail
-          server_root="${GITHUB_WORKSPACE}/honua-server"
-          seed_revision="$(git -C "${server_root}" rev-parse HEAD)"
-          if [[ "${seed_revision}" != "${HONUA_SERVER_REVISION}" ]]; then
-            echo "::error::checked-out seed revision ${seed_revision} does not match image revision ${HONUA_SERVER_REVISION}."
-            exit 1
-          fi
-          compose_file="${server_root}/docker/client-compat/compose.yml"
-          if [[ ! -f "${compose_file}" ]]; then
-            # A missing fixture is failed evidence, never a skipped-green smoke.
-            echo "::error::honua-server@${seed_revision} has no docker/client-compat/compose.yml; the seeded target cannot be started."
-            exit 1
-          fi
-          override_file="${RUNNER_TEMP}/honua-gp-smoke.override.yml"
-          cat > "${override_file}" <<YAML
-          services:
-            seed:
-              image: client-compat-seed:latest
-              # PostgresCoreSchemaGuard fails
-              # startup migrations when a migration-owned table exists without a
-              # matching journal row ("SchemaExistsWithoutJournal") -- exactly
-              # what happens if this one-shot seed job (which mirrors several
-              # core migrations' DDL directly, bypassing DbUp) runs BEFORE honua
-              # ever migrates the database. So this job depends only on postgres,
-              # not on honua: the "Start Honua Server" step below starts honua
-              # FIRST against a genuinely empty database (a real, journaled
-              # migration run), and only runs this seed job afterward, against
-              # the now-migrated schema -- where its ``CREATE TABLE IF NOT
-              # EXISTS`` statements are no-ops and only the INSERT/UPDATE data
-              # loading actually applies (see the seed file's own header
-              # comment). Compose merges this list with the base file's
-              # ../../tests mount.
-              volumes:
-                - ${GITHUB_WORKSPACE}/packages/honua-gp/eval/seed:/workspace/gp-seed:ro
-              entrypoint:
-                - /bin/sh
-                - -c
-                - |
-                  set -eu
-                  echo "Waiting for postgres postgres:5432..."
-                  for attempt in 1 2 3 4 5 6 7 8 9 10; do
-                    if pg_isready -h postgres -p 5432 -U postgres >/dev/null 2>&1; then
-                      break
-                    fi
-                    sleep 2
-                  done
-                  echo "Applying honua-gp smoke seed: tests/seed/client-compat-v1.sql"
-                  psql -v ON_ERROR_STOP=1 -f tests/seed/client-compat-v1.sql
-                  # The canonical client-compat seed registers a single layer
-                  # (layer 0) and honua-server's analytics.spatial-join rejects a
-                  # self-join, so the SpatialJoin eval scripts need a second,
-                  # distinct join layer.
-                  echo "Applying honua-gp SpatialJoin join-layer fixture: gp-seed/spatial-join-second-layer.sql"
-                  psql -v ON_ERROR_STOP=1 -f /workspace/gp-seed/spatial-join-second-layer.sql
-                  echo "honua-gp smoke seed complete."
-            honua:
-              image: ${HONUA_LOCAL_SERVER_IMAGE}
-              environment:
-                # Run the ephemeral server in Development (same as the
-                # tests/conformance lane): the client-compat seed only activates
-                # its metadata-v2 snapshot for default/Development/Test, and
-                # Licensing:DevGrantEdition is fail-closed in Production. Granting
-                # the Enterprise edition without a signed license lets the write
-                # eval scripts (da.InsertCursor -> FeatureServer applyEdits, gated
-                # on ``editing.featureserver-edits``)
-                # exercise editing end-to-end. Test/CI only -- never in prod.
-                ASPNETCORE_ENVIRONMENT: Development
-                Licensing__DevGrantEdition: Enterprise
-                # The ephemeral eval harness submits dozens of GP jobs under
-                # one principal inside a minute; disable only the per-principal
-                # submission rate window so live runs are not throttled with 503.
-                ExecutionAdmission__MaxSubmissionsPerWindow: "0"
-              ports:
-                - "5000:5000"
-          YAML
-          docker build \
-            -t client-compat-seed:latest \
-            -f "${server_root}/docker/client-compat/seed/Dockerfile" \
-            "${server_root}"
-
-          # Bring up the backing services first and wait for their healthchecks
-          # so the subsequent --no-deps honua start does not race an unready
-          # dependency. Redis is started only when this server revision's
-          # fixture still defines it: honua-server removed Redis, so the moving
-          # canary's compose has postgres alone while older pins carry both.
-          defined_services="$(docker compose -f "${compose_file}" -f "${override_file}" config --services)"
-          backing_services=(postgres)
-          if grep -qx redis <<<"${defined_services}"; then
-            backing_services+=(redis)
-          fi
-          docker compose -f "${compose_file}" -f "${override_file}" up -d --wait "${backing_services[@]}"
-
-          # Start honua directly (--no-deps), bypassing its "seed" dependency, so
-          # it migrates a genuinely empty database on this first boot -- see the
-          # seed service's comment above for why the order matters.
-          docker compose -f "${compose_file}" -f "${override_file}" up -d --no-build --no-deps honua
-          echo "HONUA_BASE_URL=http://localhost:5000" >> "${GITHUB_ENV}"
-          echo "HONUA_API_KEY=ClientCompatAdmin123!" >> "${GITHUB_ENV}"
-          # Poll the same readiness endpoint the compose healthcheck uses
-          # (``/healthz/ready``); ``/health`` is not registered on
-          # honua-server. The loop tracks success and exits non-zero if it
-          # exhausts retries so the smoke step does not run against an
-          # unready (or absent) server.
-          ready="false"
-          for _ in $(seq 1 60); do
-            if curl -fsS "http://localhost:5000/healthz/ready" >/dev/null 2>&1; then
-              ready="true"
-              break
-            fi
-            sleep 2
-          done
-          if [[ "${ready}" != "true" ]]; then
-            echo "::error::honua-server did not become ready on /healthz/ready within 120s"
-            docker compose -f "${compose_file}" -f "${override_file}" logs honua | tail -100 || true
-            exit 1
-          fi
-
-          # Now that honua has migrated a fresh database and journaled every
-          # applied script, layer the client-compat data on top of that already-
-          # migrated schema.
-          docker compose -f "${compose_file}" -f "${override_file}" run --rm seed
-
-          # honua's Metadata v2 graph snapshot is served through a process-wide
-          # cache with a short TTL (``CacheOptions.MetadataGraphTtlSeconds``,
-          # default 10s) -- see src/Honua.Core/Features/Caching/CacheOptions.cs
-          # in honua-server. Poll for the SpatialJoin join layer to surface
-          # through that cache instead of assuming a fixed sleep, and assert it
-          # made it into the served snapshot: if that ordering or the cache
-          # contract ever regresses, the SpatialJoin eval scripts fail with an
-          # opaque HTTP 403 instead of a diagnosable seed error.
-          spatial_join_visible="false"
-          for _ in $(seq 1 15); do
-            if curl -fsS -H "X-API-Key: ClientCompatAdmin123!" \
-              "http://localhost:5000/rest/services/test_service/FeatureServer/1?f=json" \
-              | grep -q '"id"'; then
-              spatial_join_visible="true"
-              break
-            fi
-            sleep 2
-          done
-          if [[ "${spatial_join_visible}" != "true" ]]; then
-            echo "::error::The SpatialJoin join layer (test_service layer 1) is not served by honua-server. The seed job must apply packages/honua-gp/eval/seed/spatial-join-second-layer.sql AFTER honua has migrated the database, and the served Metadata v2 snapshot must pick it up within the cache TTL."
-            docker compose -f "${compose_file}" -f "${override_file}" logs seed | tail -50 || true
-            docker compose -f "${compose_file}" -f "${override_file}" logs honua | tail -100 || true
-            exit 1
-          fi
 
       - name: Run ephemeral smoke (live value diff -- honua_gp <-> real honua-server)
         id: live
@@ -565,15 +348,12 @@ jobs:
           OUTCOME_SETUP_PYTHON: ${{ steps.setup-python.outcome }}
           OUTCOME_INSTALL: ${{ steps.install.outcome }}
           OUTCOME_TARGET: ${{ steps.target.outcome }}
-          OUTCOME_IDENTITY: ${{ steps.identity.outcome }}
-          OUTCOME_SEED_CHECKOUT: ${{ steps.seed-checkout.outcome }}
           OUTCOME_STACK: ${{ steps.stack.outcome }}
           OUTCOME_LIVE: ${{ steps.live.outcome }}
-          IDENTITY_SOURCE: ${{ steps.identity.outputs.source }}
-          IDENTITY_IMAGE: ${{ steps.identity.outputs.image }}
-          IDENTITY_DIGEST: ${{ steps.identity.outputs.digest }}
-          IDENTITY_REVISION: ${{ steps.identity.outputs.revision }}
-          IDENTITY_SEED_REF: ${{ steps.identity.outputs.seed_ref }}
+          IDENTITY_SOURCE: ${{ steps.stack.outputs.source }}
+          IDENTITY_IMAGE: ${{ steps.stack.outputs.image }}
+          IDENTITY_DIGEST: ${{ steps.stack.outputs.digest }}
+          IDENTITY_REVISION: ${{ steps.stack.outputs.revision }}
           SMOKE_RESULTS: packages/honua-gp/smoke-eval.json
           SMOKE_IDENTITY: packages/honua-gp/smoke-identity.json
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
@@ -584,6 +364,7 @@ jobs:
           from pathlib import Path
 
           env = os.environ
+          pin = json.loads(Path("conformance/server-pin.json").read_text(encoding="utf-8"))
           local_stack = env.get("LOCAL_STACK") == "true"
           harness = [
               ("checkout", "OUTCOME_CHECKOUT"),
@@ -593,8 +374,6 @@ jobs:
           ]
           if local_stack:
               harness += [
-                  ("image-identity", "OUTCOME_IDENTITY"),
-                  ("seed-checkout", "OUTCOME_SEED_CHECKOUT"),
                   ("stack-start", "OUTCOME_STACK"),
               ]
           outcomes = {name: env.get(key) or "not-run" for name, key in harness}
@@ -660,9 +439,9 @@ jobs:
                   "image": env.get("IDENTITY_IMAGE") or None,
                   "digest": env.get("IDENTITY_DIGEST") or None,
                   "revision": env.get("IDENTITY_REVISION") or None,
-                  "seedRef": env.get("IDENTITY_SEED_REF") or None,
-                  "pinnedImage": env["HONUA_GP_EVAL_PINNED_IMAGE"],
-                  "pinnedSeedRevision": env["HONUA_GP_EVAL_PINNED_SEED_REVISION"],
+                  "seedRef": env.get("IDENTITY_REVISION") or None,
+                  "pinnedImage": pin["serverImage"],
+                  "pinnedSeedRevision": pin["seedRevision"],
               },
               "outcomes": outcomes,
               "eval": None
@@ -764,7 +543,7 @@ jobs:
             echo
             echo "Verdicts: \`environment-startup-failure\` means the image/seed/stack never came up (no GP was evaluated); \`gp-correctness-failure\` means a live GP script returned a wrong result; \`eval-incomplete\` / \`not-executed\` mean there is no full verdict."
             echo
-            echo "This canary deliberately does not fail its check-run: the blocking \`ephemeral-server-smoke\` lane stays on its pinned identity. Triage against honua-server; promote the pin only through the promotion path in \`.github/workflows/honua-gp-eval.yml\`."
+            echo "This canary deliberately does not fail its check-run: the blocking \`ephemeral-server-smoke\` lane stays on its pinned identity. Triage against honua-server; move the pin only through a reviewed change to \`conformance/server-pin.json\`."
           } > "${body_file}"
 
           if [[ -n "${existing}" ]]; then

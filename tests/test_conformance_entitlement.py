@@ -80,8 +80,11 @@ def test_workflow_boots_licensing_mode_from_the_profile_and_reads_no_license_sec
     assert 'CERTIFICATION_EVENT: ${{ github.event_name }}' in workflow
     assert "HONUA_CERTIFICATION_LICENSE_CONTENT" not in workflow
     assert 'Licensing__LicenseContent' not in workflow
-    assert 'Licensing__DevGrantEdition: "${dev_grant}"' in workflow
-    assert "Licensing__Mode: ${licensing_mode}" in workflow
+    assert "export HONUA_DEV_GRANT_EDITION HONUA_LICENSING_MODE" in workflow
+    start_server = (Path(__file__).parents[1] / "conformance/start-server.sh").read_text()
+    # A release run exports an empty grant, which must stay empty; only an unset one falls back.
+    assert 'Licensing__DevGrantEdition: "${HONUA_DEV_GRANT_EDITION-Enterprise}"' in start_server
+    assert "Licensing__Mode: ${HONUA_LICENSING_MODE:-Enabled}" in start_server
     assert '.licensingMode | select(. == "Disabled" or . == "Enabled")' in workflow
 
 

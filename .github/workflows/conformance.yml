@@ -1,14 +1,14 @@
 name: Python SDK Conformance
 run-name: ${{ inputs.nightly_dispatch_id && format('Python SDK Conformance [{0}]', inputs.nightly_dispatch_id) || 'Python SDK Conformance' }}
 
-# Blocking live-server conformance lane. It runs the *shared* geospatial-grpc
-# conformance fixtures against a PINNED honua-server:nightly through the httpx
-# clients (HonuaClient / AsyncHonuaClient) and fails on contract drift.
+# Tests a honua-sdk wheel against a seeded Honua Server. The server image, its seed revision and the
+# commit of the scenario suite come from conformance/server-pin.json.
 #
-# Unlike the scheduled, advisory staging-integration lane, this job runs on
-# every pull_request and push to trunk and is intended to be a required check.
-# Pull requests and trunk pushes test the wheel of their commit. A published wheel is tested only when
-# the release repository dispatches this workflow for an exact version and digest.
+#   conformance  the shared geospatial-grpc fixtures and the live cases in tests/conformance
+#   scenarios    the cross-SDK scenario suite published by honua-server
+#
+# Pull requests and trunk pushes build the wheel from the commit under test. A published wheel is
+# tested only when the release repository dispatches this workflow for an exact version and digest.
 
 on:
   push:
@@ -30,11 +30,11 @@ on:
         required: false
         default: ""
       server_image:
-        description: "honua-server image to certify against (repo:tag or repo@sha256:digest). Blank = pinned nightly. Used by the release-bundle train to certify the RC image."
+        description: "honua-server image to certify against (repo:tag or repo@sha256:digest). Blank = the image in conformance/server-pin.json. Used by the release-bundle train to certify the RC image."
         required: false
         default: ""
       server_seed_ref:
-        description: "honua-server git ref to source the conformance seed from (should match the server_image commit). Blank = default branch."
+        description: "honua-server git ref to source the conformance seed from (must be the commit the server_image was built from). Blank = that commit."
         required: false
         default: ""
       candidate_cut_at:
@@ -79,11 +79,6 @@ env:
   CONFORMANCE_FIXTURES_VERSION: "1.6.0"
   # The release repository names the published wheel it wants tested; every other run tests its own.
   PUBLISHED_WHEEL_REQUESTED: ${{ inputs.nightly_dispatch_id != '' || inputs.certification_tier == 'release' }}
-  # Current nightly image and its exact embedded source revision. Update these as
-  # one identity so scheduled evidence never joins a candidate to unrelated seed
-  # fixtures. Release dispatches continue to override both explicitly.
-  HONUA_SERVER_IMAGE: ${{ github.event.inputs.server_image || 'ghcr.io/honua-io/honua-server@sha256:7852b22818f92097b28c99668b6180bae4808412c9431075cc9d770089069aad' }}
-  HONUA_SERVER_NIGHTLY_REVISION: 'd307323cc1ec32444ca1e4d91e8646da1d4c48e7'
 
 jobs:
   conformance:
@@ -245,35 +240,23 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
 
-      - name: Checkout Honua Server seed fixtures
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          repository: honua-io/honua-server
-          path: honua-server
-          # Release dispatches supply the RC commit. Scheduled and PR evidence use
-          # the exact revision embedded in the pinned nightly image above.
-          ref: ${{ github.event.inputs.server_seed_ref || env.HONUA_SERVER_NIGHTLY_REVISION }}
-
-      - name: Start seeded pinned Honua target
+      - name: Start the seeded server
         env:
           COMPOSE_PROJECT_NAME: honua-python-conformance-${{ github.run_id }}-${{ github.run_attempt }}
           HONUA_CERTIFICATION_TIER: ${{ github.event.inputs.certification_tier || (github.event_name == 'pull_request' && 'pr') || 'nightly' }}
-          SERVER_SEED_REF_INPUT: ${{ github.event.inputs.server_seed_ref }}
+          HONUA_SERVER_IMAGE: ${{ github.event.inputs.server_image }}
+          HONUA_SERVER_SEED_REF: ${{ github.event.inputs.server_seed_ref }}
           CANDIDATE_CUT_AT_INPUT: ${{ github.event.inputs.candidate_cut_at }}
           CERTIFICATION_EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
-
-          server_root="${GITHUB_WORKSPACE}/honua-server"
-          compose_file="${server_root}/docker/client-compat/compose.yml"
-          override_file="${RUNNER_TEMP}/python-conformance-compose.override.yml"
 
           if [[ "${HONUA_CERTIFICATION_TIER}" == "release" ]]; then
             if [[ ! "${HONUA_SERVER_IMAGE}" =~ @sha256:[0-9a-f]{64}$ ]]; then
               echo "::error::release certification requires server_image pinned by digest"
               exit 1
             fi
-            if [[ ! "${SERVER_SEED_REF_INPUT}" =~ ^[0-9a-f]{40}$ ]]; then
+            if [[ ! "${HONUA_SERVER_SEED_REF}" =~ ^[0-9a-f]{40}$ ]]; then
               echo "::error::release certification requires a full 40-character server_seed_ref"
               exit 1
             fi
@@ -294,123 +277,27 @@ jobs:
                                    "Development", "")))
           PY
           )"
-          dev_grant="$(jq -er '.devGrantEdition | strings' <<< "${entitlement_profile}")"
+          # Rehearsals use a development license grant. Release certification runs with licensing disabled.
+          HONUA_DEV_GRANT_EDITION="$(jq -er '.devGrantEdition | strings' <<< "${entitlement_profile}")"
+          HONUA_LICENSING_MODE="$(jq -er '.licensingMode | select(. == "Disabled" or . == "Enabled")' <<< "${entitlement_profile}")"
           entitlement_mode="$(jq -er '.mode' <<< "${entitlement_profile}")"
-          licensing_mode="$(jq -er '.licensingMode | select(. == "Disabled" or . == "Enabled")' <<< "${entitlement_profile}")"
-          echo "HONUA_ENTITLEMENT_MODE=${entitlement_mode}" >> "${GITHUB_ENV}"
+          export HONUA_DEV_GRANT_EDITION HONUA_LICENSING_MODE
 
-          # The seed runs the server's own client-compat seed entrypoint: the base SQL,
-          # the YAML catalogs, the protocol overlay, and the PMTiles, COG and scene
-          # artifacts that every cataloged SDK operation reads. Honua is pinned to the
-          # immutable candidate image.
-          #
-          # ASPNETCORE_ENVIRONMENT=Development matches the metadata-v2 snapshot
-          # the seed activates (it activates 'default'/'Development'/'Test', not
-          # 'Production'); without this the server 500s with "No Metadata v2
-          # snapshot has been activated for environment 'Production'".
-          cat > "${override_file}" <<YAML
-          services:
-            postgres:
-              # PostGIS 3.4 on PostgreSQL 16 with pgRouting, for the routing network.
-              image: pgrouting/pgrouting@sha256:40ab96510c284ca753958bb41d39962a076be779dda73426c814e496afe3594d
-              volumes:
-                - ${GITHUB_WORKSPACE}/conformance/seed/init-postgis.sql:/docker-entrypoint-initdb.d/10-postgis.sql:ro
-            seed:
-              image: client-compat-seed:latest
-            honua:
-              image: ${HONUA_SERVER_IMAGE}
-              ports:
-                - "5000:5000"
-                - "127.0.0.1::5001"
-              environment:
-                ASPNETCORE_ENVIRONMENT: Development
-                # Replica sync is an experimental capability; the seed's test_service advertises Sync.
-                Capabilities__Experimental__sync.offline__Enabled: "true"
-                Capabilities__Experimental__scene.catalog__Enabled: "true"
-                Capabilities__Experimental__versioning.branch__Enabled: "true"
-                Capabilities__Experimental__realtime.feature-streams__Enabled: "true"
-                # Rehearsal still sets a development grant. Release clears it and boots Disabled.
-                Licensing__DevGrantEdition: "${dev_grant}"
-                Licensing__Mode: ${licensing_mode}
-                PUBLIC_BASE_URL: http://localhost:5000
-          YAML
-
-          docker pull "${HONUA_SERVER_IMAGE}"
-          docker build \
-            -t client-compat-seed:latest \
-            -f "${server_root}/docker/client-compat/seed/Dockerfile" \
-            "${server_root}"
-
-          seed_dependency="$(docker compose -f "${compose_file}" -f "${override_file}" config --format json | python -c 'import json,sys; deps=json.load(sys.stdin)["services"]["honua"]["depends_on"]; assert isinstance(deps,(dict,list)); print("true" if "seed" in deps else "false")')"
-          docker compose -f "${compose_file}" -f "${override_file}" up -d --no-build honua
-          for _ in $(seq 1 60); do
-            if curl -fsS http://localhost:5000/healthz/ready >/dev/null; then
-              break
-            fi
-            sleep 2
-          done
-          curl -fsS http://localhost:5000/healthz/ready >/dev/null
-
-          # Legacy pinned sources seed before startup through honua's dependency.
-          # Current sources let Honua own migrations first, then seed depends on Honua.
-          # Starting honua alone does not start that dependent one-shot service.
-          if [[ "${seed_dependency}" == "false" ]]; then
-            docker compose -f "${compose_file}" -f "${override_file}" run --rm --no-deps seed
-          fi
-
-          # The post-migration seed must also leave the target ready for clients.
-          curl -fsS http://localhost:5000/healthz/ready >/dev/null
-
-          HONUA_API_KEY='ClientCompatAdmin123!' bash conformance/seed/apply.sh -f "${compose_file}" -f "${override_file}"
-
-          resolved_image="$(docker image inspect "${HONUA_SERVER_IMAGE}" --format '{{ index .RepoDigests 0 }}' 2>/dev/null || true)"
-          image_digest="${resolved_image##*@}"
-          image_revision="$(docker image inspect "${HONUA_SERVER_IMAGE}" --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' 2>/dev/null || true)"
-          seed_revision="$(git -C "${server_root}" rev-parse HEAD)"
-          if [[ "${HONUA_CERTIFICATION_TIER}" == "release" ]]; then
-            candidate_cut_at="${CANDIDATE_CUT_AT_INPUT}"
-          else
-            candidate_cut_at="$(git -C "${server_root}" show -s --format=%cI "${image_revision}")"
-          fi
-
-          if [[ ! "${image_digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-            echo "::error::could not resolve an immutable server image digest"
-            exit 1
-          fi
-          if [[ "${image_revision}" != "${seed_revision}" ]]; then
-            echo "::error::${HONUA_CERTIFICATION_TIER} image revision ${image_revision} does not match checked-out seed revision ${seed_revision}"
-            exit 1
-          fi
+          conformance/start-server.sh start
 
           {
-            echo "HONUA_BASE_URL=http://localhost:5000"
-            grpc_port="$(docker compose -f "${compose_file}" -f "${override_file}" port honua 5001)"
-            [[ "${grpc_port}" =~ ^127\.0\.0\.1:[0-9]+$ ]]
-            echo "HONUA_GRPC_TARGET=localhost:${grpc_port##*:}"
-            echo "HONUA_SERVICE_ID=test_service"
-            echo "HONUA_LAYER_ID=0"
-            echo "HONUA_API_KEY=ClientCompatAdmin123!"
-            echo "HONUA_SERVER_IMAGE_DIGEST=${image_digest}"
-            echo "HONUA_EVIDENCE_URI=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
-            echo "HONUA_CANDIDATE_CUT_AT=${candidate_cut_at}"
+            cat artifacts/conformance/server/server.env
+            echo "HONUA_ENTITLEMENT_MODE=${entitlement_mode}"
             echo "HONUA_CERTIFICATION_TIER=${HONUA_CERTIFICATION_TIER}"
-            if [[ -n "${image_revision}" && "${image_revision}" != "<no value>" ]]; then
-              echo "HONUA_SERVER_COMMIT=${image_revision}"
+            echo "HONUA_EVIDENCE_URI=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            if [[ "${HONUA_CERTIFICATION_TIER}" == "release" ]]; then
+              echo "HONUA_CANDIDATE_CUT_AT=${CANDIDATE_CUT_AT_INPUT}"
             fi
           } >> "${GITHUB_ENV}"
-
           {
-            echo "## Python SDK live-server conformance — pinned target"
-            echo "- Server image: \`${HONUA_SERVER_IMAGE}\`"
-            if [[ -n "${image_digest}" ]]; then
-              echo "- Resolved digest: \`${resolved_image}\`"
-            fi
-            if [[ -n "${image_revision}" && "${image_revision}" != "<no value>" ]]; then
-              echo "- Image revision: \`${image_revision}\`"
-            fi
-            echo "- Governed candidate cut: \`${candidate_cut_at}\`"
-            echo "- Fixture set: \`${CONFORMANCE_FIXTURES_VERSION}\` (geospatial-grpc shared fixtures)"
-            echo "- Base URL: \`http://localhost:5000\` (service \`test_service\`, layer \`0\`)"
+            echo "## Python SDK live-server conformance"
+            echo "- Fixture set: \`${CONFORMANCE_FIXTURES_VERSION}\`"
+            grep -E '^HONUA_(SERVER_IMAGE|SERVER_COMMIT|BASE_URL)=' artifacts/conformance/server/server.env | sed 's/^/- /'
           } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Run shared-fixture conformance suite
@@ -467,15 +354,11 @@ jobs:
             conformance-summary.md
             protocol-certification-fragment.json
 
-      - name: Upload server diagnostics
+      - name: Collect the server log
         if: ${{ always() }}
         env:
           COMPOSE_PROJECT_NAME: honua-python-conformance-${{ github.run_id }}-${{ github.run_attempt }}
-        run: |
-          server_root="${GITHUB_WORKSPACE}/honua-server"
-          compose_file="${server_root}/docker/client-compat/compose.yml"
-          override_file="${RUNNER_TEMP}/python-conformance-compose.override.yml"
-          docker compose -f "${compose_file}" -f "${override_file}" logs --no-color > conformance-server.log || true
+        run: conformance/start-server.sh logs > conformance-server.log || true
 
       - name: Upload server log artifact
         if: ${{ always() }}
@@ -485,12 +368,68 @@ jobs:
           if-no-files-found: warn
           path: conformance-server.log
 
-      - name: Stop seeded target
+      - name: Stop the seeded server
         if: ${{ always() }}
         env:
           COMPOSE_PROJECT_NAME: honua-python-conformance-${{ github.run_id }}-${{ github.run_attempt }}
+        run: conformance/start-server.sh stop || true
+
+  scenarios:
+    # A published wheel is judged by the conformance job against the requirements it was released for.
+    if: ${{ !inputs.nightly_dispatch_id && inputs.certification_tier != 'release' }}
+    runs-on: ubuntu-24.04
+    # The page-size scenario reads 50,000 rows five at a time over every transport.
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          # The suite needs Python 3.12 or later.
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: packages/honua-sdk/pyproject.toml
+
+      - name: Build and install the wheel of this commit
+        run: >-
+          conformance/install-built-wheel.sh "${RUNNER_TEMP}/honua-sdk-scenarios"
+          .github/requirements/ci-geopandas.lock .github/requirements/conformance-extras.lock
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Start the scenario environment
+        id: environment
+        uses: honua-io/honua-server/.github/actions/sdk-conformance@2b56669a969661d03dccab047530be37d4ee76a3
+        with:
+          tier: pr
+
+      - name: Require the pinned server image
+        env:
+          RUNNING_IMAGE: ${{ steps.environment.outputs.server-image }}
         run: |
-          server_root="${GITHUB_WORKSPACE}/honua-server"
-          compose_file="${server_root}/docker/client-compat/compose.yml"
-          override_file="${RUNNER_TEMP}/python-conformance-compose.override.yml"
-          docker compose -f "${compose_file}" -f "${override_file}" down -v || true
+          pinned="$(jq -er .serverImage conformance/server-pin.json)"
+          if [[ "${RUNNING_IMAGE##*@}" != "${pinned##*@}" ]]; then
+            echo "::error::the scenario suite runs ${RUNNING_IMAGE}, but conformance/server-pin.json pins ${pinned}"
+            exit 1
+          fi
+
+      - name: Run every scenario and record the results
+        env:
+          SDK_CONFORMANCE_ENVIRONMENT: ${{ steps.environment.outputs.environment-path }}
+          SDK_CONFORMANCE_RESULTS: ${{ runner.temp }}/scenario-results.json
+        run: '"${HONUA_SDK_CERT_PYTHON}" -m pytest tests/conformance/test_scenarios.py -q --run-integration --tb=short'
+
+      - name: Verify the results
+        if: ${{ always() && steps.environment.outcome == 'success' }}
+        uses: honua-io/honua-server/.github/actions/sdk-conformance/verify@2b56669a969661d03dccab047530be37d4ee76a3
+        with:
+          sdk: python
+          tier: ${{ steps.environment.outputs.tier }}
+          results-path: ${{ runner.temp }}/scenario-results.json
+          expected-path: ${{ steps.environment.outputs.expected-path }}

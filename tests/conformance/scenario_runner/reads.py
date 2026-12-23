@@ -1,0 +1,338 @@
+"""Read scenarios R01 to R10: completeness, windows, values, shapes, coordinates and filters."""
+
+from __future__ import annotations
+
+import json
+import time
+from collections.abc import Callable, Iterable, Mapping
+from decimal import Decimal
+from typing import Any
+
+from honua_sdk import HonuaClient, HonuaError
+from honua_sdk.errors import HonuaIncompleteResultError
+from honua_sdk.models import Query
+
+from .environment import Attempt, ScenarioRun, id_hash, sha256_of
+from .replica import download_ids
+from .sources import (
+    GEOSERVICES,
+    GRPC,
+    ODATA,
+    OGC,
+    attributes_of,
+    delete_rows,
+    id_field,
+    inside_box,
+    intersects_text,
+    open_client,
+    open_layer,
+    read_all,
+    row_id,
+    row_ids,
+    server_rows,
+    where,
+    with_ids,
+)
+
+SHORT_TIMEOUT_SECONDS = 3.0
+SLOW_PAGE_MILLISECONDS = {"default": 200, 100: 10}
+
+
+def _column_ids(columns: Mapping[str, Iterable[Any]], names: Iterable[str]) -> list[int]:
+    by_name = {name.casefold(): name for name in names}
+    column = by_name.get("objectid") or by_name["id"]
+    return [int(value) for value in columns[column]]
+
+
+def _arrow_ids(table: Any) -> list[int]:
+    return _column_ids({name: table.column(name).to_pylist() for name in table.column_names}, table.column_names)
+
+
+def _frame_ids(frame: Any) -> list[int]:
+    return _column_ids(frame, frame.columns)
+
+
+READ_PATHS: Mapping[str, Callable[[Any], list[int]]] = {
+    "collect": lambda source: row_ids(source.query_all()),
+    "stream": lambda source: row_ids(source.stream()),
+    "table": lambda source: _arrow_ids(source.to_arrow()),
+    "data-frame": lambda source: _frame_ids(source.to_geodataframe()),
+}
+
+
+def read_everything(run: ScenarioRun) -> None:
+    with open_client(run) as client:
+        ids = READ_PATHS[run.parameters["readPath"]](
+            open_layer(client, run, run.environment.layer_id("points_50k"))
+        )
+    run.observations.update(rowCount=len(ids), distinctIdCount=len(set(ids)), idsSha256=id_hash(ids))
+
+
+def read_with_page_size(run: ScenarioRun) -> None:
+    page_size = run.parameters["pageSize"]
+    if run.parameters["path"] == "offline-download":
+        ids = download_ids(run, page_size)
+    else:
+        with open_client(run) as client:
+            source = open_layer(client, run, run.environment.layer_id("points_50k"))
+            ids = row_ids(read_all(source, page_size=page_size))
+    run.observations.update(rowCount=len(ids), idsSha256=id_hash(ids))
+
+
+def _slow_stream(run: ScenarioRun, page: dict[str, int], received: list[int]) -> bool:
+    run.environment.proxy.arm(
+        "delay", times="until-cleared", milliseconds=SLOW_PAGE_MILLISECONDS[run.parameters["pageSize"]]
+    )
+    started = time.monotonic()
+    with open_client(run, timeout=SHORT_TIMEOUT_SECONDS) as client:
+        source = open_layer(client, run, run.environment.layer_id("points_100k"))
+        for row in source.stream(**page):
+            received.append(row_id(row))
+    if time.monotonic() - started <= SHORT_TIMEOUT_SECONDS:
+        raise RuntimeError("the proxy did not slow the stream beyond the request timeout")
+    return False
+
+
+def _read_past_one_hundred_pages(run: ScenarioRun, received: list[int]) -> bool:
+    page_size = run.parameters["pageSize"]
+    page = {} if page_size == "default" else {"page_size": page_size}
+    if run.parameters["mode"] == "slow-stream":
+        return _slow_stream(run, page, received)
+    with open_client(run) as client:
+        source = open_layer(client, run, run.environment.layer_id("points_100k"))
+        if run.parameters["mode"] == "default" and run.transport == GRPC:
+            received.extend(row_ids(source.query_all(**page)))
+            return False
+        limit = {} if run.parameters["mode"] == "default" else {
+            "limit": 1000, "order_by": id_field(run.transport)
+        }
+        result = source.query(**page, **limit)
+        received.extend(row_ids(result.features))
+        return bool(result.exceeded_transfer_limit)
+
+
+def read_past_one_hundred_pages(run: ScenarioRun) -> None:
+    received: list[int] = []
+    finished: list[int] = []
+    partial = False
+    error_kind = "none"
+    try:
+        partial = _read_past_one_hundred_pages(run, received)
+        finished = received
+    except HonuaIncompleteResultError as error:
+        error_kind = "limit"
+        run.notes.append(str(error))
+    except HonuaError as error:
+        error_kind = "other"
+        run.notes.append(f"{type(error).__name__}: {error}")
+    first, last = run.answer("layers.points_100k.firstId"), run.answer("layers.points_100k.lastId")
+    valid = {value for value in received if first <= value <= last}
+    run.observations.update(
+        rowCount=len(finished),
+        distinctIdCount=len(set(finished)),
+        idsSha256=id_hash(finished),
+        invalidRowCount=len(received) - len(valid),
+        errorKind=error_kind,
+        reportedPartial=partial,
+    )
+
+
+SUM_OF_AMOUNT = {"statisticType": "sum", "onStatisticField": "amount", "outStatisticFieldName": "amount_sum"}
+COUNT_OF_ROWS = {"statisticType": "count", "onStatisticField": "objectid", "outStatisticFieldName": "row_count"}
+
+
+def _aggregates_from_server(source: Any, options: Mapping[str, Any]) -> tuple[int, Any]:
+    count = source.query(Query(aggregation={"return_count_only": True}, **options)).total_count
+    rows = source.query(Query(aggregation={"out_statistics": [SUM_OF_AMOUNT]}, **options)).aggregate_rows
+    return count, rows[0]["amount_sum"]
+
+
+def _groups_from_server(source: Any) -> list[dict[str, Any]]:
+    result = source.query(
+        Query(
+            aggregation={"out_statistics": [COUNT_OF_ROWS, SUM_OF_AMOUNT], "group_by": ["category"]},
+            order_by="category",
+        )
+    )
+    return [
+        {"category": row["category"], "count": row["row_count"], "amountSum": row["amount_sum"]}
+        for row in result.aggregate_rows
+    ]
+
+
+def _groups_from_rows(rows: Iterable[Any]) -> list[dict[str, Any]]:
+    groups: dict[str, dict[str, Any]] = {}
+    for row in map(attributes_of, rows):
+        group = groups.setdefault(row["category"], {"category": row["category"], "count": 0, "amountSum": 0})
+        group["count"] += 1
+        group["amountSum"] += row["amount"]
+    return [groups[name] for name in sorted(groups)]
+
+
+def count_and_aggregate(run: ScenarioRun) -> None:
+    condition = where(run.transport, run.answer("queries.group3.where"))
+    observed = run.observations
+    with open_client(run) as client:
+        source = open_layer(client, run, run.environment.layer_id("points_50k"))
+        if run.transport in (GEOSERVICES, GRPC):
+            observed["count"], observed["amountSum"] = _aggregates_from_server(source, {})
+            observed["filteredCount"], observed["filteredAmountSum"] = _aggregates_from_server(source, condition)
+            observed["groups"] = _groups_from_server(source)
+            return
+        run.notes.append("The SDK has no aggregate call on this transport. The numbers come from the rows it read.")
+        rows = read_all(source)
+        filtered = read_all(source, **condition)
+    observed.update(
+        count=len(rows),
+        amountSum=sum(attributes_of(row)["amount"] for row in rows),
+        filteredCount=len(filtered),
+        filteredAmountSum=sum(attributes_of(row)["amount"] for row in filtered),
+        groups=_groups_from_rows(rows),
+    )
+
+
+def windows_and_empty_selections(run: ScenarioRun) -> None:
+    environment, observed = run.environment, run.observations
+    with open_client(run) as client:
+        source = open_layer(client, run, environment.layer_id("points_50k"))
+        window = source.query(offset=10, limit=5, order_by=id_field(run.transport))
+        observed["windowIds"] = row_ids(window.features)
+        observed["limitZeroRowCount"] = len(source.query(limit=0).features)
+        environment.proxy.clear_log()
+        delete_rows(client, run, [])
+        observed["editRequestCount"] = sum(
+            entry["method"] in ("PUT", "PATCH", "DELETE") or entry["path"].endswith("/applyEdits")
+            for entry in environment.proxy.requests()
+        )
+        observed["editableRowCount"] = len(server_rows(run, "editable"))
+        observed["emptyListRowCount"] = len(read_all(source, ids=[]))
+
+
+def _shortest_decimal(value: Any) -> str:
+    text = format(Decimal(repr(float(value))), "f")
+    return text.rstrip("0").rstrip(".") if "." in text else text
+
+
+def _observe_values(run: ScenarioRun, rows: list[dict[str, Any]], matches: list[dict[str, Any]]) -> None:
+    ordered = sorted(rows, key=lambda row: row["id"])
+    run.observations.update(
+        idsSha256=id_hash(row["id"] for row in rows),
+        bigValuesSha256=id_hash(int(row["big_value"]) for row in rows),
+        amountsSha256=sha256_of(_shortest_decimal(row["amount"]) for row in ordered),
+        matchCount=len(matches),
+    )
+    if matches:
+        run.observations.update(matchedId=str(matches[0]["id"]), matchedValue=str(matches[0]["big_value"]))
+
+
+def _exported_edge_rows(client: HonuaClient, run: ScenarioRun) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    import pyarrow.compute as pc
+
+    table = client.query_parquet(run.environment.service, run.environment.layer_id("edge"))
+    table = table.rename_columns(["id" if name == "objectid" else name for name in table.column_names])
+    table = table.select(["id", "big_value", "amount"])
+    matching = table.filter(pc.equal(table["big_value"], int(run.answer("layers.edge.maxInt64"))))
+    return table.to_pylist(), matching.to_pylist()
+
+
+def big_integers_and_decimals(run: ScenarioRun) -> None:
+    with open_client(run) as client:
+        if run.parameters["source"] == "geoparquet-export":
+            rows, matches = _exported_edge_rows(client, run)
+        else:
+            source = open_layer(client, run, run.environment.layer_id("edge"))
+            condition = where(run.transport, f"big_value = {run.answer('layers.edge.maxInt64')}")
+            rows, matches = (
+                [{**attributes_of(row), "id": row_id(row)} for row in found]
+                for found in (read_all(source), read_all(source, **condition))
+            )
+    _observe_values(run, rows, matches)
+
+
+def nulls_and_multipart_shapes(run: ScenarioRun) -> None:
+    options = {} if run.transport == ODATA else {"crs": 4326}
+    with open_client(run) as client:
+        rows = read_all(open_layer(client, run, run.environment.layer_id("edge")), **options)
+    shapes = [shape for shape in (row.to_shapely() for row in rows) if shape is not None]
+    parts = [part for shape in shapes for part in getattr(shape, "geoms", [shape])]
+    notes = [attributes_of(row)["note"] for row in rows]
+    run.observations.update(
+        rowCount=len(rows),
+        nullGeometryCount=len(rows) - len(shapes),
+        nullNoteCount=notes.count(None),
+        emptyNoteCount=notes.count(""),
+        partCount=len(parts),
+        holeCount=sum(len(part.interiors) for part in parts),
+        areaSquareDegrees=sum(shape.area for shape in shapes),
+    )
+
+
+def coordinate_systems(run: ScenarioRun) -> None:
+    samples = run.answer("layers.zones_utm.samples")
+    selection = with_ids(run.transport, [sample["id"] for sample in samples])
+    crs = run.parameters["spelling"].replace("{srid}", str(run.parameters["srid"]))
+    with open_client(run) as client:
+        source = open_layer(client, run, run.environment.layer_id("zones_utm"))
+        try:
+            read_all(source, crs="EPSG:999999", **selection)
+            run.observations["unknownCrsTypedError"] = False
+        except HonuaError:
+            run.observations["unknownCrsTypedError"] = True
+        frame = source.to_geodataframe(crs=crs, **selection)
+    run.observations["resultSrid"] = frame.crs.to_epsg()
+    geometry_by_id = dict(zip(_frame_ids(frame), frame.geometry, strict=True))
+    for position, sample in enumerate(samples):
+        shape = geometry_by_id[sample["id"]]
+        part = next(iter(getattr(shape, "geoms", [shape])))
+        run.observations[f"sample{position}Vertices"] = [[x, y] for x, y, *_ in part.exterior.coords[:-1]]
+
+
+def filters_survive(run: ScenarioRun) -> None:
+    environment, observed, transport = run.environment, run.observations, run.transport
+    condition = run.answer("queries.group3.where")
+    with open_client(run) as client:
+        source = open_layer(client, run, environment.layer_id("points_50k"))
+        selection = with_ids(transport, run.answer("queries.group3Selection.selectedIds"), condition)
+        observed["selectedIds"] = sorted(row_ids(read_all(source, **selection)))
+        observed["clearedIdsSha256"] = id_hash(row_ids(read_all(source, **where(transport, condition))))
+        view = inside_box(transport, run.answer("queries.group3InView.bbox"), condition)
+        observed["viewIdsSha256"] = id_hash(row_ids(read_all(source, **view)))
+
+        filtered = open_layer(client, run, environment.layer_id("points_filtered"))
+        observed["visibleIdsSha256"] = id_hash(row_ids(read_all(filtered)))
+        hidden = with_ids(transport, [run.answer("layers.points_filtered.hiddenSampleId")])
+        observed["hiddenRowCount"] = len(read_all(filtered, **hidden))
+
+        editable_id = environment.layer_id("editable")
+        closed = read_all(open_layer(client, run, editable_id), **where(transport, "status = 'closed'"))
+        observed["deletedCount"] = delete_rows(client, run, row_ids(closed))
+    observed["remainingIdsSha256"] = id_hash(row["objectid"] for row in server_rows(run, "editable"))
+
+
+def _polygon_options(run: ScenarioRun) -> dict[str, Any]:
+    geometry = run.answer("queries.polygon1200.geometry")
+    if run.transport in (OGC, ODATA):
+        return where(run.transport, intersects_text(run.transport, geometry["coordinates"][0]))
+    return {"spatial_filter": {"geometry": geometry, "relationship": "intersects", "inSR": 4326}}
+
+
+def large_filters(run: ScenarioRun) -> None:
+    selection = run.answer("queries.everyTenthId")
+    ids = [selection["firstId"] + selection["step"] * position for position in range(selection["inputCount"])]
+    untyped = 0
+    with open_client(run) as client:
+        source = open_layer(client, run, run.environment.layer_id("points_50k"))
+        for name, options in (("polygon", _polygon_options(run)), ("idList", with_ids(run.transport, ids))):
+            found: list[int] = []
+            with Attempt() as attempt:
+                found = row_ids(read_all(source, **options))
+            if attempt.error is not None:
+                untyped += not isinstance(attempt.error, HonuaError)
+                run.notes.append(f"{name}: {type(attempt.error).__name__}: {attempt.error}")
+            run.observations[f"{name}Count"] = len(found)
+            run.observations[f"{name}IdsSha256"] = id_hash(found)
+    run.observations["untypedErrorCount"] = untyped
+
+
+def parsed_json(value: Any) -> Any:
+    return json.loads(value) if isinstance(value, str) else value

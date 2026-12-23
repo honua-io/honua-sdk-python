@@ -129,7 +129,8 @@ def build_query_features_request(  # noqa: PLR0913 - mirrors the public client s
         params.update(extra_params)
 
     path = f"{_service_path(service_id, 'FeatureServer', base_url)}/{layer_id}/query"
-    query_url = f"{base_url or ''}{path}?{httpx.QueryParams(params)}"
+    host = base_url if base_url and path.startswith("/") else ""
+    query_url = f"{host}{path}?{httpx.QueryParams(params)}"
     if len(query_url) > MAX_QUERY_URL_LENGTH:
         return PreparedRequest(method="POST", path=path, data=params, extensions={READ_REQUEST_EXTENSION: True})
     return PreparedRequest(method="GET", path=path, params=params)

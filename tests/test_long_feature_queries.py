@@ -233,6 +233,15 @@ async def test_http_library_errors_stay_inside(error: Exception) -> None:
                 pass
 
 
+@pytest.mark.parametrize("error", [httpx.InvalidURL("URL too long"), httpx.StreamConsumed(), httpx.ReadError("cut")])
+def test_http_library_errors_stay_inside_grpc_web(error: Exception) -> None:
+    pytest.importorskip("grpc")
+    from honua_sdk.grpc._web import GrpcWebRpcError, _transport_errors
+
+    with pytest.raises(GrpcWebRpcError), _transport_errors():
+        raise error
+
+
 async def test_url_the_library_refuses_is_a_transport_error() -> None:
     too_long = "x" * 70_000
     with _client(FeatureService()) as client:

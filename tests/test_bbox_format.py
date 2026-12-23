@@ -113,8 +113,8 @@ def test_text_boxes_are_validated_and_keep_every_digit() -> None:
 
 
 def test_non_numeric_coordinates_are_rejected() -> None:
-    for bad in ((True, 0, 1, 1), (None, 0, 1, 1), (0, 0, 10**400, 1)):
-        with pytest.raises(ValueError, match="finite numbers"):
+    for bad in ((True, 0, 1, 1), (None, 0, 1, 1), (0, 0, 10**400, 1), b"1234"):
+        with pytest.raises(ValueError, match="numbers"):
             _items_params(bbox=bad)  # type: ignore[arg-type]
 
 

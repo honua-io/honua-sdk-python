@@ -241,8 +241,8 @@ def _fetch_public_endpoint_sync(host_client: Any, url: str, config: Mapping[str,
     method, current_url, safe_headers, max_hops = _prepare_public_fetch(url, config)
     with httpx.Client(transport=_unwrap_sync_transport(host_client), follow_redirects=False) as http_client:
         for _ in range(max_hops):
-            request = http_client.build_request(method, current_url, headers=safe_headers, timeout=opts.timeout)
             try:
+                request = http_client.build_request(method, current_url, headers=safe_headers, timeout=opts.timeout)
                 response = _send_session_request_sync(http_client, request, max_bytes=opts.max_response_bytes)
             except HTTP_LIBRARY_ERRORS as exc:
                 raise to_transport_error(exc) from exc
@@ -264,8 +264,8 @@ async def _fetch_public_endpoint_async(host_client: Any, url: str, config: Mappi
         follow_redirects=False,
     ) as http_client:
         for _ in range(max_hops):
-            request = http_client.build_request(method, current_url, headers=safe_headers, timeout=opts.timeout)
             try:
+                request = http_client.build_request(method, current_url, headers=safe_headers, timeout=opts.timeout)
                 response = await _send_session_request_async(http_client, request, max_bytes=opts.max_response_bytes)
             except HTTP_LIBRARY_ERRORS as exc:
                 raise to_transport_error(exc) from exc

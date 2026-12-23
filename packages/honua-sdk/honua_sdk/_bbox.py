@@ -34,6 +34,8 @@ def parse_bbox(
     """
     if isinstance(bbox, str) and not bbox.strip():
         raise ValueError(f"{label} must not be empty.")
+    if isinstance(bbox, (bytes, bytearray)):
+        raise ValueError(f"{label} must be text or a sequence of numbers.")
     parts: Iterable[object] = bbox.split(",") if isinstance(bbox, str) else bbox
     coordinates = tuple(_finite_coordinate(part, label) for part in parts)
     if len(coordinates) not in sizes:

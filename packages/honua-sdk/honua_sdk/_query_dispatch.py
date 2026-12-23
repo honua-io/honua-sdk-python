@@ -190,9 +190,11 @@ def ogc_features_pages_kwargs(
 ) -> dict[str, Any]:
     """Kwargs for ``ogc_features().collection(...).items_pages(...)``."""
     extra_params = dict(query.extra_params)
-    offset = extra_params.pop("offset", None)
+    offset = int(extra_params.pop("offset", 0))
+    if offset < 0:
+        raise ValueError("offset must be non-negative")
     return {
-        "offset": None if offset is None else int(offset),
+        "offset": offset,
         "filter": query_filter(query),
         "bbox": query.bbox,
         "properties": field_list(query.fields),

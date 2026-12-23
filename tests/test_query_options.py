@@ -84,6 +84,11 @@ async def test_ogc_features_offset_skips_rows() -> None:
         assert [feature.id async for feature in source.stream(offset=5, page_size=3)] == expected
 
 
+def test_ogc_features_refuses_a_negative_offset() -> None:
+    with _client(_refuse) as client, pytest.raises(ValueError, match="non-negative"):
+        client.source(_descriptor("ogc-features")).query(offset=-5)
+
+
 @pytest.mark.parametrize("crs", [3857, "3857", "EPSG:3857", 102100, WEB_MERCATOR])
 def test_ogc_features_returns_and_labels_the_requested_crs(crs: int | str) -> None:
     pytest.importorskip("geopandas")

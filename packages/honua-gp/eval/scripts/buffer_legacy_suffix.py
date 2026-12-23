@@ -23,7 +23,7 @@ else:
 gp.env.workspace = "honua://services/transport"
 gp.env.overwriteOutput = True
 
-result = gp.Buffer_analysis("honua://services/transport/0", "trails_buffer", "15 Meters")
+result = gp.Buffer_analysis("honua://services/test_service/0", "trails_buffer", "15 Meters")
 print(f"buffer_legacy_suffix ok output={result[0]}")
 from eval._emit import emit_response, feature_layer_fingerprint
 emit_response('buffer_legacy_suffix', feature_layer_fingerprint(result))

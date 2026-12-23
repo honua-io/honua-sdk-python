@@ -112,7 +112,7 @@ def _csv_fields(value: Any) -> str | None:
     if value is None:
         return None
     items = value if isinstance(value, (list, tuple)) else str(value).split(",")
-    return ",".join(name for item in items if (name := str(item).strip())) or None
+    return ",".join(name for item in items if item is not None and (name := str(item).strip())) or None
 
 
 @dataclass

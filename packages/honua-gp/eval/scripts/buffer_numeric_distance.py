@@ -24,12 +24,12 @@ gp.env.workspace = "honua://services/transport"
 gp.env.overwriteOutput = True
 
 try:
-    gp.analysis.Buffer("honua://services/transport/0", "roads_buf_num", 50)
+    gp.analysis.Buffer("honua://services/test_service/0", "roads_buf_num", 50)
 except gp.HonuaGpConfigurationError as exc:
     print(f"unit needed: {exc}")
 else:
     raise SystemExit("a bare number was accepted on a layer in degrees")
-result = gp.analysis.Buffer("honua://services/transport/0", "roads_buf_num", "50 Meters")
+result = gp.analysis.Buffer("honua://services/test_service/0", "roads_buf_num", "50 Meters")
 print(f"buffer_numeric_distance ok output={result[0]}")
 from eval._emit import emit_response, feature_layer_fingerprint
 emit_response('buffer_numeric_distance', feature_layer_fingerprint(result))

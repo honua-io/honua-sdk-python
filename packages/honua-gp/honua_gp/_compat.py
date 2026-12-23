@@ -125,7 +125,7 @@ _OUTPUT_BINDING_NOTE = (
     "nothing is persisted server-side. A missing or unreadable output raises "
     "ExecuteError; a failed or cancelled job keeps any prior alias and otherwise "
     "leaves the name unresolvable. A filter or selection on an input the process cannot "
-    "filter, a selection whose filter would pass the server's 4,000-character "
+    "filter, a filter or selection that would pass the server's 4,000-character "
     "limit, and env outputCoordinateSystem / extent / XYTolerance / XYResolution "
     "are rejected before submission."
 )

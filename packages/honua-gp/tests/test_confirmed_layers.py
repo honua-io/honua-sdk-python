@@ -67,9 +67,11 @@ def _select(name: str) -> None:
     honua_gp.management.SelectLayerByAttribute("selected", "NEW_SELECTION", "OBJECTID > 0")
 
 
-def _select_by_location(name: str) -> None:
+def _select_by_location(name: str, overlap_type: str = "INTERSECT", distance: Any = None) -> None:
     honua_gp.management.MakeFeatureLayer(name, "located")
-    honua_gp.management.SelectLayerByLocation("located", "INTERSECT", {"type": "Point", "coordinates": [0, 0]})
+    honua_gp.management.SelectLayerByLocation(
+        "located", overlap_type, {"type": "Point", "coordinates": [0, 0]}, distance
+    )
 
 
 _LAYER_CALLS: dict[str, Callable[[str], Any]] = {
@@ -86,6 +88,14 @@ _LAYER_CALLS: dict[str, Callable[[str], Any]] = {
     "SpatialJoin": lambda name: honua_gp.analysis.SpatialJoin(name, name, "joined"),
     "Dissolve": lambda name: honua_gp.management.Dissolve(name, "dissolved"),
     "Project": lambda name: honua_gp.management.Project(name, "projected", 3857),
+}
+_LAYER_CALLS |= {
+    "Buffer without a unit": lambda name: honua_gp.analysis.Buffer(name, "buffered", 5),
+    "SpatialJoin without a unit": lambda name: honua_gp.analysis.SpatialJoin(
+        name, name, "joined", match_option="WITHIN_A_DISTANCE", search_radius=5
+    ),
+    "Near without a unit": lambda name: honua_gp.analysis.Near(name, name, 5),
+    "SelectLayerByLocation without a unit": lambda name: _select_by_location(name, "WITHIN_A_DISTANCE", 5),
 }
 _each_layer_call = pytest.mark.parametrize("call", _LAYER_CALLS.values(), ids=_LAYER_CALLS)
 

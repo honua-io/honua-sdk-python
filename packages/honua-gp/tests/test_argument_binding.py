@@ -142,7 +142,7 @@ def test_an_option_with_no_effect_is_refused(server: Mock, tool: str, option: st
         ("analysis.Buffer", ({"dissolve_option": "NONE", "dissolve_field": "zone"}, "dissolve_option='LIST'")),
         ("analysis.Buffer", ({"dissolve_option": "ALL", "dissolve_field": "zone"}, "dissolve_option='LIST'")),
         ("analysis.Buffer", ({"dissolve_option": "LIST"}, "needs a dissolve_field")),
-        ("analysis.Buffer", ({"dissolve_option": "LIST", "dissolve_field": [" ", ""]}, "needs a dissolve_field")),
+        ("analysis.Buffer", ({"dissolve_option": "LIST", "dissolve_field": [" ", None]}, "needs a dissolve_field")),
         ("analysis.SpatialJoin", ({"match_option": "WITHIN_A_DISTANCE", "search_radius": " "}, "search_radius")),
         ("analysis.SpatialJoin", ({"match_option": "NEARBY"}, "match_option")),
         ("analysis.SpatialJoin", ({"search_radius": "5 Meters"}, "WITHIN_A_DISTANCE")),

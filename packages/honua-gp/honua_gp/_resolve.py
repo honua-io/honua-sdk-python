@@ -387,6 +387,14 @@ def descriptor_mapping(resolved: ResolvedSource, *, session: HonuaSession | None
     }
 
 
+def is_layer_id(path: Any) -> bool:
+    """True for a bare layer id, which names no service."""
+
+    if isinstance(path, str):
+        return _LAYER_ID_RE.fullmatch(path.strip()) is not None
+    return isinstance(path, int) and not isinstance(path, bool)
+
+
 def resolve_layer_id(path: Any, *, session: HonuaSession | None = None) -> int:
     """Project a workspace path / layer alias onto a honua-server ``layerId``.
 
@@ -416,6 +424,7 @@ __all__ = [
     "ResolvedSource",
     "confirm_layer",
     "descriptor_mapping",
+    "is_layer_id",
     "locate_layer",
     "resolve",
     "resolve_layer_id",

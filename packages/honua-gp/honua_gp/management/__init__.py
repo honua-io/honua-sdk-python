@@ -75,6 +75,7 @@ def _make_layer_handler(session: HonuaSession, bound: dict[str, Any]) -> LayerAl
         source=resolved.source,
         where=bound.get("where_clause"),
         workspace=bound.get("workspace") or resolved.workspace or session.workspace,
+        server_url=resolved.server_url,
         kind="table" if "out_view" in bound else "layer",
     )
     input_alias = session.get_layer(source_path)

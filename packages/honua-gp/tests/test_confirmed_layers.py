@@ -264,6 +264,38 @@ def test_a_layer_cannot_be_made_from_another_servers_url() -> None:
     assert get_session().list_layers() == ()
 
 
+@pytest.mark.parametrize("layer", ["roads_lyr", "copy_of_roads_lyr"])
+@pytest.mark.parametrize("connect", ["base_url", "client", "environment"])
+def test_a_layer_made_before_connecting_answers_only_for_its_own_server(
+    monkeypatch: pytest.MonkeyPatch, connect: str, layer: str
+) -> None:
+    monkeypatch.delenv("HONUA_BASE_URL", raising=False)
+    server = _TransportServer()
+    honua_gp.management.MakeFeatureLayer(f"{_FIRST}/rest/services/transport/FeatureServer/3", "roads_lyr")
+    honua_gp.management.MakeFeatureLayer("roads_lyr", "copy_of_roads_lyr")
+    if connect == "base_url":
+        honua_gp.configure(base_url=_SECOND, transport=httpx.MockTransport(server))
+    elif connect == "client":
+        honua_gp.configure(client=HonuaClient(_SECOND, transport=httpx.MockTransport(server)))
+    else:
+        monkeypatch.setenv("HONUA_BASE_URL", _SECOND)
+
+    for call in (honua_gp.management.GetCount, honua_gp.management.Describe, _LAYER_CALLS["Buffer"]):
+        with pytest.raises(honua_gp.HonuaGpResolveError, match="names the server"):
+            call(layer)
+    assert server.requests == []
+
+
+def test_a_layer_made_before_connecting_reads_its_own_server() -> None:
+    server = _TransportServer()
+    honua_gp.management.MakeFeatureLayer(f"{_FIRST}/rest/services/transport/FeatureServer/3", "roads_lyr")
+    honua_gp.configure(base_url=_FIRST, transport=httpx.MockTransport(server))
+
+    honua_gp.management.GetCount("roads_lyr")
+
+    assert server.layer_requests
+
+
 def test_a_client_and_an_address_for_different_servers_are_refused() -> None:
     with pytest.raises(honua_gp.HonuaGpConfigurationError, match="pass one server"):
         honua_gp.configure(base_url=_FIRST, client=_client_for(_SECOND))

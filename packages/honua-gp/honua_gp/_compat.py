@@ -323,8 +323,9 @@ COMPAT: dict[str, FunctionEntry] = {
         notes=(
             "Creates an in-process layer alias bound to a Honua source. A layer made from "
             "another layer keeps that layer's filter and, if it had a selection, only its "
-            "selected features. field_info, which hides or renames fields, raises "
-            "HonuaGpConfigurationError."
+            "selected features. A layer made from a full address keeps that server: reading it "
+            "while another server is configured raises HonuaGpResolveError. field_info, which "
+            "hides or renames fields, raises HonuaGpConfigurationError."
         ),
         param_map={
             "in_features": "source",

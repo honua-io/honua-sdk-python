@@ -143,20 +143,19 @@ def test_a_polygon_too_long_for_a_url_is_read_or_refused(conformance_target: Con
     ring = _circle(3_000)
     read = {
         protocol: sorted(row[0] for row in _read(conformance_target, protocol, _inside(protocol, ring)))
-        for protocol in (GEOSERVICES, GRPC)
+        for protocol in (GEOSERVICES, GRPC, ODATA)
     }
-    assert read[GEOSERVICES] == read[GRPC] != []
-    for protocol in (OGC, ODATA):
-        with pytest.raises(HonuaHttpError) as refusal:
-            _read(conformance_target, protocol, _inside(protocol, ring))
-        assert refusal.value.status_code == 414
+    assert read[GEOSERVICES] == read[GRPC] == read[ODATA] != []
+    with pytest.raises(HonuaHttpError) as refusal:
+        _read(conformance_target, OGC, _inside(OGC, ring))
+    assert refusal.value.status_code == 414
 
 
 def test_a_selection_of_more_than_800_ids_is_read_completely(conformance_target: ConformanceTarget) -> None:
     ids = list(range(FIRST_ID, FIRST_ID + 40 * 900, 40))
     read = {
         protocol: sorted(_read(conformance_target, protocol, {"ids": ids}), key=lambda row: row[0])
-        for protocol in (GEOSERVICES, GRPC)
+        for protocol in (GEOSERVICES, GRPC, ODATA)
     }
     assert [row[0] for row in read[GEOSERVICES]] == ids
     _assert_every_pair_agrees({name: _without_shapes(rows) for name, rows in read.items()})
@@ -164,7 +163,7 @@ def test_a_selection_of_more_than_800_ids_is_read_completely(conformance_target:
 
 @pytest.mark.parametrize(
     ("protocol", "options"),
-    [(OGC, {"ids": [FIRST_ID]}), (ODATA, {"ids": [FIRST_ID]}), (ODATA, {"crs": WEB_MERCATOR}), (GRPC, {"cql_filter": "zone = 1"}),
+    [(OGC, {"ids": [FIRST_ID]}), (ODATA, {"crs": WEB_MERCATOR}), (GRPC, {"cql_filter": "zone = 1"}),
      (OGC, {"include_geometry": False}), (ODATA, {"bbox": (-123, 37, -122, 38)}), (GEOSERVICES, {"cql_filter": "zone = 1"})],
     ids=lambda value: value if isinstance(value, str) else "-".join(value),
 )

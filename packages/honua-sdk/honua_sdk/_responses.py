@@ -31,6 +31,7 @@ _ModelT = TypeVar("_ModelT")
 _HTML_MEDIA_TYPES = frozenset({"text/html", "application/xhtml+xml"})
 _HTML_START = re.compile(rb"\s*(?:<\?xml[^>]*>\s*)?<(?:!doctype\s+html|html)\b", re.IGNORECASE)
 _XML_REPORT = re.compile(rb"<(?:[\w.-]+:)?(?:Service)?ExceptionReport\b")
+_ZERO_QUALITY = re.compile(r"\s*q\s*=\s*0(?:\.0*)?\s*")
 _SNIFFED_BYTES = 1024
 _FORMAT_PARAMETERS = frozenset({"f", "format", "infoformat", "info_format", "outputformat"})
 _WEB_PAGE_MESSAGE = "The server returned a web page instead of the requested content."
@@ -152,12 +153,17 @@ def _asked_for_html(response: httpx.Response) -> bool:
     if request is None:
         return False
     accepted = request.headers.get("accept", "").lower().split(",")
-    if any(media_range.partition(";")[0].strip() in _HTML_MEDIA_TYPES for media_range in accepted):
+    if any(_accepts_html(media_range) for media_range in accepted):
         return True
     if request.url.path.lower().endswith((".html", ".htm")):
         return True
     parameters = request.url.params.multi_items()
     return any(name.lower() in _FORMAT_PARAMETERS and "html" in value.lower() for name, value in parameters)
+
+
+def _accepts_html(media_range: str) -> bool:
+    media_type, *parameters = media_range.split(";")
+    return media_type.strip() in _HTML_MEDIA_TYPES and not any(map(_ZERO_QUALITY.fullmatch, parameters))
 
 
 def _request_method(response: httpx.Response) -> str | None:

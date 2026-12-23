@@ -346,10 +346,17 @@ async def test_streamed_rasters_raise_the_reported_error(
         await _answer(client_type, call, _streamed(content_type, body))
 
 
-@pytest.mark.parametrize("accept", ["TEXT/HTML", "application/xhtml+xml"])
+@pytest.mark.parametrize("accept", ["TEXT/HTML", "application/xhtml+xml", "image/png, text/html;level=1;q=0.001"])
 def test_a_page_requested_by_media_type_is_content(accept: str) -> None:
     request = httpx.Request("GET", _BASE_URL, headers={"Accept": accept})
     check_content(httpx.Response(200, html=_WEB_PAGE, request=request))
+
+
+@pytest.mark.parametrize("accept", ["text/html;q=0", "image/png, TEXT/HTML ; Q = 0.000", "application/xhtml+xml;level=1;q=0."])
+def test_a_page_whose_media_type_is_refused_is_an_error(accept: str) -> None:
+    request = httpx.Request("GET", _BASE_URL, headers={"Accept": accept})
+    with pytest.raises(HonuaResponseError, match="web page"):
+        check_content(httpx.Response(200, html=_WEB_PAGE, request=request))
 
 
 @pytest.mark.anyio

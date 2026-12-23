@@ -28,8 +28,14 @@ def test_a_failing_example_is_reported_at_its_line(code: str, line: int, problem
 
 def test_a_request_without_an_answer_is_reported_even_when_the_example_catches_the_error() -> None:
     unanswered: list[str] = []
-    needs = {"ask": lambda: lambda: unanswered.append("GET https://honua.example/new")}
-    page = _page("# Fragment. Needs ask: Any\nask()", "print('the next example')")
+
+    def ask() -> None:
+        unanswered.append("GET https://honua.example/new")
+        raise LookupError
+
+    needs = {"ask": lambda: ask}
+    caught = "# Fragment. Needs ask: Any\ntry:\n    ask()\nexcept LookupError:\n    print('no answer')"
+    page = _page(caught, "print('the next example')")
     assert run_page("page.md", page, Reader(needs, unanswered)) == [
         "page.md:4: the offline server has no answer for GET https://honua.example/new"
     ]

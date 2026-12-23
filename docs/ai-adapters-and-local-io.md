@@ -94,7 +94,7 @@ or `tool()` accepts, and `omitted_hints` on the result names what it could not c
 `("readOnlyHint", "destructiveHint")`:
 
 ```python
-from mcp.server import MCPServer
+from mcp.server import MCPServer  # with mcp 1.x: from mcp.server.fastmcp import FastMCP as MCPServer
 
 from honua_sdk import HonuaClient
 from honua_sdk.agent_tools import AgentSafetyPolicy
@@ -113,7 +113,7 @@ with HonuaClient("https://demo.honua.io") as client:
     handlers = create_mcp_tool_handlers(client, options=McpAdapterOptions(policy=policy))
     print("Registered MCP handlers:", sorted(handlers))
 
-    mcp_server = MCPServer("honua")  # with mcp 1.x: from mcp.server.fastmcp import FastMCP
+    mcp_server = MCPServer("honua")
     registered = register_mcp_tools(mcp_server, client, options=McpAdapterOptions(policy=policy))
     print("Mounted MCP tools:", sorted(registered))
 ```

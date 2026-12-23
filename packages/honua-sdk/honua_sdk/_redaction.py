@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping, Sequence
+from functools import reduce
 from typing import Any, NamedTuple
 from urllib.parse import quote, unquote, urlsplit
 
@@ -48,7 +49,8 @@ _URL_PARAMETER = re.compile(r"([?&#])([^=&#]*+)=([^&#]+)")
 _AUTHORIZATION = re.compile(
     r"(?<![\w-])((?:proxy-)?authorization\\?[\"']?\s*[:=]\s*\\?[\"']?)"
     r"(?:((?:digest|aws4-hmac-sha256)[ \t]+)[^\r\n]+"
-    r"|((?:(?:basic|bearer|api-?key|negotiate|token)[ \t]+\\?[\"'`<]?)?)([^\s'\"`<>]+(?:[ \t]+[^\s'\"`<>]+)?))",
+    r"|((?:basic|bearer|api-?key|negotiate|token)[ \t]+\\?[\"'`<]?)([^\s'\"`<>]+)"
+    r"|([^\s'\"`<>]+(?:[ \t]+[^\s'\"`<>]+)*+))",
     re.IGNORECASE,
 )
 _COOKIE = re.compile(r"(?<![\w-])((?:set-)?cookie\s*:\s*)([^\r\n'\"]+)", re.IGNORECASE)
@@ -67,6 +69,7 @@ _FEATURE_DATA_MEMBERS = frozenset({"attributes", "properties", "geometry", "id"}
 _MIN_ALPHABETIC_BEARER_LENGTH = 6
 _MIN_BASIC_LENGTH = 4
 _LONG_BEARER_LENGTH = 20
+_MAX_PASSES = 20
 
 
 class RedactedDocument(NamedTuple):
@@ -100,20 +103,28 @@ def is_signature_parameter(name: str) -> bool:
 
 def redact_text(text: str, secrets: Sequence[str] = ()) -> str:
     """Mask credentials in free text, plus each caller-known value in *secrets*."""
-    for secret in filter(None, secrets):
-        text = _replace_outside_marker(_replace_outside_marker(text, secret), quote(secret, safe=""))
-    return _mask_until_stable(text, _mask_text_once)
+    known_values = [form for secret in secrets if secret for form in (secret, quote(secret, safe=""))]
+    return _mask_until_stable(text, lambda current: _mask_text_once(reduce(_mask_known_value, known_values, current)))
 
 
-def _replace_outside_marker(text: str, secret: str) -> str:
+def _mask_known_value(text: str, secret: str) -> str:
+    """Replace *secret* wherever it stands, but never a part of a marker."""
+    if REDACTED in secret:
+        return text.replace(secret, REDACTED)
     return REDACTED.join(part.replace(secret, REDACTED) for part in text.split(REDACTED))
 
 
 def _mask_until_stable(text: str, mask_once: Callable[[str], str]) -> str:
-    """Apply *mask_once* until it changes nothing, so that masking the result again changes nothing."""
-    while (masked := mask_once(text)) != text:
+    """Apply *mask_once* until it changes nothing, so that masking the result again changes nothing.
+
+    Text that is still changing after :data:`_MAX_PASSES` is masked whole, which bounds the time.
+    """
+    for _ in range(_MAX_PASSES):
+        masked = mask_once(text)
+        if masked == text:
+            return text
         text = masked
-    return text
+    return REDACTED
 
 
 def _mask_text_once(text: str) -> str:
@@ -238,13 +249,12 @@ def _authorizes_a_request(encoded_name: str) -> bool:
 
 
 def _mask_authorization(match: re.Match[str]) -> str:
-    header, structured_scheme, scheme, value = match.groups()
+    header, structured_scheme, scheme, credential, unknown_scheme = match.groups()
     if structured_scheme:
         return f"{header}{structured_scheme}{REDACTED}"
     if scheme:
-        credential, space, following_text = value.partition(" ")
-        return f"{header}{scheme}{_mask(credential)}{space}{following_text}"
-    return f"{header}{_mask(value)}"
+        return f"{header}{scheme}{_mask(credential)}"
+    return f"{header}{_mask(unknown_scheme)}"
 
 
 def _mask_assignments(text: str) -> str:
@@ -308,21 +318,25 @@ _LOCAL_FILE_EXTENSIONS = (
 _URL_SCHEMES = frozenset({"http", "https", "ftp", "s3", "gs", "az", "file", "postgres", "postgresql"})
 _WINDOWS_ABSOLUTE_PATH = re.compile(r"^[a-zA-Z]:[\\/]")
 _LOCAL_PATH = "<local-path>"
+_SECRET_WORD = re.compile(r"secret|password", re.IGNORECASE)
+_MASKED_ASSIGNMENT = re.compile(rf"[\w.~%-]++\\?[\"']?\s*[:=]\s*\\?[\"'`]?{re.escape(REDACTED)}")
 
 
 def redact_audit_text(value: str) -> str:
     """Mask credentials in one audited argument and hide the directories of local paths."""
+    return _mask_until_stable(value, _mask_audit_text_once)
+
+
+def _mask_audit_text_once(value: str) -> str:
     if looks_like_url(value):
         parsed = urlsplit(value)
         if parsed.scheme.casefold() == "file":
             return f"file://{redact_local_path(parsed.path)}"
         return redact_url(value)
     redacted = redact_text(value)
-    if looks_like_local_path(redacted):
-        redacted = redact_local_path(redacted)
-    if REDACTED not in redacted and ("secret" in value.casefold() or "password" in value.casefold()):
+    if _SECRET_WORD.search(_MASKED_ASSIGNMENT.sub("", redacted)):
         return REDACTED
-    return redacted
+    return redact_local_path(redacted) if looks_like_local_path(redacted) else redacted
 
 
 def looks_like_url(value: str) -> bool:

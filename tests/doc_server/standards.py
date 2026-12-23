@@ -77,7 +77,7 @@ ogc_api = Routes(
         "GET /ogc/tiles/tileMatrixSets": fixed({"tileMatrixSets": [{"id": "WebMercatorQuad", "links": []}]}),
         f"GET /ogc/tiles/collections/{_COLLECTION}/tiles": fixed(_TILESETS),
         f"GET /ogc/tiles/collections/{_COLLECTION}/tiles/WebMercatorQuad/0/0/0": content(_PNG, "image/png"),
-        "GET /ogc/coverages/collections": fixed({"collections": [_links("elevation")], "links": []}),
+        "GET /ogc/coverages/collections": fixed({"collections": [_links("elevation"), _links("1")], "links": []}),
         "GET /ogc/coverages/collections/elevation": fixed(_links("elevation")),
         "GET /ogc/coverages/collections/elevation/coverage": lambda request, _match: (
             httpx.Response(200, content=_GEOTIFF, headers={"content-type": "image/tiff; application=geotiff"})

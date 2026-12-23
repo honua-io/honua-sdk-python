@@ -22,7 +22,7 @@ _POLYGON = "esriGeometryPolygon"
 
 
 def _parameters(request: httpx.Request) -> dict[str, Any]:
-    if request.headers.get("content-type") == "application/json":
+    if request.headers.get("content-type", "").startswith("application/json"):
         return dict(json.loads(request.content))
     body = {name: values[0] for name, values in parse_qs(request.content.decode()).items()}
     return {**dict(request.url.params), **body}
@@ -49,7 +49,7 @@ def _query(request: httpx.Request, layer: Layer) -> httpx.Response:
     if "outStatistics" in parameters:
         return _statistics(parameters)
     srid = _spatial_reference(parameters)
-    if parameters["f"] in {"arrow", "parquet"}:
+    if parameters.get("f") in _COLUMNAR:
         first_page = int(parameters.get("resultOffset") or 0) == 0
         encode, media_type = _COLUMNAR[parameters["f"]]
         table = encode(layer, srid, rows=len(SQUARES) if first_page else 0)
@@ -135,7 +135,7 @@ def _describe_service(_request: httpx.Request, match: re.Match[str]) -> httpx.Re
     return httpx.Response(200, json={"currentVersion": 11.0, "layers": layers, "tables": [], "maxRecordCount": 2000})
 
 
-_SERVICES = [{"name": name, "type": "FeatureServer"} for name, _ in LAYERS]
+_SERVICES = [{"name": name, "type": "FeatureServer"} for name in dict.fromkeys(name for name, _ in LAYERS)]
 _FEATURE_SERVER = r"/rest/services/(?P<service>[\w/-]+)/FeatureServer"
 feature_services = Routes(
     {

@@ -69,8 +69,8 @@ def test_unknown_tool_is_an_error_result(ask: Any) -> None:
     assert ask(lambda session: session.call_tool("honua_missing", {}))["isError"] is True
 
 
-@pytest.mark.parametrize("server_type", [HighLevelServer, LowLevelServer], ids=["high-level", "low-level"])
-def test_every_advertised_argument_reaches_the_call_under_its_own_name(server_type: Any) -> None:
+@pytest.mark.parametrize("registration", ["high-level", "low-level", "decorator-only"])
+def test_every_advertised_argument_reaches_the_call_under_its_own_name(registration: str) -> None:
     arguments: dict[str, Any] = {
         "feature-id": "a-1",
         "feature_id": "a_1",
@@ -93,9 +93,10 @@ def test_every_advertised_argument_reaches_the_call_under_its_own_name(server_ty
         effect=ToolEffect.READ,
         input_schema={"type": "object", "properties": properties, "required": ["feature-id", "class"]},
     )
-    server = server_type("honua")
+    server = (LowLevelServer if registration == "low-level" else HighLevelServer)("honua")
+    target = _decorator_only(server) if registration == "decorator-only" else server
     options = McpAdapterOptions(executor=lambda _name, received: {"received": received})
-    register_mcp_tools(server, ToolRegistry([spec]), options=options)
+    register_mcp_tools(target, ToolRegistry([spec]), options=options)
 
     for sent in (arguments, {"feature-id": "a-1", "class": "road"}):
         result = exchange(server, lambda session, sent=sent: session.call_tool(spec.name, sent))

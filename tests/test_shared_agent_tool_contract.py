@@ -173,6 +173,14 @@ def test_only_tools_that_can_run_are_listed(case: dict[str, Any]) -> None:
     assert listed.isdisjoint(case["omits"])
 
 
+def _connect_to_server_with(capabilities: list[dict[str, Any]]) -> HonuaClient:
+    def respond(request: httpx.Request) -> httpx.Response:
+        is_manifest = request.url.path == "/api/v1/capabilities/manifest"
+        return httpx.Response(200, json={"capabilities": capabilities}) if is_manifest else httpx.Response(404)
+
+    return connect(_URL, transport=httpx.MockTransport(respond))
+
+
 def _listed_tools(group: str | None) -> set[str]:
     if group is None:
         return {spec.name for spec in resolve_tool_source(default_tool_registry(), policy=_permit_all()).specs}
@@ -180,12 +188,7 @@ def _listed_tools(group: str | None) -> set[str]:
         {"id": capability, "supported": True, "enabled": True, "available": name == group}
         for name, capability in _SERVER_CAPABILITIES.items()
     ]
-
-    def respond(request: httpx.Request) -> httpx.Response:
-        is_manifest = request.url.path == "/api/v1/capabilities/manifest"
-        return httpx.Response(200, json={"capabilities": capabilities}) if is_manifest else httpx.Response(404)
-
-    with connect(_URL, transport=httpx.MockTransport(respond)) as client:
+    with _connect_to_server_with(capabilities) as client:
         options = ToolkitOptions(policy=_permit_all(), admin_filter=AdminToolFilter(include_mutating=True))
         toolkit = HonuaAgentToolkit(client, options)
         listed = {spec.name for spec in toolkit.list_tools()}
@@ -196,6 +199,13 @@ def _listed_tools(group: str | None) -> set[str]:
 
 def _permit_all() -> AgentSafetyPolicy:
     return AgentSafetyPolicy(allow_mutations=True, require_confirmation_for_mutations=False)
+
+
+@pytest.mark.parametrize("state", ["supported", "enabled", "available"])
+def test_a_capability_needs_every_reported_state(state: str) -> None:
+    capability = {"key": "scene.catalog", "supported": True, "enabled": True, "available": True, state: False}
+    with _connect_to_server_with([capability]) as client:
+        assert client.discovered_capabilities.features == {"scene.catalog": False}
 
 
 def test_a_tool_that_the_server_says_nothing_about_stays_listed() -> None:

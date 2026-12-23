@@ -108,3 +108,15 @@ def test_langchain_offers_the_model_the_published_schema() -> None:
     assert set(offered["properties"]) == set(published["properties"])
     for name, definition in published["properties"].items():
         assert definition.items() <= offered["properties"][name].items()
+
+
+def test_langchain_refuses_an_incomplete_call_of_an_async_tool() -> None:
+    pytest.importorskip("langchain_core")
+
+    async def executor(_name: str, _arguments: Any) -> dict[str, Any]:
+        raise AssertionError("The call must not reach the tool.")
+
+    options = LangChainAdapterOptions(policy=_POLICY, executor=executor)
+    (tool,) = to_langchain_tools(default_tool_registry(), options=options)
+    refused = json.loads(asyncio.run(tool.ainvoke({"layer_id": 0})))
+    assert "'service_id' is required." in refused["error"]["message"]

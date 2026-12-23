@@ -17,6 +17,7 @@ from ._common import (
     ToolExecutor,
     format_tool_result,
     resolve_tool_source,
+    without_defaults,
 )
 
 _INSTALL_HINT = (
@@ -72,12 +73,6 @@ def _build_args_schema(spec: ToolSpec) -> Any:
     )
 
 
-def _without_defaults(spec: ToolSpec, arguments: Mapping[str, Any]) -> dict[str, Any]:
-    """Leave out the nulls that LangChain fills in for optional arguments."""
-    optional = set(spec.input_schema.get("properties", {})) - set(spec.input_schema.get("required", ()))
-    return {name: value for name, value in arguments.items() if value is not None or name not in optional}
-
-
 def _make_langchain_tool(
     spec: ToolSpec,
     resolved: ResolvedToolSource,
@@ -86,11 +81,11 @@ def _make_langchain_tool(
     tool_cls = _resolve_structured_tool_cls(opts.tool_cls)
 
     def _sync_call(**kwargs: Any) -> str | dict[str, Any]:
-        result = resolved.invoke_sync(spec.name, _without_defaults(spec, kwargs))
+        result = resolved.invoke_sync(spec.name, without_defaults(spec, kwargs))
         return format_tool_result(result, opts.output_format)
 
     async def _async_call(**kwargs: Any) -> str | dict[str, Any]:
-        result = await resolved.invoke_async(spec.name, _without_defaults(spec, kwargs))
+        result = await resolved.invoke_async(spec.name, without_defaults(spec, kwargs))
         return format_tool_result(result, opts.output_format)
 
     def _refuse_incomplete_call(error: Any) -> str | dict[str, Any]:

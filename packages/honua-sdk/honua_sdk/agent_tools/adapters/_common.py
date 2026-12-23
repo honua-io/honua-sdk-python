@@ -43,6 +43,12 @@ class ResolvedToolSource:
     is_async_native: bool
 
 
+def without_defaults(spec: ToolSpec, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """Leave out the nulls that a framework fills in for optional arguments."""
+    optional = set(spec.input_schema.get("properties", {})) - set(spec.input_schema.get("required", ()))
+    return {name: value for name, value in arguments.items() if value is not None or name not in optional}
+
+
 def _sanitize_error_detail(error: ToolErrorDetail | None) -> ToolErrorDetail | None:
     if error is None:
         return None

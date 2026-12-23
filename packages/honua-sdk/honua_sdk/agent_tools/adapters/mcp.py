@@ -7,13 +7,13 @@ import inspect
 import keyword
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any, ClassVar
+from typing import Annotated, Any, ClassVar
 
 from honua_sdk.agent_tools._executor import ToolResult
 from honua_sdk.agent_tools._safety import AgentSafetyPolicy
 from honua_sdk.agent_tools._schemas import ToolSpec
 
-from ._common import AdapterSource, ResolvedToolSource, ToolExecutor, resolve_tool_source
+from ._common import AdapterSource, ResolvedToolSource, ToolExecutor, resolve_tool_source, without_defaults
 
 _RESERVED_PREFIXES = ("_", "model_")
 """How a parameter name cannot start when the server validates arguments with ``pydantic``."""
@@ -153,15 +153,25 @@ def _parameter_names(properties: Mapping[str, Any]) -> dict[str, str]:
     return names
 
 
-def _build_schema_signature(spec: ToolSpec) -> inspect.Signature:
+def _with_alias(annotation: Any, property_name: str) -> Any:
+    """Make a server that validates with ``pydantic`` read the argument under *property_name*."""
+    try:
+        pydantic = importlib.import_module("pydantic")
+    except ImportError:
+        return annotation
+    return Annotated[annotation, pydantic.Field(alias=property_name)]
+
+
+def _build_schema_signature(spec: ToolSpec, parameter_names: Mapping[str, str]) -> inspect.Signature:
     required = set(spec.input_schema.get("required", ()))
-    parameter_names = _parameter_names(spec.input_schema.get("properties", {}))
     parameters: list[inspect.Parameter] = []
     for property_name, definition in spec.input_schema.get("properties", {}).items():
         is_required = property_name in required
         annotation = _prop_annotation(definition) if isinstance(definition, Mapping) else Any
         if not is_required:
             annotation = annotation | None
+        if parameter_names[property_name] != property_name:
+            annotation = _with_alias(annotation, property_name)
         parameters.append(
             inspect.Parameter(
                 parameter_names[property_name],
@@ -174,10 +184,18 @@ def _build_schema_signature(spec: ToolSpec) -> inspect.Signature:
 
 
 def _wrap_high_level_fn(handler: McpToolHandler) -> Callable[..., Awaitable[Any]]:
-    async def _fn(**arguments: Any) -> Any:
+    parameter_names = _parameter_names(handler.spec.input_schema.get("properties", {}))
+    property_names = {parameter: name for name, parameter in parameter_names.items()}
+
+    async def _fn(_as_sent: Mapping[str, Any] | None = None, **parameters: Any) -> Any:
+        # A server that reads the signature passes parameters; the others pass what the client sent.
+        arguments = _as_sent
+        if arguments is None:
+            named = {property_names.get(name, name): value for name, value in parameters.items()}
+            arguments = without_defaults(handler.spec, named)
         return _to_native_call_result(await handler.call(arguments))
 
-    signature = _build_schema_signature(handler.spec)
+    signature = _build_schema_signature(handler.spec, parameter_names)
     _fn.__name__ = handler.spec.name
     _fn.__doc__ = handler.spec.description
     _fn.__annotations__ = {name: parameter.annotation for name, parameter in signature.parameters.items()}
@@ -248,7 +266,7 @@ class _ArgumentsAsSent(dict[str, Any]):
         return cls(arguments)
 
     def model_dump_one_level(self) -> dict[str, Any]:
-        return dict(self)
+        return {"_as_sent": dict(self)}
 
 
 def _use_exact_input_schema(mcp_server: Any, handler: McpToolHandler) -> None:

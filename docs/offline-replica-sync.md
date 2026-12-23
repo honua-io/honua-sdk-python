@@ -116,6 +116,12 @@ and sends smaller requests. Each request is applied completely or not at all, bu
 requests can stop between them. The edits that were not sent stay queued for the next push. Edits
 that you pass to `push_edits(edits=...)` are not split.
 
+### When you no longer need a replica
+
+`unregister_replica(replica_id, store=store)` removes the replica from the server and then from the
+store. It returns nothing. If the server refuses, or its reply does not confirm the removal, the call
+raises `HonuaResponseError` or the error for the reported code, and the local copy stays.
+
 ### When the server does not apply an edit
 
 The edit stays in the queue, with its attributes, and `rejection` says why. Later queued edits of

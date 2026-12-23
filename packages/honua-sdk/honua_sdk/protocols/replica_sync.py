@@ -37,6 +37,7 @@ from ._replica_sync_codec import (
     parse_synchronize_replica,
     requested_layer_ids,
     require_replica_id,
+    require_unregistered,
     resolve_replica_service_path,
 )
 from ._replica_sync_models import (
@@ -308,14 +309,16 @@ class ReplicaSyncClient(_SyncProtocol):
             store.release_upload(upload)
         return result
 
-    def unregister_replica(self, replica_id: str, store: LocalReplicaStore | None = None) -> bool:
-        """Unregister a replica on the server and optionally delete it from ``store``."""
+    def unregister_replica(self, replica_id: str, store: LocalReplicaStore | None = None) -> None:
+        """Unregister a replica on the server, then delete it from ``store`` if one is given.
+
+        Raises :class:`~honua_sdk.errors.HonuaResponseError` and leaves ``store`` as it
+        was when the server does not confirm the removal.
+        """
         form = {"f": "json", "replicaID": require_replica_id(replica_id)}
-        payload = self._json("POST", f"{self.path}/unRegisterReplica", data=form)
-        success = bool(payload.get("success", False))
-        if success and store is not None:
+        require_unregistered(self._json("POST", f"{self.path}/unRegisterReplica", data=form))
+        if store is not None:
             store.delete_replica(replica_id)
-        return success
 
     def download_replica_page(
         self,
@@ -510,14 +513,16 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
             store.release_upload(upload)
         return result
 
-    async def unregister_replica(self, replica_id: str, store: LocalReplicaStore | None = None) -> bool:
-        """Unregister a replica on the server and optionally delete it from ``store``."""
+    async def unregister_replica(self, replica_id: str, store: LocalReplicaStore | None = None) -> None:
+        """Unregister a replica on the server, then delete it from ``store`` if one is given.
+
+        Raises :class:`~honua_sdk.errors.HonuaResponseError` and leaves ``store`` as it
+        was when the server does not confirm the removal.
+        """
         form = {"f": "json", "replicaID": require_replica_id(replica_id)}
-        payload = await self._json("POST", f"{self.path}/unRegisterReplica", data=form)
-        success = bool(payload.get("success", False))
-        if success and store is not None:
+        require_unregistered(await self._json("POST", f"{self.path}/unRegisterReplica", data=form))
+        if store is not None:
             store.delete_replica(replica_id)
-        return success
 
     async def download_replica_page(
         self,

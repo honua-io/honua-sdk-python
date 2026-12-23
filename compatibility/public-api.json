@@ -18815,7 +18815,7 @@
             "unregister_replica": {
               "async": true,
               "kind": "method",
-              "signature": "(self, replica_id: 'str', store: 'LocalReplicaStore | None' = None) -> 'bool'"
+              "signature": "(self, replica_id: 'str', store: 'LocalReplicaStore | None' = None) -> 'None'"
             }
           },
           "module": "honua_sdk.protocols.replica_sync",
@@ -25610,7 +25610,7 @@
             },
             "unregister_replica": {
               "kind": "method",
-              "signature": "(self, replica_id: 'str', store: 'LocalReplicaStore | None' = None) -> 'bool'"
+              "signature": "(self, replica_id: 'str', store: 'LocalReplicaStore | None' = None) -> 'None'"
             }
           },
           "module": "honua_sdk.protocols.replica_sync",

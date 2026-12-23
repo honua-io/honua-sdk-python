@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from honua_sdk._http import encode_path_segment
+from honua_sdk.errors import HonuaResponseError
 from honua_sdk.models import ServiceAddress
 
 from ._base import _bool_text, _csv, _service_path
@@ -300,6 +301,12 @@ def parse_object_id_field(layer_id: int, payload: Mapping[str, Any]) -> str:
     if not field_name:
         raise HonuaReplicaSyncError(f"The metadata of layer {layer_id} names no objectIdField.")
     return field_name
+
+
+def require_unregistered(payload: Mapping[str, Any]) -> None:
+    """Raise unless a ``POST /FeatureServer/unRegisterReplica`` response confirms the removal."""
+    if payload.get("success") is not True:
+        raise HonuaResponseError(200, "The server did not confirm that it unregistered the replica.", body=payload)
 
 
 def parse_synchronize_replica(payload: Mapping[str, Any]) -> SynchronizeReplicaResult:

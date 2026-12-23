@@ -20,8 +20,8 @@ from honua_admin import (
     TransferRequestOptions,
     UrlImportSource,
 )
+from honua_admin._export_sink import ExportStreamSink
 from honua_admin._transfer_codec import (
-    ExportStreamSink,
     build_layer_export_path_and_params,
     build_multipart_import_fields,
     build_url_import_payload,

@@ -1441,12 +1441,9 @@ class AsyncHonuaClient(_HonuaClientState):
             rollback_on_failure: Whether the server should roll the entire
                 batch back if any individual edit fails.
             idempotency_key: Stripe-style ``Idempotency-Key`` header value.
-                When ``None`` and the underlying retry transport is
-                configured to retry ``POST`` (i.e. the caller opted in via
-                ``retry_methods``), a fresh ``uuid4`` hex is generated so
-                that retries are de-duplicated server-side. Pass an explicit
-                value to make the request idempotent across application
-                retries as well.
+                When ``None`` and ``retry_methods`` includes ``POST``, each
+                call gets a fresh one that all its attempts share. Pass a
+                value to make your own repeats of the call safe as well.
 
         Returns:
             The raw ``applyEdits`` response payload as a ``dict``.

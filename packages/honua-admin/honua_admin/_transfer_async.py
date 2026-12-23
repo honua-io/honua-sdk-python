@@ -30,15 +30,14 @@ from ._export_models import (
     require_json_object,
     transfer_request_kwargs,
 )
+from ._export_sink import ExportStreamSink, check_export_is_complete
 from ._transfer_codec import (
     IMPORT_UPLOAD_URL_PATH,
     MAX_ACCEPTED_BODY_BYTES,
-    ExportStreamSink,
     build_layer_export_path_and_params,
     build_multipart_import_fields,
     build_url_import_payload,
     check_export_content_length,
-    check_export_is_complete,
     import_job_cancel_path,
     import_job_path,
     next_poll_delay,

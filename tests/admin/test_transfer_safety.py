@@ -98,11 +98,12 @@ def test_a_body_shorter_than_declared_is_not_a_finished_export(mode: str, earlie
 def test_a_finished_export_replaces_the_file_and_keeps_its_mode(mode: str, earlier_export: Path) -> None:
     link = earlier_export.with_name("latest.csv")
     link.symlink_to(earlier_export)
+    earlier_mode = earlier_export.stat().st_mode
     transport = httpx.MockTransport(lambda request: httpx.Response(200, content=b"new"))
     result = _call(mode, "https://example.test", transport, lambda client: client.export_layer(_export(link)))
     assert result.destination == link and link.is_symlink()
     assert earlier_export.read_bytes() == b"new"
-    assert earlier_export.stat().st_mode & 0o777 == 0o640
+    assert earlier_export.stat().st_mode == earlier_mode
     assert sorted(earlier_export.parent.iterdir()) == [link, earlier_export]
 
 

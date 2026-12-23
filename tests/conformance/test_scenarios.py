@@ -10,6 +10,7 @@ import json
 import os
 import time
 from collections.abc import Iterator
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
@@ -48,7 +49,8 @@ def _case_name(case: Any) -> str:
 def results() -> Iterator[list[dict[str, Any]]]:
     recorded: list[dict[str, Any]] = []
     yield recorded
-    document = {"sdk": SDK_KEY, "suiteVersion": ENVIRONMENT.scenarios["version"], "results": recorded}
+    package = {"packageVersion": version("honua-sdk")} if ENVIRONMENT.tests_a_published_package else {}
+    document = {"sdk": SDK_KEY, "suiteVersion": ENVIRONMENT.scenarios["version"], **package, "results": recorded}
     path = Path(os.environ.get(RESULTS_VARIABLE, "artifacts/conformance/scenario-results.json"))
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(document, indent=2), encoding="utf-8")

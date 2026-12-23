@@ -21,7 +21,7 @@ def test_release_certification_uses_the_governed_candidate_cut() -> None:
 
 def test_conformance_tests_the_commit_unless_a_published_wheel_is_requested() -> None:
     workflow = WORKFLOW.read_text(encoding="utf-8")
-    build_block, _ = _step("Build and install the wheel of this commit", script=False)
+    build_block, _ = _step("Build and install the wheels of this commit", script=False)
     publish_block, _ = _step(_INSTALL_STEP)
 
     assert (
@@ -339,7 +339,8 @@ def test_release_dispatch_concurrency_is_scoped_to_its_run() -> None:
 
     assert (
         "concurrency:\n"
-        "  group: ${{ github.workflow }}-${{ inputs.certification_tier == 'release' "
+        "  # A called workflow shares the name of its caller, so the group is named here.\n"
+        "  group: python-sdk-conformance-${{ inputs.certification_tier == 'release' "
         "&& format('release-{0}', github.run_id) || github.ref }}\n"
         "  cancel-in-progress: true\n"
     ) in workflow

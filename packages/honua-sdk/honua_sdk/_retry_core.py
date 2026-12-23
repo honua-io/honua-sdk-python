@@ -208,6 +208,14 @@ class ReadForm(dict[str, Any]):
     """Form fields of a POST that only reads."""
 
 
+#: Request extension that marks a write which the server applies once, however often it arrives.
+REPEATABLE_WRITE_EXTENSION = "honua_repeatable_write"
+
+
+class RepeatableWrite(dict[str, Any]):
+    """JSON body of a write whose ``Idempotency-Key`` makes the server apply it once."""
+
+
 def should_retry_request(request: httpx.Request, retry_methods: frozenset[str]) -> bool:
     """Return whether ``request`` is eligible for retry given ``retry_methods``.
 
@@ -215,6 +223,8 @@ def should_retry_request(request: httpx.Request, retry_methods: frozenset[str]) 
     before being checked against ``retry_methods`` (which the transports
     normalize at construction time).
     """
+    if request.extensions.get(REPEATABLE_WRITE_EXTENSION):
+        return True
     method = "GET" if request.extensions.get(READ_REQUEST_EXTENSION) else request.method.upper()
     return method in retry_methods
 

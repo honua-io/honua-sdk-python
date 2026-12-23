@@ -159,21 +159,27 @@ removes the containers.
 
 | Check | Workflow | What it tests |
 |---|---|---|
-| `conformance` | `conformance.yml` | The shared geospatial-grpc fixtures and the live cases in `tests/conformance` |
+| `conformance` | `conformance.yml` | The shared geospatial-grpc fixtures and the live cases in `tests/conformance` and `packages/honua-gp/tests/live` |
 | `scenarios` | `conformance.yml` | Every scenario of the cross-SDK suite that honua-server publishes for this SDK |
 | `grpc-interop` | `ci.yml` | The gRPC client in `tests/grpc` |
 | `ephemeral-server-smoke` | `honua-gp-eval.yml` | The geoprocessing scripts and their recorded results |
 
 These checks run on every pull request and every trunk push, without a path
-filter. `ephemeral-server-smoke` is skipped on a pull request from a fork. They test the wheel or packages built from that commit. The conformance
+filter. `ephemeral-server-smoke` is skipped on a pull request from a fork. They test
+the wheels or packages built from that commit. The conformance
 workflow tests a published wheel only when the release repository dispatches it:
 a nightly dispatch (`nightly_dispatch_id`) needs `sdk_package`,
 `sdk_package_version`, `sdk_package_digest`, `sdk_source_sha`,
 `requirements_ref` and `requirements_revision`, and a release dispatch takes the
 wheel from the release manifest. The downloaded wheel must match the digest.
 
-A check blocks a merge only when the trunk ruleset lists it as required, which
-is a repository setting. Treat a red live check as blocking in either case.
+The required check `package` waits for these jobs. It fails when one of them
+fails, is skipped or runs no test, so a red live job blocks the merge. A pull
+request from a fork therefore cannot pass it. On a pull request `ci.yml` calls
+the two workflows; on trunk they run on their own.
+
+`conformance-scenarios.yml` is not part of `package` yet, because the suite still
+reports gaps outside this repository. Treat a new red scenario as blocking.
 
 The fixture version is pinned in `conformance/FIXTURES_VERSION` (1:1 with a
 `geospatial.v1` schema release) and must equal the workflow's
@@ -186,12 +192,18 @@ conformance/fetch-fixtures.sh --version "$(cat conformance/FIXTURES_VERSION)" \
   --repo honua-io/geospatial-grpc \
   --dest "./conformance-fixtures-$(cat conformance/FIXTURES_VERSION)"
 conformance/install-built-wheel.sh "$PWD/artifacts/conformance/venv" \
-  .github/requirements/publish-python.lock .github/requirements/conformance-extras.lock
+  .github/requirements/ci-all-extras.lock
 set -a; . artifacts/conformance/server/server.env; set +a
 HONUA_SDK_INSTALL_ROOT="$PWD/artifacts/conformance/venv" \
   artifacts/conformance/venv/bin/python -m pytest tests/conformance -q --run-integration \
   -m "integration and conformance" -rsxX
+HONUA_SDK_INSTALL_ROOT="$PWD/artifacts/conformance/venv" \
+  artifacts/conformance/venv/bin/python -m pytest packages/honua-gp/tests/live -q
 ```
+
+The seed adds `large_layer`: 50,000 projected polygons, some without geometry,
+some with a hole and some with null values. The server returns at most 400 rows
+in a page, so a reader that stops at the first page fails.
 
 ### Conformance scenarios
 
@@ -206,6 +218,16 @@ honua-server describes, at the `suiteCommit` of the pin file, and then:
 SDK_CONFORMANCE_ENVIRONMENT=/path/to/environment.json \
   python3 -m pytest tests/conformance/test_scenarios.py -q --run-integration
 ```
+
+| Workflow | Tier | Server | Package |
+|---|---|---|---|
+| `conformance-scenarios.yml` | `pr` | The pinned image | The wheel of the commit |
+| `conformance-nightly.yml` | `nightly` | The pinned image | The wheel of the trunk commit |
+| `conformance-candidate.yml` | `candidate` | The image named in the dispatch | The published wheel named in the dispatch |
+
+The job `nightly` of a pull request is red while the last nightly run on trunk is
+red, older than three days or missing. To repair it, dispatch
+`conformance-nightly.yml` on the branch of the pull request.
 
 ### Expected failures
 

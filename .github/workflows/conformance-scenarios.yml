@@ -1,0 +1,125 @@
+name: Python SDK Conformance Scenarios
+
+# Runs the cross-SDK scenario suite published by honua-server. Pull requests and trunk pushes run the tier pr
+# on the wheel of this commit; conformance-nightly.yml and conformance-candidate.yml call this workflow for
+# the other tiers. The suite commit comes from conformance/server-pin.json, and so does the server image,
+# except for a candidate.
+#
+# Red until the gaps it reports are closed, so the required "package" check in ci.yml does not wait for it yet.
+# Add "scenarios" there once a trunk run is green, and "nightly" once a nightly run is.
+
+on:
+  push:
+    branches: [trunk]
+  pull_request:
+    branches: [trunk]
+  workflow_call:
+    inputs:
+      tier:
+        type: string
+        required: true
+      server-image:
+        description: "Digest of the candidate server image. Blank = the image in conformance/server-pin.json."
+        type: string
+        default: ""
+      sdk-package-version:
+        description: "Published honua-sdk version to test. Blank = the wheel of this commit."
+        type: string
+        default: ""
+      sdk-package-digest:
+        description: "sha256:<64 hex> of the published wheel."
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  # A called workflow shares the name of its caller, so the group is named here.
+  group: python-sdk-scenarios-${{ inputs.tier || 'pr' }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  nightly:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Require a green nightly run
+        uses: honua-io/honua-server/.github/actions/sdk-conformance/nightly-gate@3db5a41aba1e67a76e60e493b26b2095a81db730
+        with:
+          workflow: conformance-nightly.yml
+
+  scenarios:
+    runs-on: ubuntu-24.04
+    # The page-size scenario reads 50,000 rows five at a time over every transport.
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          # The suite needs Python 3.12 or later.
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: packages/honua-sdk/pyproject.toml
+
+      - name: Build and install the wheels of this commit
+        if: ${{ inputs.sdk-package-version == '' }}
+        run: >-
+          conformance/install-built-wheel.sh "${RUNNER_TEMP}/honua-sdk-scenarios"
+          .github/requirements/ci-geopandas.lock .github/requirements/conformance-extras.lock
+
+      - name: Install the published wheel
+        if: ${{ inputs.sdk-package-version != '' }}
+        env:
+          SDK_PACKAGE_VERSION: ${{ inputs.sdk-package-version }}
+          SDK_PACKAGE_DIGEST: ${{ inputs.sdk-package-digest }}
+        run: >-
+          conformance/install-published-wheel.sh "${RUNNER_TEMP}/honua-sdk-scenarios"
+          .github/requirements/ci-geopandas.lock .github/requirements/conformance-extras.lock
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Start the scenario environment
+        id: environment
+        uses: honua-io/honua-server/.github/actions/sdk-conformance@3db5a41aba1e67a76e60e493b26b2095a81db730
+        with:
+          tier: ${{ inputs.tier || 'pr' }}
+          server-image: ${{ inputs.server-image }}
+
+      - name: Require the pinned server image
+        if: ${{ inputs.server-image == '' }}
+        env:
+          RUNNING_IMAGE: ${{ steps.environment.outputs.server-image }}
+        run: |
+          pinned="$(jq -er .serverImage conformance/server-pin.json)"
+          if [[ "${RUNNING_IMAGE##*@}" != "${pinned##*@}" ]]; then
+            echo "::error::the scenario suite runs ${RUNNING_IMAGE}, but conformance/server-pin.json pins ${pinned}"
+            exit 1
+          fi
+
+      - name: Run every scenario and record the results
+        env:
+          SDK_CONFORMANCE_ENVIRONMENT: ${{ steps.environment.outputs.environment-path }}
+          SDK_CONFORMANCE_RESULTS: ${{ runner.temp }}/scenario-results.json
+        run: '"${HONUA_SDK_CERT_PYTHON}" -m pytest tests/conformance/test_scenarios.py -q --run-integration --tb=short'
+
+      - name: Verify the results
+        if: ${{ always() && steps.environment.outcome == 'success' }}
+        uses: honua-io/honua-server/.github/actions/sdk-conformance/verify@3db5a41aba1e67a76e60e493b26b2095a81db730
+        with:
+          sdk: python
+          tier: ${{ steps.environment.outputs.tier }}
+          results-path: ${{ runner.temp }}/scenario-results.json
+          expected-path: ${{ steps.environment.outputs.expected-path }}

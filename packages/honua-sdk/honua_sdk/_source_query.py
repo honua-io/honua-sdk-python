@@ -185,8 +185,10 @@ def _result_from_legacy(
     normalized_features = tuple(
         replace(feature, protocol=descriptor.protocol, source=descriptor.id) for feature in legacy_result.features
     )
+    out_statistics, *_ = _aggregation_fields(query)
     return Result(
         features=normalized_features,
+        aggregate_rows=tuple(dict(feature.properties) for feature in normalized_features) if out_statistics else (),
         exceeded_transfer_limit=bool(legacy_result.exceeded_transfer_limit),
         total_count=0 if selects_no_ids(query) else legacy_result.total_count,
         protocol=descriptor.protocol,

@@ -19,7 +19,8 @@ PIN = ROOT / "conformance" / "server-pin.json"
 START_SERVER = ROOT / "conformance" / "start-server.sh"
 LIVE_WORKFLOWS = ("conformance.yml", "honua-gp-eval.yml", "staging-integration.yml")
 SERVER_DIGEST = re.compile(r"honua-server(?::[\w.-]+)?@(sha256:[0-9a-f]{64})")
-SUITE_ACTION = re.compile(r"honua-io/honua-server/\.github/actions/sdk-conformance(?:/verify)?@(\S+)")
+SUITE_ACTION = re.compile(r"honua-io/honua-server/\.github/actions/(sdk-conformance(?:/[\w-]+)?)@(\S+)")
+SCENARIOS = "conformance-scenarios.yml"
 
 
 def _pin() -> dict[str, str]:
@@ -50,13 +51,54 @@ def test_the_pin_file_alone_names_a_server_digest() -> None:
 
 
 def test_scenario_actions_run_the_pinned_suite_commit() -> None:
-    commits = SUITE_ACTION.findall((WORKFLOWS / "conformance.yml").read_text(encoding="utf-8"))
-    assert len(commits) == 2
-    assert set(commits) == {_pin()["suiteCommit"]}
+    pinned = {path.name: SUITE_ACTION.findall(path.read_text(encoding="utf-8")) for path in WORKFLOWS.glob("*.yml")}
+    actions = ("sdk-conformance/nightly-gate", "sdk-conformance", "sdk-conformance/verify")
+    assert {name: uses for name, uses in pinned.items() if uses} == {
+        SCENARIOS: [(action, _pin()["suiteCommit"]) for action in actions]
+    }
+
+
+@pytest.mark.parametrize(
+    ("name", "event", "tier"), [("conformance-nightly.yml", "schedule", "nightly"), ("conformance-candidate.yml", "workflow_dispatch", "candidate")]
+)
+def test_the_later_tiers_run_the_same_scenario_job(name: str, event: str, tier: str) -> None:
+    workflow = _workflow(name)
+    assert event in workflow[True]
+    job = workflow["jobs"]["scenarios"]
+    assert (job["uses"], job["with"]["tier"]) == (f"./.github/workflows/{SCENARIOS}", tier)
+
+
+def test_a_candidate_names_its_server_image_and_its_published_wheel() -> None:
+    inputs = _workflow("conformance-candidate.yml")[True]["workflow_dispatch"]["inputs"]
+    assert {name for name, value in inputs.items() if value["required"]} == {
+        "server_image", "sdk_package_version", "sdk_package_digest"
+    }
+    passed = _workflow("conformance-candidate.yml")["jobs"]["scenarios"]["with"]
+    assert passed.keys() - {"tier"} == {"server-image", "sdk-package-version", "sdk-package-digest"}
+
+
+def test_a_pull_request_reads_the_result_of_the_nightly_workflow() -> None:
+    (step,) = _workflow(SCENARIOS)["jobs"]["nightly"]["steps"]
+    assert (WORKFLOWS / step["with"]["workflow"]).is_file()
+
+
+@pytest.mark.parametrize(
+    ("version", "digest"),
+    [("", "sha256:" + "0" * 64), ("0.6.1 --index-url=x", "sha256:" + "0" * 64), ("0.6.1", ""), ("0.6.1", "sha256:0")],
+)
+def test_a_published_wheel_needs_an_exact_version_and_digest(tmp_path: Path, version: str, digest: str) -> None:
+    bash = shutil.which("bash")
+    assert bash is not None
+    result = subprocess.run(  # noqa: S603 -- maintained script that stops before it installs anything
+        [bash, str(ROOT / "conformance" / "install-published-wheel.sh"), str(tmp_path / "environment")],
+        env={**os.environ, "SDK_PACKAGE_VERSION": version, "SDK_PACKAGE_DIGEST": digest}, capture_output=True, text=True, check=False)
+    assert result.returncode == 1
+    assert "::error::" in result.stdout
+    assert not (tmp_path / "environment").exists()
 
 
 def test_the_scenario_job_refuses_a_suite_that_runs_another_image() -> None:
-    steps = _workflow("conformance.yml")["jobs"]["scenarios"]["steps"]
+    steps = _workflow(SCENARIOS)["jobs"]["scenarios"]["steps"]
     script = next(step["run"] for step in steps if step.get("name") == "Require the pinned server image")
     bash = shutil.which("bash")
     assert bash is not None

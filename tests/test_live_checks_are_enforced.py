@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import importlib.util
+import os
+import shutil
+import subprocess
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -11,9 +14,11 @@ import pytest
 import yaml
 
 from scripts._conformance import CaseResult, ConformanceCase
+from scripts.require_live_tests import main as require_live_tests
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
+CALLED_WORKFLOWS = {"conformance": "conformance.yml", "honua-gp-eval": "honua-gp-eval.yml"}
 
 
 def _workflow(name: str) -> dict[Any, Any]:
@@ -21,10 +26,87 @@ def _workflow(name: str) -> dict[Any, Any]:
 
 
 def test_live_workflows_always_report_a_result() -> None:
-    for name in ("ci.yml", "conformance.yml", "honua-gp-eval.yml"):
+    for name in ("ci.yml", "conformance-scenarios.yml"):
         triggers = _workflow(name)[True]
         for event in ("push", "pull_request"):
             assert triggers[event] == {"branches": ["trunk"]}, (name, event)
+    for job, name in CALLED_WORKFLOWS.items():
+        triggers = _workflow(name)[True]
+        assert triggers["push"] == {"branches": ["trunk"]}, name
+        assert "pull_request" not in triggers, "ci.yml calls it for a pull request, so it would run twice"
+        called = _workflow("ci.yml")["jobs"][job]
+        assert (called["uses"], called["if"]) == (f"./.github/workflows/{name}", "github.event_name == 'pull_request'")
+
+
+def _package_steps() -> list[dict[str, Any]]:
+    package = _workflow("ci.yml")["jobs"]["package"]
+    assert package["if"] == "always()", "a skipped required check does not block a merge"
+    assert {"grpc-interop", *CALLED_WORKFLOWS} <= set(package["needs"])
+    return [step for step in package["steps"] if "live" in step["name"]]
+
+
+def _accepts(step: dict[str, Any], **values: str) -> bool:
+    bash = shutil.which("bash")
+    assert bash is not None
+    assert values.keys() == step["env"].keys()
+    result = subprocess.run(  # noqa: S603 -- maintained workflow step
+        [bash, "-ec", step["run"]], env={**os.environ, **values}, capture_output=True, check=False)
+    return result.returncode == 0
+
+
+@pytest.mark.parametrize("result", ["failure", "cancelled", "skipped"])
+def test_the_required_check_fails_with_any_live_job(result: str) -> None:
+    grpc, called = _package_steps()
+    assert _accepts(grpc, VERDICT="success passed")
+    assert not _accepts(grpc, VERDICT=f"{result} ")
+    assert _accepts(called, RESULTS="success success", VERDICTS="passed passed passed")
+    assert not _accepts(called, RESULTS=f"{result} success", VERDICTS=" passed passed")
+    assert not _accepts(called, RESULTS=f"success {result}", VERDICTS="passed  ")
+
+
+def test_the_required_check_fails_when_a_live_job_states_no_verdict() -> None:
+    grpc, called = _package_steps()
+    assert not _accepts(grpc, VERDICT="success ")
+    for verdicts in (" passed passed", "passed  passed", "passed passed "):
+        assert not _accepts(called, RESULTS="success success", VERDICTS=verdicts)
+
+
+@pytest.mark.parametrize(
+    ("workflow", "job", "step_id"),
+    [("ci.yml", "grpc-interop", "live-tests"), ("conformance.yml", "conformance", "live-tests"),
+     ("honua-gp-eval.yml", "eval", "eval")],
+)
+def test_a_live_job_states_its_verdict_after_its_tests(workflow: str, job: str, step_id: str) -> None:
+    definition = _workflow(workflow)["jobs"][job]
+    assert definition["outputs"]["verdict"] == f"${{{{ steps.{step_id}.outputs.verdict }}}}"
+    (step,) = (step for step in definition["steps"] if step.get("id") == step_id)
+    assert step["run"].rstrip().endswith('echo "verdict=passed" >> "${GITHUB_OUTPUT}"')
+    assert "always()" not in str(step.get("if", ""))
+    assert "continue-on-error" not in step
+
+
+PASSED = '<testcase classname="live" name="reads"/>'
+SKIPPED = '<testcase classname="live" name="skips"><skipped type="pytest.skip" message="no server"/></testcase>'
+KNOWN_GAP = '<testcase classname="live" name="gap"><skipped type="pytest.xfail" message="known"/></testcase>'
+FAILED = '<testcase classname="live" name="breaks"><failure message="wrong count"/></testcase>'
+BROKEN = '<testcase classname="live" name="starts"><error message="no fixture"/></testcase>'
+
+
+@pytest.mark.parametrize(
+    ("cases", "exit_code"),
+    [(PASSED, 0), (PASSED + KNOWN_GAP, 0), ("", 1), (PASSED + SKIPPED, 1), (PASSED + FAILED, 1), (BROKEN, 1)],
+    ids=["passed", "known-gap", "empty", "skipped", "failed", "error"],
+)
+def test_a_report_counts_only_when_every_test_ran(cases: str, exit_code: int, tmp_path: Path) -> None:
+    complete, report = tmp_path / "complete.xml", tmp_path / "report.xml"
+    complete.write_text(f"<testsuites><testsuite>{PASSED}</testsuite></testsuites>", encoding="utf-8")
+    report.write_text(f"<testsuites><testsuite>{cases}</testsuite></testsuites>", encoding="utf-8")
+    assert require_live_tests([str(complete), str(report)]) == exit_code
+
+
+def test_a_missing_report_is_refused(tmp_path: Path) -> None:
+    assert require_live_tests([str(tmp_path / "missing.xml")]) == 1
+    assert require_live_tests([]) == 1
 
 
 def _live_cases() -> ModuleType:

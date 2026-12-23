@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Builds the honua-sdk wheel from this checkout and installs it into an isolated environment for a live job.
+# Builds the wheels from this checkout and installs them into an isolated environment for a live job.
 #
 # Usage: conformance/install-built-wheel.sh <environment directory> <lock file>...
 #
-# Appends the interpreter and the identity of the wheel to $GITHUB_ENV.
+# Appends the interpreter and the identity of the honua-sdk wheel to $GITHUB_ENV.
 set -euo pipefail
 
 environment="${1:?an environment directory is required}"
@@ -16,16 +16,20 @@ source_sha=$(git rev-parse HEAD)
 
 python -m pip install --require-hashes --only-binary=:all: -r .github/requirements/publish-python.lock
 rm -rf dist
-python -m build --wheel --no-isolation --outdir dist packages/honua-sdk
+for package in honua-sdk honua-admin honua-gp; do
+  python -m build --wheel --no-isolation --outdir dist "packages/${package}"
+done
 wheel=$(find dist -maxdepth 1 -name 'honua_sdk-*.whl' -type f -print -quit)
 [[ -n "${wheel}" ]]
 wheel_sha256=$(sha256sum "${wheel}" | cut -d ' ' -f 1)
 
 python -m venv "${environment}"
 "${environment}/bin/python" -m pip install --require-hashes --only-binary=:all: "${locks[@]}"
-requirement="${environment}/honua-sdk-wheel-requirement.txt"
-printf '%s --hash=sha256:%s\n' "$(realpath "${wheel}")" "${wheel_sha256}" > "${requirement}"
-"${environment}/bin/python" -m pip install --require-hashes --no-deps -r "${requirement}"
+requirements="${environment}/honua-wheel-requirements.txt"
+for built in "$(pwd)"/dist/*.whl; do
+  printf '%s --hash=sha256:%s\n' "${built}" "$(sha256sum "${built}" | cut -d ' ' -f 1)"
+done > "${requirements}"
+"${environment}/bin/python" -m pip install --require-hashes --no-deps -r "${requirements}"
 
 echo "Testing $(basename "${wheel}") (sha256:${wheel_sha256}) built from commit ${source_sha}"
 {

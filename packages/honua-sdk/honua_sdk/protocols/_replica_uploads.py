@@ -22,6 +22,7 @@ _REFUSAL_STATUSES = range(400, 500)
 _UNDECIDED_STATUSES = frozenset({408, 409, 425, 429})
 _BODY_TOO_LARGE_STATUS = 413
 _STATED_EDIT_LIMIT = re.compile(r"exceed the maximum of (\d+) (?:edits per transaction|features per operation)")
+_FAILED_EDIT = re.compile(r"edits failed to apply.*\b(?:add #\d+|(?:update|delete) objectId -?\d+): ", re.DOTALL)
 #: The refusals that the server gives only after it has found no earlier upload under the same key.
 _REFUSED_AFTER_KEY_LOOKUP = re.compile(r"Uploaded replica edits (?:failed to apply|exceed the maximum of \d+ )")
 #: The number of features that a server accepts in one operation unless it is configured otherwise.
@@ -125,6 +126,11 @@ def accepted_edit_count(error: HonuaHttpError, upload: QueuedUpload) -> int | No
         return sent // 2
     stated = _STATED_EDIT_LIMIT.search(str(error))
     return max(1, min(int(stated[1]), sent - 1)) if stated is not None else None
+
+
+def has_failed_edit(error: HonuaHttpError, upload: QueuedUpload) -> bool:
+    """Whether *error* undid all of *upload* and names an edit of it that could not be applied."""
+    return proves_nothing_applied(error, upload) and _FAILED_EDIT.search(str(error)) is not None
 
 
 def merge_upload_results(

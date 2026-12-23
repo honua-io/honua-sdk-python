@@ -2456,6 +2456,11 @@ GeoDataFrame's CRS is correct without guessing <code>EPSG:4326</code>.</p>
 <td>Confirm <code>api_key=</code> or <code>bearer_token=</code> is set on the client</td>
 </tr>
 <tr>
+<td><code>HonuaIncompleteResultError</code></td>
+<td>A paged read could not reach the last row</td>
+<td>Resume from <code>error.resume_offset</code>; see <a href="../pagination/">how pagination works</a></td>
+</tr>
+<tr>
 <td><code>HonuaRateLimitError</code> (429)</td>
 <td>Server rate limit hit</td>
 <td>Honor <code>error.retry_after</code> (seconds); the SDK already retries idempotent methods</td>

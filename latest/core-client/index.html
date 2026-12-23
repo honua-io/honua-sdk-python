@@ -2089,12 +2089,11 @@ or <code>query_items()</code> when you want to stream pages or individual typed 
 <p>The helper stops when:</p>
 <ul>
 <li>the requested <code>limit</code> is reached</li>
-<li>a page returns fewer features than requested</li>
 <li><code>exceededTransferLimit</code> is absent or false</li>
-<li><code>max_pages</code> is reached</li>
 </ul>
-<p>Use <code>max_pages</code> as a guardrail for broad queries. Keep <code>page_size</code> aligned with
-the server layer's configured maximum record count.</p>
+<p>It raises <code>HonuaIncompleteResultError</code> when the server still reports more rows
+but stops returning new ones. A layer may cap a page below <code>page_size</code>; the
+helper continues from the rows it received.</p>
 <p>The async client exposes the same methods:</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncHonuaClient</span>
 
@@ -2134,7 +2133,7 @@ pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"honu
     <span class="n">pq_table</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">query_parquet</span><span class="p">(</span><span class="s2">"warehouse_parcels"</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="n">where</span><span class="o">=</span><span class="s2">"1=1"</span><span class="p">,</span> <span class="n">out_sr</span><span class="o">=</span><span class="mi">3857</span><span class="p">)</span>
     <span class="n">raw_parquet</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">query_parquet</span><span class="p">(</span><span class="s2">"warehouse_parcels"</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="n">where</span><span class="o">=</span><span class="s2">"1=1"</span><span class="p">,</span> <span class="n">as_table</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 </code></pre></div>
-<p>The <code>Source</code> facade also exposes the Arrow/Parquet fast path via <code>source.to_geodataframe(Query(...), source="arrow")</code> (and <code>await async_source.to_geodataframe(..., source="arrow")</code>). Both <code>HonuaClient</code> and <code>AsyncHonuaClient</code> raise a clear <code>ImportError</code> naming <code>honua-sdk[arrow]</code> when <code>pyarrow</code> is not installed.</p>
+<p>The <code>Source</code> facade also exposes the Arrow/Parquet fast path via <code>source.to_geodataframe(Query(...), source="arrow")</code> (and <code>await async_source.to_geodataframe(..., source="arrow")</code>). <code>to_arrow()</code>, <code>to_polars()</code>, <code>to_duckdb()</code> and <code>to_geodataframe()</code> read every page and join them into one table; they raise <code>HonuaIncompleteResultError</code> if the server stops early and <code>HonuaError</code> if its pages disagree about a column type or the geometry CRS. <code>query_arrow()</code> and <code>query_parquet()</code> return the single response the server sends. Both <code>HonuaClient</code> and <code>AsyncHonuaClient</code> raise a clear <code>ImportError</code> naming <code>honua-sdk[arrow]</code> when <code>pyarrow</code> is not installed.</p>
 <p>Columnar query formats are optional server capabilities (<code>format.geoarrow</code> for <code>f=arrow</code> and <code>format.geoparquet</code> for <code>f=parquet</code>) tracked in <code>compatibility/sdk-coverage.v1.json</code>. Because callers opt into them explicitly rather than requiring them for core SDK operation, they do not raise the base server floor in <code>release/sdk-capability-baseline.json</code>; inspect <code>client.capabilities()</code> when negotiating format support at runtime.</p>
 <h2 id="edits">Edits<a class="headerlink" href="#edits" title="Permanent link">&para;</a></h2>
 <p><code>apply_edits()</code> returns raw JSON. <code>apply_edits_result()</code> wraps add, update, and

@@ -1336,6 +1336,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#when-a-read-cannot-finish" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When a read cannot finish
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#server-side-spatial-filters-and-statistics-featureserver" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1880,6 +1891,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#when-a-read-cannot-finish" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When a read cannot finish
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#server-side-spatial-filters-and-statistics-featureserver" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2002,8 +2024,8 @@ defines; WGS 84 is requested as CRS84, so longitude comes first.</p>
 <p>If a feature already has a property named <code>geometry</code>, both conversions keep it
 and choose the first unused name for the geometry column, starting with <code>geometry_1</code>.</p>
 <p>When the server does not advertise a total count, <code>total_count</code> is <code>None</code>.
-Use <code>len(result.features)</code> for the number of returned features; a bounded or
-truncated result can contain fewer features than the server has in total.</p>
+Use <code>len(result.features)</code> for the number of returned features; a result with a
+<code>limit</code> can contain fewer features than the server has in total.</p>
 <h2 id="per-protocol-pagination-signals">Per-protocol pagination signals<a class="headerlink" href="#per-protocol-pagination-signals" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -2022,6 +2044,12 @@ truncated result can contain fewer features than the server has in total.</p>
 <td><code>resultOffset</code> / <code>resultRecordCount</code></td>
 </tr>
 <tr>
+<td>GeoArrow and GeoParquet pages</td>
+<td>rows read below the match count</td>
+<td>one count-only request</td>
+<td><code>resultOffset</code> advanced by the rows received</td>
+</tr>
+<tr>
 <td>OGC API Features</td>
 <td><code>next</code> link relation</td>
 <td><code>numberMatched</code></td>
@@ -2037,7 +2065,7 @@ truncated result can contain fewer features than the server has in total.</p>
 <td>Native gRPC</td>
 <td>unary <code>exceeded_transfer_limit</code></td>
 <td>count-only request</td>
-<td>stream until <code>is_last_page</code> or end of stream</td>
+<td>stream until <code>is_last_page</code></td>
 </tr>
 <tr>
 <td>OData</td>
@@ -2065,7 +2093,7 @@ feature) for callers who need the underlying mechanics.</p>
 <tr>
 <td><code>source.query(q)</code></td>
 <td><code>Result[QueryFeature]</code> (collected)</td>
-<td>Page count is small and you want signals (<code>exceeded_transfer_limit</code>, <code>total_count</code>).</td>
+<td>The result fits in memory and you want signals (<code>exceeded_transfer_limit</code>, <code>total_count</code>).</td>
 </tr>
 <tr>
 <td><code>source.query_all(q)</code></td>
@@ -2087,39 +2115,51 @@ feature in source.stream(...)</code>.</p>
 response even when you request more rows. Use <code>query_all()</code> to collect
 the stream or <code>stream()</code> and <code>iter_arrow()</code> to process it incrementally.
 The stream starts at <code>offset</code>. The server chooses each page size. The SDK
-enforces <code>max_pages</code> and clips the final page to the remaining row <code>limit</code>.
+clips the final page to the remaining row <code>limit</code>. If the stream closes before
+its last page, the read raises <code>HonuaIncompleteResultError</code>.
 Omit <code>limit</code> to read all matching rows. Setting <code>limit=0</code> reads no rows.</p>
 <p>Count-only and statistics queries use the unary RPC. A count of zero is
 a valid total. If the server provides no total on a feature response,
 <code>total_count</code> remains <code>None</code>.</p>
 <h2 id="configure-querypagination">Configure <code>Query.pagination</code><a class="headerlink" href="#configure-querypagination" title="Permanent link">&para;</a></h2>
-<p>Construct <code>Query</code> with a <code>Pagination</code> object. Its <code>page_size</code> and
-<code>max_pages</code> fields control the underlying pagination loop; <code>Query.page_size</code>
-and <code>Query.max_pages</code> are read-only accessors, not constructor arguments.</p>
+<p>Construct <code>Query</code> with a <code>Pagination</code> object. <code>Query.page_size</code>,
+<code>Query.limit</code> and <code>Query.offset</code> are read-only accessors, not constructor
+arguments.</p>
 <ul>
 <li><strong><code>page_size</code></strong> — maximum features requested per HTTP round-trip.
   Forwarded to FeatureServer's <code>resultRecordCount</code>, OGC/STAC's <code>limit</code>,
   and OData's <code>$top</code> (subject to server-side caps).</li>
-<li><strong><code>max_pages</code></strong> — upper bound on the number of pages the iterator
-  will fetch. The <code>client.query</code> / <code>client.iter_query</code> facades default
-  this cap to <strong>100</strong>; pass <strong><code>max_pages=None</code></strong> for an <em>unbounded</em> walk
-  that drains until the server stops advertising more pages. This applies
-  to those client methods; <code>Pagination(max_pages=None)</code> on the Source
-  facade selects its default cap of 100 pages. When a
-  bounded <code>client.query</code> walk stops at the cap while the server still
-  reports more features (<code>exceededTransferLimit</code>), a <code>ResourceWarning</code>
-  is emitted so a large iterate never silently truncates — raise
-  <code>max_pages</code>, set it to <code>None</code>, or pass a <code>limit</code> to acknowledge it.</li>
+<li><strong><code>limit</code></strong> — maximum number of rows for the whole read. Without a
+  <code>limit</code>, a read continues until it has the last matching row, however
+  many pages that takes.</li>
+<li><strong><code>offset</code></strong> — first row to read.</li>
 </ul>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">Pagination</span><span class="p">,</span> <span class="n">Query</span>
 
-<span class="n">q</span> <span class="o">=</span> <span class="n">Query</span><span class="p">(</span><span class="n">where</span><span class="o">=</span><span class="s2">"1=1"</span><span class="p">,</span> <span class="n">pagination</span><span class="o">=</span><span class="n">Pagination</span><span class="p">(</span><span class="n">page_size</span><span class="o">=</span><span class="mi">500</span><span class="p">,</span> <span class="n">max_pages</span><span class="o">=</span><span class="mi">20</span><span class="p">))</span>
+<span class="n">q</span> <span class="o">=</span> <span class="n">Query</span><span class="p">(</span><span class="n">where</span><span class="o">=</span><span class="s2">"1=1"</span><span class="p">,</span> <span class="n">pagination</span><span class="o">=</span><span class="n">Pagination</span><span class="p">(</span><span class="n">page_size</span><span class="o">=</span><span class="mi">500</span><span class="p">,</span> <span class="n">limit</span><span class="o">=</span><span class="mi">10_000</span><span class="p">))</span>
 <span class="k">for</span> <span class="n">feature</span> <span class="ow">in</span> <span class="n">source</span><span class="o">.</span><span class="n">iter_features</span><span class="p">(</span><span class="n">q</span><span class="p">):</span>
     <span class="n">process</span><span class="p">(</span><span class="n">feature</span><span class="p">)</span>
 
-<span class="c1"># Unbounded drain (no hidden 100-page cap):</span>
-<span class="k">for</span> <span class="n">feature</span> <span class="ow">in</span> <span class="n">client</span><span class="o">.</span><span class="n">iter_query</span><span class="p">(</span><span class="s2">"parcels"</span><span class="p">,</span> <span class="n">page_size</span><span class="o">=</span><span class="mi">1000</span><span class="p">,</span> <span class="n">max_pages</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+<span class="c1"># Every matching row:</span>
+<span class="k">for</span> <span class="n">feature</span> <span class="ow">in</span> <span class="n">client</span><span class="o">.</span><span class="n">iter_query</span><span class="p">(</span><span class="s2">"parcels"</span><span class="p">,</span> <span class="n">page_size</span><span class="o">=</span><span class="mi">1000</span><span class="p">):</span>
     <span class="n">process</span><span class="p">(</span><span class="n">feature</span><span class="p">)</span>
+</code></pre></div>
+<h2 id="when-a-read-cannot-finish">When a read cannot finish<a class="headerlink" href="#when-a-read-cannot-finish" title="Permanent link">&para;</a></h2>
+<p>A read either reaches the last row or raises
+<a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaIncompleteResultError" href="../reference/honua-sdk/errors/#honua_sdk.errors.HonuaIncompleteResultError"><code>HonuaIncompleteResultError</code></a>.
+Every paged protocol follows this rule, including portal search, replica
+changes and the admin lists. A read raises when the server returns the
+previous page again, repeats a link to the next page, or stops sending rows
+while it still reports more. The error holds <code>rows_read</code> and <code>resume_offset</code>,
+the offset of the first row that was not read. Rows already yielded by
+<code>stream()</code> or <code>iter_features()</code> stay valid.</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaIncompleteResultError</span>
+
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">features</span> <span class="o">=</span> <span class="n">source</span><span class="o">.</span><span class="n">query_all</span><span class="p">(</span><span class="n">page_size</span><span class="o">=</span><span class="mi">1000</span><span class="p">)</span>
+<span class="k">except</span> <span class="n">HonuaIncompleteResultError</span> <span class="k">as</span> <span class="n">error</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">error</span><span class="o">.</span><span class="n">reason</span><span class="p">,</span> <span class="n">error</span><span class="o">.</span><span class="n">rows_read</span><span class="p">)</span>
+    <span class="n">rest</span> <span class="o">=</span> <span class="n">source</span><span class="o">.</span><span class="n">query_all</span><span class="p">(</span><span class="n">page_size</span><span class="o">=</span><span class="mi">1000</span><span class="p">,</span> <span class="n">offset</span><span class="o">=</span><span class="n">error</span><span class="o">.</span><span class="n">resume_offset</span><span class="p">)</span>
 </code></pre></div>
 <h2 id="server-side-spatial-filters-and-statistics-featureserver">Server-side spatial filters and statistics (FeatureServer)<a class="headerlink" href="#server-side-spatial-filters-and-statistics-featureserver" title="Permanent link">&para;</a></h2>
 <p><code>client.query</code> / <code>Source.query</code> accept an arbitrary-geometry spatial
@@ -2181,7 +2221,7 @@ you don't materialize every page at once:</p>
 <div class="highlight"><pre><span></span><code><span class="n">features</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">parcels</span><span class="o">.</span><span class="n">iter_features</span><span class="p">(</span><span class="n">Query</span><span class="p">(</span><span class="n">where</span><span class="o">=</span><span class="s2">"1=1"</span><span class="p">,</span> <span class="n">pagination</span><span class="o">=</span><span class="n">Pagination</span><span class="p">(</span><span class="n">page_size</span><span class="o">=</span><span class="mi">2000</span><span class="p">))))</span>
 </code></pre></div>
 <h3 id="cap-pagination-for-a-preview-ui">Cap pagination for a preview UI<a class="headerlink" href="#cap-pagination-for-a-preview-ui" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code><span class="n">preview</span> <span class="o">=</span> <span class="n">parcels</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Query</span><span class="p">(</span><span class="n">where</span><span class="o">=</span><span class="s2">"1=1"</span><span class="p">,</span> <span class="n">pagination</span><span class="o">=</span><span class="n">Pagination</span><span class="p">(</span><span class="n">page_size</span><span class="o">=</span><span class="mi">50</span><span class="p">,</span> <span class="n">max_pages</span><span class="o">=</span><span class="mi">1</span><span class="p">)))</span>
+<div class="highlight"><pre><span></span><code><span class="n">preview</span> <span class="o">=</span> <span class="n">parcels</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">Query</span><span class="p">(</span><span class="n">where</span><span class="o">=</span><span class="s2">"1=1"</span><span class="p">,</span> <span class="n">pagination</span><span class="o">=</span><span class="n">Pagination</span><span class="p">(</span><span class="n">page_size</span><span class="o">=</span><span class="mi">50</span><span class="p">,</span> <span class="n">limit</span><span class="o">=</span><span class="mi">50</span><span class="p">)))</span>
 <span class="c1"># `preview.exceeded_transfer_limit` tells you whether to render a</span>
 <span class="c1"># "load more" affordance. `preview.total_count` is the server's count</span>
 <span class="c1"># (numberMatched / @odata.count / FeatureServer count) when advertised.</span>

@@ -2934,10 +2934,9 @@ queued. If an exception escapes the context, including during the final flush,
 the cursor discards unsent rows. Earlier writes may already have committed.</p>
 <p>For gRPC feature and Arrow streams, use <code>source.stream(limit=2)</code> or
 <code>Query(pagination=Pagination(limit=2))</code> to cap the total number of rows.
-Import <code>Query</code> and <code>Pagination</code> from <code>honua_sdk</code>. Use <code>max_pages</code> to cap
-the number of server pages, including the initial update cursor selection.
-A zero page limit reads no pages. Setting <code>page_size</code> alone leaves the
-stream uncapped.</p>
+Import <code>Query</code> and <code>Pagination</code> from <code>honua_sdk</code>. The limit also applies to
+the initial update cursor selection. A zero limit reads no rows. Setting
+<code>page_size</code> alone leaves the stream uncapped.</p>
 <p><code>Source.schema()</code> returns a typed <a class="autorefs autorefs-internal" title="honua_sdk.LayerSchema
 
 

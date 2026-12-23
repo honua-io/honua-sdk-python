@@ -1576,6 +1576,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#honua_sdk.errors.HonuaIncompleteResultError" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        HonuaIncompleteResultError
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1839,6 +1850,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#honua_sdk.errors.HonuaIncompleteResultError" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        HonuaIncompleteResultError
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1869,7 +1891,8 @@ the two specialized HTTP subclasses worth catching individually.
 Transport-level failures derive from
 <a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaTransportError" href="#honua_sdk.errors.HonuaTransportError"><code>HonuaTransportError</code></a>, with
 <a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaTimeoutError" href="#honua_sdk.errors.HonuaTimeoutError"><code>HonuaTimeoutError</code></a> for explicit
-deadline misses.</p>
+deadline misses. A paged read that cannot reach its last row raises
+<a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaIncompleteResultError" href="#honua_sdk.errors.HonuaIncompleteResultError"><code>HonuaIncompleteResultError</code></a>.</p>
 <p>Catch <code>HonuaError</code> to handle any SDK failure; catch the narrower
 subclasses when you want retry or surfacing logic tuned to a specific
 failure mode. See
@@ -2395,6 +2418,99 @@ raised by the SDK transport layer.</p>
 treat timeouts and other transport failures uniformly. Raised when
 the underlying :class:<code>httpx.Timeout</code> (connect / read / write / pool)
 fires before the server returns a response.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="honua_sdk.errors.HonuaIncompleteResultError" class="doc doc-heading">
+            <code>honua_sdk.errors.HonuaIncompleteResultError</code>
+
+
+<a href="#honua_sdk.errors.HonuaIncompleteResultError" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaError" href="#honua_sdk.errors.HonuaError">HonuaError</a></code></p>
+
+
+
+        <p>Raised when a paged read stops before the server's last row.</p>
+
+
+<p><span class="doc-section-title">Attributes:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td><code><span title="honua_sdk.errors.HonuaIncompleteResultError.reason">reason</span></code></td>
+            <td>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Why the read could not continue.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><span title="honua_sdk.errors.HonuaIncompleteResultError.rows_read">rows_read</span></code></td>
+            <td>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Rows received before the read stopped.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><span title="honua_sdk.errors.HonuaIncompleteResultError.resume_offset">resume_offset</span></code></td>
+            <td>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Offset of the first row that was not read. Pass it as
+<code>offset</code> to continue from there.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
 
 
 

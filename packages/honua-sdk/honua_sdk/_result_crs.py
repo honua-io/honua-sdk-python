@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from typing import Any
 
 # Well-known GeoServices REST WKID -> EPSG mappings for spatial references that do not
@@ -40,13 +40,17 @@ def _crs_from_spatial_reference(
     return _normalize_geojson_crs_identifier(uri) if isinstance(uri, str) else None
 
 
+def _is_crs84(identifier: str) -> bool:
+    name = identifier.strip().upper()
+    return name == "CRS84" or name.endswith(("/CRS84", ":CRS84"))
+
+
 def _normalize_geojson_crs_identifier(identifier: str) -> str | None:
     value = identifier.strip()
     if not value:
         return None
 
-    upper_value = value.upper()
-    if upper_value in {"CRS84", "OGC:CRS84"} or upper_value.endswith(("/CRS84", ":CRS84")):
+    if _is_crs84(value):
         return _GEOJSON_DEFAULT_CRS
 
     parts = [part for part in re.split(r"[:/]+", value) if part]
@@ -82,12 +86,22 @@ def _ogc_crs_uri(crs: int | str) -> str:
     return str(crs)
 
 
-def _result_crs(result: Any) -> str | None:
-    """Return the CRS that the response states for the result's coordinates, if any."""
+def _stated_references(result: Any) -> Iterator[dict[str, Any]]:
     for payload in (getattr(result, "extent", None), getattr(result, "raw", None)):
         reference = payload.get("spatialReference") if isinstance(payload, Mapping) else None
         if isinstance(reference, Mapping):
-            crs = _crs_from_spatial_reference(dict(reference))
-            if crs:
-                return crs
-    return None
+            yield dict(reference)
+
+
+def _result_crs(result: Any) -> str | None:
+    """Return the CRS that the response states for the result's coordinates, if any."""
+    return next(filter(None, map(_crs_from_spatial_reference, _stated_references(result))), None)
+
+
+def _result_coordinate_crs(result: Any) -> str | None:
+    """Return the CRS identifier that also fixes the axis order of the result's coordinates.
+
+    Only OGC API Features states a CRS by ``uri``. Protocols that state a WKID always send x, y.
+    """
+    uris = (reference.get("uri") for reference in _stated_references(result))
+    return next((uri for uri in uris if isinstance(uri, str)), None)

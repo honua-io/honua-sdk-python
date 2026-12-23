@@ -1,0 +1,133 @@
+"""Coordinates of a CRS that puts north first are turned to x, y before they are labelled."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import httpx
+import pytest
+
+from honua_sdk import AsyncHonuaClient, HonuaClient, SourceDescriptor
+
+pytest.importorskip("geopandas")
+
+from honua_sdk.geopandas import ogc_features_to_geodataframe, to_geodataframe
+
+pytestmark = pytest.mark.anyio
+
+EPSG = "http://www.opengis.net/def/crs/EPSG/0/"
+CRS84 = "http://www.opengis.net/def/crs/OGC/1.3/CRS84"
+WELLINGTON = (1_749_000.0, 5_428_000.0)
+
+NORTH_FIRST = [f"{EPSG}2193", f"{EPSG}4326", f"{EPSG}3035", f"{EPSG}32661", "urn:ogc:def:crs:EPSG::2193"]
+EAST_FIRST = [CRS84, f"{EPSG}3857", f"{EPSG}32760", f"{EPSG}3031", f"{EPSG}3413", f"{EPSG}2046"]
+
+DESCRIPTOR = SourceDescriptor.from_dict(
+    {"id": "roads", "protocol": "ogc-features", "locator": {"collection_id": "roads"}, "capabilities": ["query"]}
+)
+
+
+@pytest.fixture
+def anyio_backend() -> str:
+    return "asyncio"
+
+
+def _feature(geometry: dict[str, Any] | None, feature_id: int = 1) -> dict[str, Any]:
+    return {"type": "Feature", "id": feature_id, "properties": {"name": "a"}, "geometry": geometry}
+
+
+def _serve(content_crs: str, *geometries: dict[str, Any] | None) -> httpx.MockTransport:
+    rows = [_feature(geometry, index) for index, geometry in enumerate(geometries)]
+    page = {"type": "FeatureCollection", "features": rows, "numberMatched": len(rows)}
+    return httpx.MockTransport(
+        lambda request: httpx.Response(200, json=page, headers={"Content-Crs": f"<{content_crs}>"})
+    )
+
+
+def _point(first: float, second: float) -> dict[str, Any]:
+    return {"type": "Point", "coordinates": [first, second]}
+
+
+@pytest.mark.parametrize(
+    ("content_crs", "swapped"), [*((crs, True) for crs in NORTH_FIRST), *((crs, False) for crs in EAST_FIRST)]
+)
+async def test_every_frame_holds_x_then_y(content_crs: str, swapped: bool) -> None:
+    x, y = WELLINGTON
+    transport = _serve(content_crs, _point(y, x) if swapped else _point(x, y))
+    with HonuaClient("https://example.test", transport=transport) as client:
+        source = client.source(DESCRIPTOR)
+        frames = [
+            source.query().to_geodataframe(),
+            source.to_geodataframe(),
+            to_geodataframe(source.query()),
+            ogc_features_to_geodataframe(client.ogc_features().items("roads")),
+        ]
+    async with AsyncHonuaClient("https://example.test", transport=transport) as async_client:
+        frames.append(await async_client.source(DESCRIPTOR).to_geodataframe())
+    assert [(frame.geometry[0].x, frame.geometry[0].y) for frame in frames] == [WELLINGTON] * len(frames)
+    assert all(frame.crs is not None for frame in frames)
+
+
+def test_reprojection_of_a_north_first_result_lands_on_the_place() -> None:
+    x, y = WELLINGTON
+    with HonuaClient("https://example.test", transport=_serve(f"{EPSG}2193", _point(y, x))) as client:
+        frame = client.source(DESCRIPTOR).query(crs=2193).to_geodataframe().to_crs(4326)
+    assert (frame.geometry[0].x, frame.geometry[0].y) == pytest.approx((174.78, -41.29), abs=0.05)
+
+
+def test_every_geometry_type_is_turned_and_keeps_its_height() -> None:
+    line = [[10.0, 1.0], [20.0, 2.0]]
+    ring = [[10.0, 1.0], [10.0, 2.0], [20.0, 2.0], [10.0, 1.0]]
+    geometries: list[dict[str, Any] | None] = [
+        {"type": "Point", "coordinates": [10.0, 1.0, 7.0]},
+        {"type": "LineString", "coordinates": line},
+        {"type": "MultiPolygon", "coordinates": [[ring]]},
+        {"type": "GeometryCollection", "geometries": [_point(10.0, 1.0), {"type": "LineString", "coordinates": line}]},
+        None,
+    ]
+    with HonuaClient("https://example.test", transport=_serve(f"{EPSG}2193", *geometries)) as client:
+        frame = client.source(DESCRIPTOR).query().to_geodataframe()
+    assert frame.geometry[0].coords[0] == (1.0, 10.0, 7.0)
+    assert [frame.geometry[index].bounds for index in (1, 2, 3)] == [(1.0, 10.0, 2.0, 20.0)] * 3
+    assert frame.geometry[4] is None
+
+
+def test_arrow_table_holds_x_then_y() -> None:
+    pytest.importorskip("pyarrow")
+    x, y = WELLINGTON
+    with HonuaClient("https://example.test", transport=_serve(f"{EPSG}2193", _point(y, x))) as client:
+        frame = to_geodataframe(client.source(DESCRIPTOR).to_arrow())
+    assert (frame.geometry[0].x, frame.geometry[0].y) == WELLINGTON
+    assert frame.crs.to_epsg() == 2193
+
+
+def test_features_keep_the_order_the_server_sent() -> None:
+    x, y = WELLINGTON
+    with HonuaClient("https://example.test", transport=_serve(f"{EPSG}2193", _point(y, x))) as client:
+        feature = client.source(DESCRIPTOR).query().features[0]
+    assert feature.geometry == _point(y, x)
+
+
+def test_legacy_geojson_crs_member_does_not_change_the_order() -> None:
+    x, y = WELLINGTON
+    named = {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::2193"}}
+    frame = ogc_features_to_geodataframe({"type": "FeatureCollection", "crs": named, "features": [_feature(_point(x, y))]})
+    assert (frame.geometry[0].x, frame.geometry[0].y) == WELLINGTON
+    assert frame.crs.to_epsg() == 2193
+
+
+def test_response_crs_wins_over_a_legacy_crs_member() -> None:
+    x, y = WELLINGTON
+    page = {"type": "FeatureCollection", "features": [_feature(_point(y, x))], "coordRefSys": f"{EPSG}2193"}
+    frame = ogc_features_to_geodataframe({**page, "crs": "EPSG:3857"})
+    assert (frame.geometry[0].x, frame.geometry[0].y) == WELLINGTON
+    assert frame.crs.to_epsg() == 2193
+
+
+def test_geoservices_results_are_already_x_then_y() -> None:
+    x, y = WELLINGTON
+    reply = {"spatialReference": {"wkid": 2193}, "features": [{"attributes": {"OBJECTID": 1}, "geometry": {"x": x, "y": y}}]}
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json=reply))
+    with HonuaClient("https://example.test", transport=transport) as client:
+        frame = client.layer("roads", 0).query(crs=2193).to_geodataframe()
+    assert (frame.geometry[0].x, frame.geometry[0].y) == WELLINGTON

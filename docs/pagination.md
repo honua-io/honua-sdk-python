@@ -29,8 +29,12 @@ response states none, the result has no CRS label.
 `crs` works on GeoServices, OGC API Features and gRPC sources. STAC and OData
 raise `HonuaCapabilityNotSupportedError`, as does any other option that a
 protocol cannot carry, such as `include_geometry=False` outside GeoServices and
-gRPC. OGC API Features returns coordinates in the axis order that the CRS
-defines; WGS 84 is requested as CRS84, so longitude comes first.
+gRPC.
+
+OGC API Features returns coordinates in the axis order that the CRS defines, and
+`result.features` keeps them that way. WGS 84 is requested as CRS84, so longitude
+comes first; EPSG:2193, for example, puts north first. GeoPandas and Arrow
+conversions always hold x, y, so they turn the coordinates of such a CRS.
 
 If a feature already has a property named `geometry`, both conversions keep it
 and choose the first unused name for the geometry column, starting with `geometry_1`.

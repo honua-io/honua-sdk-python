@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from datetime import date, datetime
 from typing import Any
 
+from ._axis_order import shape_reader
 from ._geopandas_arrow import (
     _available_geometry_column,
     arrow_to_geodataframe,
@@ -24,6 +25,7 @@ from ._result_crs import (
     _crs_for_typed,
     _crs_from_spatial_reference,
     _normalize_geojson_crs_identifier,
+    _result_coordinate_crs,
     _result_crs,
 )
 
@@ -51,9 +53,6 @@ try:
         MultiPoint,
         Point,
         Polygon,
-    )
-    from shapely.geometry import (
-        shape as _shape,
     )
 
     _HAS_DEPS = True
@@ -95,7 +94,7 @@ _WEB_MERCATOR_LEGACY_WKID = 102100
 
 def _crs_from_geojson(feature_collection: Mapping[str, Any]) -> str | None:
     """Derive a CRS string from a GeoJSON feature collection."""
-    raw_crs = feature_collection.get("crs") or feature_collection.get("coordRefSys")
+    raw_crs = feature_collection.get("coordRefSys") or feature_collection.get("crs") or None
     if raw_crs is None:
         return _geojson_fallback_crs(feature_collection)
 
@@ -402,8 +401,15 @@ def typed_features_to_geodataframe(
         omitted, GeoJSON-shaped sources default to ``EPSG:4326`` unless
         *default_geojson_crs* is ``False``.
     """
+    resolved = _crs_for_typed(crs, fallback=_GEOJSON_DEFAULT_CRS if default_geojson_crs else None)
+    return _typed_features_frame(features, resolved, None)
+
+
+def _typed_features_frame(features: Any, crs: str | None, coordinate_crs: str | None) -> gpd.GeoDataFrame:
+    """Build the frame of typed features, labelled *crs*, from coordinates in the axis order of *coordinate_crs*."""
     _ensure_deps()
 
+    to_shape = shape_reader(coordinate_crs)
     rows: list[dict[str, Any]] = []
     geometries: list[Any] = []
     has_id_field = False
@@ -421,15 +427,14 @@ def typed_features_to_geodataframe(
             row["id"] = feature_id
         rows.append(row)
         geo = feature.__geo_interface__
-        geometries.append(_shape(geo) if geo else None)
+        geometries.append(to_shape(geo) if geo else None)
 
     frame = pd.DataFrame(rows, dtype=object)
     geometry_name = _available_geometry_column(frame.columns)
     frame[geometry_name] = geometries
     gdf = gpd.GeoDataFrame(frame, geometry=geometry_name)
-    resolved = _crs_for_typed(crs, fallback=_GEOJSON_DEFAULT_CRS if default_geojson_crs else None)
-    if resolved is not None:
-        gdf = gdf.set_crs(resolved)
+    if crs is not None:
+        gdf = gdf.set_crs(crs)
     if not has_id_field and "id" in gdf.columns:
         gdf.attrs[_ADDED_COLUMNS_ATTR] = ["id"]
     if object_id_field is not None:
@@ -441,12 +446,12 @@ def result_to_geodataframe(result: Any) -> gpd.GeoDataFrame:
     """Convert a canonical :class:`~honua_sdk.models.Result` to a GeoDataFrame.
 
     The CRS is the one the response states. A response that states none gets the
-    GeoJSON default ``EPSG:4326``, or no CRS when the query asked for one.
+    GeoJSON default ``EPSG:4326``, or no CRS when the query asked for one. The
+    frame holds x, y, also when the CRS puts north first.
     """
     requested_crs = getattr(getattr(result, "query", None), "crs", None)
-    return typed_features_to_geodataframe(
-        result.features, crs=_result_crs(result), default_geojson_crs=requested_crs is None
-    )
+    crs = _result_crs(result) or (_GEOJSON_DEFAULT_CRS if requested_crs is None else None)
+    return _typed_features_frame(result.features, crs, _result_coordinate_crs(result))
 
 
 # Public API
@@ -520,6 +525,9 @@ def ogc_features_to_geodataframe(
         property names, and CRS set from GeoJSON CRS metadata when
         present. GeoJSON responses without CRS metadata default to ``EPSG:4326``.
         Honua feature artifacts with an unknown or mixed frame have no CRS.
+        ``coordRefSys``, which holds the CRS of an OGC API Features response,
+        also fixes the axis order: the frame holds x, y, also when that CRS
+        puts north first.
     """
     return _geojson_feature_collection_to_geodataframe(
         response,
@@ -574,6 +582,8 @@ def _geojson_feature_collection_to_geodataframe(
     geometries: list[Any] = []
 
     layer_fields: set[str] = set()
+    coordinate_crs = feature_collection.get("coordRefSys")
+    to_shape = shape_reader(coordinate_crs if isinstance(coordinate_crs, str) else None)
 
     for feature in feature_collection.get("features", []):
         properties = feature.get("properties")
@@ -586,7 +596,7 @@ def _geojson_feature_collection_to_geodataframe(
 
         geometry = feature.get("geometry")
         rows.append(row)
-        geometries.append(_shape(geometry) if geometry else None)
+        geometries.append(to_shape(geometry) if geometry else None)
 
     frame = pd.DataFrame(rows, dtype=object)
     gdf = gpd.GeoDataFrame(frame, geometry=geometries)

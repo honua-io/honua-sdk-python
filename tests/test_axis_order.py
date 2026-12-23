@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import json
+import sys
 from typing import Any
 
 import httpx
 import pytest
 
 from honua_sdk import AsyncHonuaClient, HonuaClient, SourceDescriptor
+from honua_sdk.arrow import result_to_arrow
 
 pytest.importorskip("geopandas")
 
@@ -60,6 +63,7 @@ async def test_every_frame_holds_x_then_y(content_crs: str, swapped: bool) -> No
             source.query().to_geodataframe(),
             source.to_geodataframe(),
             to_geodataframe(source.query()),
+            to_geodataframe(client.query("roads", protocol="ogc-features")),
             ogc_features_to_geodataframe(client.ogc_features().items("roads")),
         ]
     async with AsyncHonuaClient("https://example.test", transport=transport) as async_client:
@@ -92,13 +96,36 @@ def test_every_geometry_type_is_turned_and_keeps_its_height() -> None:
     assert frame.geometry[4] is None
 
 
-def test_arrow_table_holds_x_then_y() -> None:
+def test_arrow_tables_hold_x_then_y() -> None:
     pytest.importorskip("pyarrow")
     x, y = WELLINGTON
     with HonuaClient("https://example.test", transport=_serve(f"{EPSG}2193", _point(y, x))) as client:
-        frame = to_geodataframe(client.source(DESCRIPTOR).to_arrow())
-    assert (frame.geometry[0].x, frame.geometry[0].y) == WELLINGTON
-    assert frame.crs.to_epsg() == 2193
+        tables = [
+            client.source(DESCRIPTOR).to_arrow(),
+            result_to_arrow(client.query("roads", protocol="ogc-features")),
+        ]
+    for frame in map(to_geodataframe, tables):
+        assert (frame.geometry[0].x, frame.geometry[0].y) == WELLINGTON
+        assert frame.crs.to_epsg() == 2193
+
+
+def test_arrow_text_geometry_holds_x_then_y_without_shapely(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("pyarrow")
+    x, y = WELLINGTON
+    with HonuaClient("https://example.test", transport=_serve(f"{EPSG}2193", _point(y, x))) as client:
+        result = client.source(DESCRIPTOR).query()
+    monkeypatch.setitem(sys.modules, "shapely", None)
+    text = result_to_arrow(result).column("geometry")[0].as_py()
+    assert json.loads(text) == _point(x, y)
+
+
+def test_web_mercator_needs_no_axis_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("pyarrow")
+    x, y = WELLINGTON
+    with HonuaClient("https://example.test", transport=_serve(f"{EPSG}3857", _point(x, y))) as client:
+        result = client.source(DESCRIPTOR).query()
+    monkeypatch.setitem(sys.modules, "pyproj", None)
+    assert result_to_arrow(result).num_rows == 1
 
 
 def test_features_keep_the_order_the_server_sent() -> None:
@@ -124,10 +151,22 @@ def test_response_crs_wins_over_a_legacy_crs_member() -> None:
     assert frame.crs.to_epsg() == 2193
 
 
+def test_empty_geometry_stays_empty() -> None:
+    empty = {"type": "Polygon", "coordinates": []}
+    with HonuaClient("https://example.test", transport=_serve(f"{EPSG}2193", empty)) as client:
+        frame = client.source(DESCRIPTOR).query().to_geodataframe()
+    assert frame.geometry[0].is_empty
+
+
 def test_geoservices_results_are_already_x_then_y() -> None:
     x, y = WELLINGTON
     reply = {"spatialReference": {"wkid": 2193}, "features": [{"attributes": {"OBJECTID": 1}, "geometry": {"x": x, "y": y}}]}
     transport = httpx.MockTransport(lambda request: httpx.Response(200, json=reply))
     with HonuaClient("https://example.test", transport=transport) as client:
-        frame = client.layer("roads", 0).query(crs=2193).to_geodataframe()
-    assert (frame.geometry[0].x, frame.geometry[0].y) == WELLINGTON
+        frames = [
+            client.layer("roads", 0).query(crs=2193).to_geodataframe(),
+            to_geodataframe(client.query("roads", extra_params={"outSR": 2193})),
+        ]
+    for frame in frames:
+        assert (frame.geometry[0].x, frame.geometry[0].y) == WELLINGTON
+        assert frame.crs.to_epsg() == 2193

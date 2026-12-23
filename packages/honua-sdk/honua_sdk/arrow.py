@@ -12,7 +12,7 @@ import json
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
-from ._axis_order import shape_reader
+from ._axis_order import GeoJsonGeometry, x_first_converter
 from ._geopandas_arrow import _available_geometry_column
 from ._result_crs import _result_coordinate_crs, _result_crs
 from .errors import HonuaError
@@ -83,24 +83,19 @@ def decode_parquet(data: bytes) -> "pa.Table":
     return pq.read_table(pa.BufferReader(data))
 
 
-def _geometry_encoder(result: Any) -> Callable[[Any], tuple[Any, bool]]:
-    """Return a function that encodes a feature's geometry and says whether it is x, y WKB or GeoJSON text."""
+def _encode_feature_geometry(
+    feature: Any, to_x_first: Callable[[GeoJsonGeometry], GeoJsonGeometry]
+) -> tuple[Any, bool]:
+    geo = getattr(feature, "__geo_interface__", None)
+    if geo is None:
+        return None, False
+    geo = to_x_first(geo)
     try:
         import shapely
+        from shapely.geometry import shape
     except ImportError:
-        return _encode_as_text
-    to_shape = shape_reader(_result_coordinate_crs(result))
-
-    def encode_as_wkb(feature: Any) -> tuple[Any, bool]:
-        geo = getattr(feature, "__geo_interface__", None)
-        return (None, False) if geo is None else (bytes(shapely.to_wkb(to_shape(geo))), True)
-
-    return encode_as_wkb
-
-
-def _encode_as_text(feature: Any) -> tuple[Any, bool]:
-    geo = getattr(feature, "__geo_interface__", None)
-    return (None if geo is None else json.dumps(geo, separators=(",", ":"))), False
+        return json.dumps(geo, separators=(",", ":")), False
+    return bytes(shapely.to_wkb(shape(geo))), True
 
 
 def _wkb_metadata(result: Any) -> dict[bytes, bytes]:
@@ -137,8 +132,8 @@ def result_to_arrow(result: Any) -> "pa.Table":
     # Empty dicts infer a zero-row table. Keep one row per geometry even
     # when a projection omits every attribute and the feature ID.
     table = pa.Table.from_pylist(rows) if rows[0] else pa.table({"_row": pa.nulls(len(rows))}).drop_columns(["_row"])
-    encode_geometry = _geometry_encoder(result)
-    geometries = [encode_geometry(feature) for feature in features]
+    to_x_first = x_first_converter(_result_coordinate_crs(result))
+    geometries = [_encode_feature_geometry(feature, to_x_first) for feature in features]
     has_geometry = any(value is not None for value, _ in geometries)
     if not has_geometry and not getattr(getattr(result, "query", None), "include_geometry", False):
         return table

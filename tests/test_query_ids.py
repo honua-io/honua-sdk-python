@@ -54,7 +54,7 @@ def test_absent_ids_select_by_the_other_options() -> None:
     assert Query.from_dict({}).ids is None
 
 
-@pytest.mark.parametrize("ids", ["", "3,", "road-3", b"12", {"3": True}, 1.5, [1.5], [True], [None], float("nan")])
+@pytest.mark.parametrize("ids", ["", "3,", "road-3", b"12", bytearray(b"12"), memoryview(b"12"), {"3": True}, 1.5, [1.5], [True], [None], float("nan")])
 def test_ids_that_name_no_row_are_refused(ids: Any) -> None:
     for build in (lambda: Query.from_dict({"ids": ids}), lambda: Query(ids=ids)):
         with pytest.raises(ValueError, match="ids"):

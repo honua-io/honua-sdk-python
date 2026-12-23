@@ -44,7 +44,7 @@ def _items_request(root: str, collection_id: FeatureId, params: Params) -> JsonP
             "query",
             "stac",
             source_id=str(collection_id),
-            reason=f"collection items accept no {', '.join(unlisted)}; use stac().search_items(...) with collections.",
+            reason=f"collection items accept no {', '.join(unlisted)}; use stac().search_items(...).",
         )
     return JsonPageRequest("GET", f"{root}/collections/{encode_path_segment(str(collection_id))}/items", params)
 

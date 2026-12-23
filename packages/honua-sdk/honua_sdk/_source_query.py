@@ -85,11 +85,15 @@ def selects_no_ids(query: Query) -> bool:
 _SQL_WHERE_PROTOCOLS = frozenset(("geoservices-feature-service", "odata"))
 #: Protocols whose native filter syntax is OGC CQL-style and consumed via the
 #: ``filter`` field of :class:`~honua_sdk.models.FeatureQuery`.
-_CQL_FILTER_PROTOCOLS = frozenset(("ogc-features", "stac"))
+_CQL_FILTER_PROTOCOLS = frozenset(("ogc-features",))
 
 
 def _protocol_filters(protocol: str, query: Query) -> tuple[str | None, str | None]:
     """Select exactly one predicate channel, preserving explicit CQL precedence."""
+    if protocol == "stac" and (query.where is not None or query.cql_filter is not None):
+        raise HonuaCapabilityNotSupportedError(
+            "query", protocol, reason="collection items accept no filter; use stac().search_items(...)."
+        )
     if protocol not in _CQL_FILTER_PROTOCOLS:
         if query.cql_filter is not None:
             raise HonuaCapabilityNotSupportedError(
@@ -101,8 +105,7 @@ def _protocol_filters(protocol: str, query: Query) -> tuple[str | None, str | No
     if query.where is not None and not query.where_as_cql:
         raise ValueError(
             "Query.where is a SQL-style filter; pass `cql_filter=...` "
-            "(CQL2-text) when targeting OGC Features. STAC collection items "
-            "accept no filter; use `stac().search_items(...)`. To accept "
+            "(CQL2-text) when targeting OGC Features. To accept "
             "silent forwarding, pass where_as_cql=True explicitly."
         )
     return None, query.where

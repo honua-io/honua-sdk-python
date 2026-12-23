@@ -983,11 +983,10 @@ def test_http_429_raises_rate_limit_error_with_retry_after() -> None:
     assert err.message == "slow down"
 
 
-@pytest.mark.parametrize("protocol", ["ogc-features", "stac"])
-def test_dispatcher_rejects_silent_where_to_cql_forwarding(protocol: str) -> None:
+def test_dispatcher_rejects_silent_where_to_cql_forwarding() -> None:
     """Mirror ``Source.query``: legacy dispatcher must not silently route SQL ``where`` to CQL.
 
-    Feeding ``where`` into the OGC/STAC ``filter`` slot would silently
+    Feeding ``where`` into the OGC Features ``filter`` slot would silently
     mis-type SQL as CQL2-text. The canonical :class:`Source` facade raises here; this test pins the
     same shape on :meth:`HonuaClient.query` / :meth:`HonuaClient.iter_query`.
     """
@@ -996,7 +995,7 @@ def test_dispatcher_rejects_silent_where_to_cql_forwarding(protocol: str) -> Non
         with pytest.raises(ValueError, match="cql_filter"):
             client.query(
                 "collection-1",
-                protocol=protocol,
+                protocol="ogc-features",
                 where="STATE='CA'",
                 limit=1,
             )
@@ -1004,7 +1003,7 @@ def test_dispatcher_rejects_silent_where_to_cql_forwarding(protocol: str) -> Non
             list(
                 client.iter_query(
                     "collection-1",
-                    protocol=protocol,
+                    protocol="ogc-features",
                     where="STATE='CA'",
                     limit=1,
                 )

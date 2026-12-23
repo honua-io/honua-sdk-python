@@ -3,8 +3,9 @@
 Covers the precedence rules implemented in
 :func:`honua_sdk._source_query._feature_query_for_source`:
 
-* ``cql_filter`` on an OGC/STAC source routes to ``FeatureQuery.filter``.
-* ``where`` (alone) on an OGC/STAC source raises ``ValueError`` — SQL
+* ``cql_filter`` on an OGC Features source routes to ``FeatureQuery.filter``.
+* A STAC source refuses every filter: its items endpoint accepts none.
+* ``where`` (alone) on an OGC Features source raises ``ValueError`` — SQL
   syntax is not valid for CQL endpoints and silent forwarding is a
   footgun. Callers opt into the legacy silent forwarding by setting
   ``where_as_cql=True``.
@@ -87,12 +88,17 @@ def test_where_on_ogc_raises_without_opt_in() -> None:
         _feature_query_for_source(descriptor, query)
 
 
-def test_where_on_stac_raises_without_opt_in() -> None:
-    descriptor = _stac_descriptor()
-    query = Query(where="eo:cloud_cover<20")
-
-    with pytest.raises(ValueError, match="where_as_cql=True"):
-        _feature_query_for_source(descriptor, query)
+@pytest.mark.parametrize(
+    "query",
+    [
+        Query(where="eo:cloud_cover<20"),
+        Query(where="eo:cloud_cover<20", where_as_cql=True),
+        Query(cql_filter="eo:cloud_cover<20"),
+    ],
+)
+def test_filter_on_stac_raises(query: Query) -> None:
+    with pytest.raises(HonuaCapabilityNotSupportedError, match="accept no filter.*search_items"):
+        _feature_query_for_source(_stac_descriptor(), query)
 
 
 def test_where_on_ogc_with_opt_in_routes_to_filter() -> None:
@@ -103,16 +109,6 @@ def test_where_on_ogc_with_opt_in_routes_to_filter() -> None:
     fq = _feature_query_for_source(descriptor, query)
 
     assert fq.filter == "STATE='CA'"
-    assert fq.where is None
-
-
-def test_where_on_stac_with_opt_in_routes_to_filter() -> None:
-    descriptor = _stac_descriptor()
-    query = Query(where="eo:cloud_cover<20", where_as_cql=True)
-
-    fq = _feature_query_for_source(descriptor, query)
-
-    assert fq.filter == "eo:cloud_cover<20"
     assert fq.where is None
 
 

@@ -29,8 +29,9 @@ response states none, the result has no CRS label.
 `crs` works on GeoServices, OGC API Features and gRPC sources. STAC and OData
 raise `HonuaCapabilityNotSupportedError`, as does any other option that a
 protocol cannot carry, such as `include_geometry=False` outside GeoServices and
-gRPC. A STAC source takes `bbox` only: its items endpoint has no filter, field
-list or sort order, so `cql_filter`, `fields` and `order_by` raise the same error.
+gRPC. A STAC source filters by `bbox`, and by `datetime` in `extra_params`. Its
+items endpoint has no other filter, field list or sort order, so `where`,
+`cql_filter`, `fields` and `order_by` raise the same error.
 
 OGC API Features returns coordinates in the axis order that the CRS defines, and
 `result.features` keeps them that way. WGS 84 is requested as CRS84, so longitude

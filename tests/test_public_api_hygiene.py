@@ -21,6 +21,7 @@ from honua_sdk import (
     normalize_protocol,
 )
 from honua_sdk._source_query import _feature_query_for_source
+from honua_sdk.errors import HonuaCapabilityNotSupportedError
 
 
 # Trimmed __all__ / submodule namespacing
@@ -215,13 +216,9 @@ def test_feature_query_routes_filter_for_ogc_features() -> None:
     assert fq.where is None
 
 
-def test_feature_query_routes_filter_for_stac() -> None:
-    fq = _feature_query_for_source(
-        _descriptor("stac"),
-        Query(cql_filter="datetime >= '2024-01-01'"),
-    )
-    assert fq.filter == "datetime >= '2024-01-01'"
-    assert fq.where is None
+def test_feature_query_refuses_filter_for_stac() -> None:
+    with pytest.raises(HonuaCapabilityNotSupportedError, match="accept no filter"):
+        _feature_query_for_source(_descriptor("stac"), Query(cql_filter="datetime >= '2024-01-01'"))
 
 
 def test_feature_query_routes_where_for_odata() -> None:

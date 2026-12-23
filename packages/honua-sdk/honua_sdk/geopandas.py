@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from datetime import date, datetime
 from typing import Any
 
-from ._axis_order import shape_reader
+from ._axis_order import x_first_converter
 from ._geopandas_arrow import (
     _available_geometry_column,
     arrow_to_geodataframe,
@@ -53,6 +53,9 @@ try:
         MultiPoint,
         Point,
         Polygon,
+    )
+    from shapely.geometry import (
+        shape as _shape,
     )
 
     _HAS_DEPS = True
@@ -409,7 +412,7 @@ def _typed_features_frame(features: Any, crs: str | None, coordinate_crs: str | 
     """Build the frame of typed features, labelled *crs*, from coordinates in the axis order of *coordinate_crs*."""
     _ensure_deps()
 
-    to_shape = shape_reader(coordinate_crs)
+    to_x_first = x_first_converter(coordinate_crs)
     rows: list[dict[str, Any]] = []
     geometries: list[Any] = []
     has_id_field = False
@@ -427,7 +430,7 @@ def _typed_features_frame(features: Any, crs: str | None, coordinate_crs: str | 
             row["id"] = feature_id
         rows.append(row)
         geo = feature.__geo_interface__
-        geometries.append(to_shape(geo) if geo else None)
+        geometries.append(_shape(to_x_first(geo)) if geo else None)
 
     frame = pd.DataFrame(rows, dtype=object)
     geometry_name = _available_geometry_column(frame.columns)
@@ -583,7 +586,7 @@ def _geojson_feature_collection_to_geodataframe(
 
     layer_fields: set[str] = set()
     coordinate_crs = feature_collection.get("coordRefSys")
-    to_shape = shape_reader(coordinate_crs if isinstance(coordinate_crs, str) else None)
+    to_x_first = x_first_converter(coordinate_crs if isinstance(coordinate_crs, str) else None)
 
     for feature in feature_collection.get("features", []):
         properties = feature.get("properties")
@@ -596,7 +599,7 @@ def _geojson_feature_collection_to_geodataframe(
 
         geometry = feature.get("geometry")
         rows.append(row)
-        geometries.append(to_shape(geometry) if geometry else None)
+        geometries.append(_shape(to_x_first(geometry)) if geometry else None)
 
     frame = pd.DataFrame(rows, dtype=object)
     gdf = gpd.GeoDataFrame(frame, geometry=geometries)

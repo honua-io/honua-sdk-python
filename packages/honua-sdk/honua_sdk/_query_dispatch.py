@@ -31,7 +31,7 @@ from .models import FeatureQuery, FeatureQueryResult, QueryFeature
 
 # Protocols whose ``filter`` slot expects CQL2-text; rejecting silent
 # ``where``→CQL forwarding here keeps the legacy dispatcher honest.
-_CQL_FILTER_DISPATCH_PROTOCOLS = frozenset(("ogc-features", "stac"))
+_CQL_FILTER_DISPATCH_PROTOCOLS = frozenset(("ogc-features",))
 
 
 def validate_query_routing(query: FeatureQuery, normalized_protocol: str) -> None:
@@ -55,8 +55,7 @@ def validate_query_routing(query: FeatureQuery, normalized_protocol: str) -> Non
     if query.where is not None and query.filter is None:
         raise ValueError(
             "Query.where is a SQL-style filter; pass `cql_filter=...` "
-            "(CQL2-text) when targeting OGC Features. STAC collection items "
-            "accept no filter; use `stac().search_items(...)`. To accept "
+            "(CQL2-text) when targeting OGC Features. To accept "
             "silent forwarding, pass where_as_cql=True explicitly."
         )
 
@@ -69,6 +68,7 @@ def _reject_feature_server_options(query: FeatureQuery, normalized_protocol: str
         "return_distinct_values": query.return_distinct_values,
         "return_count_only": query.return_count_only,
         "geometry omission": not query.return_geometry,
+        "filter": normalized_protocol == "stac" and query_filter(query) is not None,
         "bbox": normalized_protocol == "odata" and query.bbox is not None,
     }
     unsupported = [name for name, requested in requested_options.items() if requested]
@@ -190,13 +190,11 @@ def _stac_extra_params(query: FeatureQuery) -> dict[str, Any]:
     """Assemble the STAC ``extra_params`` dict from the canonical query slots.
 
     Caller-supplied values win. The items request refuses the ones that the
-    endpoint does not list, such as ``filter`` and ``fields``.
+    endpoint does not list, such as ``fields``.
     """
     params = dict(query.extra_params)
     if query.bbox is not None:
         params.setdefault("bbox", format_bbox(query.bbox))
-    if query_filter(query) is not None:
-        params.setdefault("filter", query_filter(query))
     if field_text(query.fields) is not None:
         params.setdefault("fields", field_text(query.fields))
     return params

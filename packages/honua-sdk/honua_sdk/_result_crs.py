@@ -87,8 +87,9 @@ def _ogc_crs_uri(crs: int | str) -> str:
 
 
 def _stated_references(result: Any) -> Iterator[dict[str, Any]]:
-    for payload in (getattr(result, "extent", None), getattr(result, "raw", None)):
-        reference = payload.get("spatialReference") if isinstance(payload, Mapping) else None
+    payloads = (getattr(result, "extent", None), getattr(result, "raw", None))
+    stated = [payload.get("spatialReference") for payload in payloads if isinstance(payload, Mapping)]
+    for reference in (*stated, getattr(result, "spatial_reference", None)):
         if isinstance(reference, Mapping):
             yield dict(reference)
 

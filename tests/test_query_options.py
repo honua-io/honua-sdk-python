@@ -187,6 +187,7 @@ def test_single_item_without_a_crs_header_states_none() -> None:
         ("stac", Query(include_geometry=False)),
         ("stac", Query(crs=3857)),
         ("stac", Query(cql_filter="cloud < 10")),
+        ("stac", Query(where="cloud < 10")),
         ("stac", Query(where="cloud < 10", where_as_cql=True)),
         ("stac", Query(fields=["datetime"])),
         ("stac", Query(order_by="datetime")),

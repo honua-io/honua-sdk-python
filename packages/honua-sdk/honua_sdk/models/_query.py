@@ -49,7 +49,7 @@ def _feature_ids(ids: Any) -> tuple[int, ...] | None:
     """Return the ids to select, or ``None`` for no id filter. An unreadable selection raises."""
     if ids is None:
         return None
-    if isinstance(ids, (bytes, Mapping)):
+    if isinstance(ids, (bytes, bytearray, memoryview, Mapping)):
         raise ValueError(f"ids must be whole numbers or comma-separated text; got {type(ids).__name__}.")
     if isinstance(ids, str):
         ids = ids.split(",")
@@ -76,10 +76,9 @@ class Query:
     Pick exactly one of three forms, matched to the target protocol:
 
     * ``where`` — SQL-style ``WHERE`` clause for SQL protocols
-      (GeoServices FeatureServer, OData). On CQL-based protocols (OGC
-      Features, STAC) this raises :class:`ValueError` at routing time,
-      because silently forwarding SQL syntax to a CQL endpoint is a
-      footgun that masks bugs.
+      (GeoServices FeatureServer, OData). On OGC Features this raises
+      :class:`ValueError` at routing time, because silently forwarding SQL
+      syntax to a CQL endpoint is a footgun that masks bugs.
     * ``cql_filter`` — CQL2-text filter for OGC Features. STAC collection
       items accept no filter, and CQL2-text is not valid for FeatureServer /
       OData, so there the query is refused.

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Unpack
 
-from honua_sdk.http import encode_path_segment
+from honua_sdk.http import decode_model, decode_model_list, encode_path_segment
 
 from ._alerts_models import (
     AlertChannelValidation,
@@ -95,7 +95,7 @@ class WebhookChannelsClient:
     def list(self, **options: Unpack[AdminCallOptions]) -> list[AlertChannelState]:
         """List delivery pause states for all configured alert channels."""
         payload = self._client._request_json("GET", _CHANNELS_BASE, **options)
-        return [AlertChannelState.from_dict(item) for item in payload or ()]
+        return decode_model_list(AlertChannelState.from_dict, payload)
 
     def get(
         self,
@@ -110,13 +110,13 @@ class WebhookChannelsClient:
         """Pause alert notification dispatch for *channel*."""
         segment = encode_path_segment(_normalize_channel(channel))
         payload = self._client._request_json("POST", f"{_CHANNELS_BASE}/{segment}/pause", **options)
-        return AlertChannelState.from_dict(payload)
+        return decode_model(AlertChannelState.from_dict, payload)
 
     def resume(self, channel: AlertChannelType | str, **options: Unpack[AdminWriteOptions]) -> AlertChannelState:
         """Resume alert notification dispatch for *channel*."""
         segment = encode_path_segment(_normalize_channel(channel))
         payload = self._client._request_json("POST", f"{_CHANNELS_BASE}/{segment}/resume", **options)
-        return AlertChannelState.from_dict(payload)
+        return decode_model(AlertChannelState.from_dict, payload)
 
     def validate_channels(
         self,
@@ -146,7 +146,7 @@ class AsyncWebhookChannelsClient:
     async def list(self, **options: Unpack[AdminCallOptions]) -> list[AlertChannelState]:
         """List delivery pause states for all configured alert channels."""
         payload = await self._client._request_json("GET", _CHANNELS_BASE, **options)
-        return [AlertChannelState.from_dict(item) for item in payload or ()]
+        return decode_model_list(AlertChannelState.from_dict, payload)
 
     async def get(
         self,
@@ -161,13 +161,13 @@ class AsyncWebhookChannelsClient:
         """Pause alert notification dispatch for *channel*."""
         segment = encode_path_segment(_normalize_channel(channel))
         payload = await self._client._request_json("POST", f"{_CHANNELS_BASE}/{segment}/pause", **options)
-        return AlertChannelState.from_dict(payload)
+        return decode_model(AlertChannelState.from_dict, payload)
 
     async def resume(self, channel: AlertChannelType | str, **options: Unpack[AdminWriteOptions]) -> AlertChannelState:
         """Resume alert notification dispatch for *channel*."""
         segment = encode_path_segment(_normalize_channel(channel))
         payload = await self._client._request_json("POST", f"{_CHANNELS_BASE}/{segment}/resume", **options)
-        return AlertChannelState.from_dict(payload)
+        return decode_model(AlertChannelState.from_dict, payload)
 
     async def validate_channels(
         self,

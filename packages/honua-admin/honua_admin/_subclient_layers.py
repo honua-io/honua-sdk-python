@@ -8,7 +8,14 @@ from itertools import count
 from operator import attrgetter
 from typing import Any, Unpack
 
-from honua_sdk.http import PagePosition, PageReading, encode_path_segment, walk_pages, walk_pages_async
+from honua_sdk.http import (
+    PagePosition,
+    PageReading,
+    decode_model_list,
+    encode_path_segment,
+    walk_pages,
+    walk_pages_async,
+)
 
 from . import _endpoints
 from ._catalog import LayerListQuery, PublishedLayerPage
@@ -54,9 +61,7 @@ def _layer_toggle_params(options: LayerToggleOptions) -> dict[str, str] | None:
 
 
 def _parse_layer_list(data: Any) -> builtins.list[PublishedLayerSummary]:
-    if not isinstance(data, list):
-        return []
-    return [PublishedLayerSummary.from_dict(item) for item in data]
+    return decode_model_list(PublishedLayerSummary.from_dict, data)
 
 
 def _extract_call_options(options: LayerListOptions) -> AdminCallOptions:

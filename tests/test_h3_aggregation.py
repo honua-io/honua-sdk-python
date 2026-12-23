@@ -10,6 +10,7 @@ import httpx
 import pytest
 
 from honua_sdk import AsyncHonuaClient, HonuaClient
+from honua_sdk import HonuaResponseError
 from honua_sdk.protocols import (
     H3_MAX_K_RING_DISTANCE,
     H3_MAX_RESOLUTION,
@@ -99,7 +100,9 @@ def test_h3_validation_and_param_builders() -> None:
 
 
 def test_h3_result_parsing_edge_cases() -> None:
-    empty = H3AggregationResult.from_ogc_response({"features": "not-a-list"}, resolution=4)
+    with pytest.raises(HonuaResponseError, match="no `features` list"):
+        H3AggregationResult.from_ogc_response({"features": "not-a-list"}, resolution=4)
+    empty = H3AggregationResult.from_ogc_response({"features": []}, resolution=4)
     assert empty.cells == ()
     assert empty.number_returned == 0
 

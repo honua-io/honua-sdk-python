@@ -14,8 +14,8 @@ import httpx
 from honua_sdk._bbox import FLAT_RULE, format_coordinate, parse_bbox
 from honua_sdk._http import _is_loopback_host, join_base_path
 from honua_sdk._stream_bounds import _validate_content_length_bound
-from honua_sdk.errors import HonuaError, HonuaTimeoutError
-from honua_sdk.http import encode_path_segment, extract_trusted_authority
+from honua_sdk.errors import HonuaError, HonuaResponseError, HonuaTimeoutError
+from honua_sdk.http import decode_model, encode_path_segment, extract_trusted_authority
 
 from ._export_models import (
     LayerExportRequest,
@@ -36,6 +36,8 @@ IMPORT_JOB_CANCEL_PATH = "/api/v1/admin/import/jobs/{job_id}/cancel"
 LAYER_EXPORT_PATH = "/api/v1/admin/services/{service_name}/layers/{layer_index}/export"
 OPERATION_STATUS_PATH = "/api/v1/admin/operations/{operation_id}"
 MAX_ACCEPTED_BODY_BYTES = 65_536
+#: How much of an export is checked for an error report before anything is written.
+MAX_ERROR_REPORT_BYTES = 65_536
 
 
 def require_non_empty_id(value: str, label: str) -> str:
@@ -158,12 +160,13 @@ def receipt_from_import_result(result: ImportResult) -> ImportReceipt | None:
 def parse_import_response(status_code: int, payload: Any) -> DatasetImportOutcome:
     """Convert an HTTP 200 or 202 import response payload into :class:`DatasetImportOutcome`."""
     if not isinstance(payload, Mapping):
-        raise HonuaError(f"Expected JSON object in import response, got {type(payload).__name__}.")
+        message = f"Expected JSON object in import response, got {type(payload).__name__}."
+        raise HonuaResponseError(status_code, message, body=payload)
     data = dict(payload)
     if status_code == HTTPStatus.ACCEPTED:
-        background = BackgroundImportResponse.from_dict(data)
+        background = decode_model(BackgroundImportResponse.from_dict, data)
         return DatasetImportOutcome(status="queued", job_id=background.job_id, background=background)
-    result = ImportResult.from_dict(data)
+    result = decode_model(ImportResult.from_dict, data)
     return DatasetImportOutcome(
         status="completed" if result.success else "failed",
         result=result,

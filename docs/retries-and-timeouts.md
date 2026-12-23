@@ -138,21 +138,23 @@ slow_client = client.with_options(timeout=60.0, max_retries=10)
 
 Behaviour notes:
 
-- **Timeout floor.** The underlying `httpx.Client` binds its timeout at
-  construction. Tightening the timeout (`new < init`) builds an
-  **independent clone** with its own `httpx.Client` so the lower
-  transport timeout actually applies. Loosening (`new >= init`) reuses
-  the parent's `httpx.Client` and pool with a per-request
-  `httpx.Timeout(...)` override.
-- **Connection-pool sharing.** Transport-sharing clones do not own the
-  transport — calling `close()` on the clone is a no-op; only the
-  parent's `close()` (or context-manager exit) tears the pool down.
-- **`base_url` always clones.** Passing `base_url=` always builds an
-  independent clone; the clone owns its `httpx.Client` and must be
-  closed independently.
+- **One HTTP client.** A clone made with `timeout=` or `max_retries=` uses the
+  original's `httpx.Client` and connection pool, also when you supplied that
+  client with `client=`. The timeout applies to each request and can be
+  shorter or longer than the original's. The geocoder and the portal client
+  that you get from the clone use the same overrides.
+- **Closing.** The clone does not own the shared `httpx.Client`: `close()` on
+  the clone is a no-op. The original's `close()` (or context-manager exit)
+  closes the connection pool, unless you supplied the client.
+- **`base_url`.** A clone made with `base_url=` owns a new `httpx.Client`, so
+  close it separately. If you supplied the original's `httpx.Client`,
+  `with_options(base_url=...)` raises `ValueError`, because the SDK cannot copy
+  the proxy, certificates and headers of your client. Build a second client
+  with an `httpx.Client` for that base URL.
 - **`max_retries` overrides** are forwarded to the retry transport via
-  `request.extensions["honua_max_retries"]`, so they apply even on
-  transport-sharing clones.
+  `request.extensions["honua_max_retries"]`, so they apply to
+  a shared `httpx.Client`. They have no effect on a client that you supplied
+  without the SDK's `RetryTransport`.
 
 ## Worked recipes
 

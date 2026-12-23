@@ -10,6 +10,10 @@ from honua_sdk.errors import HonuaError, HonuaIncompleteResultError
 from honua_sdk.protocols import BinaryResponse, ODataQuery
 
 
+# An answer that satisfies every list call of these path tests.
+_EVERY_LIST: dict[str, Any] = {"ok": True, "collections": [], "features": [], "value": []}
+
+
 def test_sdkpy_002_records_relative_next_keeps_collection_path() -> None:
     """A relative Records rel=next stays on the collection, not the base path."""
     seen: list[str] = []
@@ -100,7 +104,7 @@ def test_ogc_maps_tiles_coverages_and_processes_build_expected_paths() -> None:
         seen.append({"method": request.method, "raw_path": raw_path, "query": dict(request.url.params.multi_items())})
         if raw_path.endswith("/map") or "/tiles/WebMercatorQuad/" in raw_path or raw_path.endswith("/coverage"):
             return httpx.Response(200, content=b"bytes")
-        return httpx.Response(200, json={"ok": True})
+        return httpx.Response(200, json=_EVERY_LIST)
 
     transport = httpx.MockTransport(handler)
     with HonuaClient("http://example.test", transport=transport) as client:
@@ -160,7 +164,7 @@ def test_stac_classic_ogc_and_odata_build_expected_paths() -> None:
         seen.append({"method": request.method, "raw_path": raw_path, "query": dict(request.url.params.multi_items())})
         if raw_path == "/wfs" or raw_path.endswith("/wms") or raw_path.endswith("/wmts") or raw_path.endswith("$metadata"):
             return httpx.Response(200, content=b"<xml />")
-        return httpx.Response(200, json={"ok": True})
+        return httpx.Response(200, json=_EVERY_LIST)
 
     transport = httpx.MockTransport(handler)
     with HonuaClient("http://example.test", transport=transport) as client:
@@ -416,7 +420,7 @@ def test_ogc_records_builds_discovery_search_and_detail_requests() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         raw_path = request.url.raw_path.decode("ascii").split("?")[0]
         seen.append({"method": request.method, "raw_path": raw_path, "query": dict(request.url.params.multi_items())})
-        return httpx.Response(200, json={"ok": True})
+        return httpx.Response(200, json=_EVERY_LIST)
 
     transport = httpx.MockTransport(handler)
     with HonuaClient("http://example.test", transport=transport) as client:

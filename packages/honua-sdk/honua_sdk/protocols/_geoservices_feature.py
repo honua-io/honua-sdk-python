@@ -8,13 +8,16 @@ from typing import Any, TypedDict, Unpack
 
 from anyio import to_thread
 
+from honua_sdk import _endpoints
 from honua_sdk._page_walk import PagePosition, PageReading, PageWindow, row_key_set
+from honua_sdk._responses import decode_model, required_rows
 from honua_sdk.models import Feature, FeatureSet
 
 from ._base import CsvValue, JsonObject, Params, _csv, _params
 from ._geoservices_common import (
     AttachmentFile,
     AttachmentInfo,
+    AttachmentQueryResult,
     _attachment_multipart_file,
     _resolve_object_ids,
 )
@@ -45,7 +48,7 @@ def feature_page_params(extra_params: Params, position: PagePosition) -> dict[st
 
 
 def read_feature_page(payload: JsonObject) -> PageReading[FeatureSet]:
-    page = FeatureSet.from_dict(payload)
+    page = _endpoints.parse_feature_set(payload)
     return PageReading(
         page=page,
         row_count=len(page.features),
@@ -90,10 +93,14 @@ def query_attachments_params(
     return _params(params, options.get("extra_params"))
 
 
+def parse_attachment_query(payload: Mapping[str, Any]) -> AttachmentQueryResult:
+    if not isinstance(payload.get("attachmentInfos"), list):
+        required_rows(payload, "attachmentGroups")
+    return decode_model(AttachmentQueryResult.from_dict, payload)
+
+
 def parse_attachment_infos(payload: Mapping[str, Any], *, object_id: int) -> tuple[AttachmentInfo, ...]:
-    infos = payload.get("attachmentInfos")
-    if not isinstance(infos, list):
-        return ()
+    infos = required_rows(payload, "attachmentInfos")
     return tuple(
         AttachmentInfo.from_dict(info, parent_object_id=object_id) for info in infos if isinstance(info, Mapping)
     )

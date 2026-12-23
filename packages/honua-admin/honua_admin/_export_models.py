@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, BinaryIO
 
 import httpx
-from honua_sdk.errors import HonuaError
+from honua_sdk.errors import HonuaResponseError
 from honua_sdk.http import merge_request_headers
 
 from . import _endpoints
@@ -177,7 +177,8 @@ def transfer_request_kwargs(options: TransferRequestOptions | None) -> dict[str,
 def require_json_object(payload: Any, label: str) -> Mapping[str, Any]:
     """Ensure a decoded response payload is a JSON object."""
     if not isinstance(payload, Mapping):
-        raise HonuaError(f"Expected JSON object in {label} response, got {type(payload).__name__}.")
+        message = f"Expected JSON object in {label} response, got {type(payload).__name__}."
+        raise HonuaResponseError(200, message, body=payload)
     return payload
 
 

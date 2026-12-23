@@ -14,7 +14,14 @@ from collections.abc import Callable, Hashable, Mapping, Sequence
 from typing import Any, Protocol, TypeVar
 
 import httpx
-from honua_sdk.http import PageReading, PageWindow, build_idempotency_headers, merge_request_headers, row_key_set
+from honua_sdk.http import (
+    PageReading,
+    PageWindow,
+    build_idempotency_headers,
+    decode_json,
+    merge_request_headers,
+    row_key_set,
+)
 
 IMPORT_UPLOAD_PATH = "/api/v1/admin/import/upload"
 SERVICE_ACCESS_POLICY_PATH = "/api/v1/admin/services/{name}/access-policy"
@@ -93,16 +100,15 @@ def unwrap_envelope(response: httpx.Response) -> Any:
     """Strip the ``{"success": true, "data": ...}`` envelope, if present.
 
     * Empty bodies return ``None``.
-    * Bodies that are not JSON return ``response.text`` as a fallback.
     * JSON objects with a ``data`` key return the inner value.
-    * Anything else returns the parsed payload verbatim.
+    * Any other JSON returns the parsed payload verbatim.
+
+    A body that reports a failure, or that is not JSON, raises
+    :class:`~honua_sdk.HonuaResponseError`.
     """
     if not response.content:
         return None
-    try:
-        payload = response.json()
-    except ValueError:
-        return response.text
+    payload = decode_json(response)
     if isinstance(payload, Mapping) and "data" in payload:
         return payload["data"]
     return payload

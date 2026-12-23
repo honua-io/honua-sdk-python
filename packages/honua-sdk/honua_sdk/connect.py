@@ -23,7 +23,7 @@ from ._connect_source_probe import (
 )
 from .async_client import AsyncHonuaClient as _AsyncHonuaClient
 from .client import HonuaClient as _HonuaClient
-from .errors import HonuaHttpError
+from .errors import HonuaHttpError, HonuaResponseError
 from .models import DataPlaneCapabilities
 
 if TYPE_CHECKING:
@@ -207,6 +207,40 @@ async def _get_json_or_none_async(
         raise
 
 
+def _landing_json_or_none_sync(client: HonuaClient, path: str) -> dict[str, Any] | None:
+    """Fetch the resource a user pasted. A web page is a valid answer that says nothing about its protocol."""
+    try:
+        return _get_json_or_none_sync(client, path)
+    except HonuaResponseError:
+        return None
+
+
+async def _landing_json_or_none_async(client: AsyncHonuaClient, path: str) -> dict[str, Any] | None:
+    """Async twin of :func:`_landing_json_or_none_sync`."""
+    try:
+        return await _get_json_or_none_async(client, path)
+    except HonuaResponseError:
+        return None
+
+
+def _readiness_or_empty_sync(client: HonuaClient) -> dict[str, Any]:
+    try:
+        return client.readiness()
+    except HonuaHttpError as exc:
+        if exc.status_code == _HTTP_NOT_FOUND:
+            return {}
+        raise
+
+
+async def _readiness_or_empty_async(client: AsyncHonuaClient) -> dict[str, Any]:
+    try:
+        return await client.readiness()
+    except HonuaHttpError as exc:
+        if exc.status_code == _HTTP_NOT_FOUND:
+            return {}
+        raise
+
+
 def _probe_capabilities_sync(client: HonuaClient) -> DataPlaneCapabilities:
     payload = _get_json_or_none_sync(client, _CAPABILITIES_PATH)
     if payload is not None:
@@ -214,7 +248,7 @@ def _probe_capabilities_sync(client: HonuaClient) -> DataPlaneCapabilities:
     manifest = _get_json_or_none_sync(client, _CAPABILITIES_MANIFEST_PATH)
     if manifest is not None:
         return _capabilities_from_manifest(manifest)
-    readiness = _get_json_or_none_sync(client, "/healthz/ready") or {}
+    readiness = _readiness_or_empty_sync(client)
     catalog = _get_json_or_none_sync(client, "/rest/services", {"f": "json"}) or {}
     ogc_landing = _get_json_or_none_sync(client, _OGC_FEATURES_LANDING_PATH, {"f": "json"})
     caps = DataPlaneCapabilities.from_discovery(readiness=readiness, catalog=catalog)
@@ -228,7 +262,7 @@ async def _probe_capabilities_async(client: AsyncHonuaClient) -> DataPlaneCapabi
     manifest = await _get_json_or_none_async(client, _CAPABILITIES_MANIFEST_PATH)
     if manifest is not None:
         return _capabilities_from_manifest(manifest)
-    readiness = await _get_json_or_none_async(client, "/healthz/ready") or {}
+    readiness = await _readiness_or_empty_async(client)
     catalog = await _get_json_or_none_async(client, "/rest/services", {"f": "json"}) or {}
     ogc_landing = await _get_json_or_none_async(client, _OGC_FEATURES_LANDING_PATH, {"f": "json"})
     caps = DataPlaneCapabilities.from_discovery(readiness=readiness, catalog=catalog)
@@ -271,7 +305,7 @@ def connect_source(url: str, **options: Unpack[ConnectOptions]) -> ConnectedSour
     probe_opts = {**client_kwargs, "_default_params": _filter_persistent_query_params(parsed.query_params)}
     origin_client = _build_standalone_sync_client(parsed.origin, probe_opts)
     try:
-        landing = _get_json_or_none_sync(origin_client, parsed.path or "/")
+        landing = _landing_json_or_none_sync(origin_client, parsed.path or "/")
         if isinstance(landing, Mapping):
             classified = _classify_json_probe(parsed, landing)
             if classified is not None:
@@ -383,7 +417,7 @@ class _AsyncConnectSourceHandle(Coroutine[Any, Any, AsyncConnectedSource]):
         probe_opts = {**client_kwargs, "_default_params": _filter_persistent_query_params(parsed.query_params)}
         origin_client = _build_standalone_async_client(parsed.origin, probe_opts)
         try:
-            landing = await _get_json_or_none_async(origin_client, parsed.path or "/")
+            landing = await _landing_json_or_none_async(origin_client, parsed.path or "/")
             if isinstance(landing, Mapping):
                 classified = _classify_json_probe(parsed, landing)
                 if classified is not None:

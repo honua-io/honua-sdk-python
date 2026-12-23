@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 import httpx
-from honua_sdk.http import encode_path_segment
+from honua_sdk.http import check_content, decode_json, encode_path_segment
 
 from .generated import ADMIN_OPERATIONS, AdminOperationDescriptor, AdminOperationId
 
@@ -166,8 +166,9 @@ def decode_response(response: httpx.Response) -> Any:
     if response.status_code == _HTTP_NO_CONTENT or not response.content:
         return None
     media_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    check_content(response)
     if "ndjson" in media_type or media_type.startswith("text/") or "xml" in media_type:
         return response.text
     if "json" in media_type:
-        return response.json()
+        return decode_json(response)
     return response.content

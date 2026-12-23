@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Unpack
 
-from honua_sdk.http import encode_path_segment
+from honua_sdk.http import decode_model_list, encode_path_segment
 
 from ._models import (
     ConnectionTestResult,
@@ -30,9 +30,7 @@ from ._transport import (
 
 
 def _parse_connection_list(data: Any) -> list[SecureConnectionSummary]:
-    if not isinstance(data, list):
-        return []
-    return [SecureConnectionSummary.from_dict(item) for item in data]
+    return decode_model_list(SecureConnectionSummary.from_dict, data)
 
 
 def _connection_path(connection_id: str) -> str:

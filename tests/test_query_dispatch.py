@@ -17,8 +17,8 @@ from honua_sdk._query_dispatch import (
     odata_pages_kwargs,
     ogc_features_pages_kwargs,
     stac_pages_kwargs,
-    validate_query_routing,
 )
+from honua_sdk._query_routing import validate_query_routing
 from honua_sdk.errors import HonuaCapabilityNotSupportedError
 from honua_sdk.models import FeatureQuery
 

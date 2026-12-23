@@ -26,6 +26,7 @@ import httpx
 from ._bbox import format_bbox
 from ._edit_features import EditFeatures, encode_adds, encode_updates
 from ._http import (
+    MAX_QUERY_URL_LENGTH,
     build_idempotency_headers,
     encode_path_segment,
 )
@@ -95,9 +96,6 @@ def parse_service_summaries(payload: Mapping[str, Any]) -> list[ServiceSummary]:
 
 # FeatureServer query
 
-
-#: Longest query URL sent as a GET. Servers and proxies refuse longer ones, from about 2,000 characters up.
-MAX_QUERY_URL_LENGTH = 2_000
 
 #: Members of the answers to count-only, ids-only and extent-only queries.
 _FEATURELESS_QUERY_ANSWERS = frozenset({"count", "objectIds", "extent"})

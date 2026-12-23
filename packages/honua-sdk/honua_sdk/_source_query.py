@@ -98,6 +98,8 @@ def _protocol_filters(protocol: str, query: Query) -> tuple[str | None, str | No
             raise HonuaCapabilityNotSupportedError(
                 "query", protocol, reason="cql_filter is only valid for CQL-based protocols"
             )
+        if protocol == "odata":
+            return _odata_condition(query), None
         return (query.where if protocol in _SQL_WHERE_PROTOCOLS else None), None
     if query.cql_filter is not None:
         return None, query.cql_filter
@@ -108,6 +110,14 @@ def _protocol_filters(protocol: str, query: Query) -> tuple[str | None, str | No
             "silent forwarding, pass where_as_cql=True explicitly."
         )
     return None, query.where
+
+
+def _odata_condition(query: Query) -> str | None:
+    """Return the filter of *query*, with its ids as a condition on the key of a Layer's rows."""
+    if not query.ids:
+        return query.where
+    selection = f"ObjectId in ({','.join(str(item) for item in query.ids)})"
+    return f"({query.where}) and {selection}" if query.where else selection
 
 
 def _feature_query_for_source(descriptor: SourceDescriptor, query: Query) -> FeatureQuery:
@@ -191,6 +201,7 @@ def _result_from_legacy(
         aggregate_rows=tuple(dict(feature.properties) for feature in normalized_features) if out_statistics else (),
         exceeded_transfer_limit=bool(legacy_result.exceeded_transfer_limit),
         total_count=0 if selects_no_ids(query) else legacy_result.total_count,
+        degraded=tuple(replace(reason, source_id=descriptor.id) for reason in legacy_result.degraded),
         protocol=descriptor.protocol,
         source_id=descriptor.id,
         query=query,
@@ -241,12 +252,12 @@ def _extra_params_for_query(protocol: str, query: Query) -> dict[str, Any]:
             params.setdefault("offset", query.offset)
     if query.crs is not None:
         params = {**_crs_param(protocol, query.crs), **params}
-    if query.ids is not None and not selects_no_ids(query):
+    if query.ids and protocol != "odata":
         if protocol != "geoservices-feature-service":
             raise HonuaCapabilityNotSupportedError(
                 "query",
                 protocol,
-                reason="ids filtering is supported on GeoServices FeatureServer and gRPC sources.",
+                reason="ids filtering is supported on GeoServices FeatureServer, OData and gRPC sources.",
             )
         params.setdefault("objectIds", ",".join(str(item) for item in query.ids))
     if query.order_by is not None:

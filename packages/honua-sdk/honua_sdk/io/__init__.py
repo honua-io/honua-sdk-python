@@ -1,7 +1,8 @@
-"""Local geospatial file helpers (zero-dep CSV and optional-dep FlatGeobuf)."""
+"""Local geospatial file helpers (zero-dep CSV and optional-dep FlatGeobuf and GeoParquet)."""
 
 from __future__ import annotations
 
+from ._geoparquet import GeoParquetReadOptions, read_geoparquet
 from .local_formats import (
     CsvReadOptions,
     CsvWriteOptions,
@@ -18,8 +19,10 @@ __all__ = [
     "CsvWriteOptions",
     "FlatGeobufReadOptions",
     "FlatGeobufWriteOptions",
+    "GeoParquetReadOptions",
     "read_csv_features",
     "read_flatgeobuf",
+    "read_geoparquet",
     "write_csv_features",
     "write_flatgeobuf",
 ]

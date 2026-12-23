@@ -69,9 +69,10 @@ _DOWNLOAD_RESPONSE: dict[str, Any] = {
         {
             "id": 0,
             "adds": 1,
-            "updates": 0,
+            "updates": 1,
             "deletes": 0,
             "addFeatures": [{"attributes": {"OBJECTID": 3, "name": "Hydrant C"}}],
+            "updateFeatures": [{"attributes": {"OBJECTID": 1, "name": "Hydrant A", "status": "replaced"}}],
         }
     ],
 }
@@ -180,9 +181,6 @@ def _run_rest_lifecycle(sync: ReplicaSyncClient, store: LocalReplicaStore) -> tu
             LocalConflictResolution(layer_id=conflict.layer_id, object_id=conflict.object_id, resolution="keep_server"),
         )
     open_after = len(store.list_conflicts(replica_id, status="open"))
-    store.clear_pending_edits(
-        replica_id, [edit.edit_id for edit in store.list_pending_edits(replica_id) if edit.rejection is not None]
-    )
 
     sync.pull_changes(replica_id, store=store)
     post_pull_count = len(store.list_features(replica_id, 0))

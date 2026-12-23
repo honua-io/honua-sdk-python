@@ -67,7 +67,7 @@ from honua_sdk.protocols.replica_sync import (
     ReplicaSyncClient,
 )
 
-replica_id = "rep-1"
+replica_id = "rep-field-1"  # created.replica_id of the download above
 
 with (
     HonuaClient("https://your-honua-server.com", api_key="<api-key>") as client,
@@ -85,24 +85,26 @@ with (
         ),
     )
 
-    upload = sync.push_edits(replica_id, store=store)
+    upload = sync.push_edits(replica_id, store=store, conflict_handling="manualReview")
     print("Applied updates:", upload.applied_updates)
+    download = sync.pull_changes(replica_id, store=store)
+    print("Downloaded deltas at serverGen:", download.server_gen)
 
     for edit in store.list_pending_edits(replica_id):
         print("Not applied:", edit.operation, edit.object_id, edit.payload, edit.rejection)
 
     for conflict in store.list_conflicts(replica_id, status="open"):
+        print("This replica:", conflict.client_edit)
+        print("The server:", "deleted" if conflict.server_deleted else conflict.server_feature)
         store.resolve_conflict(
             replica_id,
             LocalConflictResolution(
                 layer_id=conflict.layer_id,
                 object_id=conflict.object_id,
-                resolution="keep_server",
+                resolution="keep_client",
             ),
         )
-
-    download = sync.pull_changes(replica_id, store=store)
-    print("Downloaded deltas at serverGen:", download.server_gen)
+    sync.push_edits(replica_id, store=store, conflict_handling="manualReview")
 ```
 
 `queue_edit()` refuses an edit that the server could never apply: an update or delete without an
@@ -116,11 +118,36 @@ and sends smaller requests. Each request is applied completely or not at all, bu
 requests can stop between them. The edits that were not sent stay queued for the next push. Edits
 that you pass to `push_edits(edits=...)` are not split.
 
+The local rows change when the server has applied a queued edit. The server does not send your own
+edits back, so values that it computes itself, such as an edit date, arrive only with the next change
+that someone else makes to the feature. Edits that you pass to `push_edits(edits=...)` do not change
+the local rows.
+
 ### When you no longer need a replica
 
 `unregister_replica(replica_id, store=store)` removes the replica from the server and then from the
 store. It returns nothing. If the server refuses, or its reply does not confirm the removal, the call
 raises `HonuaResponseError` or the error for the reported code, and the local copy stays.
+
+### When the server and the replica changed the same feature
+
+By default (`conflict_handling="lastWriteWins"`) the server applies your edit over its own change.
+With `conflict_handling="manualReview"` it does not apply your edit: the edit stays in the queue
+and the store records a conflict that carries both sides.
+
+- `conflict.client_edit` is the edit that you queued.
+- `conflict.server_feature` holds the `attributes` and `geometry` of the server's row. The next
+  `pull_changes()` delivers it. Until then `conflict.server_deleted` is `None`; afterwards it says
+  whether the server has deleted the feature.
+
+Then choose with `store.resolve_conflict()`:
+
+- `keep_client` queues your edit again. The next push applies it over the server's row. Pull before
+  you choose it, because the server refuses an edit that is based on an older row.
+- `keep_server` discards your edit. The local row is then the server's row.
+
+Later edits of the same feature wait in the queue until you choose, and go the same way. If you send
+the edit again with `requeue_edits()` instead, the conflict is resolved once the server applies it.
 
 ### When the server does not apply an edit
 
@@ -154,7 +181,7 @@ example after `pull_changes()`:
 ```python
 from honua_sdk.protocols.replica_sync import LocalReplicaStore
 
-replica_id = "rep-1"
+replica_id = "rep-field-1"
 
 with LocalReplicaStore("field_cache.sqlite") as store:
     for edit in store.list_pending_edits(replica_id):

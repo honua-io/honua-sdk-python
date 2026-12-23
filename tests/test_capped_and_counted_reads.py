@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import inspect
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable, Iterator
 from typing import Any
 
 import httpx
@@ -11,7 +11,7 @@ import pytest
 
 from honua_sdk import AsyncHonuaClient, HonuaCapabilityNotSupportedError, HonuaClient, Query, SourceDescriptor
 from honua_sdk.errors import HonuaGrpcError
-from honua_sdk.grpc import Feature, QueryFeaturesResponse
+from honua_sdk.grpc import Feature, FeaturePage, QueryFeaturesResponse
 from honua_sdk.models import SourceLocator
 from honua_sdk.protocols._replica_grpc_codec import encode_download_replica_page_request
 from honua_sdk.protocols.replica_sync import ReplicaPageRequest
@@ -128,6 +128,9 @@ class _CappedGrpcLayer:
         return None
 
     def query_features(self, request: Any) -> QueryFeaturesResponse:
+        return self._page(request)
+
+    def _page(self, request: Any) -> QueryFeaturesResponse:
         self.page_sizes.append(request.limit)
         if request.where == "broken":
             raise HonuaGrpcError("INVALID_ARGUMENT", "where cannot be parsed.")
@@ -139,6 +142,13 @@ class _CappedGrpcLayer:
             exceeded_transfer_limit=rows.stop < LAYER_ROWS,
         )
 
+    def query_features_stream(self, request: Any) -> Iterator[FeaturePage]:
+        first = self._page(request)
+        yield FeaturePage(features=first.features, is_last_page=bool(request.limit))
+        if not request.limit:
+            rest = range(request.offset + len(first.features), LAYER_ROWS)
+            yield FeaturePage(features=tuple(Feature(id=row + 1, attributes={}) for row in rest), is_last_page=True)
+
 
 class _AsyncCappedGrpcLayer(_CappedGrpcLayer):
     async def __aenter__(self) -> _AsyncCappedGrpcLayer:
@@ -148,7 +158,11 @@ class _AsyncCappedGrpcLayer(_CappedGrpcLayer):
         return None
 
     async def query_features(self, request: Any) -> QueryFeaturesResponse:  # type: ignore[override]
-        return super().query_features(request)
+        return self._page(request)
+
+    async def query_features_stream(self, request: Any) -> AsyncIterator[FeaturePage]:  # type: ignore[override]
+        for page in super().query_features_stream(request):
+            yield page
 
 
 @pytest.fixture(params=[_CappedGrpcLayer, _AsyncCappedGrpcLayer])
@@ -176,6 +190,19 @@ async def test_a_grpc_page_size_over_the_server_maximum_reads_every_row(
     assert [feature.id for feature in result.features] == list(range(1, row_count + 1))
     assert result.exceeded_transfer_limit is (row_count < LAYER_ROWS)
     assert layer.page_sizes[1:] == [0] * (len(layer.page_sizes) - 1), "one refusal is enough to learn from"
+
+
+@pytest.mark.parametrize("method", ["stream", "query_all", "iter_arrow"])
+@pytest.mark.parametrize("limit", [SERVER_PAGE_SIZE, SERVER_PAGE_SIZE + 1, 20, 1000])
+async def test_a_grpc_stream_accepts_any_limit(layer: _CappedGrpcLayer, method: str, limit: int) -> None:
+    pytest.importorskip("pyarrow")
+    client_type = AsyncHonuaClient if isinstance(layer, _AsyncCappedGrpcLayer) else HonuaClient
+    answer = getattr(client_type("http://example.test").layer("parcels", 0, protocol="grpc"), method)(limit=limit)
+    items = [item async for item in answer] if isinstance(answer, AsyncIterator) else answer
+    rows = list(await items if inspect.isawaitable(items) else items)
+    row_count = sum(table.num_rows for table in rows) if method == "iter_arrow" else len(rows)
+    assert row_count == min(limit, LAYER_ROWS)
+    assert layer.page_sizes == ([limit] if limit <= SERVER_PAGE_SIZE else [limit, 0])
 
 
 async def test_another_invalid_grpc_argument_is_not_asked_again(

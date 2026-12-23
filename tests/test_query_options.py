@@ -183,8 +183,9 @@ def test_single_item_without_a_crs_header_states_none() -> None:
     [
         ("ogc-features", Query(include_geometry=False)),
         ("ogc-features", Query(ids=[1])),
-        ("ogc-features", Query(aggregation={"out_statistics": [{"statisticType": "sum"}]})),
-        ("odata", Query(aggregation={"out_statistics": [{"statisticType": "sum"}]})),
+        ("ogc-features", Query(aggregation={"group_by": "zone"})),
+        ("odata", Query(aggregation={"group_by": "zone"})),
+        ("stac", Query(aggregation={"out_statistics": [{"statisticType": "sum", "onStatisticField": "acres"}]})),
         ("stac", Query(aggregation={"return_count_only": True})),
         ("stac", Query(include_geometry=False)),
         ("stac", Query(crs=3857)),

@@ -214,6 +214,7 @@ class _FakeFionaCollection:
     crs_wkt = "EPSG:4326"
 
     def __init__(self, records: list[dict[str, Any]], open_calls: list[dict[str, Any]], written: list[dict[str, Any]]) -> None:
+        self.schema = {"geometry": "Point", "properties": {}}
         self._records = records
         self._open_calls = open_calls
         self._written = written

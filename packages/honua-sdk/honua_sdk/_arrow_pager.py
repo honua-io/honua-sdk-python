@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterator, Mapping
+from collections.abc import AsyncGenerator, AsyncIterator, Generator, Iterator, Mapping
 from typing import TYPE_CHECKING, Any, Literal
 
 from ._arrow_join import join_pages, join_statistics_pages
@@ -172,7 +172,9 @@ class ArrowPager:
         self._layer = (service_id, layer_id)
         self._query = client.query_parquet if response_format == "parquet" else client.query_arrow
 
-    def iter_pages(self, *, where: str = "1=1", options: Mapping[str, Any] | None = None) -> Iterator["pa.Table"]:
+    def iter_pages(
+        self, *, where: str = "1=1", options: Mapping[str, Any] | None = None
+    ) -> Generator["pa.Table", None]:
         """Yield each page that holds rows."""
         for table in self._walk(where, options or {}):
             if table.num_rows > 0:
@@ -218,7 +220,7 @@ class AsyncArrowPager:
 
     async def iter_pages(
         self, *, where: str = "1=1", options: Mapping[str, Any] | None = None
-    ) -> AsyncIterator["pa.Table"]:
+    ) -> AsyncGenerator["pa.Table", None]:
         """Yield each page that holds rows."""
         async for table in self._walk(where, options or {}):
             if table.num_rows > 0:

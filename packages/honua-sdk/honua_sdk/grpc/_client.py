@@ -13,7 +13,7 @@ from honua_sdk._http import (
     validate_auth_configuration,
 )
 from honua_sdk.auth import AuthProvider, normalize_auth_headers
-from honua_sdk.errors import HonuaGrpcError
+from honua_sdk.errors import HonuaGrpcError, HonuaGrpcTimeoutError, HonuaGrpcTransportError
 from honua_sdk.telemetry import get_telemetry
 
 from . import _models as models
@@ -42,9 +42,22 @@ def _rpc_metadata(error: grpc.RpcError, attribute: str) -> dict[str, list[object
     return copied
 
 
+_ERRORS_WITHOUT_REPLY = {
+    grpc.StatusCode.UNAVAILABLE: HonuaGrpcTransportError,
+    grpc.StatusCode.DEADLINE_EXCEEDED: HonuaGrpcTimeoutError,
+}
+
+
+#: gRPC gives each reset code of HTTP/2 a status, although the call ended without one from the server.
+_RESET_STREAM = "Received RST_STREAM with error code"
+
+
 def _grpc_error(error: grpc.RpcError) -> HonuaGrpcError:
-    return HonuaGrpcError(
-        error.code(), error.details() or str(error),
+    message = error.details() or str(error)
+    code = grpc.StatusCode.UNAVAILABLE if _RESET_STREAM in message else error.code()
+    error_type = _ERRORS_WITHOUT_REPLY.get(code, HonuaGrpcError)
+    return error_type(
+        code, message,
         initial_metadata=_rpc_metadata(error, "initial_metadata"),
         trailing_metadata=_rpc_metadata(error, "trailing_metadata"),
     )
@@ -126,6 +139,7 @@ class _ChannelOptions:
     compression: grpc.Compression | None = grpc.Compression.Gzip
     interceptors: tuple[Any, ...] = ()
     transport: GrpcTransport = "grpc"
+    path_prefix: str = ""
 
 
 def _resolve_initial_metadata(
@@ -462,7 +476,7 @@ class HonuaGrpcAsyncClient(_BaseGrpcClient):
         """Yield pages and release the RPC when the iterator finishes or is closed."""
         proto_request = adapter.to_proto_request(request)
         metadata = await self._request_metadata()
-        stream = None
+        stream = messages = None
         with get_telemetry().observe_grpc_call(
             _GRPC_FEATURE_SERVICE, "QueryFeaturesStream", metadata=metadata
         ) as observation:
@@ -472,7 +486,8 @@ class HonuaGrpcAsyncClient(_BaseGrpcClient):
                     metadata=observation.metadata,
                     timeout=self._timeout,
                 )
-                async for page in stream:
+                messages = aiter(stream)
+                async for page in messages:
                     yield adapter.from_proto_page(page)
                     if page.is_last_page:
                         break
@@ -480,15 +495,17 @@ class HonuaGrpcAsyncClient(_BaseGrpcClient):
                 raise _grpc_error(e) from e
             finally:
                 if stream is not None:
-                    await _close_stream(stream)
+                    await _close_stream(stream, messages)
 
 
-async def _close_stream(stream: Any) -> None:
-    aclose = getattr(stream, "aclose", None)
-    if aclose is not None:
-        await aclose()
-    else:
-        stream.cancel()
+async def _close_stream(stream: Any, messages: Any) -> None:
+    """End the call, and close its iterator, which would otherwise hold the call and its connection."""
+    cancel = getattr(stream, "cancel", None)
+    if cancel is not None:
+        cancel()
+    close_messages = getattr(messages, "aclose", None)
+    if close_messages is not None:
+        await close_messages()
 
 
 #: Idiomatic alias matching ``AsyncHonuaClient`` / ``AsyncHonuaAdminClient``.

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, TypedDict
 from urllib.parse import urlsplit
 
@@ -305,13 +305,13 @@ def source_iter_arrow(source_obj: Any, query: Any, query_kwargs: Mapping[str, An
     return ArrowPager(source_obj._client, service_ref, layer_id).iter_pages(where=where, options=options)
 
 
-async def _no_tables() -> AsyncIterator["pa.Table"]:
+async def _no_tables() -> AsyncGenerator["pa.Table", None]:
     nothing: tuple["pa.Table", ...] = ()
     for table in nothing:
         yield table
 
 
-def async_source_iter_arrow(source_obj: Any, query: Any, query_kwargs: Mapping[str, Any]) -> AsyncIterator["pa.Table"]:
+def async_source_iter_arrow(source_obj: Any, query: Any, query_kwargs: Mapping[str, Any]) -> AsyncGenerator["pa.Table"]:
     """Yield paginated GeoArrow tables from an :class:`AsyncSource`."""
     if source_obj.descriptor.protocol == "grpc":
         from ._source_grpc import grpc_iter_arrow_async

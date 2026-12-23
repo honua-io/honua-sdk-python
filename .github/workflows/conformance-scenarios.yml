@@ -50,7 +50,7 @@ jobs:
       contents: read
     steps:
       - name: Require a green nightly run
-        uses: honua-io/honua-server/.github/actions/sdk-conformance/nightly-gate@3db5a41aba1e67a76e60e493b26b2095a81db730
+        uses: honua-io/honua-server/.github/actions/sdk-conformance/nightly-gate@020082b257f7eec4b5d87ed24b9511d9cc719439
         with:
           workflow: conformance-nightly.yml
 
@@ -93,7 +93,7 @@ jobs:
 
       - name: Start the scenario environment
         id: environment
-        uses: honua-io/honua-server/.github/actions/sdk-conformance@3db5a41aba1e67a76e60e493b26b2095a81db730
+        uses: honua-io/honua-server/.github/actions/sdk-conformance@020082b257f7eec4b5d87ed24b9511d9cc719439
         with:
           tier: ${{ inputs.tier || 'pr' }}
           server-image: ${{ inputs.server-image }}
@@ -117,7 +117,7 @@ jobs:
 
       - name: Verify the results
         if: ${{ always() && steps.environment.outcome == 'success' }}
-        uses: honua-io/honua-server/.github/actions/sdk-conformance/verify@3db5a41aba1e67a76e60e493b26b2095a81db730
+        uses: honua-io/honua-server/.github/actions/sdk-conformance/verify@020082b257f7eec4b5d87ed24b9511d9cc719439
         with:
           sdk: python
           tier: ${{ steps.environment.outputs.tier }}

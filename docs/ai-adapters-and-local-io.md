@@ -121,7 +121,7 @@ with HonuaClient("https://demo.honua.io") as client:
     print("Mounted MCP tools:", sorted(registered))
 ```
 
-## Local geospatial CSV and FlatGeobuf (`honua_sdk.io`)
+## Local geospatial CSV, FlatGeobuf and GeoParquet (`honua_sdk.io`)
 
 `honua_sdk.io` reads and writes local files using the same `Result[QueryFeature]` model returned
 by `Source.query()`, so local datasets plug straight into downstream analysis and upload
@@ -165,7 +165,9 @@ print(wkt_buffer.getvalue())
 
 FlatGeobuf support uses `pyogrio` or `fiona` lazily (`pip install pyogrio` with
 `honua-sdk[geopandas]`, or `pip install fiona`). `FlatGeobufReadOptions` supports spatial
-bounding-box pushdown (`bbox`), column projection (`columns`), and `max_features`:
+bounding-box pushdown (`bbox`), column projection (`columns`), and `max_features`.
+With `pyogrio`, install `honua-sdk[arrow]` too if an integer column can hold nulls: without
+it such a column is read as floating-point numbers, which cannot hold every integer above 2^53:
 
 ```python
 from pathlib import Path
@@ -186,6 +188,41 @@ subset = read_flatgeobuf(
 )
 print([feature.properties["name"] for feature in subset.features])
 ```
+
+### GeoParquet (`read_geoparquet`)
+
+`read_geoparquet` reads a GeoParquet file, or the bytes that
+`client.query_parquet(..., as_table=False)` returns. It needs `honua-sdk[arrow,geometry]`.
+
+### Filter, time range and order
+
+`FlatGeobufReadOptions` and `GeoParquetReadOptions` select and order the rows of a file in the same way:
+
+```python
+from honua_sdk.io import FlatGeobufReadOptions
+
+options = FlatGeobufReadOptions(
+    where="status = 'open' AND depth BETWEEN 2 AND 10",
+    bbox=(-158.0, 21.2, -157.7, 21.35),
+    time_field="observed_at",
+    time_range=("2026-02-01T00:00:00Z", "2026-08-01T00:00:00Z"),
+    order_by="depth asc, station_id desc",
+    max_features=100,
+)
+```
+
+- `where` accepts comparisons, `IN`, `BETWEEN`, `LIKE` and `IS NULL`, joined by `AND`, `OR` and `NOT`.
+  Values are numbers, `'text'`, `TRUE`, `FALSE`, `DATE '2026-02-01'` and `TIMESTAMP '2026-02-01 08:30:00'`.
+  A row whose test depends on a null is left out, as in SQL.
+- `bbox` uses the coordinates of the file. A box over the antimeridian runs from a positive to a
+  negative longitude, such as `(177, -20, -178, -16)`.
+- `columns` names the columns to return, in the letter case of the file.
+- `time_range` includes both bounds; `None` leaves a side open. A time without an offset is UTC.
+- `order_by` puts a null above every value. Text sorts by code point.
+- `max_features` applies after the selection and the order.
+
+A column that the file does not have, or a filter that the reader cannot apply, raises `ValueError`.
+The columns are compared with the rows inside `bbox`, so a box without rows returns none and raises nothing.
 
 ## Runnable example
 

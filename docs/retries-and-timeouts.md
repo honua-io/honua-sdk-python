@@ -62,6 +62,16 @@ remembers a key for 24 hours after it applied the write. Later than that, read t
 data first, because a repeat with the same key is a new write. Queued offline
 edits do this for you: see [Offline Replica Sync](offline-replica-sync.md).
 
+### Edits over gRPC
+
+`Source.apply_edits` on a gRPC source repeats an edit whose reply is lost when you
+pass an `idempotency_key`. It sends the same key each time, up to `max_retries` more
+times. Without a key it sends the edit once. When no reply arrives, the call raises
+[`HonuaGrpcTransportError`][honua_sdk.errors.HonuaGrpcTransportError], or
+[`HonuaGrpcTimeoutError`][honua_sdk.errors.HonuaGrpcTimeoutError] when the time limit
+passed. The edit may have been applied, so read the data before you repeat it. Both
+errors are also a `HonuaTransportError`, as for an edit over HTTP.
+
 ## Transport-exception retries
 
 In addition to retriable status codes, the transport retries the

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator, Iterable, Iterator, Sequence
 from dataclasses import replace
-from typing import Any
+from typing import Any, Unpack
 
 from honua_sdk._async_page_walker import walk_pages_async
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest, client_base_url
@@ -14,6 +14,7 @@ from honua_sdk.errors import HonuaHttpError
 from honua_sdk.models import ServiceAddress
 
 from ._base import _AsyncProtocol, _SyncProtocol
+from ._replica_conflicts import with_sent_edits
 from ._replica_downloads import PullWindows
 from ._replica_grpc_codec import (
     grpc_call_kwargs,
@@ -50,6 +51,7 @@ from ._replica_sync_models import (
     ExtractChangesOptions,
     ExtractChangesResult,
     HonuaReplicaSyncError,
+    LocalConflictChoice,
     LocalConflictResolution,
     LocalConflictStatus,
     LocalEditDraft,
@@ -57,6 +59,7 @@ from ._replica_sync_models import (
     LocalFeatureRecord,
     LocalReplicaState,
     PendingLocalEdit,
+    PushEditsOptions,
     ReplicaConflictHandling,
     ReplicaConflictRecord,
     ReplicaGrpcOptions,
@@ -87,6 +90,7 @@ __all__ = [
     "ExtractChangesOptions",
     "ExtractChangesResult",
     "HonuaReplicaSyncError",
+    "LocalConflictChoice",
     "LocalConflictResolution",
     "LocalConflictStatus",
     "LocalEditDraft",
@@ -134,6 +138,13 @@ def _explicit_push_options(
         edits=edits,
         replica_server_gen=state.server_gen if state is not None else None,
     )
+
+
+def _conflict_handling(options: PushEditsOptions) -> ReplicaConflictHandling:
+    unexpected = sorted(set(options) - {"conflict_handling"})
+    if unexpected:
+        raise TypeError(f"Unexpected keyword argument {unexpected[0]!r}")
+    return options.get("conflict_handling", "lastWriteWins")
 
 
 def _init_grpc_state(
@@ -222,6 +233,7 @@ class ReplicaSyncClient(_SyncProtocol):
             idempotency_key=options.idempotency_key,
         )
         result = parse_synchronize_replica(payload)
+        result = replace(result, conflicts=with_sent_edits(result.conflicts, options.edits))
         if store is not None and store.get_replica(options.replica_id) is not None:
             self._apply_download(options.replica_id, result, store)
         return result if result.replica_id is not None else replace(result, replica_id=options.replica_id)
@@ -266,27 +278,35 @@ class ReplicaSyncClient(_SyncProtocol):
         replica_id: str,
         edits: Sequence[ReplicaLayerEdits] | None = None,
         store: LocalReplicaStore | None = None,
+        **options: Unpack[PushEditsOptions],
     ) -> SynchronizeReplicaResult:
         """Upload local edits for a replica.
 
         Without ``edits``, the queue in ``store`` is uploaded. Each request keeps one
         idempotency key in ``store`` and is sent again by the next push until its outcome
         is known, so a lost reply neither drops nor repeats an edit. An edit that the server
-        did not apply stays in the queue with a ``rejection``, the edits after it are still sent
-        and the result is not a ``success``. After 23 hours the server may have
+        did not apply stays in the queue with a ``rejection`` and the edits after it are still sent.
+        The result is not a ``success`` when the server refused an edit; an edit that it withheld
+        for a conflict is in ``conflicts`` instead. After 23 hours the server may have
         forgotten the key, so the edits stay in the queue with an ``outcome_unknown``
         and the result is not a ``success`` until you requeue or discard them.
 
         A long queue goes out in several requests that fit the server's edit limit, with the
-        edits of one feature in order. Explicit ``edits`` are one request as you built it. To
-        repeat them yourself, call :meth:`synchronize` with an ``idempotency_key`` in its options.
+        edits of one feature in order. With ``conflict_handling="manualReview"`` the server
+        does not apply an edit to a feature that it changed since the last download. The edit
+        and the conflict stay in ``store`` until ``store.resolve_conflict()``. Explicit
+        ``edits`` are one request as you built it. To repeat them yourself, call
+        :meth:`synchronize` with an ``idempotency_key`` in its options.
         """
+        conflict_handling = _conflict_handling(options)
         if edits is not None:
-            options = _explicit_push_options(replica_id, edits, store)
-            return self.synchronize(options, store=store)
+            request = replace(
+                _explicit_push_options(replica_id, edits, store), conflict_handling=conflict_handling
+            )
+            return self.synchronize(request, store=store)
         if store is None:
             raise HonuaReplicaSyncError("Provide edits or a LocalReplicaStore with queued pending edits.")
-        push = QueuePush(replica_id, store)
+        push = QueuePush(replica_id, store, conflict_handling)
         self._store_object_id_fields(replica_id, push.layer_ids, store)
         while upload := push.next_upload():
             try:
@@ -447,6 +467,7 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
             idempotency_key=options.idempotency_key,
         )
         result = parse_synchronize_replica(payload)
+        result = replace(result, conflicts=with_sent_edits(result.conflicts, options.edits))
         if store is not None and store.get_replica(options.replica_id) is not None:
             await self._apply_download(options.replica_id, result, store)
         return result if result.replica_id is not None else replace(result, replica_id=options.replica_id)
@@ -491,27 +512,35 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
         replica_id: str,
         edits: Sequence[ReplicaLayerEdits] | None = None,
         store: LocalReplicaStore | None = None,
+        **options: Unpack[PushEditsOptions],
     ) -> SynchronizeReplicaResult:
         """Upload local edits for a replica.
 
         Without ``edits``, the queue in ``store`` is uploaded. Each request keeps one
         idempotency key in ``store`` and is sent again by the next push until its outcome
         is known, so a lost reply neither drops nor repeats an edit. An edit that the server
-        did not apply stays in the queue with a ``rejection``, the edits after it are still sent
-        and the result is not a ``success``. After 23 hours the server may have
+        did not apply stays in the queue with a ``rejection`` and the edits after it are still sent.
+        The result is not a ``success`` when the server refused an edit; an edit that it withheld
+        for a conflict is in ``conflicts`` instead. After 23 hours the server may have
         forgotten the key, so the edits stay in the queue with an ``outcome_unknown``
         and the result is not a ``success`` until you requeue or discard them.
 
         A long queue goes out in several requests that fit the server's edit limit, with the
-        edits of one feature in order. Explicit ``edits`` are one request as you built it. To
-        repeat them yourself, call :meth:`synchronize` with an ``idempotency_key`` in its options.
+        edits of one feature in order. With ``conflict_handling="manualReview"`` the server
+        does not apply an edit to a feature that it changed since the last download. The edit
+        and the conflict stay in ``store`` until ``store.resolve_conflict()``. Explicit
+        ``edits`` are one request as you built it. To repeat them yourself, call
+        :meth:`synchronize` with an ``idempotency_key`` in its options.
         """
+        conflict_handling = _conflict_handling(options)
         if edits is not None:
-            options = _explicit_push_options(replica_id, edits, store)
-            return await self.synchronize(options, store=store)
+            request = replace(
+                _explicit_push_options(replica_id, edits, store), conflict_handling=conflict_handling
+            )
+            return await self.synchronize(request, store=store)
         if store is None:
             raise HonuaReplicaSyncError("Provide edits or a LocalReplicaStore with queued pending edits.")
-        push = QueuePush(replica_id, store)
+        push = QueuePush(replica_id, store, conflict_handling)
         await self._store_object_id_fields(replica_id, push.layer_ids, store)
         while upload := push.next_upload():
             try:

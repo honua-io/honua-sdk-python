@@ -209,6 +209,6 @@ def test_a_rotated_file_states_its_extent_and_refuses_a_window(registration: str
     with _open(payload) as session:
         metadata = session.inspect()
         assert metadata.bounds == pytest.approx((min(xs), min(ys), max(xs), max(ys)))
-        with pytest.raises(HonuaCogError, match="Rotated") as refused:
+        with pytest.raises(HonuaCogError, match=r"Rotated .* Warp the file to a north-up grid") as refused:
             session.read_window(metadata.bounds, (WIDTH, HEIGHT))
     assert refused.value.code == "unsupported-extent"

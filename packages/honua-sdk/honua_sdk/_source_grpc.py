@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator, AsyncIterator, Generator, Iterator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Generator, Iterator, Mapping, Sequence
 from contextlib import aclosing, closing
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -12,9 +12,9 @@ if TYPE_CHECKING:
 
 from ._async_page_walker import walk_pages_async
 from ._bbox import FLAT_RULE, parse_bbox
-from ._edit_features import encode_with_ids
 from ._page_walk import PagePosition, PageReading
 from ._page_walker import walk_pages
+from ._selection_batches import SelectionBatches
 from ._source_grpc_filters import build_grpc_spatial_filter, coerce_grpc_spatial_ref, extract_grpc_aggregation
 from ._source_grpc_pages import (
     CollectedRows,
@@ -27,13 +27,11 @@ from ._source_grpc_pages import (
     read_unary_page,
     requested_stream_limit,
     unary_window,
+    without_refused_limit,
 )
-from ._source_grpc_selection import SelectionBatches
 from ._source_query import selects_no_ids
-from .errors import HonuaCapabilityNotSupportedError, HonuaGrpcError, HonuaInvalidFeatureError
+from .errors import HonuaCapabilityNotSupportedError, HonuaGrpcError
 from .models import (
-    ApplyEditsResult,
-    EditOperationResult,
     Extent,
     Field,
     LayerSchema,
@@ -44,8 +42,6 @@ from .models import (
 )
 
 _WGS84_SRID = 4326
-_WEB_MERCATOR = 3857
-_WEB_MERCATOR_ALIASES = frozenset({3857, 102100, 102113, 900913})
 
 
 def _parse_bbox_envelope(bbox: str | Sequence[int | float]) -> dict[str, Any]:
@@ -219,7 +215,7 @@ def grpc_query_sync(source_obj: Any, query: Query, *, timeout: Any = None) -> Re
         HonuaIncompleteResultError: The server stopped advancing before the
             last row.
     """
-    batches = SelectionBatches(query)
+    batches = SelectionBatches(query, "grpc")
     for batch in batches:
         batches.add(_query_batch_sync(source_obj, batch, timeout))
     return batches.result()
@@ -232,10 +228,19 @@ async def grpc_query_async(source_obj: Any, query: Query, *, timeout: Any = None
         HonuaIncompleteResultError: The server stopped advancing before the
             last row.
     """
-    batches = SelectionBatches(query)
+    batches = SelectionBatches(query, "grpc")
     for batch in batches:
         batches.add(await _query_batch_async(source_obj, batch, timeout))
     return batches.result()
+
+
+def _stream_window_sync(grpc_client: Any, request: Any, window: StreamWindow) -> Generator[Any, None]:
+    with closing(grpc_client.query_features_stream(request)) as stream:
+        for page in stream:
+            yield window.take(page)
+            if window.done:
+                return
+    window.check_ended()
 
 
 def _grpc_pages_sync(source_obj: Any, query: Query, timeout: Any) -> Generator[Any, None]:
@@ -244,15 +249,16 @@ def _grpc_pages_sync(source_obj: Any, query: Query, timeout: Any) -> Generator[A
     window = StreamWindow(query)
     if window.done:
         return
-    with (
-        open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client,
-        closing(grpc_client.query_features_stream(request)) as stream,
-    ):
-        for page in stream:
-            yield window.take(page)
-            if window.done:
-                return
-        window.check_ended()
+    with open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client:
+        try:
+            yield from _stream_window_sync(grpc_client, request, window)
+        except HonuaGrpcError as error:
+            retry = without_refused_limit(request, error)
+            if retry is None:
+                raise
+        else:
+            return
+        yield from _stream_window_sync(grpc_client, retry, window)
 
 
 def grpc_stream_sync(
@@ -262,12 +268,12 @@ def grpc_stream_sync(
     timeout: Any = None,
 ) -> Iterator[QueryFeature]:
     """Stream normalized features from a synchronous gRPC source."""
-    batches = SelectionBatches(query)
+    batches = SelectionBatches(query, "grpc")
     for batch in batches:
         with closing(_grpc_pages_sync(source_obj, batch, timeout)) as pages:
             for page in pages:
                 for feat in page.features:
-                    batches.count_row()
+                    batches.count_rows(1)
                     yield _grpc_feature_to_query_feature(feat, source_obj.descriptor)
 
 
@@ -275,7 +281,7 @@ def grpc_collect_sync(source_obj: Any, query: Query, timeout: Any) -> Result[Que
     """Materialize the complete row stream. Count and statistics use the unary RPC."""
     if _requires_unary(query):
         return grpc_query_sync(source_obj, query, timeout=timeout)
-    batches = SelectionBatches(query)
+    batches = SelectionBatches(query, "grpc")
     for batch in batches:
         rows = CollectedRows(source_obj.descriptor, batch)
         with closing(_grpc_pages_sync(source_obj, batch, timeout)) as pages:
@@ -285,21 +291,35 @@ def grpc_collect_sync(source_obj: Any, query: Query, timeout: Any) -> Result[Que
     return batches.result()
 
 
+async def _stream_window_async(grpc_client: Any, request: Any, window: StreamWindow) -> AsyncGenerator[Any, None]:
+    async with aclosing(grpc_client.query_features_stream(request)) as stream:
+        async for page in stream:
+            yield window.take(page)
+            if window.done:
+                return
+    window.check_ended()
+
+
 async def _grpc_pages_async(source_obj: Any, query: Query, timeout: Any) -> AsyncGenerator[Any, None]:
     request = _build_grpc_request(source_obj.descriptor, query, limit=requested_stream_limit(query))
     _reject_streaming_aggregation(request)
     window = StreamWindow(query)
     if window.done:
         return
-    async with (
-        open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client,
-        aclosing(grpc_client.query_features_stream(request)) as stream,
-    ):
-        async for page in stream:
-            yield window.take(page)
-            if window.done:
-                return
-        window.check_ended()
+    async with open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client:
+        try:
+            async with aclosing(_stream_window_async(grpc_client, request, window)) as pages:
+                async for page in pages:
+                    yield page
+        except HonuaGrpcError as error:
+            retry = without_refused_limit(request, error)
+            if retry is None:
+                raise
+        else:
+            return
+        async with aclosing(_stream_window_async(grpc_client, retry, window)) as pages:
+            async for page in pages:
+                yield page
 
 
 async def grpc_stream_async(
@@ -309,12 +329,12 @@ async def grpc_stream_async(
     timeout: Any = None,
 ) -> AsyncGenerator[QueryFeature, None]:
     """Stream normalized features from an asynchronous gRPC source."""
-    batches = SelectionBatches(query)
+    batches = SelectionBatches(query, "grpc")
     for batch in batches:
         async with aclosing(_grpc_pages_async(source_obj, batch, timeout)) as pages:
             async for page in pages:
                 for feat in page.features:
-                    batches.count_row()
+                    batches.count_rows(1)
                     yield _grpc_feature_to_query_feature(feat, source_obj.descriptor)
 
 
@@ -322,7 +342,7 @@ async def grpc_collect_async(source_obj: Any, query: Query, timeout: Any) -> Res
     """Materialize the complete row stream. Count and statistics use the unary RPC."""
     if _requires_unary(query):
         return await grpc_query_async(source_obj, query, timeout=timeout)
-    batches = SelectionBatches(query)
+    batches = SelectionBatches(query, "grpc")
     for batch in batches:
         rows = CollectedRows(source_obj.descriptor, batch)
         async with aclosing(_grpc_pages_async(source_obj, batch, timeout)) as pages:
@@ -330,146 +350,6 @@ async def grpc_collect_async(source_obj: Any, query: Query, timeout: Any) -> Res
                 rows.add(page)
         batches.add(rows.result())
     return batches.result()
-
-
-def _stated_spatial_references(edits: _EncodedEdits) -> set[int | None]:
-    """Return the WKIDs that the geometries of *edits* state. ``None`` is a reference without one."""
-    references = [
-        feature["geometry"]["spatialReference"]
-        for features in (edits.adds, edits.updates)
-        for feature, _ in features
-        if "spatialReference" in (feature.get("geometry") or {})
-    ]
-    return {_canonical_wkid(reference.get("latestWkid") or reference.get("wkid")) for reference in references}
-
-
-def _canonical_wkid(wkid: int | None) -> int | None:
-    return _WEB_MERCATOR if wkid in _WEB_MERCATOR_ALIASES else wkid
-
-
-@dataclass(frozen=True, slots=True)
-class _EncodedEdits:
-    """The features of one gRPC edit request, each next to its object ID."""
-
-    adds: list[tuple[dict[str, Any], int | None]]
-    updates: list[tuple[dict[str, Any], int | None]]
-
-    @classmethod
-    def from_kwargs(cls, edit_kwargs: Mapping[str, Any]) -> _EncodedEdits:
-        adds, updates = edit_kwargs.get("adds"), edit_kwargs.get("updates")
-        return cls(
-            adds=encode_with_ids(adds) if adds is not None else [],
-            updates=encode_with_ids(updates) if updates is not None else [],
-        )
-
-    def in_layer_coordinates(self, layer_srid: int | None) -> _EncodedEdits:
-        """Drop the spatial references, which must all name the layer's own, as the RPC carries none."""
-        stated = _stated_spatial_references(self)
-        if None in stated or stated != {_canonical_wkid(layer_srid)}:
-            raise HonuaInvalidFeatureError(
-                f"gRPC edits must be in the layer's spatial reference {layer_srid}, not {stated}."
-                " Reproject the features, or edit the layer over the geoservices-feature-service protocol."
-            )
-        return _EncodedEdits(
-            [_without_spatial_reference(*item) for item in self.adds],
-            [_without_spatial_reference(*item) for item in self.updates],
-        )
-
-
-def _without_spatial_reference(feature: dict[str, Any], object_id: int | None) -> tuple[dict[str, Any], int | None]:
-    geometry = feature.get("geometry")
-    if geometry is None:
-        return feature, object_id
-    return {**feature, "geometry": {k: v for k, v in geometry.items() if k != "spatialReference"}}, object_id
-
-
-def _grpc_feature(feature: Mapping[str, Any], object_id: int | None) -> Any:
-    from .grpc import Feature as GrpcFeature  # noqa: PLC0415
-
-    return GrpcFeature(id=object_id or 0, attributes=feature["attributes"], geometry=feature.get("geometry"))
-
-
-def _coerce_deletes(deletes: Sequence[int] | str | None) -> list[int]:
-    if deletes is None:
-        return []
-    if isinstance(deletes, str):
-        return [int(part.strip()) for part in deletes.split(",") if part.strip()]
-    return [int(value) for value in deletes]
-
-
-def _build_grpc_edits_request(
-    descriptor: SourceDescriptor, edits: _EncodedEdits, edit_kwargs: Mapping[str, Any]
-) -> Any:
-    from .grpc import ApplyEditsRequest  # noqa: PLC0415
-
-    return ApplyEditsRequest(
-        service_id=descriptor.locator.service_id or descriptor.id,
-        layer_id=_grpc_layer_id(descriptor),
-        adds=[_grpc_feature(*item) for item in edits.adds],
-        updates=[_grpc_feature(*item) for item in edits.updates],
-        deletes=_coerce_deletes(edit_kwargs.get("deletes")),
-        rollback_on_failure=bool(edit_kwargs.get("rollback_on_failure", True)),
-        idempotency_key=str(edit_kwargs.get("idempotency_key") or ""),
-    )
-
-
-def _map_edit_results(items: Sequence[Any]) -> tuple[EditOperationResult, ...]:
-    mapped: list[EditOperationResult] = []
-    for entry in items:
-        error_dict = {"code": entry.error.code, "message": entry.error.message} if entry.error is not None else None
-        mapped.append(EditOperationResult(success=bool(entry.success), object_id=entry.object_id, error=error_dict))
-    return tuple(mapped)
-
-
-def _apply_edits_result_from_grpc(response: Any) -> ApplyEditsResult:
-    error: dict[str, Any] | None = None
-    raw: dict[str, Any] = {}
-    if response.error is not None:
-        error = {"code": response.error.code, "message": response.error.message}
-        raw["error"] = dict(error)
-    return ApplyEditsResult(
-        add_results=_map_edit_results(response.add_results),
-        update_results=_map_edit_results(response.update_results),
-        delete_results=_map_edit_results(response.delete_results),
-        raw=raw,
-        error=error,
-    )
-
-
-def grpc_apply_edits_sync(
-    client: Any,
-    descriptor: SourceDescriptor,
-    edit_kwargs: Mapping[str, Any],
-) -> ApplyEditsResult:
-    """Apply edits synchronously over gRPC and return a normalized :class:`ApplyEditsResult`."""
-    edits = _EncodedEdits.from_kwargs(edit_kwargs)
-    if _stated_spatial_references(edits):
-        schema = grpc_schema_sync(client, descriptor, _grpc_layer_id(descriptor))
-        edits = edits.in_layer_coordinates(schema.srid)
-    request = _build_grpc_edits_request(descriptor, edits, edit_kwargs)
-    if not (request.adds or request.updates or request.deletes):
-        return ApplyEditsResult()
-    with open_grpc_client(client, descriptor, timeout=edit_kwargs.get("timeout")) as grpc_client:
-        response = grpc_client.apply_edits(request)
-    return _apply_edits_result_from_grpc(response)
-
-
-async def grpc_apply_edits_async(
-    client: Any,
-    descriptor: SourceDescriptor,
-    edit_kwargs: Mapping[str, Any],
-) -> ApplyEditsResult:
-    """Apply edits asynchronously over gRPC and return a normalized :class:`ApplyEditsResult`."""
-    edits = _EncodedEdits.from_kwargs(edit_kwargs)
-    if _stated_spatial_references(edits):
-        schema = await grpc_schema_async(client, descriptor, _grpc_layer_id(descriptor))
-        edits = edits.in_layer_coordinates(schema.srid)
-    request = _build_grpc_edits_request(descriptor, edits, edit_kwargs)
-    if not (request.adds or request.updates or request.deletes):
-        return ApplyEditsResult()
-    async with open_grpc_client(client, descriptor, timeout=edit_kwargs.get("timeout")) as grpc_client:
-        response = await grpc_client.apply_edits(request)
-    return _apply_edits_result_from_grpc(response)
 
 
 _GRPC_GEOMETRY_LABELS: Mapping[str, str | None] = {
@@ -558,15 +438,21 @@ def _page_to_arrow(page: Any, descriptor: SourceDescriptor, query: Query) -> Any
     return result_to_arrow(rows.result())
 
 
-def grpc_iter_arrow_sync(source_obj: Any, query: Query, *, timeout: Any = None) -> Iterator[Any]:
+def grpc_iter_arrow_sync(source_obj: Any, query: Query, *, timeout: Any = None) -> Generator[Any, None]:
     """Stream Arrow tables directly from gRPC ``QueryFeaturesStream`` pages."""
-    with closing(_grpc_pages_sync(source_obj, query, timeout)) as pages:
-        for page in pages:
-            yield _page_to_arrow(page, source_obj.descriptor, query)
+    batches = SelectionBatches(query, "grpc")
+    for batch in batches:
+        with closing(_grpc_pages_sync(source_obj, batch, timeout)) as pages:
+            for page in pages:
+                batches.count_rows(len(page.features))
+                yield _page_to_arrow(page, source_obj.descriptor, query)
 
 
-async def grpc_iter_arrow_async(source_obj: Any, query: Query, *, timeout: Any = None) -> AsyncIterator[Any]:
+async def grpc_iter_arrow_async(source_obj: Any, query: Query, *, timeout: Any = None) -> AsyncGenerator[Any, None]:
     """Stream Arrow tables asynchronously from gRPC ``QueryFeaturesStream`` pages."""
-    async with aclosing(_grpc_pages_async(source_obj, query, timeout)) as pages:
-        async for page in pages:
-            yield _page_to_arrow(page, source_obj.descriptor, query)
+    batches = SelectionBatches(query, "grpc")
+    for batch in batches:
+        async with aclosing(_grpc_pages_async(source_obj, batch, timeout)) as pages:
+            async for page in pages:
+                batches.count_rows(len(page.features))
+                yield _page_to_arrow(page, source_obj.descriptor, query)

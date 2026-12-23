@@ -151,6 +151,8 @@ class CogSession(_ctr._CogSessionBase):
 
         Pixels that an internal mask hides also count as missing. They get the same value, or keep
         the stored one when the file declares none and *fill_value* is left out.
+
+        A rotated or sheared image is refused with code ``unsupported-extent``.
         """
         bounds = _ctr.normalize_bbox(bbox)
         out_size = _ctr.normalize_window_size(size, self._tracker.limits)

@@ -100,8 +100,13 @@ def _select_overview(
     if metadata.geo_transform is None or not metadata.overviews:
         raise HonuaCogError("unsupported-extent", "COG lacks georeferencing or tiled overviews.")
     ox, px, rot_x, oy, rot_y, py = metadata.geo_transform
-    if rot_x != 0.0 or rot_y != 0.0 or px == 0.0 or py == 0.0:
-        raise HonuaCogError("unsupported-extent", "Rotated or degenerate COG geotransforms are not supported.")
+    if rot_x != 0.0 or rot_y != 0.0:
+        raise HonuaCogError(
+            "unsupported-extent",
+            "Rotated or sheared images cannot be read by window. Warp the file to a north-up grid first.",
+        )
+    if px == 0.0 or py == 0.0:
+        raise HonuaCogError("unsupported-extent", "The pixels of this COG have no size.")
     target_px_x = (bbox[2] - bbox[0]) / output_size[0]
     target_px_y = (bbox[3] - bbox[1]) / output_size[1]
     chosen = metadata.overviews[0]

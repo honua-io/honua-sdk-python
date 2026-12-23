@@ -188,7 +188,7 @@ class _CallDecoder:
             if self._http_status != httpx.codes.OK:
                 code = _HTTP_STATUS_CODES.get(self._http_status, grpc.StatusCode.UNKNOWN)
                 return self._status_of(code, f"gRPC-Web request failed with HTTP {self._http_status}.")
-            return self._status_of(grpc.StatusCode.INTERNAL, "gRPC-Web response ended without a status.")
+            return self._status_of(grpc.StatusCode.UNAVAILABLE, "gRPC-Web response ended without a status.")
         return GrpcWebStatus(
             _status_code(values.get("grpc-status")),
             unquote(values.get("grpc-message", "")),
@@ -215,6 +215,9 @@ class _Call:
     timeout: float | None
 
 
+_NO_MESSAGE = GrpcWebStatus(grpc.StatusCode.UNAVAILABLE, "gRPC-Web response had no message.", (), ())
+
+
 class _UnaryUnary:
     def __init__(self, channel: GrpcWebChannel, method: _Method) -> None:
         self._channel = channel
@@ -225,7 +228,7 @@ class _UnaryUnary:
     ) -> Any:
         messages = list(self._channel.stream(_Call(self._method, request, metadata, timeout)))
         if not messages:
-            raise GrpcWebRpcError(GrpcWebStatus(grpc.StatusCode.INTERNAL, "gRPC-Web response had no message.", (), ()))
+            raise GrpcWebRpcError(_NO_MESSAGE)
         return messages[0]
 
 
@@ -323,7 +326,7 @@ class _AsyncUnaryUnary:
         if messages:
             return messages[0]
         raise _aio_error(
-            GrpcWebRpcError(GrpcWebStatus(grpc.StatusCode.INTERNAL, "gRPC-Web response had no message.", (), ()))
+            GrpcWebRpcError(_NO_MESSAGE)
         )
 
 

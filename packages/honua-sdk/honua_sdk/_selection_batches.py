@@ -6,10 +6,13 @@ from collections.abc import Iterator
 from dataclasses import replace
 from itertools import chain
 
-from ._source_grpc_filters import extract_grpc_aggregation
+from ._source_query import _aggregation_fields
 from .models import Query, QueryFeature, Result
 
 _IDS_PER_REQUEST = 250
+_ID_SPLITTING_PROTOCOLS = frozenset(("grpc", "odata"))
+#: Raw OData options that cover the whole selection, like an order or an offset.
+_WHOLE_SELECTION_OPTIONS = frozenset(("$apply", "$orderby", "$skip", "$top"))
 
 
 class SelectionBatches:
@@ -19,15 +22,16 @@ class SelectionBatches:
     and the server decides whether it accepts the number of ids.
     """
 
-    def __init__(self, query: Query) -> None:
+    def __init__(self, query: Query, protocol: str) -> None:
         self._query = query
-        counts_only = extract_grpc_aggregation(query.aggregation).get("return_count_only")
+        self._is_split = protocol in _ID_SPLITTING_PROTOCOLS and _can_be_split(query)
+        *_, counts_only = _aggregation_fields(query)
         self._remaining = None if counts_only else query.limit
         self._results: list[Result[QueryFeature]] = []
         self._stopped_early = False
 
     def __iter__(self) -> Iterator[Query]:
-        if self._remaining == 0 or not _can_be_split(self._query):
+        if self._remaining == 0 or not self._is_split:
             yield self._query
             return
         ids = sorted(set(self._query.ids or ()))
@@ -41,9 +45,9 @@ class SelectionBatches:
                 pagination=replace(self._query.pagination, limit=self._remaining),
             )
 
-    def count_row(self) -> None:
+    def count_rows(self, row_count: int) -> None:
         if self._remaining is not None:
-            self._remaining -= 1
+            self._remaining -= row_count
 
     def add(self, result: Result[QueryFeature]) -> None:
         self._results.append(result)
@@ -61,6 +65,7 @@ class SelectionBatches:
             total_count=sum(totals) if len(totals) == len(self._results) and not self._stopped_early else None,
             exceeded_transfer_limit=self._stopped_early or any(part.exceeded_transfer_limit for part in self._results),
             extent=None,
+            raw_legacy=None,
             query=self._query,
         )
 
@@ -68,5 +73,7 @@ class SelectionBatches:
 def _can_be_split(query: Query) -> bool:
     if query.ids is None or len(query.ids) <= _IDS_PER_REQUEST or query.order_by or query.offset:
         return False
-    aggregation = extract_grpc_aggregation(query.aggregation)
-    return not (aggregation.get("out_statistics") or aggregation.get("return_distinct"))
+    if not _WHOLE_SELECTION_OPTIONS.isdisjoint(query.extra_params):
+        return False
+    out_statistics, _, return_distinct, _ = _aggregation_fields(query)
+    return not (out_statistics or return_distinct)

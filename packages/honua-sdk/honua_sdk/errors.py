@@ -19,6 +19,8 @@ Hierarchy:
 
     * :class:`HonuaTimeoutError` — the request exceeded its timeout.
   * :class:`HonuaGrpcError` — gRPC call failed.
+  * :class:`HonuaGrpcTransportError` — no reply arrived, so the outcome of the call is unknown.
+  * :class:`HonuaGrpcTimeoutError` — the time limit passed before a reply arrived.
 
 The subclasses of :class:`HonuaHttpError` are drop-in: existing
 ``except HonuaHttpError`` handlers continue to catch them. Likewise
@@ -47,6 +49,8 @@ __all__ = [
     "HonuaCogUnsupportedError",
     "HonuaError",
     "HonuaGrpcError",
+    "HonuaGrpcTimeoutError",
+    "HonuaGrpcTransportError",
     "HonuaHttpError",
     "HonuaIncompleteResultError",
     "HonuaInvalidFeatureError",
@@ -646,6 +650,14 @@ class HonuaGrpcError(HonuaError):
         self.correlation_id = self.receipt.correlation_id
         self.field_errors = self.receipt.field_errors
         self.protocol_metadata = self.receipt.protocol_metadata
+
+
+class HonuaGrpcTransportError(HonuaGrpcError, HonuaTransportError):
+    """No reply to a gRPC call arrived. A write may have been applied all the same."""
+
+
+class HonuaGrpcTimeoutError(HonuaGrpcTransportError, HonuaTimeoutError):
+    """The time limit of a gRPC call passed before its reply arrived."""
 
 
 @dataclass(frozen=True, slots=True)

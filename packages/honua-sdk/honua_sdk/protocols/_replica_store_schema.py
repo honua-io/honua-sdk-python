@@ -13,6 +13,7 @@ from ._replica_edit_rules import payload_object_id
 from ._replica_sync_models import (
     HonuaReplicaSyncError,
     LocalConflictStatus,
+    LocalEditDraft,
     LocalFeatureRecord,
     LocalReplicaState,
     PendingLocalEdit,
@@ -82,14 +83,28 @@ CREATE TABLE IF NOT EXISTS conflicts (
     conflict_id TEXT,
     status TEXT NOT NULL,
     resolution TEXT,
-    details_json TEXT NOT NULL
+    details_json TEXT NOT NULL,
+    client_operation TEXT,
+    client_payload_json TEXT,
+    server_attributes_json TEXT,
+    server_geometry_json TEXT,
+    server_deleted INTEGER
 );
 """
 
-_ADDED_PENDING_EDIT_COLUMNS = {
-    "upload_key": "TEXT",
-    "rejection": "TEXT",
-    "outcome_unknown": "INTEGER NOT NULL DEFAULT 0",
+_ADDED_COLUMNS = {
+    "pending_edits": {
+        "upload_key": "TEXT",
+        "rejection": "TEXT",
+        "outcome_unknown": "INTEGER NOT NULL DEFAULT 0",
+    },
+    "conflicts": {
+        "client_operation": "TEXT",
+        "client_payload_json": "TEXT",
+        "server_attributes_json": "TEXT",
+        "server_geometry_json": "TEXT",
+        "server_deleted": "INTEGER",
+    },
 }
 
 UPSERT_REPLICA_SQL = """
@@ -125,8 +140,14 @@ ON CONFLICT(replica_id, layer_id) DO UPDATE SET object_id_field=excluded.object_
 INSERT_CONFLICT_SQL = """
 INSERT INTO conflicts (
     replica_id, layer_id, object_id, conflict_type, applied,
-    edit_index, conflict_id, status, resolution, details_json
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    edit_index, conflict_id, status, resolution, details_json,
+    client_operation, client_payload_json, server_attributes_json, server_geometry_json, server_deleted
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+"""
+
+INSERT_PENDING_EDIT_SQL = """
+INSERT INTO pending_edits (replica_id, layer_id, operation, object_id, payload_json, created_at, rejection)
+VALUES (?, ?, ?, ?, ?, ?, ?)
 """
 
 _GLOBAL_ID_KEYS = ("globalid", "GlobalID", "GLOBALID")
@@ -136,10 +157,11 @@ _BYTES_TAG = "__honua_bytes_b64__"
 def prepare_schema(connection: sqlite3.Connection) -> None:
     """Create the tables, and add the columns that a database file from an earlier release lacks."""
     connection.executescript(SCHEMA_SQL)
-    present = {row["name"] for row in connection.execute("PRAGMA table_info(pending_edits)")}
-    for name, declaration in _ADDED_PENDING_EDIT_COLUMNS.items():
-        if name not in present:
-            connection.execute(f"ALTER TABLE pending_edits ADD COLUMN {name} {declaration}")
+    for table, columns in _ADDED_COLUMNS.items():
+        present = {row["name"] for row in connection.execute(f"PRAGMA table_info({table})")}
+        for name, declaration in columns.items():
+            if name not in present:
+                connection.execute(f"ALTER TABLE {table} ADD COLUMN {name} {declaration}")
     connection.commit()
 
 
@@ -254,4 +276,31 @@ def row_to_conflict(row: sqlite3.Row) -> ReplicaConflictRecord:
         status=status,
         resolution=row["resolution"],
         details=loads_json(row["details_json"]),
+        client_edit=_conflict_client_edit(row),
+        server_feature=_conflict_server_feature(row),
+        server_deleted=None if row["server_deleted"] is None else bool(row["server_deleted"]),
     )
+
+
+def _optional_mapping(raw: str | None) -> dict[str, Any] | None:
+    return loads_json(raw) if raw is not None else None
+
+
+def _conflict_client_edit(row: sqlite3.Row) -> LocalEditDraft | None:
+    if row["client_operation"] is None:
+        return None
+    return LocalEditDraft(
+        layer_id=int(row["layer_id"]),
+        operation=row["client_operation"],
+        object_id=int(row["object_id"]),
+        payload=_optional_mapping(row["client_payload_json"]),
+    )
+
+
+def _conflict_server_feature(row: sqlite3.Row) -> dict[str, Any] | None:
+    if row["server_attributes_json"] is None:
+        return None
+    return {
+        "attributes": loads_json(row["server_attributes_json"]),
+        "geometry": _optional_mapping(row["server_geometry_json"]),
+    }

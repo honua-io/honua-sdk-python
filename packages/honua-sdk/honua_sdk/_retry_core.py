@@ -208,6 +208,10 @@ class ReadForm(dict[str, Any]):
     """Form fields of a POST that only reads."""
 
 
+class ReadBody(dict[str, Any]):
+    """JSON body of a POST that only reads."""
+
+
 #: Request extension that marks a write which the server applies once, however often it arrives.
 REPEATABLE_WRITE_EXTENSION = "honua_repeatable_write"
 

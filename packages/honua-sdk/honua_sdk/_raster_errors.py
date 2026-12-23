@@ -115,7 +115,7 @@ def _parse_service_exception(xml_text: str) -> ParsedOwsException | None:
         attrs = parse_xml_attributes(match.group(1))
         code = attrs.get("code") or attrs.get("exceptioncode") or "NoApplicableCode"
         locator = _optional_str(attrs.get("locator"))
-        message = strip_xml_tags(match.group(2)) or f"WCS request failed with {code}."
+        message = strip_xml_tags(match.group(2)) or f"The request failed with {code}."
         return ParsedOwsException(code=code, locator=locator, message=message)
     empty_match = _SERVICE_EXCEPTION_EMPTY_RE.search(xml_text)
     if empty_match is None:
@@ -123,7 +123,7 @@ def _parse_service_exception(xml_text: str) -> ParsedOwsException | None:
     attrs = parse_xml_attributes(empty_match.group(1))
     code = attrs.get("code") or attrs.get("exceptioncode") or "NoApplicableCode"
     locator = _optional_str(attrs.get("locator"))
-    return ParsedOwsException(code=code, locator=locator, message=f"WCS request failed with {code}.")
+    return ParsedOwsException(code=code, locator=locator, message=f"The request failed with {code}.")
 
 
 def parse_ows_exception(xml_text: str) -> ParsedOwsException | None:
@@ -136,9 +136,9 @@ def parse_ows_exception(xml_text: str) -> ParsedOwsException | None:
     locator = _optional_str(attrs.get("locator"))
     text_match = _OWS_TEXT_RE.search(xml_text)
     if text_match is not None:
-        message = strip_xml_tags(text_match.group(1)) or f"WCS request failed with {code}."
+        message = strip_xml_tags(text_match.group(1)) or f"The request failed with {code}."
     else:
-        message = f"WCS request failed with {code}."
+        message = f"The request failed with {code}."
     return ParsedOwsException(code=code, locator=locator, message=message)
 
 

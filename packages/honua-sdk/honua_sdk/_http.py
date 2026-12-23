@@ -753,16 +753,40 @@ def to_transport_error(error: Exception) -> HonuaTransportError:
     ``httpx.TimeoutException`` becomes :class:`HonuaTimeoutError`; every
     other error becomes :class:`HonuaTransportError`.
     """
-    message = str(error) or error.__class__.__name__
-    request = getattr(error, "request", None)
-    url = redact_url(str(request.url)) if request is not None else None
-    detail = f"Transport error: {message}"
-
-    if isinstance(error, httpx.TimeoutException):
-        exc: HonuaTransportError = HonuaTimeoutError(detail)
+    # ``error.request`` raises when the error was built without a request.
+    request: httpx.Request | None = getattr(error, "_request", None)
+    if isinstance(error, httpx.TimeoutException) and request is not None:
+        exc: HonuaTransportError = _to_timeout_error(error, request)
     else:
-        exc = HonuaTransportError(detail)
+        kind = HonuaTimeoutError if isinstance(error, httpx.TimeoutException) else HonuaTransportError
+        exc = kind(f"Transport error: {str(error) or error.__class__.__name__}")
+    exc.cause_type = error.__class__.__name__
+    exc.url = redact_url(str(request.url)) if request is not None else None
+    return exc
 
-    exc.cause_type = error.__class__.__name__  # type: ignore[attr-defined]
-    exc.url = url  # type: ignore[attr-defined]
+
+_TIMEOUT_PHASES: dict[type[httpx.TimeoutException], str] = {
+    httpx.ConnectTimeout: "connect",
+    httpx.ReadTimeout: "read",
+    httpx.WriteTimeout: "write",
+    httpx.PoolTimeout: "pool",
+}
+
+#: Request extension in which the retry transports count how often they sent the request.
+ATTEMPTS_EXTENSION = "honua_attempts"
+
+
+def _to_timeout_error(error: httpx.TimeoutException, request: httpx.Request) -> HonuaTimeoutError:
+    phase = _TIMEOUT_PHASES.get(type(error), "read")
+    limit = (request.extensions.get("timeout") or {}).get(phase)
+    attempts = request.extensions.get(ATTEMPTS_EXTENSION, 1)
+    path = redact_url(request.url.path)
+    limit_text = f" ({phase} limit: {limit:g} seconds)" if limit is not None else ""
+    exc = HonuaTimeoutError(
+        f"Transport error: {request.method} {path} timed out after "
+        f"{attempts} {'attempt' if attempts == 1 else 'attempts'}{limit_text}."
+    )
+    exc.request_path = path
+    exc.limit_seconds = limit
+    exc.attempts = attempts
     return exc

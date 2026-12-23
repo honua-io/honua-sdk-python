@@ -23,6 +23,13 @@ Transport-level failures derive from
 deadline misses. A paged read that cannot reach its last row raises
 [`HonuaIncompleteResultError`][honua_sdk.errors.HonuaIncompleteResultError].
 
+The text of an HTTP error includes what the server explained, such as the name
+of an unknown field; ``error.details`` holds the same explanations as a tuple.
+The text of a request timeout names the request path, the limit that passed and
+the number of attempts, also available as ``error.request_path``,
+``error.limit_seconds`` and ``error.attempts``. Credentials are masked in all of
+them.
+
 Catch ``HonuaError`` to handle any SDK failure; catch the narrower
 subclasses when you want retry or surfacing logic tuned to a specific
 failure mode. See

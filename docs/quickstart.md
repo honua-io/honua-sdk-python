@@ -350,9 +350,9 @@ The SDK raises a small hierarchy of typed errors. Catch broadly with
 | `HonuaAuthError` (401/403) | Missing/invalid API key or bearer token | Confirm `api_key=` or `bearer_token=` is set on the client |
 | `HonuaIncompleteResultError` | A paged read could not reach the last row | Resume from `error.resume_offset`; see [how pagination works](pagination.md) |
 | `HonuaRateLimitError` (429) | Server rate limit hit | Honor `error.retry_after` (seconds); the SDK already retries idempotent methods |
-| `HonuaHttpError` (any 4xx/5xx) | Other server-side errors | Inspect `error.status_code` and `error.body` |
+| `HonuaHttpError` (any 4xx/5xx) | Other server-side errors | Read `error.details` for what the server explained, and inspect `error.status_code` and `error.body` |
 | `HonuaResponseError` | A success response is a web page, an error report or data without its required members | Check the base URL and any proxy or sign-in page in front of the server; `error.body` holds what the server sent |
-| `HonuaTimeoutError` | Request exceeded the configured timeout | Pass `timeout=` to the client or use `client.with_options(timeout=...)` for a one-off |
+| `HonuaTimeoutError` | Request exceeded the configured timeout | The text names the path, the limit and the attempts. Pass `timeout=` to the client or use `client.with_options(timeout=...)` for a one-off |
 | `HonuaTransportError` | DNS/connect/read failure | Network issue; the SDK already retries safe methods |
 
 Example:

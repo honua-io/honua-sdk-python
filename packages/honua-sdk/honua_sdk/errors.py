@@ -224,6 +224,35 @@ def _field_errors(value: object) -> tuple[FieldFailure, ...]:
     return tuple(failures)
 
 
+def _error_details(body: object) -> tuple[str, ...]:
+    """Return every explanation that an error body gives besides its message, with credentials masked."""
+    if not isinstance(body, Mapping):
+        return ()
+    error = body.get("error")
+    source = error if isinstance(error, Mapping) else body
+    texts = [*_text_items(source.get("details")), *_text_items(source.get("detail"))]
+    errors = source.get("errors") or body.get("errors")
+    for failure in _field_errors(errors):
+        if failure.message:
+            place = failure.path or failure.field_id
+            texts.append(f"{place}: {failure.message}" if place else failure.message)
+    texts.extend(_text_items(errors))
+    return tuple(redact_text(text) for text in texts)
+
+
+def _text_items(value: object) -> list[str]:
+    items = value if isinstance(value, list) else [value]
+    return [item for item in items if isinstance(item, str) and item]
+
+
+def _explained(message: str, details: tuple[str, ...]) -> str:
+    unsaid = [detail for detail in details if detail not in message]
+    if not unsaid:
+        return message
+    separator = " " if message.endswith((".", "!", "?")) else ": "
+    return f"{message}{separator}{' '.join(unsaid)}"
+
+
 def _number(value: object) -> float | None:
     if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0:
         return float(value)
@@ -410,6 +439,8 @@ class HonuaHttpError(HonuaError):
         status_code: HTTP response status code.
         message: Server-supplied error message (defaults to the
             response reason phrase when none was provided in the body).
+        details: What the server explained besides the message, such as the
+            name of an unknown field. ``str(error)`` includes these texts.
         body: Parsed JSON body when available, otherwise the raw
             response text or ``None``, with credentials masked.
         request_id: Server correlation id parsed from the response
@@ -440,7 +471,8 @@ class HonuaHttpError(HonuaError):
         receipt: TerminalFailureReceipt | None = None,
     ) -> None:
         message = redact_text(message)
-        super().__init__(f"HTTP {status_code}: {message}")
+        self.details = _error_details(body)
+        super().__init__(f"HTTP {status_code}: {_explained(message, self.details)}")
         self.status_code = status_code
         self.message = message
         self.body = redact_document_around_features(body).value
@@ -567,7 +599,15 @@ class HonuaTransportError(HonuaError):
     that does not depend on a response body. Wraps the underlying
     :class:`httpx.HTTPError` via the standard ``__cause__`` chain when
     raised by the SDK transport layer.
+
+    Attributes:
+        cause_type: Class name of the underlying HTTP library error, or
+            ``None``.
+        url: URL of the failed request with credentials masked, or ``None``.
     """
+
+    cause_type: str | None = None
+    url: str | None = None
 
     def __init__(self, *args: object) -> None:
         super().__init__(*(redact_text(arg) if isinstance(arg, str) else arg for arg in args))
@@ -580,7 +620,18 @@ class HonuaTimeoutError(HonuaTransportError):
     treat timeouts and other transport failures uniformly. Raised when
     the underlying :class:`httpx.Timeout` (connect / read / write / pool)
     fires before the server returns a response.
+
+    Attributes:
+        request_path: Path of the request, with credentials masked, or
+            ``None`` when no single HTTP request timed out.
+        limit_seconds: The time limit that passed, for each attempt, or
+            ``None`` when the request had no such limit.
+        attempts: How often the request was sent.
     """
+
+    request_path: str | None = None
+    limit_seconds: float | None = None
+    attempts: int = 1
 
 
 class HonuaGrpcError(HonuaError):

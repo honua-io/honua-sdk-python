@@ -17,6 +17,7 @@ from dataclasses import dataclass
 
 import httpx
 
+from ._http import ATTEMPTS_EXTENSION
 from ._retry_core import (
     _DEFAULT_INITIAL_BACKOFF,
     _DEFAULT_MAX_BACKOFF,
@@ -53,6 +54,7 @@ class _RetryState:
     budget: int
     remaining: int
     attempt: int = 0
+    sends: int = 0
     auth_refreshed: bool = False
     observation: object = None
 
@@ -170,6 +172,8 @@ class RetryTransport(httpx.BaseTransport):
         state = _RetryState(request=request, budget=budget, remaining=budget, observation=observation)
 
         while True:
+            state.sends += 1
+            request.extensions[ATTEMPTS_EXTENSION] = state.sends
             try:
                 response = self._wrapped.handle_request(request)
             except _RETRIABLE_TRANSPORT_EXCEPTIONS as exc:

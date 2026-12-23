@@ -12493,6 +12493,7 @@
         "AsyncCogClient",
         "AsyncCogSession",
         "CogClient",
+        "CogMask",
         "CogMetadata",
         "CogOverviewLevel",
         "CogRangeRecord",
@@ -12633,6 +12634,46 @@
           "qualname": "CogClient",
           "signature": "(client: 'SupportsSyncRequest') -> 'None'"
         },
+        "CogMask": {
+          "fields": [
+            {
+              "annotation": "int",
+              "name": "tile_width"
+            },
+            {
+              "annotation": "int",
+              "name": "tile_height"
+            },
+            {
+              "annotation": "tuple[int, ...]",
+              "name": "tile_offsets"
+            },
+            {
+              "annotation": "tuple[int, ...]",
+              "name": "tile_byte_counts"
+            },
+            {
+              "annotation": "str",
+              "name": "compression"
+            },
+            {
+              "annotation": "int",
+              "name": "bits_per_sample"
+            }
+          ],
+          "kind": "class",
+          "methods": {
+            "decoded_tile_bytes": {
+              "kind": "property"
+            },
+            "row_bytes": {
+              "kind": "property"
+            }
+          },
+          "module": "honua_sdk._cog_models",
+          "qualname": "CogMask",
+          "signature": "(tile_width: 'int', tile_height: 'int', tile_offsets: 'tuple[int, ...]', tile_byte_counts: 'tuple[int, ...]', compression: 'str', bits_per_sample: 'int') -> None"
+        },
         "CogMetadata": {
           "fields": [
             {
@@ -12753,12 +12794,22 @@
             {
               "annotation": "tuple[int, ...]",
               "name": "tile_byte_counts"
+            },
+            {
+              "annotation": "bytes",
+              "default": "b''",
+              "name": "jpeg_tables"
+            },
+            {
+              "annotation": "CogMask | None",
+              "default": "None",
+              "name": "mask"
             }
           ],
           "kind": "class",
           "module": "honua_sdk._cog_models",
           "qualname": "CogOverviewLevel",
-          "signature": "(index: 'int', width: 'int', height: 'int', tile_width: 'int', tile_height: 'int', tile_offsets: 'tuple[int, ...]', tile_byte_counts: 'tuple[int, ...]') -> None"
+          "signature": "(index: 'int', width: 'int', height: 'int', tile_width: 'int', tile_height: 'int', tile_offsets: 'tuple[int, ...]', tile_byte_counts: 'tuple[int, ...]', jpeg_tables: 'bytes' = b'', mask: 'CogMask | None' = None) -> None"
         },
         "CogRangeRecord": {
           "fields": [

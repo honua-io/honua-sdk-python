@@ -115,6 +115,27 @@ class CogTransferLedger:
 
 
 @dataclass(frozen=True, slots=True)
+class CogMask:
+    """The internal mask of one resolution level: a set bit marks a pixel that was measured."""
+
+    tile_width: int
+    tile_height: int
+    tile_offsets: tuple[int, ...]
+    tile_byte_counts: tuple[int, ...]
+    compression: str
+    bits_per_sample: int
+
+    @property
+    def row_bytes(self) -> int:
+        """Size of one decoded row of a tile, which starts at a new byte."""
+        return (self.tile_width + _BITS_PER_BYTE - 1) // _BITS_PER_BYTE
+
+    @property
+    def decoded_tile_bytes(self) -> int:
+        return self.row_bytes * self.tile_height
+
+
+@dataclass(frozen=True, slots=True)
 class CogOverviewLevel:
     """One IFD resolution level inside a Cloud-Optimized GeoTIFF."""
 
@@ -125,6 +146,8 @@ class CogOverviewLevel:
     tile_height: int
     tile_offsets: tuple[int, ...]
     tile_byte_counts: tuple[int, ...]
+    jpeg_tables: bytes = b""
+    mask: CogMask | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -192,8 +215,9 @@ class CogWindowData:
     """Decoded bounded window returned by ``CogSession.read_window``.
 
     ``valid_mask`` has one byte per sample, in the order of ``raw_samples``: 1 for a measured value and
-    0 for a missing one. ``nodata`` is the value of the missing samples, or ``None`` when the file
-    declares none and the window has no gaps.
+    0 for a missing one. ``nodata`` is the value of the missing samples. It is ``None`` when the file
+    declares none and the window has no gaps, or has only pixels hidden by a mask and no ``fill_value``.
+    Those pixels keep their stored value.
     """
 
     width: int
@@ -238,6 +262,12 @@ class CogWindowData:
                 "rasterio, rioxarray, and xarray are required for CogWindowData.to_rioxarray(). "
                 "Install them with: pip install 'honua-sdk[raster]'"
             ) from exc
+        if self.nodata is None and 0 in self.valid_mask:
+            raise HonuaCogError(
+                "nodata-undeclared",
+                "The mask of this COG hides pixels of the window, and the file declares no nodata value to mark them. "
+                "Pass fill_value to read_window to choose one.",
+            )
         data = self.to_numpy()
         minx, miny, maxx, maxy = self.bbox
         x_coords = np.linspace(minx, maxx, self.width, endpoint=False) + (maxx - minx) / (2.0 * self.width)

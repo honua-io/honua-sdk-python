@@ -132,6 +132,8 @@ def validate_decoded_window_budget(
     output_bytes = out_w * out_h * metadata.band_count * elem_bytes
     tile_bytes = plan.overview.tile_width * plan.overview.tile_height * metadata.band_count * elem_bytes
     retained_bytes = len(plan.tiles) * tile_bytes
+    if plan.overview.mask is not None:
+        retained_bytes += len(plan.mask_tiles) * plan.overview.mask.decoded_tile_bytes
     total_decoded = output_bytes + retained_bytes
     if total_decoded > limits.max_decoded_bytes:
         raise HonuaCogError(

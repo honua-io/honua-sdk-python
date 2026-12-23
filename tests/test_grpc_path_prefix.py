@@ -84,7 +84,14 @@ both_clients = pytest.mark.parametrize("client_type", [HonuaClient, AsyncHonuaCl
 @both_clients
 @pytest.mark.parametrize(
     ("address", "path"),
-    [("/gis", "/gis"), ("/gis", "/gis/"), ("/a/b", "/a/b"), ("", "")],
+    [
+        ("/gis", "/gis"),
+        ("/gis", "/gis/"),
+        ("/a/b", "/a/b"),
+        ("", ""),
+        ("/my%20gis", "/my%20gis"),
+        ("/caf%C3%A9", "/café"),
+    ],
     indirect=["address"],
 )
 async def test_calls_go_under_the_path_of_the_base_url(client_type: Any, address: str, path: str) -> None:

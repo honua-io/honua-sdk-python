@@ -189,9 +189,13 @@ def resolve_client_grpc_config(
         metadata,
         _ChannelOptions(
             credentials=credentials, insecure=use_insecure, interceptors=interceptors, transport=transport,
-            path_prefix="" if explicit_target else config.base_url.path.rstrip("/"),
+            path_prefix="" if explicit_target else _encoded_path(config.base_url),
         ),
     )
+
+
+def _encoded_path(base_url: httpx.URL) -> str:
+    return base_url.raw_path.partition(b"?")[0].decode("ascii").rstrip("/")
 
 
 def _is_sdk_managed_http_client(http_client: Any) -> bool:

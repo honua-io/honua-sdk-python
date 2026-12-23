@@ -20,7 +20,10 @@ result always means that the server found nothing.
 Transport-level failures derive from
 [`HonuaTransportError`][honua_sdk.errors.HonuaTransportError], with
 [`HonuaTimeoutError`][honua_sdk.errors.HonuaTimeoutError] for explicit
-deadline misses. A paged read that cannot reach its last row raises
+deadline misses. A gRPC call without a reply raises
+[`HonuaGrpcTransportError`][honua_sdk.errors.HonuaGrpcTransportError] or
+[`HonuaGrpcTimeoutError`][honua_sdk.errors.HonuaGrpcTimeoutError]; a write may have
+been applied all the same. A paged read that cannot reach its last row raises
 [`HonuaIncompleteResultError`][honua_sdk.errors.HonuaIncompleteResultError].
 An edit with a value that is not a feature raises
 [`HonuaInvalidFeatureError`][honua_sdk.errors.HonuaInvalidFeatureError] before a
@@ -60,5 +63,8 @@ for retry recipes, and [Clients](clients.md) for how `timeout=` and
 ::: honua_sdk.errors.HonuaResponseError
 ::: honua_sdk.errors.HonuaTransportError
 ::: honua_sdk.errors.HonuaTimeoutError
+::: honua_sdk.errors.HonuaGrpcError
+::: honua_sdk.errors.HonuaGrpcTransportError
+::: honua_sdk.errors.HonuaGrpcTimeoutError
 ::: honua_sdk.errors.HonuaIncompleteResultError
 ::: honua_sdk.errors.HonuaInvalidFeatureError

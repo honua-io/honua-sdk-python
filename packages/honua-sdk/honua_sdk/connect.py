@@ -129,7 +129,7 @@ def _capabilities_from_manifest(payload: Mapping[str, Any]) -> DataPlaneCapabili
                 protocols.append(entry)
             elif isinstance(entry, Mapping):
                 key = entry.get("key") or entry.get("name") or entry.get("id")
-                enabled = bool(entry.get("enabled", True))
+                enabled = all(entry.get(state, True) for state in ("supported", "enabled", "available"))
                 if isinstance(key, str) and key:
                     features[key] = enabled
                     if enabled:

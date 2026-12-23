@@ -1,0 +1,175 @@
+"""A geoprocessing job that outlasts the wait stays reachable, and the advice never leads to a second job."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import Callable
+from typing import Any
+
+import httpx
+import pytest
+
+from honua_sdk import AsyncHonuaClient, HonuaClient
+from honua_sdk.agent_tools import AgentSafetyPolicy, HonuaAgentToolkit, ToolkitOptions, ToolResult, serialize_error
+from honua_sdk.geoprocessing import GeoprocessingJob, GeoprocessingTimeoutError, WaitOptions
+
+_URL = "https://gis.example.com"
+_EXECUTE = "honua_gp_execute"
+_CHECK = "honua_gp_get_job"
+_BRIEFLY = {"timeout_seconds": 0.1}
+_BUFFER = {"process_id": "geometry.buffer", "inputs": {"distance": 10}, **_BRIEFLY}
+_OUTPUTS = {"buffered": {"type": "Polygon"}}
+
+Invoke = Callable[[str, dict[str, Any]], ToolResult]
+
+
+class _JobServer:
+    """Runs one job, answers with *status*, and answers a path that ends as a key of *failures* with its value."""
+
+    def __init__(self) -> None:
+        self.status = "running"
+        self.failures: dict[str, int] = {}
+        self.sent: list[tuple[str, str]] = []
+
+    def respond(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        self.sent.append((request.method, path))
+        for ending, status_code in self.failures.items():
+            if path.endswith(ending) and request.method == "GET":
+                return httpx.Response(status_code, json={"title": "Refused", "detail": "The job store is offline."})
+        if path.endswith("/results"):
+            return httpx.Response(200, json=_OUTPUTS)
+        job = {"jobID": "job-7", "status": self.status, "processID": "geometry.buffer", "message": "Bad ring."}
+        return httpx.Response(201 if request.method == "POST" else 200, json=job)
+
+    @property
+    def submissions(self) -> int:
+        return sum(method == "POST" for method, _path in self.sent)
+
+
+@pytest.fixture
+def server() -> _JobServer:
+    return _JobServer()
+
+
+@pytest.fixture(params=["sync", "async"])
+def invoke(request: pytest.FixtureRequest, server: _JobServer) -> Invoke:
+    transport = httpx.MockTransport(lambda sent: server.respond(sent))
+    options = ToolkitOptions(policy=AgentSafetyPolicy(allow_mutations=True, require_confirmation_for_mutations=False))
+
+    def run_sync(tool: str, arguments: dict[str, Any]) -> ToolResult:
+        with HonuaClient(_URL, transport=transport, max_retries=0) as client:
+            return HonuaAgentToolkit(client, options).invoke(tool, arguments)
+
+    async def run_async(tool: str, arguments: dict[str, Any]) -> ToolResult:
+        async with AsyncHonuaClient(_URL, transport=transport, max_retries=0) as client:
+            return await HonuaAgentToolkit(client, options).ainvoke(tool, arguments)
+
+    if request.param == "sync":
+        return run_sync
+    return lambda tool, arguments: asyncio.run(run_async(tool, arguments))
+
+
+def _unfinished(result: ToolResult, status: str = "running") -> dict[str, Any]:
+    assert result.ok is True, result.to_json()
+    assert (result.data["job_id"], result.data["status"]) == ("job-7", status)
+    assert "results" not in result.data
+    assert _CHECK in result.data["next_step"] and "again" in result.data["next_step"]
+    return dict(result.data)
+
+
+def test_following_the_advice_for_a_long_job_creates_no_second_job(invoke: Invoke, server: _JobServer) -> None:
+    submitted = _unfinished(invoke(_EXECUTE, _BUFFER))
+    _unfinished(invoke(_CHECK, {"job_id": submitted["job_id"], **_BRIEFLY}))
+
+    server.status = "successful"
+    finished = invoke(_CHECK, {"job_id": submitted["job_id"], **_BRIEFLY})
+    assert finished.ok is True
+    assert finished.data == {
+        "job_id": "job-7", "status": "successful", "process_id": "geometry.buffer", "results": _OUTPUTS
+    }
+    assert server.submissions == 1
+
+
+def test_the_wait_ends_without_stopping_the_job(invoke: Invoke, server: _JobServer) -> None:
+    _unfinished(invoke(_EXECUTE, _BUFFER))
+    _unfinished(invoke(_CHECK, {"job_id": "job-7", **_BRIEFLY}))
+    assert "DELETE" not in {method for method, _path in server.sent}
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        ("/jobs/job-7", "running", 401),
+        ("/jobs/job-7", "running", 503),
+        ("/results", "successful", 401),
+        ("/results", "successful", 503),
+    ],
+)
+def test_a_submitted_job_stays_known_when_its_state_cannot_be_read(
+    invoke: Invoke, server: _JobServer, case: tuple[str, str, int]
+) -> None:
+    ending, status, status_code = case
+    server.status = status
+    server.failures[ending] = status_code
+    assert "The job store is offline." in _unfinished(invoke(_EXECUTE, _BUFFER), status)["detail"]
+
+    refused = invoke(_CHECK, {"job_id": "job-7", **_BRIEFLY})
+    assert refused.error is not None and refused.error.transport_status == status_code
+
+    server.failures.clear()
+    server.status = "successful"
+    assert invoke(_CHECK, {"job_id": "job-7"}).data["results"] == _OUTPUTS
+    assert server.submissions == 1
+
+
+def test_a_job_that_ends_during_the_wait_is_reported_with_its_last_state(invoke: Invoke, server: _JobServer) -> None:
+    respond = server.respond
+
+    def end_after_submission(request: httpx.Request) -> httpx.Response:
+        response = respond(request)
+        server.status = "successful"
+        return response
+
+    server.respond = end_after_submission  # type: ignore[method-assign]
+    server.failures["/results"] = 503
+    _unfinished(invoke(_EXECUTE, {**_BUFFER, "timeout_seconds": 5}), "successful")
+
+
+def test_a_cancelled_check_leaves_the_job_running(server: _JobServer) -> None:
+    async def check() -> None:
+        async with AsyncHonuaClient(_URL, transport=httpx.MockTransport(server.respond)) as client:
+            await HonuaAgentToolkit(client).ainvoke(_CHECK, {"job_id": "job-7", "timeout_seconds": 60})
+
+    async def cancel_check() -> None:
+        with pytest.raises(asyncio.TimeoutError):
+            await asyncio.wait_for(check(), timeout=0.2)
+
+    asyncio.run(cancel_check())
+    assert {method for method, _path in server.sent} == {"GET"}
+
+
+@pytest.mark.parametrize("call", [(_EXECUTE, _BUFFER), (_CHECK, {"job_id": "job-7"})])
+def test_a_failed_job_is_an_error(
+    invoke: Invoke, server: _JobServer, call: tuple[str, dict[str, Any]]
+) -> None:
+    server.status = "failed"
+    result = invoke(*call)
+    assert result.ok is False and result.error is not None
+    assert result.error.message == "Bad ring."
+
+
+def test_a_job_is_checked_under_a_read_only_policy(server: _JobServer) -> None:
+    server.status = "successful"
+    with HonuaClient(_URL, transport=httpx.MockTransport(server.respond)) as client:
+        toolkit = HonuaAgentToolkit(client)
+        assert _CHECK in {spec.name for spec in toolkit.list_tools()}
+        assert json.loads(toolkit.invoke(_CHECK, {"job_id": "job-7"}).to_json())["data"]["results"] == _OUTPUTS
+
+
+def test_a_wait_that_a_host_ran_itself_gives_the_same_advice() -> None:
+    job = GeoprocessingJob(job_id="job-7", status="running")
+    detail = serialize_error(GeoprocessingTimeoutError(job, WaitOptions(timeout=1), None))
+    assert (detail.code, detail.retryable) == ("job_still_running", False)
+    assert "job-7" in detail.guidance and _CHECK in detail.guidance and "again" in detail.guidance

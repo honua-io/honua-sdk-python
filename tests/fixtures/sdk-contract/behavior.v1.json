@@ -29,5 +29,68 @@
     "failedIds": [2],
     "unconfirmedIds": [3],
     "automaticReplayIds": []
+  },
+  "agentTools": {
+    "data": {
+      "row": {
+        "objectid": 1,
+        "authorization_date": "2026-03-01",
+        "secretary": "A. Kealoha",
+        "token_count": 42,
+        "credential_type": "contractor",
+        "roadsname": "Standard Bearer Way",
+        "api_token": "an ordinary column",
+        "website": "https://example.com/permits?key=12"
+      }
+    },
+    "arguments": {
+      "tool": "honua_query_features",
+      "valid": { "service_id": "parks", "layer_id": 0, "where": "status = 'open'", "limit": 2 },
+      "errorCode": "invalid_arguments",
+      "refused": [
+        { "arguments": { "service_id": "parks", "layer_id": 0, "wher": "status = 'open'" }, "names": "wher" },
+        { "arguments": { "service_id": "parks", "layer_id": 0, "filter": "status = 'open'" }, "names": "filter" },
+        { "arguments": { "service_id": "parks" }, "names": "layer_id" },
+        { "arguments": { "service_id": "parks", "layer_id": "0" }, "names": "layer_id" },
+        { "arguments": { "service_id": "parks", "layer_id": -1 }, "names": "layer_id" },
+        { "arguments": { "service_id": "parks", "layer_id": 0, "where": 1 }, "names": "where" },
+        { "arguments": { "service_id": "parks", "layer_id": 0, "limit": "2" }, "names": "limit" },
+        { "arguments": { "service_id": "parks", "layer_id": 0, "limit": 0 }, "names": "limit" }
+      ]
+    },
+    "limits": {
+      "maximum": 2,
+      "cases": [
+        { "requested": 9, "returned": 2, "moreExist": true, "truncated": true, "appliedLimit": 2 },
+        { "requested": 9, "returned": 1, "moreExist": false, "truncated": true, "appliedLimit": 2 },
+        { "requested": null, "returned": 2, "moreExist": true, "truncated": true, "appliedLimit": 2 },
+        { "requested": null, "returned": 2, "moreExist": false, "truncated": false, "appliedLimit": null },
+        { "requested": 2, "returned": 1, "moreExist": true, "truncated": true, "appliedLimit": 2 },
+        { "requested": 1, "returned": 1, "moreExist": true, "truncated": false, "appliedLimit": null }
+      ]
+    },
+    "hints": [
+      { "annotations": { "readOnlyHint": true }, "readOnly": true, "destructive": false, "needsApproval": false },
+      { "annotations": { "readOnlyHint": false, "destructiveHint": true }, "readOnly": false, "destructive": true, "needsApproval": true },
+      { "annotations": { "readOnlyHint": true, "destructiveHint": true }, "readOnly": false, "destructive": true, "needsApproval": true },
+      { "annotations": { "destructiveHint": false }, "readOnly": false, "destructive": false, "needsApproval": true },
+      { "annotations": null, "readOnly": false, "destructive": true, "needsApproval": true }
+    ],
+    "scope": {
+      "registered": ["honua_query_features", "honua_describe_layer"],
+      "allowed": ["honua_describe_layer"],
+      "refused": "honua_query_features",
+      "errorCode": "agent.safety.tool_not_allowed"
+    },
+    "failure": {
+      "serverText": "Field 'zone' does not exist. Available fields: id, name. Request: https://example.com/query?token=abc123",
+      "keeps": "Field 'zone' does not exist. Available fields: id, name.",
+      "removes": "abc123"
+    },
+    "availability": [
+      { "client": null, "lists": [], "omits": ["honua_query_features", "honua_describe_layer", "honua_list_scenes", "honua_resolve_scene", "honua_portal_search", "honua_gp_list_processes", "honua_gp_execute", "honua_admin_diagnostics"] },
+      { "client": "features", "lists": ["honua_query_features", "honua_describe_layer"], "omits": ["honua_list_scenes", "honua_resolve_scene", "honua_portal_search", "honua_gp_list_processes", "honua_gp_execute", "honua_admin_diagnostics"] },
+      { "client": "scenes", "lists": ["honua_list_scenes", "honua_resolve_scene"], "omits": ["honua_query_features", "honua_describe_layer", "honua_portal_search", "honua_gp_list_processes", "honua_gp_execute", "honua_admin_diagnostics"] }
+    ]
   }
 }

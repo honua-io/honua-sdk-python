@@ -17,12 +17,12 @@ from honua_sdk.errors import (
     HonuaTransportError,
     TerminalFailureReceipt,
 )
-from honua_sdk.geoprocessing import GeoprocessingTimeoutError, SubmissionOptions
+from honua_sdk.geoprocessing import GeoprocessingJob, GeoprocessingTimeoutError, SubmissionOptions
 from honua_sdk.models import LayerSchema, Pagination, Query, QueryFeature, Result
 
 from ._safety import AgentSafetyViolation
 
-_DEFAULT_GP_TIMEOUT = 120.0
+DEFAULT_JOB_WAIT_SECONDS = 120.0
 _GUIDANCE_BY_KIND: Mapping[FailureKind, str] = {
     FailureKind.AUTHENTICATION: "Provide valid credentials or refresh the authentication token before retrying.",
     FailureKind.AUTHORIZATION: "Verify the caller has permission for this service, layer, or admin operation.",
@@ -40,7 +40,23 @@ class DispatchOutcome:
     """Internal result returned by a single tool handler before response budgeting."""
 
     data: Any
-    truncated: bool = False
+    shortened_to: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RowLimit:
+    """The number of rows that a call asked for, and the number that it was allowed."""
+
+    requested: int | None
+    applied: int
+
+    def when_lowered(self) -> int | None:
+        """Return the applied limit when it replaced a higher requested one."""
+        return self.applied if self.requested is not None and self.requested > self.applied else None
+
+    def when_more_rows_exist(self, returned: int) -> int | None:
+        """Return the applied limit unless the caller got every row that it asked for."""
+        return self.applied if self.requested is None or returned < self.requested else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,7 +150,7 @@ def _serialize_receipt(receipt: TerminalFailureReceipt, message: str) -> ToolErr
 
 def _serialize_non_receipt_error(exc: BaseException) -> ToolErrorDetail:
     scrubbed = redact_text(str(exc))
-    if isinstance(exc, HonuaTimeoutError | GeoprocessingTimeoutError | TimeoutError):
+    if isinstance(exc, HonuaTimeoutError | TimeoutError):
         return ToolErrorDetail(
             code="request_timeout",
             kind=FailureKind.UNAVAILABLE.value,
@@ -194,10 +210,33 @@ def serialize_error(exc: BaseException) -> ToolErrorDetail:
             retryable=exc.retryable,
             guidance=redact_text(exc.guidance),
         )
+    if isinstance(exc, GeoprocessingTimeoutError):
+        return ToolErrorDetail(
+            code="job_still_running",
+            kind=FailureKind.UNAVAILABLE.value,
+            message=redact_text(str(exc)),
+            retryable=False,
+            guidance=redact_text(_advise_job_check(exc.job_id)),
+        )
     receipt = getattr(exc, "receipt", None)
     if isinstance(receipt, TerminalFailureReceipt):
         return _serialize_receipt(receipt, str(exc))
     return _serialize_non_receipt_error(exc)
+
+
+def _advise_job_check(job_id: str) -> str:
+    return f"Call honua_gp_get_job with job_id {job_id!r} to check this job again. Do not submit it a second time."
+
+
+def serialize_job(job: GeoprocessingJob) -> dict[str, Any]:
+    """Serialize what identifies a job and its last known status."""
+    return {"job_id": job.job_id, "status": job.status, "process_id": job.process_id}
+
+
+def serialize_unfinished_job(job: GeoprocessingJob, reason: str) -> DispatchOutcome:
+    """Report a submitted job without its outputs, why they are missing, and how to get them."""
+    data = {**serialize_job(job), "detail": redact_text(reason), "next_step": _advise_job_check(job.job_id)}
+    return DispatchOutcome(data=data)
 
 
 def _iso_or_none(value: datetime | None) -> str | None:
@@ -243,11 +282,11 @@ def serialize_scene_resolution(resolution: Any) -> dict[str, Any]:
     }
 
 
-def serialize_search_result(page: Any, max_features: int) -> DispatchOutcome:
-    """Serialize a sharing search page and enforce the policy row cap."""
+def serialize_search_result(page: Any, limit: RowLimit) -> DispatchOutcome:
+    """Serialize a sharing search page and enforce the applied row limit."""
     items = list(page.results)
-    truncated = len(items) > max_features
-    bounded = items[:max_features]
+    bounded = items[: limit.applied]
+    has_more = len(items) > len(bounded) or page.next_start > 0
     payload = {
         "query": page.query,
         "total": page.total,
@@ -268,7 +307,8 @@ def serialize_search_result(page: Any, max_features: int) -> DispatchOutcome:
             for item in bounded
         ],
     }
-    return DispatchOutcome(data=payload, truncated=truncated)
+    shortened_to = limit.when_more_rows_exist(len(bounded)) if has_more else limit.when_lowered()
+    return DispatchOutcome(data=payload, shortened_to=shortened_to)
 
 
 def require_str(args: Mapping[str, Any], key: str) -> str:
@@ -357,17 +397,17 @@ def _serialize_query_feature(feature: QueryFeature) -> dict[str, Any]:
     return item
 
 
-def serialize_query_result(result: Result[QueryFeature], max_features: int) -> DispatchOutcome:
-    """Serialize a canonical :class:`Result` and enforce the policy row cap."""
-    overflow = len(result.features) > max_features
-    truncated = overflow or bool(result.exceeded_transfer_limit)
-    bounded = result.features[:max_features]
+def serialize_query_result(result: Result[QueryFeature], limit: RowLimit) -> DispatchOutcome:
+    """Serialize a canonical :class:`Result` and enforce the applied row limit."""
+    bounded = result.features[: limit.applied]
+    has_more = len(result.features) > len(bounded) or bool(result.exceeded_transfer_limit)
     payload: dict[str, Any] = {
         "features": [_serialize_query_feature(feat) for feat in bounded],
         "protocol": result.protocol,
-        "exceededTransferLimit": truncated,
+        "exceededTransferLimit": has_more,
     }
-    return DispatchOutcome(data=payload, truncated=truncated)
+    shortened_to = limit.when_more_rows_exist(len(bounded)) if has_more else limit.when_lowered()
+    return DispatchOutcome(data=payload, shortened_to=shortened_to)
 
 
 def serialize_layer_schema(schema: LayerSchema) -> dict[str, Any]:
@@ -408,7 +448,7 @@ def parse_gp_execute_args(args: Mapping[str, Any]) -> tuple[str, dict[str, Any],
     raw_inputs = args.get("inputs")
     if not isinstance(raw_inputs, Mapping):
         raise ValueError("Argument 'inputs' must be a JSON object.")
-    timeout = optional_positive_finite_float(args, "timeout_seconds", _DEFAULT_GP_TIMEOUT)
+    timeout = optional_positive_finite_float(args, "timeout_seconds", DEFAULT_JOB_WAIT_SECONDS)
     raw_key = args.get("idempotency_key")
     key = str(raw_key) if isinstance(raw_key, str) else None
     return process_id, dict(raw_inputs), SubmissionOptions(idempotency_key=key), timeout

@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import inspect
+import json
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
 import anyio
 
-from honua_sdk._redaction import redact_document_around_features, redact_text
+from honua_sdk._redaction import redact_document, redact_document_around_features, redact_text
+from honua_sdk.agent_tools._arguments import authorize_call
 from honua_sdk.agent_tools._executor import (
     _CAUGHT_ERRORS,
     HonuaAgentToolkit,
@@ -18,10 +20,12 @@ from honua_sdk.agent_tools._executor import (
     ToolResult,
     serialize_error,
 )
+from honua_sdk.agent_tools._mcp_models import McpCallToolResult
 from honua_sdk.agent_tools._safety import AgentSafetyPolicy, sanitize_data
 from honua_sdk.agent_tools._schemas import ToolRegistry, ToolSpec
 from honua_sdk.async_client import AsyncHonuaClient
 from honua_sdk.client import HonuaClient
+from honua_sdk.errors import FailureKind
 
 AdapterSource = HonuaAgentToolkit | HonuaClient | AsyncHonuaClient | ToolRegistry
 ToolExecutor = Callable[[str, Mapping[str, Any]], Any]
@@ -37,6 +41,12 @@ class ResolvedToolSource:
     invoke_sync: Callable[[str, Mapping[str, Any]], ToolResult]
     invoke_async: Callable[[str, Mapping[str, Any]], Awaitable[ToolResult]]
     is_async_native: bool
+
+
+def without_defaults(spec: ToolSpec, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """Leave out the nulls that a framework fills in for optional arguments."""
+    optional = set(spec.input_schema.get("properties", {})) - set(spec.input_schema.get("required", ()))
+    return {name: value for name, value in arguments.items() if value is not None or name not in optional}
 
 
 def _sanitize_error_detail(error: ToolErrorDetail | None) -> ToolErrorDetail | None:
@@ -58,11 +68,37 @@ def _sanitize_error_detail(error: ToolErrorDetail | None) -> ToolErrorDetail | N
     )
 
 
+def _coerce_mcp_result(tool_name: str, answer: McpCallToolResult, policy: AgentSafetyPolicy) -> ToolResult:
+    """Pass on what another MCP server returned: its data unchanged, and its failure as a failure."""
+    if answer.is_error:
+        explanation = " ".join(block.text for block in answer.content if block.text)
+        if not explanation and answer.structured_content is not None:
+            explanation = json.dumps(redact_document(answer.structured_content).value, default=str)
+        error = ToolErrorDetail(
+            code="tool_error",
+            kind=FailureKind.UNKNOWN.value,
+            message=redact_text(explanation) or f"Tool {tool_name!r} failed without an explanation.",
+            retryable=False,
+            guidance="Read the message, correct the call, and check the state of the server before you repeat it.",
+        )
+        refusal = ToolResult(tool=tool_name, ok=False, error=error)
+        policy.enforce_response_budget(tool_name, refusal.to_dict())
+        return refusal
+    data = answer.structured_content
+    if data is None:
+        data = {"content": [dict(block.raw) for block in answer.content]}
+    return ToolResult(
+        tool=tool_name, ok=True, data=data, metadata={"response_bytes": policy.enforce_response_budget(tool_name, data)}
+    )
+
+
 def _coerce_tool_result(
     tool_name: str,
     raw: Any,
     policy: AgentSafetyPolicy,
 ) -> ToolResult:
+    if isinstance(raw, McpCallToolResult):
+        return _coerce_mcp_result(tool_name, raw, policy)
     is_result = isinstance(raw, ToolResult)
     metadata = raw.metadata if is_result and isinstance(raw.metadata, Mapping) else {}
     sanitized_data, masked_fields = redact_document_around_features(raw.data if is_result else raw)
@@ -116,7 +152,7 @@ def _registry_executors(
             )
         try:
             spec = registry.get(tool_name)
-            bounded = policy.authorize(spec, arguments)
+            bounded = authorize_call(policy, spec, arguments)
             outcome = executor(tool_name, bounded)
             if inspect.isawaitable(outcome):
                 if inspect.iscoroutine(outcome):
@@ -134,7 +170,7 @@ def _registry_executors(
             )
         try:
             spec = registry.get(tool_name)
-            bounded = policy.authorize(spec, arguments)
+            bounded = authorize_call(policy, spec, arguments)
             if is_coro_fn:
                 outcome = await executor(tool_name, bounded)
             else:
@@ -173,6 +209,7 @@ def resolve_tool_source(
 ) -> ResolvedToolSource:
     """Resolve a toolkit, client, or registry into a policy-governed tool set.
 
+    Only tools that can run are listed, so a registry without an *executor* lists none.
     A *policy* given with a toolkit narrows the toolkit's own policy and tools; it never
     widens them, and neither the toolkit nor its registry changes.
     """
@@ -187,7 +224,7 @@ def resolve_tool_source(
         run_sync, run_async = _registry_executors(source, active_policy, executor)
         is_async_native = inspect.iscoroutinefunction(executor)
         return ResolvedToolSource(
-            specs=source.list_tools(active_policy),
+            specs=source.list_tools(active_policy) if executor is not None else (),
             policy=active_policy,
             invoke_sync=run_sync,
             invoke_async=run_async,

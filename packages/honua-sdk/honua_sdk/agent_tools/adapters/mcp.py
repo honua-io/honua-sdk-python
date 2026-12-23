@@ -7,13 +7,13 @@ import inspect
 import keyword
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
-from typing import Annotated, Any
+from typing import Annotated, Any, ClassVar
 
 from honua_sdk.agent_tools._executor import ToolResult
 from honua_sdk.agent_tools._safety import AgentSafetyPolicy
 from honua_sdk.agent_tools._schemas import ToolSpec
 
-from ._common import AdapterSource, ResolvedToolSource, ToolExecutor, resolve_tool_source
+from ._common import AdapterSource, ResolvedToolSource, ToolExecutor, resolve_tool_source, without_defaults
 
 _RESERVED_PREFIXES = ("_", "model_")
 """How a parameter name cannot start when the server validates arguments with ``pydantic``."""
@@ -24,6 +24,12 @@ _HINTS_BY_TOOL_OPTION: Mapping[str, tuple[str, ...]] = {
     "description": ("description",),
     "annotations": ("readOnlyHint", "destructiveHint"),
 }
+_REQUEST_TYPES: Mapping[str, str] = {"tools/list": "ListToolsRequest", "tools/call": "CallToolRequest"}
+"""The types that ``mcp`` 1.x keys its handlers by."""
+
+_PARAMS_TYPES: Mapping[str, str] = {"tools/list": "PaginatedRequestParams", "tools/call": "CallToolRequestParams"}
+"""The parameters that ``mcp`` 2.x reads for each method."""
+
 _JSON_TYPE_ANNOTATIONS: Mapping[str, Any] = {
     "string": str,
     "integer": int,
@@ -178,14 +184,16 @@ def _build_schema_signature(spec: ToolSpec, parameter_names: Mapping[str, str]) 
 
 
 def _wrap_high_level_fn(handler: McpToolHandler) -> Callable[..., Awaitable[Any]]:
-    required = set(handler.spec.input_schema.get("required", ()))
     parameter_names = _parameter_names(handler.spec.input_schema.get("properties", {}))
     property_names = {parameter: name for name, parameter in parameter_names.items()}
 
-    async def _fn(**kwargs: Any) -> Any:
-        arguments = {property_names.get(name, name): value for name, value in kwargs.items()}
-        sent = {name: value for name, value in arguments.items() if value is not None or name in required}
-        return _to_native_call_result(await handler.call(sent))
+    async def _fn(_as_sent: Mapping[str, Any] | None = None, **parameters: Any) -> Any:
+        # A server that reads the signature passes parameters; the others pass what the client sent.
+        arguments = _as_sent
+        if arguments is None:
+            named = {property_names.get(name, name): value for name, value in parameters.items()}
+            arguments = without_defaults(handler.spec, named)
+        return _to_native_call_result(await handler.call(arguments))
 
     signature = _build_schema_signature(handler.spec, parameter_names)
     _fn.__name__ = handler.spec.name
@@ -232,50 +240,107 @@ def _registered_tool(mcp_server: Any, name: str) -> Any:
 
 
 def _refuse_name_clashes(mcp_server: Any, tool_names: Iterable[str]) -> None:
-    clashes = [name for name in tool_names if _registered_tool(mcp_server, name) is not None]
-    if clashes:
+    _refuse_repeated_names(name for name in tool_names if _registered_tool(mcp_server, name) is not None)
+
+
+def _refuse_repeated_names(tool_names: Iterable[str]) -> None:
+    repeated = ", ".join(tool_names)
+    if repeated:
         raise ValueError(
-            f"The MCP server already has tools named {', '.join(clashes)}. No Honua tool was registered. "
-            "Rename the existing tools, or leave these out with AgentSafetyPolicy.denied_tools."
+            f"The MCP server already has tools named {repeated}. "
+            "Rename them, or leave the Honua tools out with AgentSafetyPolicy.denied_tools."
         )
 
 
-def _publish_exact_input_schema(mcp_server: Any, handler: McpToolHandler) -> None:
-    """Replace the schema a high-level server derives from the signature, which has no descriptions or limits."""
+class _ArgumentsAsSent(dict[str, Any]):
+    """The argument model of a high-level server that leaves every check to the tool.
+
+    The model a server derives from the signature drops an unknown argument and converts a
+    mistyped one, so the tool would run a call that the client did not write.
+    """
+
+    model_fields: ClassVar[Mapping[str, Any]] = {}
+
+    @classmethod
+    def model_validate(cls, arguments: Mapping[str, Any]) -> _ArgumentsAsSent:
+        return cls(arguments)
+
+    def model_dump_one_level(self) -> dict[str, Any]:
+        return {"_as_sent": dict(self)}
+
+
+def _use_exact_input_schema(mcp_server: Any, handler: McpToolHandler) -> None:
+    """Publish the tool's own schema, which has descriptions and limits, and check calls against it only."""
     registered = _registered_tool(mcp_server, handler.spec.name)
     if registered is not None:
         registered.parameters = dict(handler.spec.input_schema)
+        registered.fn_metadata.arg_model = _ArgumentsAsSent
+
+
+_Forward = Callable[[], Awaitable[Any]]
+"""Pass the current request on to the handler that the server already had."""
+
+_Answer = Callable[[_Forward | None, Any], Awaitable[Any]]
+"""Answer a request from its parameters, or with what the server's own handler returns."""
+
+
+def _is_low_level_server(mcp_server: Any) -> bool:
+    return callable(getattr(mcp_server, "add_request_handler", None)) or isinstance(
+        getattr(mcp_server, "request_handlers", None), dict
+    )
+
+
+def _answer_requests(mcp_server: Any, method: str, answer: _Answer) -> None:
+    """Let *answer* handle every *method* request, with the server's own handler behind it."""
+    if not callable(getattr(mcp_server, "add_request_handler", None)):
+        request_type = _mcp_type(_REQUEST_TYPES[method])
+        own_handler = mcp_server.request_handlers.get(request_type)
+
+        async def _handle_request(request: Any) -> Any:
+            async def _forward() -> Any:
+                return (await own_handler(request)).root
+
+            params = getattr(request, "params", None)
+            return _mcp_type("ServerResult")(await answer(_forward if own_handler else None, params))
+
+        mcp_server.request_handlers[request_type] = _handle_request
+        return
+
+    entry = mcp_server.get_request_handler(method)
+
+    async def _handle_params(context: Any, params: Any) -> Any:
+        async def _forward() -> Any:
+            return await entry.handler(context, params)
+
+        return await answer(_forward if entry else None, params)
+
+    params_type = entry.params_type if entry else _mcp_type(_PARAMS_TYPES[method])
+    mcp_server.add_request_handler(method, params_type, _handle_params)
 
 
 def _register_low_level_server(mcp_server: Any, handlers: Mapping[str, McpToolHandler]) -> None:
-    async def _list_tools() -> list[Any]:
-        return [_build_mcp_tool_descriptor(handler) for handler in handlers.values()]
+    """Add the tools after the ones the server has. Calls to its own tools still reach its own handler."""
 
-    async def _call_tool(name: str, arguments: Mapping[str, Any] | None = None) -> Any:
-        handler = handlers.get(name)
-        if handler is None:
-            raise KeyError(f"Unknown Honua MCP tool: {name!r}")
-        return _to_native_call_result(await handler.call(arguments))
+    async def _list_tools(forward: _Forward | None, _params: Any) -> Any:
+        list_result = _mcp_type("ListToolsResult")
+        page = list_result(tools=[]) if forward is None else list_result.model_validate(await forward())
+        _refuse_repeated_names(tool.name for tool in page.tools if tool.name in handlers)
+        if getattr(page, "nextCursor", None) or getattr(page, "next_cursor", None):
+            return page
+        added = [_build_mcp_tool_descriptor(handler) for handler in handlers.values()]
+        return page.model_copy(update={"tools": [*page.tools, *added]})
 
-    if not callable(getattr(mcp_server, "add_request_handler", None)):
-        mcp_server.list_tools()(_list_tools)
-        mcp_server.call_tool()(_call_tool)
-        return
+    async def _call_tool(forward: _Forward | None, params: Any) -> Any:
+        handler = handlers.get(params.name)
+        if handler is not None:
+            return _to_native_call_result(await handler.call(params.arguments))
+        if forward is not None:
+            return await forward()
+        message = f"Unknown Honua MCP tool: {params.name!r}"
+        return _mcp_type("CallToolResult")(content=[_mcp_type("TextContent")(type="text", text=message)], isError=True)
 
-    async def _handle_list_request(_context: Any, _params: Any) -> Any:
-        return _mcp_type("ListToolsResult")(tools=await _list_tools())
-
-    async def _handle_call_request(_context: Any, params: Any) -> Any:
-        if params.name not in handlers:
-            message = f"Unknown Honua MCP tool: {params.name!r}"
-            return _mcp_type("CallToolResult")(
-                content=[_mcp_type("TextContent")(type="text", text=message)],
-                isError=True,
-            )
-        return await _call_tool(params.name, params.arguments)
-
-    mcp_server.add_request_handler("tools/list", _mcp_type("PaginatedRequestParams"), _handle_list_request)
-    mcp_server.add_request_handler("tools/call", _mcp_type("CallToolRequestParams"), _handle_call_request)
+    _answer_requests(mcp_server, "tools/list", _list_tools)
+    _answer_requests(mcp_server, "tools/call", _call_tool)
 
 
 def register_mcp_tools(
@@ -289,11 +354,13 @@ def register_mcp_tools(
     High-level servers are ``FastMCP`` (``mcp`` 1.x) and ``MCPServer`` (``mcp`` 2.x); the
     low-level one is ``mcp.server.lowlevel.Server``. Clients see each tool's full input schema
     and its read-only and destructive hints, and a refused or failed call has ``isError`` set.
+    Tools that the server already has stay listed and callable.
 
     Returns the ordered tuple of registered tool names. Its ``omitted_hints`` names the metadata
     the server's registration function has no parameter for. Raises :class:`ValueError`, before
     registering anything, when a ``FastMCP`` or ``MCPServer`` already has a tool with one of the
-    names. A duck-typed server applies its own rule for a repeated name.
+    names. A low-level server names its tools only when a client asks, so there the request to
+    list them fails instead. A duck-typed server applies its own rule for a repeated name.
     """
     handlers = create_mcp_tool_handlers(source, options=options)
     _refuse_name_clashes(mcp_server, handlers)
@@ -302,13 +369,10 @@ def register_mcp_tools(
         unsupported = _unsupported_tool_options(add_tool)
         for handler in handlers.values():
             add_tool(_wrap_high_level_fn(handler), **_supported_tool_options(handler, unsupported))
-            _publish_exact_input_schema(mcp_server, handler)
+            _use_exact_input_schema(mcp_server, handler)
         return _registration(handlers, unsupported)
 
-    has_tool_decorators = callable(getattr(mcp_server, "list_tools", None)) and callable(
-        getattr(mcp_server, "call_tool", None)
-    )
-    if has_tool_decorators or callable(getattr(mcp_server, "add_request_handler", None)):
+    if _is_low_level_server(mcp_server):
         _register_low_level_server(mcp_server, handlers)
         return McpToolRegistration(handlers)
 

@@ -187,7 +187,7 @@ class _DocumentWalk:
 
     def visit(self, value: Any, path: str) -> Any:
         if isinstance(value, Mapping):
-            return {str(key): self.visit_member(str(key), item, path) for key, item in value.items()}
+            return {redact_text(str(key)): self.visit_member(str(key), item, path) for key, item in value.items()}
         if isinstance(value, (list, tuple)):
             return [self.visit(item, f"{path}[]") for item in value]
         masked = self._mask_leaf(value)
@@ -196,7 +196,8 @@ class _DocumentWalk:
         return masked
 
     def visit_member(self, name: str, value: Any, parent: str) -> Any:
-        path = f"{parent}.{name}" if parent else name
+        safe_name = redact_text(name)
+        path = f"{parent}.{safe_name}" if parent else safe_name
         if is_credential_name(name) and value is not None and value != "" and not isinstance(value, bool):
             self.masked_fields[path] = None
             return REDACTED

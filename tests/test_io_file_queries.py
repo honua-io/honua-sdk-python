@@ -283,3 +283,54 @@ def test_a_large_integer_beside_a_null_keeps_every_digit(tmp_path: Path, backend
 
     assert [feature.properties["asset"] for feature in selected.features] == [9007199254740993]
     assert len(nulls.features) == 1
+
+
+PLACES = {"Fiji east": (178.4, -18.1), "Fiji west": (-179.5, -17.9), "London": (-0.1, -18.0)}
+
+
+@pytest.fixture(params=["geoparquet", "fiona", "pyogrio"])
+def read_places(request: pytest.FixtureRequest, tmp_path: Path) -> Callable[..., list[str]]:
+    def read_names(**options: Any) -> list[str]:
+        if request.param == "geoparquet":
+            points = pa.array([struct.pack("<BIdd", 1, 1, *point) for point in PLACES.values()], pa.binary())
+            sink = pa.BufferOutputStream()
+            pq.write_table(pa.table({"name": list(PLACES), "geometry": points}), sink)
+            result = read_geoparquet(sink.getvalue().to_pybytes(), options=GeoParquetReadOptions(**options))
+        else:
+            fiona = pytest.importorskip("fiona")
+            pytest.importorskip(request.param)
+            path = tmp_path / "places.fgb"
+            schema = {"geometry": "Point", "properties": {"name": "str"}}
+            with fiona.open(str(path), "w", driver="FlatGeobuf", crs="EPSG:4326", schema=schema) as target:
+                for name, point in PLACES.items():
+                    target.write({"geometry": {"type": "Point", "coordinates": point}, "properties": {"name": name}})
+            result = read_flatgeobuf(path, options=FlatGeobufReadOptions(backend=request.param, **options))
+        return sorted(feature.properties["name"] for feature in result.features)
+
+    return read_names
+
+
+def test_a_box_over_the_antimeridian_selects_both_of_its_sides(read_places: Callable[..., list[str]]) -> None:
+    assert read_places(bbox=(177.0, -20.0, -178.0, -16.0)) == ["Fiji east", "Fiji west"]
+    assert read_places(bbox=(-1.0, -20.0, 1.0, -16.0)) == ["London"]
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({"bbox": (-1.0, -16.0, 1.0, -20.0)}, "lower bounds must not exceed"),
+        ({"bbox": (3.0, 0.0, 1.0, 2.0)}, "lower bounds must not exceed"),
+        ({"bbox": (500000.0, 0.0, -500000.0, 1.0)}, "longitudes"),
+        ({"bbox": (0.0, 0.0, 1.0)}, "must contain 4 values"),
+        ({"max_features": -1}, "max_features"),
+    ],
+)
+@pytest.mark.parametrize("options_type", [GeoParquetReadOptions, FlatGeobufReadOptions])
+def test_options_that_no_file_can_answer_are_refused(options_type: Any, options: dict[str, Any], message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        options_type(**options)
+
+
+def test_a_requested_column_that_the_file_does_not_have_is_refused(read: Callable[..., Any]) -> None:
+    with pytest.raises(ValueError, match="no column 'colour'"):
+        read(columns=("objectid", "colour"))

@@ -11,7 +11,7 @@ from honua_sdk._geopandas_arrow import geoparquet_crs, geoparquet_geometries
 from honua_sdk.arrow import decode_parquet
 from honua_sdk.models import QueryFeature, Result
 
-from ._file_query import FileQueryOptions, select_rows
+from ._file_query import FileQueryOptions, multi_polygon, select_rows
 from ._flatgeobuf import _import_optional
 from ._wkt import compute_extent
 
@@ -38,7 +38,7 @@ def _rows(table: Any, source: str, options: FileQueryOptions) -> Iterator[QueryF
     geometry_column, geometries = geoparquet_geometries(table)
     if geometry_column is not None:
         table = table.drop_columns([geometry_column])
-    window = None if options.bbox is None else shapely.box(*options.bbox)
+    window = shapely.geometry.shape(multi_polygon(options.boxes)) if options.boxes else None
     for position, properties in enumerate(table.to_pylist()):
         geometry = geometries[position] if geometries else None
         if window is not None and (geometry is None or not geometry.intersects(window)):

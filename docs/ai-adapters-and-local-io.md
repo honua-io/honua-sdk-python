@@ -214,7 +214,9 @@ options = FlatGeobufReadOptions(
 - `where` accepts comparisons, `IN`, `BETWEEN`, `LIKE` and `IS NULL`, joined by `AND`, `OR` and `NOT`.
   Values are numbers, `'text'`, `TRUE`, `FALSE`, `DATE '2026-02-01'` and `TIMESTAMP '2026-02-01 08:30:00'`.
   A row whose test depends on a null is left out, as in SQL.
-- `bbox` uses the coordinates of the file.
+- `bbox` uses the coordinates of the file. A box over the antimeridian runs from a positive to a
+  negative longitude, such as `(177, -20, -178, -16)`.
+- `columns` names the columns to return, in the letter case of the file.
 - `time_range` includes both bounds; `None` leaves a side open. A time without an offset is UTC.
 - `order_by` puts a null above every value. Text sorts by code point.
 - `max_features` applies after the selection and the order.

@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from honua_sdk.models import FeatureSet, QueryFeature, Result
 
-from ._file_query import FileQueryOptions, select_rows
+from ._file_query import FileQueryOptions, multi_polygon, select_rows
 from ._wkt import compute_extent, normalize_input_features
 
 _FGB_INSTALL_HINT = (
@@ -67,9 +67,15 @@ def _collect_property_columns(features: Sequence[QueryFeature]) -> list[str]:
     return columns
 
 
+def _area_filter(opts: FlatGeobufReadOptions) -> dict[str, Any]:
+    if len(opts.boxes) == 1:
+        return {"bbox": opts.boxes[0]}
+    return {"mask": multi_polygon(opts.boxes)}
+
+
 def _read_fgb_fiona(fiona_mod: Any, path: Path, opts: FlatGeobufReadOptions) -> Result[QueryFeature]:
     with fiona_mod.open(str(path), driver="FlatGeobuf") as src:
-        records = src.filter(bbox=opts.bbox) if opts.bbox is not None else src
+        records = src.filter(**_area_filter(opts)) if opts.boxes else src
         time_fields = [name for name, kind in src.schema["properties"].items() if kind == "datetime"]
         features = select_rows((_feature_from_record(record, path, time_fields) for record in records), opts)
         crs = getattr(src, "crs_wkt", None) or getattr(src, "crs", None)
@@ -93,9 +99,9 @@ def _feature_from_record(record: Any, path: Path, time_fields: Sequence[str]) ->
 
 
 def _read_fgb_pyogrio(pyogrio_mod: Any, path: Path, opts: FlatGeobufReadOptions) -> Result[QueryFeature]:
-    kwargs: dict[str, Any] = {}
-    if opts.bbox is not None:
-        kwargs["bbox"] = opts.bbox
+    kwargs = _area_filter(opts) if opts.boxes else {}
+    if "mask" in kwargs:
+        kwargs["mask"] = importlib.import_module("shapely.geometry").shape(kwargs["mask"])
     if opts.columns is not None and not opts.needs_every_row:
         kwargs["columns"] = list(opts.columns)
     if opts.max_features is not None and not opts.needs_every_row:

@@ -9,11 +9,14 @@ from datetime import date, datetime
 from itertools import islice
 from typing import Any
 
+from honua_sdk._bbox import FLAT_RULE, parse_bbox
 from honua_sdk.models import QueryFeature
 
 from ._where import as_instant, column_value, parse_where
 
 TimeBound = datetime | str | None
+Box = tuple[float, float, float, float]
+_ANTIMERIDIAN = 180.0
 _ORDER_TERM = re.compile(r'\s*(?P<column>"[^"]+"|[^\W\d]\w*)(?:\s+(?P<direction>asc|desc))?\s*', re.IGNORECASE)
 
 
@@ -22,8 +25,9 @@ class FileQueryOptions:
     """Select, order and limit the rows of a local file.
 
     Attributes:
-        bbox: ``(xmin, ymin, xmax, ymax)`` in the coordinates of the file.
-        columns: Names of the columns to return.
+        bbox: ``(xmin, ymin, xmax, ymax)`` in the coordinates of the file. A box over the
+            antimeridian runs from a positive to a negative longitude.
+        columns: Names of the columns to return, in the letter case of the file.
         max_features: The most rows to return, after the selection and the order.
         where: SQL filter: comparisons, ``IN``, ``BETWEEN``, ``LIKE`` and ``IS NULL``
             joined by ``AND``, ``OR`` and ``NOT``.
@@ -42,10 +46,36 @@ class FileQueryOptions:
     time_range: tuple[TimeBound, TimeBound] | None = None
     order_by: str | Sequence[str] | None = None
 
+    def __post_init__(self) -> None:
+        if self.max_features is not None and self.max_features < 0:
+            raise ValueError(f"max_features must not be negative; got {self.max_features}.")
+        _ = self.boxes
+
+    @property
+    def boxes(self) -> tuple[Box, ...]:
+        """The areas that ``bbox`` covers: none without one, and two for a box over the antimeridian."""
+        if self.bbox is None:
+            return ()
+        west, south, east, north = map(float, parse_bbox(self.bbox, FLAT_RULE))
+        if west <= east:
+            return ((west, south, east, north),)
+        if west > _ANTIMERIDIAN or east < -_ANTIMERIDIAN:
+            raise ValueError("A bbox that runs from a positive to a negative value must hold longitudes.")
+        return (west, south, _ANTIMERIDIAN, north), (-_ANTIMERIDIAN, south, east, north)
+
     @property
     def needs_every_row(self) -> bool:
         """Whether the selection reads columns, so that a file reader cannot limit rows or columns itself."""
         return bool(self.where or self.time_range or self.order_by)
+
+
+def multi_polygon(boxes: Iterable[Box]) -> dict[str, Any]:
+    """Return *boxes* as one GeoJSON geometry."""
+    rings = [
+        [(west, south), (east, south), (east, north), (west, north), (west, south)]
+        for west, south, east, north in boxes
+    ]
+    return {"type": "MultiPolygon", "coordinates": [[ring] for ring in rings]}
 
 
 def select_rows(rows: Iterable[QueryFeature], options: FileQueryOptions) -> tuple[QueryFeature, ...]:
@@ -53,10 +83,12 @@ def select_rows(rows: Iterable[QueryFeature], options: FileQueryOptions) -> tupl
     selected = _matching_rows(rows, options)
     if options.order_by:
         selected = iter(_ordered(list(selected), options.order_by))
-    limited = islice(selected, options.max_features)
-    if options.columns is None:
-        return tuple(limited)
+    limited = tuple(islice(selected, options.max_features))
+    if options.columns is None or not limited:
+        return limited
     columns = frozenset(options.columns)
+    for missing in sorted(columns.difference(limited[0].properties)):
+        raise ValueError(f"The file has no column {missing!r}.")
     return tuple(
         replace(row, properties={name: value for name, value in row.properties.items() if name in columns})
         for row in limited
@@ -108,4 +140,4 @@ def _column_sort_key(column: str) -> Callable[[QueryFeature], tuple[bool, Any]]:
     return sort_key
 
 
-__all__ = ["FileQueryOptions", "select_rows"]
+__all__ = ["FileQueryOptions", "multi_polygon", "select_rows"]

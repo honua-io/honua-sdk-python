@@ -194,20 +194,6 @@ def test_spatial_select_validation_helpers() -> None:
     with pytest.raises(HonuaGpConfigurationError, match="requires an in_layer"):
         _spatial_select._bind_args((), {})
 
-    with pytest.raises(HonuaGpConfigurationError, match="not a number"):
-        _spatial_select._parse_distance(True)
-    assert _spatial_select._parse_distance(50) == (50.0, "meters")
-    with pytest.raises(HonuaGpConfigurationError, match=">= 0"):
-        _spatial_select._parse_distance(-1)
-    with pytest.raises(HonuaGpConfigurationError, match="linear-unit"):
-        _spatial_select._parse_distance(object())
-    with pytest.raises(HonuaGpConfigurationError, match="not numeric"):
-        _spatial_select._parse_distance("abc meters")
-    with pytest.raises(HonuaGpConfigurationError, match=">= 0"):
-        _spatial_select._parse_distance("-5 meters")
-    with pytest.raises(HonuaGpConfigurationError, match="not supported"):
-        _spatial_select._parse_distance("10 parsecs")
-
     bad_spec = _spatial_select._SpatialSelectSpec(
         in_layer="l",
         overlap_type="INTERSECT",
@@ -217,7 +203,7 @@ def test_spatial_select_validation_helpers() -> None:
         invert=False,
     )
     with pytest.raises(HonuaGpConfigurationError, match="not recognized"):
-        _spatial_select._validate_spatial_options(bad_spec)
+        _spatial_select._validate_spatial_options(bad_spec, session=get_session())
 
 
 def test_spatial_select_geometry_and_switch_helpers(monkeypatch: pytest.MonkeyPatch) -> None:

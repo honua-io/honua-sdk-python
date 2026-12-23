@@ -95,7 +95,7 @@ class ScriptedProcesses:
 
     def execute(self, process_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         self.calls.append((process_id, payload))
-        return {"processID": process_id, "jobID": f"job-{len(self.calls)}", "status": "accepted"}
+        return {"processID": process_id, "jobID": f"job-{len(self.calls)}", "status": self._terminal_status}
 
     def job(self, job_id: str) -> dict[str, Any]:
         return {"jobID": job_id, "status": self._terminal_status}

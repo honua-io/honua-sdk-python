@@ -31,7 +31,6 @@ have **no** layer-aware catalog counterpart, so they stay honest stubs; see
 from __future__ import annotations
 
 import json
-import math
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -39,12 +38,13 @@ from typing import Any
 
 from ._audit import _redact_value, _shape_of, record_call
 from ._compat import FunctionEntry, anchor_for, entry_for
+from ._distance import METRES, parse_distance
 from ._errors import (
     ExecuteError,
     HonuaGpConfigurationError,
     HonuaGpResolveError,
 )
-from ._layer_reads import layer_alias, open_layer
+from ._layer_reads import dataset_srid, layer_alias, open_layer
 from ._management_projectors import MANAGEMENT_PROJECTORS
 from ._output_artifact import OutputArtifact, read_output_artifact
 from ._overlay_projectors import ANALYSIS_OVERLAY_PROJECTORS
@@ -123,48 +123,6 @@ def _bound(entry: FunctionEntry, args: Sequence[Any], kwargs: Mapping[str, Any])
             bound[f"arg_{index + 1}"] = value
     bound.update(kwargs)
     return bound
-
-
-def _parse_linear_distance(value: Any) -> tuple[float, str]:
-    """Coerce a scripting-API linear-distance argument into a (value, unit) pair.
-
-    The scripting API accepts both a number (``25``) and a ``"25 Meters"`` linear-unit
-    string. honua-server's ``analytics.buffer-aggregate`` takes a numeric
-    ``distance`` plus a ``unit`` enum, so the shim splits the string form into
-    a value + unit. Only the unit families honua-server accepts
-    (meters/kilometers/feet/miles) are mapped; anything else raises so the
-    caller is not silently given a wrong-unit buffer.
-    """
-
-    if isinstance(value, bool):
-        raise HonuaGpConfigurationError(f"Buffer distance {value!r} is not a number.")
-    if isinstance(value, (int, float)):
-        return float(value), "meters"
-    if not isinstance(value, str) or not value.strip():
-        raise HonuaGpConfigurationError(
-            f"Buffer distance {value!r} is not a number or a scripting-API linear-unit string."
-        )
-    parts = value.split()
-    try:
-        magnitude = float(parts[0])
-    except ValueError as exc:
-        raise HonuaGpConfigurationError(
-            f"Buffer distance {value!r} does not start with a number."
-        ) from exc
-    unit_token = parts[1].lower() if len(parts) > 1 else "meters"
-    unit_map = {
-        "meters": "meters", "meter": "meters",
-        "kilometers": "kilometers", "kilometer": "kilometers",
-        "feet": "feet", "foot": "feet",
-        "miles": "miles", "mile": "miles",
-    }
-    unit = unit_map.get(unit_token)
-    if unit is None:
-        raise HonuaGpConfigurationError(
-            f"Buffer linear unit {unit_token!r} is not supported; honua-server's "
-            "analytics.buffer-aggregate accepts meters, kilometers, feet, or miles."
-        )
-    return magnitude, unit
 
 
 def _csv_fields(value: Any) -> str | None:
@@ -441,7 +399,11 @@ def _reject_limited_input(label: str, value: Any, *, session: HonuaSession) -> N
 def _project_buffer(bound: Mapping[str, Any], *, session: HonuaSession, projected: _ProjectedCall) -> None:
     _validate_buffer_options(bound)
     layer_id = resolve_layer_id(bound.get("in_features"), session=session)
-    distance, unit = _parse_linear_distance(bound.get("buffer_distance_or_field"))
+    distance, unit = parse_distance(
+        "analysis.Buffer buffer_distance_or_field",
+        bound.get("buffer_distance_or_field"),
+        lambda: dataset_srid(bound.get("in_features"), session=session),
+    ).for_server()
     inputs: dict[str, Any] = {"layerId": layer_id, "distance": distance, "unit": unit}
     # Scripting-API dissolve_option ALL/LIST -> dissolve=true; NONE -> dissolve=false.
     dissolve_option = bound.get("dissolve_option")
@@ -465,10 +427,9 @@ def _project_spatial_join(bound: Mapping[str, Any], *, session: HonuaSession, pr
     # Map the scripting-API match_option vocabulary onto honua-server's predicate enum.
     match_option = bound.get("match_option")
     if match_option is not None:
-        predicate, distance = _match_option_to_predicate(match_option, bound.get("search_radius"))
-        inputs["predicate"] = predicate
-        if distance is not None:
-            inputs["distance"] = distance
+        inputs["predicate"] = _match_option_to_predicate(match_option)
+        if inputs["predicate"] == "dwithin":
+            inputs["distance"] = _spatial_join_metres(bound, session=session)
     _reject_limited_input("analysis.SpatialJoin join_features", bound.get("join_features"), session=session)
     where = _input_filter("target_features", bound, session=session)
     if where:
@@ -478,92 +439,17 @@ def _project_spatial_join(bound: Mapping[str, Any], *, session: HonuaSession, pr
     _reserve_output(bound.get("out_feature_class"), session=session, projected=projected)
 
 
-_SEARCH_RADIUS_TO_METERS: dict[str, float] = {
-    "meters": 1.0,
-    "meter": 1.0,
-    "m": 1.0,
-    "kilometers": 1000.0,
-    "kilometer": 1000.0,
-    "km": 1000.0,
-    "feet": 0.3048,
-    "foot": 0.3048,
-    "ft": 0.3048,
-    "foot_us": 1200.0 / 3937.0,
-    "feet_us": 1200.0 / 3937.0,
-    "surveyfeet": 1200.0 / 3937.0,
-    "surveyfoot": 1200.0 / 3937.0,
-    "survey_feet": 1200.0 / 3937.0,
-    "survey_foot": 1200.0 / 3937.0,
-    "ussurveyfeet": 1200.0 / 3937.0,
-    "ussurveyfoot": 1200.0 / 3937.0,
-    "us_survey_feet": 1200.0 / 3937.0,
-    "us_survey_foot": 1200.0 / 3937.0,
-    "miles": 1609.344,
-    "mile": 1609.344,
-    "mi": 1609.344,
-    "miles_int": 1609.344,
-    "nauticalmiles": 1852.0,
-    "nauticalmile": 1852.0,
-    "nautical_miles": 1852.0,
-    "nautical_mile": 1852.0,
-    "nmi": 1852.0,
-    "yards": 0.9144,
-    "yard": 0.9144,
-    "yd": 0.9144,
-}
-
-
-def _parse_search_radius(value: Any) -> float:
-    """Convert a SpatialJoin ``search_radius`` argument into meters.
-
-    ``analytics.spatial-join`` accepts a numeric ``distance`` in meters with no
-    separate unit input. Accepts a numeric value (interpreted as meters) or a
-    linear-unit string such as ``"1 Mile"`` or ``"500 Feet"`` and converts to
-    meters so units are never discarded.
-    """
-    if isinstance(value, bool):
-        raise HonuaGpConfigurationError(f"SpatialJoin search_radius {value!r} is not a number.")
-    if isinstance(value, (int, float)):
-        magnitude = float(value)
-        if not math.isfinite(magnitude) or magnitude < 0:
-            raise HonuaGpConfigurationError(
-                f"SpatialJoin search_radius {value!r} must be a non-negative finite number."
-            )
-        return magnitude
-    if not isinstance(value, str) or not value.strip():
-        raise HonuaGpConfigurationError(
-            f"SpatialJoin search_radius {value!r} is not a number or a linear-unit string."
-        )
-    parts = value.strip().split()
-    try:
-        magnitude = float(parts[0])
-    except ValueError as exc:
-        raise HonuaGpConfigurationError(
-            f"SpatialJoin search_radius {value!r} does not start with a number."
-        ) from exc
-    if not math.isfinite(magnitude) or magnitude < 0:
-        raise HonuaGpConfigurationError(f"SpatialJoin search_radius {value!r} must be a non-negative finite number.")
-    unit_token = "_".join(parts[1:]).lower() if len(parts) > 1 else "meters"
-    factor = _SEARCH_RADIUS_TO_METERS.get(unit_token)
-    if factor is None:
-        raise HonuaGpConfigurationError(
-            f"SpatialJoin search_radius unit {unit_token!r} is not supported; "
-            "supported units: Meters, Kilometers, Feet, Foot_US/SurveyFeet, Miles, NauticalMiles, Yards."
-        )
-    return magnitude * factor
-
-
-def _match_option_to_predicate(match_option: Any, search_radius: Any) -> tuple[str, float | None]:
+def _match_option_to_predicate(match_option: Any) -> str:
     token = str(match_option).upper()
     # ArcPy SpatialJoin uses target-subject semantics ("CONTAINS" means target
     # contains join; "WITHIN" means target is within join), whereas honua-server
     # analytics.spatial-join uses join-subject semantics ("contains" means join
     # contains target; "within" means join is within target).
     mapping = {
-        "INTERSECT": ("intersects", None),
-        "CONTAINS": ("within", None),
-        "WITHIN": ("contains", None),
-        "WITHIN_A_DISTANCE": ("dwithin", None),
+        "INTERSECT": "intersects",
+        "CONTAINS": "within",
+        "WITHIN": "contains",
+        "WITHIN_A_DISTANCE": "dwithin",
     }
     if token not in mapping:
         raise HonuaGpConfigurationError(
@@ -571,16 +457,23 @@ def _match_option_to_predicate(match_option: Any, search_radius: Any) -> tuple[s
             "predicate equivalent; supported: INTERSECT, CONTAINS, WITHIN, "
             "WITHIN_A_DISTANCE."
         )
-    predicate, _ = mapping[token]
-    distance: float | None = None
-    if predicate == "dwithin":
-        if search_radius is None:
-            raise HonuaGpConfigurationError(
-                "SpatialJoin match_option=WITHIN_A_DISTANCE requires a "
-                "search_radius (e.g. '100 Meters')."
-            )
-        distance = _parse_search_radius(search_radius)
-    return predicate, distance
+    return mapping[token]
+
+
+def _spatial_join_metres(bound: Mapping[str, Any], *, session: HonuaSession) -> float:
+    search_radius = bound.get("search_radius")
+    if search_radius is None:
+        raise HonuaGpConfigurationError(
+            "SpatialJoin match_option=WITHIN_A_DISTANCE requires a search_radius (e.g. '100 Meters')."
+        )
+    metres = parse_distance(
+        "analysis.SpatialJoin search_radius",
+        search_radius,
+        lambda: dataset_srid(bound.get("target_features"), session=session),
+    ).in_unit(METRES)
+    if metres <= 0:
+        raise HonuaGpConfigurationError(f"analysis.SpatialJoin search_radius={search_radius!r} must be more than zero.")
+    return metres
 
 
 _GEOMETRY_DISSOLVE = "geometry.dissolve"

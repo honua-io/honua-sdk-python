@@ -1,7 +1,7 @@
 {
   "expected_failure": false,
   "plumbing": {
-    "audit_lines": 1,
+    "audit_lines": 2,
     "stdout_contains": "buffer_numeric_distance ok"
   },
   "request": [

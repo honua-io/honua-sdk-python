@@ -10,12 +10,13 @@ Covers:
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from ._distance import METRES, Distance, linear_unit, measures_degrees, parse_optional_distance
 from ._errors import HonuaGpConfigurationError
 from ._geojson import ensure_compatible_crs, materialize_feature_collection
+from ._layer_reads import dataset_srid
 from ._projector_helpers import reject_flag, reject_if_set, reject_token, reserve_output
 from ._session import HonuaSession
 
@@ -64,45 +65,6 @@ def _bind_two_collections(
     }
     projected.origin = first_layer.origin
     projected.srid = common_srid
-
-
-def _parse_near_radius(value: Any) -> float | None:
-    if value is None:
-        return None
-    if isinstance(value, bool):
-        raise HonuaGpConfigurationError(f"analysis.Near search_radius {value!r} is not a number.")
-    if isinstance(value, (int, float)):
-        magnitude = float(value)
-        if not math.isfinite(magnitude) or magnitude < 0:
-            raise HonuaGpConfigurationError(
-                f"analysis.Near search_radius {value!r} must be a non-negative finite number."
-            )
-        return magnitude if magnitude > 0 else None
-    if not isinstance(value, str):
-        raise HonuaGpConfigurationError(
-            f"analysis.Near search_radius {value!r} must be a non-negative number in CRS units."
-        )
-    stripped = value.strip()
-    if not stripped:
-        return None
-    parts = stripped.split()
-    if len(parts) > 1:
-        raise HonuaGpConfigurationError(
-            f"analysis.Near search_radius={value!r} carries a linear unit, but honua-server's "
-            "proximity.near evaluates planar CRS units without unit conversion. Pass a numeric "
-            "value in the input layer's CRS units."
-        )
-    try:
-        magnitude = float(parts[0])
-    except ValueError as exc:
-        raise HonuaGpConfigurationError(
-            f"analysis.Near search_radius {value!r} is not a valid number."
-        ) from exc
-    if not math.isfinite(magnitude) or magnitude < 0:
-        raise HonuaGpConfigurationError(
-            f"analysis.Near search_radius {value!r} must be a non-negative finite number."
-        )
-    return magnitude if magnitude > 0 else None
 
 
 def project_clip(bound: Mapping[str, Any], *, session: HonuaSession, projected: Any) -> None:
@@ -176,6 +138,18 @@ def project_erase(bound: Mapping[str, Any], *, session: HonuaSession, projected:
     )
 
 
+def _near_radius_for_server(radius: Distance, srid: int | None) -> float:
+    """proximity.near reads the radius in metres on degree layers and in the layer's own unit otherwise."""
+
+    unit = METRES if measures_degrees(srid) else linear_unit(srid)
+    if unit is None:
+        raise HonuaGpConfigurationError(
+            "analysis.Near search_radius needs a layer whose unit honua_gp knows; "
+            f"the inputs' spatial reference is {srid!r}."
+        )
+    return radius.in_unit(unit)
+
+
 def project_near(bound: Mapping[str, Any], *, session: HonuaSession, projected: Any) -> None:
     reject_flag(
         "analysis.Near location",
@@ -199,17 +173,20 @@ def project_near(bound: Mapping[str, Any], *, session: HonuaSession, projected: 
         "analysis.Near distance_unit", bound.get("distance_unit"),
         reason="proximity.near computes planar CRS-unit distances without unit conversion.",
     )
-    radius = _parse_near_radius(bound.get("search_radius"))
     in_target = bound.get("in_features")
+    radius = parse_optional_distance(
+        "analysis.Near search_radius", bound.get("search_radius"), lambda: dataset_srid(in_target, session=session)
+    )
     near_source = extract_single_source(bound.get("near_features"), tool="analysis.Near")
     _bind_two_collections(
         ("analysis.Near", ("input", in_target), ("near", near_source)),
         session=session,
         projected=projected,
     )
-    if radius is not None:
-        projected.inputs["searchRadius"] = radius
-        projected.audit_inputs["searchRadius"] = radius
+    if radius is not None and radius.magnitude > 0:
+        server_radius = _near_radius_for_server(radius, projected.srid)
+        projected.inputs["searchRadius"] = server_radius
+        projected.audit_inputs["searchRadius"] = server_radius
     projected.output_name = in_target if isinstance(in_target, str) and in_target else None
     projected.in_place_output = True
 

@@ -17,8 +17,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from ._errors import HonuaGpConfigurationError
-from ._layer_reads import layer_alias, open_layer
-from ._projector_helpers import combine_where, layer_origin, layer_srid
+from ._layer_reads import dataset_srid, layer_alias, open_layer
+from ._projector_helpers import combine_where, layer_origin
 from ._session import HonuaSession
 
 _DIMENSIONS_2D = 2
@@ -202,21 +202,19 @@ def materialize_feature_collection(
                 "honua_gp does not evaluate SQL against a GP job result."
             )
         features = [feature_to_geojson(item) for item in alias.output.features]
-        srid = alias.output.srid or layer_srid(alias.output.origin, session=session)
         return MaterializedLayer(
             collection={"type": "FeatureCollection", "features": features},
             origin=alias.output.origin,
-            srid=srid,
+            srid=dataset_srid(value, session=session),
         )
 
     layer = open_layer(value, session=session)
     rows = list(layer.features(where))
-    origin = layer_origin(value, session=session)
-    srid = layer_srid(origin, session=session) or _srid_from_rows(rows)
+    srid = dataset_srid(value, session=session) or _srid_from_rows(rows)
     features = [feature_to_geojson(row) for row in rows]
     return MaterializedLayer(
         collection={"type": "FeatureCollection", "features": features},
-        origin=origin,
+        origin=layer_origin(value, session=session),
         srid=srid,
         where=combine_where(layer.filter, where),
         selected_count=None if layer.object_ids is None else len(layer.object_ids),

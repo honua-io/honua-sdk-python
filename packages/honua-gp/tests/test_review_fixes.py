@@ -10,7 +10,6 @@ import pytest
 
 import honua_gp
 from _promoted_fakes import NamedLayersClient
-from honua_gp._process_tools import _parse_search_radius
 from honua_gp._resolve import resolve_layer_id
 from honua_gp._session import HonuaSession
 
@@ -120,31 +119,6 @@ def test_spatial_join_rejects_closest_match_option(_isolated_audit_dir: Path) ->
     assert proc.calls == []
 
 
-# GP-P1-9: _parse_search_radius unit conversions to meters
-
-
-@pytest.mark.parametrize(
-    ("raw", "expected_meters"),
-    [
-        (25, 25.0),
-        (12.5, 12.5),
-        ("100 Meters", 100.0),
-        ("2 Kilometers", 2000.0),
-        ("100 Feet", 30.48),
-        ("100 Foot_US", 100.0 * 1200.0 / 3937.0),
-        ("100 SurveyFeet", 100.0 * 1200.0 / 3937.0),
-        ("100 Survey Feet", 100.0 * 1200.0 / 3937.0),
-        ("1 Mile", 1609.344),
-        ("2 Miles", 3218.688),
-        ("1 NauticalMiles", 1852.0),
-        ("2 Nautical Miles", 3704.0),
-        ("10 Yards", 9.144),
-    ],
-)
-def test_parse_search_radius_converts_units_to_meters(raw: Any, expected_meters: float) -> None:
-    assert _parse_search_radius(raw) == pytest.approx(expected_meters)
-
-
 def test_spatial_join_converts_search_radius_miles_to_meters(_isolated_audit_dir: Path) -> None:
     proc = _FakeProcessesClient()
     honua_gp.configure(processes_client=proc)
@@ -161,12 +135,6 @@ def test_spatial_join_converts_search_radius_miles_to_meters(_isolated_audit_dir
     inputs = proc.calls[0][1]["inputs"]
     assert inputs["predicate"] == "dwithin"
     assert inputs["distance"] == pytest.approx(1609.344)
-
-
-@pytest.mark.parametrize("bad_radius", ["10 Parsecs", "-5 Meters", True, ""])
-def test_parse_search_radius_rejects_invalid_values(bad_radius: Any) -> None:
-    with pytest.raises(honua_gp.HonuaGpConfigurationError):
-        _parse_search_radius(bad_radius)
 
 
 # GP-P1-9: da.UpdateCursor / InsertCursor OID field resolution & apply_edits error checking

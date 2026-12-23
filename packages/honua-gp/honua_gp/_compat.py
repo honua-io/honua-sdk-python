@@ -110,6 +110,11 @@ def anchor_for(qualified_name: str) -> str:
 # those names so the next call can use the same workspace-relative path.
 
 
+_DISTANCE_NOTE = (
+    "A distance is a number in the layer's own linear unit, or a number and a unit "
+    "(Meters, Kilometers, Feet, SurveyFeet, Miles, Yards, NauticalMiles). A number "
+    "without a unit is refused when the layer is in degrees or its unit is not known. "
+)
 _OUTPUT_BINDING_NOTE = (
     "Output: the named output is bound to the job's inline FeatureLayer result "
     "(outputFeatureLayer); GetCount, SearchCursor, MakeFeatureLayer, the inline "
@@ -157,6 +162,8 @@ COMPAT: dict[str, FunctionEntry] = {
             "line_end_type, and method are validated against their scripting-API "
             "defaults (FULL/ROUND/PLANAR) and rejected with "
             "HonuaGpConfigurationError otherwise -- never silently ignored. "
+            + _DISTANCE_NOTE
+            + "SurveyFeet are sent as feet, a difference of 2 parts per million. "
             + _OUTPUT_BINDING_NOTE
         ),
         param_map={
@@ -201,6 +208,7 @@ COMPAT: dict[str, FunctionEntry] = {
             "those four raises HonuaGpConfigurationError before submission "
             "instead of being silently dropped. A filter or selection on "
             "join_features is rejected; one on target_features is sent as where. "
+            + _DISTANCE_NOTE
             + _OUTPUT_BINDING_NOTE
         ),
         param_map={
@@ -352,10 +360,11 @@ COMPAT: dict[str, FunctionEntry] = {
             "COMPLETELY_WITHIN, BOUNDARY_TOUCHES, CROSSED_BY_THE_OUTLINE_OF, "
             "OVERLAPS, ARE_IDENTICAL_TO, and ENVELOPE_INTERSECTS (mapping "
             "asymmetric target-subject CONTAINS/WITHIN to Honua's filter-subject "
-            "spatialRel), supports search_distance (Meters/Kilometers/Feet/Miles/"
-            "Yards/NauticalMiles) and invert_spatial_relationship, and combines "
-            "the matched object ids with the layer's selection exactly as "
-            "SelectLayerByAttribute does. "
+            "spatialRel), supports search_distance and invert_spatial_relationship, "
+            "and combines the matched object ids with the layer's selection exactly "
+            "as SelectLayerByAttribute does. "
+            + _DISTANCE_NOTE
+            + "SurveyFeet are sent as feet, a difference of 2 parts per million. "
             "Partial: SWITCH_SELECTION raises HonuaGpUnsupportedError (matching "
             "SelectLayerByAttribute), inline GP job outputs cannot be selected "
             "as in_layer (though they may be used as select_features), and "

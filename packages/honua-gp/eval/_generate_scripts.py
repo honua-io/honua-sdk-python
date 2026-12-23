@@ -557,11 +557,17 @@ print(f"buffer_then_dissolve ok output={result[0]}")
 _supported(
     "buffer_numeric_distance",
     "transport",
-    "Buffer with a bare numeric distance (meters default).",
-    """result = gp.analysis.Buffer("honua://services/transport/0", "roads_buf_num", 50)
+    "Buffer a layer in degrees: a bare number asks for a unit, then the unit is written.",
+    """try:
+    gp.analysis.Buffer("honua://services/transport/0", "roads_buf_num", 50)
+except gp.HonuaGpConfigurationError as exc:
+    print(f"unit needed: {exc}")
+else:
+    raise SystemExit("a bare number was accepted on a layer in degrees")
+result = gp.analysis.Buffer("honua://services/transport/0", "roads_buf_num", "50 Meters")
 print(f"buffer_numeric_distance ok output={result[0]}")
 """,
-    1,
+    2,
     "buffer_numeric_distance ok",
     response_emit=_fl_emit("buffer_numeric_distance"),
 )

@@ -12,7 +12,7 @@ from honua_sdk.errors import HonuaError
 
 from ._errors import ExecuteError, HonuaGpConfigurationError, HonuaGpUnsupportedError
 from ._output_artifact import output_source_for
-from ._projector_helpers import combine_where
+from ._projector_helpers import combine_where, layer_origin, layer_srid
 from ._resolve import confirm_layer, descriptor_mapping, resolve
 from ._session import HonuaSession, LayerAlias, get_session
 
@@ -43,6 +43,15 @@ def open_layer_source(name: Any, *, session: HonuaSession | None = None) -> tupl
 
 def open_layer(name: Any, *, session: HonuaSession | None = None) -> LayerReader:
     return LayerReader(*open_layer_source(name, session=session))
+
+
+def dataset_srid(name: Any, *, session: HonuaSession) -> int | None:
+    """The spatial reference of the layer or job result a script names, when it is known."""
+
+    alias = layer_alias(name, session=session)
+    if alias is not None and alias.output is not None:
+        return alias.output.srid or layer_srid(alias.output.origin, session=session)
+    return layer_srid(layer_origin(name, session=session), session=session)
 
 
 # Object ids
@@ -264,6 +273,7 @@ __all__ = [
     "DEFAULT_OID_FIELD",
     "LayerReader",
     "attrs_for_feature",
+    "dataset_srid",
     "layer_alias",
     "object_id_clause",
     "oid_from_feature",

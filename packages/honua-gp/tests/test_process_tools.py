@@ -130,7 +130,7 @@ def test_buffer_dissolve_none_maps_to_dissolve_false(_isolated_audit_dir: Path) 
     proc = _FakeProcessesClient()
     _configure(proc)
 
-    honua_gp.analysis.Buffer("honua://services/t/0", "out", 10, dissolve_option="NONE")
+    honua_gp.analysis.Buffer("honua://services/t/0", "out", "10 Meters", dissolve_option="NONE")
 
     _, payload = proc.calls[0]
     assert payload["inputs"]["dissolve"] is False

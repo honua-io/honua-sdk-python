@@ -7,8 +7,7 @@ by the matched object ids so ``GetCount``, cursors and GP tools honour it.
 
 from __future__ import annotations
 
-import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -17,9 +16,10 @@ from honua_sdk.errors import HonuaError
 from ._audit import _shape_of, record_call
 from ._compat import anchor_for, entry_for
 from ._dispatch import raise_unsupported
+from ._distance import Distance, parse_optional_distance
 from ._errors import ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError
 from ._geojson import geometry_to_geojson, materialize_feature_collection
-from ._layer_reads import LayerReader, layer_alias
+from ._layer_reads import LayerReader, dataset_srid, layer_alias
 from ._projector_helpers import bind_named_args
 from ._selection import SELECTION_TYPES, Selection, change_selection
 from ._session import HonuaSession, get_session
@@ -53,15 +53,6 @@ _OVERLAP_TO_REL: dict[str, str] = {
     "ENVELOPE_INTERSECTS": "envelope-intersects",
 }
 _DISTANCE_OVERLAP_TYPES = frozenset({"INTERSECT", "WITHIN_A_DISTANCE"})
-_DISTANCE_UNITS: dict[str, tuple[float, str]] = {
-    "meters": (1.0, "meters"), "meter": (1.0, "meters"), "m": (1.0, "meters"),
-    "kilometers": (1.0, "kilometers"), "kilometer": (1.0, "kilometers"), "km": (1.0, "kilometers"),
-    "feet": (1.0, "feet"), "foot": (1.0, "feet"), "ft": (1.0, "feet"),
-    "miles": (1.0, "miles"), "mile": (1.0, "miles"), "mi": (1.0, "miles"), "miles_int": (1.0, "miles"),
-    "yards": (0.9144, "meters"), "yard": (0.9144, "meters"), "yd": (0.9144, "meters"),
-    "nauticalmiles": (1852.0, "meters"), "nauticalmile": (1852.0, "meters"),
-    "nautical_miles": (1852.0, "meters"), "nautical_mile": (1852.0, "meters"), "nmi": (1852.0, "meters"),
-}
 _BACKEND_ERRORS = (HonuaError, RuntimeError, ValueError, TypeError, KeyError, OSError)
 
 
@@ -84,7 +75,7 @@ class _SelectGeometries:
 @dataclass(frozen=True)
 class _SpatialQuerySpec:
     relationship: str
-    distance_spec: tuple[float, str] | None
+    distance: Distance | None
 
 
 def _parse_invert_flag(value: Any) -> bool:
@@ -122,38 +113,7 @@ def _bind_args(args: Sequence[Any], kwargs: Mapping[str, Any]) -> _SpatialSelect
     )
 
 
-def _parse_distance(value: Any) -> tuple[float, str] | None:
-    if value is None or (isinstance(value, str) and not value.strip()):
-        return None
-    if isinstance(value, bool):
-        raise HonuaGpConfigurationError(f"SelectLayerByLocation search_distance {value!r} is not a number.")
-    if isinstance(value, (int, float)):
-        magnitude = float(value)
-        if not math.isfinite(magnitude) or magnitude < 0:
-            raise HonuaGpConfigurationError(f"SelectLayerByLocation search_distance {value!r} must be >= 0.")
-        return magnitude, "meters"
-    if not isinstance(value, str):
-        raise HonuaGpConfigurationError(
-            f"SelectLayerByLocation search_distance {value!r} must be a number or linear-unit string."
-        )
-    parts = value.strip().split()
-    try:
-        magnitude = float(parts[0])
-    except ValueError as exc:
-        raise HonuaGpConfigurationError(f"SelectLayerByLocation search_distance {value!r} is not numeric.") from exc
-    if not math.isfinite(magnitude) or magnitude < 0:
-        raise HonuaGpConfigurationError(f"SelectLayerByLocation search_distance {value!r} must be >= 0.")
-    unit_token = "_".join(parts[1:]).lower() if len(parts) > 1 else "meters"
-    converted = _DISTANCE_UNITS.get(unit_token)
-    if converted is None:
-        raise HonuaGpConfigurationError(
-            f"SelectLayerByLocation search_distance unit {unit_token!r} is not supported; "
-            "supported units: Meters, Kilometers, Feet, Miles, Yards, NauticalMiles."
-        )
-    return magnitude * converted[0], converted[1]
-
-
-def _validate_spatial_options(spec: _SpatialSelectSpec) -> _SpatialQuerySpec:
+def _validate_spatial_options(spec: _SpatialSelectSpec, *, session: HonuaSession) -> _SpatialQuerySpec:
     if spec.selection_type not in SELECTION_TYPES:
         raise HonuaGpConfigurationError(
             f"SelectLayerByLocation selection_type={spec.selection_type!r} is not recognized; "
@@ -165,17 +125,19 @@ def _validate_spatial_options(spec: _SpatialSelectSpec) -> _SpatialQuerySpec:
             f"SelectLayerByLocation overlap_type={spec.overlap_type!r} is not supported; "
             f"supported values: {sorted(_OVERLAP_TO_REL)}."
         )
-    distance_spec = _parse_distance(spec.search_distance)
-    if spec.overlap_type == "WITHIN_A_DISTANCE" and (distance_spec is None or distance_spec[0] <= 0):
+    distance = parse_optional_distance(
+        f"{_QUALIFIED} search_distance", spec.search_distance, lambda: dataset_srid(spec.in_layer, session=session)
+    )
+    if spec.overlap_type == "WITHIN_A_DISTANCE" and (distance is None or distance.magnitude <= 0):
         raise HonuaGpConfigurationError(
             "SelectLayerByLocation overlap_type='WITHIN_A_DISTANCE' requires a positive search_distance."
         )
-    if distance_spec is not None and spec.overlap_type not in _DISTANCE_OVERLAP_TYPES:
+    if distance is not None and spec.overlap_type not in _DISTANCE_OVERLAP_TYPES:
         raise HonuaGpConfigurationError(
             f"SelectLayerByLocation search_distance is only supported for INTERSECT and WITHIN_A_DISTANCE, "
             f"not {spec.overlap_type!r}."
         )
-    return _SpatialQuerySpec(relationship=relationship, distance_spec=distance_spec)
+    return _SpatialQuerySpec(relationship=relationship, distance=distance)
 
 
 def _srid_from_mapping(mapping: Mapping[str, Any]) -> int | None:
@@ -231,17 +193,22 @@ def _spatial_matches(
         spatial_filter: dict[str, Any] = {"geometry": geom, "relationship": query_spec.relationship}
         if select_geoms.srid is not None:
             spatial_filter["in_sr"] = select_geoms.srid
-        if query_spec.distance_spec is not None:
-            spatial_filter["distance"] = query_spec.distance_spec[0]
-            spatial_filter["units"] = query_spec.distance_spec[1]
+        if query_spec.distance is not None:
+            spatial_filter["distance"], spatial_filter["units"] = query_spec.distance.for_server()
         matched |= layer.matching_ids(spatial_filter=spatial_filter)
     return frozenset(matched)
 
 
-def _find_matches(layer: LayerReader, spec: _SpatialSelectSpec, *, session: HonuaSession) -> frozenset[int]:
-    select_geoms = _extract_select_geometries(spec.select_features, session)
-    matched = _spatial_matches(layer, select_geoms, _validate_spatial_options(spec))
-    return layer.matching_ids() - matched if spec.invert else matched
+def _match_finder(spec: _SpatialSelectSpec, *, session: HonuaSession) -> Callable[[LayerReader], frozenset[int]]:
+    if spec.selection_type == "CLEAR_SELECTION":
+        return lambda _layer: frozenset()
+    query_spec = _validate_spatial_options(spec, session=session)
+
+    def find_matches(layer: LayerReader) -> frozenset[int]:
+        matched = _spatial_matches(layer, _extract_select_geometries(spec.select_features, session), query_spec)
+        return layer.matching_ids() - matched if spec.invert else matched
+
+    return find_matches
 
 
 def select_layer_by_location(*args: Any, **kwargs: Any) -> Selection:
@@ -271,12 +238,8 @@ def select_layer_by_location(*args: Any, **kwargs: Any) -> Selection:
             raise HonuaGpConfigurationError(
                 f"SelectLayerByLocation requires a layer registered via MakeFeatureLayer; got {spec.in_layer!r}."
             )
-        if spec.selection_type != "CLEAR_SELECTION":
-            _validate_spatial_options(spec)
         try:
-            selection = change_selection(
-                alias, spec.selection_type, lambda layer: _find_matches(layer, spec, session=session)
-            )
+            selection = change_selection(alias, spec.selection_type, _match_finder(spec, session=session))
         except (ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError):
             raise
         except _BACKEND_ERRORS as exc:

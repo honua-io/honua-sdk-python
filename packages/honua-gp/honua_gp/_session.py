@@ -175,7 +175,7 @@ class HonuaSession:
     def _is_other_server_locked(self, address: str | None) -> bool:
         """True unless ``address`` names the server this session already talks to."""
 
-        current = _client_address(self._client) or self.base_url
+        current = connected_address(self)
         if self._client is None and current is None:
             return False
         return current is None or address is None or server_key(address) != server_key(current)
@@ -448,6 +448,12 @@ class HonuaSession:
             kwargs.setdefault("bearer_token", self.bearer_token)
         _ensure_secure_transport(self.base_url, kwargs)
         return HonuaAdminClient(self.base_url, **kwargs)
+
+
+def connected_address(session: HonuaSession) -> str | None:
+    """The server the session's client talks to, or will talk to once it is built."""
+
+    return _client_address(session._client) or session.base_url
 
 
 def _client_address(client: Any) -> str | None:

@@ -246,6 +246,15 @@ def test_a_client_for_another_server_drops_the_previous_sign_in() -> None:
     assert honua_gp.management.GetCount(f"{_SECOND}/rest/services/transport/FeatureServer/3") >= 0
 
 
+def test_an_injected_client_answers_only_for_its_own_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HONUA_BASE_URL", _SECOND)
+    honua_gp.configure(client=_client_for(_FIRST))
+
+    assert honua_gp.management.GetCount(f"{_FIRST}/rest/services/transport/FeatureServer/3") >= 0
+    with pytest.raises(honua_gp.HonuaGpResolveError, match="names the server"):
+        honua_gp.management.GetCount(f"{_SECOND}/rest/services/transport/FeatureServer/3")
+
+
 def test_a_client_and_an_address_for_different_servers_are_refused() -> None:
     with pytest.raises(honua_gp.HonuaGpConfigurationError, match="pass one server"):
         honua_gp.configure(base_url=_FIRST, client=_client_for(_SECOND))

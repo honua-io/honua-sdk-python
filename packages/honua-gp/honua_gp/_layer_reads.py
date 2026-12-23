@@ -51,7 +51,7 @@ def dataset_srid(name: Any, *, session: HonuaSession) -> int | None:
     alias = layer_alias(name, session=session)
     if alias is not None and alias.output is not None:
         return alias.output.srid or layer_srid(alias.output.origin, session=session)
-    if is_layer_id(name):
+    if alias is None and is_layer_id(name):
         # Its service, and so its spatial reference, is not known.
         return None
     return layer_srid(confirm_layer(resolve(name, session=session), session=session).uri, session=session)

@@ -27,7 +27,7 @@ from honua_sdk.errors import HonuaError
 
 from ._errors import HonuaGpConfigurationError, HonuaGpResolveError
 from ._output_artifact import OUTPUT_SOURCE_PREFIX
-from ._session import HonuaSession, LayerAlias, ServiceLayers, get_session, server_key
+from ._session import HonuaSession, LayerAlias, ServiceLayers, connected_address, get_session, server_key
 
 _HONUA_URI = re.compile(r"^honua://(?P<rest>.+)$")
 _WINDOWS_ABSOLUTE = re.compile(r"^[A-Za-z]:[\\/]")
@@ -226,7 +226,7 @@ def _require_configured_server(resolved: ResolvedSource, session: HonuaSession) 
 
     if resolved.server_url is None:
         return
-    configured = session.base_url or os.environ.get("HONUA_BASE_URL")
+    configured = connected_address(session) or os.environ.get("HONUA_BASE_URL")
     if not configured:
         return
     if server_key(resolved.server_url) != server_key(configured):

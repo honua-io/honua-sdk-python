@@ -169,6 +169,15 @@ def test_a_blank_radius_is_no_radius_in_a_spatial_join() -> None:
     assert "distance" not in processes.calls[0][1]["inputs"]
 
 
+def test_a_layer_whose_name_is_a_number_has_its_own_unit() -> None:
+    _, processes = setup_session(SAMPLE_LAYERS, fc_result([_POINT]), layer_srids={1: _NEW_YORK_SURVEY_FEET})
+    honua_gp.management.MakeFeatureLayer(STUDY_URI, "0")
+
+    honua_gp.analysis.Buffer("0", "out", 5)
+
+    assert processes.calls[0][1]["inputs"] == {"layerId": 1, "distance": 5.0, "unit": "feet"}
+
+
 def test_a_job_result_of_unknown_unit_needs_a_unit_without_a_data_client() -> None:
     session = honua_gp.get_session()
     artifact = OutputArtifact(function="analysis.Clip", job_id="job-1", output_id="outputFeatureLayer", features=())

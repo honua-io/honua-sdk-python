@@ -99,7 +99,7 @@ the shared Source/Query/Result API. `client.source(...)` binds a
 the same normalized features:
 
 ```python
-from honua_sdk import HonuaClient, Query, SourceDescriptor, SourceLocator
+from honua_sdk import HonuaClient, Pagination, Query, SourceDescriptor, SourceLocator
 
 with HonuaClient("https://honua.example") as client:
     parcels = client.source(
@@ -113,8 +113,8 @@ with HonuaClient("https://honua.example") as client:
     result = parcels.query(
         Query(
             where="status = 'active'",
-            out_fields=["objectid", "name", "status"],
-            pagination={"limit": 2000},
+            fields=["objectid", "name", "status"],
+            pagination=Pagination(limit=2000),
         )
     )
 
@@ -130,8 +130,8 @@ The source facade uses canonical cross-SDK protocol ids such as
 aliases such as `feature-server`, `featureserver`, `feature-service`, and
 `ogc_api_features` are accepted. The full alias table is exposed as
 `honua_sdk.PROTOCOL_ALIASES` and normalized through
-`honua_sdk.normalize_protocol(...)`. Python uses snake_case for query fields
-(`out_fields`, `return_geometry`, `query_all()`), while TypeScript and .NET use
+`honua_sdk.normalize_protocol(...)`. Python uses snake_case for query options
+(`page_size`, `include_geometry`, `query_all()`), while TypeScript and .NET use
 their idiomatic casing.
 `SourceDescriptor.supports(...)` reflects protocol-advertised capabilities;
 `source.supports(...)` reflects the normalized operations this Python facade can
@@ -168,12 +168,15 @@ with HonuaClient("https://honua.example") as client:
         FeatureQuery(
             source="imagery",
             protocol="stac",
-            filter="eo:cloud_cover < 10",
             bbox=[-180, -90, 180, 90],
             limit=500,
         )
     )
 ```
+
+A STAC query reads the items of one collection, which the server filters by
+`bbox` and `datetime` only. A filter, a field list or a sort order raises
+`HonuaCapabilityNotSupportedError`; use `client.stac().search_items(...)` for those.
 
 Use the protocol-specific clients below when you need exact native payloads,
 server-specific query options, or endpoint metadata.
@@ -289,7 +292,7 @@ with HonuaClient("https://honua.example") as client:
     raw_parquet = client.query_parquet("warehouse_parcels", 0, where="1=1", as_table=False)
 ```
 
-The `Source` facade also exposes the Arrow/Parquet fast path via `source.to_geodataframe(Query(...), source="arrow")` (and `await async_source.to_geodataframe(..., source="arrow")`). `to_arrow()`, `to_polars()`, `to_duckdb()` and `to_geodataframe()` read every page and join them into one table; they raise `HonuaIncompleteResultError` if the server stops early and `HonuaError` if its pages disagree about a column type or the geometry CRS. `query_arrow()` and `query_parquet()` return the single response the server sends. Both `HonuaClient` and `AsyncHonuaClient` raise a clear `ImportError` naming `honua-sdk[arrow]` when `pyarrow` is not installed.
+The `Source` facade also exposes the Arrow/Parquet fast path via `source.to_geodataframe(Query(...), source="arrow")` (and `await async_source.to_geodataframe(..., source="arrow")`). `to_arrow()`, `to_polars()`, `to_duckdb()` and `to_geodataframe()` read every page and join them into one table; they raise `HonuaIncompleteResultError` if the server stops early and `HonuaError` if its pages disagree about a column type or the geometry CRS. `query_arrow()` and `query_parquet()` return the single response the server sends. A statistics query (`extra_params={"outStatistics": ...}`) returns its groups as a table too, although the server answers it in JSON. Both `HonuaClient` and `AsyncHonuaClient` raise a clear `ImportError` naming `honua-sdk[arrow]` when `pyarrow` is not installed.
 
 Columnar query formats are optional server capabilities (`format.geoarrow` for `f=arrow` and `format.geoparquet` for `f=parquet`) tracked in `compatibility/sdk-coverage.v1.json`. Because callers opt into them explicitly rather than requiring them for core SDK operation, they do not raise the base server floor in `release/sdk-capability-baseline.json`; inspect `client.capabilities()` when negotiating format support at runtime.
 
@@ -312,6 +315,37 @@ result = client.apply_edits_result(
 if not result.all_succeeded:
     print(result.raw)
 ```
+
+`adds` and `updates` take the features you already have: a `Feature` or `QueryFeature` from a query,
+a GeoJSON Feature, a mapping with `attributes` and `geometry`, or a whole GeoDataFrame.
+`source.insert_cursor()` takes the same: one feature with `insert_row()`, a list or a GeoDataFrame
+with `insert_rows()`. Anything else raises `HonuaInvalidFeatureError` before a request is sent.
+
+```python
+# Fragment. Needs source: Source; frame: Any
+source.apply_edits(adds=frame)            # a GeoDataFrame in any EPSG or ESRI CRS
+
+with source.insert_cursor() as cursor:
+    cursor.insert_rows(frame)
+```
+
+Where the coordinates are:
+
+| Geometry | Coordinates |
+|---|---|
+| GeoDataFrame with a CRS | The CRS of the frame. The server projects them into the layer. |
+| GeoJSON geometry | Longitude and latitude, EPSG:4326. The server projects them into the layer. |
+| GeoServices geometry with a `spatialReference` | As stated. The server projects them into the layer. |
+| Shapely geometry, a GeoServices geometry without a `spatialReference`, or a GeoDataFrame without a CRS | The coordinates of the layer. |
+
+A feature object does not record the CRS that a query asked for. To write back rows that you read in
+another CRS, use the GeoDataFrame of the result, which does.
+
+An edit over gRPC carries no spatial reference. The SDK checks that stated references match the layer
+and raises `HonuaInvalidFeatureError` when they do not.
+
+The SDK adds columns such as `id` when it builds a GeoDataFrame from features. It does not send them
+back as attributes.
 
 ## Errors And Retries
 

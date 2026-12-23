@@ -15,6 +15,7 @@ from dataclasses import dataclass
 
 import httpx
 
+from ._http import ATTEMPTS_EXTENSION
 from ._retry_core import (
     _DEFAULT_INITIAL_BACKOFF,
     _DEFAULT_MAX_BACKOFF,
@@ -23,6 +24,7 @@ from ._retry_core import (
     _DEFAULT_RETRY_STATUSES,
     _RETRIABLE_TRANSPORT_EXCEPTIONS,
     AsyncAuthRefreshHook,
+    attach_idempotency_key,
     can_replay_request,
     compute_backoff,
     compute_delay,
@@ -51,6 +53,7 @@ class _RetryState:
     budget: int
     remaining: int
     attempt: int = 0
+    sends: int = 0
     auth_refreshed: bool = False
     observation: object = None
 
@@ -89,8 +92,9 @@ class AsyncRetryTransport(httpx.AsyncBaseTransport):
     ``retry_methods`` (default: ``GET``, ``HEAD``, ``PUT``, ``DELETE``,
     ``OPTIONS``) are retried. ``POST`` and other non-idempotent methods
     are intentionally excluded so that mutations are never silently
-    duplicated. Callers who know their POSTs are safe (e.g. carry an
-    idempotency key) can opt-in by passing ``retry_methods`` explicitly.
+    duplicated. Callers can opt in by passing ``retry_methods`` explicitly.
+    The transport then sends one ``Idempotency-Key`` with every attempt of
+    a write, so a server that honours the key applies it once.
 
     **Backoff math.** For retry attempt ``n`` (0-indexed), the cap is
     ``min(backoff_initial * 2**n, backoff_max)``. When ``jitter`` is
@@ -165,9 +169,12 @@ class AsyncRetryTransport(httpx.AsyncBaseTransport):
         observation: object = None,
     ) -> httpx.Response:
         budget = self._resolve_retry_budget(request)
+        attach_idempotency_key(request, budget)
         state = _RetryState(request=request, budget=budget, remaining=budget, observation=observation)
 
         while True:
+            state.sends += 1
+            request.extensions[ATTEMPTS_EXTENSION] = state.sends
             try:
                 response = await self._wrapped.handle_async_request(request)
             except _RETRIABLE_TRANSPORT_EXCEPTIONS as exc:

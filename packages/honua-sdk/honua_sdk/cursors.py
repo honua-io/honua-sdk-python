@@ -29,11 +29,13 @@ from typing import TYPE_CHECKING, Any
 from ._cursor_edits import (
     _AsyncWriteCursor,
     _chunk_overrides,
-    _geoservices_feature_from,
+    _inserted_feature,
+    _inserted_features,
     _row_object_id,
     _SyncWriteCursor,
     _update_feature,
 )
+from ._edit_features import EditFeature, EditFeatures
 from .models import QueryFeature
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -183,11 +185,22 @@ class InsertCursor(_SyncWriteCursor):
 
     def insert_row(
         self,
-        attributes: Mapping[str, Any],
-        geometry: Mapping[str, Any] | None = None,
+        attributes: EditFeature,
+        geometry: "Mapping[str, Any] | BaseGeometry | None" = None,
     ) -> None:
-        """Queue a feature for insertion, flushing when the batch fills."""
-        self._queue(_geoservices_feature_from(attributes, geometry))
+        """Queue one feature for insertion, flushing when the batch fills.
+
+        ``attributes`` is a mapping of attribute values, or a whole feature: a ``Feature``, a
+        ``QueryFeature``, a GeoJSON Feature or a mapping with ``attributes`` and ``geometry``.
+        ``geometry`` is a GeoServices or GeoJSON mapping or a Shapely geometry. A Shapely
+        geometry carries no CRS and must be in the coordinates of the layer.
+        """
+        self._queue(_inserted_feature(attributes, geometry))
+
+    def insert_rows(self, features: EditFeatures) -> None:
+        """Queue every feature of a list or GeoDataFrame, flushing when a batch fills."""
+        for feature in _inserted_features(features):
+            self._queue(feature)
 
 
 class UpdateCursor(_SyncWriteCursor):
@@ -246,7 +259,7 @@ class UpdateCursor(_SyncWriteCursor):
         row: Row,
         *,
         attributes: Mapping[str, Any] | None = None,
-        geometry: Mapping[str, Any] | None = None,
+        geometry: "Mapping[str, Any] | BaseGeometry | None" = None,
     ) -> None:
         """Queue only the supplied attributes and geometry for *row*."""
         self._queue(_update_feature(row.feature, attributes, geometry))
@@ -316,11 +329,21 @@ class AsyncInsertCursor(_AsyncWriteCursor):
 
     def insert_row(
         self,
-        attributes: Mapping[str, Any],
-        geometry: Mapping[str, Any] | None = None,
+        attributes: EditFeature,
+        geometry: "Mapping[str, Any] | BaseGeometry | None" = None,
     ) -> None:
-        """Queue a feature for insertion (flush is explicit on the async cursor)."""
-        self._pending.append(_geoservices_feature_from(attributes, geometry))
+        """Queue one feature for insertion (flush is explicit on the async cursor).
+
+        ``attributes`` is a mapping of attribute values, or a whole feature: a ``Feature``, a
+        ``QueryFeature``, a GeoJSON Feature or a mapping with ``attributes`` and ``geometry``.
+        ``geometry`` is a GeoServices or GeoJSON mapping or a Shapely geometry. A Shapely
+        geometry carries no CRS and must be in the coordinates of the layer.
+        """
+        self._pending.append(_inserted_feature(attributes, geometry))
+
+    def insert_rows(self, features: EditFeatures) -> None:
+        """Queue every feature of a list or GeoDataFrame (flush is explicit on the async cursor)."""
+        self._pending.extend(_inserted_features(features))
 
 
 class AsyncUpdateCursor(_AsyncWriteCursor):
@@ -371,7 +394,7 @@ class AsyncUpdateCursor(_AsyncWriteCursor):
         row: Row,
         *,
         attributes: Mapping[str, Any] | None = None,
-        geometry: Mapping[str, Any] | None = None,
+        geometry: "Mapping[str, Any] | BaseGeometry | None" = None,
     ) -> None:
         """Queue only the supplied attributes and geometry for *row*."""
         self._pending.append(_update_feature(row.feature, attributes, geometry))

@@ -1,13 +1,14 @@
 {
   "expected_failure": false,
   "plumbing": {
-    "audit_lines": 1,
+    "audit_lines": 2,
     "stdout_contains": "buffer_numeric_distance ok"
   },
   "request": [
     {
       "function": "analysis.Buffer",
       "inputs": {
+        "dissolve": true,
         "distance": 50.0,
         "layerId": 0,
         "unit": "meters"

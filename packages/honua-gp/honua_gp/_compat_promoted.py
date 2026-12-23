@@ -87,14 +87,16 @@ _SPECS: dict[str, dict[str, Any]] = {
         "notes": (
             "Projects analysis.Near onto honua-server's proximity.near process: "
             "in_features -> input, near_features (single layer or 1-element list) "
-            "-> near, optional numeric search_radius (planar CRS units) -> "
-            "searchRadius. Appends NEAR_FID and NEAR_DIST (-1 when out of range) "
+            "-> near, optional search_radius -> searchRadius, converted to the unit "
+            "the layer's coordinates use (metres when they are degrees). A distance "
+            "is a number in the layer's own linear unit, or a number and a unit; a "
+            "number without a unit is refused when the layer is in degrees or its "
+            "unit is not known. Appends NEAR_FID and NEAR_DIST (-1 when out of range) "
             "to every input feature. Deviation: does NOT mutate the server source "
             "layer in-place -- binds the enriched inline FeatureLayer result to "
             "in_features in-session. location=LOCATION, angle=ANGLE, "
-            "method=GEODESIC, field_names, distance_unit, and unit-qualified "
-            "search_radius strings raise HonuaGpConfigurationError before "
-            "submission. "
+            "method=GEODESIC, field_names and distance_unit raise "
+            "HonuaGpConfigurationError before submission. "
         ),
         "append_inline_note": True,
         "param_map": {"in_features": "input", "near_features": "near", "search_radius": "searchRadius"},

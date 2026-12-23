@@ -24,11 +24,12 @@ from typing import Any, TypedDict
 import httpx
 
 from ._bbox import format_bbox
+from ._edit_features import EditFeatures, encode_adds, encode_updates
 from ._http import (
     build_idempotency_headers,
     encode_path_segment,
-    raise_for_geoservices_error,
 )
+from ._responses import decode_model, required_rows
 from ._retry_core import ReadForm
 from .models import (
     ApplyEditsResult,
@@ -69,7 +70,7 @@ def build_capabilities_request() -> PreparedRequest:
 
 
 def parse_capabilities(payload: Mapping[str, Any]) -> DataPlaneCapabilities:
-    return DataPlaneCapabilities.from_dict(payload)
+    return decode_model(DataPlaneCapabilities.from_dict, payload)
 
 
 def build_list_services_request(*, response_format: str = "json", folder_name: str | None = None) -> PreparedRequest:
@@ -85,12 +86,9 @@ def build_list_services_request(*, response_format: str = "json", folder_name: s
 
 def parse_service_summaries(payload: Mapping[str, Any]) -> list[ServiceSummary]:
     """Pull the ``services`` array off the raw catalog payload."""
-    services = payload.get("services")
-    if not isinstance(services, list):
-        return []
     return [
-        ServiceSummary.from_dict(service)
-        for service in services
+        decode_model(ServiceSummary.from_dict, service)
+        for service in required_rows(payload, "services")
         if isinstance(service, Mapping)
     ]
 
@@ -100,6 +98,9 @@ def parse_service_summaries(payload: Mapping[str, Any]) -> list[ServiceSummary]:
 
 #: Longest query URL sent as a GET. Servers and proxies refuse longer ones, from about 2,000 characters up.
 MAX_QUERY_URL_LENGTH = 2_000
+
+#: Members of the answers to count-only, ids-only and extent-only queries.
+_FEATURELESS_QUERY_ANSWERS = frozenset({"count", "objectIds", "extent"})
 
 
 def build_query_features_request(  # noqa: PLR0913 - mirrors the public client signature
@@ -244,24 +245,15 @@ def build_columnar_query_request(
     return replace(base, headers=headers)
 
 
-def check_binary_response_for_error(response: "Any") -> None:
-    """Raise :class:`HonuaHttpError` if a binary endpoint returned a GeoServices JSON error."""
-    content: bytes = response.content
-    if not content:
-        return
-    content_type = str(response.headers.get("content-type", "")).lower()
-    if "json" not in content_type and not content.lstrip().startswith(b"{"):
-        return
-    try:
-        payload = response.json()
-    except ValueError:
-        return
-    if isinstance(payload, Mapping):
-        raise_for_geoservices_error(response, payload)
+def check_feature_query_answer(payload: dict[str, Any]) -> dict[str, Any]:
+    """Return *payload*, or raise when it answers a feature query with neither features nor a count, ids or extent."""
+    if not _FEATURELESS_QUERY_ANSWERS.intersection(payload):
+        required_rows(payload, "features")
+    return payload
 
 
-def parse_feature_set(payload: Mapping[str, Any]) -> FeatureSet:
-    return FeatureSet.from_dict(payload)
+def parse_feature_set(payload: dict[str, Any]) -> FeatureSet:
+    return decode_model(FeatureSet.from_dict, check_feature_query_answer(payload))
 
 
 # FeatureServer applyEdits
@@ -272,8 +264,8 @@ def build_apply_edits_request(  # noqa: PLR0913 - mirrors the public client sign
     layer_id: int,
     *,
     base_url: str | None = None,
-    adds: Sequence[Mapping[str, Any]] | None = None,
-    updates: Sequence[Mapping[str, Any]] | None = None,
+    adds: EditFeatures | None = None,
+    updates: EditFeatures | None = None,
     deletes: Sequence[int] | str | None = None,
     rollback_on_failure: bool = True,
     headers: Mapping[str, str] | None = None,
@@ -290,9 +282,9 @@ def build_apply_edits_request(  # noqa: PLR0913 - mirrors the public client sign
         "rollbackOnFailure": rollback_on_failure,
     }
     if adds is not None:
-        payload["adds"] = list(adds)
+        payload["adds"] = encode_adds(adds)
     if updates is not None:
-        payload["updates"] = list(updates)
+        payload["updates"] = encode_updates(updates)
     if deletes is not None:
         if isinstance(deletes, str):
             payload["deletes"] = deletes
@@ -308,7 +300,7 @@ def build_apply_edits_request(  # noqa: PLR0913 - mirrors the public client sign
 
 
 def parse_apply_edits_result(payload: Mapping[str, Any]) -> ApplyEditsResult:
-    return ApplyEditsResult.from_dict(payload)
+    return decode_model(ApplyEditsResult.from_dict, payload)
 
 
 # MapServer export
@@ -343,26 +335,6 @@ def build_export_map_request(  # noqa: PLR0913 - mirrors the public client signa
     )
 
 
-def parse_json_response_body(response: "Any") -> dict[str, Any]:
-    """Parse an :class:`httpx.Response` into the SDK's ``dict`` convention.
-
-    Returns ``{}`` for an empty body, ``{"raw": <text>}`` for a body that
-    isn't JSON, the parsed mapping when JSON is an object, and
-    ``{"data": <value>}`` for any other JSON type. Used identically by
-    the sync and async ``_request_json`` helpers.
-    """
-    if not response.content:
-        return {}
-    try:
-        payload = response.json()
-    except ValueError:
-        return {"raw": response.text}
-    if isinstance(payload, Mapping):
-        raise_for_geoservices_error(response, payload)
-        return dict(payload)
-    return {"data": payload}
-
-
 __all__ = [
     "ColumnarQueryOptions",
     "ParquetQueryOptions",
@@ -375,11 +347,9 @@ __all__ = [
     "build_list_services_request",
     "build_query_features_request",
     "build_readiness_request",
-    "check_binary_response_for_error",
     "parse_apply_edits_result",
     "parse_capabilities",
     "parse_feature_set",
-    "parse_json_response_body",
     "parse_service_summaries",
     "prepare_columnar_query_request",
     "validate_columnar_options",

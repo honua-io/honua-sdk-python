@@ -28,6 +28,7 @@ from ._client_protocol import (
     ClientGrpcOptions,
     StreamRequestOptions,
 )
+from ._edit_features import EditFeatures
 from ._endpoints import ColumnarQueryOptions, ParquetQueryOptions
 from ._grpc_pool import (
     GrpcHostConfig,
@@ -41,6 +42,7 @@ from ._http import (
     HTTP_LIBRARY_ERRORS,
     apply_sensitive_auth_headers,
     build_sensitive_auth_headers,
+    copy_sticky_options,
     extract_trusted_authority,
     normalize_base_url,
     to_http_error,
@@ -64,6 +66,7 @@ from ._query_dispatch import (
     stac_items_kwargs,
     validate_query_routing,
 )
+from ._responses import check_content, parse_json_or_text_response_body, parse_json_response_body, with_rows
 from ._retry import NonClosingTransport, RetryTransport
 from ._source_columnar import LayerSourceOptions
 from ._stream_bounds import (
@@ -275,52 +278,34 @@ class HonuaClient(_HonuaClientState):
     ) -> "HonuaClient":
         """Return a clone with overridden options.
 
-        When only ``timeout`` and/or ``max_retries`` are supplied, the
-        returned client **reuses the original's** :class:`httpx.Client`
-        and its connection pool — only the per-request ``timeout`` and
-        (optionally) the per-request retry budget are overridden. In this
-        transport-sharing mode the clone does **not** own the underlying
-        client; calling :meth:`close` on the clone is a no-op. Only the
-        original is responsible for closing the transport.
+        A clone made with ``timeout`` or ``max_retries`` only **shares the
+        original's** :class:`httpx.Client`, also when the caller supplied
+        it. The overrides apply to each request. The clone does **not** own
+        the shared client: calling :meth:`close` on the clone is a no-op, and
+        only the owner of the client closes it.
 
-        **Passing ``base_url`` creates an independent client; the
-        transport is NOT shared.** Because the underlying
-        :class:`httpx.Client` binds its ``base_url`` (and
-        authority-bound timeouts, event hooks, and connection-pool keys)
-        at construction time, swapping the base URL on a shared client
-        would silently target the wrong host for any code path that
-        relies on those bindings. To avoid that footgun, supplying
-        ``base_url`` builds a fresh :class:`httpx.Client` for the
-        clone and the clone owns it — you must ``clone.close()`` (or use ``with``) independently of the
-        original.
+        A clone made with ``base_url`` owns a new :class:`httpx.Client`
+        with its own connection pool, because a :class:`httpx.Client`
+        binds its base URL at construction. Close that clone separately.
+        A client built with ``client=`` cannot change its base URL, because
+        the SDK cannot copy the proxy, certificates and headers of the
+        supplied client.
 
         Args:
-            timeout: When set, overrides the per-request timeout. Smaller
-                ``timeout`` values automatically build an independent
-                client (with the smaller transport timeout); larger
-                values reuse the parent's transport with a per-request
-                ``httpx.Timeout(...)`` override.
-            max_retries: When set, overrides the retry budget. ``0``
-                disables retries on the clone via a per-request extension
-                read by the retry transport.
-            base_url: When set, the returned clone is fully independent
-                (owns its own :class:`httpx.Client` and connection
-                pool) and must be closed separately. The transport is
-                NOT shared with the original.
+            timeout: Timeout in seconds for each request of the clone. It can
+                be shorter or longer than the original's.
+            max_retries: Retry budget for each request of the clone. ``0``
+                disables retries.
+            base_url: Base URL of the clone.
 
         Returns:
-            A :class:`HonuaClient` — transport-sharing when the
-            override timeout is greater than or equal to the parent's
-            configured timeout, independently-owned when ``base_url`` is
-            supplied or when ``timeout`` is smaller than the parent's
-            configured timeout.
+            A :class:`HonuaClient` with the overrides applied.
+
+        Raises:
+            ValueError: ``base_url`` is set and the caller supplied the
+                original's HTTP client.
         """
-        overrides = ClientCloneOverrides(
-            timeout=timeout,
-            max_retries=max_retries,
-            base_url=base_url,
-            client_label="httpx.Client",
-        )
+        overrides = ClientCloneOverrides(timeout=timeout, max_retries=max_retries, base_url=base_url)
         return clone_client_with_options(self, overrides, NonClosingTransport)
 
     def readiness(
@@ -332,7 +317,8 @@ class HonuaClient(_HonuaClientState):
         """Fetch the readiness payload from ``/healthz/ready``.
 
         Returns:
-            The raw readiness JSON payload as a ``dict``.
+            The raw readiness JSON payload as a ``dict``, or ``{"raw": <text>}``
+            when the server answers in plain text.
 
         Per-request options (``timeout`` / ``extra_headers``) are forwarded
         to :meth:`_request`.
@@ -343,12 +329,8 @@ class HonuaClient(_HonuaClientState):
                 was received.
         """
         prep = _endpoints.build_readiness_request()
-        return self._request_json(
-            prep.method,
-            prep.path,
-            timeout=timeout,
-            extra_headers=extra_headers,
-        )
+        response = self._request(prep.method, prep.path, timeout=timeout, extra_headers=extra_headers)
+        return parse_json_or_text_response_body(response)
 
     def capabilities(
         self,
@@ -491,13 +473,14 @@ class HonuaClient(_HonuaClientState):
             HonuaTransportError: The request failed at the transport layer.
         """
         prep = _endpoints.build_list_services_request(response_format=response_format, folder_name=folder_name)
-        return self._request_json(
+        payload = self._request_json(
             prep.method,
             prep.path,
             params=prep.params,
             timeout=timeout,
             extra_headers=extra_headers,
         )
+        return with_rows(payload, "services")
 
     def list_service_summaries(
         self,
@@ -556,7 +539,9 @@ class HonuaClient(_HonuaClientState):
         """
         from .geocoding import HonuaGeocodingClient
 
-        return HonuaGeocodingClient(str(self._base_url), locator_name=locator, client=self._client)
+        geocoder = HonuaGeocodingClient(str(self._base_url), locator_name=locator, client=self._client)
+        copy_sticky_options(self, geocoder)
+        return geocoder
 
     def portal(self, *, token: str | None = None) -> "HonuaPortalClient":
         """Return a Portal ``/sharing/rest`` facade wrapper reusing this client's session.
@@ -975,7 +960,7 @@ class HonuaClient(_HonuaClientState):
             layer_id: FeatureServer layer index or OData layer id when the
                 protocol requires one.
             where: GeoServices-style ``WHERE`` clause (FeatureServer only).
-            filter: CQL2/OData filter expression (OGC Features / STAC / OData).
+            filter: CQL2/OData filter expression (OGC Features / OData).
             bbox: Spatial filter as a list/tuple of coordinates or comma
                 string. Not supported when ``protocol`` is OData.
             spatial_filter: Arbitrary-geometry spatial filter (FeatureServer
@@ -1081,7 +1066,7 @@ class HonuaClient(_HonuaClientState):
             layer_id: FeatureServer layer index or OData layer id when the
                 protocol requires one.
             where: GeoServices-style ``WHERE`` clause (FeatureServer only).
-            filter: CQL2/OData filter expression for OGC/STAC/OData.
+            filter: CQL2/OData filter expression for OGC Features/OData.
             bbox: Spatial filter; not supported for OData.
             spatial_filter: Arbitrary-geometry spatial filter (FeatureServer);
                 see :meth:`query` for the mapping shape.
@@ -1218,7 +1203,7 @@ class HonuaClient(_HonuaClientState):
             extra_params=extra_params,
             base_url=str(self._base_url),
         )
-        return self._request_json(
+        payload = self._request_json(
             prep.method,
             prep.path,
             params=prep.params,
@@ -1226,6 +1211,7 @@ class HonuaClient(_HonuaClientState):
             timeout=timeout,
             extra_headers=extra_headers,
         )
+        return _endpoints.check_feature_query_answer(payload)
 
     def query_feature_set(
         self,
@@ -1343,7 +1329,7 @@ class HonuaClient(_HonuaClientState):
                 _read_bounded(response, max_bytes)
         except HTTP_LIBRARY_ERRORS as exc:
             raise to_transport_error(exc) from exc
-        _endpoints.check_binary_response_for_error(response)
+        check_content(response)
         return response
 
     def query_arrow(
@@ -1351,12 +1337,14 @@ class HonuaClient(_HonuaClientState):
         **options: Unpack[ColumnarQueryOptions],
     ) -> "pa.Table":
         """Query a FeatureServer layer as a GeoArrow IPC stream (``f=arrow``)."""
+        from ._arrow_statistics import decode_columnar_response
         from .arrow import decode_arrow_ipc, ensure_pyarrow
 
         _endpoints.validate_columnar_options(options, response_format="arrow")
         ensure_pyarrow()
         opts = {**options, "where": where, "response_format": "arrow", "base_url": str(self._base_url)}
-        return decode_arrow_ipc((self._request_columnar(service_id, layer_id, opts)).content)
+        response = self._request_columnar(service_id, layer_id, opts)
+        return decode_columnar_response(response, decode_arrow_ipc, options.get("extra_params"))
 
     def iter_arrow(
         self, service_id: str | ServiceAddress, layer_id: int, *, where: str = "1=1",
@@ -1372,6 +1360,7 @@ class HonuaClient(_HonuaClientState):
         **options: Unpack[ParquetQueryOptions],
     ) -> "bytes | pa.Table":
         """Query a FeatureServer layer as GeoParquet 1.1.0 (``f=parquet``; ``as_table=False`` returns bytes)."""
+        from ._arrow_statistics import decode_columnar_response
         from .arrow import decode_parquet, ensure_pyarrow
 
         _endpoints.validate_columnar_options(options, response_format="parquet")
@@ -1379,16 +1368,18 @@ class HonuaClient(_HonuaClientState):
         if as_table:
             ensure_pyarrow()
         opts = {**options, "where": where, "response_format": "parquet", "base_url": str(self._base_url)}
-        content = (self._request_columnar(service_id, layer_id, opts)).content
-        return decode_parquet(content) if as_table else content
+        response = self._request_columnar(service_id, layer_id, opts)
+        if not as_table:
+            return response.content
+        return decode_columnar_response(response, decode_parquet, options.get("extra_params"))
 
     def apply_edits(
         self,
         service_id: str | ServiceAddress,
         layer_id: int,
         *,
-        adds: Sequence[Mapping[str, Any]] | None = None,
-        updates: Sequence[Mapping[str, Any]] | None = None,
+        adds: EditFeatures | None = None,
+        updates: EditFeatures | None = None,
         deletes: Sequence[int] | str | None = None,
         rollback_on_failure: bool = True,
         idempotency_key: str | None = None,
@@ -1400,19 +1391,18 @@ class HonuaClient(_HonuaClientState):
         Args:
             service_id: A one-segment identifier or explicit ServiceAddress.
             layer_id: Numeric layer index within the FeatureServer.
-            adds: Sequence of feature mappings to insert.
-            updates: Sequence of feature mappings to update by ``OBJECTID``.
+            adds: Features to insert: SDK features, GeoJSON features, mappings
+                with ``attributes`` and ``geometry``, or a GeoDataFrame.
+            updates: Features to update, in the same shapes, each with its
+                object ID.
             deletes: Either a sequence of object ids or a comma-string of
                 ids to delete.
             rollback_on_failure: Whether the server should roll the entire
                 batch back if any individual edit fails.
             idempotency_key: Stripe-style ``Idempotency-Key`` header value.
-                When ``None`` and the underlying retry transport is
-                configured to retry ``POST`` (i.e. the caller opted in via
-                ``retry_methods``), a fresh ``uuid4`` hex is generated so
-                that retries are de-duplicated server-side. Pass an explicit
-                value to make the request idempotent across application
-                retries as well.
+                When ``None`` and ``retry_methods`` includes ``POST``, each
+                call gets a fresh one that all its attempts share. Pass a
+                value to make your own repeats of the call safe as well.
 
         Returns:
             The raw ``applyEdits`` response payload as a ``dict``.
@@ -1448,8 +1438,8 @@ class HonuaClient(_HonuaClientState):
         service_id: str | ServiceAddress,
         layer_id: int,
         *,
-        adds: Sequence[Mapping[str, Any]] | None = None,
-        updates: Sequence[Mapping[str, Any]] | None = None,
+        adds: EditFeatures | None = None,
+        updates: EditFeatures | None = None,
         deletes: Sequence[int] | str | None = None,
         rollback_on_failure: bool = True,
         idempotency_key: str | None = None,
@@ -1461,8 +1451,10 @@ class HonuaClient(_HonuaClientState):
         Args:
             service_id: A one-segment identifier or explicit ServiceAddress.
             layer_id: Numeric layer index within the FeatureServer.
-            adds: Sequence of feature mappings to insert.
-            updates: Sequence of feature mappings to update by ``OBJECTID``.
+            adds: Features to insert: SDK features, GeoJSON features, mappings
+                with ``attributes`` and ``geometry``, or a GeoDataFrame.
+            updates: Features to update, in the same shapes, each with its
+                object ID.
             deletes: Either a sequence of object ids or a comma-string of
                 ids to delete.
             rollback_on_failure: Whether the server should roll the entire
@@ -1555,6 +1547,7 @@ class HonuaClient(_HonuaClientState):
             timeout=timeout,
             extra_headers=extra_headers,
         )
+        check_content(response)
         return response.content
 
     def _request_json(
@@ -1583,7 +1576,7 @@ class HonuaClient(_HonuaClientState):
             extra_headers=extra_headers,
             idempotency_key=idempotency_key,
         )
-        return _endpoints.parse_json_response_body(response)
+        return parse_json_response_body(response)
 
     @contextmanager
     def stream_request(

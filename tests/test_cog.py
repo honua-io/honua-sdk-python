@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import builtins
 import struct
 import zlib
 from dataclasses import replace
@@ -11,6 +10,9 @@ from typing import Any
 
 import httpx
 import pytest
+
+from _cog_samples import range_transport
+from _optional_libraries import hide_libraries
 
 from honua_sdk import (
     AsyncCogSession,
@@ -42,36 +44,11 @@ def anyio_backend() -> str:
     return "asyncio"
 
 
-def _range_transport(
-    payload: bytes,
-    log: list[dict[str, Any]],
-    *,
-    etag_after: tuple[int, str] | None = None,
-) -> httpx.MockTransport:
-    default_etag = '"cog-etag-v1"'
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        range_header = request.headers.get("range")
-        log.append({"method": request.method, "url": str(request.url), "range": range_header})
-        if not range_header or not range_header.startswith("bytes="):
-            return httpx.Response(200, content=payload, headers={"etag": default_etag})
-        start_s, end_s = range_header.removeprefix("bytes=").split("-", 1)
-        start, end = int(start_s), min(int(end_s), len(payload) - 1)
-        active_etag = etag_after[1] if etag_after and len(log) >= etag_after[0] else default_etag
-        return httpx.Response(
-            206,
-            content=payload[start : end + 1],
-            headers={"Content-Range": f"bytes {start}-{end}/{len(payload)}", "ETag": active_etag},
-        )
-
-    return httpx.MockTransport(handler)
-
-
 def test_cog_session_reads_deflate_fixture_via_range_only_without_full_download() -> None:
     fixture_bytes = (FIXTURES / "cog_roster_z12_deflate.tif").read_bytes()
     log: list[dict[str, Any]] = []
     opts = CogSessionOptions(
-        transport=_range_transport(fixture_bytes, log),
+        transport=range_transport(fixture_bytes, log),
         limits=CogTransferLimits(initial_header_bytes=1200),
     )
 
@@ -100,7 +77,7 @@ def test_cog_session_reads_uncompressed_fixture_and_numpy_adapter() -> None:
     fixture_bytes = (FIXTURES / "none_uint8.tif").read_bytes()
     log: list[dict[str, Any]] = []
     opts = CogSessionOptions(
-        transport=_range_transport(fixture_bytes, log),
+        transport=range_transport(fixture_bytes, log),
         limits=CogTransferLimits(initial_header_bytes=512),
     )
 
@@ -127,7 +104,7 @@ def test_cog_session_reads_uncompressed_fixture_and_numpy_adapter() -> None:
 def test_cog_window_missing_rioxarray_raises_clear_import_error(monkeypatch: pytest.MonkeyPatch) -> None:
     fixture_bytes = (FIXTURES / "cog_roster_z12_deflate.tif").read_bytes()
     opts = CogSessionOptions(
-        transport=_range_transport(fixture_bytes, []),
+        transport=range_transport(fixture_bytes, []),
         limits=CogTransferLimits(initial_header_bytes=1200),
     )
     with CogSession.open("https://cdn.example/cog.tif", options=opts) as session:
@@ -135,14 +112,7 @@ def test_cog_window_missing_rioxarray_raises_clear_import_error(monkeypatch: pyt
         assert meta.bounds is not None
         window = session.read_window(meta.bounds, (4, 4))
 
-    real_import = builtins.__import__
-
-    def blocked_import(name: str, *args: Any, **kwargs: Any) -> Any:
-        if name in {"rioxarray", "xarray", "rasterio", "rasterio.transform"}:
-            raise ImportError(name)
-        return real_import(name, *args, **kwargs)
-
-    monkeypatch.setattr(builtins, "__import__", blocked_import)
+    hide_libraries(monkeypatch, "rioxarray", "xarray", "rasterio")
     with pytest.raises(ImportError, match="honua-sdk\\[raster\\]"):
         window.to_rioxarray()
 
@@ -152,7 +122,7 @@ async def test_async_cog_session_reads_stac_asset_via_range_requests() -> None:
     fixture_bytes = (FIXTURES / "cog_roster_z12_deflate.tif").read_bytes()
     log: list[dict[str, Any]] = []
     opts = CogSessionOptions(
-        transport=_range_transport(fixture_bytes, log),
+        transport=range_transport(fixture_bytes, log),
         limits=CogTransferLimits(initial_header_bytes=512),
     )
     asset = {
@@ -192,7 +162,7 @@ def test_cog_session_fail_closed_range_and_validation_guards() -> None:
                 sess.inspect()
             assert exc.value.code == expected_code
 
-    drift_transport = _range_transport(fixture_bytes, [], etag_after=(2, '"v2"'))
+    drift_transport = range_transport(fixture_bytes, [], etag_after=(2, '"v2"'))
     with CogSession.open(
         "https://cdn.example/cog.tif",
         options=CogSessionOptions(transport=drift_transport, limits=CogTransferLimits(initial_header_bytes=512)),
@@ -327,7 +297,7 @@ async def test_async_managed_cog_client_tile_route() -> None:
 def test_decode_tile_rejects_deflate_zip_bomb_and_unsupported_predictor() -> None:
     data = (FIXTURES / "cog_roster_z12_deflate.tif").read_bytes()
     log: list[dict[str, Any]] = []
-    with CogSession.open("https://cdn.example/roster.tif", options=CogSessionOptions(transport=_range_transport(data, log))) as s:
+    with CogSession.open("https://cdn.example/roster.tif", options=CogSessionOptions(transport=range_transport(data, log))) as s:
         meta = s.inspect()
     bomb = zlib.compress(b"\x00" * 2_000_000)
     with pytest.raises(HonuaCogError) as bomb_err:
@@ -343,7 +313,7 @@ def test_decode_tile_rejects_deflate_zip_bomb_and_unsupported_predictor() -> Non
 def test_read_window_checks_retained_tile_decoded_budget_before_fetching_tiles() -> None:
     data = (FIXTURES / "cog_roster_z12_deflate.tif").read_bytes()
     log: list[dict[str, Any]] = []
-    transport = _range_transport(data, log)
+    transport = range_transport(data, log)
     opts = CogSessionOptions(limits=CogTransferLimits(max_decoded_bytes=16_384), transport=transport)
     with CogSession.open("https://cdn.example/roster.tif", options=opts) as session:
         meta = session.inspect()

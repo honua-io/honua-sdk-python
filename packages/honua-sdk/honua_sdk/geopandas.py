@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from datetime import date, datetime
 from typing import Any
 
+from ._axis_order import x_first
 from ._geopandas_arrow import (
     _available_geometry_column,
     arrow_to_geodataframe,
@@ -24,6 +25,7 @@ from ._result_crs import (
     _crs_for_typed,
     _crs_from_spatial_reference,
     _normalize_geojson_crs_identifier,
+    _result_coordinate_crs,
     _result_crs,
 )
 
@@ -61,6 +63,22 @@ except ImportError:
     _HAS_DEPS = False
 
 
+#: Keys of ``GeoDataFrame.attrs`` that tell a write which columns are not fields of the layer.
+_ADDED_COLUMNS_ATTR = "honua_sdk_added_columns"
+_OBJECT_ID_FIELD_ATTR = "honua_sdk_object_id_field"
+
+
+def sdk_added_columns(gdf: gpd.GeoDataFrame) -> list[str]:
+    """Return the columns that the SDK added when it built *gdf*, such as ``id``."""
+    return list(gdf.attrs.get(_ADDED_COLUMNS_ATTR, ()))
+
+
+def sdk_object_id_field(gdf: gpd.GeoDataFrame) -> str | None:
+    """Return the object ID field of the layer that *gdf* was read from, if the reply named it."""
+    field = gdf.attrs.get(_OBJECT_ID_FIELD_ATTR)
+    return field if isinstance(field, str) else None
+
+
 def _ensure_deps() -> None:
     if not _HAS_DEPS:
         raise ImportError(
@@ -79,7 +97,7 @@ _WEB_MERCATOR_LEGACY_WKID = 102100
 
 def _crs_from_geojson(feature_collection: Mapping[str, Any]) -> str | None:
     """Derive a CRS string from a GeoJSON feature collection."""
-    raw_crs = feature_collection.get("crs") or feature_collection.get("coordRefSys")
+    raw_crs = feature_collection.get("coordRefSys") or feature_collection.get("crs") or None
     if raw_crs is None:
         return _geojson_fallback_crs(feature_collection)
 
@@ -299,9 +317,9 @@ def _with_has_z(payload: dict[str, Any], *, has_z: bool) -> dict[str, Any]:
 def _shapely_to_geoservices_geometry(geom: Any) -> dict[str, Any] | None:  # noqa: PLR0911 -- geometry type dispatch
     """Convert a Shapely geometry to a GeoServices JSON geometry dict.
 
-    Returns ``None`` when *geom* is ``None``.
+    Returns ``None`` when *geom* is ``None`` or empty.
     """
-    if geom is None:
+    if geom is None or getattr(geom, "is_empty", False):
         return None
 
     from shapely.geometry import (
@@ -386,29 +404,43 @@ def typed_features_to_geodataframe(
         omitted, GeoJSON-shaped sources default to ``EPSG:4326`` unless
         *default_geojson_crs* is ``False``.
     """
+    resolved = _crs_for_typed(crs, fallback=_GEOJSON_DEFAULT_CRS if default_geojson_crs else None)
+    return _typed_features_frame(features, resolved, None)
+
+
+def _typed_features_frame(features: Any, crs: str | None, coordinate_crs: str | None) -> gpd.GeoDataFrame:
+    """Build the frame of typed features, labelled *crs*, from coordinates in the axis order of *coordinate_crs*."""
     _ensure_deps()
 
     rows: list[dict[str, Any]] = []
     geometries: list[Any] = []
+    has_id_field = False
+    object_id_field: str | None = None
     for feature in features:
         attrs = getattr(feature, "attributes", None)
         if attrs is None:
             attrs = getattr(feature, "properties", {})
+        object_id_field = object_id_field or getattr(attrs, "object_id_field", None)
         row = dict(attrs)
         feature_id = getattr(feature, "id", None)
-        if feature_id is not None and "id" not in row:
+        if "id" in row:
+            has_id_field = True
+        elif feature_id is not None:
             row["id"] = feature_id
         rows.append(row)
         geo = feature.__geo_interface__
-        geometries.append(_shape(geo) if geo else None)
+        geometries.append(_shape(x_first(geo, coordinate_crs)) if geo else None)
 
     frame = pd.DataFrame(rows, dtype=object)
     geometry_name = _available_geometry_column(frame.columns)
     frame[geometry_name] = geometries
     gdf = gpd.GeoDataFrame(frame, geometry=geometry_name)
-    resolved = _crs_for_typed(crs, fallback=_GEOJSON_DEFAULT_CRS if default_geojson_crs else None)
-    if resolved is not None:
-        gdf = gdf.set_crs(resolved)
+    if crs is not None:
+        gdf = gdf.set_crs(crs)
+    if not has_id_field and "id" in gdf.columns:
+        gdf.attrs[_ADDED_COLUMNS_ATTR] = ["id"]
+    if object_id_field is not None:
+        gdf.attrs[_OBJECT_ID_FIELD_ATTR] = object_id_field
     return gdf
 
 
@@ -416,12 +448,12 @@ def result_to_geodataframe(result: Any) -> gpd.GeoDataFrame:
     """Convert a canonical :class:`~honua_sdk.models.Result` to a GeoDataFrame.
 
     The CRS is the one the response states. A response that states none gets the
-    GeoJSON default ``EPSG:4326``, or no CRS when the query asked for one.
+    GeoJSON default ``EPSG:4326``, or no CRS when the query asked for one. The
+    frame holds x, y, also when the CRS puts north first.
     """
     requested_crs = getattr(getattr(result, "query", None), "crs", None)
-    return typed_features_to_geodataframe(
-        result.features, crs=_result_crs(result), default_geojson_crs=requested_crs is None
-    )
+    crs = _result_crs(result) or (_GEOJSON_DEFAULT_CRS if requested_crs is None else None)
+    return _typed_features_frame(result.features, crs, _result_coordinate_crs(result))
 
 
 # Public API
@@ -495,6 +527,9 @@ def ogc_features_to_geodataframe(
         property names, and CRS set from GeoJSON CRS metadata when
         present. GeoJSON responses without CRS metadata default to ``EPSG:4326``.
         Honua feature artifacts with an unknown or mixed frame have no CRS.
+        ``coordRefSys``, which holds the CRS of an OGC API Features response,
+        also fixes the axis order: the frame holds x, y, also when that CRS
+        puts north first.
     """
     return _geojson_feature_collection_to_geodataframe(
         response,
@@ -548,9 +583,14 @@ def _geojson_feature_collection_to_geodataframe(
     rows: list[dict[str, Any]] = []
     geometries: list[Any] = []
 
+    layer_fields: set[str] = set()
+    response_crs = feature_collection.get("coordRefSys")
+    coordinate_crs = response_crs if isinstance(response_crs, str) else None
+
     for feature in feature_collection.get("features", []):
         properties = feature.get("properties")
         row = dict(properties) if isinstance(properties, Mapping) else {}
+        layer_fields.update(row)
 
         for field in feature_fields:
             if field in feature and field not in row:
@@ -558,13 +598,16 @@ def _geojson_feature_collection_to_geodataframe(
 
         geometry = feature.get("geometry")
         rows.append(row)
-        geometries.append(_shape(geometry) if geometry else None)
+        geometries.append(_shape(x_first(geometry, coordinate_crs)) if geometry else None)
 
     frame = pd.DataFrame(rows, dtype=object)
     gdf = gpd.GeoDataFrame(frame, geometry=geometries)
     crs = _crs_from_geojson(feature_collection)
     if crs is not None:
         gdf = gdf.set_crs(crs)
+    added = [field for field in feature_fields if field in gdf.columns and field not in layer_fields]
+    if added:
+        gdf.attrs[_ADDED_COLUMNS_ATTR] = added
 
     return gdf
 
@@ -584,11 +627,12 @@ def _reproject_to_wgs84(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     return gdf.to_crs(epsg=_WGS84_EPSG)
 
 
-def _geoservices_spatial_reference_from_crs(crs: Any) -> dict[str, int] | None:
+def geoservices_spatial_reference(crs: Any) -> dict[str, int] | None:
     """Build a GeoServices REST ``spatialReference`` dict from a GeoDataFrame CRS.
 
-    Returns ``None`` when the CRS is absent or has no resolvable EPSG code, so
-    callers omit the key rather than guessing. Web Mercator is emitted with the
+    Returns ``None`` when the CRS is absent or has no EPSG or ESRI code, so
+    callers omit the key rather than guessing. CRS84 differs from EPSG:4326 only in
+    axis order, which GeoServices JSON fixes as x, y. Web Mercator is emitted with the
     GeoServices REST ``wkid`` (``102100``) alongside ``latestWkid`` (``3857``) for maximum
     interoperability with GeoServices REST clients.
     """
@@ -596,6 +640,11 @@ def _geoservices_spatial_reference_from_crs(crs: Any) -> dict[str, int] | None:
         return None
     epsg = crs.to_epsg()
     if epsg is None:
+        authority = crs.to_authority()
+        if authority == ("OGC", "CRS84"):
+            return {"wkid": _WGS84_EPSG}
+        if authority is not None and authority[0] == "ESRI":
+            return {"wkid": int(authority[1])}
         return None
     if epsg == _WEB_MERCATOR_EPSG:
         return {"wkid": _WEB_MERCATOR_LEGACY_WKID, "latestWkid": _WEB_MERCATOR_EPSG}
@@ -607,8 +656,9 @@ def geodataframe_to_features(
 ) -> list[dict[str, Any]]:
     """Convert a GeoDataFrame to a list of GeoServices JSON feature dicts.
 
-    This is useful for preparing data for
-    :pymeth:`HonuaClient.apply_edits`.
+    :pymeth:`HonuaClient.apply_edits` accepts a GeoDataFrame as it is. Use this
+    helper to inspect or change the features first. Columns that the SDK added when
+    it built the frame, such as ``id``, are left out.
 
     Parameters
     ----------
@@ -627,8 +677,9 @@ def geodataframe_to_features(
     """
     _ensure_deps()
 
-    spatial_reference = _geoservices_spatial_reference_from_crs(gdf.crs)
-    attr_columns = [col for col in gdf.columns if col != gdf.geometry.name]
+    spatial_reference = geoservices_spatial_reference(gdf.crs)
+    left_out = {gdf.geometry.name, *sdk_added_columns(gdf)}
+    attr_columns = [col for col in gdf.columns if col not in left_out]
     # Build attribute records columnar (one dict per row) instead of boxing a
     # pandas Series per row via ``.iloc`` — the per-row Series is a perf cliff
     # on bulk apply_edits. ``to_dict("records")`` on an empty column selection

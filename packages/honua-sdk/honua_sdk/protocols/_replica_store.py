@@ -4,19 +4,31 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Mapping, Sequence
+import uuid
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from ._replica_edit_rules import (
+    DEPENDS_ON_REJECTED_EDIT,
+    DEPENDS_ON_UNKNOWN_OUTCOME,
+    OUTCOME_UNKNOWN,
+    checked_draft,
+    created_object_ids,
+    payload_object_id,
+    rejected_edits,
+    unsendable_edits,
+)
 from ._replica_store_schema import (
     INSERT_CONFLICT_SQL,
-    SCHEMA_SQL,
     UPSERT_FEATURE_SQL,
+    UPSERT_OBJECT_ID_FIELD_SQL,
     UPSERT_REPLICA_SQL,
-    VALID_EDIT_OPS,
     dumps_json,
     extract_feature_parts,
     now_ms,
+    prepare_schema,
     row_to_conflict,
     row_to_feature,
     row_to_pending_edit,
@@ -35,6 +47,14 @@ from ._replica_sync_models import (
     ReplicaLayerEdits,
     ReplicaPageResponse,
     SynchronizeReplicaResult,
+)
+from ._replica_uploads import (
+    DEFAULT_EDITS_PER_UPLOAD,
+    QueuedUpload,
+    build_layer_edits,
+    build_upload_form,
+    may_repeat_upload,
+    next_upload_edits,
 )
 
 
@@ -55,21 +75,42 @@ def _replica_params(state: LocalReplicaState) -> tuple[Any, ...]:
 
 
 def _feature_rows(
-    replica_id: str,
-    layer_id: int,
-    features: Sequence[Mapping[str, Any]],
+    replica_layer: tuple[str, int], features: Sequence[Mapping[str, Any]], object_id_field: str
 ) -> list[tuple[Any, ...]]:
     return [
         (
-            replica_id,
-            layer_id,
+            *replica_layer,
             oid,
             global_id,
             dumps_json(attrs),
             dumps_json(geom) if geom is not None else None,
         )
-        for oid, attrs, geom, global_id in (extract_feature_parts(feat) for feat in features)
+        for oid, attrs, geom, global_id in (
+            extract_feature_parts(feature, object_id_field) for feature in features
+        )
     ]
+
+
+def _is_complete_copy(result: SynchronizeReplicaResult) -> bool:
+    return result.full_resync_required and _moves_position(result)
+
+
+def _moves_position(result: SynchronizeReplicaResult) -> bool:
+    return result.sync_direction != "upload" and not result.exceeded_transfer_limit
+
+
+def _state_after(existing: LocalReplicaState, result: SynchronizeReplicaResult) -> LocalReplicaState:
+    """Return the state that holds the position *result* reached. A complete copy replaces every position."""
+    if not _moves_position(result):
+        return existing
+    stated = {item.layer_id: item.server_gen for item in result.layer_server_gens}
+    if _is_complete_copy(result) and (stated or result.server_gen is not None):
+        return replace(existing, server_gen=result.server_gen, layer_server_gens=stated)
+    return replace(
+        existing,
+        server_gen=existing.server_gen if result.server_gen is None else result.server_gen,
+        layer_server_gens={**existing.layer_server_gens, **stated},
+    )
 
 
 def _conflict_rows(replica_id: str, conflicts: Sequence[ReplicaConflictRecord]) -> list[tuple[Any, ...]]:
@@ -99,8 +140,7 @@ class LocalReplicaStore:
         self._conn.row_factory = sqlite3.Row
         if self._path != ":memory:":
             self._conn.execute("PRAGMA journal_mode=WAL")
-        self._conn.executescript(SCHEMA_SQL)
-        self._conn.commit()
+        prepare_schema(self._conn)
 
     def close(self) -> None:
         """Close the underlying SQLite connection."""
@@ -132,15 +172,43 @@ class LocalReplicaStore:
         """Remove a replica along with its cached features, pending edits, and conflicts."""
         with self._conn:
             self._conn.execute("DELETE FROM features WHERE replica_id = ?", (replica_id,))
+            self._conn.execute("DELETE FROM replica_layers WHERE replica_id = ?", (replica_id,))
             self._conn.execute("DELETE FROM pending_edits WHERE replica_id = ?", (replica_id,))
+            self._conn.execute("DELETE FROM pending_uploads WHERE replica_id = ?", (replica_id,))
             self._conn.execute("DELETE FROM conflicts WHERE replica_id = ?", (replica_id,))
             self._conn.execute("DELETE FROM replicas WHERE replica_id = ?", (replica_id,))
 
+    def set_object_id_fields(self, replica_id: str, object_id_fields: Mapping[int, str]) -> None:
+        """Store the object ID field of each layer, as its ``objectIdField`` metadata names it."""
+        with self._conn:
+            self._write_object_id_fields(replica_id, object_id_fields)
+
+    def _write_object_id_fields(self, replica_id: str, object_id_fields: Mapping[int, str]) -> None:
+        self._conn.executemany(
+            UPSERT_OBJECT_ID_FIELD_SQL,
+            [(replica_id, layer_id, field_name) for layer_id, field_name in object_id_fields.items()],
+        )
+
+    def object_id_field(self, replica_id: str, layer_id: int) -> str | None:
+        """Return the stored object ID field of a replica layer, or ``None`` when it is not known yet."""
+        row = self._conn.execute(
+            "SELECT object_id_field FROM replica_layers WHERE replica_id = ? AND layer_id = ?", (replica_id, layer_id)
+        ).fetchone()
+        return str(row["object_id_field"]) if row is not None else None
+
+    def _require_object_id_field(self, replica_id: str, layer_id: int) -> str:
+        field_name = self.object_id_field(replica_id, layer_id)
+        if field_name is None:
+            raise HonuaReplicaSyncError(
+                f"The object ID field of layer {layer_id} is not known. Store it with set_object_id_fields()."
+            )
+        return field_name
+
     def upsert_features(self, replica_id: str, layer_id: int, features: Sequence[Mapping[str, Any]]) -> int:
         """Insert or replace cached features for a replica layer."""
-        rows = _feature_rows(replica_id, layer_id, features)
-        if not rows:
+        if not features:
             return 0
+        rows = _feature_rows((replica_id, layer_id), features, self._require_object_id_field(replica_id, layer_id))
         with self._conn:
             self._conn.executemany(UPSERT_FEATURE_SQL, rows)
         return len(rows)
@@ -173,76 +241,260 @@ class LocalReplicaStore:
         return row_to_feature(row) if row is not None else None
 
     def queue_edit(self, replica_id: str, edit: LocalEditDraft) -> PendingLocalEdit:
-        """Enqueue a local offline add, update, or delete for the next upload sync."""
-        if edit.operation not in VALID_EDIT_OPS:
-            raise HonuaReplicaSyncError(f"Unsupported local edit operation: {edit.operation!r}.")
+        """Enqueue a local offline add, update, or delete for the next upload sync.
+
+        Raises:
+            HonuaReplicaSyncError: The edit names no feature or has no content, so the
+                server could never apply it.
+        """
+        draft = checked_draft(
+            edit, self.list_pending_edits(replica_id), self.object_id_field(replica_id, edit.layer_id)
+        )
+        payload = dict(draft.payload) if draft.payload is not None else None
         created_at = now_ms()
-        payload_json = dumps_json(edit.payload) if edit.payload is not None else None
         with self._conn:
             cursor = self._conn.execute(
                 """
                 INSERT INTO pending_edits (replica_id, layer_id, operation, object_id, payload_json, created_at)
                 VALUES (?, ?, ?, ?, ?, ?)
                 """,
-                (replica_id, edit.layer_id, edit.operation, edit.object_id, payload_json, created_at),
+                (
+                    replica_id,
+                    draft.layer_id,
+                    draft.operation,
+                    draft.object_id,
+                    dumps_json(payload) if payload is not None else None,
+                    created_at,
+                ),
             )
-            edit_id = int(cursor.lastrowid or 0)
         return PendingLocalEdit(
-            edit_id=edit_id,
+            edit_id=int(cursor.lastrowid or 0),
             replica_id=replica_id,
-            layer_id=edit.layer_id,
-            operation=edit.operation,
-            object_id=edit.object_id,
-            payload=dict(edit.payload) if edit.payload is not None else None,
+            layer_id=draft.layer_id,
+            operation=draft.operation,
+            object_id=draft.object_id,
+            payload=payload,
             created_at=created_at,
         )
 
     def list_pending_edits(self, replica_id: str) -> tuple[PendingLocalEdit, ...]:
-        """List queued offline edits for a replica in FIFO order."""
+        """List the offline edits that the server has not applied, in the order they were queued.
+
+        An edit with a ``rejection`` was refused, or has an ``outcome_unknown``. Discard it with
+        :meth:`clear_pending_edits` or send it again with :meth:`requeue_edits`.
+        """
         rows = self._conn.execute(
             "SELECT * FROM pending_edits WHERE replica_id = ? ORDER BY edit_id ASC",
             (replica_id,),
         ).fetchall()
         return tuple(row_to_pending_edit(row) for row in rows)
 
-    def snapshot_pending_layer_edits(
-        self,
-        replica_id: str,
-    ) -> tuple[tuple[ReplicaLayerEdits, ...], tuple[int, ...]]:
-        """Group queued offline edits and return both upload batches and snapshotted edit IDs."""
-        grouped: dict[int, tuple[list[Mapping[str, Any]], list[Mapping[str, Any]], list[int]]] = {}
-        edit_ids: list[int] = []
-        for edit in self.list_pending_edits(replica_id):
-            edit_ids.append(edit.edit_id)
-            adds, updates, deletes = grouped.setdefault(edit.layer_id, ([], [], []))
-            if edit.operation == "add" and edit.payload is not None:
-                adds.append(edit.payload)
-            elif edit.operation == "update" and edit.payload is not None:
-                updates.append(edit.payload)
-            elif edit.operation == "delete" and edit.object_id is not None:
-                deletes.append(edit.object_id)
-        batches = tuple(
-            ReplicaLayerEdits(layer_id=lid, adds=tuple(adds), updates=tuple(updates), delete_ids=tuple(deletes))
-            for lid, (adds, updates, deletes) in sorted(grouped.items())
-        )
-        return batches, tuple(edit_ids)
-
     def build_pending_layer_edits(self, replica_id: str) -> tuple[ReplicaLayerEdits, ...]:
-        """Group queued offline edits into ``ReplicaLayerEdits`` batches ready for upload."""
-        batches, _ = self.snapshot_pending_layer_edits(replica_id)
-        return batches
+        """Group the queued edits into the requests that upload them, in the order they are sent."""
+        remaining = self._sendable_edits(replica_id)
+        requests: list[ReplicaLayerEdits] = []
+        while batch := next_upload_edits(remaining):
+            requests.append(self._layer_edits(replica_id, batch))
+            sent = {edit.edit_id for edit in batch}
+            remaining = [edit for edit in remaining if edit.edit_id not in sent]
+        return tuple(requests)
+
+    def _layer_edits(self, replica_id: str, edits: Sequence[PendingLocalEdit]) -> ReplicaLayerEdits:
+        return build_layer_edits(edits, self._require_object_id_field(replica_id, edits[0].layer_id))
+
+    def _sendable_edits(self, replica_id: str) -> list[PendingLocalEdit]:
+        waiting = self._waiting_edits(replica_id)
+        unsendable = unsendable_edits(waiting)
+        return [edit for edit in waiting if edit.edit_id not in unsendable]
+
+    def _waiting_edits(self, replica_id: str) -> list[PendingLocalEdit]:
+        return [self._with_object_id(edit) for edit in self.list_pending_edits(replica_id) if edit.rejection is None]
+
+    def _reject(self, reasons: Mapping[int, str]) -> None:
+        self._write_rejections((reason, 0, edit_id) for edit_id, reason in reasons.items())
+
+    def _leave_undecided(self, reasons: Mapping[int, str]) -> None:
+        self._write_rejections((reason, 1, edit_id) for edit_id, reason in reasons.items())
+
+    def _write_rejections(self, reason_unknown_and_id: Iterable[tuple[str, int, int]]) -> None:
+        self._conn.executemany(
+            "UPDATE pending_edits SET rejection = ?, outcome_unknown = ?, upload_key = NULL WHERE edit_id = ?",
+            reason_unknown_and_id,
+        )
+
+    def _with_object_id(self, edit: PendingLocalEdit) -> PendingLocalEdit:
+        if edit.operation != "update" or edit.object_id is not None:
+            return edit
+        field_name = self._require_object_id_field(edit.replica_id, edit.layer_id)
+        return replace(edit, object_id=payload_object_id(edit.payload, field_name))
+
+    def next_upload(
+        self, replica_id: str, *, last_edit_id: int | None = None, max_edits: int = DEFAULT_EDITS_PER_UPLOAD
+    ) -> QueuedUpload | None:
+        """Return the next upload request: one whose outcome is unknown, or a new one from the queue.
+
+        The request and its idempotency key are stored before they are returned. Until
+        :meth:`settle_upload` or :meth:`release_upload` records the outcome, every call
+        returns the same request, also after a restart, for as long as the server is sure
+        to recognise its key. After that the edits stay in the queue with an
+        ``outcome_unknown`` and are not sent.
+
+        ``last_edit_id`` leaves edits that were queued after it for a later upload. A new
+        request holds at most ``max_edits`` edits.
+        """
+        with self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            for row in self._conn.execute(
+                "SELECT * FROM pending_uploads WHERE replica_id = ? ORDER BY rowid", (replica_id,)
+            ).fetchall():
+                upload = self._stored_upload(row)
+                if may_repeat_upload(int(row["created_at"]), now_ms()):
+                    return upload
+                self._give_up_upload(upload)
+            self._hold_edits_behind_unknown_outcomes(replica_id)
+            self._reject(unsendable_edits(self._waiting_edits(replica_id)))
+            waiting = self._waiting_edits(replica_id)
+            if last_edit_id is not None:
+                waiting = [edit for edit in waiting if edit.edit_id <= last_edit_id]
+            edits = next_upload_edits(waiting, max_edits)
+            if not edits:
+                return None
+            state = self.get_replica(replica_id)
+            form = build_upload_form(
+                replica_id, self._layer_edits(replica_id, edits), state.server_gen if state is not None else None
+            )
+            upload = QueuedUpload(uuid.uuid4().hex, replica_id, form, len(edits))
+            self._conn.execute(
+                "INSERT INTO pending_uploads (upload_key, replica_id, form_json, created_at) VALUES (?, ?, ?, ?)",
+                (upload.upload_key, replica_id, json.dumps(form), now_ms()),
+            )
+            self._conn.executemany(
+                "UPDATE pending_edits SET upload_key = ? WHERE edit_id = ?",
+                [(upload.upload_key, edit.edit_id) for edit in edits],
+            )
+        return upload
+
+    def _stored_upload(self, row: sqlite3.Row) -> QueuedUpload:
+        upload_key = str(row["upload_key"])
+        (edit_count,) = self._conn.execute(
+            "SELECT COUNT(*) FROM pending_edits WHERE upload_key = ?", (upload_key,)
+        ).fetchone()
+        return QueuedUpload(upload_key, str(row["replica_id"]), json.loads(row["form_json"]), int(edit_count))
+
+    def settle_upload(self, upload: QueuedUpload, result: SynchronizeReplicaResult) -> None:
+        """Record the server's answer to *upload*: drop the applied edits, keep the others with a reason."""
+        with self._conn:
+            edits = self._uploaded_edits(upload)
+            if self._forget_upload(upload) == 0 or not edits:
+                return
+            reasons = rejected_edits(edits, result)
+            self._reject(reasons)
+            self._conn.executemany(
+                "DELETE FROM pending_edits WHERE edit_id = ?",
+                [(edit.edit_id,) for edit in edits if edit.edit_id not in reasons],
+            )
+            self._conn.executemany(INSERT_CONFLICT_SQL, _conflict_rows(upload.replica_id, result.conflicts))
+            rejected_ids = {edit.object_id for edit in edits if edit.edit_id in reasons}
+            self._carry_outcome_to_later_edits(edits[0], rejected_ids, created_object_ids(edits, result, reasons))
+
+    def _uploaded_edits(self, upload: QueuedUpload) -> list[PendingLocalEdit]:
+        rows = self._conn.execute(
+            "SELECT * FROM pending_edits WHERE upload_key = ? ORDER BY edit_id ASC", (upload.upload_key,)
+        ).fetchall()
+        return [self._with_object_id(row_to_pending_edit(row)) for row in rows]
+
+    def _give_up_upload(self, upload: QueuedUpload) -> None:
+        edits = self._uploaded_edits(upload)
+        self._forget_upload(upload)
+        self._leave_undecided({edit.edit_id: OUTCOME_UNKNOWN for edit in edits})
+
+    def _hold_edits_behind_unknown_outcomes(self, replica_id: str) -> None:
+        first_undecided: dict[tuple[int, int], int] = {}
+        for edit in map(self._with_object_id, self.list_pending_edits(replica_id)):
+            if edit.outcome_unknown and edit.object_id is not None:
+                first_undecided.setdefault((edit.layer_id, edit.object_id), edit.edit_id)
+        self._leave_undecided(
+            {
+                edit.edit_id: DEPENDS_ON_UNKNOWN_OUTCOME
+                for edit in self._waiting_edits(replica_id)
+                if edit.object_id is not None
+                and first_undecided.get((edit.layer_id, edit.object_id), edit.edit_id) < edit.edit_id
+            }
+        )
+
+    def _carry_outcome_to_later_edits(
+        self, uploaded: PendingLocalEdit, rejected_ids: set[int | None], created_ids: Mapping[int, int]
+    ) -> None:
+        queued = [edit for edit in self.list_pending_edits(uploaded.replica_id) if edit.layer_id == uploaded.layer_id]
+        self._reject(
+            {
+                edit.edit_id: DEPENDS_ON_REJECTED_EDIT
+                for edit in map(self._with_object_id, queued)
+                if edit.rejection is None and edit.object_id is not None and edit.object_id in rejected_ids
+            }
+        )
+        self._conn.executemany(
+            "UPDATE pending_edits SET object_id = ? WHERE edit_id = ?",
+            [
+                (created_ids[edit.object_id], edit.edit_id)
+                for edit in queued
+                if edit.object_id is not None and edit.object_id in created_ids
+            ],
+        )
+
+    def release_upload(self, upload: QueuedUpload) -> None:
+        """Return the edits of *upload* to the queue after the server made none of its changes."""
+        with self._conn:
+            self._forget_upload(upload)
+            self._conn.execute("UPDATE pending_edits SET upload_key = NULL WHERE upload_key = ?", (upload.upload_key,))
+
+    def _forget_upload(self, upload: QueuedUpload) -> int:
+        return self._conn.execute(
+            "DELETE FROM pending_uploads WHERE upload_key = ?", (upload.upload_key,)
+        ).rowcount
+
+    def requeue_edits(self, replica_id: str, edit_ids: Sequence[int] | None = None) -> int:
+        """Send rejected edits again with the next push.
+
+        ``None`` requeues every rejected edit except those with an ``outcome_unknown``. The
+        server may have applied these, so name them once you know that it did not.
+        """
+        rejected = [edit for edit in self.list_pending_edits(replica_id) if edit.rejection is not None]
+        if edit_ids is None:
+            requeued = {edit.edit_id for edit in rejected if not edit.outcome_unknown}
+        else:
+            requeued = {edit.edit_id for edit in rejected}.intersection(int(edit_id) for edit_id in edit_ids)
+        with self._conn:
+            self._conn.executemany(
+                "UPDATE pending_edits SET rejection = NULL, outcome_unknown = 0 WHERE edit_id = ?",
+                [(edit_id,) for edit_id in requeued],
+            )
+        return len(requeued)
 
     def clear_pending_edits(self, replica_id: str, edit_ids: Sequence[int] | None = None) -> int:
-        """Remove uploaded edits from the pending queue."""
+        """Discard queued edits without uploading them.
+
+        Raises:
+            HonuaReplicaSyncError: Some of the edits are in an upload whose outcome is
+                unknown. Push again first, or discard the whole queue.
+        """
         with self._conn:
             if edit_ids is None:
-                cursor = self._conn.execute("DELETE FROM pending_edits WHERE replica_id = ?", (replica_id,))
-            else:
-                cursor = self._conn.executemany(
-                    "DELETE FROM pending_edits WHERE replica_id = ? AND edit_id = ?",
-                    [(replica_id, int(eid)) for eid in edit_ids],
+                self._conn.execute("DELETE FROM pending_uploads WHERE replica_id = ?", (replica_id,))
+                return self._conn.execute("DELETE FROM pending_edits WHERE replica_id = ?", (replica_id,)).rowcount
+            discarded = {int(edit_id) for edit_id in edit_ids}
+            in_flight = self._conn.execute(
+                "SELECT edit_id FROM pending_edits WHERE replica_id = ? AND upload_key IS NOT NULL", (replica_id,)
+            ).fetchall()
+            if not discarded.isdisjoint(int(row["edit_id"]) for row in in_flight):
+                raise HonuaReplicaSyncError(
+                    "The outcome of an upload that holds some of these edits is unknown."
+                    " Push again before you discard them."
                 )
-        return cursor.rowcount
+            return self._conn.executemany(
+                "DELETE FROM pending_edits WHERE replica_id = ? AND edit_id = ?",
+                [(replica_id, edit_id) for edit_id in discarded],
+            ).rowcount
 
     def record_conflicts(self, replica_id: str, conflicts: Sequence[ReplicaConflictRecord]) -> int:
         """Persist conflict records returned by a sync operation."""
@@ -285,8 +537,13 @@ class LocalReplicaStore:
             )
         return cursor.rowcount
 
-    def apply_create_replica(self, service_id: str, result: CreateReplicaResult) -> LocalReplicaState:
-        """Atomically persist a newly created replica along with all initial snapshot layers."""
+    def apply_create_replica(
+        self, service_id: str, result: CreateReplicaResult, object_id_fields: Mapping[int, str]
+    ) -> LocalReplicaState:
+        """Atomically persist a newly created replica along with all initial snapshot layers.
+
+        ``object_id_fields`` maps each layer ID to the ``objectIdField`` in the layer's metadata.
+        """
         replica_id = result.replica_id or f"snapshot:{service_id}:{result.replica_name}"
         layer_gens = {item.layer_id: item.server_gen for item in result.layer_server_gens}
         for layer in result.layers:
@@ -299,44 +556,48 @@ class LocalReplicaStore:
             server_gen=result.server_gen,
             layer_server_gens=layer_gens,
         )
-        all_rows = [row for layer in result.layers for row in _feature_rows(replica_id, layer.layer_id, layer.features)]
+        without_field = [layer.layer_id for layer in result.layers if layer.layer_id not in object_id_fields]
+        if without_field:
+            raise HonuaReplicaSyncError(f"The object ID field of these layers is not known: {without_field}.")
+        all_rows = [
+            row
+            for layer in result.layers
+            for row in _feature_rows((replica_id, layer.layer_id), layer.features, object_id_fields[layer.layer_id])
+        ]
         with self._conn:
             self._conn.execute(UPSERT_REPLICA_SQL, _replica_params(state))
+            self._write_object_id_fields(replica_id, object_id_fields)
             if all_rows:
                 self._conn.executemany(UPSERT_FEATURE_SQL, all_rows)
         return self.get_replica(replica_id) or state
 
     def apply_sync_result(self, result: SynchronizeReplicaResult) -> LocalReplicaState | None:
-        """Atomically apply downloaded edits, conflicts, and download generation cursors."""
+        """Atomically apply downloaded edits, conflicts, and download generation cursors.
+
+        The cursors advance only when the server has delivered every change up to them.
+        A failed sync changes nothing. A partial one stores its rows and keeps the cursors,
+        so the next download starts from the same position. A complete one that states
+        ``full_resync_required`` replaces every stored feature of the replica. Queued edits stay.
+        """
         if not result.replica_id:
             return None
         existing = self.get_replica(result.replica_id)
         if existing is None:
             raise HonuaReplicaSyncError(f"Replica {result.replica_id!r} is not initialized in LocalReplicaStore.")
-        advance_cursors = result.sync_direction != "upload"
-        merged_gens = dict(existing.layer_server_gens)
-        if advance_cursors:
-            for item in result.layer_server_gens:
-                merged_gens[item.layer_id] = item.server_gen
-        next_gen = result.server_gen if (advance_cursors and result.server_gen is not None) else existing.server_gen
-        next_state = LocalReplicaState(
-            replica_id=existing.replica_id,
-            service_id=existing.service_id,
-            replica_name=existing.replica_name,
-            sync_model=existing.sync_model,
-            server_gen=next_gen,
-            checkpoint=existing.checkpoint,
-            page_token=existing.page_token,
-            layer_server_gens=merged_gens,
-        )
+        if not result.success:
+            return existing
+        next_state = replace(_state_after(existing, result), updated_at=now_ms())
         conflict_rows = _conflict_rows(result.replica_id, result.conflicts)
         with self._conn:
+            if _is_complete_copy(result):
+                self._conn.execute("DELETE FROM features WHERE replica_id = ?", (result.replica_id,))
             for change in result.edits:
-                upserts = _feature_rows(
-                    result.replica_id, change.layer_id, (*change.add_features, *change.update_features)
-                )
-                if upserts:
-                    self._conn.executemany(UPSERT_FEATURE_SQL, upserts)
+                downloaded = (*change.add_features, *change.update_features)
+                if downloaded:
+                    field_name = self._require_object_id_field(result.replica_id, change.layer_id)
+                    self._conn.executemany(
+                        UPSERT_FEATURE_SQL, _feature_rows((result.replica_id, change.layer_id), downloaded, field_name)
+                    )
                 if change.delete_ids:
                     self._conn.executemany(
                         "DELETE FROM features WHERE replica_id = ? AND layer_id = ? AND object_id = ?",

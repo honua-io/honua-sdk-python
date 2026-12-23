@@ -255,7 +255,10 @@ def test_replica_client_and_store_validation_errors() -> None:
 
         with pytest.raises(HonuaReplicaSyncError):
             store.queue_edit("rep-1", LocalEditDraft(0, "invalid"))  # type: ignore[arg-type]
-        with pytest.raises(HonuaReplicaSyncError):
+        with pytest.raises(HonuaReplicaSyncError, match="not known"):
+            store.upsert_features("rep-1", 0, [{"attributes": {"OBJECTID": 1}}])
+        store.set_object_id_fields("rep-1", {0: "OBJECTID"})
+        with pytest.raises(HonuaReplicaSyncError, match="OBJECTID"):
             store.upsert_features("rep-1", 0, [{"attributes": {"name": "no-id"}}])
         store.save_replica(LocalReplicaState(replica_id="r2", service_id="s", replica_name="n"))
         store.clear_pending_edits("r2", [1, 2])

@@ -33,7 +33,7 @@ from __future__ import annotations
 
 import fnmatch
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from honua_gp._audit import _shape_of, record_call
@@ -47,9 +47,11 @@ from honua_gp._errors import (
     HonuaGpConfigurationError,
     HonuaGpResolveError,
 )
-from honua_gp._output_artifact import output_source_for
+from honua_gp._layer_reads import layer_alias, open_layer
 from honua_gp._process_tools import Result, run_layer_process
-from honua_gp._resolve import descriptor_mapping, resolve
+from honua_gp._projector_helpers import combine_where, reject_if_set
+from honua_gp._resolve import confirm_layer, require_configured_server, resolve
+from honua_gp._selection import SELECTION_TYPES, Selection, change_selection
 from honua_gp._session import HonuaSession, LayerAlias, get_session
 
 # Session-backed (alias) functions
@@ -62,17 +64,29 @@ def _make_layer_handler(session: HonuaSession, bound: dict[str, Any]) -> LayerAl
     source_path = bound.get("in_features") or bound.get("in_table")
     if not isinstance(source_path, str) or not source_path:
         raise HonuaGpConfigurationError("MakeFeatureLayer/MakeTableView requires an input source name.")
+    reject_if_set(
+        "MakeFeatureLayer/MakeTableView field_info", bound.get("field_info"),
+        reason="a layer keeps every field, under its own name. Name the fields you need in the cursor.",
+    )
     resolved = resolve(source_path, session=session)
-    input_alias = session.get_layer(source_path)
+    require_configured_server(resolved, session)
     alias = LayerAlias(
         name=name,
         source=resolved.source,
         where=bound.get("where_clause"),
-        field_info=bound.get("field_info"),
         workspace=bound.get("workspace") or resolved.workspace or session.workspace,
+        server_url=resolved.server_url,
         kind="table" if "out_view" in bound else "layer",
-        output=input_alias.output if input_alias is not None else None,
     )
+    input_alias = session.get_layer(source_path)
+    if input_alias is not None:
+        alias = replace(
+            alias,
+            where=combine_where(input_alias.where, alias.where),
+            workspace=input_alias.workspace,
+            member_ids=input_alias.visible_ids,
+            output=input_alias.output,
+        )
     return session.register_layer(alias)
 
 
@@ -114,35 +128,6 @@ def MakeTableView(
 
 # Source-backed functions
 
-@dataclass(frozen=True)
-class Selection:
-    """Return value for ``SelectLayerByAttribute``."""
-
-    layer_name: str
-    count: int
-    where: str | None
-    selection_type: str
-
-    def __int__(self) -> int:
-        return self.count
-
-    def __str__(self) -> str:
-        return self.layer_name
-
-    def __getitem__(self, index: int) -> Any:
-        # The scripting API returns (layer, count) -- preserve that idiom.
-        return (self.layer_name, self.count)[index]
-
-
-_SELECTION_TYPES = {
-    "NEW_SELECTION",
-    "ADD_TO_SELECTION",
-    "REMOVE_FROM_SELECTION",
-    "SUBSET_SELECTION",
-    "CLEAR_SELECTION",
-    "SWITCH_SELECTION",
-}
-
 
 def SelectLayerByAttribute(
     in_layer_or_view: Any,
@@ -172,40 +157,37 @@ def SelectLayerByAttribute(
             kwargs={"invert_where_clause": invert_where_clause},
             compat_anchor=anchor_for(qualified),
             replacement_hint=(
-                "SWITCH_SELECTION depends on the prior OID set, which the shim "
-                "cannot model client-side. Re-issue SelectLayerByAttribute with "
-                "the negated predicate (invert_where_clause=True) instead."
+                "honua-gp does not switch an existing selection. Re-issue "
+                "SelectLayerByAttribute with the negated predicate "
+                "(invert_where_clause=True) instead."
             ),
         )
 
     with record_call(qualified, args=(in_layer_or_view, selection_type, where_clause), kwargs={
         "invert_where_clause": invert_where_clause,
     }, writer=session.audit_writer()) as record:
-        alias = session.get_layer(str(in_layer_or_view)) if isinstance(in_layer_or_view, str) else None
+        alias = layer_alias(in_layer_or_view, session=session)
         if alias is None:
             raise HonuaGpConfigurationError(
                 f"SelectLayerByAttribute requires a layer registered via MakeFeatureLayer; got {in_layer_or_view!r}."
             )
 
-        if normalized_type not in _SELECTION_TYPES:
+        if normalized_type not in SELECTION_TYPES:
             raise HonuaGpConfigurationError(
                 f"SelectLayerByAttribute selection_type={selection_type!r} is not recognized; "
-                f"expected one of {sorted(_SELECTION_TYPES)}."
+                f"expected one of {sorted(SELECTION_TYPES)}."
             )
 
-        invert = bool(invert_where_clause) if invert_where_clause is not None else False
         effective_where = where_clause
-        if effective_where and invert:
-            effective_where = f"NOT ({effective_where})"
+        if invert_where_clause:
+            if not where_clause:
+                raise HonuaGpConfigurationError("SelectLayerByAttribute invert_where_clause needs a where_clause.")
+            effective_where = f"NOT ({where_clause})"
 
-        # Compute the candidate selection but do NOT commit it to the alias
-        # until _layer_count succeeds. Mutating alias.where / alias.selection
-        # up-front would leave a failed selection on the alias if the backend
-        # call raises, so subsequent cursors would query against a selection
-        # that did not actually take effect.
-        candidate_where = _apply_selection(alias.where, normalized_type, effective_where)
         try:
-            count = _layer_count(session, alias, candidate_where)
+            selection = change_selection(
+                alias, normalized_type, lambda layer: layer.matching_ids(effective_where)
+            )
         except (ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError):
             raise
         except Exception as exc:
@@ -216,62 +198,8 @@ def SelectLayerByAttribute(
                 compat_anchor=anchor_for(qualified),
                 cause=exc,
             ) from exc
-        alias.where = candidate_where
-        alias.selection = {
-            "selection_type": normalized_type,
-            "where": candidate_where,
-            "invert": invert,
-        }
-        record["result_shape"] = _shape_of({"layer": alias.name, "count": count})
-        return Selection(
-            layer_name=alias.name,
-            count=count,
-            where=candidate_where,
-            selection_type=normalized_type,
-        )
-
-
-def _apply_selection(existing: str | None, selection_type: str, where: str | None) -> str | None:
-    if selection_type == "CLEAR_SELECTION":
-        return None
-    if not where:
-        return existing
-    if selection_type == "NEW_SELECTION" or not existing:
-        return where
-    combiners = {
-        "ADD_TO_SELECTION": f"({existing}) OR ({where})",
-        "SUBSET_SELECTION": f"({existing}) AND ({where})",
-        "REMOVE_FROM_SELECTION": f"({existing}) AND NOT ({where})",
-    }
-    return combiners.get(selection_type, where)
-
-
-def _layer_count(session: HonuaSession, alias: LayerAlias, where: str | None) -> int:
-    """Count features for an alias under ``where``.
-
-    ``where`` is the candidate predicate to count against; callers pass the
-    selection they are about to commit so the count can be observed before
-    mutating ``alias.where`` / ``alias.selection``. Backend failures
-    propagate so the audit record (and the caller) see the real exception
-    instead of a misleading ``Selection(count=0)`` success.
-    """
-
-    source = output_source_for(alias)
-    if source is None:
-        client = session.client()
-        if not hasattr(client, "source"):
-            raise HonuaGpConfigurationError("Configured Honua client does not expose Source facade.")
-        resolved = resolve(alias.name, session=session)
-        descriptor = descriptor_mapping(resolved, session=session)
-        source = client.source(descriptor)
-    result = source.query(where=where) if where else source.query()
-    total = getattr(result, "total_count", None)
-    if isinstance(total, int):
-        return total
-    features = getattr(result, "features", None)
-    if features is not None:
-        return len(features)
-    return 0
+        record["result_shape"] = _shape_of({"layer": alias.name, "count": selection.count})
+        return selection
 
 
 def GetCount(in_rows: Any) -> int:
@@ -284,21 +212,8 @@ def GetCount(in_rows: Any) -> int:
     # backend is reached (e.g. ``GetCount(None)`` -> ``HonuaGpResolveError``,
     # or an unconfigured session -> ``HonuaGpConfigurationError``).
     with record_call(qualified, args=(in_rows,), kwargs={}, writer=session.audit_writer()) as record:
-        layer_name = str(in_rows) if isinstance(in_rows, str) else None
-        alias = session.get_layer(layer_name) if layer_name is not None else None
-        resolved = resolve(alias.name if alias is not None else in_rows, session=session)
-        where = alias.where if alias is not None else None
-
-        source = output_source_for(alias)
-        if source is None:
-            client = session.client()
-            if not hasattr(client, "source"):
-                raise HonuaGpConfigurationError("Configured Honua client does not expose Source facade.")
-            descriptor = descriptor_mapping(resolved, session=session)
         try:
-            if source is None:
-                source = client.source(descriptor)
-            result = source.query(where=where) if where else source.query()
+            count = open_layer(in_rows, session=session).count()
         except (ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError):
             raise
         except Exception as exc:
@@ -309,12 +224,6 @@ def GetCount(in_rows: Any) -> int:
                 compat_anchor=anchor_for(qualified),
                 cause=exc,
             ) from exc
-        total = getattr(result, "total_count", None)
-        if isinstance(total, int):
-            count = total
-        else:
-            features = getattr(result, "features", None)
-            count = len(features) if features is not None else 0
         record["result_shape"] = _shape_of({"count": count})
         return count
 
@@ -465,7 +374,7 @@ class DescribeResult:
 # layer-metadata endpoint that honua_admin and honua_sdk expose. The dataset
 # argument resolves through the same alias / path-map / workspace machinery
 # every other shim function uses (``_resolve.resolve`` +
-# ``_resolve.descriptor_mapping``), so a MakeFeatureLayer alias, a
+# ``_resolve.confirm_layer``), so a MakeFeatureLayer alias, a
 # ``honua://services/<svc>/<layer>`` URI, or a plain workspace-relative name
 # all work identically.
 
@@ -512,46 +421,21 @@ _SCRIPTING_FIELD_TYPES: dict[str, str] = {
 }
 
 
-def _resolve_layer_locator(dataset: Any) -> tuple[str, int]:
-    """Resolve a scripting-API dataset argument to a honua-server ``(serviceId, layerId)``."""
-
-    session = get_session()
-    alias = session.get_layer(dataset) if isinstance(dataset, str) else None
-    resolved = resolve(alias.name if alias is not None else dataset, session=session)
-    descriptor = descriptor_mapping(resolved, session=session)
-    locator = descriptor.get("locator") or {}
-    service_id = locator.get("serviceId")
-    layer_id = locator.get("layerId")
-    if not isinstance(service_id, str) or not service_id:
-        raise HonuaGpResolveError(
-            str(dataset),
-            hint=(
-                "Describe/ListFields could not resolve a Honua serviceId for this "
-                "dataset. Set env.workspace to a honua://services/<service> "
-                "URI, register the dataset via MakeFeatureLayer, or add a "
-                "HONUA_GP_PATH_MAP entry."
-            ),
-        )
-    if not isinstance(layer_id, int) or isinstance(layer_id, bool) or layer_id < 0:
-        layer_id = 0
-    return service_id, layer_id
-
-
 def _fetch_layer_schema(dataset: Any) -> Any:
     session = get_session()
-    service_id, layer_id = _resolve_layer_locator(dataset)
     client = session.client()
     if not hasattr(client, "feature_server"):
         raise HonuaGpConfigurationError(
             "Configured Honua client does not expose feature_server(); "
             "Describe/ListFields require a FeatureServer-capable client."
         )
-    feature_server = client.feature_server(service_id)
+    locator = confirm_layer(resolve(dataset, session=session), session=session)
+    feature_server = client.feature_server(locator.service_id)
     if not hasattr(feature_server, "schema"):
         raise HonuaGpConfigurationError(
             "Configured feature_server() client does not expose schema(layer_id)."
         )
-    return feature_server.schema(layer_id)
+    return feature_server.schema(locator.layer_id)
 
 
 def _field_describe_from_schema_field(entry: Any) -> FieldDescribe:

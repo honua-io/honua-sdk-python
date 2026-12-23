@@ -7,6 +7,7 @@ from typing import Any
 
 import httpx
 import pytest
+from honua_sdk import HonuaResponseError
 
 from honua_sdk import HonuaHttpError
 from honua_admin import (
@@ -84,16 +85,13 @@ def test_list_styles(make_client) -> None:
     assert result.links[0].rel == "self"
 
 
-def test_list_styles_empty_body(make_client) -> None:
+def test_list_styles_with_an_empty_body_raises(make_client) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, content=b"")
 
     with make_client(handler) as client:
-        result = client.list_styles()
-
-    assert isinstance(result, OgcStylesList)
-    assert result.styles == []
-    assert result.default is None
+        with pytest.raises(HonuaResponseError):
+            client.list_styles()
 
 
 def test_get_stylesheet_default_mapbox(make_client) -> None:

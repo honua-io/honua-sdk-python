@@ -17,6 +17,7 @@ import httpx
 import pytest
 
 from honua_sdk import HonuaClient
+from honua_sdk import HonuaResponseError
 from honua_sdk.async_client import AsyncHonuaClient
 from honua_sdk._json_pages import json_page_window, next_link, resolve_continuation_href
 from honua_sdk._page_walk import PageWindow
@@ -31,9 +32,9 @@ def anyio_backend() -> str:
 
 class TestPrivateHelpers:
     def test_features_from_collection_handles_missing_or_malformed(self) -> None:
-        assert _features_from_collection({}) == []
-        assert _features_from_collection({"features": None}) == []
-        assert _features_from_collection({"features": "not-a-list"}) == []
+        for payload in ({}, {"features": None}, {"features": "not-a-list"}):
+            with pytest.raises(HonuaResponseError, match="no `features` list"):
+                _features_from_collection(payload)
         assert _features_from_collection(
             {"features": [{"type": "Feature"}, "junk", 3]}
         ) == [{"type": "Feature"}]

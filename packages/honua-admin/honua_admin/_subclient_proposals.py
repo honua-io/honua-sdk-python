@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Unpack
 
-from honua_sdk.http import encode_path_segment
+from honua_sdk.http import decode_model_list, encode_path_segment, required_rows
 
 from ._models import OperationProposalDetail, OperationProposalSummary
 from ._subclient_options import AdminCallOptions, AdminWriteOptions, ProposalListOptions
@@ -31,10 +31,7 @@ def _proposal_list_params(options: ProposalListOptions) -> dict[str, str] | None
 
 
 def _parse_proposal_list(data: Any) -> list[OperationProposalSummary]:
-    rows = data.get("proposals") if isinstance(data, dict) else None
-    if not isinstance(rows, list):
-        return []
-    return [OperationProposalSummary.from_dict(row) for row in rows if isinstance(row, dict)]
+    return decode_model_list(OperationProposalSummary.from_dict, required_rows(data, "proposals"))
 
 
 def _proposal_path(proposal_id: str) -> str:

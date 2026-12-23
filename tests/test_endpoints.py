@@ -11,6 +11,9 @@ from __future__ import annotations
 import re
 
 import pytest
+import httpx
+from honua_sdk import HonuaResponseError
+from honua_sdk._responses import parse_json_response_body
 
 from honua_sdk import _endpoints
 
@@ -40,8 +43,10 @@ def test_build_list_services_request_passes_response_format() -> None:
 
 
 def test_parse_service_summaries_handles_non_list_payload() -> None:
-    assert _endpoints.parse_service_summaries({}) == []
-    assert _endpoints.parse_service_summaries({"services": "not a list"}) == []
+    assert _endpoints.parse_service_summaries({"services": []}) == []
+    for payload in ({}, {"services": "not a list"}):
+        with pytest.raises(HonuaResponseError, match="no `services` list"):
+            _endpoints.parse_service_summaries(payload)
 
 
 def test_parse_service_summaries_returns_typed_objects() -> None:
@@ -141,38 +146,26 @@ def test_build_idempotency_headers_returns_none_when_no_post_retry() -> None:
     assert headers is None
 
 
-class _StubResponse:
-    """Minimal stand-in mimicking the bits of httpx.Response we use."""
-
-    def __init__(self, *, content: bytes, payload: object = None, text: str = "") -> None:
-        self.content = content
-        self._payload = payload
-        self.text = text
-
-    def json(self) -> object:
-        if isinstance(self._payload, Exception):
-            raise self._payload
-        return self._payload
-
-
-def test_parse_json_response_body_returns_empty_for_empty_body() -> None:
-    assert _endpoints.parse_json_response_body(_StubResponse(content=b"")) == {}
+def test_parse_json_response_body_accepts_an_empty_body_unless_a_get_needs_json() -> None:
+    delete = httpx.Request("DELETE", "https://gis.example.test/items/1")
+    assert parse_json_response_body(httpx.Response(200, request=delete)) == {}
+    get = httpx.Request("GET", "https://gis.example.test/items/1")
+    assert parse_json_response_body(httpx.Response(204, request=get)) == {}
+    with pytest.raises(HonuaResponseError, match="empty response"):
+        parse_json_response_body(httpx.Response(200, request=get))
 
 
 def test_parse_json_response_body_wraps_non_mapping_payload() -> None:
-    response = _StubResponse(content=b"[1,2]", payload=[1, 2])
-    assert _endpoints.parse_json_response_body(response) == {"data": [1, 2]}
+    assert parse_json_response_body(httpx.Response(200, json=[1, 2])) == {"data": [1, 2]}
 
 
-def test_parse_json_response_body_returns_raw_text_for_non_json() -> None:
-    response = _StubResponse(content=b"not-json", payload=ValueError("bad json"), text="raw-text")
-    assert _endpoints.parse_json_response_body(response) == {"raw": "raw-text"}
+def test_parse_json_response_body_raises_for_text_that_is_not_json() -> None:
+    with pytest.raises(HonuaResponseError, match="not JSON"):
+        parse_json_response_body(httpx.Response(200, text="not json"))
 
 
 def test_parse_json_response_body_returns_mapping_copy() -> None:
-    payload = {"a": 1}
-    response = _StubResponse(content=b"{}", payload=payload)
-    parsed = _endpoints.parse_json_response_body(response)
-    assert parsed == {"a": 1}
+    response = httpx.Response(200, json={"a": 1})
+    parsed = parse_json_response_body(response)
     parsed["a"] = 99
-    assert payload == {"a": 1}  # original not mutated
+    assert parse_json_response_body(response) == {"a": 1}

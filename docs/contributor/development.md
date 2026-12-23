@@ -57,6 +57,23 @@ also set `HONUA_ENABLE_WRITE_SMOKE=true` and `HONUA_FOLDER_TEST_SERVICE` to an
 existing disposable Service in Root. The test moves that Service, renames and
 deletes its temporary Folder, and returns the Service to Root.
 
+The `all-extras` CI job runs the whole suite on built wheels with every optional
+library and passes `--fail-on-skip`, so a test that needs a library cannot
+silently stop running. The locks are described in `.github/requirements/README.md`.
+
+## Python examples in Markdown
+
+`tests/test_doc_snippets.py` type-checks the `python` blocks of every tracked
+Markdown page, except the generated `CHANGELOG.md`, against the installed
+packages. It reads the blocks of a page from top to bottom as one program. A block that continues code the page does not show
+starts with a label that declares the names it needs:
+
+````text
+```python
+# Fragment. Needs client: HonuaClient; rows: list[dict[str, object]]
+```
+````
+
 ## Code layout rules
 
 - `honua_sdk/async_client.py` is the hand-written source of truth;

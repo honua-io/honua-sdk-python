@@ -7,7 +7,7 @@ from typing import Any
 import httpx
 import pytest
 
-from _frontdoor_fakes import _FakeSyncGrpcClient, _install_fake_pyarrow
+from _frontdoor_fakes import _FakeSyncGrpcClient
 
 from honua_sdk import AsyncHonuaClient, HonuaCapabilityNotSupportedError, HonuaClient, Query, SourceDescriptor
 
@@ -154,6 +154,30 @@ async def test_items_page_keeps_the_crs_header() -> None:
     assert page["coordRefSys"] == WEB_MERCATOR
 
 
+def _one_item(content_crs: str | None) -> Any:
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert request.url.path.endswith("/items/7")
+        item = {"type": "Feature", "id": 7, "properties": {}, "geometry": {"type": "Point", "coordinates": [1, 2]}}
+        return httpx.Response(200, json=item, headers={"Content-Crs": content_crs} if content_crs else {})
+
+    return respond
+
+
+async def test_single_item_keeps_the_crs_header() -> None:
+    respond = _one_item(f"<{WEB_MERCATOR}>")
+    with _client(respond) as client:
+        assert client.ogc_features().item("roads", 7, crs=WEB_MERCATOR)["coordRefSys"] == WEB_MERCATOR
+        assert client.ogc_features().collection("roads").item(7)["coordRefSys"] == WEB_MERCATOR
+    async with _async_client(respond) as client:
+        assert (await client.ogc_features().item("roads", 7))["coordRefSys"] == WEB_MERCATOR
+        assert (await client.ogc_features().collection("roads").item(7))["coordRefSys"] == WEB_MERCATOR
+
+
+def test_single_item_without_a_crs_header_states_none() -> None:
+    with _client(_one_item(None)) as client:
+        assert "coordRefSys" not in client.ogc_features().item("roads", 7)
+
+
 @pytest.mark.parametrize(
     ("protocol", "query"),
     [
@@ -162,6 +186,11 @@ async def test_items_page_keeps_the_crs_header() -> None:
         ("ogc-features", Query(aggregation={"return_count_only": True})),
         ("stac", Query(include_geometry=False)),
         ("stac", Query(crs=3857)),
+        ("stac", Query(cql_filter="cloud < 10")),
+        ("stac", Query(where="cloud < 10")),
+        ("stac", Query(where="cloud < 10", where_as_cql=True)),
+        ("stac", Query(fields=["datetime"])),
+        ("stac", Query(order_by="datetime")),
         ("stac", Query(spatial_filter={"geometry": {"x": 1, "y": 2}})),
         ("odata", Query(include_geometry=False)),
         ("odata", Query(crs=3857)),
@@ -183,6 +212,39 @@ async def test_option_a_protocol_cannot_carry_is_refused(protocol: str, query: Q
             await source.query(query)
 
 
+async def test_stac_collection_items_send_only_what_the_endpoint_lists() -> None:
+    listed = {"bbox": "0,0,1,1", "datetime": "2026-01-01T00:00:00Z", "f": "json"}
+    server = ItemsServer()
+    with _client(server) as client:
+        assert len(client.stac().items_all("scenes", extra_params=listed, page_size=5, limit=7)) == 7
+        client.stac().items("scenes", extra_params=listed)
+        source = client.source(_descriptor("stac"))
+        assert source.query(bbox=(0, 0, 1, 1), fields="*", offset=5).features
+    async with _async_client(server) as client:
+        await client.stac().items("scenes", extra_params=listed)
+    sent = {name for request in server.requests for name in request.url.params}
+    assert sent == {*listed, "limit", "offset"}
+
+
+@pytest.mark.parametrize("name", ["filter", "fields", "sortby", "collections"])
+async def test_stac_collection_items_refuse_an_unlisted_parameter(name: str) -> None:
+    unlisted = {name: "a", "bbox": "0,0,1,1"}
+    with _client(_refuse) as client:
+        stac = client.stac()
+        for read in (stac.items, stac.items_all, lambda *a, **k: list(stac.item_pages(*a, **k))):
+            with pytest.raises(HonuaCapabilityNotSupportedError, match=rf"accept no {name};.*search_items"):
+                read("scenes", extra_params=unlisted)
+    async with _async_client(_refuse) as client:
+        async_stac = client.stac()
+
+        async def read_pages(*args: Any, **options: Any) -> list[Any]:
+            return [page async for page in async_stac.item_pages(*args, **options)]
+
+        for read_async in (async_stac.items, async_stac.items_all, read_pages):
+            with pytest.raises(HonuaCapabilityNotSupportedError, match=f"accept no {name};"):
+                await read_async("scenes", extra_params=unlisted)
+
+
 def test_client_query_refuses_dropped_options() -> None:
     with _client(_refuse) as client:
         with pytest.raises(HonuaCapabilityNotSupportedError, match="geometry"):
@@ -194,7 +256,7 @@ def test_client_query_refuses_dropped_options() -> None:
 @pytest.mark.parametrize("query", [Query(extra_params={"gdbVersion": "a"}), Query(cql_filter="a = 1")])
 def test_grpc_refuses_options_it_cannot_carry(query: Query, monkeypatch: pytest.MonkeyPatch) -> None:
     pytest.importorskip("grpc")
-    _install_fake_pyarrow(monkeypatch)
+    pytest.importorskip("pyarrow")
     monkeypatch.setattr(HonuaClient, "grpc", lambda self, **kwargs: _FakeSyncGrpcClient())
     with _client(_refuse) as client:
         source = client.source(_descriptor("grpc"))

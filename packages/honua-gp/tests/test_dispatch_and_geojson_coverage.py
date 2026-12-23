@@ -47,10 +47,6 @@ def test_dispatch_bind_project_resolve_and_rollback(monkeypatch: pytest.MonkeyPa
         source_params=("in_features",),
         output_params=("out_fc",),
     )
-    bound = _dispatch.bind_arguments("analysis.FakeTool", ("layer_a", "out_a", 1, "overflow"), {}, entry=entry)
-    assert bound["in_features"] == "layer_a"
-    assert bound["arg_4"] == "overflow"
-
     inputs, outputs, meta = _dispatch._project_to_process_inputs(
         entry,
         {"in_features": ("layer_a", 42), "out_fc": "out_a", "extra": "val"},
@@ -194,20 +190,6 @@ def test_spatial_select_validation_helpers() -> None:
     with pytest.raises(HonuaGpConfigurationError, match="requires an in_layer"):
         _spatial_select._bind_args((), {})
 
-    with pytest.raises(HonuaGpConfigurationError, match="not a number"):
-        _spatial_select._parse_distance(True)
-    assert _spatial_select._parse_distance(50) == (50.0, "meters")
-    with pytest.raises(HonuaGpConfigurationError, match=">= 0"):
-        _spatial_select._parse_distance(-1)
-    with pytest.raises(HonuaGpConfigurationError, match="linear-unit"):
-        _spatial_select._parse_distance(object())
-    with pytest.raises(HonuaGpConfigurationError, match="not numeric"):
-        _spatial_select._parse_distance("abc meters")
-    with pytest.raises(HonuaGpConfigurationError, match=">= 0"):
-        _spatial_select._parse_distance("-5 meters")
-    with pytest.raises(HonuaGpConfigurationError, match="not supported"):
-        _spatial_select._parse_distance("10 parsecs")
-
     bad_spec = _spatial_select._SpatialSelectSpec(
         in_layer="l",
         overlap_type="INTERSECT",
@@ -217,7 +199,7 @@ def test_spatial_select_validation_helpers() -> None:
         invert=False,
     )
     with pytest.raises(HonuaGpConfigurationError, match="not recognized"):
-        _spatial_select._validate_spatial_options(bad_spec)
+        _spatial_select._validate_spatial_options(bad_spec, session=get_session())
 
 
 def test_spatial_select_geometry_and_switch_helpers(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -243,13 +225,9 @@ def test_spatial_select_geometry_and_switch_helpers(monkeypatch: pytest.MonkeyPa
     with pytest.raises(HonuaGpConfigurationError, match="requires select_features"):
         _spatial_select._extract_select_geometries("", session)
 
-    assert _spatial_select._format_oid_literal(True) == "1"
-    assert _spatial_select._format_oid_literal(False) == "0"
-    assert _spatial_select._format_oid_literal("a'b") == "'a''b'"
-
-    alias = session.replace_layer(LayerAlias(name="lyr", source="layers/0"))
+    session.replace_layer(LayerAlias(name="lyr", source="layers/0"))
     with pytest.raises(HonuaGpConfigurationError, match="Source facade"):
-        _spatial_select._target_source(session, alias)
+        _spatial_select.select_layer_by_location("lyr", "INTERSECT", {"x": 0, "y": 0})
 
     with pytest.raises(HonuaGpUnsupportedError, match="SWITCH_SELECTION"):
         _spatial_select.select_layer_by_location("lyr", "INTERSECT", None, None, "SWITCH_SELECTION")

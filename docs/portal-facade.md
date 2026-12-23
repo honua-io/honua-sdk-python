@@ -15,7 +15,7 @@ tags: [python, portal, sharing-rest, geoservices, migration]
 Pass either the server root URL or the `/sharing/rest` URL — including reverse-proxy sub-paths or trailing slashes. `normalize_portal_url` resolves both to `<root>/sharing/rest` and rejects embedded credentials, query strings, and fragments:
 
 ```python
-from honua_sdk import HonuaPortalClient, normalize_portal_url
+from honua_sdk.protocols import normalize_portal_url
 
 assert normalize_portal_url("https://honua.example") == "https://honua.example/sharing/rest"
 assert normalize_portal_url("https://honua.example/sharing/rest/") == "https://honua.example/sharing/rest"
@@ -27,7 +27,7 @@ assert normalize_portal_url("https://honua.example/gis/sharing/rest") == "https:
 `generate_token` posts form-encoded credentials to `/sharing/rest/generateToken`, stores the issued token on the client, and preserves the server contract that `expires` is **Unix milliseconds** (`credential.expires` / `credential.expires_at_ms`), with `credential.expires_at` converting to a UTC `datetime` and `credential.to_bearer_token()` adapting to `honua_sdk.auth.BearerToken`.
 
 ```python
-from honua_sdk import HonuaPortalClient
+from honua_sdk.protocols import HonuaPortalClient
 
 with HonuaPortalClient("https://honua.example") as portal:
     info = portal.info()
@@ -67,7 +67,7 @@ async with AsyncHonuaClient("https://honua.example") as client:
 ## Error handling and security defaults
 
 - The Portal facade is an opt-in server surface (off by default; endpoints return `404` when disabled) that relies on the optional server capabilities `identity.portal-sharing` and `identity.portal-token`. Because it is optional and negotiated at runtime, it does not raise the SDK's base `release/sdk-capability-baseline.json` floor.
-- Protocol error envelopes (`{"error": {"code", "message", "details"}}`) returned with HTTP 200 or 4xx/5xx map onto `HonuaHttpError`, with auth/token codes (`401`, `403`, `498`, `499`) raising `HonuaAuthError` and `429` raising `HonuaRateLimitError`.
+- Protocol error envelopes (`{"error": {"code", "message", "details"}}`) returned with HTTP 200 or 4xx/5xx map onto `HonuaHttpError`, with auth/token codes (`401`, `403`, `498`, `499`) raising `HonuaAuthError` and `429` raising `HonuaRateLimitError`. An error without a numeric code raises `HonuaResponseError`.
 - Sending credentials (including `generate_token`, a pre-supplied `token=`, or per-request `PortalRequestOptions(token=...)` / `PortalSearchOptions(token=...)`) over plain `http://` to a non-loopback host is refused unless `PortalClientConfig(allow_insecure_http=True)` or `HONUA_ALLOW_INSECURE_HTTP=1` is set.
 - `open_feature_service` enforces same-origin validation against the configured Portal authority so tokens are never forwarded to an untrusted host.
 

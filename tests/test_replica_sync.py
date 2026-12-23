@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs
@@ -99,7 +100,14 @@ def _form_dict(request: httpx.Request) -> dict[str, str]:
     return {k: v[0] for k, v in parsed.items()}
 
 
+def _upload_body(edits: list[dict[str, Any]]) -> dict[str, Any]:
+    updated = [feature["attributes"]["OBJECTID"] for entry in edits for feature in entry["features"].get("updates", [])]
+    return _UPLOAD_BODY if 1 in updated else {**_UPLOAD_BODY, "conflicts": []}
+
+
 def _dispatch_rest(path: str, form: dict[str, str]) -> httpx.Response:
+    if path == f"{_BASE}/0":
+        return httpx.Response(200, json={"id": 0, "objectIdField": "OBJECTID"})
     if path == f"{_BASE}/replicas":
         return httpx.Response(200, json=[{"replicaID": "rep-1", "replicaName": "tablet-a", "lastSyncDate": 1700000100000}])
     if path == f"{_BASE}/replicas/rep-1":
@@ -123,7 +131,11 @@ def _dispatch_rest(path: str, form: dict[str, str]) -> httpx.Response:
         return httpx.Response(200, json={**_EXTRACT_BODY, "replicaID": form.get("replicaID")})
     if path == f"{_BASE}/synchronizeReplica":
         direction = form.get("syncDirection", "download")
-        body = _UPLOAD_BODY if direction == "upload" else {**_DOWNLOAD_BODY, "syncDirection": direction}
+        body = (
+            _upload_body(json.loads(form["edits"]))
+            if direction == "upload"
+            else {**_DOWNLOAD_BODY, "syncDirection": direction}
+        )
         return httpx.Response(200, json={**body, "replicaID": form["replicaID"]})
     if path == f"{_BASE}/unRegisterReplica":
         return httpx.Response(200, json={"success": True})
@@ -197,7 +209,9 @@ def test_sync_queue_push_conflicts_persistence_and_unregister(tmp_path: Path) ->
 
         pushed = sync.push_edits("rep-1", store=store)
         assert pushed.applied_adds == 1
-        assert store.list_pending_edits("rep-1") == ()
+        (withheld,) = store.list_pending_edits("rep-1")
+        assert (withheld.operation, withheld.object_id) == ("update", 1)
+        assert withheld.rejection is not None
         assert store.list_conflicts("rep-1", status="open")[0].conflict_id == "conf-1"
         assert store.resolve_conflict("rep-1", LocalConflictResolution(0, 1, "keep_server")) == 1
         assert len(store.list_conflicts("rep-1", status="resolved")) == 1
@@ -228,7 +242,7 @@ def test_atomic_initial_snapshot_rollback_and_concurrent_push_preservation() -> 
             ),
         )
         with pytest.raises(HonuaReplicaSyncError):
-            store.apply_create_replica("field_ops", bad_snapshot)
+            store.apply_create_replica("field_ops", bad_snapshot, {0: "OBJECTID", 1: "OBJECTID"})
         assert store.get_replica("rep-atomic") is None
         assert store.list_features("rep-atomic", 0) == ()
 

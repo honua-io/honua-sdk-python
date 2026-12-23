@@ -9,6 +9,7 @@ import time
 from collections.abc import Mapping
 from typing import Any
 
+from ._replica_edit_rules import payload_object_id
 from ._replica_sync_models import (
     HonuaReplicaSyncError,
     LocalConflictStatus,
@@ -31,6 +32,13 @@ CREATE TABLE IF NOT EXISTS replicas (
     updated_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS replica_layers (
+    replica_id TEXT NOT NULL,
+    layer_id INTEGER NOT NULL,
+    object_id_field TEXT NOT NULL,
+    PRIMARY KEY (replica_id, layer_id)
+);
+
 CREATE TABLE IF NOT EXISTS features (
     replica_id TEXT NOT NULL,
     layer_id INTEGER NOT NULL,
@@ -48,6 +56,16 @@ CREATE TABLE IF NOT EXISTS pending_edits (
     operation TEXT NOT NULL,
     object_id INTEGER,
     payload_json TEXT,
+    created_at INTEGER NOT NULL,
+    upload_key TEXT,
+    rejection TEXT,
+    outcome_unknown INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS pending_uploads (
+    upload_key TEXT PRIMARY KEY,
+    replica_id TEXT NOT NULL,
+    form_json TEXT NOT NULL,
     created_at INTEGER NOT NULL
 );
 
@@ -65,6 +83,12 @@ CREATE TABLE IF NOT EXISTS conflicts (
     details_json TEXT NOT NULL
 );
 """
+
+_ADDED_PENDING_EDIT_COLUMNS = {
+    "upload_key": "TEXT",
+    "rejection": "TEXT",
+    "outcome_unknown": "INTEGER NOT NULL DEFAULT 0",
+}
 
 UPSERT_REPLICA_SQL = """
 INSERT INTO replicas (
@@ -91,6 +115,11 @@ ON CONFLICT(replica_id, layer_id, object_id) DO UPDATE SET
     geometry_json=excluded.geometry_json
 """
 
+UPSERT_OBJECT_ID_FIELD_SQL = """
+INSERT INTO replica_layers (replica_id, layer_id, object_id_field) VALUES (?, ?, ?)
+ON CONFLICT(replica_id, layer_id) DO UPDATE SET object_id_field=excluded.object_id_field
+"""
+
 INSERT_CONFLICT_SQL = """
 INSERT INTO conflicts (
     replica_id, layer_id, object_id, conflict_type, applied,
@@ -98,10 +127,18 @@ INSERT INTO conflicts (
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 """
 
-VALID_EDIT_OPS = frozenset({"add", "update", "delete"})
-_OID_KEYS = ("objectid", "OBJECTID", "ObjectId", "fid", "FID", "id", "ID")
 _GLOBAL_ID_KEYS = ("globalid", "GlobalID", "GLOBALID")
 _BYTES_TAG = "__honua_bytes_b64__"
+
+
+def prepare_schema(connection: sqlite3.Connection) -> None:
+    """Create the tables, and add the columns that a database file from an earlier release lacks."""
+    connection.executescript(SCHEMA_SQL)
+    present = {row["name"] for row in connection.execute("PRAGMA table_info(pending_edits)")}
+    for name, declaration in _ADDED_PENDING_EDIT_COLUMNS.items():
+        if name not in present:
+            connection.execute(f"ALTER TABLE pending_edits ADD COLUMN {name} {declaration}")
+    connection.commit()
 
 
 def now_ms() -> int:
@@ -141,29 +178,17 @@ def loads_json(raw: str) -> dict[str, Any]:
 
 
 def extract_feature_parts(
-    feature: Mapping[str, Any],
+    feature: Mapping[str, Any], object_id_field: str
 ) -> tuple[int, dict[str, Any], dict[str, Any] | None, str | None]:
     """Extract ``(object_id, attributes, geometry, global_id)`` from a GeoServices feature dict."""
-    attrs_raw = feature.get("attributes")
-    source = attrs_raw if isinstance(attrs_raw, Mapping) else feature
-    oid: int | None = None
-    for key in _OID_KEYS:
-        value = source.get(key)
-        if isinstance(value, int) and not isinstance(value, bool):
-            oid = value
-            break
-    if oid is None:
-        raise HonuaReplicaSyncError("Cannot persist feature without an integer object ID.")
-    global_id: str | None = None
-    for key in _GLOBAL_ID_KEYS:
-        value = source.get(key)
-        if isinstance(value, str) and value:
-            global_id = value
-            break
-    attrs = dict(attrs_raw) if isinstance(attrs_raw, Mapping) else dict(feature)
-    geom_raw = feature.get("geometry")
-    geom = dict(geom_raw) if isinstance(geom_raw, Mapping) else None
-    return oid, attrs, geom, global_id
+    object_id = payload_object_id(feature, object_id_field)
+    if object_id is None:
+        raise HonuaReplicaSyncError(f"Cannot store a feature without an integer {object_id_field!r} attribute.")
+    attributes = dict(feature["attributes"])
+    global_ids = (attributes.get(key) for key in _GLOBAL_ID_KEYS)
+    global_id = next((value for value in global_ids if isinstance(value, str) and value), None)
+    geometry = feature.get("geometry")
+    return object_id, attributes, dict(geometry) if isinstance(geometry, Mapping) else None, global_id
 
 
 def row_to_replica_state(row: sqlite3.Row) -> LocalReplicaState:
@@ -207,6 +232,8 @@ def row_to_pending_edit(row: sqlite3.Row) -> PendingLocalEdit:
         object_id=row["object_id"],
         payload=loads_json(raw_payload) if raw_payload is not None else None,
         created_at=int(row["created_at"]),
+        rejection=row["rejection"],
+        outcome_unknown=bool(row["outcome_unknown"]),
     )
 
 

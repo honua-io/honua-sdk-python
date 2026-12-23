@@ -13,6 +13,7 @@ import httpx
 from honua_sdk._async_page_walker import walk_json_pages_async, walk_rows_async
 from honua_sdk._json_pages import JsonPageRequest, JsonPageSource, PageLayout, json_page_window
 from honua_sdk._page_walker import walk_json_pages, walk_rows
+from honua_sdk._responses import with_rows
 
 from ._base import (
     CsvValue,
@@ -43,14 +44,20 @@ __all__ = [
 
 
 def _entity_key(entity: Mapping[str, Any]) -> Hashable | None:
-    """Identify a row; object ids are unique per layer, so without the layer the whole row has to match."""
+    """Identify a row, by the whole row when the server gives it no identity of its own.
+
+    That is so for an object id without its layer, as object ids are unique
+    per layer, and for a null ``@odata.id``, which marks a transient entity.
+    """
     object_id = entity.get("ObjectId")
+    if object_id is not None and entity.get("LayerId") is not None:
+        return (entity["LayerId"], object_id)
     if object_id is None:
-        key: Hashable | None = entity.get("@odata.id", entity.get("Id"))
-        return key
-    if entity.get("LayerId") is None:
-        return json.dumps(entity, sort_keys=True, default=str)
-    return (entity["LayerId"], object_id)
+        link = entity.get("@odata.id")
+        key: Hashable | None = link if link is not None else entity.get("Id")
+        if key is not None or "@odata.id" not in entity:
+            return key
+    return json.dumps(entity, sort_keys=True, default=str)
 
 
 _ENTITY_PAGES = PageLayout(
@@ -102,7 +109,7 @@ class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
         count: bool | None = None,
         extra_params: Params = None,
     ) -> JsonObject:
-        return self._json(
+        payload = self._json(
             "GET",
             f"{self.root}/Layers",
             params=_odata_params(
@@ -116,6 +123,7 @@ class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
                 extra_params=extra_params,
             ),
         )
+        return with_rows(payload, "value")
 
     def layer_pages(
         self,
@@ -215,7 +223,7 @@ class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
         extra_headers: Mapping[str, str] | None = None,
     ) -> JsonObject:
         path = f"{self.root}/Features" if layer_id is None else f"{self.root}/Layers({layer_id})/Features"
-        return self._json(
+        payload = self._json(
             "GET",
             path,
             params=_odata_params(
@@ -231,6 +239,7 @@ class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
             timeout=timeout,
             extra_headers=extra_headers,
         )
+        return with_rows(payload, "value")
 
     def features_pages(
         self,
@@ -383,7 +392,7 @@ class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
         source = JsonPageSource(
             _ENTITY_PAGES,
             JsonPageRequest("GET", path, params),
-            json_page_window(page_size, limit, (extra_params or {}).get("$skip")),
+            json_page_window(page_size, limit, params.get("$skip")),
         )
         yield from walk_json_pages(self.client, source, timeout=timeout, extra_headers=extra_headers)
 # gen_sync: end ODataClient
@@ -426,7 +435,7 @@ class AsyncODataClient(_AsyncODataCrudMixin, _AsyncProtocol):
         count: bool | None = None,
         extra_params: Params = None,
     ) -> JsonObject:
-        return await self._json(
+        payload = await self._json(
             "GET",
             f"{self.root}/Layers",
             params=_odata_params(
@@ -440,6 +449,7 @@ class AsyncODataClient(_AsyncODataCrudMixin, _AsyncProtocol):
                 extra_params=extra_params,
             ),
         )
+        return with_rows(payload, "value")
 
     async def layer_pages(
         self,
@@ -542,7 +552,7 @@ class AsyncODataClient(_AsyncODataCrudMixin, _AsyncProtocol):
         extra_headers: Mapping[str, str] | None = None,
     ) -> JsonObject:
         path = f"{self.root}/Features" if layer_id is None else f"{self.root}/Layers({layer_id})/Features"
-        return await self._json(
+        payload = await self._json(
             "GET",
             path,
             params=_odata_params(
@@ -558,6 +568,7 @@ class AsyncODataClient(_AsyncODataCrudMixin, _AsyncProtocol):
             timeout=timeout,
             extra_headers=extra_headers,
         )
+        return with_rows(payload, "value")
 
     async def features_pages(
         self,
@@ -714,7 +725,7 @@ class AsyncODataClient(_AsyncODataCrudMixin, _AsyncProtocol):
         source = JsonPageSource(
             _ENTITY_PAGES,
             JsonPageRequest("GET", path, params),
-            json_page_window(page_size, limit, (extra_params or {}).get("$skip")),
+            json_page_window(page_size, limit, params.get("$skip")),
         )
         async for page in walk_json_pages_async(self.client, source, timeout=timeout, extra_headers=extra_headers):
             yield page

@@ -4,13 +4,17 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator, AsyncIterator, Generator, Iterator, Mapping, Sequence
 from contextlib import aclosing, closing
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from .source import AsyncSourceClientProtocol, SourceClientProtocol
 
+from ._async_page_walker import walk_pages_async
 from ._bbox import FLAT_RULE, parse_bbox
+from ._edit_features import encode_with_ids
+from ._page_walk import PagePosition, PageReading
+from ._page_walker import walk_pages
 from ._source_grpc_filters import build_grpc_spatial_filter, coerce_grpc_spatial_ref, extract_grpc_aggregation
 from ._source_grpc_pages import (
     CollectedRows,
@@ -18,9 +22,13 @@ from ._source_grpc_pages import (
     _grpc_extent_dict,
     _grpc_feature_to_query_feature,
     _result_from_grpc_response,
+    join_unary_pages,
+    read_unary_page,
+    unary_page_request,
+    unary_window,
 )
 from ._source_query import selects_no_ids
-from .errors import HonuaCapabilityNotSupportedError
+from .errors import HonuaCapabilityNotSupportedError, HonuaInvalidFeatureError
 from .models import (
     ApplyEditsResult,
     EditOperationResult,
@@ -32,9 +40,10 @@ from .models import (
     Result,
     SourceDescriptor,
 )
-from .models._edits import _object_id_field
 
 _WGS84_SRID = 4326
+_WEB_MERCATOR = 3857
+_WEB_MERCATOR_ALIASES = frozenset({3857, 102100, 102113, 900913})
 
 
 def _parse_bbox_envelope(bbox: str | Sequence[int | float]) -> dict[str, Any]:
@@ -143,13 +152,24 @@ def grpc_query_sync(
     *,
     timeout: Any = None,
 ) -> Result[QueryFeature]:
-    """Execute a synchronous unary gRPC feature query and return a canonical :class:`Result`."""
+    """Read every page of a unary gRPC feature query into one :class:`Result`.
+
+    Raises:
+        HonuaIncompleteResultError: The server stopped advancing before the
+            last row.
+    """
     request = _build_grpc_request(source_obj.descriptor, query, limit=query.limit or query.page_size or 0)
     empty = _answer_without_request(source_obj, query, request)
     if empty is not None:
         return empty
     with open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client:
-        response = grpc_client.query_features(request)
+        if request.return_count_only:
+            return _result_from_grpc_response(grpc_client.query_features(request), source_obj.descriptor, query)
+
+        def fetch(position: PagePosition) -> PageReading[Any]:
+            return read_unary_page(grpc_client.query_features(unary_page_request(request, position)))
+
+        response = join_unary_pages(list(walk_pages(fetch, unary_window(query))), query.limit)
     return _result_from_grpc_response(response, source_obj.descriptor, query)
 
 
@@ -159,13 +179,25 @@ async def grpc_query_async(
     *,
     timeout: Any = None,
 ) -> Result[QueryFeature]:
-    """Execute an asynchronous unary gRPC feature query and return a canonical :class:`Result`."""
+    """Read every page of a unary gRPC feature query into one :class:`Result`.
+
+    Raises:
+        HonuaIncompleteResultError: The server stopped advancing before the
+            last row.
+    """
     request = _build_grpc_request(source_obj.descriptor, query, limit=query.limit or query.page_size or 0)
     empty = _answer_without_request(source_obj, query, request)
     if empty is not None:
         return empty
     async with open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client:
-        response = await grpc_client.query_features(request)
+        if request.return_count_only:
+            return _result_from_grpc_response(await grpc_client.query_features(request), source_obj.descriptor, query)
+
+        async def fetch(position: PagePosition) -> PageReading[Any]:
+            return read_unary_page(await grpc_client.query_features(unary_page_request(request, position)))
+
+        pages = [page async for page in walk_pages_async(fetch, unary_window(query))]
+        response = join_unary_pages(pages, query.limit)
     return _result_from_grpc_response(response, source_obj.descriptor, query)
 
 
@@ -251,21 +283,61 @@ async def grpc_collect_async(source_obj: Any, query: Query, timeout: Any) -> Res
     return rows.result()
 
 
-def _coerce_grpc_feature(item: Mapping[str, Any]) -> Any:
+def _stated_spatial_references(edits: _EncodedEdits) -> set[int | None]:
+    """Return the WKIDs that the geometries of *edits* state. ``None`` is a reference without one."""
+    references = [
+        feature["geometry"]["spatialReference"]
+        for features in (edits.adds, edits.updates)
+        for feature, _ in features
+        if "spatialReference" in (feature.get("geometry") or {})
+    ]
+    return {_canonical_wkid(reference.get("latestWkid") or reference.get("wkid")) for reference in references}
+
+
+def _canonical_wkid(wkid: int | None) -> int | None:
+    return _WEB_MERCATOR if wkid in _WEB_MERCATOR_ALIASES else wkid
+
+
+@dataclass(frozen=True, slots=True)
+class _EncodedEdits:
+    """The features of one gRPC edit request, each next to its object ID."""
+
+    adds: list[tuple[dict[str, Any], int | None]]
+    updates: list[tuple[dict[str, Any], int | None]]
+
+    @classmethod
+    def from_kwargs(cls, edit_kwargs: Mapping[str, Any]) -> _EncodedEdits:
+        adds, updates = edit_kwargs.get("adds"), edit_kwargs.get("updates")
+        return cls(
+            adds=encode_with_ids(adds) if adds is not None else [],
+            updates=encode_with_ids(updates) if updates is not None else [],
+        )
+
+    def in_layer_coordinates(self, layer_srid: int | None) -> _EncodedEdits:
+        """Drop the spatial references, which must all name the layer's own, as the RPC carries none."""
+        stated = _stated_spatial_references(self)
+        if None in stated or stated != {_canonical_wkid(layer_srid)}:
+            raise HonuaInvalidFeatureError(
+                f"gRPC edits must be in the layer's spatial reference {layer_srid}, not {stated}."
+                " Reproject the features, or edit the layer over the geoservices-feature-service protocol."
+            )
+        return _EncodedEdits(
+            [_without_spatial_reference(*item) for item in self.adds],
+            [_without_spatial_reference(*item) for item in self.updates],
+        )
+
+
+def _without_spatial_reference(feature: dict[str, Any], object_id: int | None) -> tuple[dict[str, Any], int | None]:
+    geometry = feature.get("geometry")
+    if geometry is None:
+        return feature, object_id
+    return {**feature, "geometry": {k: v for k, v in geometry.items() if k != "spatialReference"}}, object_id
+
+
+def _grpc_feature(feature: Mapping[str, Any], object_id: int | None) -> Any:
     from .grpc import Feature as GrpcFeature  # noqa: PLC0415
 
-    raw_attrs = item.get("attributes")
-    attrs: dict[str, Any] = dict(raw_attrs) if isinstance(raw_attrs, Mapping) else {}
-    raw_geom = item.get("geometry")
-    if isinstance(raw_geom, Mapping):
-        geom: Any = dict(raw_geom)
-    elif hasattr(raw_geom, "__geo_interface__"):
-        geom = raw_geom
-    else:
-        geom = None
-    field = _object_id_field(attrs)
-    raw_id = item.get("id", attrs[field] if field is not None else 0)
-    return GrpcFeature(id=int(raw_id or 0), attributes=attrs, geometry=geom)
+    return GrpcFeature(id=object_id or 0, attributes=feature["attributes"], geometry=feature.get("geometry"))
 
 
 def _coerce_deletes(deletes: Sequence[int] | str | None) -> list[int]:
@@ -276,16 +348,16 @@ def _coerce_deletes(deletes: Sequence[int] | str | None) -> list[int]:
     return [int(value) for value in deletes]
 
 
-def _build_grpc_edits_request(descriptor: SourceDescriptor, edit_kwargs: Mapping[str, Any]) -> Any:
+def _build_grpc_edits_request(
+    descriptor: SourceDescriptor, edits: _EncodedEdits, edit_kwargs: Mapping[str, Any]
+) -> Any:
     from .grpc import ApplyEditsRequest  # noqa: PLC0415
 
-    adds = edit_kwargs.get("adds") or ()
-    updates = edit_kwargs.get("updates") or ()
     return ApplyEditsRequest(
         service_id=descriptor.locator.service_id or descriptor.id,
         layer_id=descriptor.locator.layer_id or 0,
-        adds=[_coerce_grpc_feature(item) for item in adds],
-        updates=[_coerce_grpc_feature(item) for item in updates],
+        adds=[_grpc_feature(*item) for item in edits.adds],
+        updates=[_grpc_feature(*item) for item in edits.updates],
         deletes=_coerce_deletes(edit_kwargs.get("deletes")),
         rollback_on_failure=bool(edit_kwargs.get("rollback_on_failure", True)),
         idempotency_key=str(edit_kwargs.get("idempotency_key") or ""),
@@ -321,7 +393,11 @@ def grpc_apply_edits_sync(
     edit_kwargs: Mapping[str, Any],
 ) -> ApplyEditsResult:
     """Apply edits synchronously over gRPC and return a normalized :class:`ApplyEditsResult`."""
-    request = _build_grpc_edits_request(descriptor, edit_kwargs)
+    edits = _EncodedEdits.from_kwargs(edit_kwargs)
+    if _stated_spatial_references(edits):
+        schema = grpc_schema_sync(client, descriptor, descriptor.locator.layer_id or 0)
+        edits = edits.in_layer_coordinates(schema.srid)
+    request = _build_grpc_edits_request(descriptor, edits, edit_kwargs)
     with open_grpc_client(client, descriptor, timeout=edit_kwargs.get("timeout")) as grpc_client:
         response = grpc_client.apply_edits(request)
     return _apply_edits_result_from_grpc(response)
@@ -333,7 +409,11 @@ async def grpc_apply_edits_async(
     edit_kwargs: Mapping[str, Any],
 ) -> ApplyEditsResult:
     """Apply edits asynchronously over gRPC and return a normalized :class:`ApplyEditsResult`."""
-    request = _build_grpc_edits_request(descriptor, edit_kwargs)
+    edits = _EncodedEdits.from_kwargs(edit_kwargs)
+    if _stated_spatial_references(edits):
+        schema = await grpc_schema_async(client, descriptor, descriptor.locator.layer_id or 0)
+        edits = edits.in_layer_coordinates(schema.srid)
+    request = _build_grpc_edits_request(descriptor, edits, edit_kwargs)
     async with open_grpc_client(client, descriptor, timeout=edit_kwargs.get("timeout")) as grpc_client:
         response = await grpc_client.apply_edits(request)
     return _apply_edits_result_from_grpc(response)

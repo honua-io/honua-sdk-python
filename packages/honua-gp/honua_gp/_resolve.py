@@ -9,9 +9,9 @@ the corresponding Honua resource ID is, so we provide:
 * A ``honua://`` URI shape that maps directly to a ``SourceLocator``.
 * Pass-through for plain identifiers (treated as service-relative names).
 
-When a path cannot be classified we still return the input string so that
-process payloads remain testable; resolution failures only raise when an
-upstream call demands a concrete ``SourceDescriptor`` we cannot synthesize.
+``resolve`` classifies a path and returns the input string when it cannot.
+``locate_layer`` and ``confirm_layer`` turn the result into a service and layer
+id, and raise when the server does not list the layer the script names.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from honua_sdk.errors import HonuaError
 
 from ._errors import HonuaGpConfigurationError, HonuaGpResolveError
 from ._output_artifact import OUTPUT_SOURCE_PREFIX
-from ._session import HonuaSession, LayerAlias, get_session
+from ._session import HonuaSession, LayerAlias, ServiceLayers, connected_address, get_session, server_key
 
 _HONUA_URI = re.compile(r"^honua://(?P<rest>.+)$")
 _WINDOWS_ABSOLUTE = re.compile(r"^[A-Za-z]:[\\/]")
@@ -51,7 +51,7 @@ class ResolvedSource:
     raw: str | None = None
     server_url: str | None = None
     """Server root (everything before ``rest/services``) of an absolute
-    FeatureServer URL; ``None`` for relative paths and every other kind."""
+    FeatureServer URL, or of a layer made from one; ``None`` otherwise."""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -70,14 +70,13 @@ def _path_map() -> dict[str, str]:
         return {}
     try:
         parsed = json.loads(raw)
-    except json.JSONDecodeError:
-        return {}
-    if not isinstance(parsed, dict):
-        return {}
-    return {str(key): str(value) for key, value in parsed.items()}
-
-
-_SERVICE_LAYER_PARTS_MIN = 2
+    except json.JSONDecodeError as exc:
+        raise HonuaGpConfigurationError(f"HONUA_GP_PATH_MAP is not valid JSON: {exc}.") from exc
+    if not isinstance(parsed, dict) or not all(isinstance(value, str) for value in parsed.values()):
+        raise HonuaGpConfigurationError(
+            "HONUA_GP_PATH_MAP must be a JSON object that maps each path to a honua:// source string."
+        )
+    return parsed
 
 
 def _resolve_feature_server_path(path: str, raw: str) -> ResolvedSource | None:
@@ -164,10 +163,11 @@ def resolve(path: Any, *, session: HonuaSession | None = None) -> ResolvedSource
             workspace=alias.workspace,
             layer=alias.name,
             raw=raw,
+            server_url=alias.server_url,
         )
 
     # A GP output name whose job never succeeded has no binding; falling
-    # through would resolve it against the workspace (layer 0).
+    # through would look it up in the workspace.
     unbound_reason = session.unbound_output_reason(path)
     if unbound_reason is not None:
         raise HonuaGpResolveError(raw, hint=unbound_reason)
@@ -216,20 +216,8 @@ def resolve_or_register_output(path: Any, *, session: HonuaSession | None = None
     return resolved
 
 
-def _server_key(url: str) -> tuple[str, str, int | None, str]:
-    split = urlsplit(url.strip())
-    scheme = split.scheme.lower()
-    try:
-        port = split.port
-    except ValueError:
-        port = None
-    if port is None:
-        port = {"http": 80, "https": 443}.get(scheme)
-    return scheme, (split.hostname or "").lower(), port, unquote(split.path).rstrip("/").lower()
-
-
-def _require_configured_server(resolved: ResolvedSource, session: HonuaSession) -> None:
-    """Reject an absolute FeatureServer URL that names a different server.
+def require_configured_server(resolved: ResolvedSource, session: HonuaSession) -> None:
+    """Reject an absolute FeatureServer URL, or a layer made from one, that names a different server.
 
     The shim sends every request to the configured ``base_url`` (or the
     ``HONUA_BASE_URL`` the first client build picks up). Silently answering a
@@ -239,86 +227,105 @@ def _require_configured_server(resolved: ResolvedSource, session: HonuaSession) 
 
     if resolved.server_url is None:
         return
-    configured = session.base_url or os.environ.get("HONUA_BASE_URL")
+    configured = connected_address(session) or os.environ.get("HONUA_BASE_URL")
     if not configured:
         return
-    if _server_key(resolved.server_url) != _server_key(configured):
+    if server_key(resolved.server_url) != server_key(configured):
         raise HonuaGpResolveError(
             resolved.raw or resolved.source,
             hint=(
-                f"The URL names the server {resolved.server_url!r} but honua_gp is configured "
+                f"Its URL names the server {resolved.server_url!r} but honua_gp is configured "
                 f"for {configured!r}; point honua_gp.configure(base_url=...) or HONUA_BASE_URL "
                 "at that server, or pass the relative rest/services/<service>/FeatureServer/<layer> path."
             ),
         )
 
 
-def _workspace_layer_id(name: str, service_id: str, *, session: HonuaSession) -> int | None:
-    """Resolve a name inside a ``honua://services/<service>`` workspace to its layer id.
+_WORKSPACE_URI_PREFIX = "honua://services/"
+_LAYER_URI_RE = re.compile(r"honua://services/(?P<service>[^/]+)/(?P<layer>[0-9]+)/?")
+_SERVICE_LAYER_PATH_RE = re.compile(r"(?P<service>[^/]+)/(?P<layer>[0-9]+)")
+_LAYER_ID_RE = re.compile(r"[0-9]+")
+_BACKEND_ERRORS = (HonuaError, RuntimeError, ValueError, TypeError, KeyError, AttributeError, OSError)
 
-    A numeric name is the layer id itself; any other name is looked up in the
-    service's FeatureServer ``layers``/``tables`` metadata so the layer the
-    script names is the one addressed. Returns ``None`` when the layer list
-    cannot be read (no client, no ``feature_server``, an HTTP error, or an
-    empty list); raises when the list is readable but lacks the name.
-    """
 
-    candidate = name.strip()
-    if _LAYER_ID_RE.fullmatch(candidate):
-        return int(candidate)
+@dataclass(frozen=True)
+class LayerLocator:
+    """A FeatureServer service and the id of one layer or table in it."""
+
+    service_id: str
+    layer_id: int
+
+    @property
+    def uri(self) -> str:
+        return f"{_WORKSPACE_URI_PREFIX}{self.service_id}/{self.layer_id}"
+
+
+def _service_layers(name: str, service_id: str, *, session: HonuaSession) -> ServiceLayers:
     try:
-        layer_ids = session.service_layer_ids(service_id)
-    except (HonuaError, HonuaGpConfigurationError, AttributeError, TypeError):
-        return None
-    if not layer_ids:
-        return None
-    layer_id = layer_ids.get(candidate.casefold())
-    if layer_id is None:
+        layers = session.service_layers(service_id)
+    except _BACKEND_ERRORS as exc:
+        raise HonuaGpResolveError(
+            name,
+            hint=f"Could not read the layer list of service {service_id!r} to confirm {name!r}: {exc}",
+        ) from exc
+    if not layers.ids:
+        raise HonuaGpResolveError(
+            name,
+            hint=f"Service {service_id!r} reported no layers or tables, so {name!r} cannot be confirmed.",
+        )
+    return layers
+
+
+def _workspace_layer_id(name: str, service_id: str, *, session: HonuaSession) -> int:
+    """Look a name up in the layers the service reports; a numeric name is the id itself."""
+
+    if _LAYER_ID_RE.fullmatch(name):
+        return int(name)
+    matches = _service_layers(name, service_id, session=session).matching_ids(name)
+    if not matches:
+        session.forget_service_layers(service_id)
+        layers = _service_layers(name, service_id, session=session)
+        matches = layers.matching_ids(name)
+        if not matches:
+            raise HonuaGpResolveError(
+                name,
+                hint=(
+                    f"Service {service_id!r} has no layer or table named {name!r}. Use one of "
+                    f"{sorted(known for known, _ in layers.names)!r}, a numeric layer id, or a "
+                    "HONUA_GP_PATH_MAP entry."
+                ),
+            )
+    if len(matches) > 1:
         raise HonuaGpResolveError(
             name,
             hint=(
-                f"Service {service_id!r} has no layer or table named {name!r}. Use one of "
-                f"{sorted(layer_ids)!r}, a numeric layer id, or a HONUA_GP_PATH_MAP entry."
+                f"Service {service_id!r} has more than one layer or table named {name!r} (ids {sorted(matches)}); "
+                f"address one as {_WORKSPACE_URI_PREFIX}{service_id}/<layerId>."
             ),
         )
-    return layer_id
+    return matches[0]
 
 
-def _require_readable_workspace_layer(name: str, workspace: str, *, session: HonuaSession) -> None:
-    """Refuse a workspace-relative process layer whose service layer list is unreadable."""
-
-    service_id = workspace[len("honua://services/") :].strip("/").split("/")[0]
-    if _workspace_layer_id(name, service_id, session=session) is None:
-        raise HonuaGpResolveError(
-            name,
-            hint=(
-                f"Could not read the layer list of service {service_id!r} to find "
-                f"{name!r}; address it as honua://services/{service_id}/<layerId> "
-                "or through HONUA_GP_PATH_MAP."
-            ),
-        )
+def _workspace_service_id(workspace: Any) -> str | None:
+    if not isinstance(workspace, str) or not workspace.startswith(_WORKSPACE_URI_PREFIX):
+        return None
+    return workspace.removeprefix(_WORKSPACE_URI_PREFIX).strip("/").split("/")[0] or None
 
 
-def descriptor_mapping(
-    resolved: ResolvedSource,
-    *,
-    session: HonuaSession | None = None,
-) -> dict[str, Any]:
-    """Project a :class:`ResolvedSource` onto a :class:`SourceDescriptor` mapping.
+def locate_layer(resolved: ResolvedSource, *, session: HonuaSession | None = None) -> LayerLocator:
+    """Return the service and layer id a resolved source names, or raise.
 
-    ``HonuaClient.source(...)`` requires a ``SourceDescriptor`` or mapping;
-    raw strings raise ``TypeError`` from the SDK coercion path. This helper
-    converts the shim's resolved source (a string + workspace hint) into a
-    mapping the real SDK accepts. It is best-effort: customers with non-
-    trivial paths should declare them in ``HONUA_GP_PATH_MAP``.
+    A layer name is looked up in the service of the workspace. An explicit
+    numeric id is returned as given; :func:`confirm_layer` checks it.
     """
 
     session = session or get_session()
-    _require_configured_server(resolved, session)
-    source = resolved.source
+    require_configured_server(resolved, session)
+    source = resolved.source.strip()
+    named = resolved.raw or source
     if source.startswith(OUTPUT_SOURCE_PREFIX):
         raise HonuaGpResolveError(
-            resolved.raw or source,
+            named,
             hint=(
                 "It is the inline result of a completed GP job, not a server layer. "
                 "Layer-aware processes, Describe and ListFields need a "
@@ -326,78 +333,76 @@ def descriptor_mapping(
                 "an authorized server write contract first."
             ),
         )
-    workspace = resolved.workspace or session.workspace
+    match = _LAYER_URI_RE.fullmatch(source) or _SERVICE_LAYER_PATH_RE.fullmatch(source)
+    if match is not None:
+        return LayerLocator(match["service"], int(match["layer"]))
+    if source.startswith("honua://"):
+        raise HonuaGpResolveError(
+            named,
+            hint=(
+                "A honua:// layer needs a service and a numeric layer id, "
+                "for example honua://services/transport/0."
+            ),
+        )
+    service_id = _workspace_service_id(resolved.workspace or session.workspace)
+    if service_id is None:
+        raise HonuaGpResolveError(
+            named,
+            hint=(
+                "No service is known for this name. Pass honua://services/<service>/<layerId>, a FeatureServer "
+                "layer URL or '<service>/<layerId>'; or set env.workspace to honua://services/<service>, or map "
+                "the name via HONUA_GP_PATH_MAP."
+            ),
+        )
+    return LayerLocator(service_id, _workspace_layer_id(source, service_id, session=session))
 
-    service_id: str | None = None
-    layer_id: int | None = None
 
-    if source.startswith("honua://services/"):
-        rest = source[len("honua://services/") :]
-        parts = [part for part in rest.split("/") if part]
-        if parts:
-            service_id = parts[0]
-        if len(parts) >= _SERVICE_LAYER_PARTS_MIN:
-            try:
-                layer_id = int(parts[1])
-            except ValueError as exc:
-                raise HonuaGpResolveError(
-                    source,
-                    hint=(
-                        "honua://services URIs must use a numeric layer id "
-                        "(for example honua://services/transport/0); layer "
-                        "name lookup is not implemented by the shim."
-                    ),
-                ) from exc
-            if layer_id < 0:
-                raise HonuaGpResolveError(
-                    source,
-                    hint="honua://services URIs must use a non-negative numeric layer id.",
-                )
-    elif isinstance(workspace, str) and workspace.startswith("honua://services/"):
-        ws_parts = [part for part in workspace[len("honua://services/") :].split("/") if part]
-        if ws_parts:
-            service_id = ws_parts[0]
-            # An unreadable layer list keeps the legacy layer 0 so read paths
-            # surface their own not-found errors; resolve_layer_id refuses it.
-            looked_up = _workspace_layer_id(source, service_id, session=session)
-            layer_id = 0 if looked_up is None else looked_up
-    else:
-        service_id = source
-        layer_id = 0
+def confirm_layer(resolved: ResolvedSource, *, session: HonuaSession | None = None) -> LayerLocator:
+    """Return the located layer once the server's own layer list contains it."""
 
-    locator: dict[str, Any] = {}
-    if service_id is not None:
-        locator["serviceId"] = service_id
-    if layer_id is not None:
-        locator["layerId"] = layer_id
+    session = session or get_session()
+    locator = locate_layer(resolved, session=session)
+    named = resolved.raw or resolved.source
+    if locator.layer_id not in _service_layers(named, locator.service_id, session=session).ids:
+        session.forget_service_layers(locator.service_id)
+        known = _service_layers(named, locator.service_id, session=session).ids
+        if locator.layer_id not in known:
+            raise HonuaGpResolveError(
+                named,
+                hint=(
+                    f"Service {locator.service_id!r} has no layer or table with id {locator.layer_id}; "
+                    f"it has {sorted(known)}."
+                ),
+            )
+    return locator
 
+
+def descriptor_mapping(resolved: ResolvedSource, *, session: HonuaSession | None = None) -> dict[str, Any]:
+    """Project a source onto the ``SourceDescriptor`` mapping ``HonuaClient.source`` accepts."""
+
+    locator = locate_layer(resolved, session=session)
     return {
         "id": resolved.source,
         "protocol": "geoservices-feature-service",
-        "locator": locator,
+        "locator": {"serviceId": locator.service_id, "layerId": locator.layer_id},
     }
 
 
-_SERVICE_LAYER_PATH_RE = re.compile(r"^[^/]+/(?P<layer>[0-9]+)$")
-_LAYER_ID_RE = re.compile(r"[0-9]+")
+def is_layer_id(path: Any) -> bool:
+    """True for a bare layer id, which names no service."""
+
+    if isinstance(path, str):
+        return _LAYER_ID_RE.fullmatch(path.strip()) is not None
+    return isinstance(path, int) and not isinstance(path, bool)
 
 
 def resolve_layer_id(path: Any, *, session: HonuaSession | None = None) -> int:
     """Project a workspace path / layer alias onto a honua-server ``layerId``.
 
-    honua-server's layer-aware geoprocessing operations
-    (``analytics.spatial-join``, ``generalization.dissolve``,
-    ``conversion.feature-project``, ``data-management.*``) address their input
-    by a numeric ``layerId``, not by a scripting-API feature-class path. This helper
-    reuses :func:`resolve` + :func:`descriptor_mapping` so a single source of
-    truth (alias map, ``honua://`` URIs, ``HONUA_GP_PATH_MAP``) drives both
-    the source-facade descriptor and the process ``layerId``.
-
-    Accepts a non-negative integer, a numeric string, a ``service/layerId``
-    path, a FeatureServer layer URL, or a ``honua://services/<svc>/<n>`` URI
-    (directly or via an alias / ``HONUA_GP_PATH_MAP``). Unresolved bare layer
-    names raise :class:`HonuaGpResolveError` instead of silently defaulting to
-    ``layerId = 0``.
+    honua-server's layer-aware geoprocessing operations address their input by
+    a numeric ``layerId``. Accepts a non-negative integer, a numeric string, or
+    anything :func:`confirm_layer` accepts. A layer the server does not list
+    raises :class:`HonuaGpResolveError`.
     """
 
     if isinstance(path, int) and not isinstance(path, bool):
@@ -410,47 +415,19 @@ def resolve_layer_id(path: Any, *, session: HonuaSession | None = None) -> int:
 
     session = session or get_session()
     resolved = resolve(path, session=session)
-    source = resolved.source.strip()
-    workspace = resolved.workspace or session.workspace
-    service_layer_match = _SERVICE_LAYER_PATH_RE.match(source)
-    if service_layer_match is not None:
-        return int(service_layer_match.group("layer"))
-    if source.startswith("honua://services/") or (
-        isinstance(workspace, str) and workspace.startswith("honua://services/")
-    ):
-        if not source.startswith("honua://services/") and not _LAYER_ID_RE.fullmatch(source):
-            _require_readable_workspace_layer(source, str(workspace), session=session)
-        descriptor = descriptor_mapping(resolved, session=session)
-        layer_id = descriptor.get("locator", {}).get("layerId")
-        if not isinstance(layer_id, int) or isinstance(layer_id, bool) or layer_id < 0:
-            raise HonuaGpResolveError(
-                str(path),
-                hint=(
-                    "Layer-aware geoprocessing requires a numeric layer id. Point "
-                    "the input at a honua://services/<service>/<layerId> URI (or a "
-                    "HONUA_GP_PATH_MAP entry that resolves to one) so the shim "
-                    "can address the honua-server process by layerId."
-                ),
-            )
-        return layer_id
-
-    if _LAYER_ID_RE.fullmatch(source):
-        return int(source)
-
-    raise HonuaGpResolveError(
-        str(path),
-        hint=(
-            "Layer-aware geoprocessing requires an explicit numeric layer id. "
-            "Pass a honua://services/<service>/<layerId> URI, a FeatureServer "
-            "layer URL, a '<service>/<layerId>' path, an integer layer id, or "
-            "map the layer name via HONUA_GP_PATH_MAP."
-        ),
-    )
+    if _LAYER_ID_RE.fullmatch(resolved.source.strip()):
+        return int(resolved.source)
+    return confirm_layer(resolved, session=session).layer_id
 
 
 __all__ = [
+    "LayerLocator",
     "ResolvedSource",
+    "confirm_layer",
     "descriptor_mapping",
+    "is_layer_id",
+    "locate_layer",
+    "require_configured_server",
     "resolve",
     "resolve_layer_id",
     "resolve_or_register_output",

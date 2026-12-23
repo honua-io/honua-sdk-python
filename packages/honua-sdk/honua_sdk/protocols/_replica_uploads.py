@@ -1,0 +1,129 @@
+"""How queued offline edits become upload requests whose outcome is tracked."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+
+from honua_sdk.errors import HonuaHttpError
+
+from ._replica_edit_rules import feature_to_upload
+from ._replica_sync_codec import build_synchronize_form
+from ._replica_sync_models import (
+    PendingLocalEdit,
+    ReplicaLayerEdits,
+    SynchronizeReplicaOptions,
+    SynchronizeReplicaResult,
+)
+
+_REFUSAL_STATUSES = range(400, 500)
+#: Timeout, conflict with a request in flight, too early and rate limited: the write may still have been made.
+_UNDECIDED_STATUSES = frozenset({408, 409, 425, 429})
+_BODY_TOO_LARGE_STATUS = 413
+_STATED_EDIT_LIMIT = re.compile(r"exceed the maximum of (\d+) (?:edits per transaction|features per operation)")
+#: The number of features that a server accepts in one operation unless it is configured otherwise.
+DEFAULT_EDITS_PER_UPLOAD = 500
+#: The server remembers a key for 24 hours. The last hour is left for a request that is still on its way.
+_KEY_REUSE_WINDOW_MS = 23 * 60 * 60 * 1000
+
+
+@dataclass(frozen=True, slots=True)
+class QueuedUpload:
+    """One stored upload request. Every attempt sends the same ``form`` under the same ``upload_key``."""
+
+    upload_key: str
+    replica_id: str
+    form: Mapping[str, str]
+    edit_count: int
+
+
+def next_upload_edits(
+    pending: Sequence[PendingLocalEdit], max_edits: int = DEFAULT_EDITS_PER_UPLOAD
+) -> tuple[PendingLocalEdit, ...]:
+    """Return at most *max_edits* edits for the next request from *pending*, which is in queue order.
+
+    A request holds one layer, so the server applies it completely or not at all.
+    It holds one edit per feature, because the server applies all adds, then all
+    updates, then all deletes of a request.
+    """
+    batch: list[PendingLocalEdit] = []
+    touched: set[int] = set()
+    for edit in pending:
+        if len(batch) == max_edits:
+            break
+        if edit.layer_id != pending[0].layer_id:
+            continue
+        if edit.object_id is not None:
+            if edit.object_id in touched:
+                break
+            touched.add(edit.object_id)
+        batch.append(edit)
+    return tuple(batch)
+
+
+def build_layer_edits(edits: Sequence[PendingLocalEdit], object_id_field: str) -> ReplicaLayerEdits:
+    """Build the layer entry that carries *edits*, which all belong to one layer."""
+    return ReplicaLayerEdits(
+        layer_id=edits[0].layer_id,
+        adds=tuple(feature_to_upload(edit, object_id_field) for edit in edits if edit.operation == "add"),
+        updates=tuple(feature_to_upload(edit, object_id_field) for edit in edits if edit.operation == "update"),
+        delete_ids=tuple(edit.object_id for edit in edits if edit.operation == "delete" and edit.object_id is not None),
+    )
+
+
+def build_upload_form(replica_id: str, edits: ReplicaLayerEdits, replica_server_gen: int | None) -> dict[str, str]:
+    """Build the ``synchronizeReplica`` form that uploads *edits*."""
+    return build_synchronize_form(
+        SynchronizeReplicaOptions(
+            replica_id=replica_id,
+            sync_direction="upload",
+            edits=(edits,),
+            replica_server_gen=replica_server_gen,
+            return_ids_for_adds=True,
+        )
+    )
+
+
+def is_refusal(error: HonuaHttpError) -> bool:
+    """Whether *error* proves that the server made none of the changes in the request."""
+    return error.status_code in _REFUSAL_STATUSES and error.status_code not in _UNDECIDED_STATUSES
+
+
+def may_repeat_upload(first_sent_at: int, now: int) -> bool:
+    """Whether the server still recognises an upload that was first sent at *first_sent_at*.
+
+    A first attempt that lies in the future means that the clock is wrong, so its age is not known.
+    """
+    return 0 <= now - first_sent_at < _KEY_REUSE_WINDOW_MS
+
+
+def accepted_edit_count(error: HonuaHttpError, sent: int) -> int | None:
+    """Return how many edits to send instead when *error* refuses a request of *sent* edits for its size.
+
+    ``None`` means that a smaller request would not help.
+    """
+    if sent <= 1 or not is_refusal(error):
+        return None
+    if error.status_code == _BODY_TOO_LARGE_STATUS:
+        return sent // 2
+    stated = _STATED_EDIT_LIMIT.search(str(error))
+    return max(1, min(int(stated[1]), sent - 1)) if stated is not None else None
+
+
+def merge_upload_results(
+    replica_id: str, results: Sequence[SynchronizeReplicaResult], still_queued: Sequence[PendingLocalEdit]
+) -> SynchronizeReplicaResult:
+    """Combine the replies to the requests of one push into a single result."""
+    return SynchronizeReplicaResult(
+        success=all(result.success for result in results) and not any(edit.outcome_unknown for edit in still_queued),
+        replica_id=replica_id,
+        sync_direction="upload",
+        server_gen=results[-1].server_gen if results else None,
+        layer_server_gens=results[-1].layer_server_gens if results else (),
+        applied_adds=sum(result.applied_adds or 0 for result in results),
+        applied_updates=sum(result.applied_updates or 0 for result in results),
+        applied_deletes=sum(result.applied_deletes or 0 for result in results),
+        edit_results=tuple(item for result in results for item in result.edit_results),
+        conflicts=tuple(item for result in results for item in result.conflicts),
+    )

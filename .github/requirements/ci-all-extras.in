@@ -1,0 +1,14 @@
+# Tools for the job that tests the built wheels with every optional extra. The libraries come from the
+# "all" extra in packages/honua-sdk/pyproject.toml when the lock is compiled, at their newest versions.
+build==1.5.0
+editables==0.6
+fastapi
+hatchling==1.30.1
+mypy==2.3.1
+pip==26.2.1
+pytest==9.0.3
+pyyaml==6.0.3
+# Optional image decoders the raster reader uses when they are installed.
+imagecodecs
+pillow
+zstandard

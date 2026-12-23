@@ -9,11 +9,15 @@ from typing import TYPE_CHECKING, Any, BinaryIO
 
 import httpx
 from honua_sdk._stream_bounds import _read_bounded_async, _read_error_body_async
+from honua_sdk.errors import HonuaError
 from honua_sdk.http import (
     HTTP_LIBRARY_ERRORS,
     AsyncNonClosingTransport,
+    check_content,
+    decode_model,
     encode_request_path,
     join_base_path,
+    sticky_timeout,
     to_http_error,
     to_transport_error,
 )
@@ -29,10 +33,11 @@ from ._export_models import (
     require_json_object,
     transfer_request_kwargs,
 )
+from ._export_sink import ExportStreamSink, check_export_is_complete
 from ._transfer_codec import (
     IMPORT_UPLOAD_URL_PATH,
     MAX_ACCEPTED_BODY_BYTES,
-    ExportStreamSink,
+    MAX_ERROR_REPORT_BYTES,
     build_layer_export_path_and_params,
     build_multipart_import_fields,
     build_url_import_payload,
@@ -136,7 +141,7 @@ class AsyncAdminTransferMixin:
             import_job_path(job_id),
             **transfer_request_kwargs(request_options),
         )
-        return ImportJobStatus.from_dict(require_json_object(payload, "import job"))
+        return decode_model(ImportJobStatus.from_dict, require_json_object(payload, "import job"))
 
     async def wait_for_import_job(
         self,
@@ -170,7 +175,7 @@ class AsyncAdminTransferMixin:
             headers=self._idempotency_headers(idem_key, extra=extra_headers),
             timeout=timeout,
         )
-        return CancelImportJobResponse.from_dict(require_json_object(payload, "cancel import job"))
+        return decode_model(CancelImportJobResponse.from_dict, require_json_object(payload, "cancel import job"))
 
     async def get_export_job(
         self,
@@ -184,7 +189,7 @@ class AsyncAdminTransferMixin:
             operation_status_path(operation_id),
             **transfer_request_kwargs(request_options),
         )
-        return ExportJobStatus.from_dict(require_json_object(payload, "export operation"))
+        return decode_model(ExportJobStatus.from_dict, require_json_object(payload, "export operation"))
 
     async def wait_for_export_job(
         self,
@@ -220,7 +225,9 @@ class AsyncAdminTransferMixin:
             poll=poll,
             request_options=request_options,
         )
-        if job.succeeded and job.download_url:
+        if job.succeeded:
+            if not job.download_url:
+                raise HonuaError(f"Export {accepted.operation_id!r} finished without a download address.")
             dl_target = StreamTarget(
                 destination=request.destination,
                 max_bytes=request.max_bytes,
@@ -267,7 +274,8 @@ class AsyncAdminTransferMixin:
                 if response.status_code == HTTPStatus.ACCEPTED:
                     await _read_bounded_async(response, MAX_ACCEPTED_BODY_BYTES)
                     payload = require_json_object(_endpoints.unwrap_envelope(response), "export accepted")
-                    return LayerExportResult(status="queued", accepted=ExportAcceptedResponse.from_dict(payload))
+                    accepted = decode_model(ExportAcceptedResponse.from_dict, payload)
+                    return LayerExportResult(status="queued", accepted=accepted)
                 return await self._consume_export_response(response, target)
         except HTTP_LIBRARY_ERRORS as exc:
             raise to_transport_error(exc) from exc
@@ -301,7 +309,7 @@ class AsyncAdminTransferMixin:
         timeout = (
             options.timeout
             if options is not None and options.timeout is not None
-            else self._init_timeout
+            else sticky_timeout(self)
         )
         try:
             async with (
@@ -322,7 +330,17 @@ class AsyncAdminTransferMixin:
             await _read_error_body_async(response)
             raise to_http_error(response)
         check_export_content_length(response, target.max_bytes)
+        chunks = response.aiter_bytes()
+        head = bytearray()
+        head_limit = min(MAX_ERROR_REPORT_BYTES, target.max_bytes)
+        async for chunk in chunks:
+            head += chunk
+            if len(head) >= head_limit:
+                break
+        check_content(response, bytes(head[:MAX_ERROR_REPORT_BYTES]))
         with ExportStreamSink(target.destination, target.max_bytes) as sink:
-            async for chunk in response.aiter_bytes():
+            sink.write(bytes(head))
+            async for chunk in chunks:
                 sink.write(chunk)
+            check_export_is_complete(response, sink.bytes_written)
         return sink.build_result(response.headers, target.metadata)

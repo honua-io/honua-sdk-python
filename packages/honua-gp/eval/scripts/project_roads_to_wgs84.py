@@ -23,7 +23,7 @@ else:
 gp.env.workspace = "honua://services/transport"
 gp.env.overwriteOutput = True
 
-result = gp.management.Project("honua://services/roads/0", "roads_wgs84", 4326)
+result = gp.management.Project("honua://services/test_service/0", "roads_wgs84", 4326)
 print(f"project_roads_to_wgs84 ok output={result[0]}")
 from eval._emit import emit_response, feature_layer_fingerprint
 emit_response('project_roads_to_wgs84', feature_layer_fingerprint(result))

@@ -10,6 +10,10 @@ from honua_sdk.errors import HonuaError
 from honua_sdk.protocols import BinaryResponse, ODataQuery
 
 
+# An answer that satisfies every list call of these path tests.
+_EVERY_LIST: dict[str, Any] = {"ok": True, "collections": [], "features": [], "value": []}
+
+
 @pytest.fixture
 def anyio_backend():
     return "asyncio"
@@ -91,7 +95,7 @@ async def test_async_ogc_maps_tiles_coverages_and_processes_build_expected_paths
         seen.append({"method": request.method, "raw_path": raw_path, "query": dict(request.url.params.multi_items())})
         if raw_path.endswith("/map") or "/tiles/WebMercatorQuad/" in raw_path or raw_path.endswith("/coverage"):
             return httpx.Response(200, content=b"bytes")
-        return httpx.Response(200, json={"ok": True})
+        return httpx.Response(200, json=_EVERY_LIST)
 
     transport = httpx.MockTransport(handler)
     async with AsyncHonuaClient("http://example.test", transport=transport) as client:
@@ -151,7 +155,7 @@ async def test_async_stac_classic_ogc_and_odata_build_expected_paths() -> None:
         seen.append({"method": request.method, "raw_path": raw_path, "query": dict(request.url.params.multi_items())})
         if raw_path == "/wfs" or raw_path.endswith("/wms") or raw_path.endswith("/wmts") or raw_path.endswith("$metadata"):
             return httpx.Response(200, content=b"<xml />")
-        return httpx.Response(200, json={"ok": True})
+        return httpx.Response(200, json=_EVERY_LIST)
 
     transport = httpx.MockTransport(handler)
     async with AsyncHonuaClient("http://example.test", transport=transport) as client:
@@ -441,7 +445,7 @@ async def test_async_ogc_records_top_level_aliases_and_search_variants() -> None
     async def handler(request: httpx.Request) -> httpx.Response:
         raw_path = request.url.raw_path.decode("ascii").split("?")[0]
         seen.append({"method": request.method, "raw_path": raw_path})
-        return httpx.Response(200, json={"records": [{"id": "r-1"}]})
+        return httpx.Response(200, json={"collections": [], "records": [{"id": "r-1"}]})
 
     transport = httpx.MockTransport(handler)
     async with AsyncHonuaClient("http://example.test", transport=transport) as client:

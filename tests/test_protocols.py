@@ -10,6 +10,10 @@ from honua_sdk.errors import HonuaError, HonuaIncompleteResultError
 from honua_sdk.protocols import BinaryResponse, ODataQuery
 
 
+# An answer that satisfies every list call of these path tests.
+_EVERY_LIST: dict[str, Any] = {"ok": True, "collections": [], "features": [], "value": []}
+
+
 def test_sdkpy_002_records_relative_next_keeps_collection_path() -> None:
     """A relative Records rel=next stays on the collection, not the base path."""
     seen: list[str] = []
@@ -100,7 +104,7 @@ def test_ogc_maps_tiles_coverages_and_processes_build_expected_paths() -> None:
         seen.append({"method": request.method, "raw_path": raw_path, "query": dict(request.url.params.multi_items())})
         if raw_path.endswith("/map") or "/tiles/WebMercatorQuad/" in raw_path or raw_path.endswith("/coverage"):
             return httpx.Response(200, content=b"bytes")
-        return httpx.Response(200, json={"ok": True})
+        return httpx.Response(200, json=_EVERY_LIST)
 
     transport = httpx.MockTransport(handler)
     with HonuaClient("http://example.test", transport=transport) as client:
@@ -160,7 +164,7 @@ def test_stac_classic_ogc_and_odata_build_expected_paths() -> None:
         seen.append({"method": request.method, "raw_path": raw_path, "query": dict(request.url.params.multi_items())})
         if raw_path == "/wfs" or raw_path.endswith("/wms") or raw_path.endswith("/wmts") or raw_path.endswith("$metadata"):
             return httpx.Response(200, content=b"<xml />")
-        return httpx.Response(200, json={"ok": True})
+        return httpx.Response(200, json=_EVERY_LIST)
 
     transport = httpx.MockTransport(handler)
     with HonuaClient("http://example.test", transport=transport) as client:
@@ -277,8 +281,8 @@ def test_odata_query_helpers_and_iterators() -> None:
         skip = int(query.get("$skip", "0"))
         value = [{"ObjectId": skip + 1}, {"ObjectId": skip + 2}]
         payload: dict[str, Any] = {"value": value}
-        if skip == 0:
-            payload["@odata.nextLink"] = "http://example.test/odata/Layers(4)/Features?$skip=2&$top=2"
+        if skip == 999:
+            payload["@odata.nextLink"] = "http://example.test/odata/Layers(4)/Features?$skip=1001&$top=2"
         return httpx.Response(200, json=payload)
 
     transport = httpx.MockTransport(handler)
@@ -300,18 +304,18 @@ def test_odata_query_helpers_and_iterators() -> None:
             )
         )
 
-    assert [feature["ObjectId"] for feature in features] == [1, 2, 3]
+    assert [feature["ObjectId"] for feature in features] == [1000, 1001, 1002]
     assert seen == [
         {
             "$filter": "Status eq 'active'",
             "$select": "ObjectId,Name",
             "$orderby": "Name",
             "$top": "2",
-            "$skip": "0",
+            "$skip": "999",
             "$count": "true",
             "custom": "seed",
         },
-        {"$skip": "2", "$top": "2"},
+        {"$skip": "1001", "$top": "2"},
     ]
 
 
@@ -416,7 +420,7 @@ def test_ogc_records_builds_discovery_search_and_detail_requests() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         raw_path = request.url.raw_path.decode("ascii").split("?")[0]
         seen.append({"method": request.method, "raw_path": raw_path, "query": dict(request.url.params.multi_items())})
-        return httpx.Response(200, json={"ok": True})
+        return httpx.Response(200, json=_EVERY_LIST)
 
     transport = httpx.MockTransport(handler)
     with HonuaClient("http://example.test", transport=transport) as client:

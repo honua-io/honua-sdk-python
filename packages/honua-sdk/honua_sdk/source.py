@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 from . import _notebook as _nb
 from . import _source_columnar as _col
 from . import _source_grpc as _grpc
+from ._edit_features import EditFeatures
 from ._source_columnar import QueryOptions
 from ._source_protocol import AsyncSourceClientProtocol, SourceClientProtocol
 from ._source_query import (
@@ -149,8 +150,13 @@ class Source:
         """Run a canonical source query and collect normalized features.
 
         Accepts a :class:`Query` (or mapping) plus canonical keyword overrides
-        from :class:`QueryOptions`. For gRPC this is one unary response.
-        Use :meth:`query_all` or :meth:`stream` for all matching rows.
+        from :class:`QueryOptions`. It reads every page of
+        the result up to ``limit``. Use :meth:`stream` to process a large
+        result without holding all of it.
+
+        Raises:
+            HonuaIncompleteResultError: The server stopped advancing before
+                the last row.
         """
         query_model, timeout, extra_headers, idempotency_key = _split_query_call(query, options)
         self._require("query")
@@ -210,8 +216,8 @@ class Source:
     def apply_edits(  # noqa: PLR0913 -- mirrors the public client signature
         self,
         *,
-        adds: Sequence[Mapping[str, Any]] | None = None,
-        updates: Sequence[Mapping[str, Any]] | None = None,
+        adds: EditFeatures | None = None,
+        updates: EditFeatures | None = None,
         deletes: Sequence[int] | str | None = None,
         rollback_on_failure: bool = True,
         idempotency_key: str | None = None,
@@ -221,8 +227,10 @@ class Source:
         """Apply edits for source protocols that expose a normalized edit helper.
 
         Args:
-            adds: Sequence of feature mappings to insert.
-            updates: Sequence of feature mappings to update by ``OBJECTID``.
+            adds: Features to insert: SDK features, GeoJSON features, mappings
+                with ``attributes`` and ``geometry``, or a GeoDataFrame.
+            updates: Features to update, in the same shapes, each with its
+                object ID.
             deletes: Either a sequence of object ids or a comma-string of
                 ids to delete.
             rollback_on_failure: Whether the server should roll the entire
@@ -496,8 +504,8 @@ class AsyncSource:
     async def apply_edits(  # noqa: PLR0913 -- mirrors the public client signature
         self,
         *,
-        adds: Sequence[Mapping[str, Any]] | None = None,
-        updates: Sequence[Mapping[str, Any]] | None = None,
+        adds: EditFeatures | None = None,
+        updates: EditFeatures | None = None,
         deletes: Sequence[int] | str | None = None,
         rollback_on_failure: bool = True,
         idempotency_key: str | None = None,

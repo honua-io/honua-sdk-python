@@ -5,11 +5,13 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from typing import Any
 
 import httpx
 
 from . import _cog_models as _cm
+from . import _cog_nodata as _cn
 from . import _cog_tiff as _ct
 from . import _cog_transport as _ctr
 from . import _cog_window as _cw
@@ -138,19 +140,31 @@ class CogSession(_ctr._CogSessionBase):
         """Inspect this COG and evaluate compatibility against Honua's managed support matrix."""
         return _cm.evaluate_cog_support(self.inspect(), output_format)
 
-    def read_window(self, bbox: Sequence[float], size: tuple[int, int]) -> _cm.CogWindowData:
-        """Read a bounded spatial window via minimal tile HTTP Range requests."""
+    def read_window(
+        self, bbox: Sequence[float], size: tuple[int, int], *, fill_value: float | None = None
+    ) -> _cm.CogWindowData:
+        """Read a bounded spatial window via minimal tile HTTP Range requests.
+
+        Pixels outside the image, or in a tile the file does not contain, get the nodata value the
+        file declares. When it declares none, pass *fill_value*; without it such a window raises
+        :class:`HonuaCogError` with code ``nodata-undeclared`` before any pixel is read.
+        """
         bounds = _ctr.normalize_bbox(bbox)
         out_size = _ctr.normalize_window_size(size, self._tracker.limits)
         metadata = self.inspect()
         plan = _cw.plan_window_read(metadata, bounds, out_size)
         _ctr.validate_decoded_window_budget(plan, metadata, self._tracker.limits)
+        _cn.check_fill_value(metadata, fill_value)
+        nodata = _cn.declared_nodata(metadata)
+        if nodata is None and plan.has_missing_pixels:
+            nodata = _cn.chosen_nodata(metadata, fill_value)
+        plan = replace(plan, nodata=nodata)
         decoded_tiles: dict[tuple[int, int], bytes] = {}
         tile_shape = (plan.overview.tile_width, plan.overview.tile_height)
         for target in plan.tiles:
             compressed = self._read_range("window", target.offset, target.length)
             decoded_tiles[(target.tile_col, target.tile_row)] = _cw.decode_tile_bytes(compressed, metadata, tile_shape)
-        raw_samples = _cw.assemble_window(plan, decoded_tiles, metadata)
+        samples = _cw.assemble_window(plan, decoded_tiles, metadata)
         crs = f"EPSG:{metadata.srid}" if metadata.srid is not None else None
         return _cm.CogWindowData(
             width=out_size[0],
@@ -159,7 +173,9 @@ class CogSession(_ctr._CogSessionBase):
             pixel_type=metadata.pixel_type,
             bbox=bounds,
             crs=crs,
-            raw_samples=raw_samples,
+            raw_samples=samples.raw_samples,
+            valid_mask=samples.valid_mask,
+            nodata=samples.nodata,
             transfer=self._tracker.snapshot(),
         )
 

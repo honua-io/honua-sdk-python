@@ -36,8 +36,7 @@ Only requests whose HTTP method is in `retry_methods` are retried. By
 default the set is the idempotent five (`GET`, `HEAD`, `PUT`, `DELETE`,
 `OPTIONS`) so mutations through `POST` are never silently duplicated.
 
-Callers who know their `POST`s are safe (for example, they carry an
-`Idempotency-Key` header) can opt in:
+Callers can opt `POST` in:
 
 ```python
 from honua_sdk import HonuaClient
@@ -51,10 +50,17 @@ transport = RetryTransport(
 client = HonuaClient("https://example.com", transport=transport)
 ```
 
-When `POST` is in `retry_methods`, mutating helpers such as
-[`HonuaClient.apply_edits`][honua_sdk.HonuaClient.apply_edits] auto-generate an
-`Idempotency-Key` (a fresh `uuid4().hex`) if the caller did not supply
-one — see `build_idempotency_headers` in `honua_sdk._endpoints`.
+A transport that retries `POST` adds one `Idempotency-Key` (a fresh `uuid4().hex`)
+to each write that carries none, and sends the same key with every attempt. The
+server then applies the write once, even when the first reply is lost. This holds
+for `HonuaClient`, `HonuaAdminClient` and their async forms, whether you pass the
+retry transport as `transport=` or inside your own `client=`.
+
+The key covers the attempts of one call. To repeat a call yourself, for example
+after a restart, pass the same `idempotency_key` to both calls. The server
+remembers a key for 24 hours after it applied the write. Later than that, read the
+data first, because a repeat with the same key is a new write. Queued offline
+edits do this for you: see [Offline Replica Sync](offline-replica-sync.md).
 
 ## Transport-exception retries
 
@@ -134,21 +140,23 @@ slow_client = client.with_options(timeout=60.0, max_retries=10)
 
 Behaviour notes:
 
-- **Timeout floor.** The underlying `httpx.Client` binds its timeout at
-  construction. Tightening the timeout (`new < init`) builds an
-  **independent clone** with its own `httpx.Client` so the lower
-  transport timeout actually applies. Loosening (`new >= init`) reuses
-  the parent's `httpx.Client` and pool with a per-request
-  `httpx.Timeout(...)` override.
-- **Connection-pool sharing.** Transport-sharing clones do not own the
-  transport — calling `close()` on the clone is a no-op; only the
-  parent's `close()` (or context-manager exit) tears the pool down.
-- **`base_url` always clones.** Passing `base_url=` always builds an
-  independent clone; the clone owns its `httpx.Client` and must be
-  closed independently.
+- **One HTTP client.** A clone made with `timeout=` or `max_retries=` uses the
+  original's `httpx.Client` and connection pool, also when you supplied that
+  client with `client=`. The timeout applies to each request and can be
+  shorter or longer than the original's. The geocoder and the portal client
+  that you get from the clone use the same overrides.
+- **Closing.** The clone does not own the shared `httpx.Client`: `close()` on
+  the clone is a no-op. The original's `close()` (or context-manager exit)
+  closes the connection pool, unless you supplied the client.
+- **`base_url`.** A clone made with `base_url=` owns a new `httpx.Client`, so
+  close it separately. If you supplied the original's `httpx.Client`,
+  `with_options(base_url=...)` raises `ValueError`, because the SDK cannot copy
+  the proxy, certificates and headers of your client. Build a second client
+  with an `httpx.Client` for that base URL.
 - **`max_retries` overrides** are forwarded to the retry transport via
-  `request.extensions["honua_max_retries"]`, so they apply even on
-  transport-sharing clones.
+  `request.extensions["honua_max_retries"]`, so they apply to
+  a shared `httpx.Client`. They have no effect on a client that you supplied
+  without the SDK's `RetryTransport`.
 
 ## Worked recipes
 
@@ -169,6 +177,7 @@ except HonuaRateLimitError as exc:
 ### Opt POST into retries with an explicit idempotency key
 
 ```python
+# Fragment. Needs client: HonuaClient; geom: dict[str, Any]
 result = client.apply_edits(
     "parcels",
     layer_id=0,
@@ -177,12 +186,13 @@ result = client.apply_edits(
 )
 ```
 
-If you opt POST into `retry_methods` and omit `idempotency_key`, the SDK
-auto-generates a fresh `uuid4().hex` per request.
+If you opt POST into `retry_methods` and omit `idempotency_key`, the retry
+transport generates a fresh `uuid4().hex` per call.
 
 ### Tighten timeout for a single hot path
 
 ```python
+# Fragment. Needs client: HonuaClient; descriptor: SourceDescriptor
 from honua_sdk import Pagination, Query
 
 preview = client.with_options(timeout=2.0)

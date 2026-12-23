@@ -32,22 +32,24 @@ def _query(**overrides: object) -> FeatureQuery:
     return FeatureQuery(**defaults)  # type: ignore[arg-type]
 
 
-# validate_query_routing
-
-
-@pytest.mark.parametrize("protocol", ["ogc-features", "stac"])
-def test_validate_query_routing_rejects_where_without_filter(protocol: str) -> None:
-    """``where`` on OGC Features / STAC must not be silently routed to CQL."""
-    query = _query(protocol=protocol, where="name = 'a'")
+def test_validate_query_routing_rejects_where_without_filter() -> None:
+    """``where`` on OGC Features must not be silently routed to CQL."""
+    query = _query(protocol="ogc-features", where="name = 'a'")
     with pytest.raises(ValueError, match="SQL-style filter"):
-        validate_query_routing(query, protocol)
+        validate_query_routing(query, "ogc-features")
 
 
-@pytest.mark.parametrize("protocol", ["ogc-features", "stac"])
-def test_validate_query_routing_allows_filter_only(protocol: str) -> None:
-    """A bare ``filter`` (CQL2-text) on OGC/STAC dispatches without error."""
-    query = _query(protocol=protocol, filter="name = 'a'")
-    validate_query_routing(query, protocol)  # does not raise
+def test_validate_query_routing_allows_filter_only() -> None:
+    """A bare ``filter`` (CQL2-text) on OGC Features dispatches without error."""
+    query = _query(protocol="ogc-features", filter="name = 'a'")
+    validate_query_routing(query, "ogc-features")  # does not raise
+
+
+@pytest.mark.parametrize("predicate", ["where", "filter"])
+def test_validate_query_routing_refuses_a_stac_filter(predicate: str) -> None:
+    """STAC collection items accept no filter in either slot."""
+    with pytest.raises(HonuaCapabilityNotSupportedError, match="accept no filter.*search_items"):
+        validate_query_routing(_query(protocol="stac", **{predicate: "name = 'a'"}), "stac")
 
 
 def test_validate_query_routing_passes_through_feature_server() -> None:
@@ -131,7 +133,6 @@ def test_stac_pages_kwargs_splices_into_extra_params() -> None:
     kwargs = stac_pages_kwargs(
         _query(
             protocol="stac",
-            filter="cloud_cover<10",
             bbox=(1, 2, 3, 4),
             fields=["id", "geometry"],
         ),
@@ -140,7 +141,6 @@ def test_stac_pages_kwargs_splices_into_extra_params() -> None:
     )
     extras = kwargs["extra_params"]
     assert extras["bbox"] == "1,2,3,4"
-    assert extras["filter"] == "cloud_cover<10"
     assert extras["fields"] == "id,geometry"
 
 

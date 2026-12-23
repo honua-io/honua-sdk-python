@@ -29,8 +29,16 @@ response states none, the result has no CRS label.
 `crs` works on GeoServices, OGC API Features and gRPC sources. STAC and OData
 raise `HonuaCapabilityNotSupportedError`, as does any other option that a
 protocol cannot carry, such as `include_geometry=False` outside GeoServices and
-gRPC. OGC API Features returns coordinates in the axis order that the CRS
-defines; WGS 84 is requested as CRS84, so longitude comes first.
+gRPC. A STAC source filters by `bbox`, and by `datetime` in `extra_params`. Its
+items endpoint has no other filter, field list or sort order, so `where`,
+`cql_filter`, `fields` and `order_by` raise the same error.
+
+OGC API Features returns coordinates in the axis order that the CRS defines, and
+`result.features` keeps them that way. WGS 84 is requested as CRS84, so longitude
+comes first; EPSG:2193, for example, puts north first. GeoPandas and Arrow
+conversions always hold x, y, so they turn the coordinates of such a CRS. To look
+up the axis order of a CRS other than WGS 84 or Web Mercator they need `pyproj`,
+which `honua-sdk[geometry]` installs.
 
 If a feature already has a property named `geometry`, both conversions keep it
 and choose the first unused name for the geometry column, starting with `geometry_1`.
@@ -47,7 +55,7 @@ Use `len(result.features)` for the number of returned features; a result with a
 | GeoArrow and GeoParquet pages | rows read below the match count | one count-only request | `resultOffset` advanced by the rows received |
 | OGC API Features | `next` link relation | `numberMatched` | `next` link URL (server-rendered) |
 | STAC | `next` link relation | `numberMatched` | `next` link URL |
-| Native gRPC | unary `exceeded_transfer_limit` | count-only request | stream until `is_last_page` |
+| Native gRPC | unary `exceeded_transfer_limit` | count-only request | unary `offset` advanced by the rows received, or stream until `is_last_page` |
 | OData | `@odata.nextLink` | `@odata.count` | `@odata.nextLink` URL |
 
 The Source facade normalizes these onto `Result.exceeded_transfer_limit`
@@ -71,9 +79,10 @@ feature in source.stream(...)`.
 
 ## Native gRPC
 
-A gRPC `source.query()` returns one unary response. A service may cap that
-response even when you request more rows. Use `query_all()` to collect
-the stream or `stream()` and `iter_arrow()` to process it incrementally.
+A gRPC `source.query()` requests unary pages until the server reports no more
+rows, and raises `HonuaIncompleteResultError` if the server stops advancing.
+`page_size` sets the rows per request. `query_all()` collects the stream
+instead, and `stream()` and `iter_arrow()` process it incrementally.
 The stream starts at `offset`. The server chooses each page size. The SDK
 clips the final page to the remaining row `limit`. If the stream closes before
 its last page, the read raises `HonuaIncompleteResultError`.
@@ -98,6 +107,7 @@ arguments.
 - **`offset`** — first row to read.
 
 ```python
+# Fragment. Needs client: HonuaClient; source: Source; process: Callable[[Any], None]
 from honua_sdk import Pagination, Query
 
 q = Query(where="1=1", pagination=Pagination(page_size=500, limit=10_000))
@@ -121,6 +131,7 @@ the offset of the first row that was not read. Rows already yielded by
 `stream()` or `iter_features()` stay valid.
 
 ```python
+# Fragment. Needs source: Source
 from honua_sdk import HonuaIncompleteResultError
 
 try:
@@ -138,6 +149,7 @@ mirroring GeoServices REST's `query(geometry=..., spatial_relationship=...)` and
 desktop GIS API summary-statistics queries.
 
 ```python
+# Fragment. Needs client: HonuaClient
 # "Select by location": features WITHIN a polygon (GeoServices REST JSON, GeoJSON, or
 # any shapely/`__geo_interface__` geometry are accepted).
 result = client.query(
@@ -164,7 +176,7 @@ summary = client.query(
 )
 
 # Distinct values / count-only:
-client.query("parcels", return_distinct_values=True, out_fields="zone")
+client.query("parcels", return_distinct_values=True, fields="zone")
 client.query("parcels", where="area > 1000", return_count_only=True)
 ```
 

@@ -9,6 +9,7 @@ from typing import Any
 
 import httpx
 
+from honua_sdk import _endpoints
 from honua_sdk._async_page_walker import walk_pages_async, walk_rows_async
 from honua_sdk._client_protocol import (
     SupportsAsyncFeatureService,
@@ -19,6 +20,7 @@ from honua_sdk._client_protocol import (
     SupportsSyncRequest,
     client_base_url,
 )
+from honua_sdk._edit_features import EditFeatures
 from honua_sdk._http import encode_path_segment
 from honua_sdk._page_walk import PagePosition, PageReading
 from honua_sdk._page_walker import walk_pages, walk_rows
@@ -186,8 +188,8 @@ class GeoServicesFeatureServerClient(_SyncProtocol):
         self,
         layer_id: int,
         *,
-        adds: Sequence[Mapping[str, Any]] | None = None,
-        updates: Sequence[Mapping[str, Any]] | None = None,
+        adds: EditFeatures | None = None,
+        updates: EditFeatures | None = None,
         deletes: Sequence[int] | str | None = None,
         rollback_on_failure: bool = True,
         idempotency_key: str | None = None,
@@ -256,7 +258,7 @@ class GeoServicesFeatureServerClient(_SyncProtocol):
             response_format=response_format,
             extra_params=extra_params,
         )
-        return AttachmentQueryResult.from_dict(self._json("GET", f"{self.path}/{layer_id}/queryAttachments", params=params))
+        return _feature.parse_attachment_query(self._json("GET", f"{self.path}/{layer_id}/queryAttachments", params=params))
 
     def list_attachments(self, layer_id: int, object_id: int, *, extra_params: Params = None) -> tuple[AttachmentInfo, ...]:
         """List a single feature's attachments via the canonical infos resource."""
@@ -452,7 +454,7 @@ class GeoServicesImageServerClient(_SyncProtocol):
         return self._json("GET", f"{self.path}/identify", params=_params({"f": response_format, "geometry": _query_value(geometry)}, extra_params))
 
     def query(self, *, response_format: str = "json", extra_params: Params = None) -> JsonObject:
-        return self._json("GET", f"{self.path}/query", params=_params({"f": response_format}, extra_params))
+        return _endpoints.check_feature_query_answer(self._json("GET", f"{self.path}/query", params=_params({"f": response_format}, extra_params)))
 
     def tile(self, level: int, row: int, col: int) -> bytes:
         return self._bytes(f"{self.path}/tile/{level}/{row}/{col}")
@@ -727,8 +729,8 @@ class AsyncGeoServicesFeatureServerClient(_AsyncProtocol):
         self,
         layer_id: int,
         *,
-        adds: Sequence[Mapping[str, Any]] | None = None,
-        updates: Sequence[Mapping[str, Any]] | None = None,
+        adds: EditFeatures | None = None,
+        updates: EditFeatures | None = None,
         deletes: Sequence[int] | str | None = None,
         rollback_on_failure: bool = True,
         idempotency_key: str | None = None,
@@ -801,7 +803,7 @@ class AsyncGeoServicesFeatureServerClient(_AsyncProtocol):
             response_format=response_format,
             extra_params=extra_params,
         )
-        return AttachmentQueryResult.from_dict(await self._json("GET", f"{self.path}/{layer_id}/queryAttachments", params=params))
+        return _feature.parse_attachment_query(await self._json("GET", f"{self.path}/{layer_id}/queryAttachments", params=params))
 
     async def list_attachments(
         self, layer_id: int, object_id: int, *, extra_params: Params = None
@@ -999,7 +1001,7 @@ class AsyncGeoServicesImageServerClient(_AsyncProtocol):
         return await self._json("GET", f"{self.path}/identify", params=_params({"f": response_format, "geometry": _query_value(geometry)}, extra_params))
 
     async def query(self, *, response_format: str = "json", extra_params: Params = None) -> JsonObject:
-        return await self._json("GET", f"{self.path}/query", params=_params({"f": response_format}, extra_params))
+        return _endpoints.check_feature_query_answer(await self._json("GET", f"{self.path}/query", params=_params({"f": response_format}, extra_params)))
 
     async def tile(self, level: int, row: int, col: int) -> bytes:
         return await self._bytes(f"{self.path}/tile/{level}/{row}/{col}")

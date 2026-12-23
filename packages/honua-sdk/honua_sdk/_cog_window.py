@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 from ._cog_codecs import TileDecodeSpec, decompress_tile_payload, undo_floating_point_predictor
 from ._cog_models import CogMetadata, CogOverviewLevel
+from ._cog_nodata import WindowNodata, mask_nodata_samples, sample_bytes
 from .errors import HonuaCogError
 
 _HORIZONTAL_PREDICTOR = 2
@@ -41,15 +42,44 @@ class TileSliceTarget:
 
 @dataclass(frozen=True, slots=True)
 class WindowPlan:
-    """Resolved overview level, tile byte ranges, and pixel mapping for a window read."""
+    """Resolved overview level, tile byte ranges, pixel mapping, and nodata for a window read."""
 
     overview: CogOverviewLevel
     bbox: tuple[float, float, float, float]
     output_size: tuple[int, int]
     geo_transform: tuple[float, float, float, float, float, float]
-    src_col_bounds: tuple[float, float]
-    src_row_bounds: tuple[float, float]
+    src_cols: tuple[int, ...]
+    src_rows: tuple[int, ...]
     tiles: tuple[TileSliceTarget, ...]
+    nodata: WindowNodata | None = None
+
+    @property
+    def has_missing_pixels(self) -> bool:
+        """Whether an output pixel lies outside the image or in a tile the file does not contain."""
+        level = self.overview
+        if min(self.src_cols) < 0 or max(self.src_cols) >= level.width:
+            return True
+        if min(self.src_rows) < 0 or max(self.src_rows) >= level.height:
+            return True
+        tile_cols = {col // level.tile_width for col in self.src_cols}
+        tile_rows = {row // level.tile_height for row in self.src_rows}
+        present = {(tile.tile_col, tile.tile_row) for tile in self.tiles}
+        return any((col, row) not in present for col in tile_cols for row in tile_rows)
+
+
+@dataclass(frozen=True, slots=True)
+class WindowSamples:
+    """Band-major samples of a window, which of them are valid, and the value of those that are not."""
+
+    raw_samples: bytes
+    valid_mask: bytes
+    nodata: int | float | None
+
+
+def _source_indices(start: float, stop: float, count: int) -> tuple[int, ...]:
+    """Return the source row or column nearest to the centre of each output row or column."""
+    step = (stop - start) / count
+    return tuple(math.floor(start + (index + 0.5) * step) for index in range(count))
 
 
 def _select_overview(
@@ -114,8 +144,8 @@ def plan_window_read(
         bbox=bbox,
         output_size=output_size,
         geo_transform=gt,
-        src_col_bounds=(col_min, col_max),
-        src_row_bounds=(row_min, row_max),
+        src_cols=_source_indices(col_min, col_max, output_size[0]),
+        src_rows=_source_indices(row_min, row_max, output_size[1]),
         tiles=tuple(targets),
     )
 
@@ -183,35 +213,38 @@ def assemble_window(
     plan: WindowPlan,
     tiles: Mapping[tuple[int, int], bytes],
     metadata: CogMetadata,
-) -> bytes:
-    """Resample decoded tiles into a band-major ``(bands, height, width)`` byte buffer."""
+) -> WindowSamples:
+    """Resample decoded tiles into band-major ``(bands, height, width)`` samples, with nodata in the gaps."""
+    nodata = plan.nodata
     out_w, out_h = plan.output_size
     bands = metadata.band_count
     elem_bytes = _PIXEL_BYTE_WIDTH[metadata.pixel_type]
     pixel_stride = bands * elem_bytes
     tw, th = plan.overview.tile_width, plan.overview.tile_height
-    col_min, col_max = plan.src_col_bounds
-    row_min, row_max = plan.src_row_bounds
-    col_step = (col_max - col_min) / out_w
-    row_step = (row_max - row_min) / out_h
 
-    band_planes = [bytearray(out_w * out_h * elem_bytes) for _ in range(bands)]
-    for out_y in range(out_h):
-        src_y = math.floor(row_min + (out_y + 0.5) * row_step)
+    fill = bytes(elem_bytes) if nodata is None else sample_bytes(nodata.value, metadata.pixel_type)
+    band_planes = [bytearray(fill * (out_w * out_h)) for _ in range(bands)]
+    is_present = bytearray(out_w * out_h)
+    for out_y, src_y in enumerate(plan.src_rows):
         if src_y < 0 or src_y >= plan.overview.height:
             continue
         ty, local_y = divmod(src_y, th)
-        for out_x in range(out_w):
-            src_x = math.floor(col_min + (out_x + 0.5) * col_step)
+        for out_x, src_x in enumerate(plan.src_cols):
             if src_x < 0 or src_x >= plan.overview.width:
                 continue
             tx, local_x = divmod(src_x, tw)
             tile_buf = tiles.get((tx, ty))
             if tile_buf is None:
                 continue
+            is_present[out_y * out_w + out_x] = 1
             src_offset = (local_y * tw + local_x) * pixel_stride
             dst_offset = (out_y * out_w + out_x) * elem_bytes
             for band in range(bands):
                 b_off = src_offset + band * elem_bytes
                 band_planes[band][dst_offset : dst_offset + elem_bytes] = tile_buf[b_off : b_off + elem_bytes]
-    return b"".join(band_planes)
+    raw_samples = b"".join(band_planes)
+    if nodata is not None and nodata.is_declared:
+        valid_mask = mask_nodata_samples(raw_samples, nodata.value, metadata.pixel_type)
+    else:
+        valid_mask = bytes(is_present) * bands
+    return WindowSamples(raw_samples, valid_mask, None if nodata is None else nodata.value)

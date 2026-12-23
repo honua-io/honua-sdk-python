@@ -145,7 +145,7 @@ class FeatureQuery:
         protocol: Canonical query protocol literal.
         layer_id: FeatureServer / OData layer index when required.
         where: SQL-style ``WHERE`` clause (FeatureServer / OData).
-        filter: CQL2-text filter (OGC Features / STAC).
+        filter: CQL2-text filter (OGC Features).
         bbox: ``(minx, miny, maxx, maxy)`` envelope spatial filter.
         spatial_filter: Free-form spatial-filter mapping (arbitrary geometry +
             relationship + SR + optional distance) translated to GeoServices

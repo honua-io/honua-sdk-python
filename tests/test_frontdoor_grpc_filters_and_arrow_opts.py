@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sys
 import types
 from typing import Any
 
@@ -39,7 +38,7 @@ def test_grpc_spatial_filter_preserves_relationship_sr_and_distance(monkeypatch:
     fake_grpc = _CapturingGrpcClient()
     monkeypatch.setattr(HonuaClient, "grpc", lambda self, **kw: fake_grpc)
 
-    with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda r: httpx.Response(200))) as client:
+    with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"features": []}))) as client:
         src = client.layer("parcels", 0, protocol="grpc")
         src.query(
             spatial_filter={
@@ -79,7 +78,7 @@ def test_grpc_aggregation_translates_stats_group_by_distinct_and_count(monkeypat
     fake_grpc = _CapturingGrpcClient(response=stats_resp)
     monkeypatch.setattr(HonuaClient, "grpc", lambda self, **kw: fake_grpc)
 
-    with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda r: httpx.Response(200))) as client:
+    with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"features": []}))) as client:
         src = client.layer("parcels", 0, protocol="grpc")
         res = src.query(
             Query(
@@ -114,14 +113,14 @@ def test_grpc_count_only_preserves_zero_count(monkeypatch: pytest.MonkeyPatch) -
     fake_grpc = _CapturingGrpcClient(response=QueryFeaturesResponse(features=[], count=0))
     monkeypatch.setattr(HonuaClient, "grpc", lambda self, **kw: fake_grpc)
 
-    with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda r: httpx.Response(200))) as client:
+    with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"features": []}))) as client:
         res = client.layer("parcels", 0, protocol="grpc").query(Query(aggregation={"return_count_only": True}))
         assert fake_grpc.requests[0].return_count_only is True
         assert res.total_count == 0
 
 
 def test_source_iter_arrow_forwards_timeout_and_extra_headers(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(sys.modules, "pyarrow", types.SimpleNamespace())
+    pytest.importorskip("pyarrow")
     captured: list[dict[str, Any]] = []
 
     def fake_query_arrow(*_args: Any, **opts: Any) -> Any:
@@ -130,7 +129,7 @@ def test_source_iter_arrow_forwards_timeout_and_extra_headers(monkeypatch: pytes
 
     monkeypatch.setattr(HonuaClient, "query_arrow", fake_query_arrow)
 
-    with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda r: httpx.Response(200))) as client:
+    with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"features": []}))) as client:
         batches = list(client.layer("parcels", 0).iter_arrow(timeout=10, extra_headers={"X-Trace": "sync"}))
         assert batches == []
         assert captured[0]["timeout"] == 10
@@ -139,7 +138,7 @@ def test_source_iter_arrow_forwards_timeout_and_extra_headers(monkeypatch: pytes
 
 @pytest.mark.anyio
 async def test_async_source_iter_arrow_forwards_timeout_and_extra_headers(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(sys.modules, "pyarrow", types.SimpleNamespace())
+    pytest.importorskip("pyarrow")
     captured: list[dict[str, Any]] = []
 
     async def fake_query_arrow(*_args: Any, **opts: Any) -> Any:
@@ -148,7 +147,7 @@ async def test_async_source_iter_arrow_forwards_timeout_and_extra_headers(monkey
 
     monkeypatch.setattr(AsyncHonuaClient, "query_arrow", fake_query_arrow)
 
-    async with AsyncHonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda r: httpx.Response(200))) as client:
+    async with AsyncHonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"features": []}))) as client:
         batches = [b async for b in client.layer("parcels", 0).iter_arrow(timeout=15, extra_headers={"X-Trace": "async"})]
         assert batches == []
         assert captured[0]["timeout"] == 15

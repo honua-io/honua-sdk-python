@@ -59,7 +59,7 @@ def test_import_dataset_multipart_sync_result(mode: str, tmp_path: Path) -> None
         assert 'name="TableName"' in body and "parcels" in body
         assert 'name="TargetSchema"' in body and "cadastre" in body
         assert 'name="SourceSrid"' in body and "4326" in body
-        assert 'name="OverwriteExisting"' in body and "true" in body
+        assert 'name="LoadMode"' in body and "Replace" in body
         return httpx.Response(
             200,
             json={

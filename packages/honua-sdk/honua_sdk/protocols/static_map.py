@@ -11,6 +11,7 @@ from honua_sdk._client_protocol import (
     SupportsSyncStream,
 )
 from honua_sdk._http import to_http_error
+from honua_sdk._responses import check_content
 from honua_sdk._stream_bounds import (
     _read_bounded,
     _read_bounded_async,
@@ -68,6 +69,7 @@ def _resolve_budget(default_max_bytes: int, options: StaticMapFetchOptions | Non
 
 
 def _build_image(response: httpx.Response, body: bytes) -> StaticMapImage:
+    check_content(response, body)
     return StaticMapImage(
         content=body,
         content_type=response.headers.get("content-type"),

@@ -19,7 +19,14 @@ from honua_sdk._stream_bounds import (
     _read_error_body,
     _read_error_body_async,
 )
-from honua_sdk.errors import HonuaAuthError, HonuaError, HonuaHttpError, HonuaRateLimitError, HonuaTransportError
+from honua_sdk.errors import (
+    HonuaAuthError,
+    HonuaError,
+    HonuaHttpError,
+    HonuaRateLimitError,
+    HonuaTimeoutError,
+    HonuaTransportError,
+)
 
 from ._base import BinaryResponse, JsonObject
 from ._scene_contracts import DEFAULT_MAX_SCENE_ASSET_BYTES
@@ -143,9 +150,12 @@ def _sanitize_transport_error(exc: Exception, secret: str) -> HonuaTransportErro
     mapped = to_transport_error(exc)
     redacted_msg = redact_text(str(mapped), (secret,))
     clean_exc = type(mapped)(redacted_msg)
-    clean_exc.cause_type = getattr(mapped, "cause_type", exc.__class__.__name__)  # type: ignore[attr-defined]
-    raw_url = getattr(mapped, "url", None)
-    clean_exc.url = redact_text(raw_url, (secret,)) if isinstance(raw_url, str) else None  # type: ignore[attr-defined]
+    clean_exc.cause_type = mapped.cause_type
+    clean_exc.url = redact_text(mapped.url, (secret,)) if mapped.url is not None else None
+    if isinstance(clean_exc, HonuaTimeoutError) and isinstance(mapped, HonuaTimeoutError):
+        clean_exc.request_path = redact_text(mapped.request_path, (secret,)) if mapped.request_path else None
+        clean_exc.limit_seconds = mapped.limit_seconds
+        clean_exc.attempts = mapped.attempts
     return clean_exc
 
 

@@ -17,6 +17,7 @@ from typing import Any
 
 import httpx
 import pytest
+from honua_sdk import HonuaResponseError
 
 from honua_admin import HonuaAdminClient, OperationProposalDetail, OperationProposalSummary
 from honua_admin import cli
@@ -630,12 +631,13 @@ def test_proposal_models_from_server_shapes() -> None:
     assert detail.warnings == []
 
 
-def test_list_proposals_tolerates_non_list_payload() -> None:
+def test_list_proposals_that_is_not_a_list_raises() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"proposals": None})
 
     with HonuaAdminClient(BASE, transport=httpx.MockTransport(handler)) as client:
-        assert client.list_proposals() == []
+        with pytest.raises(HonuaResponseError):
+            client.list_proposals()
 
 
 def test_credentials_over_plain_http_are_a_usage_error(

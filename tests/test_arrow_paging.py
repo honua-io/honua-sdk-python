@@ -8,7 +8,7 @@ from typing import Any
 import httpx
 import pytest
 
-from _frontdoor_fakes import _FakeArrowTable, _install_fake_pyarrow
+from _arrow_tables import arrow_table
 from _large_layer import LargeLayer
 
 from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaIncompleteResultError
@@ -30,29 +30,29 @@ class ArrowLayer(LargeLayer):
         self.count_params.append(dict(request.url.params))
         return super().handle(request)
 
-    def page(self, extra_params: dict[str, Any]) -> _FakeArrowTable:
+    def page(self, extra_params: dict[str, Any]) -> Any:
         start = int(extra_params["resultOffset"])
         self.offsets.append(start)
         stop = min(start + min(int(extra_params["resultRecordCount"]), self.max_record_count), self.readable_rows)
-        return _FakeArrowTable([{"id": object_id} for object_id in range(start + 1, stop + 1)])
+        return arrow_table([{"id": object_id} for object_id in range(start + 1, stop + 1)])
 
 
-def _ids(batches: Iterable[_FakeArrowTable]) -> list[int]:
-    return [row["id"] for batch in batches for row in batch.rows]
+def _ids(batches: Iterable[Any]) -> list[int]:
+    return [row["id"] for batch in batches for row in batch.to_pylist()]
 
 
 async def _read_sync(monkeypatch: pytest.MonkeyPatch, layer: ArrowLayer, **options: Any) -> list[int]:
-    _install_fake_pyarrow(monkeypatch)
+    pytest.importorskip("pyarrow")
     monkeypatch.setattr(HonuaClient, "query_arrow", lambda *_args, **page: layer.page(page["extra_params"]))
     with HonuaClient("https://example.test", transport=httpx.MockTransport(layer.handle)) as client:
         return _ids(client.iter_arrow("parcels", 0, **options))
 
 
 async def _read_async(monkeypatch: pytest.MonkeyPatch, layer: ArrowLayer, **options: Any) -> list[int]:
-    async def query_arrow(*_args: Any, **page_options: Any) -> _FakeArrowTable:
+    async def query_arrow(*_args: Any, **page_options: Any) -> Any:
         return layer.page(page_options["extra_params"])
 
-    _install_fake_pyarrow(monkeypatch)
+    pytest.importorskip("pyarrow")
     monkeypatch.setattr(AsyncHonuaClient, "query_arrow", query_arrow)
     transport = httpx.MockTransport(layer.handle_async)
     async with AsyncHonuaClient("https://example.test", transport=transport) as client:
@@ -123,13 +123,58 @@ async def test_distinct_rows_are_read_until_an_empty_page(monkeypatch: pytest.Mo
 @pytest.mark.parametrize("read", [_read_sync, _read_async])
 async def test_a_server_that_ignores_the_offset_is_reported(monkeypatch: pytest.MonkeyPatch, read: Any) -> None:
     layer = ArrowLayer(row_count=30, max_record_count=10)
-    monkeypatch.setattr(layer, "page", lambda _params: _FakeArrowTable([{"id": 1}]))
+    monkeypatch.setattr(layer, "page", lambda _params: arrow_table([{"id": 1}]))
     with pytest.raises(HonuaIncompleteResultError, match="previous page again"):
         await read(monkeypatch, layer, extra_params={"returnDistinctValues": "true"})
 
 
+class ZoneLayer(ArrowLayer):
+    """Rows without an object id, of which the first 25 are equal."""
+
+    def __init__(self, *, row_count: int, max_record_count: int, honours_offset: bool) -> None:
+        super().__init__(row_count=row_count, max_record_count=max_record_count)
+        self.honours_offset = honours_offset
+
+    def page(self, extra_params: dict[str, Any]) -> Any:
+        rows = super().page(extra_params if self.honours_offset else {**extra_params, "resultOffset": 0}).to_pylist()
+        return arrow_table([{"id": 1 if row["id"] <= 25 else row["id"]} for row in rows])
+
+
+@pytest.mark.parametrize("read", [_read_sync, _read_async])
+@pytest.mark.parametrize("window", [{"page_size": 10}, {"page_size": 10, "limit": 15}])
+async def test_repeated_pages_without_object_ids_are_reported_despite_a_count(
+    monkeypatch: pytest.MonkeyPatch, read: Any, window: dict[str, int]
+) -> None:
+    layer = ZoneLayer(row_count=30, max_record_count=10, honours_offset=False)
+    with pytest.raises(HonuaIncompleteResultError, match="previous page again") as error:
+        await read(monkeypatch, layer, **window)
+    assert error.value.rows_read == 10
+
+
+async def test_equal_pages_from_a_server_that_honours_the_offset_are_all_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    layer = ZoneLayer(row_count=30, max_record_count=10, honours_offset=True)
+    expected = [1] * 25 + [26, 27, 28, 29, 30]
+    assert await _read_both(monkeypatch, layer, page_size=10) == (expected, expected)
+    assert layer.offsets == [0, 10, 30, 20] * 2
+
+
+@pytest.mark.parametrize("read", [_read_sync, _read_async])
+async def test_statistics_groups_are_read_past_a_page_cap(monkeypatch: pytest.MonkeyPatch, read: Any) -> None:
+    layer = ArrowLayer(row_count=30, max_record_count=20)
+    grouped = {"outStatistics": "[]", "groupByFieldsForStatistics": "id"}
+    ids = await read(monkeypatch, layer, page_size=1000, extra_params=grouped)
+    assert ids == list(range(1, 31))
+    assert layer.count_params == []
+
+
+async def test_ungrouped_statistics_take_one_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    layer = ArrowLayer(row_count=1, max_record_count=20)
+    assert await _read_both(monkeypatch, layer, extra_params={"outStatistics": "[]"}) == ([1], [1])
+    assert layer.offsets == [0, 0]
+
+
 def test_page_cap_is_not_an_option(monkeypatch: pytest.MonkeyPatch) -> None:
-    _install_fake_pyarrow(monkeypatch)
+    pytest.importorskip("pyarrow")
     with HonuaClient("https://example.test") as client, pytest.raises(TypeError, match="max_pages"):
         list(client.iter_arrow("parcels", 0, max_pages=1))
 
@@ -137,7 +182,7 @@ def test_page_cap_is_not_an_option(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.parametrize("read", [_read_sync, _read_async])
 async def test_repeated_statistics_rows_are_reported(monkeypatch: pytest.MonkeyPatch, read: Any) -> None:
     layer = ArrowLayer(row_count=2, max_record_count=2)
-    answers = iter([_FakeArrowTable([{"id": 1}, {"id": 2}])] * 3)
+    answers = iter([arrow_table([{"id": 1}, {"id": 2}])] * 3)
     monkeypatch.setattr(layer, "page", lambda _params: next(answers))
     with pytest.raises(HonuaIncompleteResultError, match="previous page again"):
         await read(monkeypatch, layer, page_size=2, extra_params={"outStatistics": "[]"})

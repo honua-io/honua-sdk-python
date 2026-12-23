@@ -7,25 +7,21 @@ from collections.abc import Mapping, Sequence
 from email.message import Message
 from http import HTTPStatus
 from pathlib import Path
-from typing import Any, BinaryIO
+from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
 from honua_sdk._bbox import FLAT_RULE, format_coordinate, parse_bbox
-from honua_sdk._http import _is_loopback_host
+from honua_sdk._http import _is_loopback_host, join_base_path
 from honua_sdk._stream_bounds import _validate_content_length_bound
-from honua_sdk.errors import HonuaError, HonuaTimeoutError
-from honua_sdk.http import encode_path_segment, extract_trusted_authority
+from honua_sdk.errors import HonuaError, HonuaResponseError, HonuaTimeoutError
+from honua_sdk.http import decode_model, encode_path_segment, extract_trusted_authority
 
 from ._export_models import (
-    ExportAcceptedResponse,
-    ExportJobStatus,
     LayerExportRequest,
-    LayerExportResult,
 )
 from ._models import BackgroundImportResponse, ImportResult
 from ._transfer_models import (
-    DEFAULT_MAX_EXPORT_BYTES,
     DatasetImportOutcome,
     DatasetImportRequest,
     FileImportSource,
@@ -40,6 +36,8 @@ IMPORT_JOB_CANCEL_PATH = "/api/v1/admin/import/jobs/{job_id}/cancel"
 LAYER_EXPORT_PATH = "/api/v1/admin/services/{service_name}/layers/{layer_index}/export"
 OPERATION_STATUS_PATH = "/api/v1/admin/operations/{operation_id}"
 MAX_ACCEPTED_BODY_BYTES = 65_536
+#: How much of an export is checked for an error report before anything is written.
+MAX_ERROR_REPORT_BYTES = 65_536
 
 
 def require_non_empty_id(value: str, label: str) -> str:
@@ -97,7 +95,7 @@ def build_multipart_import_fields(request: DatasetImportRequest) -> dict[str, st
         ("DatumTransformationWkid", request.datum_transformation_wkid),
         ("DatumTransformationName", request.datum_transformation_name),
         ("CoordinateEpoch", request.coordinate_epoch),
-        ("OverwriteExisting", "true" if request.overwrite_existing else None),
+        ("LoadMode", "Replace" if request.overwrite_existing else None),
         ("ForceBackground", "true" if request.force_background else None),
         ("TrackProgress", "true" if request.track_progress else None),
     )
@@ -115,6 +113,9 @@ def build_url_import_payload(request: DatasetImportRequest) -> dict[str, Any]:
     """Build camelCase JSON body matching ``ImportUrlImportRequest``."""
     if not isinstance(request.source, UrlImportSource):
         raise TypeError("URL import requires a UrlImportSource.")
+    for name, value in (("source_layer", request.source_layer), ("upload_id", request.upload_id)):
+        if value is not None and value.strip():
+            raise ValueError(f"The server does not accept {name} for a URL import. Use a FileImportSource.")
     payload: dict[str, Any] = {
         "sourceUrl": request.source.source_url.strip(),
         "tableName": request.table_name.strip(),
@@ -132,7 +133,7 @@ def build_url_import_payload(request: DatasetImportRequest) -> dict[str, Any]:
         if value is not None:
             payload[key] = value
     if request.overwrite_existing:
-        payload["overwriteExisting"] = True
+        payload["loadMode"] = "Replace"
     if request.force_background:
         payload["forceBackground"] = True
     if request.track_progress:
@@ -159,12 +160,13 @@ def receipt_from_import_result(result: ImportResult) -> ImportReceipt | None:
 def parse_import_response(status_code: int, payload: Any) -> DatasetImportOutcome:
     """Convert an HTTP 200 or 202 import response payload into :class:`DatasetImportOutcome`."""
     if not isinstance(payload, Mapping):
-        raise HonuaError(f"Expected JSON object in import response, got {type(payload).__name__}.")
+        message = f"Expected JSON object in import response, got {type(payload).__name__}."
+        raise HonuaResponseError(status_code, message, body=payload)
     data = dict(payload)
     if status_code == HTTPStatus.ACCEPTED:
-        background = BackgroundImportResponse.from_dict(data)
+        background = decode_model(BackgroundImportResponse.from_dict, data)
         return DatasetImportOutcome(status="queued", job_id=background.job_id, background=background)
-    result = ImportResult.from_dict(data)
+    result = decode_model(ImportResult.from_dict, data)
     return DatasetImportOutcome(
         status="completed" if result.success else "failed",
         result=result,
@@ -244,6 +246,13 @@ def parse_content_disposition_filename(header: str | None) -> str | None:
     return name or None
 
 
+def _under_base_path(reference: str, path: str, base_url: httpx.URL) -> str:
+    prefix = base_url.path.rstrip("/")
+    if not path.startswith("/") or path == prefix or path.startswith(f"{prefix}/"):
+        return reference
+    return join_base_path(base_url, reference)
+
+
 def resolve_export_download_url(
     download_url: str,
     base_url: httpx.URL,
@@ -255,7 +264,7 @@ def resolve_export_download_url(
     if parsed.netloc and not parsed.scheme:
         raise HonuaError("Refusing protocol-relative export download URL.")
     if not parsed.scheme:
-        return base_url.join(raw), True
+        return base_url.join(_under_base_path(raw, parsed.path, base_url)), True
     target = httpx.URL(raw)
     if target.scheme not in ("http", "https") or not target.host:
         raise HonuaError(f"Unsupported export download URL scheme: {target.scheme!r}.")
@@ -296,67 +305,3 @@ def reject_export_redirect(response: httpx.Response) -> None:
 def check_export_content_length(response: httpx.Response, max_bytes: int) -> None:
     """Enforce declared ``Content-Length`` bounds before streaming."""
     _validate_content_length_bound(response, max_bytes)
-
-
-class ExportStreamSink:
-    """Bounded sink that streams chunks to a file path, binary stream, or memory buffer."""
-
-    def __init__(
-        self,
-        destination: Path | str | BinaryIO | None,
-        max_bytes: int = DEFAULT_MAX_EXPORT_BYTES,
-    ) -> None:
-        if isinstance(max_bytes, bool) or max_bytes < 1:
-            raise ValueError("max_bytes must be a positive integer.")
-        self._destination = destination
-        self._max_bytes = max_bytes
-        self._path: Path | None = Path(destination) if isinstance(destination, (Path, str)) else None
-        self._owned_file: BinaryIO | None = None
-        self._buffer: bytearray | None = bytearray() if destination is None else None
-        self.bytes_written = 0
-
-    def __enter__(self) -> ExportStreamSink:
-        if self._path is not None:
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-            self._owned_file = self._path.open("wb")
-        return self
-
-    def write(self, chunk: bytes) -> None:
-        """Write one chunk while enforcing ``max_bytes``."""
-        if not chunk:
-            return
-        if self.bytes_written + len(chunk) > self._max_bytes:
-            raise HonuaError(f"Export exceeded {self._max_bytes}-byte limit.")
-        if self._owned_file is not None:
-            self._owned_file.write(chunk)
-        elif self._buffer is not None:
-            self._buffer.extend(chunk)
-        elif self._destination is not None and not isinstance(self._destination, (Path, str)):
-            self._destination.write(chunk)
-        self.bytes_written += len(chunk)
-
-    def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
-        if self._owned_file is not None:
-            self._owned_file.close()
-            if exc_type is not None and self._path is not None:
-                self._path.unlink(missing_ok=True)
-
-    def build_result(
-        self,
-        headers: Mapping[str, str],
-        metadata: tuple[ExportAcceptedResponse | None, ExportJobStatus | None, str | None] = (None, None, None),
-    ) -> LayerExportResult:
-        """Assemble the completed :class:`LayerExportResult`."""
-        accepted, job, download_url = metadata
-        return LayerExportResult(
-            status="completed",
-            content=bytes(self._buffer) if self._buffer is not None else None,
-            destination=self._path,
-            bytes_written=self.bytes_written,
-            content_type=headers.get("content-type"),
-            filename=parse_content_disposition_filename(headers.get("content-disposition")),
-            accepted=accepted,
-            job=job,
-            download_url=download_url,
-            warnings=job.warnings if job is not None else (),
-        )

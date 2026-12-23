@@ -177,9 +177,24 @@ class CogSessionOptions:
     tile_matrix_set: str = "WebMercatorQuad"
 
 
+def _require_numpy(method: str) -> Any:
+    try:
+        return importlib.import_module("numpy")
+    except ImportError as exc:
+        raise ImportError(
+            f"numpy is required for CogWindowData.{method}(). "
+            "Install the optional extra with: pip install 'honua-sdk[raster]'"
+        ) from exc
+
+
 @dataclass(frozen=True, slots=True)
 class CogWindowData:
-    """Decoded bounded window returned by ``CogSession.read_window``."""
+    """Decoded bounded window returned by ``CogSession.read_window``.
+
+    ``valid_mask`` has one byte per sample, in the order of ``raw_samples``: 1 for a measured value and
+    0 for a missing one. ``nodata`` is the value of the missing samples, or ``None`` when the file
+    declares none and the window has no gaps.
+    """
 
     width: int
     height: int
@@ -188,29 +203,31 @@ class CogWindowData:
     bbox: tuple[float, float, float, float]
     crs: str | None
     raw_samples: bytes
+    valid_mask: bytes
+    nodata: int | float | None
     transfer: CogTransferLedger
 
     def to_numpy(self) -> Any:
         """Convert decoded window samples to a ``(bands, height, width)`` NumPy ndarray."""
-        try:
-            np = importlib.import_module("numpy")
-        except ImportError as exc:
-            raise ImportError(
-                "numpy is required for CogWindowData.to_numpy(). "
-                "Install the optional extra with: pip install 'honua-sdk[raster]'"
-            ) from exc
+        np = _require_numpy("to_numpy")
         dtype_code = _NUMPY_DTYPE_MAP.get(self.pixel_type)
         if dtype_code is None:
             raise HonuaCogError("unsupported-sample-type", f"Unsupported COG pixel type: {self.pixel_type!r}.")
         arr = np.frombuffer(self.raw_samples, dtype=np.dtype(dtype_code))
         return arr.reshape((self.band_count, self.height, self.width)).copy()
 
+    def to_valid_mask(self) -> Any:
+        """Return a boolean ``(bands, height, width)`` ndarray that is ``False`` where a sample is missing."""
+        np = _require_numpy("to_valid_mask")
+        flags = np.frombuffer(self.valid_mask, dtype=np.uint8)
+        return flags.reshape((self.band_count, self.height, self.width)).astype(bool)
+
     def __array__(self, dtype: Any = None) -> Any:
         array = self.to_numpy()
         return array.astype(dtype) if dtype is not None else array
 
     def to_rioxarray(self) -> Any:
-        """Convert decoded window samples to a georeferenced :class:`xarray.DataArray`."""
+        """Convert decoded window samples to a georeferenced :class:`xarray.DataArray` with its nodata value."""
         try:
             np = importlib.import_module("numpy")
             xr = importlib.import_module("xarray")
@@ -234,6 +251,8 @@ class CogWindowData:
         data_array = data_array.rio.write_transform(transform)
         if self.crs is not None:
             data_array = data_array.rio.write_crs(self.crs)
+        if self.nodata is not None:
+            data_array = data_array.rio.write_nodata(self.nodata)
         return data_array
 
 

@@ -9,6 +9,8 @@ from typing import Any
 
 from ._bbox import parse_bbox
 from ._geoservices_query import spatial_filter_params, statistics_params
+from ._responses import required_rows
+from .errors import HonuaCapabilityNotSupportedError
 from .models import Feature, FeatureQuery, QueryFeature, QueryProtocol, ServiceAddress, normalize_protocol
 from .models._features import _GeoServicesAttributes
 from .models._sources import _service_reference
@@ -189,6 +191,12 @@ def query_filter(query: FeatureQuery) -> str | None:
     return query.filter if query.filter is not None else query.where
 
 
+def stac_items_refusal(source_id: str | None, unlisted: str) -> HonuaCapabilityNotSupportedError:
+    """Return the error for an *unlisted* option that STAC collection items do not accept."""
+    reason = f"collection items accept no {unlisted}; use stac().search_items(...)."
+    return HonuaCapabilityNotSupportedError("query", "stac", source_id=source_id, reason=reason)
+
+
 def query_page_size(query: FeatureQuery, default: int) -> int:
     return default if query.page_size is None else query.page_size
 
@@ -303,18 +311,12 @@ def odata_pagination_signals(page: Mapping[str, Any] | None) -> tuple[int | None
 
 def odata_features_from_page(page: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     """Extract the ``value`` array from an OData page payload."""
-    value = page.get("value") if isinstance(page, Mapping) else None
-    if isinstance(value, list):
-        return [item for item in value if isinstance(item, Mapping)]
-    return []
+    return [item for item in required_rows(page, "value") if isinstance(item, Mapping)]
 
 
 def features_from_geojson_page(page: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     """Extract a list of GeoJSON-shaped features from a FeatureCollection page."""
-    features = page.get("features") if isinstance(page, Mapping) else None
-    if isinstance(features, list):
-        return [item for item in features if isinstance(item, Mapping)]
-    return []
+    return [item for item in required_rows(page, "features") if isinstance(item, Mapping)]
 
 
 def _has_next_link(payload: Mapping[str, Any]) -> bool:

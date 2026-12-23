@@ -150,8 +150,13 @@ class Source:
         """Run a canonical source query and collect normalized features.
 
         Accepts a :class:`Query` (or mapping) plus canonical keyword overrides
-        from :class:`QueryOptions`. For gRPC this is one unary response.
-        Use :meth:`query_all` or :meth:`stream` for all matching rows.
+        from :class:`QueryOptions`. It reads every page of
+        the result up to ``limit``. Use :meth:`stream` to process a large
+        result without holding all of it.
+
+        Raises:
+            HonuaIncompleteResultError: The server stopped advancing before
+                the last row.
         """
         query_model, timeout, extra_headers, idempotency_key = _split_query_call(query, options)
         self._require("query")

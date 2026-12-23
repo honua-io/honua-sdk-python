@@ -12,7 +12,7 @@ import pytest
 
 from _frontdoor_fakes import _install_fake_pyarrow
 
-from honua_sdk import AsyncHonuaClient, HonuaClient, Query, connect
+from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaIncompleteResultError, Query, connect
 from honua_sdk.grpc import Feature, FeaturePage, QueryFeaturesResponse, SpatialReference
 
 CONTRACT_PATH = Path(__file__).parent / "fixtures/sdk-contract/behavior.v1.json"
@@ -123,6 +123,7 @@ async def test_unary_rows_keep_unknown_totals_and_aggregates_keep_server_counts(
     with HonuaClient("https://example.test") as client:
         source = client.layer("roads", 0, protocol="grpc")
         assert source.query(limit=0, page_size=CAP).features == ()
+        limited = source.query(limit=CAP)
         result = source.query(page_size=CAP)
         assert source.query(count).total_count == 0
         assert source.query_all(count) == ()
@@ -130,16 +131,92 @@ async def test_unary_rows_keep_unknown_totals_and_aggregates_keep_server_counts(
     async with AsyncHonuaClient("https://example.test") as client:
         source = client.layer("roads", 0, protocol="grpc")
         assert (await source.query(limit=0, page_size=CAP)).features == ()
+        async_limited = await source.query(limit=CAP)
         async_result = await source.query(page_size=CAP)
         assert (await source.query(count)).total_count == 0
         assert await source.query_all(count) == ()
         assert (await source.query_all(stats))[0].properties == {"total": 42}
-    for response in (result, async_result):
+    for response in (limited, async_limited):
         assert len(response.features) == CAP
         assert response.total_count is None and response.exceeded_transfer_limit
+    for response in (result, async_result):
+        assert [feature.id for feature in response.features] == PAGING["ids"]
+        assert response.total_count is None and not response.exceeded_transfer_limit
+    page_offsets = list(range(0, len(ROWS), CAP))
     for server in services:
-        assert len(server.requests) == 4
-        assert server.requests[0].limit == CAP
+        assert len(server.requests) == 4 + len(page_offsets)
+        pages = server.requests[1 : 1 + len(page_offsets)]
+        assert [(request.offset, request.limit) for request in pages] == [(offset, CAP) for offset in page_offsets]
+
+
+async def _query(*, asynchronous: bool, **options: Any) -> Any:
+    if asynchronous:
+        async with AsyncHonuaClient("https://example.test") as client:
+            return await client.layer("roads", 0, protocol="grpc").query(**options)
+    with HonuaClient("https://example.test") as client:
+        return client.layer("roads", 0, protocol="grpc").query(**options)
+
+
+async def _query_both(**options: Any) -> list[Any]:
+    return [await _query(asynchronous=asynchronous, **options) for asynchronous in (False, True)]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("case", PAGING["cases"])
+async def test_native_query_obeys_paging_contract(services, case):
+    for result in await _query_both(limit=case["limit"], offset=case["offset"], page_size=CAP):
+        assert [feature.id for feature in result.features] == case["expectedIds"]
+
+
+@pytest.mark.anyio
+async def test_native_query_leaves_an_unchosen_page_size_to_the_server(services):
+    for result in await _query_both():
+        assert len(result.features) == len(ROWS)
+    for server in services:
+        assert {request.limit for request in server.requests} == {0}
+
+
+ROWS_WITHOUT_IDS = tuple(Feature(id=0, attributes={"zone": zone}) for zone in ("A", "B"))
+STALLED_ANSWERS = {
+    "the same rows": (ROWS[:CAP], "previous page again"),
+    "the same rows without ids": (ROWS_WITHOUT_IDS, "previous page again"),
+    "no rows": ((), "empty page"),
+}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("answer", STALLED_ANSWERS)
+async def test_native_query_raises_when_the_server_stops_advancing(services, monkeypatch, answer):
+    features, reason = STALLED_ANSWERS[answer]
+    response = QueryFeaturesResponse(features=features, exceeded_transfer_limit=True)
+    monkeypatch.setattr(CappedService, "query_features", lambda self, request: response)
+    for asynchronous in (False, True):
+        with pytest.raises(HonuaIncompleteResultError, match=reason) as error:
+            await _query(asynchronous=asynchronous)
+        assert error.value.rows_read == len(features)
+
+
+@pytest.mark.anyio
+async def test_native_query_clips_rows_past_the_limit(services, monkeypatch):
+    response = QueryFeaturesResponse(features=ROWS[:CAP])
+    monkeypatch.setattr(CappedService, "query_features", lambda self, request: response)
+    for result in await _query_both(limit=1):
+        assert [feature.id for feature in result.features] == [ROWS[0].id]
+        assert result.exceeded_transfer_limit
+
+
+@pytest.mark.anyio
+async def test_native_statistics_groups_span_pages(services, monkeypatch):
+    groups = [Feature(id=0, attributes={"zone": zone, "total": 1}) for zone in "ABCDE"]
+
+    def answer(_self: Any, request: Any) -> QueryFeaturesResponse:
+        end = request.offset + CAP
+        return QueryFeaturesResponse(features=groups[request.offset : end], exceeded_transfer_limit=end < len(groups))
+
+    monkeypatch.setattr(CappedService, "query_features", answer)
+    stats = {"statistics": [{"statistic_type": "count", "on_statistic_field": "id"}], "group_by": ["zone"]}
+    for result in await _query_both(query=Query(aggregation=stats)):
+        assert [row["zone"] for row in result.aggregate_rows] == list("ABCDE")
 
 
 def test_published_layer_identity_and_invalid_paging(services):

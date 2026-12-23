@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import struct
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from ._cog_codecs import TileDecodeSpec, complete_jpeg_tile, decompress_tile_payload, undo_floating_point_predictor
 from ._cog_models import CogMask, CogMetadata, CogOverviewLevel
@@ -250,7 +250,8 @@ def decode_level_tile(compressed: bytes, metadata: CogMetadata, level: CogOvervi
 def decode_mask_tile(compressed: bytes, metadata: CogMetadata, mask: CogMask) -> bytes:
     """Decompress one tile of an internal mask into rows of single bits."""
     expected = mask.decoded_tile_bytes
-    spec = TileDecodeSpec(metadata, mask.tile_width, mask.tile_height, expected)
+    single_bits = replace(metadata, band_count=1, bits_per_sample=1, pixel_type="uint8", photometric=1)
+    spec = TileDecodeSpec(single_bits, mask.tile_width, mask.tile_height, expected)
     raw = decompress_tile_payload(compressed, mask.compression, spec)
     if len(raw) < expected:
         raise HonuaCogError(

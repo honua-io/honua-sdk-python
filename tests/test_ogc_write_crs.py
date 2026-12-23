@@ -103,9 +103,10 @@ def test_a_header_of_the_caller_comes_before_the_member_of_the_feature() -> None
     assert server.stored == pytest.approx(HONOLULU)
 
 
-def test_a_coordinate_system_that_is_not_named_is_refused() -> None:
+@pytest.mark.parametrize("reference", [{"type": "Reference", "href": WEB_MERCATOR}, "  "])
+def test_a_coordinate_system_that_is_not_named_is_refused(reference: object) -> None:
     server = _ItemServer()
-    feature = _point([0.0, 0.0], coordRefSys={"type": "Reference", "href": WEB_MERCATOR})
+    feature = _point([0.0, 0.0], coordRefSys=reference)
     with HonuaClient("http://example.test", transport=httpx.MockTransport(server)) as client:
         with pytest.raises(ValueError, match="crs"):
             client.ogc_features().create_item("piers", feature)

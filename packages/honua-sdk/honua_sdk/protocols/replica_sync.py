@@ -355,7 +355,7 @@ class ReplicaSyncClient(_SyncProtocol):
                     state = store.apply_replica_page(replica_id, options.layer_id, page)
                 return state
             except Exception as error:
-                if not lost_position(error):
+                if not lost_position(error, start):
                     raise
         beginning = replace(stored, checkpoint=None, page_token=None)
         pages = [page for page in self._replica_pages(beginning, grpc_channel, options)]
@@ -580,7 +580,7 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
                     state = store.apply_replica_page(replica_id, options.layer_id, page)
                 return state
             except Exception as error:
-                if not lost_position(error):
+                if not lost_position(error, start):
                     raise
         beginning = replace(stored, checkpoint=None, page_token=None)
         pages = [page async for page in self._replica_pages(beginning, grpc_channel, options)]

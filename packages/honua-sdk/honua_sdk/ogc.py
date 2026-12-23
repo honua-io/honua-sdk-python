@@ -103,7 +103,7 @@ def _content_crs(
     """
     if crs is None and "content-crs" not in map(str.lower, extra_headers or ()):
         crs = feature.get("coordRefSys")
-    if crs is not None and not isinstance(crs, str):
+    if crs is not None and not (isinstance(crs, str) and crs.strip()):
         raise ValueError(f"Name the coordinate system of the geometry with crs. This is not an identifier: {crs!r}.")
     return {"Content-Crs": f"<{crs_uri(crs)}>"} if crs else {}
 

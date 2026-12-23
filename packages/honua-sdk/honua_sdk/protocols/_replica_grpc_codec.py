@@ -254,8 +254,10 @@ def resumable_states(state: LocalReplicaState) -> tuple[LocalReplicaState, ...]:
     return state, replace(state, page_token=None)
 
 
-def lost_position(error: Exception) -> bool:
-    """Whether *error* is the server's answer that it cannot continue from the stored position."""
+def lost_position(error: Exception, start: LocalReplicaState) -> bool:
+    """Whether *error* is the server's answer that it cannot continue from the position in *start*."""
+    if start.page_token is None and start.checkpoint is None:
+        return False
     code, details = getattr(error, "code", None), getattr(error, "details", None)
     if not callable(code) or not callable(details):
         return False

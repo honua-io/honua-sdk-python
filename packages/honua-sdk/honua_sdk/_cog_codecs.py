@@ -319,6 +319,8 @@ def _decode_via_rasterio(compressed: bytes, comp: str, spec: TileDecodeSpec) -> 
                     f"expected ({spec.metadata.band_count}x{spec.tile_height}x{spec.tile_width}).",
                 )
             arr = ds.read()
+            if spec.metadata.bits_per_sample == 1:
+                arr = importlib.import_module("numpy").packbits(arr, axis=2)
             raw = arr.transpose(1, 2, 0).tobytes() if getattr(arr, "ndim", 0) == _NDIM_3D else arr.tobytes()
     except HonuaCogError:
         raise

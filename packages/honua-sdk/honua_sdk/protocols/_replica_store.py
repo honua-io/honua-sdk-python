@@ -639,6 +639,9 @@ class LocalReplicaStore:
         existing = self._require_replica(replica_id)
         with self._conn:
             self._conn.execute("DELETE FROM features WHERE replica_id = ? AND layer_id = ?", (replica_id, layer_id))
+            self._conn.execute(
+                "UPDATE replicas SET checkpoint = NULL, page_token = NULL WHERE replica_id = ?", (replica_id,)
+            )
             for page in pages:
                 self._write_replica_page(existing, layer_id, page)
         return self.get_replica(replica_id) or existing

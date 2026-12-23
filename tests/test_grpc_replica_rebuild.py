@@ -49,7 +49,7 @@ class _LayerServer:
         self.changed: list[int] = []
         self.requests: list[tuple[str | None, str | None]] = []
         self.checkpoint = "checkpoint-1"
-        self.expired: set[str] = set()
+        self.expired: set[str | None] = set()
         self.unavailable_after: int | None = None
 
     def download(self, request: ReplicaPageRequest) -> ReplicaPageResponse:
@@ -216,3 +216,25 @@ def test_another_failed_precondition_is_raised() -> None:
             sync.sync_grpc_replica(store, server, OPTIONS)
         assert len(server.requests) == 1
         assert _names(store, state) == {1: "one", 2: "two", 3: "three"}
+
+
+def test_a_rebuild_without_a_new_checkpoint_forgets_the_expired_one() -> None:
+    with _synced(_layer_that_expired()) as (_, store, state):
+        page = ReplicaPageResponse(
+            upserts=(ReplicaPageFeature(2, {"name": "two"}),),
+            deleted_object_ids=(),
+            next_page_token=None,
+            checkpoint=None,
+        )
+        rebuilt = store.replace_with_replica_pages(state.replica_id, 0, [page])
+        assert (rebuilt.checkpoint, rebuilt.page_token) == (None, None)
+
+
+def test_a_refused_first_download_is_not_repeated() -> None:
+    server = _layer_that_expired()
+    server.expired = {None}
+    transport = httpx.MockTransport(lambda _: httpx.Response(500))
+    with HonuaClient("https://example.test", transport=transport) as client, LocalReplicaStore() as store:
+        with pytest.raises(grpc.RpcError, match="Reinitialize"):
+            ReplicaSyncClient(client, "field_ops").sync_grpc_replica(store, server, OPTIONS)
+    assert server.requests == [(None, None)]

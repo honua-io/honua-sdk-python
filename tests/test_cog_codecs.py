@@ -14,12 +14,13 @@ from _optional_libraries import DECODER_LIBRARIES, hide_libraries, use_only_deco
 import honua_sdk
 from honua_sdk._cog_codecs import TileDecodeSpec, _build_single_strip_tiff, _call_bounded_imagecodecs_bytes
 from honua_sdk._cog_tiff import parse_tiff_header
-from honua_sdk._cog_window import decode_tile_bytes
+from honua_sdk._cog_window import decode_mask_tile, decode_tile_bytes
 from honua_sdk.cog import (
     LOCAL_OPTIONAL_CODEC_COMPRESSIONS,
     LOCAL_PURE_PYTHON_COMPRESSIONS,
     SERVER_SUPPORTED_COMPRESSIONS,
     SUPPORTED_COMPRESSIONS,
+    CogMask,
     CogMetadata,
     CogOverviewLevel,
     HonuaCogError,
@@ -278,3 +279,15 @@ def test_tile_wrapper_is_a_little_endian_tiff_around_the_payload() -> None:
     header = parse_tiff_header(wrapped)
     assert (header.byte_order, header.is_bigtiff, header.first_ifd_offset) == ("<", False, 8)
     assert wrapped.endswith(b"lzw-bytes")
+
+
+@pytest.mark.parametrize("library", ["imagecodecs", "rasterio"])
+def test_a_compressed_mask_of_a_color_image_decodes_to_single_bits(
+    monkeypatch: pytest.MonkeyPatch, library: str
+) -> None:
+    numpy = pytest.importorskip("numpy")
+    bits = numpy.packbits(numpy.arange(20 * 16).reshape(16, 20) % 3 == 0, axis=1).tobytes()
+    compressed = pytest.importorskip("imagecodecs").lzw_encode(bits)
+    mask = CogMask(20, 16, (0,), (len(compressed),), "LZW", bits_per_sample=1)
+    use_only_decoder(monkeypatch, library)
+    assert decode_mask_tile(compressed, _rgb_meta("JPEG"), mask) == bits

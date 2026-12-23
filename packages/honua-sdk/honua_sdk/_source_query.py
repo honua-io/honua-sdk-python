@@ -64,14 +64,20 @@ def _coerce_query(
         raise TypeError("query must be a Query, mapping, or None.")
 
     updates = {key: kw_value for key, kw_value in options.items() if kw_value is not None}
-    if not updates:
-        return query
+    if updates:
+        pagination_updates = {
+            key: updates.pop(key) for key in ("limit", "offset", "page_size", "max_pages") if key in updates
+        }
+        query = replace(query, pagination=replace(query.pagination, **pagination_updates), **updates)
+    if selects_no_ids(query):
+        # Every transport answers a zero-row limit without sending a request.
+        query = replace(query, pagination=replace(query.pagination, limit=0))
+    return query
 
-    pagination_updates = {
-        key: updates.pop(key) for key in ("limit", "offset", "page_size", "max_pages") if key in updates
-    }
-    pagination = replace(query.pagination, **pagination_updates) if pagination_updates else query.pagination
-    return replace(query, pagination=pagination, **updates)
+
+def selects_no_ids(query: Query) -> bool:
+    """Whether *query* names an empty set of ids, which matches no rows. ``None`` means no id filter."""
+    return query.ids is not None and not query.ids
 
 
 #: Protocols whose native filter syntax is SQL-style and consumed via the
@@ -203,7 +209,7 @@ def _result_from_legacy(
     return Result(
         features=normalized_features,
         exceeded_transfer_limit=bool(legacy_result.exceeded_transfer_limit),
-        total_count=legacy_result.total_count,
+        total_count=0 if selects_no_ids(query) else legacy_result.total_count,
         protocol=descriptor.protocol,
         source_id=descriptor.id,
         query=query,

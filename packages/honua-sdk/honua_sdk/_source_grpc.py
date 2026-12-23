@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator, AsyncIterator, Generator, Iterator, Mapping, Sequence
 from contextlib import aclosing, closing
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -18,6 +19,7 @@ from ._source_grpc_pages import (
     _grpc_feature_to_query_feature,
     _result_from_grpc_response,
 )
+from ._source_query import selects_no_ids
 from .models import (
     ApplyEditsResult,
     EditOperationResult,
@@ -120,6 +122,14 @@ def _reject_streaming_aggregation(request: Any) -> None:
         raise ValueError("Use Source.query() rather than Source.stream() for count-only or statistics aggregations.")
 
 
+def _answer_without_request(source_obj: Any, query: Query, request: Any) -> Result[QueryFeature] | None:
+    if selects_no_ids(query):
+        return replace(CollectedRows(source_obj.descriptor, query).result(), total_count=0)
+    if query.limit == 0 and not request.return_count_only:
+        return CollectedRows(source_obj.descriptor, query).result()
+    return None
+
+
 def grpc_query_sync(
     source_obj: Any,
     query: Query,
@@ -128,8 +138,9 @@ def grpc_query_sync(
 ) -> Result[QueryFeature]:
     """Execute a synchronous unary gRPC feature query and return a canonical :class:`Result`."""
     request = _build_grpc_request(source_obj.descriptor, query, limit=query.limit or query.page_size or 0)
-    if query.limit == 0 and not request.return_count_only:
-        return CollectedRows(source_obj.descriptor, query).result()
+    empty = _answer_without_request(source_obj, query, request)
+    if empty is not None:
+        return empty
     with open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client:
         response = grpc_client.query_features(request)
     return _result_from_grpc_response(response, source_obj.descriptor, query)
@@ -143,8 +154,9 @@ async def grpc_query_async(
 ) -> Result[QueryFeature]:
     """Execute an asynchronous unary gRPC feature query and return a canonical :class:`Result`."""
     request = _build_grpc_request(source_obj.descriptor, query, limit=query.limit or query.page_size or 0)
-    if query.limit == 0 and not request.return_count_only:
-        return CollectedRows(source_obj.descriptor, query).result()
+    empty = _answer_without_request(source_obj, query, request)
+    if empty is not None:
+        return empty
     async with open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client:
         response = await grpc_client.query_features(request)
     return _result_from_grpc_response(response, source_obj.descriptor, query)

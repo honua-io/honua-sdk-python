@@ -3059,8 +3059,33 @@ capabilities.</p>
 
         <p>Run a canonical source query and collect normalized features.</p>
 <p>Accepts a :class:<code>Query</code> (or mapping) plus canonical keyword overrides
-from :class:<code>QueryOptions</code>. For gRPC this is one unary response.
-Use :meth:<code>query_all</code> or :meth:<code>stream</code> for all matching rows.</p>
+from :class:<code>QueryOptions</code>. It reads every page of
+the result up to <code>limit</code>. Use :meth:<code>stream</code> to process a large
+result without holding all of it.</p>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaIncompleteResultError" href="../errors/#honua_sdk.errors.HonuaIncompleteResultError">HonuaIncompleteResultError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The server stopped advancing before
+the last row.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
 
 
     </div>

@@ -2072,7 +2072,7 @@ Use <code>len(result.features)</code> for the number of returned features; a res
 <td>Native gRPC</td>
 <td>unary <code>exceeded_transfer_limit</code></td>
 <td>count-only request</td>
-<td>stream until <code>is_last_page</code></td>
+<td>unary <code>offset</code> advanced by the rows received, or stream until <code>is_last_page</code></td>
 </tr>
 <tr>
 <td>OData</td>
@@ -2118,9 +2118,10 @@ feature) for callers who need the underlying mechanics.</p>
 source.query(...)</code>, <code>await source.query_all(...)</code>, and <code>async for
 feature in source.stream(...)</code>.</p>
 <h2 id="native-grpc">Native gRPC<a class="headerlink" href="#native-grpc" title="Permanent link">&para;</a></h2>
-<p>A gRPC <code>source.query()</code> returns one unary response. A service may cap that
-response even when you request more rows. Use <code>query_all()</code> to collect
-the stream or <code>stream()</code> and <code>iter_arrow()</code> to process it incrementally.
+<p>A gRPC <code>source.query()</code> requests unary pages until the server reports no more
+rows, and raises <code>HonuaIncompleteResultError</code> if the server stops advancing.
+<code>page_size</code> sets the rows per request. <code>query_all()</code> collects the stream
+instead, and <code>stream()</code> and <code>iter_arrow()</code> process it incrementally.
 The stream starts at <code>offset</code>. The server chooses each page size. The SDK
 clips the final page to the remaining row <code>limit</code>. If the stream closes before
 its last page, the read raises <code>HonuaIncompleteResultError</code>.

@@ -29,6 +29,7 @@ failure mode. See
 worked examples.
 
 ```python
+# Fragment. Needs client: HonuaClient
 from honua_sdk import HonuaRateLimitError, HonuaTimeoutError
 
 try:

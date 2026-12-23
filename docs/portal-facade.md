@@ -15,7 +15,7 @@ tags: [python, portal, sharing-rest, geoservices, migration]
 Pass either the server root URL or the `/sharing/rest` URL — including reverse-proxy sub-paths or trailing slashes. `normalize_portal_url` resolves both to `<root>/sharing/rest` and rejects embedded credentials, query strings, and fragments:
 
 ```python
-from honua_sdk import HonuaPortalClient, normalize_portal_url
+from honua_sdk.protocols import normalize_portal_url
 
 assert normalize_portal_url("https://honua.example") == "https://honua.example/sharing/rest"
 assert normalize_portal_url("https://honua.example/sharing/rest/") == "https://honua.example/sharing/rest"
@@ -27,7 +27,7 @@ assert normalize_portal_url("https://honua.example/gis/sharing/rest") == "https:
 `generate_token` posts form-encoded credentials to `/sharing/rest/generateToken`, stores the issued token on the client, and preserves the server contract that `expires` is **Unix milliseconds** (`credential.expires` / `credential.expires_at_ms`), with `credential.expires_at` converting to a UTC `datetime` and `credential.to_bearer_token()` adapting to `honua_sdk.auth.BearerToken`.
 
 ```python
-from honua_sdk import HonuaPortalClient
+from honua_sdk.protocols import HonuaPortalClient
 
 with HonuaPortalClient("https://honua.example") as portal:
     info = portal.info()

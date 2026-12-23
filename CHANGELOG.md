@@ -52,6 +52,7 @@ returns `Result[QueryFeature]`, where each feature exposes GeoJSON-shaped
 `.properties` (and `.geometry`) uniformly across every protocol.
 
 ```python
+# Fragment. Needs client: HonuaClient
 # Before -- raw GeoServices feature, fields under ``attributes``
 raw = client.query_features("svc", 0, where="status = 'active'")
 for feature in raw["features"]:
@@ -80,6 +81,7 @@ the same way for FeatureServer, OGC Features, STAC, and OData. The
 protocol-specific call still works as a legacy escape hatch.
 
 ```python
+# Fragment. Needs client: HonuaClient
 # Before -- protocol-specific, FeatureServer-only, raw dict
 raw = client.query_features(
     "svc", 0, where="1=1", out_fields=["id", "name"], return_geometry=True
@@ -94,10 +96,10 @@ descriptor = SourceDescriptor(
     locator=SourceLocator(service_id="svc", layer_id=0),
 )
 result = client.source(descriptor).query(
-    Query(where="1=1", out_fields=["id", "name"], return_geometry=True)
+    Query(where="1=1", fields=["id", "name"], include_geometry=True)
 )
 # Or iterate lazily across pages instead of materializing one response:
-for feature in client.source(descriptor).iter_query(Query(where="1=1")):
+for feature in client.source(descriptor).iter_features(Query(where="1=1")):
     ...
 ```
 
@@ -109,6 +111,7 @@ The `bearer_token=` constructor kwarg is deprecated in 0.1.x (emits a
 token in `StaticAuthProvider`, which is exported from `honua_sdk.auth`.
 
 ```python
+# Fragment. Needs token: str
 # Before -- deprecated, emits DeprecationWarning (removed in 0.2.x)
 from honua_sdk import HonuaClient
 

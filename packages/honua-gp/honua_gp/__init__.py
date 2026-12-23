@@ -116,33 +116,30 @@ GetCount = management.GetCount
 # Legacy suffix-style aliases. The real scripting API exposes both ``analysis.Buffer``
 # and ``Buffer_analysis``; many production scripts use the suffix form,
 # so the shim re-exports the top-of-corpus entries that way too. Adding a
-# new alias requires only listing it here and in ``__all__`` below.
-_SUFFIX_ALIASES: dict[str, Any] = {
-    # analysis.*
-    "Buffer_analysis": analysis.Buffer,
-    "Clip_analysis": analysis.Clip,
-    "Erase_analysis": analysis.Erase,
-    "Intersect_analysis": analysis.Intersect,
-    "Near_analysis": analysis.Near,
-    "SpatialJoin_analysis": analysis.SpatialJoin,
-    "Union_analysis": analysis.Union,
-    # management.*
-    "Append_management": management.Append,
-    "CalculateField_management": management.CalculateField,
-    "Copy_management": management.Copy,
-    "CopyFeatures_management": management.CopyFeatures,
-    "Delete_management": management.Delete,
-    "Dissolve_management": management.Dissolve,
-    "GetCount_management": management.GetCount,
-    "MakeFeatureLayer_management": management.MakeFeatureLayer,
-    "MakeTableView_management": management.MakeTableView,
-    "Merge_management": management.Merge,
-    "Project_management": management.Project,
-    "SelectLayerByAttribute_management": management.SelectLayerByAttribute,
-    "SelectLayerByLocation_management": management.SelectLayerByLocation,
-}
+# new alias requires only assigning it here and listing it in ``__all__`` below.
 
-globals().update(_SUFFIX_ALIASES)
+# analysis.*
+Buffer_analysis = analysis.Buffer
+Clip_analysis = analysis.Clip
+Erase_analysis = analysis.Erase
+Intersect_analysis = analysis.Intersect
+Near_analysis = analysis.Near
+SpatialJoin_analysis = analysis.SpatialJoin
+Union_analysis = analysis.Union
+# management.*
+Append_management = management.Append
+CalculateField_management = management.CalculateField
+Copy_management = management.Copy
+CopyFeatures_management = management.CopyFeatures
+Delete_management = management.Delete
+Dissolve_management = management.Dissolve
+GetCount_management = management.GetCount
+MakeFeatureLayer_management = management.MakeFeatureLayer
+MakeTableView_management = management.MakeTableView
+Merge_management = management.Merge
+Project_management = management.Project
+SelectLayerByAttribute_management = management.SelectLayerByAttribute
+SelectLayerByLocation_management = management.SelectLayerByLocation
 
 
 __all__ = [

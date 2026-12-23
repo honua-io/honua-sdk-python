@@ -39,6 +39,8 @@ A window can reach past the edge of the image, or cover tiles the file leaves ou
 - `window.to_rioxarray()` carries the nodata value, so a file written from it declares it too.
 - When the file declares no nodata value, such a window raises `HonuaCogError` with code `nodata-undeclared`. Pass `fill_value` to choose the value; the mask still tells the gaps from real pixels that hold the same value.
 
+To read past the western edge of an image that declares no nodata value:
+
 ```python
 west, south, east, north = meta.bounds
 with CogSession.open("https://cdn.example/imagery.tif") as session:

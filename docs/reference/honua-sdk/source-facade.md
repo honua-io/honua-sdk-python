@@ -22,6 +22,7 @@ that show the same query running against each supported protocol via the
 facade.
 
 ```python
+# Fragment. Needs client: HonuaClient
 from honua_sdk import Query, SourceDescriptor, SourceLocator
 
 descriptor = SourceDescriptor(id="svc", protocol="geoservices-feature-service",

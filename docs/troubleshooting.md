@@ -135,7 +135,7 @@ with HonuaClient(os.environ["HONUA_BASE_URL"], api_key=os.environ.get("HONUA_API
         )
     )
     result = source.query(
-        Query(where=where, out_fields=["objectid", "uid", "description"])
+        Query(where=where, fields=["objectid", "uid", "description"])
     )
     objectids = [
         feature.properties["objectid"]

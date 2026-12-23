@@ -1,14 +1,13 @@
 name: docs
 
-# Builds the MkDocs Material site on every PR (`mkdocs build --strict`) and,
-# on `trunk` pushes, deploys a versioned copy to GitHub Pages using `mike`.
+# Deploys a versioned copy of the MkDocs Material site to GitHub Pages using
+# `mike` on every `trunk` push. Pull requests build the same site through the
+# required `docs` job of ci.yml.
 #
 # Deploy approach (mike + GitHub Pages):
 #
-#   * The `build` job runs the strict build on every PR + push, so broken
-#     links / mkdocstrings errors block merges.
-#   * The `deploy` job runs ONLY on `trunk` pushes (`if:` guard below).
-#     It re-uses the same checkout and deps, then runs:
+#   * The `build` job runs the strict build in docs-build.yml.
+#   * The `deploy` job then runs:
 #         mike deploy --push --update-aliases latest
 #     which:
 #       - publishes the current build under the `latest` alias on the
@@ -27,67 +26,17 @@ name: docs
 on:
   push:
     branches: [trunk]
-  pull_request:
-    branches: [trunk]
 
 # Least-privilege default for GITHUB_TOKEN; the deploy job escalates to
 # contents/pages write at job level when publishing to gh-pages.
 permissions:
   contents: read
 
-concurrency:
-  # Supersede stale pull-request heads only: a newer push to the same PR cancels the
-  # in-flight run for the old head. push/schedule/dispatch runs get a unique group
-  # (run_id), so trunk and manual runs are never cancelled or coalesced.
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
   build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: "3.11"
-      - name: Install docs deps
-        run: |
-          python -m pip install --require-hashes --only-binary=:all: -r .github/requirements/docs.lock
-          pip install --no-deps --no-build-isolation -e ./packages/honua-sdk[grpc,geopandas]
-          pip install --no-deps --no-build-isolation -e ./packages/honua-admin
-      # OKF bundle gate. docs/okf-bundle.v1.json declares which markdown is
-      # product documentation; every page inside that boundary must carry valid
-      # Open Knowledge Format v0.2 frontmatter. Runs before the site build so a
-      # page that lands untyped fails here rather than shipping. MkDocs reads the
-      # same frontmatter as page metadata, so `title` serves both readers and
-      # agents. See agent-delivery-spec WS9.
-      - name: Validate OKF documentation bundle
-        run: python3 scripts/check-okf-bundle.py
-      - name: Check GitBook SUMMARY.md is derived from the bundle
-        run: python3 scripts/generate-summary.py --check
-
-      - name: Build site
-        run: mkdocs build --strict
-
-      - name: Check documentation sitemap
-        run: python scripts/check_docs_sitemap.py site https://honua-io.github.io/honua-sdk-python/
-
-      - name: Upload rendered site artifact
-        # Attach the rendered ``site/`` so PR reviewers can preview the docs
-        # without checking out the branch and building locally. The ``mike``
-        # deploy below only runs on ``trunk`` pushes, so PRs otherwise have no
-        # browsable output.
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: docs-site-${{ github.run_id }}
-          path: site/
-          if-no-files-found: error
-          retention-days: 14
+    uses: ./.github/workflows/docs-build.yml
 
   deploy:
-    # Versioned docs publish only from `trunk` pushes, never from PR forks.
-    if: github.ref == 'refs/heads/trunk' && github.event_name == 'push'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10

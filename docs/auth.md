@@ -27,6 +27,7 @@ and refreshes when the cached token is missing or within the configured refresh
 window.
 
 ```python
+# Fragment. Needs issue_token: Callable[[], dict[str, Any]]
 from honua_sdk import BearerToken, HonuaClient, RefreshableBearerTokenProvider
 
 
@@ -74,6 +75,9 @@ To send credentials over plain HTTP anyway, for example inside a private
 network, opt in explicitly:
 
 ```python
+# Fragment. Needs key: str
+from honua_sdk import HonuaClient
+
 client = HonuaClient("http://honua.internal:8080", api_key=key, allow_insecure_http=True)
 ```
 
@@ -88,6 +92,7 @@ raises `HonuaGpConfigurationError`. Anonymous clients are not affected.
 or bearer tokens without reconstructing the SDK client:
 
 ```python
+# Fragment. Needs current_key_from_secret_manager: Callable[[], str]
 from honua_sdk import CallableAuthProvider, HonuaClient
 
 
@@ -110,6 +115,7 @@ or incident response flow invalidates the current token. The provider calls the
 optional revocation hook with the cached token and clears the token store.
 
 ```python
+# Fragment. Needs revoke_with_identity_provider: Callable[[str], None]
 def revoke_token(token: BearerToken) -> None:
     revoke_with_identity_provider(token.access_token)
 

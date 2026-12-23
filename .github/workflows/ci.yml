@@ -460,14 +460,17 @@ jobs:
       - name: Run the agent adapter tests
         run: python -m pytest tests/test_agent_tools_adapter*.py tests/test_agent_tools_mcp_protocol.py -q --tb=short --fail-on-skip
 
+  docs:
+    uses: ./.github/workflows/docs-build.yml
+
   # Trunk requires the exact check name "package".
   package:
-    needs: [package-matrix, all-extras, agent-frameworks]
+    needs: [package-matrix, all-extras, agent-frameworks, docs]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Require the wheel, extras and agent framework jobs to pass
+      - name: Require the wheel, extras, agent framework and documentation jobs to pass
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: test "$RESULTS" = "success success success"
+        run: test "$RESULTS" = "success success success success"

@@ -99,7 +99,7 @@ the shared Source/Query/Result API. `client.source(...)` binds a
 the same normalized features:
 
 ```python
-from honua_sdk import HonuaClient, Query, SourceDescriptor, SourceLocator
+from honua_sdk import HonuaClient, Pagination, Query, SourceDescriptor, SourceLocator
 
 with HonuaClient("https://honua.example") as client:
     parcels = client.source(
@@ -113,8 +113,8 @@ with HonuaClient("https://honua.example") as client:
     result = parcels.query(
         Query(
             where="status = 'active'",
-            out_fields=["objectid", "name", "status"],
-            pagination={"limit": 2000},
+            fields=["objectid", "name", "status"],
+            pagination=Pagination(limit=2000),
         )
     )
 
@@ -130,8 +130,8 @@ The source facade uses canonical cross-SDK protocol ids such as
 aliases such as `feature-server`, `featureserver`, `feature-service`, and
 `ogc_api_features` are accepted. The full alias table is exposed as
 `honua_sdk.PROTOCOL_ALIASES` and normalized through
-`honua_sdk.normalize_protocol(...)`. Python uses snake_case for query fields
-(`out_fields`, `return_geometry`, `query_all()`), while TypeScript and .NET use
+`honua_sdk.normalize_protocol(...)`. Python uses snake_case for query options
+(`page_size`, `include_geometry`, `query_all()`), while TypeScript and .NET use
 their idiomatic casing.
 `SourceDescriptor.supports(...)` reflects protocol-advertised capabilities;
 `source.supports(...)` reflects the normalized operations this Python facade can
@@ -319,6 +319,7 @@ a GeoJSON Feature, a mapping with `attributes` and `geometry`, or a whole GeoDat
 with `insert_rows()`. Anything else raises `HonuaInvalidFeatureError` before a request is sent.
 
 ```python
+# Fragment. Needs source: Source; frame: Any
 source.apply_edits(adds=frame)            # a GeoDataFrame in any EPSG or ESRI CRS
 
 with source.insert_cursor() as cursor:

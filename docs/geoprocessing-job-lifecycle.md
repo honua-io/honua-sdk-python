@@ -34,6 +34,7 @@ For common vector workflows, use the typed helpers and fluent chain builder on
 strings manually:
 
 ```python
+# Fragment. Needs study_area_geojson: dict[str, Any]
 from honua_sdk import HonuaClient
 from honua_sdk.geoprocessing import ChainOptions, CrsReference, LayerDestination
 
@@ -151,6 +152,8 @@ outputs in `job.inline_results`. Pass the job object to `results()` so the same
 code also works when the server chooses asynchronous execution:
 
 ```python
+# Fragment. Needs client: HonuaClient; inputs: dict[str, Any]
+gp = client.geoprocessing()
 job = gp.submit_inputs("geometry.area", inputs, respond_async=False)
 terminal = gp.wait(job, timeout=120)
 outputs = gp.results(terminal)

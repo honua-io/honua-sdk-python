@@ -45,12 +45,13 @@ def grpc_target(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
             check=False,
         )
 
+    started = run("start")
     try:
-        started = run("start")
         assert started.returncode == 0, started.stdout + started.stderr
         settings = dict(line.split("=", 1) for line in (state / "server.env").read_text().splitlines())
         yield settings["HONUA_GRPC_TARGET"]
     finally:
         (state / "server.log").write_text(run("logs").stdout)
         stopped = run("stop")
-        assert stopped.returncode == 0, stopped.stdout + stopped.stderr
+        if started.returncode == 0:
+            assert stopped.returncode == 0, stopped.stdout + stopped.stderr

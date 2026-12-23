@@ -191,6 +191,7 @@ def test_grpc_behind_source_sync_query_and_stream(monkeypatch: pytest.MonkeyPatc
                 bbox=[-157.0, 20.0, -156.0, 21.0],
                 order_by=["zone"],
                 crs="EPSG:4326",
+                pagination=Pagination(limit=1),
             )
         )
         assert result.protocol == "grpc"
@@ -327,8 +328,8 @@ async def test_grpc_streams_only_cap_total_rows_for_explicit_limit(monkeypatch: 
     expected = list(range(1, 7))[:limit]
     with HonuaClient("http://example.test") as client:
         source = client.layer("parcels", 0, protocol="grpc")
-        source.query(page_size=2)
-        assert sync_grpc.requests.pop().limit == 2
+        source.query(page_size=2, limit=1)
+        assert sync_grpc.requests.pop().limit == 1
         assert [feature.id for feature in source.stream(page_size=2, limit=limit)] == expected
         assert sum(table.num_rows for table in source.iter_arrow(page_size=2, limit=limit)) == len(expected)
     async with AsyncHonuaClient("http://example.test") as client:

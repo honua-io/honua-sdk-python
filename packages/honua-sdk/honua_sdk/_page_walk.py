@@ -6,6 +6,7 @@ sync form hold no paging rules of their own: every rule lives in :class:`PageWal
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Hashable, Iterable
 from dataclasses import dataclass
 from typing import Any, Generic, TypeVar
@@ -77,9 +78,19 @@ class PageReading(Generic[PageT]):
 
 
 def row_key_set(keys: Iterable[Hashable | None]) -> frozenset[Hashable]:
-    """Return the distinct row keys, or an empty set when any row has none."""
-    distinct = frozenset(keys)
-    return frozenset() if None in distinct else distinct
+    """Return one key for each row, or an empty set when any row has none.
+
+    Rows that share a key are numbered, so that a page never looks shorter
+    than it is.
+    """
+    occurrences: Counter[Hashable] = Counter()
+    numbered: set[Hashable] = set()
+    for key in keys:
+        if key is None:
+            return frozenset()
+        numbered.add((key, occurrences[key]))
+        occurrences[key] += 1
+    return frozenset(numbered)
 
 
 class PageWalk:

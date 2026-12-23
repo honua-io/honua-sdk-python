@@ -2,17 +2,55 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Hashable, Mapping, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
+from ._page_walk import PagePosition, PageReading, PageWindow, row_key_set
 from ._source_grpc_filters import extract_grpc_aggregation
 from .errors import HonuaIncompleteResultError
 from .models import Query, QueryFeature, Result, SourceDescriptor
 from .models._geometry import geometry_to_geo_interface
 
 if TYPE_CHECKING:
-    from .grpc import FeaturePage
+    from .grpc import FeaturePage, QueryFeaturesRequest, QueryFeaturesResponse
+
+
+_DEFAULT_UNARY_PAGE_SIZE = 1000
+
+
+def unary_window(query: Query) -> PageWindow:
+    """Return the rows that a read of unary responses has to cover."""
+    return PageWindow(query.page_size or _DEFAULT_UNARY_PAGE_SIZE, query.limit, query.offset or 0)
+
+
+def unary_page_request(first: QueryFeaturesRequest, position: PagePosition) -> QueryFeaturesRequest:
+    """Request one page. A caller who set no size leaves it to the server."""
+    return replace(first, offset=position.offset, limit=position.record_count if first.limit else 0)
+
+
+def read_unary_page(response: QueryFeaturesResponse) -> PageReading[QueryFeaturesResponse]:
+    return PageReading(
+        page=response,
+        row_count=len(response.features),
+        row_keys=row_key_set(_row_key(feature) for feature in response.features),
+        more=response.exceeded_transfer_limit,
+    )
+
+
+def _row_key(feature: Any) -> Hashable:
+    """Identify a row by its id, which is zero when the server sent none, or else by its content."""
+    return feature.id or repr((feature.attributes, feature.geometry))
+
+
+def join_unary_pages(pages: Sequence[QueryFeaturesResponse], limit: int | None) -> QueryFeaturesResponse:
+    """Return the rows of every page under the metadata of the first one."""
+    features = tuple(feature for page in pages for feature in page.features)
+    return replace(
+        pages[0],
+        features=features[:limit],
+        exceeded_transfer_limit=pages[-1].exceeded_transfer_limit or len(features) > len(features[:limit]),
+    )
 
 
 class StreamWindow:

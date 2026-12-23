@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import inspect
+import itertools
 import json
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal
 from urllib.parse import urlencode
 
@@ -21,6 +22,7 @@ from honua_sdk import (
 from honua_sdk._portal_models import PortalClientConfig
 from honua_sdk.async_portal import AsyncHonuaPortalClient
 from honua_sdk.portal import HonuaPortalClient
+from honua_sdk.protocols import ODataQuery
 
 pytestmark = pytest.mark.anyio
 
@@ -359,3 +361,73 @@ async def test_odata_rows_of_two_layers_may_share_object_ids(asynchronous: bool)
         return httpx.Response(200, json={"value": rows[skip : skip + top]})
 
     assert await _read_from(ODATA_FEATURES, answer, asynchronous=asynchronous) == [*range(5), *range(5)]
+
+
+@pytest.mark.parametrize("asynchronous", [False, True], ids=["sync", "async"])
+@pytest.mark.parametrize("read", ["features_all", "layers_all"])
+@pytest.mark.parametrize("counts", [False, True], ids=["no count", "count"])
+async def test_odata_read_starts_at_the_skip_of_the_query(read: str, *, counts: bool, asynchronous: bool) -> None:
+    protocol = replace(
+        ODATA_FEATURES,
+        read=lambda client: getattr(client.odata(), read)(query=ODataQuery(skip=4), page_size=3),
+        id_of=lambda row: row["Id"],
+    )
+    server = PagedServer(protocol, cap=3, links="none", counts=counts)
+    assert await _read_ids(server, asynchronous=asynchronous) == ALL_IDS[4:]
+
+
+@pytest.mark.parametrize("asynchronous", [False, True], ids=["sync", "async"])
+async def test_odata_skip_parameter_wins_over_the_query(*, asynchronous: bool) -> None:
+    protocol = replace(
+        ODATA_FEATURES,
+        read=lambda client: client.odata().features_all(
+            query=ODataQuery(skip=4), extra_params={"$skip": 6}, page_size=3
+        ),
+    )
+    server = PagedServer(protocol, cap=3, links="none", counts=False)
+    assert await _read_ids(server, asynchronous=asynchronous) == ALL_IDS[6:]
+
+
+NULL_LINKED_ROWS = {
+    "with an Id": [{"@odata.id": None, "Id": row} for row in range(5)],
+    "without an Id": [{"@odata.id": None, "Name": f"row {row}"} for row in range(5)],
+}
+
+
+@pytest.mark.parametrize("asynchronous", [False, True], ids=["sync", "async"])
+@pytest.mark.parametrize("rows", NULL_LINKED_ROWS.values(), ids=NULL_LINKED_ROWS)
+async def test_odata_pages_repeated_with_null_entity_ids_are_reported(
+    rows: list[dict[str, Any]], *, asynchronous: bool
+) -> None:
+    requests = itertools.count(1)
+
+    def answer(_request: httpx.Request) -> httpx.Response:
+        assert next(requests) < 5, "The read followed a page that repeats"
+        return httpx.Response(200, json={"value": rows})
+
+    with pytest.raises(HonuaIncompleteResultError, match="previous page again"):
+        await _read_from(ODATA_FEATURES, answer, asynchronous=asynchronous)
+
+
+@pytest.mark.parametrize("asynchronous", [False, True], ids=["sync", "async"])
+async def test_odata_rows_with_null_entity_ids_are_all_returned(*, asynchronous: bool) -> None:
+    rows = [{"@odata.id": None, "Name": row} for row in range(12)]
+    protocol = replace(ODATA_FEATURES, id_of=lambda row: row["Name"])
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        skip, top = (int(request.url.params[name]) for name in ("$skip", "$top"))
+        return httpx.Response(200, json={"value": rows[skip : skip + top]})
+
+    assert await _read_from(protocol, answer, asynchronous=asynchronous) == list(range(12))
+
+
+@pytest.mark.parametrize("asynchronous", [False, True], ids=["sync", "async"])
+async def test_odata_short_last_page_may_equal_part_of_the_page_before(*, asynchronous: bool) -> None:
+    rows = [{"@odata.id": None, "Name": 1}] * 3
+    protocol = replace(ODATA_FEATURES, id_of=lambda row: row["Name"])
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        skip = int(request.url.params["$skip"])
+        return httpx.Response(200, json={"@odata.count": 3, "value": rows[skip : skip + 2]})
+
+    assert await _read_from(protocol, answer, asynchronous=asynchronous) == [1, 1, 1]

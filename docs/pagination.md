@@ -55,7 +55,7 @@ Use `len(result.features)` for the number of returned features; a result with a
 | GeoArrow and GeoParquet pages | rows read below the match count | one count-only request | `resultOffset` advanced by the rows received |
 | OGC API Features | `next` link relation | `numberMatched` | `next` link URL (server-rendered) |
 | STAC | `next` link relation | `numberMatched` | `next` link URL |
-| Native gRPC | unary `exceeded_transfer_limit` | count-only request | stream until `is_last_page` |
+| Native gRPC | unary `exceeded_transfer_limit` | count-only request | unary `offset` advanced by the rows received, or stream until `is_last_page` |
 | OData | `@odata.nextLink` | `@odata.count` | `@odata.nextLink` URL |
 
 The Source facade normalizes these onto `Result.exceeded_transfer_limit`
@@ -79,9 +79,10 @@ feature in source.stream(...)`.
 
 ## Native gRPC
 
-A gRPC `source.query()` returns one unary response. A service may cap that
-response even when you request more rows. Use `query_all()` to collect
-the stream or `stream()` and `iter_arrow()` to process it incrementally.
+A gRPC `source.query()` requests unary pages until the server reports no more
+rows, and raises `HonuaIncompleteResultError` if the server stops advancing.
+`page_size` sets the rows per request. `query_all()` collects the stream
+instead, and `stream()` and `iter_arrow()` process it incrementally.
 The stream starts at `offset`. The server chooses each page size. The SDK
 clips the final page to the remaining row `limit`. If the stream closes before
 its last page, the read raises `HonuaIncompleteResultError`.

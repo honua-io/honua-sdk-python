@@ -281,8 +281,8 @@ def test_odata_query_helpers_and_iterators() -> None:
         skip = int(query.get("$skip", "0"))
         value = [{"ObjectId": skip + 1}, {"ObjectId": skip + 2}]
         payload: dict[str, Any] = {"value": value}
-        if skip == 0:
-            payload["@odata.nextLink"] = "http://example.test/odata/Layers(4)/Features?$skip=2&$top=2"
+        if skip == 999:
+            payload["@odata.nextLink"] = "http://example.test/odata/Layers(4)/Features?$skip=1001&$top=2"
         return httpx.Response(200, json=payload)
 
     transport = httpx.MockTransport(handler)
@@ -304,18 +304,18 @@ def test_odata_query_helpers_and_iterators() -> None:
             )
         )
 
-    assert [feature["ObjectId"] for feature in features] == [1, 2, 3]
+    assert [feature["ObjectId"] for feature in features] == [1000, 1001, 1002]
     assert seen == [
         {
             "$filter": "Status eq 'active'",
             "$select": "ObjectId,Name",
             "$orderby": "Name",
             "$top": "2",
-            "$skip": "0",
+            "$skip": "999",
             "$count": "true",
             "custom": "seed",
         },
-        {"$skip": "2", "$top": "2"},
+        {"$skip": "1001", "$top": "2"},
     ]
 
 

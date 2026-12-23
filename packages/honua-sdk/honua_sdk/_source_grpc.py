@@ -10,8 +10,11 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from .source import AsyncSourceClientProtocol, SourceClientProtocol
 
+from ._async_page_walker import walk_pages_async
 from ._bbox import FLAT_RULE, parse_bbox
 from ._edit_features import encode_with_ids
+from ._page_walk import PagePosition, PageReading
+from ._page_walker import walk_pages
 from ._source_grpc_filters import build_grpc_spatial_filter, coerce_grpc_spatial_ref, extract_grpc_aggregation
 from ._source_grpc_pages import (
     CollectedRows,
@@ -19,6 +22,10 @@ from ._source_grpc_pages import (
     _grpc_extent_dict,
     _grpc_feature_to_query_feature,
     _result_from_grpc_response,
+    join_unary_pages,
+    read_unary_page,
+    unary_page_request,
+    unary_window,
 )
 from ._source_query import selects_no_ids
 from .errors import HonuaCapabilityNotSupportedError, HonuaInvalidFeatureError
@@ -145,13 +152,24 @@ def grpc_query_sync(
     *,
     timeout: Any = None,
 ) -> Result[QueryFeature]:
-    """Execute a synchronous unary gRPC feature query and return a canonical :class:`Result`."""
+    """Read every page of a unary gRPC feature query into one :class:`Result`.
+
+    Raises:
+        HonuaIncompleteResultError: The server stopped advancing before the
+            last row.
+    """
     request = _build_grpc_request(source_obj.descriptor, query, limit=query.limit or query.page_size or 0)
     empty = _answer_without_request(source_obj, query, request)
     if empty is not None:
         return empty
     with open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client:
-        response = grpc_client.query_features(request)
+        if request.return_count_only:
+            return _result_from_grpc_response(grpc_client.query_features(request), source_obj.descriptor, query)
+
+        def fetch(position: PagePosition) -> PageReading[Any]:
+            return read_unary_page(grpc_client.query_features(unary_page_request(request, position)))
+
+        response = join_unary_pages(list(walk_pages(fetch, unary_window(query))), query.limit)
     return _result_from_grpc_response(response, source_obj.descriptor, query)
 
 
@@ -161,13 +179,25 @@ async def grpc_query_async(
     *,
     timeout: Any = None,
 ) -> Result[QueryFeature]:
-    """Execute an asynchronous unary gRPC feature query and return a canonical :class:`Result`."""
+    """Read every page of a unary gRPC feature query into one :class:`Result`.
+
+    Raises:
+        HonuaIncompleteResultError: The server stopped advancing before the
+            last row.
+    """
     request = _build_grpc_request(source_obj.descriptor, query, limit=query.limit or query.page_size or 0)
     empty = _answer_without_request(source_obj, query, request)
     if empty is not None:
         return empty
     async with open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client:
-        response = await grpc_client.query_features(request)
+        if request.return_count_only:
+            return _result_from_grpc_response(await grpc_client.query_features(request), source_obj.descriptor, query)
+
+        async def fetch(position: PagePosition) -> PageReading[Any]:
+            return read_unary_page(await grpc_client.query_features(unary_page_request(request, position)))
+
+        pages = [page async for page in walk_pages_async(fetch, unary_window(query))]
+        response = join_unary_pages(pages, query.limit)
     return _result_from_grpc_response(response, source_obj.descriptor, query)
 
 

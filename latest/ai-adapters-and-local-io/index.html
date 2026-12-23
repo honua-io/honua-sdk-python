@@ -1986,7 +1986,11 @@ schemas. <code>register_mcp_tools()</code> mounts them on a high-level server (<
 a supported version, <code>mcp&gt;=1.21.1,&lt;3</code>.</p>
 <p>Clients see each tool's title, full input schema, and <code>readOnlyHint</code> / <code>destructiveHint</code>. A
 refused or failed call returns an MCP result with <code>isError: true</code> and the error envelope in
-<code>structuredContent</code>:</p>
+<code>structuredContent</code>. Registration raises <code>ValueError</code> and changes nothing when a <code>FastMCP</code> or
+<code>MCPServer</code> already has a tool with one of the names. A custom server applies its own rule for a
+repeated name. It receives only the options its <code>add_tool()</code>
+or <code>tool()</code> accepts, and <code>omitted_hints</code> on the result names what it could not carry, for example
+<code>("readOnlyHint", "destructiveHint")</code>:</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaClient</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.agent_tools</span><span class="w"> </span><span class="kn">import</span> <span class="n">AgentSafetyPolicy</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.agent_tools.adapters</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>

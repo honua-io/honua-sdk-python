@@ -53,7 +53,6 @@ from ._base import (
     WmsVersion,
     WmtsVersion,
     _AsyncProtocol,
-    _bbox,
     _bool_text,
     _csv,
     _features_from_page,

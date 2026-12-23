@@ -58,6 +58,8 @@ async def walk_json_pages_async(
 ) -> AsyncIterator[JsonObject]:
     """Yield the JSON pages of ``source``, following the server's links or stepping the offset."""
 
+    parse_page = source.layout.parse_page or _endpoints.parse_json_response_body
+
     async def fetch(position: PagePosition) -> PageReading[JsonObject]:
         request = source.request_at(position)
         response = await client._request(
@@ -68,7 +70,7 @@ async def walk_json_pages_async(
             timeout=timeout,
             extra_headers=extra_headers,
         )
-        return source.read(_endpoints.parse_json_response_body(response), str(response.url))
+        return source.read(parse_page(response), str(response.url))
 
     async for page in walk_pages_async(fetch, source.window):
         yield page

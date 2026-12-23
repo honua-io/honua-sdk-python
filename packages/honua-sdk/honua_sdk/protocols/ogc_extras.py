@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator, Iterator, Mapping
 from typing import Any
 
 from honua_sdk._async_page_walker import walk_json_pages_async, walk_rows_async
+from honua_sdk._bbox import format_bbox
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from honua_sdk._http import encode_path_segment
 from honua_sdk._json_pages import JsonPageRequest, JsonPageSource, PageLayout, json_page_window
@@ -21,7 +22,6 @@ from ._base import (
     JsonObject,
     Params,
     _AsyncProtocol,
-    _bbox,
     _csv,
     _ogc_collection_path,
     _ogc_records_params,
@@ -65,7 +65,7 @@ def _coverage_window_params(
     """
     params: dict[str, Any] = {"f": response_format}
     if bbox is not None:
-        params["bbox"] = _bbox(bbox)
+        params["bbox"] = format_bbox(bbox)
     if bbox_crs is not None:
         params["bbox-crs"] = bbox_crs
     if crs is not None:
@@ -98,11 +98,11 @@ class OgcMapsClient(_SyncProtocol):
         return self._json("GET", f"{self.root}/openapi.json")
 
     def map(self, *, collections: CsvValue, bbox: BboxValue, response_format: str = "png", extra_params: Params = None) -> bytes:
-        return self._bytes(f"{self.root}/map", params=_params({"f": response_format, "collections": _csv(collections), "bbox": _bbox(bbox)}, extra_params))
+        return self._bytes(f"{self.root}/map", params=_params({"f": response_format, "collections": _csv(collections), "bbox": format_bbox(bbox)}, extra_params))
 
     def collection_map(self, collection_id: FeatureId, *, bbox: BboxValue, response_format: str = "png", extra_params: Params = None) -> bytes:
         path = f"{_ogc_collection_path(self.root, collection_id)}/map"
-        return self._bytes(path, params=_params({"f": response_format, "bbox": _bbox(bbox)}, extra_params))
+        return self._bytes(path, params=_params({"f": response_format, "bbox": format_bbox(bbox)}, extra_params))
 
     def styled_collection_map(
         self,
@@ -114,7 +114,7 @@ class OgcMapsClient(_SyncProtocol):
         extra_params: Params = None,
     ) -> bytes:
         path = f"{_ogc_collection_path(self.root, collection_id)}/styles/{encode_path_segment(style_id)}/map"
-        return self._bytes(path, params=_params({"f": response_format, "bbox": _bbox(bbox)}, extra_params))
+        return self._bytes(path, params=_params({"f": response_format, "bbox": format_bbox(bbox)}, extra_params))
 
     def collection_tilesets(self, collection_id: FeatureId) -> JsonObject:
         return self._json("GET", f"{_ogc_collection_path(self.root, collection_id)}/map/tiles")
@@ -300,11 +300,11 @@ class AsyncOgcMapsClient(_AsyncProtocol):
         return await self._json("GET", f"{self.root}/openapi.json")
 
     async def map(self, *, collections: CsvValue, bbox: BboxValue, response_format: str = "png", extra_params: Params = None) -> bytes:
-        return await self._bytes(f"{self.root}/map", params=_params({"f": response_format, "collections": _csv(collections), "bbox": _bbox(bbox)}, extra_params))
+        return await self._bytes(f"{self.root}/map", params=_params({"f": response_format, "collections": _csv(collections), "bbox": format_bbox(bbox)}, extra_params))
 
     async def collection_map(self, collection_id: FeatureId, *, bbox: BboxValue, response_format: str = "png", extra_params: Params = None) -> bytes:
         path = f"{_ogc_collection_path(self.root, collection_id)}/map"
-        return await self._bytes(path, params=_params({"f": response_format, "bbox": _bbox(bbox)}, extra_params))
+        return await self._bytes(path, params=_params({"f": response_format, "bbox": format_bbox(bbox)}, extra_params))
 
     async def styled_collection_map(
         self,
@@ -316,7 +316,7 @@ class AsyncOgcMapsClient(_AsyncProtocol):
         extra_params: Params = None,
     ) -> bytes:
         path = f"{_ogc_collection_path(self.root, collection_id)}/styles/{encode_path_segment(style_id)}/map"
-        return await self._bytes(path, params=_params({"f": response_format, "bbox": _bbox(bbox)}, extra_params))
+        return await self._bytes(path, params=_params({"f": response_format, "bbox": format_bbox(bbox)}, extra_params))
 
     async def collection_tilesets(self, collection_id: FeatureId) -> JsonObject:
         return await self._json("GET", f"{_ogc_collection_path(self.root, collection_id)}/map/tiles")

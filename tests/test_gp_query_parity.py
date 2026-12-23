@@ -22,7 +22,7 @@ from typing import Any
 import httpx
 import pytest
 
-from honua_sdk import HonuaClient, Query, SourceDescriptor
+from honua_sdk import HonuaCapabilityNotSupportedError, HonuaClient, Query, SourceDescriptor
 from honua_sdk._geoservices_query import (
     coerce_geometry,
     normalize_spatial_relationship,
@@ -495,7 +495,7 @@ def test_source_query_rejects_spatial_filter_on_non_feature_server() -> None:
     captured: dict[str, Any] = {}
     with _capture_client(captured) as client:
         source = client.source(descriptor)
-        with pytest.raises(ValueError, match="only supported on the GeoServices FeatureServer"):
+        with pytest.raises(HonuaCapabilityNotSupportedError, match="spatial_filter"):
             source.query(spatial_filter={"geometry": {"x": 1, "y": 2}})
 
 

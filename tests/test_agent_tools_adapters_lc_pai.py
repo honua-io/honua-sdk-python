@@ -124,7 +124,8 @@ def test_langchain_adapter_preserves_safety_policy_and_executes_sync_and_async()
 
         payload = json.loads(list_tool.func())
         assert payload["ok"] is True
-        assert "api_key" not in payload["data"]
+        assert payload["data"]["api_key"] == "[REDACTED]"
+        assert payload["metadata"]["redacted_fields"] == ["api_key"]
 
         query_tool = next(t for t in tools if t.name == "honua_query_features")
         clamped = json.loads(query_tool.func(service_id="parcels", layer_id=0, limit=50, where=None))

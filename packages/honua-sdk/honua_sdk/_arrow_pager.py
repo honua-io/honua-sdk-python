@@ -119,16 +119,6 @@ def _page_content(table: "pa.Table") -> frozenset[Any]:
     return frozenset({repr(table.to_pylist())}) if table.num_rows > 0 else frozenset()
 
 
-def _at_least_one_row(options: Mapping[str, Any]) -> dict[str, Any]:
-    """Ask for one row in place of none, because a page is what carries the schema."""
-    return {**options, "limit": 1} if options.get("limit") == 0 else dict(options)
-
-
-def _join_within_limit(pages: list["pa.Table"], options: Mapping[str, Any]) -> "pa.Table":
-    table = join_pages(pages)
-    return table.slice(0, 0) if options.get("limit") == 0 else table
-
-
 class ArrowPager:
     """Read a layer's columnar pages with a synchronous client."""
 
@@ -151,8 +141,7 @@ class ArrowPager:
 
     def read_table(self, *, where: str = "1=1", options: Mapping[str, Any] | None = None) -> "pa.Table":
         """Return every row in one table, which has the layer's columns even when no row matches."""
-        requested = options or {}
-        return _join_within_limit(list(self._walk(where, _at_least_one_row(requested))), requested)
+        return join_pages(list(self._walk(where, options or {})))
 
     def _walk(self, where: str, options: Mapping[str, Any]) -> Iterator["pa.Table"]:
         from .arrow import ensure_pyarrow  # noqa: PLC0415
@@ -195,9 +184,7 @@ class AsyncArrowPager:
 
     async def read_table(self, *, where: str = "1=1", options: Mapping[str, Any] | None = None) -> "pa.Table":
         """Return every row in one table, which has the layer's columns even when no row matches."""
-        requested = options or {}
-        pages = [table async for table in self._walk(where, _at_least_one_row(requested))]
-        return _join_within_limit(pages, requested)
+        return join_pages([table async for table in self._walk(where, options or {})])
 
     async def _walk(self, where: str, options: Mapping[str, Any]) -> AsyncIterator["pa.Table"]:
         from .arrow import ensure_pyarrow  # noqa: PLC0415

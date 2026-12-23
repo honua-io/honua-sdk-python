@@ -101,7 +101,7 @@ def test_layer_selection_validation_errors() -> None:
         LayerSelection(object_ids="1,abc")
     with pytest.raises(ValueError, match="at least one integer"):
         LayerSelection(object_ids=[])
-    with pytest.raises(ValueError, match="4 or 6"):
+    with pytest.raises(ValueError, match="4 values.*6 values"):
         LayerSelection(bbox=[0.0, 1.0])
     with pytest.raises(ValueError, match="finite"):
         LayerSelection(bbox=[0.0, 0.0, float("nan"), 1.0])

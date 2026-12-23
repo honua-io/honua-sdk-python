@@ -10482,12 +10482,14 @@
         "HonuaTimeoutError": {
           "kind": "class",
           "module": "honua_sdk.errors",
-          "qualname": "HonuaTimeoutError"
+          "qualname": "HonuaTimeoutError",
+          "signature": "(*args: 'object') -> 'None'"
         },
         "HonuaTransportError": {
           "kind": "class",
           "module": "honua_sdk.errors",
-          "qualname": "HonuaTransportError"
+          "qualname": "HonuaTransportError",
+          "signature": "(*args: 'object') -> 'None'"
         },
         "InMemoryTokenStore": {
           "kind": "class",
@@ -12186,9 +12188,9 @@
         },
         "redact_text": {
           "kind": "function",
-          "module": "honua_sdk.agent_tools._safety",
+          "module": "honua_sdk._redaction",
           "qualname": "redact_text",
-          "signature": "(text: 'str') -> 'str'"
+          "signature": "(text: 'str', secrets: 'Sequence[str]' = ()) -> 'str'"
         },
         "sanitize_data": {
           "kind": "function",

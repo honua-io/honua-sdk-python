@@ -15,6 +15,7 @@ from ._async_retry import AsyncNonClosingTransport
 from ._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from ._geoprocessing_models import _is_strict_int, is_feature_stream_uri
 from ._http import (
+    HTTP_LIBRARY_ERRORS,
     _ensure_same_origin_continuation,
     _is_loopback_host,
     encode_request_path,
@@ -178,7 +179,7 @@ def _fetch_approved_artifact_sync(
             anon.stream("GET", href, extensions={"honua_stream_bounded": True}) as response,
         ):
             return _check_artifact_head_sync(response, max_bytes)
-    except httpx.HTTPError as exc:
+    except HTTP_LIBRARY_ERRORS as exc:
         raise to_transport_error(exc) from exc
 
 
@@ -197,7 +198,7 @@ async def _fetch_approved_artifact_async(
             anon.stream("GET", href, extensions={"honua_stream_bounded": True}) as response,
         ):
             return await _check_artifact_head_async(response, max_bytes)
-    except httpx.HTTPError as exc:
+    except HTTP_LIBRARY_ERRORS as exc:
         raise to_transport_error(exc) from exc
 
 
@@ -251,7 +252,7 @@ def fetch_result_href_sync(
                     _read_error_body(response)
                     raise to_http_error(response)
                 return _read_bounded(response, max_bytes)
-        except httpx.HTTPError as exc:
+        except HTTP_LIBRARY_ERRORS as exc:
             raise to_transport_error(exc) from exc
     content = client._request("GET", path, params=params).content
     if len(content) > max_bytes:
@@ -277,7 +278,7 @@ async def fetch_result_href_async(
                     await _read_error_body_async(response)
                     raise to_http_error(response)
                 return await _read_bounded_async(response, max_bytes)
-        except httpx.HTTPError as exc:
+        except HTTP_LIBRARY_ERRORS as exc:
             raise to_transport_error(exc) from exc
     response = await client._request("GET", path, params=params)
     if len(response.content) > max_bytes:

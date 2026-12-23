@@ -9,7 +9,7 @@ from typing import Any
 
 import httpx
 
-from honua_sdk._http import _sanitize_transport_message
+from honua_sdk._redaction import redact_text
 
 from ._mcp_codec import (
     _base_mcp_headers,
@@ -205,7 +205,7 @@ class AsyncHonuaMcpClient:
                     _raise_for_http_error(response, body)
         except httpx.HTTPError as exc:
             raise HonuaMcpError(
-                f"Failed to terminate MCP session: {_sanitize_transport_message(str(exc))}"
+                f"Failed to terminate MCP session: {redact_text(str(exc))}"
             ) from exc
 
     async def _send_rpc(
@@ -239,7 +239,7 @@ class AsyncHonuaMcpClient:
                 return _decode_rpc_result(response, payload, method=method), session_id
         except httpx.HTTPError as exc:
             raise HonuaMcpError(
-                f"MCP transport error during '{method}': {_sanitize_transport_message(str(exc))}"
+                f"MCP transport error during '{method}': {redact_text(str(exc))}"
             ) from exc
 
     async def _send_notification(self, method: str, params: Mapping[str, Any] | None) -> None:
@@ -262,7 +262,7 @@ class AsyncHonuaMcpClient:
                     _raise_for_http_error(response, body)
         except httpx.HTTPError as exc:
             raise HonuaMcpError(
-                f"MCP transport error during notification '{method}': {_sanitize_transport_message(str(exc))}"
+                f"MCP transport error during notification '{method}': {redact_text(str(exc))}"
             ) from exc
 
     async def _build_headers(

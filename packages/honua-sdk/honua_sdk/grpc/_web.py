@@ -14,6 +14,8 @@ import grpc
 import grpc.aio
 import httpx
 
+from honua_sdk._http import HTTP_LIBRARY_ERRORS
+
 _CONTENT_TYPE = "application/grpc-web+proto"
 _FRAME_HEADER = struct.Struct(">BI")
 _TRAILER_FLAG = 0x80
@@ -103,6 +105,8 @@ def _transport_errors() -> Iterator[None]:
         raise GrpcWebRpcError(GrpcWebStatus(grpc.StatusCode.DEADLINE_EXCEEDED, str(error), (), ())) from error
     except httpx.TransportError as error:
         raise GrpcWebRpcError(GrpcWebStatus(grpc.StatusCode.UNAVAILABLE, str(error), (), ())) from error
+    except HTTP_LIBRARY_ERRORS as error:
+        raise GrpcWebRpcError(GrpcWebStatus(grpc.StatusCode.INTERNAL, str(error), (), ())) from error
 
 
 def _parse_trailers(block: bytes) -> list[tuple[str, str]]:

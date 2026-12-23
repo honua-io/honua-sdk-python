@@ -18,6 +18,14 @@ if TYPE_CHECKING:
 from . import _models as models
 
 
+def _id_filter(request: models.QueryFeaturesRequest) -> list[int]:
+    if request.ids is None:
+        return []
+    if not request.ids:
+        raise ValueError("ids must name at least one id; use None to query without an id filter.")
+    return request.ids
+
+
 def to_proto_request(request: models.QueryFeaturesRequest) -> pb2.QueryFeaturesRequest:
     """Convert domain request to proto message."""
     from honua_sdk.grpc._generated.geospatial.v1 import (
@@ -33,8 +41,7 @@ def to_proto_request(request: models.QueryFeaturesRequest) -> pb2.QueryFeaturesR
     msg.where = request.where
     msg.return_geometry = request.include_geometry
 
-    if request.ids:
-        msg.object_ids.extend(request.ids)
+    msg.object_ids.extend(_id_filter(request))
     if request.fields:
         msg.out_fields.extend(request.fields)
     if request.crs:

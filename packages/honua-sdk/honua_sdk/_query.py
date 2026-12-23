@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
+from ._bbox import parse_bbox
 from ._geoservices_query import spatial_filter_params, statistics_params
 from .models import Feature, FeatureQuery, QueryFeature, QueryProtocol, ServiceAddress, normalize_protocol
 from .models._features import _GeoServicesAttributes
@@ -126,14 +127,6 @@ def field_text(value: str | Sequence[str] | None, *, wildcard: str | None = None
     return ",".join(fields)
 
 
-def bbox_text(value: str | Sequence[int | float] | None) -> str | None:
-    if value is None:
-        return None
-    if isinstance(value, str):
-        return value
-    return ",".join(str(item) for item in value)
-
-
 def feature_server_extra_params(query: FeatureQuery) -> dict[str, Any]:
     params = dict(query.extra_params)
     # An explicit spatial_filter (arbitrary geometry + relationship + SR +
@@ -144,7 +137,7 @@ def feature_server_extra_params(query: FeatureQuery) -> dict[str, Any]:
         for key, value in spatial_filter_params(query.spatial_filter).items():
             params.setdefault(key, value)
     elif query.bbox is not None:
-        bbox = _bbox_values(query.bbox)
+        bbox = tuple(float(value) for value in parse_bbox(query.bbox))
         if len(bbox) == 6:
             xmin, ymin, zmin, xmax, ymax, zmax = bbox
             envelope: dict[str, Any] = {
@@ -246,16 +239,6 @@ def query_feature_from_mapping(feature: Mapping[str, Any], *, source: str, proto
         source=source,
         raw=dict(feature),
     )
-
-
-def _bbox_values(value: str | Sequence[int | float]) -> tuple[float, ...]:
-    parts = value.split(",") if isinstance(value, str) else list(value)
-    if len(parts) not in (4, 6):
-        raise ValueError(
-            "bbox must contain 4 values (minx, miny, maxx, maxy) or "
-            "6 values (minx, miny, minz, maxx, maxy, maxz)."
-        )
-    return tuple(float(part) for part in parts)
 
 
 def _first_present(payload: Mapping[str, Any], *keys: str) -> Any:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from honua_sdk._redaction import redact_text
+
 from ._admin_bridge import (
     DEFAULT_ADMIN_TOOL_PREFIX,
     AdminToolFilter,
@@ -27,7 +29,6 @@ from ._safety import (
     SafetyViolationInfo,
     ToolEffect,
     measure_json_bytes,
-    redact_text,
     sanitize_data,
 )
 from ._schemas import (

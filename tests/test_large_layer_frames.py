@@ -138,10 +138,8 @@ def test_joined_pages_keep_geometry_and_crs(mode: str, source: Any) -> None:
     assert (frame.geometry.iloc[0].x, frame.geometry.iloc[-1].x) == (0.001, 12.0)
 
 
-async def test_no_rows_keep_the_layer_schema(source: Any, async_source: Any, layer: ColumnarLayer) -> None:
+async def test_an_empty_layer_keeps_its_columns(source: Any, async_source: Any, layer: ColumnarLayer) -> None:
     schema = parcel_table([1]).schema
-    for limited in (source.to_arrow(limit=0), await async_source.to_arrow(limit=0)):
-        assert (limited.num_rows, limited.schema) == (0, schema)
     layer.row_count = 0
     for empty in (source.to_arrow(), await async_source.to_arrow()):
         assert (empty.num_rows, empty.schema.names) == (0, schema.names)

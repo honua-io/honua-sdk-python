@@ -32,6 +32,8 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any, TypeAlias
 
+from ._redaction import is_credential_name, redact_document_around_features, redact_headers, redact_text
+
 __all__ = [
     "CogUnsupportedDetails",
     "FailureKind",
@@ -109,19 +111,6 @@ class TerminalFailureReceipt:
     protocol_metadata: ProtocolMetadata
 
 
-_SENSITIVE_METADATA = frozenset(
-    {"authorization", "cookie", "proxy-authorization", "set-cookie", "x-api-key", "x-honua-token"}
-)
-
-
-def _sanitize_headers(values: Mapping[str, str] | None) -> dict[str, str]:
-    if not values:
-        return {}
-    return {
-        key: value
-        for key, value in values.items()
-        if key.lower() not in _SENSITIVE_METADATA
-    }
 _HTTP_KINDS = {
     400: FailureKind.VALIDATION,
     401: FailureKind.AUTHENTICATION,
@@ -143,11 +132,12 @@ def _metadata(values: Mapping[str, Any] | None) -> dict[str, tuple[str, ...]]:
     result: dict[str, tuple[str, ...]] = {}
     for key, value in (values or {}).items():
         normalized = str(key).lower()
-        if normalized in _SENSITIVE_METADATA:
+        if is_credential_name(normalized):
             continue
         sequence = value if isinstance(value, (list, tuple)) else (value,)
         result[normalized] = tuple(
-            item.decode("utf-8", errors="replace") if isinstance(item, bytes) else str(item) for item in sequence
+            redact_text(item.decode("utf-8", errors="replace") if isinstance(item, bytes) else str(item))
+            for item in sequence
         )
     return result
 
@@ -217,14 +207,14 @@ def _field_errors(value: object) -> tuple[FieldFailure, ...]:
                     path=item.get("path") if isinstance(item.get("path"), str) else None,
                     field_id=item.get("fieldId") if isinstance(item.get("fieldId"), str) else None,
                     item_index=item.get("itemIndex") if isinstance(item.get("itemIndex"), int) else None,
-                    message=item.get("message") if isinstance(item.get("message"), str) else None,
+                    message=redact_text(item["message"]) if isinstance(item.get("message"), str) else None,
                 )
             )
     elif isinstance(value, Mapping):
         for field_id, messages in value.items():
             if isinstance(messages, list):
                 failures.extend(
-                    FieldFailure(path=str(field_id), field_id=str(field_id), message=message)
+                    FieldFailure(path=str(field_id), field_id=str(field_id), message=redact_text(message))
                     for message in messages
                     if isinstance(message, str)
                 )
@@ -418,7 +408,7 @@ class HonuaHttpError(HonuaError):
         message: Server-supplied error message (defaults to the
             response reason phrase when none was provided in the body).
         body: Parsed JSON body when available, otherwise the raw
-            response text or ``None``.
+            response text or ``None``, with credentials masked.
         request_id: Server correlation id parsed from the response
             headers (``x-request-id`` / ``Honua-Request-Id`` /
             ``X-Correlation-ID``), or ``None`` when not present.
@@ -443,12 +433,13 @@ class HonuaHttpError(HonuaError):
         error_code: int | None = None,
         receipt: TerminalFailureReceipt | None = None,
     ) -> None:
+        message = redact_text(message)
         super().__init__(f"HTTP {status_code}: {message}")
         self.status_code = status_code
         self.message = message
-        self.body = body
+        self.body = redact_document_around_features(body).value
         self.request_id = request_id
-        self.headers: Mapping[str, str] = _sanitize_headers(headers)
+        self.headers: Mapping[str, str] = redact_headers(headers)
         self.error_code = error_code
         self.receipt = receipt or _http_failure_receipt(
             transport_status=status_code,
@@ -476,7 +467,8 @@ class HonuaAuthError(HonuaHttpError):
         status_code: ``401`` (auth failure) or ``403`` (authorization
             failure).
         message: Server-supplied error message.
-        body: Parsed JSON body when available, otherwise the raw text.
+        body: Parsed JSON body when available, otherwise the raw text,
+            with credentials masked.
         request_id: Server correlation id, when present in the response
             headers.
         headers: Response headers as a plain ``dict[str, str]`` with sensitive
@@ -495,7 +487,8 @@ class HonuaRateLimitError(HonuaHttpError):
     Attributes:
         status_code: HTTP ``429``.
         message: Server-supplied error message.
-        body: Parsed JSON body when available, otherwise the raw text.
+        body: Parsed JSON body when available, otherwise the raw text,
+            with credentials masked.
         retry_after: Parsed ``Retry-After`` value in seconds (float),
             or ``None`` when the header was absent / unparseable.
         request_id: Server correlation id, when present in the response
@@ -548,6 +541,9 @@ class HonuaTransportError(HonuaError):
     raised by the SDK transport layer.
     """
 
+    def __init__(self, *args: object) -> None:
+        super().__init__(*(redact_text(arg) if isinstance(arg, str) else arg for arg in args))
+
 
 class HonuaTimeoutError(HonuaTransportError):
     """Request exceeded the configured timeout.
@@ -572,10 +568,11 @@ class HonuaGrpcError(HonuaError):
         trailing_metadata: Mapping[str, Any] | None = None,
     ) -> None:
         code_display = getattr(code, "name", code)
+        message = redact_text(message)
         super().__init__(f"gRPC {code_display}: {message}")
         self.code = code
         self.message = message
-        self.details = details
+        self.details = redact_text(details) if isinstance(details, str) else details
         self.receipt = _grpc_failure_receipt(code, initial_metadata, trailing_metadata)
         self.failure_kind = self.receipt.kind
         self.machine_code = self.receipt.code

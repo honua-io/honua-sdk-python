@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO
 
 import httpx
 from honua_sdk.http import (
+    HTTP_LIBRARY_ERRORS,
     AuthProvider,
     NonClosingTransport,
     RetryTransport,
@@ -414,7 +415,7 @@ class HonuaAdminClient(AdminSubclientsMixin, AdminTransferMixin):
         )
         try:
             response = self._client.request(**request_kwargs)
-        except httpx.HTTPError as exc:
+        except HTTP_LIBRARY_ERRORS as exc:
             raise to_transport_error(exc) from exc
         if not 200 <= response.status_code < 300:
             raise to_http_error(response)

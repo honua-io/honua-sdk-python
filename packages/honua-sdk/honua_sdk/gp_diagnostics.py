@@ -18,7 +18,6 @@ import base64
 import binascii
 import json
 import os
-import re
 import sys
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime
@@ -31,6 +30,7 @@ from ._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from ._http import encode_path_segment
 from ._page_walk import Continuation, PagePosition, PageReading, PageWindow
 from ._page_walker import walk_pages
+from ._redaction import redact_document, redact_text, text_leaf_masker
 from .errors import (
     HonuaAuthError,
     HonuaError,
@@ -53,13 +53,6 @@ EXIT_INTERRUPTED = 6
 
 _ENV_BASE_URL = "HONUA_BASE_URL"
 _ENV_API_KEY = "HONUA_API_KEY"
-_REDACTED = "[REDACTED]"
-_ASSIGNMENT = re.compile(
-    r"(?i)\b((?:api[-_]?key|password|passwd|secret|token|authorization)\b\s*[=:]\s*)"
-    r"(?!(?:bearer|basic)\b)(\S+)"
-)
-_BEARER = re.compile(r"(?i)\b((?:bearer|basic)\s+)(\S+)")
-_USERINFO = re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s/@]+:[^\s/@]+@[^\s]+")
 JsonObject = dict[str, Any]
 ClientFactory = Callable[[argparse.Namespace], Any]
 
@@ -72,21 +65,6 @@ class GpDiagnosticsUsageError(HonuaError):
     """The inspect or logs command was invoked incorrectly."""
 
 
-def redact_secrets(text: str, secrets: Sequence[str] = ()) -> str:
-    """Replace credentials and secret assignments with ``[REDACTED]``."""
-    redacted = _redact_userinfo(_redact_assignments(_redact_tokens(text)))
-    for secret in secrets:
-        if secret and secret != _REDACTED:
-            redacted = redacted.replace(secret, _REDACTED)
-    return redacted
-
-
-def redact_document(document: Mapping[str, Any], secrets: Sequence[str] = ()) -> JsonObject:
-    """Return a copy of a projection with secret string values redacted."""
-    walked = _redact_value(document, secrets)
-    if not isinstance(walked, dict):
-        raise GpDiagnosticsContractError("job diagnostics document must be an object")
-    return walked
 
 
 def parse_job_diagnostics(document: Mapping[str, Any]) -> JobDiagnostics:
@@ -223,19 +201,19 @@ def diagnostics_failure(
 ) -> tuple[int, str]:
     """Map a failure to a distinct exit code and a redacted stderr line."""
     if isinstance(exc, GpDiagnosticsUsageError | ValueError):
-        return EXIT_USAGE, _error_line(redact_secrets(str(exc), secrets))
+        return EXIT_USAGE, _error_line(redact_text(str(exc), secrets))
     if isinstance(exc, HonuaAuthError):
         return EXIT_UNAUTHORIZED, _error_line(
-            f"unauthorized (HTTP {exc.status_code}): {redact_secrets(exc.message, secrets)}"
+            f"unauthorized (HTTP {exc.status_code}): {redact_text(exc.message, secrets)}"
         )
     if isinstance(exc, HonuaHttpError):
         return _http_failure(exc, secrets)
     if isinstance(exc, HonuaIncompleteResultError) or (
         stream_started and isinstance(exc, HonuaTransportError | HonuaError)
     ):
-        return EXIT_INTERRUPTED, _error_line(f"log stream interrupted: {redact_secrets(str(exc), secrets)}")
+        return EXIT_INTERRUPTED, _error_line(f"log stream interrupted: {redact_text(str(exc), secrets)}")
     if isinstance(exc, HonuaError):
-        return EXIT_ERROR, _error_line(redact_secrets(str(exc), secrets))
+        return EXIT_ERROR, _error_line(redact_text(str(exc), secrets))
     return EXIT_ERROR, _error_line("job diagnostics failed")
 
 
@@ -669,14 +647,14 @@ def _stream_logs(
                 _write_log_page(page, secrets, stdout)
             else:
                 for entry in page.events.items:
-                    stdout.write(redact_secrets(format_event_line(entry), secrets) + "\n")
+                    stdout.write(redact_text(format_event_line(entry), secrets) + "\n")
     except Exception as exc:
         code, line = diagnostics_failure(exc, stream_started=bool(pages), secrets=secrets)
         stderr.write(line)
         return code
     if not args.json:
         for line in log_disclosure_lines(pages):
-            stdout.write(redact_secrets(line, secrets) + "\n")
+            stdout.write(redact_text(line, secrets) + "\n")
     return EXIT_OK
 
 
@@ -696,9 +674,9 @@ def _log_pages(
 
 def _write_inspect(page: JobDiagnostics, *, as_json: bool, secrets: Sequence[str], stdout: Any) -> None:
     if as_json:
-        _write_json(redact_document(page.document, secrets), stdout)
+        _write_json(redact_document(page.document, text_leaf_masker(secrets)).value, stdout)
         return
-    stdout.write(redact_secrets(format_job_diagnostics(page), secrets))
+    stdout.write(redact_text(format_job_diagnostics(page), secrets))
 
 
 def _write_log_page(page: JobDiagnostics, secrets: Sequence[str], stdout: Any) -> None:
@@ -707,7 +685,7 @@ def _write_log_page(page: JobDiagnostics, secrets: Sequence[str], stdout: Any) -
         "events": page.document.get("events"),
         "evidence": page.document.get("evidence"),
     }
-    stdout.write(json.dumps(redact_document(payload, secrets), separators=(",", ":")) + "\n")
+    stdout.write(json.dumps(redact_document(payload, text_leaf_masker(secrets)).value, separators=(",", ":")) + "\n")
 
 
 def _write_json(document: Mapping[str, Any], stdout: Any) -> None:
@@ -792,7 +770,7 @@ def _event_page_reading(page: JobDiagnostics) -> PageReading[JobDiagnostics]:
 
 
 def _http_failure(exc: HonuaHttpError, secrets: Sequence[str]) -> tuple[int, str]:
-    detail = redact_secrets(exc.message, secrets)
+    detail = redact_text(exc.message, secrets)
     status = exc.status_code
     if status in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN):
         return EXIT_UNAUTHORIZED, _error_line(f"unauthorized (HTTP {status}): {detail}")
@@ -995,7 +973,7 @@ def _local_failure(
         message = error["message"]
     if not message and status == "cancelled":
         message = "local run cancelled"
-    message = redact_secrets(message or "local run failed")
+    message = redact_text(message or "local run failed")
     classification = "cancelled" if status == "cancelled" else "execution_failed"
     if "timeout" in message.lower():
         classification = "timeout"
@@ -1132,7 +1110,7 @@ def _note_journal_truncation(receipt: Mapping[str, Any], truncated: list[str]) -
 
 def _event_from_record(record: Mapping[str, Any]) -> JsonObject:
     kind = str(record.get("kind") or "log")
-    message = redact_secrets(_record_message(record))
+    message = redact_text(_record_message(record))
     level = "Info"
     if kind == "failure" or (kind == "terminal" and record.get("status") != "succeeded"):
         level = "Error"
@@ -1359,35 +1337,6 @@ def _optional_cursor(value: Any) -> str | None:
     return None
 
 
-def _redact_value(value: Any, secrets: Sequence[str]) -> Any:
-    if isinstance(value, str):
-        return redact_secrets(value, secrets)
-    if isinstance(value, list):
-        return [_redact_value(item, secrets) for item in value]
-    if isinstance(value, Mapping):
-        return {str(key): _redact_value(item, secrets) for key, item in value.items()}
-    return value
-
-
-def _redact_assignments(text: str) -> str:
-    pieces: list[str] = []
-    cursor = 0
-    for match in _ASSIGNMENT.finditer(text):
-        pieces.append(text[cursor : match.start()])
-        pieces.append(match.group(1) + _REDACTED)
-        cursor = match.end()
-    pieces.append(text[cursor:])
-    return "".join(pieces)
-
-
-def _redact_tokens(text: str) -> str:
-    return _BEARER.sub(lambda match: match.group(1) + _REDACTED, text)
-
-
-def _redact_userinfo(text: str) -> str:
-    return _USERINFO.sub(_REDACTED, text)
-
-
 __all__ = [
     "DEFAULT_EVENT_LIMIT",
     "EXIT_ERROR",
@@ -1424,7 +1373,5 @@ __all__ = [
     "local_receipt_directory",
     "log_disclosure_lines",
     "parse_job_diagnostics",
-    "redact_document",
-    "redact_secrets",
     "run_gp_diagnostics_command",
 ]

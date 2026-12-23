@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
+from ._result_crs import _ogc_crs_uri
 from .errors import HonuaCapabilityNotSupportedError
 from .models import FeatureQuery, FeatureQueryResult, Query, QueryFeature, Result, SourceDescriptor
 
@@ -63,14 +64,20 @@ def _coerce_query(
         raise TypeError("query must be a Query, mapping, or None.")
 
     updates = {key: kw_value for key, kw_value in options.items() if kw_value is not None}
-    if not updates:
-        return query
+    if updates:
+        pagination_updates = {
+            key: updates.pop(key) for key in ("limit", "offset", "page_size") if key in updates
+        }
+        query = replace(query, pagination=replace(query.pagination, **pagination_updates), **updates)
+    if selects_no_ids(query):
+        # Every transport answers a zero-row limit without sending a request.
+        query = replace(query, pagination=replace(query.pagination, limit=0))
+    return query
 
-    pagination_updates = {
-        key: updates.pop(key) for key in ("limit", "offset", "page_size") if key in updates
-    }
-    pagination = replace(query.pagination, **pagination_updates) if pagination_updates else query.pagination
-    return replace(query, pagination=pagination, **updates)
+
+def selects_no_ids(query: Query) -> bool:
+    """Whether *query* names an empty set of ids, which matches no rows. ``None`` means no id filter."""
+    return query.ids is not None and not query.ids
 
 
 #: Protocols whose native filter syntax is SQL-style and consumed via the
@@ -85,7 +92,9 @@ def _protocol_filters(protocol: str, query: Query) -> tuple[str | None, str | No
     """Select exactly one predicate channel, preserving explicit CQL precedence."""
     if protocol not in _CQL_FILTER_PROTOCOLS:
         if query.cql_filter is not None:
-            raise ValueError("cql_filter is only valid for CQL-based protocols")
+            raise HonuaCapabilityNotSupportedError(
+                "query", protocol, reason="cql_filter is only valid for CQL-based protocols"
+            )
         return (query.where if protocol in _SQL_WHERE_PROTOCOLS else None), None
     if query.cql_filter is not None:
         return None, query.cql_filter
@@ -110,9 +119,7 @@ def _feature_query_for_source(descriptor: SourceDescriptor, query: Query) -> Fea
         )
 
     where_value, filter_value = _protocol_filters(protocol, query)
-    spatial_filter, out_statistics, group_by, return_distinct, return_count_only = _analytic_fields_for_query(
-        protocol, query
-    )
+    out_statistics, group_by, return_distinct, return_count_only = _aggregation_fields(query)
 
     return FeatureQuery(
         source=_query_source(descriptor),
@@ -122,7 +129,7 @@ def _feature_query_for_source(descriptor: SourceDescriptor, query: Query) -> Fea
         where=where_value,
         filter=filter_value,
         bbox=query.bbox,
-        spatial_filter=spatial_filter,
+        spatial_filter=query.spatial_filter,
         fields=query.fields,
         return_geometry=query.include_geometry,
         out_statistics=out_statistics,
@@ -135,23 +142,10 @@ def _feature_query_for_source(descriptor: SourceDescriptor, query: Query) -> Fea
     )
 
 
-#: The canonical query protocol whose REST surface supports arbitrary-geometry
-#: spatial filters and server-side statistics/aggregation (GeoServices).
-_ANALYTIC_PROTOCOL = "geoservices-feature-service"
-
-
-def _analytic_fields_for_query(
-    protocol: str, query: Query
-) -> tuple[Mapping[str, Any] | None, Sequence[Mapping[str, Any]] | None, str | Sequence[str] | None, bool, bool]:
-    """Resolve the FeatureServer spatial-filter + statistics slots from a ``Query``.
-
-    Reads :attr:`Query.spatial_filter` and the protocol-neutral
-    :attr:`Query.aggregation` mapping (``out_statistics`` / ``group_by`` /
-    ``return_distinct_values`` / ``return_count_only``) and returns them as the
-    typed :class:`FeatureQuery` slots. Both are GeoServices-only request shapes,
-    so a non-FeatureServer source that supplies either raises
-    :class:`ValueError` rather than silently dropping the predicate.
-    """
+def _aggregation_fields(
+    query: Query,
+) -> tuple[Sequence[Mapping[str, Any]] | None, str | Sequence[str] | None, bool, bool]:
+    """Return the statistics, grouping, distinct and count-only slots of :attr:`Query.aggregation`."""
     aggregation = query.aggregation or {}
     out_statistics = _first_present_value(aggregation, "out_statistics", "outStatistics", "statistics")
     group_by = _first_present_value(aggregation, "group_by", "groupBy", "groupByFieldsForStatistics")
@@ -161,16 +155,7 @@ def _analytic_fields_for_query(
     return_count_only = bool(
         _first_present_value(aggregation, "return_count_only", "returnCountOnly", "count_only") or False
     )
-
-    has_analytics = bool(query.spatial_filter or out_statistics or group_by or return_distinct or return_count_only)
-    if has_analytics and protocol != _ANALYTIC_PROTOCOL:
-        raise ValueError(
-            "spatial_filter and aggregation/statistics are only supported on the "
-            "GeoServices FeatureServer protocol; express spatial/analytic "
-            f"predicates natively for protocol {protocol!r}."
-        )
-
-    return query.spatial_filter, out_statistics, group_by, return_distinct, return_count_only
+    return out_statistics, group_by, return_distinct, return_count_only
 
 
 def _first_present_value(mapping: Mapping[str, Any], *keys: str) -> Any:
@@ -200,7 +185,7 @@ def _result_from_legacy(
     return Result(
         features=normalized_features,
         exceeded_transfer_limit=bool(legacy_result.exceeded_transfer_limit),
-        total_count=legacy_result.total_count,
+        total_count=0 if selects_no_ids(query) else legacy_result.total_count,
         protocol=descriptor.protocol,
         source_id=descriptor.id,
         query=query,
@@ -228,6 +213,18 @@ def _query_layer_id(descriptor: SourceDescriptor) -> int | None:
     return None
 
 
+def _crs_param(protocol: str, crs: int | str) -> dict[str, int | str]:
+    if protocol == "geoservices-feature-service":
+        return {"outSR": crs}
+    if protocol == "ogc-features":
+        return {"crs": _ogc_crs_uri(crs)}
+    raise HonuaCapabilityNotSupportedError(
+        "query",
+        protocol,
+        reason="an output crs is supported on GeoServices FeatureServer, OGC API Features and gRPC sources.",
+    )
+
+
 def _extra_params_for_query(protocol: str, query: Query) -> dict[str, Any]:
     params = dict(query.extra_params)
     if query.offset is not None:
@@ -237,9 +234,9 @@ def _extra_params_for_query(protocol: str, query: Query) -> dict[str, Any]:
             params.setdefault("$skip", query.offset)
         else:
             params.setdefault("offset", query.offset)
-    if query.crs is not None and protocol == "geoservices-feature-service":
-        params.setdefault("outSR", query.crs)
-    if query.ids is not None:
+    if query.crs is not None:
+        params = {**_crs_param(protocol, query.crs), **params}
+    if query.ids is not None and not selects_no_ids(query):
         if protocol != "geoservices-feature-service":
             raise HonuaCapabilityNotSupportedError(
                 "query",

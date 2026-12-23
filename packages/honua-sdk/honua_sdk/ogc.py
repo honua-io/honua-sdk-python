@@ -8,7 +8,9 @@ from typing import Any
 import httpx
 
 from ._async_page_walker import walk_json_pages_async, walk_rows_async
+from ._bbox import format_bbox
 from ._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
+from ._endpoints import parse_json_response_body
 from ._http import encode_path_segment
 from ._json_pages import JsonPageRequest, JsonPageSource, PageLayout, dict_rows, json_page_window
 from ._page_walk import PageWindow
@@ -63,7 +65,7 @@ def _items_params(
     if offset is not None:
         params["offset"] = offset
     if bbox is not None:
-        params["bbox"] = _comma_text(bbox)
+        params["bbox"] = format_bbox(bbox)
     if datetime is not None:
         params["datetime"] = datetime
     if filter is not None:
@@ -103,7 +105,21 @@ def _features_from_collection(response: Mapping[str, Any]) -> list[JsonObject]:
     return dict_rows(response, "features")
 
 
-_ITEM_PAGES = PageLayout(_features_from_collection, lambda feature: feature.get("id"), ends_without_link=True)
+def _page_with_crs(response: httpx.Response) -> JsonObject:
+    """Return a JSON page that keeps the ``Content-Crs`` header, as ``coordRefSys``, with its coordinates."""
+    page = parse_json_response_body(response)
+    content_crs = response.headers.get("Content-Crs", "").strip().strip("<>")
+    if content_crs:
+        page.setdefault("coordRefSys", content_crs)
+    return page
+
+
+_ITEM_PAGES = PageLayout(
+    _features_from_collection,
+    lambda feature: feature.get("id"),
+    ends_without_link=True,
+    parse_page=_page_with_crs,
+)
 
 
 def _item_pages(collection_id: FeatureId, params: Mapping[str, Any], window: PageWindow) -> JsonPageSource:
@@ -207,7 +223,7 @@ class HonuaOgcFeatures(_SyncOgcH3Mixin):
         extra_headers: Mapping[str, str] | None = None,
     ) -> JsonObject:
         """List GeoJSON items for one collection."""
-        return self.client._request_json(
+        response = self.client._request(
             "GET",
             f"{_collection_path(collection_id)}/items",
             params=_items_params(
@@ -226,6 +242,7 @@ class HonuaOgcFeatures(_SyncOgcH3Mixin):
             timeout=timeout,
             extra_headers=extra_headers,
         )
+        return _page_with_crs(response)
 
     def items_all(
         self,
@@ -822,7 +839,7 @@ class AsyncHonuaOgcFeatures(_AsyncOgcH3Mixin):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> JsonObject:
-        return await self.client._request_json(
+        response = await self.client._request(
             "GET",
             f"{_collection_path(collection_id)}/items",
             params=_items_params(
@@ -841,6 +858,7 @@ class AsyncHonuaOgcFeatures(_AsyncOgcH3Mixin):
             timeout=timeout,
             extra_headers=extra_headers,
         )
+        return _page_with_crs(response)
 
     async def items_all(
         self,

@@ -5,7 +5,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, Required, TypedDict, Unpack
 
-from ._base import BboxValue, Params, _bbox, _bool_text, _params, _query_value
+from honua_sdk._bbox import format_bbox
+
+from ._base import BboxValue, Params, _bool_text, _params, _query_value
 
 
 class MapIdentifyOptions(TypedDict, total=False):
@@ -26,7 +28,7 @@ def map_identify_params(
         {
             "f": options.get("response_format", "json"),
             "geometry": _query_value(geometry),
-            "mapExtent": _bbox(options["map_extent"]),
+            "mapExtent": format_bbox(options["map_extent"]),
             "imageDisplay": options["image_display"],
             "tolerance": options.get("tolerance", 3),
             "returnGeometry": _bool_text(options.get("return_geometry", True)),

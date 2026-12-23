@@ -33,7 +33,7 @@ from ._retry_core import (
     needs_envelope_inspection,
     normalize_retry_methods,
     retry_trigger_label,
-    should_retry_method,
+    should_retry_request,
     should_retry_response,
 )
 from ._stream_bounds import _read_envelope_bounded, _read_error_body
@@ -191,7 +191,7 @@ class RetryTransport(httpx.BaseTransport):
             self._wait_after_response(response, state)
 
     def _resolve_retry_budget(self, request: httpx.Request) -> int:
-        if not should_retry_method(request.method, self._retry_methods):
+        if not should_retry_request(request, self._retry_methods):
             return 0
         override = request.extensions.get("honua_max_retries")
         return override if isinstance(override, int) else self._max_retries

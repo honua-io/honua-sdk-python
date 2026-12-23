@@ -32,7 +32,8 @@ HTTP helpers (no leading underscore):
 * :func:`validate_auth_configuration`
 * :func:`validate_external_client_auth_configuration`
 * :func:`to_http_error`             — :class:`httpx.Response` → :class:`HonuaHttpError`
-* :func:`to_transport_error`        — :class:`httpx.HTTPError` → :class:`HonuaTransportError`
+* ``HTTP_LIBRARY_ERRORS``           — every error type that ``httpx`` raises, for ``except`` clauses
+* :func:`to_transport_error`        — any of ``HTTP_LIBRARY_ERRORS`` → :class:`HonuaTransportError`
 * :func:`parse_retry_after`         — accepts seconds-int or HTTP-date
 
 Paged reads:
@@ -57,6 +58,7 @@ from ._auth_refresh import (
     refresh_auth_headers_async,
 )
 from ._http import (
+    HTTP_LIBRARY_ERRORS,
     INSECURE_HTTP_OPT_IN_ENV,
     apply_sensitive_auth_headers,
     apply_sensitive_auth_headers_async,
@@ -88,6 +90,7 @@ from .errors import (
 )
 
 __all__ = [
+    "HTTP_LIBRARY_ERRORS",
     "INSECURE_HTTP_OPT_IN_ENV",
     "AsyncNonClosingTransport",
     "AsyncRetryTransport",

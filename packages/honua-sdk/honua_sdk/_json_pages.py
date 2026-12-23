@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import parse_qsl, urljoin, urlsplit, urlunsplit
 
+import httpx
+
 from ._page_walk import Continuation, PagePosition, PageReading, PageWindow, row_key_set
 from ._query import _coerce_total_count
 
@@ -25,7 +27,8 @@ class PageLayout:
     ``ends_without_link`` says that a page with links but no next link is the
     last one. ``count_spans_links`` says that the requested row count covers a
     whole chain of next links, not one page. A chain that goes past that count
-    was not bounded by it, so its last page is the last one.
+    was not bounded by it, so its last page is the last one. ``parse_page`` is
+    for a protocol whose responses say more about a page than their body does.
     """
 
     rows_of: Callable[[Mapping[str, Any]], list[JsonObject]]
@@ -35,6 +38,7 @@ class PageLayout:
     offset_param: str = "offset"
     ends_without_link: bool = False
     count_spans_links: bool = False
+    parse_page: Callable[[httpx.Response], JsonObject] | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -19,6 +19,7 @@ from honua_sdk import (
 )
 from honua_sdk._source_columnar import build_columnar_source_call
 from honua_sdk.arrow import decode_arrow_ipc, decode_parquet
+from honua_sdk.errors import HonuaCapabilityNotSupportedError
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures" / "columnar"
 ARROW_FIXTURE = FIXTURES_DIR / "parcels_4326.arrows"
@@ -300,7 +301,7 @@ def test_build_columnar_source_call_preserves_bbox_and_rejects_cql() -> None:
     assert bbox_extra["inSR"] == 4326
     assert bbox_opts["limit"] == 50
 
-    with pytest.raises(ValueError, match="cql_filter"):
+    with pytest.raises(HonuaCapabilityNotSupportedError, match="cql_filter"):
         build_columnar_source_call(descriptor, Query(cql_filter="zone = 'R1'"), {})
 
 
@@ -390,7 +391,7 @@ def test_sparse_attributes_null_geometry_and_nullable_ids_survive_columnar_round
     assert frame.crs.to_epsg() == 3857
 
 
-def test_geometry_only_arrow_projection_keeps_rows_and_requested_crs() -> None:
+def test_geometry_only_arrow_projection_keeps_rows_and_response_crs() -> None:
     pytest.importorskip("pyarrow")
     pytest.importorskip("geopandas")
     from honua_sdk import QueryFeature
@@ -400,8 +401,8 @@ def test_geometry_only_arrow_projection_keeps_rows_and_requested_crs() -> None:
     point = {"type": "Point", "coordinates": [123, 456]}
     result = Result(
         features=(QueryFeature(id=None, properties={}, geometry=point), QueryFeature(id=None, properties={})),
-        query=Query(crs=3857),
-        raw={"spatialReference": {"wkid": 4326}},
+        query=Query(crs=4326),
+        raw={"spatialReference": {"wkid": 3857}},
     )
     table = result_to_arrow(result)
     assert table.column_names == ["geometry"]

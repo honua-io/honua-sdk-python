@@ -12,7 +12,7 @@ import pytest
 
 from _frontdoor_fakes import _FakeArrowTable, _FakeSyncGrpcClient, _install_fake_pyarrow
 
-from honua_sdk import AsyncHonuaClient, HonuaClient, Pagination, Query, QueryFeature, Result
+from honua_sdk import AsyncHonuaClient, HonuaCapabilityNotSupportedError, HonuaClient, Pagination, Query, QueryFeature, Result
 from honua_sdk.arrow import arrow_to_duckdb, arrow_to_polars, result_to_arrow
 from honua_sdk.grpc import (
     ApplyEditsResponse,
@@ -200,7 +200,7 @@ def test_grpc_behind_source_sync_query_and_stream(monkeypatch: pytest.MonkeyPatc
         assert result.features[0].geometry == {"type": "Point", "coordinates": [-156.5, 20.8]}
         assert fake_grpc.requests[0].crs.wkid == 4326
         assert [f.id for f in src.stream(where="1=1", limit=2)] == [1, 2]
-        with pytest.raises(ValueError, match="cql_filter"):
+        with pytest.raises(HonuaCapabilityNotSupportedError, match="cql_filter"):
             src.query(cql_filter="zone = 'R1'")
 
 

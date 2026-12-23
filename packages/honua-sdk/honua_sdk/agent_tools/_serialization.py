@@ -5,14 +5,16 @@ from __future__ import annotations
 import json
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
+from uuid import uuid4
 
 from honua_sdk._redaction import redact_text
 from honua_sdk.errors import (
     FailureKind,
     HonuaCapabilityNotSupportedError,
+    HonuaError,
     HonuaTimeoutError,
     HonuaTransportError,
     TerminalFailureReceipt,
@@ -33,6 +35,24 @@ _GUIDANCE_BY_KIND: Mapping[FailureKind, str] = {
     FailureKind.UNAVAILABLE: "The server is temporarily unavailable; retry with backoff if retryable is true.",
     FailureKind.UNKNOWN: "Inspect the error code and correlation_id, or verify parameters before retrying.",
 }
+
+
+class UnconfirmedSubmissionError(HonuaError):
+    """A job was submitted, but no answer says whether it exists."""
+
+    def __init__(self, cause: Exception, idempotency_key: str) -> None:
+        self.cause = cause
+        self.idempotency_key = idempotency_key
+        super().__init__(str(cause))
+
+    @property
+    def guidance(self) -> str:
+        """What the agent does next."""
+        return (
+            "The job may be running. To get its job_id, call honua_gp_execute again with the same process_id, inputs, "
+            f"and idempotency_key {self.idempotency_key!r}. This does not start a second job. "
+            "If it keeps failing, ask a person before you leave idempotency_key out, because that submits a new job."
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -218,6 +238,8 @@ def serialize_error(exc: BaseException) -> ToolErrorDetail:
             retryable=False,
             guidance=redact_text(_advise_job_check(exc.job_id)),
         )
+    if isinstance(exc, UnconfirmedSubmissionError):
+        return replace(serialize_error(exc.cause), retryable=True, guidance=exc.guidance)
     receipt = getattr(exc, "receipt", None)
     if isinstance(receipt, TerminalFailureReceipt):
         return _serialize_receipt(receipt, str(exc))
@@ -450,5 +472,5 @@ def parse_gp_execute_args(args: Mapping[str, Any]) -> tuple[str, dict[str, Any],
         raise ValueError("Argument 'inputs' must be a JSON object.")
     timeout = optional_positive_finite_float(args, "timeout_seconds", DEFAULT_JOB_WAIT_SECONDS)
     raw_key = args.get("idempotency_key")
-    key = str(raw_key) if isinstance(raw_key, str) else None
+    key = raw_key if isinstance(raw_key, str) else str(uuid4())
     return process_id, dict(raw_inputs), SubmissionOptions(idempotency_key=key), timeout

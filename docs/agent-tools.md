@@ -70,6 +70,12 @@ with the `job_id`, the last known `status`, and a `next_step` that says to check
 job with `honua_gp_get_job`, so an agent has no reason to submit it a second time. A policy
 that lists `honua_gp_execute` in `allowed_tools` should list `honua_gp_get_job` too.
 
+Every submission carries an idempotency key; the SDK makes one when the agent sends none.
+When the reply to a submission is lost, the result has `ok: false`, and its `guidance` gives
+the key. The same call with that `idempotency_key` returns the job and starts no second one.
+If that call keeps failing, a person has to check the jobs on the server before the agent
+submits without the key, because that is a new job.
+
 A tool is listed only when it can run. Admin tools need an `admin_client`. When the client
 came from `honua_sdk.connect()`, a tool is left out if the server reports that the
 capability behind it, such as `scene.catalog`, is not available.
@@ -78,6 +84,7 @@ capability behind it, such as `scene.catalog`, is not available.
 
 `result.metadata` has `truncated: true` and the `applied_limit` when a call returned fewer
 rows than it asked for, because the policy's `max_features` is lower or more rows exist.
+A registry with a host `executor` reports a limit that the policy lowered in the same way.
 A call that got exactly the number of rows it asked for is not marked. For
 `honua_query_features`, `data.exceededTransferLimit` says whether more rows exist.
 

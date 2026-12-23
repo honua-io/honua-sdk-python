@@ -237,7 +237,9 @@ CORE_TOOL_SPECS: tuple[ToolSpec, ...] = (
                     "additionalProperties": True,
                 },
                 "timeout_seconds": _JOB_WAIT_PROPERTY,
-                "idempotency_key": _string_prop("Optional idempotency key for safe retries."),
+                "idempotency_key": _string_prop(
+                    "Names this submission: a call with the same key returns the same job. Leave it out for a new job."
+                ),
                 "confirmation_token": _string_prop("Host-issued confirmation token when required by policy."),
             },
             required=("process_id", "inputs"),

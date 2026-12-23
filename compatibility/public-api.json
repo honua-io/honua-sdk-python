@@ -17029,7 +17029,7 @@
             "create_item": {
               "async": true,
               "kind": "method",
-              "signature": "(self, feature: 'Mapping[str, Any]', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'JsonObject'"
+              "signature": "(self, feature: 'Mapping[str, Any]', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'JsonObject'"
             },
             "delete_item": {
               "async": true,
@@ -17104,7 +17104,7 @@
             "create_item": {
               "async": true,
               "kind": "method",
-              "signature": "(self, collection_id: 'FeatureId', feature: 'Mapping[str, Any]', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'JsonObject'"
+              "signature": "(self, collection_id: 'FeatureId', feature: 'Mapping[str, Any]', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'JsonObject'"
             },
             "delete_item": {
               "async": true,
@@ -17184,7 +17184,7 @@
           "methods": {
             "create_item": {
               "kind": "method",
-              "signature": "(self, feature: 'Mapping[str, Any]', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'JsonObject'"
+              "signature": "(self, feature: 'Mapping[str, Any]', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'JsonObject'"
             },
             "delete_item": {
               "kind": "method",
@@ -17248,7 +17248,7 @@
             },
             "create_item": {
               "kind": "method",
-              "signature": "(self, collection_id: 'FeatureId', feature: 'Mapping[str, Any]', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'JsonObject'"
+              "signature": "(self, collection_id: 'FeatureId', feature: 'Mapping[str, Any]', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'JsonObject'"
             },
             "delete_item": {
               "kind": "method",

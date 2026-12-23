@@ -17,6 +17,7 @@ from typing import Any, Literal, Protocol, TypedDict, Unpack, runtime_checkable
 
 import httpx
 
+from ._edit_features import EditFeatures
 from .models import ServiceAddress
 
 Params = Mapping[str, Any] | None
@@ -182,8 +183,8 @@ class SupportsSyncFeatureService(SupportsSyncRequest, Protocol):
         service_id: str | ServiceAddress,
         layer_id: int,
         *,
-        adds: Sequence[Mapping[str, Any]] | None = None,
-        updates: Sequence[Mapping[str, Any]] | None = None,
+        adds: EditFeatures | None = None,
+        updates: EditFeatures | None = None,
         deletes: Sequence[int] | str | None = None,
         rollback_on_failure: bool = True,
         idempotency_key: str | None = None,
@@ -240,8 +241,8 @@ class SupportsAsyncFeatureService(SupportsAsyncRequest, Protocol):
         service_id: str | ServiceAddress,
         layer_id: int,
         *,
-        adds: Sequence[Mapping[str, Any]] | None = None,
-        updates: Sequence[Mapping[str, Any]] | None = None,
+        adds: EditFeatures | None = None,
+        updates: EditFeatures | None = None,
         deletes: Sequence[int] | str | None = None,
         rollback_on_failure: bool = True,
         idempotency_key: str | None = None,

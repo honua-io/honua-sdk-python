@@ -307,7 +307,7 @@ def test_apply_edits_forwards_idempotency_key() -> None:
 
     transport = httpx.MockTransport(handler)
     with HonuaClient("http://example.test", transport=transport, max_retries=0) as client:
-        client.apply_edits("svc", 0, adds=[{"x": 1}], idempotency_key="abc-123")
+        client.apply_edits("svc", 0, adds=[{"attributes": {"x": 1}}], idempotency_key="abc-123")
 
     assert seen_headers.get("idempotency-key") == "abc-123"
 
@@ -321,7 +321,7 @@ def test_apply_edits_no_header_when_unset_and_post_not_opted_in() -> None:
 
     transport = httpx.MockTransport(handler)
     with HonuaClient("http://example.test", transport=transport, max_retries=3) as client:
-        client.apply_edits("svc", 0, adds=[{"x": 1}])
+        client.apply_edits("svc", 0, adds=[{"attributes": {"x": 1}}])
 
     assert "idempotency-key" not in {k.lower() for k in seen_headers}
 
@@ -336,7 +336,7 @@ def test_apply_edits_auto_generates_when_post_opted_in() -> None:
 
     transport = RetryTransport(httpx.MockTransport(handler), retry_methods=frozenset({"GET", "POST"}))
     with HonuaClient("http://example.test", transport=transport) as client:
-        client.apply_edits("svc", 0, adds=[{"x": 1}])
+        client.apply_edits("svc", 0, adds=[{"attributes": {"x": 1}}])
 
     key = seen_headers.get("idempotency-key")
     assert key is not None
@@ -360,7 +360,7 @@ def test_async_apply_edits_forwards_idempotency_key() -> None:
             "http://example.test", transport=transport, max_retries=0
         ) as client:
             await client.apply_edits(
-                "svc", 0, adds=[{"x": 1}], idempotency_key="async-key-9"
+                "svc", 0, adds=[{"attributes": {"x": 1}}], idempotency_key="async-key-9"
             )
 
     asyncio.run(_run())

@@ -24,6 +24,7 @@ from typing import Any, TypedDict
 import httpx
 
 from ._bbox import format_bbox
+from ._edit_features import EditFeatures, encode_adds, encode_updates
 from ._http import (
     build_idempotency_headers,
     encode_path_segment,
@@ -272,8 +273,8 @@ def build_apply_edits_request(  # noqa: PLR0913 - mirrors the public client sign
     layer_id: int,
     *,
     base_url: str | None = None,
-    adds: Sequence[Mapping[str, Any]] | None = None,
-    updates: Sequence[Mapping[str, Any]] | None = None,
+    adds: EditFeatures | None = None,
+    updates: EditFeatures | None = None,
     deletes: Sequence[int] | str | None = None,
     rollback_on_failure: bool = True,
     headers: Mapping[str, str] | None = None,
@@ -290,9 +291,9 @@ def build_apply_edits_request(  # noqa: PLR0913 - mirrors the public client sign
         "rollbackOnFailure": rollback_on_failure,
     }
     if adds is not None:
-        payload["adds"] = list(adds)
+        payload["adds"] = encode_adds(adds)
     if updates is not None:
-        payload["updates"] = list(updates)
+        payload["updates"] = encode_updates(updates)
     if deletes is not None:
         if isinstance(deletes, str):
             payload["deletes"] = deletes

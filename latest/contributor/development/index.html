@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Contributor reference: optional test lanes, code layout rules, lint and type settings, the live-server conformance lane, and the release declarations.">
+        <meta name="description" content="Contributor reference: optional test lanes, code layout rules, lint and type settings, the live-server checks, and the release declarations.">
       
       
       
@@ -1695,22 +1695,33 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#live-server-conformance-lane" class="md-nav__link">
+  <a href="#live-server-checks" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Live-server conformance lane
+        Live-server checks
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Live-server conformance lane">
+    <nav class="md-nav" aria-label="Live-server checks">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#known-gaps" class="md-nav__link">
+  <a href="#conformance-scenarios" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Known gaps
+        Conformance scenarios
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#expected-failures" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Expected failures
       
     </span>
   </a>
@@ -1918,56 +1929,89 @@ starts with a label that declares the names it needs:</p>
 <li>Coverage: combined <code>--cov-fail-under=94</code>, plus per-package floors of 93
   (<code>honua_sdk</code> across <code>tests/</code>, <code>honua_admin</code> across <code>tests/admin</code>).</li>
 </ul>
-<h2 id="live-server-conformance-lane">Live-server conformance lane<a class="headerlink" href="#live-server-conformance-lane" title="Permanent link">&para;</a></h2>
-<p><code>.github/workflows/conformance.yml</code>, <code>tests/conformance</code> and
-<code>scripts/_conformance.py</code> form a lane that blocks PRs and pushes to trunk. It
-runs the shared geospatial-grpc conformance fixtures against a pinned
-honua-server image through the <code>httpx</code> clients.</p>
-<ul>
-<li>The server image is pinned by digest in <code>HONUA_SERVER_IMAGE</code> in the
-  workflow; the job summary records the resolved digest and revision.</li>
-<li>The fixture version is pinned in <code>conformance/FIXTURES_VERSION</code> (1:1 with a
-  <code>geospatial.v1</code> schema release) and must equal the workflow's
-  <code>CONFORMANCE_FIXTURES_VERSION</code>.</li>
-<li>Trunk pushes and ad-hoc dispatches certify the published wheel pinned in the
-  workflow's <code>HONUA_SDK_PUBLIC_*</code> env. A governed nightly dispatch
-  (<code>nightly_dispatch_id</code>) instead runs the trunk harness against the package it
-  names: <code>sdk_package</code>, <code>sdk_package_version</code>, <code>sdk_package_digest</code> and
-  <code>sdk_source_sha</code> are then required with <code>requirements_ref</code> and
-  <code>requirements_revision</code>, the downloaded wheel must match the digest, and each
-  receipt identity records <code>harness_commit</code> (the run's <code>GITHUB_SHA</code>) beside
-  <code>producer_source_sha</code> (the published source).</li>
-<li>The seeded server must run with <code>ASPNETCORE_ENVIRONMENT=Development</code>. The
-  client-compat seed activates the metadata-v2 snapshot for
-  <code>default</code>/<code>Development</code>/<code>Test</code>, not <code>Production</code>.</li>
-</ul>
-<p>Run it locally against a seeded server:</p>
+<h2 id="live-server-checks">Live-server checks<a class="headerlink" href="#live-server-checks" title="Permanent link">&para;</a></h2>
+<p>Every live job tests one seeded Honua Server. <code>conformance/server-pin.json</code>
+holds its image digest, the server revision its seed comes from, and the commit
+of the scenario suite. No other file pins a server image; a test fails when one
+does. Move the three values together, in a reviewed pull request.</p>
+<p>Start the same server on your machine. It needs Docker; the header of the
+script lists the other tools and its settings, such as another port or image:</p>
+<div class="highlight"><pre><span></span><code>conformance/start-server.sh
+</code></pre></div>
+<p>The script writes the addresses and credentials to
+<code>artifacts/conformance/server/server.env</code>. <code>conformance/start-server.sh stop</code>
+removes the containers.</p>
+<table>
+<thead>
+<tr>
+<th>Check</th>
+<th>Workflow</th>
+<th>What it tests</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>conformance</code></td>
+<td><code>conformance.yml</code></td>
+<td>The shared geospatial-grpc fixtures and the live cases in <code>tests/conformance</code></td>
+</tr>
+<tr>
+<td><code>scenarios</code></td>
+<td><code>conformance.yml</code></td>
+<td>Every scenario of the cross-SDK suite that honua-server publishes for this SDK</td>
+</tr>
+<tr>
+<td><code>grpc-interop</code></td>
+<td><code>ci.yml</code></td>
+<td>The gRPC client in <code>tests/grpc</code></td>
+</tr>
+<tr>
+<td><code>ephemeral-server-smoke</code></td>
+<td><code>honua-gp-eval.yml</code></td>
+<td>The geoprocessing scripts and their recorded results</td>
+</tr>
+</tbody>
+</table>
+<p>These checks run on every pull request and every trunk push, without a path
+filter. <code>ephemeral-server-smoke</code> is skipped on a pull request from a fork. They test the wheel or packages built from that commit. The conformance
+workflow tests a published wheel only when the release repository dispatches it:
+a nightly dispatch (<code>nightly_dispatch_id</code>) needs <code>sdk_package</code>,
+<code>sdk_package_version</code>, <code>sdk_package_digest</code>, <code>sdk_source_sha</code>,
+<code>requirements_ref</code> and <code>requirements_revision</code>, and a release dispatch takes the
+wheel from the release manifest. The downloaded wheel must match the digest.</p>
+<p>A check blocks a merge only when the trunk ruleset lists it as required, which
+is a repository setting. Treat a red live check as blocking in either case.</p>
+<p>The fixture version is pinned in <code>conformance/FIXTURES_VERSION</code> (1:1 with a
+<code>geospatial.v1</code> schema release) and must equal the workflow's
+<code>CONFORMANCE_FIXTURES_VERSION</code>.</p>
+<p>Run the live cases against the local server with a wheel of your checkout:</p>
 <div class="highlight"><pre><span></span><code>conformance/fetch-fixtures.sh<span class="w"> </span>--version<span class="w"> </span><span class="s2">"</span><span class="k">$(</span>cat<span class="w"> </span>conformance/FIXTURES_VERSION<span class="k">)</span><span class="s2">"</span><span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--repo<span class="w"> </span>honua-io/geospatial-grpc<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--dest<span class="w"> </span><span class="s2">"./conformance-fixtures-</span><span class="k">$(</span>cat<span class="w"> </span>conformance/FIXTURES_VERSION<span class="k">)</span><span class="s2">"</span>
-<span class="nv">HONUA_CONFORMANCE_FIXTURES_DIR</span><span class="o">=</span><span class="s2">"./conformance-fixtures-</span><span class="k">$(</span>cat<span class="w"> </span>conformance/FIXTURES_VERSION<span class="k">)</span><span class="s2">"</span><span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>python3<span class="w"> </span>-m<span class="w"> </span>pytest<span class="w"> </span>tests/conformance<span class="w"> </span>-q<span class="w"> </span>--run-integration<span class="w"> </span><span class="se">\</span>
+conformance/install-built-wheel.sh<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">/artifacts/conformance/venv"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>.github/requirements/publish-python.lock<span class="w"> </span>.github/requirements/conformance-extras.lock
+<span class="nb">set</span><span class="w"> </span>-a<span class="p">;</span><span class="w"> </span>.<span class="w"> </span>artifacts/conformance/server/server.env<span class="p">;</span><span class="w"> </span><span class="nb">set</span><span class="w"> </span>+a
+<span class="nv">HONUA_SDK_INSTALL_ROOT</span><span class="o">=</span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">/artifacts/conformance/venv"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>artifacts/conformance/venv/bin/python<span class="w"> </span>-m<span class="w"> </span>pytest<span class="w"> </span>tests/conformance<span class="w"> </span>-q<span class="w"> </span>--run-integration<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>-m<span class="w"> </span><span class="s2">"integration and conformance"</span><span class="w"> </span>-rsxX
 </code></pre></div>
-<h3 id="known-gaps">Known gaps<a class="headerlink" href="#known-gaps" title="Permanent link">&para;</a></h3>
-<p><code>build_cases()</code> in <code>scripts/_conformance.py</code> is the case registry. A case tied
-to a tracked nightly server gap carries <code>known_gap_issue</code> and runs as
-<code>xfail(strict=False)</code>; the reasons live in <code>KNOWN_SERVER_GAPS</code>. Today:</p>
-<ul>
-<li><code>temporal_query</code> (honua-server#2643): the client-compat seed does not set
-  <code>timeInfo</code> on <code>test_service</code> layer 0, so <code>time=</code> queries return 400 as
-  non-time-aware (by design, honua-server#1444) instead of filtering. A seed
-  gap, not a query-engine bug.</li>
-<li><code>replica_sync_surface</code> (honua-server#2645): the seed hardcodes an empty
-  Metadata-V2 <code>options</code> object for <code>test_service</code>, so the Sync capability
-  can never surface for the seeded layer. Also a seed gap.</li>
-</ul>
-<p>When a fix lands, clear the case's <code>known_gap_issue</code> to make it required. The
-earlier references honua-server#1166 and #1167 were re-verified on 2026-07-10
-and were never the cause of these failures; #1237 and #1238 were re-verified
-the same day and their cases now pass.</p>
-<p>An <code>xfail</code> case is non-enforcing for its whole body, so a <code>known_gap</code> case
-must never also carry unrelated required assertions.
+<h3 id="conformance-scenarios">Conformance scenarios<a class="headerlink" href="#conformance-scenarios" title="Permanent link">&para;</a></h3>
+<p><code>tests/conformance/test_scenarios.py</code> runs the scenarios through the SDK and
+writes what it observed to a results file. The suite's own checker then decides
+whether the run is green, so a failing scenario is recorded and does not stop
+the others. The steps are in <code>tests/conformance/scenario_runner</code>. To run them
+locally, start the environment as <code>tests/sdk-conformance/README.md</code> in
+honua-server describes, at the <code>suiteCommit</code> of the pin file, and then:</p>
+<div class="highlight"><pre><span></span><code><span class="nv">SDK_CONFORMANCE_ENVIRONMENT</span><span class="o">=</span>/path/to/environment.json<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>python3<span class="w"> </span>-m<span class="w"> </span>pytest<span class="w"> </span>tests/conformance/test_scenarios.py<span class="w"> </span>-q<span class="w"> </span>--run-integration
+</code></pre></div>
+<h3 id="expected-failures">Expected failures<a class="headerlink" href="#expected-failures" title="Permanent link">&para;</a></h3>
+<p><code>build_cases()</code> in <code>scripts/_conformance.py</code> is the case registry. A case that
+fails because of an open server issue is listed in <code>KNOWN_SERVER_GAPS</code> with the
+issue number and runs as an expected failure. When it passes, the job turns red
+until the entry is removed. The list is empty today.</p>
+<p>An expected failure is non-enforcing for its whole body, so such a case must
+never also carry unrelated required assertions.
 <code>feature_query_envelope</code> and <code>ogc_features_items</code> therefore hold only the core
 read contract and are always required. The JSONB attribute projection check
 (the honua-server#1238 class of regression) lives in its own cases,

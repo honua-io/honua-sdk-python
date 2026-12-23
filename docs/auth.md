@@ -119,6 +119,10 @@ with HonuaClient("https://honua.example", api_key="...", grpc_target="honua.exam
     client.layer("parcels", 0, protocol="grpc").query(limit=10)
 ```
 
+Entries that you pass to `client.grpc(extra_metadata=...)` go to that address only as well, also from
+a client without a credential. An entry that holds a credential, such as a cookie, needs TLS, a
+loopback address or `allow_insecure_http=True`, as the credential of the client does.
+
 When the base URL has a path, such as `https://honua.example/gis`, gRPC calls go
 under that path too. An address in `grpc_target` has no path.
 

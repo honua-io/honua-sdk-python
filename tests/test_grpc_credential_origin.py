@@ -41,10 +41,10 @@ def anyio_backend() -> str:
 
 
 class _Origin(services.FeatureServiceServicer):
-    """An empty layer that keeps the credential of every call that arrives."""
+    """An empty layer that keeps the metadata of every call that arrives."""
 
     def __init__(self, socket_name: str | None = None) -> None:
-        self.credentials: list[str | None] = []
+        self.metadata: list[dict[str, str | bytes]] = []
         self._server = grpc.server(ThreadPoolExecutor(max_workers=2))
         services.add_FeatureServiceServicer_to_server(self, self._server)
         self.address = f"127.0.0.1:{self._server.add_insecure_port('127.0.0.1:0')}"
@@ -53,8 +53,12 @@ class _Origin(services.FeatureServiceServicer):
         self._server.start()
 
     def QueryFeatures(self, request: Any, context: Any) -> messages.QueryFeaturesResponse:
-        self.credentials.append(dict(context.invocation_metadata()).get("x-api-key"))
+        self.metadata.append(dict(context.invocation_metadata()))
         return messages.QueryFeaturesResponse()
+
+    @property
+    def credentials(self) -> list[str | bytes | None]:
+        return [call.get("x-api-key") for call in self.metadata]
 
     def stop(self) -> None:
         self._server.stop(0).wait()
@@ -116,6 +120,57 @@ async def test_an_anonymous_client_may_open_another_address(
     await _finish(client.layer("parcels", 0, protocol="grpc", grpc_target=other.address).query())
     await _finish(client.close())
     assert other.credentials == [None]
+
+
+@pytest.mark.parametrize("client_type", CLIENT_TYPES)
+@pytest.mark.parametrize(
+    "name",
+    ["authorization", "X-API-Key", "cookie", "proxy-authorization", "x-access-token", "x-service-key", "x-session"],
+)
+async def test_metadata_of_the_caller_goes_only_to_the_configured_address(
+    client_type: type[Any], name: str, origins: tuple[_Origin, _Origin]
+) -> None:
+    configured, other = origins
+    client = client_type(f"http://{configured.address}")
+    metadata = {name: "caller-value"}
+    await _finish(client.grpc(extra_metadata=metadata).query_features(QueryFeaturesRequest("parcels", 0)))
+    for options in ({}, {"transport": "grpc-web"}):
+        with pytest.raises(HonuaError, match="configured"):
+            client.grpc(target=other.address, extra_metadata=metadata, **options)
+    named = client_type("http://127.0.0.1:1", grpc_target=other.address)
+    await _finish(named.grpc(extra_metadata=metadata).query_features(QueryFeaturesRequest("parcels", 0)))
+    await _finish(named.close())
+    await _finish(client.close())
+    assert [call[name.lower()] for call in configured.metadata] == ["caller-value"]
+    assert [call[name.lower()] for call in other.metadata] == ["caller-value"]
+
+
+@pytest.mark.parametrize("client_type", CLIENT_TYPES)
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        {"cookie": "session=1"},
+        {"x-access-token": "caller-value"},
+        {"x-forwarded": "Bearer caller-value-1"},
+        {"x-forwarded-bin": b"Bearer caller-value-1"},
+    ],
+)
+async def test_a_credential_in_the_metadata_of_the_caller_needs_an_encrypted_channel(
+    client_type: type[Any], metadata: dict[str, Any]
+) -> None:
+    client = client_type("http://maps.example.test")
+    with pytest.raises(ValueError, match="plaintext"):
+        client.grpc(extra_metadata=metadata)
+    client.grpc(extra_metadata={"x-tenant": "alpha"})
+    opted_in = client_type("http://maps.example.test", allow_insecure_http=True)
+    opted_in.grpc(extra_metadata=metadata)
+    await _finish(opted_in.close())
+    await _finish(client.close())
+
+
+def test_ordinary_metadata_does_not_limit_the_form_of_the_configured_target() -> None:
+    with HonuaClient("http://127.0.0.1:1", grpc_target="unix:server.sock") as client:
+        client.grpc(extra_metadata={"x-tenant": "alpha"})
 
 
 @pytest.mark.parametrize("client_type", CLIENT_TYPES)

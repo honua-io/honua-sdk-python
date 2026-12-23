@@ -48,7 +48,8 @@ async def test_a_plain_read_has_no_aggregate_rows(client_type: type[Any]) -> Non
 
 @pytest.mark.parametrize("client_type", CLIENT_TYPES)
 @pytest.mark.parametrize(
-    ("method", "arguments"), [("query", {}), ("apply_edits", {"deletes": [1]}), ("apply_edits", {"adds": [PLACED]})]
+    ("method", "arguments"),
+    [("query", {}), ("apply_edits", {"deletes": [1]}), ("apply_edits", {"adds": [PLACED]})],
 )
 async def test_a_grpc_layer_without_a_number_is_refused(
     client_type: type[Any], method: str, arguments: dict[str, Any]
@@ -59,3 +60,12 @@ async def test_a_grpc_layer_without_a_number_is_refused(
         call = getattr(source, method)(**arguments)
         if inspect.isawaitable(call):
             await call
+
+
+@pytest.mark.parametrize("client_type", CLIENT_TYPES)
+@pytest.mark.parametrize("layer_id", ["", False, True])
+async def test_a_grpc_layer_is_never_guessed(client_type: type[Any], layer_id: Any) -> None:
+    locator = SourceLocator(service_id="parcels", layer_id=layer_id)
+    source = client_type("http://example.test").source(SourceDescriptor(id="roads", protocol="grpc", locator=locator))
+    with pytest.raises(HonuaCapabilityNotSupportedError, match="a layer is a number"):
+        await _query(source, Query())

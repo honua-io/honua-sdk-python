@@ -84,10 +84,15 @@ async def test_a_later_edit_of_the_rejected_feature_waits_with_it(client_type: t
 
 
 @pytest.mark.parametrize("client_type", [HonuaClient, AsyncHonuaClient])
-async def test_a_request_refused_for_another_reason_rejects_no_edit(client_type: type[Any]) -> None:
+@pytest.mark.parametrize(
+    "refusal",
+    ["Replica is not registered.", "Uploaded replica edits failed to apply. Layer 0: the layer is not registered for edits"],
+)
+async def test_a_request_refused_for_another_reason_rejects_no_edit(client_type: type[Any], refusal: str) -> None:
     server = _StrictServer({1: "old"})
-    server.refusal = "Replica is not registered."
+    server.refusal = refusal
     with LocalReplicaStore() as store:
         with pytest.raises(HonuaHttpError, match="not registered"):
-            await _push(_sync(client_type, server), store, [MISSING_ID])
-        assert [edit.rejection for edit in store.list_pending_edits(REPLICA)] == [None]
+            await _push(_sync(client_type, server), store, [MISSING_ID, 1])
+        assert server.refusals == 1
+        assert [edit.rejection for edit in store.list_pending_edits(REPLICA)] == [None, None]

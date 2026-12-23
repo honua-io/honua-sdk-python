@@ -48,6 +48,16 @@ def _async_retrying(server: LostReplyServer) -> AsyncRetryTransport:
     )
 
 
+async def test_a_blank_key_is_replaced_by_a_fresh_one_when_writes_are_retried() -> None:
+    table = _Table()
+    server = LostReplyServer(table.add_features)
+    with HonuaClient("http://example.test", transport=_retrying(server)) as client:
+        client.apply_edits("parcels", 0, adds=[{"attributes": {"name": "lot 42"}}], idempotency_key="  ")
+    assert len(table.rows) == 1
+    assert len(server.keys) == 2
+    assert all(key and key.strip() for key in server.keys)
+
+
 @pytest.mark.parametrize("wiring", ["transport", "client"])
 async def test_apply_edits_creates_one_row_when_the_first_reply_is_lost(wiring: str) -> None:
     table, async_table = _Table(), _Table()
@@ -151,5 +161,5 @@ async def test_a_write_without_a_key_is_sent_once_and_its_outcome_stays_unknown(
     async with AsyncHonuaClient("http://example.test", transport=async_transport) as async_client:
         with pytest.raises(HonuaTransportError):
             await async_client.layer("parcels", 0).apply_edits(adds=adds, idempotency_key=key)
-    assert len(server.keys) == len(async_server.keys) == 1
+    assert server.keys == async_server.keys == [None]
     assert table.rows == async_table.rows == adds

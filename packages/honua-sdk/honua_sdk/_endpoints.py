@@ -294,7 +294,7 @@ def build_apply_edits_request(  # noqa: PLR0913 - mirrors the public client sign
     return PreparedRequest(
         method="POST",
         path=f"{_service_path(service_id, 'FeatureServer', base_url)}/{layer_id}/applyEdits",
-        json=RepeatableWrite(payload) if (headers or {}).get("Idempotency-Key", "").strip() else payload,
+        json=RepeatableWrite(payload) if headers and "Idempotency-Key" in headers else payload,
         headers=headers,
     )
 

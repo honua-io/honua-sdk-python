@@ -70,8 +70,8 @@ def _coerce_order_by(order_by: str | Sequence[str] | None) -> str:
 
 
 def _grpc_layer_id(descriptor: SourceDescriptor) -> int:
-    layer_id = descriptor.locator.layer_id or 0
-    if not isinstance(layer_id, int):
+    layer_id = 0 if descriptor.locator.layer_id is None else descriptor.locator.layer_id
+    if isinstance(layer_id, bool) or not isinstance(layer_id, int):
         raise HonuaCapabilityNotSupportedError(
             "query", descriptor.protocol, source_id=descriptor.id, reason=f"a layer is a number, not {layer_id!r}."
         )

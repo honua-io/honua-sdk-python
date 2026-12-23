@@ -109,6 +109,11 @@ async def test_a_limit_at_the_end_of_a_request_still_says_that_rows_remain(
     assert (len(result.features), result.exceeded_transfer_limit, layer.id_counts) == (250, True, [250])
 
 
+async def test_a_limit_of_no_rows_sends_no_request(layer: _IdLimitedLayer) -> None:
+    result = await _read(layer, "query", _selection(limit=0))
+    assert (result.features, result.exceeded_transfer_limit, layer.id_counts) == ((), False, [])
+
+
 async def test_a_count_covers_the_whole_selection(
     layer: _IdLimitedLayer
 ) -> None:

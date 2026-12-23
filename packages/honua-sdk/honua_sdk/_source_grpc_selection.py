@@ -27,7 +27,7 @@ class SelectionBatches:
         self._stopped_early = False
 
     def __iter__(self) -> Iterator[Query]:
-        if not _can_be_split(self._query):
+        if self._remaining == 0 or not _can_be_split(self._query):
             yield self._query
             return
         ids = sorted(set(self._query.ids or ()))

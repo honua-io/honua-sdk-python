@@ -224,7 +224,7 @@ def _field_errors(value: object) -> tuple[FieldFailure, ...]:
     return tuple(failures)
 
 
-def _error_details(body: object) -> tuple[str, ...]:
+def error_details(body: object) -> tuple[str, ...]:
     """Return every explanation that an error body gives besides its message, with credentials masked."""
     if not isinstance(body, Mapping):
         return ()
@@ -245,7 +245,7 @@ def _text_items(value: object) -> list[str]:
     return [item for item in items if isinstance(item, str) and item]
 
 
-def _explained(message: str, details: tuple[str, ...]) -> str:
+def explained_message(message: str, details: tuple[str, ...]) -> str:
     unsaid = [detail for detail in details if detail not in message]
     if not unsaid:
         return message
@@ -471,8 +471,8 @@ class HonuaHttpError(HonuaError):
         receipt: TerminalFailureReceipt | None = None,
     ) -> None:
         message = redact_text(message)
-        self.details = _error_details(body)
-        super().__init__(f"HTTP {status_code}: {_explained(message, self.details)}")
+        self.details = error_details(body)
+        super().__init__(f"HTTP {status_code}: {explained_message(message, self.details)}")
         self.status_code = status_code
         self.message = message
         self.body = redact_document_around_features(body).value

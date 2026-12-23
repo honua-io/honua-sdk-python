@@ -18,7 +18,7 @@ from honua_sdk._http import (
 )
 from honua_sdk._stream_bounds import _read_bounded, _read_bounded_async, _validate_content_length_bound
 from honua_sdk.auth import AuthProvider
-from honua_sdk.errors import HonuaError, TerminalFailureReceipt
+from honua_sdk.errors import HonuaError, TerminalFailureReceipt, error_details, explained_message
 
 from ._mcp_models import (
     MCP_PROTOCOL_VERSION_HEADER,
@@ -267,12 +267,15 @@ def _raise_rpc_error(err: Mapping[str, Any], *, response: httpx.Response, fallba
     rpc_code = int(raw_code) if isinstance(raw_code, int) and not isinstance(raw_code, bool) else None
     raw_msg = err.get("message")
     msg = str(raw_msg) if isinstance(raw_msg, str) and raw_msg.strip() else f"{fallback_label} {rpc_code}."
+    data = err.get("data")
+    data_body = data if isinstance(data, Mapping) else {"detail": data}
+    explanations = error_details({"error": err}) + error_details(data_body)
     raise HonuaMcpError(
-        msg,
+        explained_message(msg, explanations),
         details={
             "status_code": response.status_code,
             "rpc_code": rpc_code,
-            "rpc_data": err.get("data"),
+            "rpc_data": data,
             "receipt": _receipt_from_response(response),
         },
     )
@@ -286,11 +289,13 @@ def _raise_for_http_error(response: httpx.Response, payload_text: str) -> None:
         rpc = None
     if isinstance(rpc, Mapping) and isinstance(rpc.get("error"), Mapping):
         _raise_rpc_error(rpc["error"], response=response, fallback_label="MCP request failed with JSON-RPC error")
+    error = to_http_error(response)
     raise HonuaMcpError(
-        f"MCP HTTP request failed with status {response.status_code}.",
+        f"MCP HTTP request failed with status {response.status_code}: "
+        f"{explained_message(error.message, error.details)}",
         details={
             "status_code": response.status_code,
-            "receipt": _receipt_from_response(response),
+            "receipt": error.receipt,
         },
     )
 

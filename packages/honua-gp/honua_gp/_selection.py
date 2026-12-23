@@ -8,7 +8,7 @@ from typing import Any
 
 from ._layer_reads import LayerReader, open_layer
 from ._output_artifact import OutputArtifactSource
-from ._session import HonuaSession, LayerAlias
+from ._session import LayerAlias
 
 SELECTION_TYPES = frozenset({
     "NEW_SELECTION",
@@ -55,12 +55,10 @@ def change_selection(
     alias: LayerAlias,
     selection_type: str,
     find_matches: Callable[[LayerReader], frozenset[int]],
-    *,
-    session: HonuaSession,
 ) -> Selection:
     """Apply one selection change; a failed read leaves the selection as it was."""
 
-    layer = open_layer(alias.name, session=session).whole_layer()
+    layer = open_layer(alias.name).whole_layer()
     selection = None
     if selection_type == "CLEAR_SELECTION":
         count = layer.count()

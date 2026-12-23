@@ -45,17 +45,18 @@ def test_every_count_and_edit_stays_inside_the_layer_filter(server: LayerServer)
 
 
 @pytest.mark.parametrize(
-    ("selection_type", "without_selection", "with_selection"),
+    ("selection_type", "expected"),
     [
-        ("NEW_SELECTION", {3, 4}, {3, 4}),
-        ("ADD_TO_SELECTION", {3, 4}, {2, 3, 4}),
-        ("REMOVE_FROM_SELECTION", set(), {2}),
-        ("SUBSET_SELECTION", {3, 4}, {3}),
+        ("NEW_SELECTION", ({3, 4}, {3, 4})),
+        ("ADD_TO_SELECTION", ({3, 4}, {2, 3, 4})),
+        ("REMOVE_FROM_SELECTION", (set(), {2})),
+        ("SUBSET_SELECTION", ({3, 4}, {3})),
     ],
 )
 def test_selection_types_are_set_operations(
-    server: LayerServer, selection_type: str, without_selection: set[int], with_selection: set[int]
+    server: LayerServer, selection_type: str, expected: tuple[set[int], set[int]]
 ) -> None:
+    without_selection, with_selection = expected
     MakeFeatureLayer(LAYER_URI, "fresh", _PIPES)
     assert SelectLayerByAttribute("fresh", selection_type, "OBJECTID > 2").object_ids == tuple(without_selection)
     _assert_layer_is(server, "fresh", without_selection)

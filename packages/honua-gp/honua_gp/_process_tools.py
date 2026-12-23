@@ -399,15 +399,27 @@ def _validate_environment(qualified: str, session: HonuaSession) -> None:
             )
 
 
-def _input_filter(value: Any, *, session: HonuaSession, where_clause: Any = None) -> str | None:
+_SERVER_WHERE_LIMIT = 4000
+"""The longest ``where`` input, in characters, that honua-server's processes accept."""
+
+
+def _input_filter(param: str, bound: Mapping[str, Any], *, session: HonuaSession) -> str | None:
     """SQL filter that keeps a server process inside the layer's filter, selection and ``where_clause``."""
 
+    value, where_clause = bound.get(param), bound.get("where_clause")
     alias = layer_alias(value, session=session)
     if alias is None:
         return combine_where(where_clause)
     if alias.visible_ids is None:
         return combine_where(alias.where, where_clause)
-    return combine_where(open_layer(value, session=session).as_where(), where_clause)
+    where = combine_where(open_layer(value, session=session).as_where(), where_clause) or ""
+    if len(where) > _SERVER_WHERE_LIMIT:
+        raise HonuaGpConfigurationError(
+            f"{param}={value!r} has {len(alias.visible_ids)} selected features. This tool sends a selection to the "
+            f"server as a filter of {len(where):,} characters, and the server accepts at most "
+            f"{_SERVER_WHERE_LIMIT:,}. Select fewer features, or make a layer with a where_clause instead."
+        )
+    return where
 
 
 def _reject_limited_input(label: str, value: Any, *, session: HonuaSession) -> None:
@@ -437,7 +449,7 @@ def _project_buffer(bound: Mapping[str, Any], *, session: HonuaSession, projecte
         inputs["dissolve"] = str(dissolve_option).upper() != "NONE"
     if bound.get("dissolve_field"):
         inputs["groupByFields"] = _csv_fields(bound.get("dissolve_field"))
-    where = _input_filter(bound.get("in_features"), session=session, where_clause=bound.get("where_clause"))
+    where = _input_filter("in_features", bound, session=session)
     if where:
         inputs["where"] = where
     projected.inputs = inputs
@@ -458,7 +470,7 @@ def _project_spatial_join(bound: Mapping[str, Any], *, session: HonuaSession, pr
         if distance is not None:
             inputs["distance"] = distance
     _reject_limited_input("analysis.SpatialJoin join_features", bound.get("join_features"), session=session)
-    where = _input_filter(bound.get("target_features"), session=session, where_clause=bound.get("where_clause"))
+    where = _input_filter("target_features", bound, session=session)
     if where:
         inputs["where"] = where
     projected.inputs = inputs
@@ -659,7 +671,7 @@ def _project_dissolve(bound: Mapping[str, Any], *, session: HonuaSession, projec
     group_fields = _csv_fields(bound.get("dissolve_field"))
     if group_fields:
         inputs["groupByFields"] = group_fields
-    where = _input_filter(in_features, session=session, where_clause=bound.get("where_clause"))
+    where = _input_filter("in_features", bound, session=session)
     if where:
         inputs["where"] = where
     projected.inputs = inputs

@@ -120,7 +120,8 @@ _OUTPUT_BINDING_NOTE = (
     "nothing is persisted server-side. A missing or unreadable output raises "
     "ExecuteError; a failed or cancelled job keeps any prior alias and otherwise "
     "leaves the name unresolvable. A filter or selection on an input the process cannot "
-    "filter and env outputCoordinateSystem / extent / XYTolerance / XYResolution "
+    "filter, a selection whose filter would pass the server's 4,000-character "
+    "limit, and env outputCoordinateSystem / extent / XYTolerance / XYResolution "
     "are rejected before submission."
 )
 
@@ -329,7 +330,8 @@ COMPAT: dict[str, FunctionEntry] = {
             "Selects the features that match where_clause (every feature when it is omitted) "
             "within the layer's own filter. The selection is a set of object ids kept apart "
             "from that filter: selection types combine sets, removing without a selection "
-            "leaves nothing selected, and CLEAR_SELECTION returns to the filter. Partial: "
+            "leaves nothing selected, and CLEAR_SELECTION returns to the filter. Counts, "
+            "cursors and inline GeoJSON tools read a selection by id in batches of 200. Partial: "
             "SWITCH_SELECTION raises HonuaGpUnsupportedError."
         ),
         param_map={

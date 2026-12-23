@@ -17,6 +17,7 @@ from ._resolve import confirm_layer, descriptor_mapping, resolve
 from ._session import HonuaSession, LayerAlias, get_session
 
 DEFAULT_OID_FIELD = "OBJECTID"
+ID_BATCH_SIZE = 200
 _OID_KEYS: tuple[str, ...] = ("OBJECTID", "objectid", "objectId", "oid", "FID")
 
 
@@ -233,10 +234,16 @@ class LayerReader:
         fields = options.get("fields")
         if fields is not None and self.oid_field not in fields:
             options = {**options, "fields": (*fields, self.oid_field)}
-        if self.object_ids:
-            yield from self._limited_to(self.object_ids, read(ids=sorted(self.object_ids), **options))
+        object_ids = sorted(self.object_ids or ())
+        if options.get("order_by") and len(object_ids) > ID_BATCH_SIZE:
+            # Batches would each be sorted on their own, so read in order and drop the rest.
+            yield from self._limited_to(frozenset(object_ids), read(**options))
+            return
+        for start in range(0, len(object_ids), ID_BATCH_SIZE):
+            batch = object_ids[start : start + ID_BATCH_SIZE]
+            yield from self._limited_to(frozenset(batch), read(ids=batch, **options))
 
-    def _limited_to(self, object_ids: Collection[int], rows: Iterable[Any]) -> Iterator[Any]:
+    def _limited_to(self, object_ids: frozenset[int], rows: Iterable[Any]) -> Iterator[Any]:
         return (row for row in rows if self._object_id(row) in object_ids)
 
     def _object_id(self, feature: Any) -> int:

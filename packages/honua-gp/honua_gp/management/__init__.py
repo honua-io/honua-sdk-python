@@ -181,7 +181,7 @@ def SelectLayerByAttribute(
 
         try:
             selection = change_selection(
-                alias, normalized_type, lambda layer: layer.matching_ids(effective_where), session=session
+                alias, normalized_type, lambda layer: layer.matching_ids(effective_where)
             )
         except (ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError):
             raise

@@ -46,7 +46,8 @@ class LayerServer:
         if "objectIds" in params:
             clauses.append(f"OBJECTID IN ({params['objectIds']})")
         if "geometry" in params:
-            clauses.append(f"OBJECTID = {json.loads(params['geometry'])['x']}")
+            shape = json.loads(params["geometry"])
+            clauses.append(f"OBJECTID BETWEEN {shape.get('xmin', shape.get('x'))} AND {shape.get('xmax', shape.get('x'))}")
         order = params.get("orderByFields", "OBJECTID")
         rows = self._table.execute(f"SELECT * FROM layer WHERE {' AND '.join(clauses)} ORDER BY {order}").fetchall()  # noqa: S608 -- in-memory test table.
         offset = int(params.get("resultOffset", 0))

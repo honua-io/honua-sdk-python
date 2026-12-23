@@ -275,7 +275,7 @@ def select_layer_by_location(*args: Any, **kwargs: Any) -> Selection:
             _validate_spatial_options(spec)
         try:
             selection = change_selection(
-                alias, spec.selection_type, lambda layer: _find_matches(layer, spec, session=session), session=session
+                alias, spec.selection_type, lambda layer: _find_matches(layer, spec, session=session)
             )
         except (ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError):
             raise

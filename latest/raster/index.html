@@ -1662,6 +1662,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#masks-pixel-registration-and-rotation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Masks, pixel registration and rotation
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1779,6 +1790,13 @@
     <span class="n">edge</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">read_window</span><span class="p">((</span><span class="n">west</span> <span class="o">-</span> <span class="mi">100</span><span class="p">,</span> <span class="n">south</span><span class="p">,</span> <span class="n">east</span><span class="p">,</span> <span class="n">north</span><span class="p">),</span> <span class="p">(</span><span class="mi">128</span><span class="p">,</span> <span class="mi">128</span><span class="p">),</span> <span class="n">fill_value</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">edge</span><span class="o">.</span><span class="n">nodata</span><span class="p">,</span> <span class="n">edge</span><span class="o">.</span><span class="n">valid_mask</span><span class="o">.</span><span class="n">count</span><span class="p">(</span><span class="mi">0</span><span class="p">))</span>
 </code></pre></div>
+<h3 id="masks-pixel-registration-and-rotation">Masks, pixel registration and rotation<a class="headerlink" href="#masks-pixel-registration-and-rotation" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Pixels hidden by an internal mask count as missing in <code>window.valid_mask</code>. They get the nodata value that the file declares, or your <code>fill_value</code>. Without either they keep their stored value, and <code>window.to_rioxarray()</code> raises <code>nodata-undeclared</code>, because the array could not mark them. Mask tiles count against the same request and byte limits as image tiles. A mask that is not made of tiles of single bits raises <code>unsupported-format</code>.</li>
+<li><code>meta.geo_transform</code> and <code>meta.bounds</code> start at the corner of the first pixel, also for a file that is registered to pixel centres.</li>
+<li><code>meta.bounds</code> covers all four corners of a rotated image. <code>read_window(...)</code> refuses a rotated image with code <code>unsupported-extent</code>.</li>
+<li>JPEG tiles that share their tables are decoded with the tables and the colour space that the file states.</li>
+</ul>
 <p>You can also open a direct session from a STAC GeoTIFF asset mapping with <code>CogSession.from_stac_asset(asset)</code>.</p>
 <h2 id="managed-honua-cog-tiles-clientcog">Managed Honua COG tiles (<code>client.cog()</code>)<a class="headerlink" href="#managed-honua-cog-tiles-clientcog" title="Permanent link">&para;</a></h2>
 <p>When a COG is registered with Honua Server, <code>client.cog()</code> targets the standalone tile route <code>GET /api/v1/cloud-rasters/{id}/tiles/{tms}/{z}/{x}/{y}.{format}</code> with local validation mirroring the server support matrix (<code>WebMercatorQuad</code> / <code>GoogleMapsCompatible</code>, <code>png</code>/<code>jpg</code>/<code>webp</code>).</p>

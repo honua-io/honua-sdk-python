@@ -2028,6 +2028,13 @@ comes first; EPSG:2193, for example, puts north first. GeoPandas and Arrow
 conversions always hold x, y, so they turn the coordinates of such a CRS. To look
 up the axis order of a CRS other than WGS 84 or Web Mercator they need <code>pyproj</code>,
 which <code>honua-sdk[geometry]</code> installs.</p>
+<p><code>create_item</code>, <code>replace_item</code> and <code>patch_item</code> of <code>client.ogc_features()</code> take the
+coordinate system of the geometry as <code>crs</code> and send it in the <code>Content-Crs</code> header.
+The coordinates are in the axis order that the CRS defines, so <code>"EPSG:4326"</code> means
+latitude first and <code>"CRS84"</code> longitude first. Without <code>crs</code> the client sends the
+<code>coordRefSys</code> of the feature, which <code>item(...)</code> sets. The features of a page state it
+only once, on the page, so name the <code>crs</code> when you write one of them back. A geometry
+without either is read as longitude, latitude.</p>
 <p>If a feature already has a property named <code>geometry</code>, both conversions keep it
 and choose the first unused name for the geometry column, starting with <code>geometry_1</code>.</p>
 <p>When the server does not advertise a total count, <code>total_count</code> is <code>None</code>.

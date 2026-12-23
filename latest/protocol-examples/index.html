@@ -2443,7 +2443,8 @@ such as <code>Content-Type</code>, <code>ETag</code>, or cache headers.</p>
 <h2 id="odata">OData<a class="headerlink" href="#odata" title="Permanent link">&para;</a></h2>
 <p>OData service, layer, and feature resources return JSON dictionaries. The
 <code>$metadata</code> endpoint returns XML text. Common OData parameters can be passed as
-direct keyword arguments or grouped in <code>ODataQuery</code>.</p>
+direct keyword arguments or grouped in <code>ODataQuery</code>. A read that follows pages
+returns at most <code>ODataQuery.top</code> rows in all, or <code>limit</code> rows if that is less.</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaClient</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.protocols</span><span class="w"> </span><span class="kn">import</span> <span class="n">ODataQuery</span>
 

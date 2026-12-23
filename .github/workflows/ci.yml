@@ -424,14 +424,50 @@ jobs:
         # The installed_engine tests need a separate program that no extra installs.
         run: python -m pytest tests -q --tb=short --fail-on-skip -k "not installed_engine"
 
+  agent-frameworks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        lock: [ai-oldest, ai]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Build the wheels
+        run: |
+          python -m venv "$RUNNER_TEMP/build"
+          "$RUNNER_TEMP/build/bin/python" -m pip install --require-hashes --only-binary=:all: \
+            -r .github/requirements/ci.lock
+          for package in sdk admin; do
+            "$RUNNER_TEMP/build/bin/python" -m build --wheel --no-isolation --outdir dist "packages/honua-$package"
+          done
+
+      - name: Install the wheels with the ai extra
+        run: |
+          python -m pip install --require-hashes --only-binary=:all: -r ".github/requirements/${{ matrix.lock }}.lock"
+          python -m pip install --no-index --find-links dist "honua-sdk[ai]" honua-admin
+          python -m pip check
+
+      - name: Print the framework versions
+        run: python -m pip freeze | grep -E '^(langchain-core|mcp|pydantic-ai|pydantic-ai-slim)=='
+
+      - name: Run the agent adapter tests
+        run: python -m pytest tests/test_agent_tools_adapter*.py tests/test_agent_tools_mcp_protocol.py -q --tb=short --fail-on-skip
+
   # Trunk requires the exact check name "package".
   package:
-    needs: [package-matrix, all-extras]
+    needs: [package-matrix, all-extras, agent-frameworks]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Require the wheel and extras jobs to pass
+      - name: Require the wheel, extras and agent framework jobs to pass
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: test "$RESULTS" = "success success"
+        run: test "$RESULTS" = "success success success"

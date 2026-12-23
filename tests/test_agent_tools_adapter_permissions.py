@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Iterator
-from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -38,8 +37,12 @@ _Converter = Callable[[HonuaAgentToolkit, AgentSafetyPolicy | None], dict[str, _
 
 
 def _langchain(toolkit: HonuaAgentToolkit, policy: AgentSafetyPolicy | None) -> dict[str, _ToolCall]:
-    options = LangChainAdapterOptions(policy=policy, output_format="dict", tool_cls=SimpleNamespace)
-    return {tool.name: tool.func for tool in to_langchain_tools(toolkit, options=options)}
+    pytest.importorskip("langchain_core")
+    options = LangChainAdapterOptions(policy=policy, output_format="dict")
+    return {
+        tool.name: lambda tool=tool, **arguments: tool.invoke(arguments)
+        for tool in to_langchain_tools(toolkit, options=options)
+    }
 
 
 def _pydantic_ai(toolkit: HonuaAgentToolkit, policy: AgentSafetyPolicy | None) -> dict[str, _ToolCall]:

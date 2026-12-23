@@ -74,21 +74,23 @@ def test_required_package_check_gates_every_python_version() -> None:
     assert gate.get("name", "package") == "package"
     assert "strategy" not in gate
     assert gate["if"] == "always()"
-    assert gate["needs"] == ["package-matrix", "all-extras"]
+    assert gate["needs"] == ["package-matrix", "all-extras", "agent-frameworks"]
     matrix = jobs["package-matrix"]
     assert matrix["strategy"]["matrix"]["python"] == ["3.11", "3.12", "3.13"]
     assert not matrix.get("continue-on-error")
     assert any("check-wheel-consumers.sh" in step.get("run", "") for step in matrix["steps"])
     (check,) = gate["steps"]
     assert check["env"]["RESULTS"] == "${{ join(needs.*.result, ' ') }}"
-    assert check["run"] == 'test "$RESULTS" = "success success"'
+    assert check["run"] == 'test "$RESULTS" = "success success success"'
 
 
-def test_required_check_runs_real_libraries() -> None:
+def test_required_check_runs_real_libraries_and_agent_frameworks() -> None:
     workflows = REPO_ROOT / ".github/workflows"
     jobs = yaml.safe_load((workflows / "ci.yml").read_text(encoding="utf-8"))["jobs"]
-    assert not jobs["all-extras"].get("continue-on-error")
-    assert any("--fail-on-skip" in step.get("run", "") for step in jobs["all-extras"]["steps"])
+    for name in ("all-extras", "agent-frameworks"):
+        assert not jobs[name].get("continue-on-error")
+        assert any("--fail-on-skip" in step.get("run", "") for step in jobs[name]["steps"])
+    assert jobs["agent-frameworks"]["strategy"]["matrix"]["lock"] == ["ai-oldest", "ai"]
 
 
 def _build_wheel(package_dir: Path, dest: Path) -> Path:

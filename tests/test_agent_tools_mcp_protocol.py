@@ -2,23 +2,16 @@
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Awaitable, Callable
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from _mcp_session import HighLevelServer, LowLevelServer, exchange
+
 from honua_sdk.agent_tools import AgentSafetyPolicy, ToolEffect, ToolRegistry, ToolSpec, default_tool_registry
 from honua_sdk.agent_tools.adapters import McpAdapterOptions, register_mcp_tools
-
-pytest.importorskip("mcp")
-
-from mcp.server.lowlevel import Server
-
-try:
-    from mcp.server import MCPServer as HighLevelServer
-except ImportError:
-    from mcp.server.fastmcp import FastMCP as HighLevelServer
 
 _EXECUTE = "honua_gp_execute"
 _LIST = "honua_list_services"
@@ -30,17 +23,7 @@ async def _succeed_unless_geoprocessing(name: str, arguments: dict[str, Any]) ->
     return {"tool": name, "arguments": arguments}
 
 
-def _connect(server: Any) -> Any:
-    try:
-        from mcp import Client
-    except ImportError:
-        from mcp.shared.memory import create_connected_server_and_client_session
-
-        return create_connected_server_and_client_session(getattr(server, "_mcp_server", server))
-    return Client(server)
-
-
-@pytest.fixture(params=[HighLevelServer, Server], ids=["high-level", "low-level"])
+@pytest.fixture(params=[HighLevelServer, LowLevelServer], ids=["high-level", "low-level"])
 def ask(request: pytest.FixtureRequest) -> Callable[[Callable[[Any], Awaitable[Any]]], dict[str, Any]]:
     server = request.param("honua")
     policy = AgentSafetyPolicy(allow_mutations=True, confirmation_callback=lambda _request: True)
@@ -50,14 +33,7 @@ def ask(request: pytest.FixtureRequest) -> Callable[[Callable[[Any], Awaitable[A
         options=McpAdapterOptions(policy=policy, executor=_succeed_unless_geoprocessing),
     )
 
-    def _ask(question: Callable[[Any], Awaitable[Any]]) -> dict[str, Any]:
-        async def _run() -> Any:
-            async with _connect(server) as session:
-                return await question(session)
-
-        return asyncio.run(_run()).model_dump(by_alias=True, exclude_none=True)
-
-    return _ask
+    return lambda question: exchange(server, question)
 
 
 def test_client_lists_every_tool_with_its_schema_title_and_hints(ask: Any) -> None:
@@ -89,15 +65,7 @@ def test_unknown_tool_is_an_error_result(ask: Any) -> None:
     assert ask(lambda session: session.call_tool("honua_missing", {}))["isError"] is True
 
 
-def _exchange(server: Any, question: Callable[[Any], Awaitable[Any]]) -> dict[str, Any]:
-    async def _run() -> Any:
-        async with _connect(server) as session:
-            return await question(session)
-
-    return asyncio.run(_run()).model_dump(by_alias=True, exclude_none=True)
-
-
-@pytest.mark.parametrize("server_type", [HighLevelServer, Server], ids=["high-level", "low-level"])
+@pytest.mark.parametrize("server_type", [HighLevelServer, LowLevelServer], ids=["high-level", "low-level"])
 def test_every_advertised_argument_reaches_the_call_under_its_own_name(server_type: Any) -> None:
     arguments: dict[str, Any] = {
         "feature-id": "a-1",
@@ -126,7 +94,7 @@ def test_every_advertised_argument_reaches_the_call_under_its_own_name(server_ty
     register_mcp_tools(server, ToolRegistry([spec]), options=options)
 
     for sent in (arguments, {"feature-id": "a-1", "class": "road"}):
-        result = _exchange(server, lambda session, sent=sent: session.call_tool(spec.name, sent))
+        result = exchange(server, lambda session, sent=sent: session.call_tool(spec.name, sent))
         assert result["structuredContent"]["data"] == {"received": sent}
 
 
@@ -137,15 +105,126 @@ def test_name_clash_is_refused_and_leaves_the_server_unchanged() -> None:
         return f"own {town}"
 
     server.add_tool(_own_tool, name="honua_list_scenes")
-    before = _exchange(server, lambda session: session.list_tools())
+    before = exchange(server, lambda session: session.list_tools())
     options = McpAdapterOptions(executor=_succeed_unless_geoprocessing)
     with pytest.raises(ValueError, match="honua_list_scenes"):
         register_mcp_tools(server, default_tool_registry(), options=options)
-    assert _exchange(server, lambda session: session.list_tools()) == before
-    result = _exchange(server, lambda session: session.call_tool("honua_list_scenes", {"town": "Hilo"}))
+    assert exchange(server, lambda session: session.list_tools()) == before
+    result = exchange(server, lambda session: session.call_tool("honua_list_scenes", {"town": "Hilo"}))
     assert result["content"][0]["text"] == "own Hilo"
 
 
 def test_real_servers_carry_every_hint() -> None:
     registration = register_mcp_tools(HighLevelServer("honua"), default_tool_registry())
     assert registration.omitted_hints == ()
+
+
+def _offers(server: Any) -> dict[str, dict[str, Any]]:
+    return {tool["name"]: tool for tool in exchange(server, lambda session: session.list_tools())["tools"]}
+
+
+@pytest.mark.parametrize("server_type", [HighLevelServer, LowLevelServer], ids=["high-level", "low-level"])
+def test_a_client_sees_and_calls_only_what_the_policy_permits(server_type: Any) -> None:
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    def executor(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        calls.append((name, dict(arguments)))
+        return {"services": ["parcels"], "token": "must-redact"}
+
+    policy = AgentSafetyPolicy(allowed_tools=frozenset({_LIST, "honua_query_features"}), max_features=5)
+    server = server_type("honua")
+    options = McpAdapterOptions(policy=policy, executor=executor)
+    assert register_mcp_tools(server, default_tool_registry(), options=options) == ("honua_query_features", _LIST)
+    assert set(_offers(server)) == {"honua_query_features", _LIST}
+
+    arguments = {"service_id": "parcels", "layer_id": 0, "limit": 99}
+    result = exchange(server, lambda session: session.call_tool("honua_query_features", arguments))
+    assert calls == [("honua_query_features", arguments | {"limit": 5})]
+    assert result["structuredContent"]["data"]["token"] == "[REDACTED]"
+    assert result["structuredContent"]["metadata"]["redacted_fields"] == ["token"]
+    assert exchange(server, lambda session: session.call_tool(_EXECUTE, {}))["isError"] is True
+
+
+def test_a_missing_required_argument_never_reaches_the_call() -> None:
+    calls: list[str] = []
+    server = HighLevelServer("honua")
+    options = McpAdapterOptions(executor=lambda name, _arguments: calls.append(name))
+    register_mcp_tools(server, default_tool_registry(), options=options)
+    result = exchange(server, lambda session: session.call_tool("honua_query_features", {"layer_id": 0}))
+    assert (result["isError"], calls) == (True, [])
+
+
+class _DescribedServer(HighLevelServer):
+    """An application's own server whose ``add_tool`` passes on a name and a description only."""
+
+    def add_tool(self, fn: Any, *, name: str, description: str) -> None:  # type: ignore[override]
+        super().add_tool(fn, name=name, description=description)
+
+
+class _TitledServer(HighLevelServer):
+    def add_tool(self, fn: Any, *, name: str, title: str) -> None:  # type: ignore[override]
+        super().add_tool(fn, name=name, title=title)
+
+
+class _PositionalTitleServer(HighLevelServer):
+    def add_tool(self, fn: Any, title: str = "", /, *, name: str) -> None:  # type: ignore[override]
+        super().add_tool(fn, name=name)
+
+
+class _NameInferringServer(HighLevelServer):
+    def add_tool(self, fn: Any, *, title: str, description: str) -> None:  # type: ignore[override]
+        super().add_tool(fn, title=title, description=description)
+
+
+class _OpenServer(HighLevelServer):
+    def add_tool(self, fn: Any, **options: Any) -> None:
+        super().add_tool(fn, **options)
+
+
+@pytest.mark.parametrize(
+    ("server_type", "omitted_hints"),
+    [
+        (_DescribedServer, ("title", "readOnlyHint", "destructiveHint")),
+        (_TitledServer, ("description", "readOnlyHint", "destructiveHint")),
+        (_PositionalTitleServer, ("title", "description", "readOnlyHint", "destructiveHint")),
+        (_NameInferringServer, ("readOnlyHint", "destructiveHint")),
+        (_OpenServer, ()),
+    ],
+)
+def test_registration_adapts_to_the_server_and_reports_omitted_hints(
+    server_type: Any, omitted_hints: tuple[str, ...]
+) -> None:
+    server = server_type("honua")
+    registration = register_mcp_tools(server, default_tool_registry())
+    permitted = tuple(tool.name for tool in default_tool_registry().list_tools(AgentSafetyPolicy()))
+    offers = _offers(server)
+    assert tuple(offers) == registration == permitted
+    assert registration.omitted_hints == omitted_hints
+    hints = {"readOnlyHint", "destructiveHint"}
+    assert (hints <= set(offers[_LIST].get("annotations", {}))) == (not hints & set(omitted_hints))
+
+
+def _decorator_only(server: Any) -> Any:
+    """Offer only the ``tool`` decorator of a real server."""
+
+    def tool(*, name: str, description: str) -> Any:
+        return server.tool(name=name, description=description)
+
+    return SimpleNamespace(tool=tool, _tool_manager=getattr(server, "_tool_manager", None))
+
+
+def test_tools_are_registered_through_a_decorator() -> None:
+    server = HighLevelServer("honua")
+    options = McpAdapterOptions(executor=_succeed_unless_geoprocessing)
+    registration = register_mcp_tools(_decorator_only(server), default_tool_registry(), options=options)
+    assert tuple(_offers(server)) == registration
+    assert registration.omitted_hints == ("title", "readOnlyHint", "destructiveHint")
+    assert exchange(server, lambda session: session.call_tool(_LIST, {}))["isError"] is False
+
+
+def test_name_clash_is_refused_on_a_server_with_only_a_tool_decorator() -> None:
+    server = HighLevelServer("honua")
+    server.add_tool(lambda: "own", name="honua_list_scenes")
+    with pytest.raises(ValueError, match="honua_list_scenes"):
+        register_mcp_tools(_decorator_only(server), default_tool_registry())
+    assert list(_offers(server)) == ["honua_list_scenes"]

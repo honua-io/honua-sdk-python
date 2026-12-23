@@ -406,10 +406,8 @@ def _project_buffer(bound: Mapping[str, Any], *, session: HonuaSession, projecte
     ).for_server()
     layer_id = resolve_layer_id(bound.get("in_features"), session=session)
     inputs: dict[str, Any] = {"layerId": layer_id, "distance": distance, "unit": unit}
-    # Scripting-API dissolve_option ALL/LIST -> dissolve=true; NONE -> dissolve=false.
-    dissolve_option = bound.get("dissolve_option")
-    if dissolve_option is not None:
-        inputs["dissolve"] = str(dissolve_option).strip().upper() != "NONE"
+    # Always sent: the server dissolves by default, the scripting API does not.
+    inputs["dissolve"] = str(bound.get("dissolve_option") or "NONE").strip().upper() != "NONE"
     group_fields = _csv_fields(bound.get("dissolve_field"))
     if group_fields:
         inputs["groupByFields"] = group_fields

@@ -24,7 +24,7 @@ gp.env.workspace = "honua://services/transport"
 gp.env.overwriteOutput = True
 
 gp.management.Project("honua://services/test_service/0", "parcels_wgs", 4326)
-result = gp.analysis.Buffer("honua://services/test_service/0", "parcels_buf", "1 Kilometers")
+result = gp.analysis.Buffer("honua://services/test_service/0", "parcels_buf", "1 Kilometers", dissolve_option="ALL")
 print(f"project_kilometers_buffer ok output={result[0]}")
 from eval._emit import emit_response, feature_layer_fingerprint
 emit_response('project_kilometers_buffer', feature_layer_fingerprint(result))

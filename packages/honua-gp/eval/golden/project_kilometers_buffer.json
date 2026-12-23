@@ -16,6 +16,7 @@
     {
       "function": "analysis.Buffer",
       "inputs": {
+        "dissolve": true,
         "distance": 1.0,
         "layerId": 0,
         "unit": "kilometers"

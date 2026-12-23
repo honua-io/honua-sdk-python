@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 from dataclasses import replace
 
 from ._replica_sync_models import HonuaReplicaSyncError, LocalReplicaState, SynchronizeReplicaResult
@@ -13,28 +13,51 @@ def _position(server_gen: int | None, layer_server_gens: Iterable[int]) -> int |
     return server_gen if server_gen is not None else min(layer_server_gens, default=None)
 
 
-def stored_position(state: LocalReplicaState) -> int | None:
-    """Return the generation up to which the local copy is complete."""
-    return _position(state.server_gen, state.layer_server_gens.values())
+class PullWindows:
+    """The windows of one pull, and the position that the next one starts from.
 
+    A window that states ``full_resync_required`` starts a complete copy of the replica,
+    so it takes the place of the windows before it.
+    """
 
-def needs_another_window(window: SynchronizeReplicaResult) -> bool:
-    """Whether the server holds more changes than *window* delivered."""
-    return window.success and window.exceeded_transfer_limit
+    def __init__(self, state: LocalReplicaState) -> None:
+        self.position = _position(state.server_gen, state.layer_server_gens.values())
+        self._windows: list[SynchronizeReplicaResult] = []
+        self._full_copy_reached: int | None = None
 
+    @property
+    def incomplete(self) -> bool:
+        """Whether the server holds more changes than the windows delivered."""
+        return not self._windows or (self._windows[-1].success and self._windows[-1].exceeded_transfer_limit)
 
-def next_position(position: int | None, window: SynchronizeReplicaResult) -> int:
-    """Return where the window after *window* starts."""
-    reached = _position(window.server_gen, (item.server_gen for item in window.layer_server_gens))
-    if reached is None or (position is not None and reached <= position):
-        raise HonuaReplicaSyncError(f"The server has more changes but its reply did not advance past {position}.")
-    return reached
+    @property
+    def is_full_copy(self) -> bool:
+        """Whether the windows replace the local copy rather than change it."""
+        return bool(self._windows) and self._windows[0].full_resync_required
 
+    def add(self, window: SynchronizeReplicaResult) -> None:
+        """Take the reply to the request that started at :attr:`position`."""
+        passed = self.position
+        if window.full_resync_required:
+            self._windows.clear()
+            passed = self._full_copy_reached
+        self._windows.append(window)
+        if not self.incomplete:
+            return
+        reached = _position(window.server_gen, (item.server_gen for item in window.layer_server_gens))
+        if reached is None or (passed is not None and reached <= passed):
+            raise HonuaReplicaSyncError(f"The server has more changes but its reply did not advance past {passed}.")
+        self.position = reached
+        if window.full_resync_required:
+            self._full_copy_reached = reached
 
-def merge_pull_results(windows: Sequence[SynchronizeReplicaResult]) -> SynchronizeReplicaResult:
-    """Combine the windows of one pull. The last window states the outcome and the position reached."""
-    return replace(
-        windows[-1],
-        edits=tuple(change for window in windows for change in window.edits),
-        conflicts=tuple(conflict for window in windows for conflict in window.conflicts),
-    )
+    def merged(self) -> SynchronizeReplicaResult:
+        """Combine the windows. The last one states the outcome, and the last mention of a layer its position."""
+        layer_gens = {item.layer_id: item for window in self._windows for item in window.layer_server_gens}
+        return replace(
+            self._windows[-1],
+            edits=tuple(change for window in self._windows for change in window.edits),
+            conflicts=tuple(conflict for window in self._windows for conflict in window.conflicts),
+            layer_server_gens=tuple(layer_gens.values()),
+            full_resync_required=self.is_full_copy,
+        )

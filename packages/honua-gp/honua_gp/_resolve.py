@@ -51,7 +51,7 @@ class ResolvedSource:
     raw: str | None = None
     server_url: str | None = None
     """Server root (everything before ``rest/services``) of an absolute
-    FeatureServer URL; ``None`` for relative paths and every other kind."""
+    FeatureServer URL, or of a layer made from one; ``None`` otherwise."""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -163,6 +163,7 @@ def resolve(path: Any, *, session: HonuaSession | None = None) -> ResolvedSource
             workspace=alias.workspace,
             layer=alias.name,
             raw=raw,
+            server_url=alias.server_url,
         )
 
     # A GP output name whose job never succeeded has no binding; falling
@@ -216,7 +217,7 @@ def resolve_or_register_output(path: Any, *, session: HonuaSession | None = None
 
 
 def require_configured_server(resolved: ResolvedSource, session: HonuaSession) -> None:
-    """Reject an absolute FeatureServer URL that names a different server.
+    """Reject an absolute FeatureServer URL, or a layer made from one, that names a different server.
 
     The shim sends every request to the configured ``base_url`` (or the
     ``HONUA_BASE_URL`` the first client build picks up). Silently answering a
@@ -233,7 +234,7 @@ def require_configured_server(resolved: ResolvedSource, session: HonuaSession) -
         raise HonuaGpResolveError(
             resolved.raw or resolved.source,
             hint=(
-                f"The URL names the server {resolved.server_url!r} but honua_gp is configured "
+                f"Its URL names the server {resolved.server_url!r} but honua_gp is configured "
                 f"for {configured!r}; point honua_gp.configure(base_url=...) or HONUA_BASE_URL "
                 "at that server, or pass the relative rest/services/<service>/FeatureServer/<layer> path."
             ),

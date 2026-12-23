@@ -31,8 +31,10 @@ class LayerAlias:
     source: str
     where: str | None = None
     """The layer's own filter, from MakeFeatureLayer / MakeTableView."""
-    field_info: Any | None = None
     workspace: str | None = None
+    server_url: str | None = None
+    """The server named by the full address the layer was made from; ``None``
+    when it was made from a name that belongs to the connected server."""
     kind: str = "layer"
     output: OutputArtifact | None = None
     """Inline job output a layer-aware GP tool bound to this name; ``None``

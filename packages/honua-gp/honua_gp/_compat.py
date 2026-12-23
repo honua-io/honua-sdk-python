@@ -155,7 +155,7 @@ COMPAT: dict[str, FunctionEntry] = {
             "Projects analysis.Buffer onto honua-server's layer-aware "
             "analytics.buffer-aggregate process: in_features -> layerId, the "
             "linear distance is split into distance+unit, and dissolve_option "
-            "NONE maps to dissolve=false, ALL and LIST to dissolve=true; "
+            "NONE (the default) maps to dissolve=false, ALL and LIST to dissolve=true; "
             "dissolve_field is required by LIST and refused otherwise. Runs as an async OGC API "
             "Processes job (submit + poll). Deviation: the scripting API's per-feature "
             "FULL/LIST buffer side table is not modelled; dissolve is "
@@ -319,11 +319,13 @@ COMPAT: dict[str, FunctionEntry] = {
     # management.* (20)
     "management.MakeFeatureLayer": FunctionEntry(
         backend="session",
-        status="supported",
+        status="partial",
         notes=(
             "Creates an in-process layer alias bound to a Honua source. A layer made from "
             "another layer keeps that layer's filter and, if it had a selection, only its "
-            "selected features."
+            "selected features. A layer made from a full address keeps that server: reading it "
+            "while another server is configured raises HonuaGpResolveError. field_info, which "
+            "hides or renames fields, raises HonuaGpConfigurationError."
         ),
         param_map={
             "in_features": "source",
@@ -546,8 +548,11 @@ COMPAT: dict[str, FunctionEntry] = {
     ),
     "management.MakeTableView": FunctionEntry(
         backend="session",
-        status="supported",
-        notes="Creates an in-process table-view alias; mirrors MakeFeatureLayer.",
+        status="partial",
+        notes=(
+            "Creates an in-process table-view alias; mirrors MakeFeatureLayer, which also "
+            "raises HonuaGpConfigurationError for field_info."
+        ),
         param_map={
             "in_table": "source",
             "out_view": "layer_name",

@@ -342,7 +342,7 @@ pip install pytest pytest-cov ruff mypy
 
 # Lint + type-check (mypy runs in strict mode)
 ruff check .
-python -m mypy packages/honua-sdk/honua_sdk packages/honua-admin/honua_admin
+python -m mypy packages/honua-sdk/honua_sdk packages/honua-admin/honua_admin packages/honua-gp/honua_gp
 
 # Deterministic local test suite
 python3 -m pytest tests/ -q

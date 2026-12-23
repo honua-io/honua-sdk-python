@@ -175,7 +175,7 @@ def test_a_layer_whose_name_is_a_number_has_its_own_unit() -> None:
 
     honua_gp.analysis.Buffer("0", "out", 5)
 
-    assert processes.calls[0][1]["inputs"] == {"layerId": 1, "distance": 5.0, "unit": "feet"}
+    assert processes.calls[0][1]["inputs"] == {"layerId": 1, "distance": 5.0, "unit": "feet", "dissolve": False}
 
 
 def test_a_job_result_of_unknown_unit_needs_a_unit_without_a_data_client() -> None:

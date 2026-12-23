@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
 import pytest
 
 import honua_gp
@@ -535,3 +539,17 @@ def test_stub_calls_are_audited_with_status_error(stub_clients) -> None:
     # name.
     assert rec["args"] == ["roads", "stations", "out"]
     assert rec["kwargs"] == {"search_radius": "100 Meters"}
+
+
+@pytest.mark.parametrize(
+    "make_layer", [honua_gp.management.MakeFeatureLayer, honua_gp.management.MakeTableView]
+)
+def test_make_layer_refuses_a_field_info_it_would_not_apply(
+    make_layer: Callable[..., Any], _isolated_audit_dir: Path
+) -> None:
+    with pytest.raises(honua_gp.HonuaGpConfigurationError, match="field_info"):
+        make_layer("roads", "roads_lyr", field_info="NAME STREET VISIBLE NONE;OWNER OWNER HIDDEN NONE")
+    assert honua_gp.get_session().list_layers() == ()
+
+    make_layer("roads", "roads_lyr", None, None, None)
+    assert honua_gp.get_session().list_layers() == ("roads_lyr",)

@@ -24,6 +24,11 @@ _UNMATCHED_FAILURE = (
     " Check the layer before you queue this edit again."
 )
 DEPENDS_ON_REJECTED_EDIT = "An earlier edit to this feature was not applied."
+DEPENDS_ON_UNKNOWN_OUTCOME = "It is not known whether an earlier edit to this feature was applied."
+OUTCOME_UNKNOWN = (
+    "The edit was sent but the reply was lost, and the server no longer recognises a repeat."
+    " Check the layer, then discard the edit or requeue it by its edit_id."
+)
 
 
 def _is_object_id(value: Any) -> bool:

@@ -54,9 +54,9 @@ with (
 ## Queue offline edits, push, and handle conflicts
 
 While disconnected, enqueue adds, updates, and deletes in FIFO order with `store.queue_edit()`.
-When connectivity returns, `push_edits()` uploads them through `synchronizeReplica`, one layer per
-request, persists any server-reported conflicts into SQLite, and clears the edits that the server
-applied from the queue:
+When connectivity returns, `push_edits()` uploads them through `synchronizeReplica`, one layer and
+at most 500 edits per request, persists any server-reported conflicts into SQLite, and clears the
+edits that the server applied from the queue:
 
 ```python
 from honua_sdk import HonuaClient
@@ -111,6 +111,11 @@ added offline, give the add a negative `object_id` and use the same number in th
 SDK replaces it with the server's object ID after the add. Edits of one feature reach the server in
 the order you queued them.
 
+If the server accepts fewer edits in one request, `push_edits()` reads the limit from the refusal
+and sends smaller requests. Each request is applied completely or not at all, but a push of several
+requests can stop between them. The edits that were not sent stay queued for the next push. Edits
+that you pass to `push_edits(edits=...)` are not split.
+
 ### When the server does not apply an edit
 
 The edit stays in the queue, with its attributes, and `rejection` says why. Later queued edits of
@@ -127,7 +132,33 @@ Each upload request and its idempotency key are stored in the SQLite file before
 sent. If the connection drops, or the server answers with a timeout, a conflict, a rate limit or a
 server error, the outcome is unknown: `push_edits()` raises, the edits stay queued, and the next
 `push_edits()` sends the identical request with the same key, also after a restart. The server
-applies it once. It remembers a key for 24 hours, so push again within that time.
+applies it once.
+
+The server remembers a key for 24 hours. If the first attempt is more than 23 hours old,
+`push_edits()` does not send the request again, because the server could apply it twice. Its edits,
+and later edits of the same features, stay in the queue with `outcome_unknown=True`. Other edits are
+sent, and the result has `success=False` until you decide. Compare the edits with the layer, for
+example after `pull_changes()`:
+
+```python
+from honua_sdk.protocols.replica_sync import LocalReplicaStore
+
+replica_id = "rep-1"
+
+with LocalReplicaStore("field_cache.sqlite") as store:
+    for edit in store.list_pending_edits(replica_id):
+        if edit.outcome_unknown:
+            print("Check the layer for:", edit.edit_id, edit.operation, edit.object_id, edit.payload)
+```
+
+- Decide on the edits of one feature in the order you made them. A later edit is not sent while an
+  earlier one is undecided.
+- Discard an edit that the layer already holds with `store.clear_pending_edits(replica_id, [edit_id])`.
+- Send an edit that the layer does not hold with `store.requeue_edits(replica_id, [edit_id])`. Name
+  the later edits of the same feature in the same call. Without a list of IDs, `requeue_edits()`
+  leaves these edits alone.
+- If you discard an add, queue later edits of that feature again with the object ID that the server
+  gave it.
 
 If the server refuses the request, `push_edits()` raises and the edits return to the queue, where
 you can discard them with `clear_pending_edits()`.
@@ -138,6 +169,13 @@ you can discard them with `clear_pending_edits()`.
 position only then. If it fails part way, the rows it received stay, and the next pull starts from
 the same position. A single `synchronize()` call that exceeds the transfer limit also leaves the
 position where it was.
+
+The server keeps its change history for a limited time. A replica that was offline for longer gets a
+complete copy instead of the changes. `pull_changes()` then replaces the stored features, so that
+rows deleted on the server also leave the local copy, and the result has
+`full_resync_required=True`. The replacement happens in one step, after the whole copy has arrived.
+Queued edits stay. While such a copy is due, the server answers a push with HTTP 409: call
+`pull_changes()` and push again.
 
 The SDK reads the object ID field of each layer from the layer's metadata. If you fill a store
 yourself, name the fields with `store.set_object_id_fields(replica_id, {0: "OBJECTID"})`.

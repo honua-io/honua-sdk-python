@@ -135,7 +135,11 @@ class ExtractChangesOptions:
 
 @dataclass(frozen=True, slots=True)
 class ExtractChangesResult:
-    """Response from ``POST /FeatureServer/extractChanges``."""
+    """Response from ``POST /FeatureServer/extractChanges``.
+
+    ``full_resync_required`` says that the changes are a complete copy that replaces
+    earlier downloads, because the changes asked for are gone from the server.
+    """
 
     success: bool
     replica_id: str | None = None
@@ -147,6 +151,7 @@ class ExtractChangesResult:
     layer_changes: tuple[ReplicaLayerChanges, ...] = ()
     layer_server_gens: tuple[ReplicaLayerServerGen, ...] = ()
     exceeded_transfer_limit: bool = False
+    full_resync_required: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -192,7 +197,11 @@ class SynchronizeReplicaOptions:
 
 @dataclass(frozen=True, slots=True)
 class SynchronizeReplicaResult:
-    """Response from ``POST /FeatureServer/synchronizeReplica``."""
+    """Response from ``POST /FeatureServer/synchronizeReplica``.
+
+    ``full_resync_required`` says that ``edits`` are a complete copy that replaces
+    earlier downloads, because the changes asked for are gone from the server.
+    """
 
     success: bool
     replica_id: str | None = None
@@ -206,6 +215,7 @@ class SynchronizeReplicaResult:
     edit_results: tuple[Mapping[str, Any], ...] = ()
     conflicts: tuple[ReplicaConflictRecord, ...] = ()
     exceeded_transfer_limit: bool = False
+    full_resync_required: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -278,6 +288,9 @@ class PendingLocalEdit:
 
     ``rejection`` says why the server did not apply the edit. A rejected edit stays
     in the queue and is not sent again until it is requeued.
+
+    ``outcome_unknown`` says that this edit, or an earlier one to the same feature, was
+    sent too long ago to repeat it safely and may already be applied.
     """
 
     edit_id: int
@@ -288,6 +301,7 @@ class PendingLocalEdit:
     payload: Mapping[str, Any] | None = None
     created_at: int = 0
     rejection: str | None = None
+    outcome_unknown: bool = False
 
 
 @dataclass(frozen=True, slots=True)

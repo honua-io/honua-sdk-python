@@ -35,13 +35,12 @@ class _FakeQueryResult:
 
 
 class _SpatialFakeSource:
-    """In-memory layer supporting spatial filter recording and OID-IN counting."""
+    """In-memory layer that records spatial filters."""
 
     def __init__(self, features: list[_FakeFeature], *, srid: int = 4326) -> None:
         self._features = features
         self._srid = srid
         self.spatial_queries: list[dict[str, Any]] = []
-        self.count_wheres: list[str | None] = []
         self.fail_on_query = False
 
     def schema(self) -> _FakeSchema:
@@ -64,27 +63,7 @@ class _SpatialFakeSource:
         return list(self._features)
 
     def query(self, where: str | None = None, **_: Any) -> _FakeQueryResult:
-        if self.fail_on_query:
-            raise RuntimeError("backend count query failed")
-        self.count_wheres.append(where)
-        if where is None or where == "1 = 1":
-            matched = list(self._features)
-        elif where == "1 = 0":
-            matched = []
-        elif where.startswith("NOT (objectid IN ("):
-            ids = _parse_oid_in(where[len("NOT (") : -1])
-            matched = [f for f in self._features if f.id not in ids]
-        elif where.startswith("objectid IN ("):
-            ids = _parse_oid_in(where)
-            matched = [f for f in self._features if f.id in ids]
-        else:
-            matched = list(self._features)
-        return _FakeQueryResult(features=matched, total_count=len(matched))
-
-
-def _parse_oid_in(clause: str) -> set[int]:
-    inner = clause.split("IN (", 1)[1].rstrip(")")
-    return {int(token.strip()) for token in inner.split(",") if token.strip()}
+        return _FakeQueryResult(features=list(self._features), total_count=len(self._features))
 
 
 class _SpatialFakeClient:
@@ -131,8 +110,8 @@ def test_select_by_location_intersect_updates_alias_and_counts() -> None:
     assert sel.layer_name == "roads_lyr"
     assert sel.count == 2
     assert int(sel) == 2
-    assert sel.where == "objectid IN (1, 3)"
-    assert honua_gp.get_session().get_layer("roads_lyr").where == "objectid IN (1, 3)"
+    assert sel.object_ids == (1, 3)
+    assert honua_gp.get_session().get_layer("roads_lyr").selection == {1, 3}
     assert honua_gp.management.GetCount("roads_lyr") == 2
     assert len(target.spatial_queries) == 2
     assert all(q["relationship"] == "intersects" and q["in_sr"] == 4326 for q in target.spatial_queries)
@@ -185,18 +164,18 @@ def test_select_by_location_invert_and_empty_matches() -> None:
     inverted = honua_gp.management.SelectLayerByLocation(
         "roads_lyr", "INTERSECT", "honua://services/svc/1", invert_spatial_relationship="INVERT"
     )
-    assert inverted.where == "NOT (objectid IN (1, 3))"
+    assert inverted.object_ids == (2,)
     assert inverted.count == 1
 
     far_point = {"type": "Point", "coordinates": [0.0, 0.0]}
     empty = honua_gp.management.SelectLayerByLocation("roads_lyr", "INTERSECT", far_point)
-    assert empty.where == "1 = 0"
+    assert empty.object_ids == ()
     assert empty.count == 0
 
     inverted_empty = honua_gp.management.SelectLayerByLocation(
         "roads_lyr", "INTERSECT", far_point, invert_spatial_relationship=True
     )
-    assert inverted_empty.where == "1 = 1"
+    assert inverted_empty.object_ids == (1, 2, 3)
     assert inverted_empty.count == 3
 
 
@@ -208,16 +187,17 @@ def test_select_by_location_selection_types_and_clear() -> None:
     sub = honua_gp.management.SelectLayerByLocation(
         "roads_lyr", "INTERSECT", "honua://services/svc/1", selection_type="SUBSET_SELECTION"
     )
-    assert sub.where == "(status = 'active') AND (objectid IN (1, 3))"
+    assert sub.object_ids == (1, 3)
 
     added = honua_gp.management.SelectLayerByLocation(
         "roads_lyr", "INTERSECT", {"type": "Point", "coordinates": [-122.475, 37.72]}, selection_type="ADD_TO_SELECTION"
     )
-    assert added.where == "((status = 'active') AND (objectid IN (1, 3))) OR (objectid IN (2))"
+    assert added.object_ids == (1, 2, 3)
 
     cleared = honua_gp.management.SelectLayerByLocation("roads_lyr", selection_type="CLEAR_SELECTION")
-    assert cleared.where is None
+    assert cleared.object_ids is None
     assert cleared.count == 3
+    assert honua_gp.get_session().get_layer("roads_lyr").where == "status = 'active'"
 
 
 def test_select_by_location_accepts_output_artifact_as_selector_but_rejects_as_target() -> None:
@@ -236,7 +216,7 @@ def test_select_by_location_accepts_output_artifact_as_selector_but_rejects_as_t
     )
 
     sel = honua_gp.management.SelectLayerByLocation("roads_lyr", "INTERSECT", "buf_out")
-    assert sel.where == "objectid IN (1)"
+    assert sel.object_ids == (1,)
     assert sel.count == 1
 
     with pytest.raises(honua_gp.ExecuteError) as info:
@@ -284,4 +264,5 @@ def test_select_by_location_validation_and_atomic_failure_rollback() -> None:
     target.fail_on_query = True
     with pytest.raises(honua_gp.ExecuteError):
         honua_gp.management.SelectLayerByLocation("roads_lyr", "INTERSECT", "honua://services/svc/1")
-    assert honua_gp.get_session().get_layer("roads_lyr").where == "status = 'active'"
+    alias = honua_gp.get_session().get_layer("roads_lyr")
+    assert (alias.where, alias.selection) == ("status = 'active'", None)

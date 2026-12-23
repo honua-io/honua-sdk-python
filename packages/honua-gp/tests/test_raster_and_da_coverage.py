@@ -10,7 +10,7 @@ import pytest
 
 import honua_gp
 from _promoted_fakes import NamedLayersClient
-from honua_gp import _raster_tools, da
+from honua_gp import _layer_reads, _raster_tools, da
 from honua_gp._errors import (
     ExecuteError,
     HonuaGpConfigurationError,
@@ -119,19 +119,19 @@ def test_da_helpers_oid_edits_shape_payload_and_sql() -> None:
     with pytest.raises(HonuaGpConfigurationError, match="Source facade"):
         da._client_source("layers/0")
 
-    assert da._extract_oid_from_mapping({"objectIdField": "fid"}) == "fid"
-    assert da._extract_oid_from_mapping({}) is None
-    assert da._extract_oid_from_fields("not-a-seq") is None
-    assert da._extract_oid_from_fields([{"type": "oid", "name": "gid"}]) == "gid"
-    assert da._extract_oid_from_fields([SimpleNamespace(type="string", name="n")]) is None
+    assert _layer_reads._extract_oid_from_mapping({"objectIdField": "fid"}) == "fid"
+    assert _layer_reads._extract_oid_from_mapping({}) is None
+    assert _layer_reads._extract_oid_from_fields("not-a-seq") is None
+    assert _layer_reads._extract_oid_from_fields([{"type": "oid", "name": "gid"}]) == "gid"
+    assert _layer_reads._extract_oid_from_fields([SimpleNamespace(type="string", name="n")]) is None
 
     class _ErrSchema:
         def schema(self) -> Any:
             raise HonuaError("boom")
 
-    assert da._resolve_oid_field(_ErrSchema()) == "OBJECTID"
-    assert da._resolve_oid_field(SimpleNamespace(schema=lambda: SimpleNamespace(raw={"objectIdFieldName": "pk"}))) == "pk"
-    assert da._resolve_oid_field(SimpleNamespace(schema=lambda: {"fields": [{"type": "esriFieldTypeOID", "name": "id2"}]})) == "id2"
+    assert _layer_reads.resolve_oid_field(_ErrSchema()) == "OBJECTID"
+    assert _layer_reads.resolve_oid_field(SimpleNamespace(schema=lambda: SimpleNamespace(raw={"objectIdFieldName": "pk"}))) == "pk"
+    assert _layer_reads.resolve_oid_field(SimpleNamespace(schema=lambda: {"fields": [{"type": "esriFieldTypeOID", "name": "id2"}]})) == "id2"
 
     many_fails = {
         "addResults": [
@@ -152,8 +152,8 @@ def test_da_helpers_oid_edits_shape_payload_and_sql() -> None:
             SimpleNamespace(to_dict=lambda: {}, all_succeeded=False), {}, qualified_name="da.UpdateCursor"
         )
 
-    assert da._oid_from_attrs({"name": "a"}) is None
-    assert da._attrs_for_feature(12345) == {}
+    assert _layer_reads._oid_from_attrs({"name": "a"}) is None
+    assert _layer_reads.attrs_for_feature(12345) == {}
 
     assert da._shape_value({"bad": object()}, "SHAPE@JSON") is None
     assert da._shape_value({"x": 1, "y": 2}, "SHAPE@") == {"x": 1, "y": 2}

@@ -22,12 +22,6 @@ from ._session import HonuaSession
 _BINARY_OVERLAY_INPUTS = 2
 
 
-def audit_collection_tag(where: str | None) -> str:
-    if where:
-        return f"<GeoJSON FeatureCollection where={where!r}>"
-    return "<GeoJSON FeatureCollection>"
-
-
 def extract_two_layers(value: Any, *, tool: str) -> tuple[Any, Any]:
     if isinstance(value, (str, bytes)) or not isinstance(value, Sequence) or len(value) != _BINARY_OVERLAY_INPUTS:
         raise HonuaGpConfigurationError(
@@ -65,8 +59,8 @@ def _bind_two_collections(
     common_srid = ensure_compatible_crs(first_layer, second_layer, tool=tool)
     projected.inputs = {first_key: first_layer.collection, second_key: second_layer.collection}
     projected.audit_inputs = {
-        first_key: audit_collection_tag(first_layer.where),
-        second_key: audit_collection_tag(second_layer.where),
+        first_key: first_layer.audit_tag,
+        second_key: second_layer.audit_tag,
     }
     projected.origin = first_layer.origin
     projected.srid = common_srid
@@ -230,7 +224,6 @@ ANALYSIS_OVERLAY_PROJECTORS = {
 
 __all__ = [
     "ANALYSIS_OVERLAY_PROJECTORS",
-    "audit_collection_tag",
     "extract_single_source",
     "extract_two_layers",
 ]

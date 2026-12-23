@@ -30,13 +30,24 @@ class LayerAlias:
     name: str
     source: str
     where: str | None = None
+    """The layer's own filter, from MakeFeatureLayer / MakeTableView."""
     field_info: Any | None = None
-    selection: dict[str, Any] = field(default_factory=dict)
+    member_ids: frozenset[int] | None = None
+    """Object ids the layer was limited to when it was made from a layer with
+    a selection; ``None`` when only ``where`` limits it."""
+    selection: frozenset[int] | None = None
+    """Object ids of the selected features; ``None`` without a selection."""
     workspace: str | None = None
     kind: str = "layer"
     output: OutputArtifact | None = None
     """Inline job output a layer-aware GP tool bound to this name; ``None``
     for aliases backed by a server layer."""
+
+    @property
+    def visible_ids(self) -> frozenset[int] | None:
+        """The features a tool or cursor sees; ``None`` when only ``where`` limits them."""
+
+        return self.member_ids if self.selection is None else self.selection
 
 
 @dataclass(frozen=True)

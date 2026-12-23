@@ -44,13 +44,12 @@ from ._errors import (
     HonuaGpConfigurationError,
     HonuaGpResolveError,
 )
+from ._layer_reads import layer_alias, open_layer
 from ._management_projectors import MANAGEMENT_PROJECTORS
 from ._output_artifact import OutputArtifact, read_output_artifact
 from ._overlay_projectors import ANALYSIS_OVERLAY_PROJECTORS
 from ._process_jobs import JobOutcome, submit_and_wait
-from ._projector_helpers import (
-    combine_where as _combine_where,
-)
+from ._projector_helpers import combine_where
 from ._projector_helpers import (
     layer_origin as _layer_origin,
 )
@@ -400,30 +399,28 @@ def _validate_environment(qualified: str, session: HonuaSession) -> None:
             )
 
 
-def _selection_where(
-    value: Any,
-    *,
-    session: HonuaSession,
-    tool: str,
-    param: str,
-    filterable: bool = True,
-) -> str | None:
-    """Return the selection an input layer alias carries, if any.
+def _input_filter(value: Any, *, session: HonuaSession, where_clause: Any = None) -> str | None:
+    """SQL filter that keeps a server process inside the layer's filter, selection and ``where_clause``."""
 
-    ``filterable=False`` marks an input the process cannot filter; a selection
-    there is rejected instead of running the tool on every feature.
-    """
+    alias = layer_alias(value, session=session)
+    if alias is None:
+        return combine_where(where_clause)
+    if alias.visible_ids is None:
+        return combine_where(alias.where, where_clause)
+    return combine_where(open_layer(value, session=session).as_where(), where_clause)
 
-    alias = session.get_layer(value) if isinstance(value, str) else None
-    where = alias.where if alias is not None else None
-    if not where:
-        return None
-    if not filterable:
-        raise HonuaGpConfigurationError(
-            f"{tool} {param}={value!r} has the selection {where!r}, but honua-server's process "
-            "cannot filter that input, so the tool would run on every feature. Clear the selection first."
-        )
-    return where
+
+def _reject_limited_input(label: str, value: Any, *, session: HonuaSession) -> None:
+    """Refuse a layer with a filter or a selection as an input the process cannot filter."""
+
+    alias = layer_alias(value, session=session)
+    if alias is None or (not alias.where and alias.visible_ids is None):
+        return
+    limit = f"the filter {alias.where!r}" if alias.where else "a selection"
+    raise HonuaGpConfigurationError(
+        f"{label}={value!r} has {limit}, but honua-server's process cannot filter that input, so the "
+        "tool would run on every feature. Pass a layer without a filter or selection."
+    )
 
 
 # Per-tool projections (scripting-API signature -> process inputs)
@@ -440,10 +437,7 @@ def _project_buffer(bound: Mapping[str, Any], *, session: HonuaSession, projecte
         inputs["dissolve"] = str(dissolve_option).upper() != "NONE"
     if bound.get("dissolve_field"):
         inputs["groupByFields"] = _csv_fields(bound.get("dissolve_field"))
-    where = _combine_where(
-        _selection_where(bound.get("in_features"), session=session, tool="analysis.Buffer", param="in_features"),
-        bound.get("where_clause"),
-    )
+    where = _input_filter(bound.get("in_features"), session=session, where_clause=bound.get("where_clause"))
     if where:
         inputs["where"] = where
     projected.inputs = inputs
@@ -463,16 +457,8 @@ def _project_spatial_join(bound: Mapping[str, Any], *, session: HonuaSession, pr
         inputs["predicate"] = predicate
         if distance is not None:
             inputs["distance"] = distance
-    _selection_where(
-        bound.get("join_features"), session=session, tool="analysis.SpatialJoin", param="join_features",
-        filterable=False,
-    )
-    where = _combine_where(
-        _selection_where(
-            bound.get("target_features"), session=session, tool="analysis.SpatialJoin", param="target_features"
-        ),
-        bound.get("where_clause"),
-    )
+    _reject_limited_input("analysis.SpatialJoin join_features", bound.get("join_features"), session=session)
+    where = _input_filter(bound.get("target_features"), session=session, where_clause=bound.get("where_clause"))
     if where:
         inputs["where"] = where
     projected.inputs = inputs
@@ -602,7 +588,7 @@ def _project_dissolve_output(
 
     tool = "management.Dissolve"
     name = bound.get("in_features")
-    _selection_where(name, session=session, tool=tool, param="in_features", filterable=False)
+    _reject_limited_input(f"{tool} in_features", name, session=session)
     _reject_if_set(
         f"{tool} where_clause", bound.get("where_clause"),
         reason="honua_gp does not evaluate SQL against a GP job result.",
@@ -673,10 +659,7 @@ def _project_dissolve(bound: Mapping[str, Any], *, session: HonuaSession, projec
     group_fields = _csv_fields(bound.get("dissolve_field"))
     if group_fields:
         inputs["groupByFields"] = group_fields
-    where = _combine_where(
-        _selection_where(bound.get("in_features"), session=session, tool="management.Dissolve", param="in_features"),
-        bound.get("where_clause"),
-    )
+    where = _input_filter(in_features, session=session, where_clause=bound.get("where_clause"))
     if where:
         inputs["where"] = where
     projected.inputs = inputs
@@ -689,9 +672,7 @@ def _project_project(bound: Mapping[str, Any], *, session: HonuaSession, project
     layer_id = resolve_layer_id(bound.get("in_dataset"), session=session)
     target = bound.get("out_coor_system")
     target_srid = _coerce_srid(target)
-    _selection_where(
-        bound.get("in_dataset"), session=session, tool="management.Project", param="in_dataset", filterable=False
-    )
+    _reject_limited_input("management.Project in_dataset", bound.get("in_dataset"), session=session)
     projected.inputs = {"layerId": layer_id, "targetSrid": target_srid}
     projected.origin = _layer_origin(bound.get("in_dataset"), session=session)
     _reserve_output(bound.get("out_dataset"), session=session, projected=projected)

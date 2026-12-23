@@ -243,13 +243,9 @@ def test_spatial_select_geometry_and_switch_helpers(monkeypatch: pytest.MonkeyPa
     with pytest.raises(HonuaGpConfigurationError, match="requires select_features"):
         _spatial_select._extract_select_geometries("", session)
 
-    assert _spatial_select._format_oid_literal(True) == "1"
-    assert _spatial_select._format_oid_literal(False) == "0"
-    assert _spatial_select._format_oid_literal("a'b") == "'a''b'"
-
-    alias = session.replace_layer(LayerAlias(name="lyr", source="layers/0"))
+    session.replace_layer(LayerAlias(name="lyr", source="layers/0"))
     with pytest.raises(HonuaGpConfigurationError, match="Source facade"):
-        _spatial_select._target_source(session, alias)
+        _spatial_select.select_layer_by_location("lyr", "INTERSECT", {"x": 0, "y": 0})
 
     with pytest.raises(HonuaGpUnsupportedError, match="SWITCH_SELECTION"):
         _spatial_select.select_layer_by_location("lyr", "INTERSECT", None, None, "SWITCH_SELECTION")

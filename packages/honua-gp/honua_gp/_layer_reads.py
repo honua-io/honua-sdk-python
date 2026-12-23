@@ -1,13 +1,23 @@
-"""Open the server layer or job result a script names."""
+"""Read the server layer or job result a script names, inside its filter and selection."""
 
 from __future__ import annotations
 
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, replace
+from functools import cached_property
 from typing import Any
 
-from ._errors import HonuaGpConfigurationError
+from honua_sdk import Source
+from honua_sdk.errors import HonuaError
+
+from ._errors import ExecuteError, HonuaGpConfigurationError, HonuaGpUnsupportedError
 from ._output_artifact import output_source_for
+from ._projector_helpers import combine_where
 from ._resolve import confirm_layer, descriptor_mapping, resolve
 from ._session import HonuaSession, LayerAlias, get_session
+
+DEFAULT_OID_FIELD = "OBJECTID"
+_OID_KEYS: tuple[str, ...] = ("OBJECTID", "objectid", "objectId", "oid", "FID")
 
 
 def layer_alias(name: Any, *, session: HonuaSession) -> LayerAlias | None:
@@ -30,4 +40,227 @@ def open_layer_source(name: Any, *, session: HonuaSession | None = None) -> tupl
     return client.source(descriptor_mapping(resolved, session=session)), alias
 
 
-__all__ = ["layer_alias", "open_layer_source"]
+def open_layer(name: Any, *, session: HonuaSession | None = None) -> LayerReader:
+    return LayerReader(*open_layer_source(name, session=session))
+
+
+# Object ids
+
+
+def _extract_oid_from_mapping(mapping: Mapping[str, Any]) -> str | None:
+    for key in ("objectIdFieldName", "objectIdField"):
+        candidate = mapping.get(key)
+        if isinstance(candidate, str) and candidate.strip():
+            return candidate.strip()
+    return None
+
+
+def _extract_oid_from_fields(fields: Any) -> str | None:
+    if not isinstance(fields, Sequence) or isinstance(fields, (str, bytes)):
+        return None
+    for entry in fields:
+        field_type = entry.get("type") if isinstance(entry, Mapping) else getattr(entry, "type", None)
+        field_name = entry.get("name") if isinstance(entry, Mapping) else getattr(entry, "name", None)
+        if field_type in ("esriFieldTypeOID", "oid") and isinstance(field_name, str) and field_name.strip():
+            return field_name.strip()
+    return None
+
+
+def resolve_oid_field(source: Any) -> str:
+    """Resolve the layer's actual ``objectIdFieldName`` from layer metadata.
+
+    Falls back to ``"OBJECTID"`` only when the source does not expose schema
+    metadata or the schema does not advertise an OID field name.
+    """
+
+    schema_fn = getattr(source, "schema", None)
+    if not callable(schema_fn):
+        return DEFAULT_OID_FIELD
+    try:
+        schema = schema_fn()
+    except (HonuaError, HonuaGpUnsupportedError, NotImplementedError):
+        # Metadata unavailable or unsupported for this source: keep the default.
+        return DEFAULT_OID_FIELD
+    if schema is None:
+        return DEFAULT_OID_FIELD
+
+    direct = getattr(schema, "object_id_field", None)
+    if isinstance(direct, str) and direct.strip():
+        return direct.strip()
+
+    raw = getattr(schema, "raw", None)
+    for mapping in (raw, schema):
+        if isinstance(mapping, Mapping):
+            found = _extract_oid_from_mapping(mapping)
+            if found is not None:
+                return found
+
+    fields = getattr(schema, "fields", None)
+    if fields is None and isinstance(schema, Mapping):
+        fields = schema.get("fields")
+    return _extract_oid_from_fields(fields) or DEFAULT_OID_FIELD
+
+
+def _oid_from_attrs(attrs: Mapping[str, Any], *, oid_field: str = DEFAULT_OID_FIELD) -> Any:
+    """Return the first present OID-shaped value in ``attrs``.
+
+    Uses explicit key-presence checks so a valid zero-valued OID
+    (``OBJECTID = 0`` / ``FID = 0``) is preserved rather than collapsed to
+    ``None`` by a ``get(...) or ...`` falsy chain.
+    """
+
+    if oid_field in attrs:
+        return attrs[oid_field]
+    for key in _OID_KEYS:
+        if key in attrs:
+            return attrs[key]
+    return None
+
+
+def attrs_for_feature(feature: Any) -> dict[str, Any]:
+    """Extract the attribute/property mapping from any feature shape a Source yields.
+
+    ``honua_sdk.models.QueryFeature`` exposes GeoJSON-shaped ``.properties``;
+    custom sources may yield objects with ``.attributes`` or plain mappings.
+    """
+
+    if hasattr(feature, "attributes"):
+        return dict(feature.attributes or {})
+    if hasattr(feature, "properties"):
+        return dict(feature.properties or {})
+    if isinstance(feature, dict):
+        return dict(feature.get("attributes") or feature.get("properties") or {})
+    return {}
+
+
+def oid_from_feature(feature: Any, attrs: Mapping[str, Any], *, oid_field: str = DEFAULT_OID_FIELD) -> Any:
+    """Resolve a feature's OID, preferring the SDK's protocol-neutral ``.id``.
+
+    ``QueryFeature.id`` is the SDK's already-resolved stable identifier and
+    does not depend on how the server names its object-id field.
+    """
+
+    feature_id = getattr(feature, "id", None)
+    if feature_id is not None:
+        return feature_id
+    return _oid_from_attrs(attrs, oid_field=oid_field)
+
+
+def object_id_clause(oid_field: str, object_ids: Collection[int]) -> str:
+    """SQL filter for exactly these object ids."""
+
+    if not object_ids:
+        return "1 = 0"
+    return f"{oid_field} IN ({', '.join(str(object_id) for object_id in sorted(object_ids))})"
+
+
+@dataclass(frozen=True)
+class LayerReader:
+    """Reads that stay inside a layer's filter and its selected features."""
+
+    source: Any
+    alias: LayerAlias | None = None
+
+    @cached_property
+    def oid_field(self) -> str:
+        return resolve_oid_field(self.source)
+
+    @property
+    def filter(self) -> str | None:
+        return self.alias.where if self.alias is not None else None
+
+    @property
+    def object_ids(self) -> frozenset[int] | None:
+        """The features the layer is limited to; ``None`` when only its filter applies."""
+
+        return self.alias.visible_ids if self.alias is not None else None
+
+    def whole_layer(self) -> LayerReader:
+        """The same layer without its selection."""
+
+        if self.alias is None:
+            return self
+        return LayerReader(self.source, replace(self.alias, selection=None))
+
+    def features(self, where: str | None = None, **options: Any) -> Iterator[Any]:
+        options = self._query_options(where, options)
+        if self.object_ids is None:
+            return iter(self.source.iter_features(**options))
+        return self._selected(self.source.iter_features, options)
+
+    def editable_features(self, where: str | None = None, **options: Any) -> Iterator[Any]:
+        """Features that an edit made while iterating cannot remove from the iteration."""
+
+        if not isinstance(self.source, Source):
+            # Custom sources may expose only iter_features, without ID filtering.
+            return iter(tuple(self.features(where, **options)))
+        options = self._query_options(where, options)
+        if self.object_ids is None:
+            return self._snapshot_features(**options)
+        return self._selected(self._snapshot_features, options)
+
+    def count(self) -> int:
+        if self.object_ids is not None:
+            return sum(1 for _ in self.features(fields=(self.oid_field,), include_geometry=False))
+        result = self.source.query(where=self.filter) if self.filter else self.source.query()
+        total = getattr(result, "total_count", None)
+        if isinstance(total, int):
+            return total
+        features = getattr(result, "features", None)
+        return len(features) if features is not None else 0
+
+    def matching_ids(self, where: str | None = None, **options: Any) -> frozenset[int]:
+        rows = self.features(where, fields=(self.oid_field,), include_geometry=False, **options)
+        return frozenset(self._object_id(row) for row in rows)
+
+    def as_where(self) -> str | None:
+        """The filter and selected features as one SQL filter."""
+
+        if self.object_ids is None:
+            return self.filter
+        return combine_where(self.filter, object_id_clause(self.oid_field, self.object_ids))
+
+    def _query_options(self, where: str | None, options: dict[str, Any]) -> dict[str, Any]:
+        combined = combine_where(self.filter, where)
+        return {"where": combined, **options} if combined else options
+
+    def _snapshot_features(self, **options: Any) -> Iterator[Any]:
+        # The SDK snapshots ids and finishes paging each batch before yielding
+        # its rows, so a flush can safely change the filtered field mid-loop.
+        return (row.feature for row in self.source.update_cursor(**options))
+
+    def _selected(self, read: Any, options: dict[str, Any]) -> Iterator[Any]:
+        fields = options.get("fields")
+        if fields is not None and self.oid_field not in fields:
+            options = {**options, "fields": (*fields, self.oid_field)}
+        if self.object_ids:
+            yield from self._limited_to(self.object_ids, read(ids=sorted(self.object_ids), **options))
+
+    def _limited_to(self, object_ids: Collection[int], rows: Iterable[Any]) -> Iterator[Any]:
+        return (row for row in rows if self._object_id(row) in object_ids)
+
+    def _object_id(self, feature: Any) -> int:
+        attrs = attrs_for_feature(feature)
+        for value in (oid_from_feature(feature, attrs, oid_field=self.oid_field), attrs.get(self.oid_field)):
+            if isinstance(value, int) and not isinstance(value, bool):
+                return value
+            if isinstance(value, str) and value.strip().removeprefix("-").isdecimal():
+                return int(value)
+        raise ExecuteError(
+            "The server returned a feature without an integer object id, so honua_gp cannot tell "
+            "whether it is selected.",
+            error_kind="missing_object_id",
+        )
+
+
+__all__ = [
+    "DEFAULT_OID_FIELD",
+    "LayerReader",
+    "attrs_for_feature",
+    "layer_alias",
+    "object_id_clause",
+    "oid_from_feature",
+    "open_layer",
+    "open_layer_source",
+    "resolve_oid_field",
+]

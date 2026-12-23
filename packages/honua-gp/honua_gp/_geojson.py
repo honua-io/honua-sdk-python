@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ._errors import HonuaGpConfigurationError
-from ._layer_reads import layer_alias, open_layer_source
+from ._layer_reads import layer_alias, open_layer
 from ._projector_helpers import combine_where, layer_origin, layer_srid
 from ._session import HonuaSession
 
@@ -33,6 +33,15 @@ class MaterializedLayer:
     origin: str | None = None
     srid: int | None = None
     where: str | None = None
+    selected_count: int | None = None
+    """How many features a selection limited the input to; ``None`` without one."""
+
+    @property
+    def audit_tag(self) -> str:
+        details = [f"where={self.where!r}"] if self.where else []
+        if self.selected_count is not None:
+            details.append(f"selected={self.selected_count}")
+        return " ".join(["<GeoJSON FeatureCollection", *details]) + ">"
 
 
 def _ring_signed_area(ring: Sequence[Sequence[Any]]) -> float:
@@ -200,9 +209,8 @@ def materialize_feature_collection(
             srid=srid,
         )
 
-    source, _ = open_layer_source(value, session=session)
-    effective_where = combine_where(alias.where if alias is not None else None, where)
-    rows = list(source.iter_features(where=effective_where) if effective_where else source.iter_features())
+    layer = open_layer(value, session=session)
+    rows = list(layer.features(where))
     origin = layer_origin(value, session=session)
     srid = layer_srid(origin, session=session) or _srid_from_rows(rows)
     features = [feature_to_geojson(row) for row in rows]
@@ -210,7 +218,8 @@ def materialize_feature_collection(
         collection={"type": "FeatureCollection", "features": features},
         origin=origin,
         srid=srid,
-        where=effective_where,
+        where=combine_where(layer.filter, where),
+        selected_count=None if layer.object_ids is None else len(layer.object_ids),
     )
 
 

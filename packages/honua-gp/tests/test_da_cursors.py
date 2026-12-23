@@ -91,15 +91,9 @@ def test_search_cursor_combines_alias_where_with_cursor_where() -> None:
     captured: dict[str, Any] = {}
 
     class _RecordingSource:
-        def iter_features(self, where: str | None = None, **_: Any) -> Any:
-            captured["where"] = where
-            return iter(())
-
-        def query(self, **_: Any) -> Any:
-            class _R:
-                features: list[Any] = []
-                total_count = 0
-            return _R()
+        def iter_features(self, where: str | None = None, **options: Any) -> Any:
+            captured.update(options, where=where)
+            return iter([{"attributes": {"OBJECTID": 7}}])
 
     class _RecordingClient(NamedLayersClient):
         def source(self, descriptor: Any) -> Any:
@@ -114,11 +108,8 @@ def test_search_cursor_combines_alias_where_with_cursor_where() -> None:
     with honua_gp.da.SearchCursor("roads_lyr", ["OID@"], where_clause="OBJECTID > 0") as cursor:
         list(cursor)
 
-    where = captured["where"]
-    assert where is not None
-    assert "STATUS = 'OPEN'" in where
-    assert "name LIKE 'A%'" in where
-    assert "OBJECTID > 0" in where
+    assert captured["where"] == "(STATUS = 'OPEN') AND (OBJECTID > 0)"
+    assert list(captured["ids"]) == [7]
 
 
 def test_search_cursor_forwards_supported_query_options() -> None:

@@ -33,7 +33,7 @@ from __future__ import annotations
 
 import fnmatch
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from honua_gp._audit import _shape_of, record_call
@@ -47,9 +47,11 @@ from honua_gp._errors import (
     HonuaGpConfigurationError,
     HonuaGpResolveError,
 )
-from honua_gp._layer_reads import open_layer_source
+from honua_gp._layer_reads import layer_alias, open_layer
 from honua_gp._process_tools import Result, run_layer_process
+from honua_gp._projector_helpers import combine_where
 from honua_gp._resolve import confirm_layer, resolve
+from honua_gp._selection import SELECTION_TYPES, Selection, change_selection
 from honua_gp._session import HonuaSession, LayerAlias, get_session
 
 # Session-backed (alias) functions
@@ -63,7 +65,6 @@ def _make_layer_handler(session: HonuaSession, bound: dict[str, Any]) -> LayerAl
     if not isinstance(source_path, str) or not source_path:
         raise HonuaGpConfigurationError("MakeFeatureLayer/MakeTableView requires an input source name.")
     resolved = resolve(source_path, session=session)
-    input_alias = session.get_layer(source_path)
     alias = LayerAlias(
         name=name,
         source=resolved.source,
@@ -71,8 +72,16 @@ def _make_layer_handler(session: HonuaSession, bound: dict[str, Any]) -> LayerAl
         field_info=bound.get("field_info"),
         workspace=bound.get("workspace") or resolved.workspace or session.workspace,
         kind="table" if "out_view" in bound else "layer",
-        output=input_alias.output if input_alias is not None else None,
     )
+    input_alias = session.get_layer(source_path)
+    if input_alias is not None:
+        alias = replace(
+            alias,
+            where=combine_where(input_alias.where, alias.where),
+            workspace=input_alias.workspace,
+            member_ids=input_alias.visible_ids,
+            output=input_alias.output,
+        )
     return session.register_layer(alias)
 
 
@@ -114,35 +123,6 @@ def MakeTableView(
 
 # Source-backed functions
 
-@dataclass(frozen=True)
-class Selection:
-    """Return value for ``SelectLayerByAttribute``."""
-
-    layer_name: str
-    count: int
-    where: str | None
-    selection_type: str
-
-    def __int__(self) -> int:
-        return self.count
-
-    def __str__(self) -> str:
-        return self.layer_name
-
-    def __getitem__(self, index: int) -> Any:
-        # The scripting API returns (layer, count) -- preserve that idiom.
-        return (self.layer_name, self.count)[index]
-
-
-_SELECTION_TYPES = {
-    "NEW_SELECTION",
-    "ADD_TO_SELECTION",
-    "REMOVE_FROM_SELECTION",
-    "SUBSET_SELECTION",
-    "CLEAR_SELECTION",
-    "SWITCH_SELECTION",
-}
-
 
 def SelectLayerByAttribute(
     in_layer_or_view: Any,
@@ -172,40 +152,37 @@ def SelectLayerByAttribute(
             kwargs={"invert_where_clause": invert_where_clause},
             compat_anchor=anchor_for(qualified),
             replacement_hint=(
-                "SWITCH_SELECTION depends on the prior OID set, which the shim "
-                "cannot model client-side. Re-issue SelectLayerByAttribute with "
-                "the negated predicate (invert_where_clause=True) instead."
+                "honua-gp does not switch an existing selection. Re-issue "
+                "SelectLayerByAttribute with the negated predicate "
+                "(invert_where_clause=True) instead."
             ),
         )
 
     with record_call(qualified, args=(in_layer_or_view, selection_type, where_clause), kwargs={
         "invert_where_clause": invert_where_clause,
     }, writer=session.audit_writer()) as record:
-        alias = session.get_layer(str(in_layer_or_view)) if isinstance(in_layer_or_view, str) else None
+        alias = layer_alias(in_layer_or_view, session=session)
         if alias is None:
             raise HonuaGpConfigurationError(
                 f"SelectLayerByAttribute requires a layer registered via MakeFeatureLayer; got {in_layer_or_view!r}."
             )
 
-        if normalized_type not in _SELECTION_TYPES:
+        if normalized_type not in SELECTION_TYPES:
             raise HonuaGpConfigurationError(
                 f"SelectLayerByAttribute selection_type={selection_type!r} is not recognized; "
-                f"expected one of {sorted(_SELECTION_TYPES)}."
+                f"expected one of {sorted(SELECTION_TYPES)}."
             )
 
-        invert = bool(invert_where_clause) if invert_where_clause is not None else False
         effective_where = where_clause
-        if effective_where and invert:
-            effective_where = f"NOT ({effective_where})"
+        if invert_where_clause:
+            if not where_clause:
+                raise HonuaGpConfigurationError("SelectLayerByAttribute invert_where_clause needs a where_clause.")
+            effective_where = f"NOT ({where_clause})"
 
-        # Compute the candidate selection but do NOT commit it to the alias
-        # until _layer_count succeeds. Mutating alias.where / alias.selection
-        # up-front would leave a failed selection on the alias if the backend
-        # call raises, so subsequent cursors would query against a selection
-        # that did not actually take effect.
-        candidate_where = _apply_selection(alias.where, normalized_type, effective_where)
         try:
-            count = _layer_count(session, alias, candidate_where)
+            selection = change_selection(
+                alias, normalized_type, lambda layer: layer.matching_ids(effective_where), session=session
+            )
         except (ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError):
             raise
         except Exception as exc:
@@ -216,55 +193,8 @@ def SelectLayerByAttribute(
                 compat_anchor=anchor_for(qualified),
                 cause=exc,
             ) from exc
-        alias.where = candidate_where
-        alias.selection = {
-            "selection_type": normalized_type,
-            "where": candidate_where,
-            "invert": invert,
-        }
-        record["result_shape"] = _shape_of({"layer": alias.name, "count": count})
-        return Selection(
-            layer_name=alias.name,
-            count=count,
-            where=candidate_where,
-            selection_type=normalized_type,
-        )
-
-
-def _apply_selection(existing: str | None, selection_type: str, where: str | None) -> str | None:
-    if selection_type == "CLEAR_SELECTION":
-        return None
-    if not where:
-        return existing
-    if selection_type == "NEW_SELECTION" or not existing:
-        return where
-    combiners = {
-        "ADD_TO_SELECTION": f"({existing}) OR ({where})",
-        "SUBSET_SELECTION": f"({existing}) AND ({where})",
-        "REMOVE_FROM_SELECTION": f"({existing}) AND NOT ({where})",
-    }
-    return combiners.get(selection_type, where)
-
-
-def _layer_count(session: HonuaSession, alias: LayerAlias, where: str | None) -> int:
-    """Count features for an alias under ``where``.
-
-    ``where`` is the candidate predicate to count against; callers pass the
-    selection they are about to commit so the count can be observed before
-    mutating ``alias.where`` / ``alias.selection``. Backend failures
-    propagate so the audit record (and the caller) see the real exception
-    instead of a misleading ``Selection(count=0)`` success.
-    """
-
-    source, _ = open_layer_source(alias.name, session=session)
-    result = source.query(where=where) if where else source.query()
-    total = getattr(result, "total_count", None)
-    if isinstance(total, int):
-        return total
-    features = getattr(result, "features", None)
-    if features is not None:
-        return len(features)
-    return 0
+        record["result_shape"] = _shape_of({"layer": alias.name, "count": selection.count})
+        return selection
 
 
 def GetCount(in_rows: Any) -> int:
@@ -278,9 +208,7 @@ def GetCount(in_rows: Any) -> int:
     # or an unconfigured session -> ``HonuaGpConfigurationError``).
     with record_call(qualified, args=(in_rows,), kwargs={}, writer=session.audit_writer()) as record:
         try:
-            source, alias = open_layer_source(in_rows, session=session)
-            where = alias.where if alias is not None else None
-            result = source.query(where=where) if where else source.query()
+            count = open_layer(in_rows, session=session).count()
         except (ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError):
             raise
         except Exception as exc:
@@ -291,12 +219,6 @@ def GetCount(in_rows: Any) -> int:
                 compat_anchor=anchor_for(qualified),
                 cause=exc,
             ) from exc
-        total = getattr(result, "total_count", None)
-        if isinstance(total, int):
-            count = total
-        else:
-            features = getattr(result, "features", None)
-            count = len(features) if features is not None else 0
         record["result_shape"] = _shape_of({"count": count})
         return count
 

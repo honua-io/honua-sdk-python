@@ -87,11 +87,10 @@ with (
 
     upload = sync.push_edits(replica_id, store=store, conflict_handling="manualReview")
     print("Applied updates:", upload.applied_updates)
+    for edit in upload.rejected_edits:
+        print("Not applied:", edit.operation, edit.object_id, edit.payload, edit.rejection)
     download = sync.pull_changes(replica_id, store=store)
     print("Downloaded deltas at serverGen:", download.server_gen)
-
-    for edit in store.list_pending_edits(replica_id):
-        print("Not applied:", edit.operation, edit.object_id, edit.payload, edit.rejection)
 
     for conflict in store.list_conflicts(replica_id, status="open"):
         print("This replica:", conflict.client_edit)
@@ -152,8 +151,10 @@ the edit again with `requeue_edits()` instead, the conflict is resolved once the
 ### When the server does not apply an edit
 
 The edit stays in the queue, with its attributes, and `rejection` says why. Later queued edits of
-the same feature are kept back with it. The next push does not send them. Decide what to do with
-each one:
+the same feature are kept back with it. The next push does not send them. As long as such edits are
+in the queue, each push lists them in `rejected_edits` and has `success=False`, also when it applied
+every other edit. The same goes for an edit that waits for the choice in a conflict. Decide what to
+do with each one:
 
 - `store.requeue_edits(replica_id, [edit.edit_id])` sends it again with the next push. After a
   conflict, call `pull_changes()` first so that the edit is based on the server's current row.

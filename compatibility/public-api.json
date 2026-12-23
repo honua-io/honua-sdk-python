@@ -26808,12 +26808,17 @@
               "annotation": "bool",
               "default": "False",
               "name": "full_resync_required"
+            },
+            {
+              "annotation": "tuple[PendingLocalEdit, ...]",
+              "default": "()",
+              "name": "rejected_edits"
             }
           ],
           "kind": "class",
           "module": "honua_sdk.protocols._replica_sync_models",
           "qualname": "SynchronizeReplicaResult",
-          "signature": "(success: 'bool', replica_id: 'str | None' = None, sync_direction: 'str' = 'download', server_gen: 'int | None' = None, edits: 'tuple[ReplicaLayerChanges, ...]' = (), layer_server_gens: 'tuple[ReplicaLayerServerGen, ...]' = (), applied_adds: 'int | None' = None, applied_updates: 'int | None' = None, applied_deletes: 'int | None' = None, edit_results: 'tuple[Mapping[str, Any], ...]' = (), conflicts: 'tuple[ReplicaConflictRecord, ...]' = (), exceeded_transfer_limit: 'bool' = False, full_resync_required: 'bool' = False) -> None"
+          "signature": "(success: 'bool', replica_id: 'str | None' = None, sync_direction: 'str' = 'download', server_gen: 'int | None' = None, edits: 'tuple[ReplicaLayerChanges, ...]' = (), layer_server_gens: 'tuple[ReplicaLayerServerGen, ...]' = (), applied_adds: 'int | None' = None, applied_updates: 'int | None' = None, applied_deletes: 'int | None' = None, edit_results: 'tuple[Mapping[str, Any], ...]' = (), conflicts: 'tuple[ReplicaConflictRecord, ...]' = (), exceeded_transfer_limit: 'bool' = False, full_resync_required: 'bool' = False, rejected_edits: 'tuple[PendingLocalEdit, ...]' = ()) -> None"
         },
         "TERMINAL_PRINT_JOB_STATUSES": {
           "kind": "constant",

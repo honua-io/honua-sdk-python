@@ -15,6 +15,7 @@ from ._replica_sync_models import (
     LocalEditOperation,
     PendingLocalEdit,
     ReplicaConflictRecord,
+    ReplicaLayerEdits,
     SynchronizeReplicaResult,
 )
 
@@ -232,6 +233,31 @@ def rejected_edits(edits: Sequence[PendingLocalEdit], result: SynchronizeReplica
             message = f"The server applied {applied} of {len(expected)} {operation} edits and did not say which."
             reasons.update({edit.edit_id: message for edit in expected})
     return reasons
+
+
+def with_success_only_if_all_applied(
+    edits: Sequence[ReplicaLayerEdits], result: SynchronizeReplicaResult
+) -> SynchronizeReplicaResult:
+    """Return *result* as a success only when the server applied every one of *edits*."""
+    return replace(result, success=_applied_all(edits, result))
+
+
+def _applied_all(edits: Sequence[ReplicaLayerEdits], result: SynchronizeReplicaResult) -> bool:
+    """Return whether *result* says that the server applied every one of *edits*."""
+    if not result.success or any(not conflict.applied for conflict in result.conflicts):
+        return False
+    failed = any(
+        item.get("success") is False
+        for layer in edits
+        for operation in _OPERATIONS_IN_SERVER_ORDER
+        for item in _operation_results(result, layer.layer_id, operation)
+    )
+    sent_and_applied = (
+        (sum(len(layer.adds) for layer in edits), result.applied_adds),
+        (sum(len(layer.updates) for layer in edits), result.applied_updates),
+        (sum(len(layer.delete_ids) for layer in edits), result.applied_deletes),
+    )
+    return not failed and all(applied is None or applied >= sent for sent, applied in sent_and_applied)
 
 
 def object_ids_of_adds(

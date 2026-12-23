@@ -139,9 +139,13 @@ def has_failed_edit(error: HonuaHttpError, upload: QueuedUpload) -> bool:
 def merge_upload_results(
     replica_id: str, results: Sequence[SynchronizeReplicaResult], still_queued: Sequence[PendingLocalEdit]
 ) -> SynchronizeReplicaResult:
-    """Combine the replies to the requests of one push into a single result."""
+    """Combine the replies to the requests of one push into a single result.
+
+    An edit that waits for a decision keeps the push from being a success.
+    """
+    rejected = tuple(edit for edit in still_queued if edit.rejection is not None)
     return SynchronizeReplicaResult(
-        success=all(result.success for result in results) and not any(edit.outcome_unknown for edit in still_queued),
+        success=all(result.success for result in results) and not rejected,
         replica_id=replica_id,
         sync_direction="upload",
         server_gen=results[-1].server_gen if results else None,
@@ -151,4 +155,5 @@ def merge_upload_results(
         applied_deletes=sum(result.applied_deletes or 0 for result in results),
         edit_results=tuple(item for result in results for item in result.edit_results),
         conflicts=tuple(item for result in results for item in result.conflicts),
+        rejected_edits=rejected,
     )

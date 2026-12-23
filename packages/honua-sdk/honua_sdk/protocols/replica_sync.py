@@ -16,6 +16,7 @@ from honua_sdk.models import ServiceAddress
 from ._base import _AsyncProtocol, _SyncProtocol
 from ._replica_conflicts import with_sent_edits
 from ._replica_downloads import PullWindows
+from ._replica_edit_rules import with_success_only_if_all_applied
 from ._replica_grpc_codec import (
     grpc_call_kwargs,
     lost_position,
@@ -286,16 +287,16 @@ class ReplicaSyncClient(_SyncProtocol):
         idempotency key in ``store`` and is sent again by the next push until its outcome
         is known, so a lost reply neither drops nor repeats an edit. An edit that the server
         did not apply stays in the queue with a ``rejection`` and the edits after it are still sent.
-        The result is not a ``success`` when the server refused an edit; an edit that it withheld
-        for a conflict is in ``conflicts`` instead. After 23 hours the server may have
-        forgotten the key, so the edits stay in the queue with an ``outcome_unknown``
-        and the result is not a ``success`` until you requeue or discard them.
+        After 23 hours the server may have forgotten the key, so the edits stay in the queue
+        with an ``outcome_unknown``. Until you resolve, requeue or discard all of these edits,
+        every push lists them in ``rejected_edits`` and is not a ``success``.
 
         A long queue goes out in several requests that fit the server's edit limit, with the
         edits of one feature in order. With ``conflict_handling="manualReview"`` the server
         does not apply an edit to a feature that it changed since the last download. The edit
         and the conflict stay in ``store`` until ``store.resolve_conflict()``. Explicit
-        ``edits`` are one request as you built it. To repeat them yourself, call
+        ``edits`` are one request as you built it, and the result is a ``success`` only when
+        the server applied them all. To repeat them yourself, call
         :meth:`synchronize` with an ``idempotency_key`` in its options.
         """
         conflict_handling = _conflict_handling(options)
@@ -303,7 +304,7 @@ class ReplicaSyncClient(_SyncProtocol):
             request = replace(
                 _explicit_push_options(replica_id, edits, store), conflict_handling=conflict_handling
             )
-            return self.synchronize(request, store=store)
+            return with_success_only_if_all_applied(edits, self.synchronize(request, store=store))
         if store is None:
             raise HonuaReplicaSyncError("Provide edits or a LocalReplicaStore with queued pending edits.")
         push = QueuePush(replica_id, store, conflict_handling)
@@ -520,16 +521,16 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
         idempotency key in ``store`` and is sent again by the next push until its outcome
         is known, so a lost reply neither drops nor repeats an edit. An edit that the server
         did not apply stays in the queue with a ``rejection`` and the edits after it are still sent.
-        The result is not a ``success`` when the server refused an edit; an edit that it withheld
-        for a conflict is in ``conflicts`` instead. After 23 hours the server may have
-        forgotten the key, so the edits stay in the queue with an ``outcome_unknown``
-        and the result is not a ``success`` until you requeue or discard them.
+        After 23 hours the server may have forgotten the key, so the edits stay in the queue
+        with an ``outcome_unknown``. Until you resolve, requeue or discard all of these edits,
+        every push lists them in ``rejected_edits`` and is not a ``success``.
 
         A long queue goes out in several requests that fit the server's edit limit, with the
         edits of one feature in order. With ``conflict_handling="manualReview"`` the server
         does not apply an edit to a feature that it changed since the last download. The edit
         and the conflict stay in ``store`` until ``store.resolve_conflict()``. Explicit
-        ``edits`` are one request as you built it. To repeat them yourself, call
+        ``edits`` are one request as you built it, and the result is a ``success`` only when
+        the server applied them all. To repeat them yourself, call
         :meth:`synchronize` with an ``idempotency_key`` in its options.
         """
         conflict_handling = _conflict_handling(options)
@@ -537,7 +538,7 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
             request = replace(
                 _explicit_push_options(replica_id, edits, store), conflict_handling=conflict_handling
             )
-            return await self.synchronize(request, store=store)
+            return with_success_only_if_all_applied(edits, await self.synchronize(request, store=store))
         if store is None:
             raise HonuaReplicaSyncError("Provide edits or a LocalReplicaStore with queued pending edits.")
         push = QueuePush(replica_id, store, conflict_handling)

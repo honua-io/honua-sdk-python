@@ -38,7 +38,7 @@ from typing import Any
 
 from ._audit import _redact_value, _shape_of, record_call
 from ._compat import anchor_for, entry_for
-from ._distance import METRES, parse_distance
+from ._distance import METRES, is_blank, parse_distance
 from ._errors import (
     ExecuteError,
     HonuaGpConfigurationError,
@@ -111,11 +111,8 @@ def _csv_fields(value: Any) -> str | None:
 
     if value is None:
         return None
-    if isinstance(value, str):
-        return value
-    if isinstance(value, (list, tuple)):
-        return ",".join(str(item) for item in value)
-    return str(value)
+    items = value if isinstance(value, (list, tuple)) else str(value).split(",")
+    return ",".join(name for item in items if (name := str(item).strip())) or None
 
 
 @dataclass
@@ -272,7 +269,7 @@ def _validate_spatial_join_options(bound: Mapping[str, Any]) -> None:
     )
     match_option = bound.get("match_option")
     within_distance = match_option is not None and _match_option_to_predicate(match_option) == "dwithin"
-    if bound.get("search_radius") is not None and not within_distance:
+    if not within_distance and not is_blank(bound.get("search_radius")):
         raise HonuaGpConfigurationError(
             "analysis.SpatialJoin search_radius applies only with match_option='WITHIN_A_DISTANCE'."
         )
@@ -464,7 +461,7 @@ def _match_option_to_predicate(match_option: Any) -> str:
 
 def _spatial_join_metres(bound: Mapping[str, Any], *, session: HonuaSession) -> float:
     search_radius = bound.get("search_radius")
-    if search_radius is None:
+    if is_blank(search_radius):
         raise HonuaGpConfigurationError(
             "SpatialJoin match_option=WITHIN_A_DISTANCE requires a search_radius (e.g. '100 Meters')."
         )

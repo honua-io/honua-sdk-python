@@ -225,15 +225,17 @@ class HonuaSession:
     ) -> None:
         """Configure the session, closing owned clients when connection settings change.
 
-        A ``base_url`` for another server starts a clean session: the previous
+        A ``base_url`` or ``client`` for another server starts a clean session: the previous
         clients, sign-in details, client options and layer names are dropped, so
         pass the new server's sign-in details in the same call or a later one.
         """
 
-        settings = {"base_url": base_url, "api_key": api_key, "bearer_token": bearer_token}
         with self._lock:
-            if base_url is not None and self._is_other_server_locked(base_url):
+            address = base_url or _client_address(client)
+            if address is not None and self._is_other_server_locked(address):
                 self._start_clean_session_locked()
+                base_url = address
+            settings = {"base_url": base_url, "api_key": api_key, "bearer_token": bearer_token}
             if self._apply_connection_settings_locked(settings, client_kwargs):
                 self._close_clients_locked()
             if client is not None:

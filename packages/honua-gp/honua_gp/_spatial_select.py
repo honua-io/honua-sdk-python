@@ -33,7 +33,6 @@ _PARAM_ORDER: tuple[str, ...] = (
     "selection_type",
     "invert_spatial_relationship",
 )
-_SELECTION_TYPE_ARG_INDEX = 4
 
 # Target-subject ArcPy CONTAINS/WITHIN map to filter-subject GeoServices duals.
 _OVERLAP_TO_REL: dict[str, str] = {
@@ -211,16 +210,21 @@ def _match_finder(spec: _SpatialSelectSpec, *, session: HonuaSession) -> Callabl
     return find_matches
 
 
+def _asks_to_switch(args: Sequence[Any], kwargs: Mapping[str, Any]) -> bool:
+    try:
+        return _bind_args(args, kwargs).selection_type == "SWITCH_SELECTION"
+    except HonuaGpConfigurationError:
+        # The audited call binds again and reports the bad argument.
+        return False
+
+
 def select_layer_by_location(*args: Any, **kwargs: Any) -> Selection:
     """Execute ``management.SelectLayerByLocation`` and return a :class:`Selection`."""
 
     if entry_for(_QUALIFIED) is None:
         raise HonuaGpConfigurationError(f"{_QUALIFIED} is not registered in the compatibility manifest.")
     session = get_session()
-    raw_sel = kwargs.get("selection_type")
-    if raw_sel is None and len(args) > _SELECTION_TYPE_ARG_INDEX:
-        raw_sel = args[_SELECTION_TYPE_ARG_INDEX]
-    if isinstance(raw_sel, str) and raw_sel.strip().upper() == "SWITCH_SELECTION":
+    if _asks_to_switch(args, kwargs):
         raise_unsupported(
             f"{_QUALIFIED}(selection_type=SWITCH_SELECTION)",
             args=args,

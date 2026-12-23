@@ -219,5 +219,18 @@ def test_a_client_for_another_server_forgets_the_layers() -> None:
     assert get_session().list_layers() == ()
 
 
+def test_a_client_for_another_server_drops_the_previous_sign_in() -> None:
+    honua_gp.configure(base_url=_FIRST, api_key=_FIRST_KEY)
+    first_admin = get_session().admin_client()
+
+    honua_gp.configure(client=_client_for(_SECOND))
+
+    session = get_session()
+    assert str(session.base_url).rstrip("/") == _SECOND
+    assert session.api_key is None
+    assert session.admin_client() is not first_admin
+    assert honua_gp.management.GetCount(f"{_SECOND}/rest/services/transport/FeatureServer/3") >= 0
+
+
 def _client_for(base_url: str) -> Any:
     return HonuaClient(base_url, transport=httpx.MockTransport(_TransportServer()))

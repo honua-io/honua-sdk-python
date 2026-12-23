@@ -266,3 +266,9 @@ def test_select_by_location_validation_and_atomic_failure_rollback() -> None:
         honua_gp.management.SelectLayerByLocation("roads_lyr", "INTERSECT", "honua://services/svc/1")
     alias = honua_gp.get_session().get_layer("roads_lyr")
     assert (alias.where, alias.selection) == ("status = 'active'", None)
+
+
+@pytest.mark.parametrize("extra", [{"selection_type": "SWITCH_SELECTION"}, {"selection_typ": "SWITCH_SELECTION"}])
+def test_a_misused_argument_is_reported_before_an_unsupported_selection_type(extra: dict[str, str]) -> None:
+    with pytest.raises(honua_gp.HonuaGpConfigurationError, match="multiple values|unexpected keyword"):
+        honua_gp.management.SelectLayerByLocation("lyr", "INTERSECT", None, None, "SWITCH_SELECTION", **extra)

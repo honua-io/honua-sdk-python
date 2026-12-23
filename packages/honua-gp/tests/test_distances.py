@@ -9,6 +9,7 @@ import pytest
 from _promoted_fakes import ROADS_URI, SAMPLE_LAYERS, STUDY_URI, fc_result, setup_session
 
 import honua_gp
+from honua_gp._output_artifact import OutputArtifact
 
 _WGS84 = 4326
 _UTM_10N_METRES = 32610
@@ -154,6 +155,26 @@ def test_within_a_distance_needs_more_than_zero(tool: str) -> None:
 @pytest.mark.parametrize("radius", [None, "", " ", 0, "0 Feet"])
 def test_near_without_a_radius_is_unbounded(radius: Any) -> None:
     assert "searchRadius" not in _submit("Near", radius, _UTM_10N_METRES)
+
+
+def test_a_radius_too_long_for_the_layers_unit_is_refused() -> None:
+    setup_session(SAMPLE_LAYERS, layer_srids={0: _NEW_YORK_SURVEY_FEET, 1: _NEW_YORK_SURVEY_FEET})
+    with pytest.raises(honua_gp.HonuaGpConfigurationError, match="too long"):
+        honua_gp.analysis.Near(ROADS_URI, STUDY_URI, "1e308 Meters")
+
+
+def test_a_blank_radius_is_no_radius_in_a_spatial_join() -> None:
+    _, processes = setup_session(SAMPLE_LAYERS, fc_result([_POINT]))
+    honua_gp.analysis.SpatialJoin(ROADS_URI, STUDY_URI, "out", match_option="INTERSECT", search_radius="")
+    assert "distance" not in processes.calls[0][1]["inputs"]
+
+
+def test_a_job_result_of_unknown_unit_needs_a_unit_without_a_data_client() -> None:
+    session = honua_gp.get_session()
+    artifact = OutputArtifact(function="analysis.Clip", job_id="job-1", output_id="outputFeatureLayer", features=())
+    session.register_layer(honua_gp.LayerAlias(name="clipped", source=artifact.source, output=artifact))
+    with pytest.raises(honua_gp.HonuaGpConfigurationError, match="Write the unit"):
+        honua_gp.analysis.Near("clipped", STUDY_URI, 25)
 
 
 def test_near_cannot_convert_a_radius_for_a_layer_of_unknown_unit() -> None:

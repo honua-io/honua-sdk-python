@@ -142,6 +142,8 @@ def test_an_option_with_no_effect_is_refused(server: Mock, tool: str, option: st
         ("analysis.Buffer", ({"dissolve_option": "NONE", "dissolve_field": "zone"}, "dissolve_option='LIST'")),
         ("analysis.Buffer", ({"dissolve_option": "ALL", "dissolve_field": "zone"}, "dissolve_option='LIST'")),
         ("analysis.Buffer", ({"dissolve_option": "LIST"}, "needs a dissolve_field")),
+        ("analysis.Buffer", ({"dissolve_option": "LIST", "dissolve_field": [" ", ""]}, "needs a dissolve_field")),
+        ("analysis.SpatialJoin", ({"match_option": "WITHIN_A_DISTANCE", "search_radius": " "}, "search_radius")),
         ("analysis.SpatialJoin", ({"match_option": "NEARBY"}, "match_option")),
         ("analysis.SpatialJoin", ({"search_radius": "5 Meters"}, "WITHIN_A_DISTANCE")),
         ("analysis.SpatialJoin", ({"match_option": "INTERSECT", "search_radius": "5 Meters"}, "WITHIN_A_DISTANCE")),
@@ -176,9 +178,8 @@ def test_an_unknown_raster_choice_is_refused(server: Mock, tool: str, option: st
 
 @pytest.mark.parametrize("tool", _RASTER_CALLS)
 def test_a_raster_parameter_given_twice_is_refused(server: Mock, tool: str) -> None:
-    named = {option: 1 for option in COMPAT[tool].param_map if option not in _RASTER_CHOICES}
-    for option in named:
-        call = {**_RASTER_CALLS[tool], option: 1, "parameters": {COMPAT[tool].param_map[option]: 2}}
+    for option, server_name in COMPAT[tool].param_map.items():
+        call = {**_RASTER_CALLS[tool], option: 1, "parameters": {server_name: 2}}
         assert "more than once" in _refused(server, tool, **call)
     for carrier in ("source", "layerId", "rasterId", "sources", "points", "zones"):
         message = _refused(server, tool, **_RASTER_CALLS[tool], parameters={carrier: "other"})

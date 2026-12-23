@@ -26,8 +26,10 @@ def layer_srid(origin: str | None, *, session: HonuaSession) -> int | None:
     """Read the spatial reference of a server layer from its FeatureServer metadata."""
 
     match = HONUA_LAYER_URI_RE.match(origin or "")
+    if match is None:
+        return None
     client = session.client()
-    if match is None or not hasattr(client, "feature_server"):
+    if not hasattr(client, "feature_server"):
         return None
     schema = client.feature_server(match["service"]).schema(int(match["layer"]))
     srid = getattr(schema, "srid", None)

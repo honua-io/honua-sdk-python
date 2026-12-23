@@ -44,7 +44,12 @@ class Distance:
     unit: LinearUnit
 
     def in_unit(self, unit: LinearUnit) -> float:
-        return self.magnitude if unit == self.unit else self.magnitude * self.unit.metres / unit.metres
+        if unit == self.unit:
+            return self.magnitude
+        converted = self.magnitude * self.unit.metres / unit.metres
+        if not math.isfinite(converted):
+            raise HonuaGpConfigurationError(f"{self.magnitude} {self.unit.label} is too long to send in {unit.label}.")
+        return converted
 
     def for_server(self) -> tuple[float, str]:
         """The number and unit name to send to a process or query that takes both."""
@@ -102,8 +107,12 @@ def parse_distance(label: str, value: Any, layer_srid: Callable[[], int | None])
     return Distance(magnitude, unit)
 
 
+def is_blank(value: Any) -> bool:
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
 def parse_optional_distance(label: str, value: Any, layer_srid: Callable[[], int | None]) -> Distance | None:
-    if value is None or (isinstance(value, str) and not value.strip()):
+    if is_blank(value):
         return None
     return parse_distance(label, value, layer_srid)
 
@@ -130,6 +139,7 @@ __all__ = [
     "METRES",
     "Distance",
     "LinearUnit",
+    "is_blank",
     "linear_unit",
     "measures_degrees",
     "parse_distance",

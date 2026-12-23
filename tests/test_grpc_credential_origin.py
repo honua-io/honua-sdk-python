@@ -43,13 +43,13 @@ def anyio_backend() -> str:
 class _Origin(services.FeatureServiceServicer):
     """An empty layer that keeps the credential of every call that arrives."""
 
-    def __init__(self, socket_path: Path | None = None) -> None:
+    def __init__(self, socket_name: str | None = None) -> None:
         self.credentials: list[str | None] = []
         self._server = grpc.server(ThreadPoolExecutor(max_workers=2))
         services.add_FeatureServiceServicer_to_server(self, self._server)
         self.address = f"127.0.0.1:{self._server.add_insecure_port('127.0.0.1:0')}"
-        if socket_path is not None and sys.platform != "win32":
-            self._server.add_insecure_port(f"unix:{socket_path}")
+        if socket_name is not None and sys.platform != "win32":
+            self._server.add_insecure_port(f"unix:{socket_name}")
         self._server.start()
 
     def QueryFeatures(self, request: Any, context: Any) -> messages.QueryFeaturesResponse:
@@ -66,6 +66,12 @@ def origins() -> Iterator[tuple[_Origin, _Origin]]:
     yield configured, other
     configured.stop()
     other.stop()
+
+
+@pytest.fixture
+def in_temporary_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the path of a Unix socket within the length that every platform accepts."""
+    monkeypatch.chdir(tmp_path)
 
 
 async def _finish(value: Any) -> Any:
@@ -118,10 +124,10 @@ async def test_an_anonymous_client_may_open_another_address(
     [pytest.param("unix", marks=pytest.mark.skipif(sys.platform == "win32", reason="needs Unix sockets")), "dns"],
 )
 async def test_an_anonymous_client_opens_every_form_of_grpc_target(
-    client_type: type[Any], scheme: str, tmp_path: Path
+    client_type: type[Any], scheme: str, in_temporary_directory: None
 ) -> None:
-    origin = _Origin(socket_path=tmp_path / "s")
-    target = f"unix:{tmp_path / 's'}" if scheme == "unix" else f"dns:{origin.address}"
+    origin = _Origin(socket_name="origin.sock")
+    target = "unix:origin.sock" if scheme == "unix" else f"dns:{origin.address}"
     client = client_type("http://127.0.0.1:1", grpc_target=target)
     await _finish(client.grpc().query_features(QueryFeaturesRequest(service_id="parcels", layer_id=0)))
     await _finish(client.close())

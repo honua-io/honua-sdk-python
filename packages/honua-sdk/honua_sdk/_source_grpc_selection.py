@@ -1,0 +1,72 @@
+"""Read a long id selection in requests that each name few enough ids for the server."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from dataclasses import replace
+from itertools import chain
+
+from ._source_grpc_filters import extract_grpc_aggregation
+from .models import Query, QueryFeature, Result
+
+_IDS_PER_REQUEST = 250
+
+
+class SelectionBatches:
+    """The queries that together read *query*, and the one result of their answers.
+
+    An order, an offset or statistics cover the whole selection, so such a query stays in one piece
+    and the server decides whether it accepts the number of ids.
+    """
+
+    def __init__(self, query: Query) -> None:
+        self._query = query
+        counts_only = extract_grpc_aggregation(query.aggregation).get("return_count_only")
+        self._remaining = None if counts_only else query.limit
+        self._results: list[Result[QueryFeature]] = []
+        self._stopped_early = False
+
+    def __iter__(self) -> Iterator[Query]:
+        if not _can_be_split(self._query):
+            yield self._query
+            return
+        ids = sorted(set(self._query.ids or ()))
+        for start in range(0, len(ids), _IDS_PER_REQUEST):
+            if self._remaining == 0 and self._results:
+                self._stopped_early = True
+                return
+            yield replace(
+                self._query,
+                ids=ids[start : start + _IDS_PER_REQUEST],
+                pagination=replace(self._query.pagination, limit=self._remaining),
+            )
+
+    def count_row(self) -> None:
+        if self._remaining is not None:
+            self._remaining -= 1
+
+    def add(self, result: Result[QueryFeature]) -> None:
+        self._results.append(result)
+        if self._remaining is not None:
+            self._remaining = max(0, self._remaining - len(result.features))
+
+    def result(self) -> Result[QueryFeature]:
+        first, *others = self._results
+        if not others and not self._stopped_early:
+            return replace(first, query=self._query)
+        totals = [result.total_count for result in self._results if result.total_count is not None]
+        return replace(
+            first,
+            features=tuple(chain.from_iterable(result.features for result in self._results)),
+            total_count=sum(totals) if len(totals) == len(self._results) and not self._stopped_early else None,
+            exceeded_transfer_limit=self._stopped_early or any(part.exceeded_transfer_limit for part in self._results),
+            extent=None,
+            query=self._query,
+        )
+
+
+def _can_be_split(query: Query) -> bool:
+    if query.ids is None or len(query.ids) <= _IDS_PER_REQUEST or query.order_by or query.offset:
+        return False
+    aggregation = extract_grpc_aggregation(query.aggregation)
+    return not (aggregation.get("out_statistics") or aggregation.get("return_distinct"))

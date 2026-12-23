@@ -220,7 +220,7 @@ def test_grpc_request_and_unknown_field_codec() -> None:
 
     for bad_request in (
         ReplicaPageRequest(service_id="svc", layer_id=0, checkpoint="c", page_token="p"),
-        ReplicaPageRequest(service_id="svc", layer_id=0, page_size=501),
+        ReplicaPageRequest(service_id="svc", layer_id=0, page_size=-1),
         ReplicaPageRequest(service_id=" ", layer_id=0),
         ReplicaPageRequest(service_id="svc", layer_id=-1),
     ):

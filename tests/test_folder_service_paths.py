@@ -191,7 +191,7 @@ def test_feature_query_refuses_service_url_for_other_protocol() -> None:
         pytest.fail("A Service link cannot be silently ignored for another protocol")
 
     with HonuaClient("https://test.honua.io", transport=httpx.MockTransport(handler)) as client:
-        with pytest.raises(ValueError, match="only for FeatureServer"):
+        with pytest.raises(honua_sdk.HonuaCapabilityNotSupportedError, match="FeatureServer sources only"):
             client.query(honua_sdk.FeatureQuery(source="parcels", protocol="ogc-features", service_url="https://test.honua.io/rest/services/Parcels/FeatureServer"))
 
 
@@ -228,8 +228,9 @@ async def test_source_link_cannot_be_ignored_for_another_protocol(asynchronous: 
         "serviceId": "logical", "collectionId": "collection", "entitySet": "Features",
         "url": "/rest/services/Survey/Parcels/FeatureServer",
     }})
+    refusal = honua_sdk.HonuaCapabilityNotSupportedError if action == "query" else ValueError
     try:
-        with pytest.raises(ValueError, match="Service"):
+        with pytest.raises(refusal, match="Service"):
             result = source.query() if action == "query" else source.protocol()
             if inspect.isawaitable(result):
                 await result

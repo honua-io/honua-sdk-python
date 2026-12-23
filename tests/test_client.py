@@ -469,6 +469,7 @@ def test_shared_query_routes_ogc_stac_and_odata() -> None:
         {
             "path": "/odata/Layers(4)/Features",
             "query": {
+                "$count": "true",
                 "$filter": "Status eq 'active'",
                 "$select": "ObjectId,Name",
                 "$top": "1",

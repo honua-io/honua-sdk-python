@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from ._page_walk import PagePosition, PageReading, PageWindow, row_key_set
 from ._source_grpc_filters import extract_grpc_aggregation
-from .errors import HonuaIncompleteResultError
+from .errors import HonuaGrpcError, HonuaIncompleteResultError
 from .models import Query, QueryFeature, Result, SourceDescriptor
 from .models._geometry import geometry_to_geo_interface
 
@@ -24,9 +24,26 @@ def unary_window(query: Query) -> PageWindow:
     return PageWindow(query.page_size or _DEFAULT_UNARY_PAGE_SIZE, query.limit, query.offset or 0)
 
 
-def unary_page_request(first: QueryFeaturesRequest, position: PagePosition) -> QueryFeaturesRequest:
-    """Request one page. A caller who set no size leaves it to the server."""
-    return replace(first, offset=position.offset, limit=position.record_count if first.limit else 0)
+class UnaryPageRequests:
+    """Requests for the pages of one read. A caller who set no size leaves it to the server."""
+
+    def __init__(self, first: QueryFeaturesRequest) -> None:
+        self._first = first
+        self._server_sized = not first.limit
+
+    def page(self, position: PagePosition) -> QueryFeaturesRequest:
+        return replace(self._first, offset=position.offset, limit=0 if self._server_sized else position.record_count)
+
+    def leave_size_to_server(self, error: HonuaGrpcError) -> bool:
+        """Ask for no size from now on when *error* refuses the one asked for. Return whether that can help."""
+        if self._server_sized or not _refuses_page_size(error):
+            return False
+        self._server_sized = True
+        return True
+
+
+def _refuses_page_size(error: HonuaGrpcError) -> bool:
+    return getattr(error.code, "name", error.code) == "INVALID_ARGUMENT" and "resultRecordCount" in error.message
 
 
 def read_unary_page(response: QueryFeaturesResponse) -> PageReading[QueryFeaturesResponse]:

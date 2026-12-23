@@ -76,6 +76,9 @@ services:
       Licensing__Mode: ${HONUA_LICENSING_MODE:-Enabled}
       # The geoprocessing eval submits dozens of jobs as one caller within a minute.
       ExecutionAdmission__MaxSubmissionsPerWindow: "0"
+      # Every layer with more rows than this spans several pages, whatever page size a client asks for.
+      Limits__Query__MaxRecordCount: "400"
+      Limits__Query__DefaultRecordCount: "400"
       PUBLIC_BASE_URL: ${base_url}
 YAML
 }

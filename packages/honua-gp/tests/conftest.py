@@ -10,14 +10,25 @@ from typing import Any
 
 import pytest
 
+_LIVE_TESTS = Path(__file__).resolve().parent / "live"
+
 # Ensure the sibling honua-sdk / honua-admin / honua-gp packages are on sys.path
 # without requiring an editable install. The CI workflow uses pip install -e, but
-# pytest invocations directly from the workspace need this shim.
+# pytest invocations directly from the workspace need this shim. A live job tests
+# the wheels in HONUA_SDK_INSTALL_ROOT, which the sources must not hide.
 _WORKSPACE_ROOT = Path(__file__).resolve().parents[3]
 for relative in ("packages/honua-sdk", "packages/honua-admin", "packages/honua-gp"):
     candidate = str(_WORKSPACE_ROOT / relative)
-    if candidate not in sys.path:
+    if candidate not in sys.path and "HONUA_SDK_INSTALL_ROOT" not in os.environ:
         sys.path.insert(0, candidate)
+
+
+def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool | None:
+    """Collect the live tests, which need the server of ``HONUA_BASE_URL``, only when a run names them."""
+    if not collection_path.resolve().is_relative_to(_LIVE_TESTS):
+        return None
+    named = (Path(argument.split("::")[0]).resolve() for argument in config.args)
+    return None if any(path.is_relative_to(_LIVE_TESTS) for path in named) else True
 
 
 @pytest.fixture(autouse=True)

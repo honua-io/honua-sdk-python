@@ -105,8 +105,8 @@ def validate_replica_page_request(request: ReplicaPageRequest) -> ReplicaPageReq
         raise HonuaReplicaSyncError("layer_id must be a non-negative integer.")
     if request.checkpoint is not None and request.page_token is not None:
         raise HonuaReplicaSyncError("Specify at most one of checkpoint or page_token.")
-    if request.page_size < 0 or request.page_size > MAX_GRPC_REPLICA_PAGE_SIZE:
-        raise HonuaReplicaSyncError(f"page_size must be between 0 and {MAX_GRPC_REPLICA_PAGE_SIZE}.")
+    if request.page_size < 0:
+        raise HonuaReplicaSyncError("page_size must be a non-negative integer.")
     return request
 
 
@@ -121,7 +121,8 @@ def encode_download_replica_page_request(request: ReplicaPageRequest) -> bytes:
     if validated.page_token is not None:
         parts.append(_encode_bytes_field(4, validated.page_token.encode("utf-8")))
     if validated.page_size != 0:
-        parts.append(_encode_tag(5, _WIRE_VARINT) + _encode_varint(validated.page_size))
+        page_size = min(validated.page_size, MAX_GRPC_REPLICA_PAGE_SIZE)
+        parts.append(_encode_tag(5, _WIRE_VARINT) + _encode_varint(page_size))
     return b"".join(parts)
 
 

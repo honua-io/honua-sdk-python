@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import httpx
@@ -33,6 +33,8 @@ from .models import FeatureQuery, FeatureQueryResult, QueryFeature
 # Protocols whose ``filter`` slot expects CQL2-text; rejecting silent
 # ``where``→CQL forwarding here keeps the legacy dispatcher honest.
 _CQL_FILTER_DISPATCH_PROTOCOLS = frozenset(("ogc-features",))
+# Protocols that answer a count-only query with the total next to a one-row page.
+_COUNTED_PAGE_PROTOCOLS = frozenset(("ogc-features", "odata"))
 
 
 def validate_query_routing(query: FeatureQuery, normalized_protocol: str) -> None:
@@ -49,7 +51,12 @@ def validate_query_routing(query: FeatureQuery, normalized_protocol: str) -> Non
     """
     if normalized_protocol != "feature-server":
         if query.service_url is not None:
-            raise ValueError("A Service URL is supported only for FeatureServer queries.")
+            raise HonuaCapabilityNotSupportedError(
+                "query",
+                normalized_protocol,
+                source_id=query.source,
+                reason="a Service URL addresses GeoServices FeatureServer sources only.",
+            )
         _reject_feature_server_options(query, normalized_protocol)
     if normalized_protocol not in _CQL_FILTER_DISPATCH_PROTOCOLS:
         return
@@ -67,8 +74,8 @@ def _reject_feature_server_options(query: FeatureQuery, normalized_protocol: str
         "out_statistics": query.out_statistics,
         "group_by": query.group_by,
         "return_distinct_values": query.return_distinct_values,
-        "return_count_only": query.return_count_only,
-        "geometry omission": not query.return_geometry,
+        "return_count_only": query.return_count_only and normalized_protocol not in _COUNTED_PAGE_PROTOCOLS,
+        "geometry omission": not query.return_geometry and not query.return_count_only,
         "bbox": normalized_protocol == "odata" and query.bbox is not None,
     }
     if normalized_protocol == "stac" and query_filter(query) is not None:
@@ -268,6 +275,7 @@ class QueryPages:
     exceeded: bool = field(default=False, init=False)
     total_count: int | None = field(default=None, init=False)
     spatial_reference: Mapping[str, Any] | None = field(default=None, init=False)
+    _rows_received: int = field(default=0, init=False)
 
     def fetch(
         self,
@@ -276,7 +284,7 @@ class QueryPages:
         timeout: float | httpx.Timeout | None,
         extra_headers: Mapping[str, str] | None,
     ) -> Any:
-        query = self.query
+        query = self._requested()
         if self.protocol == "feature-server":
             return client.feature_server(feature_server_service(query)).query_pages(
                 **feature_server_pages_kwargs(query, timeout=timeout, extra_headers=extra_headers)
@@ -293,6 +301,18 @@ class QueryPages:
             **odata_pages_kwargs(query, timeout=timeout, extra_headers=extra_headers)
         )
 
+    def _counts_from_page(self) -> bool:
+        return self.query.return_count_only and self.protocol in _COUNTED_PAGE_PROTOCOLS
+
+    def _requested(self) -> FeatureQuery:
+        """The query to send: a count needs one row, and an OData page states its total only on request."""
+        query = self.query
+        if self._counts_from_page():
+            query = replace(query, limit=1, page_size=1)
+        if self.protocol == "odata" and query.limit is not None:
+            query = replace(query, extra_params={"$count": "true", **query.extra_params})
+        return query
+
     def _read_page(self, page: Any) -> list[QueryFeature]:
         source = self.query.source
         if self.protocol == "feature-server":
@@ -305,11 +325,14 @@ class QueryPages:
                 for feature in page.features
             ]
         if self.protocol == "odata":
-            self.total_count, self.exceeded = odata_pagination_signals(page)
-            return [
-                query_feature_from_mapping(item, source=source, protocol=self.protocol)
-                for item in odata_features_from_page(page)
-            ]
+            rows = odata_features_from_page(page)
+            total, linked = odata_pagination_signals(page)
+            self._rows_received += len(rows)
+            rows_before = int(self.query.extra_params.get("$skip") or 0) + self._rows_received
+            if total is not None:
+                self.total_count = total
+            self.exceeded = linked or (self.total_count is not None and self.total_count > rows_before)
+            return [query_feature_from_mapping(item, source=source, protocol=self.protocol) for item in rows]
         if self.protocol == "ogc-features" and isinstance(page.get("coordRefSys"), str):
             self.spatial_reference = self.spatial_reference or {"uri": page["coordRefSys"]}
         self.total_count, self.exceeded = ogc_pagination_signals(page)
@@ -322,11 +345,21 @@ class QueryPages:
         """Append one response and signal when the query limit has been reached."""
         self.pages_seen += 1
         items = self._read_page(page)
+        if self._counts_from_page():
+            return self._take_count()
         limit = self.query.limit
         if limit is not None:
             items = items[:max(0, limit - len(self.features))]
         self.features.extend(items)
         return limit is not None and len(self.features) >= limit
+
+    def _take_count(self) -> bool:
+        if self.total_count is None:
+            raise HonuaCapabilityNotSupportedError(
+                "query", self.protocol, source_id=self.query.source, reason="the server stated no total."
+            )
+        self.exceeded = False
+        return True
 
     def result(self) -> FeatureQueryResult:
         return FeatureQueryResult(

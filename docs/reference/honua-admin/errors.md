@@ -20,5 +20,6 @@ documentation of:
 - [`HonuaHttpError`](../honua-sdk/errors.md#honua_sdk.errors.HonuaHttpError)
 - [`HonuaAuthError`](../honua-sdk/errors.md#honua_sdk.errors.HonuaAuthError)
 - [`HonuaRateLimitError`](../honua-sdk/errors.md#honua_sdk.errors.HonuaRateLimitError)
+- [`HonuaResponseError`](../honua-sdk/errors.md#honua_sdk.errors.HonuaResponseError)
 - [`HonuaTransportError`](../honua-sdk/errors.md#honua_sdk.errors.HonuaTransportError)
 - [`HonuaTimeoutError`](../honua-sdk/errors.md#honua_sdk.errors.HonuaTimeoutError)

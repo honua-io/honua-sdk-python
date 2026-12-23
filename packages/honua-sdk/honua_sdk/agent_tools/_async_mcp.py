@@ -9,7 +9,7 @@ from typing import Any
 
 import httpx
 
-from honua_sdk._redaction import redact_text
+from honua_sdk._http import HTTP_LIBRARY_ERRORS, to_transport_error
 
 from ._mcp_codec import (
     _base_mcp_headers,
@@ -203,9 +203,9 @@ class AsyncHonuaMcpClient:
                         response, max_bytes=self._config.max_response_bytes
                     )
                     _raise_for_http_error(response, body)
-        except httpx.HTTPError as exc:
+        except HTTP_LIBRARY_ERRORS as exc:
             raise HonuaMcpError(
-                f"Failed to terminate MCP session: {redact_text(str(exc))}"
+                f"Failed to terminate MCP session: {to_transport_error(exc)}"
             ) from exc
 
     async def _send_rpc(
@@ -237,9 +237,9 @@ class AsyncHonuaMcpClient:
                     expected_id=request_id,
                 )
                 return _decode_rpc_result(response, payload, method=method), session_id
-        except httpx.HTTPError as exc:
+        except HTTP_LIBRARY_ERRORS as exc:
             raise HonuaMcpError(
-                f"MCP transport error during '{method}': {redact_text(str(exc))}"
+                f"MCP transport error during '{method}': {to_transport_error(exc)}"
             ) from exc
 
     async def _send_notification(self, method: str, params: Mapping[str, Any] | None) -> None:
@@ -260,9 +260,9 @@ class AsyncHonuaMcpClient:
                         response, max_bytes=self._config.max_response_bytes
                     )
                     _raise_for_http_error(response, body)
-        except httpx.HTTPError as exc:
+        except HTTP_LIBRARY_ERRORS as exc:
             raise HonuaMcpError(
-                f"MCP transport error during notification '{method}': {redact_text(str(exc))}"
+                f"MCP transport error during notification '{method}': {to_transport_error(exc)}"
             ) from exc
 
     async def _build_headers(

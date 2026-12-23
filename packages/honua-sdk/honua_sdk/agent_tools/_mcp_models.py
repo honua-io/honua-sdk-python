@@ -9,6 +9,7 @@ from typing import Any, TypedDict
 import httpx
 
 from honua_sdk._http import ensure_secure_credential_transport
+from honua_sdk._redaction import redact_text
 from honua_sdk.auth import AsyncAuthProvider, AuthProvider
 from honua_sdk.errors import HonuaError, TerminalFailureReceipt
 
@@ -36,7 +37,7 @@ class HonuaMcpError(HonuaError):
         self.rpc_code: int | None = info.get("rpc_code")
         self.rpc_data: Any = info.get("rpc_data")
         self.receipt: TerminalFailureReceipt | None = info.get("receipt")
-        super().__init__(message)
+        super().__init__(redact_text(message))
 
 
 @dataclass(frozen=True)

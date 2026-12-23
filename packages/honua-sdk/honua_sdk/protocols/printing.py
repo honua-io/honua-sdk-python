@@ -12,6 +12,7 @@ import httpx
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from honua_sdk._geoprocessing_lifecycle import href_path_and_params
 from honua_sdk._http import HTTP_LIBRARY_ERRORS, to_http_error, to_transport_error
+from honua_sdk._responses import check_content
 from honua_sdk._stream_bounds import (
     _read_bounded,
     _read_bounded_async,
@@ -145,6 +146,7 @@ def _download_stream_kwargs(
 
 
 def _build_downloaded_file(response: httpx.Response, body: bytes) -> PrintDownloadedFile:
+    check_content(response, body)
     return PrintDownloadedFile(
         content=body,
         content_type=response.headers.get("content-type"),

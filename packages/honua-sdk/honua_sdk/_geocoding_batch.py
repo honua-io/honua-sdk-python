@@ -8,7 +8,6 @@ from typing import Any
 
 import httpx
 
-from ._endpoints import parse_json_response_body
 from ._geocoding_models import (
     BatchGeocodeLocation,
     BatchGeocodeOptions,
@@ -17,6 +16,7 @@ from ._geocoding_models import (
     _extract_location_xy,
 )
 from ._http import encode_path_segment, encode_request_path, join_base_path, to_http_error
+from ._responses import parse_json_response_body, required_rows
 
 _HTTP_ERROR_STATUS = 400
 
@@ -156,10 +156,6 @@ def build_batch_geocode_kwargs(
         "data": form,
         "headers": headers,
     }
-    if options.timeout is not None:
-        kwargs["timeout"] = (
-            options.timeout if isinstance(options.timeout, httpx.Timeout) else httpx.Timeout(options.timeout)
-        )
     return kwargs
 
 
@@ -276,13 +272,11 @@ def parse_batch_geocode_response(
     """Parse ``GeocodeAddressesResponse`` into an input-ordered :class:`BatchGeocodeResult`."""
     input_lookup = dict(expected_inputs)
     by_id: dict[int, BatchGeocodeLocation] = {}
-    raw_locations = payload.get("locations")
-    if isinstance(raw_locations, list):
-        for pos, item in enumerate(raw_locations, start=1):
-            if not isinstance(item, Mapping):
-                continue
-            parsed = _parse_location_item(item, input_lookup, pos)
-            by_id[parsed.result_id] = parsed
+    for pos, item in enumerate(required_rows(payload, "locations"), start=1):
+        if not isinstance(item, Mapping):
+            continue
+        parsed = _parse_location_item(item, input_lookup, pos)
+        by_id[parsed.result_id] = parsed
 
     ordered = tuple(
         by_id.get(object_id) or _unmatched_location(object_id, input_address)

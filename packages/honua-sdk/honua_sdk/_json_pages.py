@@ -12,6 +12,7 @@ import httpx
 
 from ._page_walk import Continuation, PagePosition, PageReading, PageWindow, row_key_set
 from ._query import _coerce_total_count
+from ._responses import required_rows
 
 JsonObject = dict[str, Any]
 QueryParams = dict[str, str | list[str]]
@@ -168,9 +169,8 @@ def resolve_continuation_href(href: str, response_url: str) -> tuple[str, QueryP
 
 
 def dict_rows(page: Mapping[str, Any], key: str) -> list[JsonObject]:
-    """Return the objects listed under ``key``."""
-    rows = page.get(key)
-    return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+    """Return the objects listed under ``key``. A page without that list is not an empty page and raises."""
+    return [row for row in required_rows(page, key) if isinstance(row, dict)]
 
 
 __all__ = [

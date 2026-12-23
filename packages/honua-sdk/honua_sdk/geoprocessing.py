@@ -155,6 +155,7 @@ from ._geoprocessing_vector_analytics import (
     SpatialJoinPredicate,
     SummarizeOptions,
 )
+from ._responses import parse_json_response_body
 from .errors import HonuaError, TerminalFailureReceipt
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -413,9 +414,7 @@ def _job_id_from_location(location: str | None) -> str | None:
 
 def _job_from_response(response: Any) -> GeoprocessingJob:
     """Parse either asynchronous StatusInfo or synchronous document outputs."""
-    body = response.json() if response.content else {}
-    if not isinstance(body, Mapping):
-        raise HonuaError("Execution response must be a JSON object.")
+    body = parse_json_response_body(response)
     location_id = _job_id_from_location(response.headers.get("Location"))
     # Qualified output members are objects, including an output named `status`.
     # A StatusInfo status is a string; never mistake an HTTP error document for

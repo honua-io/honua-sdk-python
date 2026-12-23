@@ -15,16 +15,12 @@ def _page_int(value: Any, default: int) -> int:
 
 
 def _require_page(data: Any, kind: str) -> dict[str, Any]:
-    if data is None:
-        return {}
     if not isinstance(data, dict):
         raise ValueError(f"{kind} data must be a page object.")
     return _snake_keys(data)
 
 
 def _page_items(raw: Any, parse: Any, kind: str) -> list[Any]:
-    if raw is None:
-        return []
     if not isinstance(raw, list) or any(not isinstance(item, dict) for item in raw):
         raise ValueError(f"{kind} items must be a list of objects.")
     return [parse(item) for item in raw]
@@ -59,7 +55,7 @@ class ServiceListPage:
     layer_total: int
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any] | None) -> ServiceListPage:
+    def from_dict(cls, data: dict[str, Any]) -> ServiceListPage:
         parsed = _require_page(data, "Service list")
         page, page_size, total = _page_counts(parsed)
         return cls(
@@ -91,7 +87,7 @@ class PublishedLayerPage:
     total: int
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any] | None) -> PublishedLayerPage:
+    def from_dict(cls, data: dict[str, Any]) -> PublishedLayerPage:
         parsed = _require_page(data, "Layer list")
         page, page_size, total = _page_counts(parsed)
         return cls(

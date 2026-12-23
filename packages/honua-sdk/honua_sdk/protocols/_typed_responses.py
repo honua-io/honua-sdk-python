@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from honua_sdk._responses import decode_model, required_rows
 from honua_sdk.errors import HonuaError
 
 from ._base import JsonObject
@@ -133,10 +134,11 @@ class ProcessDescription:
 
 def parse_process_list(payload: Mapping[str, Any]) -> list[ProcessSummary]:
     """Parse an OGC Processes listing response into typed :class:`ProcessSummary` items."""
-    raw_items = payload.get("processes")
-    if not isinstance(raw_items, Sequence) or isinstance(raw_items, (str, bytes)):
-        return []
-    return [ProcessSummary.from_dict(item) for item in raw_items if isinstance(item, Mapping)]
+    return [
+        decode_model(ProcessSummary.from_dict, item)
+        for item in required_rows(payload, "processes")
+        if isinstance(item, Mapping)
+    ]
 
 
 @dataclass(frozen=True)

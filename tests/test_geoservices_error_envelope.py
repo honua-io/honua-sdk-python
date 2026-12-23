@@ -12,7 +12,7 @@ import httpx
 import pytest
 
 from honua_sdk import FailureKind, HonuaAuthError, HonuaClient, HonuaGeocodingClient, HonuaHttpError
-from honua_sdk._endpoints import parse_json_response_body
+from honua_sdk._responses import parse_json_response_body
 
 
 def _envelope_handler(code: int = 400, message: str = "Unable to complete operation.") -> httpx.MockTransport:
@@ -94,26 +94,14 @@ def test_normal_payload_with_error_named_field_is_not_treated_as_envelope() -> N
     assert result == {"features": [], "error": "rate", "count": 0}
 
 
-class _StubResponse:
-    def __init__(self, payload: object) -> None:
-        self.content = b"{}"
-        self._payload = payload
-        self.text = ""
-        self.reason_phrase = "OK"
-        self.headers: dict[str, str] = {}
-
-    def json(self) -> object:
-        return self._payload
-
-
 def test_parse_json_response_body_raises_on_error_envelope() -> None:
-    response = _StubResponse({"error": {"code": 403, "message": "Forbidden"}})
+    response = httpx.Response(200, json={"error": {"code": 403, "message": "Forbidden"}})
     with pytest.raises(HonuaHttpError) as excinfo:
-        parse_json_response_body(response)  # type: ignore[arg-type]
+        parse_json_response_body(response)
     assert excinfo.value.status_code == 403
 
 
 def test_parse_json_response_body_ignores_bool_code() -> None:
     # ``True`` is an ``int`` subclass; the envelope check must not fire on it.
-    response = _StubResponse({"error": {"code": True}})
-    assert parse_json_response_body(response) == {"error": {"code": True}}  # type: ignore[arg-type]
+    response = httpx.Response(200, json={"error": {"code": True}})
+    assert parse_json_response_body(response) == {"error": {"code": True}}

@@ -7,6 +7,7 @@ from typing import Any
 
 import httpx
 import pytest
+from honua_sdk import HonuaResponseError
 
 from honua_admin import AsyncHonuaAdminClient, HonuaAdminClient, OperationProposalDetail, OperationProposalSummary
 from honua_sdk import HonuaHttpError
@@ -101,11 +102,12 @@ async def test_async_proposal_calls() -> None:
 
 
 @pytest.mark.anyio
-async def test_async_list_tolerates_non_object_payload() -> None:
+async def test_async_list_that_is_not_an_object_raises() -> None:
     async with AsyncHonuaAdminClient(
         "http://test.honua.io", transport=httpx.MockTransport(lambda _r: httpx.Response(200, json=[]))
     ) as c:
-        assert await c.list_proposals() == []
+        with pytest.raises(HonuaResponseError):
+            await c.list_proposals()
 
 
 @pytest.fixture

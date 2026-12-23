@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from typing import Any, Unpack
 
 import httpx
-from honua_sdk.http import encode_path_segment
+from honua_sdk.http import check_content, decode_model, encode_path_segment, with_rows
 
 from ._models import (
     DEFAULT_STYLE_ENCODING as _DEFAULT_STYLE_ENCODING,
@@ -44,6 +44,7 @@ def _stylesheet_from_response(
     encoding: StyleEncoding,
     response: httpx.Response,
 ) -> OgcStylesheet:
+    check_content(response)
     return OgcStylesheet(
         style_id=style_id,
         encoding=encoding,
@@ -63,7 +64,7 @@ def _list_spec(options: AdminCallOptions) -> RawEndpoint[OgcStylesList]:
     return RawEndpoint(
         "GET",
         "/ogc/styles",
-        lambda response: OgcStylesList.from_dict(json_object(response)),
+        lambda response: decode_model(OgcStylesList.from_dict, with_rows(json_object(response), "styles")),
         params={"f": "json"},
         timeout=options.get("timeout"),
         extra_headers=options.get("extra_headers"),
@@ -87,7 +88,7 @@ def _get_metadata_spec(style_id: str, options: AdminCallOptions) -> RawEndpoint[
     return RawEndpoint(
         "GET",
         f"/ogc/styles/{encode_path_segment(style_id)}/metadata",
-        lambda response: OgcStyleMetadata.from_dict(json_object(response)),
+        lambda response: decode_model(OgcStyleMetadata.from_dict, json_object(response)),
         params={"f": "json"},
         timeout=options.get("timeout"),
         extra_headers=options.get("extra_headers"),

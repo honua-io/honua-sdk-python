@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any, Generic, Protocol, TypedDict, TypeVar, Unpack
 
 import httpx
+from honua_sdk.http import decode_model, parse_json_response_body
 
 from . import _endpoints
 from ._export_models import LayerExportRequest, LayerExportResult
@@ -142,7 +143,7 @@ def dispatch_json_sync(transport: SupportsSyncAdminTransport, endpoint: JsonEndp
         extra_headers=endpoint.extra_headers,
         idempotency_key=endpoint.idempotency_key,
     )
-    return endpoint.parse(data)
+    return decode_model(endpoint.parse, data)
 
 
 async def dispatch_json_async(transport: SupportsAsyncAdminTransport, endpoint: JsonEndpoint[_T]) -> _T:
@@ -157,7 +158,7 @@ async def dispatch_json_async(transport: SupportsAsyncAdminTransport, endpoint: 
         extra_headers=endpoint.extra_headers,
         idempotency_key=endpoint.idempotency_key,
     )
-    return endpoint.parse(data)
+    return decode_model(endpoint.parse, data)
 
 
 def dispatch_raw_sync(transport: SupportsSyncAdminTransport, endpoint: RawEndpoint[_T]) -> _T:
@@ -215,15 +216,12 @@ def build_catalog_endpoint(
         params={"namespace": namespace} if namespace is not None else None,
         timeout=options.get("timeout"),
         extra_headers=options.get("extra_headers"),
-        parse=lambda response: parse(_endpoints.unwrap_envelope(response), response.headers.get("ETag")),
+        parse=lambda response: decode_model(
+            lambda payload: parse(payload, response.headers.get("ETag")), _endpoints.unwrap_envelope(response)
+        ),
     )
 
 
 def json_object(response: httpx.Response) -> dict[str, Any]:
     """Parse an unenveloped OGC JSON response body as an object."""
-    if not response.content:
-        return {}
-    payload = response.json()
-    if isinstance(payload, dict):
-        return payload
-    return {}
+    return parse_json_response_body(response)

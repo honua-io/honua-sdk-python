@@ -10,7 +10,6 @@ import httpx
 from . import _geocoding_batch
 from ._async_retry import AsyncRetryTransport
 from ._auth_refresh import build_auth_refresh_hook_async
-from ._endpoints import parse_json_response_body
 from ._geocoding_models import (
     BatchGeocodeLocation,
     BatchGeocodeOptions,
@@ -25,6 +24,7 @@ from ._geocoding_models import (
 from ._http import (
     HTTP_LIBRARY_ERRORS,
     apply_sensitive_auth_headers_async,
+    apply_sticky_options,
     build_sensitive_auth_headers,
     encode_path_segment,
     encode_request_path,
@@ -37,6 +37,7 @@ from ._http import (
     validate_auth_configuration,
     validate_external_client_auth_configuration,
 )
+from ._responses import parse_json_response_body, required_rows
 from .auth import AuthProvider
 
 __all__ = [
@@ -85,6 +86,8 @@ class AsyncHonuaGeocodingClient:
 
         self._locator_name = locator_name
         self._owns_client = client is None
+        self._options_timeout: float | None = None
+        self._options_max_retries: int | None = None
         if client is not None:
             self._client = client
             return
@@ -295,7 +298,7 @@ class AsyncHonuaGeocodingClient:
         )
 
         results: list[GeocodeSuggestion] = []
-        for suggestion in data.get("suggestions", []):
+        for suggestion in required_rows(data, "suggestions"):
             if not isinstance(suggestion, Mapping):
                 # Skip malformed (non-object) entries rather than raising a raw
                 # AttributeError outside the Honua error contract.
@@ -321,6 +324,7 @@ class AsyncHonuaGeocodingClient:
         kwargs, expected = _geocoding_batch.prepare_batch_call(
             (self._client.base_url, self._locator_name), addresses, opts
         )
+        apply_sticky_options(kwargs, self, opts.timeout)
         try:
             response = await self._client.request(**kwargs)
         except HTTP_LIBRARY_ERRORS as exc:
@@ -384,10 +388,7 @@ class AsyncHonuaGeocodingClient:
             "json": json_body,
             "headers": headers,
         }
-        if timeout is not None:
-            request_kwargs["timeout"] = (
-                timeout if isinstance(timeout, httpx.Timeout) else httpx.Timeout(timeout)
-            )
+        apply_sticky_options(request_kwargs, self, timeout)
         try:
             response = await self._client.request(**request_kwargs)
         except HTTP_LIBRARY_ERRORS as exc:

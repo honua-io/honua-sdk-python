@@ -10,17 +10,17 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import httpx
 
-from ._endpoints import parse_json_response_body
 from ._http import (
-    _build_http_error,
     _ensure_same_origin_continuation,
     _has_control_character,
+    apply_sticky_options,
     encode_path_segment,
     encode_request_path,
     ensure_secure_credential_transport,
     join_base_path,
     merge_request_headers,
     normalize_base_url,
+    sticky_timeout,
     validate_external_client_auth_configuration,
 )
 from ._portal_models import (
@@ -31,7 +31,6 @@ from ._portal_models import (
     PortalSearchOptions,
     PortalTokenCredential,
     PortalTokenOptions,
-    _opt_str,
 )
 from .auth import SENSITIVE_AUTH_HEADER_NAMES, AuthProvider, StaticAuthProvider
 from .models import ServiceAddress
@@ -185,21 +184,7 @@ def _build_portal_request_kwargs(
     }
     if spec.data is not None:
         kwargs["data"] = spec.data
-    if req_opts.timeout is not None:
-        kwargs["timeout"] = (
-            req_opts.timeout if isinstance(req_opts.timeout, httpx.Timeout) else httpx.Timeout(req_opts.timeout)
-        )
     return kwargs
-
-
-def _parse_portal_json(response: httpx.Response) -> dict[str, Any]:
-    """Parse a Portal JSON body and raise on protocol error envelopes."""
-    payload = parse_json_response_body(response)
-    error = payload.get("error")
-    if isinstance(error, Mapping):
-        message = _opt_str(error.get("message")) or response.reason_phrase or "Portal request failed"
-        raise _build_http_error(status_code=400, message=message, body=payload, response=response)
-    return payload
 
 
 class _PortalClientBase:
@@ -230,12 +215,14 @@ class _PortalClientBase:
         self._credential: PortalTokenCredential | None = None
         self._config = cfg
         self._owns_client = cfg.client is None
+        self._options_timeout: float | None = None
+        self._options_max_retries: int | None = None
         return cfg
 
     @staticmethod
     def _parent_client_config(parent: Any) -> PortalClientConfig:
         return PortalClientConfig(
-            timeout=parent._init_timeout,
+            timeout=sticky_timeout(parent),
             follow_redirects=parent._init_follow_redirects,
             client=parent._client,
             max_retries=parent._init_max_retries,
@@ -334,6 +321,7 @@ class _PortalClientBase:
 
     def _build_request_kwargs(self, spec: _PortalHttpRequest) -> dict[str, Any]:
         kwargs = _build_portal_request_kwargs(self._sharing_rest_base, spec, self._token)
+        apply_sticky_options(kwargs, self, spec.request.timeout if spec.request is not None else None)
         if _has_sensitive_headers(kwargs.get("headers")):
             ensure_secure_credential_transport(
                 self._sharing_rest_url,

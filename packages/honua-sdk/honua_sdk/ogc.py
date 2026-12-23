@@ -10,11 +10,11 @@ import httpx
 from ._async_page_walker import walk_json_pages_async, walk_rows_async
 from ._bbox import format_bbox
 from ._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
-from ._endpoints import parse_json_response_body
 from ._http import encode_path_segment
 from ._json_pages import JsonPageRequest, JsonPageSource, PageLayout, dict_rows, json_page_window
 from ._page_walk import PageWindow
 from ._page_walker import walk_json_pages, walk_rows
+from ._responses import parse_json_response_body, with_rows
 from .protocols._h3 import (
     _AsyncOgcCollectionH3Mixin,
     _AsyncOgcH3Mixin,
@@ -114,11 +114,16 @@ def _json_with_crs(response: httpx.Response) -> JsonObject:
     return body
 
 
+def _page_with_crs(response: httpx.Response) -> JsonObject:
+    """Return a JSON page of features that keeps the CRS of its coordinates."""
+    return with_rows(_json_with_crs(response), "features")
+
+
 _ITEM_PAGES = PageLayout(
     _features_from_collection,
     lambda feature: feature.get("id"),
     ends_without_link=True,
-    parse_page=_json_with_crs,
+    parse_page=_page_with_crs,
 )
 
 
@@ -170,11 +175,12 @@ class HonuaOgcFeatures(_SyncOgcH3Mixin):
         extra_params: Mapping[str, Any] | None = None,
     ) -> JsonObject:
         """List OGC API Features collections."""
-        return self.client._request_json(
+        payload = self.client._request_json(
             "GET",
             "/ogc/features/collections",
             params=_metadata_params(response_format=response_format, extra_params=extra_params),
         )
+        return with_rows(payload, "collections")
 
     def get_collection(
         self,
@@ -242,7 +248,7 @@ class HonuaOgcFeatures(_SyncOgcH3Mixin):
             timeout=timeout,
             extra_headers=extra_headers,
         )
-        return _json_with_crs(response)
+        return _page_with_crs(response)
 
     def items_all(
         self,
@@ -790,11 +796,12 @@ class AsyncHonuaOgcFeatures(_AsyncOgcH3Mixin):
         response_format: str = "json",
         extra_params: Mapping[str, Any] | None = None,
     ) -> JsonObject:
-        return await self.client._request_json(
+        payload = await self.client._request_json(
             "GET",
             "/ogc/features/collections",
             params=_metadata_params(response_format=response_format, extra_params=extra_params),
         )
+        return with_rows(payload, "collections")
 
     async def get_collection(
         self,
@@ -859,7 +866,7 @@ class AsyncHonuaOgcFeatures(_AsyncOgcH3Mixin):
             timeout=timeout,
             extra_headers=extra_headers,
         )
-        return _json_with_crs(response)
+        return _page_with_crs(response)
 
     async def items_all(
         self,

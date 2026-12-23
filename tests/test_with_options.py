@@ -113,40 +113,31 @@ def test_sync_with_options_chained_overrides_accumulate() -> None:
     with HonuaClient(
         "http://example.test", transport=transport, timeout=30.0, max_retries=0
     ) as original:
-        # Use a timeout >= parent's so transport sharing stays in effect.
         first = original.with_options(timeout=60.0)
         second = first.with_options(max_retries=0)
         # The second clone inherits the first clone's timeout override.
         assert second._options_timeout == 60.0
         assert second._options_max_retries == 0
-        # All three reuse the same underlying client when the override
-        # timeout is not lower than the parent's configured timeout.
         assert original._client is first._client is second._client
 
 
-def test_sync_with_options_timeout_lower_than_parent_builds_independent_client() -> None:
-    """``with_options(timeout=<smaller>)`` auto-falls-through to an independent clone.
+def test_sync_with_options_timeout_lower_than_parent_applies_per_request() -> None:
+    seen_timeouts: list[float] = []
 
-    A per-request ``timeout`` override on a shared transport can only
-    extend the parent's bound deadline, not tighten it. Smaller values
-    must therefore build a fresh ``httpx.Client`` with the smaller
-    transport timeout so the deadline is actually applied end-to-end.
-    """
-    transport = httpx.MockTransport(lambda _r: httpx.Response(200, json={}))
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_timeouts.append(request.extensions["timeout"]["read"])
+        return httpx.Response(200, json={})
+
     with HonuaClient(
-        "http://example.test", transport=transport, timeout=30.0, max_retries=0
+        "http://example.test", transport=httpx.MockTransport(handler), timeout=30.0, max_retries=0
     ) as original:
         clone = original.with_options(timeout=1.0)
-        # The clone holds its own httpx.Client (independent connection pool).
-        assert clone._client is not original._client
-        # And that client's transport-level timeout is the smaller value
-        # — confirming the 1-second deadline is actually applied.
-        assert clone._client.timeout == httpx.Timeout(1.0)
-        # The original's transport-level timeout is unchanged.
-        assert original._client.timeout == httpx.Timeout(30.0)
-        # The clone owns its client and must close it independently.
-        assert clone._owns_client is True
-        clone.close()
+        assert clone._client is original._client
+        assert clone._owns_client is False
+        clone.readiness()
+        original.readiness()
+
+    assert seen_timeouts == [1.0, 30.0]
 
 
 # Async AsyncHonuaClient.with_options
@@ -165,7 +156,6 @@ def test_async_with_options_reuses_parent_transport_and_pool() -> None:
         async with AsyncHonuaClient(
             "http://example.test", transport=transport, timeout=30.0, max_retries=0
         ) as original:
-            # ``timeout=60.0`` >= parent's 30.0 -> shared transport.
             clone = original.with_options(timeout=60.0)
             assert clone._client is original._client
             assert (await clone.readiness()) == {"ok": True}
@@ -180,8 +170,6 @@ def test_async_with_options_reuses_parent_transport_and_pool() -> None:
 
 def test_admin_with_options_reuses_parent_transport() -> None:
     transport = httpx.MockTransport(lambda _r: httpx.Response(200, json={}))
-    # Use ``timeout=10.0`` so the override (60.0) is >= the parent's,
-    # keeping the transport-sharing path active.
     original = HonuaAdminClient(
         "http://example.test", transport=transport, timeout=10.0
     )
@@ -198,8 +186,6 @@ def test_async_admin_with_options_reuses_parent_transport() -> None:
     transport = httpx.MockTransport(lambda _r: httpx.Response(200, json={}))
 
     async def _run() -> None:
-        # Same shape as the sync admin test: override timeout >= parent's
-        # configured timeout so the transport-sharing path is exercised.
         client = AsyncHonuaAdminClient(
             "http://example.test", transport=transport, timeout=10.0
         )

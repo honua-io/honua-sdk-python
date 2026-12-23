@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any, Unpack
 
+from honua_sdk.http import decode_model, decode_model_list, with_rows
+
 from ._alerts_models import (
     AlertDispatchRedriveResult,
     AlertEvent,
@@ -48,19 +50,19 @@ class AsyncAlertsClient:
         """List alert zones scoped to *service_id*."""
         sid = _require_non_blank(service_id, "service_id")
         payload = await self._client._request_json("GET", f"{_ALERTS_BASE}/zones", params={"serviceId": sid}, **options)
-        return [AlertZone.from_dict(item) for item in payload or ()]
+        return decode_model_list(AlertZone.from_dict, payload)
 
     async def get_zone(self, zone_id: int, **options: Unpack[AdminCallOptions]) -> AlertZone:
         """Fetch a single alert zone by ID."""
         payload = await self._client._request_json("GET", f"{_ALERTS_BASE}/zones/{zone_id}", **options)
-        return AlertZone.from_dict(payload)
+        return decode_model(AlertZone.from_dict, payload)
 
     async def create_zone(self, request: AlertZoneRequest, **options: Unpack[AdminWriteOptions]) -> AlertZone:
         """Create an alert geofence zone."""
         payload = await self._client._request_json(
             "POST", f"{_ALERTS_BASE}/zones", json_body=request.to_dict(), **options
         )
-        return AlertZone.from_dict(payload)
+        return decode_model(AlertZone.from_dict, payload)
 
     async def update_zone(
         self, zone_id: int, request: AlertZoneRequest, **options: Unpack[AdminWriteOptions]
@@ -69,7 +71,7 @@ class AsyncAlertsClient:
         payload = await self._client._request_json(
             "PUT", f"{_ALERTS_BASE}/zones/{zone_id}", json_body=request.to_dict(), **options
         )
-        return AlertZone.from_dict(payload)
+        return decode_model(AlertZone.from_dict, payload)
 
     async def delete_zone(self, zone_id: int, **options: Unpack[AdminWriteOptions]) -> None:
         """Delete an alert geofence zone."""
@@ -87,19 +89,19 @@ class AsyncAlertsClient:
         if layer_id is not None:
             params["layerId"] = layer_id
         payload = await self._client._request_json("GET", f"{_ALERTS_BASE}/rules", params=params, **options)
-        return [AlertRule.from_dict(item) for item in payload or ()]
+        return decode_model_list(AlertRule.from_dict, payload)
 
     async def get_rule(self, rule_id: int, **options: Unpack[AdminCallOptions]) -> AlertRule:
         """Fetch a single alert rule by ID."""
         payload = await self._client._request_json("GET", f"{_ALERTS_BASE}/rules/{rule_id}", **options)
-        return AlertRule.from_dict(payload)
+        return decode_model(AlertRule.from_dict, payload)
 
     async def create_rule(self, request: AlertRuleRequest, **options: Unpack[AdminWriteOptions]) -> AlertRule:
         """Create an alert rule."""
         payload = await self._client._request_json(
             "POST", f"{_ALERTS_BASE}/rules", json_body=request.to_dict(), **options
         )
-        return AlertRule.from_dict(payload)
+        return decode_model(AlertRule.from_dict, payload)
 
     async def update_rule(
         self, rule_id: int, request: AlertRuleRequest, **options: Unpack[AdminWriteOptions]
@@ -108,7 +110,7 @@ class AsyncAlertsClient:
         payload = await self._client._request_json(
             "PUT", f"{_ALERTS_BASE}/rules/{rule_id}", json_body=request.to_dict(), **options
         )
-        return AlertRule.from_dict(payload)
+        return decode_model(AlertRule.from_dict, payload)
 
     async def delete_rule(self, rule_id: int, **options: Unpack[AdminWriteOptions]) -> None:
         """Remove the alert rule identified by *rule_id* and retain historical evidence."""
@@ -123,26 +125,26 @@ class AsyncAlertsClient:
         payload = await self._client._request_json(
             "POST", f"{_ALERTS_BASE}/rules/test", json_body=request.to_dict(), **options
         )
-        return AlertRuleTestResult.from_dict(payload)
+        return decode_model(AlertRuleTestResult.from_dict, payload)
 
     async def enable_rule(self, rule_id: int, **options: Unpack[AdminWriteOptions]) -> AlertRule:
         """Enable an alert rule for background evaluation."""
         payload = await self._client._request_json(
             "PUT", f"{_ALERTS_BASE}/rules/{rule_id}/enabled", json_body={"enabled": True}, **options
         )
-        return AlertRule.from_dict(payload)
+        return decode_model(AlertRule.from_dict, payload)
 
     async def disable_rule(self, rule_id: int, **options: Unpack[AdminWriteOptions]) -> AlertRule:
         """Disable an alert rule without deleting its configuration."""
         payload = await self._client._request_json(
             "PUT", f"{_ALERTS_BASE}/rules/{rule_id}/enabled", json_body={"enabled": False}, **options
         )
-        return AlertRule.from_dict(payload)
+        return decode_model(AlertRule.from_dict, payload)
 
     async def get_rule_health(self, rule_id: int, **options: Unpack[AdminCallOptions]) -> AlertRuleHealth:
         """Fetch operational delivery and trigger health for *rule_id*."""
         payload = await self._client._request_json("GET", f"{_ALERTS_BASE}/rules/{rule_id}/health", **options)
-        return AlertRuleHealth.from_dict(payload)
+        return decode_model(AlertRuleHealth.from_dict, payload)
 
     async def list_rule_events(
         self,
@@ -155,7 +157,7 @@ class AsyncAlertsClient:
         payload = await self._client._request_json(
             "GET", f"{_ALERTS_BASE}/rules/{rule_id}/events", params=params, **options
         )
-        return AlertRuleEventPage.from_dict(payload)
+        return decode_model(AlertRuleEventPage.from_dict, with_rows(payload, "items"))
 
     async def redrive_dead_letters(
         self,
@@ -166,7 +168,7 @@ class AsyncAlertsClient:
         """Requeue dead-lettered alert notifications for delivery."""
         params = {"maxCount": max_count} if max_count is not None else None
         payload = await self._client._request_json("POST", f"{_ALERTS_BASE}/dispatch/redrive", params=params, **options)
-        return AlertDispatchRedriveResult.from_dict(payload)
+        return decode_model(AlertDispatchRedriveResult.from_dict, payload)
 
     async def list_events(
         self,
@@ -176,12 +178,12 @@ class AsyncAlertsClient:
         """List observability alert events matching optional filter criteria."""
         params = query.to_params() if query is not None else None
         payload = await self._client._request_json("GET", _OBS_ALERTS_BASE, params=params, **options)
-        return AlertEventPage.from_dict(payload)
+        return decode_model(AlertEventPage.from_dict, with_rows(payload, "items"))
 
     async def get_event(self, event_id: int, **options: Unpack[AdminCallOptions]) -> AlertEvent:
         """Fetch a single observability alert event."""
         payload = await self._client._request_json("GET", f"{_OBS_ALERTS_BASE}/{event_id}", **options)
-        return AlertEvent.from_dict(payload)
+        return decode_model(AlertEvent.from_dict, payload)
 
     async def acknowledge_event(
         self,
@@ -194,7 +196,7 @@ class AsyncAlertsClient:
         payload = await self._client._request_json(
             "POST", f"{_OBS_ALERTS_BASE}/{event_id}/acknowledge", json_body=_note_payload(note), **options
         )
-        return AlertEvent.from_dict(payload)
+        return decode_model(AlertEvent.from_dict, payload)
 
     async def suppress_event(
         self,
@@ -206,7 +208,7 @@ class AsyncAlertsClient:
         payload = await self._client._request_json(
             "POST", f"{_OBS_ALERTS_BASE}/{event_id}/suppress", json_body=request.to_dict(), **options
         )
-        return AlertEvent.from_dict(payload)
+        return decode_model(AlertEvent.from_dict, payload)
 
     async def resolve_event(
         self,
@@ -219,4 +221,4 @@ class AsyncAlertsClient:
         payload = await self._client._request_json(
             "POST", f"{_OBS_ALERTS_BASE}/{event_id}/resolve", json_body=_note_payload(note), **options
         )
-        return AlertEvent.from_dict(payload)
+        return decode_model(AlertEvent.from_dict, payload)

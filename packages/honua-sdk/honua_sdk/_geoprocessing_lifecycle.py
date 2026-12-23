@@ -347,11 +347,16 @@ class SubmissionOptions:
 
 @dataclass(frozen=True)
 class WaitOptions:
-    """Bounded polling options for waiting on a geoprocessing job."""
+    """Bounded polling options for waiting on a geoprocessing job.
+
+    ``dismiss_on_cancel`` applies to the async client: it dismisses the job when
+    the task that waits for it is cancelled.
+    """
 
     poll_interval: float = 0.5
     timeout: float | None = 120.0
     dismiss_on_timeout: bool = False
+    dismiss_on_cancel: bool = True
 
 
 @dataclass(frozen=True)

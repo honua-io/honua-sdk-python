@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ._safety import AgentSafetyPolicy, ToolEffect
+
+if TYPE_CHECKING:
+    from ._mcp_models import McpToolInfo
 
 
 def _string_prop(description: str) -> dict[str, Any]:
@@ -50,6 +53,29 @@ class ToolSpec:
     input_schema: Mapping[str, Any]
     mutating: bool = False
     tags: tuple[str, ...] = ()
+    destructive: bool = True
+    """Whether a tool that changes something may also overwrite or delete. Ignored for a read-only tool."""
+
+    @classmethod
+    def from_mcp(cls, tool: McpToolInfo) -> ToolSpec:
+        """Describe a tool of another MCP server, so that a policy governs calls to it.
+
+        Hints that the server leaves out take their MCP defaults: the tool changes something
+        and may be destructive. A tool with both hints set counts as destructive.
+        """
+        hints = tool.annotations or {}
+        claims_read_only = hints.get("readOnlyHint") is True
+        is_destructive = hints.get("destructiveHint", not claims_read_only) is not False
+        is_read_only = claims_read_only and not is_destructive
+        return cls(
+            name=tool.name,
+            title=str(hints.get("title") or tool.name),
+            description=tool.description or "",
+            effect=ToolEffect.READ if is_read_only else ToolEffect.MUTATION,
+            input_schema=tool.input_schema or {"type": "object"},
+            mutating=not is_read_only,
+            destructive=is_destructive,
+        )
 
     def to_openai(self) -> dict[str, Any]:
         """Export this tool in OpenAI function-calling format."""
@@ -78,9 +104,15 @@ class ToolSpec:
             "title": self.title,
             "description": self.description,
             "inputSchema": dict(self.input_schema),
-            "annotations": {"readOnlyHint": is_read_only, "destructiveHint": not is_read_only},
+            "annotations": {"readOnlyHint": is_read_only, "destructiveHint": not is_read_only and self.destructive},
         }
 
+
+_JOB_WAIT_PROPERTY: Mapping[str, Any] = {
+    "type": "number",
+    "description": "Maximum seconds to wait for job completion (defaults to 120).",
+    "minimum": 0.1,
+}
 
 CORE_TOOL_SPECS: tuple[ToolSpec, ...] = (
     ToolSpec(
@@ -96,7 +128,7 @@ CORE_TOOL_SPECS: tuple[ToolSpec, ...] = (
             {
                 "service_id": _string_prop("FeatureServer service identifier."),
                 "layer_id": _int_prop("Zero-based numeric layer index within the service.", minimum=0),
-                "where": _string_prop("GeoServices SQL WHERE predicate (defaults to '1=1')."),
+                "where": _string_prop("SQL WHERE filter that rows must match (defaults to '1=1')."),
                 "out_fields": _string_list_prop("Field names to return (defaults to ['*'])."),
                 "return_geometry": _bool_prop("Include feature geometries in the response (defaults to false)."),
                 "limit": _int_prop("Maximum features to return; capped by policy max_features.", minimum=1),
@@ -189,8 +221,9 @@ CORE_TOOL_SPECS: tuple[ToolSpec, ...] = (
         name="honua_gp_execute",
         title="Execute geoprocessing process",
         description=(
-            "Submit a server-side OGC API Processes job, wait for completion, "
-            "and return outputs. Requires allow_mutations=True."
+            "Submit a server-side OGC API Processes job, wait for completion, and return outputs. "
+            "A job that outlasts the wait keeps running: its job_id is returned for honua_gp_get_job. "
+            "Requires allow_mutations=True."
         ),
         effect=ToolEffect.JOB,
         mutating=True,
@@ -203,15 +236,28 @@ CORE_TOOL_SPECS: tuple[ToolSpec, ...] = (
                     "description": "Process input arguments matching the process description.",
                     "additionalProperties": True,
                 },
-                "timeout_seconds": {
-                    "type": "number",
-                    "description": "Maximum seconds to wait for job completion (defaults to 120).",
-                    "minimum": 0.1,
-                },
+                "timeout_seconds": _JOB_WAIT_PROPERTY,
                 "idempotency_key": _string_prop("Optional idempotency key for safe retries."),
                 "confirmation_token": _string_prop("Host-issued confirmation token when required by policy."),
             },
             required=("process_id", "inputs"),
+        ),
+    ),
+    ToolSpec(
+        name="honua_gp_get_job",
+        title="Check geoprocessing job",
+        description=(
+            "Wait for a geoprocessing job that was already submitted, and return its outputs. "
+            "A job that outlasts the wait keeps running and can be checked again."
+        ),
+        effect=ToolEffect.READ,
+        tags=("geoprocessing", "ogc"),
+        input_schema=_object_schema(
+            {
+                "job_id": _string_prop("The job_id that honua_gp_execute returned."),
+                "timeout_seconds": _JOB_WAIT_PROPERTY,
+            },
+            required=("job_id",),
         ),
     ),
 )

@@ -20,7 +20,8 @@ DEFAULT_MAX_FEATURES = 1000
 DEFAULT_MAX_RESPONSE_BYTES = 1_048_576
 _HTTPS_DEFAULT_PORT = 443
 _HTTP_DEFAULT_PORT = 80
-_LIMIT_KEYS = ("limit", "result_record_count", "num", "max_features")
+CONFIRMATION_ARGUMENT = "confirmation_token"
+LIMIT_ARGUMENTS = ("limit", "result_record_count", "num", "max_features")
 _BLOCKED_HOST_SUFFIXES = (".local", ".localhost", ".internal", ".arpa")
 _BLOCKED_HOSTNAMES = frozenset(
     {
@@ -380,18 +381,18 @@ class AgentSafetyPolicy:
 
     def authorize(self, spec: ToolPolicyTarget, arguments: Mapping[str, Any]) -> dict[str, Any]:
         """Authorize a tool call and return sanitized, limit-bounded arguments."""
-        self._check_tool_lists(spec)
-        raw_token = arguments.get("confirmation_token")
+        self._require_permitted(spec)
+        raw_token = arguments.get(CONFIRMATION_ARGUMENT)
         provided_token = raw_token if isinstance(raw_token, str) else None
-        cleaned_args = {key: value for key, value in arguments.items() if key != "confirmation_token"}
-        if self._is_mutating(spec):
+        cleaned_args = {key: value for key, value in arguments.items() if key != CONFIRMATION_ARGUMENT}
+        if self._is_mutating(spec) and self.require_confirmation_for_mutations:
             request = ConfirmationRequest(
                 tool_name=spec.name,
                 effect=spec.effect,
                 arguments=sanitize_data(cleaned_args),
                 confirmation_token=provided_token,
             )
-            self._check_mutation_authorization(request)
+            self._verify_confirmation(request)
         return self._clamp_limits(spec.name, cleaned_args)
 
     def enforce_response_budget(self, tool_name: str, payload: Any) -> int:
@@ -447,7 +448,8 @@ class AgentSafetyPolicy:
             if self.dns_resolver is not None:
                 _validate_resolved_ips(host, check.tool_name, self.dns_resolver)
 
-    def _check_tool_lists(self, spec: ToolPolicyTarget) -> None:
+    def _require_permitted(self, spec: ToolPolicyTarget) -> None:
+        """Raise unless the tool lists and ``allow_mutations`` permit *spec*, whatever its arguments are."""
         if spec.name in self.denied_tools:
             raise AgentSafetyViolation(
                 SafetyViolationInfo(
@@ -466,19 +468,15 @@ class AgentSafetyPolicy:
                     guidance="Inspect available tools with list_tools() or add the tool to allowed_tools.",
                 )
             )
-
-    def _check_mutation_authorization(self, request: ConfirmationRequest) -> None:
-        if not self.allow_mutations:
+        if self._is_mutating(spec) and not self.allow_mutations:
             raise AgentSafetyViolation(
                 SafetyViolationInfo(
                     code=SafetyViolationCode.MUTATION_DISABLED,
-                    tool_name=request.tool_name,
-                    message=f"Tool {request.tool_name!r} is mutating while allow_mutations is False.",
+                    tool_name=spec.name,
+                    message=f"Tool {spec.name!r} is mutating while allow_mutations is False.",
                     guidance="Enable AgentSafetyPolicy(allow_mutations=True) with confirmation.",
                 )
             )
-        if self.require_confirmation_for_mutations:
-            self._verify_confirmation(request)
 
     def _verify_confirmation(self, request: ConfirmationRequest) -> None:
         if self._is_confirmed(request):
@@ -512,7 +510,7 @@ class AgentSafetyPolicy:
 
     def _clamp_limits(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         bounded = dict(arguments)
-        for key in _LIMIT_KEYS:
+        for key in LIMIT_ARGUMENTS:
             if key not in bounded or bounded[key] is None:
                 continue
             raw_val = bounded[key]

@@ -100,10 +100,10 @@ def test_sync_toolkit_executes_all_read_tools_with_truncation_and_redaction() ->
     policy = AgentSafetyPolicy(max_features=2)
     with HonuaClient(BASE_URL, transport=transport) as client:
         toolkit = HonuaAgentToolkit(client, ToolkitOptions(policy=policy))
-        assert len(toolkit.list_tools()) == 7
-        assert len(toolkit.to_openai_tools()) == 7
-        assert len(toolkit.to_anthropic_tools()) == 7
-        assert len(toolkit.to_mcp_tools()) == 7
+        assert len(toolkit.list_tools()) == 8
+        assert len(toolkit.to_openai_tools()) == 8
+        assert len(toolkit.to_anthropic_tools()) == 8
+        assert len(toolkit.to_mcp_tools()) == 8
 
         query_res = toolkit.invoke(
             "honua_query_features",

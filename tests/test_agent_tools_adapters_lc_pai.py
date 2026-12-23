@@ -82,8 +82,9 @@ def test_langchain_tools_enforce_the_policy_when_invoked() -> None:
         assert clamped["ok"] is True
         assert len(clamped["data"]["features"]) == 3
         assert json.loads(asyncio.run(list_tool.ainvoke({})))["ok"] is True
-        with pytest.raises(ValueError, match="service_id"):
-            query_tool.invoke({"layer_id": 0})
+        refused = json.loads(query_tool.invoke({"layer_id": 0}))
+        assert refused["error"]["code"] == "invalid_arguments"
+        assert "'service_id' is required" in refused["error"]["message"]
 
 
 def test_langchain_tools_of_an_async_client_and_a_custom_factory() -> None:
@@ -127,15 +128,14 @@ def test_langchain_arguments_keep_nested_objects_and_limits() -> None:
 
     (tool,) = to_langchain_tools(ToolRegistry((spec,)), options=LangChainAdapterOptions(executor=executor))
     assert tool.args_schema.__name__ == "HonuaAdminGetZoneArgs"
-    published = tool.args_schema.model_json_schema()["$defs"]["HonuaAdminGetZoneArgsPathParamsModel"]
-    assert published["properties"]["zoneId"] == {
-        "type": "integer", "minimum": 1, "description": "Zone ID", "title": "Zoneid"
-    }
+    published = tool.args_schema.model_json_schema()["properties"]["path_params"]
+    assert path_params.items() <= published.items()
     tool.invoke({"path_params": {"zoneId": 7}, "tags": ["a"]})
     tool.invoke({"path_params": {"zoneId": 7}})
     assert calls == [{"path_params": {"zoneId": 7}, "tags": ["a"]}, {"path_params": {"zoneId": 7}}]
-    with pytest.raises(ValueError, match="greater than or equal to 1"):
-        tool.invoke({"path_params": {"zoneId": 0}})
+    refused = json.loads(tool.invoke({"path_params": {"zoneId": 0}}))
+    assert "'path_params.zoneId' must be at least 1" in refused["error"]["message"]
+    assert len(calls) == 2
 
 
 def test_langchain_argument_schema_is_json_schema_without_pydantic(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -162,8 +162,12 @@ def test_pydantic_ai_definitions_need_no_framework() -> None:
 def test_a_pydantic_ai_agent_calls_the_tools(factory: str) -> None:
     pydantic_ai = pytest.importorskip("pydantic_ai")
     test_model = pytest.importorskip("pydantic_ai.models.test").TestModel
-    tool_cls = (lambda function, **fields: pydantic_ai.Tool(function, **fields)) if factory == "custom" else None
 
+    def without_parameters(function: Any, *, takes_ctx: bool, **fields: Any) -> Any:
+        assert takes_ctx is False
+        return pydantic_ai.Tool.from_schema(function, json_schema={"type": "object", "properties": {}}, **fields)
+
+    tool_cls = without_parameters if factory == "custom" else None
     with HonuaClient("https://gis.example.com", transport=_mock_transport(), follow_redirects=False) as client:
         toolkit = HonuaAgentToolkit(client, ToolkitOptions(policy=AgentSafetyPolicy()))
         options = PydanticAiAdapterOptions(policy=_LIST_ONLY, tool_cls=tool_cls)

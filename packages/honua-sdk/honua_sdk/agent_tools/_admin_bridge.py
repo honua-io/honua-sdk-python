@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import inspect
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -87,6 +87,17 @@ def _matches_filter(descriptor: Any, criteria: AdminToolFilter) -> bool:
     return True
 
 
+def _build_body_schema(content_types: Sequence[str]) -> dict[str, Any]:
+    takes_fields = not content_types or any("json" in name or "form" in name for name in content_types)
+    if takes_fields:
+        return {
+            "type": "object",
+            "description": "Optional JSON request body payload.",
+            "additionalProperties": True,
+        }
+    return {"type": "string", "description": f"Request body as {' or '.join(content_types)} text."}
+
+
 def _build_operation_schema(descriptor: Any) -> dict[str, Any]:
     path_params = _PATH_PARAM_RE.findall(descriptor.path)
     properties: dict[str, Any] = {}
@@ -114,11 +125,7 @@ def _build_operation_schema(descriptor: Any) -> dict[str, Any]:
         "additionalProperties": {"type": "string"},
     }
     if descriptor.request_content_types or descriptor.mutating:
-        properties["body"] = {
-            "type": "object",
-            "description": "Optional JSON request body payload.",
-            "additionalProperties": True,
-        }
+        properties["body"] = _build_body_schema(descriptor.request_content_types)
         properties["idempotency_key"] = {
             "type": "string",
             "description": "Optional Idempotency-Key header value for safe retries.",

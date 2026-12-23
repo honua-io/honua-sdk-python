@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 from urllib.parse import parse_qs
@@ -67,8 +68,22 @@ portal = Routes(
     }
 )
 
+_MCP_RESULTS: dict[str, Any] = {
+    "initialize": {"protocolVersion": "2025-06-18", "capabilities": {}, "serverInfo": {"name": "honua", "version": "1"}},
+    "tools/list": {"tools": [{"name": "find_parks", "annotations": {"readOnlyHint": True}}]},
+}
+
+
+def _answer_mcp(request: httpx.Request, _match: re.Match[str]) -> httpx.Response:
+    message = json.loads(request.content)
+    if "id" not in message:
+        return httpx.Response(202)
+    return httpx.Response(200, json={"jsonrpc": "2.0", "id": message["id"], "result": _MCP_RESULTS[message["method"]]})
+
+
 platform = Routes(
     {
+        "POST /mcp": _answer_mcp,
         "GET /api/v1/capabilities": fixed({"serverVersion": "2026.3.9", "protocols": _PROTOCOLS}),
         "GET /api/v1/capabilities/manifest": fixed(
             {"serverVersion": "2026.3.9", "capabilities": [{"key": name, "enabled": True} for name in _PROTOCOLS]}

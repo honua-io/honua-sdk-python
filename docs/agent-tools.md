@@ -63,6 +63,39 @@ and call `await toolkit.ainvoke(tool_name, arguments)`.
 | `honua_portal_search` | `read` | No | Search the `/sharing/rest` catalog with bounded pagination. |
 | `honua_gp_list_processes` | `read` | No | List server-side OGC API Processes geoprocessing tools. |
 | `honua_gp_execute` | `job` | Yes | Submit and wait on a server-side geoprocessing job (requires `allow_mutations=True`). |
+| `honua_gp_get_job` | `read` | No | Wait again for a job that was already submitted, and return its outputs. |
+
+A job that runs longer than `timeout_seconds` is not cancelled. The result has `ok: true`
+with the `job_id`, the last known `status`, and a `next_step` that says to check the same
+job with `honua_gp_get_job`, so an agent has no reason to submit it a second time. A policy
+that lists `honua_gp_execute` in `allowed_tools` should list `honua_gp_get_job` too.
+
+A tool is listed only when it can run. Admin tools need an `admin_client`. When the client
+came from `honua_sdk.connect()`, a tool is left out if the server reports that the
+capability behind it, such as `scene.catalog`, is not available.
+
+## Shortened results
+
+`result.metadata` has `truncated: true` and the `applied_limit` when a call returned fewer
+rows than it asked for, because the policy's `max_features` is lower or more rows exist.
+A call that got exactly the number of rows it asked for is not marked. For
+`honua_query_features`, `data.exceededTransferLimit` says whether more rows exist.
+
+## Argument checks
+
+Every call is checked against the tool's published input schema before anything is
+sent. A misspelled or unknown argument, a missing required one, and a value of the
+wrong type, choice, or range are refused with the code `invalid_arguments`. The
+message names each wrong argument, suggests the closest valid one, and lists the
+arguments that the tool takes:
+
+```text
+Unknown argument 'filter'. Did you mean 'where'? Valid arguments of 'honua_query_features': service_id (required), layer_id (required), where, ...
+Argument 'return_geometry' must be of type boolean. Did you mean false? Valid arguments of ...
+```
+
+An optional argument sent as `null` counts as left out. The same check runs for
+tools mounted in LangChain, PydanticAI, or an MCP server.
 
 ## Safety policy and confirmation gates
 
@@ -138,6 +171,29 @@ with (
 `TerminalFailureReceipt`-backed HTTP/gRPC/geoprocessing failures serialize into
 a uniform `ToolResult` envelope with `ok: false`, `code`, `kind`, `retryable`,
 and actionable `guidance`.
+
+## Tools of another MCP server
+
+`ToolSpec.from_mcp()` turns a tool that `HonuaMcpClient` lists into a definition that a
+policy governs. A tool that does not declare itself read-only counts as mutating, so it is
+neither listed nor called until the policy allows mutations and the call is confirmed:
+
+```python
+from honua_sdk.agent_tools import AgentSafetyPolicy, ToolRegistry, ToolSpec
+from honua_sdk.agent_tools.adapters import McpAdapterOptions, create_mcp_tool_handlers
+from honua_sdk.agent_tools.mcp_client import HonuaMcpClient, McpClientConfig
+
+with HonuaMcpClient(McpClientConfig(endpoint_url="https://demo.honua.io/mcp")) as remote:
+    registry = ToolRegistry([ToolSpec.from_mcp(tool) for tool in remote.list_tools().tools])
+    handlers = create_mcp_tool_handlers(
+        registry,
+        options=McpAdapterOptions(policy=AgentSafetyPolicy(), executor=remote.call_tool),
+    )
+    print(sorted(handlers))
+```
+
+The data of a successful call is passed on unchanged. A result with `isError` becomes
+`ok: false` with the server's explanation, and credentials in it are masked.
 
 ## Framework adapters (LangChain, PydanticAI, MCP)
 

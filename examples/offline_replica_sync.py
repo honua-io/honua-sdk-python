@@ -69,9 +69,10 @@ _DOWNLOAD_RESPONSE: dict[str, Any] = {
         {
             "id": 0,
             "adds": 1,
-            "updates": 0,
+            "updates": 1,
             "deletes": 0,
             "addFeatures": [{"attributes": {"OBJECTID": 3, "name": "Hydrant C"}}],
+            "updateFeatures": [{"attributes": {"OBJECTID": 1, "name": "Hydrant A", "status": "replaced"}}],
         }
     ],
 }

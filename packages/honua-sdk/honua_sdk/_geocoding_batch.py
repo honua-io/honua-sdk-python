@@ -156,10 +156,6 @@ def build_batch_geocode_kwargs(
         "data": form,
         "headers": headers,
     }
-    if options.timeout is not None:
-        kwargs["timeout"] = (
-            options.timeout if isinstance(options.timeout, httpx.Timeout) else httpx.Timeout(options.timeout)
-        )
     return kwargs
 
 

@@ -19,6 +19,7 @@ from honua_sdk.http import (
     build_sensitive_auth_headers,
     encode_path_segment,  # noqa: F401
     encode_request_path,
+    ensure_base_url_can_change,
     ensure_secure_credential_transport,
     extract_trusted_authority,
     join_base_path,
@@ -195,7 +196,6 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
 
         # Stash constructor inputs so ``with_options`` can build an
         # independent clone without re-deriving these from ``self``.
-        self._init_base_url = base_url
         self._init_timeout = timeout
         self._init_api_key = api_key
         self._init_bearer_token = bearer_token
@@ -206,6 +206,7 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         self._init_allow_insecure_http = allow_insecure_http
 
         self._owns_client = client is None
+        self._uses_supplied_client = client is not None
         # Per-request overrides set by ``with_options``; ``None`` means the
         # underlying client's defaults apply.
         self._options_timeout: float | None = None
@@ -276,111 +277,55 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
     ) -> AsyncHonuaAdminClient:
         """Return a clone with overridden options.
 
-        When only ``timeout`` and/or ``max_retries`` are supplied, the
-        returned client **reuses the original's** :class:`httpx.AsyncClient`
-        and its connection pool — only the per-request ``timeout`` and
-        (optionally) the per-request retry budget are overridden. In this
-        transport-sharing mode the clone does **not** own the underlying
-        client; awaiting :meth:`close` on the clone is a no-op. Only the
-        original is responsible for closing the transport.
+        A clone made with ``timeout`` or ``max_retries`` only **shares the
+        original's** :class:`httpx.AsyncClient`, also when the caller supplied
+        it. The overrides apply to each request. The clone does **not** own
+        the shared client: awaiting :meth:`close` on the clone is a no-op, and
+        only the owner of the client closes it.
 
-        **Passing ``base_url`` creates an independent client; the
-        transport is NOT shared.** Because the underlying
-        :class:`httpx.AsyncClient` binds its ``base_url`` (and
-        authority-bound timeouts, event hooks, and connection-pool keys)
-        at construction time, swapping the base URL on a shared client
-        would silently target the wrong host for any code path that
-        relies on those bindings. To avoid that footgun, supplying
-        ``base_url`` builds a fresh :class:`httpx.AsyncClient` for the
-        clone and the clone owns it — you must ``await
-        clone.close()`` (or use ``async with``) independently of the
-        original.
+        A clone made with ``base_url`` owns a new :class:`httpx.AsyncClient`
+        with its own connection pool, because an :class:`httpx.AsyncClient`
+        binds its base URL at construction. Close that clone separately.
+        A client built with ``client=`` cannot change its base URL, because
+        the SDK cannot copy the proxy, certificates and headers of the
+        supplied client.
 
         The auth provider, if any, is reused (not duplicated) so token
         state is shared across the original and the clone.
 
         Args:
-            timeout: When set, overrides the per-request timeout. Smaller
-                ``timeout`` values automatically build an independent
-                client (with the smaller transport timeout); larger
-                values reuse the parent's transport with a per-request
-                ``httpx.Timeout(...)`` override.
-            max_retries: When set, overrides the retry budget. ``0``
-                disables retries on the clone via a per-request extension
-                read by the retry transport.
-            base_url: When set, the returned clone is fully independent
-                (owns its own :class:`httpx.AsyncClient` and connection
-                pool) and must be closed separately. The transport is
-                NOT shared with the original.
+            timeout: Timeout in seconds for each request of the clone. It can
+                be shorter or longer than the original's.
+            max_retries: Retry budget for each request of the clone. ``0``
+                disables retries.
+            base_url: Base URL of the clone.
 
         Returns:
-            An :class:`AsyncHonuaAdminClient` — transport-sharing when
-            the override timeout is greater than or equal to the
-            parent's configured timeout, independently-owned when
-            ``base_url`` is supplied or when ``timeout`` is smaller than
-            the parent's configured timeout.
+            An :class:`AsyncHonuaAdminClient` with the overrides applied.
+
+        Raises:
+            ValueError: ``base_url`` is set and the caller supplied the
+                original's HTTP client.
         """
-        if self._init_base_url is None and base_url is None and self._base_url is None:
-            raise ValueError(
-                "with_options() requires base_url when the original client was "
-                "constructed with a pre-built httpx.AsyncClient."
-            )
-        needs_independent_clone = base_url is not None or (
-            timeout is not None and timeout < self._init_timeout
-        )
-        if needs_independent_clone:
-            # Independent clone: build a fresh httpx.AsyncClient so the new
-            # base_url is honored end-to-end (URL resolution, authority-bound
-            # timeouts, event hooks, connection pool keys), or so a smaller
-            # transport timeout is actually applied (the parent's bound
-            # timeout floors per-request overrides on the shared client).
-            # The clone owns the new client and must be closed independently
-            # of the original.
-            effective_timeout = (
-                timeout
-                if (timeout is not None and timeout < self._init_timeout)
-                else self._init_timeout
-            )
-            # A caller-supplied transport is owned by the original client. Wrap
-            # it so the independently-owned clone reuses the transport (custom
-            # transport / smaller transport-level timeout) without closing the
-            # shared connection pool the original still depends on. When no
-            # transport was supplied, pass ``None`` so the clone builds its own.
-            clone_transport = (
-                AsyncNonClosingTransport(self._init_transport)
-                if self._init_transport is not None
-                else None
-            )
+        if base_url is None:
+            clone = copy.copy(self)
+            clone._owns_client = False
+        else:
+            ensure_base_url_can_change(uses_supplied_client=self._uses_supplied_client)
+            transport = self._init_transport
             clone = self.__class__(
-                base_url if base_url is not None else self._init_base_url,
-                timeout=effective_timeout,
+                base_url,
+                timeout=self._init_timeout,
                 api_key=self._init_api_key,
                 bearer_token=self._init_bearer_token,
                 auth_provider=self._init_auth_provider,
                 follow_redirects=self._init_follow_redirects,
-                transport=clone_transport,
+                transport=AsyncNonClosingTransport(transport) if transport is not None else None,
                 max_retries=self._init_max_retries,
                 allow_insecure_http=self._init_allow_insecure_http,
             )
-            clone._options_timeout = (
-                timeout if timeout is not None else self._options_timeout
-            )
-            clone._options_max_retries = (
-                max_retries if max_retries is not None else self._options_max_retries
-            )
-            return clone
-
-        # Shallow-copy ``self`` so future ``_init_*`` slots ride along
-        # automatically; see :meth:`honua_sdk.HonuaClient.with_options`
-        # for the full rationale.
-        clone = copy.copy(self)
-        clone._owns_client = False  # clone never closes the shared transport
-        clone._options_timeout = (
-            timeout if timeout is not None else self._options_timeout
-        )
-        clone._options_max_retries = (
-            max_retries if max_retries is not None else self._options_max_retries
-        )
+        clone._options_timeout = timeout if timeout is not None else self._options_timeout
+        clone._options_max_retries = max_retries if max_retries is not None else self._options_max_retries
         return clone
 
     @property

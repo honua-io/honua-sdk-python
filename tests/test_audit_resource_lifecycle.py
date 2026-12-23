@@ -153,8 +153,6 @@ def test_smaller_timeout_clone_still_routes_through_shared_transport() -> None:
     with HonuaClient(
         "http://example.test", transport=transport, timeout=30.0, max_retries=0
     ) as original:
-        # Smaller timeout -> independent clone, but it must still reuse the
-        # (mock) transport, applying the tighter transport-level timeout.
         clone = original.with_options(timeout=1.0)
         assert clone.readiness() == {"status": "ready"}
         clone.close()

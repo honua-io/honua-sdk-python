@@ -17,6 +17,7 @@ from ._http import (
     HTTP_LIBRARY_ERRORS,
     apply_sensitive_auth_headers_async,
     build_sensitive_auth_headers,
+    copy_sticky_options,
     extract_trusted_authority,
     to_http_error,
     to_transport_error,
@@ -83,6 +84,7 @@ class AsyncHonuaPortalClient(_pu._PortalClientBase):
     def _from_honua_client(cls, parent: AsyncHonuaClient, *, token: str | None = None) -> "AsyncHonuaPortalClient":
         instance = cls(str(parent._base_url), token=token, config=cls._parent_client_config(parent))
         instance._parent_client = parent
+        copy_sticky_options(parent, instance)
         instance._transport = parent._init_transport
         return instance
 

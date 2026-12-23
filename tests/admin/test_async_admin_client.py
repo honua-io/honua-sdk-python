@@ -215,8 +215,6 @@ async def test_async_with_options_overrides_timeout_and_retries() -> None:
     transport = httpx.MockTransport(handler)
     client = AsyncHonuaAdminClient("http://test.honua.io", transport=transport, timeout=1.0)
     try:
-        # ``timeout=2.0`` >= parent's 1.0 -> the clone reuses the parent
-        # transport / connection pool.
         clone = client.with_options(timeout=2.0, max_retries=0)
         assert clone is not client
         assert clone._client is client._client
@@ -239,7 +237,7 @@ async def test_async_with_options_overrides_base_url() -> None:
     client = AsyncHonuaAdminClient("http://test.honua.io", transport=transport)
     try:
         clone = client.with_options(base_url="http://other.honua.io")
-        assert clone._init_base_url == "http://other.honua.io"
+        assert clone._base_url == "http://other.honua.io/"
         assert str(clone._base_url) == "http://other.honua.io/"
         # Supplying ``base_url`` forces an independent client so the new
         # authority is honored end-to-end (including the bound

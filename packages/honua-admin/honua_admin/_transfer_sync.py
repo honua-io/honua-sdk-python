@@ -16,6 +16,7 @@ from honua_sdk.http import (
     NonClosingTransport,
     encode_request_path,
     join_base_path,
+    sticky_timeout,
     to_http_error,
     to_transport_error,
 )
@@ -303,7 +304,7 @@ class AdminTransferMixin:
         timeout = (
             options.timeout
             if options is not None and options.timeout is not None
-            else self._init_timeout
+            else sticky_timeout(self)
         )
         try:
             with (

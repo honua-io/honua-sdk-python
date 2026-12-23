@@ -27,6 +27,8 @@ HTTP helpers (no leading underscore):
 * :func:`apply_sensitive_auth_headers_async` — awaitable variant for async
   clients; resolves dynamic/async auth providers without blocking the loop
 * :func:`extract_trusted_authority`
+* :func:`ensure_base_url_can_change` — refuse a new base URL for a supplied HTTP client
+* :func:`sticky_timeout`            — timeout of a client after ``with_options``
 * :func:`ensure_secure_credential_transport` — refuse credentials over
   non-loopback plain HTTP unless opted in (``HONUA_ALLOW_INSECURE_HTTP``)
 * :func:`validate_auth_configuration`
@@ -66,12 +68,14 @@ from ._http import (
     build_sensitive_auth_headers,
     encode_path_segment,
     encode_request_path,
+    ensure_base_url_can_change,
     ensure_secure_credential_transport,
     extract_trusted_authority,
     join_base_path,
     merge_request_headers,
     normalize_base_url,
     parse_retry_after,
+    sticky_timeout,
     to_http_error,
     to_transport_error,
     validate_auth_configuration,
@@ -113,6 +117,7 @@ __all__ = [
     "build_sensitive_auth_headers",
     "encode_path_segment",
     "encode_request_path",
+    "ensure_base_url_can_change",
     "ensure_secure_credential_transport",
     "extract_trusted_authority",
     "join_base_path",
@@ -122,6 +127,7 @@ __all__ = [
     "refresh_auth_headers",
     "refresh_auth_headers_async",
     "row_key_set",
+    "sticky_timeout",
     "to_http_error",
     "to_transport_error",
     "validate_auth_configuration",

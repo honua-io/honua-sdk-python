@@ -26,6 +26,7 @@ from ._geocoding_models import (
 from ._http import (
     HTTP_LIBRARY_ERRORS,
     apply_sensitive_auth_headers,
+    apply_sticky_options,
     build_sensitive_auth_headers,
     encode_path_segment,
     encode_request_path,
@@ -87,6 +88,8 @@ class HonuaGeocodingClient:
 
         self._locator_name = locator_name
         self._owns_client = client is None
+        self._options_timeout: float | None = None
+        self._options_max_retries: int | None = None
         if client is not None:
             self._client = client
             return
@@ -323,6 +326,7 @@ class HonuaGeocodingClient:
         kwargs, expected = _geocoding_batch.prepare_batch_call(
             (self._client.base_url, self._locator_name), addresses, opts
         )
+        apply_sticky_options(kwargs, self, opts.timeout)
         try:
             response = self._client.request(**kwargs)
         except HTTP_LIBRARY_ERRORS as exc:
@@ -386,10 +390,7 @@ class HonuaGeocodingClient:
             "json": json_body,
             "headers": headers,
         }
-        if timeout is not None:
-            request_kwargs["timeout"] = (
-                timeout if isinstance(timeout, httpx.Timeout) else httpx.Timeout(timeout)
-            )
+        apply_sticky_options(request_kwargs, self, timeout)
         try:
             response = self._client.request(**request_kwargs)
         except HTTP_LIBRARY_ERRORS as exc:

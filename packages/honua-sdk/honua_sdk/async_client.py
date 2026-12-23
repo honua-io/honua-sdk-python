@@ -40,6 +40,7 @@ from ._http import (
     HTTP_LIBRARY_ERRORS,
     apply_sensitive_auth_headers_async,
     build_sensitive_auth_headers,
+    copy_sticky_options,
     extract_trusted_authority,
     normalize_base_url,
     to_http_error,
@@ -278,53 +279,34 @@ class AsyncHonuaClient(_HonuaClientState):
     ) -> "AsyncHonuaClient":
         """Return a clone with overridden options.
 
-        When only ``timeout`` and/or ``max_retries`` are supplied, the
-        returned client **reuses the original's** :class:`httpx.AsyncClient`
-        and its connection pool — only the per-request ``timeout`` and
-        (optionally) the per-request retry budget are overridden. In this
-        transport-sharing mode the clone does **not** own the underlying
-        client; awaiting :meth:`close` on the clone is a no-op. Only the
-        original is responsible for closing the transport.
+        A clone made with ``timeout`` or ``max_retries`` only **shares the
+        original's** :class:`httpx.AsyncClient`, also when the caller supplied
+        it. The overrides apply to each request. The clone does **not** own
+        the shared client: awaiting :meth:`close` on the clone is a no-op, and
+        only the owner of the client closes it.
 
-        **Passing ``base_url`` creates an independent client; the
-        transport is NOT shared.** Because the underlying
-        :class:`httpx.AsyncClient` binds its ``base_url`` (and
-        authority-bound timeouts, event hooks, and connection-pool keys)
-        at construction time, swapping the base URL on a shared client
-        would silently target the wrong host for any code path that
-        relies on those bindings. To avoid that footgun, supplying
-        ``base_url`` builds a fresh :class:`httpx.AsyncClient` for the
-        clone and the clone owns it — you must ``await
-        clone.close()`` (or use ``async with``) independently of the
-        original.
+        A clone made with ``base_url`` owns a new :class:`httpx.AsyncClient`
+        with its own connection pool, because an :class:`httpx.AsyncClient`
+        binds its base URL at construction. Close that clone separately.
+        A client built with ``client=`` cannot change its base URL, because
+        the SDK cannot copy the proxy, certificates and headers of the
+        supplied client.
 
         Args:
-            timeout: When set, overrides the per-request timeout. Smaller
-                ``timeout`` values automatically build an independent
-                client (with the smaller transport timeout); larger
-                values reuse the parent's transport with a per-request
-                ``httpx.Timeout(...)`` override.
-            max_retries: When set, overrides the retry budget. ``0``
-                disables retries on the clone via a per-request extension
-                read by the retry transport.
-            base_url: When set, the returned clone is fully independent
-                (owns its own :class:`httpx.AsyncClient` and connection
-                pool) and must be closed separately. The transport is
-                NOT shared with the original.
+            timeout: Timeout in seconds for each request of the clone. It can
+                be shorter or longer than the original's.
+            max_retries: Retry budget for each request of the clone. ``0``
+                disables retries.
+            base_url: Base URL of the clone.
 
         Returns:
-            An :class:`AsyncHonuaClient` — transport-sharing when the
-            override timeout is greater than or equal to the parent's
-            configured timeout, independently-owned when ``base_url`` is
-            supplied or when ``timeout`` is smaller than the parent's
-            configured timeout.
+            An :class:`AsyncHonuaClient` with the overrides applied.
+
+        Raises:
+            ValueError: ``base_url`` is set and the caller supplied the
+                original's HTTP client.
         """
-        overrides = ClientCloneOverrides(
-            timeout=timeout,
-            max_retries=max_retries,
-            base_url=base_url,
-            client_label="httpx.AsyncClient",
-        )
+        overrides = ClientCloneOverrides(timeout=timeout, max_retries=max_retries, base_url=base_url)
         return clone_client_with_options(self, overrides, AsyncNonClosingTransport)
 
     async def readiness(
@@ -560,7 +542,9 @@ class AsyncHonuaClient(_HonuaClientState):
         """
         from .async_geocoding import AsyncHonuaGeocodingClient
 
-        return AsyncHonuaGeocodingClient(str(self._base_url), locator_name=locator, client=self._client)
+        geocoder = AsyncHonuaGeocodingClient(str(self._base_url), locator_name=locator, client=self._client)
+        copy_sticky_options(self, geocoder)
+        return geocoder
 
     def portal(self, *, token: str | None = None) -> "AsyncHonuaPortalClient":
         """Return an async Portal ``/sharing/rest`` facade wrapper reusing this client's session.

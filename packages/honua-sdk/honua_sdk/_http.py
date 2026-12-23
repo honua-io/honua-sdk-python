@@ -289,6 +289,41 @@ def validate_external_client_auth_configuration(
     )
 
 
+def ensure_base_url_can_change(*, uses_supplied_client: bool) -> None:
+    """Refuse a new base URL for a client whose HTTP client the caller supplied."""
+    if uses_supplied_client:
+        raise ValueError(
+            "with_options() cannot change `base_url` of a client that uses a supplied HTTP client. "
+            "Build a new client with an HTTP client configured for that base URL."
+        )
+
+
+def apply_sticky_options(kwargs: dict[str, Any], client: object, timeout: float | httpx.Timeout | None) -> None:
+    """Add the per-call timeout to request *kwargs*, or else the overrides *client* got from ``with_options``."""
+    if timeout is None:
+        timeout = getattr(client, "_options_timeout", None)
+    if timeout is not None:
+        kwargs["timeout"] = timeout if isinstance(timeout, httpx.Timeout) else httpx.Timeout(timeout)
+    max_retries = getattr(client, "_options_max_retries", None)
+    if max_retries is not None:
+        kwargs["extensions"] = {**(kwargs.get("extensions") or {}), "honua_max_retries": max_retries}
+
+
+def copy_sticky_options(source: Any, target: Any) -> None:
+    """Give *target* the overrides that *source* got from ``with_options``."""
+    target._options_timeout = source._options_timeout
+    target._options_max_retries = source._options_max_retries
+
+
+def sticky_timeout(client: object, default: float = 30.0) -> float:
+    """Return the timeout of *client*: the ``with_options`` override, or else the constructor value."""
+    override: float | None = getattr(client, "_options_timeout", None)
+    if override is not None:
+        return override
+    configured: float = getattr(client, "_init_timeout", default)
+    return configured
+
+
 def extract_trusted_authority(url: httpx.URL) -> tuple[str, str, int | None]:
     """Return ``(scheme, host, port)`` from *url* for use as a trusted-origin key.
 

@@ -19,15 +19,16 @@ class SelectionBatches:
     and the server decides whether it accepts the number of ids.
     """
 
-    def __init__(self, query: Query) -> None:
+    def __init__(self, query: Query, *, splits_ids: bool = True) -> None:
         self._query = query
+        self._is_split = splits_ids and _can_be_split(query)
         counts_only = extract_grpc_aggregation(query.aggregation).get("return_count_only")
         self._remaining = None if counts_only else query.limit
         self._results: list[Result[QueryFeature]] = []
         self._stopped_early = False
 
     def __iter__(self) -> Iterator[Query]:
-        if self._remaining == 0 or not _can_be_split(self._query):
+        if self._remaining == 0 or not self._is_split:
             yield self._query
             return
         ids = sorted(set(self._query.ids or ()))
@@ -61,6 +62,7 @@ class SelectionBatches:
             total_count=sum(totals) if len(totals) == len(self._results) and not self._stopped_early else None,
             exceeded_transfer_limit=self._stopped_early or any(part.exceeded_transfer_limit for part in self._results),
             extent=None,
+            raw_legacy=None,
             query=self._query,
         )
 

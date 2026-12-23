@@ -35,6 +35,9 @@ from .errors import (
     _http_failure_receipt,
 )
 
+#: Longest query URL sent as a GET. Servers and proxies refuse longer ones, from about 2,000 characters up.
+MAX_QUERY_URL_LENGTH = 2_000
+
 
 def normalize_base_url(base_url: str) -> str:
     return base_url.rstrip("/") + "/"

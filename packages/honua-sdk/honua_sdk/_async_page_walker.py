@@ -62,6 +62,8 @@ async def walk_json_pages_async(
 
     async def fetch(position: PagePosition) -> PageReading[JsonObject]:
         request = source.request_at(position)
+        if source.layout.send_as is not None:
+            request = source.layout.send_as(request, str(client._base_url))
         response = await client._request(
             request.method,
             request.url,

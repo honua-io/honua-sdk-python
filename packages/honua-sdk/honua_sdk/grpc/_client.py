@@ -13,7 +13,7 @@ from honua_sdk._http import (
     validate_auth_configuration,
 )
 from honua_sdk.auth import AuthProvider, normalize_auth_headers
-from honua_sdk.errors import HonuaGrpcError
+from honua_sdk.errors import HonuaGrpcError, HonuaGrpcTimeoutError, HonuaGrpcTransportError
 from honua_sdk.telemetry import get_telemetry
 
 from . import _models as models
@@ -42,8 +42,15 @@ def _rpc_metadata(error: grpc.RpcError, attribute: str) -> dict[str, list[object
     return copied
 
 
+_ERRORS_WITHOUT_REPLY = {
+    grpc.StatusCode.UNAVAILABLE: HonuaGrpcTransportError,
+    grpc.StatusCode.DEADLINE_EXCEEDED: HonuaGrpcTimeoutError,
+}
+
+
 def _grpc_error(error: grpc.RpcError) -> HonuaGrpcError:
-    return HonuaGrpcError(
+    error_type = _ERRORS_WITHOUT_REPLY.get(error.code(), HonuaGrpcError)
+    return error_type(
         error.code(), error.details() or str(error),
         initial_metadata=_rpc_metadata(error, "initial_metadata"),
         trailing_metadata=_rpc_metadata(error, "trailing_metadata"),

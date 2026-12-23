@@ -71,6 +71,11 @@ and `Result.total_count`; the protocol-specific raw response remains
 available via `result.raw_legacy` (and `result.features[i].raw` per
 feature) for callers who need the underlying mechanics.
 
+A filter can be longer than a URL may be. GeoServices sources then send a form
+`POST`, and OData sources send the read in the body of a `$batch` request. A long
+list of `ids` on an OData or gRPC source is read in several requests. An order, an
+offset or statistics cover the whole selection, so such a query stays in one request.
+
 ## Iterator vs collected patterns
 
 Three patterns are supported on every `Source`:

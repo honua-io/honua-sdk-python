@@ -12,6 +12,7 @@ import httpx
 
 from honua_sdk._async_page_walker import walk_json_pages_async, walk_rows_async
 from honua_sdk._json_pages import JsonPageRequest, JsonPageSource, PageLayout, json_page_window
+from honua_sdk._odata_batch import in_batch_if_long, parse_read
 from honua_sdk._page_walker import walk_json_pages, walk_rows
 from honua_sdk._responses import with_rows
 
@@ -67,6 +68,8 @@ _ENTITY_PAGES = PageLayout(
     count_param="$top",
     offset_param="$skip",
     count_spans_links=True,
+    parse_page=parse_read,
+    send_as=in_batch_if_long,
 )
 
 
@@ -230,10 +233,9 @@ class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
         extra_headers: Mapping[str, str] | None = None,
     ) -> JsonObject:
         path = f"{self.root}/Features" if layer_id is None else f"{self.root}/Layers({layer_id})/Features"
-        payload = self._json(
-            "GET",
+        payload = self._read(
             path,
-            params=_odata_params(
+            _odata_params(
                 query=query,
                 filter=filter,
                 select=select,
@@ -374,6 +376,13 @@ class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
             timeout=timeout,
             extra_headers=extra_headers,
         )
+
+    def _read(self, path: str, params: Params, **per_call: Any) -> JsonObject:
+        request = in_batch_if_long(JsonPageRequest("GET", path, params), str(self.client._base_url))
+        response = self.client._request(
+            request.method, request.url, params=request.params, json_body=request.json_body, **per_call
+        )
+        return parse_read(response)
 
     def _odata_pages(
         self,
@@ -559,10 +568,9 @@ class AsyncODataClient(_AsyncODataCrudMixin, _AsyncProtocol):
         extra_headers: Mapping[str, str] | None = None,
     ) -> JsonObject:
         path = f"{self.root}/Features" if layer_id is None else f"{self.root}/Layers({layer_id})/Features"
-        payload = await self._json(
-            "GET",
+        payload = await self._read(
             path,
-            params=_odata_params(
+            _odata_params(
                 query=query,
                 filter=filter,
                 select=select,
@@ -707,6 +715,13 @@ class AsyncODataClient(_AsyncODataCrudMixin, _AsyncProtocol):
             timeout=timeout,
             extra_headers=extra_headers,
         )
+
+    async def _read(self, path: str, params: Params, **per_call: Any) -> JsonObject:
+        request = in_batch_if_long(JsonPageRequest("GET", path, params), str(self.client._base_url))
+        response = await self.client._request(
+            request.method, request.url, params=request.params, json_body=request.json_body, **per_call
+        )
+        return parse_read(response)
 
     async def _odata_pages(
         self,

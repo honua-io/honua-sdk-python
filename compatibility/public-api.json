@@ -8208,6 +8208,8 @@
         "HonuaError",
         "HonuaGeocodingClient",
         "HonuaGrpcError",
+        "HonuaGrpcTimeoutError",
+        "HonuaGrpcTransportError",
         "HonuaHttpError",
         "HonuaIncompleteResultError",
         "HonuaInvalidFeatureError",
@@ -10468,6 +10470,18 @@
           "kind": "class",
           "module": "honua_sdk.errors",
           "qualname": "HonuaGrpcError",
+          "signature": "(code: 'Any', message: 'str', details: 'Any' = None, *, initial_metadata: 'Mapping[str, Any] | None' = None, trailing_metadata: 'Mapping[str, Any] | None' = None) -> 'None'"
+        },
+        "HonuaGrpcTimeoutError": {
+          "kind": "class",
+          "module": "honua_sdk.errors",
+          "qualname": "HonuaGrpcTimeoutError",
+          "signature": "(code: 'Any', message: 'str', details: 'Any' = None, *, initial_metadata: 'Mapping[str, Any] | None' = None, trailing_metadata: 'Mapping[str, Any] | None' = None) -> 'None'"
+        },
+        "HonuaGrpcTransportError": {
+          "kind": "class",
+          "module": "honua_sdk.errors",
+          "qualname": "HonuaGrpcTransportError",
           "signature": "(code: 'Any', message: 'str', details: 'Any' = None, *, initial_metadata: 'Mapping[str, Any] | None' = None, trailing_metadata: 'Mapping[str, Any] | None' = None) -> 'None'"
         },
         "HonuaHttpError": {

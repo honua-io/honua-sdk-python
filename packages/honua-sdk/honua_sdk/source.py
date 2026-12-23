@@ -26,7 +26,9 @@ if TYPE_CHECKING:
 from . import _notebook as _nb
 from . import _source_columnar as _col
 from . import _source_grpc as _grpc
+from . import _source_grpc_edits as _grpc_edits
 from ._edit_features import EditFeatures
+from ._selection_batches import SelectionBatches
 from ._source_columnar import QueryOptions
 from ._source_protocol import AsyncSourceClientProtocol, SourceClientProtocol
 from ._source_query import (
@@ -89,7 +91,7 @@ def _unsupported_schema_error(descriptor: SourceDescriptor) -> HonuaCapabilityNo
 def _dispatch_apply_edits_sync(source: Source, edit_params: Mapping[str, Any]) -> ApplyEditsResult:
     source._require("applyEdits")
     if source.descriptor.protocol == "grpc":
-        return _grpc.grpc_apply_edits_sync(source._client, source.descriptor, edit_params)
+        return _grpc_edits.grpc_apply_edits_sync(source._client, source.descriptor, edit_params)
     return source._client.apply_edits_result(
         _service_id(source.descriptor), _layer_id(source.descriptor), **edit_params
     )
@@ -98,7 +100,7 @@ def _dispatch_apply_edits_sync(source: Source, edit_params: Mapping[str, Any]) -
 async def _dispatch_apply_edits_async(source: AsyncSource, edit_params: Mapping[str, Any]) -> ApplyEditsResult:
     source._require("applyEdits")
     if source.descriptor.protocol == "grpc":
-        return await _grpc.grpc_apply_edits_async(source._client, source.descriptor, edit_params)
+        return await _grpc_edits.grpc_apply_edits_async(source._client, source.descriptor, edit_params)
     return await source._client.apply_edits_result(
         _service_id(source.descriptor), _layer_id(source.descriptor), **edit_params
     )
@@ -162,11 +164,14 @@ class Source:
         self._require("query")
         if self.descriptor.protocol == "grpc":
             return _grpc.grpc_query_sync(self, query_model, timeout=timeout)
-        feature_query = _feature_query_for_source(self.descriptor, query_model)
-        legacy_result = self._client.query(
-            feature_query, timeout=timeout, extra_headers=extra_headers, idempotency_key=idempotency_key
-        )
-        return _result_from_legacy(legacy_result, self.descriptor, query_model)
+        batches = SelectionBatches(query_model, splits_ids=self.descriptor.protocol == "odata")
+        for batch in batches:
+            feature_query = _feature_query_for_source(self.descriptor, batch)
+            legacy_result = self._client.query(
+                feature_query, timeout=timeout, extra_headers=extra_headers, idempotency_key=idempotency_key
+            )
+            batches.add(_result_from_legacy(legacy_result, self.descriptor, batch))
+        return batches.result()
 
     def query_all(
         self,
@@ -199,11 +204,14 @@ class Source:
         if self.descriptor.protocol == "grpc":
             yield from _grpc.grpc_stream_sync(self, query_model, timeout=timeout)
             return
-        feature_query = _feature_query_for_source(self.descriptor, query_model)
-        for feature in self._client.iter_query(
-            feature_query, timeout=timeout, extra_headers=extra_headers, idempotency_key=idempotency_key
-        ):
-            yield replace(feature, protocol=self.descriptor.protocol, source=self.descriptor.id)
+        batches = SelectionBatches(query_model, splits_ids=self.descriptor.protocol == "odata")
+        for batch in batches:
+            feature_query = _feature_query_for_source(self.descriptor, batch)
+            for feature in self._client.iter_query(
+                feature_query, timeout=timeout, extra_headers=extra_headers, idempotency_key=idempotency_key
+            ):
+                batches.count_rows(1)
+                yield replace(feature, protocol=self.descriptor.protocol, source=self.descriptor.id)
 
     def iter_features(
         self,
@@ -447,11 +455,14 @@ class AsyncSource:
         self._require("query")
         if self.descriptor.protocol == "grpc":
             return await _grpc.grpc_query_async(self, query_model, timeout=timeout)
-        feature_query = _feature_query_for_source(self.descriptor, query_model)
-        legacy_result = await self._client.query(
-            feature_query, timeout=timeout, extra_headers=extra_headers, idempotency_key=idempotency_key
-        )
-        return _result_from_legacy(legacy_result, self.descriptor, query_model)
+        batches = SelectionBatches(query_model, splits_ids=self.descriptor.protocol == "odata")
+        for batch in batches:
+            feature_query = _feature_query_for_source(self.descriptor, batch)
+            legacy_result = await self._client.query(
+                feature_query, timeout=timeout, extra_headers=extra_headers, idempotency_key=idempotency_key
+            )
+            batches.add(_result_from_legacy(legacy_result, self.descriptor, batch))
+        return batches.result()
 
     async def query_all(
         self,
@@ -486,11 +497,14 @@ class AsyncSource:
                 async for feature in stream:
                     yield feature
             return
-        feature_query = _feature_query_for_source(self.descriptor, query_model)
-        async for feature in self._client.iter_query(
-            feature_query, timeout=timeout, extra_headers=extra_headers, idempotency_key=idempotency_key
-        ):
-            yield replace(feature, protocol=self.descriptor.protocol, source=self.descriptor.id)
+        batches = SelectionBatches(query_model, splits_ids=self.descriptor.protocol == "odata")
+        for batch in batches:
+            feature_query = _feature_query_for_source(self.descriptor, batch)
+            async for feature in self._client.iter_query(
+                feature_query, timeout=timeout, extra_headers=extra_headers, idempotency_key=idempotency_key
+            ):
+                batches.count_rows(1)
+                yield replace(feature, protocol=self.descriptor.protocol, source=self.descriptor.id)
 
     async def iter_features(
         self,

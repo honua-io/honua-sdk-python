@@ -30,6 +30,7 @@ class PageLayout:
     whole chain of next links, not one page. A chain that goes past that count
     was not bounded by it, so its last page is the last one. ``parse_page`` is
     for a protocol whose responses say more about a page than their body does.
+    ``send_as`` turns a request, given the base URL, into the one that is sent.
     """
 
     rows_of: Callable[[Mapping[str, Any]], list[JsonObject]]
@@ -40,6 +41,7 @@ class PageLayout:
     ends_without_link: bool = False
     count_spans_links: bool = False
     parse_page: Callable[[httpx.Response], JsonObject] | None = None
+    send_as: Callable[[JsonPageRequest, str], JsonPageRequest] | None = None
 
 
 @dataclass(frozen=True, slots=True)

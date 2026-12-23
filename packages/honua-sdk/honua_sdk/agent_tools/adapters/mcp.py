@@ -4,15 +4,19 @@ from __future__ import annotations
 
 import importlib
 import inspect
+import keyword
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Annotated, Any
 
 from honua_sdk.agent_tools._executor import ToolResult
 from honua_sdk.agent_tools._safety import AgentSafetyPolicy
 from honua_sdk.agent_tools._schemas import ToolSpec
 
 from ._common import AdapterSource, ResolvedToolSource, ToolExecutor, resolve_tool_source
+
+_RESERVED_PREFIXES = ("_", "model_")
+"""How a parameter name cannot start when the server validates arguments with ``pydantic``."""
 
 _JSON_TYPE_ANNOTATIONS: Mapping[str, Any] = {
     "string": str,
@@ -109,46 +113,64 @@ def _prop_annotation(prop_def: Mapping[str, Any]) -> Any:
     return Any
 
 
-def _build_schema_signature(spec: ToolSpec) -> tuple[inspect.Signature, dict[str, Any]]:
-    properties = spec.input_schema.get("properties", {})
+def _parameter_names(properties: Mapping[str, Any]) -> dict[str, str]:
+    """Return a parameter name a server accepts for each property, keyed by property name."""
+    names: dict[str, str] = {}
+    for position, property_name in enumerate(properties):
+        is_valid = property_name.isidentifier() and not keyword.iskeyword(property_name)
+        name = property_name if is_valid and not property_name.startswith(_RESERVED_PREFIXES) else f"aliased_argument_{position}"
+        while name != property_name and (name in properties or name in names.values()):
+            name += "_"
+        names[property_name] = name
+    return names
+
+
+def _with_alias(annotation: Any, property_name: str) -> Any:
+    """Make a server that validates with ``pydantic`` read the argument under *property_name*."""
+    try:
+        pydantic = importlib.import_module("pydantic")
+    except ImportError:
+        return annotation
+    return Annotated[annotation, pydantic.Field(alias=property_name)]
+
+
+def _build_schema_signature(spec: ToolSpec, parameter_names: Mapping[str, str]) -> inspect.Signature:
     required = set(spec.input_schema.get("required", ()))
-    params: list[inspect.Parameter] = []
-    return_annotation = _mcp_type("CallToolResult") or dict[str, Any]
-    annotations: dict[str, Any] = {"return": return_annotation}
-    for prop_name, prop_def in properties.items():
-        if not isinstance(prop_def, Mapping) or not prop_name.isidentifier():
-            continue
-        base_ann = _prop_annotation(prop_def)
-        if prop_name in required:
-            ann = base_ann
-            default: Any = inspect.Parameter.empty
-        else:
-            ann = base_ann | None
-            default = None
-        annotations[prop_name] = ann
-        params.append(
+    parameters: list[inspect.Parameter] = []
+    for property_name, definition in spec.input_schema.get("properties", {}).items():
+        is_required = property_name in required
+        annotation = _prop_annotation(definition) if isinstance(definition, Mapping) else Any
+        if not is_required:
+            annotation = annotation | None
+        if parameter_names[property_name] != property_name:
+            annotation = _with_alias(annotation, property_name)
+        parameters.append(
             inspect.Parameter(
-                prop_name,
+                parameter_names[property_name],
                 kind=inspect.Parameter.KEYWORD_ONLY,
-                default=default,
-                annotation=ann,
+                default=inspect.Parameter.empty if is_required else None,
+                annotation=annotation,
             )
         )
-    return inspect.Signature(parameters=params, return_annotation=return_annotation), annotations
+    return inspect.Signature(parameters, return_annotation=_mcp_type("CallToolResult") or dict[str, Any])
 
 
 def _wrap_high_level_fn(handler: McpToolHandler) -> Callable[..., Awaitable[Any]]:
     required = set(handler.spec.input_schema.get("required", ()))
+    parameter_names = _parameter_names(handler.spec.input_schema.get("properties", {}))
+    property_names = {parameter: name for name, parameter in parameter_names.items()}
 
     async def _fn(**kwargs: Any) -> Any:
-        filtered = {k: v for k, v in kwargs.items() if v is not None or k in required}
-        return _to_native_call_result(await handler.call(filtered))
+        arguments = {property_names.get(name, name): value for name, value in kwargs.items()}
+        sent = {name: value for name, value in arguments.items() if value is not None or name in required}
+        return _to_native_call_result(await handler.call(sent))
 
-    sig, annotations = _build_schema_signature(handler.spec)
+    signature = _build_schema_signature(handler.spec, parameter_names)
     _fn.__name__ = handler.spec.name
     _fn.__doc__ = handler.spec.description
-    _fn.__annotations__ = annotations
-    _fn.__signature__ = sig  # type: ignore[attr-defined]
+    _fn.__annotations__ = {name: parameter.annotation for name, parameter in signature.parameters.items()}
+    _fn.__annotations__["return"] = signature.return_annotation
+    _fn.__signature__ = signature  # type: ignore[attr-defined]
     return _fn
 
 

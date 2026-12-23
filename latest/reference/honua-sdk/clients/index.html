@@ -18348,7 +18348,8 @@ sniffed.</p>
         <p>Poll a job until it reaches a terminal status or <em>options.timeout</em> expires.</p>
 <p>Raises :class:<code>GeoprocessingTimeoutError</code> carrying recoverable <code>job_id</code>,
 last observed <code>job</code>, and any <code>dismiss_outcome</code>. Best-effort dismisses
-when the awaiting task is cancelled or <code>options.dismiss_on_timeout</code> is True.</p>
+when the awaiting task is cancelled, unless <code>options.dismiss_on_cancel</code> is False,
+and on timeout when <code>options.dismiss_on_timeout</code> is True.</p>
 
 
     </div>

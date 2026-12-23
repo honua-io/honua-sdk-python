@@ -965,6 +965,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#shortened-results" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Shortened results
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#argument-checks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Argument checks
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#safety-policy-and-confirmation-gates" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -991,6 +1013,17 @@
     <span class="md-ellipsis">
       
         Deterministic error envelopes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tools-of-another-mcp-server" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tools of another MCP server
       
     </span>
   </a>
@@ -1797,6 +1830,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#shortened-results" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Shortened results
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#argument-checks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Argument checks
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#safety-policy-and-confirmation-gates" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1823,6 +1878,17 @@
     <span class="md-ellipsis">
       
         Deterministic error envelopes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tools-of-another-mcp-server" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tools of another MCP server
       
     </span>
   </a>
@@ -1968,8 +2034,37 @@ and call <code>await toolkit.ainvoke(tool_name, arguments)</code>.</p>
 <td>Yes</td>
 <td>Submit and wait on a server-side geoprocessing job (requires <code>allow_mutations=True</code>).</td>
 </tr>
+<tr>
+<td><code>honua_gp_get_job</code></td>
+<td><code>read</code></td>
+<td>No</td>
+<td>Wait again for a job that was already submitted, and return its outputs.</td>
+</tr>
 </tbody>
 </table>
+<p>A job that runs longer than <code>timeout_seconds</code> is not cancelled. The result has <code>ok: true</code>
+with the <code>job_id</code>, the last known <code>status</code>, and a <code>next_step</code> that says to check the same
+job with <code>honua_gp_get_job</code>, so an agent has no reason to submit it a second time. A policy
+that lists <code>honua_gp_execute</code> in <code>allowed_tools</code> should list <code>honua_gp_get_job</code> too.</p>
+<p>A tool is listed only when it can run. Admin tools need an <code>admin_client</code>. When the client
+came from <code>honua_sdk.connect()</code>, a tool is left out if the server reports that the
+capability behind it, such as <code>scene.catalog</code>, is not available.</p>
+<h2 id="shortened-results">Shortened results<a class="headerlink" href="#shortened-results" title="Permanent link">&para;</a></h2>
+<p><code>result.metadata</code> has <code>truncated: true</code> and the <code>applied_limit</code> when a call returned fewer
+rows than it asked for, because the policy's <code>max_features</code> is lower or more rows exist.
+A call that got exactly the number of rows it asked for is not marked. For
+<code>honua_query_features</code>, <code>data.exceededTransferLimit</code> says whether more rows exist.</p>
+<h2 id="argument-checks">Argument checks<a class="headerlink" href="#argument-checks" title="Permanent link">&para;</a></h2>
+<p>Every call is checked against the tool's published input schema before anything is
+sent. A misspelled or unknown argument, a missing required one, and a value of the
+wrong type, choice, or range are refused with the code <code>invalid_arguments</code>. The
+message names each wrong argument, suggests the closest valid one, and lists the
+arguments that the tool takes:</p>
+<div class="highlight"><pre><span></span><code>Unknown argument 'filter'. Did you mean 'where'? Valid arguments of 'honua_query_features': service_id (required), layer_id (required), where, ...
+Argument 'return_geometry' must be of type boolean. Did you mean false? Valid arguments of ...
+</code></pre></div>
+<p>An optional argument sent as <code>null</code> counts as left out. The same check runs for
+tools mounted in LangChain, PydanticAI, or an MCP server.</p>
 <h2 id="safety-policy-and-confirmation-gates">Safety policy and confirmation gates<a class="headerlink" href="#safety-policy-and-confirmation-gates" title="Permanent link">&para;</a></h2>
 <p>Configure <code>AgentSafetyPolicy</code> inside <code>ToolkitOptions</code> to constrain tools,
 origins, row/byte limits, and explicit confirmation for mutating operations:</p>
@@ -2034,6 +2129,24 @@ excluded unless <code>AdminToolFilter(include_mutating=True)</code> is explicitl
 <code>TerminalFailureReceipt</code>-backed HTTP/gRPC/geoprocessing failures serialize into
 a uniform <code>ToolResult</code> envelope with <code>ok: false</code>, <code>code</code>, <code>kind</code>, <code>retryable</code>,
 and actionable <code>guidance</code>.</p>
+<h2 id="tools-of-another-mcp-server">Tools of another MCP server<a class="headerlink" href="#tools-of-another-mcp-server" title="Permanent link">&para;</a></h2>
+<p><code>ToolSpec.from_mcp()</code> turns a tool that <code>HonuaMcpClient</code> lists into a definition that a
+policy governs. A tool that does not declare itself read-only counts as mutating, so it is
+neither listed nor called until the policy allows mutations and the call is confirmed:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.agent_tools</span><span class="w"> </span><span class="kn">import</span> <span class="n">AgentSafetyPolicy</span><span class="p">,</span> <span class="n">ToolRegistry</span><span class="p">,</span> <span class="n">ToolSpec</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.agent_tools.adapters</span><span class="w"> </span><span class="kn">import</span> <span class="n">McpAdapterOptions</span><span class="p">,</span> <span class="n">create_mcp_tool_handlers</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.agent_tools.mcp_client</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaMcpClient</span><span class="p">,</span> <span class="n">McpClientConfig</span>
+
+<span class="k">with</span> <span class="n">HonuaMcpClient</span><span class="p">(</span><span class="n">McpClientConfig</span><span class="p">(</span><span class="n">endpoint_url</span><span class="o">=</span><span class="s2">"https://demo.honua.io/mcp"</span><span class="p">))</span> <span class="k">as</span> <span class="n">remote</span><span class="p">:</span>
+    <span class="n">registry</span> <span class="o">=</span> <span class="n">ToolRegistry</span><span class="p">([</span><span class="n">ToolSpec</span><span class="o">.</span><span class="n">from_mcp</span><span class="p">(</span><span class="n">tool</span><span class="p">)</span> <span class="k">for</span> <span class="n">tool</span> <span class="ow">in</span> <span class="n">remote</span><span class="o">.</span><span class="n">list_tools</span><span class="p">()</span><span class="o">.</span><span class="n">tools</span><span class="p">])</span>
+    <span class="n">handlers</span> <span class="o">=</span> <span class="n">create_mcp_tool_handlers</span><span class="p">(</span>
+        <span class="n">registry</span><span class="p">,</span>
+        <span class="n">options</span><span class="o">=</span><span class="n">McpAdapterOptions</span><span class="p">(</span><span class="n">policy</span><span class="o">=</span><span class="n">AgentSafetyPolicy</span><span class="p">(),</span> <span class="n">executor</span><span class="o">=</span><span class="n">remote</span><span class="o">.</span><span class="n">call_tool</span><span class="p">),</span>
+    <span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">handlers</span><span class="p">))</span>
+</code></pre></div>
+<p>The data of a successful call is passed on unchanged. A result with <code>isError</code> becomes
+<code>ok: false</code> with the server's explanation, and credentials in it are masked.</p>
 <h2 id="framework-adapters-langchain-pydanticai-mcp">Framework adapters (LangChain, PydanticAI, MCP)<a class="headerlink" href="#framework-adapters-langchain-pydanticai-mcp" title="Permanent link">&para;</a></h2>
 <p>To mount governed <code>HonuaAgentToolkit</code> tools directly into LangChain, PydanticAI,
 or MCP servers (<code>FastMCP</code>, <code>MCPServer</code>, or the low-level <code>Server</code>) with zero hard dependencies,

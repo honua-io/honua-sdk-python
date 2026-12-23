@@ -1588,6 +1588,39 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#honua_sdk.errors.HonuaGrpcError" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        HonuaGrpcError
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#honua_sdk.errors.HonuaGrpcTransportError" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        HonuaGrpcTransportError
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#honua_sdk.errors.HonuaGrpcTimeoutError" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        HonuaGrpcTimeoutError
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#honua_sdk.errors.HonuaIncompleteResultError" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1884,6 +1917,39 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#honua_sdk.errors.HonuaGrpcError" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        HonuaGrpcError
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#honua_sdk.errors.HonuaGrpcTransportError" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        HonuaGrpcTransportError
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#honua_sdk.errors.HonuaGrpcTimeoutError" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        HonuaGrpcTimeoutError
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#honua_sdk.errors.HonuaIncompleteResultError" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1939,7 +2005,10 @@ result always means that the server found nothing.
 Transport-level failures derive from
 <a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaTransportError" href="#honua_sdk.errors.HonuaTransportError"><code>HonuaTransportError</code></a>, with
 <a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaTimeoutError" href="#honua_sdk.errors.HonuaTimeoutError"><code>HonuaTimeoutError</code></a> for explicit
-deadline misses. A paged read that cannot reach its last row raises
+deadline misses. A gRPC call without a reply raises
+<a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaGrpcTransportError" href="#honua_sdk.errors.HonuaGrpcTransportError"><code>HonuaGrpcTransportError</code></a> or
+<a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaGrpcTimeoutError" href="#honua_sdk.errors.HonuaGrpcTimeoutError"><code>HonuaGrpcTimeoutError</code></a>; a write may have
+been applied all the same. A paged read that cannot reach its last row raises
 <a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaIncompleteResultError" href="#honua_sdk.errors.HonuaIncompleteResultError"><code>HonuaIncompleteResultError</code></a>.
 An edit with a value that is not a feature raises
 <a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaInvalidFeatureError" href="#honua_sdk.errors.HonuaInvalidFeatureError"><code>HonuaInvalidFeatureError</code></a> before a
@@ -2693,6 +2762,150 @@ fires before the server returns a response.</p>
           </tr>
       </tbody>
     </table>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="honua_sdk.errors.HonuaGrpcError" class="doc doc-heading">
+            <code>honua_sdk.errors.HonuaGrpcError</code>
+
+
+<a href="#honua_sdk.errors.HonuaGrpcError" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaError" href="#honua_sdk.errors.HonuaError">HonuaError</a></code></p>
+
+
+
+        <p>Raised when a gRPC call fails.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="honua_sdk.errors.HonuaGrpcTransportError" class="doc doc-heading">
+            <code>honua_sdk.errors.HonuaGrpcTransportError</code>
+
+
+<a href="#honua_sdk.errors.HonuaGrpcTransportError" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaGrpcError" href="#honua_sdk.errors.HonuaGrpcError">HonuaGrpcError</a></code>, <code><a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaTransportError" href="#honua_sdk.errors.HonuaTransportError">HonuaTransportError</a></code></p>
+
+
+
+        <p>No reply to a gRPC call arrived. A write may have been applied all the same.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="honua_sdk.errors.HonuaGrpcTimeoutError" class="doc doc-heading">
+            <code>honua_sdk.errors.HonuaGrpcTimeoutError</code>
+
+
+<a href="#honua_sdk.errors.HonuaGrpcTimeoutError" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaGrpcTransportError" href="#honua_sdk.errors.HonuaGrpcTransportError">HonuaGrpcTransportError</a></code>, <code><a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaTimeoutError" href="#honua_sdk.errors.HonuaTimeoutError">HonuaTimeoutError</a></code></p>
+
+
+
+        <p>The time limit of a gRPC call passed before its reply arrived.</p>
 
 
 

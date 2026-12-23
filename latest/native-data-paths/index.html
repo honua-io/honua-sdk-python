@@ -1890,9 +1890,10 @@ rejects <code>spatialReference</code> and unrecognized shapes before sending the
 <p>Use <code>await client.apply_edits(request)</code> with <code>HonuaGrpcAsyncClient</code>. Results retain
 server order, typed per-feature errors and the batch error; inspect both before
 assuming changes committed. Rollback defaults to enabled. Set
-<code>rollback_on_failure=False</code> only when partial commits are intended. Mutations are
-sent once without automatic retries; applications choosing to retry should reuse
-an <code>idempotency_key</code> with a server that supports it. Unsupported RPCs raise
+<code>rollback_on_failure=False</code> only when partial commits are intended. This client
+sends each mutation once. <code>Source.apply_edits(..., idempotency_key=...)</code> repeats an
+edit whose reply is lost, see <a href="../retries-and-timeouts/#edits-over-grpc">retries</a>.
+Unsupported RPCs raise
 <code>HonuaGrpcError</code> (including <code>UNIMPLEMENTED</code>); the SDK never falls back to REST.
 Async task cancellation reaches the native RPC, but cancellation or a timeout
 does not establish whether a mutation committed. Regenerate affected exports

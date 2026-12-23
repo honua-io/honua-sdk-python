@@ -965,15 +965,15 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#local-geospatial-csv-and-flatgeobuf-honua_sdkio" class="md-nav__link">
+  <a href="#local-geospatial-csv-flatgeobuf-and-geoparquet-honua_sdkio" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Local geospatial CSV and FlatGeobuf (honua_sdk.io)
+        Local geospatial CSV, FlatGeobuf and GeoParquet (honua_sdk.io)
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Local geospatial CSV and FlatGeobuf (honua_sdk.io)">
+    <nav class="md-nav" aria-label="Local geospatial CSV, FlatGeobuf and GeoParquet (honua_sdk.io)">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -992,6 +992,28 @@
     <span class="md-ellipsis">
       
         Optional FlatGeobuf (read_flatgeobuf / write_flatgeobuf)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#geoparquet-read_geoparquet" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        GeoParquet (read_geoparquet)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#filter-time-range-and-order" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Filter, time range and order
       
     </span>
   </a>
@@ -1848,15 +1870,15 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#local-geospatial-csv-and-flatgeobuf-honua_sdkio" class="md-nav__link">
+  <a href="#local-geospatial-csv-flatgeobuf-and-geoparquet-honua_sdkio" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Local geospatial CSV and FlatGeobuf (honua_sdk.io)
+        Local geospatial CSV, FlatGeobuf and GeoParquet (honua_sdk.io)
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Local geospatial CSV and FlatGeobuf (honua_sdk.io)">
+    <nav class="md-nav" aria-label="Local geospatial CSV, FlatGeobuf and GeoParquet (honua_sdk.io)">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -1875,6 +1897,28 @@
     <span class="md-ellipsis">
       
         Optional FlatGeobuf (read_flatgeobuf / write_flatgeobuf)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#geoparquet-read_geoparquet" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        GeoParquet (read_geoparquet)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#filter-time-range-and-order" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Filter, time range and order
       
     </span>
   </a>
@@ -2016,7 +2060,7 @@ or <code>tool()</code> accepts, and <code>omitted_hints</code> on the result nam
     <span class="n">registered</span> <span class="o">=</span> <span class="n">register_mcp_tools</span><span class="p">(</span><span class="n">mcp_server</span><span class="p">,</span> <span class="n">client</span><span class="p">,</span> <span class="n">options</span><span class="o">=</span><span class="n">McpAdapterOptions</span><span class="p">(</span><span class="n">policy</span><span class="o">=</span><span class="n">policy</span><span class="p">))</span>
     <span class="nb">print</span><span class="p">(</span><span class="s2">"Mounted MCP tools:"</span><span class="p">,</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">registered</span><span class="p">))</span>
 </code></pre></div>
-<h2 id="local-geospatial-csv-and-flatgeobuf-honua_sdkio">Local geospatial CSV and FlatGeobuf (<code>honua_sdk.io</code>)<a class="headerlink" href="#local-geospatial-csv-and-flatgeobuf-honua_sdkio" title="Permanent link">&para;</a></h2>
+<h2 id="local-geospatial-csv-flatgeobuf-and-geoparquet-honua_sdkio">Local geospatial CSV, FlatGeobuf and GeoParquet (<code>honua_sdk.io</code>)<a class="headerlink" href="#local-geospatial-csv-flatgeobuf-and-geoparquet-honua_sdkio" title="Permanent link">&para;</a></h2>
 <p><code>honua_sdk.io</code> reads and writes local files using the same <code>Result[QueryFeature]</code> model returned
 by <code>Source.query()</code>, so local datasets plug straight into downstream analysis and upload
 pipelines.</p>
@@ -2053,7 +2097,9 @@ in <code>"wkt"</code>, <code>"latlon"</code>, or <code>"none"</code> geometry mo
 <h3 id="optional-flatgeobuf-read_flatgeobuf-write_flatgeobuf">Optional FlatGeobuf (<code>read_flatgeobuf</code> / <code>write_flatgeobuf</code>)<a class="headerlink" href="#optional-flatgeobuf-read_flatgeobuf-write_flatgeobuf" title="Permanent link">&para;</a></h3>
 <p>FlatGeobuf support uses <code>pyogrio</code> or <code>fiona</code> lazily (<code>pip install pyogrio</code> with
 <code>honua-sdk[geopandas]</code>, or <code>pip install fiona</code>). <code>FlatGeobufReadOptions</code> supports spatial
-bounding-box pushdown (<code>bbox</code>), column projection (<code>columns</code>), and <code>max_features</code>:</p>
+bounding-box pushdown (<code>bbox</code>), column projection (<code>columns</code>), and <code>max_features</code>.
+With <code>pyogrio</code>, install <code>honua-sdk[arrow]</code> too if an integer column can hold nulls: without
+it such a column is read as floating-point numbers, which cannot hold every integer above 2^53:</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.io</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
@@ -2072,6 +2118,35 @@ bounding-box pushdown (<code>bbox</code>), column projection (<code>columns</cod
 <span class="p">)</span>
 <span class="nb">print</span><span class="p">([</span><span class="n">feature</span><span class="o">.</span><span class="n">properties</span><span class="p">[</span><span class="s2">"name"</span><span class="p">]</span> <span class="k">for</span> <span class="n">feature</span> <span class="ow">in</span> <span class="n">subset</span><span class="o">.</span><span class="n">features</span><span class="p">])</span>
 </code></pre></div>
+<h3 id="geoparquet-read_geoparquet">GeoParquet (<code>read_geoparquet</code>)<a class="headerlink" href="#geoparquet-read_geoparquet" title="Permanent link">&para;</a></h3>
+<p><code>read_geoparquet</code> reads a GeoParquet file, or the bytes that
+<code>client.query_parquet(..., as_table=False)</code> returns. It needs <code>honua-sdk[arrow,geometry]</code>.</p>
+<h3 id="filter-time-range-and-order">Filter, time range and order<a class="headerlink" href="#filter-time-range-and-order" title="Permanent link">&para;</a></h3>
+<p><code>FlatGeobufReadOptions</code> and <code>GeoParquetReadOptions</code> select and order the rows of a file in the same way:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.io</span><span class="w"> </span><span class="kn">import</span> <span class="n">FlatGeobufReadOptions</span>
+
+<span class="n">options</span> <span class="o">=</span> <span class="n">FlatGeobufReadOptions</span><span class="p">(</span>
+    <span class="n">where</span><span class="o">=</span><span class="s2">"status = 'open' AND depth BETWEEN 2 AND 10"</span><span class="p">,</span>
+    <span class="n">bbox</span><span class="o">=</span><span class="p">(</span><span class="o">-</span><span class="mf">158.0</span><span class="p">,</span> <span class="mf">21.2</span><span class="p">,</span> <span class="o">-</span><span class="mf">157.7</span><span class="p">,</span> <span class="mf">21.35</span><span class="p">),</span>
+    <span class="n">time_field</span><span class="o">=</span><span class="s2">"observed_at"</span><span class="p">,</span>
+    <span class="n">time_range</span><span class="o">=</span><span class="p">(</span><span class="s2">"2026-02-01T00:00:00Z"</span><span class="p">,</span> <span class="s2">"2026-08-01T00:00:00Z"</span><span class="p">),</span>
+    <span class="n">order_by</span><span class="o">=</span><span class="s2">"depth asc, station_id desc"</span><span class="p">,</span>
+    <span class="n">max_features</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span>
+<span class="p">)</span>
+</code></pre></div>
+<ul>
+<li><code>where</code> accepts comparisons, <code>IN</code>, <code>BETWEEN</code>, <code>LIKE</code> and <code>IS NULL</code>, joined by <code>AND</code>, <code>OR</code> and <code>NOT</code>.
+  Values are numbers, <code>'text'</code>, <code>TRUE</code>, <code>FALSE</code>, <code>DATE '2026-02-01'</code> and <code>TIMESTAMP '2026-02-01 08:30:00'</code>.
+  A row whose test depends on a null is left out, as in SQL.</li>
+<li><code>bbox</code> uses the coordinates of the file. A box over the antimeridian runs from a positive to a
+  negative longitude, such as <code>(177, -20, -178, -16)</code>.</li>
+<li><code>columns</code> names the columns to return, in the letter case of the file.</li>
+<li><code>time_range</code> includes both bounds; <code>None</code> leaves a side open. A time without an offset is UTC.</li>
+<li><code>order_by</code> puts a null above every value. Text sorts by code point.</li>
+<li><code>max_features</code> applies after the selection and the order.</li>
+</ul>
+<p>A column that the file does not have, or a filter that the reader cannot apply, raises <code>ValueError</code>.
+The columns are compared with the rows inside <code>bbox</code>, so a box without rows returns none and raises nothing.</p>
 <h2 id="runnable-example">Runnable example<a class="headerlink" href="#runnable-example" title="Permanent link">&para;</a></h2>
 <p>Run the offline AI adapters and local geospatial I/O walkthrough with zero external server or
 optional packages required:</p>

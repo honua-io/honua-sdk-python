@@ -9059,10 +9059,13 @@ only): a mapping of <code>geometry</code> (GeoServices JSON / GeoJSON /
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Server-side statistic definitions (FeatureServer):
-a sequence of mappings with <code>statistic_type</code> (<code>count</code>,
-<code>sum</code>, <code>min</code>, <code>max</code>, <code>avg</code>, <code>stddev</code>, <code>var</code>),
-<code>on_statistic_field</code>, and optional <code>out_statistic_field_name</code>.</p>
+                <p>Statistic definitions: a sequence of mappings
+with <code>statistic_type</code> (<code>count</code>, <code>sum</code>, <code>min</code>,
+<code>max</code>, <code>avg</code>, <code>stddev</code>, <code>var</code>),
+<code>on_statistic_field</code>, and optional <code>out_statistic_field_name</code>.
+FeatureServer computes them. Over OGC API Features and OData
+the SDK computes them from every matching row, and
+<code>degraded</code> of the result says so.</p>
               </div>
             </td>
             <td>
@@ -13834,10 +13837,13 @@ only): a mapping of <code>geometry</code> (GeoServices JSON / GeoJSON /
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Server-side statistic definitions (FeatureServer):
-a sequence of mappings with <code>statistic_type</code> (<code>count</code>,
-<code>sum</code>, <code>min</code>, <code>max</code>, <code>avg</code>, <code>stddev</code>, <code>var</code>),
-<code>on_statistic_field</code>, and optional <code>out_statistic_field_name</code>.</p>
+                <p>Statistic definitions: a sequence of mappings
+with <code>statistic_type</code> (<code>count</code>, <code>sum</code>, <code>min</code>,
+<code>max</code>, <code>avg</code>, <code>stddev</code>, <code>var</code>),
+<code>on_statistic_field</code>, and optional <code>out_statistic_field_name</code>.
+FeatureServer computes them. Over OGC API Features and OData
+the SDK computes them from every matching row, and
+<code>degraded</code> of the result says so.</p>
               </div>
             </td>
             <td>

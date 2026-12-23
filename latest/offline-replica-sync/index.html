@@ -809,6 +809,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#when-the-server-and-the-replica-changed-the-same-feature" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When the server and the replica changed the same feature
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#when-the-server-does-not-apply-an-edit" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1826,6 +1837,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#when-the-server-and-the-replica-changed-the-same-feature" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When the server and the replica changed the same feature
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#when-the-server-does-not-apply-an-edit" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1959,7 +1981,7 @@ edits that the server applied from the queue:</p>
     <span class="n">ReplicaSyncClient</span><span class="p">,</span>
 <span class="p">)</span>
 
-<span class="n">replica_id</span> <span class="o">=</span> <span class="s2">"rep-1"</span>
+<span class="n">replica_id</span> <span class="o">=</span> <span class="s2">"rep-field-1"</span>  <span class="c1"># created.replica_id of the download above</span>
 
 <span class="k">with</span> <span class="p">(</span>
     <span class="n">HonuaClient</span><span class="p">(</span><span class="s2">"https://your-honua-server.com"</span><span class="p">,</span> <span class="n">api_key</span><span class="o">=</span><span class="s2">"&lt;api-key&gt;"</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">,</span>
@@ -1977,24 +1999,26 @@ edits that the server applied from the queue:</p>
         <span class="p">),</span>
     <span class="p">)</span>
 
-    <span class="n">upload</span> <span class="o">=</span> <span class="n">sync</span><span class="o">.</span><span class="n">push_edits</span><span class="p">(</span><span class="n">replica_id</span><span class="p">,</span> <span class="n">store</span><span class="o">=</span><span class="n">store</span><span class="p">)</span>
+    <span class="n">upload</span> <span class="o">=</span> <span class="n">sync</span><span class="o">.</span><span class="n">push_edits</span><span class="p">(</span><span class="n">replica_id</span><span class="p">,</span> <span class="n">store</span><span class="o">=</span><span class="n">store</span><span class="p">,</span> <span class="n">conflict_handling</span><span class="o">=</span><span class="s2">"manualReview"</span><span class="p">)</span>
     <span class="nb">print</span><span class="p">(</span><span class="s2">"Applied updates:"</span><span class="p">,</span> <span class="n">upload</span><span class="o">.</span><span class="n">applied_updates</span><span class="p">)</span>
+    <span class="n">download</span> <span class="o">=</span> <span class="n">sync</span><span class="o">.</span><span class="n">pull_changes</span><span class="p">(</span><span class="n">replica_id</span><span class="p">,</span> <span class="n">store</span><span class="o">=</span><span class="n">store</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="s2">"Downloaded deltas at serverGen:"</span><span class="p">,</span> <span class="n">download</span><span class="o">.</span><span class="n">server_gen</span><span class="p">)</span>
 
     <span class="k">for</span> <span class="n">edit</span> <span class="ow">in</span> <span class="n">store</span><span class="o">.</span><span class="n">list_pending_edits</span><span class="p">(</span><span class="n">replica_id</span><span class="p">):</span>
         <span class="nb">print</span><span class="p">(</span><span class="s2">"Not applied:"</span><span class="p">,</span> <span class="n">edit</span><span class="o">.</span><span class="n">operation</span><span class="p">,</span> <span class="n">edit</span><span class="o">.</span><span class="n">object_id</span><span class="p">,</span> <span class="n">edit</span><span class="o">.</span><span class="n">payload</span><span class="p">,</span> <span class="n">edit</span><span class="o">.</span><span class="n">rejection</span><span class="p">)</span>
 
     <span class="k">for</span> <span class="n">conflict</span> <span class="ow">in</span> <span class="n">store</span><span class="o">.</span><span class="n">list_conflicts</span><span class="p">(</span><span class="n">replica_id</span><span class="p">,</span> <span class="n">status</span><span class="o">=</span><span class="s2">"open"</span><span class="p">):</span>
+        <span class="nb">print</span><span class="p">(</span><span class="s2">"This replica:"</span><span class="p">,</span> <span class="n">conflict</span><span class="o">.</span><span class="n">client_edit</span><span class="p">)</span>
+        <span class="nb">print</span><span class="p">(</span><span class="s2">"The server:"</span><span class="p">,</span> <span class="s2">"deleted"</span> <span class="k">if</span> <span class="n">conflict</span><span class="o">.</span><span class="n">server_deleted</span> <span class="k">else</span> <span class="n">conflict</span><span class="o">.</span><span class="n">server_feature</span><span class="p">)</span>
         <span class="n">store</span><span class="o">.</span><span class="n">resolve_conflict</span><span class="p">(</span>
             <span class="n">replica_id</span><span class="p">,</span>
             <span class="n">LocalConflictResolution</span><span class="p">(</span>
                 <span class="n">layer_id</span><span class="o">=</span><span class="n">conflict</span><span class="o">.</span><span class="n">layer_id</span><span class="p">,</span>
                 <span class="n">object_id</span><span class="o">=</span><span class="n">conflict</span><span class="o">.</span><span class="n">object_id</span><span class="p">,</span>
-                <span class="n">resolution</span><span class="o">=</span><span class="s2">"keep_server"</span><span class="p">,</span>
+                <span class="n">resolution</span><span class="o">=</span><span class="s2">"keep_client"</span><span class="p">,</span>
             <span class="p">),</span>
         <span class="p">)</span>
-
-    <span class="n">download</span> <span class="o">=</span> <span class="n">sync</span><span class="o">.</span><span class="n">pull_changes</span><span class="p">(</span><span class="n">replica_id</span><span class="p">,</span> <span class="n">store</span><span class="o">=</span><span class="n">store</span><span class="p">)</span>
-    <span class="nb">print</span><span class="p">(</span><span class="s2">"Downloaded deltas at serverGen:"</span><span class="p">,</span> <span class="n">download</span><span class="o">.</span><span class="n">server_gen</span><span class="p">)</span>
+    <span class="n">sync</span><span class="o">.</span><span class="n">push_edits</span><span class="p">(</span><span class="n">replica_id</span><span class="p">,</span> <span class="n">store</span><span class="o">=</span><span class="n">store</span><span class="p">,</span> <span class="n">conflict_handling</span><span class="o">=</span><span class="s2">"manualReview"</span><span class="p">)</span>
 </code></pre></div>
 <p><code>queue_edit()</code> refuses an edit that the server could never apply: an update or delete without an
 object ID, or an add or update without attributes or a geometry. To change a feature that you
@@ -2005,10 +2029,32 @@ the order you queued them.</p>
 and sends smaller requests. Each request is applied completely or not at all, but a push of several
 requests can stop between them. The edits that were not sent stay queued for the next push. Edits
 that you pass to <code>push_edits(edits=...)</code> are not split.</p>
+<p>The local rows change when the server has applied a queued edit. The server does not send your own
+edits back, so values that it computes itself, such as an edit date, arrive only with the next change
+that someone else makes to the feature. Edits that you pass to <code>push_edits(edits=...)</code> do not change
+the local rows.</p>
 <h3 id="when-you-no-longer-need-a-replica">When you no longer need a replica<a class="headerlink" href="#when-you-no-longer-need-a-replica" title="Permanent link">&para;</a></h3>
 <p><code>unregister_replica(replica_id, store=store)</code> removes the replica from the server and then from the
 store. It returns nothing. If the server refuses, or its reply does not confirm the removal, the call
 raises <code>HonuaResponseError</code> or the error for the reported code, and the local copy stays.</p>
+<h3 id="when-the-server-and-the-replica-changed-the-same-feature">When the server and the replica changed the same feature<a class="headerlink" href="#when-the-server-and-the-replica-changed-the-same-feature" title="Permanent link">&para;</a></h3>
+<p>By default (<code>conflict_handling="lastWriteWins"</code>) the server applies your edit over its own change.
+With <code>conflict_handling="manualReview"</code> it does not apply your edit: the edit stays in the queue
+and the store records a conflict that carries both sides.</p>
+<ul>
+<li><code>conflict.client_edit</code> is the edit that you queued.</li>
+<li><code>conflict.server_feature</code> holds the <code>attributes</code> and <code>geometry</code> of the server's row. The next
+  <code>pull_changes()</code> delivers it. Until then <code>conflict.server_deleted</code> is <code>None</code>; afterwards it says
+  whether the server has deleted the feature.</li>
+</ul>
+<p>Then choose with <code>store.resolve_conflict()</code>:</p>
+<ul>
+<li><code>keep_client</code> queues your edit again. The next push applies it over the server's row. Pull before
+  you choose it, because the server refuses an edit that is based on an older row.</li>
+<li><code>keep_server</code> discards your edit. The local row is then the server's row.</li>
+</ul>
+<p>Later edits of the same feature wait in the queue until you choose, and go the same way. If you send
+the edit again with <code>requeue_edits()</code> instead, the conflict is resolved once the server applies it.</p>
 <h3 id="when-the-server-does-not-apply-an-edit">When the server does not apply an edit<a class="headerlink" href="#when-the-server-does-not-apply-an-edit" title="Permanent link">&para;</a></h3>
 <p>The edit stays in the queue, with its attributes, and <code>rejection</code> says why. Later queued edits of
 the same feature are kept back with it. The next push does not send them. Decide what to do with
@@ -2035,7 +2081,7 @@ sent, and the result has <code>success=False</code> until you decide. Compare th
 example after <code>pull_changes()</code>:</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.protocols.replica_sync</span><span class="w"> </span><span class="kn">import</span> <span class="n">LocalReplicaStore</span>
 
-<span class="n">replica_id</span> <span class="o">=</span> <span class="s2">"rep-1"</span>
+<span class="n">replica_id</span> <span class="o">=</span> <span class="s2">"rep-field-1"</span>
 
 <span class="k">with</span> <span class="n">LocalReplicaStore</span><span class="p">(</span><span class="s2">"field_cache.sqlite"</span><span class="p">)</span> <span class="k">as</span> <span class="n">store</span><span class="p">:</span>
     <span class="k">for</span> <span class="n">edit</span> <span class="ow">in</span> <span class="n">store</span><span class="o">.</span><span class="n">list_pending_edits</span><span class="p">(</span><span class="n">replica_id</span><span class="p">):</span>

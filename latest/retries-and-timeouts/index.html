@@ -1272,6 +1272,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Idempotency gating">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#edits-over-grpc" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Edits over gRPC
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1866,6 +1883,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Idempotency gating">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#edits-over-grpc" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Edits over gRPC
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2099,6 +2133,14 @@ after a restart, pass the same <code>idempotency_key</code> to both calls. The s
 remembers a key for 24 hours after it applied the write. Later than that, read the
 data first, because a repeat with the same key is a new write. Queued offline
 edits do this for you: see <a href="../offline-replica-sync/">Offline Replica Sync</a>.</p>
+<h3 id="edits-over-grpc">Edits over gRPC<a class="headerlink" href="#edits-over-grpc" title="Permanent link">&para;</a></h3>
+<p><code>Source.apply_edits</code> on a gRPC source repeats an edit whose reply is lost when you
+pass an <code>idempotency_key</code>. It sends the same key each time, up to <code>max_retries</code> more
+times. Without a key it sends the edit once. When no reply arrives, the call raises
+<a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaGrpcTransportError" href="../reference/honua-sdk/errors/#honua_sdk.errors.HonuaGrpcTransportError"><code>HonuaGrpcTransportError</code></a>, or
+<a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaGrpcTimeoutError" href="../reference/honua-sdk/errors/#honua_sdk.errors.HonuaGrpcTimeoutError"><code>HonuaGrpcTimeoutError</code></a> when the time limit
+passed. The edit may have been applied, so read the data before you repeat it. Both
+errors are also a <code>HonuaTransportError</code>, as for an edit over HTTP.</p>
 <h2 id="transport-exception-retries">Transport-exception retries<a class="headerlink" href="#transport-exception-retries" title="Permanent link">&para;</a></h2>
 <p>In addition to retriable status codes, the transport retries the
 following <code>httpx</code> exception classes (defined in

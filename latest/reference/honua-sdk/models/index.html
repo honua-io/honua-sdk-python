@@ -4155,8 +4155,9 @@ FeatureServer path. See :mod:<code>honua_sdk._geoservices_query</code>.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Server-side statistic definitions (FeatureServer
-<code>outStatistics</code>).</p>
+                <p>Statistic definitions. FeatureServer computes them
+(<code>outStatistics</code>). Over OGC API Features and OData the SDK
+computes them from every matching row.</p>
               </div>
             </td>
           </tr>
@@ -4167,8 +4168,7 @@ FeatureServer path. See :mod:<code>honua_sdk._geoservices_query</code>.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Group-by fields for statistics (FeatureServer
-<code>groupByFieldsForStatistics</code>).</p>
+                <p>Group-by fields for statistics.</p>
               </div>
             </td>
           </tr>
@@ -4304,6 +4304,8 @@ when available:</p>
 </ul>
 <p>When the protocol does not expose a signal the field defaults to a
 safe value (<code>False</code> / <code>None</code>) — never silently fabricated.</p>
+<p><code>degraded</code> says when the SDK computed the answer itself, such as
+statistics over OGC API Features and OData.</p>
 
 
 

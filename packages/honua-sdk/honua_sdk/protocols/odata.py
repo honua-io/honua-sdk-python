@@ -43,14 +43,20 @@ __all__ = [
 
 
 def _entity_key(entity: Mapping[str, Any]) -> Hashable | None:
-    """Identify a row; object ids are unique per layer, so without the layer the whole row has to match."""
+    """Identify a row, by the whole row when the server gives it no identity of its own.
+
+    That is so for an object id without its layer, as object ids are unique
+    per layer, and for a null ``@odata.id``, which marks a transient entity.
+    """
     object_id = entity.get("ObjectId")
+    if object_id is not None and entity.get("LayerId") is not None:
+        return (entity["LayerId"], object_id)
     if object_id is None:
-        key: Hashable | None = entity.get("@odata.id", entity.get("Id"))
-        return key
-    if entity.get("LayerId") is None:
-        return json.dumps(entity, sort_keys=True, default=str)
-    return (entity["LayerId"], object_id)
+        link = entity.get("@odata.id")
+        key: Hashable | None = link if link is not None else entity.get("Id")
+        if key is not None or "@odata.id" not in entity:
+            return key
+    return json.dumps(entity, sort_keys=True, default=str)
 
 
 _ENTITY_PAGES = PageLayout(

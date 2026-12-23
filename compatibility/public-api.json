@@ -8761,7 +8761,7 @@
           },
           "module": "honua_sdk.async_client",
           "qualname": "AsyncHonuaClient",
-          "signature": "(base_url: 'str', *, timeout: 'float' = 30.0, api_key: 'str | None' = None, bearer_token: 'str | None' = None, auth_provider: 'AuthProvider | None' = None, follow_redirects: 'bool' = False, client: 'httpx.AsyncClient | None' = None, transport: 'httpx.AsyncBaseTransport | None' = None, max_retries: 'int' = 3, allow_insecure_http: 'bool' = False, **options: 'Unpack[ClientEventHookOptions]') -> 'None'"
+          "signature": "(base_url: 'str', *, timeout: 'float' = 30.0, api_key: 'str | None' = None, bearer_token: 'str | None' = None, auth_provider: 'AuthProvider | None' = None, follow_redirects: 'bool' = False, client: 'httpx.AsyncClient | None' = None, transport: 'httpx.AsyncBaseTransport | None' = None, max_retries: 'int' = 3, allow_insecure_http: 'bool' = False, **options: 'Unpack[ClientInitOptions]') -> 'None'"
         },
         "AsyncHonuaGeocodingClient": {
           "kind": "class",
@@ -10424,7 +10424,7 @@
           },
           "module": "honua_sdk.client",
           "qualname": "HonuaClient",
-          "signature": "(base_url: 'str', *, timeout: 'float' = 30.0, api_key: 'str | None' = None, bearer_token: 'str | None' = None, auth_provider: 'AuthProvider | None' = None, follow_redirects: 'bool' = False, client: 'httpx.Client | None' = None, transport: 'httpx.BaseTransport | None' = None, max_retries: 'int' = 3, allow_insecure_http: 'bool' = False, **options: 'Unpack[ClientEventHookOptions]') -> 'None'"
+          "signature": "(base_url: 'str', *, timeout: 'float' = 30.0, api_key: 'str | None' = None, bearer_token: 'str | None' = None, auth_provider: 'AuthProvider | None' = None, follow_redirects: 'bool' = False, client: 'httpx.Client | None' = None, transport: 'httpx.BaseTransport | None' = None, max_retries: 'int' = 3, allow_insecure_http: 'bool' = False, **options: 'Unpack[ClientInitOptions]') -> 'None'"
         },
         "HonuaError": {
           "kind": "class",

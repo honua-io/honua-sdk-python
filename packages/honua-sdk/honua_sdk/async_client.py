@@ -23,8 +23,8 @@ from ._client_init import (
     merge_event_hooks,
 )
 from ._client_protocol import (
-    ClientEventHookOptions,
     ClientGrpcOptions,
+    ClientInitOptions,
     StreamRequestOptions,
 )
 from ._edit_features import EditFeatures
@@ -164,6 +164,10 @@ class AsyncHonuaClient(_HonuaClientState):
     ``allow_insecure_http=True`` or set ``HONUA_ALLOW_INSECURE_HTTP=1`` to
     opt in. Anonymous clients are not affected.
 
+    gRPC calls go to the host and port of ``base_url``, or to ``grpc_target``
+    when gRPC has an address of its own. They carry the credential to that
+    address only.
+
     Retries: only idempotent methods (GET/HEAD/PUT/DELETE/OPTIONS) on
     transient statuses (429/502/503/504) are retried by default. Opt
     POST in by configuring ``retry_methods`` on the underlying retry
@@ -198,7 +202,7 @@ class AsyncHonuaClient(_HonuaClientState):
         transport: httpx.AsyncBaseTransport | None = None,
         max_retries: int = 3,
         allow_insecure_http: bool = False,
-        **options: Unpack[ClientEventHookOptions],
+        **options: Unpack[ClientInitOptions],
     ) -> None:
         spec = ClientInitSpec(
             base_url=base_url, timeout=timeout, api_key=api_key, bearer_token=bearer_token,
@@ -898,8 +902,8 @@ class AsyncHonuaClient(_HonuaClientState):
         this client was constructed with — so the gRPC surface is reachable in
         the same token-scoped harness without re-plumbing a channel.
 
-        The dial target defaults to the REST ``base_url``'s ``host:port`` (the
-        Honua gRPC service shares the REST authority). Authentication is carried
+        The dial target defaults to the ``grpc_target`` of the client, or else
+        to the REST ``base_url``'s ``host:port``. Authentication is carried
         as gRPC call metadata derived from the client's ``api_key`` /
         ``bearer_token`` / ``auth_provider`` via
         :func:`honua_sdk.grpc.build_grpc_metadata`. Transport security defaults
@@ -907,14 +911,14 @@ class AsyncHonuaClient(_HonuaClientState):
         ``credentials=`` (a :class:`grpc.ChannelCredentials`) or
         ``insecure=True``.
 
-        When credentials are attached, an explicit ``target`` must match the
-        client's configured host, and plaintext (``insecure=True``) channels to
+        When credentials are attached, an explicit ``target`` must be the
+        client's configured host and port, and plaintext (``insecure=True``) channels to
         non-loopback targets are refused unless the client was built with
         ``allow_insecure_http=True`` (or ``HONUA_ALLOW_INSECURE_HTTP=1`` is set).
 
         Args:
             target: Explicit ``host:port`` gRPC dial target. Defaults to the
-                REST base URL's authority.
+                client's own.
             insecure: Force a plaintext channel. Defaults to ``True`` for a
                 non-``https`` base URL, ``False`` otherwise.
             credentials: Explicit channel credentials. Defaults to
@@ -927,9 +931,10 @@ class AsyncHonuaClient(_HonuaClientState):
             An :class:`AsyncHonuaGrpcClient` ready to issue feature queries.
 
         Raises:
+            HonuaError: An explicit target is not the address the client is
+                configured for, while credentials are attached.
             ValueError: The client base_url has no host to derive a target from,
-                an explicit target host does not match the client's configured
-                host while credentials are attached, or plaintext transport is
+                the target is not an address, or plaintext transport is
                 requested for a non-loopback target with credentials without
                 the client's ``allow_insecure_http`` opt-in.
         """
@@ -941,7 +946,7 @@ class AsyncHonuaClient(_HonuaClientState):
         }
         host = GrpcHostConfig(
             self._base_url, self._init_api_key, self._init_bearer_token,
-            self._init_auth_provider, self._init_allow_insecure_http,
+            self._init_auth_provider, self._init_allow_insecure_http, self._configured_grpc_target,
         )
         resolved_target, metadata, channel_options = resolve_client_grpc_config(host, overrides)
         channel = get_or_create_grpc_pool(GrpcPoolBinding(self, self._client, self._owns_client)).acquire(

@@ -108,6 +108,17 @@ Auth headers are attached only to the configured base URL authority. When
 redirects are enabled, `Authorization` and `X-API-Key` are stripped from
 cross-host redirects.
 
+gRPC follows the same rule. Calls carry the credential to the host and port of
+the base URL only. When gRPC has an address of its own, name it when you create
+the client, with `grpc_target`. A layer, a `client.grpc(target=...)` call or a
+discovery reply that names any other address raises `HonuaError` before a call
+is made:
+
+```python
+with HonuaClient("https://honua.example", api_key="...", grpc_target="honua.example:8081") as client:
+    client.layer("parcels", 0, protocol="grpc").query(limit=10)
+```
+
 ## Revocation
 
 Use `RefreshableBearerTokenProvider.revoke()` when a logout, token revocation,

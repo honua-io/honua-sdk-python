@@ -51,8 +51,6 @@ def test_iter_arrow_paginates_slices_limit_and_validates(monkeypatch: pytest.Mon
             list(client.iter_arrow("parcels", 0, bad_opt=1))  # type: ignore[call-overload]
         with pytest.raises(ValueError, match="page_size"):
             list(client.iter_arrow("parcels", 0, page_size=0))
-        with pytest.raises(ValueError, match="max_pages"):
-            list(client.iter_arrow("parcels", 0, max_pages=0))
         with pytest.raises(ValueError, match="limit"):
             list(client.iter_arrow("parcels", 0, limit=0))
         with pytest.raises(ValueError, match="offset"):

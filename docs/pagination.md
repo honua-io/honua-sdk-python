@@ -34,6 +34,7 @@ Use `len(result.features)` for the number of returned features; a result with a
 | Protocol | "More data" signal | "Total" signal | Next-page mechanic |
 |----------|--------------------|----------------|--------------------|
 | GeoServices FeatureServer | `exceededTransferLimit: true` | `count` query | `resultOffset` / `resultRecordCount` |
+| GeoArrow and GeoParquet pages | rows read below the match count | one count-only request | `resultOffset` advanced by the rows received |
 | OGC API Features | `next` link relation | `numberMatched` | `next` link URL (server-rendered) |
 | STAC | `next` link relation | `numberMatched` | `next` link URL |
 | Native gRPC | unary `exceeded_transfer_limit` | count-only request | stream until `is_last_page` |

@@ -25,9 +25,10 @@ def test_no_published_version_is_named_in_the_conformance_lane() -> None:
 
 def test_a_trunk_push_builds_its_own_wheel() -> None:
     steps = {step.get("name"): step for step in _workflow("conformance.yml")["jobs"]["conformance"]["steps"]}
-    build = steps["Build and install the wheel of this commit"]
+    build = steps["Build and install the wheels of this commit"]
     assert build["if"] == "${{ env.PUBLISHED_WHEEL_REQUESTED != 'true' }}"
     installer = (ROOT / "conformance" / "install-built-wheel.sh").read_text(encoding="utf-8")
-    assert "python -m build --wheel --no-isolation --outdir dist packages/honua-sdk" in installer
+    assert "for package in honua-sdk honua-admin honua-gp; do" in installer
+    assert 'python -m build --wheel --no-isolation --outdir dist "packages/${package}"' in installer
     assert "source_sha=$(git rev-parse HEAD)" in installer
     assert "built from commit ${source_sha}" in installer

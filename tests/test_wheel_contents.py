@@ -74,13 +74,14 @@ def test_required_package_check_gates_every_python_version() -> None:
     assert gate.get("name", "package") == "package"
     assert "strategy" not in gate
     assert gate["if"] == "always()"
-    assert gate["needs"] == ["package-matrix", "all-extras", "agent-frameworks", "docs"]
+    built = ["package-matrix", "all-extras", "agent-frameworks", "docs"]
+    assert gate["needs"] == [*built, "grpc-interop", "conformance", "honua-gp-eval"]
     matrix = jobs["package-matrix"]
     assert matrix["strategy"]["matrix"]["python"] == ["3.11", "3.12", "3.13"]
     assert not matrix.get("continue-on-error")
     assert any("check-wheel-consumers.sh" in step.get("run", "") for step in matrix["steps"])
-    (check,) = gate["steps"]
-    assert check["env"]["RESULTS"] == "${{ join(needs.*.result, ' ') }}"
+    check = gate["steps"][0]
+    assert check["env"]["RESULTS"] == " ".join(f"${{{{ needs.{name}.result }}}}" for name in built)
     assert check["run"] == 'test "$RESULTS" = "success success success success"'
 
 

@@ -22,8 +22,14 @@ on:
     - cron: "17 14 * * *"
   push:
     branches: [trunk]
-  pull_request:
-    branches: [trunk]
+  workflow_call:
+    outputs:
+      eval-verdict:
+        description: "passed when the unit tests and the stub eval passed; empty otherwise."
+        value: ${{ jobs.eval.outputs.verdict }}
+      smoke-verdict:
+        description: "passed when every script ran against the seeded server and passed; empty when the job was skipped."
+        value: ${{ jobs.ephemeral-server-smoke.outputs.verdict }}
 
 permissions:
   contents: read
@@ -31,7 +37,8 @@ permissions:
 concurrency:
   # The canary gets its own group so a scheduled run on trunk never cancels
   # (or is cancelled by) the pinned verdict of a trunk push.
-  group: ${{ github.workflow }}-${{ (github.event_name == 'schedule' || inputs.mode == 'canary') && 'canary-' || '' }}${{ github.ref }}
+  # A called workflow shares the name of its caller, so the group is named here.
+  group: honua-gp-eval-${{ (github.event_name == 'schedule' || inputs.mode == 'canary') && 'canary-' || '' }}${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -44,6 +51,8 @@ jobs:
   eval:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      verdict: ${{ steps.eval.outputs.verdict }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -78,6 +87,7 @@ jobs:
           python -m pytest packages/honua-gp/tests -q --tb=short
 
       - name: Run honua-gp eval (stub mode -- dispatch plumbing + request fingerprint)
+        id: eval
         run: |
           # WHAT THIS LANE VERIFIES (and what it does NOT):
           #
@@ -105,6 +115,7 @@ jobs:
             --audit-root packages/honua-gp/eval/.audit \
             --pass-threshold 0.70 \
             --require-supported-pass-rate 1.0
+          echo "verdict=passed" >> "${GITHUB_OUTPUT}"
 
       - name: Upload eval artifacts
         if: always()
@@ -154,7 +165,7 @@ jobs:
   # commit, so a commit's verdict never depends on whatever honua-server merged
   # that day. It runs in one of two modes:
   #
-  #   * pinned (push / pull_request / default dispatch) -- BLOCKING. The server
+  #   * pinned (push / called for a pull request / default dispatch) -- BLOCKING. The server
   #     image digest and the seed revision are one identity: the seed is
   #     checked out at exactly the revision the image was built from, and the
   #     job fails if the pulled image's digest or its

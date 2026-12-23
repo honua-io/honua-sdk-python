@@ -14,6 +14,7 @@ from honua_sdk._http import encode_path_segment
 from honua_sdk._json_pages import JsonPageRequest, JsonPageSource, PageLayout, json_page_window
 from honua_sdk._page_walk import PageWindow
 from honua_sdk._page_walker import walk_json_pages, walk_rows
+from honua_sdk._responses import with_rows
 
 from ._base import (
     BboxValue,
@@ -83,6 +84,12 @@ def _coverage_window_params(
     return _params(params, extra_params)
 
 
+def _with_records(payload: JsonObject) -> JsonObject:
+    """Return *payload*, or raise when it lists no records."""
+    _records_from_page(payload)
+    return payload
+
+
 class OgcMapsClient(_SyncProtocol):
     """OGC API Maps wrapper."""
 
@@ -136,7 +143,7 @@ class OgcTilesClient(_SyncProtocol):
         return self._json("GET", f"{self.root}/conformance", params=_params({"f": response_format}, extra_params))
 
     def collections(self, *, response_format: str = "json", extra_params: Params = None) -> JsonObject:
-        return self._json("GET", f"{self.root}/collections", params=_params({"f": response_format}, extra_params))
+        return with_rows(self._json("GET", f"{self.root}/collections", params=_params({"f": response_format}, extra_params)), "collections")
 
     def collection(self, collection_id: FeatureId, *, response_format: str = "json", extra_params: Params = None) -> JsonObject:
         return self._json("GET", _ogc_collection_path(self.root, collection_id), params=_params({"f": response_format}, extra_params))
@@ -192,7 +199,7 @@ class OgcCoveragesClient(_SyncProtocol):
         return self._json("GET", f"{self.root}/conformance", params=_params({"f": response_format}, extra_params))
 
     def collections(self, *, response_format: str = "json", extra_params: Params = None) -> JsonObject:
-        return self._json("GET", f"{self.root}/collections", params=_params({"f": response_format}, extra_params))
+        return with_rows(self._json("GET", f"{self.root}/collections", params=_params({"f": response_format}, extra_params)), "collections")
 
     def collection(self, collection_id: FeatureId, *, response_format: str = "json", extra_params: Params = None) -> JsonObject:
         return self._json("GET", _ogc_collection_path(self.root, collection_id), params=_params({"f": response_format}, extra_params))
@@ -338,7 +345,7 @@ class AsyncOgcTilesClient(_AsyncProtocol):
         return await self._json("GET", f"{self.root}/conformance", params=_params({"f": response_format}, extra_params))
 
     async def collections(self, *, response_format: str = "json", extra_params: Params = None) -> JsonObject:
-        return await self._json("GET", f"{self.root}/collections", params=_params({"f": response_format}, extra_params))
+        return with_rows(await self._json("GET", f"{self.root}/collections", params=_params({"f": response_format}, extra_params)), "collections")
 
     async def collection(self, collection_id: FeatureId, *, response_format: str = "json", extra_params: Params = None) -> JsonObject:
         return await self._json("GET", _ogc_collection_path(self.root, collection_id), params=_params({"f": response_format}, extra_params))
@@ -390,7 +397,7 @@ class AsyncOgcCoveragesClient(_AsyncProtocol):
         return await self._json("GET", f"{self.root}/conformance", params=_params({"f": response_format}, extra_params))
 
     async def collections(self, *, response_format: str = "json", extra_params: Params = None) -> JsonObject:
-        return await self._json("GET", f"{self.root}/collections", params=_params({"f": response_format}, extra_params))
+        return with_rows(await self._json("GET", f"{self.root}/collections", params=_params({"f": response_format}, extra_params)), "collections")
 
     async def collection(self, collection_id: FeatureId, *, response_format: str = "json", extra_params: Params = None) -> JsonObject:
         return await self._json("GET", _ogc_collection_path(self.root, collection_id), params=_params({"f": response_format}, extra_params))
@@ -510,7 +517,7 @@ class OgcRecordsClient(_SyncProtocol):
         return self._json("GET", f"{self.root}/openapi.json")
 
     def collections(self, *, response_format: str = "json", extra_params: Params = None) -> JsonObject:
-        return self._json("GET", f"{self.root}/collections", params=_params({"f": response_format}, extra_params))
+        return with_rows(self._json("GET", f"{self.root}/collections", params=_params({"f": response_format}, extra_params)), "collections")
 
     def get_collection(
         self,
@@ -555,7 +562,7 @@ class OgcRecordsClient(_SyncProtocol):
         sortby: str | None = None,
         type: str | None = None,
     ) -> JsonObject:
-        return self._json(
+        payload = self._json(
             "GET",
             f"{_ogc_collection_path(self.root, collection_id)}/items",
             params=_ogc_records_params(
@@ -573,6 +580,7 @@ class OgcRecordsClient(_SyncProtocol):
                 type=type,
             ),
         )
+        return _with_records(payload)
 
     def items(self, collection_id: FeatureId, **kwargs: Any) -> JsonObject:
         return self.records(collection_id, **kwargs)
@@ -593,7 +601,7 @@ class OgcRecordsClient(_SyncProtocol):
 
     def search(self, collection_id: FeatureId, *, params: Params = None) -> JsonObject:
         """Search one catalog collection with OGC Records query parameters (``q``, ``bbox``, ``datetime``)."""
-        return self._json("GET", f"{_ogc_collection_path(self.root, collection_id)}/items", params=params)
+        return _with_records(self._json("GET", f"{_ogc_collection_path(self.root, collection_id)}/items", params=params))
 
     def record_pages(
         self,
@@ -775,7 +783,7 @@ class AsyncOgcRecordsClient(_AsyncProtocol):
         return await self._json("GET", f"{self.root}/openapi.json")
 
     async def collections(self, *, response_format: str = "json", extra_params: Params = None) -> JsonObject:
-        return await self._json("GET", f"{self.root}/collections", params=_params({"f": response_format}, extra_params))
+        return with_rows(await self._json("GET", f"{self.root}/collections", params=_params({"f": response_format}, extra_params)), "collections")
 
     async def get_collection(
         self,
@@ -820,7 +828,7 @@ class AsyncOgcRecordsClient(_AsyncProtocol):
         sortby: str | None = None,
         type: str | None = None,
     ) -> JsonObject:
-        return await self._json(
+        payload = await self._json(
             "GET",
             f"{_ogc_collection_path(self.root, collection_id)}/items",
             params=_ogc_records_params(
@@ -838,6 +846,7 @@ class AsyncOgcRecordsClient(_AsyncProtocol):
                 type=type,
             ),
         )
+        return _with_records(payload)
 
     async def items(self, collection_id: FeatureId, **kwargs: Any) -> JsonObject:
         return await self.records(collection_id, **kwargs)
@@ -858,7 +867,7 @@ class AsyncOgcRecordsClient(_AsyncProtocol):
 
     async def search(self, collection_id: FeatureId, *, params: Params = None) -> JsonObject:
         """Search one catalog collection with OGC Records query parameters (``q``, ``bbox``, ``datetime``)."""
-        return await self._json("GET", f"{_ogc_collection_path(self.root, collection_id)}/items", params=params)
+        return _with_records(await self._json("GET", f"{_ogc_collection_path(self.root, collection_id)}/items", params=params))
 
     async def record_pages(
         self,

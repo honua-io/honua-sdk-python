@@ -16,6 +16,7 @@ from honua_sdk._bbox import format_bbox
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from honua_sdk._http import encode_path_segment
 from honua_sdk._json_pages import dict_rows
+from honua_sdk._responses import check_content
 from honua_sdk.models import ServiceAddress
 
 JsonObject = dict[str, Any]
@@ -256,11 +257,8 @@ class _SyncProtocol:
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> bytes:
-        return self.client._request(
-            "GET",
-            path,
-            params=params,
-            **_per_call_kwargs(timeout=timeout, extra_headers=extra_headers),
+        return self._content_response(
+            path, params, **_per_call_kwargs(timeout=timeout, extra_headers=extra_headers)
         ).content
 
     def _binary_response(
@@ -271,14 +269,15 @@ class _SyncProtocol:
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> BinaryResponse:
-        return BinaryResponse.from_httpx(
-            self.client._request(
-                "GET",
-                path,
-                params=params,
-                **_per_call_kwargs(timeout=timeout, extra_headers=extra_headers),
-            )
+        response = self._content_response(
+            path, params, **_per_call_kwargs(timeout=timeout, extra_headers=extra_headers)
         )
+        return BinaryResponse.from_httpx(response)
+
+    def _content_response(self, path: str, params: Params, **per_call: Any) -> httpx.Response:
+        response = self.client._request("GET", path, params=params, **per_call)
+        check_content(response)
+        return response
 
     def _text(
         self,
@@ -303,6 +302,7 @@ class _SyncProtocol:
             content=body,
             **_per_call_kwargs(timeout=timeout, extra_headers=extra_headers),
         )
+        check_content(response)
         return response.text
 
 
@@ -349,13 +349,9 @@ class _AsyncProtocol:
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> bytes:
-        response = await self.client._request(
-            "GET",
-            path,
-            params=params,
-            **_per_call_kwargs(timeout=timeout, extra_headers=extra_headers),
-        )
-        return response.content
+        return (await self._content_response(
+            path, params, **_per_call_kwargs(timeout=timeout, extra_headers=extra_headers)
+        )).content
 
     async def _binary_response(
         self,
@@ -365,13 +361,15 @@ class _AsyncProtocol:
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> BinaryResponse:
-        response = await self.client._request(
-            "GET",
-            path,
-            params=params,
-            **_per_call_kwargs(timeout=timeout, extra_headers=extra_headers),
+        response = await self._content_response(
+            path, params, **_per_call_kwargs(timeout=timeout, extra_headers=extra_headers)
         )
         return BinaryResponse.from_httpx(response)
+
+    async def _content_response(self, path: str, params: Params, **per_call: Any) -> httpx.Response:
+        response = await self.client._request("GET", path, params=params, **per_call)
+        check_content(response)
+        return response
 
     async def _text(
         self,
@@ -396,4 +394,5 @@ class _AsyncProtocol:
             content=body,
             **_per_call_kwargs(timeout=timeout, extra_headers=extra_headers),
         )
+        check_content(response)
         return response.text

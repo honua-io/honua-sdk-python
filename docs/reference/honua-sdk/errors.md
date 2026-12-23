@@ -12,7 +12,11 @@ The SDK raises a focused hierarchy rooted at
 from [`HonuaHttpError`][honua_sdk.errors.HonuaHttpError], with
 [`HonuaAuthError`][honua_sdk.errors.HonuaAuthError] (401/403) and
 [`HonuaRateLimitError`][honua_sdk.errors.HonuaRateLimitError] (429) as
-the two specialized HTTP subclasses worth catching individually.
+the two specialized HTTP subclasses worth catching individually. A success
+response that is not a usable answer (a web page, an error report, JSON
+without a required list, or data that does not fit the model) raises
+[`HonuaResponseError`][honua_sdk.errors.HonuaResponseError], so an empty
+result always means that the server found nothing.
 Transport-level failures derive from
 [`HonuaTransportError`][honua_sdk.errors.HonuaTransportError], with
 [`HonuaTimeoutError`][honua_sdk.errors.HonuaTimeoutError] for explicit
@@ -21,6 +25,13 @@ deadline misses. A paged read that cannot reach its last row raises
 An edit with a value that is not a feature raises
 [`HonuaInvalidFeatureError`][honua_sdk.errors.HonuaInvalidFeatureError] before a
 request is sent.
+
+The text of an HTTP error includes what the server explained, such as the name
+of an unknown field; ``error.details`` holds the same explanations as a tuple.
+The text of a request timeout names the request path, the limit that passed and
+the number of attempts, also available as ``error.request_path``,
+``error.limit_seconds`` and ``error.attempts``. Credentials are masked in all of
+them.
 
 Catch ``HonuaError`` to handle any SDK failure; catch the narrower
 subclasses when you want retry or surfacing logic tuned to a specific
@@ -46,6 +57,7 @@ for retry recipes, and [Clients](clients.md) for how `timeout=` and
 ::: honua_sdk.errors.HonuaHttpError
 ::: honua_sdk.errors.HonuaAuthError
 ::: honua_sdk.errors.HonuaRateLimitError
+::: honua_sdk.errors.HonuaResponseError
 ::: honua_sdk.errors.HonuaTransportError
 ::: honua_sdk.errors.HonuaTimeoutError
 ::: honua_sdk.errors.HonuaIncompleteResultError

@@ -40,7 +40,7 @@ def test_iter_arrow_paginates_slices_limit_and_validates(monkeypatch: pytest.Mon
 
     monkeypatch.setattr(HonuaClient, "query_arrow", fake_query_arrow)
 
-    with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda r: httpx.Response(200))) as client:
+    with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"features": []}))) as client:
         batches = list(client.iter_arrow("parcels", 0, where="1=1", page_size=2, limit=3))
         assert [b.num_rows for b in batches] == [2, 1]
         assert seen_offsets == [(0, 2), (2, 1)]
@@ -70,7 +70,7 @@ async def test_async_iter_arrow_paginates(monkeypatch: pytest.MonkeyPatch) -> No
 
     monkeypatch.setattr(AsyncHonuaClient, "query_arrow", fake_query_arrow)
 
-    async with AsyncHonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda r: httpx.Response(200))) as client:
+    async with AsyncHonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"features": []}))) as client:
         batches = [batch async for batch in client.iter_arrow("parcels", 0, page_size=2)]
         assert [b.num_rows for b in batches] == [2, 1]
         src_batches = [batch async for batch in client.layer("parcels", 0).iter_arrow(page_size=2)]
@@ -155,7 +155,7 @@ def test_grpc_behind_source_sync_query_and_stream(monkeypatch: pytest.MonkeyPatc
     fake_grpc = _FakeSyncGrpcClient()
     monkeypatch.setattr(HonuaClient, "grpc", lambda self, **kw: fake_grpc)
 
-    with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda r: httpx.Response(200))) as client:
+    with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"features": []}))) as client:
         src = client.layer("maui-zoning", 2, protocol="grpc", grpc_target="demo.honua.io:8081")
         assert src.protocol() is fake_grpc
         result = src.query(
@@ -182,7 +182,7 @@ def test_grpc_behind_source_sync_edits(monkeypatch: pytest.MonkeyPatch) -> None:
     fake_grpc = _FakeSyncGrpcClient()
     monkeypatch.setattr(HonuaClient, "grpc", lambda self, **kw: fake_grpc)
 
-    with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda r: httpx.Response(200))) as client:
+    with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"features": []}))) as client:
         src = client.layer("maui-zoning", 2, protocol="grpc")
         edit_res = src.apply_edits(
             adds=[{"attributes": {"zone": "R2"}}],
@@ -219,7 +219,7 @@ async def test_grpc_behind_source_async(monkeypatch: pytest.MonkeyPatch) -> None
 
     monkeypatch.setattr(AsyncHonuaClient, "grpc", lambda self, **kw: _FakeAsyncGrpcClient())
 
-    async with AsyncHonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda r: httpx.Response(200))) as client:
+    async with AsyncHonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"features": []}))) as client:
         src = client.layer("maui-zoning", 2, protocol="grpc")
         res = await src.query(where="1=1")
         assert len(res.features) == 1 and res.features[0].id == 20
@@ -253,7 +253,7 @@ def test_apply_edits_result_batch_error_fails_all_succeeded(monkeypatch: pytest.
             )
 
     monkeypatch.setattr(HonuaClient, "grpc", lambda self, **kw: _RollbackGrpcClient())
-    with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda r: httpx.Response(200))) as client:
+    with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"features": []}))) as client:
         res = client.layer("maui-zoning", 2, protocol="grpc").apply_edits(adds=[{"attributes": {"zone": "R1"}}])
         assert res.error == {"code": 409, "message": "transaction rolled back"}
         assert res.raw["error"] == {"code": 409, "message": "transaction rolled back"}

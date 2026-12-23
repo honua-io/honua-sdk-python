@@ -13,6 +13,7 @@ import httpx
 from honua_sdk._async_page_walker import walk_json_pages_async, walk_rows_async
 from honua_sdk._json_pages import JsonPageRequest, JsonPageSource, PageLayout, json_page_window
 from honua_sdk._page_walker import walk_json_pages, walk_rows
+from honua_sdk._responses import with_rows
 
 from ._base import (
     CsvValue,
@@ -102,7 +103,7 @@ class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
         count: bool | None = None,
         extra_params: Params = None,
     ) -> JsonObject:
-        return self._json(
+        payload = self._json(
             "GET",
             f"{self.root}/Layers",
             params=_odata_params(
@@ -116,6 +117,7 @@ class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
                 extra_params=extra_params,
             ),
         )
+        return with_rows(payload, "value")
 
     def layer_pages(
         self,
@@ -215,7 +217,7 @@ class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
         extra_headers: Mapping[str, str] | None = None,
     ) -> JsonObject:
         path = f"{self.root}/Features" if layer_id is None else f"{self.root}/Layers({layer_id})/Features"
-        return self._json(
+        payload = self._json(
             "GET",
             path,
             params=_odata_params(
@@ -231,6 +233,7 @@ class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
             timeout=timeout,
             extra_headers=extra_headers,
         )
+        return with_rows(payload, "value")
 
     def features_pages(
         self,
@@ -426,7 +429,7 @@ class AsyncODataClient(_AsyncODataCrudMixin, _AsyncProtocol):
         count: bool | None = None,
         extra_params: Params = None,
     ) -> JsonObject:
-        return await self._json(
+        payload = await self._json(
             "GET",
             f"{self.root}/Layers",
             params=_odata_params(
@@ -440,6 +443,7 @@ class AsyncODataClient(_AsyncODataCrudMixin, _AsyncProtocol):
                 extra_params=extra_params,
             ),
         )
+        return with_rows(payload, "value")
 
     async def layer_pages(
         self,
@@ -542,7 +546,7 @@ class AsyncODataClient(_AsyncODataCrudMixin, _AsyncProtocol):
         extra_headers: Mapping[str, str] | None = None,
     ) -> JsonObject:
         path = f"{self.root}/Features" if layer_id is None else f"{self.root}/Layers({layer_id})/Features"
-        return await self._json(
+        payload = await self._json(
             "GET",
             path,
             params=_odata_params(
@@ -558,6 +562,7 @@ class AsyncODataClient(_AsyncODataCrudMixin, _AsyncProtocol):
             timeout=timeout,
             extra_headers=extra_headers,
         )
+        return with_rows(payload, "value")
 
     async def features_pages(
         self,

@@ -17,12 +17,14 @@ from ._http import (
     HTTP_LIBRARY_ERRORS,
     apply_sensitive_auth_headers,
     build_sensitive_auth_headers,
+    copy_sticky_options,
     extract_trusted_authority,
     to_http_error,
     to_transport_error,
 )
 from ._page_walk import PagePosition, PageReading, PageWindow
 from ._page_walker import walk_pages
+from ._responses import parse_json_response_body, with_rows
 from ._retry import NonClosingTransport, RetryTransport
 from .client import HonuaClient
 from .models import ServiceAddress
@@ -85,6 +87,7 @@ class HonuaPortalClient(_pu._PortalClientBase):
     def _from_honua_client(cls, parent: HonuaClient, *, token: str | None = None) -> "HonuaPortalClient":
         instance = cls(str(parent._base_url), token=token, config=cls._parent_client_config(parent))
         instance._parent_client = parent
+        copy_sticky_options(parent, instance)
         instance._transport = parent._init_transport
         return instance
 
@@ -163,7 +166,7 @@ class HonuaPortalClient(_pu._PortalClientBase):
     ) -> _pm.PortalSearchResult:
         """Fetch one page from ``GET /sharing/rest/search``."""
         req = self._prepare_search_request(query, start=start, num=num)
-        return _pm.PortalSearchResult.from_dict(self._request_json(req))
+        return _pm.PortalSearchResult.from_dict(with_rows(self._request_json(req), "results"))
 
     def search_pages(
         self,
@@ -251,7 +254,7 @@ class HonuaPortalClient(_pu._PortalClientBase):
             raise to_transport_error(exc) from exc
         if not response.is_success:
             raise to_http_error(response)
-        return _pu._parse_portal_json(response)
+        return parse_json_response_body(response)
 
 
 __all__ = [

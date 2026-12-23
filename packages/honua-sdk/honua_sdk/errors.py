@@ -12,6 +12,8 @@ Hierarchy:
 
     * :class:`HonuaAuthError` — 401 / 403 (auth or authorization failure).
     * :class:`HonuaRateLimitError` — 429 (with optional ``retry_after``).
+    * :class:`HonuaResponseError` — the server answered with a success status,
+      but the body is an error report, a web page or not the requested data.
   * :class:`HonuaTransportError` — request failed before any HTTP response
     (DNS, connect, TLS, read-on-broken-socket, etc.).
 
@@ -32,6 +34,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any, TypeAlias
 
+from ._error_text import error_details, explained_message
 from ._redaction import is_credential_name, redact_document_around_features, redact_headers, redact_text
 
 __all__ = [
@@ -50,6 +53,7 @@ __all__ = [
     "HonuaRasterBudgetError",
     "HonuaRasterConcurrencyError",
     "HonuaRateLimitError",
+    "HonuaResponseError",
     "HonuaTimeoutError",
     "HonuaTransportError",
     "HonuaWcsExceptionError",
@@ -412,6 +416,8 @@ class HonuaHttpError(HonuaError):
         status_code: HTTP response status code.
         message: Server-supplied error message (defaults to the
             response reason phrase when none was provided in the body).
+        details: What the server explained besides the message, such as the
+            name of an unknown field. ``str(error)`` includes these texts.
         body: Parsed JSON body when available, otherwise the raw
             response text or ``None``, with credentials masked.
         request_id: Server correlation id parsed from the response
@@ -427,6 +433,9 @@ class HonuaHttpError(HonuaError):
             GeoServices codes are an application code space, not HTTP statuses.
     """
 
+    #: Machine code of a failure that the server gave no code and no known kind.
+    _unnamed_failure_code: str = _default_code(FailureKind.UNKNOWN)
+
     def __init__(  # noqa: PLR0913 — kwarg-only fields surface server diagnostics
         self,
         status_code: int,
@@ -439,7 +448,8 @@ class HonuaHttpError(HonuaError):
         receipt: TerminalFailureReceipt | None = None,
     ) -> None:
         message = redact_text(message)
-        super().__init__(f"HTTP {status_code}: {message}")
+        self.details = error_details(body)
+        super().__init__(f"HTTP {status_code}: {explained_message(message, self.details)}")
         self.status_code = status_code
         self.message = message
         self.body = redact_document_around_features(body).value
@@ -453,6 +463,8 @@ class HonuaHttpError(HonuaError):
             protocol_code=error_code,
             correlation_id=request_id,
         )
+        if self.receipt.code == _default_code(FailureKind.UNKNOWN):
+            self.receipt = replace(self.receipt, code=self._unnamed_failure_code)
         self.failure_kind = self.receipt.kind
         self.machine_code = self.receipt.code
         self.retryable = self.receipt.retryable
@@ -535,6 +547,26 @@ class HonuaRateLimitError(HonuaHttpError):
         self.retry_after = self.receipt.retry_after_seconds
 
 
+class HonuaResponseError(HonuaHttpError):
+    """The server answered with a success status, but the body is not a usable answer.
+
+    Raised when the body is a web page, an error report without a numeric
+    code, a reply with ``"success": false``, JSON without a required member, or
+    data that does not fit the expected model. An empty result never raises
+    this error.
+
+    Attributes:
+        status_code: The success status of the response, usually ``200``.
+        message: What the server reported, or what is wrong with the body.
+        body: Parsed JSON body when available, otherwise the raw text,
+            with credentials masked.
+        machine_code: The text code that the server reported, or
+            ``invalid_response``.
+    """
+
+    _unnamed_failure_code = "invalid_response"
+
+
 class HonuaTransportError(HonuaError):
     """Network-level failure with no HTTP response.
 
@@ -544,7 +576,15 @@ class HonuaTransportError(HonuaError):
     that does not depend on a response body. Wraps the underlying
     :class:`httpx.HTTPError` via the standard ``__cause__`` chain when
     raised by the SDK transport layer.
+
+    Attributes:
+        cause_type: Class name of the underlying HTTP library error, or
+            ``None``.
+        url: URL of the failed request with credentials masked, or ``None``.
     """
+
+    cause_type: str | None = None
+    url: str | None = None
 
     def __init__(self, *args: object) -> None:
         super().__init__(*(redact_text(arg) if isinstance(arg, str) else arg for arg in args))
@@ -557,7 +597,18 @@ class HonuaTimeoutError(HonuaTransportError):
     treat timeouts and other transport failures uniformly. Raised when
     the underlying :class:`httpx.Timeout` (connect / read / write / pool)
     fires before the server returns a response.
+
+    Attributes:
+        request_path: Path of the request, with credentials masked, or
+            ``None`` when no single HTTP request timed out.
+        limit_seconds: The time limit that passed, for each attempt, or
+            ``None`` when the request had no such limit.
+        attempts: How often the request was sent.
     """
+
+    request_path: str | None = None
+    limit_seconds: float | None = None
+    attempts: int = 1
 
 
 class HonuaGrpcError(HonuaError):

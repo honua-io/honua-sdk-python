@@ -21,6 +21,7 @@ from ._http import (
     encode_request_path,
     extract_trusted_authority,
     join_base_path,
+    sticky_timeout,
     to_http_error,
     to_transport_error,
 )
@@ -172,7 +173,7 @@ def _fetch_approved_artifact_sync(
 ) -> bytes:
     raw_transport = getattr(client, "_init_transport", None)
     transport = NonClosingTransport(raw_transport) if raw_transport is not None else None
-    timeout = getattr(client, "_init_timeout", 30.0)
+    timeout = sticky_timeout(client)
     try:
         with (
             httpx.Client(transport=transport, timeout=timeout, follow_redirects=False) as anon,
@@ -191,7 +192,7 @@ async def _fetch_approved_artifact_async(
 ) -> bytes:
     raw_transport = getattr(client, "_init_transport", None)
     transport = AsyncNonClosingTransport(raw_transport) if raw_transport is not None else None
-    timeout = getattr(client, "_init_timeout", 30.0)
+    timeout = sticky_timeout(client)
     try:
         async with (
             httpx.AsyncClient(transport=transport, timeout=timeout, follow_redirects=False) as anon,

@@ -1,0 +1,151 @@
+"""``with_options`` keeps the caller's HTTP client and applies its overrides to each request."""
+
+from __future__ import annotations
+
+import inspect
+from collections.abc import Callable
+from typing import Any
+
+import httpx
+import pytest
+
+from honua_admin import AsyncHonuaAdminClient, HonuaAdminClient
+from honua_sdk import AsyncHonuaClient, HonuaClient
+from honua_sdk._geoprocessing_lifecycle import _fetch_approved_artifact_async, _fetch_approved_artifact_sync
+
+_BASE_URL = "https://gis.example.test"
+_CANDIDATES = {"candidates": [{"address": "1 Main St", "location": {"x": 1, "y": 2}, "score": 100}]}
+_LOCATIONS = {
+    "spatialReference": {"wkid": 4326},
+    "locations": [{"address": "1 Main St", "location": {"x": 1, "y": 2}, "attributes": {"ResultID": 1}}],
+}
+_BODIES: dict[str, Any] = {
+    "/query": {"features": []},
+    "/findAddressCandidates": _CANDIDATES,
+    "/geocodeAddresses": _LOCATIONS,
+    "/sharing/rest/search": {"results": []},
+    "/api/v1/admin/version": {"data": {"version": "2026.1.0", "metadataApiVersion": "v1", "serverTime": "2026-12-22T00:00:00Z"}},
+}
+
+_DATA_CALLS: dict[str, Callable[[Any], Any]] = {
+    "data": lambda client: client.query_features("parcels", 0),
+    "geocoding": lambda client: client.geocoder().forward_geocode("1 Main St"),
+    "batch geocoding": lambda client: client.geocoder().batch_geocode(["1 Main St"]),
+    "item search": lambda client: client.portal().search("parcels"),
+}
+_CALLS = [
+    *((HonuaClient, httpx.Client, call) for call in _DATA_CALLS.values()),
+    *((AsyncHonuaClient, httpx.AsyncClient, call) for call in _DATA_CALLS.values()),
+    (HonuaAdminClient, httpx.Client, lambda client: client.get_version()),
+    (AsyncHonuaAdminClient, httpx.AsyncClient, lambda client: client.get_version()),
+]
+_CALL_IDS = [
+    *(f"sync {name}" for name in _DATA_CALLS),
+    *(f"async {name}" for name in _DATA_CALLS),
+    "sync admin",
+    "async admin",
+]
+_CLIENTS = [
+    (HonuaClient, httpx.Client),
+    (AsyncHonuaClient, httpx.AsyncClient),
+    (HonuaAdminClient, httpx.Client),
+    (AsyncHonuaAdminClient, httpx.AsyncClient),
+]
+
+
+class _Server:
+    def __init__(self) -> None:
+        self.requests: list[httpx.Request] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        body = next((body for suffix, body in _BODIES.items() if request.url.path.endswith(suffix)), {})
+        return httpx.Response(200, json=body)
+
+
+async def _finish(outcome: Any) -> Any:
+    return await outcome if inspect.isawaitable(outcome) else outcome
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("client_type", "http_type", "call"), _CALLS, ids=_CALL_IDS)
+async def test_shorter_timeout_keeps_the_supplied_client(client_type: Any, http_type: Any, call: Any) -> None:
+    server = _Server()
+    supplied = http_type(
+        base_url=_BASE_URL, headers={"X-API-Key": "caller-key"}, transport=httpx.MockTransport(server)
+    )
+    clone = client_type(_BASE_URL, client=supplied).with_options(timeout=1, max_retries=2)
+
+    await _finish(call(clone))
+
+    (request,) = server.requests
+    assert clone._client is supplied
+    assert request.headers["X-API-Key"] == "caller-key"
+    assert request.extensions["timeout"] == {"connect": 1, "read": 1, "write": 1, "pool": 1}
+    assert request.extensions["honua_max_retries"] == 2
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("client_type", "http_type"), _CLIENTS)
+@pytest.mark.parametrize("timeout", [1.0, 30.0, 60.0])
+async def test_a_clone_never_owns_the_shared_client(client_type: Any, http_type: Any, timeout: float) -> None:
+    original = client_type(_BASE_URL, transport=httpx.MockTransport(_Server()))
+    clone = original.with_options(timeout=timeout)
+
+    await _finish(clone.close())
+
+    assert clone._client is original._client
+    assert not original._client.is_closed
+    await _finish(original.close())
+    assert original._client.is_closed
+
+
+@pytest.mark.parametrize(("client_type", "http_type"), _CLIENTS)
+def test_changing_the_base_url_of_a_supplied_client_raises(client_type: Any, http_type: Any) -> None:
+    supplied = http_type(base_url=_BASE_URL)
+    client = client_type(_BASE_URL, client=supplied)
+
+    for source in (client, client.with_options(timeout=1)):
+        with pytest.raises(ValueError, match=r"base_url.*supplied"):
+            source.with_options(base_url="https://other.example.test")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("client_type", "http_type"), _CLIENTS)
+async def test_a_new_base_url_keeps_the_sticky_timeout(client_type: Any, http_type: Any) -> None:
+    server = _Server()
+    original = client_type(_BASE_URL, transport=httpx.MockTransport(server))
+    clone = original.with_options(timeout=2).with_options(base_url="https://other.example.test")
+
+    call = _DATA_CALLS["data"] if client_type in (HonuaClient, AsyncHonuaClient) else lambda c: c.get_version()
+    await _finish(call(clone))
+
+    (request,) = server.requests
+    assert request.url.host == "other.example.test"
+    assert request.extensions["timeout"]["read"] == 2
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("client_type", [HonuaClient, AsyncHonuaClient])
+async def test_artifacts_from_another_origin_use_the_sticky_timeout(client_type: Any) -> None:
+    server = _Server()
+    clone = client_type(_BASE_URL, transport=httpx.MockTransport(server)).with_options(timeout=3)
+    fetch: Any = _fetch_approved_artifact_sync if client_type is HonuaClient else _fetch_approved_artifact_async
+
+    await _finish(fetch(clone, "https://files.example.test/result.tif"))
+
+    assert server.requests[0].extensions["timeout"]["read"] == 3
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("client_type", [HonuaAdminClient, AsyncHonuaAdminClient])
+async def test_exports_from_another_origin_use_the_sticky_timeout(client_type: Any) -> None:
+    from honua_admin import TransferRequestOptions
+
+    server = _Server()
+    clone = client_type(_BASE_URL, transport=httpx.MockTransport(server)).with_options(timeout=3)
+    options = TransferRequestOptions(approved_download_origins=("https://files.example.test",))
+
+    await _finish(clone.download_export("https://files.example.test/export.zip", request_options=options))
+
+    assert server.requests[0].extensions["timeout"]["read"] == 3

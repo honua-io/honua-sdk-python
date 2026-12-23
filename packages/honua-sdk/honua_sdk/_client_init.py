@@ -11,6 +11,7 @@ import httpx
 
 from ._http import (
     ensure_secure_credential_transport,
+    supplied_client_base_url_error,
     validate_auth_configuration,
     validate_external_client_auth_configuration,
 )
@@ -45,13 +46,11 @@ class ClientCloneOverrides:
     timeout: float | None = None
     max_retries: int | None = None
     base_url: str | None = None
-    client_label: str = "httpx.Client"
 
 
 class _HonuaClientState:
     """Internal state declarations shared by ``HonuaClient`` and ``AsyncHonuaClient``."""
 
-    _init_base_url: str
     _init_timeout: float
     _init_api_key: str | None
     _init_bearer_token: str | None
@@ -61,6 +60,7 @@ class _HonuaClientState:
     _init_allow_insecure_http: bool
     _init_event_hooks: dict[str, tuple[Callable[..., Any], ...]] | None
     _owns_client: bool
+    _uses_supplied_client: bool
     _options_timeout: float | None
     _options_max_retries: int | None
     _discovered_capabilities: DataPlaneCapabilities | None
@@ -125,7 +125,6 @@ def apply_client_init(
         allow_insecure_http=spec.allow_insecure_http,
     )
 
-    target._init_base_url = spec.base_url
     target._init_timeout = spec.timeout
     target._init_api_key = spec.api_key
     target._init_bearer_token = spec.bearer_token
@@ -135,6 +134,7 @@ def apply_client_init(
     target._init_allow_insecure_http = spec.allow_insecure_http
     target._init_event_hooks = event_hooks
     target._owns_client = spec.external_client is None
+    target._uses_supplied_client = spec.external_client is not None
     target._options_timeout = None
     target._options_max_retries = None
     target._discovered_capabilities = None
@@ -147,52 +147,34 @@ def clone_client_with_options(
     overrides: ClientCloneOverrides,
     wrap_transport: Callable[[Any], Any],
 ) -> _ClientT:
-    """Return a transport-sharing or independent clone with *overrides* applied."""
-    base_url = overrides.base_url
-    timeout = overrides.timeout
-    max_retries = overrides.max_retries
-    if source._init_base_url is None and base_url is None and source._base_url is None:
-        raise ValueError(
-            "with_options() requires base_url when the original client was "
-            f"constructed with a pre-built {overrides.client_label}."
-        )
-    needs_independent_clone = base_url is not None or (
-        timeout is not None and timeout < source._init_timeout
-    )
-    if needs_independent_clone:
-        effective_timeout = (
-            timeout
-            if (timeout is not None and timeout < source._init_timeout)
-            else source._init_timeout
-        )
-        source_transport = getattr(source, "_init_transport", None)
-        clone_transport = wrap_transport(source_transport) if source_transport is not None else None
-        cls: Any = source.__class__
-        clone: _ClientT = cls(
-            base_url if base_url is not None else source._init_base_url,
-            timeout=effective_timeout,
-            api_key=source._init_api_key,
-            bearer_token=source._init_bearer_token,
-            auth_provider=source._init_auth_provider,
-            follow_redirects=source._init_follow_redirects,
-            transport=clone_transport,
-            max_retries=source._init_max_retries,
-            allow_insecure_http=source._init_allow_insecure_http,
-            event_hooks=source._init_event_hooks,
-        )
-        clone._options_timeout = timeout if timeout is not None else source._options_timeout
-        clone._options_max_retries = (
-            max_retries if max_retries is not None else source._options_max_retries
-        )
-        if base_url is None:
-            clone._discovered_capabilities = source._discovered_capabilities
-            clone._default_grpc_target = source._default_grpc_target
-        return clone
-
-    clone = copy.copy(source)
-    clone._owns_client = False
-    clone._options_timeout = timeout if timeout is not None else source._options_timeout
+    """Return a clone that shares the HTTP client, or owns a new one when ``base_url`` changes."""
+    if overrides.base_url is None:
+        clone = copy.copy(source)
+        clone._owns_client = False
+    else:
+        clone = _clone_for_base_url(source, overrides.base_url, wrap_transport)
+    clone._options_timeout = overrides.timeout if overrides.timeout is not None else source._options_timeout
     clone._options_max_retries = (
-        max_retries if max_retries is not None else source._options_max_retries
+        overrides.max_retries if overrides.max_retries is not None else source._options_max_retries
+    )
+    return clone
+
+
+def _clone_for_base_url(source: _ClientT, base_url: str, wrap_transport: Callable[[Any], Any]) -> _ClientT:
+    if source._uses_supplied_client:
+        raise supplied_client_base_url_error()
+    source_transport = getattr(source, "_init_transport", None)
+    cls: Any = source.__class__
+    clone: _ClientT = cls(
+        base_url,
+        timeout=source._init_timeout,
+        api_key=source._init_api_key,
+        bearer_token=source._init_bearer_token,
+        auth_provider=source._init_auth_provider,
+        follow_redirects=source._init_follow_redirects,
+        transport=wrap_transport(source_transport) if source_transport is not None else None,
+        max_retries=source._init_max_retries,
+        allow_insecure_http=source._init_allow_insecure_http,
+        event_hooks=source._init_event_hooks,
     )
     return clone

@@ -22486,6 +22486,10 @@
               "kind": "method",
               "signature": "(self, replica_id: 'str', conflicts: 'Sequence[ReplicaConflictRecord]') -> 'int'"
             },
+            "reject_upload": {
+              "kind": "method",
+              "signature": "(self, upload: 'QueuedUpload', reason: 'str') -> 'None'"
+            },
             "release_upload": {
               "kind": "method",
               "signature": "(self, upload: 'QueuedUpload') -> 'None'"

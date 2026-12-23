@@ -1388,6 +1388,8 @@ class HonuaClient(_HonuaClientState):
     ) -> dict[str, Any]:
         """Submit a layer-level GeoServices ``applyEdits`` request.
 
+        An edit that names no feature sends no request and returns empty results.
+
         Args:
             service_id: A one-segment identifier or explicit ServiceAddress.
             layer_id: Numeric layer index within the FeatureServer.
@@ -1400,9 +1402,11 @@ class HonuaClient(_HonuaClientState):
             rollback_on_failure: Whether the server should roll the entire
                 batch back if any individual edit fails.
             idempotency_key: Stripe-style ``Idempotency-Key`` header value.
-                When ``None`` and ``retry_methods`` includes ``POST``, each
-                call gets a fresh one that all its attempts share. Pass a
-                value to make your own repeats of the call safe as well.
+                With a value, the client retries the call like a read, and
+                your own repeats of the call are safe as well. When ``None``,
+                the call is sent once, unless ``retry_methods`` includes
+                ``POST``: then each call gets a fresh key that all its
+                attempts share.
 
         Returns:
             The raw ``applyEdits`` response payload as a ``dict``.
@@ -1424,6 +1428,8 @@ class HonuaClient(_HonuaClientState):
             headers=self._idempotency_headers(idempotency_key),
             base_url=str(self._base_url),
         )
+        if _endpoints.is_empty_edit(prep):
+            return _endpoints.empty_edit_receipts()
         return self._request_json(
             prep.method,
             prep.path,

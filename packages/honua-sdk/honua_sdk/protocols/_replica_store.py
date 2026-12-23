@@ -448,6 +448,15 @@ class LocalReplicaStore:
             self._forget_upload(upload)
             self._conn.execute("UPDATE pending_edits SET upload_key = NULL WHERE upload_key = ?", (upload.upload_key,))
 
+    def reject_upload(self, upload: QueuedUpload, reason: str) -> None:
+        """Keep the edits of *upload* in the queue as rejected, with the edits that depend on them."""
+        with self._conn:
+            edits = self._uploaded_edits(upload)
+            if self._forget_upload(upload) == 0 or not edits:
+                return
+            self._reject({edit.edit_id: reason for edit in edits})
+            self._carry_outcome_to_later_edits(edits[0], {edit.object_id for edit in edits}, {})
+
     def _forget_upload(self, upload: QueuedUpload) -> int:
         return self._conn.execute(
             "DELETE FROM pending_uploads WHERE upload_key = ?", (upload.upload_key,)

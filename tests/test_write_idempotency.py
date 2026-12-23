@@ -12,6 +12,7 @@ import pytest
 from honua_admin import AsyncHonuaAdminClient, HonuaAdminClient
 from honua_sdk import AsyncHonuaClient, HonuaClient
 from honua_sdk._async_retry import AsyncRetryTransport
+from honua_sdk.errors import HonuaTransportError
 from honua_sdk._retry import RetryTransport
 from _lost_reply_server import LostReplyServer
 
@@ -123,3 +124,30 @@ def test_reads_carry_no_key() -> None:
         client.query_features("parcels", 0, where="name IN (" + ",".join(f"'{n:04d}'" for n in range(800)) + ")")
         client.query_features("parcels", 0)
     assert keys == [None, None]
+
+
+async def test_a_write_with_the_callers_key_is_retried_until_its_reply_arrives() -> None:
+    table, async_table = _Table(), _Table()
+    server, async_server = LostReplyServer(table.add_features), LostReplyServer(async_table.add_features)
+    adds = [{"attributes": {"name": "lot 42"}}]
+    with HonuaClient("http://example.test", transport=RetryTransport(httpx.MockTransport(server), backoff_initial=0)) as client:
+        assert client.layer("parcels", 0).apply_edits(adds=adds, idempotency_key="lot-42").all_succeeded
+    async_transport = AsyncRetryTransport(httpx.MockTransport(async_server), backoff_initial=0)
+    async with AsyncHonuaClient("http://example.test", transport=async_transport) as async_client:
+        assert (await async_client.layer("parcels", 0).apply_edits(adds=adds, idempotency_key="lot-42")).all_succeeded
+    assert (table.rows, async_table.rows) == (adds, adds)
+    assert server.keys == async_server.keys == ["lot-42", "lot-42"]
+
+
+async def test_a_write_without_a_key_is_sent_once_and_its_outcome_stays_unknown() -> None:
+    table, async_table = _Table(), _Table()
+    server, async_server = LostReplyServer(table.add_features), LostReplyServer(async_table.add_features)
+    adds = [{"attributes": {"name": "lot 42"}}]
+    with HonuaClient("http://example.test", transport=RetryTransport(httpx.MockTransport(server), backoff_initial=0)) as client:
+        with pytest.raises(HonuaTransportError):
+            client.layer("parcels", 0).apply_edits(adds=adds)
+    async_transport = AsyncRetryTransport(httpx.MockTransport(async_server), backoff_initial=0)
+    async with AsyncHonuaClient("http://example.test", transport=async_transport) as async_client:
+        with pytest.raises(HonuaTransportError):
+            await async_client.layer("parcels", 0).apply_edits(adds=adds)
+    assert server.keys == async_server.keys == [None]

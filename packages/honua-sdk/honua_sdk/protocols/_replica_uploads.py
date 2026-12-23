@@ -22,6 +22,7 @@ _REFUSAL_STATUSES = range(400, 500)
 _UNDECIDED_STATUSES = frozenset({408, 409, 425, 429})
 _BODY_TOO_LARGE_STATUS = 413
 _STATED_EDIT_LIMIT = re.compile(r"exceed the maximum of (\d+) (?:edits per transaction|features per operation)")
+_FAILED_EDIT_MESSAGE = "Uploaded replica edits failed to apply"
 #: The number of features that a server accepts in one operation unless it is configured otherwise.
 DEFAULT_EDITS_PER_UPLOAD = 500
 #: The server remembers a key for 24 hours. The last hour is left for a request that is still on its way.
@@ -109,6 +110,11 @@ def accepted_edit_count(error: HonuaHttpError, sent: int) -> int | None:
         return sent // 2
     stated = _STATED_EDIT_LIMIT.search(str(error))
     return max(1, min(int(stated[1]), sent - 1)) if stated is not None else None
+
+
+def has_failed_edit(error: HonuaHttpError) -> bool:
+    """Whether *error* undid a whole request because at least one of its edits could not be applied."""
+    return is_refusal(error) and _FAILED_EDIT_MESSAGE in str(error)
 
 
 def merge_upload_results(

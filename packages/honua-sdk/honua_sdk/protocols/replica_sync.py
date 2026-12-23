@@ -22,7 +22,7 @@ from ._replica_grpc_codec import (
     replica_page_reading,
     validate_replica_page_request,
 )
-from ._replica_push import QueuePush
+from ._replica_push import QueuePush, record_refusal
 from ._replica_store import LocalReplicaStore
 from ._replica_sync_codec import (
     build_create_replica_form,
@@ -74,7 +74,7 @@ from ._replica_sync_models import (
     SynchronizeReplicaOptions,
     SynchronizeReplicaResult,
 )
-from ._replica_uploads import QueuedUpload, is_refusal
+from ._replica_uploads import QueuedUpload
 
 __all__ = [
     "GRPC_DOWNLOAD_REPLICA_PAGE_METHOD",
@@ -270,7 +270,8 @@ class ReplicaSyncClient(_SyncProtocol):
         Without ``edits``, the queue in ``store`` is uploaded. Each request keeps one
         idempotency key in ``store`` and is sent again by the next push until its outcome
         is known, so a lost reply neither drops nor repeats an edit. An edit that the server
-        did not apply stays in the queue with a ``rejection``. After 23 hours the server may have
+        did not apply stays in the queue with a ``rejection``, the edits after it are still sent
+        and the result is not a ``success``. After 23 hours the server may have
         forgotten the key, so the edits stay in the queue with an ``outcome_unknown``
         and the result is not a ``success`` until you requeue or discard them.
 
@@ -289,7 +290,7 @@ class ReplicaSyncClient(_SyncProtocol):
             try:
                 push.add(self._send_upload(upload, store))
             except HonuaHttpError as error:
-                if not push.retry_smaller(upload, error):
+                if not push.continue_after(upload, error):
                     raise
         return push.merged()
 
@@ -299,8 +300,7 @@ class ReplicaSyncClient(_SyncProtocol):
                 "POST", f"{self.path}/synchronizeReplica", data=upload.form, idempotency_key=upload.upload_key
             )
         except HonuaHttpError as error:
-            if is_refusal(error):
-                store.release_upload(upload)
+            record_refusal(upload, error, store)
             raise
         result = parse_synchronize_replica(payload)
         if result.success:
@@ -474,7 +474,8 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
         Without ``edits``, the queue in ``store`` is uploaded. Each request keeps one
         idempotency key in ``store`` and is sent again by the next push until its outcome
         is known, so a lost reply neither drops nor repeats an edit. An edit that the server
-        did not apply stays in the queue with a ``rejection``. After 23 hours the server may have
+        did not apply stays in the queue with a ``rejection``, the edits after it are still sent
+        and the result is not a ``success``. After 23 hours the server may have
         forgotten the key, so the edits stay in the queue with an ``outcome_unknown``
         and the result is not a ``success`` until you requeue or discard them.
 
@@ -493,7 +494,7 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
             try:
                 push.add(await self._send_upload(upload, store))
             except HonuaHttpError as error:
-                if not push.retry_smaller(upload, error):
+                if not push.continue_after(upload, error):
                     raise
         return push.merged()
 
@@ -503,8 +504,7 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
                 "POST", f"{self.path}/synchronizeReplica", data=upload.form, idempotency_key=upload.upload_key
             )
         except HonuaHttpError as error:
-            if is_refusal(error):
-                store.release_upload(upload)
+            record_refusal(upload, error, store)
             raise
         result = parse_synchronize_replica(payload)
         if result.success:

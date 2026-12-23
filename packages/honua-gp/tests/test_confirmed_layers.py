@@ -82,6 +82,10 @@ _LAYER_CALLS: dict[str, Callable[[str], Any]] = {
     "SelectLayerByAttribute": _select,
     "SelectLayerByLocation": _select_by_location,
     "Clip": lambda name: honua_gp.analysis.Clip(name, name, "clipped"),
+    "Buffer": lambda name: honua_gp.analysis.Buffer(name, "buffered", "5 Meters"),
+    "SpatialJoin": lambda name: honua_gp.analysis.SpatialJoin(name, name, "joined"),
+    "Dissolve": lambda name: honua_gp.management.Dissolve(name, "dissolved"),
+    "Project": lambda name: honua_gp.management.Project(name, "projected", 3857),
 }
 _each_layer_call = pytest.mark.parametrize("call", _LAYER_CALLS.values(), ids=_LAYER_CALLS)
 
@@ -230,6 +234,11 @@ def test_a_client_for_another_server_drops_the_previous_sign_in() -> None:
     assert session.api_key is None
     assert session.admin_client() is not first_admin
     assert honua_gp.management.GetCount(f"{_SECOND}/rest/services/transport/FeatureServer/3") >= 0
+
+
+def test_a_client_and_an_address_for_different_servers_are_refused() -> None:
+    with pytest.raises(honua_gp.HonuaGpConfigurationError, match="pass one server"):
+        honua_gp.configure(base_url=_FIRST, client=_client_for(_SECOND))
 
 
 def _client_for(base_url: str) -> Any:

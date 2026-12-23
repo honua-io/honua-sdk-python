@@ -231,7 +231,11 @@ class HonuaSession:
         """
 
         with self._lock:
-            address = base_url or _client_address(client)
+            address = _client_address(client) or base_url
+            if base_url is not None and address is not None and server_key(base_url) != server_key(address):
+                raise HonuaGpConfigurationError(
+                    f"configure() was given base_url={base_url!r} and a client for {address!r}; pass one server."
+                )
             if address is not None and self._is_other_server_locked(address):
                 self._start_clean_session_locked()
                 base_url = address

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from _promoted_fakes import NumberedLayersClient
 
 import honua_gp
 from honua_gp._resolve import descriptor_mapping, resolve, resolve_layer_id
@@ -174,6 +175,7 @@ def test_resolve_layer_id_raises_typed_error_not_nameerror() -> None:
 
 
 def test_resolve_layer_id_returns_numeric_layer_id() -> None:
+    honua_gp.configure(client=NumberedLayersClient())
     assert resolve_layer_id("honua://services/transport/3") == 3
 
 
@@ -219,9 +221,11 @@ def test_workspace_layer_names_resolve_through_the_service_layer_list() -> None:
     assert resolve_layer_id("parcels") == 2
     assert resolve_layer_id("owners") == 5
     assert resolve_layer_id("3") == 3
-    assert resolve_layer_id("cadastre/4") == 4
+    assert resolve_layer_id("cadastre/5") == 5
     assert descriptor_mapping(resolve("Parcels"))["locator"] == {"serviceId": "cadastre", "layerId": 2}
     assert client.calls == ["metadata"]
+    with pytest.raises(honua_gp.HonuaGpResolveError, match="no layer or table with id 4"):
+        resolve_layer_id("cadastre/4")
     with pytest.raises(honua_gp.HonuaGpResolveError):
         resolve_layer_id("\u00b2")
     with pytest.raises(honua_gp.HonuaGpResolveError, match="no layer or table named 'rivers'"):

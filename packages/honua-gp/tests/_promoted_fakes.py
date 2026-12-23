@@ -87,6 +87,12 @@ class NamedLayersClient:
         return {"layers": [{"id": layer_id, "name": name} for layer_id, name in enumerate(self.layer_names)]}
 
 
+class NumberedLayersClient(NamedLayersClient):
+    """Client whose every service lists layers 0 to 99."""
+
+    layer_names = tuple(f"layer-{layer_id}" for layer_id in range(100))
+
+
 class ScriptedProcesses:
     def __init__(self, *results: dict[str, Any], terminal_status: str = "successful") -> None:
         self._results = list(results)

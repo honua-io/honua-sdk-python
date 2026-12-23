@@ -365,16 +365,18 @@ def _input_filter(param: str, bound: Mapping[str, Any], *, session: HonuaSession
 
     value, where_clause = bound.get(param), bound.get("where_clause")
     alias = layer_alias(value, session=session)
-    if alias is None:
-        return combine_where(where_clause)
-    if alias.visible_ids is None:
-        return combine_where(alias.where, where_clause)
-    where = combine_where(open_layer(value, session=session).as_where(), where_clause) or ""
-    if len(where) > _SERVER_WHERE_LIMIT:
+    selected = alias.visible_ids if alias is not None else None
+    if alias is None or selected is None:
+        where = combine_where(alias and alias.where, where_clause)
+        cause, remedy = "a filter", "Shorten it."
+    else:
+        where = combine_where(open_layer(value, session=session).as_where(), where_clause)
+        cause = f"{len(selected)} selected features, which this tool sends as a filter"
+        remedy = "Select fewer features, or make a layer with a where_clause instead."
+    if where and len(where) > _SERVER_WHERE_LIMIT:
         raise HonuaGpConfigurationError(
-            f"{param}={value!r} has {len(alias.visible_ids)} selected features. This tool sends a selection to the "
-            f"server as a filter of {len(where):,} characters, and the server accepts at most "
-            f"{_SERVER_WHERE_LIMIT:,}. Select fewer features, or make a layer with a where_clause instead."
+            f"{param}={value!r} has {cause} of {len(where):,} characters, and the server accepts at most "
+            f"{_SERVER_WHERE_LIMIT:,}. {remedy}"
         )
     return where
 
@@ -397,19 +399,20 @@ def _reject_limited_input(label: str, value: Any, *, session: HonuaSession) -> N
 
 def _project_buffer(bound: Mapping[str, Any], *, session: HonuaSession, projected: _ProjectedCall) -> None:
     _validate_buffer_options(bound)
-    layer_id = resolve_layer_id(bound.get("in_features"), session=session)
     distance, unit = parse_distance(
         "analysis.Buffer buffer_distance_or_field",
         bound.get("buffer_distance_or_field"),
         lambda: dataset_srid(bound.get("in_features"), session=session),
     ).for_server()
+    layer_id = resolve_layer_id(bound.get("in_features"), session=session)
     inputs: dict[str, Any] = {"layerId": layer_id, "distance": distance, "unit": unit}
     # Scripting-API dissolve_option ALL/LIST -> dissolve=true; NONE -> dissolve=false.
     dissolve_option = bound.get("dissolve_option")
     if dissolve_option is not None:
         inputs["dissolve"] = str(dissolve_option).strip().upper() != "NONE"
-    if bound.get("dissolve_field"):
-        inputs["groupByFields"] = _csv_fields(bound.get("dissolve_field"))
+    group_fields = _csv_fields(bound.get("dissolve_field"))
+    if group_fields:
+        inputs["groupByFields"] = group_fields
     where = _input_filter("in_features", bound, session=session)
     if where:
         inputs["where"] = where
@@ -420,9 +423,7 @@ def _project_buffer(bound: Mapping[str, Any], *, session: HonuaSession, projecte
 
 def _project_spatial_join(bound: Mapping[str, Any], *, session: HonuaSession, projected: _ProjectedCall) -> None:
     _validate_spatial_join_options(bound)
-    layer_id = resolve_layer_id(bound.get("target_features"), session=session)
-    join_id = resolve_layer_id(bound.get("join_features"), session=session)
-    inputs: dict[str, Any] = {"layerId": layer_id, "joinLayerId": join_id}
+    inputs: dict[str, Any] = {}
     # Map the scripting-API match_option vocabulary onto honua-server's predicate enum.
     match_option = bound.get("match_option")
     if match_option is not None:
@@ -430,6 +431,8 @@ def _project_spatial_join(bound: Mapping[str, Any], *, session: HonuaSession, pr
         if inputs["predicate"] == "dwithin":
             inputs["distance"] = _spatial_join_metres(bound, session=session)
     _reject_limited_input("analysis.SpatialJoin join_features", bound.get("join_features"), session=session)
+    inputs["layerId"] = resolve_layer_id(bound.get("target_features"), session=session)
+    inputs["joinLayerId"] = resolve_layer_id(bound.get("join_features"), session=session)
     where = _input_filter("target_features", bound, session=session)
     if where:
         inputs["where"] = where
@@ -573,10 +576,9 @@ def _project_dissolve(bound: Mapping[str, Any], *, session: HonuaSession, projec
 
 def _project_project(bound: Mapping[str, Any], *, session: HonuaSession, projected: _ProjectedCall) -> None:
     _validate_project_options(bound)
-    layer_id = resolve_layer_id(bound.get("in_dataset"), session=session)
-    target = bound.get("out_coor_system")
-    target_srid = _coerce_srid(target)
+    target_srid = _coerce_srid(bound.get("out_coor_system"))
     _reject_limited_input("management.Project in_dataset", bound.get("in_dataset"), session=session)
+    layer_id = resolve_layer_id(bound.get("in_dataset"), session=session)
     projected.inputs = {"layerId": layer_id, "targetSrid": target_srid}
     projected.origin = _layer_origin(bound.get("in_dataset"), session=session)
     _reserve_output(bound.get("out_dataset"), session=session, projected=projected)

@@ -98,6 +98,13 @@ def test_a_filter_only_tool_refuses_a_selection_over_the_server_limit(
     processes.execute.assert_not_called()
 
 
+def test_a_filter_only_tool_refuses_a_layer_filter_over_the_server_limit(server: LayerServer) -> None:
+    MakeFeatureLayer(LAYER_URI, "long_lyr", "OBJECTID <> 0".ljust(_WHERE_LIMIT + 1, " ") + "AND 1 = 1")
+
+    with pytest.raises(honua_gp.HonuaGpConfigurationError, match="a filter of 4,010 characters.*at most 4,000"):
+        honua_gp.analysis.Buffer("long_lyr", "out", "5 Meters")
+
+
 def test_the_longest_filter_the_server_accepts_is_sent(server: LayerServer) -> None:
     submitted: list[str] = []
     processes = Mock()

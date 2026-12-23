@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from _promoted_fakes import NumberedLayersClient
 
 import honua_gp
 from _promoted_fakes import NamedLayersClient
@@ -90,7 +91,7 @@ def test_spatial_join_predicate_matches_server_join_subject_semantics(
     _isolated_audit_dir: Path, match_option: str, expected_predicate: str
 ) -> None:
     proc = _FakeProcessesClient()
-    honua_gp.configure(processes_client=proc)
+    honua_gp.configure(client=NumberedLayersClient(), processes_client=proc)
     honua_gp.env.overwriteOutput = True
 
     honua_gp.analysis.SpatialJoin(
@@ -106,7 +107,7 @@ def test_spatial_join_predicate_matches_server_join_subject_semantics(
 
 def test_spatial_join_rejects_closest_match_option(_isolated_audit_dir: Path) -> None:
     proc = _FakeProcessesClient()
-    honua_gp.configure(processes_client=proc)
+    honua_gp.configure(client=NumberedLayersClient(), processes_client=proc)
 
     with pytest.raises(honua_gp.HonuaGpConfigurationError):
         honua_gp.analysis.SpatialJoin(
@@ -121,7 +122,7 @@ def test_spatial_join_rejects_closest_match_option(_isolated_audit_dir: Path) ->
 
 def test_spatial_join_converts_search_radius_miles_to_meters(_isolated_audit_dir: Path) -> None:
     proc = _FakeProcessesClient()
-    honua_gp.configure(processes_client=proc)
+    honua_gp.configure(client=NumberedLayersClient(), processes_client=proc)
     honua_gp.env.overwriteOutput = True
 
     honua_gp.analysis.SpatialJoin(
@@ -306,7 +307,7 @@ def test_resolve_layer_id_rejects_unresolved_bare_names() -> None:
 
 def test_spatial_join_rejects_bare_unresolved_layer_names(_isolated_audit_dir: Path) -> None:
     proc = _FakeProcessesClient()
-    honua_gp.configure(processes_client=proc)
+    honua_gp.configure(client=NumberedLayersClient(), processes_client=proc)
 
     with pytest.raises(honua_gp.HonuaGpResolveError):
         honua_gp.analysis.SpatialJoin("roads", "parcels", "joined")
@@ -316,6 +317,7 @@ def test_spatial_join_rejects_bare_unresolved_layer_names(_isolated_audit_dir: P
 def test_resolve_layer_id_accepts_int_numeric_str_and_service_layer_path(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    honua_gp.configure(client=NumberedLayersClient())
     assert resolve_layer_id(4) == 4
     assert resolve_layer_id("7") == 7
     assert resolve_layer_id("transport/3") == 3

@@ -253,6 +253,9 @@ class _FeatureServer:
         self._calls.append((self._service_id, layer_id))
         return _Schema(self._srid)
 
+    def metadata(self) -> dict[str, Any]:
+        return NamedLayersClient().metadata()
+
 
 class _LayerClient(_LayerZeroClient):
     """``_LayerZeroClient`` plus FeatureServer layer metadata in ``srid``."""

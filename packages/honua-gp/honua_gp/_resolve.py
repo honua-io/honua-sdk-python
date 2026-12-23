@@ -392,7 +392,7 @@ def resolve_layer_id(path: Any, *, session: HonuaSession | None = None) -> int:
 
     honua-server's layer-aware geoprocessing operations address their input by
     a numeric ``layerId``. Accepts a non-negative integer, a numeric string, or
-    anything :func:`locate_layer` accepts. A name that resolves to no layer
+    anything :func:`confirm_layer` accepts. A layer the server does not list
     raises :class:`HonuaGpResolveError`.
     """
 
@@ -408,7 +408,7 @@ def resolve_layer_id(path: Any, *, session: HonuaSession | None = None) -> int:
     resolved = resolve(path, session=session)
     if _LAYER_ID_RE.fullmatch(resolved.source.strip()):
         return int(resolved.source)
-    return locate_layer(resolved, session=session).layer_id
+    return confirm_layer(resolved, session=session).layer_id
 
 
 __all__ = [

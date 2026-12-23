@@ -141,7 +141,8 @@ Then choose with `store.resolve_conflict()`:
   you choose it, because the server refuses an edit that is based on an older row.
 - `keep_server` discards your edit. The local row is then the server's row.
 
-Later edits of the same feature that waited behind the edit go the same way.
+Later edits of the same feature wait in the queue until you choose, and go the same way. If you send
+the edit again with `requeue_edits()` instead, the conflict is resolved once the server applies it.
 
 ### When the server does not apply an edit
 

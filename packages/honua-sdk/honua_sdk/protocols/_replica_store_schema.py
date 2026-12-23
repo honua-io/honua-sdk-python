@@ -146,8 +146,8 @@ INSERT INTO conflicts (
 """
 
 INSERT_PENDING_EDIT_SQL = """
-INSERT INTO pending_edits (replica_id, layer_id, operation, object_id, payload_json, created_at)
-VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO pending_edits (replica_id, layer_id, operation, object_id, payload_json, created_at, rejection)
+VALUES (?, ?, ?, ?, ?, ?, ?)
 """
 
 _GLOBAL_ID_KEYS = ("globalid", "GlobalID", "GLOBALID")

@@ -229,6 +229,9 @@ class LocalReplicaStore:
     def queue_edit(self, replica_id: str, edit: LocalEditDraft) -> PendingLocalEdit:
         """Enqueue a local offline add, update, or delete for the next upload sync.
 
+        An edit of a feature with an undecided conflict waits, as a rejected edit, for
+        :meth:`resolve_conflict`.
+
         Raises:
             HonuaReplicaSyncError: The edit names no feature or has no content, so the
                 server could never apply it.
@@ -241,6 +244,10 @@ class LocalReplicaStore:
         payload = dict(draft.payload) if draft.payload is not None else None
         created_at = now_ms()
         with self._conn:
+            waits = draft.object_id is not None and self._conflicts.is_undecided(
+                (replica_id, draft.layer_id, draft.object_id)
+            )
+            rejection = DEPENDS_ON_REJECTED_EDIT if waits else None
             cursor = self._conn.execute(
                 INSERT_PENDING_EDIT_SQL,
                 (
@@ -250,6 +257,7 @@ class LocalReplicaStore:
                     draft.object_id,
                     dumps_json(payload) if payload is not None else None,
                     created_at,
+                    rejection,
                 ),
             )
         return PendingLocalEdit(
@@ -260,6 +268,7 @@ class LocalReplicaStore:
             object_id=draft.object_id,
             payload=payload,
             created_at=created_at,
+            rejection=rejection,
         )
 
     def _is_queued_add(self, replica_id: str, layer_id: int, local_id: int) -> bool:
@@ -418,6 +427,8 @@ class LocalReplicaStore:
                 "DELETE FROM pending_edits WHERE edit_id = ?",
                 [(edit.edit_id,) for edit in edits if edit.edit_id not in reasons],
             )
+            applied = {(edit.layer_id, edit.object_id) for edit in edits if edit.edit_id not in reasons}
+            self._conflicts.close_applied(upload.replica_id, applied)
             self._conflicts.insert(upload.replica_id, with_queued_edits(result.conflicts, edits))
             rejected_ids = {edit.object_id for edit in edits if edit.edit_id in reasons}
             self._carry_outcome_to_later_edits(edits[0], rejected_ids, created_object_ids(edits, result, reasons))
@@ -535,12 +546,16 @@ class LocalReplicaStore:
 
         ``keep_client`` queues the edit of this replica again, so that the next push applies
         it over the server's row. ``keep_server`` discards the edit. Later edits of the same
-        feature that waited behind it go the same way. Both leave an edit that the server
+        feature go the same way. Both leave an edit that the server
         applied as it is.
 
+        A conflict is resolved without a choice when the server applies a requeued edit.
+
         Raises:
-            HonuaReplicaSyncError: The resolution is neither of these, or ``keep_client`` is
-                chosen before a download has delivered the server's side of the conflict.
+            HonuaReplicaSyncError: The resolution is neither of these, ``keep_client`` is
+                chosen before a download has delivered the server's side of the conflict or
+                after the edit was discarded, or ``keep_server`` is chosen while an upload
+                of the edit has an unknown outcome.
         """
         with self._conn:
             return self._conflicts.resolve(replica_id, resolution)
@@ -609,12 +624,13 @@ class LocalReplicaStore:
                         [(result.replica_id, change.layer_id, int(oid)) for oid in change.delete_ids],
                     )
             self._conflicts.insert(result.replica_id, result.conflicts)
+            self._conflicts.queue_withheld_edits(result.replica_id, result.conflicts)
             self._record_server_side(result.replica_id, result)
             self._conn.execute(UPSERT_REPLICA_SQL, _replica_params(next_state))
         return self.get_replica(result.replica_id) or next_state
 
     def _record_server_side(self, replica_id: str, result: SynchronizeReplicaResult) -> None:
-        if _is_complete_copy(result):
+        if _moves_position(result):
             self._conflicts.record_server_rows(replica_id, None)
             return
         downloaded = {(change.layer_id, int(object_id)) for change in result.edits for object_id in change.delete_ids}

@@ -10,7 +10,7 @@ from typing import Any
 import httpx
 import pytest
 
-from honua_sdk import AsyncHonuaClient, HonuaClient
+from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaHttpError
 from honua_sdk.protocols.replica_sync import (
     AsyncReplicaSyncClient,
     CreateReplicaOptions,
@@ -31,6 +31,7 @@ class ReviewedReplica:
     """A replica of two rows whose row 1 the server changed after the download."""
 
     def __init__(self, server: ReplicaServer, sync: ReplicaSyncClient, store: LocalReplicaStore) -> None:
+        self.path = Path(store._path)
         self.server = server
         self.sync = sync
         self.store = store
@@ -44,7 +45,8 @@ class ReviewedReplica:
 
     def pull(self, **reply: Any) -> None:
         self.server.kept_by_server.clear()
-        self.server.windows.append(download_window(11, {1: self.server.rows[1]} if 1 in self.server.rows else {}, **reply))
+        changed = {1: self.server.rows[1]} if 1 in self.server.rows else {}
+        self.server.windows.append(download_window(11, changed, **reply))
         self.sync.pull_changes(REPLICA, self.store)
 
     def resolve(self, choice: Any) -> int:
@@ -211,3 +213,128 @@ async def test_an_async_push_keeps_both_sides(tmp_path: Path, anyio_backend: str
 
             (conflict,) = store.list_conflicts(REPLICA)
             assert conflict.client_edit is not None
+
+
+def test_a_conflict_after_a_lost_reply_shows_the_row_that_an_earlier_pull_delivered(replica: ReviewedReplica) -> None:
+    replica.queue("client name")
+    replica.store.next_upload(REPLICA, conflict_handling="manualReview")
+    replica.pull()
+    replica.server.kept_by_server.add(1)
+    replica.push()
+
+    replica.pull(edits=[])
+
+    (conflict,) = replica.open_conflicts()
+    assert conflict.server_feature == {**feature(1, "server name"), "geometry": None}
+    replica.resolve("keep_client")
+    replica.push()
+    assert replica.server.rows[1] == "client name"
+
+
+def test_a_partial_pull_does_not_say_what_the_server_holds(replica: ReviewedReplica) -> None:
+    replica.queue("client name")
+    replica.push()
+    window = download_window(11, {2: "second"}, exceededTransferLimit=True)
+    replica.server.windows += [window, httpx.Response(400)]
+
+    with pytest.raises(HonuaHttpError):
+        replica.sync.pull_changes(REPLICA, replica.store)
+
+    assert [conflict.server_deleted for conflict in replica.open_conflicts()] == [None]
+
+
+def test_an_edit_that_the_server_applied_is_not_sent_again(replica: ReviewedReplica) -> None:
+    replica.queue("client name")
+    replica.push()
+    replica.pull()
+    replica.store.requeue_edits(REPLICA)
+    replica.queue("newer client name")
+    replica.push()
+
+    assert replica.resolve("keep_client") == 0
+    replica.push()
+
+    assert replica.server.rows[1] == "newer client name"
+    assert [conflict.resolution for conflict in replica.store.list_conflicts(REPLICA)] == ["keep_client"]
+
+
+def test_keeping_a_requeued_edit_leaves_it_in_the_queue_once(replica: ReviewedReplica) -> None:
+    replica.queue("client name")
+    replica.push()
+    replica.pull()
+    replica.store.requeue_edits(REPLICA)
+
+    assert replica.resolve("keep_client") == 1
+    assert replica.queued_names() == ["client name"]
+
+
+@pytest.mark.parametrize(("choice", "name"), [("keep_client", "later client name"), ("keep_server", "server name")])
+def test_an_edit_queued_after_the_conflict_waits_for_the_choice(
+    replica: ReviewedReplica, choice: str, name: str
+) -> None:
+    replica.queue("client name")
+    replica.push()
+    replica.pull()
+    replica.queue("later client name")
+
+    replica.push()
+    assert replica.server.rows[1] == "server name"
+    replica.resolve(choice)
+    replica.push()
+
+    assert replica.server.rows[1] == name
+    assert replica.queued_names() == []
+
+
+def test_the_row_of_the_server_cannot_be_kept_while_an_upload_is_undecided(replica: ReviewedReplica) -> None:
+    replica.queue("client name")
+    replica.push()
+    replica.pull()
+    replica.store.requeue_edits(REPLICA)
+    replica.store.next_upload(REPLICA)
+
+    with pytest.raises(HonuaReplicaSyncError, match="Push again"):
+        replica.resolve("keep_server")
+
+    assert len(replica.open_conflicts()) == 1
+
+
+def test_a_discarded_edit_cannot_be_kept(replica: ReviewedReplica) -> None:
+    replica.queue("client name")
+    replica.push()
+    replica.pull()
+    replica.store.clear_pending_edits(REPLICA)
+
+    with pytest.raises(HonuaReplicaSyncError, match="no longer in the queue"):
+        replica.resolve("keep_client")
+
+    assert replica.resolve("keep_server") == 1
+
+
+def test_an_explicit_edit_waits_in_the_queue_with_the_later_ones(replica: ReviewedReplica) -> None:
+    update = {"attributes": {OBJECT_ID_FIELD: 1, "name": "client name"}}
+    replica.sync.push_edits(REPLICA, [ReplicaLayerEdits(0, updates=[update])], replica.store)
+    replica.queue("later client name")
+    replica.pull()
+
+    assert all(edit.rejection for edit in replica.store.list_pending_edits(REPLICA))
+    replica.resolve("keep_client")
+    replica.push()
+
+    assert replica.server.rows[1] == "later client name"
+
+
+def test_a_conflict_from_an_earlier_release_can_keep_either_side(replica: ReviewedReplica) -> None:
+    replica.queue("client name")
+    replica.push()
+    replica.server.kept_by_server.clear()
+    with sqlite3.connect(replica.path) as database:
+        database.execute("UPDATE conflicts SET client_operation = NULL, client_payload_json = NULL")
+        database.execute("UPDATE features SET attributes_json = json_set(attributes_json, '$.name', 'server name')")
+    database.close()
+
+    replica.pull(edits=[])
+    replica.resolve("keep_client")
+    replica.push()
+
+    assert replica.server.rows[1] == "client name"

@@ -26,9 +26,10 @@ from ._replica_sync_models import (
     ReplicaLayerEdits,
 )
 
-_DISCARD_REJECTED_EDITS_SQL = """
+_WITHHELD_BY_SERVER = "The server kept its own version of the feature."
+_DISCARD_EDITS_SQL = """
 DELETE FROM pending_edits
-WHERE replica_id = ? AND layer_id = ? AND object_id = ? AND rejection IS NOT NULL AND outcome_unknown = 0
+WHERE replica_id = ? AND layer_id = ? AND object_id = ? AND outcome_unknown = 0
 """
 _REQUEUE_REJECTED_EDITS_SQL = """
 UPDATE pending_edits SET rejection = NULL
@@ -123,7 +124,7 @@ class ConflictTable:
         if withheld and resolution.resolution == "keep_client":
             self._requeue(feature, withheld)
         elif withheld:
-            self._conn.execute(_DISCARD_REJECTED_EDITS_SQL, feature)
+            self._discard(feature)
         return self._conn.execute(
             "UPDATE conflicts SET status = 'resolved', resolution = ?"
             " WHERE replica_id = ? AND layer_id = ? AND object_id = ? AND status = 'open'",
@@ -136,15 +137,61 @@ class ConflictTable:
                 "The server's version of this feature is not downloaded yet, so the server would refuse the edit"
                 " again. Call pull_changes() first."
             )
-        if self._conn.execute(_REQUEUE_REJECTED_EDITS_SQL, feature).rowcount:
-            return
+        self._conn.execute(_REQUEUE_REJECTED_EDITS_SQL, feature)
+        if not any(edit["rejection"] is None for edit in self._queued_edits(feature)):
+            raise HonuaReplicaSyncError(
+                "The edit of this conflict is no longer in the queue. Queue it again, or choose 'keep_server'."
+            )
+
+    def _discard(self, feature: tuple[str, int, int]) -> None:
+        if any(edit["upload_key"] is not None for edit in self._queued_edits(feature)):
+            raise HonuaReplicaSyncError(
+                "The outcome of an upload that holds an edit of this feature is unknown."
+                " Push again before you keep the server's version."
+            )
+        self._conn.execute(_DISCARD_EDITS_SQL, feature)
+
+    def _queued_edits(self, feature: tuple[str, int, int]) -> list[sqlite3.Row]:
+        return self._conn.execute(
+            "SELECT * FROM pending_edits WHERE replica_id = ? AND layer_id = ? AND object_id = ?", feature
+        ).fetchall()
+
+    def queue_withheld_edits(self, replica_id: str, conflicts: Sequence[ReplicaConflictRecord]) -> None:
+        """Put the edits of a request that did not come from the queue into it, where they wait for a choice."""
         self._conn.executemany(
             INSERT_PENDING_EDIT_SQL,
             [
-                (*feature[:2], edit.operation, feature[2], _optional_json(edit.payload), now_ms())
-                for edit in (conflict.client_edit for conflict in withheld)
-                if edit is not None and edit.operation != "add"
+                (
+                    replica_id,
+                    conflict.layer_id,
+                    edit.operation,
+                    conflict.object_id,
+                    _optional_json(edit.payload),
+                    now_ms(),
+                    _WITHHELD_BY_SERVER,
+                )
+                for conflict in conflicts
+                if not conflict.applied and (edit := conflict.client_edit) is not None and edit.operation != "add"
             ],
+        )
+
+    def is_undecided(self, feature: tuple[str, int, int]) -> bool:
+        """Whether an edit of the feature waits in the queue until one side of a conflict is chosen."""
+        conflict = self._conn.execute(
+            "SELECT 1 FROM conflicts"
+            " WHERE replica_id = ? AND layer_id = ? AND object_id = ? AND status = 'open' AND applied = 0",
+            feature,
+        ).fetchone()
+        return conflict is not None and any(
+            edit["rejection"] is not None and not edit["outcome_unknown"] for edit in self._queued_edits(feature)
+        )
+
+    def close_applied(self, replica_id: str, features: Collection[tuple[int, int | None]]) -> None:
+        """Resolve the conflicts of each ``(layer_id, object_id)`` whose edit the server has applied after all."""
+        self._conn.executemany(
+            "UPDATE conflicts SET status = 'resolved', resolution = 'keep_client'"
+            " WHERE replica_id = ? AND layer_id = ? AND object_id = ? AND status = 'open' AND applied = 0",
+            [(replica_id, *feature) for feature in features],
         )
 
 

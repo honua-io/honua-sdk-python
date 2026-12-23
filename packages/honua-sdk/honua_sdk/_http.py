@@ -108,15 +108,15 @@ def build_idempotency_headers(
 ) -> dict[str, str] | None:
     """Build an ``Idempotency-Key`` header dict, auto-generating when needed.
 
-    ``extra`` is merged first, then an explicit ``idempotency_key`` wins. When
-    no explicit key is supplied and ``POST`` has been opted into retryable
+    ``extra`` is merged first, then an explicit ``idempotency_key`` wins. A
+    blank key is no key. When no explicit key is supplied and ``POST`` has been opted into retryable
     methods, a fresh UUID hex key is generated so retried mutations can be
     de-duplicated server-side.
     """
     headers: dict[str, str] = {}
     if extra:
         headers.update(extra)
-    if idempotency_key is not None:
+    if idempotency_key and idempotency_key.strip():
         headers["Idempotency-Key"] = idempotency_key
     elif "POST" in retry_methods:
         headers["Idempotency-Key"] = uuid.uuid4().hex

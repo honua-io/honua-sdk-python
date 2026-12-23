@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import AsyncIterator, Callable, Iterable, Mapping
 from decimal import Decimal
 from typing import Any
 
-from honua_sdk import HonuaClient, HonuaError
+from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaError
 from honua_sdk.errors import HonuaCapabilityNotSupportedError, HonuaIncompleteResultError
 from honua_sdk.models import Query
 
@@ -51,20 +52,27 @@ def _frame_ids(frame: Any) -> list[int]:
     return _column_ids(frame, frame.columns)
 
 
-READ_PATHS: Mapping[str, Callable[[Any], list[int]]] = {
-    "collect": lambda source: row_ids(source.query_all()),
-    "stream": lambda source: row_ids(source.stream()),
-    "table": lambda source: _arrow_ids(source.to_arrow()),
-    "data-frame": lambda source: _frame_ids(source.to_geodataframe()),
+READ_PATHS: Mapping[str, tuple[str, Callable[[Any], list[int]]]] = {
+    "collect": ("query_all", row_ids),
+    "stream": ("stream", row_ids),
+    "table": ("to_arrow", _arrow_ids),
+    "data-frame": ("to_geodataframe", _frame_ids),
 }
 
 
+async def _read_with_the_async_client(run: ScenarioRun, method: str) -> Any:
+    async with AsyncHonuaClient(run.environment.values["proxyUrl"]) as client:
+        answer = getattr(open_layer(client, run, run.environment.layer_id("points_50k")), method)()
+        return [row async for row in answer] if isinstance(answer, AsyncIterator) else await answer
+
+
 def read_everything(run: ScenarioRun) -> None:
+    method, ids_of = READ_PATHS[run.parameters["readPath"]]
     with open_client(run) as client:
-        ids = READ_PATHS[run.parameters["readPath"]](
-            open_layer(client, run, run.environment.layer_id("points_50k"))
-        )
+        ids = ids_of(getattr(open_layer(client, run, run.environment.layer_id("points_50k")), method)())
     run.observations.update(rowCount=len(ids), distinctIdCount=len(set(ids)), idsSha256=id_hash(ids))
+    if ids_of(asyncio.run(_read_with_the_async_client(run, method))) != ids:
+        raise RuntimeError("the asynchronous client read other rows than the synchronous one")
 
 
 def read_with_page_size(run: ScenarioRun) -> None:

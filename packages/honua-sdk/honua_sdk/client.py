@@ -1393,19 +1393,17 @@ class HonuaClient(_HonuaClientState):
             layer_id: Numeric layer index within the FeatureServer.
             adds: Features to insert: SDK features, GeoJSON features, mappings
                 with ``attributes`` and ``geometry``, or a GeoDataFrame.
-            updates: Features to update, in the same shapes, each with its
-                object ID.
-            deletes: Either a sequence of object ids or a comma-string of
-                ids to delete.
-            rollback_on_failure: Whether the server should roll the entire
-                batch back if any individual edit fails.
+            updates: Features to update, in the same shapes, each with its object ID.
+            deletes: Object ids to delete, as a sequence or a comma-string.
+            rollback_on_failure: Whether one failed edit rolls the entire batch back.
             idempotency_key: Stripe-style ``Idempotency-Key`` header value.
-                When ``None`` and ``retry_methods`` includes ``POST``, each
-                call gets a fresh one that all its attempts share. Pass a
-                value to make your own repeats of the call safe as well.
+                With a value, the client retries the call like a read, and your own
+                repeats are safe as well. When ``None``, the call is sent once, unless
+                ``retry_methods`` includes ``POST``: then its attempts share a fresh key.
 
         Returns:
-            The raw ``applyEdits`` response payload as a ``dict``.
+            The raw ``applyEdits`` response payload as a ``dict``. An edit that names no
+            feature sends no request and has empty results.
 
         Per-request options (``timeout`` / ``extra_headers`` /
         ``idempotency_key``) are forwarded to :meth:`_request`.
@@ -1424,6 +1422,8 @@ class HonuaClient(_HonuaClientState):
             headers=self._idempotency_headers(idempotency_key),
             base_url=str(self._base_url),
         )
+        if _endpoints.is_empty_edit(prep):
+            return _endpoints.empty_edit_receipts()
         return self._request_json(
             prep.method,
             prep.path,

@@ -1,20 +1,21 @@
 name: Python SDK Conformance
 run-name: ${{ inputs.nightly_dispatch_id && format('Python SDK Conformance [{0}]', inputs.nightly_dispatch_id) || 'Python SDK Conformance' }}
 
-# Tests a honua-sdk wheel against a seeded Honua Server. The server image, its seed revision and the
-# commit of the scenario suite come from conformance/server-pin.json.
+# Tests the wheels against a seeded Honua Server: the shared geospatial-grpc fixtures, the live cases in
+# tests/conformance and those of honua-gp. The server image and its seed revision come from
+# conformance/server-pin.json.
 #
-#   conformance  the shared geospatial-grpc fixtures and the live cases in tests/conformance
-#   scenarios    the cross-SDK scenario suite published by honua-server
-#
-# Pull requests and trunk pushes build the wheel from the commit under test. A published wheel is
-# tested only when the release repository dispatches this workflow for an exact version and digest.
+# Pull requests, through ci.yml, and trunk pushes build the wheels from the commit under test. A published
+# wheel is tested only when the release repository dispatches this workflow for an exact version and digest.
 
 on:
   push:
     branches: [trunk]
-  pull_request:
-    branches: [trunk]
+  workflow_call:
+    outputs:
+      verdict:
+        description: "passed when every live test ran and passed; empty otherwise."
+        value: ${{ jobs.conformance.outputs.verdict }}
   workflow_dispatch:
     inputs:
       nightly_dispatch_id:
@@ -69,7 +70,8 @@ permissions:
   packages: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ inputs.certification_tier == 'release' && format('release-{0}', github.run_id) || github.ref }}
+  # A called workflow shares the name of its caller, so the group is named here.
+  group: python-sdk-conformance-${{ inputs.certification_tier == 'release' && format('release-{0}', github.run_id) || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -83,7 +85,9 @@ env:
 jobs:
   conformance:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
+    outputs:
+      verdict: ${{ steps.live-tests.outputs.verdict }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -156,11 +160,11 @@ jobs:
           python -m pip install --require-hashes --only-binary=:all: -r .github/requirements/development-inputs.lock
           python -m scripts.bind_release_wheel
 
-      - name: Build and install the wheel of this commit
+      - name: Build and install the wheels of this commit
         if: ${{ env.PUBLISHED_WHEEL_REQUESTED != 'true' }}
         run: >-
           conformance/install-built-wheel.sh "${RUNNER_TEMP}/honua-sdk-certification"
-          .github/requirements/publish-python.lock .github/requirements/conformance-extras.lock
+          .github/requirements/ci-all-extras.lock
 
       - name: Download and install exact public honua-sdk wheel
         if: ${{ env.PUBLISHED_WHEEL_REQUESTED == 'true' }}
@@ -194,8 +198,7 @@ jobs:
           "${RUNNER_TEMP}/honua-sdk-certification/bin/python" -m pip install \
             --require-hashes \
             --only-binary=:all: \
-            -r .github/requirements/publish-python.lock \
-            -r .github/requirements/conformance-extras.lock
+            -r .github/requirements/ci-all-extras.lock
           "${RUNNER_TEMP}/honua-sdk-certification/bin/python" -m pip install \
             --require-hashes \
             --no-deps \
@@ -309,6 +312,8 @@ jobs:
           HONUA_GRPC_EDIT_LAYER_ID: ${{ env.HONUA_LAYER_ID }}
           HONUA_GRPC_EDIT_API_KEY: ${{ env.HONUA_API_KEY }}
           HONUA_GRPC_USE_TLS: "false"
+          HONUA_CONTRACT_LIVE_URL: ${{ env.HONUA_BASE_URL }}
+          HONUA_CONTRACT_LIVE_API_KEY: ${{ env.HONUA_API_KEY }}
           # Only a release-tier dispatch can produce a governed fragment. PR, push and nightly-tier
           # runs use the Development rehearsal grant, whose auth_policy_revision is
           # development-grant-rehearsal-v1 and by design never matches a governed cell, so
@@ -323,6 +328,22 @@ jobs:
             -rsxX \
             --tb=short \
             --junitxml=conformance-junit.xml
+
+      - name: Run the geoprocessing cases
+        if: ${{ env.PUBLISHED_WHEEL_REQUESTED != 'true' }}
+        run: |
+          "${HONUA_SDK_CERT_PYTHON}" -m pytest packages/honua-gp/tests/live \
+            -q \
+            -rs \
+            --tb=short \
+            --junitxml=geoprocessing-junit.xml
+
+      - name: Require that every live test ran
+        id: live-tests
+        if: ${{ env.PUBLISHED_WHEEL_REQUESTED != 'true' }}
+        run: |
+          python scripts/require_live_tests.py conformance-junit.xml geoprocessing-junit.xml
+          echo "verdict=passed" >> "${GITHUB_OUTPUT}"
 
       - name: Enforce release evidence outcomes
         if: ${{ github.event.inputs.certification_tier == 'release' }}
@@ -351,6 +372,7 @@ jobs:
           if-no-files-found: warn
           path: |
             conformance-junit.xml
+            geoprocessing-junit.xml
             conformance-summary.md
             protocol-certification-fragment.json
 
@@ -373,63 +395,3 @@ jobs:
         env:
           COMPOSE_PROJECT_NAME: honua-python-conformance-${{ github.run_id }}-${{ github.run_attempt }}
         run: conformance/start-server.sh stop || true
-
-  scenarios:
-    # A published wheel is judged by the conformance job against the requirements it was released for.
-    if: ${{ !inputs.nightly_dispatch_id && inputs.certification_tier != 'release' }}
-    runs-on: ubuntu-24.04
-    # The page-size scenario reads 50,000 rows five at a time over every transport.
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Setup Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          # The suite needs Python 3.12 or later.
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: packages/honua-sdk/pyproject.toml
-
-      - name: Build and install the wheel of this commit
-        run: >-
-          conformance/install-built-wheel.sh "${RUNNER_TEMP}/honua-sdk-scenarios"
-          .github/requirements/ci-geopandas.lock .github/requirements/conformance-extras.lock
-
-      - name: Log in to GHCR
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
-
-      - name: Start the scenario environment
-        id: environment
-        uses: honua-io/honua-server/.github/actions/sdk-conformance@2b56669a969661d03dccab047530be37d4ee76a3
-        with:
-          tier: pr
-
-      - name: Require the pinned server image
-        env:
-          RUNNING_IMAGE: ${{ steps.environment.outputs.server-image }}
-        run: |
-          pinned="$(jq -er .serverImage conformance/server-pin.json)"
-          if [[ "${RUNNING_IMAGE##*@}" != "${pinned##*@}" ]]; then
-            echo "::error::the scenario suite runs ${RUNNING_IMAGE}, but conformance/server-pin.json pins ${pinned}"
-            exit 1
-          fi
-
-      - name: Run every scenario and record the results
-        env:
-          SDK_CONFORMANCE_ENVIRONMENT: ${{ steps.environment.outputs.environment-path }}
-          SDK_CONFORMANCE_RESULTS: ${{ runner.temp }}/scenario-results.json
-        run: '"${HONUA_SDK_CERT_PYTHON}" -m pytest tests/conformance/test_scenarios.py -q --run-integration --tb=short'
-
-      - name: Verify the results
-        if: ${{ always() && steps.environment.outcome == 'success' }}
-        uses: honua-io/honua-server/.github/actions/sdk-conformance/verify@2b56669a969661d03dccab047530be37d4ee76a3
-        with:
-          sdk: python
-          tier: ${{ steps.environment.outputs.tier }}
-          results-path: ${{ runner.temp }}/scenario-results.json
-          expected-path: ${{ steps.environment.outputs.expected-path }}

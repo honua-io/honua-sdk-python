@@ -10,7 +10,7 @@ import httpx
 from . import _endpoints
 from ._http import _ensure_same_origin_continuation, apply_sticky_options, encode_request_path, join_base_path
 from ._query_dispatch import merge_request_headers
-from ._retry_core import READ_REQUEST_EXTENSION, ReadForm
+from ._retry_core import READ_REQUEST_EXTENSION, REPEATABLE_WRITE_EXTENSION, ReadForm, RepeatableWrite
 from .errors import HonuaError
 
 DEFAULT_MAX_ERROR_BODY_BYTES = 65_536
@@ -265,6 +265,8 @@ def build_client_request_kwargs(
         kwargs["extensions"] = {READ_REQUEST_EXTENSION: True}
         # Following a redirect can turn the POST into a GET without its filter.
         kwargs["follow_redirects"] = False
+    elif isinstance(opts.get("json_body"), RepeatableWrite):
+        kwargs["extensions"] = {REPEATABLE_WRITE_EXTENSION: True}
     apply_sticky_options(kwargs, client, opts.get("timeout"))
     return kwargs
 

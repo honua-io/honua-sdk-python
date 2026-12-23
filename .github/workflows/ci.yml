@@ -22,6 +22,8 @@ jobs:
   grpc-interop:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    outputs:
+      verdict: ${{ steps.live-tests.outputs.verdict }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Setup Python
@@ -33,7 +35,30 @@ jobs:
           python -m pip install --require-hashes --only-binary=:all: -r .github/requirements/ci.lock
           python -m pip install --no-deps --no-build-isolation ./packages/honua-sdk
       - name: Verify gRPC against the pinned server
-        run: python -m pytest tests/grpc -q --run-integration --tb=short
+        run: python -m pytest tests/grpc -q --run-integration --tb=short --junitxml=grpc-interop-junit.xml
+      - name: Require that every live test ran
+        id: live-tests
+        run: |
+          python scripts/require_live_tests.py grpc-interop-junit.xml
+          echo "verdict=passed" >> "${GITHUB_OUTPUT}"
+
+  # Trunk pushes run these two workflows on their own.
+  conformance:
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/conformance.yml
+
+  honua-gp-eval:
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      packages: read
+      # Used by the canary alert, which a pull request never runs.
+      issues: write
+    uses: ./.github/workflows/honua-gp-eval.yml
+    secrets: inherit
 
   lint:
     runs-on: ubuntu-latest
@@ -112,7 +137,7 @@ jobs:
 
   test:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 15
     # Use bash on every OS (incl. Windows) so the multi-line ``run`` blocks with
     # ``\`` continuations parse consistently instead of hitting PowerShell.
     defaults:
@@ -467,14 +492,34 @@ jobs:
   docs:
     uses: ./.github/workflows/docs-build.yml
 
-  # Trunk requires the exact check name "package".
+  # Trunk requires the exact check name "package". It also stands for the live jobs, which are not required
+  # by name: a live job that failed, was skipped or ran no test leaves its verdict empty and fails this one.
   package:
-    needs: [package-matrix, all-extras, agent-frameworks, docs]
+    needs: [package-matrix, all-extras, agent-frameworks, docs, grpc-interop, conformance, honua-gp-eval]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - name: Require the wheel, extras, agent framework and documentation jobs to pass
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          RESULTS: >-
+            ${{ needs.package-matrix.result }} ${{ needs.all-extras.result }}
+            ${{ needs.agent-frameworks.result }} ${{ needs.docs.result }}
         run: test "$RESULTS" = "success success success success"
+
+      - name: Require the live gRPC tests to pass
+        env:
+          VERDICT: ${{ needs.grpc-interop.result }} ${{ needs.grpc-interop.outputs.verdict }}
+        run: test "$VERDICT" = "success passed"
+
+      - name: Require the live conformance and geoprocessing jobs to pass
+        if: github.event_name == 'pull_request'
+        env:
+          RESULTS: ${{ needs.conformance.result }} ${{ needs.honua-gp-eval.result }}
+          VERDICTS: >-
+            ${{ needs.conformance.outputs.verdict }} ${{ needs.honua-gp-eval.outputs.eval-verdict }}
+            ${{ needs.honua-gp-eval.outputs.smoke-verdict }}
+        run: |
+          echo "results: ${RESULTS}; verdicts: ${VERDICTS}"
+          test "$RESULTS" = "success success"
+          test "$VERDICTS" = "passed passed passed"

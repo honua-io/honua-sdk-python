@@ -377,6 +377,49 @@ async def test_odata_read_starts_at_the_skip_of_the_query(read: str, *, counts: 
 
 
 @pytest.mark.parametrize("asynchronous", [False, True], ids=["sync", "async"])
+@pytest.mark.parametrize(
+    ("options", "row_count"),
+    [
+        ({"query": ODataQuery(top=4)}, 4),
+        ({"query": ODataQuery(top=4), "limit": 2}, 2),
+        ({"query": ODataQuery(top=4), "limit": 7}, 4),
+        ({"query": ODataQuery(top=4), "extra_params": {"$top": 7}}, 7),
+        ({"extra_params": {"$top": "4"}}, 4),
+        ({"query": ODataQuery(top=0)}, 0),
+    ],
+)
+async def test_odata_read_stops_at_the_top_of_the_query(
+    options: dict[str, Any], row_count: int, *, asynchronous: bool
+) -> None:
+    reads: tuple[Callable[[Any], Any], ...] = (
+        lambda client: client.odata().features_all(page_size=3, **options),
+        lambda client: client.odata().layers_all(page_size=3, **options),
+    )
+    for read in reads:
+        protocol = replace(ODATA_FEATURES, read=read, id_of=lambda row: row["Id"])
+        server = PagedServer(protocol, cap=3, links="none", counts=True)
+        assert await _read_ids(server, asynchronous=asynchronous) == ALL_IDS[:row_count]
+
+
+@pytest.mark.parametrize("asynchronous", [False, True], ids=["sync", "async"])
+async def test_odata_pages_request_no_row_past_the_top_of_the_query(*, asynchronous: bool) -> None:
+    requested: list[tuple[int, int]] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        skip, top = (int(request.url.params[name]) for name in ("$skip", "$top"))
+        requested.append((skip, top))
+        return httpx.Response(200, json={"value": [{"Id": row} for row in ALL_IDS[skip : skip + top]]})
+
+    protocol = replace(
+        ODATA_FEATURES,
+        read=lambda client: client.odata().features_pages(query=ODataQuery(top=4, skip=1), page_size=3),
+        id_of=lambda page: len(page["value"]),
+    )
+    assert await _read_from(protocol, answer, asynchronous=asynchronous) == [3, 1]
+    assert requested == [(1, 3), (4, 1)]
+
+
+@pytest.mark.parametrize("asynchronous", [False, True], ids=["sync", "async"])
 async def test_odata_skip_parameter_wins_over_the_query(*, asynchronous: bool) -> None:
     protocol = replace(
         ODATA_FEATURES,

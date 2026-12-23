@@ -112,7 +112,7 @@ gRPC follows the same rule. Calls carry the credential to the host and port of
 the base URL only. When gRPC has an address of its own, name it when you create
 the client, with `grpc_target`. A layer, a `client.grpc(target=...)` call or a
 discovery reply that names any other address raises `HonuaError` before a call
-is made:
+is made. A target that is not a host with an optional port raises `ValueError`:
 
 ```python
 with HonuaClient("https://honua.example", api_key="...", grpc_target="honua.example:8081") as client:

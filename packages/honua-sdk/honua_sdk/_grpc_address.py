@@ -11,7 +11,7 @@ _HIGHEST_PORT = 65535
 _IPV6_VERSION = 6
 _ADDRESS = re.compile(r"(?P<host>\[[0-9A-Fa-f:.]+(?:%[\w.%-]+)?\]|[\w.-]+)(?::(?P<port>\d{1,5}))?", re.ASCII)
 #: Names that a gRPC channel reads as the scheme of a target, not as a host.
-_SCHEMES = frozenset({"dns", "ipv4", "ipv6", "unix", "unix-abstract", "vsock", "xds", "http", "https"})
+_SCHEMES = frozenset({"dns", "google-c2p", "ipv4", "ipv6", "unix", "unix-abstract", "vsock", "xds", "http", "https"})
 
 
 class GrpcAddress(NamedTuple):

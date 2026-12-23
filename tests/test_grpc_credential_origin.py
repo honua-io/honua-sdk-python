@@ -265,6 +265,7 @@ def test_an_ipv6_base_url_is_its_own_grpc_address() -> None:
         ("https://b\u00fccher.example", "xn--bcher-kva.example:443"),
         ("https://xn--bcher-kva.example", "xn--bcher-kva.example:443"),
         ("http://xds:8080", "dns:///xds:8080"),
+        ("http://google-c2p:8080", "dns:///google-c2p:8080"),
         ("https://[fe80::1%25eth0]:8443", "[fe80::1%25eth0]:8443"),
     ],
 )

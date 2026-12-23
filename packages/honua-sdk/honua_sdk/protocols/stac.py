@@ -13,6 +13,7 @@ from honua_sdk._async_page_walker import walk_json_pages_async, walk_rows_async
 from honua_sdk._http import encode_path_segment
 from honua_sdk._json_pages import JsonPageRequest, JsonPageSource, PageLayout, json_page_window
 from honua_sdk._page_walker import walk_json_pages, walk_rows
+from honua_sdk._responses import with_rows
 
 from ._base import (
     FeatureId,
@@ -66,7 +67,7 @@ class StacClient(_SyncProtocol):
         return self._json("GET", self.root)
 
     def collections(self) -> JsonObject:
-        return self._json("GET", f"{self.root}/collections")
+        return with_rows(self._json("GET", f"{self.root}/collections"), "collections")
 
     def collection(self, collection_id: FeatureId) -> JsonObject:
         return self._json("GET", f"{self.root}/collections/{encode_path_segment(str(collection_id))}")
@@ -79,13 +80,14 @@ class StacClient(_SyncProtocol):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> JsonObject:
-        return self._json(
+        payload = self._json(
             "GET",
             f"{self.root}/collections/{encode_path_segment(str(collection_id))}/items",
             params=extra_params,
             timeout=timeout,
             extra_headers=extra_headers,
         )
+        return with_rows(payload, "features")
 
     def item_pages(
         self,
@@ -161,20 +163,22 @@ class StacClient(_SyncProtocol):
         extra_headers: Mapping[str, str] | None = None,
     ) -> JsonObject:
         if json_body is not None:
-            return self._json(
+            payload = self._json(
                 "POST",
                 f"{self.root}/search",
                 json_body=json_body,
                 timeout=timeout,
                 extra_headers=extra_headers,
             )
-        return self._json(
+            return with_rows(payload, "features")
+        payload = self._json(
             "GET",
             f"{self.root}/search",
             params=params,
             timeout=timeout,
             extra_headers=extra_headers,
         )
+        return with_rows(payload, "features")
 
     def search_pages(
         self,
@@ -240,7 +244,7 @@ class AsyncStacClient(_AsyncProtocol):
         return await self._json("GET", self.root)
 
     async def collections(self) -> JsonObject:
-        return await self._json("GET", f"{self.root}/collections")
+        return with_rows(await self._json("GET", f"{self.root}/collections"), "collections")
 
     async def collection(self, collection_id: FeatureId) -> JsonObject:
         return await self._json("GET", f"{self.root}/collections/{encode_path_segment(str(collection_id))}")
@@ -253,13 +257,14 @@ class AsyncStacClient(_AsyncProtocol):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> JsonObject:
-        return await self._json(
+        payload = await self._json(
             "GET",
             f"{self.root}/collections/{encode_path_segment(str(collection_id))}/items",
             params=extra_params,
             timeout=timeout,
             extra_headers=extra_headers,
         )
+        return with_rows(payload, "features")
 
     async def item_pages(
         self,
@@ -338,20 +343,22 @@ class AsyncStacClient(_AsyncProtocol):
         extra_headers: Mapping[str, str] | None = None,
     ) -> JsonObject:
         if json_body is not None:
-            return await self._json(
+            payload = await self._json(
                 "POST",
                 f"{self.root}/search",
                 json_body=json_body,
                 timeout=timeout,
                 extra_headers=extra_headers,
             )
-        return await self._json(
+            return with_rows(payload, "features")
+        payload = await self._json(
             "GET",
             f"{self.root}/search",
             params=params,
             timeout=timeout,
             extra_headers=extra_headers,
         )
+        return with_rows(payload, "features")
 
     async def search_pages(
         self,

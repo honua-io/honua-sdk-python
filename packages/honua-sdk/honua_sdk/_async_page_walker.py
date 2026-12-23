@@ -7,10 +7,10 @@ from typing import TypeVar
 
 import httpx
 
-from . import _endpoints
 from ._client_protocol import SupportsAsyncRequest
 from ._json_pages import JsonObject, JsonPageSource
 from ._page_walk import PagePosition, PageReading, PageWalk, PageWindow
+from ._responses import parse_json_response_body
 
 PageT = TypeVar("PageT")
 RowT = TypeVar("RowT")
@@ -58,7 +58,7 @@ async def walk_json_pages_async(
 ) -> AsyncIterator[JsonObject]:
     """Yield the JSON pages of ``source``, following the server's links or stepping the offset."""
 
-    parse_page = source.layout.parse_page or _endpoints.parse_json_response_body
+    parse_page = source.layout.parse_page or parse_json_response_body
 
     async def fetch(position: PagePosition) -> PageReading[JsonObject]:
         request = source.request_at(position)

@@ -15,10 +15,10 @@ from honua_sdk import (
     HonuaHttpError,
     ServiceAddress,
 )
+from honua_sdk._responses import check_content
 from honua_sdk._endpoints import (
     build_columnar_query_request,
     build_query_features_request,
-    check_binary_response_for_error,
     validate_columnar_options,
 )
 from honua_sdk.arrow import decode_arrow_ipc, decode_parquet, ensure_pyarrow
@@ -113,22 +113,22 @@ def test_validate_columnar_options_rejects_unknown_kwargs() -> None:
         validate_columnar_options({"bogus": 1}, response_format="parquet")
 
 
-def test_check_binary_response_for_error_detects_geoservices_envelope() -> None:
+def test_check_content_detects_geoservices_envelope() -> None:
     error_response = httpx.Response(
         200,
         headers={"content-type": "application/json"},
         json={"error": {"code": 400, "message": "Invalid where clause"}},
     )
     with pytest.raises(HonuaHttpError) as exc_info:
-        check_binary_response_for_error(error_response)
+        check_content(error_response)
     assert exc_info.value.status_code == 400
     assert "Invalid where clause" in str(exc_info.value)
 
-    check_binary_response_for_error(httpx.Response(200, content=b""))
-    check_binary_response_for_error(
+    check_content(httpx.Response(200, content=b""))
+    check_content(
         httpx.Response(200, content=b"PAR1\x00\x01", headers={"content-type": "application/vnd.apache.parquet"})
     )
-    check_binary_response_for_error(httpx.Response(200, content=b"{not-json"))
+    check_content(httpx.Response(200, content=b"{not-json"))
 
 
 def test_missing_pyarrow_raises_clear_import_error(monkeypatch: pytest.MonkeyPatch) -> None:

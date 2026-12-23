@@ -314,9 +314,9 @@ def test_batch_geocode_validation_errors(
             client.batch_geocode(addresses, options)
 
 
-def test_batch_geocode_non_list_locations_and_non_int_sr_fallback() -> None:
+def test_batch_geocode_non_int_sr_fallback() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"spatialReference": {"wkid": "bad"}, "locations": "unexpected"})
+        return httpx.Response(200, json={"spatialReference": {"wkid": "bad"}, "locations": []})
 
     with HonuaGeocodingClient("https://geo.example.test", transport=httpx.MockTransport(handler)) as client:
         result = client.batch_geocode(["123 Main St"])

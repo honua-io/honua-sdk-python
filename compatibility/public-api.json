@@ -8196,6 +8196,7 @@
         "HonuaGrpcError",
         "HonuaHttpError",
         "HonuaIncompleteResultError",
+        "HonuaInvalidFeatureError",
         "HonuaRasterBudgetError",
         "HonuaRasterConcurrencyError",
         "HonuaRateLimitError",
@@ -8485,12 +8486,12 @@
             "apply_edits": {
               "async": true,
               "kind": "method",
-              "signature": "(self, service_id: 'str | ServiceAddress', layer_id: 'int', *, adds: 'Sequence[Mapping[str, Any]] | None' = None, updates: 'Sequence[Mapping[str, Any]] | None' = None, deletes: 'Sequence[int] | str | None' = None, rollback_on_failure: 'bool' = True, idempotency_key: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'dict[str, Any]'"
+              "signature": "(self, service_id: 'str | ServiceAddress', layer_id: 'int', *, adds: 'EditFeatures | None' = None, updates: 'EditFeatures | None' = None, deletes: 'Sequence[int] | str | None' = None, rollback_on_failure: 'bool' = True, idempotency_key: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'dict[str, Any]'"
             },
             "apply_edits_result": {
               "async": true,
               "kind": "method",
-              "signature": "(self, service_id: 'str | ServiceAddress', layer_id: 'int', *, adds: 'Sequence[Mapping[str, Any]] | None' = None, updates: 'Sequence[Mapping[str, Any]] | None' = None, deletes: 'Sequence[int] | str | None' = None, rollback_on_failure: 'bool' = True, idempotency_key: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'ApplyEditsResult'"
+              "signature": "(self, service_id: 'str | ServiceAddress', layer_id: 'int', *, adds: 'EditFeatures | None' = None, updates: 'EditFeatures | None' = None, deletes: 'Sequence[int] | str | None' = None, rollback_on_failure: 'bool' = True, idempotency_key: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'ApplyEditsResult'"
             },
             "base_url": {
               "kind": "property"
@@ -8836,7 +8837,7 @@
             "apply_edits": {
               "async": true,
               "kind": "method",
-              "signature": "(self, *, adds: 'Sequence[Mapping[str, Any]] | None' = None, updates: 'Sequence[Mapping[str, Any]] | None' = None, deletes: 'Sequence[int] | str | None' = None, rollback_on_failure: 'bool' = True, idempotency_key: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'ApplyEditsResult'"
+              "signature": "(self, *, adds: 'EditFeatures | None' = None, updates: 'EditFeatures | None' = None, deletes: 'Sequence[int] | str | None' = None, rollback_on_failure: 'bool' = True, idempotency_key: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'ApplyEditsResult'"
             },
             "explore": {
               "async": true,
@@ -10170,11 +10171,11 @@
           "methods": {
             "apply_edits": {
               "kind": "method",
-              "signature": "(self, service_id: 'str | ServiceAddress', layer_id: 'int', *, adds: 'Sequence[Mapping[str, Any]] | None' = None, updates: 'Sequence[Mapping[str, Any]] | None' = None, deletes: 'Sequence[int] | str | None' = None, rollback_on_failure: 'bool' = True, idempotency_key: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'dict[str, Any]'"
+              "signature": "(self, service_id: 'str | ServiceAddress', layer_id: 'int', *, adds: 'EditFeatures | None' = None, updates: 'EditFeatures | None' = None, deletes: 'Sequence[int] | str | None' = None, rollback_on_failure: 'bool' = True, idempotency_key: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'dict[str, Any]'"
             },
             "apply_edits_result": {
               "kind": "method",
-              "signature": "(self, service_id: 'str | ServiceAddress', layer_id: 'int', *, adds: 'Sequence[Mapping[str, Any]] | None' = None, updates: 'Sequence[Mapping[str, Any]] | None' = None, deletes: 'Sequence[int] | str | None' = None, rollback_on_failure: 'bool' = True, idempotency_key: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'ApplyEditsResult'"
+              "signature": "(self, service_id: 'str | ServiceAddress', layer_id: 'int', *, adds: 'EditFeatures | None' = None, updates: 'EditFeatures | None' = None, deletes: 'Sequence[int] | str | None' = None, rollback_on_failure: 'bool' = True, idempotency_key: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'ApplyEditsResult'"
             },
             "base_url": {
               "kind": "property"
@@ -10460,6 +10461,11 @@
           "module": "honua_sdk.errors",
           "qualname": "HonuaIncompleteResultError",
           "signature": "(reason: 'str', *, rows_read: 'int', resume_offset: 'int') -> 'None'"
+        },
+        "HonuaInvalidFeatureError": {
+          "kind": "class",
+          "module": "honua_sdk.errors",
+          "qualname": "HonuaInvalidFeatureError"
         },
         "HonuaRasterBudgetError": {
           "kind": "class",
@@ -11289,7 +11295,7 @@
           "methods": {
             "apply_edits": {
               "kind": "method",
-              "signature": "(self, *, adds: 'Sequence[Mapping[str, Any]] | None' = None, updates: 'Sequence[Mapping[str, Any]] | None' = None, deletes: 'Sequence[int] | str | None' = None, rollback_on_failure: 'bool' = True, idempotency_key: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'ApplyEditsResult'"
+              "signature": "(self, *, adds: 'EditFeatures | None' = None, updates: 'EditFeatures | None' = None, deletes: 'Sequence[int] | str | None' = None, rollback_on_failure: 'bool' = True, idempotency_key: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'ApplyEditsResult'"
             },
             "explore": {
               "kind": "method",
@@ -17806,7 +17812,7 @@
             "apply_edits": {
               "async": true,
               "kind": "method",
-              "signature": "(self, layer_id: 'int', *, adds: 'Sequence[Mapping[str, Any]] | None' = None, updates: 'Sequence[Mapping[str, Any]] | None' = None, deletes: 'Sequence[int] | str | None' = None, rollback_on_failure: 'bool' = True, idempotency_key: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'JsonObject'"
+              "signature": "(self, layer_id: 'int', *, adds: 'EditFeatures | None' = None, updates: 'EditFeatures | None' = None, deletes: 'Sequence[int] | str | None' = None, rollback_on_failure: 'bool' = True, idempotency_key: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'JsonObject'"
             },
             "delete_attachment": {
               "async": true,
@@ -20786,7 +20792,7 @@
             },
             "apply_edits": {
               "kind": "method",
-              "signature": "(self, layer_id: 'int', *, adds: 'Sequence[Mapping[str, Any]] | None' = None, updates: 'Sequence[Mapping[str, Any]] | None' = None, deletes: 'Sequence[int] | str | None' = None, rollback_on_failure: 'bool' = True, idempotency_key: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'JsonObject'"
+              "signature": "(self, layer_id: 'int', *, adds: 'EditFeatures | None' = None, updates: 'EditFeatures | None' = None, deletes: 'Sequence[int] | str | None' = None, rollback_on_failure: 'bool' = True, idempotency_key: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'JsonObject'"
             },
             "delete_attachment": {
               "kind": "method",
@@ -22372,7 +22378,7 @@
           "methods": {
             "apply_create_replica": {
               "kind": "method",
-              "signature": "(self, service_id: 'str', result: 'CreateReplicaResult') -> 'LocalReplicaState'"
+              "signature": "(self, service_id: 'str', result: 'CreateReplicaResult', object_id_fields: 'Mapping[int, str]') -> 'LocalReplicaState'"
             },
             "apply_replica_page": {
               "kind": "method",
@@ -22426,6 +22432,14 @@
               "kind": "method",
               "signature": "(self) -> 'tuple[LocalReplicaState, ...]'"
             },
+            "next_upload": {
+              "kind": "method",
+              "signature": "(self, replica_id: 'str', *, last_edit_id: 'int | None' = None) -> 'QueuedUpload | None'"
+            },
+            "object_id_field": {
+              "kind": "method",
+              "signature": "(self, replica_id: 'str', layer_id: 'int') -> 'str | None'"
+            },
             "queue_edit": {
               "kind": "method",
               "signature": "(self, replica_id: 'str', edit: 'LocalEditDraft') -> 'PendingLocalEdit'"
@@ -22433,6 +22447,14 @@
             "record_conflicts": {
               "kind": "method",
               "signature": "(self, replica_id: 'str', conflicts: 'Sequence[ReplicaConflictRecord]') -> 'int'"
+            },
+            "release_upload": {
+              "kind": "method",
+              "signature": "(self, upload: 'QueuedUpload') -> 'None'"
+            },
+            "requeue_edits": {
+              "kind": "method",
+              "signature": "(self, replica_id: 'str', edit_ids: 'Sequence[int] | None' = None) -> 'int'"
             },
             "resolve_conflict": {
               "kind": "method",
@@ -22442,9 +22464,13 @@
               "kind": "method",
               "signature": "(self, state: 'LocalReplicaState') -> 'LocalReplicaState'"
             },
-            "snapshot_pending_layer_edits": {
+            "set_object_id_fields": {
               "kind": "method",
-              "signature": "(self, replica_id: 'str') -> 'tuple[tuple[ReplicaLayerEdits, ...], tuple[int, ...]]'"
+              "signature": "(self, replica_id: 'str', object_id_fields: 'Mapping[int, str]') -> 'None'"
+            },
+            "settle_upload": {
+              "kind": "method",
+              "signature": "(self, upload: 'QueuedUpload', result: 'SynchronizeReplicaResult') -> 'None'"
             },
             "upsert_features": {
               "kind": "method",
@@ -23111,12 +23137,17 @@
               "annotation": "int",
               "default": "0",
               "name": "created_at"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "rejection"
             }
           ],
           "kind": "class",
           "module": "honua_sdk.protocols._replica_sync_models",
           "qualname": "PendingLocalEdit",
-          "signature": "(edit_id: 'int', replica_id: 'str', layer_id: 'int', operation: 'LocalEditOperation', object_id: 'int | None' = None, payload: 'Mapping[str, Any] | None' = None, created_at: 'int' = 0) -> None"
+          "signature": "(edit_id: 'int', replica_id: 'str', layer_id: 'int', operation: 'LocalEditOperation', object_id: 'int | None' = None, payload: 'Mapping[str, Any] | None' = None, created_at: 'int' = 0, rejection: 'str | None' = None) -> None"
         },
         "PmtilesArchiveMetadata": {
           "fields": [

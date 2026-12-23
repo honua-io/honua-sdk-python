@@ -8,8 +8,9 @@ from copy import deepcopy
 from dataclasses import dataclass, replace
 from typing import Any, Generic, Self, TypeVar
 
+from ._edit_features import EditFeatures, encode_adds, encode_geometry, is_whole_feature
 from ._source_query import _coerce_query
-from .errors import HonuaError
+from .errors import HonuaError, HonuaInvalidFeatureError
 from .models import ApplyEditsResult, QueryFeature
 from .models._edits import _object_id_field, _object_id_value
 from .models._features import _GeoServicesAttributes
@@ -58,19 +59,37 @@ class _CursorEdit:
 
 def _geoservices_feature_from(
     attributes: Mapping[str, Any],
-    geometry: Mapping[str, Any] | None,
+    geometry: Any,
     object_id: int | None = None,
 ) -> _CursorEdit:
     feature: dict[str, Any] = {"attributes": deepcopy(dict(attributes))}
     if geometry is not None:
-        feature["geometry"] = deepcopy(dict(geometry))
+        feature["geometry"] = encode_geometry(geometry)
     return _CursorEdit(feature, object_id)
+
+
+def _inserted_feature(row: Any, geometry: Any) -> _CursorEdit:
+    """Build the insert for *row*: a whole feature, or attribute values with a separate geometry."""
+    if is_whole_feature(row):
+        if geometry is not None:
+            raise HonuaInvalidFeatureError("The inserted feature carries its own geometry. Omit the geometry argument.")
+        return _CursorEdit(encode_adds([row])[0], None)
+    if not isinstance(row, Mapping):
+        raise HonuaInvalidFeatureError(
+            f"Expected a feature or a mapping of attribute values, not {type(row).__name__}."
+            " Use insert_rows() for a list of features or a GeoDataFrame."
+        )
+    return _geoservices_feature_from(row, geometry)
+
+
+def _inserted_features(rows: EditFeatures) -> list[_CursorEdit]:
+    return [_CursorEdit(feature, None) for feature in encode_adds(rows)]
 
 
 def _update_feature(
     feature: QueryFeature,
     attributes: Mapping[str, Any] | None,
-    geometry: Mapping[str, Any] | None,
+    geometry: Any,
 ) -> _CursorEdit:
     oid = _row_object_id(feature)
     if oid is None:

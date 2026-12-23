@@ -274,7 +274,11 @@ class LocalFeatureRecord:
 
 @dataclass(frozen=True, slots=True)
 class PendingLocalEdit:
-    """Queued offline edit awaiting upload to the server."""
+    """Queued offline edit.
+
+    ``rejection`` says why the server did not apply the edit. A rejected edit stays
+    in the queue and is not sent again until it is requeued.
+    """
 
     edit_id: int
     replica_id: str
@@ -283,11 +287,17 @@ class PendingLocalEdit:
     object_id: int | None = None
     payload: Mapping[str, Any] | None = None
     created_at: int = 0
+    rejection: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class LocalEditDraft:
-    """Input describing an offline edit to queue in ``LocalReplicaStore``."""
+    """Input describing an offline edit to queue in ``LocalReplicaStore``.
+
+    ``payload`` holds ``attributes``, ``geometry`` or both. ``object_id`` names the feature
+    of an update or delete. An add may carry a negative ``object_id``, which later edits
+    use to name the new feature until the server has given it an object ID.
+    """
 
     layer_id: int
     operation: LocalEditOperation

@@ -313,6 +313,36 @@ if not result.all_succeeded:
     print(result.raw)
 ```
 
+`adds` and `updates` take the features you already have: a `Feature` or `QueryFeature` from a query,
+a GeoJSON Feature, a mapping with `attributes` and `geometry`, or a whole GeoDataFrame.
+`source.insert_cursor()` takes the same: one feature with `insert_row()`, a list or a GeoDataFrame
+with `insert_rows()`. Anything else raises `HonuaInvalidFeatureError` before a request is sent.
+
+```python
+source.apply_edits(adds=frame)            # a GeoDataFrame in any EPSG or ESRI CRS
+
+with source.insert_cursor() as cursor:
+    cursor.insert_rows(frame)
+```
+
+Where the coordinates are:
+
+| Geometry | Coordinates |
+|---|---|
+| GeoDataFrame with a CRS | The CRS of the frame. The server projects them into the layer. |
+| GeoJSON geometry | Longitude and latitude, EPSG:4326. The server projects them into the layer. |
+| GeoServices geometry with a `spatialReference` | As stated. The server projects them into the layer. |
+| Shapely geometry, a GeoServices geometry without a `spatialReference`, or a GeoDataFrame without a CRS | The coordinates of the layer. |
+
+A feature object does not record the CRS that a query asked for. To write back rows that you read in
+another CRS, use the GeoDataFrame of the result, which does.
+
+An edit over gRPC carries no spatial reference. The SDK checks that stated references match the layer
+and raises `HonuaInvalidFeatureError` when they do not.
+
+The SDK adds columns such as `id` when it builds a GeoDataFrame from features. It does not send them
+back as attributes.
+
 ## Errors And Retries
 
 Non-2xx HTTP responses raise `HonuaHttpError`. The exception includes:

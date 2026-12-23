@@ -46,6 +46,7 @@ __all__ = [
     "HonuaGrpcError",
     "HonuaHttpError",
     "HonuaIncompleteResultError",
+    "HonuaInvalidFeatureError",
     "HonuaRasterBudgetError",
     "HonuaRasterConcurrencyError",
     "HonuaRateLimitError",
@@ -343,6 +344,10 @@ class HonuaError(Exception):
     diagnostics (status code, request id, retry-after, gRPC status,
     etc.).
     """
+
+
+class HonuaInvalidFeatureError(HonuaError, ValueError):
+    """Raised before any request when a value passed as an edit is not a feature the server can store."""
 
 
 class HonuaCapabilityNotSupportedError(HonuaError):

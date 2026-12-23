@@ -6,6 +6,8 @@ from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, TypedDict, Unpack, runtime_checkable
 from typing import Protocol as TypingProtocol
 
+from ._edit_features import EditFeatures
+
 if TYPE_CHECKING:
     import httpx
     import pyarrow as pa
@@ -51,8 +53,8 @@ class QueryCallOptions(TypedDict, total=False):
 class ApplyEditsOptions(TypedDict, total=False):
     """Optional keyword arguments accepted by ``apply_edits_result(...)``."""
 
-    adds: Sequence[Mapping[str, Any]] | None
-    updates: Sequence[Mapping[str, Any]] | None
+    adds: EditFeatures | None
+    updates: EditFeatures | None
     deletes: Sequence[int] | str | None
     rollback_on_failure: bool
     idempotency_key: str | None

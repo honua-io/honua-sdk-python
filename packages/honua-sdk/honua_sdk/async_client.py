@@ -27,6 +27,7 @@ from ._client_protocol import (
     ClientGrpcOptions,
     StreamRequestOptions,
 )
+from ._edit_features import EditFeatures
 from ._endpoints import ColumnarQueryOptions, ParquetQueryOptions
 from ._grpc_pool import (
     GrpcHostConfig,
@@ -1418,8 +1419,8 @@ class AsyncHonuaClient(_HonuaClientState):
         service_id: str | ServiceAddress,
         layer_id: int,
         *,
-        adds: Sequence[Mapping[str, Any]] | None = None,
-        updates: Sequence[Mapping[str, Any]] | None = None,
+        adds: EditFeatures | None = None,
+        updates: EditFeatures | None = None,
         deletes: Sequence[int] | str | None = None,
         rollback_on_failure: bool = True,
         idempotency_key: str | None = None,
@@ -1431,19 +1432,18 @@ class AsyncHonuaClient(_HonuaClientState):
         Args:
             service_id: A one-segment identifier or explicit ServiceAddress.
             layer_id: Numeric layer index within the FeatureServer.
-            adds: Sequence of feature mappings to insert.
-            updates: Sequence of feature mappings to update by ``OBJECTID``.
+            adds: Features to insert: SDK features, GeoJSON features, mappings
+                with ``attributes`` and ``geometry``, or a GeoDataFrame.
+            updates: Features to update, in the same shapes, each with its
+                object ID.
             deletes: Either a sequence of object ids or a comma-string of
                 ids to delete.
             rollback_on_failure: Whether the server should roll the entire
                 batch back if any individual edit fails.
             idempotency_key: Stripe-style ``Idempotency-Key`` header value.
-                When ``None`` and the underlying retry transport is
-                configured to retry ``POST`` (i.e. the caller opted in via
-                ``retry_methods``), a fresh ``uuid4`` hex is generated so
-                that retries are de-duplicated server-side. Pass an explicit
-                value to make the request idempotent across application
-                retries as well.
+                When ``None`` and ``retry_methods`` includes ``POST``, each
+                call gets a fresh one that all its attempts share. Pass a
+                value to make your own repeats of the call safe as well.
 
         Returns:
             The raw ``applyEdits`` response payload as a ``dict``.
@@ -1479,8 +1479,8 @@ class AsyncHonuaClient(_HonuaClientState):
         service_id: str | ServiceAddress,
         layer_id: int,
         *,
-        adds: Sequence[Mapping[str, Any]] | None = None,
-        updates: Sequence[Mapping[str, Any]] | None = None,
+        adds: EditFeatures | None = None,
+        updates: EditFeatures | None = None,
         deletes: Sequence[int] | str | None = None,
         rollback_on_failure: bool = True,
         idempotency_key: str | None = None,
@@ -1492,8 +1492,10 @@ class AsyncHonuaClient(_HonuaClientState):
         Args:
             service_id: A one-segment identifier or explicit ServiceAddress.
             layer_id: Numeric layer index within the FeatureServer.
-            adds: Sequence of feature mappings to insert.
-            updates: Sequence of feature mappings to update by ``OBJECTID``.
+            adds: Features to insert: SDK features, GeoJSON features, mappings
+                with ``attributes`` and ``geometry``, or a GeoDataFrame.
+            updates: Features to update, in the same shapes, each with its
+                object ID.
             deletes: Either a sequence of object ids or a comma-string of
                 ids to delete.
             rollback_on_failure: Whether the server should roll the entire

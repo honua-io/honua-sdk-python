@@ -104,6 +104,8 @@ async def test_every_feature_shape_becomes_one_wire_feature(name: str) -> None:
         [{"attributes": ATTRIBUTES, "geometry": {"xmin": 0, "ymin": 0, "xmax": 1, "ymax": 1}}],
         [{"attributes": ATTRIBUTES, "geometry": {"x": 1, "y": 2, "spatialReference": {"wkid": "4326"}}}],
         [{"attributes": ATTRIBUTES, "geometry": {"x": 1, "y": 2, "spatialReference": 4326}}],
+        [{"attributes": ATTRIBUTES, "geometry": {"x": 1, "y": 2, "spatialReference": 0}}],
+        [{"attributes": ATTRIBUTES, "geometry": {"x": 1, "y": 2, "spatialReference": {"wkt": " "}}}],
         [{"attributes": ATTRIBUTES, "geometry": {"type": "Point", "coordinates": []}}],
         [{"attributes": ATTRIBUTES, "geometry": {"type": "GeometryCollection", "geometries": []}}],
     ],

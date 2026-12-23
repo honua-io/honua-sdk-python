@@ -11,7 +11,7 @@ pytest.importorskip("grpc")
 
 from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaInvalidFeatureError
 from honua_sdk.grpc import ApplyEditsRequest, ApplyEditsResponse, EditResult, QueryFeaturesResponse, SpatialReference
-from honua_sdk.models import QueryFeature
+from honua_sdk.models import FeatureSet, QueryFeature
 
 pytestmark = pytest.mark.anyio
 
@@ -85,6 +85,15 @@ async def test_geojson_is_written_only_to_a_layer_in_the_same_reference(monkeypa
         for grpc in (sync_grpc, async_grpc):
             sent = [(item.id, item.attributes, item.geometry) for edit in grpc.edits for item in edit.updates]
             assert sent == ([(3, {"name": "a"}, {"x": 1.0, "y": 2.0})] if wkid == 4326 else [])
+
+
+def test_an_update_is_named_by_the_object_id_field_of_its_layer(monkeypatch: pytest.MonkeyPatch) -> None:
+    grpc = _SyncGrpc(4326)
+    monkeypatch.setattr(HonuaClient, "grpc", lambda self, **kw: grpc)
+    read = FeatureSet.from_dict({"objectIdFieldName": "station_id", "features": [{"attributes": {"station_id": 5}}]})
+    with HonuaClient("https://example.test", transport=_http()) as client:
+        client.layer("parcels", 0, protocol="grpc").apply_edits(updates=read.features)
+    assert [item.id for item in grpc.edits[0].updates] == [5]
 
 
 def test_a_reference_that_cannot_be_compared_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:

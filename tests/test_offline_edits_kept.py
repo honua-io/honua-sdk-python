@@ -123,6 +123,17 @@ def test_edits_of_one_feature_are_applied_in_the_order_they_were_made(local_id: 
     assert OBJECT_ID_FIELD not in server.uploads[0]["features"]["adds"][0]["attributes"]
 
 
+def test_results_in_another_order_name_their_edit() -> None:
+    server = ReplicaServer({1: "a", 2: "b"})
+    results = [{"objectId": 2, "success": True}, {"objectId": 1, "success": False}]
+    server.upload_reply = {"appliedUpdates": 1, "editResults": [{"id": 0, "updateResults": results}]}
+    with _offline(server) as (sync, store):
+        store.queue_edit(REPLICA, _rename(1, "A"))
+        store.queue_edit(REPLICA, _rename(2, "B"))
+        sync.push_edits(REPLICA, store=store)
+        assert [edit.object_id for edit in store.list_pending_edits(REPLICA)] == [1]
+
+
 def test_edits_of_an_add_that_was_not_applied_still_belong_to_it() -> None:
     server = ReplicaServer()
     server.upload_reply = {"appliedAdds": 0}

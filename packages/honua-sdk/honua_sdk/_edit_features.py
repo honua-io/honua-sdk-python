@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 from collections.abc import Iterable, Mapping, Sequence
 from copy import deepcopy
+from numbers import Integral
 from typing import TYPE_CHECKING, Any, TypeAlias
 
 from ._query import query_feature_from_geojson
@@ -79,14 +80,14 @@ def encode_geometry(geometry: Any) -> dict[str, Any] | None:
 def _with_checked_reference(geometry: Mapping[str, Any]) -> dict[str, Any]:
     encoded = deepcopy(dict(geometry))
     reference = encoded.get("spatialReference")
-    if not reference:
+    if reference is None or reference == {}:
         encoded.pop("spatialReference", None)
         return encoded
     wkids = [reference.get(key) for key in ("wkid", "latestWkid")] if isinstance(reference, Mapping) else []
     stated = [wkid for wkid in wkids if wkid is not None]
-    if any(isinstance(wkid, bool) or not isinstance(wkid, int) for wkid in stated) or not (
-        stated or (isinstance(reference, Mapping) and reference.get("wkt"))
-    ):
+    wkt = reference.get("wkt") if isinstance(reference, Mapping) else None
+    is_named = bool(stated) or (isinstance(wkt, str) and bool(wkt.strip()))
+    if not is_named or any(isinstance(wkid, bool) or not isinstance(wkid, int) for wkid in stated):
         raise HonuaInvalidFeatureError(f"Not a spatial reference: {_shown(reference)}.")
     return encoded
 
@@ -109,12 +110,12 @@ def _from_geojson(geometry: Mapping[str, Any]) -> dict[str, Any]:
 def encode_with_ids(features: EditFeatures) -> list[tuple[dict[str, Any], int | None]]:
     """Encode *features*, each next to the object ID that names it, if it has one."""
     return [
-        (feature, identity[1] if identity is not None else _object_id_in(feature["attributes"]))
-        for feature, identity in _encoded(features)
+        (feature, object_id if object_id is not None else _object_id_in(feature["attributes"], field))
+        for feature, (field, object_id) in _encoded(features)
     ]
 
 
-def _object_id_name(attributes: Mapping[str, Any], field: str = _DEFAULT_OBJECT_ID_FIELD) -> str | None:
+def _object_id_name(attributes: Mapping[str, Any], field: str) -> str | None:
     unnamed = [name for name in attributes if not isinstance(name, str)]
     if unnamed:
         raise HonuaInvalidFeatureError(f"A field name must be text, not {_shown(unnamed[0])}.")
@@ -124,17 +125,18 @@ def _object_id_name(attributes: Mapping[str, Any], field: str = _DEFAULT_OBJECT_
         raise HonuaInvalidFeatureError(str(error)) from error
 
 
-def _object_id_in(attributes: Mapping[str, Any]) -> int | None:
-    field = _object_id_name(attributes)
-    if field is None or attributes[field] is None:
+def _object_id_in(attributes: Mapping[str, Any], field: str) -> int | None:
+    name = _object_id_name(attributes, field)
+    if name is None or attributes[name] is None:
         return None
     try:
-        return _object_id_value(attributes[field])
+        return _object_id_value(attributes[name])
     except ValueError as error:
-        raise HonuaInvalidFeatureError(f"Not an object ID: {_shown(attributes[field])}.") from error
+        raise HonuaInvalidFeatureError(f"Not an object ID: {_shown(attributes[name])}.") from error
 
 
-_Identity: TypeAlias = "tuple[str, int] | None"
+#: The name of the object ID field and, when the feature carries its ID beside the attributes, the ID.
+_Identity: TypeAlias = "tuple[str, int | None]"
 
 
 def _encoded(features: EditFeatures) -> list[tuple[dict[str, Any], _Identity]]:
@@ -148,7 +150,7 @@ def _encoded(features: EditFeatures) -> list[tuple[dict[str, Any], _Identity]]:
 def _encode_one(feature: Any, position: int) -> tuple[dict[str, Any], _Identity]:
     try:
         if isinstance(feature, Feature):
-            return _encode_feature(feature), None
+            return _encode_feature(feature), (feature.object_id_field or _DEFAULT_OBJECT_ID_FIELD, None)
         if isinstance(feature, QueryFeature):
             return _encode_query_feature(feature), _identity(feature)
         if isinstance(feature, Mapping):
@@ -205,22 +207,25 @@ def _encode_wire_feature(feature: Mapping[str, Any]) -> tuple[dict[str, Any], _I
 
 
 def _identity(feature: QueryFeature) -> _Identity:
-    attributes = feature.properties
-    field = attributes.object_id_field if isinstance(attributes, _GeoServicesAttributes) else _DEFAULT_OBJECT_ID_FIELD
-    return _identity_from(field, feature.id)
+    return _identity_from(_field_of(feature.properties), feature.id)
+
+
+def _field_of(attributes: Mapping[str, Any]) -> str:
+    return attributes.object_id_field if isinstance(attributes, _GeoServicesAttributes) else _DEFAULT_OBJECT_ID_FIELD
 
 
 def _identity_from(field: str, feature_id: Any) -> _Identity:
     try:
         return field, _object_id_value(feature_id)
     except ValueError:
-        return None
+        return field, None
 
 
 def _with_object_id(feature: dict[str, Any], identity: _Identity) -> dict[str, Any]:
-    if identity is None or _object_id_name(feature["attributes"], identity[0]) is not None:
+    field, object_id = identity
+    if _object_id_name(feature["attributes"], field) is not None or object_id is None:
         return feature
-    return {**feature, "attributes": {**feature["attributes"], identity[0]: identity[1]}}
+    return {**feature, "attributes": {**feature["attributes"], field: object_id}}
 
 
 def _encode_frame(frame: Any) -> list[tuple[dict[str, Any], _Identity]]:
@@ -259,7 +264,5 @@ def _encode_frame(frame: Any) -> list[tuple[dict[str, Any], _Identity]]:
 
 def _whole_number(value: Any) -> Any:
     """Undo pandas' change of an integer column to floats, which it makes when a row has no value."""
-    try:
-        return int(value) if not isinstance(value, (str, bool)) and float(value).is_integer() else value
-    except (TypeError, ValueError):
-        return value
+    is_whole = value.is_integer() if isinstance(value, float) else isinstance(value, Integral)
+    return int(value) if is_whole and not isinstance(value, bool) else value

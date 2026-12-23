@@ -153,10 +153,9 @@ def _operation_results(
 def _edit_of_result(
     edits: Sequence[PendingLocalEdit], results: Sequence[Mapping[str, Any]], position: int
 ) -> PendingLocalEdit | None:
-    if len(edits) == len(results):
-        return edits[position]
     object_id = results[position].get("objectId")
-    return next((edit for edit in edits if edit.object_id is not None and edit.object_id == object_id), None)
+    by_position = edits[position] if len(edits) == len(results) else None
+    return next((edit for edit in edits if edit.object_id is not None and edit.object_id == object_id), by_position)
 
 
 def _failure_message(item: Mapping[str, Any]) -> str:

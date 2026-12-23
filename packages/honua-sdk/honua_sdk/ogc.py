@@ -9,6 +9,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 import httpx
 
+from ._bbox import format_bbox
 from ._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from ._endpoints import parse_json_response_body
 from ._http import encode_path_segment
@@ -63,7 +64,7 @@ def _items_params(
     if offset is not None:
         params["offset"] = offset
     if bbox is not None:
-        params["bbox"] = _comma_text(bbox)
+        params["bbox"] = format_bbox(bbox)
     if datetime is not None:
         params["datetime"] = datetime
     if filter is not None:

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from .source import AsyncSourceClientProtocol, SourceClientProtocol
 
+from ._bbox import parse_bbox
 from ._source_grpc_filters import build_grpc_spatial_filter, coerce_grpc_spatial_ref, extract_grpc_aggregation
 from ._source_grpc_pages import (
     CollectedRows,
@@ -30,23 +31,12 @@ from .models import (
 )
 from .models._edits import _object_id_field
 
-_BBOX_LEN = 4
 _WGS84_SRID = 4326
 
 
 def _parse_bbox_envelope(bbox: str | Sequence[int | float]) -> dict[str, Any]:
-    if isinstance(bbox, str):
-        parts = [float(item.strip()) for item in bbox.split(",") if item.strip()]
-    else:
-        parts = [float(item) for item in bbox]
-    if len(parts) != _BBOX_LEN:
-        raise ValueError(f"bbox must contain 4 coordinates (minx, miny, maxx, maxy); got {len(parts)}.")
-    return {
-        "xmin": parts[0],
-        "ymin": parts[1],
-        "xmax": parts[2],
-        "ymax": parts[3],
-    }
+    xmin, ymin, xmax, ymax = (float(value) for value in parse_bbox(bbox, sizes=(4,)))
+    return {"xmin": xmin, "ymin": ymin, "xmax": xmax, "ymax": ymax}
 
 
 def _coerce_out_fields(out_fields: str | Sequence[str] | None) -> list[str] | None:

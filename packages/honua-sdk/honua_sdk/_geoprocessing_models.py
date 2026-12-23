@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import base64
 import json
-import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from ._bbox import format_bbox
 from .errors import HonuaError
 
 JsonObject = dict[str, Any]
@@ -62,21 +62,6 @@ def _format_object_ids(value: Sequence[int] | str) -> str:
         if not _is_strict_int(item):
             raise ValueError(f"object_ids entries must be integers; got {item!r}.")
     return ",".join(str(item) for item in ids)
-
-
-def _format_bbox(value: Sequence[float] | str) -> str:
-    if isinstance(value, str):
-        stripped = value.strip()
-        if not stripped:
-            raise ValueError("bbox must not be empty.")
-        return stripped
-    coords = list(value)
-    if len(coords) not in (4, 6):
-        raise ValueError(f"bbox must have 4 or 6 coordinates; got {len(coords)}.")
-    for coord in coords:
-        if isinstance(coord, bool) or not isinstance(coord, (int, float)) or not math.isfinite(coord):
-            raise ValueError(f"bbox coordinates must be finite numbers; got {coord!r}.")
-    return ",".join(str(coord) for coord in coords)
 
 
 def _format_out_fields(value: Sequence[str] | str) -> str:
@@ -160,7 +145,7 @@ class LayerSelection:
         if self.object_ids is not None:
             _format_object_ids(self.object_ids)
         if self.bbox is not None:
-            _format_bbox(self.bbox)
+            format_bbox(self.bbox)
 
     def to_inputs(self) -> JsonObject:
         """Project configured selection filters onto canonical server process input keys."""
@@ -185,7 +170,7 @@ class LayerSelection:
 
     def _apply_spatial_filters(self, inputs: JsonObject) -> None:
         if self.bbox is not None:
-            inputs["bbox"] = _format_bbox(self.bbox)
+            inputs["bbox"] = format_bbox(self.bbox)
         if self.geometry is None:
             return
         inputs["geometry"] = (

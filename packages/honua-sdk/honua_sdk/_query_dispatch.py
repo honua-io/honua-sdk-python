@@ -9,9 +9,9 @@ from typing import Any
 
 import httpx
 
+from ._bbox import format_bbox
 from ._http import merge_request_headers
 from ._query import (
-    bbox_text,
     feature_server_extra_params,
     feature_server_service,
     features_from_geojson_page,
@@ -201,7 +201,7 @@ def _stac_extra_params(query: FeatureQuery) -> dict[str, Any]:
     """
     params = dict(query.extra_params)
     if query.bbox is not None:
-        params.setdefault("bbox", bbox_text(query.bbox))
+        params.setdefault("bbox", format_bbox(query.bbox))
     if query_filter(query) is not None:
         params.setdefault("filter", query_filter(query))
     if field_text(query.fields) is not None:

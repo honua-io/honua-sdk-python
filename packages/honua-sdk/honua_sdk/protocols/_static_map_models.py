@@ -9,6 +9,7 @@ from typing import Literal
 
 import httpx
 
+from honua_sdk._bbox import format_bbox, format_coordinate
 from honua_sdk._http import encode_path_segment
 from honua_sdk._stream_bounds import validate_positive_byte_budget
 from honua_sdk.errors import HonuaError
@@ -129,10 +130,6 @@ def _validate_lon_lat(lon: float, lat: float, label: str) -> tuple[float, float]
     return lon_f, lat_f
 
 
-def _format_num(value: float) -> str:
-    return str(value)
-
-
 def _encode_service_id(service_id: str) -> str:
     if not isinstance(service_id, str) or not service_id.strip():
         raise HonuaStaticMapError("service_id must be a non-empty string.")
@@ -148,13 +145,16 @@ def _build_extent_segment(request: StaticMapRequest) -> str:
         zoom = request.center.zoom
         if isinstance(zoom, bool) or not isinstance(zoom, int) or not (_MIN_ZOOM <= zoom <= _MAX_ZOOM):
             raise HonuaStaticMapError(f"center.zoom must be an integer between {_MIN_ZOOM} and {_MAX_ZOOM}.")
-        return f"{_format_num(lon)},{_format_num(lat)},{zoom}"
+        return f"{format_coordinate(lon)},{format_coordinate(lat)},{zoom}"
     if request.bbox is not None and request.center is None:
         xmin, ymin = _validate_lon_lat(request.bbox.xmin, request.bbox.ymin, "bbox")
         xmax, ymax = _validate_lon_lat(request.bbox.xmax, request.bbox.ymax, "bbox")
         if ymin >= ymax or xmin == xmax:
             raise HonuaStaticMapError("bbox must have ymin < ymax and xmin != xmax.")
-        return f"bbox/{_format_num(xmin)},{_format_num(ymin)},{_format_num(xmax)},{_format_num(ymax)}"
+        try:
+            return f"bbox/{format_bbox((xmin, ymin, xmax, ymax))}"
+        except ValueError as exc:
+            raise HonuaStaticMapError(str(exc)) from exc
     raise HonuaStaticMapError("Specify exactly one of center or bbox.")
 
 
@@ -188,9 +188,9 @@ def _encode_markers(markers: Sequence[StaticMapMarker]) -> str:
             color = marker.color.strip()
             if not color or "|" in color or "," in color:
                 raise HonuaStaticMapError("marker.color must be non-empty and cannot contain '|' or ','.")
-            segments.append(f"{_format_num(lon)},{_format_num(lat)},{color}")
+            segments.append(f"{format_coordinate(lon)},{format_coordinate(lat)},{color}")
         else:
-            segments.append(f"{_format_num(lon)},{_format_num(lat)}")
+            segments.append(f"{format_coordinate(lon)},{format_coordinate(lat)}")
     return "|".join(segments)
 
 
@@ -209,7 +209,7 @@ def _encode_path_style(path: StaticMapPath) -> str | None:
         width = float(path.stroke_width)
         if width <= 0:
             raise HonuaStaticMapError("path.stroke_width must be a positive number.")
-    return f"{color}:{_format_num(width)}"
+    return f"{color}:{format_coordinate(width)}"
 
 
 def _encode_path(path: StaticMapPath) -> str:
@@ -223,7 +223,7 @@ def _encode_path(path: StaticMapPath) -> str:
         if not isinstance(vertex, tuple) or len(vertex) != _COORD_PAIR_LEN:
             raise HonuaStaticMapError("path vertices must be (lon, lat) tuples.")
         lon, lat = _validate_lon_lat(vertex[0], vertex[1], "path vertex")
-        segments.append(f"{_format_num(lon)},{_format_num(lat)}")
+        segments.append(f"{format_coordinate(lon)},{format_coordinate(lat)}")
     return "|".join(segments)
 
 

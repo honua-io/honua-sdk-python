@@ -8,6 +8,7 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
+from honua_sdk._bbox import format_bbox
 from honua_sdk._http import encode_path_segment
 
 from ._base import FeatureId, Params, _params
@@ -21,7 +22,6 @@ from ._coverage_models import (
 )
 
 _MAX_SCALE_SIZE = 8192
-_BBOX_LENGTH = 4
 _AXIS_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]*$")
 
 _OGC_COVERAGE_FORMATS: Mapping[str, tuple[str, str]] = {
@@ -75,15 +75,6 @@ def _positive_byte_limit(value: int | None) -> int:
     if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
         raise ValueError("max_response_bytes must be a positive integer.")
     return limit
-
-
-def _format_bbox(bbox: Sequence[float], label: str) -> str:
-    if len(bbox) != _BBOX_LENGTH:
-        raise ValueError(f"{label} must contain exactly four finite numbers.")
-    vals = [float(v) for v in bbox]
-    if any(not math.isfinite(v) for v in vals):
-        raise ValueError(f"{label} must contain four finite numbers.")
-    return ",".join(f"{v:g}" if v == int(v) else str(v) for v in vals)
 
 
 def _serialize_scalar(value: CoverageScalar) -> str:
@@ -155,7 +146,7 @@ def build_ogc_coverage_query(request: CoverageRequest) -> tuple[dict[str, Any], 
     token, accept = _OGC_COVERAGE_FORMATS[fmt_key]
     params: dict[str, Any] = {"f": token}
     if request.bbox is not None:
-        params["bbox"] = _format_bbox(request.bbox, "bbox")
+        params["bbox"] = format_bbox(request.bbox, sizes=(4,))
     if request.bbox_crs is not None:
         params["bbox-crs"] = request.bbox_crs
     if request.output_crs is not None:
@@ -277,7 +268,7 @@ def build_wcs_get_coverage_query(
         "FORMAT": media_type,
     }
     if request.bbox is not None:
-        params["BBOX"] = _format_bbox(request.bbox, "BBOX")
+        params["BBOX"] = format_bbox(request.bbox, label="BBOX", sizes=(4,))
     if request.bbox_crs is not None:
         params["BBOXCRS"] = request.bbox_crs
     if request.subsets:

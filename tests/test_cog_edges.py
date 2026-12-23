@@ -192,7 +192,7 @@ def test_coverage_query_and_parser_edge_cases() -> None:
         build_wcs_get_coverage_query("cov", WcsGetCoverageRequest())
     with pytest.raises(ValueError, match="Unsupported WCS"):
         build_wcs_get_coverage_query("cov", WcsGetCoverageRequest(allow_full_coverage=True, response_format="image/bmp"))
-    with pytest.raises(ValueError, match="four finite numbers"):
+    with pytest.raises(ValueError, match="4 values"):
         build_ogc_coverage_query(CoverageRequest(bbox=(0.0, 1.0)))
     with pytest.raises(ValueError, match="Invalid coverage axis name"):
         build_ogc_coverage_query(CoverageRequest(subsets=(CoverageAxisSubset("bad axis!", 1),)))

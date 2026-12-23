@@ -5,7 +5,9 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any, Required, TypedDict, Unpack
 
-from ._base import BboxValue, CsvValue, Params, _bbox, _csv, _params, _query_value
+from honua_sdk._bbox import format_bbox
+
+from ._base import BboxValue, CsvValue, Params, _csv, _params, _query_value
 
 
 class ExportImageOptions(TypedDict, total=False):
@@ -75,7 +77,7 @@ def export_image_params(bbox: BboxValue, **options: Unpack[ExportImageOptions]) 
     params = _params(
         {
             "f": options.get("response_format", "image"),
-            "bbox": _bbox(bbox),
+            "bbox": format_bbox(bbox),
             "format": options.get("image_format", "png"),
         },
         None,

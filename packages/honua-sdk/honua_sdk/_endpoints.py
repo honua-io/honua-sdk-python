@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, TypedDict
 if TYPE_CHECKING:
     import httpx
 
+from ._bbox import format_bbox
 from ._http import (
     build_idempotency_headers,
     encode_path_segment,
@@ -323,13 +324,9 @@ def build_export_map_request(  # noqa: PLR0913 - mirrors the public client signa
     dpi: int = 96,
     extra_params: Mapping[str, Any] | None = None,
 ) -> PreparedRequest:
-    bbox_value = (
-        bbox if isinstance(bbox, str) else ",".join(str(value) for value in bbox)
-    )
-
     params: dict[str, Any] = {
         "f": "image",
-        "bbox": bbox_value,
+        "bbox": format_bbox(bbox),
         "size": f"{size[0]},{size[1]}",
         "format": image_format,
         "transparent": _bool_text(transparent),

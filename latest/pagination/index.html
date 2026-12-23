@@ -1988,10 +1988,18 @@ protocol pagination wrappers it delegates to.</p>
       dataclass
   " href="../reference/honua-sdk/models/#honua_sdk.Result"><code>Result[QueryFeature]</code></a>
 whose <code>exceeded_transfer_limit</code> and <code>total_count</code> fields come from protocol
-paging signals. For GeoServices queries the collector also keeps the first
-<code>spatialReference</code> provided across pages in <code>result.raw["spatialReference"]</code>.
-Arrow and GeoPandas use that reference when <code>query.crs</code> is unset.
-If a feature already has a property named <code>geometry</code>, both conversions keep it
+paging signals. The collector also keeps the first coordinate reference system
+that the server states: <code>spatialReference</code> for GeoServices and gRPC responses,
+and the <code>Content-Crs</code> header for OGC API Features. It is available as
+<code>result.raw["spatialReference"]</code>, and Arrow and GeoPandas label coordinates with
+it. A requested <code>crs</code> is never used as the label. If you ask for a <code>crs</code> and the
+response states none, the result has no CRS label.</p>
+<p><code>crs</code> works on GeoServices, OGC API Features and gRPC sources. STAC and OData
+raise <code>HonuaCapabilityNotSupportedError</code>, as does any other option that a
+protocol cannot carry, such as <code>include_geometry=False</code> outside GeoServices and
+gRPC. OGC API Features returns coordinates in the axis order that the CRS
+defines; WGS 84 is requested as CRS84, so longitude comes first.</p>
+<p>If a feature already has a property named <code>geometry</code>, both conversions keep it
 and choose the first unused name for the geometry column, starting with <code>geometry_1</code>.</p>
 <p>When the server does not advertise a total count, <code>total_count</code> is <code>None</code>.
 Use <code>len(result.features)</code> for the number of returned features; a bounded or

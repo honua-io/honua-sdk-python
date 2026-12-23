@@ -2699,6 +2699,9 @@ protocol, <code>cql_filter</code> wins.</p>
           </tr>
       </tbody>
     </table>
+        <p>Running a query raises
+:class:<code>~honua_sdk.errors.HonuaCapabilityNotSupportedError</code> when the
+source's protocol cannot carry one of these options.</p>
 
 
 
@@ -2945,8 +2948,8 @@ reserved for protocol-specific extension fields.</p>
         <p>Convert this result's features to a GeoPandas <code>GeoDataFrame</code>.</p>
 <p>Feature attributes become columns and each feature's geometry
 (via its <code>__geo_interface__</code> bridge) becomes the geometry column. The
-CRS is resolved from the result's <code>query.crs</code> / <code>extent</code> spatial
-reference, defaulting to <code>EPSG:4326</code> for GeoJSON sources.</p>
+CRS is the one the response states. A response that states none gets the
+GeoJSON default <code>EPSG:4326</code>, or no CRS when the query asked for one.</p>
 <p>Pass <code>source="arrow"</code> (or omit <code>source</code> when <code>raw["arrow_table"]</code>
 is attached) to convert through the Arrow/GeoArrow fast path in
 :mod:<code>honua_sdk.geopandas</code>.</p>

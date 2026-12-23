@@ -215,7 +215,7 @@ def resolve_or_register_output(path: Any, *, session: HonuaSession | None = None
     return resolved
 
 
-def _require_configured_server(resolved: ResolvedSource, session: HonuaSession) -> None:
+def require_configured_server(resolved: ResolvedSource, session: HonuaSession) -> None:
     """Reject an absolute FeatureServer URL that names a different server.
 
     The shim sends every request to the configured ``base_url`` (or the
@@ -319,7 +319,7 @@ def locate_layer(resolved: ResolvedSource, *, session: HonuaSession | None = Non
     """
 
     session = session or get_session()
-    _require_configured_server(resolved, session)
+    require_configured_server(resolved, session)
     source = resolved.source.strip()
     named = resolved.raw or source
     if source.startswith(OUTPUT_SOURCE_PREFIX):
@@ -426,6 +426,7 @@ __all__ = [
     "descriptor_mapping",
     "is_layer_id",
     "locate_layer",
+    "require_configured_server",
     "resolve",
     "resolve_layer_id",
     "resolve_or_register_output",

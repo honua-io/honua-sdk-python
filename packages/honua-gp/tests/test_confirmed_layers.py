@@ -255,6 +255,15 @@ def test_an_injected_client_answers_only_for_its_own_server(monkeypatch: pytest.
         honua_gp.management.GetCount(f"{_SECOND}/rest/services/transport/FeatureServer/3")
 
 
+def test_a_layer_cannot_be_made_from_another_servers_url() -> None:
+    honua_gp.configure(client=_client_for(_FIRST))
+
+    with pytest.raises(honua_gp.HonuaGpResolveError, match="names the server"):
+        honua_gp.management.MakeFeatureLayer(f"{_SECOND}/rest/services/transport/FeatureServer/3", "remote")
+
+    assert get_session().list_layers() == ()
+
+
 def test_a_client_and_an_address_for_different_servers_are_refused() -> None:
     with pytest.raises(honua_gp.HonuaGpConfigurationError, match="pass one server"):
         honua_gp.configure(base_url=_FIRST, client=_client_for(_SECOND))

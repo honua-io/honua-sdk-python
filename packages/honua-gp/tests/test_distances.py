@@ -187,8 +187,8 @@ def test_a_job_result_of_unknown_unit_needs_a_unit_without_a_data_client() -> No
 
 
 def test_near_cannot_convert_a_radius_for_a_layer_of_unknown_unit() -> None:
+    setup_session(SAMPLE_LAYERS, layer_srids={0: _PRIVATE_SRID, 1: _PRIVATE_SRID})
     with pytest.raises(honua_gp.HonuaGpConfigurationError, match="unit honua_gp knows"):
-        setup_session(SAMPLE_LAYERS, layer_srids={0: _PRIVATE_SRID, 1: _PRIVATE_SRID})
         honua_gp.analysis.Near(ROADS_URI, STUDY_URI, "25 Meters")
 
 

@@ -50,7 +50,7 @@ from honua_gp._errors import (
 from honua_gp._layer_reads import layer_alias, open_layer
 from honua_gp._process_tools import Result, run_layer_process
 from honua_gp._projector_helpers import combine_where
-from honua_gp._resolve import confirm_layer, resolve
+from honua_gp._resolve import confirm_layer, require_configured_server, resolve
 from honua_gp._selection import SELECTION_TYPES, Selection, change_selection
 from honua_gp._session import HonuaSession, LayerAlias, get_session
 
@@ -65,6 +65,7 @@ def _make_layer_handler(session: HonuaSession, bound: dict[str, Any]) -> LayerAl
     if not isinstance(source_path, str) or not source_path:
         raise HonuaGpConfigurationError("MakeFeatureLayer/MakeTableView requires an input source name.")
     resolved = resolve(source_path, session=session)
+    require_configured_server(resolved, session)
     alias = LayerAlias(
         name=name,
         source=resolved.source,

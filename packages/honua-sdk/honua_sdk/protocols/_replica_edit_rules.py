@@ -234,16 +234,16 @@ def rejected_edits(edits: Sequence[PendingLocalEdit], result: SynchronizeReplica
     return reasons
 
 
-def created_object_ids(
+def object_ids_of_adds(
     edits: Sequence[PendingLocalEdit], result: SynchronizeReplicaResult, rejected: Container[int]
 ) -> dict[int, int]:
-    """Map the local ID of each applied add to the object ID that the server gave the feature."""
+    """Map the edit ID of each applied add to the object ID that the server gave the feature."""
     adds = _of_operation(edits, "add")
     results = list(_operation_results(result, edits[0].layer_id, "add"))
     if len(results) != len(adds):
         return {}
     return {
-        edit.object_id: item["objectId"]
+        edit.edit_id: item["objectId"]
         for edit, item in zip(adds, results, strict=True)
-        if edit.object_id is not None and edit.edit_id not in rejected and _is_server_id(item.get("objectId"))
+        if edit.edit_id not in rejected and _is_server_id(item.get("objectId"))
     }

@@ -10,13 +10,14 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from ._replica_applied_edits import feature_after, state_at_most, with_server_ids
 from ._replica_conflicts import ConflictTable, with_queued_edits
 from ._replica_edit_rules import (
     DEPENDS_ON_REJECTED_EDIT,
     OUTCOME_UNKNOWN,
     checked_draft,
-    created_object_ids,
     edits_behind_unknown_outcomes,
+    object_ids_of_adds,
     payload_object_id,
     rejected_edits,
     unsendable_edits,
@@ -422,16 +423,45 @@ class LocalReplicaStore:
             if self._forget_upload(upload) == 0 or not edits:
                 return
             reasons = rejected_edits(edits, result)
+            applied = [edit for edit in edits if edit.edit_id not in reasons]
             self._reject(reasons)
             self._conn.executemany(
                 "DELETE FROM pending_edits WHERE edit_id = ?",
-                [(edit.edit_id,) for edit in edits if edit.edit_id not in reasons],
+                [(edit.edit_id,) for edit in applied],
             )
-            applied = {(edit.layer_id, edit.object_id) for edit in edits if edit.edit_id not in reasons}
-            self._conflicts.close_applied(upload.replica_id, applied)
+            new_ids = object_ids_of_adds(edits, result, reasons)
+            self._apply_to_local_copy(upload, with_server_ids(applied, new_ids))
+            self._conflicts.close_applied(upload.replica_id, {(edit.layer_id, edit.object_id) for edit in applied})
             self._conflicts.insert(upload.replica_id, with_queued_edits(result.conflicts, edits))
             rejected_ids = {edit.object_id for edit in edits if edit.edit_id in reasons}
-            self._carry_outcome_to_later_edits(edits[0], rejected_ids, created_object_ids(edits, result, reasons))
+            created_ids = {
+                edit.object_id: new_ids[edit.edit_id]
+                for edit in applied
+                if edit.edit_id in new_ids and edit.object_id is not None
+            }
+            self._carry_outcome_to_later_edits(edits[0], rejected_ids, created_ids)
+
+    def _apply_to_local_copy(self, upload: QueuedUpload, applied: Sequence[PendingLocalEdit]) -> None:
+        """Make the changes of the *applied* edits, which the server leaves out of the next downloads.
+
+        A download may have arrived between the upload and its reply. Then it is not known which
+        change came last, so the next download starts from the position of the upload again.
+        """
+        for edit in applied:
+            feature = (edit.replica_id, edit.layer_id, int(edit.object_id or 0))
+            stored = self.get_feature(*feature)
+            if edit.operation == "delete":
+                self._conn.execute(
+                    "DELETE FROM features WHERE replica_id = ? AND layer_id = ? AND object_id = ?", feature
+                )
+            elif edit.operation == "add" or stored is not None:
+                field_name = self._require_object_id_field(edit.replica_id, edit.layer_id)
+                changed = feature_after(edit, stored, field_name)
+                self._conn.executemany(UPSERT_FEATURE_SQL, _feature_rows(feature[:2], [changed], field_name))
+        state = self.get_replica(upload.replica_id)
+        sent_at = upload.form.get("replicaServerGen")
+        if applied and state is not None and sent_at is not None:
+            self._conn.execute(UPSERT_REPLICA_SQL, _replica_params(state_at_most(state, int(sent_at))))
 
     def _uploaded_edits(self, upload: QueuedUpload) -> list[PendingLocalEdit]:
         rows = self._conn.execute(

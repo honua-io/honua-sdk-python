@@ -338,3 +338,18 @@ def test_a_conflict_from_an_earlier_release_can_keep_either_side(replica: Review
     replica.push()
 
     assert replica.server.rows[1] == "client name"
+
+
+@pytest.mark.parametrize(("choice", "name"), [("keep_client", "client name"), ("keep_server", "server name")])
+def test_the_local_row_is_the_row_of_the_server_after_the_choice(
+    replica: ReviewedReplica, choice: str, name: str
+) -> None:
+    replica.queue("client name")
+    replica.push()
+    replica.pull()
+    replica.resolve(choice)
+    replica.push()
+
+    replica.pull(edits=[])
+
+    assert (replica.local_name(), replica.server.rows[1]) == (name, name)

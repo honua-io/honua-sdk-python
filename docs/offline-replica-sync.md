@@ -118,6 +118,11 @@ and sends smaller requests. Each request is applied completely or not at all, bu
 requests can stop between them. The edits that were not sent stay queued for the next push. Edits
 that you pass to `push_edits(edits=...)` are not split.
 
+The local rows change when the server has applied a queued edit. The server does not send your own
+edits back, so values that it computes itself, such as an edit date, arrive only with the next change
+that someone else makes to the feature. Edits that you pass to `push_edits(edits=...)` do not change
+the local rows.
+
 ### When you no longer need a replica
 
 `unregister_replica(replica_id, store=store)` removes the replica from the server and then from the

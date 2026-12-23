@@ -1,12 +1,8 @@
-"""Arrow and gRPC test doubles for the source facade."""
+"""A gRPC client double for the source facade."""
 
 from __future__ import annotations
 
-import sys
-import types
 from typing import Any
-
-import pytest
 
 from honua_sdk.grpc import (
     ApplyEditsResponse,
@@ -20,41 +16,6 @@ from honua_sdk.grpc import (
     QueryFeaturesResponse,
     SpatialReference,
 )
-
-
-class _FakeArrowTable:
-    def __init__(self, rows: list[dict[str, Any]]) -> None:
-        self.rows = list(rows)
-        self.num_rows = len(self.rows)
-        self.columns: list[tuple[Any, Any]] = []
-
-    def slice(self, offset: int, length: int) -> "_FakeArrowTable":
-        return _FakeArrowTable(self.rows[offset : offset + length])
-
-    def to_pylist(self) -> list[dict[str, Any]]:
-        return self.rows
-
-    def append_column(self, field: Any, array: Any) -> "_FakeArrowTable":
-        self.columns.append((field, array))
-        return self
-
-
-def _install_fake_pyarrow(monkeypatch: pytest.MonkeyPatch) -> types.SimpleNamespace:
-    class _FakeTableAPI:
-        @staticmethod
-        def from_pylist(rows: list[dict[str, Any]]) -> _FakeArrowTable:
-            return _FakeArrowTable(rows)
-
-    fake_pa = types.SimpleNamespace(
-        Table=_FakeTableAPI,
-        table=lambda data: _FakeArrowTable([]),
-        binary=lambda: "binary",
-        string=lambda: "string",
-        field=lambda name, dtype, metadata=None: (name, dtype, metadata),
-        array=lambda values, type=None: (list(values), type),
-    )
-    monkeypatch.setitem(sys.modules, "pyarrow", fake_pa)
-    return fake_pa
 
 
 class _FakeSyncGrpcClient:

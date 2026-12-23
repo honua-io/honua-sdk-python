@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import builtins
-import sys
-import types
 from typing import Any
 
 import httpx
 import pytest
 
-from _frontdoor_fakes import _FakeArrowTable, _FakeSyncGrpcClient, _install_fake_pyarrow
+from _arrow_tables import arrow_table
+from _frontdoor_fakes import _FakeSyncGrpcClient
+from _optional_libraries import hide_libraries
 
 from honua_sdk import AsyncHonuaClient, HonuaCapabilityNotSupportedError, HonuaClient, Pagination, Query, QueryFeature, Result
 from honua_sdk.arrow import arrow_to_duckdb, arrow_to_polars, result_to_arrow
@@ -25,19 +24,19 @@ from honua_sdk.grpc import (
 
 
 def test_iter_arrow_paginates_slices_limit_and_validates(monkeypatch: pytest.MonkeyPatch) -> None:
-    _install_fake_pyarrow(monkeypatch)
+    pytest.importorskip("pyarrow")
     seen_offsets: list[tuple[int, int]] = []
 
-    def fake_query_arrow(*_args: Any, **opts: Any) -> _FakeArrowTable:
+    def fake_query_arrow(*_args: Any, **opts: Any) -> Any:
         extra = opts.get("extra_params") or {}
         offset = int(extra["resultOffset"])
         count = int(extra["resultRecordCount"])
         seen_offsets.append((offset, count))
         if offset == 0:
-            return _FakeArrowTable([{"id": 1}, {"id": 2}])
+            return arrow_table([{"id": 1}, {"id": 2}])
         if offset == 2:
-            return _FakeArrowTable([{"id": 3}, {"id": 4}])
-        return _FakeArrowTable([])
+            return arrow_table([{"id": 3}, {"id": 4}])
+        return arrow_table([])
 
     monkeypatch.setattr(HonuaClient, "query_arrow", fake_query_arrow)
 
@@ -59,15 +58,15 @@ def test_iter_arrow_paginates_slices_limit_and_validates(monkeypatch: pytest.Mon
 
 @pytest.mark.anyio
 async def test_async_iter_arrow_paginates(monkeypatch: pytest.MonkeyPatch) -> None:
-    _install_fake_pyarrow(monkeypatch)
+    pytest.importorskip("pyarrow")
 
-    async def fake_query_arrow(*_args: Any, **opts: Any) -> _FakeArrowTable:
+    async def fake_query_arrow(*_args: Any, **opts: Any) -> Any:
         offset = int((opts.get("extra_params") or {})["resultOffset"])
         if offset == 0:
-            return _FakeArrowTable([{"id": 1}, {"id": 2}])
+            return arrow_table([{"id": 1}, {"id": 2}])
         if offset == 2:
-            return _FakeArrowTable([{"id": 3}])
-        return _FakeArrowTable([])
+            return arrow_table([{"id": 3}])
+        return arrow_table([])
 
     monkeypatch.setattr(AsyncHonuaClient, "query_arrow", fake_query_arrow)
 
@@ -84,38 +83,24 @@ def _one_matching_row(request: httpx.Request) -> httpx.Response:
 
 
 def test_to_arrow_polars_and_duckdb_interop(monkeypatch: pytest.MonkeyPatch) -> None:
-    _install_fake_pyarrow(monkeypatch)
-    fake_table = _FakeArrowTable([{"id": 1, "island": "Maui"}])
-    monkeypatch.setattr(HonuaClient, "query_arrow", lambda self, *a, **kw: fake_table)
-    monkeypatch.setitem(sys.modules, "polars", types.SimpleNamespace(from_arrow=lambda tbl: {"polars_rows": tbl.num_rows}))
-    registered: dict[str, Any] = {}
-
-    class _FakeDuckConn:
-        def from_arrow(self, tbl: Any) -> dict[str, Any]:
-            return {"duckdb_relation": tbl.num_rows}
-
-        def register(self, name: str, tbl: Any) -> None:
-            registered[name] = tbl
-
-        def table(self, name: str) -> dict[str, Any]:
-            return {"registered_table": name, "rows": registered[name].num_rows}
-
-    fake_duckdb = _FakeDuckConn()
-    monkeypatch.setitem(sys.modules, "duckdb", fake_duckdb)
+    pytest.importorskip("polars")
+    duckdb = pytest.importorskip("duckdb")
+    rows = [{"id": 1, "island": "Maui"}]
+    table = arrow_table(rows)
+    monkeypatch.setattr(HonuaClient, "query_arrow", lambda self, *a, **kw: table)
 
     with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(_one_matching_row)) as client:
         src = client.layer("maui-zoning", 2)
-        assert src.to_arrow(where="1=1") is fake_table
-        assert src.to_polars(where="1=1") == {"polars_rows": 1}
-        assert src.to_duckdb(where="1=1") == {"duckdb_relation": 1}
-        assert src.to_duckdb(where="1=1", connection=fake_duckdb, table_name="zoning") == {
-            "registered_table": "zoning",
-            "rows": 1,
-        }
+        assert src.to_arrow(where="1=1") is table
+        assert src.to_polars(where="1=1").to_dicts() == rows
+        assert src.to_duckdb(where="1=1").fetchall() == [(1, "Maui")]
+        with duckdb.connect() as connection:
+            relation = src.to_duckdb(where="1=1", connection=connection, table_name="zoning")
+            assert relation.fetchall() == connection.sql("SELECT * FROM zoning").fetchall() == [(1, "Maui")]
 
 
 def test_result_to_arrow_fallback_and_missing_analytics_extras(monkeypatch: pytest.MonkeyPatch) -> None:
-    _install_fake_pyarrow(monkeypatch)
+    pytest.importorskip("pyarrow")
     ogc_result = Result(
         features=(
             QueryFeature(
@@ -129,7 +114,7 @@ def test_result_to_arrow_fallback_and_missing_analytics_extras(monkeypatch: pyte
     )
     converted = result_to_arrow(ogc_result)
     assert converted.num_rows == 1
-    assert len(converted.columns) == 1
+    assert converted.column_names == ["name", "id", "geometry"]
     assert result_to_arrow(Result()).num_rows == 0
 
     def fallback_handler(request: httpx.Request) -> httpx.Response:
@@ -141,17 +126,7 @@ def test_result_to_arrow_fallback_and_missing_analytics_extras(monkeypatch: pyte
         fallback_tbl = client.layer("maui-zoning", 2).to_arrow(where="1=1")
         assert fallback_tbl.num_rows == 1
 
-    real_import = builtins.__import__
-
-    def block_analytics(name: str, *args: Any, **kwargs: Any) -> Any:
-        if name in {"polars", "duckdb"}:
-            raise ImportError(f"No module named {name!r}")
-        return real_import(name, *args, **kwargs)
-
-    monkeypatch.delitem(sys.modules, "polars", raising=False)
-    monkeypatch.delitem(sys.modules, "duckdb", raising=False)
-    monkeypatch.setattr(builtins, "__import__", block_analytics)
-
+    hide_libraries(monkeypatch, "polars", "duckdb")
     with pytest.raises(ImportError, match="honua-sdk\\[analytics\\]"):
         arrow_to_polars(converted)
     with pytest.raises(ImportError, match="honua-sdk\\[analytics\\]"):
@@ -160,21 +135,20 @@ def test_result_to_arrow_fallback_and_missing_analytics_extras(monkeypatch: pyte
 
 @pytest.mark.anyio
 async def test_async_source_to_arrow_polars_duckdb(monkeypatch: pytest.MonkeyPatch) -> None:
-    _install_fake_pyarrow(monkeypatch)
-    fake_table = _FakeArrowTable([{"id": 1}])
+    pytest.importorskip("polars")
+    pytest.importorskip("duckdb")
+    table = arrow_table([{"id": 1}])
 
-    async def fake_query_arrow(*_args: Any, **_kw: Any) -> _FakeArrowTable:
-        return fake_table
+    async def query_arrow(*_args: Any, **_kw: Any) -> Any:
+        return table
 
-    monkeypatch.setattr(AsyncHonuaClient, "query_arrow", fake_query_arrow)
-    monkeypatch.setitem(sys.modules, "polars", types.SimpleNamespace(from_arrow=lambda tbl: {"pl": tbl.num_rows}))
-    monkeypatch.setitem(sys.modules, "duckdb", types.SimpleNamespace(from_arrow=lambda tbl: {"ddb": tbl.num_rows}))
+    monkeypatch.setattr(AsyncHonuaClient, "query_arrow", query_arrow)
 
     async with AsyncHonuaClient("https://demo.honua.io", transport=httpx.MockTransport(_one_matching_row)) as client:
         src = client.layer("maui-zoning", 2)
-        assert await src.to_arrow(where="1=1") is fake_table
-        assert await src.to_polars(where="1=1") == {"pl": 1}
-        assert await src.to_duckdb(where="1=1") == {"ddb": 1}
+        assert await src.to_arrow(where="1=1") is table
+        assert (await src.to_polars(where="1=1")).to_dicts() == [{"id": 1}]
+        assert (await src.to_duckdb(where="1=1")).fetchall() == [(1,)]
 
 
 def test_grpc_behind_source_sync_query_and_stream(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -319,7 +293,7 @@ class _AsyncCappedGrpcClient(_CappedGrpcClient):
 @pytest.mark.anyio
 @pytest.mark.parametrize("limit", [None, 3])
 async def test_grpc_streams_only_cap_total_rows_for_explicit_limit(monkeypatch: pytest.MonkeyPatch, limit: int | None) -> None:
-    _install_fake_pyarrow(monkeypatch)
+    pytest.importorskip("pyarrow")
     sync_grpc = _CappedGrpcClient()
     async_grpc = _AsyncCappedGrpcClient()
     monkeypatch.setattr(HonuaClient, "grpc", lambda self, **kw: sync_grpc)
@@ -344,7 +318,7 @@ async def test_grpc_streams_only_cap_total_rows_for_explicit_limit(monkeypatch: 
 async def test_grpc_cursor_respects_selection_and_fetches_only_each_chunk(
     monkeypatch: pytest.MonkeyPatch, limit: int | None
 ) -> None:
-    _install_fake_pyarrow(monkeypatch)
+    pytest.importorskip("pyarrow")
     sync_grpc = _CappedGrpcClient()
     async_grpc = _AsyncCappedGrpcClient()
     monkeypatch.setattr(HonuaClient, "grpc", lambda self, **kw: sync_grpc)

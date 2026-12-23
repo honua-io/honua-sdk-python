@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import sys
-import types
 from typing import Any
 
 import httpx
@@ -267,8 +265,7 @@ def test_source_to_geodataframe_format_auto_fallback_and_aliases(monkeypatch: py
             json={"features": [{"attributes": {"OBJECTID": 1, "name": "Lot A"}}]},
         )
 
-    fake_pa = types.SimpleNamespace()
-    monkeypatch.setitem(sys.modules, "pyarrow", fake_pa)
+    pytest.importorskip("pyarrow")
     monkeypatch.setattr("honua_sdk.models._query.Result.to_geodataframe", lambda self, **kw: {"rows": len(self.features)})
 
     with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(handler)) as client:
@@ -295,7 +292,7 @@ async def test_async_source_to_geodataframe_format_auto_fallback(monkeypatch: py
             return httpx.Response(406, json={"detail": "arrow unsupported"})
         return httpx.Response(200, json={"features": [{"attributes": {"OBJECTID": 1}}]})
 
-    monkeypatch.setitem(sys.modules, "pyarrow", types.SimpleNamespace())
+    pytest.importorskip("pyarrow")
     monkeypatch.setattr("honua_sdk.models._query.Result.to_geodataframe", lambda self, **kw: {"rows": len(self.features)})
 
     async with AsyncHonuaClient("https://demo.honua.io", transport=httpx.MockTransport(handler)) as client:

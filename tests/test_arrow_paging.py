@@ -8,7 +8,7 @@ from typing import Any
 import httpx
 import pytest
 
-from _frontdoor_fakes import _FakeArrowTable, _install_fake_pyarrow
+from _arrow_tables import arrow_table
 from _large_layer import LargeLayer
 
 from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaIncompleteResultError
@@ -30,29 +30,29 @@ class ArrowLayer(LargeLayer):
         self.count_params.append(dict(request.url.params))
         return super().handle(request)
 
-    def page(self, extra_params: dict[str, Any]) -> _FakeArrowTable:
+    def page(self, extra_params: dict[str, Any]) -> Any:
         start = int(extra_params["resultOffset"])
         self.offsets.append(start)
         stop = min(start + min(int(extra_params["resultRecordCount"]), self.max_record_count), self.readable_rows)
-        return _FakeArrowTable([{"id": object_id} for object_id in range(start + 1, stop + 1)])
+        return arrow_table([{"id": object_id} for object_id in range(start + 1, stop + 1)])
 
 
-def _ids(batches: Iterable[_FakeArrowTable]) -> list[int]:
-    return [row["id"] for batch in batches for row in batch.rows]
+def _ids(batches: Iterable[Any]) -> list[int]:
+    return [row["id"] for batch in batches for row in batch.to_pylist()]
 
 
 async def _read_sync(monkeypatch: pytest.MonkeyPatch, layer: ArrowLayer, **options: Any) -> list[int]:
-    _install_fake_pyarrow(monkeypatch)
+    pytest.importorskip("pyarrow")
     monkeypatch.setattr(HonuaClient, "query_arrow", lambda *_args, **page: layer.page(page["extra_params"]))
     with HonuaClient("https://example.test", transport=httpx.MockTransport(layer.handle)) as client:
         return _ids(client.iter_arrow("parcels", 0, **options))
 
 
 async def _read_async(monkeypatch: pytest.MonkeyPatch, layer: ArrowLayer, **options: Any) -> list[int]:
-    async def query_arrow(*_args: Any, **page_options: Any) -> _FakeArrowTable:
+    async def query_arrow(*_args: Any, **page_options: Any) -> Any:
         return layer.page(page_options["extra_params"])
 
-    _install_fake_pyarrow(monkeypatch)
+    pytest.importorskip("pyarrow")
     monkeypatch.setattr(AsyncHonuaClient, "query_arrow", query_arrow)
     transport = httpx.MockTransport(layer.handle_async)
     async with AsyncHonuaClient("https://example.test", transport=transport) as client:
@@ -123,13 +123,13 @@ async def test_distinct_rows_are_read_until_an_empty_page(monkeypatch: pytest.Mo
 @pytest.mark.parametrize("read", [_read_sync, _read_async])
 async def test_a_server_that_ignores_the_offset_is_reported(monkeypatch: pytest.MonkeyPatch, read: Any) -> None:
     layer = ArrowLayer(row_count=30, max_record_count=10)
-    monkeypatch.setattr(layer, "page", lambda _params: _FakeArrowTable([{"id": 1}]))
+    monkeypatch.setattr(layer, "page", lambda _params: arrow_table([{"id": 1}]))
     with pytest.raises(HonuaIncompleteResultError, match="previous page again"):
         await read(monkeypatch, layer, extra_params={"returnDistinctValues": "true"})
 
 
 def test_page_cap_is_not_an_option(monkeypatch: pytest.MonkeyPatch) -> None:
-    _install_fake_pyarrow(monkeypatch)
+    pytest.importorskip("pyarrow")
     with HonuaClient("https://example.test") as client, pytest.raises(TypeError, match="max_pages"):
         list(client.iter_arrow("parcels", 0, max_pages=1))
 
@@ -137,7 +137,7 @@ def test_page_cap_is_not_an_option(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.parametrize("read", [_read_sync, _read_async])
 async def test_repeated_statistics_rows_are_reported(monkeypatch: pytest.MonkeyPatch, read: Any) -> None:
     layer = ArrowLayer(row_count=2, max_record_count=2)
-    answers = iter([_FakeArrowTable([{"id": 1}, {"id": 2}])] * 3)
+    answers = iter([arrow_table([{"id": 1}, {"id": 2}])] * 3)
     monkeypatch.setattr(layer, "page", lambda _params: next(answers))
     with pytest.raises(HonuaIncompleteResultError, match="previous page again"):
         await read(monkeypatch, layer, page_size=2, extra_params={"outStatistics": "[]"})

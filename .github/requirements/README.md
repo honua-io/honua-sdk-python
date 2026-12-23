@@ -40,3 +40,10 @@ checks the optional dependency error, package imports, type markers, CLIs,
 and a Layer query. The extras install exercises gRPC models, GeoPandas, Arrow,
 Polars and DuckDB. To update the analytics wheels, review the pins in
 `analytics.in` and regenerate `analytics.lock` with the command in its header.
+
+## Every extra
+
+`ci-all-extras.lock` holds the newest libraries of the SDK's `all` extra. The
+`all-extras` job installs the built wheels on top of it and refuses skipped
+tests. Regenerate each lock with the command in its header
+after an extra changes in `packages/honua-sdk/pyproject.toml`.

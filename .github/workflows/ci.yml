@@ -396,14 +396,42 @@ jobs:
       - name: Exercise all three installed wheels with and without extras
         run: bash .github/scripts/check-wheel-consumers.sh wheelhouse
 
-  # Trunk requires the exact check name "package" across all Python versions.
+  all-extras:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install the locked libraries of every extra
+        run: |
+          python -m pip install --require-hashes --only-binary=:all: -r .github/requirements/ci-all-extras.lock
+
+      - name: Build the wheels and install them with the all extra
+        # --no-index makes the install fail when the lock does not satisfy the extra.
+        run: |
+          for package in sdk admin gp; do
+            python -m build --wheel --no-isolation --outdir dist "packages/honua-$package"
+          done
+          python -m pip install --no-index --find-links dist "honua-sdk[all]" honua-admin honua-gp
+          python -m pip check
+
+      - name: Run every test against the real libraries
+        # The installed_engine tests need a separate program that no extra installs.
+        run: python -m pytest tests -q --tb=short --fail-on-skip -k "not installed_engine"
+
+  # Trunk requires the exact check name "package".
   package:
-    needs: package-matrix
+    needs: [package-matrix, all-extras]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Require every wheel build and consumer check to pass
+      - name: Require the wheel and extras jobs to pass
         env:
-          PACKAGE_RESULT: ${{ needs.package-matrix.result }}
-        run: test "$PACKAGE_RESULT" = success
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: test "$RESULTS" = "success success"

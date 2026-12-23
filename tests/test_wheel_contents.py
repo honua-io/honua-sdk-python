@@ -74,14 +74,21 @@ def test_required_package_check_gates_every_python_version() -> None:
     assert gate.get("name", "package") == "package"
     assert "strategy" not in gate
     assert gate["if"] == "always()"
-    assert gate["needs"] == "package-matrix"
+    assert gate["needs"] == ["package-matrix", "all-extras"]
     matrix = jobs["package-matrix"]
     assert matrix["strategy"]["matrix"]["python"] == ["3.11", "3.12", "3.13"]
     assert not matrix.get("continue-on-error")
     assert any("check-wheel-consumers.sh" in step.get("run", "") for step in matrix["steps"])
     (check,) = gate["steps"]
-    assert check["env"]["PACKAGE_RESULT"] == "${{ needs.package-matrix.result }}"
-    assert check["run"] == 'test "$PACKAGE_RESULT" = success'
+    assert check["env"]["RESULTS"] == "${{ join(needs.*.result, ' ') }}"
+    assert check["run"] == 'test "$RESULTS" = "success success"'
+
+
+def test_required_check_runs_real_libraries() -> None:
+    workflows = REPO_ROOT / ".github/workflows"
+    jobs = yaml.safe_load((workflows / "ci.yml").read_text(encoding="utf-8"))["jobs"]
+    assert not jobs["all-extras"].get("continue-on-error")
+    assert any("--fail-on-skip" in step.get("run", "") for step in jobs["all-extras"]["steps"])
 
 
 def _build_wheel(package_dir: Path, dest: Path) -> Path:

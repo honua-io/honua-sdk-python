@@ -37,6 +37,8 @@ from .sources import (
 NORTH_FIRST_SRID = 3851
 SHORT_TIMEOUT_SECONDS = 3.0
 SLOW_PAGE_MILLISECONDS = {"default": 200, 100: 10}
+#: A gRPC stream has no page size: the server fills its messages as it likes.
+SLOW_MESSAGE_MILLISECONDS = 200
 
 
 def _column_ids(columns: Mapping[str, Iterable[Any]], names: Iterable[str]) -> list[int]:
@@ -88,9 +90,8 @@ def read_with_page_size(run: ScenarioRun) -> None:
 
 
 def _slow_stream(run: ScenarioRun, page: dict[str, int], received: list[int]) -> bool:
-    run.environment.proxy.arm(
-        "delay", times="until-cleared", milliseconds=SLOW_PAGE_MILLISECONDS[run.parameters["pageSize"]]
-    )
+    pause = SLOW_MESSAGE_MILLISECONDS if run.transport == GRPC else SLOW_PAGE_MILLISECONDS[run.parameters["pageSize"]]
+    run.environment.proxy.arm("delay", times="until-cleared", milliseconds=pause)
     started = time.monotonic()
     with open_client(run, timeout=SHORT_TIMEOUT_SECONDS) as client:
         source = open_layer(client, run, run.environment.layer_id("points_100k"))

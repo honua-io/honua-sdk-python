@@ -25,6 +25,7 @@ from ._source_grpc_pages import (
     _result_from_grpc_response,
     join_unary_pages,
     read_unary_page,
+    requested_stream_limit,
     unary_window,
 )
 from ._source_grpc_selection import SelectionBatches
@@ -238,7 +239,7 @@ async def grpc_query_async(source_obj: Any, query: Query, *, timeout: Any = None
 
 
 def _grpc_pages_sync(source_obj: Any, query: Query, timeout: Any) -> Generator[Any, None]:
-    request = _build_grpc_request(source_obj.descriptor, query, limit=query.limit or 0)
+    request = _build_grpc_request(source_obj.descriptor, query, limit=requested_stream_limit(query))
     _reject_streaming_aggregation(request)
     window = StreamWindow(query)
     if window.done:
@@ -285,7 +286,7 @@ def grpc_collect_sync(source_obj: Any, query: Query, timeout: Any) -> Result[Que
 
 
 async def _grpc_pages_async(source_obj: Any, query: Query, timeout: Any) -> AsyncGenerator[Any, None]:
-    request = _build_grpc_request(source_obj.descriptor, query, limit=query.limit or 0)
+    request = _build_grpc_request(source_obj.descriptor, query, limit=requested_stream_limit(query))
     _reject_streaming_aggregation(request)
     window = StreamWindow(query)
     if window.done:

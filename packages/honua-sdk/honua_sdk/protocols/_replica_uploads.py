@@ -23,6 +23,8 @@ _UNDECIDED_STATUSES = frozenset({408, 409, 425, 429})
 _BODY_TOO_LARGE_STATUS = 413
 _STATED_EDIT_LIMIT = re.compile(r"exceed the maximum of (\d+) (?:edits per transaction|features per operation)")
 _FAILED_EDIT = re.compile(r"edits failed to apply.*\b(?:add #\d+|(?:update|delete) objectId -?\d+): ", re.DOTALL)
+#: The refusals that the server gives only after it has found no earlier upload under the same key.
+_REFUSED_AFTER_KEY_LOOKUP = re.compile(r"Uploaded replica edits (?:failed to apply|exceed the maximum of \d+ )")
 #: The number of features that a server accepts in one operation unless it is configured otherwise.
 DEFAULT_EDITS_PER_UPLOAD = 500
 #: The server remembers a key for 24 hours. The last hour is left for a request that is still on its way.
@@ -31,12 +33,16 @@ _KEY_REUSE_WINDOW_MS = 23 * 60 * 60 * 1000
 
 @dataclass(frozen=True, slots=True)
 class QueuedUpload:
-    """One stored upload request. Every attempt sends the same ``form`` under the same ``upload_key``."""
+    """One stored upload request. Every attempt sends the same ``form`` under the same ``upload_key``.
+
+    ``sent_before`` says that an earlier attempt may have reached the server.
+    """
 
     upload_key: str
     replica_id: str
     form: Mapping[str, str]
     edit_count: int
+    sent_before: bool = False
 
 
 def next_upload_edits(
@@ -86,9 +92,18 @@ def build_upload_form(replica_id: str, edits: ReplicaLayerEdits, replica_server_
     )
 
 
-def is_refusal(error: HonuaHttpError) -> bool:
-    """Whether *error* proves that the server made none of the changes in the request."""
-    return error.status_code in _REFUSAL_STATUSES and error.status_code not in _UNDECIDED_STATUSES
+def proves_nothing_applied(error: HonuaHttpError, upload: QueuedUpload) -> bool:
+    """Whether *error* proves that the server made none of the changes in *upload*.
+
+    A refusal speaks for the attempt that it answers. When an earlier attempt may have been
+    applied, only a refusal that depends on the content of the request speaks for that one too:
+    a refused sign-in, for example, comes before the server looks for the earlier attempt.
+    """
+    if error.status_code not in _REFUSAL_STATUSES or error.status_code in _UNDECIDED_STATUSES:
+        return False
+    if not upload.sent_before and error.retries == 0:
+        return True
+    return error.status_code == _BODY_TOO_LARGE_STATUS or _REFUSED_AFTER_KEY_LOOKUP.search(str(error)) is not None
 
 
 def may_repeat_upload(first_sent_at: int, now: int) -> bool:
@@ -99,12 +114,13 @@ def may_repeat_upload(first_sent_at: int, now: int) -> bool:
     return 0 <= now - first_sent_at < _KEY_REUSE_WINDOW_MS
 
 
-def accepted_edit_count(error: HonuaHttpError, sent: int) -> int | None:
-    """Return how many edits to send instead when *error* refuses a request of *sent* edits for its size.
+def accepted_edit_count(error: HonuaHttpError, upload: QueuedUpload) -> int | None:
+    """Return how many edits to send instead when *error* refuses *upload* for its size.
 
     ``None`` means that a smaller request would not help.
     """
-    if sent <= 1 or not is_refusal(error):
+    sent = upload.edit_count
+    if sent <= 1 or not proves_nothing_applied(error, upload):
         return None
     if error.status_code == _BODY_TOO_LARGE_STATUS:
         return sent // 2
@@ -112,9 +128,9 @@ def accepted_edit_count(error: HonuaHttpError, sent: int) -> int | None:
     return max(1, min(int(stated[1]), sent - 1)) if stated is not None else None
 
 
-def has_failed_edit(error: HonuaHttpError) -> bool:
-    """Whether *error* undid a whole request and names an edit of it that could not be applied."""
-    return is_refusal(error) and _FAILED_EDIT.search(str(error)) is not None
+def has_failed_edit(error: HonuaHttpError, upload: QueuedUpload) -> bool:
+    """Whether *error* undid all of *upload* and names an edit of it that could not be applied."""
+    return proves_nothing_applied(error, upload) and _FAILED_EDIT.search(str(error)) is not None
 
 
 def merge_upload_results(

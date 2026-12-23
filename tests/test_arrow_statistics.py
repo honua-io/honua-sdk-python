@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import datetime
+import itertools
 from typing import Any
 
 import httpx
 import pytest
 
-from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaError
+from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaError, Query
+from honua_sdk.arrow import decode_parquet
 
 pa = pytest.importorskip("pyarrow")
 pytestmark = pytest.mark.anyio
@@ -68,6 +70,59 @@ async def test_statistics_answer_without_rows_keeps_its_columns() -> None:
 async def test_statistics_answer_without_field_types_is_inferred() -> None:
     for table in await _read_both(_answer([{"parcels": 3}, {"parcels": 1, "zone": "B"}]), "query_arrow"):
         assert table.to_pylist() == [{"parcels": 3, "zone": None}, {"parcels": 1, "zone": "B"}]
+
+
+@pytest.mark.parametrize("method", ["query_arrow", "query_parquet"])
+async def test_statistics_answer_with_a_null_field_list_is_inferred(method: str) -> None:
+    transport = httpx.MockTransport(
+        lambda _: httpx.Response(200, json={"fields": None, "features": [{"attributes": {"parcels": 3}}]})
+    )
+    for table in await _read_both(transport, method):
+        assert table.to_pylist() == [{"parcels": 3}]
+
+
+async def test_statistics_answer_as_parquet_bytes_holds_the_same_table() -> None:
+    transport = _answer(GROUPS, fields=FIELDS)
+    options: dict[str, Any] = {"extra_params": STATISTICS, "as_table": False}
+    with HonuaClient("https://example.test", transport=transport) as client:
+        content = client.query_parquet("parcels", 0, **options)
+        table = client.query_parquet("parcels", 0, extra_params=STATISTICS)
+    async with AsyncHonuaClient("https://example.test", transport=transport) as client:
+        async_content = await client.query_parquet("parcels", 0, **options)
+    for data in (content, async_content):
+        assert data[:4] == b"PAR1"
+        assert decode_parquet(data).equals(table)
+
+
+class _UnorderedGroups:
+    """Answers each request with the groups in another sequence unless the request orders them."""
+
+    groups = tuple({"zone": zone, "parcels": 1} for zone in "ABCDE")
+
+    def __init__(self) -> None:
+        self._rotation = itertools.count()
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        first = 0 if request.url.params.get("orderByFields") else next(self._rotation) % len(self.groups)
+        start, count = (int(request.url.params[name]) for name in ("resultOffset", "resultRecordCount"))
+        rows = (*self.groups[first:], *self.groups[:first])
+        page = [{"attributes": group} for group in rows[start : start + count]]
+        return httpx.Response(200, json={"features": page, "exceededTransferLimit": start + count < len(rows)})
+
+
+async def test_json_pages_hold_every_unordered_statistics_group_once() -> None:
+    aggregation = {
+        "statistics": [{"statistic_type": "count", "on_statistic_field": "zone", "as": "parcels"}],
+        "group_by": ["zone"],
+    }
+    with HonuaClient("https://example.test", transport=httpx.MockTransport(_UnorderedGroups())) as client:
+        source = client.layer("parcels", 0)
+        rows = source.query_all(Query(aggregation=aggregation), page_size=2)
+    async with AsyncHonuaClient("https://example.test", transport=httpx.MockTransport(_UnorderedGroups())) as client:
+        source = client.layer("parcels", 0)
+        async_rows = await source.query_all(Query(aggregation=aggregation), page_size=2)
+    for features in (rows, async_rows):
+        assert [feature.properties["zone"] for feature in features] == list("ABCDE")
 
 
 async def test_statistics_answer_keeps_a_column_that_its_fields_leave_out() -> None:

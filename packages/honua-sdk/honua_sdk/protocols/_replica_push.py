@@ -13,16 +13,16 @@ from ._replica_uploads import (
     QueuedUpload,
     accepted_edit_count,
     has_failed_edit,
-    is_refusal,
     merge_upload_results,
+    proves_nothing_applied,
 )
 
 
 def record_refusal(upload: QueuedUpload, error: HonuaHttpError, store: LocalReplicaStore) -> None:
     """Return the edits of *upload* to the queue after *error*, or reject the one edit that caused it."""
-    if has_failed_edit(error) and upload.edit_count == 1:
+    if has_failed_edit(error, upload) and upload.edit_count == 1:
         store.reject_upload(upload, str(error))
-    elif is_refusal(error):
+    elif proves_nothing_applied(error, upload):
         store.release_upload(upload)
 
 
@@ -53,11 +53,11 @@ class QueuePush:
 
     def continue_after(self, upload: QueuedUpload, error: HonuaHttpError) -> bool:
         """Return whether the push can go on after *error*: with smaller requests, or past one rejected edit."""
-        if has_failed_edit(error):
+        if has_failed_edit(error, upload):
             self._rejected_edit = self._rejected_edit or upload.edit_count == 1
             self._max_edits = max(1, upload.edit_count // 2)
             return True
-        accepted = accepted_edit_count(error, upload.edit_count)
+        accepted = accepted_edit_count(error, upload)
         if accepted is None:
             return False
         self._max_edits = self._largest_upload = accepted

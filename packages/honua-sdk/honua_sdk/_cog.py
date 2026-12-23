@@ -148,6 +148,9 @@ class CogSession(_ctr._CogSessionBase):
         Pixels outside the image, or in a tile the file does not contain, get the nodata value the
         file declares. When it declares none, pass *fill_value*; without it such a window raises
         :class:`HonuaCogError` with code ``nodata-undeclared`` before any pixel is read.
+
+        Pixels that an internal mask hides also count as missing. They get the same value, or keep
+        the stored one when the file declares none and *fill_value* is left out.
         """
         bounds = _ctr.normalize_bbox(bbox)
         out_size = _ctr.normalize_window_size(size, self._tracker.limits)
@@ -156,15 +159,19 @@ class CogSession(_ctr._CogSessionBase):
         _ctr.validate_decoded_window_budget(plan, metadata, self._tracker.limits)
         _cn.check_fill_value(metadata, fill_value)
         nodata = _cn.declared_nodata(metadata)
-        if nodata is None and plan.has_missing_pixels:
+        mask = plan.overview.mask
+        if nodata is None and (plan.has_missing_pixels or (mask is not None and fill_value is not None)):
             nodata = _cn.chosen_nodata(metadata, fill_value)
         plan = replace(plan, nodata=nodata)
-        decoded_tiles: dict[tuple[int, int], bytes] = {}
-        tile_shape = (plan.overview.tile_width, plan.overview.tile_height)
+        tiles = _cw.DecodedTiles()
         for target in plan.tiles:
             compressed = self._read_range("window", target.offset, target.length)
-            decoded_tiles[(target.tile_col, target.tile_row)] = _cw.decode_tile_bytes(compressed, metadata, tile_shape)
-        samples = _cw.assemble_window(plan, decoded_tiles, metadata)
+            tiles.image[(target.tile_col, target.tile_row)] = _cw.decode_level_tile(compressed, metadata, plan.overview)
+        if mask is not None:
+            for target in plan.mask_tiles:
+                compressed = self._read_range("window", target.offset, target.length)
+                tiles.mask[(target.tile_col, target.tile_row)] = _cw.decode_mask_tile(compressed, metadata, mask)
+        samples = _cw.assemble_window(plan, tiles, metadata)
         crs = f"EPSG:{metadata.srid}" if metadata.srid is not None else None
         return _cm.CogWindowData(
             width=out_size[0],

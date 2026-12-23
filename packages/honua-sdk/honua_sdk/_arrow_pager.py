@@ -6,9 +6,9 @@ from collections.abc import AsyncIterator, Iterator, Mapping
 from typing import TYPE_CHECKING, Any, Literal
 
 from ._arrow_join import join_pages, join_statistics_pages
-from ._arrow_statistics import requests_statistics, statistics_order
 from ._async_page_walker import walk_pages_async
 from ._endpoints import ColumnarQueryOptions
+from ._geoservices_query import requests_statistics, statistics_order
 from ._page_walk import PagePosition, PageReading, PageWindow, row_key_set
 from ._page_walker import walk_pages
 from ._query import _coerce_total_count

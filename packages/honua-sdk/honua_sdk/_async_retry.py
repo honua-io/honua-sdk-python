@@ -15,7 +15,7 @@ from dataclasses import dataclass
 
 import httpx
 
-from ._http import ATTEMPTS_EXTENSION
+from ._http import ATTEMPTS_EXTENSION, RETRIES_EXTENSION
 from ._retry_core import (
     _DEFAULT_INITIAL_BACKOFF,
     _DEFAULT_MAX_BACKOFF,
@@ -175,6 +175,7 @@ class AsyncRetryTransport(httpx.AsyncBaseTransport):
         while True:
             state.sends += 1
             request.extensions[ATTEMPTS_EXTENSION] = state.sends
+            request.extensions[RETRIES_EXTENSION] = state.attempt
             try:
                 response = await self._wrapped.handle_async_request(request)
             except _RETRIABLE_TRANSPORT_EXCEPTIONS as exc:

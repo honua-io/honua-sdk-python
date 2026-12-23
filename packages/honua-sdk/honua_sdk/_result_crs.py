@@ -86,6 +86,15 @@ def _ogc_crs_uri(crs: int | str) -> str:
     return str(crs)
 
 
+def crs_uri(identifier: str) -> str:
+    """Return the OGC URI that *identifier* names, with the axis order it defines. Any other text stays as it is."""
+    text = identifier.strip().strip("<>")
+    if _is_crs84(text):
+        return _OGC_CRS84_URI
+    code = re.fullmatch(r"EPSG:(\d+)", text, re.IGNORECASE)
+    return _OGC_EPSG_URI_PREFIX + code[1] if code is not None else text
+
+
 def _stated_references(result: Any) -> Iterator[dict[str, Any]]:
     payloads = (getattr(result, "extent", None), getattr(result, "raw", None))
     stated = [payload.get("spatialReference") for payload in payloads if isinstance(payload, Mapping)]

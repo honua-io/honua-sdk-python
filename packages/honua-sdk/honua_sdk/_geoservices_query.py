@@ -328,3 +328,21 @@ def statistics_params(
     if return_count_only:
         params["returnCountOnly"] = "true"
     return params
+
+
+def requests_statistics(extra_params: Mapping[str, Any] | None) -> bool:
+    return "outStatistics" in (extra_params or {})
+
+
+def statistics_order(extra_params: Mapping[str, Any]) -> str:
+    """Return an order that is the same for every page: the caller's own, then the group fields it leaves out.
+
+    A server need not keep unordered groups in one sequence between two
+    requests, so pages of them can overlap and miss others.
+    """
+    terms, group_fields = (
+        [term.strip() for term in str(extra_params.get(name) or "").split(",") if term.strip()]
+        for name in ("orderByFields", "groupByFieldsForStatistics")
+    )
+    ordered = {term.split()[0].casefold() for term in terms}
+    return ",".join([*terms, *(field for field in group_fields if field.casefold() not in ordered)])

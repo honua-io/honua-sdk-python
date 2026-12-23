@@ -62,6 +62,8 @@ CREATE TABLE IF NOT EXISTS pending_edits (
     outcome_unknown INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE INDEX IF NOT EXISTS pending_edits_by_feature ON pending_edits (replica_id, layer_id, object_id);
+
 CREATE TABLE IF NOT EXISTS pending_uploads (
     upload_key TEXT PRIMARY KEY,
     replica_id TEXT NOT NULL,

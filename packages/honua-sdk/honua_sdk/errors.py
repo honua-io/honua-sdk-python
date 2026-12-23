@@ -199,6 +199,10 @@ def _default_code(kind: FailureKind) -> str:
     }.get(kind, "unknown_failure")
 
 
+def _masked_text(value: object) -> str | None:
+    return redact_text(value) if isinstance(value, str) else None
+
+
 def _field_errors(value: object) -> tuple[FieldFailure, ...]:
     failures: list[FieldFailure] = []
     if isinstance(value, list):
@@ -207,19 +211,20 @@ def _field_errors(value: object) -> tuple[FieldFailure, ...]:
                 continue
             failures.append(
                 FieldFailure(
-                    code=item.get("code") if isinstance(item.get("code"), str) else None,
-                    severity=item.get("severity") if isinstance(item.get("severity"), str) else None,
-                    path=item.get("path") if isinstance(item.get("path"), str) else None,
-                    field_id=item.get("fieldId") if isinstance(item.get("fieldId"), str) else None,
+                    code=_masked_text(item.get("code")),
+                    severity=_masked_text(item.get("severity")),
+                    path=_masked_text(item.get("path")),
+                    field_id=_masked_text(item.get("fieldId")),
                     item_index=item.get("itemIndex") if isinstance(item.get("itemIndex"), int) else None,
-                    message=redact_text(item["message"]) if isinstance(item.get("message"), str) else None,
+                    message=_masked_text(item.get("message")),
                 )
             )
     elif isinstance(value, Mapping):
-        for field_id, messages in value.items():
+        for name, messages in value.items():
+            field_id = redact_text(str(name))
             if isinstance(messages, list):
                 failures.extend(
-                    FieldFailure(path=str(field_id), field_id=str(field_id), message=redact_text(message))
+                    FieldFailure(path=field_id, field_id=field_id, message=redact_text(message))
                     for message in messages
                     if isinstance(message, str)
                 )
@@ -258,7 +263,7 @@ def _http_failure_receipt(  # noqa: PLR0913 - explicit carriers prevent receipt 
     classification_code = protocol_code if protocol_code is not None else transport_status
     kind = _kind(source.get("kind"), _http_kind(classification_code, transport_status))
     declared_code = source.get("machineCode") or source.get("code")
-    code = declared_code if isinstance(declared_code, str) else _default_code(kind)
+    code = _masked_text(declared_code) or _default_code(kind)
     safe_headers = _metadata(headers)
     header_retryable = _first(safe_headers, "honua-retryable", "honua-error-retryable")
     declared_retryable = _declared_http_retryable(source.get("retryable"), header_retryable)
@@ -281,7 +286,7 @@ def _http_failure_receipt(  # noqa: PLR0913 - explicit carriers prevent receipt 
         code=code,
         retryable=retryable,
         retry_after_seconds=(declared_retry_after if declared_retry_after is not None else retry_after_seconds),
-        correlation_id=correlation_id if isinstance(correlation_id, str) else None,
+        correlation_id=_masked_text(correlation_id),
         field_errors=_field_errors(source.get("errors") or root.get("errors")),
         protocol_metadata=ProtocolMetadata(initial=safe_headers, trailing={}),
     )

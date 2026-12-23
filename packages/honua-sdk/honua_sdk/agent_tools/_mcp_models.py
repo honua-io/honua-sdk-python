@@ -9,7 +9,7 @@ from typing import Any, TypedDict
 import httpx
 
 from honua_sdk._http import ensure_secure_credential_transport
-from honua_sdk._redaction import redact_text
+from honua_sdk._redaction import redact_document, redact_text
 from honua_sdk.auth import AsyncAuthProvider, AuthProvider
 from honua_sdk.errors import HonuaError, TerminalFailureReceipt
 
@@ -35,7 +35,7 @@ class HonuaMcpError(HonuaError):
         info = details or {}
         self.status_code: int | None = info.get("status_code")
         self.rpc_code: int | None = info.get("rpc_code")
-        self.rpc_data: Any = info.get("rpc_data")
+        self.rpc_data: Any = redact_document(info.get("rpc_data")).value
         self.receipt: TerminalFailureReceipt | None = info.get("receipt")
         super().__init__(redact_text(message))
 

@@ -383,7 +383,7 @@ class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
         source = JsonPageSource(
             _ENTITY_PAGES,
             JsonPageRequest("GET", path, params),
-            json_page_window(page_size, limit, (extra_params or {}).get("$skip")),
+            json_page_window(page_size, limit, params.get("$skip")),
         )
         yield from walk_json_pages(self.client, source, timeout=timeout, extra_headers=extra_headers)
 # gen_sync: end ODataClient
@@ -714,7 +714,7 @@ class AsyncODataClient(_AsyncODataCrudMixin, _AsyncProtocol):
         source = JsonPageSource(
             _ENTITY_PAGES,
             JsonPageRequest("GET", path, params),
-            json_page_window(page_size, limit, (extra_params or {}).get("$skip")),
+            json_page_window(page_size, limit, params.get("$skip")),
         )
         async for page in walk_json_pages_async(self.client, source, timeout=timeout, extra_headers=extra_headers):
             yield page

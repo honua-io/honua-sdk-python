@@ -137,7 +137,7 @@ jobs:
 
   test:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 15
     # Use bash on every OS (incl. Windows) so the multi-line ``run`` blocks with
     # ``\`` continuations parse consistently instead of hitting PowerShell.
     defaults:

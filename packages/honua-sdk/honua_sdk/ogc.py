@@ -105,20 +105,20 @@ def _features_from_collection(response: Mapping[str, Any]) -> list[JsonObject]:
     return dict_rows(response, "features")
 
 
-def _page_with_crs(response: httpx.Response) -> JsonObject:
-    """Return a JSON page that keeps the ``Content-Crs`` header, as ``coordRefSys``, with its coordinates."""
-    page = parse_json_response_body(response)
+def _json_with_crs(response: httpx.Response) -> JsonObject:
+    """Return a JSON body that keeps the ``Content-Crs`` header, as ``coordRefSys``, with its coordinates."""
+    body = parse_json_response_body(response)
     content_crs = response.headers.get("Content-Crs", "").strip().strip("<>")
     if content_crs:
-        page.setdefault("coordRefSys", content_crs)
-    return page
+        body.setdefault("coordRefSys", content_crs)
+    return body
 
 
 _ITEM_PAGES = PageLayout(
     _features_from_collection,
     lambda feature: feature.get("id"),
     ends_without_link=True,
-    parse_page=_page_with_crs,
+    parse_page=_json_with_crs,
 )
 
 
@@ -242,7 +242,7 @@ class HonuaOgcFeatures(_SyncOgcH3Mixin):
             timeout=timeout,
             extra_headers=extra_headers,
         )
-        return _page_with_crs(response)
+        return _json_with_crs(response)
 
     def items_all(
         self,
@@ -365,12 +365,13 @@ class HonuaOgcFeatures(_SyncOgcH3Mixin):
         extra_params: Mapping[str, Any] | None = None,
         crs: str | None = None,
     ) -> JsonObject:
-        """Get one GeoJSON feature by id."""
-        return self.client._request_json(
+        """Get one GeoJSON feature by id. ``coordRefSys`` holds the CRS that the response states."""
+        response = self.client._request(
             "GET",
             _item_path(collection_id, feature_id),
             params=_item_params(response_format=response_format, extra_params=extra_params, crs=crs),
         )
+        return _json_with_crs(response)
 
     def create_item(
         self,
@@ -858,7 +859,7 @@ class AsyncHonuaOgcFeatures(_AsyncOgcH3Mixin):
             timeout=timeout,
             extra_headers=extra_headers,
         )
-        return _page_with_crs(response)
+        return _json_with_crs(response)
 
     async def items_all(
         self,
@@ -983,11 +984,13 @@ class AsyncHonuaOgcFeatures(_AsyncOgcH3Mixin):
         extra_params: Mapping[str, Any] | None = None,
         crs: str | None = None,
     ) -> JsonObject:
-        return await self.client._request_json(
+        """Get one GeoJSON feature by id. ``coordRefSys`` holds the CRS that the response states."""
+        response = await self.client._request(
             "GET",
             _item_path(collection_id, feature_id),
             params=_item_params(response_format=response_format, extra_params=extra_params, crs=crs),
         )
+        return _json_with_crs(response)
 
     async def create_item(
         self,

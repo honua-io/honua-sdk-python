@@ -154,6 +154,30 @@ async def test_items_page_keeps_the_crs_header() -> None:
     assert page["coordRefSys"] == WEB_MERCATOR
 
 
+def _one_item(content_crs: str | None) -> Any:
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert request.url.path.endswith("/items/7")
+        item = {"type": "Feature", "id": 7, "properties": {}, "geometry": {"type": "Point", "coordinates": [1, 2]}}
+        return httpx.Response(200, json=item, headers={"Content-Crs": content_crs} if content_crs else {})
+
+    return respond
+
+
+async def test_single_item_keeps_the_crs_header() -> None:
+    respond = _one_item(f"<{WEB_MERCATOR}>")
+    with _client(respond) as client:
+        assert client.ogc_features().item("roads", 7, crs=WEB_MERCATOR)["coordRefSys"] == WEB_MERCATOR
+        assert client.ogc_features().collection("roads").item(7)["coordRefSys"] == WEB_MERCATOR
+    async with _async_client(respond) as client:
+        assert (await client.ogc_features().item("roads", 7))["coordRefSys"] == WEB_MERCATOR
+        assert (await client.ogc_features().collection("roads").item(7))["coordRefSys"] == WEB_MERCATOR
+
+
+def test_single_item_without_a_crs_header_states_none() -> None:
+    with _client(_one_item(None)) as client:
+        assert "coordRefSys" not in client.ogc_features().item("roads", 7)
+
+
 @pytest.mark.parametrize(
     ("protocol", "query"),
     [

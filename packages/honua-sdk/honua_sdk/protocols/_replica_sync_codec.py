@@ -71,10 +71,7 @@ def _serialize_layer_edits(edits: Sequence[ReplicaLayerEdits]) -> str:
             features["updates"] = [dict(feat) for feat in layer.updates]
         if layer.delete_ids:
             features["deleteIds"] = [int(oid) for oid in layer.delete_ids]
-        entry: dict[str, Any] = {"id": layer.layer_id, "features": features}
-        if layer.delete_ids:
-            entry["deleteIds"] = [int(oid) for oid in layer.delete_ids]
-        payload.append(entry)
+        payload.append({"id": layer.layer_id, "features": features})
     return json.dumps(payload, separators=(",", ":"))
 
 

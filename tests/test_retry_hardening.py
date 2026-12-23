@@ -334,12 +334,8 @@ def test_apply_edits_auto_generates_when_post_opted_in() -> None:
         seen_headers.update(request.headers)
         return httpx.Response(200, json={"addResults": []})
 
-    transport = httpx.MockTransport(handler)
-    # Build a client and force-retry POSTs by reaching into _retry_methods.
-    with HonuaClient("http://example.test", transport=transport, max_retries=3) as client:
-        client._retry_methods = frozenset(
-            {"GET", "HEAD", "PUT", "DELETE", "OPTIONS", "POST"}
-        )
+    transport = RetryTransport(httpx.MockTransport(handler), retry_methods=frozenset({"GET", "POST"}))
+    with HonuaClient("http://example.test", transport=transport) as client:
         client.apply_edits("svc", 0, adds=[{"x": 1}])
 
     key = seen_headers.get("idempotency-key")

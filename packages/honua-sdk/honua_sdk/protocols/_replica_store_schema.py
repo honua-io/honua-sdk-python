@@ -48,6 +48,14 @@ CREATE TABLE IF NOT EXISTS pending_edits (
     operation TEXT NOT NULL,
     object_id INTEGER,
     payload_json TEXT,
+    created_at INTEGER NOT NULL,
+    upload_key TEXT
+);
+
+CREATE TABLE IF NOT EXISTS pending_uploads (
+    upload_key TEXT PRIMARY KEY,
+    replica_id TEXT NOT NULL,
+    form_json TEXT NOT NULL,
     created_at INTEGER NOT NULL
 );
 
@@ -65,6 +73,8 @@ CREATE TABLE IF NOT EXISTS conflicts (
     details_json TEXT NOT NULL
 );
 """
+
+_ADDED_PENDING_EDIT_COLUMNS = {"upload_key": "TEXT"}
 
 UPSERT_REPLICA_SQL = """
 INSERT INTO replicas (
@@ -102,6 +112,16 @@ VALID_EDIT_OPS = frozenset({"add", "update", "delete"})
 _OID_KEYS = ("objectid", "OBJECTID", "ObjectId", "fid", "FID", "id", "ID")
 _GLOBAL_ID_KEYS = ("globalid", "GlobalID", "GLOBALID")
 _BYTES_TAG = "__honua_bytes_b64__"
+
+
+def prepare_schema(connection: sqlite3.Connection) -> None:
+    """Create the tables, and add the columns that a database file from an earlier release lacks."""
+    connection.executescript(SCHEMA_SQL)
+    present = {row["name"] for row in connection.execute("PRAGMA table_info(pending_edits)")}
+    for name, declaration in _ADDED_PENDING_EDIT_COLUMNS.items():
+        if name not in present:
+            connection.execute(f"ALTER TABLE pending_edits ADD COLUMN {name} {declaration}")
+    connection.commit()
 
 
 def now_ms() -> int:

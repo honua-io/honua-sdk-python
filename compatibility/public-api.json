@@ -18760,7 +18760,7 @@
             "push_edits": {
               "async": true,
               "kind": "method",
-              "signature": "(self, replica_id: 'str', edits: 'Sequence[ReplicaLayerEdits] | None' = None, store: 'LocalReplicaStore | None' = None) -> 'SynchronizeReplicaResult'"
+              "signature": "(self, replica_id: 'str', edits: 'Sequence[ReplicaLayerEdits] | None' = None, store: 'LocalReplicaStore | None' = None, *, idempotency_key: 'str | None' = None) -> 'SynchronizeReplicaResult'"
             },
             "sync_grpc_replica": {
               "async": true,
@@ -22425,6 +22425,10 @@
               "kind": "method",
               "signature": "(self) -> 'tuple[LocalReplicaState, ...]'"
             },
+            "next_upload": {
+              "kind": "method",
+              "signature": "(self, replica_id: 'str', *, last_edit_id: 'int | None' = None) -> 'QueuedUpload | None'"
+            },
             "queue_edit": {
               "kind": "method",
               "signature": "(self, replica_id: 'str', edit: 'LocalEditDraft') -> 'PendingLocalEdit'"
@@ -22432,6 +22436,10 @@
             "record_conflicts": {
               "kind": "method",
               "signature": "(self, replica_id: 'str', conflicts: 'Sequence[ReplicaConflictRecord]') -> 'int'"
+            },
+            "release_upload": {
+              "kind": "method",
+              "signature": "(self, upload: 'QueuedUpload') -> 'None'"
             },
             "resolve_conflict": {
               "kind": "method",
@@ -22441,9 +22449,9 @@
               "kind": "method",
               "signature": "(self, state: 'LocalReplicaState') -> 'LocalReplicaState'"
             },
-            "snapshot_pending_layer_edits": {
+            "settle_upload": {
               "kind": "method",
-              "signature": "(self, replica_id: 'str') -> 'tuple[tuple[ReplicaLayerEdits, ...], tuple[int, ...]]'"
+              "signature": "(self, upload: 'QueuedUpload', result: 'SynchronizeReplicaResult') -> 'None'"
             },
             "upsert_features": {
               "kind": "method",
@@ -25528,7 +25536,7 @@
             },
             "push_edits": {
               "kind": "method",
-              "signature": "(self, replica_id: 'str', edits: 'Sequence[ReplicaLayerEdits] | None' = None, store: 'LocalReplicaStore | None' = None) -> 'SynchronizeReplicaResult'"
+              "signature": "(self, replica_id: 'str', edits: 'Sequence[ReplicaLayerEdits] | None' = None, store: 'LocalReplicaStore | None' = None, *, idempotency_key: 'str | None' = None) -> 'SynchronizeReplicaResult'"
             },
             "sync_grpc_replica": {
               "kind": "method",

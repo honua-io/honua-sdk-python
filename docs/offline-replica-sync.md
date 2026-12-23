@@ -54,9 +54,9 @@ with (
 ## Queue offline edits, push, and handle conflicts
 
 While disconnected, enqueue adds, updates, and deletes in FIFO order with `store.queue_edit()`.
-When connectivity returns, `push_edits()` snapshots pending edits, uploads them via
-`synchronizeReplica`, persists any server-reported conflicts into SQLite, and clears uploaded
-edits from the queue on success:
+When connectivity returns, `push_edits()` uploads them through `synchronizeReplica`, one layer per
+request, persists any server-reported conflicts into SQLite, and clears uploaded edits from the
+queue on success:
 
 ```python
 from honua_sdk import HonuaClient
@@ -101,6 +101,17 @@ with (
     download = sync.pull_changes(replica_id, store=store)
     print("Downloaded deltas at serverGen:", download.server_gen)
 ```
+
+### When a reply is lost
+
+Each upload request and its idempotency key are stored in the SQLite file before the request is
+sent. If the connection drops, or the server answers with a timeout, a conflict, a rate limit or a
+server error, the outcome is unknown: `push_edits()` raises, the edits stay queued, and the next
+`push_edits()` sends the identical request with the same key, also after a restart. The server
+applies it once. It remembers a key for 24 hours, so push again within that time.
+
+If the server refuses the request, `push_edits()` raises and the edits return to the queue, where
+you can discard them with `clear_pending_edits()`.
 
 For full control over bidirectional sync, conflict policy (`"lastWriteWins"` or
 `"manualReview"`), or idempotency keys, call `sync.synchronize(SynchronizeReplicaOptions(...), store=store)`.

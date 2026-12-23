@@ -4,19 +4,20 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import uuid
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from ._replica_store_schema import (
     INSERT_CONFLICT_SQL,
-    SCHEMA_SQL,
     UPSERT_FEATURE_SQL,
     UPSERT_REPLICA_SQL,
     VALID_EDIT_OPS,
     dumps_json,
     extract_feature_parts,
     now_ms,
+    prepare_schema,
     row_to_conflict,
     row_to_feature,
     row_to_pending_edit,
@@ -36,6 +37,7 @@ from ._replica_sync_models import (
     ReplicaPageResponse,
     SynchronizeReplicaResult,
 )
+from ._replica_uploads import QueuedUpload, build_layer_edits, build_upload_form, next_upload_edits
 
 
 def _replica_params(state: LocalReplicaState) -> tuple[Any, ...]:
@@ -99,8 +101,7 @@ class LocalReplicaStore:
         self._conn.row_factory = sqlite3.Row
         if self._path != ":memory:":
             self._conn.execute("PRAGMA journal_mode=WAL")
-        self._conn.executescript(SCHEMA_SQL)
-        self._conn.commit()
+        prepare_schema(self._conn)
 
     def close(self) -> None:
         """Close the underlying SQLite connection."""
@@ -133,6 +134,7 @@ class LocalReplicaStore:
         with self._conn:
             self._conn.execute("DELETE FROM features WHERE replica_id = ?", (replica_id,))
             self._conn.execute("DELETE FROM pending_edits WHERE replica_id = ?", (replica_id,))
+            self._conn.execute("DELETE FROM pending_uploads WHERE replica_id = ?", (replica_id,))
             self._conn.execute("DELETE FROM conflicts WHERE replica_id = ?", (replica_id,))
             self._conn.execute("DELETE FROM replicas WHERE replica_id = ?", (replica_id,))
 
@@ -205,44 +207,94 @@ class LocalReplicaStore:
         ).fetchall()
         return tuple(row_to_pending_edit(row) for row in rows)
 
-    def snapshot_pending_layer_edits(
-        self,
-        replica_id: str,
-    ) -> tuple[tuple[ReplicaLayerEdits, ...], tuple[int, ...]]:
-        """Group queued offline edits and return both upload batches and snapshotted edit IDs."""
-        grouped: dict[int, tuple[list[Mapping[str, Any]], list[Mapping[str, Any]], list[int]]] = {}
-        edit_ids: list[int] = []
-        for edit in self.list_pending_edits(replica_id):
-            edit_ids.append(edit.edit_id)
-            adds, updates, deletes = grouped.setdefault(edit.layer_id, ([], [], []))
-            if edit.operation == "add" and edit.payload is not None:
-                adds.append(edit.payload)
-            elif edit.operation == "update" and edit.payload is not None:
-                updates.append(edit.payload)
-            elif edit.operation == "delete" and edit.object_id is not None:
-                deletes.append(edit.object_id)
-        batches = tuple(
-            ReplicaLayerEdits(layer_id=lid, adds=tuple(adds), updates=tuple(updates), delete_ids=tuple(deletes))
-            for lid, (adds, updates, deletes) in sorted(grouped.items())
-        )
-        return batches, tuple(edit_ids)
-
     def build_pending_layer_edits(self, replica_id: str) -> tuple[ReplicaLayerEdits, ...]:
-        """Group queued offline edits into ``ReplicaLayerEdits`` batches ready for upload."""
-        batches, _ = self.snapshot_pending_layer_edits(replica_id)
-        return batches
+        """Group the queued edits into the requests that upload them, in the order they are sent."""
+        remaining = self.list_pending_edits(replica_id)
+        requests: list[ReplicaLayerEdits] = []
+        while batch := next_upload_edits(remaining):
+            requests.append(build_layer_edits(batch))
+            sent = {edit.edit_id for edit in batch}
+            remaining = tuple(edit for edit in remaining if edit.edit_id not in sent)
+        return tuple(requests)
+
+    def next_upload(self, replica_id: str, *, last_edit_id: int | None = None) -> QueuedUpload | None:
+        """Return the next upload request: one whose outcome is unknown, or a new one from the queue.
+
+        The request and its idempotency key are stored before they are returned. Until
+        :meth:`settle_upload` or :meth:`release_upload` records the outcome, every call
+        returns the same request, also after a restart. ``last_edit_id`` leaves edits
+        that were queued after it for a later upload.
+        """
+        with self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            row = self._conn.execute(
+                "SELECT * FROM pending_uploads WHERE replica_id = ? ORDER BY rowid LIMIT 1", (replica_id,)
+            ).fetchone()
+            if row is not None:
+                return QueuedUpload(str(row["upload_key"]), replica_id, json.loads(row["form_json"]))
+            pending = self.list_pending_edits(replica_id)
+            edits = next_upload_edits(
+                [edit for edit in pending if last_edit_id is None or edit.edit_id <= last_edit_id]
+            )
+            if not edits:
+                return None
+            state = self.get_replica(replica_id)
+            form = build_upload_form(replica_id, edits, state.server_gen if state is not None else None)
+            upload = QueuedUpload(uuid.uuid4().hex, replica_id, form)
+            self._conn.execute(
+                "INSERT INTO pending_uploads (upload_key, replica_id, form_json, created_at) VALUES (?, ?, ?, ?)",
+                (upload.upload_key, replica_id, json.dumps(form), now_ms()),
+            )
+            self._conn.executemany(
+                "UPDATE pending_edits SET upload_key = ? WHERE edit_id = ?",
+                [(upload.upload_key, edit.edit_id) for edit in edits],
+            )
+        return upload
+
+    def settle_upload(self, upload: QueuedUpload, result: SynchronizeReplicaResult) -> None:
+        """Record the server's answer to *upload* and drop its edits from the queue."""
+        conflict_rows = _conflict_rows(upload.replica_id, result.conflicts)
+        with self._conn:
+            if self._forget_upload(upload) == 0:
+                return
+            self._conn.execute("DELETE FROM pending_edits WHERE upload_key = ?", (upload.upload_key,))
+            self._conn.executemany(INSERT_CONFLICT_SQL, conflict_rows)
+
+    def release_upload(self, upload: QueuedUpload) -> None:
+        """Return the edits of *upload* to the queue after the server made none of its changes."""
+        with self._conn:
+            self._forget_upload(upload)
+            self._conn.execute("UPDATE pending_edits SET upload_key = NULL WHERE upload_key = ?", (upload.upload_key,))
+
+    def _forget_upload(self, upload: QueuedUpload) -> int:
+        return self._conn.execute(
+            "DELETE FROM pending_uploads WHERE upload_key = ?", (upload.upload_key,)
+        ).rowcount
 
     def clear_pending_edits(self, replica_id: str, edit_ids: Sequence[int] | None = None) -> int:
-        """Remove uploaded edits from the pending queue."""
+        """Discard queued edits without uploading them.
+
+        Raises:
+            HonuaReplicaSyncError: Some of the edits are in an upload whose outcome is
+                unknown. Push again first, or discard the whole queue.
+        """
         with self._conn:
             if edit_ids is None:
-                cursor = self._conn.execute("DELETE FROM pending_edits WHERE replica_id = ?", (replica_id,))
-            else:
-                cursor = self._conn.executemany(
-                    "DELETE FROM pending_edits WHERE replica_id = ? AND edit_id = ?",
-                    [(replica_id, int(eid)) for eid in edit_ids],
+                self._conn.execute("DELETE FROM pending_uploads WHERE replica_id = ?", (replica_id,))
+                return self._conn.execute("DELETE FROM pending_edits WHERE replica_id = ?", (replica_id,)).rowcount
+            discarded = {int(edit_id) for edit_id in edit_ids}
+            in_flight = self._conn.execute(
+                "SELECT edit_id FROM pending_edits WHERE replica_id = ? AND upload_key IS NOT NULL", (replica_id,)
+            ).fetchall()
+            if not discarded.isdisjoint(int(row["edit_id"]) for row in in_flight):
+                raise HonuaReplicaSyncError(
+                    "The outcome of an upload that holds some of these edits is unknown."
+                    " Push again before you discard them."
                 )
-        return cursor.rowcount
+            return self._conn.executemany(
+                "DELETE FROM pending_edits WHERE replica_id = ? AND edit_id = ?",
+                [(replica_id, edit_id) for edit_id in discarded],
+            ).rowcount
 
     def record_conflicts(self, replica_id: str, conflicts: Sequence[ReplicaConflictRecord]) -> int:
         """Persist conflict records returned by a sync operation."""

@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest, client_base_url
+from honua_sdk.errors import HonuaHttpError
 from honua_sdk.models import ServiceAddress
 
 from ._base import _AsyncProtocol, _iter_page_indices, _SyncProtocol
@@ -63,6 +64,7 @@ from ._replica_sync_models import (
     SynchronizeReplicaOptions,
     SynchronizeReplicaResult,
 )
+from ._replica_uploads import QueuedUpload, is_refusal, merge_upload_results
 
 __all__ = [
     "GRPC_DOWNLOAD_REPLICA_PAGE_METHOD",
@@ -81,6 +83,7 @@ __all__ = [
     "LocalReplicaState",
     "LocalReplicaStore",
     "PendingLocalEdit",
+    "QueuedUpload",
     "ReplicaConflictHandling",
     "ReplicaConflictRecord",
     "ReplicaGrpcOptions",
@@ -122,33 +125,20 @@ def _build_pull_options(replica_id: str, store: LocalReplicaStore | None) -> Syn
     )
 
 
-def _resolve_push_options(
+def _explicit_push_options(
     replica_id: str,
-    edits: Sequence[ReplicaLayerEdits] | None,
+    edits: Sequence[ReplicaLayerEdits],
     store: LocalReplicaStore | None,
-) -> tuple[SynchronizeReplicaOptions, tuple[int, ...]]:
-    if edits is not None:
-        resolved_edits: Sequence[ReplicaLayerEdits] = edits
-        uploaded_ids: tuple[int, ...] = ()
-    elif store is not None:
-        resolved_edits, uploaded_ids = store.snapshot_pending_layer_edits(replica_id)
-    else:
-        raise HonuaReplicaSyncError("Provide edits or a LocalReplicaStore with queued pending edits.")
+    idempotency_key: str | None,
+) -> SynchronizeReplicaOptions:
     state = store.get_replica(replica_id) if store is not None else None
-    options = SynchronizeReplicaOptions(
+    return SynchronizeReplicaOptions(
         replica_id=replica_id,
         sync_direction="upload",
-        edits=resolved_edits,
+        edits=edits,
         replica_server_gen=state.server_gen if state is not None else None,
+        idempotency_key=idempotency_key,
     )
-    return options, uploaded_ids
-
-
-def _apply_push_to_store(result: SynchronizeReplicaResult, store: LocalReplicaStore | None) -> None:
-    if store is None or not result.replica_id:
-        return
-    if store.get_replica(result.replica_id) is not None:
-        store.apply_sync_result(result)
 
 
 def _init_grpc_state(
@@ -229,14 +219,45 @@ class ReplicaSyncClient(_SyncProtocol):
         replica_id: str,
         edits: Sequence[ReplicaLayerEdits] | None = None,
         store: LocalReplicaStore | None = None,
+        *,
+        idempotency_key: str | None = None,
     ) -> SynchronizeReplicaResult:
-        """Upload local edits for a replica; clears queued edits in ``store`` when upload succeeds."""
-        options, uploaded_ids = _resolve_push_options(replica_id, edits, store)
-        form = build_synchronize_form(options)
-        result = parse_synchronize_replica(self._json("POST", f"{self.path}/synchronizeReplica", data=form))
-        _apply_push_to_store(result, store)
-        if uploaded_ids and result.success and store is not None:
-            store.clear_pending_edits(replica_id, uploaded_ids)
+        """Upload local edits for a replica.
+
+        Without ``edits``, the queue in ``store`` is uploaded. Each request keeps one
+        idempotency key in ``store`` and is sent again by the next push until its outcome
+        is known, so a lost reply neither drops nor repeats an edit. ``idempotency_key``
+        applies to explicit ``edits`` only.
+        """
+        if edits is not None:
+            options = _explicit_push_options(replica_id, edits, store, idempotency_key)
+            return self.synchronize(options, store=store)
+        if store is None:
+            raise HonuaReplicaSyncError("Provide edits or a LocalReplicaStore with queued pending edits.")
+        if idempotency_key is not None:
+            raise HonuaReplicaSyncError("Queued edits carry stored idempotency keys. Omit idempotency_key.")
+        results: list[SynchronizeReplicaResult] = []
+        last_edit_id = max((edit.edit_id for edit in store.list_pending_edits(replica_id)), default=0)
+        while (upload := store.next_upload(replica_id, last_edit_id=last_edit_id)) is not None:
+            results.append(self._send_upload(upload, store))
+            if not results[-1].success:
+                break
+        return merge_upload_results(replica_id, results)
+
+    def _send_upload(self, upload: QueuedUpload, store: LocalReplicaStore) -> SynchronizeReplicaResult:
+        try:
+            payload = self._json(
+                "POST", f"{self.path}/synchronizeReplica", data=upload.form, idempotency_key=upload.upload_key
+            )
+        except HonuaHttpError as error:
+            if is_refusal(error):
+                store.release_upload(upload)
+            raise
+        result = parse_synchronize_replica(payload)
+        if result.success:
+            store.settle_upload(upload, result)
+        else:
+            store.release_upload(upload)
         return result
 
     def unregister_replica(self, replica_id: str, store: LocalReplicaStore | None = None) -> bool:
@@ -341,14 +362,45 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
         replica_id: str,
         edits: Sequence[ReplicaLayerEdits] | None = None,
         store: LocalReplicaStore | None = None,
+        *,
+        idempotency_key: str | None = None,
     ) -> SynchronizeReplicaResult:
-        """Upload local edits for a replica; clears queued edits in ``store`` when upload succeeds."""
-        options, uploaded_ids = _resolve_push_options(replica_id, edits, store)
-        form = build_synchronize_form(options)
-        result = parse_synchronize_replica(await self._json("POST", f"{self.path}/synchronizeReplica", data=form))
-        _apply_push_to_store(result, store)
-        if uploaded_ids and result.success and store is not None:
-            store.clear_pending_edits(replica_id, uploaded_ids)
+        """Upload local edits for a replica.
+
+        Without ``edits``, the queue in ``store`` is uploaded. Each request keeps one
+        idempotency key in ``store`` and is sent again by the next push until its outcome
+        is known, so a lost reply neither drops nor repeats an edit. ``idempotency_key``
+        applies to explicit ``edits`` only.
+        """
+        if edits is not None:
+            options = _explicit_push_options(replica_id, edits, store, idempotency_key)
+            return await self.synchronize(options, store=store)
+        if store is None:
+            raise HonuaReplicaSyncError("Provide edits or a LocalReplicaStore with queued pending edits.")
+        if idempotency_key is not None:
+            raise HonuaReplicaSyncError("Queued edits carry stored idempotency keys. Omit idempotency_key.")
+        results: list[SynchronizeReplicaResult] = []
+        last_edit_id = max((edit.edit_id for edit in store.list_pending_edits(replica_id)), default=0)
+        while (upload := store.next_upload(replica_id, last_edit_id=last_edit_id)) is not None:
+            results.append(await self._send_upload(upload, store))
+            if not results[-1].success:
+                break
+        return merge_upload_results(replica_id, results)
+
+    async def _send_upload(self, upload: QueuedUpload, store: LocalReplicaStore) -> SynchronizeReplicaResult:
+        try:
+            payload = await self._json(
+                "POST", f"{self.path}/synchronizeReplica", data=upload.form, idempotency_key=upload.upload_key
+            )
+        except HonuaHttpError as error:
+            if is_refusal(error):
+                store.release_upload(upload)
+            raise
+        result = parse_synchronize_replica(payload)
+        if result.success:
+            store.settle_upload(upload, result)
+        else:
+            store.release_upload(upload)
         return result
 
     async def unregister_replica(self, replica_id: str, store: LocalReplicaStore | None = None) -> bool:

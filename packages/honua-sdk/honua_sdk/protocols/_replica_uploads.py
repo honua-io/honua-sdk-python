@@ -93,7 +93,7 @@ def is_refusal(error: HonuaHttpError) -> bool:
 def may_repeat_upload(first_sent_at: int, now: int) -> bool:
     """Whether the server still recognises an upload that was first sent at *first_sent_at*.
 
-    A first attempt that lies in the future means that the clock was changed, so its age is not known.
+    A first attempt that lies in the future means that the clock is wrong, so its age is not known.
     """
     return 0 <= now - first_sent_at < _KEY_REUSE_WINDOW_MS
 
@@ -112,11 +112,11 @@ def accepted_edit_count(error: HonuaHttpError, sent: int) -> int | None:
 
 
 def merge_upload_results(
-    replica_id: str, results: Sequence[SynchronizeReplicaResult], *, outcomes_known: bool
+    replica_id: str, results: Sequence[SynchronizeReplicaResult], still_queued: Sequence[PendingLocalEdit]
 ) -> SynchronizeReplicaResult:
     """Combine the replies to the requests of one push into a single result."""
     return SynchronizeReplicaResult(
-        success=outcomes_known and all(result.success for result in results),
+        success=all(result.success for result in results) and not any(edit.outcome_unknown for edit in still_queued),
         replica_id=replica_id,
         sync_direction="upload",
         server_gen=results[-1].server_gen if results else None,

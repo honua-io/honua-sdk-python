@@ -22,6 +22,7 @@ from ._replica_grpc_codec import (
     replica_page_reading,
     validate_replica_page_request,
 )
+from ._replica_push import QueuePush
 from ._replica_store import LocalReplicaStore
 from ._replica_sync_codec import (
     build_create_replica_form,
@@ -72,13 +73,7 @@ from ._replica_sync_models import (
     SynchronizeReplicaOptions,
     SynchronizeReplicaResult,
 )
-from ._replica_uploads import (
-    DEFAULT_EDITS_PER_UPLOAD,
-    QueuedUpload,
-    accepted_edit_count,
-    is_refusal,
-    merge_upload_results,
-)
+from ._replica_uploads import QueuedUpload, is_refusal
 
 __all__ = [
     "GRPC_DOWNLOAD_REPLICA_PAGE_METHOD",
@@ -243,7 +238,7 @@ class ReplicaSyncClient(_SyncProtocol):
         more changes. The stored position moves only then, so a pull that fails part way
         loses nothing and the next one starts from the same position.
 
-        When the server no longer holds the changes since that position, it sends a complete
+        When the changes since that position are gone from the server, it sends a complete
         copy. This replaces the stored features once all of it has arrived, and the result
         states ``full_resync_required``. Queued edits stay.
         """
@@ -274,8 +269,8 @@ class ReplicaSyncClient(_SyncProtocol):
         Without ``edits``, the queue in ``store`` is uploaded. Each request keeps one
         idempotency key in ``store`` and is sent again by the next push until its outcome
         is known, so a lost reply neither drops nor repeats an edit. An edit that the server
-        did not apply stays in the queue with a ``rejection``. After 23 hours the server may no
-        longer recognise the key, so the edits stay in the queue with an ``outcome_unknown``
+        did not apply stays in the queue with a ``rejection``. After 23 hours the server may have
+        forgotten the key, so the edits stay in the queue with an ``outcome_unknown``
         and the result is not a ``success`` until you requeue or discard them.
 
         A long queue goes out in several requests that fit the server's edit limit, with the
@@ -287,24 +282,15 @@ class ReplicaSyncClient(_SyncProtocol):
             return self.synchronize(options, store=store)
         if store is None:
             raise HonuaReplicaSyncError("Provide edits or a LocalReplicaStore with queued pending edits.")
-        results: list[SynchronizeReplicaResult] = []
-        pending = store.list_pending_edits(replica_id)
-        self._store_object_id_fields(replica_id, dict.fromkeys(edit.layer_id for edit in pending), store)
-        last_edit_id = max((edit.edit_id for edit in pending), default=0)
-        max_edits = DEFAULT_EDITS_PER_UPLOAD
-        while upload := store.next_upload(replica_id, last_edit_id=last_edit_id, max_edits=max_edits):
+        push = QueuePush(replica_id, store)
+        self._store_object_id_fields(replica_id, push.layer_ids, store)
+        while upload := push.next_upload():
             try:
-                results.append(self._send_upload(upload, store))
+                push.add(self._send_upload(upload, store))
             except HonuaHttpError as error:
-                accepted = accepted_edit_count(error, upload.edit_count)
-                if accepted is None:
+                if not push.retry_smaller(upload, error):
                     raise
-                max_edits = accepted
-                continue
-            if not results[-1].success:
-                break
-        outcomes_known = not any(edit.outcome_unknown for edit in store.list_pending_edits(replica_id))
-        return merge_upload_results(replica_id, results, outcomes_known=outcomes_known)
+        return push.merged()
 
     def _send_upload(self, upload: QueuedUpload, store: LocalReplicaStore) -> SynchronizeReplicaResult:
         try:
@@ -454,7 +440,7 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
         more changes. The stored position moves only then, so a pull that fails part way
         loses nothing and the next one starts from the same position.
 
-        When the server no longer holds the changes since that position, it sends a complete
+        When the changes since that position are gone from the server, it sends a complete
         copy. This replaces the stored features once all of it has arrived, and the result
         states ``full_resync_required``. Queued edits stay.
         """
@@ -485,8 +471,8 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
         Without ``edits``, the queue in ``store`` is uploaded. Each request keeps one
         idempotency key in ``store`` and is sent again by the next push until its outcome
         is known, so a lost reply neither drops nor repeats an edit. An edit that the server
-        did not apply stays in the queue with a ``rejection``. After 23 hours the server may no
-        longer recognise the key, so the edits stay in the queue with an ``outcome_unknown``
+        did not apply stays in the queue with a ``rejection``. After 23 hours the server may have
+        forgotten the key, so the edits stay in the queue with an ``outcome_unknown``
         and the result is not a ``success`` until you requeue or discard them.
 
         A long queue goes out in several requests that fit the server's edit limit, with the
@@ -498,24 +484,15 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
             return await self.synchronize(options, store=store)
         if store is None:
             raise HonuaReplicaSyncError("Provide edits or a LocalReplicaStore with queued pending edits.")
-        results: list[SynchronizeReplicaResult] = []
-        pending = store.list_pending_edits(replica_id)
-        await self._store_object_id_fields(replica_id, dict.fromkeys(edit.layer_id for edit in pending), store)
-        last_edit_id = max((edit.edit_id for edit in pending), default=0)
-        max_edits = DEFAULT_EDITS_PER_UPLOAD
-        while upload := store.next_upload(replica_id, last_edit_id=last_edit_id, max_edits=max_edits):
+        push = QueuePush(replica_id, store)
+        await self._store_object_id_fields(replica_id, push.layer_ids, store)
+        while upload := push.next_upload():
             try:
-                results.append(await self._send_upload(upload, store))
+                push.add(await self._send_upload(upload, store))
             except HonuaHttpError as error:
-                accepted = accepted_edit_count(error, upload.edit_count)
-                if accepted is None:
+                if not push.retry_smaller(upload, error):
                     raise
-                max_edits = accepted
-                continue
-            if not results[-1].success:
-                break
-        outcomes_known = not any(edit.outcome_unknown for edit in store.list_pending_edits(replica_id))
-        return merge_upload_results(replica_id, results, outcomes_known=outcomes_known)
+        return push.merged()
 
     async def _send_upload(self, upload: QueuedUpload, store: LocalReplicaStore) -> SynchronizeReplicaResult:
         try:

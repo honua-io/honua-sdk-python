@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -83,6 +84,19 @@ def test_a_full_copy_replaces_every_stored_position(server_gen: int | None, laye
         state = store.get_replica(REPLICA)
         assert state is not None
         assert (state.server_gen, state.layer_server_gens) == (server_gen, layer_gens)
+
+
+@pytest.mark.parametrize("window", [_full_copy(40, {1: "kept"}), download_window(40, {}), download_window(DOWNLOADED_AT, {})])
+def test_a_pull_makes_its_replica_the_latest_one(monkeypatch: pytest.MonkeyPatch, window: dict[str, Any]) -> None:
+    with _local_copy(window) as (_, sync, store):
+        an_hour_later = time.time() + 3600
+        monkeypatch.setattr(time, "time", lambda: an_hour_later)
+
+        sync.pull_changes(REPLICA, store=store)
+
+        state = store.get_replica(REPLICA)
+        assert state is not None
+        assert state.updated_at == int(an_hour_later * 1000)
 
 
 def test_a_full_copy_in_several_windows_keeps_the_position_of_each_layer() -> None:

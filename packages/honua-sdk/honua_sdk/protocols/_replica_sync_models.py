@@ -138,7 +138,7 @@ class ExtractChangesResult:
     """Response from ``POST /FeatureServer/extractChanges``.
 
     ``full_resync_required`` says that the changes are a complete copy that replaces
-    earlier downloads, because the server no longer holds the changes asked for.
+    earlier downloads, because the changes asked for are gone from the server.
     """
 
     success: bool
@@ -200,7 +200,7 @@ class SynchronizeReplicaResult:
     """Response from ``POST /FeatureServer/synchronizeReplica``.
 
     ``full_resync_required`` says that ``edits`` are a complete copy that replaces
-    earlier downloads, because the server no longer holds the changes asked for.
+    earlier downloads, because the changes asked for are gone from the server.
     """
 
     success: bool

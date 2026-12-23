@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -89,6 +89,28 @@ def _feature_rows(
             extract_feature_parts(feature, object_id_field) for feature in features
         )
     ]
+
+
+def _is_complete_copy(result: SynchronizeReplicaResult) -> bool:
+    return result.full_resync_required and _moves_position(result)
+
+
+def _moves_position(result: SynchronizeReplicaResult) -> bool:
+    return result.sync_direction != "upload" and not result.exceeded_transfer_limit
+
+
+def _state_after(existing: LocalReplicaState, result: SynchronizeReplicaResult) -> LocalReplicaState:
+    """Return the state that holds the position *result* reached. A complete copy replaces every position."""
+    if not _moves_position(result):
+        return existing
+    stated = {item.layer_id: item.server_gen for item in result.layer_server_gens}
+    if _is_complete_copy(result) and (stated or result.server_gen is not None):
+        return replace(existing, server_gen=result.server_gen, layer_server_gens=stated)
+    return replace(
+        existing,
+        server_gen=existing.server_gen if result.server_gen is None else result.server_gen,
+        layer_server_gens={**existing.layer_server_gens, **stated},
+    )
 
 
 def _conflict_rows(replica_id: str, conflicts: Sequence[ReplicaConflictRecord]) -> list[tuple[Any, ...]]:
@@ -288,10 +310,16 @@ class LocalReplicaStore:
     def _waiting_edits(self, replica_id: str) -> list[PendingLocalEdit]:
         return [self._with_object_id(edit) for edit in self.list_pending_edits(replica_id) if edit.rejection is None]
 
-    def _write_rejections(self, reasons: Mapping[int, str], *, outcome_unknown: bool = False) -> None:
+    def _reject(self, reasons: Mapping[int, str]) -> None:
+        self._write_rejections((reason, 0, edit_id) for edit_id, reason in reasons.items())
+
+    def _leave_undecided(self, reasons: Mapping[int, str]) -> None:
+        self._write_rejections((reason, 1, edit_id) for edit_id, reason in reasons.items())
+
+    def _write_rejections(self, reason_unknown_and_id: Iterable[tuple[str, int, int]]) -> None:
         self._conn.executemany(
             "UPDATE pending_edits SET rejection = ?, outcome_unknown = ?, upload_key = NULL WHERE edit_id = ?",
-            [(reason, int(outcome_unknown), edit_id) for edit_id, reason in reasons.items()],
+            reason_unknown_and_id,
         )
 
     def _with_object_id(self, edit: PendingLocalEdit) -> PendingLocalEdit:
@@ -324,7 +352,7 @@ class LocalReplicaStore:
                     return upload
                 self._give_up_upload(upload)
             self._hold_edits_behind_unknown_outcomes(replica_id)
-            self._write_rejections(unsendable_edits(self._waiting_edits(replica_id)))
+            self._reject(unsendable_edits(self._waiting_edits(replica_id)))
             waiting = self._waiting_edits(replica_id)
             if last_edit_id is not None:
                 waiting = [edit for edit in waiting if edit.edit_id <= last_edit_id]
@@ -360,7 +388,7 @@ class LocalReplicaStore:
             if self._forget_upload(upload) == 0 or not edits:
                 return
             reasons = rejected_edits(edits, result)
-            self._write_rejections(reasons)
+            self._reject(reasons)
             self._conn.executemany(
                 "DELETE FROM pending_edits WHERE edit_id = ?",
                 [(edit.edit_id,) for edit in edits if edit.edit_id not in reasons],
@@ -378,28 +406,27 @@ class LocalReplicaStore:
     def _give_up_upload(self, upload: QueuedUpload) -> None:
         edits = self._uploaded_edits(upload)
         self._forget_upload(upload)
-        self._write_rejections({edit.edit_id: OUTCOME_UNKNOWN for edit in edits}, outcome_unknown=True)
+        self._leave_undecided({edit.edit_id: OUTCOME_UNKNOWN for edit in edits})
 
     def _hold_edits_behind_unknown_outcomes(self, replica_id: str) -> None:
         first_undecided: dict[tuple[int, int], int] = {}
         for edit in map(self._with_object_id, self.list_pending_edits(replica_id)):
             if edit.outcome_unknown and edit.object_id is not None:
                 first_undecided.setdefault((edit.layer_id, edit.object_id), edit.edit_id)
-        self._write_rejections(
+        self._leave_undecided(
             {
                 edit.edit_id: DEPENDS_ON_UNKNOWN_OUTCOME
                 for edit in self._waiting_edits(replica_id)
                 if edit.object_id is not None
                 and first_undecided.get((edit.layer_id, edit.object_id), edit.edit_id) < edit.edit_id
-            },
-            outcome_unknown=True,
+            }
         )
 
     def _carry_outcome_to_later_edits(
         self, uploaded: PendingLocalEdit, rejected_ids: set[int | None], created_ids: Mapping[int, int]
     ) -> None:
         queued = [edit for edit in self.list_pending_edits(uploaded.replica_id) if edit.layer_id == uploaded.layer_id]
-        self._write_rejections(
+        self._reject(
             {
                 edit.edit_id: DEPENDS_ON_REJECTED_EDIT
                 for edit in map(self._with_object_id, queued)
@@ -559,30 +586,10 @@ class LocalReplicaStore:
             raise HonuaReplicaSyncError(f"Replica {result.replica_id!r} is not initialized in LocalReplicaStore.")
         if not result.success:
             return existing
-        advance_cursors = result.sync_direction != "upload" and not result.exceeded_transfer_limit
-        is_full_copy = result.full_resync_required and advance_cursors
-        states_position = result.server_gen is not None or bool(result.layer_server_gens)
-        keeps_position = not (is_full_copy and states_position)
-        merged_gens = dict(existing.layer_server_gens) if keeps_position else {}
-        next_gen = existing.server_gen if keeps_position else None
-        if advance_cursors:
-            for item in result.layer_server_gens:
-                merged_gens[item.layer_id] = item.server_gen
-            if result.server_gen is not None:
-                next_gen = result.server_gen
-        next_state = LocalReplicaState(
-            replica_id=existing.replica_id,
-            service_id=existing.service_id,
-            replica_name=existing.replica_name,
-            sync_model=existing.sync_model,
-            server_gen=next_gen,
-            checkpoint=existing.checkpoint,
-            page_token=existing.page_token,
-            layer_server_gens=merged_gens,
-        )
+        next_state = replace(_state_after(existing, result), updated_at=now_ms())
         conflict_rows = _conflict_rows(result.replica_id, result.conflicts)
         with self._conn:
-            if is_full_copy:
+            if _is_complete_copy(result):
                 self._conn.execute("DELETE FROM features WHERE replica_id = ?", (result.replica_id,))
             for change in result.edits:
                 downloaded = (*change.add_features, *change.update_features)

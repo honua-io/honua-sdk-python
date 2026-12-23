@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO
 
 import httpx
 from honua_sdk._stream_bounds import _read_bounded, _read_error_body
+from honua_sdk.errors import HonuaError
 from honua_sdk.http import (
     HTTP_LIBRARY_ERRORS,
     NonClosingTransport,
@@ -39,6 +40,7 @@ from ._transfer_codec import (
     build_multipart_import_fields,
     build_url_import_payload,
     check_export_content_length,
+    check_export_is_complete,
     import_job_cancel_path,
     import_job_path,
     next_poll_delay,
@@ -222,7 +224,9 @@ class AdminTransferMixin:
             poll=poll,
             request_options=request_options,
         )
-        if job.succeeded and job.download_url:
+        if job.succeeded:
+            if not job.download_url:
+                raise HonuaError(f"Export {accepted.operation_id!r} finished without a download address.")
             dl_target = StreamTarget(
                 destination=request.destination,
                 max_bytes=request.max_bytes,
@@ -327,4 +331,5 @@ class AdminTransferMixin:
         with ExportStreamSink(target.destination, target.max_bytes) as sink:
             for chunk in response.iter_bytes():
                 sink.write(chunk)
+            check_export_is_complete(response, sink.bytes_written)
         return sink.build_result(response.headers, target.metadata)

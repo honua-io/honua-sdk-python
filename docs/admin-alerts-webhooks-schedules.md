@@ -187,6 +187,14 @@ with HonuaAdminClient("https://your-honua-server.com", api_key=os.environ["HONUA
     print("Export status:", export_result.status, "bytes:", export_result.bytes_written)
 ```
 
+An export to a file path replaces the file only when the whole export has arrived. A download that
+stops part-way raises an error and leaves the earlier file as it was. An export to an open stream
+has no such protection.
+
+`overwrite_existing=True` replaces a table that already exists. Without it the server refuses the
+import. `source_layer` and `upload_id` apply to a file upload only: with a `UrlImportSource` they
+raise `ValueError` before a request is sent.
+
 ## Runnable example
 
 Run the offline alerts, webhook channels, schedules, and import/export walkthrough with zero

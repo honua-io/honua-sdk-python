@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import os
+import shutil
 import time
+import uuid
 from collections.abc import Mapping, Sequence
 from email.message import Message
 from http import HTTPStatus
@@ -12,9 +15,9 @@ from urllib.parse import urlsplit
 
 import httpx
 from honua_sdk._bbox import FLAT_RULE, format_coordinate, parse_bbox
-from honua_sdk._http import _is_loopback_host
+from honua_sdk._http import _is_loopback_host, join_base_path
 from honua_sdk._stream_bounds import _validate_content_length_bound
-from honua_sdk.errors import HonuaError, HonuaTimeoutError
+from honua_sdk.errors import HonuaError, HonuaTimeoutError, HonuaTransportError
 from honua_sdk.http import encode_path_segment, extract_trusted_authority
 
 from ._export_models import (
@@ -97,7 +100,7 @@ def build_multipart_import_fields(request: DatasetImportRequest) -> dict[str, st
         ("DatumTransformationWkid", request.datum_transformation_wkid),
         ("DatumTransformationName", request.datum_transformation_name),
         ("CoordinateEpoch", request.coordinate_epoch),
-        ("OverwriteExisting", "true" if request.overwrite_existing else None),
+        ("LoadMode", "Replace" if request.overwrite_existing else None),
         ("ForceBackground", "true" if request.force_background else None),
         ("TrackProgress", "true" if request.track_progress else None),
     )
@@ -115,6 +118,9 @@ def build_url_import_payload(request: DatasetImportRequest) -> dict[str, Any]:
     """Build camelCase JSON body matching ``ImportUrlImportRequest``."""
     if not isinstance(request.source, UrlImportSource):
         raise TypeError("URL import requires a UrlImportSource.")
+    for name, value in (("source_layer", request.source_layer), ("upload_id", request.upload_id)):
+        if value is not None and value.strip():
+            raise ValueError(f"The server does not accept {name} for a URL import. Use a FileImportSource.")
     payload: dict[str, Any] = {
         "sourceUrl": request.source.source_url.strip(),
         "tableName": request.table_name.strip(),
@@ -132,7 +138,7 @@ def build_url_import_payload(request: DatasetImportRequest) -> dict[str, Any]:
         if value is not None:
             payload[key] = value
     if request.overwrite_existing:
-        payload["overwriteExisting"] = True
+        payload["loadMode"] = "Replace"
     if request.force_background:
         payload["forceBackground"] = True
     if request.track_progress:
@@ -244,6 +250,13 @@ def parse_content_disposition_filename(header: str | None) -> str | None:
     return name or None
 
 
+def _under_base_path(reference: str, path: str, base_url: httpx.URL) -> str:
+    prefix = base_url.path.rstrip("/")
+    if not path.startswith("/") or path == prefix or path.startswith(f"{prefix}/"):
+        return reference
+    return join_base_path(base_url, reference)
+
+
 def resolve_export_download_url(
     download_url: str,
     base_url: httpx.URL,
@@ -255,7 +268,7 @@ def resolve_export_download_url(
     if parsed.netloc and not parsed.scheme:
         raise HonuaError("Refusing protocol-relative export download URL.")
     if not parsed.scheme:
-        return base_url.join(raw), True
+        return base_url.join(_under_base_path(raw, parsed.path, base_url)), True
     target = httpx.URL(raw)
     if target.scheme not in ("http", "https") or not target.host:
         raise HonuaError(f"Unsupported export download URL scheme: {target.scheme!r}.")
@@ -298,8 +311,22 @@ def check_export_content_length(response: httpx.Response, max_bytes: int) -> Non
     _validate_content_length_bound(response, max_bytes)
 
 
+def check_export_is_complete(response: httpx.Response, bytes_written: int) -> None:
+    """Refuse a body shorter or longer than its declared ``Content-Length``."""
+    declared = response.headers.get("content-length", "").strip()
+    if not declared.isdecimal() or response.headers.get("content-encoding", "identity").lower() != "identity":
+        return
+    if bytes_written != int(declared):
+        raise HonuaTransportError(f"The export stopped after {bytes_written} of {declared} bytes.")
+
+
 class ExportStreamSink:
-    """Bounded sink that streams chunks to a file path, binary stream, or memory buffer."""
+    """Bounded sink that streams chunks to a file path, binary stream, or memory buffer.
+
+    A file path receives the export only when the ``with`` block succeeds. Until
+    then the bytes are in a temporary file beside it, and a file that was already
+    there is unchanged.
+    """
 
     def __init__(
         self,
@@ -311,6 +338,7 @@ class ExportStreamSink:
         self._destination = destination
         self._max_bytes = max_bytes
         self._path: Path | None = Path(destination) if isinstance(destination, (Path, str)) else None
+        self._partial_path: Path | None = None
         self._owned_file: BinaryIO | None = None
         self._buffer: bytearray | None = bytearray() if destination is None else None
         self.bytes_written = 0
@@ -318,7 +346,12 @@ class ExportStreamSink:
     def __enter__(self) -> ExportStreamSink:
         if self._path is not None:
             self._path.parent.mkdir(parents=True, exist_ok=True)
-            self._owned_file = self._path.open("wb")
+            if self._path.exists() and not self._path.is_file():
+                self._owned_file = self._path.open("wb")
+            else:
+                target = self._path.resolve()
+                self._partial_path = target.with_name(f".{uuid.uuid4().hex}.part")
+                self._owned_file = self._partial_path.open("xb")
         return self
 
     def write(self, chunk: bytes) -> None:
@@ -336,10 +369,23 @@ class ExportStreamSink:
         self.bytes_written += len(chunk)
 
     def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
-        if self._owned_file is not None:
+        if self._owned_file is None:
+            return
+        try:
             self._owned_file.close()
-            if exc_type is not None and self._path is not None:
-                self._path.unlink(missing_ok=True)
+            if exc_type is None:
+                self._replace_destination()
+        finally:
+            if self._partial_path is not None:
+                self._partial_path.unlink(missing_ok=True)
+
+    def _replace_destination(self) -> None:
+        if self._partial_path is None or self._path is None:
+            return
+        target = self._path.resolve()
+        if target.exists():
+            shutil.copymode(target, self._partial_path)
+        os.replace(self._partial_path, target)
 
     def build_result(
         self,

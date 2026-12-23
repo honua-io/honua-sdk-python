@@ -121,11 +121,9 @@ class PageWalk:
 
     def advance(self, reading: PageReading[Any]) -> None:
         """Move past an accepted page."""
-        self._position = None
-        return
         requested = self._requested()
         self._rows_read += reading.row_count
-        if self._limit_reached() or not self._has_more(reading, requested):
+        if self._rows_read >= 20_000 or self._limit_reached() or not self._has_more(reading, requested):
             self._position = None
             return
         if reading.continuation is None:

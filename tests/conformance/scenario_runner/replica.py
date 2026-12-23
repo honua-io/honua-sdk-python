@@ -13,6 +13,7 @@ from honua_sdk import HonuaClient, HonuaError
 from honua_sdk.errors import HonuaTransportError
 from honua_sdk.protocols.replica_sync import (
     CreateReplicaOptions,
+    LocalConflictChoice,
     LocalConflictResolution,
     LocalEditDraft,
     LocalReplicaStore,
@@ -174,22 +175,16 @@ def round_trip_with_server_deletes(run: ScenarioRun) -> None:
     )
 
 
-def _synchronize_with_review(replica: LocalReplica) -> Any:
-    state = replica.store.get_replica(replica.replica_id)
-    return replica.send_without_key(
-        "bidirectional" if replica.pending_count() else "download",
-        replica_server_gen=state.server_gen,
-        conflict_handling="manualReview",
-    )
+CHOICES: Mapping[str, LocalConflictChoice] = {"keep-mine": "keep_client", "keep-theirs": "keep_server"}
 
 
-def _status_in(details: Mapping[str, Any], *sides: str) -> str:
-    """The status of one side of a conflict as the record's free-form details carry it."""
-    for side in sides:
-        row = details.get(side)
-        if isinstance(row, Mapping):
-            return str(row.get("attributes", row).get("status"))
-    return ""
+def _synchronize_with_review(replica: LocalReplica) -> None:
+    replica.sync.push_edits(replica.replica_id, store=replica.store, conflict_handling="manualReview")
+    replica.sync.pull_changes(replica.replica_id, replica.store)
+
+
+def _status(feature: Mapping[str, Any] | None) -> str:
+    return str(feature["attributes"].get("status")) if feature else ""
 
 
 def conflict(run: ScenarioRun) -> None:
@@ -200,16 +195,12 @@ def conflict(run: ScenarioRun) -> None:
         _synchronize_with_review(replica)
         conflicts = replica.store.list_conflicts(replica.replica_id, status="open")
         run.observations["conflictIds"] = [record.object_id for record in conflicts]
-        if conflicts:
-            details = conflicts[0].details
-            run.notes.append(f"conflict details: {sorted(details)}")
-            run.observations["clientStatus"] = _status_in(details, "clientFeature", "clientAttributes", "client")
-            run.observations["serverStatus"] = _status_in(details, "serverFeature", "serverAttributes", "server")
+        for record in conflicts:
+            run.observations["clientStatus"] = _status(record.client_edit.payload if record.client_edit else None)
+            run.observations["serverStatus"] = _status(record.server_feature)
+            choice = CHOICES[run.parameters["choice"]]
             replica.store.resolve_conflict(
-                replica.replica_id,
-                LocalConflictResolution(
-                    layer_id=replica.layer_id, object_id=object_id, resolution=run.parameters["choice"]
-                ),
+                replica.replica_id, LocalConflictResolution(record.layer_id, record.object_id, choice)
             )
         _synchronize_with_review(replica)
         local = replica.store.get_feature(replica.replica_id, replica.layer_id, object_id)

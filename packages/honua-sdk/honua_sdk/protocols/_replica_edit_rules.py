@@ -14,6 +14,7 @@ from ._replica_sync_models import (
     LocalEditDraft,
     LocalEditOperation,
     PendingLocalEdit,
+    ReplicaConflictRecord,
     SynchronizeReplicaResult,
 )
 
@@ -193,19 +194,23 @@ def _failure_message(item: Mapping[str, Any]) -> str:
     return f"The server rejected the edit: {detail}" if detail else "The server rejected the edit."
 
 
+def conflicting_edit(edits: Sequence[PendingLocalEdit], conflict: ReplicaConflictRecord) -> PendingLocalEdit | None:
+    """Return the one of the uploaded *edits* that *conflict* is about."""
+    named = _edit_named(edits, conflict.object_id)
+    if named is not None or conflict.object_id > 0:
+        return named
+    in_server_order = [edit for operation in _OPERATIONS_IN_SERVER_ORDER for edit in _of_operation(edits, operation)]
+    return next(iter(in_server_order[conflict.edit_index : conflict.edit_index + 1]), None)
+
+
 def rejected_edits(edits: Sequence[PendingLocalEdit], result: SynchronizeReplicaResult) -> dict[int, str]:
     """Return a reason for each of the uploaded *edits* that *result* does not confirm, keyed by edit ID."""
     reasons: dict[int, str] = {}
     failures: list[tuple[PendingLocalEdit | None, str]] = []
-    in_server_order = [edit for operation in _OPERATIONS_IN_SERVER_ORDER for edit in _of_operation(edits, operation)]
     for conflict in result.conflicts:
-        if conflict.applied:
-            continue
-        kept = _edit_named(edits, conflict.object_id)
-        if kept is None and conflict.object_id <= 0:
-            kept = next(iter(in_server_order[conflict.edit_index : conflict.edit_index + 1]), None)
-        reason = f"The server kept its own version of the feature (conflict type {conflict.conflict_type})."
-        failures.append((kept, reason))
+        if not conflict.applied:
+            reason = f"The server kept its own version of the feature (conflict type {conflict.conflict_type})."
+            failures.append((conflicting_edit(edits, conflict), reason))
     for operation in _OPERATIONS_IN_SERVER_ORDER:
         of_operation = _of_operation(edits, operation)
         results = list(_operation_results(result, edits[0].layer_id, operation))

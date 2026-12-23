@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from honua_sdk.errors import HonuaHttpError
 
@@ -29,6 +29,17 @@ _REFUSED_AFTER_KEY_LOOKUP = re.compile(r"Uploaded replica edits (?:failed to app
 DEFAULT_EDITS_PER_UPLOAD = 500
 #: The server remembers a key for 24 hours. The last hour is left for a request that is still on its way.
 _KEY_REUSE_WINDOW_MS = 23 * 60 * 60 * 1000
+
+
+@dataclass(frozen=True, slots=True)
+class QueueWindow:
+    """The edits of a queue that one request may hold: at most ``max_edits``, none queued after ``last_edit_id``."""
+
+    last_edit_id: int | None = None
+    max_edits: int = DEFAULT_EDITS_PER_UPLOAD
+
+
+WHOLE_QUEUE = QueueWindow()
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,17 +90,9 @@ def build_layer_edits(edits: Sequence[PendingLocalEdit], object_id_field: str) -
     )
 
 
-def build_upload_form(replica_id: str, edits: ReplicaLayerEdits, replica_server_gen: int | None) -> dict[str, str]:
-    """Build the ``synchronizeReplica`` form that uploads *edits*."""
-    return build_synchronize_form(
-        SynchronizeReplicaOptions(
-            replica_id=replica_id,
-            sync_direction="upload",
-            edits=(edits,),
-            replica_server_gen=replica_server_gen,
-            return_ids_for_adds=True,
-        )
-    )
+def build_upload_form(options: SynchronizeReplicaOptions) -> dict[str, str]:
+    """Build the ``synchronizeReplica`` form that uploads the edits in *options*."""
+    return build_synchronize_form(replace(options, sync_direction="upload", return_ids_for_adds=True))
 
 
 def proves_nothing_applied(error: HonuaHttpError, upload: QueuedUpload) -> bool:

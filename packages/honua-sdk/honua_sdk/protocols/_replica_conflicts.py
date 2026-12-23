@@ -1,0 +1,174 @@
+"""How a conflict carries the edit of the replica and the row of the server until one of them is chosen."""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import replace
+from typing import get_args
+
+from ._replica_edit_rules import conflicting_edit
+from ._replica_store_schema import (
+    INSERT_CONFLICT_SQL,
+    INSERT_PENDING_EDIT_SQL,
+    dumps_json,
+    now_ms,
+    row_to_conflict,
+)
+from ._replica_sync_models import (
+    HonuaReplicaSyncError,
+    LocalConflictChoice,
+    LocalConflictResolution,
+    LocalConflictStatus,
+    LocalEditDraft,
+    PendingLocalEdit,
+    ReplicaConflictRecord,
+    ReplicaLayerEdits,
+)
+
+_DISCARD_REJECTED_EDITS_SQL = """
+DELETE FROM pending_edits
+WHERE replica_id = ? AND layer_id = ? AND object_id = ? AND rejection IS NOT NULL AND outcome_unknown = 0
+"""
+_REQUEUE_REJECTED_EDITS_SQL = """
+UPDATE pending_edits SET rejection = NULL
+WHERE replica_id = ? AND layer_id = ? AND object_id = ? AND rejection IS NOT NULL AND outcome_unknown = 0
+"""
+
+
+def with_queued_edits(
+    conflicts: Sequence[ReplicaConflictRecord], edits: Sequence[PendingLocalEdit]
+) -> tuple[ReplicaConflictRecord, ...]:
+    """Return *conflicts* with the edit of the queue that each of them is about."""
+    return tuple(_with_client_edit(conflict, conflicting_edit(edits, conflict)) for conflict in conflicts)
+
+
+def _with_client_edit(conflict: ReplicaConflictRecord, edit: PendingLocalEdit | None) -> ReplicaConflictRecord:
+    if edit is None:
+        return conflict
+    return replace(conflict, client_edit=LocalEditDraft(edit.layer_id, edit.operation, edit.object_id, edit.payload))
+
+
+def with_sent_edits(
+    conflicts: Sequence[ReplicaConflictRecord], layers: Sequence[ReplicaLayerEdits]
+) -> tuple[ReplicaConflictRecord, ...]:
+    """Return *conflicts* with the edit of the request that each of them is about, which its ``edit_index`` names."""
+    edits_of_layer = {layer.layer_id: layer for layer in layers}
+    return tuple(_with_sent_edit(conflict, edits_of_layer.get(conflict.layer_id)) for conflict in conflicts)
+
+
+def _with_sent_edit(conflict: ReplicaConflictRecord, layer: ReplicaLayerEdits | None) -> ReplicaConflictRecord:
+    if layer is None:
+        return conflict
+    drafts = [
+        *(LocalEditDraft(layer.layer_id, "add", None, feature) for feature in layer.adds),
+        *(LocalEditDraft(layer.layer_id, "update", conflict.object_id, feature) for feature in layer.updates),
+        *(LocalEditDraft(layer.layer_id, "delete", object_id) for object_id in layer.delete_ids),
+    ]
+    named = drafts[conflict.edit_index : conflict.edit_index + 1] if conflict.edit_index >= 0 else []
+    return replace(conflict, client_edit=named[0]) if named else conflict
+
+
+class ConflictTable:
+    """The conflicts of a store. Every method runs inside the transaction of its caller."""
+
+    def __init__(self, connection: sqlite3.Connection) -> None:
+        self._conn = connection
+
+    def insert(self, replica_id: str, conflicts: Sequence[ReplicaConflictRecord]) -> int:
+        """Add conflict records and return how many there were."""
+        self._conn.executemany(INSERT_CONFLICT_SQL, [_conflict_row(replica_id, conflict) for conflict in conflicts])
+        return len(conflicts)
+
+    def records(self, replica_id: str, status: LocalConflictStatus | None) -> tuple[ReplicaConflictRecord, ...]:
+        """Return the conflicts of a replica in the order they were recorded."""
+        rows = self._conn.execute(
+            "SELECT * FROM conflicts WHERE replica_id = ? AND status = COALESCE(?, status) ORDER BY id ASC",
+            (replica_id, status),
+        ).fetchall()
+        return tuple(row_to_conflict(row) for row in rows)
+
+    def record_server_rows(self, replica_id: str, downloaded: Collection[tuple[int, int]] | None) -> None:
+        """Copy the stored row of each downloaded ``(layer_id, object_id)`` to its open conflicts.
+
+        ``None`` stands for every feature. A feature without a stored row is deleted at the server.
+        """
+        for conflict in self.records(replica_id, "open"):
+            feature = (conflict.layer_id, conflict.object_id)
+            if conflict.applied or (downloaded is not None and feature not in downloaded):
+                continue
+            row = self._conn.execute(
+                "SELECT attributes_json, geometry_json FROM features"
+                " WHERE replica_id = ? AND layer_id = ? AND object_id = ?",
+                (replica_id, *feature),
+            ).fetchone()
+            self._conn.execute(
+                "UPDATE conflicts SET server_attributes_json = ?, server_geometry_json = ?, server_deleted = ?"
+                " WHERE replica_id = ? AND layer_id = ? AND object_id = ? AND status = 'open' AND applied = 0",
+                (*(tuple(row) if row is not None else (None, None)), int(row is None), replica_id, *feature),
+            )
+
+    def resolve(self, replica_id: str, resolution: LocalConflictResolution) -> int:
+        """Keep the chosen side of the open conflicts of a feature and return how many there were."""
+        if resolution.resolution not in get_args(LocalConflictChoice):
+            raise HonuaReplicaSyncError(
+                f"Unknown resolution {resolution.resolution!r}. Choose 'keep_client' or 'keep_server'."
+            )
+        feature = (replica_id, resolution.layer_id, resolution.object_id)
+        withheld = [
+            conflict
+            for conflict in self.records(replica_id, "open")
+            if (conflict.layer_id, conflict.object_id) == feature[1:] and not conflict.applied
+        ]
+        if withheld and resolution.resolution == "keep_client":
+            self._requeue(feature, withheld)
+        elif withheld:
+            self._conn.execute(_DISCARD_REJECTED_EDITS_SQL, feature)
+        return self._conn.execute(
+            "UPDATE conflicts SET status = 'resolved', resolution = ?"
+            " WHERE replica_id = ? AND layer_id = ? AND object_id = ? AND status = 'open'",
+            (resolution.resolution, *feature),
+        ).rowcount
+
+    def _requeue(self, feature: tuple[str, int, int], withheld: Sequence[ReplicaConflictRecord]) -> None:
+        if any(conflict.server_deleted is None for conflict in withheld):
+            raise HonuaReplicaSyncError(
+                "The server's version of this feature is not downloaded yet, so the server would refuse the edit"
+                " again. Call pull_changes() first."
+            )
+        if self._conn.execute(_REQUEUE_REJECTED_EDITS_SQL, feature).rowcount:
+            return
+        self._conn.executemany(
+            INSERT_PENDING_EDIT_SQL,
+            [
+                (*feature[:2], edit.operation, feature[2], _optional_json(edit.payload), now_ms())
+                for edit in (conflict.client_edit for conflict in withheld)
+                if edit is not None and edit.operation != "add"
+            ],
+        )
+
+
+def _optional_json(value: object) -> str | None:
+    return dumps_json(value) if isinstance(value, Mapping) else None
+
+
+def _conflict_row(replica_id: str, conflict: ReplicaConflictRecord) -> tuple[object, ...]:
+    edit = conflict.client_edit
+    server = conflict.server_feature or {}
+    return (
+        replica_id,
+        conflict.layer_id,
+        conflict.object_id,
+        str(conflict.conflict_type),
+        int(conflict.applied),
+        conflict.edit_index,
+        conflict.conflict_id,
+        conflict.status,
+        conflict.resolution,
+        dumps_json(conflict.details),
+        edit.operation if edit is not None else None,
+        _optional_json(edit.payload) if edit is not None else None,
+        _optional_json(server.get("attributes")),
+        _optional_json(server.get("geometry")),
+        None if conflict.server_deleted is None else int(conflict.server_deleted),
+    )

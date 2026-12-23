@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict
 
 from honua_sdk.errors import HonuaError
 
@@ -13,9 +13,16 @@ ReplicaSyncDirection = Literal["download", "upload", "bidirectional"]
 ReplicaConflictHandling = Literal["lastWriteWins", "manualReview"]
 LocalEditOperation = Literal["add", "update", "delete"]
 LocalConflictStatus = Literal["open", "resolved"]
+LocalConflictChoice = Literal["keep_client", "keep_server"]
 
 MAX_GRPC_REPLICA_PAGE_SIZE = 500
 GRPC_DOWNLOAD_REPLICA_PAGE_METHOD = "/geospatial.v1.FeatureService/DownloadReplicaPage"
+
+
+class PushEditsOptions(TypedDict, total=False):
+    """Keyword arguments of ``push_edits`` that change what the server does with an edit."""
+
+    conflict_handling: ReplicaConflictHandling
 
 
 class HonuaReplicaSyncError(HonuaError):
@@ -166,7 +173,13 @@ class ReplicaLayerEdits:
 
 @dataclass(frozen=True, slots=True)
 class ReplicaConflictRecord:
-    """Conflict emitted by ``synchronizeReplica`` or persisted in ``LocalReplicaStore``."""
+    """Conflict emitted by ``synchronizeReplica`` or persisted in ``LocalReplicaStore``.
+
+    A conflict in a store carries both sides. ``client_edit`` is the edit of this replica.
+    ``server_feature`` holds the ``attributes`` and ``geometry`` of the server's row, which
+    the next download delivers: until then ``server_deleted`` is ``None``. After it,
+    ``server_deleted`` says whether the server has deleted the feature.
+    """
 
     layer_id: int
     object_id: int
@@ -177,6 +190,9 @@ class ReplicaConflictRecord:
     status: LocalConflictStatus = "open"
     resolution: str | None = None
     details: Mapping[str, Any] = field(default_factory=dict)
+    client_edit: LocalEditDraft | None = None
+    server_feature: Mapping[str, Any] | None = None
+    server_deleted: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -321,11 +337,11 @@ class LocalEditDraft:
 
 @dataclass(frozen=True, slots=True)
 class LocalConflictResolution:
-    """Resolution decision for a stored conflict record."""
+    """The side of a stored conflict to keep: the edit of this replica or the server's row."""
 
     layer_id: int
     object_id: int
-    resolution: str
+    resolution: LocalConflictChoice
 
 
 @dataclass(frozen=True, slots=True)

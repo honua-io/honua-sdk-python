@@ -17585,6 +17585,7 @@
         "InspectConflictsResult",
         "JsonObject",
         "JsonResponseFormat",
+        "LocalConflictChoice",
         "LocalConflictResolution",
         "LocalConflictStatus",
         "LocalEditDraft",
@@ -18927,7 +18928,7 @@
             "push_edits": {
               "async": true,
               "kind": "method",
-              "signature": "(self, replica_id: 'str', edits: 'Sequence[ReplicaLayerEdits] | None' = None, store: 'LocalReplicaStore | None' = None) -> 'SynchronizeReplicaResult'"
+              "signature": "(self, replica_id: 'str', edits: 'Sequence[ReplicaLayerEdits] | None' = None, store: 'LocalReplicaStore | None' = None, **options: 'Unpack[PushEditsOptions]') -> 'SynchronizeReplicaResult'"
             },
             "sync_grpc_replica": {
               "async": true,
@@ -22398,6 +22399,11 @@
           "type": "_UnionGenericAlias",
           "value": "typing.Union[typing.Literal['json', 'pjson'], str]"
         },
+        "LocalConflictChoice": {
+          "kind": "constant",
+          "type": "_LiteralGenericAlias",
+          "value": "typing.Literal['keep_client', 'keep_server']"
+        },
         "LocalConflictResolution": {
           "fields": [
             {
@@ -22409,14 +22415,14 @@
               "name": "object_id"
             },
             {
-              "annotation": "str",
+              "annotation": "LocalConflictChoice",
               "name": "resolution"
             }
           ],
           "kind": "class",
           "module": "honua_sdk.protocols._replica_sync_models",
           "qualname": "LocalConflictResolution",
-          "signature": "(layer_id: 'int', object_id: 'int', resolution: 'str') -> None"
+          "signature": "(layer_id: 'int', object_id: 'int', resolution: 'LocalConflictChoice') -> None"
         },
         "LocalConflictStatus": {
           "kind": "constant",
@@ -22599,7 +22605,7 @@
             },
             "next_upload": {
               "kind": "method",
-              "signature": "(self, replica_id: 'str', *, last_edit_id: 'int | None' = None, max_edits: 'int' = 500) -> 'QueuedUpload | None'"
+              "signature": "(self, replica_id: 'str', *, queued: 'QueueWindow' = QueueWindow(last_edit_id=None, max_edits=500), conflict_handling: 'ReplicaConflictHandling' = 'lastWriteWins') -> 'QueuedUpload | None'"
             },
             "object_id_field": {
               "kind": "method",
@@ -25342,12 +25348,27 @@
               "annotation": "Mapping[str, Any]",
               "defaultFactory": "dict",
               "name": "details"
+            },
+            {
+              "annotation": "LocalEditDraft | None",
+              "default": "None",
+              "name": "client_edit"
+            },
+            {
+              "annotation": "Mapping[str, Any] | None",
+              "default": "None",
+              "name": "server_feature"
+            },
+            {
+              "annotation": "bool | None",
+              "default": "None",
+              "name": "server_deleted"
             }
           ],
           "kind": "class",
           "module": "honua_sdk.protocols._replica_sync_models",
           "qualname": "ReplicaConflictRecord",
-          "signature": "(layer_id: 'int', object_id: 'int', conflict_type: 'int | str', applied: 'bool' = False, edit_index: 'int' = 0, conflict_id: 'str | None' = None, status: 'LocalConflictStatus' = 'open', resolution: 'str | None' = None, details: 'Mapping[str, Any]' = <factory>) -> None"
+          "signature": "(layer_id: 'int', object_id: 'int', conflict_type: 'int | str', applied: 'bool' = False, edit_index: 'int' = 0, conflict_id: 'str | None' = None, status: 'LocalConflictStatus' = 'open', resolution: 'str | None' = None, details: 'Mapping[str, Any]' = <factory>, client_edit: 'LocalEditDraft | None' = None, server_feature: 'Mapping[str, Any] | None' = None, server_deleted: 'bool | None' = None) -> None"
         },
         "ReplicaGrpcOptions": {
           "fields": [
@@ -25733,7 +25754,7 @@
             },
             "push_edits": {
               "kind": "method",
-              "signature": "(self, replica_id: 'str', edits: 'Sequence[ReplicaLayerEdits] | None' = None, store: 'LocalReplicaStore | None' = None) -> 'SynchronizeReplicaResult'"
+              "signature": "(self, replica_id: 'str', edits: 'Sequence[ReplicaLayerEdits] | None' = None, store: 'LocalReplicaStore | None' = None, **options: 'Unpack[PushEditsOptions]') -> 'SynchronizeReplicaResult'"
             },
             "sync_grpc_replica": {
               "kind": "method",

@@ -10,6 +10,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from ._replica_conflicts import ConflictTable, with_queued_edits
 from ._replica_edit_rules import (
     DEPENDS_ON_REJECTED_EDIT,
     OUTCOME_UNKNOWN,
@@ -21,7 +22,7 @@ from ._replica_edit_rules import (
     unsendable_edits,
 )
 from ._replica_store_schema import (
-    INSERT_CONFLICT_SQL,
+    INSERT_PENDING_EDIT_SQL,
     UPSERT_FEATURE_SQL,
     UPSERT_OBJECT_ID_FIELD_SQL,
     UPSERT_REPLICA_SQL,
@@ -29,7 +30,6 @@ from ._replica_store_schema import (
     extract_feature_parts,
     now_ms,
     prepare_schema,
-    row_to_conflict,
     row_to_feature,
     row_to_pending_edit,
     row_to_replica_state,
@@ -43,14 +43,17 @@ from ._replica_sync_models import (
     LocalFeatureRecord,
     LocalReplicaState,
     PendingLocalEdit,
+    ReplicaConflictHandling,
     ReplicaConflictRecord,
     ReplicaLayerEdits,
     ReplicaPageResponse,
+    SynchronizeReplicaOptions,
     SynchronizeReplicaResult,
 )
 from ._replica_uploads import (
-    DEFAULT_EDITS_PER_UPLOAD,
+    WHOLE_QUEUE,
     QueuedUpload,
+    QueueWindow,
     build_layer_edits,
     build_upload_form,
     may_repeat_upload,
@@ -113,24 +116,6 @@ def _state_after(existing: LocalReplicaState, result: SynchronizeReplicaResult) 
     )
 
 
-def _conflict_rows(replica_id: str, conflicts: Sequence[ReplicaConflictRecord]) -> list[tuple[Any, ...]]:
-    return [
-        (
-            replica_id,
-            item.layer_id,
-            item.object_id,
-            str(item.conflict_type),
-            1 if item.applied else 0,
-            item.edit_index,
-            item.conflict_id,
-            item.status,
-            item.resolution,
-            dumps_json(item.details),
-        )
-        for item in conflicts
-    ]
-
-
 class LocalReplicaStore:
     """SQLite-backed offline store for replica features, pending edits, conflicts, and sync tokens."""
 
@@ -141,6 +126,7 @@ class LocalReplicaStore:
         if self._path != ":memory:":
             self._conn.execute("PRAGMA journal_mode=WAL")
         prepare_schema(self._conn)
+        self._conflicts = ConflictTable(self._conn)
 
     def close(self) -> None:
         """Close the underlying SQLite connection."""
@@ -256,10 +242,7 @@ class LocalReplicaStore:
         created_at = now_ms()
         with self._conn:
             cursor = self._conn.execute(
-                """
-                INSERT INTO pending_edits (replica_id, layer_id, operation, object_id, payload_json, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """,
+                INSERT_PENDING_EDIT_SQL,
                 (
                     replica_id,
                     draft.layer_id,
@@ -359,7 +342,11 @@ class LocalReplicaStore:
         return replace(edit, object_id=payload_object_id(edit.payload, field_name))
 
     def next_upload(
-        self, replica_id: str, *, last_edit_id: int | None = None, max_edits: int = DEFAULT_EDITS_PER_UPLOAD
+        self,
+        replica_id: str,
+        *,
+        queued: QueueWindow = WHOLE_QUEUE,
+        conflict_handling: ReplicaConflictHandling = "lastWriteWins",
     ) -> QueuedUpload | None:
         """Return the next upload request: one whose outcome is unknown, or a new one from the queue.
 
@@ -369,8 +356,8 @@ class LocalReplicaStore:
         to recognise its key. After that the edits stay in the queue with an
         ``outcome_unknown`` and are not sent.
 
-        ``last_edit_id`` leaves edits that were queued after it for a later upload. A new
-        request holds at most ``max_edits`` edits.
+        ``queued`` limits which edits a new request holds, and ``conflict_handling`` says what
+        the server does with an edit to a feature that it has changed since the last download.
         """
         with self._conn:
             self._conn.execute("BEGIN IMMEDIATE")
@@ -385,14 +372,19 @@ class LocalReplicaStore:
             self._leave_undecided(edits_behind_unknown_outcomes(edits_in_queue))
             self._reject(unsendable_edits(self._waiting_edits(replica_id)))
             waiting = self._waiting_edits(replica_id)
-            if last_edit_id is not None:
-                waiting = [edit for edit in waiting if edit.edit_id <= last_edit_id]
-            edits = next_upload_edits(waiting, max_edits)
+            if queued.last_edit_id is not None:
+                waiting = [edit for edit in waiting if edit.edit_id <= queued.last_edit_id]
+            edits = next_upload_edits(waiting, queued.max_edits)
             if not edits:
                 return None
             state = self.get_replica(replica_id)
             form = build_upload_form(
-                replica_id, self._layer_edits(replica_id, edits), state.server_gen if state is not None else None
+                SynchronizeReplicaOptions(
+                    replica_id=replica_id,
+                    edits=(self._layer_edits(replica_id, edits),),
+                    replica_server_gen=state.server_gen if state is not None else None,
+                    conflict_handling=conflict_handling,
+                )
             )
             upload = QueuedUpload(uuid.uuid4().hex, replica_id, form, len(edits))
             self._conn.execute(
@@ -426,7 +418,7 @@ class LocalReplicaStore:
                 "DELETE FROM pending_edits WHERE edit_id = ?",
                 [(edit.edit_id,) for edit in edits if edit.edit_id not in reasons],
             )
-            self._conn.executemany(INSERT_CONFLICT_SQL, _conflict_rows(upload.replica_id, result.conflicts))
+            self._conflicts.insert(upload.replica_id, with_queued_edits(result.conflicts, edits))
             rejected_ids = {edit.object_id for edit in edits if edit.edit_id in reasons}
             self._carry_outcome_to_later_edits(edits[0], rejected_ids, created_object_ids(edits, result, reasons))
 
@@ -526,12 +518,8 @@ class LocalReplicaStore:
 
     def record_conflicts(self, replica_id: str, conflicts: Sequence[ReplicaConflictRecord]) -> int:
         """Persist conflict records returned by a sync operation."""
-        rows = _conflict_rows(replica_id, conflicts)
-        if not rows:
-            return 0
         with self._conn:
-            self._conn.executemany(INSERT_CONFLICT_SQL, rows)
-        return len(rows)
+            return self._conflicts.insert(replica_id, conflicts)
 
     def list_conflicts(
         self,
@@ -540,30 +528,22 @@ class LocalReplicaStore:
         status: LocalConflictStatus | None = None,
     ) -> tuple[ReplicaConflictRecord, ...]:
         """List stored conflicts for a replica, optionally filtered by status."""
-        if status is None:
-            rows = self._conn.execute(
-                "SELECT * FROM conflicts WHERE replica_id = ? ORDER BY id ASC",
-                (replica_id,),
-            ).fetchall()
-        else:
-            rows = self._conn.execute(
-                "SELECT * FROM conflicts WHERE replica_id = ? AND status = ? ORDER BY id ASC",
-                (replica_id, status),
-            ).fetchall()
-        return tuple(row_to_conflict(row) for row in rows)
+        return self._conflicts.records(replica_id, status)
 
     def resolve_conflict(self, replica_id: str, resolution: LocalConflictResolution) -> int:
-        """Mark stored conflicts for a feature as resolved."""
+        """Keep one side of the open conflicts of a feature, and return how many there were.
+
+        ``keep_client`` queues the edit of this replica again, so that the next push applies
+        it over the server's row. ``keep_server`` discards the edit. Later edits of the same
+        feature that waited behind it go the same way. Both leave an edit that the server
+        applied as it is.
+
+        Raises:
+            HonuaReplicaSyncError: The resolution is neither of these, or ``keep_client`` is
+                chosen before a download has delivered the server's side of the conflict.
+        """
         with self._conn:
-            cursor = self._conn.execute(
-                """
-                UPDATE conflicts
-                SET status = 'resolved', resolution = ?
-                WHERE replica_id = ? AND layer_id = ? AND object_id = ?
-                """,
-                (resolution.resolution, replica_id, resolution.layer_id, resolution.object_id),
-            )
-        return cursor.rowcount
+            return self._conflicts.resolve(replica_id, resolution)
 
     def apply_create_replica(
         self, service_id: str, result: CreateReplicaResult, object_id_fields: Mapping[int, str]
@@ -613,7 +593,6 @@ class LocalReplicaStore:
         if not result.success:
             return existing
         next_state = replace(_state_after(existing, result), updated_at=now_ms())
-        conflict_rows = _conflict_rows(result.replica_id, result.conflicts)
         with self._conn:
             if _is_complete_copy(result):
                 self._conn.execute("DELETE FROM features WHERE replica_id = ?", (result.replica_id,))
@@ -629,10 +608,23 @@ class LocalReplicaStore:
                         "DELETE FROM features WHERE replica_id = ? AND layer_id = ? AND object_id = ?",
                         [(result.replica_id, change.layer_id, int(oid)) for oid in change.delete_ids],
                     )
-            if conflict_rows:
-                self._conn.executemany(INSERT_CONFLICT_SQL, conflict_rows)
+            self._conflicts.insert(result.replica_id, result.conflicts)
+            self._record_server_side(result.replica_id, result)
             self._conn.execute(UPSERT_REPLICA_SQL, _replica_params(next_state))
         return self.get_replica(result.replica_id) or next_state
+
+    def _record_server_side(self, replica_id: str, result: SynchronizeReplicaResult) -> None:
+        if _is_complete_copy(result):
+            self._conflicts.record_server_rows(replica_id, None)
+            return
+        downloaded = {(change.layer_id, int(object_id)) for change in result.edits for object_id in change.delete_ids}
+        for change in result.edits:
+            features = (*change.add_features, *change.update_features)
+            if features:
+                field_name = self._require_object_id_field(replica_id, change.layer_id)
+                parts = (extract_feature_parts(feature, field_name) for feature in features)
+                downloaded.update((change.layer_id, object_id) for object_id, *_ in parts)
+        self._conflicts.record_server_rows(replica_id, downloaded)
 
     def apply_replica_page(self, replica_id: str, layer_id: int, page: ReplicaPageResponse) -> LocalReplicaState:
         """Atomically persist a gRPC ``DownloadReplicaPageResponse`` and advance its resumable token."""

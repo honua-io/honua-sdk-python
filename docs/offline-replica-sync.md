@@ -85,24 +85,26 @@ with (
         ),
     )
 
-    upload = sync.push_edits(replica_id, store=store)
+    upload = sync.push_edits(replica_id, store=store, conflict_handling="manualReview")
     print("Applied updates:", upload.applied_updates)
+    download = sync.pull_changes(replica_id, store=store)
+    print("Downloaded deltas at serverGen:", download.server_gen)
 
     for edit in store.list_pending_edits(replica_id):
         print("Not applied:", edit.operation, edit.object_id, edit.payload, edit.rejection)
 
     for conflict in store.list_conflicts(replica_id, status="open"):
+        print("This replica:", conflict.client_edit)
+        print("The server:", "deleted" if conflict.server_deleted else conflict.server_feature)
         store.resolve_conflict(
             replica_id,
             LocalConflictResolution(
                 layer_id=conflict.layer_id,
                 object_id=conflict.object_id,
-                resolution="keep_server",
+                resolution="keep_client",
             ),
         )
-
-    download = sync.pull_changes(replica_id, store=store)
-    print("Downloaded deltas at serverGen:", download.server_gen)
+    sync.push_edits(replica_id, store=store, conflict_handling="manualReview")
 ```
 
 `queue_edit()` refuses an edit that the server could never apply: an update or delete without an
@@ -121,6 +123,25 @@ that you pass to `push_edits(edits=...)` are not split.
 `unregister_replica(replica_id, store=store)` removes the replica from the server and then from the
 store. It returns nothing. If the server refuses, or its reply does not confirm the removal, the call
 raises `HonuaResponseError` or the error for the reported code, and the local copy stays.
+
+### When the server and the replica changed the same feature
+
+By default (`conflict_handling="lastWriteWins"`) the server applies your edit over its own change.
+With `conflict_handling="manualReview"` it does not apply your edit: the edit stays in the queue
+and the store records a conflict that carries both sides.
+
+- `conflict.client_edit` is the edit that you queued.
+- `conflict.server_feature` holds the `attributes` and `geometry` of the server's row. The next
+  `pull_changes()` delivers it. Until then `conflict.server_deleted` is `None`; afterwards it says
+  whether the server has deleted the feature.
+
+Then choose with `store.resolve_conflict()`:
+
+- `keep_client` queues your edit again. The next push applies it over the server's row. Pull before
+  you choose it, because the server refuses an edit that is based on an older row.
+- `keep_server` discards your edit. The local row is then the server's row.
+
+Later edits of the same feature that waited behind the edit go the same way.
 
 ### When the server does not apply an edit
 

@@ -1,4 +1,4 @@
-"""A gRPC replica that the server can no longer continue is downloaded again without losing local edits."""
+"""A gRPC replica that the server cannot continue is downloaded again without losing local edits."""
 
 from __future__ import annotations
 

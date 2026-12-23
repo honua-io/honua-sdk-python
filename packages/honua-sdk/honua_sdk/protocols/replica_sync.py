@@ -342,7 +342,7 @@ class ReplicaSyncClient(_SyncProtocol):
     ) -> LocalReplicaState:
         """Resume and drain gRPC replica pages into ``store`` until a checkpoint completes.
 
-        When the server can no longer continue from the stored position, it asks for a new
+        When the server cannot continue from the stored position, it asks for a new
         replica. The whole layer is then downloaded again and replaces the stored features
         once all of it has arrived. Queued edits stay.
         """
@@ -567,7 +567,7 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
     ) -> LocalReplicaState:
         """Resume and drain gRPC replica pages into ``store`` until a checkpoint completes.
 
-        When the server can no longer continue from the stored position, it asks for a new
+        When the server cannot continue from the stored position, it asks for a new
         replica. The whole layer is then downloaded again and replaces the stored features
         once all of it has arrived. Queued edits stay.
         """

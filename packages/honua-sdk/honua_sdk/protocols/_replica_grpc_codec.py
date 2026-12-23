@@ -38,7 +38,7 @@ _FIELD_CHECKPOINT = 4
 _FIELD_SPATIAL_REFERENCE = 5
 _FIXED64_SIZE = 8
 _FIXED32_SIZE = 4
-#: The server's answers to a stored position that it can no longer continue from.
+#: The server's answers to a stored position that has expired or that it cannot continue from.
 _LOST_POSITION_ANSWERS = {
     "FAILED_PRECONDITION": "reinitialize the replica",
     "INVALID_ARGUMENT": "invalid or expired replica page token",

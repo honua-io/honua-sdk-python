@@ -236,7 +236,7 @@ with (
     print("Synced checkpoint:", state.checkpoint, "features:", len(store.list_features(state.replica_id, 0)))
 ```
 
-A stored position is valid for a limited time. When the server can no longer continue from it, for
+A stored position is valid for a limited time. When the server cannot continue from it, for
 example after a device was offline for months, `sync_grpc_replica()` downloads the whole layer again
 and then replaces the stored features in one step, so rows deleted on the server also leave the local
 copy. If that download fails, the features you had stay. Queued edits always stay.

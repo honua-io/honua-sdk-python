@@ -1881,8 +1881,10 @@ compact: import everything from <code>honua_sdk.agent_tools</code>.</p>
 <h2 id="quickstart-read-only-default">Quickstart (read-only default)<a class="headerlink" href="#quickstart-read-only-default" title="Permanent link">&para;</a></h2>
 <p>By default, <code>AgentSafetyPolicy()</code> disables all mutations (<code>allow_mutations=False</code>),
 caps feature results to <code>1000</code>, enforces a <code>1 MiB</code> response byte budget, blocks
-private/loopback/link-local SSRF targets, and scrubs credential-bearing fields
-before returning results to an LLM.</p>
+private/loopback/link-local SSRF targets, and masks credentials before returning
+results to an LLM. A masked value reads <code>[REDACTED]</code>, and
+<code>result.metadata["redacted_fields"]</code> lists the fields that were masked. Feature
+attributes and geometry are your data and are returned unchanged.</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaClient</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.agent_tools</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaAgentToolkit</span>
 
@@ -2034,7 +2036,7 @@ a uniform <code>ToolResult</code> envelope with <code>ok: false</code>, <code>co
 and actionable <code>guidance</code>.</p>
 <h2 id="framework-adapters-langchain-pydanticai-mcp">Framework adapters (LangChain, PydanticAI, MCP)<a class="headerlink" href="#framework-adapters-langchain-pydanticai-mcp" title="Permanent link">&para;</a></h2>
 <p>To mount governed <code>HonuaAgentToolkit</code> tools directly into LangChain, PydanticAI,
-or MCP servers (<code>FastMCP</code> / <code>mcp.server.Server</code>) with zero hard dependencies,
+or MCP servers (<code>FastMCP</code>, <code>MCPServer</code>, or the low-level <code>Server</code>) with zero hard dependencies,
 see <a href="../ai-adapters-and-local-io/">AI Framework Adapters and Local Geospatial I/O</a>
 and <a href="https://github.com/honua-io/honua-sdk-python/blob/trunk/examples/ai_adapters_and_local_io.py"><code>examples/ai_adapters_and_local_io.py</code></a>.</p>
 <h2 id="agent-skills-gate">Agent skills gate<a class="headerlink" href="#agent-skills-gate" title="Permanent link">&para;</a></h2>

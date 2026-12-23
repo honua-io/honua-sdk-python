@@ -1993,7 +1993,7 @@ response reason phrase when none was provided in the body).</p>
             <td>
               <div class="doc-md-description">
                 <p>Parsed JSON body when available, otherwise the raw
-response text or <code>None</code>.</p>
+response text or <code>None</code>, with credentials masked.</p>
               </div>
             </td>
           </tr>
@@ -2127,7 +2127,8 @@ failure).</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Parsed JSON body when available, otherwise the raw text.</p>
+                <p>Parsed JSON body when available, otherwise the raw text,
+with credentials masked.</p>
               </div>
             </td>
           </tr>
@@ -2246,7 +2247,8 @@ when present and well-formed, otherwise <code>None</code>.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Parsed JSON body when available, otherwise the raw text.</p>
+                <p>Parsed JSON body when available, otherwise the raw text,
+with credentials masked.</p>
               </div>
             </td>
           </tr>
@@ -2350,6 +2352,23 @@ raised by the SDK transport layer.</p>
 
 
 
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
     </div>
 
 </div>
@@ -2384,6 +2403,23 @@ fires before the server returns a response.</p>
 
 
 
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
 
     </div>
 

@@ -1930,6 +1930,10 @@ geospatial files without adding hard dependencies to <code>honua-sdk</code>:</p>
 <h2 id="ai-framework-adapters-honua_sdkagent_toolsadapters">AI framework adapters (<code>honua_sdk.agent_tools.adapters</code>)<a class="headerlink" href="#ai-framework-adapters-honua_sdkagent_toolsadapters" title="Permanent link">&para;</a></h2>
 <p>Every adapter accepts a <code>HonuaClient</code>, <code>AsyncHonuaClient</code>, <code>HonuaAgentToolkit</code>, or <code>ToolRegistry</code>
 and enforces <code>AgentSafetyPolicy</code> on every tool call.</p>
+<p>A <code>HonuaAgentToolkit</code> keeps its own policy and tools when you convert it. A <code>policy</code> in the
+adapter options can only narrow them: a tool, origin, or mutation must be permitted by both
+policies, the smaller row and byte limits apply, and every confirmation either policy requires
+is asked for. Converting never changes the toolkit or its registry.</p>
 <h3 id="langchain-to_langchain_tools">LangChain (<code>to_langchain_tools</code>)<a class="headerlink" href="#langchain-to_langchain_tools" title="Permanent link">&para;</a></h3>
 <p>Requires <code>pip install langchain-core</code> (or pass a duck-typed <code>tool_cls</code> in <code>LangChainAdapterOptions</code>):</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaClient</span>
@@ -1977,8 +1981,12 @@ installed (<code>pip install pydantic-ai</code>), call <code>to_pydantic_ai_tool
 </code></pre></div>
 <h3 id="mcp-server-bridge-create_mcp_tool_handlers-register_mcp_tools">MCP server bridge (<code>create_mcp_tool_handlers</code> / <code>register_mcp_tools</code>)<a class="headerlink" href="#mcp-server-bridge-create_mcp_tool_handlers-register_mcp_tools" title="Permanent link">&para;</a></h3>
 <p><code>create_mcp_tool_handlers()</code> builds zero-dependency governed async handlers with MCP JSON
-schemas. <code>register_mcp_tools()</code> mounts them directly onto <code>FastMCP</code> (via <code>add_tool()</code> or
-<code>tool()</code>) or a low-level <code>mcp.server.Server</code> (<code>list_tools()</code> / <code>call_tool()</code>):</p>
+schemas. <code>register_mcp_tools()</code> mounts them on a high-level server (<code>FastMCP</code> in <code>mcp</code> 1.x,
+<code>MCPServer</code> in <code>mcp</code> 2.x) or on a low-level <code>mcp.server.lowlevel.Server</code>. The <code>ai</code> extra installs
+a supported version, <code>mcp&gt;=1.21.1,&lt;3</code>.</p>
+<p>Clients see each tool's title, full input schema, and <code>readOnlyHint</code> / <code>destructiveHint</code>. A
+refused or failed call returns an MCP result with <code>isError: true</code> and the error envelope in
+<code>structuredContent</code>:</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaClient</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.agent_tools</span><span class="w"> </span><span class="kn">import</span> <span class="n">AgentSafetyPolicy</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.agent_tools.adapters</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
@@ -1996,7 +2004,7 @@ schemas. <code>register_mcp_tools()</code> mounts them directly onto <code>FastM
     <span class="n">handlers</span> <span class="o">=</span> <span class="n">create_mcp_tool_handlers</span><span class="p">(</span><span class="n">client</span><span class="p">,</span> <span class="n">options</span><span class="o">=</span><span class="n">McpAdapterOptions</span><span class="p">(</span><span class="n">policy</span><span class="o">=</span><span class="n">policy</span><span class="p">))</span>
     <span class="nb">print</span><span class="p">(</span><span class="s2">"Registered MCP handlers:"</span><span class="p">,</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">handlers</span><span class="p">))</span>
 
-    <span class="c1"># Mount onto any FastMCP or mcp.server.Server instance:</span>
+    <span class="c1"># Mount onto any FastMCP, MCPServer, or low-level Server instance:</span>
     <span class="c1"># names = register_mcp_tools(mcp_server, client, options=McpAdapterOptions(policy=policy))</span>
 </code></pre></div>
 <h2 id="local-geospatial-csv-and-flatgeobuf-honua_sdkio">Local geospatial CSV and FlatGeobuf (<code>honua_sdk.io</code>)<a class="headerlink" href="#local-geospatial-csv-and-flatgeobuf-honua_sdkio" title="Permanent link">&para;</a></h2>

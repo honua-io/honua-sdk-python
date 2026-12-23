@@ -29,7 +29,12 @@ INVALID_TOKEN = "not-a-valid-token"
 MISSING_LAYER_ID = 79999
 MISSING_FIELD_CONDITION = "no_such_field = 1"
 PROXY_ERROR_MESSAGE = "The conformance proxy refused this read"
-DATA_REQUEST_PATHS = {GEOSERVICES: r"/query$", OGC: r"/items$", ODATA: r"/Features$"}
+DATA_REQUEST_PATHS = {
+    GEOSERVICES: r"/query$",
+    OGC: r"/items$",
+    ODATA: r"/Features$",
+    GRPC: r"/geospatial\.v1\.FeatureService/QueryFeatures",
+}
 
 
 def _data_url(run: ScenarioRun, layer_id: int, options: Mapping[str, str]) -> str:
@@ -66,15 +71,15 @@ def _message_behind(error: BaseException | None, expected: str) -> str:
 
 
 def _arm_success_with_error_body(run: ScenarioRun) -> None:
+    answer: dict[str, Any] = {
+        "body": {"error": {"code": 500, "message": PROXY_ERROR_MESSAGE, "details": []}},
+        "headers": {"Content-Type": "application/json"},
+    }
     if run.transport == GRPC:
-        raise RuntimeError("the fault proxy does not carry gRPC over HTTP/2")
+        status = {"grpc-status": "13", "grpc-message": PROXY_ERROR_MESSAGE}
+        answer = {"headers": {"Content-Type": "application/grpc", **status}}
     run.environment.proxy.arm(
-        "respond",
-        times="until-cleared",
-        match={"path": DATA_REQUEST_PATHS[run.transport]},
-        status=200,
-        body={"error": {"code": 500, "message": PROXY_ERROR_MESSAGE, "details": []}},
-        headers={"Content-Type": "application/json"},
+        "respond", times="until-cleared", match={"path": DATA_REQUEST_PATHS[run.transport]}, status=200, **answer
     )
 
 
@@ -201,8 +206,6 @@ def credentials_stay_on_origin(run: ScenarioRun) -> None:
 
 def server_under_path_prefix(run: ScenarioRun) -> None:
     run.environment.proxy.clear_log()
-    if run.transport == GRPC:
-        raise RuntimeError("the fault proxy does not carry gRPC over HTTP/2")
     with open_client(run, run.environment.values["prefixedUrl"]) as client:
         ids = row_ids(read_all(open_layer(client, run, run.environment.layer_id("points_50k"))))
     run.observations.update(

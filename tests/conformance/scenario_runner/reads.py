@@ -34,6 +34,7 @@ from .sources import (
     with_ids,
 )
 
+NORTH_FIRST_SRID = 3851
 SHORT_TIMEOUT_SECONDS = 3.0
 SLOW_PAGE_MILLISECONDS = {"default": 200, 100: 10}
 
@@ -257,11 +258,12 @@ def nulls_and_multipart_shapes(run: ScenarioRun) -> None:
 
 
 def coordinate_systems(run: ScenarioRun) -> None:
-    samples = run.answer("layers.zones_utm.samples")
+    layer = "zones_north_first" if run.parameters["srid"] == NORTH_FIRST_SRID else "zones_utm"
+    samples = run.answer(f"layers.{layer}.samples")
     selection = with_ids(run.transport, [sample["id"] for sample in samples])
     crs = run.parameters["spelling"].replace("{srid}", str(run.parameters["srid"]))
     with open_client(run) as client:
-        source = open_layer(client, run, run.environment.layer_id("zones_utm"))
+        source = open_layer(client, run, run.environment.layer_id(layer))
         try:
             read_all(source, crs="EPSG:999999", **selection)
             run.observations["unknownCrsTypedError"] = False
@@ -301,7 +303,9 @@ def filters_survive(run: ScenarioRun) -> None:
 def _polygon_options(run: ScenarioRun) -> dict[str, Any]:
     geometry = run.answer("queries.polygon1200.geometry")
     if run.transport in (OGC, ODATA):
-        return where(run.transport, intersects_text(run.transport, geometry["coordinates"][0]))
+        condition = where(run.transport, intersects_text(run.transport, geometry["coordinates"][0]))
+        # The server takes seconds to evaluate this polygon over OData, for every page.
+        return {**condition, "page_size": 800} if run.transport == ODATA else condition
     return {"spatial_filter": {"geometry": geometry, "relationship": "intersects", "inSR": 4326}}
 
 

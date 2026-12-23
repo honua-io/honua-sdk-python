@@ -86,7 +86,7 @@ class Environment:
 
     @property
     def grpc_target(self) -> str:
-        return urlsplit(self.values["grpcUrl"]).netloc
+        return urlsplit(self.values["proxyUrl"]).netloc
 
     @property
     def proxy(self) -> ControlPort:

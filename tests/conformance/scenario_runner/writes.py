@@ -124,11 +124,6 @@ def edit_receipts(run: ScenarioRun) -> None:
         run.observations.update(addedAmount=added[0]["amount"], addedDetails=parsed_json(added[0]["details"]))
 
 
-def _refuse_grpc(run: ScenarioRun) -> None:
-    if run.transport == GRPC:
-        raise RuntimeError("the fault proxy does not carry gRPC over HTTP/2")
-
-
 def _add_through_lost_reply(run: ScenarioRun, name: str) -> str:
     key = {"idempotency_key": uuid.uuid4().hex} if run.parameters["key"] == "supplied" else {}
     run.environment.proxy.clear_log()
@@ -147,7 +142,6 @@ def _add_through_lost_reply(run: ScenarioRun, name: str) -> str:
 
 
 def lost_response(run: ScenarioRun) -> None:
-    _refuse_grpc(run)
     name = f"lost {uuid.uuid4().hex}"
     push = replica.lost_response if run.transport == REPLICA else _add_through_lost_reply
     outcome = push(run, name)

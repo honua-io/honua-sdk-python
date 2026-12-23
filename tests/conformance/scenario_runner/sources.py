@@ -17,7 +17,7 @@ ODATA = "odata"
 GRPC = "grpc"
 REPLICA = "replica-sync"
 
-EDIT_REQUEST_PATH = r"/(applyEdits|synchronizeReplica)$"
+EDIT_REQUEST_PATH = r"/(applyEdits|synchronizeReplica|geospatial\.v1\.FeatureService/ApplyEdits)$"
 
 
 def open_client(run: ScenarioRun, base_url: str | None = None, **options: Any) -> HonuaClient:
@@ -55,7 +55,7 @@ def where(transport: str, condition: str) -> dict[str, str]:
 
 def with_ids(transport: str, ids: Sequence[int], condition: str | None = None) -> dict[str, Any]:
     """Options that select rows by id, combined with an optional condition."""
-    if transport in (GEOSERVICES, GRPC):
+    if transport != OGC:
         return {"ids": list(ids), **(where(transport, condition) if condition else {})}
     selected = ",".join(str(value) for value in ids)
     selection = f"{id_field(transport)} in ({selected})"

@@ -53,11 +53,11 @@ def _point(first: float, second: float) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize(
-    ("content_crs", "swapped"), [*((crs, True) for crs in NORTH_FIRST), *((crs, False) for crs in EAST_FIRST)]
+    ("content_crs", "sent"),
+    [*((crs, WELLINGTON[::-1]) for crs in NORTH_FIRST), *((crs, WELLINGTON) for crs in EAST_FIRST)],
 )
-async def test_every_frame_holds_x_then_y(content_crs: str, swapped: bool) -> None:
-    x, y = WELLINGTON
-    transport = _serve(content_crs, _point(y, x) if swapped else _point(x, y))
+async def test_every_frame_holds_x_then_y(content_crs: str, sent: tuple[float, float]) -> None:
+    transport = _serve(content_crs, _point(*sent))
     with HonuaClient("https://example.test", transport=transport) as client:
         source = client.source(DESCRIPTOR)
         frames = [
@@ -120,22 +120,27 @@ def test_arrow_text_geometry_holds_x_then_y_without_shapely(monkeypatch: pytest.
     assert json.loads(text) == _point(x, y)
 
 
-@pytest.mark.parametrize(
-    ("code", "sent", "held"),
-    [(3857, _point(3.0, 4.0), _point(3.0, 4.0)), (4326, _point(4.0, 3.0), _point(3.0, 4.0)), (2193, None, None)],
-)
-def test_arrow_needs_no_axis_lookup_for_common_crs_or_no_geometry(
-    code: int, sent: Any, held: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    pytest.importorskip("pyarrow")
+@pytest.fixture
+def without_geometry_libraries(monkeypatch: pytest.MonkeyPatch) -> None:
     _puts_north_first.cache_clear()
-    with HonuaClient("https://example.test", transport=_serve(f"{EPSG}{code}", sent)) as client:
-        result = client.source(DESCRIPTOR).query()
     for module in ("pyproj", "shapely"):
         monkeypatch.setitem(sys.modules, module, None)
-    text = result_to_arrow(result).column("geometry")[0].as_py() if sent else None
-    assert (json.loads(text) if text else None) == held
-    assert result_to_arrow(result).num_rows == 1
+
+
+@pytest.mark.usefixtures("without_geometry_libraries")
+@pytest.mark.parametrize(("code", "sent"), [(3857, _point(3.0, 4.0)), (4326, _point(4.0, 3.0))])
+def test_arrow_needs_no_axis_lookup_for_a_common_crs(code: int, sent: dict[str, Any]) -> None:
+    pytest.importorskip("pyarrow")
+    with HonuaClient("https://example.test", transport=_serve(f"{EPSG}{code}", sent)) as client:
+        table = result_to_arrow(client.source(DESCRIPTOR).query())
+    assert json.loads(table.column("geometry")[0].as_py()) == _point(3.0, 4.0)
+
+
+@pytest.mark.usefixtures("without_geometry_libraries")
+def test_arrow_needs_no_axis_lookup_without_a_geometry() -> None:
+    pytest.importorskip("pyarrow")
+    with HonuaClient("https://example.test", transport=_serve(f"{EPSG}2193", None)) as client:
+        assert result_to_arrow(client.source(DESCRIPTOR).query()).num_rows == 1
 
 
 def test_bounds_of_a_geometry_turn_with_its_coordinates() -> None:

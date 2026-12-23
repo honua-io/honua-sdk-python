@@ -329,11 +329,12 @@ class AsyncAdminTransferMixin:
         check_export_content_length(response, target.max_bytes)
         chunks = response.aiter_bytes()
         head = bytearray()
+        head_limit = min(MAX_ERROR_REPORT_BYTES, target.max_bytes)
         async for chunk in chunks:
             head += chunk
-            if len(head) >= MAX_ERROR_REPORT_BYTES:
+            if len(head) >= head_limit:
                 break
-        check_content(response, bytes(head))
+        check_content(response, bytes(head[:MAX_ERROR_REPORT_BYTES]))
         with ExportStreamSink(target.destination, target.max_bytes) as sink:
             sink.write(bytes(head))
             async for chunk in chunks:

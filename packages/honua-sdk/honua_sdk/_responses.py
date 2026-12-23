@@ -82,7 +82,7 @@ def check_content(response: httpx.Response, content: bytes | None = None) -> Non
     content is the caller's own, whatever it looks like.
     """
     body = response.content if content is None else content
-    if not body or "content-disposition" in response.headers:
+    if "content-disposition" in response.headers:
         return
     if _is_html(response, body):
         if not _asked_for_html(response):
@@ -151,8 +151,8 @@ def _asked_for_html(response: httpx.Response) -> bool:
     request = _request(response)
     if request is None:
         return False
-    accepted = request.headers.get("accept", "").lower()
-    if any(media_type in accepted for media_type in _HTML_MEDIA_TYPES):
+    accepted = request.headers.get("accept", "").lower().split(",")
+    if any(media_range.partition(";")[0].strip() in _HTML_MEDIA_TYPES for media_range in accepted):
         return True
     if request.url.path.lower().endswith((".html", ".htm")):
         return True

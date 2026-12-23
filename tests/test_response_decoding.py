@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 import inspect
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterable, Iterator
 from typing import Any
 
 import httpx
 import pytest
 
-from honua_admin import AsyncHonuaAdminClient, HonuaAdminClient
+from honua_admin import AsyncHonuaAdminClient, HonuaAdminClient, TransferRequestOptions
 from honua_admin.webhooks import AlertChannelType
-from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaHttpError, HonuaResponseError
+from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaError, HonuaHttpError, HonuaResponseError
 from honua_sdk._responses import check_content
 from honua_sdk.protocols import (AsyncZarrClient, CoverageRequest, StaticMapCenter, StaticMapRequest, VectorTileCoord, ZarrClient, ZarrTileRequest)
 
@@ -246,7 +246,7 @@ def test_readiness_accepts_plain_text_but_not_a_web_page() -> None:
 class _Streamed(httpx.SyncByteStream, httpx.AsyncByteStream):
     """A body that arrives in chunks, so that nothing can read it before the call does."""
 
-    def __init__(self, *chunks: bytes) -> None:
+    def __init__(self, chunks: Iterable[bytes]) -> None:
         self._chunks = chunks
 
     def __iter__(self) -> Iterator[bytes]:
@@ -258,10 +258,12 @@ class _Streamed(httpx.SyncByteStream, httpx.AsyncByteStream):
 
 
 def _streamed(content_type: str, *chunks: bytes) -> httpx.Response:
-    return httpx.Response(200, headers={"Content-Type": content_type}, stream=_Streamed(*chunks))
+    return httpx.Response(200, headers={"Content-Type": content_type}, stream=_Streamed(chunks))
 
 
 _STREAMED_FAILURES = [
+    ("text/html", b"", "web page"),
+    ("application/xhtml+xml", b"", "web page"),
     ("text/html", _WEB_PAGE.encode(), "web page"),
     ("application/xhtml+xml", _WEB_PAGE.encode(), "web page"),
     ("application/octet-stream", _WEB_PAGE.encode(), "web page"),
@@ -300,6 +302,29 @@ async def test_a_large_export_is_written_whole(client_type: Any, chunk_size: int
         _streamed("application/json", *chunks),
     )
     assert target.read_bytes() == content
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("client_type", [HonuaAdminClient, AsyncHonuaAdminClient])
+async def test_an_export_stops_reading_at_its_byte_limit(client_type: Any, tmp_path: Any) -> None:
+    chunks_read = 0
+
+    def chunks() -> Iterator[bytes]:
+        nonlocal chunks_read
+        for _ in range(50):
+            chunks_read += 1
+            yield b"x" * 100
+
+    target = tmp_path / "export.bin"
+    options = TransferRequestOptions(max_bytes=250)
+    with pytest.raises(HonuaError, match="exceeded 250-byte limit"):
+        await _answer(
+            client_type,
+            lambda c: c.download_export(f"{_BASE_URL}/exports/1", destination=target, request_options=options),
+            httpx.Response(200, stream=_Streamed(chunks())),
+        )
+    assert chunks_read == 3
+    assert not target.exists()
 
 
 @pytest.mark.anyio

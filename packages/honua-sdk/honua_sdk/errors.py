@@ -30,7 +30,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any, TypeAlias
 
-from ._redaction import is_credential_name, redact_document, redact_headers, redact_text
+from ._redaction import is_credential_name, redact_document_around_features, redact_headers, redact_text
 
 __all__ = [
     "CogUnsupportedDetails",
@@ -415,7 +415,7 @@ class HonuaHttpError(HonuaError):
         super().__init__(f"HTTP {status_code}: {message}")
         self.status_code = status_code
         self.message = message
-        self.body = redact_document(body, keep_features=True).value
+        self.body = redact_document_around_features(body).value
         self.request_id = request_id
         self.headers: Mapping[str, str] = redact_headers(headers)
         self.error_code = error_code

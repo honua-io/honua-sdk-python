@@ -13,7 +13,7 @@ from enum import StrEnum
 from typing import Any, Protocol
 from urllib.parse import SplitResult, urlsplit
 
-from honua_sdk._redaction import redact_document
+from honua_sdk._redaction import redact_document_around_features
 from honua_sdk.errors import HonuaError
 
 DEFAULT_MAX_FEATURES = 1000
@@ -233,7 +233,7 @@ def _validate_resolved_ips(host: str, tool_name: str, resolver: DnsResolver) -> 
 
 def sanitize_data(value: Any) -> Any:
     """Return *value* with credentials masked and feature attributes untouched."""
-    return redact_document(value, keep_features=True).value
+    return redact_document_around_features(value).value
 
 
 def _intersection(first: frozenset[str] | None, second: frozenset[str] | None) -> frozenset[str] | None:

@@ -163,49 +163,68 @@ def text_leaf_masker(secrets: Sequence[str]) -> Callable[[Any], Any]:
 _mask_text_leaf = text_leaf_masker(())
 
 
-def redact_document(
-    document: Any,
-    mask_leaf: Callable[[Any], Any] = _mask_text_leaf,
-    *,
-    keep_features: bool = False,
-) -> RedactedDocument:
+def redact_document(document: Any, mask_leaf: Callable[[Any], Any] = _mask_text_leaf) -> RedactedDocument:
     """Mask credential fields and credentials embedded in strings anywhere in *document*.
 
-    *mask_leaf* handles each value that is neither a mapping nor a list. With *keep_features*,
-    the attributes and geometry of features are returned untouched: their names and values are
-    the caller's data.
+    *mask_leaf* handles each value that is neither a mapping nor a list.
     """
-    walk = _DocumentWalk(mask_leaf, keep_features=keep_features)
+    return _walk_document(document, _DocumentWalk(mask_leaf))
+
+
+def redact_document_around_features(document: Any) -> RedactedDocument:
+    """Mask *document* but return the attributes and geometry of its features untouched.
+
+    Their names and values are the caller's data.
+    """
+    return _walk_document(document, _FeatureKeepingWalk(_mask_text_leaf))
+
+
+def _walk_document(document: Any, walk: _DocumentWalk) -> RedactedDocument:
     return RedactedDocument(walk.visit(document, ""), tuple(walk.masked_fields))
 
 
 class _DocumentWalk:
-    def __init__(self, mask_leaf: Callable[[Any], Any], *, keep_features: bool) -> None:
+    def __init__(self, mask_leaf: Callable[[Any], Any]) -> None:
         self._mask_leaf = mask_leaf
-        self._keep_features = keep_features
         self.masked_fields: dict[str, None] = {}
 
-    def visit(self, value: Any, path: str, *, is_feature: bool = False) -> Any:
+    def visit(self, value: Any, path: str) -> Any:
         if isinstance(value, Mapping):
-            is_kept_feature = self._keep_features and (is_feature or value.get("type") == "Feature")
-            untouched = _FEATURE_DATA_MEMBERS if is_kept_feature else frozenset()
-            return {
-                str(key): item if key in untouched else self._visit_member(str(key), item, path)
-                for key, item in value.items()
-            }
+            return {str(key): self.visit_member(str(key), item, path) for key, item in value.items()}
         if isinstance(value, (list, tuple)):
-            return [self.visit(item, f"{path}[]", is_feature=is_feature) for item in value]
+            return [self.visit(item, f"{path}[]") for item in value]
         masked = self._mask_leaf(value)
         if isinstance(value, str) and masked != value:
             self.masked_fields[path] = None
         return masked
 
-    def _visit_member(self, name: str, value: Any, parent: str) -> Any:
+    def visit_member(self, name: str, value: Any, parent: str) -> Any:
         path = f"{parent}.{name}" if parent else name
         if is_credential_name(name) and value is not None and value != "" and not isinstance(value, bool):
             self.masked_fields[path] = None
             return REDACTED
-        return self.visit(value, path, is_feature=name == "features" and isinstance(value, (list, tuple)))
+        return self.visit(value, path)
+
+
+class _FeatureKeepingWalk(_DocumentWalk):
+    def visit(self, value: Any, path: str) -> Any:
+        if isinstance(value, Mapping) and value.get("type") == "Feature":
+            return self._visit_feature(value, path)
+        return super().visit(value, path)
+
+    def visit_member(self, name: str, value: Any, parent: str) -> Any:
+        if name != "features" or not isinstance(value, (list, tuple)):
+            return super().visit_member(name, value, parent)
+        path = f"{parent}.{name}[]" if parent else f"{name}[]"
+        return [
+            self._visit_feature(item, path) if isinstance(item, Mapping) else self.visit(item, path) for item in value
+        ]
+
+    def _visit_feature(self, feature: Mapping[Any, Any], path: str) -> dict[str, Any]:
+        return {
+            str(key): item if key in _FEATURE_DATA_MEMBERS else self.visit_member(str(key), item, path)
+            for key, item in feature.items()
+        }
 
 
 def _mask(value: str) -> str:

@@ -9,7 +9,7 @@ from typing import Any, Literal
 
 import anyio
 
-from honua_sdk._redaction import redact_document, redact_text
+from honua_sdk._redaction import redact_document_around_features, redact_text
 from honua_sdk.agent_tools._executor import (
     _CAUGHT_ERRORS,
     HonuaAgentToolkit,
@@ -65,8 +65,8 @@ def _coerce_tool_result(
 ) -> ToolResult:
     is_result = isinstance(raw, ToolResult)
     metadata = raw.metadata if is_result and isinstance(raw.metadata, Mapping) else {}
-    sanitized_data, masked_fields = redact_document(raw.data if is_result else raw, keep_features=True)
-    meta_dict, masked_metadata = redact_document(metadata, keep_features=True)
+    sanitized_data, masked_fields = redact_document_around_features(raw.data if is_result else raw)
+    meta_dict, masked_metadata = redact_document_around_features(metadata)
     already_masked = meta_dict.get("redacted_fields")
     masked_names = [
         *(already_masked if isinstance(already_masked, list) else ()),

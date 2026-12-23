@@ -14,6 +14,7 @@ import pytest
 from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaTimeoutError, HonuaTransportError
 from honua_sdk._endpoints import build_query_features_request
 from honua_sdk.errors import HonuaHttpError
+from honua_sdk.protocols import H3QueryOptions
 import itertools
 
 pytestmark = pytest.mark.anyio
@@ -76,6 +77,9 @@ class FeatureService:
             if isinstance(failure, Exception):
                 raise failure
             return failure
+        return self._answer(request)
+
+    def _answer(self, request: httpx.Request) -> httpx.Response:
         if len(str(request.url)) > SAFE_URL_LENGTH:
             return httpx.Response(414)
         params = _sent_params(request)
@@ -173,6 +177,35 @@ async def test_long_query_is_retried_like_a_get() -> None:
     async with _async_client(service) as client:
         assert (await client.query_features("roads", 0, extra_params=_as_params(_circle(POINTS))))["features"]
     assert len(service.requests) == 3
+
+
+class H3Service(FeatureService):
+    """Answer ``queryH3`` with one cell once the failures are used up."""
+
+    def _answer(self, request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"features": [{"attributes": {"cellIndex": "8928308280fffff", "count": 3}}]})
+
+
+async def test_posted_h3_query_is_retried_like_a_get() -> None:
+    failures = (httpx.Response(503), httpx.ConnectError("refused"))
+    options = H3QueryOptions(where="a = 1", method="POST")
+    service = H3Service(*failures)
+    with _client(service) as client:
+        assert client.feature_server("roads").query_h3(0, 6, options).cells[0].count == 3
+    async_service = H3Service(*failures)
+    async with _async_client(async_service) as client:
+        assert (await client.feature_server("roads").query_h3(0, 6, options)).cells[0].count == 3
+    for requests in (service.requests, async_service.requests):
+        assert [request.method for request in requests] == ["POST"] * 3
+        assert {_sent_params(request)["where"] for request in requests} == {"a = 1"}
+        assert not any("idempotency-key" in request.headers for request in requests)
+
+
+def test_redirect_never_drops_the_filter_of_a_posted_h3_query() -> None:
+    service = H3Service(httpx.Response(302, headers={"location": "https://example.test/elsewhere"}))
+    with _client(service, follow_redirects=True) as client, pytest.raises(HonuaHttpError) as caught:
+        client.feature_server("roads").query_h3(0, 6, H3QueryOptions(method="POST"))
+    assert caught.value.status_code == 302
 
 
 def test_retry_settings_apply_to_a_long_query() -> None:

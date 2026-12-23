@@ -11,6 +11,7 @@ from anyio import to_thread
 from honua_sdk import _endpoints
 from honua_sdk._page_walk import PagePosition, PageReading, PageWindow, row_key_set
 from honua_sdk._responses import decode_model, required_rows
+from honua_sdk._retry_core import ReadForm
 from honua_sdk.models import Feature, FeatureSet
 
 from ._base import CsvValue, JsonObject, Params, _csv, _params
@@ -131,7 +132,7 @@ def prepare_h3_request(
     service_path, layer_id = target
     validated = validate_h3_resolution(resolution)
     opts = options or H3QueryOptions()
-    params = build_featureserver_h3_params(validated, opts)
+    params = ReadForm(build_featureserver_h3_params(validated, opts))
     path = f"{service_path}/{layer_id}/queryH3"
     return validated, opts.method, path, params
 

@@ -76,7 +76,7 @@ _SAFE_PATH_SEGMENTS = frozenset(
     }
 )
 _SAFE_QUERY_NAMES = frozenset({"f", "format", "limit", "offset", "page", "status"})
-_EMAIL_ADDRESS = re.compile(r"[^\s/@]+@[^\s/@]+\.[^\s/@]+")
+_EMAIL_ADDRESS = re.compile(r"[^\s/@]@[^\s/@][^\s/@.]*+\.[^\s/@]")
 
 
 class DiagnosticError(ValueError):

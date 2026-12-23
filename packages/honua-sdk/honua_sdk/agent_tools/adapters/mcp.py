@@ -166,8 +166,9 @@ def _high_level_tool_options(handler: McpToolHandler) -> dict[str, Any]:
 def _publish_exact_input_schema(mcp_server: Any, handler: McpToolHandler) -> None:
     """Replace the schema a high-level server derives from the signature, which has no descriptions or limits."""
     tool_manager = getattr(mcp_server, "_tool_manager", None)
-    if tool_manager is not None:
-        tool_manager.get_tool(handler.spec.name).parameters = dict(handler.spec.input_schema)
+    registered = None if tool_manager is None else tool_manager.get_tool(handler.spec.name)
+    if registered is not None:
+        registered.parameters = dict(handler.spec.input_schema)
 
 
 def _register_low_level_server(mcp_server: Any, handlers: Mapping[str, McpToolHandler]) -> None:
@@ -234,6 +235,7 @@ def register_mcp_tools(
     if callable(tool_decorator):
         for handler in handlers.values():
             tool_decorator(**_high_level_tool_options(handler))(_wrap_high_level_fn(handler))
+            _publish_exact_input_schema(mcp_server, handler)
         return tuple(handlers)
 
     raise TypeError(

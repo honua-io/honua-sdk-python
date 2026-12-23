@@ -40,7 +40,11 @@ def _connect(server: Any) -> Any:
     return Client(server)
 
 
-@pytest.fixture(params=[HighLevelServer, Server], ids=["high-level", "low-level"])
+class _DecoratorOnlyServer(HighLevelServer):
+    add_tool = None
+
+
+@pytest.fixture(params=[HighLevelServer, _DecoratorOnlyServer, Server], ids=["high-level", "decorator", "low-level"])
 def ask(request: pytest.FixtureRequest) -> Callable[[Callable[[Any], Awaitable[Any]]], dict[str, Any]]:
     server = request.param("honua")
     policy = AgentSafetyPolicy(allow_mutations=True, confirmation_callback=lambda _request: True)

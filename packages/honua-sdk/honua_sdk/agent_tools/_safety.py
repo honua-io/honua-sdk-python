@@ -326,12 +326,12 @@ class AgentSafetyPolicy:
         }
 
     @property
-    def _confirmation_gate(self) -> tuple[ConfirmationCallback | None, str | None]:
-        return self.confirmation_callback, self.confirmation_token
+    def _confirmation_gate(self) -> ConfirmationCallback | str | None:
+        return self.confirmation_token if self.confirmation_callback is None else self.confirmation_callback
 
     @property
     def _can_confirm(self) -> bool:
-        return self._confirmation_gate != (None, None)
+        return self._confirmation_gate is not None
 
     def _is_confirmed(self, request: ConfirmationRequest) -> bool:
         if self.confirmation_callback is not None:

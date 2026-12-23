@@ -64,10 +64,17 @@ def _coerce_tool_result(
     policy: AgentSafetyPolicy,
 ) -> ToolResult:
     is_result = isinstance(raw, ToolResult)
+    metadata = raw.metadata if is_result and isinstance(raw.metadata, Mapping) else {}
     sanitized_data, masked_fields = redact_document(raw.data if is_result else raw, keep_features=True)
-    redaction_notice = {"redacted_fields": list(masked_fields)} if masked_fields else {}
+    meta_dict, masked_metadata = redact_document(metadata, keep_features=True)
+    masked_names = [
+        *meta_dict.get("redacted_fields", ()),
+        *masked_fields,
+        *(f"metadata.{name}" for name in masked_metadata),
+    ]
+    if masked_names:
+        meta_dict["redacted_fields"] = masked_names
     if is_result:
-        meta_dict = {**sanitize_data(raw.metadata), **redaction_notice}
         if raw.ok:
             meta_dict["response_bytes"] = policy.enforce_response_budget(tool_name, sanitized_data)
             return ToolResult(tool=raw.tool or tool_name, ok=True, data=sanitized_data, metadata=meta_dict)
@@ -86,7 +93,7 @@ def _coerce_tool_result(
         tool=tool_name,
         ok=True,
         data=sanitized_data,
-        metadata={"response_bytes": byte_count, **redaction_notice},
+        metadata={"response_bytes": byte_count, **meta_dict},
     )
 
 

@@ -258,3 +258,20 @@ def test_registry_executor_async_and_error_paths() -> None:
     err_payload = asyncio.run(err_handlers["honua_list_services"].call({}))
     assert err_payload["isError"] is True
     assert err_payload["structuredContent"]["ok"] is False
+
+
+def test_executor_result_lists_every_masked_field() -> None:
+    results = {
+        "honua_list_services": ToolResult(
+            tool="honua_list_services",
+            ok=True,
+            data={"token": "abc"},
+            metadata={"redacted_fields": ["owner.password"], "url": "https://gis.example/x?token=abc"},
+        ),
+        "honua_list_scenes": ToolResult(tool="honua_list_scenes", ok=True, data={}, metadata=None),  # type: ignore[arg-type]
+    }
+    options = McpAdapterOptions(executor=lambda name, _arguments: results[name])
+    handlers = create_mcp_tool_handlers(default_tool_registry(), options=options)
+    metadata = asyncio.run(handlers["honua_list_services"].call({}))["structuredContent"]["metadata"]
+    assert metadata["redacted_fields"] == ["owner.password", "token", "metadata.url"]
+    assert asyncio.run(handlers["honua_list_scenes"].call({}))["isError"] is False

@@ -20,8 +20,8 @@ _CREDENTIAL_NAME_ENDINGS = frozenset(
         "accesskey",
         "accesskeyid",
         "apikey",
-        "authheader",
         "authkey",
+        "basicauth",
         "authorization",
         "bearer",
         "connectionstring",
@@ -50,6 +50,7 @@ _CREDENTIAL_NAME_ENDINGS = frozenset(
         "xhonuatoken",
     }
 )
+_QUALIFYING_WORDS = frozenset({"header", "pem", "value"})
 _PAGING_TOKEN_ENDINGS = frozenset({"continuationtoken", "nexttoken", "pagetoken", "resumetoken", "synctoken"})
 _SIGNATURE_PARAMETERS = frozenset(
     {
@@ -71,21 +72,23 @@ _URL_PARAMETER = re.compile(r"([?&#])([^=&#]*+)=([^&#]+)")
 _AUTHORIZATION = re.compile(
     r"(?<![\w-])((?:proxy-)?authorization\\?[\"']?\s*[:=]\s*\\?[\"']?)"
     r"(?:((?:digest|aws4-hmac-sha256)[ \t]+)[^\r\n]+"
-    r"|((?:(?:basic|bearer|api-?key|negotiate|token)[ \t]+)?)([^\s'\"`<>]+(?:[ \t]+[^\s'\"`<>]+)?))",
+    r"|((?:(?:basic|bearer|api-?key|negotiate|token)[ \t]+\\?[\"'<]?)?)([^\s'\"`<>]+(?:[ \t]+[^\s'\"`<>]+)?))",
     re.IGNORECASE,
 )
 _COOKIE = re.compile(r"(?<![\w-])((?:set-)?cookie\s*:\s*)([^\r\n'\"]+)", re.IGNORECASE)
-_SCHEME_TOKEN = re.compile(r"\b(bearer|basic)(\s+)(?![\w-]+=[\"'])([^\s'\"`<>,;]+)", re.IGNORECASE)
+_SCHEME_TOKEN = re.compile(r"\b(bearer|basic)(\s+\\?[\"'<]?)(?![\w-]+=[\"'])([^\s'\"`<>,;]+)", re.IGNORECASE)
 _ASSIGNED_NAME = re.compile(r"(?<![\w.-])([a-z_][\w.-]*+)\\?[\"']?\s*[:=]\s*", re.IGNORECASE)
 _ASSIGNED_VALUE = re.compile(
-    r"(\"[^\"\r\n]*\"|'[^'\r\n]*'|\\\"[^\"\r\n]*\"|(?!(?:bearer|basic)\s)[^\s&'\"`<>;]+)",
+    r"(?P<quote>[\"'])(?:(?!(?P=quote))[^\\\r\n]|\\.)*+(?P=quote)?"
+    r"|(?P<escaped_quote>\\[\"'])(?:(?!(?P=escaped_quote))[^\r\n])*+(?P=escaped_quote)?"
+    r"|(?!(?:bearer|basic)\s)(?:[^\s&'\"`<>;]|'(?=\w))+",
     re.IGNORECASE,
 )
 _SELF_IDENTIFYING_CREDENTIAL = re.compile(
-    r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|\beyJ[\w-]{5,}+\.[\w-]{5,}+\.[\w-]++"
+    r"(?<![0-9A-Za-z])(?:AKIA|ASIA)[0-9A-Z]{16}(?![0-9A-Za-z])|\beyJ[\w-]{5,}+\.[\w-]{5,}+\.[\w-]++"
 )
 _FEATURE_DATA_MEMBERS = frozenset({"attributes", "properties", "geometry", "id"})
-_MIN_BEARER_LENGTH = 6
+_MIN_ALPHABETIC_BEARER_LENGTH = 6
 _MIN_BASIC_LENGTH = 4
 _LONG_BEARER_LENGTH = 20
 
@@ -99,7 +102,7 @@ class RedactedDocument(NamedTuple):
 
 def _joined_name_endings(name: str) -> tuple[str, ...]:
     words = [word.lower() for word in _NAME_WORD.findall(name)]
-    while words and words[-1].isdigit():
+    while words and (words[-1].isdigit() or words[-1] in _QUALIFYING_WORDS):
         words.pop()
     return tuple("".join(words[start:]) for start in range(len(words)))
 
@@ -249,24 +252,30 @@ def _mask_assignments(text: str) -> str:
             continue
         value = _ASSIGNED_VALUE.match(text, position)
         if value is not None:
-            parts.append(_mask_assigned_value(value.group(0)))
+            parts.append(_mask_assigned_value(value))
             position = value.end()
     return "".join((*parts, text[position:]))
 
 
-def _mask_assigned_value(value: str) -> str:
-    opening = re.match(r"\\?[\"']", value)
-    if opening is None:
+def _mask_assigned_value(match: re.Match[str]) -> str:
+    value = match.group(0)
+    quote_mark = match["quote"] or match["escaped_quote"]
+    if quote_mark is None:
         return _mask(value)
-    return f"{opening.group(0)}{REDACTED}{opening.group(0)}"
+    is_closed = len(value) > len(quote_mark) and value.endswith(quote_mark)
+    return f"{quote_mark}{REDACTED}{quote_mark if is_closed else ''}"
 
 
 def _mask_scheme_token(match: re.Match[str]) -> str:
     scheme, space, token = match.groups()
     credential = token.rstrip(_TRAILING_PUNCTUATION)
     if scheme.lower() == "bearer":
-        is_ordinary_word = len(credential) < _MIN_BEARER_LENGTH or (
-            len(credential) < _LONG_BEARER_LENGTH and credential.isalpha() and credential.istitle()
+        is_ordinary_word = not re.search(r"\w", credential) or (
+            credential.isalpha()
+            and (
+                len(credential) < _MIN_ALPHABETIC_BEARER_LENGTH
+                or (len(credential) < _LONG_BEARER_LENGTH and credential.istitle())
+            )
         )
     else:
         is_ordinary_word = len(credential) < _MIN_BASIC_LENGTH or (

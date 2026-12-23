@@ -246,6 +246,6 @@ def test_mutation_needs_every_confirmation(
 
 def test_the_same_confirmation_callback_is_asked_once(make_toolkit: Callable[..., HonuaAgentToolkit]) -> None:
     gate = _Gate(answer=False)
-    resolved = resolve_tool_source(make_toolkit(_confirm(gate)), policy=_confirm(gate))
+    resolved = resolve_tool_source(make_toolkit(_confirm(gate)), policy=_confirm(gate, token="unused"))
     assert resolved.invoke_sync("honua_gp_execute", {"process_id": "p", "inputs": {}}).ok is False
     assert gate.asked == 1

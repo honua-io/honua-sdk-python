@@ -7,7 +7,7 @@ import inspect
 import keyword
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
-from typing import Annotated, Any
+from typing import Annotated, Any, ClassVar
 
 from honua_sdk.agent_tools._executor import ToolResult
 from honua_sdk.agent_tools._safety import AgentSafetyPolicy
@@ -24,7 +24,12 @@ _HINTS_BY_TOOL_OPTION: Mapping[str, tuple[str, ...]] = {
     "description": ("description",),
     "annotations": ("readOnlyHint", "destructiveHint"),
 }
+_REQUEST_TYPES: Mapping[str, str] = {"tools/list": "ListToolsRequest", "tools/call": "CallToolRequest"}
+"""The types that ``mcp`` 1.x keys its handlers by."""
+
 _PARAMS_TYPES: Mapping[str, str] = {"tools/list": "PaginatedRequestParams", "tools/call": "CallToolRequestParams"}
+"""The parameters that ``mcp`` 2.x reads for each method."""
+
 _JSON_TYPE_ANNOTATIONS: Mapping[str, Any] = {
     "string": str,
     "integer": int,
@@ -245,11 +250,29 @@ def _refuse_repeated_names(tool_names: Iterable[str]) -> None:
         )
 
 
-def _publish_exact_input_schema(mcp_server: Any, handler: McpToolHandler) -> None:
-    """Replace the schema a high-level server derives from the signature, which has no descriptions or limits."""
+class _ArgumentsAsSent(dict[str, Any]):
+    """The argument model of a high-level server that leaves every check to the tool.
+
+    The model a server derives from the signature drops an unknown argument and converts a
+    mistyped one, so the tool would run a call that the client did not write.
+    """
+
+    model_fields: ClassVar[Mapping[str, Any]] = {}
+
+    @classmethod
+    def model_validate(cls, arguments: Mapping[str, Any]) -> _ArgumentsAsSent:
+        return cls(arguments)
+
+    def model_dump_one_level(self) -> dict[str, Any]:
+        return dict(self)
+
+
+def _use_exact_input_schema(mcp_server: Any, handler: McpToolHandler) -> None:
+    """Publish the tool's own schema, which has descriptions and limits, and check calls against it only."""
     registered = _registered_tool(mcp_server, handler.spec.name)
     if registered is not None:
         registered.parameters = dict(handler.spec.input_schema)
+        registered.fn_metadata.arg_model = _ArgumentsAsSent
 
 
 _Forward = Callable[[], Awaitable[Any]]
@@ -265,13 +288,10 @@ def _is_low_level_server(mcp_server: Any) -> bool:
     )
 
 
-def _answer_requests(mcp_server: Any, method: str, request_type_name: str, answer: _Answer) -> None:
-    """Let *answer* handle every *method* request, with the server's own handler behind it.
-
-    *request_type_name* names the type that ``mcp`` 1.x keys its handlers by.
-    """
+def _answer_requests(mcp_server: Any, method: str, answer: _Answer) -> None:
+    """Let *answer* handle every *method* request, with the server's own handler behind it."""
     if not callable(getattr(mcp_server, "add_request_handler", None)):
-        request_type = _mcp_type(request_type_name)
+        request_type = _mcp_type(_REQUEST_TYPES[method])
         own_handler = mcp_server.request_handlers.get(request_type)
 
         async def _handle_request(request: Any) -> Any:
@@ -317,8 +337,8 @@ def _register_low_level_server(mcp_server: Any, handlers: Mapping[str, McpToolHa
         message = f"Unknown Honua MCP tool: {params.name!r}"
         return _mcp_type("CallToolResult")(content=[_mcp_type("TextContent")(type="text", text=message)], isError=True)
 
-    _answer_requests(mcp_server, "tools/list", "ListToolsRequest", _list_tools)
-    _answer_requests(mcp_server, "tools/call", "CallToolRequest", _call_tool)
+    _answer_requests(mcp_server, "tools/list", _list_tools)
+    _answer_requests(mcp_server, "tools/call", _call_tool)
 
 
 def register_mcp_tools(
@@ -347,7 +367,7 @@ def register_mcp_tools(
         unsupported = _unsupported_tool_options(add_tool)
         for handler in handlers.values():
             add_tool(_wrap_high_level_fn(handler), **_supported_tool_options(handler, unsupported))
-            _publish_exact_input_schema(mcp_server, handler)
+            _use_exact_input_schema(mcp_server, handler)
         return _registration(handlers, unsupported)
 
     if _is_low_level_server(mcp_server):

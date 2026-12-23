@@ -96,7 +96,7 @@ CORE_TOOL_SPECS: tuple[ToolSpec, ...] = (
             {
                 "service_id": _string_prop("FeatureServer service identifier."),
                 "layer_id": _int_prop("Zero-based numeric layer index within the service.", minimum=0),
-                "where": _string_prop("GeoServices SQL WHERE predicate (defaults to '1=1')."),
+                "where": _string_prop("SQL WHERE filter that rows must match (defaults to '1=1')."),
                 "out_fields": _string_list_prop("Field names to return (defaults to ['*'])."),
                 "return_geometry": _bool_prop("Include feature geometries in the response (defaults to false)."),
                 "limit": _int_prop("Maximum features to return; capped by policy max_features.", minimum=1),

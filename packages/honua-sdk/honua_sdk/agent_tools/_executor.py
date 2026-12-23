@@ -21,6 +21,7 @@ from ._admin_bridge import (
     invoke_admin_operation_async,
     invoke_admin_operation_sync,
 )
+from ._arguments import authorize_call
 from ._safety import (
     AgentSafetyPolicy,
     AgentSafetyViolation,
@@ -304,7 +305,7 @@ class HonuaAgentToolkit:
             )
         for policy in self._origin_policies:
             policy.validate_origin(self._target_origin_url(tool_name), tool_name)
-        return self._policy.authorize(spec, args_mapping)
+        return authorize_call(self._policy, spec, args_mapping)
 
     def _target_origin_url(self, tool_name: str) -> str:
         if tool_name not in self._admin_ops or self._admin_client is None:

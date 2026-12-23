@@ -149,5 +149,5 @@ def test_executor_result_lists_every_masked_field() -> None:
     handlers = create_mcp_tool_handlers(default_tool_registry(), options=options)
     metadata = asyncio.run(handlers["honua_list_services"].call({}))["structuredContent"]["metadata"]
     assert metadata["redacted_fields"] == ["owner.password", "token", "metadata.url"]
-    for tool in ("honua_list_scenes", "honua_portal_search"):
-        assert asyncio.run(handlers[tool].call({}))["isError"] is False
+    for tool, arguments in (("honua_list_scenes", {}), ("honua_portal_search", {"query": "parcels"})):
+        assert asyncio.run(handlers[tool].call(arguments))["isError"] is False

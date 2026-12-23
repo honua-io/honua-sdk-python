@@ -64,6 +64,22 @@ and call `await toolkit.ainvoke(tool_name, arguments)`.
 | `honua_gp_list_processes` | `read` | No | List server-side OGC API Processes geoprocessing tools. |
 | `honua_gp_execute` | `job` | Yes | Submit and wait on a server-side geoprocessing job (requires `allow_mutations=True`). |
 
+## Argument checks
+
+Every call is checked against the tool's published input schema before anything is
+sent. A misspelled or unknown argument, a missing required one, and a value of the
+wrong type, choice, or range are refused with the code `invalid_arguments`. The
+message names each wrong argument, suggests the closest valid one, and lists the
+arguments that the tool takes:
+
+```text
+Unknown argument 'filter'. Did you mean 'where'? Valid arguments of 'honua_query_features': service_id (required), layer_id (required), where, ...
+Argument 'return_geometry' must be of type boolean. Did you mean false? Valid arguments of ...
+```
+
+An optional argument sent as `null` counts as left out. The same check runs for
+tools mounted in LangChain, PydanticAI, or an MCP server.
+
 ## Safety policy and confirmation gates
 
 Configure `AgentSafetyPolicy` inside `ToolkitOptions` to constrain tools,

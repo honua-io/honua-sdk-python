@@ -10,6 +10,7 @@ from typing import Any, Literal
 import anyio
 
 from honua_sdk._redaction import redact_document_around_features, redact_text
+from honua_sdk.agent_tools._arguments import authorize_call
 from honua_sdk.agent_tools._executor import (
     _CAUGHT_ERRORS,
     HonuaAgentToolkit,
@@ -116,7 +117,7 @@ def _registry_executors(
             )
         try:
             spec = registry.get(tool_name)
-            bounded = policy.authorize(spec, arguments)
+            bounded = authorize_call(policy, spec, arguments)
             outcome = executor(tool_name, bounded)
             if inspect.isawaitable(outcome):
                 if inspect.iscoroutine(outcome):
@@ -134,7 +135,7 @@ def _registry_executors(
             )
         try:
             spec = registry.get(tool_name)
-            bounded = policy.authorize(spec, arguments)
+            bounded = authorize_call(policy, spec, arguments)
             if is_coro_fn:
                 outcome = await executor(tool_name, bounded)
             else:

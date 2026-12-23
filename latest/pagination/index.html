@@ -2019,8 +2019,15 @@ response states none, the result has no CRS label.</p>
 <p><code>crs</code> works on GeoServices, OGC API Features and gRPC sources. STAC and OData
 raise <code>HonuaCapabilityNotSupportedError</code>, as does any other option that a
 protocol cannot carry, such as <code>include_geometry=False</code> outside GeoServices and
-gRPC. OGC API Features returns coordinates in the axis order that the CRS
-defines; WGS 84 is requested as CRS84, so longitude comes first.</p>
+gRPC. A STAC source filters by <code>bbox</code>, and by <code>datetime</code> in <code>extra_params</code>. Its
+items endpoint has no other filter, field list or sort order, so <code>where</code>,
+<code>cql_filter</code>, <code>fields</code> and <code>order_by</code> raise the same error.</p>
+<p>OGC API Features returns coordinates in the axis order that the CRS defines, and
+<code>result.features</code> keeps them that way. WGS 84 is requested as CRS84, so longitude
+comes first; EPSG:2193, for example, puts north first. GeoPandas and Arrow
+conversions always hold x, y, so they turn the coordinates of such a CRS. To look
+up the axis order of a CRS other than WGS 84 or Web Mercator they need <code>pyproj</code>,
+which <code>honua-sdk[geometry]</code> installs.</p>
 <p>If a feature already has a property named <code>geometry</code>, both conversions keep it
 and choose the first unused name for the geometry column, starting with <code>geometry_1</code>.</p>
 <p>When the server does not advertise a total count, <code>total_count</code> is <code>None</code>.

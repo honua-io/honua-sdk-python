@@ -2033,12 +2033,14 @@ OData:</p>
         <span class="n">FeatureQuery</span><span class="p">(</span>
             <span class="n">source</span><span class="o">=</span><span class="s2">"imagery"</span><span class="p">,</span>
             <span class="n">protocol</span><span class="o">=</span><span class="s2">"stac"</span><span class="p">,</span>
-            <span class="nb">filter</span><span class="o">=</span><span class="s2">"eo:cloud_cover &lt; 10"</span><span class="p">,</span>
             <span class="n">bbox</span><span class="o">=</span><span class="p">[</span><span class="o">-</span><span class="mi">180</span><span class="p">,</span> <span class="o">-</span><span class="mi">90</span><span class="p">,</span> <span class="mi">180</span><span class="p">,</span> <span class="mi">90</span><span class="p">],</span>
             <span class="n">limit</span><span class="o">=</span><span class="mi">500</span><span class="p">,</span>
         <span class="p">)</span>
     <span class="p">)</span>
 </code></pre></div>
+<p>A STAC query reads the items of one collection, which the server filters by
+<code>bbox</code> and <code>datetime</code> only. A filter, a field list or a sort order raises
+<code>HonuaCapabilityNotSupportedError</code>; use <code>client.stac().search_items(...)</code> for those.</p>
 <p>Use the protocol-specific clients below when you need exact native payloads,
 server-specific query options, or endpoint metadata.</p>
 <p><code>query_features()</code> returns the raw FeatureServer response. <code>query_feature_set()</code>

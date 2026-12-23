@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, cast
 import httpx
 
 from ._async_retry import AsyncRetryTransport
+from ._grpc_address import grpc_target_for
 from ._http import _ensure_grpc_credential_target, _insecure_http_opted_in_by_env
 from ._retry import RetryTransport
 
@@ -100,13 +101,13 @@ _HTTP_DEFAULT_PORT = 80
 
 def grpc_target_from_base_url(base_url: httpx.URL) -> str:
     """Derive a gRPC ``host:port`` dial target from an HTTP base URL."""
-    host = base_url.host
+    host = base_url.raw_host.decode("ascii")
     if not host:
         raise ValueError("Cannot derive a gRPC target: the client base_url has no host.")
     port = base_url.port
     if port is None:
         port = _HTTPS_DEFAULT_PORT if base_url.scheme == "https" else _HTTP_DEFAULT_PORT
-    return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+    return grpc_target_for(host, port)
 
 
 def default_grpc_transport(base_url: httpx.URL) -> "GrpcTransport":
@@ -144,7 +145,7 @@ def resolve_client_grpc_config(
         raw_options.get("transport"), "grpc" if native_only else default_grpc_transport(config.base_url)
     )
 
-    resolved_target = explicit_target or grpc_target_from_base_url(config.base_url)
+    resolved_target = (explicit_target or grpc_target_from_base_url(config.base_url)).strip()
     has_credentials = (
         bool(config.api_key)
         or bool(config.bearer_token)

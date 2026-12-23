@@ -10,11 +10,20 @@ from typing import Any
 import httpx
 import pytest
 
-from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaError, async_connect, connect
+from honua_sdk import (
+    AsyncHonuaClient,
+    HonuaClient,
+    HonuaError,
+    async_connect,
+    connect,
+)
+from honua_sdk.connect import async_connect_source, connect_source
+from honua_sdk._grpc_pool import grpc_target_from_base_url
 from honua_sdk.grpc._web import grpc_web_base_url
 
 grpc = pytest.importorskip("grpc")
 
+from honua_sdk.grpc import QueryFeaturesRequest
 from honua_sdk.grpc._generated.geospatial.v1 import feature_service_pb2 as messages
 from honua_sdk.grpc._generated.geospatial.v1 import feature_service_pb2_grpc as services
 
@@ -150,6 +159,8 @@ def test_any_other_address_is_refused(target: str) -> None:
         "api.example.test:99999",
         "api.example.test,other.example.test",
         "unix:1234",
+        "...",
+        ".:443",
         "ipv4:[::1]:443",
         "ipv6:127.0.0.1:443",
         "   ",
@@ -202,3 +213,46 @@ def test_an_ipv6_base_url_is_its_own_grpc_address() -> None:
     with HonuaClient("https://[::1]:8443", api_key=API_KEY) as client:
         client.grpc(transport="grpc").close()
         client.grpc(target="ipv6:[::1]:8443").close()
+
+
+@pytest.mark.parametrize("api_key", [API_KEY, None])
+@pytest.mark.parametrize(
+    ("base_url", "target"),
+    [
+        ("https://b\u00fccher.example", "xn--bcher-kva.example:443"),
+        ("https://xn--bcher-kva.example", "xn--bcher-kva.example:443"),
+        ("http://xds:8080", "dns:///xds:8080"),
+        ("https://[fe80::1%25eth0]:8443", "[fe80::1%25eth0]:8443"),
+    ],
+)
+def test_the_origin_of_every_base_url_is_a_grpc_address(base_url: str, target: str, api_key: str | None) -> None:
+    with HonuaClient(base_url, api_key=api_key, allow_insecure_http=True) as client:
+        client.grpc(transport="grpc-web")
+        client.grpc(transport="grpc")
+
+    assert grpc_target_from_base_url(httpx.URL(base_url)) == target
+
+
+@pytest.mark.parametrize("client_type", CLIENT_TYPES)
+async def test_spaces_around_a_target_are_not_part_of_the_address(
+    client_type: type[Any], origins: tuple[_Origin, _Origin]
+) -> None:
+    configured, _ = origins
+    client = client_type("http://127.0.0.1:1", api_key=API_KEY, grpc_target=f" {configured.address} ")
+    layer = client.layer("parcels", 0, protocol="grpc", grpc_target=configured.address)
+    await _finish(layer.query())
+    channel = client.grpc(target=f" {configured.address} ")
+    await _finish(channel.query_features(QueryFeaturesRequest(service_id="parcels", layer_id=0)))
+    await _finish(client.close())
+
+    assert configured.credentials == [API_KEY, API_KEY]
+
+
+@pytest.mark.parametrize(
+    "url", ["https://api.example.test/tiles.pmtiles", "https://api.example.test/rest/services/parcels/FeatureServer/0"]
+)
+async def test_a_connected_source_opens_its_layers_at_the_configured_grpc_address(url: str) -> None:
+    with connect_source(url, grpc_target="api.example.test:8081") as source:
+        assert source.client.default_grpc_target == "api.example.test:8081"
+    async with await async_connect_source(url, grpc_target="api.example.test:8081") as source:
+        assert source.client.default_grpc_target == "api.example.test:8081"

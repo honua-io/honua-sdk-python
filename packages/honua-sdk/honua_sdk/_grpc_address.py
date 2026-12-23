@@ -9,7 +9,7 @@ from typing import NamedTuple
 _DEFAULT_PORT = 443
 _HIGHEST_PORT = 65535
 _IPV6_VERSION = 6
-_ADDRESS = re.compile(r"(?P<host>\[[0-9A-Fa-f:.]+\]|[\w.-]+)(?::(?P<port>\d{1,5}))?", re.ASCII)
+_ADDRESS = re.compile(r"(?P<host>\[[0-9A-Fa-f:.]+(?:%[\w.%-]+)?\]|[\w.-]+)(?::(?P<port>\d{1,5}))?", re.ASCII)
 #: Names that a gRPC channel reads as the scheme of a target, not as a host.
 _SCHEMES = frozenset({"dns", "ipv4", "ipv6", "unix", "unix-abstract", "vsock", "xds", "http", "https"})
 
@@ -44,13 +44,22 @@ def grpc_addresses(target: str) -> tuple[GrpcAddress, ...]:
         if any(_ip_version(address.host) != version for address in addresses):
             raise _not_an_address(target)
         return addresses
+    if candidate.partition(":")[0].lower() in _SCHEMES:
+        raise _not_an_address(target)
     return (_address(candidate, target),)
+
+
+def grpc_target_for(host: str, port: int) -> str:
+    """Return the target that opens *host*, also when a channel reads its name as a scheme."""
+    if ":" in host:
+        return f"[{host}]:{port}"
+    return f"dns:///{host}:{port}" if host.lower() in _SCHEMES else f"{host}:{port}"
 
 
 def _address(text: str, target: str) -> GrpcAddress:
     parts = _ADDRESS.fullmatch(text)
     port = int(parts["port"] or _DEFAULT_PORT) if parts else 0
-    if parts is None or not 0 < port <= _HIGHEST_PORT or parts["host"].lower() in _SCHEMES:
+    if parts is None or not 0 < port <= _HIGHEST_PORT or not parts["host"].strip("."):
         raise _not_an_address(target)
     return GrpcAddress(_canonical_host(parts["host"], target), port)
 
@@ -74,4 +83,4 @@ def _not_an_address(target: str) -> ValueError:
     return ValueError(f"gRPC target {target!r} is not a host with an optional port.")
 
 
-__all__ = ["GrpcAddress", "grpc_addresses"]
+__all__ = ["GrpcAddress", "grpc_addresses", "grpc_target_for"]

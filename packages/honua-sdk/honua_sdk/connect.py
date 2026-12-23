@@ -292,6 +292,7 @@ def connect_source(url: str, **options: Unpack[ConnectOptions]) -> ConnectedSour
             ),
         }
         hint_client = _build_standalone_sync_client(hint.base_url, hint_opts, hint.endpoint_root)
+        hint_client._default_grpc_target = hint_client._configured_grpc_target
         return ConnectedSource(hint_client, hint)
 
     probe_opts = {**client_kwargs, "_default_params": _filter_persistent_query_params(parsed.query_params)}
@@ -302,6 +303,7 @@ def connect_source(url: str, **options: Unpack[ConnectOptions]) -> ConnectedSour
             classified = _classify_json_probe(parsed, landing)
             if classified is not None:
                 origin_client._endpoint_root = classified.endpoint_root
+                origin_client._default_grpc_target = origin_client._configured_grpc_target
                 return ConnectedSource(origin_client, classified)
     except BaseException:
         origin_client.close()
@@ -402,6 +404,7 @@ class _AsyncConnectSourceHandle(Coroutine[Any, Any, AsyncConnectedSource]):
                 ),
             }
             hint_client = _build_standalone_async_client(hint.base_url, hint_opts, hint.endpoint_root)
+            hint_client._default_grpc_target = hint_client._configured_grpc_target
             return AsyncConnectedSource(hint_client, hint)
 
         probe_opts = {**client_kwargs, "_default_params": _filter_persistent_query_params(parsed.query_params)}
@@ -412,6 +415,7 @@ class _AsyncConnectSourceHandle(Coroutine[Any, Any, AsyncConnectedSource]):
                 classified = _classify_json_probe(parsed, landing)
                 if classified is not None:
                     origin_client._endpoint_root = classified.endpoint_root
+                    origin_client._default_grpc_target = origin_client._configured_grpc_target
                     return AsyncConnectedSource(origin_client, classified)
         except BaseException:
             await origin_client.close()

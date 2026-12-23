@@ -131,19 +131,17 @@ def merge_request_headers(
     """Merge per-request header overrides with stable precedence.
 
     Precedence from lowest to highest is ``extra_headers`` -> ``headers`` ->
-    explicit ``idempotency_key``. Returns ``None`` when no headers are set so
-    httpx's default header handling remains untouched.
+    explicit ``idempotency_key``. Names that differ only in case are one header.
+    Returns ``None`` when no headers are set so httpx's default header handling
+    remains untouched.
     """
     if headers is None and extra_headers is None and idempotency_key is None:
         return None
-    merged: dict[str, str] = {}
-    if extra_headers:
-        merged.update(extra_headers)
-    if headers:
-        merged.update(headers)
-    if idempotency_key is not None:
-        merged["Idempotency-Key"] = idempotency_key
-    return merged
+    key_header = {} if idempotency_key is None else {"Idempotency-Key": idempotency_key}
+    merged: dict[str, tuple[str, str]] = {}
+    for source in (extra_headers or {}, headers or {}, key_header):
+        merged.update({name.lower(): (name, value) for name, value in source.items()})
+    return dict(merged.values())
 
 
 def build_sensitive_auth_headers(

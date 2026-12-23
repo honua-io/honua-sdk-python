@@ -99,13 +99,16 @@ def _content_crs(
 ) -> dict[str, str]:
     """Return the header that names the CRS of the coordinates in *feature*, when the caller stated it.
 
-    Without ``crs``, a ``Content-Crs`` of the caller's own comes before the ``coordRefSys`` of the feature.
+    ``crs`` comes before a ``Content-Crs`` of the caller's own, which comes before the ``coordRefSys`` of the feature.
     """
-    if crs is None and "content-crs" not in map(str.lower, extra_headers or ()):
-        crs = feature.get("coordRefSys")
-    if crs is not None and not (isinstance(crs, str) and crs.strip()):
-        raise ValueError(f"Name the coordinate system of the geometry with crs. This is not an identifier: {crs!r}.")
-    return {"Content-Crs": f"<{crs_uri(crs)}>"} if crs else {}
+    own_header = {name.lower(): value for name, value in (extra_headers or {}).items()}.get("content-crs")
+    stated = next((item for item in (crs, own_header, feature.get("coordRefSys")) if item is not None), None)
+    if stated is None:
+        return {}
+    identifier = crs_uri(stated).strip() if isinstance(stated, str) else ""
+    if not identifier:
+        raise ValueError(f"Name the coordinate system of the geometry with crs. This is not an identifier: {stated!r}.")
+    return {"Content-Crs": f"<{identifier}>"}
 
 
 def _collection_path(collection_id: FeatureId) -> str:

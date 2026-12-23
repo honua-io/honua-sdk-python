@@ -57,7 +57,7 @@ print(edge.nodata, edge.valid_mask.count(0))
 
 - Pixels hidden by an internal mask count as missing in `window.valid_mask`. They get the nodata value that the file declares, or your `fill_value`. Without either they keep their stored value, and `window.to_rioxarray()` raises `nodata-undeclared`, because the array could not mark them. Mask tiles count against the same request and byte limits as image tiles. A mask that is not made of tiles of single bits raises `unsupported-format`.
 - `meta.geo_transform` and `meta.bounds` start at the corner of the first pixel, also for a file that is registered to pixel centres.
-- `meta.bounds` covers all four corners of a rotated image. `read_window(...)` refuses a rotated image with code `unsupported-extent`.
+- `meta.bounds` covers all four corners of a rotated image. `read_window(...)` reads images whose rows run east and west only. It refuses a rotated or sheared image with code `unsupported-extent`. Warp the file to a north-up grid first, for example with `gdalwarp -of COG rotated.tif north-up.tif`.
 - JPEG tiles that share their tables are decoded with the tables and the colour space that the file states.
 
 You can also open a direct session from a STAC GeoTIFF asset mapping with `CogSession.from_stac_asset(asset)`.

@@ -111,3 +111,34 @@ def test_a_coordinate_system_that_is_not_named_is_refused(reference: object) -> 
         with pytest.raises(ValueError, match="crs"):
             client.ogc_features().create_item("piers", feature)
     assert server.requests == []
+
+
+@pytest.mark.parametrize("operation", ["create", "replace", "patch"])
+async def test_the_argument_replaces_a_header_of_the_caller_in_any_spelling(operation: str) -> None:
+    feature = _point(_mercator(*HONOLULU))
+    headers = {"content-crs": f"<{CRS84}>", "CONTENT-CRS": f"<{WGS84_LATITUDE_FIRST}>", "X-Trace": "7"}
+    arguments = (feature,) if operation == "create" else (1, feature)
+    server, async_server = _ItemServer(), _ItemServer()
+    with HonuaClient("http://example.test", transport=httpx.MockTransport(server)) as client:
+        piers = client.ogc_features().collection("piers")
+        getattr(piers, f"{operation}_item")(*arguments, crs="EPSG:3857", extra_headers=headers)
+    async with AsyncHonuaClient("http://example.test", transport=httpx.MockTransport(async_server)) as async_client:
+        async_piers = async_client.ogc_features().collection("piers")
+        await getattr(async_piers, f"{operation}_item")(*arguments, crs="EPSG:3857", extra_headers=headers)
+
+    for (request,) in (server.requests, async_server.requests):
+        assert request.headers.get_list("Content-Crs") == [f"<{WEB_MERCATOR}>"]
+        assert request.headers["X-Trace"] == "7"
+
+
+@pytest.mark.parametrize(
+    "stated",
+    [{"crs": ""}, {"crs": "<>"}, {"crs": " < > "}, {"extra_headers": {"content-crs": ""}}, {"extra_headers": {"Content-Crs": "<>"}}],
+    ids=["empty", "brackets", "blank-brackets", "empty-header", "header-brackets"],
+)
+def test_an_empty_coordinate_system_is_never_sent(stated: dict[str, Any]) -> None:
+    server = _ItemServer()
+    with HonuaClient("http://example.test", transport=httpx.MockTransport(server)) as client:
+        with pytest.raises(ValueError, match="crs"):
+            client.ogc_features().create_item("piers", _point([0.0, 0.0]), **stated)
+    assert server.requests == []

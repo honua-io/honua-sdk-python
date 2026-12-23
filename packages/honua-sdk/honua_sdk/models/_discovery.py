@@ -34,6 +34,14 @@ class ServiceSummary:
         )
 
 
+def _server_version(report: Mapping[str, Any]) -> str | None:
+    """Return the version that *report* gives for the server, at the top or under ``server``."""
+    server = report.get("server")
+    nested = server if isinstance(server, Mapping) else {}
+    stated = (source.get(name) for source in (report, nested) for name in ("serverVersion", "server_version"))
+    return next((str(version) for version in (*stated, report.get("version")) if version), None)
+
+
 @dataclass(frozen=True)
 class DataPlaneCapabilities:
     """Data-plane capability discovery result."""
@@ -52,7 +60,7 @@ class DataPlaneCapabilities:
             features = {**_capability_flags(compatibility.get("features")), **features}
 
         return cls(
-            server_version=_optional_str(_first_present(payload, "serverVersion", "server_version", "version")),
+            server_version=_server_version(payload),
             release_channel=_optional_str(_first_present(payload, "releaseChannel", "release_channel", "channel")),
             protocols=frozenset(_capability_names(_first_present(payload, "protocols", "dataProtocols", "surfaces"))),
             features=features,
@@ -78,7 +86,7 @@ class DataPlaneCapabilities:
                     protocols.add(_normalize_advertised_name(service_type))
 
         return cls(
-            server_version=_optional_str(_first_present(readiness, "serverVersion", "server_version", "version")),
+            server_version=_server_version(readiness),
             release_channel=_optional_str(_first_present(readiness, "releaseChannel", "release_channel", "channel")),
             protocols=frozenset(protocols),
             features={

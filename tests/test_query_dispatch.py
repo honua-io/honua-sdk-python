@@ -16,10 +16,10 @@ from honua_sdk._query_dispatch import (
     merge_request_headers,
     odata_pages_kwargs,
     ogc_features_pages_kwargs,
-    reject_odata_bbox,
     stac_pages_kwargs,
     validate_query_routing,
 )
+from honua_sdk.errors import HonuaCapabilityNotSupportedError
 from honua_sdk.models import FeatureQuery
 
 
@@ -180,9 +180,9 @@ def test_odata_pages_kwargs_basic() -> None:
 
 
 def test_reject_odata_bbox() -> None:
-    with pytest.raises(ValueError, match="bbox is not supported"):
-        reject_odata_bbox(_query(protocol="odata", bbox=(1, 2, 3, 4)))
+    with pytest.raises(HonuaCapabilityNotSupportedError, match="bbox"):
+        validate_query_routing(_query(protocol="odata", bbox=(1, 2, 3, 4)), "odata")
 
 
-def test_reject_odata_bbox_passes_when_unset() -> None:
-    reject_odata_bbox(_query(protocol="odata"))  # does not raise
+def test_odata_query_passes_without_bbox() -> None:
+    validate_query_routing(_query(protocol="odata"), "odata")

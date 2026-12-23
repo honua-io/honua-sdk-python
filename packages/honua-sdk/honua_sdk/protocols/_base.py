@@ -16,6 +16,7 @@ import httpx
 # ``_endpoints`` imports this module while loading, so bind the module (not
 # its attributes) here and resolve ``parse_json_response_body`` at call time.
 from honua_sdk import _endpoints
+from honua_sdk._bbox import format_bbox
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from honua_sdk._http import encode_path_segment
 from honua_sdk.models import ServiceAddress
@@ -77,12 +78,6 @@ def _bool_text(value: bool) -> str:
 
 
 def _csv(value: CsvValue) -> str:
-    if isinstance(value, str):
-        return value
-    return ",".join(str(item) for item in value)
-
-
-def _bbox(value: BboxValue) -> str:
     if isinstance(value, str):
         return value
     return ",".join(str(item) for item in value)
@@ -193,7 +188,7 @@ def _ogc_records_params(
     if offset is not None:
         params["offset"] = offset
     if bbox is not None:
-        params["bbox"] = _bbox(bbox)
+        params["bbox"] = format_bbox(bbox)
     if datetime is not None:
         params["datetime"] = datetime
     if filter is not None:

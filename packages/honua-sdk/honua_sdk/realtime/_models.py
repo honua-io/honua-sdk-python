@@ -10,6 +10,7 @@ from typing import Any, Literal
 
 import httpx
 
+from honua_sdk._bbox import format_bbox
 from honua_sdk.auth import AsyncAuthProvider, AuthProvider
 
 from ._events import DEFAULT_MAX_CONTROL_FRAME_BYTES, DEFAULT_MAX_MESSAGE_BYTES
@@ -112,7 +113,7 @@ class SubscriptionFilter:
         if self.layer_ids:
             params["layers"] = ",".join(str(layer_id) for layer_id in self.layer_ids)
         if self.bbox is not None:
-            params["bbox"] = ",".join(str(coord) for coord in self.bbox)
+            params["bbox"] = format_bbox(self.bbox)
         if self.bbox_crs:
             params["bboxCrs"] = self.bbox_crs
         if self.filter:

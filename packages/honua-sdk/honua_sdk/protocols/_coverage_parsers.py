@@ -13,6 +13,7 @@ import httpx
 
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from honua_sdk._http import (
+    HTTP_LIBRARY_ERRORS,
     _ensure_same_origin_continuation,
     encode_request_path,
     join_base_path,
@@ -355,7 +356,7 @@ def fetch_coverage_sync(client: SupportsSyncRequest, path: str, spec: CoverageFe
             for chunk in response.iter_bytes():
                 _append_bounded_chunk(chunks, chunk, spec.max_response_bytes)
             return _finalize_coverage_bytes(response, bytes(chunks), spec)
-    except httpx.HTTPError as exc:
+    except HTTP_LIBRARY_ERRORS as exc:
         raise to_transport_error(exc) from exc
 
 
@@ -375,5 +376,5 @@ async def fetch_coverage_async(client: SupportsAsyncRequest, path: str, spec: Co
             async for chunk in response.aiter_bytes():
                 _append_bounded_chunk(chunks, chunk, spec.max_response_bytes)
             return _finalize_coverage_bytes(response, bytes(chunks), spec)
-    except httpx.HTTPError as exc:
+    except HTTP_LIBRARY_ERRORS as exc:
         raise to_transport_error(exc) from exc

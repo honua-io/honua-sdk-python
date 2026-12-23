@@ -415,10 +415,13 @@ def typed_features_to_geodataframe(
 def result_to_geodataframe(result: Any) -> gpd.GeoDataFrame:
     """Convert a canonical :class:`~honua_sdk.models.Result` to a GeoDataFrame.
 
-    Use the requested output CRS, the extent or response spatial reference,
-    then the GeoJSON default ``EPSG:4326``.
+    The CRS is the one the response states. A response that states none gets the
+    GeoJSON default ``EPSG:4326``, or no CRS when the query asked for one.
     """
-    return typed_features_to_geodataframe(result.features, crs=_result_crs(result))
+    requested_crs = getattr(getattr(result, "query", None), "crs", None)
+    return typed_features_to_geodataframe(
+        result.features, crs=_result_crs(result), default_geojson_crs=requested_crs is None
+    )
 
 
 # Public API

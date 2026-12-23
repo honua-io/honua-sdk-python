@@ -4,8 +4,10 @@
 
 from __future__ import annotations
 
+from honua_sdk._bbox import BboxRule, format_bbox
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from honua_sdk._http import encode_path_segment
+from honua_sdk._result_crs import _crs_for_typed
 
 from ._base import (
     BboxValue,
@@ -14,11 +16,16 @@ from ._base import (
     OgcImageFormat,
     Params,
     _AsyncProtocol,
-    _bbox,
     _csv,
     _params,
     _SyncProtocol,
 )
+
+
+def _map_bbox(bbox: BboxValue, crs: str) -> str:
+    """Write *bbox* in the axis order of *crs*: WMS 1.3.0 puts latitude first for EPSG:4326."""
+    longitude_first = crs.upper().endswith("CRS84") or _crs_for_typed(crs) != "EPSG:4326"
+    return format_bbox(bbox, BboxRule(longitude_axis=0 if longitude_first else 1))
 
 
 class WmsClient(_SyncProtocol):
@@ -69,7 +76,7 @@ class WmsClient(_SyncProtocol):
         # value selects each layer's default style), so it is always emitted.
         # For 1.3.0 with a geographic CRS such as EPSG:4326 the BBOX axis order
         # is lat/lon (miny,minx,maxy,maxx); callers must order ``bbox`` to match.
-        params = _params({"layers": _csv(layers), "styles": styles, "bbox": _bbox(bbox), "width": width, "height": height, "crs": crs, "format": image_format}, extra_params)
+        params = _params({"layers": _csv(layers), "styles": styles, "bbox": _map_bbox(bbox, crs), "width": width, "height": height, "crs": crs, "format": image_format}, extra_params)
         return self.request_response("GetMap", params=params)
 
     def feature_info(self, *, layers: CsvValue, query_layers: CsvValue, i: int, j: int, bbox: BboxValue, width: int, height: int, crs: str = "EPSG:4326", info_format: str = "application/json", styles: str = "", extra_params: Params = None) -> bytes:
@@ -105,7 +112,7 @@ class WmsClient(_SyncProtocol):
         # GetFeatureInfo embeds a GetMap request, so the mandatory map params
         # (CRS, STYLES) plus the mandatory INFO_FORMAT must be present or
         # spec-compliant servers reject the request.
-        params = _params({"layers": _csv(layers), "styles": styles, "query_layers": _csv(query_layers), "crs": crs, "info_format": info_format, "i": i, "j": j, "bbox": _bbox(bbox), "width": width, "height": height}, extra_params)
+        params = _params({"layers": _csv(layers), "styles": styles, "query_layers": _csv(query_layers), "crs": crs, "info_format": info_format, "i": i, "j": j, "bbox": _map_bbox(bbox, crs), "width": width, "height": height}, extra_params)
         return self.request_response("GetFeatureInfo", params=params)
 
 
@@ -159,7 +166,7 @@ class AsyncWmsClient(_AsyncProtocol):
         # value selects each layer's default style), so it is always emitted.
         # For 1.3.0 with a geographic CRS such as EPSG:4326 the BBOX axis order
         # is lat/lon (miny,minx,maxy,maxx); callers must order ``bbox`` to match.
-        params = _params({"layers": _csv(layers), "styles": styles, "bbox": _bbox(bbox), "width": width, "height": height, "crs": crs, "format": image_format}, extra_params)
+        params = _params({"layers": _csv(layers), "styles": styles, "bbox": _map_bbox(bbox, crs), "width": width, "height": height, "crs": crs, "format": image_format}, extra_params)
         return await self.request_response("GetMap", params=params)
 
     async def feature_info(self, *, layers: CsvValue, query_layers: CsvValue, i: int, j: int, bbox: BboxValue, width: int, height: int, crs: str = "EPSG:4326", info_format: str = "application/json", styles: str = "", extra_params: Params = None) -> bytes:
@@ -197,7 +204,7 @@ class AsyncWmsClient(_AsyncProtocol):
         # GetFeatureInfo embeds a GetMap request, so the mandatory map params
         # (CRS, STYLES) plus the mandatory INFO_FORMAT must be present or
         # spec-compliant servers reject the request.
-        params = _params({"layers": _csv(layers), "styles": styles, "query_layers": _csv(query_layers), "crs": crs, "info_format": info_format, "i": i, "j": j, "bbox": _bbox(bbox), "width": width, "height": height}, extra_params)
+        params = _params({"layers": _csv(layers), "styles": styles, "query_layers": _csv(query_layers), "crs": crs, "info_format": info_format, "i": i, "j": j, "bbox": _map_bbox(bbox, crs), "width": width, "height": height}, extra_params)
         return await self.request_response("GetFeatureInfo", params=params)
 
 

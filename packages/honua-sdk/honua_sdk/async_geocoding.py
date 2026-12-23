@@ -23,6 +23,7 @@ from ._geocoding_models import (
     _parse_forward_candidates,
 )
 from ._http import (
+    HTTP_LIBRARY_ERRORS,
     apply_sensitive_auth_headers_async,
     build_sensitive_auth_headers,
     encode_path_segment,
@@ -322,7 +323,7 @@ class AsyncHonuaGeocodingClient:
         )
         try:
             response = await self._client.request(**kwargs)
-        except httpx.HTTPError as exc:
+        except HTTP_LIBRARY_ERRORS as exc:
             raise to_transport_error(exc) from exc
         return _geocoding_batch.parse_batch_response(expected, response, opts.spatial_reference_wkid)
 
@@ -389,7 +390,7 @@ class AsyncHonuaGeocodingClient:
             )
         try:
             response = await self._client.request(**request_kwargs)
-        except httpx.HTTPError as exc:
+        except HTTP_LIBRARY_ERRORS as exc:
             raise to_transport_error(exc) from exc
         if response.status_code >= 400:
             raise to_http_error(response)

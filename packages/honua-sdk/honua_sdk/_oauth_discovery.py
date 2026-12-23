@@ -8,6 +8,7 @@ from typing import Any
 
 import httpx
 
+from ._http import HTTP_LIBRARY_ERRORS
 from ._oauth_common import (
     DEFAULT_OAUTH_TIMEOUT_SECONDS,
     InsecureHttpPolicy,
@@ -155,7 +156,7 @@ class OidcDiscovery:
             else:
                 with httpx.Client(timeout=resolved.timeout_seconds, follow_redirects=False) as owned:
                     response = owned.get(url, headers=headers)
-        except httpx.HTTPError as exc:
+        except HTTP_LIBRARY_ERRORS as exc:
             raise OAuthError("discovery_failed", redact_text(str(exc))) from exc
         raise_for_oauth_error(response)
         payload = decode_json_response(response, "discovery")
@@ -179,7 +180,7 @@ class OidcDiscovery:
             else:
                 async with httpx.AsyncClient(timeout=resolved.timeout_seconds, follow_redirects=False) as owned:
                     response = await owned.get(url, headers=headers)
-        except httpx.HTTPError as exc:
+        except HTTP_LIBRARY_ERRORS as exc:
             raise OAuthError("discovery_failed", redact_text(str(exc))) from exc
         raise_for_oauth_error(response)
         payload = decode_json_response(response, "discovery")

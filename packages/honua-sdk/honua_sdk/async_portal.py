@@ -13,6 +13,7 @@ from . import _portal_urls as _pu
 from ._async_retry import AsyncNonClosingTransport, AsyncRetryTransport
 from ._auth_refresh import build_auth_refresh_hook_async
 from ._http import (
+    HTTP_LIBRARY_ERRORS,
     apply_sensitive_auth_headers_async,
     build_sensitive_auth_headers,
     extract_trusted_authority,
@@ -246,7 +247,7 @@ class AsyncHonuaPortalClient(_pu._PortalClientBase):
         kwargs = self._build_request_kwargs(spec)
         try:
             response = await self._client.request(**kwargs)
-        except httpx.HTTPError as exc:
+        except HTTP_LIBRARY_ERRORS as exc:
             raise to_transport_error(exc) from exc
         if not response.is_success:
             raise to_http_error(response)

@@ -9,6 +9,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 import httpx
 
+from ._bbox import format_bbox
 from ._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from ._endpoints import parse_json_response_body
 from ._http import encode_path_segment
@@ -63,7 +64,7 @@ def _items_params(
     if offset is not None:
         params["offset"] = offset
     if bbox is not None:
-        params["bbox"] = _comma_text(bbox)
+        params["bbox"] = format_bbox(bbox)
     if datetime is not None:
         params["datetime"] = datetime
     if filter is not None:
@@ -167,11 +168,18 @@ def _path_and_params_from_href(href: str) -> tuple[str, dict[str, str]]:
 def _page_from_response(response: httpx.Response) -> tuple[JsonObject, str]:
     """Return a JSON page and the URL the server actually answered from.
 
+    The coordinate reference system arrives in the ``Content-Crs`` header; the
+    page keeps it as ``coordRefSys`` so that it stays with the coordinates.
+
     A relative ``rel=next`` must resolve against that URL, not the URL the
     client asked for, so a redirect cannot send the next page back through
     the pre-redirect path.
     """
-    return parse_json_response_body(response), str(response.url)
+    page = parse_json_response_body(response)
+    content_crs = response.headers.get("Content-Crs", "").strip().strip("<>")
+    if content_crs:
+        page.setdefault("coordRefSys", content_crs)
+    return page, str(response.url)
 
 
 def _normalize_page_size(page_size: int | None, limit: int | None) -> int:
@@ -304,7 +312,7 @@ class HonuaOgcFeatures(_SyncOgcH3Mixin):
         extra_headers: Mapping[str, str] | None = None,
     ) -> JsonObject:
         """List GeoJSON items for one collection."""
-        return self.client._request_json(
+        response = self.client._request(
             "GET",
             f"{_collection_path(collection_id)}/items",
             params=_items_params(
@@ -323,6 +331,7 @@ class HonuaOgcFeatures(_SyncOgcH3Mixin):
             timeout=timeout,
             extra_headers=extra_headers,
         )
+        return _page_from_response(response)[0]
 
     def items_all(
         self,
@@ -985,7 +994,7 @@ class AsyncHonuaOgcFeatures(_AsyncOgcH3Mixin):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> JsonObject:
-        return await self.client._request_json(
+        response = await self.client._request(
             "GET",
             f"{_collection_path(collection_id)}/items",
             params=_items_params(
@@ -1004,6 +1013,7 @@ class AsyncHonuaOgcFeatures(_AsyncOgcH3Mixin):
             timeout=timeout,
             extra_headers=extra_headers,
         )
+        return _page_from_response(response)[0]
 
     async def items_all(
         self,

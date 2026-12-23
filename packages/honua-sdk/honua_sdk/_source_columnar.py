@@ -210,6 +210,10 @@ def build_columnar_source_call(
     return service_ref, layer_id, where, options
 
 
+def _requests_no_rows(query: Query | Mapping[str, Any] | None, query_kwargs: Mapping[str, Any]) -> bool:
+    return _split_query_call(query, query_kwargs)[0].limit == 0
+
+
 def _plan_gdf_dispatch(
     source_obj: Any,
     query: Any,
@@ -218,15 +222,16 @@ def _plan_gdf_dispatch(
     owner = type(source_obj).__name__
     mode, query_kwargs = _resolve_requested_format(options)
     normalized = mode.strip().lower() if mode is not None else None
+    no_rows = _requests_no_rows(query, query_kwargs)
     if normalized == "auto":
-        if _can_try_auto_arrow(source_obj):
+        if not no_rows and _can_try_auto_arrow(source_obj):
             call = build_columnar_source_call(source_obj.descriptor, query, query_kwargs)
             return "auto_arrow", source_obj._client.query_arrow, call, query_kwargs
         return "row", None, None, query_kwargs
     if source_obj.descriptor.protocol == "grpc" and normalized == "arrow":
         return "grpc_arrow", None, None, query_kwargs
     method = resolve_columnar_dispatch(source_obj._client, mode, owner=owner)
-    if method is not None:
+    if method is not None and not no_rows:
         return "columnar", method, build_columnar_source_call(source_obj.descriptor, query, query_kwargs), query_kwargs
     return "row", None, None, query_kwargs
 
@@ -277,7 +282,7 @@ def source_to_arrow(source_obj: Any, query: Any, query_kwargs: Mapping[str, Any]
     """Fetch a :class:`pyarrow.Table` from a sync :class:`Source`."""
     from .arrow import result_to_arrow
 
-    if source_obj.descriptor.protocol == _FEATURE_SERVICE_PROTOCOL:
+    if source_obj.descriptor.protocol == _FEATURE_SERVICE_PROTOCOL and not _requests_no_rows(query, query_kwargs):
         service_ref, layer_id, where, call_opts = build_columnar_source_call(source_obj.descriptor, query, query_kwargs)
         try:
             return cast("pa.Table", source_obj._client.query_arrow(service_ref, layer_id, where=where, **call_opts))
@@ -291,7 +296,7 @@ async def async_source_to_arrow(source_obj: Any, query: Any, query_kwargs: Mappi
     """Fetch a :class:`pyarrow.Table` from an :class:`AsyncSource`."""
     from .arrow import result_to_arrow
 
-    if source_obj.descriptor.protocol == _FEATURE_SERVICE_PROTOCOL:
+    if source_obj.descriptor.protocol == _FEATURE_SERVICE_PROTOCOL and not _requests_no_rows(query, query_kwargs):
         service_ref, layer_id, where, call_opts = build_columnar_source_call(source_obj.descriptor, query, query_kwargs)
         try:
             return cast(
@@ -308,15 +313,7 @@ def _source_iter_arrow_args(
     query: Any,
     query_kwargs: Mapping[str, Any],
 ) -> tuple[str | ServiceAddress, int, str, dict[str, Any]]:
-    kw = dict(query_kwargs)
-    page_size = kw.pop("page_size", None)
-    max_pages = kw.pop("max_pages", None)
-    limit = kw.pop("limit", None)
-    offset = kw.pop("offset", None)
-    timeout = kw.pop("timeout", None)
-    extra_headers = kw.pop("extra_headers", None)
-    kw.pop("idempotency_key", None)
-    resolved = _coerce_query(query, **kw)
+    resolved, timeout, extra_headers, _ = _split_query_call(query, query_kwargs)
     call_kwargs = {
         key: val
         for key, val in (("timeout", timeout), ("extra_headers", extra_headers))
@@ -331,10 +328,10 @@ def _source_iter_arrow_args(
     else:
         options.pop("extra_params", None)
     for key, val in (
-        ("page_size", page_size if page_size is not None else resolved.page_size),
-        ("max_pages", max_pages if max_pages is not None else resolved.max_pages),
-        ("limit", limit if limit is not None else resolved.limit),
-        ("offset", offset if offset is not None else resolved.offset),
+        ("page_size", resolved.page_size),
+        ("max_pages", resolved.max_pages),
+        ("limit", resolved.limit),
+        ("offset", resolved.offset),
     ):
         if val is not None:
             options[key] = val
@@ -349,7 +346,15 @@ def source_iter_arrow(source_obj: Any, query: Any, query_kwargs: Mapping[str, An
         resolved, timeout, _, _ = _split_query_call(query, query_kwargs)
         return grpc_iter_arrow_sync(source_obj, resolved, timeout=timeout)
     service_ref, layer_id, where, options = _source_iter_arrow_args(source_obj.descriptor, query, query_kwargs)
+    if options.get("limit") == 0:
+        return iter(())
     return ArrowPager(source_obj._client, service_ref, layer_id).iter_pages(where=where, options=options)
+
+
+async def _no_tables() -> AsyncIterator["pa.Table"]:
+    nothing: tuple["pa.Table", ...] = ()
+    for table in nothing:
+        yield table
 
 
 def async_source_iter_arrow(source_obj: Any, query: Any, query_kwargs: Mapping[str, Any]) -> AsyncIterator["pa.Table"]:
@@ -360,6 +365,8 @@ def async_source_iter_arrow(source_obj: Any, query: Any, query_kwargs: Mapping[s
         resolved, timeout, _, _ = _split_query_call(query, query_kwargs)
         return grpc_iter_arrow_async(source_obj, resolved, timeout=timeout)
     service_ref, layer_id, where, options = _source_iter_arrow_args(source_obj.descriptor, query, query_kwargs)
+    if options.get("limit") == 0:
+        return _no_tables()
     return AsyncArrowPager(source_obj._client, service_ref, layer_id).iter_pages(where=where, options=options)
 
 

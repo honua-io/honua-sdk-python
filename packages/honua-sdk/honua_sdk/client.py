@@ -38,6 +38,7 @@ from ._grpc_pool import (
     resolve_client_grpc_config,
 )
 from ._http import (
+    HTTP_LIBRARY_ERRORS,
     apply_sensitive_auth_headers,
     build_sensitive_auth_headers,
     extract_trusted_authority,
@@ -60,7 +61,6 @@ from ._query_dispatch import (
     merge_request_headers,
     odata_items_kwargs,
     ogc_features_items_kwargs,
-    reject_odata_bbox,
     stac_items_kwargs,
     validate_query_routing,
 )
@@ -1018,7 +1018,6 @@ class HonuaClient(_HonuaClientState):
             features, resolved protocol, source, and the effective query.
 
         Raises:
-            ValueError: ``bbox`` is supplied for the OData protocol.
             HonuaHttpError: A page request returned a non-success status.
             HonuaTransportError: A page request failed at the transport layer.
         """
@@ -1109,7 +1108,6 @@ class HonuaClient(_HonuaClientState):
             Normalized :class:`QueryFeature` objects.
 
         Raises:
-            ValueError: ``bbox`` is supplied for the OData protocol.
             HonuaHttpError: A page request returned a non-success status.
             HonuaTransportError: A page request failed at the transport layer.
         """
@@ -1172,7 +1170,6 @@ class HonuaClient(_HonuaClientState):
                 )
             return
 
-        reject_odata_bbox(query)
         for odata_row in self.odata().iter_features(
             **odata_items_kwargs(
                 query, timeout=timeout, extra_headers=extra_headers
@@ -1231,6 +1228,7 @@ class HonuaClient(_HonuaClientState):
             prep.method,
             prep.path,
             params=prep.params,
+            data=prep.data,
             timeout=timeout,
             extra_headers=extra_headers,
         )
@@ -1379,14 +1377,14 @@ class HonuaClient(_HonuaClientState):
     def _request_columnar(
         self, service_id: str | ServiceAddress, layer_id: int, options: Mapping[str, Any]
     ) -> httpx.Response:
-        kwargs, max_bytes = prepare_columnar_stream(self, (service_id, layer_id), options)
         try:
+            kwargs, max_bytes = prepare_columnar_stream(self, (service_id, layer_id), options)
             with self._client.stream(**kwargs) as response:
                 if not response.is_success:
                     _read_error_body(response)
                     raise to_http_error(response)
                 _read_bounded(response, max_bytes)
-        except httpx.HTTPError as exc:
+        except HTTP_LIBRARY_ERRORS as exc:
             raise to_transport_error(exc) from exc
         _endpoints.check_binary_response_for_error(response)
         return response
@@ -1638,11 +1636,11 @@ class HonuaClient(_HonuaClientState):
         **options: Unpack[StreamRequestOptions],
     ) -> Iterator[httpx.Response]:
         """Open a streaming HTTP response with same-origin, auth, and retry configuration."""
-        request_kwargs = prepare_stream_request_kwargs(self, (method, path), options)
         try:
+            request_kwargs = prepare_stream_request_kwargs(self, (method, path), options)
             with self._client.stream(**request_kwargs) as response:
                 yield response
-        except httpx.HTTPError as exc:
+        except HTTP_LIBRARY_ERRORS as exc:
             raise to_transport_error(exc) from exc
 
     def _request(
@@ -1666,10 +1664,10 @@ class HonuaClient(_HonuaClientState):
             "params": params, "json_body": json_body, "files": files, "data": data,
             "content": content, "headers": merged_headers, "timeout": timeout,
         }
-        request_kwargs = build_client_request_kwargs(self, (method, path), req_opts)
         try:
+            request_kwargs = build_client_request_kwargs(self, (method, path), req_opts)
             response = self._client.request(**request_kwargs)
-        except httpx.HTTPError as exc:
+        except HTTP_LIBRARY_ERRORS as exc:
             raise to_transport_error(exc) from exc
         if not response.is_success:
             raise to_http_error(response)

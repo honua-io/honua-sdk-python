@@ -134,6 +134,23 @@ def test_results_in_another_order_name_their_edit() -> None:
         assert [edit.object_id for edit in store.list_pending_edits(REPLICA)] == [1]
 
 
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        {"editResults": [{"id": 0, "addResults": [{"objectId": 101, "success": True}, {"objectId": -1, "success": False}]}]},
+        {"conflicts": [{"layerId": 0, "objectId": -1, "conflictType": 1, "applied": False, "editIndex": 1}]},
+    ],
+)
+def test_a_placeholder_id_in_a_reply_is_not_a_local_id(refusal: dict[str, Any]) -> None:
+    server = ReplicaServer()
+    server.upload_reply = {"appliedAdds": 1, **refusal}
+    with _offline(server) as (sync, store):
+        store.queue_edit(REPLICA, _add("first", -1))
+        store.queue_edit(REPLICA, _add("taken", -2))
+        sync.push_edits(REPLICA, store=store)
+        assert [edit.object_id for edit in store.list_pending_edits(REPLICA)] == [-2]
+
+
 def test_edits_of_an_add_that_was_not_applied_still_belong_to_it() -> None:
     server = ReplicaServer()
     server.upload_reply = {"appliedAdds": 0}

@@ -30,6 +30,10 @@ def _is_object_id(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
+def _is_server_id(value: Any) -> bool:
+    return _is_object_id(value) and value >= 0
+
+
 def payload_object_id(payload: Mapping[str, Any] | None, object_id_field: str) -> int | None:
     """Return the integer object ID in the attributes of *payload*, if it has one."""
     attributes = payload.get("attributes") if payload is not None else None
@@ -150,12 +154,19 @@ def _operation_results(
             yield from (item for item in group.get(f"{operation}Results") or () if isinstance(item, Mapping))
 
 
+def _edit_named(edits: Sequence[PendingLocalEdit], object_id: Any) -> PendingLocalEdit | None:
+    """Return the edit of the feature *object_id*. The server never sees the local ID of an add."""
+    return next(
+        (edit for edit in edits if edit.operation != "add" and object_id is not None and edit.object_id == object_id),
+        None,
+    )
+
+
 def _edit_of_result(
     edits: Sequence[PendingLocalEdit], results: Sequence[Mapping[str, Any]], position: int
 ) -> PendingLocalEdit | None:
-    object_id = results[position].get("objectId")
     by_position = edits[position] if len(edits) == len(results) else None
-    return next((edit for edit in edits if edit.object_id is not None and edit.object_id == object_id), by_position)
+    return _edit_named(edits, results[position].get("objectId")) or by_position
 
 
 def _failure_message(item: Mapping[str, Any]) -> str:
@@ -172,11 +183,11 @@ def rejected_edits(edits: Sequence[PendingLocalEdit], result: SynchronizeReplica
     for conflict in result.conflicts:
         if conflict.applied:
             continue
-        candidates = [edit for edit in edits if edit.object_id == conflict.object_id]
-        if not candidates and conflict.object_id <= 0:
-            candidates = in_server_order[conflict.edit_index : conflict.edit_index + 1]
+        kept = _edit_named(edits, conflict.object_id)
+        if kept is None and conflict.object_id <= 0:
+            kept = next(iter(in_server_order[conflict.edit_index : conflict.edit_index + 1]), None)
         reason = f"The server kept its own version of the feature (conflict type {conflict.conflict_type})."
-        failures.append((candidates[0] if candidates else None, reason))
+        failures.append((kept, reason))
     for operation in _OPERATIONS_IN_SERVER_ORDER:
         of_operation = _of_operation(edits, operation)
         results = list(_operation_results(result, edits[0].layer_id, operation))
@@ -211,5 +222,5 @@ def created_object_ids(
     return {
         edit.object_id: item["objectId"]
         for edit, item in zip(adds, results, strict=True)
-        if edit.object_id is not None and edit.edit_id not in rejected and _is_object_id(item.get("objectId"))
+        if edit.object_id is not None and edit.edit_id not in rejected and _is_server_id(item.get("objectId"))
     }

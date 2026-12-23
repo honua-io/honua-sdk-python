@@ -25,13 +25,14 @@ from ._query import (
     query_feature_from_mapping,
     query_filter,
     query_page_size,
+    stac_items_refusal,
 )
 from .errors import HonuaCapabilityNotSupportedError
 from .models import FeatureQuery, FeatureQueryResult, QueryFeature
 
 # Protocols whose ``filter`` slot expects CQL2-text; rejecting silent
 # ``where``→CQL forwarding here keeps the legacy dispatcher honest.
-_CQL_FILTER_DISPATCH_PROTOCOLS = frozenset(("ogc-features", "stac"))
+_CQL_FILTER_DISPATCH_PROTOCOLS = frozenset(("ogc-features",))
 
 
 def validate_query_routing(query: FeatureQuery, normalized_protocol: str) -> None:
@@ -55,7 +56,7 @@ def validate_query_routing(query: FeatureQuery, normalized_protocol: str) -> Non
     if query.where is not None and query.filter is None:
         raise ValueError(
             "Query.where is a SQL-style filter; pass `cql_filter=...` "
-            "(CQL2-text) when targeting OGC Features or STAC. To accept "
+            "(CQL2-text) when targeting OGC Features. To accept "
             "silent forwarding, pass where_as_cql=True explicitly."
         )
 
@@ -70,6 +71,8 @@ def _reject_feature_server_options(query: FeatureQuery, normalized_protocol: str
         "geometry omission": not query.return_geometry,
         "bbox": normalized_protocol == "odata" and query.bbox is not None,
     }
+    if normalized_protocol == "stac" and query_filter(query) is not None:
+        raise stac_items_refusal(query.source, "filter")
     unsupported = [name for name, requested in requested_options.items() if requested]
     if unsupported:
         raise HonuaCapabilityNotSupportedError(
@@ -188,16 +191,12 @@ def ogc_features_items_kwargs(
 def _stac_extra_params(query: FeatureQuery) -> dict[str, Any]:
     """Assemble the STAC ``extra_params`` dict from the canonical query slots.
 
-    STAC's search endpoint encodes ``bbox`` / ``filter`` / ``fields`` as
-    query-string params rather than dedicated kwargs on the iterator, so
-    we splice them into ``extra_params`` (preserving any caller-supplied
-    values via ``setdefault``).
+    Caller-supplied values win. The items request refuses the ones that the
+    endpoint does not list, such as ``fields``.
     """
     params = dict(query.extra_params)
     if query.bbox is not None:
         params.setdefault("bbox", format_bbox(query.bbox))
-    if query_filter(query) is not None:
-        params.setdefault("filter", query_filter(query))
     if field_text(query.fields) is not None:
         params.setdefault("fields", field_text(query.fields))
     return params

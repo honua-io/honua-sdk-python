@@ -168,12 +168,15 @@ with HonuaClient("https://honua.example") as client:
         FeatureQuery(
             source="imagery",
             protocol="stac",
-            filter="eo:cloud_cover < 10",
             bbox=[-180, -90, 180, 90],
             limit=500,
         )
     )
 ```
+
+A STAC query reads the items of one collection, which the server filters by
+`bbox` and `datetime` only. A filter, a field list or a sort order raises
+`HonuaCapabilityNotSupportedError`; use `client.stac().search_items(...)` for those.
 
 Use the protocol-specific clients below when you need exact native payloads,
 server-specific query options, or endpoint metadata.

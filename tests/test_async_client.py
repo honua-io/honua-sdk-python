@@ -664,22 +664,21 @@ async def test_external_client_not_closed() -> None:
     await original_aclose()
 
 
-@pytest.mark.parametrize("protocol", ["ogc-features", "stac"])
-async def test_async_dispatcher_rejects_silent_where_to_cql_forwarding(protocol: str) -> None:
+async def test_async_dispatcher_rejects_silent_where_to_cql_forwarding() -> None:
     """Async dispatcher mirrors :class:`AsyncSource` filter-routing rule."""
     transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"features": []}))
     async with AsyncHonuaClient("http://example.test", transport=transport) as client:
         with pytest.raises(ValueError, match="cql_filter"):
             await client.query(
                 "collection-1",
-                protocol=protocol,
+                protocol="ogc-features",
                 where="STATE='CA'",
                 limit=1,
             )
         with pytest.raises(ValueError, match="cql_filter"):
             async for _ in client.iter_query(
                 "collection-1",
-                protocol=protocol,
+                protocol="ogc-features",
                 where="STATE='CA'",
                 limit=1,
             ):

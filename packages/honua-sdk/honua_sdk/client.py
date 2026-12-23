@@ -960,7 +960,7 @@ class HonuaClient(_HonuaClientState):
             layer_id: FeatureServer layer index or OData layer id when the
                 protocol requires one.
             where: GeoServices-style ``WHERE`` clause (FeatureServer only).
-            filter: CQL2/OData filter expression (OGC Features / STAC / OData).
+            filter: CQL2/OData filter expression (OGC Features / OData).
             bbox: Spatial filter as a list/tuple of coordinates or comma
                 string. Not supported when ``protocol`` is OData.
             spatial_filter: Arbitrary-geometry spatial filter (FeatureServer
@@ -1066,7 +1066,7 @@ class HonuaClient(_HonuaClientState):
             layer_id: FeatureServer layer index or OData layer id when the
                 protocol requires one.
             where: GeoServices-style ``WHERE`` clause (FeatureServer only).
-            filter: CQL2/OData filter expression for OGC/STAC/OData.
+            filter: CQL2/OData filter expression for OGC Features/OData.
             bbox: Spatial filter; not supported for OData.
             spatial_filter: Arbitrary-geometry spatial filter (FeatureServer);
                 see :meth:`query` for the mapping shape.

@@ -12,8 +12,9 @@ import json
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from ._axis_order import x_first
 from ._geopandas_arrow import _available_geometry_column
-from ._result_crs import _result_crs
+from ._result_crs import _result_coordinate_crs, _result_crs
 from .errors import HonuaError
 
 if TYPE_CHECKING:
@@ -82,10 +83,11 @@ def decode_parquet(data: bytes) -> "pa.Table":
     return pq.read_table(pa.BufferReader(data))
 
 
-def _encode_feature_geometry(feature: Any) -> tuple[Any, bool]:
+def _encode_feature_geometry(feature: Any, coordinate_crs: str | None) -> tuple[Any, bool]:
     geo = getattr(feature, "__geo_interface__", None)
     if geo is None:
         return None, False
+    geo = x_first(geo, coordinate_crs)
     try:
         import shapely
         from shapely.geometry import shape
@@ -128,7 +130,8 @@ def result_to_arrow(result: Any) -> "pa.Table":
     # Empty dicts infer a zero-row table. Keep one row per geometry even
     # when a projection omits every attribute and the feature ID.
     table = pa.Table.from_pylist(rows) if rows[0] else pa.table({"_row": pa.nulls(len(rows))}).drop_columns(["_row"])
-    geometries = [_encode_feature_geometry(feature) for feature in features]
+    coordinate_crs = _result_coordinate_crs(result)
+    geometries = [_encode_feature_geometry(feature, coordinate_crs) for feature in features]
     has_geometry = any(value is not None for value, _ in geometries)
     if not has_geometry and not getattr(getattr(result, "query", None), "include_geometry", False):
         return table

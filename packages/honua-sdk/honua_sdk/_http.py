@@ -10,7 +10,7 @@ import uuid
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
-from typing import Any, NamedTuple
+from typing import Any
 from urllib.parse import quote
 
 import httpx
@@ -22,6 +22,7 @@ from ._auth_core import (
     AuthProvider,
     normalize_auth_headers,
 )
+from ._grpc_address import grpc_addresses
 from ._raster_errors import HttpErrorContext, build_specialized_raster_error
 from ._redaction import redact_headers, redact_url
 from .errors import (
@@ -186,48 +187,7 @@ def _is_loopback_host(host: str) -> bool:
 
 
 def _normalize_host(host: str) -> str:
-    name = host.strip().strip("[]").rstrip(".").lower()
-    try:
-        return str(ipaddress.ip_address(name))
-    except ValueError:
-        return name
-
-
-_GRPC_DEFAULT_PORT = 443
-_HIGHEST_PORT = 65535
-_GRPC_ADDRESS = re.compile(r"(?P<host>\[[0-9A-Fa-f:.%]+\]|[\w.-]+)(?::(?P<port>\d{1,5}))?", re.ASCII)
-
-
-class _GrpcOrigin(NamedTuple):
-    host: str
-    port: int
-    resolver: str = ""
-
-
-def _grpc_target_origins(target: str) -> tuple[_GrpcOrigin, ...]:
-    """Return every address that a gRPC dial target can connect to.
-
-    ``ipv4:``/``ipv6:`` targets list several comma-separated addresses and the
-    channel may use any of them, so each one is returned.
-    """
-    candidate = target.strip()
-    resolver = ""
-    if candidate.startswith("dns://"):
-        resolver, _, candidate = candidate[len("dns://") :].partition("/")
-        addresses = [candidate]
-    elif candidate.startswith(("ipv4:", "ipv6:")):
-        addresses = candidate.split(":", 1)[1].split(",")
-    else:
-        addresses = [candidate]
-    return tuple(_grpc_origin(address.strip(), resolver, target) for address in addresses)
-
-
-def _grpc_origin(address: str, resolver: str, target: str) -> _GrpcOrigin:
-    parts = _GRPC_ADDRESS.fullmatch(address)
-    port = int(parts["port"] or _GRPC_DEFAULT_PORT) if parts else 0
-    if parts is None or not 0 < port <= _HIGHEST_PORT:
-        raise ValueError(f"gRPC target {target!r} is not a host with an optional port.")
-    return _GrpcOrigin(_normalize_host(parts["host"]), port, resolver)
+    return host.strip().strip("[]").rstrip(".").lower()
 
 
 def _ensure_grpc_credential_target(target: str, *, configured_target: str, refuse_plaintext: bool) -> None:
@@ -236,8 +196,8 @@ def _ensure_grpc_credential_target(target: str, *, configured_target: str, refus
     Every address of *target* must be one of *configured_target*, by host and
     port, and with *refuse_plaintext* every address must be loopback.
     """
-    configured = _grpc_target_origins(configured_target)
-    for origin in _grpc_target_origins(target):
+    configured = grpc_addresses(configured_target)
+    for origin in grpc_addresses(target):
         if origin not in configured:
             raise HonuaError(
                 f"Refusing to send credentials to gRPC target {target!r}, because the client is configured for "

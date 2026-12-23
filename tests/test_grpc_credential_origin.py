@@ -149,14 +149,25 @@ def test_any_other_address_is_refused(target: str) -> None:
         "api.example.test:\uff14\uff14\uff13",
         "api.example.test:99999",
         "api.example.test,other.example.test",
+        "unix:1234",
+        "ipv4:[::1]:443",
+        "ipv6:127.0.0.1:443",
+        "   ",
     ],
 )
-@pytest.mark.parametrize("place", ["call", "client"])
-def test_a_target_that_is_not_an_address_is_refused(target: str, place: str) -> None:
-    configured, opened = (target, None) if place == "client" else (None, target)
-    with HonuaClient("https://api.example.test", api_key=API_KEY, grpc_target=configured) as client:
+def test_a_target_that_is_not_an_address_is_refused(target: str) -> None:
+    with HonuaClient("https://api.example.test", api_key=API_KEY) as client:
         with pytest.raises(ValueError, match="not a host with an optional port"):
-            client.grpc(target=opened, transport="grpc-web")
+            client.grpc(target=target)
+    with pytest.raises(ValueError, match="not a host with an optional port"):
+        HonuaClient("https://api.example.test", api_key=API_KEY, grpc_target=target)
+
+
+def test_a_configured_target_that_is_not_text_is_refused() -> None:
+    options: Any = {"grpc_target": 8081}
+
+    with pytest.raises(TypeError, match="grpc_target must be a string"):
+        HonuaClient("https://api.example.test", api_key=API_KEY, **options)
 
 
 @pytest.mark.parametrize(

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import re
 import struct
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterator, Sequence
 from contextlib import contextmanager
@@ -15,6 +14,7 @@ import grpc
 import grpc.aio
 import httpx
 
+from honua_sdk._grpc_address import grpc_addresses
 from honua_sdk._http import HTTP_LIBRARY_ERRORS
 
 _CONTENT_TYPE = "application/grpc-web+proto"
@@ -58,24 +58,17 @@ class GrpcWebRpcError(grpc.RpcError):  # type: ignore[misc]
         return self._status.trailing_metadata
 
 
-_TARGET_PORT = re.compile(r"(?<=[\w.\]-]):\d+$", re.ASCII)
-_ADDRESS_SCHEME = re.compile(r"^(?:dns:///|ipv4:|ipv6:(?=\[))")
-_SINGLE_ADDRESS = re.compile(r"(?:\[[0-9A-Fa-f:.]+\]|[\w.-]+)(?::\d+)?", re.ASCII)
-
-
 def grpc_web_base_url(target: str, scheme: str) -> str:
     """Return the HTTP origin for a target, or the target itself when it is a URL.
 
     A target names one address, and without a port it means port 443, as for a gRPC channel.
     """
-    target = target.strip()
     if target.startswith(("http://", "https://")):
         return target.rstrip("/")
-    address = _ADDRESS_SCHEME.sub("", target)
-    if _SINGLE_ADDRESS.fullmatch(address) is None:
+    address, *others = grpc_addresses(target)
+    if others or address.resolver:
         raise ValueError(f"The grpc-web transport cannot open {target!r}. Name one host with an optional port.")
-    port = "" if _TARGET_PORT.search(address) else ":443"
-    return f"{scheme}://{address}{port}"
+    return f"{scheme}://{address.authority}"
 
 
 def _frame(message: bytes) -> bytes:

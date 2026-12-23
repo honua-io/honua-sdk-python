@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass
 from urllib.parse import parse_qsl, quote, unquote, urljoin, urlsplit, urlunsplit
 
 import httpx
+
+from honua_sdk._redaction import is_credential_name, is_signature_parameter
 
 _HTTP_DEFAULT_PORT = 80
 _HTTPS_DEFAULT_PORT = 443
@@ -16,26 +17,6 @@ _ASCII_CONTROL_LIMIT = 0x20
 _ASCII_DEL = 0x7F
 _ALLOWED_SCHEMES = frozenset({"http", "https"})
 _FORBIDDEN_ENCODED_PATH_SEQUENCES = ("%25", "%2e", "%2f", "%5c", "%00")
-_REDACTED = "[REDACTED]"
-
-_SENSITIVE_SCENE_HEADER_NAMES = frozenset(
-    {
-        "authorization",
-        "cookie",
-        "proxy-authorization",
-        "set-cookie",
-        "x-api-key",
-        "x-honua-token",
-    }
-)
-_SENSITIVE_SCENE_QUERY_NAMES = frozenset(
-    {"token", "api_key", "apikey", "access_token", "x-api-key", "x-honua-token"}
-)
-_SENSITIVE_QUERY_RE = re.compile(
-    r"([?&](?:token|api_key|apikey|access_token|x-api-key|x-honua-token)=)[^&\s'\"\]\)]+",
-    re.IGNORECASE,
-)
-
 
 @dataclass(frozen=True)
 class HonuaSceneAssetScope:
@@ -132,6 +113,11 @@ def has_url_userinfo(url: str) -> bool:
     return split.username is not None or split.password is not None or "@" in split.netloc
 
 
+def _is_credential_parameter(name: str, blocked: Set[str]) -> bool:
+    """Match credentials a scene URL must not carry; a pre-signed URL keeps its signature."""
+    return name.lower() in blocked or (is_credential_name(name) and not is_signature_parameter(name))
+
+
 def has_sensitive_query_params(url: str, extra_names: Iterable[str] = ()) -> bool:
     """Return True when *url* carries a sensitive credential query parameter."""
     try:
@@ -140,8 +126,8 @@ def has_sensitive_query_params(url: str, extra_names: Iterable[str] = ()) -> boo
         return True
     if not split.query:
         return False
-    blocked = _SENSITIVE_SCENE_QUERY_NAMES | {name.lower() for name in extra_names}
-    return any(key.lower() in blocked for key, _ in parse_qsl(split.query, keep_blank_values=True))
+    blocked = {name.lower() for name in extra_names}
+    return any(_is_credential_parameter(key, blocked) for key, _ in parse_qsl(split.query, keep_blank_values=True))
 
 
 def strip_credential_query_params(url: str, extra_names: Iterable[str] = ()) -> str:
@@ -149,9 +135,9 @@ def strip_credential_query_params(url: str, extra_names: Iterable[str] = ()) -> 
     split = urlsplit(url)
     if not split.query:
         return url
-    blocked = _SENSITIVE_SCENE_QUERY_NAMES | {name.lower() for name in extra_names}
+    blocked = {name.lower() for name in extra_names}
     pairs = parse_qsl(split.query, keep_blank_values=True)
-    kept = [(key, value) for key, value in pairs if key.lower() not in blocked]
+    kept = [(key, value) for key, value in pairs if not _is_credential_parameter(key, blocked)]
     if len(kept) == len(pairs):
         return url
     rebuilt = "&".join(f"{quote(k, safe='')}={quote(v, safe='')}" for k, v in kept)
@@ -163,19 +149,12 @@ def sanitize_scene_headers(
     extra_names: Iterable[str] = (),
 ) -> dict[str, str]:
     """Return a copy of *headers* with sensitive credential headers removed."""
-    blocked = _SENSITIVE_SCENE_HEADER_NAMES | {name.lower() for name in extra_names}
-    return {str(k): str(v) for k, v in headers.items() if str(k).lower() not in blocked}
-
-
-def redact_sensitive_text(text: str, secret: str | None = None) -> str:
-    """Scrub secret tokens and credential query values from error or diagnostic text."""
-    result = _SENSITIVE_QUERY_RE.sub(rf"\1{_REDACTED}", text)
-    if secret:
-        result = result.replace(secret, _REDACTED)
-        encoded = quote(secret, safe="")
-        if encoded and encoded != secret:
-            result = result.replace(encoded, _REDACTED)
-    return result
+    blocked = {name.lower() for name in extra_names}
+    return {
+        str(name): str(value)
+        for name, value in headers.items()
+        if str(name).lower() not in blocked and not is_credential_name(str(name))
+    }
 
 
 def _split_safe_http_url(url: str) -> tuple[str, str, int | None, str] | None:

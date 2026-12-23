@@ -19,8 +19,9 @@ compact: import everything from `honua_sdk.agent_tools`.
 
 By default, `AgentSafetyPolicy()` disables all mutations (`allow_mutations=False`),
 caps feature results to `1000`, enforces a `1 MiB` response byte budget, blocks
-private/loopback/link-local SSRF targets, and scrubs credential-bearing fields
-before returning results to an LLM.
+private/loopback/link-local SSRF targets, and masks credentials before returning
+results to an LLM. A masked value reads `[REDACTED]`, and
+`result.metadata["redacted_fields"]` lists the fields that were masked.
 
 ```python
 from honua_sdk import HonuaClient

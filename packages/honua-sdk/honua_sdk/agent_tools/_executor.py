@@ -7,6 +7,7 @@ from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass, field
 from typing import Any, cast
 
+from honua_sdk._redaction import redact_document
 from honua_sdk.async_client import AsyncHonuaClient
 from honua_sdk.client import HonuaClient
 from honua_sdk.errors import HonuaError
@@ -24,7 +25,6 @@ from ._safety import (
     AgentSafetyViolation,
     SafetyViolationCode,
     SafetyViolationInfo,
-    sanitize_data,
 )
 from ._schemas import ToolRegistry, ToolSpec, default_tool_registry
 from ._serialization import (
@@ -313,11 +313,13 @@ class HonuaAgentToolkit:
         return str(base_url)
 
     def _finalize_success(self, tool_name: str, outcome: DispatchOutcome) -> ToolResult:
-        sanitized = sanitize_data(outcome.data)
+        sanitized, masked_fields = redact_document(outcome.data)
         byte_count = self._policy.enforce_response_budget(tool_name, sanitized)
         metadata: dict[str, Any] = {"response_bytes": byte_count}
         if outcome.truncated:
             metadata["truncated"] = True
+        if masked_fields:
+            metadata["redacted_fields"] = list(masked_fields)
         return ToolResult(tool=tool_name, ok=True, data=sanitized, metadata=metadata)
 
     def _dispatch_sync(self, tool_name: str, args: Mapping[str, Any]) -> DispatchOutcome:

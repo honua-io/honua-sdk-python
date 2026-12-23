@@ -10,7 +10,7 @@ from typing import Any
 
 import httpx
 
-from honua_sdk._http import _sanitize_transport_message
+from honua_sdk._redaction import redact_text
 
 from ._events import DEFAULT_MAX_MESSAGE_BYTES, FeatureStreamError
 from ._transport import (
@@ -240,10 +240,10 @@ class _HttpxSseConnection:
         except FeatureStreamError:
             raise
         except httpx.TimeoutException as exc:
-            raise TimeoutError(_sanitize_transport_message(str(exc))) from exc
+            raise TimeoutError(redact_text(str(exc))) from exc
         except httpx.HTTPError as exc:
             self._exhausted = True
-            raise WebSocketClosedError(1006, _sanitize_transport_message(str(exc))) from exc
+            raise WebSocketClosedError(1006, redact_text(str(exc))) from exc
 
         if event_payload is not None:
             return event_payload
@@ -301,12 +301,12 @@ async def open_sse_stream_connection(
     except httpx.TimeoutException as exc:
         if owned_client is not None:
             await owned_client.aclose()
-        raise TimeoutError(_sanitize_transport_message(str(exc))) from exc
+        raise TimeoutError(redact_text(str(exc))) from exc
     except httpx.HTTPError as exc:
         if owned_client is not None:
             await owned_client.aclose()
         raise WebSocketHandshakeError(
-            f"SSE stream connection failed ({_sanitize_transport_message(str(exc))}).",
+            f"SSE stream connection failed ({redact_text(str(exc))}).",
             disposition="retryable",
         ) from exc
 

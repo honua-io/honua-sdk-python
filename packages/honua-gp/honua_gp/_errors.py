@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from honua_sdk._redaction import redact_text
+
 
 class ExecuteError(Exception):
     """Top-level shim error, shaped like ``ExecuteError``.
@@ -27,7 +29,7 @@ class ExecuteError(Exception):
         compat_anchor: str | None = None,
         cause: BaseException | None = None,
     ) -> None:
-        super().__init__(message)
+        super().__init__(redact_text(message))
         self.function = function
         self.error_kind = error_kind or "execute_error"
         self.compat_anchor = compat_anchor

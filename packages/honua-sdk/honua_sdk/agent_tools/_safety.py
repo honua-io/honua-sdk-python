@@ -13,13 +13,13 @@ from enum import StrEnum
 from typing import Any, Protocol
 from urllib.parse import SplitResult, urlsplit
 
+from honua_sdk._redaction import redact_document
 from honua_sdk.errors import HonuaError
 
 DEFAULT_MAX_FEATURES = 1000
 DEFAULT_MAX_RESPONSE_BYTES = 1_048_576
 _HTTPS_DEFAULT_PORT = 443
 _HTTP_DEFAULT_PORT = 80
-_REDACTED = "[REDACTED]"
 _LIMIT_KEYS = ("limit", "result_record_count", "num", "max_features")
 _BLOCKED_HOST_SUFFIXES = (".local", ".localhost", ".internal", ".arpa")
 _BLOCKED_HOSTNAMES = frozenset(
@@ -40,34 +40,6 @@ _BLOCKED_IPV6_NETWORKS: tuple[ipaddress.IPv6Network, ...] = (
     ipaddress.IPv6Network("::ffff:0:0:0/96"),
 )
 _NUMERIC_LABEL_RE = re.compile(r"^(?:0x[0-9a-f]+|[0-9]+)$")
-_SENSITIVE_KEY_RE = re.compile(
-    r"token|secret|password|passphrase|credential|apikey|api[-_ ]?key"
-    r"|proxy[-_ ]?authorization|authorization|auth[-_ ]?(?:token|header|secret|key|password|credential)"
-    r"|bearer|cookie|private[-_ ]?key|connection[-_ ]?(?:string|uri)|dsn",
-    re.IGNORECASE,
-)
-_SENSITIVE_QUERY_VALUE_RE = re.compile(
-    r"([?&](?:token|api_key|apikey|access_token|refresh_token|id_token"
-    r"|client_secret|x-api-key|x-honua-token|password|secret)=)"
-    r"[^&\s'\"`<>)\]}]+",
-    re.IGNORECASE,
-)
-_BEARER_VALUE_RE = re.compile(
-    r"\b(Bearer)\s+[A-Za-z0-9._~+/=-]+",
-    re.IGNORECASE,
-)
-_AUTH_HEADER_BASIC_RE = re.compile(
-    r"\b((?:Proxy-)?Authorization\s*[:=]\s*Basic)\s+[^\s'\"`,;)}\]]+",
-    re.IGNORECASE,
-)
-_BASIC_CANDIDATE_RE = re.compile(
-    r"\b(Basic)\s+([A-Za-z0-9+/=_-]{4,})(?=$|[\s'\"`,;)}\]])",
-)
-_BASIC_CRED_SYMBOLS = frozenset("0123456789+/=_-")
-_CREDENTIALED_URI_RE = re.compile(
-    r"([a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s?#@'\"<>]+@",
-)
-
 
 class ToolEffect(StrEnum):
     """Side-effect category for an agent-callable tool."""
@@ -259,46 +231,9 @@ def _validate_resolved_ips(host: str, tool_name: str, resolver: DnsResolver) -> 
             )
 
 
-def _looks_like_basic_credential(token: str) -> bool:
-    if any(ch in _BASIC_CRED_SYMBOLS for ch in token):
-        return True
-    has_lower = any("a" <= ch <= "z" for ch in token)
-    has_upper = any("A" <= ch <= "Z" for ch in token)
-    if not (has_lower and has_upper):
-        return False
-    return any("A" <= ch <= "Z" for ch in token[1:])
-
-
-def _scrub_basic_candidate(match: re.Match[str]) -> str:
-    if _looks_like_basic_credential(match.group(2)):
-        return f"{match.group(1)} {_REDACTED}"
-    return match.group(0)
-
-
-def redact_text(text: str) -> str:
-    """Scrub embedded query secrets, auth tokens, and credentialed URIs from *text*."""
-    result = _SENSITIVE_QUERY_VALUE_RE.sub(rf"\1{_REDACTED}", text)
-    result = _BEARER_VALUE_RE.sub(rf"\1 {_REDACTED}", result)
-    result = _AUTH_HEADER_BASIC_RE.sub(rf"\1 {_REDACTED}", result)
-    result = _BASIC_CANDIDATE_RE.sub(_scrub_basic_candidate, result)
-    return _CREDENTIALED_URI_RE.sub(rf"\1{_REDACTED}@", result)
-
-
 def sanitize_data(value: Any) -> Any:
-    """Recursively strip sensitive credential keys and scrub embedded secret values."""
-    if isinstance(value, str):
-        return redact_text(value)
-    if isinstance(value, Mapping):
-        cleaned: dict[str, Any] = {}
-        for key, item in value.items():
-            key_text = str(key)
-            if _SENSITIVE_KEY_RE.search(key_text):
-                continue
-            cleaned[key_text] = sanitize_data(item)
-        return cleaned
-    if isinstance(value, list | tuple):
-        return [sanitize_data(item) for item in value]
-    return value
+    """Return *value* with credentials masked."""
+    return redact_document(value).value
 
 
 def measure_json_bytes(payload: Any) -> int:

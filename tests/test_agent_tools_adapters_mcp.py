@@ -43,7 +43,8 @@ def test_mcp_adapter_handlers_and_fastmcp_registration() -> None:
     mcp_response = asyncio.run(handlers["honua_query_features"].call({"service_id": "p", "layer_id": 0, "limit": 99}))
     assert mcp_response["isError"] is False
     assert calls[-1][1]["limit"] == 5
-    assert "token" not in mcp_response["structuredContent"]["data"]
+    assert mcp_response["structuredContent"]["data"]["token"] == "[REDACTED]"
+    assert mcp_response["structuredContent"]["metadata"]["redacted_fields"] == ["token"]
 
     class _FakeFastMcpAdd:
         def __init__(self) -> None:

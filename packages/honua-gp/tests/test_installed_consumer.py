@@ -33,9 +33,9 @@ _LAYER_OIDS = list(range(1, 10))
 _EXPECTED_COUNT = 9
 
 _CONSUMER = """
+import importlib
 import json
 import os
-import sys
 
 import honua_gp as gp
 
@@ -48,7 +48,7 @@ relative_count = gp.management.GetCount(relative)
 from honua_gp._resolve import resolve
 
 print(json.dumps({
-    "modules": {name: sys.modules[name].__file__ for name in ("honua_gp", "honua_sdk", "honua_admin")},
+    "modules": {name: importlib.import_module(name).__file__ for name in ("honua_gp", "honua_sdk", "honua_admin")},
     "full": {"count": int(full_count), "resolved": resolve(full).to_dict()},
     "relative": {"count": int(relative_count), "resolved": resolve(relative).to_dict()},
 }))

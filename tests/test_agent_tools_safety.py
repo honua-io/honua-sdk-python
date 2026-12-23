@@ -94,7 +94,7 @@ def test_confirmation_callback_receives_sanitized_arguments_and_enforces_decisio
     assert "confirmation_token" not in cleaned
     assert len(seen) == 1
     assert seen[0].confirmation_token == "tok-1"
-    assert "api_key" not in seen[0].arguments
+    assert seen[0].arguments["api_key"] == "[REDACTED]"
 
     reject_policy = AgentSafetyPolicy(allow_mutations=True, confirmation_callback=lambda _req: False)
     with pytest.raises(AgentSafetyViolation) as rejected:
@@ -219,8 +219,15 @@ def test_sanitize_data_redacts_nested_sensitive_keys() -> None:
         "authority": "EPSG",
         "auth_schemes": ["apiKey"],
         "requires_authentication": True,
-        "nested": {"safeField": "ok"},
-        "items": [{"id": 1}],
+        "api_key": "[REDACTED]",
+        "auth_header": "[REDACTED]",
+        "nested": {
+            "authorization": "[REDACTED]",
+            "proxy_authorization": "[REDACTED]",
+            "dbConnectionString": "[REDACTED]",
+            "safeField": "ok",
+        },
+        "items": [{"password": "[REDACTED]", "id": 1}],
     }
 
 

@@ -9,6 +9,7 @@ from typing import Any, Literal
 
 import anyio
 
+from honua_sdk._redaction import redact_document, redact_text
 from honua_sdk.agent_tools._executor import (
     _CAUGHT_ERRORS,
     HonuaAgentToolkit,
@@ -17,7 +18,7 @@ from honua_sdk.agent_tools._executor import (
     ToolResult,
     serialize_error,
 )
-from honua_sdk.agent_tools._safety import AgentSafetyPolicy, redact_text, sanitize_data
+from honua_sdk.agent_tools._safety import AgentSafetyPolicy, sanitize_data
 from honua_sdk.agent_tools._schemas import ToolRegistry, ToolSpec
 from honua_sdk.async_client import AsyncHonuaClient
 from honua_sdk.client import HonuaClient
@@ -62,10 +63,11 @@ def _coerce_tool_result(
     raw: Any,
     policy: AgentSafetyPolicy,
 ) -> ToolResult:
-    if isinstance(raw, ToolResult):
-        sanitized_data = sanitize_data(raw.data)
-        sanitized_meta = sanitize_data(raw.metadata)
-        meta_dict = dict(sanitized_meta) if isinstance(sanitized_meta, Mapping) else {}
+    is_result = isinstance(raw, ToolResult)
+    sanitized_data, masked_fields = redact_document(raw.data if is_result else raw)
+    redaction_notice = {"redacted_fields": list(masked_fields)} if masked_fields else {}
+    if is_result:
+        meta_dict = {**sanitize_data(raw.metadata), **redaction_notice}
         if raw.ok:
             meta_dict["response_bytes"] = policy.enforce_response_budget(tool_name, sanitized_data)
             return ToolResult(tool=raw.tool or tool_name, ok=True, data=sanitized_data, metadata=meta_dict)
@@ -79,9 +81,13 @@ def _coerce_tool_result(
         )
         policy.enforce_response_budget(tool_name, err_result.to_dict())
         return err_result
-    sanitized = sanitize_data(raw)
-    byte_count = policy.enforce_response_budget(tool_name, sanitized)
-    return ToolResult(tool=tool_name, ok=True, data=sanitized, metadata={"response_bytes": byte_count})
+    byte_count = policy.enforce_response_budget(tool_name, sanitized_data)
+    return ToolResult(
+        tool=tool_name,
+        ok=True,
+        data=sanitized_data,
+        metadata={"response_bytes": byte_count, **redaction_notice},
+    )
 
 
 def _registry_executors(

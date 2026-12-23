@@ -109,7 +109,7 @@ def _run_adapters(client: HonuaClient) -> tuple[tuple[str, ...], bool, int, tupl
     )
     list_tool = next(tool for tool in lc_tools if tool.name == "honua_list_services")
     list_payload = json.loads(list_tool.func())
-    scrubbed = "api_key" not in json.dumps(list_payload)
+    scrubbed = "must-be-scrubbed" not in json.dumps(list_payload)
 
     pai_defs = build_pydantic_ai_tool_definitions(client, options=PydanticAiAdapterOptions(policy=policy))
     mcp_server = _DuckFastMcpServer()

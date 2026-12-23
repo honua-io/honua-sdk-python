@@ -17,7 +17,7 @@ pip install pytest pytest-cov ruff mypy
 ```bash
 ruff check .                                          # lint (honua-gp excluded)
 python scripts/check_docs_command_policy.py           # no raw-HTTP examples in docs
-python -m mypy packages/honua-sdk/honua_sdk packages/honua-admin/honua_admin
+python -m mypy packages/honua-sdk/honua_sdk packages/honua-admin/honua_admin packages/honua-gp/honua_gp
 python3 -m pytest tests/ -q                           # deterministic local suite
 python -m pytest tests/ -q --tb=short --cov=honua_sdk --cov=honua_admin \
   --cov-report=term-missing --cov-fail-under=94       # coverage gate
@@ -31,7 +31,7 @@ pip-audit, honua-gp): `docs/contributor/development.md`.
 ## Rules
 - `honua_sdk/client.py` and `honua_admin/_client.py` are generated from `async_client.py` /
   `_async_client.py`. Edit the async module, run `python scripts/gen_sync.py`, commit both.
-- mypy is `strict` workspace-wide; annotate every def in `honua_sdk` and `honua_admin`.
+- mypy is `strict` workspace-wide; annotate every def in `honua_sdk`, `honua_admin` and `honua_gp`.
   Coverage floors: 94 combined, 93 per package. Keep ruff per-file ignores narrow and keep
   UP037 quoted forward refs (the API snapshot depends on them).
 - Use canonical cross-SDK protocol ids (`geoservices-feature-service`, `ogc-features`,

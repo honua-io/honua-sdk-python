@@ -1,11 +1,12 @@
 """Live-server conformance harness for the shared geospatial-grpc fixtures.
 
-This module powers the blocking ``conformance`` CI lane. It consumes the
+This module powers the ``conformance`` CI job. It consumes the
 *shared* conformance fixtures published by ``geospatial-grpc`` (fetched with
 ``conformance/fetch-fixtures.sh``) and exercises them against a
 **pinned live candidate** through the public REST and gRPC clients,
-failing on any contract drift. PRs use a built wheel; release certification
-uses the exact public wheel and records its registry digest and source.
+failing on any contract drift. Pull requests and trunk pushes test the wheel
+built from their commit; release certification tests the exact public wheel and
+records its registry digest and source.
 
 Why a mapping layer
 -------------------
@@ -16,7 +17,7 @@ therefore encodes a *contract requirement* — a workflow, its request shape, an
 the response envelope/field-typing/error semantics — that we re-express as a
 concrete public SDK call and assert against the live server. A fixture maps 1:1 to a
 ``geospatial.v1`` schema release (``conformance/FIXTURES_VERSION``), so when the
-pinned nightly drifts from that contract, the lane goes red.
+pinned server drifts from that contract, the lane goes red.
 
 A FeatureServer/OGC query of a JSONB-attribute layer failing with
 ``column ... does not exist`` is caught because the seeded
@@ -28,9 +29,9 @@ core ``feature_query_envelope`` / ``ogc_features_items`` read-contract cases
 a regression in one is never silently absorbed by an xfail meant for the
 other.
 
-Known, already-tracked nightly gaps are reported as ``known_gap`` cases (the
-pytest layer turns these into ``xfail`` with explicit issue references) so the
-lane stays green while the harness is in place, yet any *new* drift still fails.
+A case that fails because of an open server issue is listed in ``KNOWN_SERVER_GAPS``
+and reported as an expected failure. Any other failure turns the lane red, and so
+does an expected failure that starts to pass.
 """
 
 from __future__ import annotations
@@ -282,22 +283,12 @@ def load_target_from_env() -> ConformanceTarget:
 # Conformance cases
 # --------------------------------------------------------------------------- #
 
-#: Tracked nightly server gaps. A case bound to one of these is reported as a
-#: known gap (xfail at the pytest layer) until the server fix lands, at which
-#: point the case flips to required. Keep references explicit — never silent.
-KNOWN_SERVER_GAPS: dict[str, str] = {
-    "honua-server#10964": (
-        "temporal as-of and diff serialize JSONB attribute values (JsonElement) through "
-        "source-generated contexts that do not register JsonElement, so both endpoints "
-        "fail on every layer published onto the shared features table."
-    ),
-}
+#: Open server issues that make a case fail, with the reason. A case bound to one is an expected failure;
+#: once it passes the lane goes red until the entry is removed here.
+KNOWN_SERVER_GAPS: dict[str, str] = {}
 
-#: Surface cases bound to a tracked server defect.
-SURFACE_CASE_GAPS: dict[str, str] = {
-    "temporal_query_as_of": "honua-server#10964",
-    "temporal_diff": "honua-server#10964",
-}
+#: The surface cases bound to those issues.
+SURFACE_CASE_GAPS: dict[str, str] = {}
 
 
 @dataclass
@@ -1178,9 +1169,8 @@ def _run_analysis_process_surface(
 def build_cases() -> list[ConformanceCase]:
     """The full conformance case suite.
 
-    Cases bound to a tracked nightly gap carry ``known_gap_issue`` so the pytest
-    layer can xfail them with an explicit reference while any *new* drift in a
-    required case still fails the lane.
+    A case bound to an open server issue carries ``known_gap_issue`` and is an
+    expected failure. Every other case is required.
 
     The core read-contract cases for ``feature_query`` and
     ``ogc_features_items`` are unconditionally required (no ``known_gap_issue``)

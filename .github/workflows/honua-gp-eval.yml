@@ -22,20 +22,8 @@ on:
     - cron: "17 14 * * *"
   push:
     branches: [trunk]
-    paths:
-      - "packages/honua-gp/**"
-      - "packages/honua-sdk/**"
-      - "packages/honua-admin/**"
-      - "docs/honua-gp/**"
-      - ".github/workflows/honua-gp-eval.yml"
   pull_request:
     branches: [trunk]
-    paths:
-      - "packages/honua-gp/**"
-      - "packages/honua-sdk/**"
-      - "packages/honua-admin/**"
-      - "docs/honua-gp/**"
-      - ".github/workflows/honua-gp-eval.yml"
 
 permissions:
   contents: read

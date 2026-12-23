@@ -1,7 +1,7 @@
 ---
 type: guide
 title: "Develop and test the Python SDKs"
-description: "Contributor reference: optional test lanes, code layout rules, lint and type settings, the live-server conformance lane, and the release declarations."
+description: "Contributor reference: optional test lanes, code layout rules, lint and type settings, the live-server checks, and the release declarations."
 resource: "https://github.com/honua-io/honua-sdk-python/blob/trunk/.github/workflows/ci.yml"
 tags: [python, development, testing, contributor]
 ---
@@ -103,62 +103,84 @@ deletes its temporary Folder, and returns the Service to Root.
 - Coverage: combined `--cov-fail-under=94`, plus per-package floors of 93
   (`honua_sdk` across `tests/`, `honua_admin` across `tests/admin`).
 
-## Live-server conformance lane
+## Live-server checks
 
-`.github/workflows/conformance.yml`, `tests/conformance` and
-`scripts/_conformance.py` form a lane that blocks PRs and pushes to trunk. It
-runs the shared geospatial-grpc conformance fixtures against a pinned
-honua-server image through the `httpx` clients.
+Every live job tests one seeded Honua Server. `conformance/server-pin.json`
+holds its image digest, the server revision its seed comes from, and the commit
+of the scenario suite. No other file names a server image; a test fails when one
+does. Move the three values together, in a reviewed pull request.
 
-- The server image is pinned by digest in `HONUA_SERVER_IMAGE` in the
-  workflow; the job summary records the resolved digest and revision.
-- The fixture version is pinned in `conformance/FIXTURES_VERSION` (1:1 with a
-  `geospatial.v1` schema release) and must equal the workflow's
-  `CONFORMANCE_FIXTURES_VERSION`.
-- Trunk pushes and ad-hoc dispatches certify the published wheel pinned in the
-  workflow's `HONUA_SDK_PUBLIC_*` env. A governed nightly dispatch
-  (`nightly_dispatch_id`) instead runs the trunk harness against the package it
-  names: `sdk_package`, `sdk_package_version`, `sdk_package_digest` and
-  `sdk_source_sha` are then required with `requirements_ref` and
-  `requirements_revision`, the downloaded wheel must match the digest, and each
-  receipt identity records `harness_commit` (the run's `GITHUB_SHA`) beside
-  `producer_source_sha` (the published source).
-- The seeded server must run with `ASPNETCORE_ENVIRONMENT=Development`. The
-  client-compat seed activates the metadata-v2 snapshot for
-  `default`/`Development`/`Test`, not `Production`.
+Start the same server on your machine. Docker, git, jq and Python 3 are
+required:
 
-Run it locally against a seeded server:
+```bash
+conformance/start-server.sh
+```
+
+The script writes the addresses and credentials to
+`artifacts/conformance/server/server.env`. `conformance/start-server.sh stop`
+removes the containers. The header of the script lists its settings, such as
+another port or image.
+
+| Check | Workflow | What it tests |
+|---|---|---|
+| `conformance` | `conformance.yml` | The shared geospatial-grpc fixtures and the live cases in `tests/conformance` |
+| `scenarios` | `conformance.yml` | Every scenario of the cross-SDK suite that honua-server publishes for this SDK |
+| `grpc-interop` | `ci.yml` | The gRPC client in `tests/grpc` |
+| `ephemeral-server-smoke` | `honua-gp-eval.yml` | The geoprocessing scripts and their recorded results |
+
+These checks run on every pull request and every trunk push, without a path
+filter. They test the wheel or packages built from that commit. The conformance
+workflow tests a published wheel only when the release repository dispatches it:
+a nightly dispatch (`nightly_dispatch_id`) needs `sdk_package`,
+`sdk_package_version`, `sdk_package_digest`, `sdk_source_sha`,
+`requirements_ref` and `requirements_revision`, and a release dispatch takes the
+wheel from the release manifest. The downloaded wheel must match the digest.
+
+A check blocks a merge only when the trunk ruleset lists it as required, which
+is a repository setting. Treat a red live check as blocking in either case.
+
+The fixture version is pinned in `conformance/FIXTURES_VERSION` (1:1 with a
+`geospatial.v1` schema release) and must equal the workflow's
+`CONFORMANCE_FIXTURES_VERSION`.
+
+Run the live cases against the local server with a wheel of your checkout:
 
 ```bash
 conformance/fetch-fixtures.sh --version "$(cat conformance/FIXTURES_VERSION)" \
   --repo honua-io/geospatial-grpc \
   --dest "./conformance-fixtures-$(cat conformance/FIXTURES_VERSION)"
-HONUA_CONFORMANCE_FIXTURES_DIR="./conformance-fixtures-$(cat conformance/FIXTURES_VERSION)" \
-  python3 -m pytest tests/conformance -q --run-integration \
+conformance/install-built-wheel.sh "$PWD/artifacts/conformance/venv" \
+  .github/requirements/publish-python.lock .github/requirements/conformance-extras.lock
+set -a; . artifacts/conformance/server/server.env; set +a
+HONUA_SDK_INSTALL_ROOT="$PWD/artifacts/conformance/venv" \
+  artifacts/conformance/venv/bin/python -m pytest tests/conformance -q --run-integration \
   -m "integration and conformance" -rsxX
 ```
 
-### Known gaps
+### Conformance scenarios
 
-`build_cases()` in `scripts/_conformance.py` is the case registry. A case tied
-to a tracked nightly server gap carries `known_gap_issue` and runs as
-`xfail(strict=False)`; the reasons live in `KNOWN_SERVER_GAPS`. Today:
+`tests/conformance/test_scenarios.py` runs the scenarios through the SDK and
+writes what it observed to a results file. The suite's own checker then decides
+whether the run is green, so a failing scenario is recorded and does not stop
+the others. The steps are in `tests/conformance/scenario_runner`. To run them
+locally, start the environment as `tests/sdk-conformance/README.md` in
+honua-server describes, at the `suiteCommit` of the pin file, and then:
 
-- `temporal_query` (honua-server#2643): the client-compat seed does not set
-  `timeInfo` on `test_service` layer 0, so `time=` queries return 400 as
-  non-time-aware (by design, honua-server#1444) instead of filtering. A seed
-  gap, not a query-engine bug.
-- `replica_sync_surface` (honua-server#2645): the seed hardcodes an empty
-  Metadata-V2 `options` object for `test_service`, so the Sync capability
-  can never surface for the seeded layer. Also a seed gap.
+```bash
+SDK_CONFORMANCE_ENVIRONMENT=/path/to/environment.json \
+  python3 -m pytest tests/conformance/test_scenarios.py -q --run-integration
+```
 
-When a fix lands, clear the case's `known_gap_issue` to make it required. The
-earlier references honua-server#1166 and #1167 were re-verified on 2026-07-10
-and were never the cause of these failures; #1237 and #1238 were re-verified
-the same day and their cases now pass.
+### Expected failures
 
-An `xfail` case is non-enforcing for its whole body, so a `known_gap` case
-must never also carry unrelated required assertions.
+`build_cases()` in `scripts/_conformance.py` is the case registry. A case that
+fails because of an open server issue is listed in `KNOWN_SERVER_GAPS` with the
+issue number and runs as an expected failure. When it passes, the job turns red
+until the entry is removed. The list is empty today.
+
+An expected failure is non-enforcing for its whole body, so such a case must
+never also carry unrelated required assertions.
 `feature_query_envelope` and `ogc_features_items` therefore hold only the core
 read contract and are always required. The JSONB attribute projection check
 (the honua-server#1238 class of regression) lives in its own cases,

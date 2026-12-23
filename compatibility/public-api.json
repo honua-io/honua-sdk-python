@@ -22490,6 +22490,10 @@
               "kind": "method",
               "signature": "(self, upload: 'QueuedUpload') -> 'None'"
             },
+            "replace_with_replica_pages": {
+              "kind": "method",
+              "signature": "(self, replica_id: 'str', layer_id: 'int', pages: 'Sequence[ReplicaPageResponse]') -> 'LocalReplicaState'"
+            },
             "requeue_edits": {
               "kind": "method",
               "signature": "(self, replica_id: 'str', edit_ids: 'Sequence[int] | None' = None) -> 'int'"

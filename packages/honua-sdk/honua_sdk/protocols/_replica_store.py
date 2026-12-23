@@ -583,9 +583,7 @@ class LocalReplicaStore:
         """
         if not result.replica_id:
             return None
-        existing = self.get_replica(result.replica_id)
-        if existing is None:
-            raise HonuaReplicaSyncError(f"Replica {result.replica_id!r} is not initialized in LocalReplicaStore.")
+        existing = self._require_replica(result.replica_id)
         if not result.success:
             return existing
         next_state = replace(_state_after(existing, result), updated_at=now_ms())
@@ -612,31 +610,49 @@ class LocalReplicaStore:
 
     def apply_replica_page(self, replica_id: str, layer_id: int, page: ReplicaPageResponse) -> LocalReplicaState:
         """Atomically persist a gRPC ``DownloadReplicaPageResponse`` and advance its resumable token."""
+        existing = self._require_replica(replica_id)
+        with self._conn:
+            self._write_replica_page(existing, layer_id, page)
+        return self.get_replica(replica_id) or existing
+
+    def replace_with_replica_pages(
+        self, replica_id: str, layer_id: int, pages: Sequence[ReplicaPageResponse]
+    ) -> LocalReplicaState:
+        """Atomically replace the stored features of a layer with the complete copy in *pages*. Queued edits stay."""
+        existing = self._require_replica(replica_id)
+        with self._conn:
+            self._conn.execute("DELETE FROM features WHERE replica_id = ? AND layer_id = ?", (replica_id, layer_id))
+            for page in pages:
+                self._write_replica_page(existing, layer_id, page)
+        return self.get_replica(replica_id) or existing
+
+    def _require_replica(self, replica_id: str) -> LocalReplicaState:
         existing = self.get_replica(replica_id)
         if existing is None:
             raise HonuaReplicaSyncError(f"Replica {replica_id!r} is not initialized in LocalReplicaStore.")
-        upsert_rows = [
-            (
-                replica_id,
-                layer_id,
-                feat.object_id,
-                feat.global_id,
-                dumps_json(feat.attributes),
-                dumps_json(feat.geometry) if feat.geometry is not None else None,
-            )
-            for feat in page.upserts
-        ]
-        next_checkpoint = page.checkpoint if page.checkpoint is not None else existing.checkpoint
-        with self._conn:
-            if upsert_rows:
-                self._conn.executemany(UPSERT_FEATURE_SQL, upsert_rows)
-            if page.deleted_object_ids:
-                self._conn.executemany(
-                    "DELETE FROM features WHERE replica_id = ? AND layer_id = ? AND object_id = ?",
-                    [(replica_id, layer_id, int(oid)) for oid in page.deleted_object_ids],
+        return existing
+
+    def _write_replica_page(self, replica: LocalReplicaState, layer_id: int, page: ReplicaPageResponse) -> None:
+        self._conn.executemany(
+            UPSERT_FEATURE_SQL,
+            [
+                (
+                    replica.replica_id,
+                    layer_id,
+                    feat.object_id,
+                    feat.global_id,
+                    dumps_json(feat.attributes),
+                    dumps_json(feat.geometry) if feat.geometry is not None else None,
                 )
-            self._conn.execute(
-                "UPDATE replicas SET checkpoint = ?, page_token = ?, updated_at = ? WHERE replica_id = ?",
-                (next_checkpoint, page.next_page_token, now_ms(), replica_id),
-            )
-        return self.get_replica(replica_id) or existing
+                for feat in page.upserts
+            ],
+        )
+        self._conn.executemany(
+            "DELETE FROM features WHERE replica_id = ? AND layer_id = ? AND object_id = ?",
+            [(replica.replica_id, layer_id, int(oid)) for oid in page.deleted_object_ids],
+        )
+        self._conn.execute(
+            "UPDATE replicas SET checkpoint = COALESCE(?, checkpoint), page_token = ?, updated_at = ?"
+            " WHERE replica_id = ?",
+            (page.checkpoint, page.next_page_token, now_ms(), replica.replica_id),
+        )

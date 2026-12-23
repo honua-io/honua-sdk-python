@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import importlib
 from collections.abc import Mapping
-from dataclasses import asdict, is_dataclass
+from dataclasses import asdict, is_dataclass, replace
 from typing import Any
 
 from honua_sdk._page_walk import Continuation, PageReading
@@ -38,6 +38,11 @@ _FIELD_CHECKPOINT = 4
 _FIELD_SPATIAL_REFERENCE = 5
 _FIXED64_SIZE = 8
 _FIXED32_SIZE = 4
+#: The server's answers to a stored position that it can no longer continue from.
+_LOST_POSITION_ANSWERS = {
+    "FAILED_PRECONDITION": "reinitialize the replica",
+    "INVALID_ARGUMENT": "invalid or expired replica page token",
+}
 
 
 def _encode_varint(value: int) -> bytes:
@@ -239,11 +244,30 @@ def next_grpc_page_request(
     )
 
 
-def replica_page_reading(page: ReplicaPageResponse, applied: LocalReplicaState) -> PageReading[LocalReplicaState]:
+def resumable_states(state: LocalReplicaState) -> tuple[LocalReplicaState, ...]:
+    """Return the positions to try before the whole layer is downloaded again.
+
+    A page token expires long before the checkpoint that its download started from.
+    """
+    if state.page_token is None or state.checkpoint is None:
+        return (state,)
+    return state, replace(state, page_token=None)
+
+
+def lost_position(error: Exception) -> bool:
+    """Whether *error* is the server's answer that it cannot continue from the stored position."""
+    code, details = getattr(error, "code", None), getattr(error, "details", None)
+    if not callable(code) or not callable(details):
+        return False
+    expected = _LOST_POSITION_ANSWERS.get(getattr(code(), "name", ""))
+    return expected is not None and expected in str(details()).lower()
+
+
+def replica_page_reading(page: ReplicaPageResponse) -> PageReading[ReplicaPageResponse]:
     """Read the token of the next replica page; only the last page carries none."""
     token = page.next_page_token
     return PageReading(
-        page=applied,
+        page=page,
         row_count=len(page.upserts) + len(page.deleted_object_ids),
         more=False,
         continuation=None if token is None else Continuation(token, token),

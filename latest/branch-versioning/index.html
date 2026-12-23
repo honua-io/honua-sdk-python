@@ -1937,7 +1937,9 @@ conflicts remain unresolved, inspect them, submit explicit <code>VersionConflict
 and poll <code>vm.job_status(version_guid, job.job_id)</code> until <code>status.is_terminal</code> is <code>True</code>.</p>
 <h2 id="asynchronous-usage">Asynchronous usage<a class="headerlink" href="#asynchronous-usage" title="Permanent link">&para;</a></h2>
 <p><code>AsyncVersionManagementClient</code> mirrors every method and context manager on <code>AsyncHonuaClient</code>:</p>
-<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncHonuaClient</span>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">asyncio</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncHonuaClient</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.protocols.version_management</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">AsyncVersionManagementClient</span><span class="p">,</span>
     <span class="n">ReconcileOptions</span><span class="p">,</span>
@@ -1951,6 +1953,9 @@ and poll <code>vm.job_status(version_guid, job.job_id)</code> until <code>status
             <span class="nb">print</span><span class="p">(</span><span class="s2">"Async edit moment:"</span><span class="p">,</span> <span class="n">session</span><span class="o">.</span><span class="n">start_moment</span><span class="p">)</span>
         <span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">vm</span><span class="o">.</span><span class="n">reconcile</span><span class="p">(</span><span class="n">version_guid</span><span class="p">,</span> <span class="n">ReconcileOptions</span><span class="p">(</span><span class="n">with_post</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
         <span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="p">)</span>
+
+
+<span class="n">asyncio</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">reconcile_branch</span><span class="p">(</span><span class="s2">"{11111111-2222-3333-4444-555555555555}"</span><span class="p">))</span>
 </code></pre></div>
 <h2 id="runnable-example">Runnable example<a class="headerlink" href="#runnable-example" title="Permanent link">&para;</a></h2>
 <p>Run the self-contained, mock-transport walkthrough with zero external server required:</p>

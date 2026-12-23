@@ -1760,9 +1760,11 @@
     <span class="n">window</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">read_window</span><span class="p">(</span><span class="n">meta</span><span class="o">.</span><span class="n">bounds</span><span class="p">,</span> <span class="p">(</span><span class="mi">128</span><span class="p">,</span> <span class="mi">128</span><span class="p">))</span>
     <span class="n">ledger</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">transfer</span><span class="p">()</span>
     <span class="nb">print</span><span class="p">(</span><span class="n">meta</span><span class="o">.</span><span class="n">width</span><span class="p">,</span> <span class="n">meta</span><span class="o">.</span><span class="n">height</span><span class="p">,</span> <span class="n">support</span><span class="o">.</span><span class="n">code</span><span class="p">,</span> <span class="n">ledger</span><span class="o">.</span><span class="n">requests</span><span class="p">,</span> <span class="n">ledger</span><span class="o">.</span><span class="n">bytes_fetched</span><span class="p">)</span>
-    <span class="c1"># Optional [raster] extra:</span>
-    <span class="c1"># array = window.to_numpy()</span>
-    <span class="c1"># da = window.to_rioxarray()</span>
+</code></pre></div>
+<p>With the <code>raster</code> extra installed, turn a window into a NumPy array or a georeferenced <code>xarray.DataArray</code>:</p>
+<div class="highlight"><pre><span></span><code><span class="n">array</span> <span class="o">=</span> <span class="n">window</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">()</span>        <span class="c1"># (bands, height, width)</span>
+<span class="n">pixels</span> <span class="o">=</span> <span class="n">window</span><span class="o">.</span><span class="n">to_rioxarray</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">array</span><span class="o">.</span><span class="n">shape</span><span class="p">,</span> <span class="n">pixels</span><span class="o">.</span><span class="n">rio</span><span class="o">.</span><span class="n">crs</span><span class="p">)</span>
 </code></pre></div>
 <h3 id="missing-pixels">Missing pixels<a class="headerlink" href="#missing-pixels" title="Permanent link">&para;</a></h3>
 <p>A window can reach past the edge of the image, or cover tiles the file leaves out. Those pixels get the nodata value the file declares, never a zero that looks like a measurement:</p>

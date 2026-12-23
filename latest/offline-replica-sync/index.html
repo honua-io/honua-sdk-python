@@ -798,6 +798,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#when-you-no-longer-need-a-replica" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When you no longer need a replica
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#when-the-server-does-not-apply-an-edit" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1804,6 +1815,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#when-you-no-longer-need-a-replica" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When you no longer need a replica
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#when-the-server-does-not-apply-an-edit" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1983,6 +2005,10 @@ the order you queued them.</p>
 and sends smaller requests. Each request is applied completely or not at all, but a push of several
 requests can stop between them. The edits that were not sent stay queued for the next push. Edits
 that you pass to <code>push_edits(edits=...)</code> are not split.</p>
+<h3 id="when-you-no-longer-need-a-replica">When you no longer need a replica<a class="headerlink" href="#when-you-no-longer-need-a-replica" title="Permanent link">&para;</a></h3>
+<p><code>unregister_replica(replica_id, store=store)</code> removes the replica from the server and then from the
+store. It returns nothing. If the server refuses, or its reply does not confirm the removal, the call
+raises <code>HonuaResponseError</code> or the error for the reported code, and the local copy stays.</p>
 <h3 id="when-the-server-does-not-apply-an-edit">When the server does not apply an edit<a class="headerlink" href="#when-the-server-does-not-apply-an-edit" title="Permanent link">&para;</a></h3>
 <p>The edit stays in the queue, with its attributes, and <code>rejection</code> says why. Later queued edits of
 the same feature are kept back with it. The next push does not send them. Decide what to do with

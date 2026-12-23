@@ -2445,7 +2445,7 @@ via the <a href="../source-facade/">Source facade</a>.</p>
 
 <span class="n">q</span> <span class="o">=</span> <span class="n">Query</span><span class="p">(</span>
     <span class="n">where</span><span class="o">=</span><span class="s2">"status = 'active'"</span><span class="p">,</span>
-    <span class="n">fields</span><span class="o">=</span><span class="p">[</span><span class="s2">"id"</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">],</span>
+    <span class="n">fields</span><span class="o">=</span><span class="p">[</span><span class="s2">"objectid"</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">],</span>
     <span class="n">pagination</span><span class="o">=</span><span class="n">Pagination</span><span class="p">(</span><span class="n">limit</span><span class="o">=</span><span class="mi">100</span><span class="p">),</span>
 <span class="p">)</span>
 <span class="k">for</span> <span class="n">feature</span> <span class="ow">in</span> <span class="n">client</span><span class="o">.</span><span class="n">source</span><span class="p">(</span><span class="n">descriptor</span><span class="p">)</span><span class="o">.</span><span class="n">iter_features</span><span class="p">(</span><span class="n">q</span><span class="p">):</span>

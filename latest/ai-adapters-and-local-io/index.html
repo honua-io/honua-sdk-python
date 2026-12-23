@@ -1976,8 +1976,8 @@ installed (<code>pip install pydantic-ai</code>), call <code>to_pydantic_ai_tool
     <span class="p">)</span>
     <span class="nb">print</span><span class="p">([(</span><span class="n">defn</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">defn</span><span class="o">.</span><span class="n">mutating</span><span class="p">)</span> <span class="k">for</span> <span class="n">defn</span> <span class="ow">in</span> <span class="n">definitions</span><span class="p">])</span>
 
-    <span class="c1"># Requires `pip install pydantic-ai`:</span>
-    <span class="c1"># pai_tools = to_pydantic_ai_tools(client, options=PydanticAiAdapterOptions(policy=policy))</span>
+    <span class="n">pai_tools</span> <span class="o">=</span> <span class="n">to_pydantic_ai_tools</span><span class="p">(</span><span class="n">client</span><span class="p">,</span> <span class="n">options</span><span class="o">=</span><span class="n">PydanticAiAdapterOptions</span><span class="p">(</span><span class="n">policy</span><span class="o">=</span><span class="n">policy</span><span class="p">))</span>
+    <span class="nb">print</span><span class="p">([</span><span class="n">tool</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">tool</span> <span class="ow">in</span> <span class="n">pai_tools</span><span class="p">])</span>
 </code></pre></div>
 <h3 id="mcp-server-bridge-create_mcp_tool_handlers-register_mcp_tools">MCP server bridge (<code>create_mcp_tool_handlers</code> / <code>register_mcp_tools</code>)<a class="headerlink" href="#mcp-server-bridge-create_mcp_tool_handlers-register_mcp_tools" title="Permanent link">&para;</a></h3>
 <p><code>create_mcp_tool_handlers()</code> builds zero-dependency governed async handlers with MCP JSON
@@ -1991,7 +1991,9 @@ refused or failed call returns an MCP result with <code>isError: true</code> and
 repeated name. It receives only the options its <code>add_tool()</code>
 or <code>tool()</code> accepts, and <code>omitted_hints</code> on the result names what it could not carry, for example
 <code>("readOnlyHint", "destructiveHint")</code>:</p>
-<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaClient</span>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">mcp.server</span><span class="w"> </span><span class="kn">import</span> <span class="n">MCPServer</span>  <span class="c1"># with mcp 1.x: from mcp.server.fastmcp import FastMCP as MCPServer</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaClient</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.agent_tools</span><span class="w"> </span><span class="kn">import</span> <span class="n">AgentSafetyPolicy</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.agent_tools.adapters</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">McpAdapterOptions</span><span class="p">,</span>
@@ -2008,8 +2010,9 @@ or <code>tool()</code> accepts, and <code>omitted_hints</code> on the result nam
     <span class="n">handlers</span> <span class="o">=</span> <span class="n">create_mcp_tool_handlers</span><span class="p">(</span><span class="n">client</span><span class="p">,</span> <span class="n">options</span><span class="o">=</span><span class="n">McpAdapterOptions</span><span class="p">(</span><span class="n">policy</span><span class="o">=</span><span class="n">policy</span><span class="p">))</span>
     <span class="nb">print</span><span class="p">(</span><span class="s2">"Registered MCP handlers:"</span><span class="p">,</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">handlers</span><span class="p">))</span>
 
-    <span class="c1"># Mount onto any FastMCP, MCPServer, or low-level Server instance:</span>
-    <span class="c1"># names = register_mcp_tools(mcp_server, client, options=McpAdapterOptions(policy=policy))</span>
+    <span class="n">mcp_server</span> <span class="o">=</span> <span class="n">MCPServer</span><span class="p">(</span><span class="s2">"honua"</span><span class="p">)</span>
+    <span class="n">registered</span> <span class="o">=</span> <span class="n">register_mcp_tools</span><span class="p">(</span><span class="n">mcp_server</span><span class="p">,</span> <span class="n">client</span><span class="p">,</span> <span class="n">options</span><span class="o">=</span><span class="n">McpAdapterOptions</span><span class="p">(</span><span class="n">policy</span><span class="o">=</span><span class="n">policy</span><span class="p">))</span>
+    <span class="nb">print</span><span class="p">(</span><span class="s2">"Mounted MCP tools:"</span><span class="p">,</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">registered</span><span class="p">))</span>
 </code></pre></div>
 <h2 id="local-geospatial-csv-and-flatgeobuf-honua_sdkio">Local geospatial CSV and FlatGeobuf (<code>honua_sdk.io</code>)<a class="headerlink" href="#local-geospatial-csv-and-flatgeobuf-honua_sdkio" title="Permanent link">&para;</a></h2>
 <p><code>honua_sdk.io</code> reads and writes local files using the same <code>Result[QueryFeature]</code> model returned
@@ -2058,13 +2061,14 @@ bounding-box pushdown (<code>bbox</code>), column projection (<code>columns</cod
     <span class="n">write_flatgeobuf</span><span class="p">,</span>
 <span class="p">)</span>
 
+<span class="c1"># `result` holds the features read from CSV in the previous example.</span>
 <span class="n">fgb_path</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="s2">"stations.fgb"</span><span class="p">)</span>
-<span class="c1"># Requires optional `pyogrio` (with geopandas for writes) or `fiona`:</span>
-<span class="c1"># write_flatgeobuf(result, fgb_path, options=FlatGeobufWriteOptions(crs="EPSG:4326", spatial_index=True))</span>
-<span class="c1"># subset = read_flatgeobuf(</span>
-<span class="c1">#     fgb_path,</span>
-<span class="c1">#     options=FlatGeobufReadOptions(bbox=(-158.0, 21.2, -157.7, 21.5), columns=("name",), max_features=100),</span>
-<span class="c1"># )</span>
+<span class="n">write_flatgeobuf</span><span class="p">(</span><span class="n">result</span><span class="p">,</span> <span class="n">fgb_path</span><span class="p">,</span> <span class="n">options</span><span class="o">=</span><span class="n">FlatGeobufWriteOptions</span><span class="p">(</span><span class="n">crs</span><span class="o">=</span><span class="s2">"EPSG:4326"</span><span class="p">,</span> <span class="n">spatial_index</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+<span class="n">subset</span> <span class="o">=</span> <span class="n">read_flatgeobuf</span><span class="p">(</span>
+    <span class="n">fgb_path</span><span class="p">,</span>
+    <span class="n">options</span><span class="o">=</span><span class="n">FlatGeobufReadOptions</span><span class="p">(</span><span class="n">bbox</span><span class="o">=</span><span class="p">(</span><span class="o">-</span><span class="mf">158.0</span><span class="p">,</span> <span class="mf">21.2</span><span class="p">,</span> <span class="o">-</span><span class="mf">157.7</span><span class="p">,</span> <span class="mf">21.35</span><span class="p">),</span> <span class="n">columns</span><span class="o">=</span><span class="p">(</span><span class="s2">"name"</span><span class="p">,),</span> <span class="n">max_features</span><span class="o">=</span><span class="mi">100</span><span class="p">),</span>
+<span class="p">)</span>
+<span class="nb">print</span><span class="p">([</span><span class="n">feature</span><span class="o">.</span><span class="n">properties</span><span class="p">[</span><span class="s2">"name"</span><span class="p">]</span> <span class="k">for</span> <span class="n">feature</span> <span class="ow">in</span> <span class="n">subset</span><span class="o">.</span><span class="n">features</span><span class="p">])</span>
 </code></pre></div>
 <h2 id="runnable-example">Runnable example<a class="headerlink" href="#runnable-example" title="Permanent link">&para;</a></h2>
 <p>Run the offline AI adapters and local geospatial I/O walkthrough with zero external server or

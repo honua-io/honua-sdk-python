@@ -1893,7 +1893,9 @@ sprites, font glyph PBFs, sparse <code>/tilemap</code> availability grids, and p
 <h2 id="asynchronous-usage">Asynchronous usage<a class="headerlink" href="#asynchronous-usage" title="Permanent link">&para;</a></h2>
 <p>Use <code>AsyncTerrainClient(async_client)</code> and <code>AsyncVectorTileServerClient(async_client)</code> with
 <code>AsyncHonuaClient</code>:</p>
-<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncHonuaClient</span>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">asyncio</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncHonuaClient</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.protocols.terrain</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncTerrainClient</span><span class="p">,</span> <span class="n">TerrainTileCoord</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.protocols.vector_tiles</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncVectorTileServerClient</span><span class="p">,</span> <span class="n">VectorTileCoord</span>
 
@@ -1906,6 +1908,9 @@ sprites, font glyph PBFs, sparse <code>/tilemap</code> availability grids, and p
         <span class="n">rgb</span> <span class="o">=</span> <span class="k">await</span> <span class="n">terrain</span><span class="o">.</span><span class="n">terrain_rgb_tile</span><span class="p">(</span><span class="s2">"oahu-dem"</span><span class="p">,</span> <span class="n">TerrainTileCoord</span><span class="p">(</span><span class="n">z</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span> <span class="n">x</span><span class="o">=</span><span class="mi">62</span><span class="p">,</span> <span class="n">y</span><span class="o">=</span><span class="mi">448</span><span class="p">))</span>
         <span class="n">mvt</span> <span class="o">=</span> <span class="k">await</span> <span class="n">vt</span><span class="o">.</span><span class="n">tile</span><span class="p">(</span><span class="n">VectorTileCoord</span><span class="p">(</span><span class="n">z</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span> <span class="n">x</span><span class="o">=</span><span class="mi">200</span><span class="p">,</span> <span class="n">y</span><span class="o">=</span><span class="mi">400</span><span class="p">))</span>
         <span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">rgb</span><span class="o">.</span><span class="n">content</span><span class="p">),</span> <span class="nb">len</span><span class="p">(</span><span class="n">mvt</span><span class="o">.</span><span class="n">content</span><span class="p">))</span>
+
+
+<span class="n">asyncio</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">fetch_tiles</span><span class="p">())</span>
 </code></pre></div>
 <h2 id="runnable-example">Runnable example<a class="headerlink" href="#runnable-example" title="Permanent link">&para;</a></h2>
 <p>Run the self-contained terrain and vector-tile walkthrough without a live server:</p>

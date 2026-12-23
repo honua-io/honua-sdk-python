@@ -2140,7 +2140,8 @@ pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"honu
 <h2 id="edits">Edits<a class="headerlink" href="#edits" title="Permanent link">&para;</a></h2>
 <p><code>apply_edits()</code> returns raw JSON. <code>apply_edits_result()</code> wraps add, update, and
 delete outcomes in typed operation results:</p>
-<div class="highlight"><pre><span></span><code><span class="n">result</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">apply_edits_result</span><span class="p">(</span>
+<div class="highlight"><pre><span></span><code><span class="c1"># Fragment. Needs client: HonuaClient</span>
+<span class="n">result</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">apply_edits_result</span><span class="p">(</span>
     <span class="n">service_id</span><span class="o">=</span><span class="s2">"parcels"</span><span class="p">,</span>
     <span class="n">layer_id</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
     <span class="n">updates</span><span class="o">=</span><span class="p">[</span>

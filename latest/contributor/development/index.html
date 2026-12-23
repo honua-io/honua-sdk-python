@@ -1883,6 +1883,23 @@ starts with a label that declares the names it needs:</p>
 # Fragment. Needs client: HonuaClient; rows: list[dict[str, object]]
 ```
 </code></pre></div>
+<p><code>tests/test_doc_example_runs.py</code> then runs every block of those pages in the
+same order. <code>tests/doc_server/</code> answers each HTTP, gRPC and WebSocket call from
+fixtures, so no network is used. The test fails when a block raises, when the
+body of one of its functions or loops never runs, or when it sends a request
+that the offline server does not know. It needs every optional library, so it
+runs in the required <code>all-extras</code> CI job and skips where a library is missing.</p>
+<p>When you add an example:</p>
+<ul>
+<li>Call the functions you define, and use names that an earlier block of the page
+  defines while they still work. A client is closed after its <code>with</code> block.</li>
+<li>Give a new <code>Fragment</code> name a value in <code>reader_names</code> in
+  <code>tests/doc_server/session.py</code>.</li>
+<li>Add the answer to a new endpoint to the route table of its protocol in
+  <code>tests/doc_server/</code>, in the shape that the server sends.</li>
+</ul>
+<p><code>CHANGELOG.md</code> is the only page that neither test reads: the release automation
+writes it, and its examples show the API of the release they belong to.</p>
 <h2 id="code-layout-rules">Code layout rules<a class="headerlink" href="#code-layout-rules" title="Permanent link">&para;</a></h2>
 <ul>
 <li><code>honua_sdk/async_client.py</code> is the hand-written source of truth;

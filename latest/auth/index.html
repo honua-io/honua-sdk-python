@@ -1921,6 +1921,8 @@ optional revocation hook with the cached token and clears the token store.</p>
 
 
 <span class="n">auth</span> <span class="o">=</span> <span class="n">RefreshableBearerTokenProvider</span><span class="p">(</span><span class="n">refresh_token</span><span class="p">,</span> <span class="n">revoke</span><span class="o">=</span><span class="n">revoke_token</span><span class="p">)</span>
+<span class="k">with</span> <span class="n">HonuaClient</span><span class="p">(</span><span class="s2">"https://honua.example"</span><span class="p">,</span> <span class="n">auth_provider</span><span class="o">=</span><span class="n">auth</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
+    <span class="n">client</span><span class="o">.</span><span class="n">list_services</span><span class="p">()</span>
 <span class="n">auth</span><span class="o">.</span><span class="n">revoke</span><span class="p">()</span>
 </code></pre></div>
 <p>The next request refreshes a new token through the configured refresh callback.</p>

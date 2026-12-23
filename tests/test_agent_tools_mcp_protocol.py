@@ -15,6 +15,7 @@ from honua_sdk.agent_tools.adapters import McpAdapterOptions, register_mcp_tools
 
 _EXECUTE = "honua_gp_execute"
 _LIST = "honua_list_services"
+_ONLY_LIST = AgentSafetyPolicy(allowed_tools=frozenset({_LIST}))
 
 
 async def _succeed_unless_geoprocessing(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
@@ -228,3 +229,93 @@ def test_name_clash_is_refused_on_a_server_with_only_a_tool_decorator() -> None:
     with pytest.raises(ValueError, match="honua_list_scenes"):
         register_mcp_tools(_decorator_only(server), default_tool_registry())
     assert list(_offers(server)) == ["honua_list_scenes"]
+
+
+def _low_level_server(*pages: tuple[str, ...]) -> Any:
+    """Return a low-level server whose own handlers list *pages* of tools and answer calls to them."""
+    types = pytest.importorskip("mcp.types")
+    server = LowLevelServer("own")
+
+    def listed(cursor: str | None) -> Any:
+        page = int(cursor or 0)
+        tools = [types.Tool(name=name, inputSchema={"type": "object"}) for name in pages[page]]
+        return types.ListToolsResult(tools=tools, nextCursor=str(page + 1) if page + 1 < len(pages) else None)
+
+    def called(name: str, arguments: Any) -> Any:
+        return types.CallToolResult(content=[types.TextContent(type="text", text=f"own {name} {arguments['town']}")])
+
+    if hasattr(server, "add_request_handler"):
+
+        async def on_list(_context: Any, params: Any) -> Any:
+            return listed(params.cursor)
+
+        async def on_call(_context: Any, params: Any) -> Any:
+            return called(params.name, params.arguments)
+
+        server.add_request_handler("tools/list", types.PaginatedRequestParams, on_list)
+        server.add_request_handler("tools/call", types.CallToolRequestParams, on_call)
+        return server
+
+    async def list_own(request: Any) -> Any:
+        return listed(request.params.cursor if request and request.params else None)
+
+    list_own.__annotations__["request"] = types.ListToolsRequest
+    server.list_tools()(list_own)
+
+    @server.call_tool()
+    async def call_own(name: str, arguments: dict[str, Any]) -> Any:
+        return called(name, arguments)
+
+    return server
+
+
+async def _all_pages(session: Any) -> SimpleNamespace:
+    names: list[str] = []
+    listing = SimpleNamespace(model_dump=lambda **_options: {"names": names})
+    cursor = None
+    while True:
+        page = (await session.list_tools(**({"cursor": cursor} if cursor else {}))).model_dump(by_alias=True)
+        names += [tool["name"] for tool in page["tools"]]
+        cursor = page.get("nextCursor")
+        if cursor is None:
+            return listing
+
+
+@pytest.mark.parametrize("pages", [(("own_a", "own_b"),), (("own_a",), ("own_b",))], ids=["one-page", "two-pages"])
+def test_a_low_level_server_keeps_its_own_tools(pages: tuple[tuple[str, ...], ...]) -> None:
+    server = _low_level_server(*pages)
+    options = McpAdapterOptions(policy=_ONLY_LIST, executor=_succeed_unless_geoprocessing)
+    assert register_mcp_tools(server, default_tool_registry(), options=options) == (_LIST,)
+
+    assert exchange(server, _all_pages)["names"] == ["own_a", "own_b", _LIST]
+    own = exchange(server, lambda session: session.call_tool("own_b", {"town": "Hilo"}))
+    assert own["content"][0]["text"] == "own own_b Hilo"
+    added = exchange(server, lambda session: session.call_tool(_LIST, {}))
+    assert added["structuredContent"]["data"]["tool"] == _LIST
+
+
+def test_a_low_level_server_takes_the_tools_of_two_registrations() -> None:
+    server = LowLevelServer("honua")
+    for name in (_LIST, "honua_list_scenes"):
+        policy = AgentSafetyPolicy(allowed_tools=frozenset({name}))
+        options = McpAdapterOptions(policy=policy, executor=_succeed_unless_geoprocessing)
+        register_mcp_tools(server, default_tool_registry(), options=options)
+    assert list(_offers(server)) == [_LIST, "honua_list_scenes"]
+    for name in (_LIST, "honua_list_scenes"):
+        result = exchange(server, lambda session, name=name: session.call_tool(name, {}))
+        assert result["structuredContent"]["data"]["tool"] == name
+    assert exchange(server, lambda session: session.call_tool("honua_missing", {}))["isError"] is True
+
+
+def test_a_low_level_server_refuses_to_list_two_tools_with_one_name(caplog: pytest.LogCaptureFixture) -> None:
+    server = _low_level_server((_LIST,))
+    options = McpAdapterOptions(policy=_ONLY_LIST, executor=_succeed_unless_geoprocessing)
+    register_mcp_tools(server, default_tool_registry(), options=options)
+    with pytest.raises(BaseException) as raised:
+        exchange(server, lambda session: session.list_tools())
+    assert _LIST in f"{_error_texts(raised.value)} {caplog.text}"
+
+
+def _error_texts(error: BaseException) -> str:
+    nested = getattr(error, "exceptions", ())
+    return " ".join([str(error), *(_error_texts(inner) for inner in nested)])

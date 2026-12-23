@@ -149,7 +149,7 @@ except HonuaIncompleteResultError as error:
     rest = source.query_all(page_size=1000, offset=error.resume_offset)
 ```
 
-## Server-side spatial filters and statistics (FeatureServer)
+## Spatial filters and statistics
 
 `client.query` / `Source.query` accept an arbitrary-geometry spatial
 filter and server-side statistics on the GeoServices FeatureServer path,
@@ -190,9 +190,40 @@ client.query("parcels", where="area > 1000", return_count_only=True)
 
 On the `Source` facade these route through `Query.spatial_filter` and the
 `Query.aggregation` mapping (`out_statistics` / `group_by` /
-`return_distinct_values` / `return_count_only`). Both are GeoServices-only
-request shapes; supplying them for a non-FeatureServer source raises
-`ValueError` rather than silently dropping the predicate.
+`return_distinct_values` / `return_count_only`). A source whose protocol cannot
+carry a spatial filter or distinct values raises
+`HonuaCapabilityNotSupportedError` rather than silently dropping the option.
+
+### Statistics over OGC API Features and OData
+
+These protocols have no statistics by group that cover a large layer. The SDK
+reads the fields it needs from every matching row and computes the same groups.
+`order_by`, `offset` and `limit` apply to the groups. `result.degraded` says
+that the statistics did not come from the server and how many rows were read:
+
+```python
+from honua_sdk import HonuaClient, Query
+
+with HonuaClient("https://honua.example") as client:
+    result = client.collection("parcels").query(
+        Query(
+            aggregation={
+                "out_statistics": [
+                    {"statistic_type": "count", "on_statistic_field": "objectid", "out_statistic_field_name": "parcels"}
+                ],
+                "group_by": "zone",
+            },
+        )
+    )
+    for row in result.aggregate_rows:
+        print(row["zone"], row["parcels"])
+    for degraded in result.degraded:
+        print(degraded.capability, degraded.reason)
+```
+
+Nulls do not count, `stddev` and `var` are those of a sample, and a null group
+comes last. A filter keeps the read small. `Source.stream` refuses statistics,
+because they need every row first.
 
 ## Worked recipes
 

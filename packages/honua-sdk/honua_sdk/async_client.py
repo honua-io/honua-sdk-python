@@ -1001,10 +1001,13 @@ class AsyncHonuaClient(_HonuaClientState):
                 ``geometry``/``geometryType``/``spatialRel``/``inSR`` params.
             fields: Attribute selection; comma-string or sequence of names.
             return_geometry: Whether to include geometry (FeatureServer).
-            out_statistics: Server-side statistic definitions (FeatureServer):
-                a sequence of mappings with ``statistic_type`` (``count``,
-                ``sum``, ``min``, ``max``, ``avg``, ``stddev``, ``var``),
+            out_statistics: Statistic definitions: a sequence of mappings
+                with ``statistic_type`` (``count``, ``sum``, ``min``,
+                ``max``, ``avg``, ``stddev``, ``var``),
                 ``on_statistic_field``, and optional ``out_statistic_field_name``.
+                FeatureServer computes them. Over OGC API Features and OData
+                the SDK computes them from every matching row, and
+                ``degraded`` of the result says so.
             group_by: Group-by fields paired with ``out_statistics``.
             return_distinct_values: Request distinct rows (FeatureServer).
             return_count_only: Request only the matching count (FeatureServer).
@@ -1135,7 +1138,7 @@ class AsyncHonuaClient(_HonuaClientState):
             extra_params=extra_params,
         )
         normalized_protocol = normalize_query_protocol(query.protocol)  # type: ignore[arg-type]
-        validate_query_routing(query, normalized_protocol)
+        validate_query_routing(query, normalized_protocol, streams_rows=True)
         extra_headers = merge_idempotency_into_headers(extra_headers, idempotency_key)
 
         if normalized_protocol == "feature-server":

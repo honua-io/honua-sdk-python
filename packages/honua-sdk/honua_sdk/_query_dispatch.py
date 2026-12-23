@@ -27,17 +27,30 @@ from ._query import (
     query_page_size,
     stac_items_refusal,
 )
+from ._row_statistics import RowStatistics
 from .errors import HonuaCapabilityNotSupportedError
-from .models import FeatureQuery, FeatureQueryResult, QueryFeature
+from .models import DegradedReason, FeatureQuery, FeatureQueryResult, QueryFeature
 
 # Protocols whose ``filter`` slot expects CQL2-text; rejecting silent
 # ``where``→CQL forwarding here keeps the legacy dispatcher honest.
 _CQL_FILTER_DISPATCH_PROTOCOLS = frozenset(("ogc-features",))
 # Protocols that answer a count-only query with the total next to a one-row page.
 _COUNTED_PAGE_PROTOCOLS = frozenset(("ogc-features", "odata"))
+# Protocols without statistics by group, for which the SDK computes them from every matching row.
+_ROW_STATISTICS_PROTOCOLS = frozenset(("ogc-features", "odata"))
 
 
-def validate_query_routing(query: FeatureQuery, normalized_protocol: str) -> None:
+def computes_statistics(query: FeatureQuery, normalized_protocol: str) -> bool:
+    """Whether the SDK computes the statistics of *query* from the rows that the source returns."""
+    return (
+        bool(query.out_statistics)
+        and not query.return_count_only
+        and not query.return_distinct_values
+        and normalized_protocol in _ROW_STATISTICS_PROTOCOLS
+    )
+
+
+def validate_query_routing(query: FeatureQuery, normalized_protocol: str, *, streams_rows: bool = False) -> None:
     """Reject incompatible Service URLs and silent ``where``→CQL forwarding.
 
     Mirrors the rule enforced by :func:`honua_sdk._source_query._feature_query_for_source`
@@ -48,6 +61,8 @@ def validate_query_routing(query: FeatureQuery, normalized_protocol: str) -> Non
     (the equivalent of ``Query.cql_filter`` on the canonical facade); we
     require callers to use that slot (or ``Source.query`` with
     ``where_as_cql=True``) instead.
+
+    Statistics that the SDK computes need a complete read, so a call that streams rows refuses them.
     """
     if normalized_protocol != "feature-server":
         if query.service_url is not None:
@@ -57,7 +72,11 @@ def validate_query_routing(query: FeatureQuery, normalized_protocol: str) -> Non
                 source_id=query.source,
                 reason="a Service URL addresses GeoServices FeatureServer sources only.",
             )
-        _reject_feature_server_options(query, normalized_protocol)
+        if streams_rows or not computes_statistics(query, normalized_protocol):
+            _reject_feature_server_options(query, normalized_protocol)
+        else:
+            rows_only = replace(query, out_statistics=None, group_by=None, return_geometry=True)
+            _reject_feature_server_options(rows_only, normalized_protocol)
     if normalized_protocol not in _CQL_FILTER_DISPATCH_PROTOCOLS:
         return
     if query.where is not None and query.filter is None:
@@ -276,6 +295,11 @@ class QueryPages:
     total_count: int | None = field(default=None, init=False)
     spatial_reference: Mapping[str, Any] | None = field(default=None, init=False)
     _rows_received: int = field(default=0, init=False)
+    _statistics: RowStatistics | None = field(default=None, init=False)
+
+    def __post_init__(self) -> None:
+        if computes_statistics(self.query, self.protocol):
+            self._statistics = RowStatistics(self.query, self.protocol)
 
     def fetch(
         self,
@@ -306,6 +330,8 @@ class QueryPages:
 
     def _requested(self) -> FeatureQuery:
         """The query to send: a count needs one row, and an OData page states its total only on request."""
+        if self._statistics is not None:
+            return self._statistics.rows_query()
         query = self.query
         if self._counts_from_page():
             query = replace(query, limit=1, page_size=1)
@@ -347,6 +373,9 @@ class QueryPages:
         items = self._read_page(page)
         if self._counts_from_page():
             return self._take_count()
+        if self._statistics is not None:
+            self._statistics.add(items)
+            return False
         limit = self.query.limit
         if limit is not None:
             wanted = max(0, limit - len(self.features))
@@ -364,7 +393,7 @@ class QueryPages:
         return True
 
     def result(self) -> FeatureQueryResult:
-        return FeatureQueryResult(
+        rows = FeatureQueryResult(
             features=tuple(self.features),
             protocol=self.protocol,
             source=self.query.source,
@@ -374,10 +403,25 @@ class QueryPages:
             pages_seen=self.pages_seen,
             spatial_reference=self.spatial_reference,
         )
+        return rows if self._statistics is None else self._grouped(rows, self._statistics)
+
+    def _grouped(self, rows: FeatureQueryResult, row_statistics: RowStatistics) -> FeatureQueryResult:
+        """Replace the rows that were read by the groups that the SDK computed from them."""
+        groups, left_out = row_statistics.groups()
+        reason = f"The SDK computed the statistics from {row_statistics.rows_read} rows, because the protocol has none."
+        return replace(
+            rows,
+            features=tuple(groups),
+            exceeded_transfer_limit=left_out,
+            total_count=None,
+            spatial_reference=None,
+            degraded=(DegradedReason("queryAggregate", self.protocol, self.query.source, reason),),
+        )
 
 
 __all__ = [
     "QueryPages",
+    "computes_statistics",
     "feature_server_items_kwargs",
     "feature_server_pages_kwargs",
     "merge_idempotency_into_headers",

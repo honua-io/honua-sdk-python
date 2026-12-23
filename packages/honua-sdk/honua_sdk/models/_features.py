@@ -14,6 +14,8 @@ from ._protocols import QueryProtocol
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from shapely.geometry.base import BaseGeometry
 
+    from ._query import DegradedReason
+
 # Sentinel distinguishing "not yet computed" from a cached ``None`` geometry.
 _UNSET: Any = object()
 
@@ -153,10 +155,10 @@ class FeatureQuery:
             FeatureServer path. See :mod:`honua_sdk._geoservices_query`.
         fields: Attribute selection.
         return_geometry: Whether to include geometry in the response.
-        out_statistics: Server-side statistic definitions (FeatureServer
-            ``outStatistics``).
-        group_by: Group-by fields for statistics (FeatureServer
-            ``groupByFieldsForStatistics``).
+        out_statistics: Statistic definitions. FeatureServer computes them
+            (``outStatistics``). Over OGC API Features and OData the SDK
+            computes them from every matching row.
+        group_by: Group-by fields for statistics.
         return_distinct_values: Request distinct rows (``returnDistinctValues``).
         return_count_only: Request only the matching count (``returnCountOnly``).
         page_size: Per-request page size for paginated protocols.
@@ -264,6 +266,9 @@ class FeatureQueryResult:
 
     When the protocol does not expose a signal the field defaults to a
     safe value (``False`` / ``None``) — never silently fabricated.
+
+    ``degraded`` says when the SDK computed the answer itself, such as
+    statistics over OGC API Features and OData.
     """
 
     features: tuple[QueryFeature, ...]
@@ -274,3 +279,4 @@ class FeatureQueryResult:
     total_count: int | None = None
     pages_seen: int = 0
     spatial_reference: Mapping[str, Any] | None = None
+    degraded: "tuple[DegradedReason, ...]" = ()

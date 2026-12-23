@@ -1926,9 +1926,9 @@ atomically:</p>
 </code></pre></div>
 <h2 id="queue-offline-edits-push-and-handle-conflicts">Queue offline edits, push, and handle conflicts<a class="headerlink" href="#queue-offline-edits-push-and-handle-conflicts" title="Permanent link">&para;</a></h2>
 <p>While disconnected, enqueue adds, updates, and deletes in FIFO order with <code>store.queue_edit()</code>.
-When connectivity returns, <code>push_edits()</code> uploads them through <code>synchronizeReplica</code>, one layer per
-request, persists any server-reported conflicts into SQLite, and clears the edits that the server
-applied from the queue:</p>
+When connectivity returns, <code>push_edits()</code> uploads them through <code>synchronizeReplica</code>, one layer and
+at most 500 edits per request, persists any server-reported conflicts into SQLite, and clears the
+edits that the server applied from the queue:</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaClient</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.protocols.replica_sync</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">LocalConflictResolution</span><span class="p">,</span>
@@ -1979,6 +1979,10 @@ object ID, or an add or update without attributes or a geometry. To change a fea
 added offline, give the add a negative <code>object_id</code> and use the same number in the later edits. The
 SDK replaces it with the server's object ID after the add. Edits of one feature reach the server in
 the order you queued them.</p>
+<p>If the server accepts fewer edits in one request, <code>push_edits()</code> reads the limit from the refusal
+and sends smaller requests. Each request is applied completely or not at all, but a push of several
+requests can stop between them. The edits that were not sent stay queued for the next push. Edits
+that you pass to <code>push_edits(edits=...)</code> are not split.</p>
 <h3 id="when-the-server-does-not-apply-an-edit">When the server does not apply an edit<a class="headerlink" href="#when-the-server-does-not-apply-an-edit" title="Permanent link">&para;</a></h3>
 <p>The edit stays in the queue, with its attributes, and <code>rejection</code> says why. Later queued edits of
 the same feature are kept back with it. The next push does not send them. Decide what to do with
@@ -1993,7 +1997,31 @@ each one:</p>
 sent. If the connection drops, or the server answers with a timeout, a conflict, a rate limit or a
 server error, the outcome is unknown: <code>push_edits()</code> raises, the edits stay queued, and the next
 <code>push_edits()</code> sends the identical request with the same key, also after a restart. The server
-applies it once. It remembers a key for 24 hours, so push again within that time.</p>
+applies it once.</p>
+<p>The server remembers a key for 24 hours. If the first attempt is more than 23 hours old,
+<code>push_edits()</code> does not send the request again, because the server could apply it twice. Its edits,
+and later edits of the same features, stay in the queue with <code>outcome_unknown=True</code>. Other edits are
+sent, and the result has <code>success=False</code> until you decide. Compare the edits with the layer, for
+example after <code>pull_changes()</code>:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.protocols.replica_sync</span><span class="w"> </span><span class="kn">import</span> <span class="n">LocalReplicaStore</span>
+
+<span class="n">replica_id</span> <span class="o">=</span> <span class="s2">"rep-1"</span>
+
+<span class="k">with</span> <span class="n">LocalReplicaStore</span><span class="p">(</span><span class="s2">"field_cache.sqlite"</span><span class="p">)</span> <span class="k">as</span> <span class="n">store</span><span class="p">:</span>
+    <span class="k">for</span> <span class="n">edit</span> <span class="ow">in</span> <span class="n">store</span><span class="o">.</span><span class="n">list_pending_edits</span><span class="p">(</span><span class="n">replica_id</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">edit</span><span class="o">.</span><span class="n">outcome_unknown</span><span class="p">:</span>
+            <span class="nb">print</span><span class="p">(</span><span class="s2">"Check the layer for:"</span><span class="p">,</span> <span class="n">edit</span><span class="o">.</span><span class="n">edit_id</span><span class="p">,</span> <span class="n">edit</span><span class="o">.</span><span class="n">operation</span><span class="p">,</span> <span class="n">edit</span><span class="o">.</span><span class="n">object_id</span><span class="p">,</span> <span class="n">edit</span><span class="o">.</span><span class="n">payload</span><span class="p">)</span>
+</code></pre></div>
+<ul>
+<li>Decide on the edits of one feature in the order you made them. A later edit is not sent while an
+  earlier one is undecided.</li>
+<li>Discard an edit that the layer already holds with <code>store.clear_pending_edits(replica_id, [edit_id])</code>.</li>
+<li>Send an edit that the layer does not hold with <code>store.requeue_edits(replica_id, [edit_id])</code>. Name
+  the later edits of the same feature in the same call. Without a list of IDs, <code>requeue_edits()</code>
+  leaves these edits alone.</li>
+<li>If you discard an add, queue later edits of that feature again with the object ID that the server
+  gave it.</li>
+</ul>
 <p>If the server refuses the request, <code>push_edits()</code> raises and the edits return to the queue, where
 you can discard them with <code>clear_pending_edits()</code>.</p>
 <h3 id="how-far-a-pull-has-come">How far a pull has come<a class="headerlink" href="#how-far-a-pull-has-come" title="Permanent link">&para;</a></h3>
@@ -2001,6 +2029,12 @@ you can discard them with <code>clear_pending_edits()</code>.</p>
 position only then. If it fails part way, the rows it received stay, and the next pull starts from
 the same position. A single <code>synchronize()</code> call that exceeds the transfer limit also leaves the
 position where it was.</p>
+<p>The server keeps its change history for a limited time. A replica that was offline for longer gets a
+complete copy instead of the changes. <code>pull_changes()</code> then replaces the stored features, so that
+rows deleted on the server also leave the local copy, and the result has
+<code>full_resync_required=True</code>. The replacement happens in one step, after the whole copy has arrived.
+Queued edits stay. While such a copy is due, the server answers a push with HTTP 409: call
+<code>pull_changes()</code> and push again.</p>
 <p>The SDK reads the object ID field of each layer from the layer's metadata. If you fill a store
 yourself, name the fields with <code>store.set_object_id_fields(replica_id, {0: "OBJECTID"})</code>.</p>
 <p>For full control over bidirectional sync, conflict policy (<code>"lastWriteWins"</code> or

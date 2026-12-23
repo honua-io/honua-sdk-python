@@ -1732,7 +1732,7 @@
 <td><a id="analysisbuffer"></a><code>analysis.Buffer</code></td>
 <td>Partial</td>
 <td><code>process</code></td>
-<td>Projects analysis.Buffer onto honua-server's layer-aware analytics.buffer-aggregate process: in_features -&gt; layerId, the linear distance is split into distance+unit, and dissolve_option NONE maps to dissolve=false, ALL and LIST to dissolve=true; dissolve_field is required by LIST and refused otherwise. Runs as an async OGC API Processes job (submit + poll). Deviation: the scripting API's per-feature FULL/LIST buffer side table is not modelled; dissolve is all-or-nothing plus optional groupByFields. line_side, line_end_type, and method are validated against their scripting-API defaults (FULL/ROUND/PLANAR) and rejected with HonuaGpConfigurationError otherwise -- never silently ignored. A distance is a number in the layer's own linear unit, or a number and a unit (Meters, Kilometers, Feet, SurveyFeet, Miles, Yards, NauticalMiles). A number without a unit is refused when the layer is in degrees or its unit is not known. SurveyFeet are sent as feet, a difference of 2 parts per million. Output: the named output is bound to the job's inline FeatureLayer result (outputFeatureLayer); GetCount, SearchCursor, MakeFeatureLayer, the inline GeoJSON tools (Clip, Intersect, Union, Erase, Near, Merge, Append, CalculateField) and management.Dissolve (via geometry.dissolve as WKB) all read that result, and SHAPE@JSON is GeoJSON. Where clauses, edits, Describe, ListFields or another layerId-only tool against it are rejected because nothing is persisted server-side. A missing or unreadable output raises ExecuteError; a failed or cancelled job keeps any prior alias and otherwise leaves the name unresolvable. A filter or selection on an input the process cannot filter, a filter or selection that would pass the server's 4,000-character limit, and env outputCoordinateSystem / extent / XYTolerance / XYResolution are rejected before submission.</td>
+<td>Projects analysis.Buffer onto honua-server's layer-aware analytics.buffer-aggregate process: in_features -&gt; layerId, the linear distance is split into distance+unit, and dissolve_option NONE (the default) maps to dissolve=false, ALL and LIST to dissolve=true; dissolve_field is required by LIST and refused otherwise. Runs as an async OGC API Processes job (submit + poll). Deviation: the scripting API's per-feature FULL/LIST buffer side table is not modelled; dissolve is all-or-nothing plus optional groupByFields. line_side, line_end_type, and method are validated against their scripting-API defaults (FULL/ROUND/PLANAR) and rejected with HonuaGpConfigurationError otherwise -- never silently ignored. A distance is a number in the layer's own linear unit, or a number and a unit (Meters, Kilometers, Feet, SurveyFeet, Miles, Yards, NauticalMiles). A number without a unit is refused when the layer is in degrees or its unit is not known. SurveyFeet are sent as feet, a difference of 2 parts per million. Output: the named output is bound to the job's inline FeatureLayer result (outputFeatureLayer); GetCount, SearchCursor, MakeFeatureLayer, the inline GeoJSON tools (Clip, Intersect, Union, Erase, Near, Merge, Append, CalculateField) and management.Dissolve (via geometry.dissolve as WKB) all read that result, and SHAPE@JSON is GeoJSON. Where clauses, edits, Describe, ListFields or another layerId-only tool against it are rejected because nothing is persisted server-side. A missing or unreadable output raises ExecuteError; a failed or cancelled job keeps any prior alias and otherwise leaves the name unresolvable. A filter or selection on an input the process cannot filter, a filter or selection that would pass the server's 4,000-character limit, and env outputCoordinateSystem / extent / XYTolerance / XYResolution are rejected before submission.</td>
 </tr>
 <tr>
 <td><a id="analysisclip"></a><code>analysis.Clip</code></td>
@@ -1905,15 +1905,15 @@
 </tr>
 <tr>
 <td><a id="managementmakefeaturelayer"></a><code>management.MakeFeatureLayer</code></td>
-<td>Supported</td>
+<td>Partial</td>
 <td><code>session</code></td>
-<td>Creates an in-process layer alias bound to a Honua source. A layer made from another layer keeps that layer's filter and, if it had a selection, only its selected features.</td>
+<td>Creates an in-process layer alias bound to a Honua source. A layer made from another layer keeps that layer's filter and, if it had a selection, only its selected features. A layer made from a full address keeps that server: reading it while another server is configured raises HonuaGpResolveError. field_info, which hides or renames fields, raises HonuaGpConfigurationError.</td>
 </tr>
 <tr>
 <td><a id="managementmaketableview"></a><code>management.MakeTableView</code></td>
-<td>Supported</td>
+<td>Partial</td>
 <td><code>session</code></td>
-<td>Creates an in-process table-view alias; mirrors MakeFeatureLayer.</td>
+<td>Creates an in-process table-view alias; mirrors MakeFeatureLayer, which also raises HonuaGpConfigurationError for field_info.</td>
 </tr>
 <tr>
 <td><a id="managementmerge"></a><code>management.Merge</code></td>

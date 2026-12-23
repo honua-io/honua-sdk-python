@@ -21,6 +21,11 @@ from ._base import (
 )
 
 
+def _map_bbox(bbox: BboxValue, crs: str) -> str:
+    """Write *bbox* in the axis order of *crs*: WMS 1.3.0 puts latitude first for EPSG:4326."""
+    return format_bbox(bbox, longitude_axis=1 if crs.upper() == "EPSG:4326" else 0)
+
+
 class WmsClient(_SyncProtocol):
     """WMS wrapper."""
 
@@ -69,7 +74,7 @@ class WmsClient(_SyncProtocol):
         # value selects each layer's default style), so it is always emitted.
         # For 1.3.0 with a geographic CRS such as EPSG:4326 the BBOX axis order
         # is lat/lon (miny,minx,maxy,maxx); callers must order ``bbox`` to match.
-        params = _params({"layers": _csv(layers), "styles": styles, "bbox": format_bbox(bbox), "width": width, "height": height, "crs": crs, "format": image_format}, extra_params)
+        params = _params({"layers": _csv(layers), "styles": styles, "bbox": _map_bbox(bbox, crs), "width": width, "height": height, "crs": crs, "format": image_format}, extra_params)
         return self.request_response("GetMap", params=params)
 
     def feature_info(self, *, layers: CsvValue, query_layers: CsvValue, i: int, j: int, bbox: BboxValue, width: int, height: int, crs: str = "EPSG:4326", info_format: str = "application/json", styles: str = "", extra_params: Params = None) -> bytes:
@@ -105,7 +110,7 @@ class WmsClient(_SyncProtocol):
         # GetFeatureInfo embeds a GetMap request, so the mandatory map params
         # (CRS, STYLES) plus the mandatory INFO_FORMAT must be present or
         # spec-compliant servers reject the request.
-        params = _params({"layers": _csv(layers), "styles": styles, "query_layers": _csv(query_layers), "crs": crs, "info_format": info_format, "i": i, "j": j, "bbox": format_bbox(bbox), "width": width, "height": height}, extra_params)
+        params = _params({"layers": _csv(layers), "styles": styles, "query_layers": _csv(query_layers), "crs": crs, "info_format": info_format, "i": i, "j": j, "bbox": _map_bbox(bbox, crs), "width": width, "height": height}, extra_params)
         return self.request_response("GetFeatureInfo", params=params)
 
 
@@ -159,7 +164,7 @@ class AsyncWmsClient(_AsyncProtocol):
         # value selects each layer's default style), so it is always emitted.
         # For 1.3.0 with a geographic CRS such as EPSG:4326 the BBOX axis order
         # is lat/lon (miny,minx,maxy,maxx); callers must order ``bbox`` to match.
-        params = _params({"layers": _csv(layers), "styles": styles, "bbox": format_bbox(bbox), "width": width, "height": height, "crs": crs, "format": image_format}, extra_params)
+        params = _params({"layers": _csv(layers), "styles": styles, "bbox": _map_bbox(bbox, crs), "width": width, "height": height, "crs": crs, "format": image_format}, extra_params)
         return await self.request_response("GetMap", params=params)
 
     async def feature_info(self, *, layers: CsvValue, query_layers: CsvValue, i: int, j: int, bbox: BboxValue, width: int, height: int, crs: str = "EPSG:4326", info_format: str = "application/json", styles: str = "", extra_params: Params = None) -> bytes:
@@ -197,7 +202,7 @@ class AsyncWmsClient(_AsyncProtocol):
         # GetFeatureInfo embeds a GetMap request, so the mandatory map params
         # (CRS, STYLES) plus the mandatory INFO_FORMAT must be present or
         # spec-compliant servers reject the request.
-        params = _params({"layers": _csv(layers), "styles": styles, "query_layers": _csv(query_layers), "crs": crs, "info_format": info_format, "i": i, "j": j, "bbox": format_bbox(bbox), "width": width, "height": height}, extra_params)
+        params = _params({"layers": _csv(layers), "styles": styles, "query_layers": _csv(query_layers), "crs": crs, "info_format": info_format, "i": i, "j": j, "bbox": _map_bbox(bbox, crs), "width": width, "height": height}, extra_params)
         return await self.request_response("GetFeatureInfo", params=params)
 
 

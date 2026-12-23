@@ -24,17 +24,18 @@ def parse_bbox(
     *,
     label: str = "bbox",
     sizes: Sequence[int] = (4, 6),
+    longitude_axis: int = 0,
 ) -> tuple[Decimal, ...]:
     """Return the coordinates of *bbox*, lower corner first.
 
     Raises :class:`ValueError` when the number of values is not in *sizes*, a
-    value is not a finite number, or a lower bound exceeds its upper bound. A
-    first axis that runs from a positive to a negative value is accepted: that
-    is how a box crossing the antimeridian is written.
+    value is not a finite number, or a lower bound exceeds its upper bound. The
+    *longitude_axis* may run from a positive to a negative value: that is how a
+    box crossing the antimeridian is written.
     """
     if isinstance(bbox, str) and not bbox.strip():
         raise ValueError(f"{label} must not be empty.")
-    if isinstance(bbox, (bytes, bytearray)):
+    if isinstance(bbox, (bytes, bytearray, memoryview)):
         raise ValueError(f"{label} must be text or a sequence of numbers.")
     parts: Iterable[object] = bbox.split(",") if isinstance(bbox, str) else bbox
     coordinates = tuple(_finite_coordinate(part, label) for part in parts)
@@ -43,11 +44,10 @@ def parse_bbox(
         raise ValueError(f"{label} must contain {expected}; got {len(coordinates)}.")
     axes = _AXES_BY_SIZE[len(coordinates)]
     lower, upper = coordinates[:axes], coordinates[axes:]
-    crosses_antimeridian = lower[0] > 0 > upper[0]
-    if any(low > high for low, high in zip(lower[1:], upper[1:], strict=True)) or (
-        lower[0] > upper[0] and not crosses_antimeridian
-    ):
-        raise ValueError(f"{label} lower bounds must not exceed upper bounds.")
+    for axis, (low, high) in enumerate(zip(lower, upper, strict=True)):
+        crosses_antimeridian = axis == longitude_axis and low > 0 > high
+        if low > high and not crosses_antimeridian:
+            raise ValueError(f"{label} lower bounds must not exceed upper bounds.")
     return coordinates
 
 
@@ -56,9 +56,11 @@ def format_bbox(
     *,
     label: str = "bbox",
     sizes: Sequence[int] = (4, 6),
+    longitude_axis: int = 0,
 ) -> str:
     """Validate *bbox* with :func:`parse_bbox` and return it as comma-separated text."""
-    return ",".join(format_coordinate(value) for value in parse_bbox(bbox, label=label, sizes=sizes))
+    coordinates = parse_bbox(bbox, label=label, sizes=sizes, longitude_axis=longitude_axis)
+    return ",".join(format_coordinate(value) for value in coordinates)
 
 
 def _finite_coordinate(value: object, label: str) -> Decimal:

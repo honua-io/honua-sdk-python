@@ -84,6 +84,12 @@ async def test_ogc_features_offset_skips_rows() -> None:
         assert [feature.id async for feature in source.stream(offset=5, page_size=3)] == expected
 
 
+def test_ogc_features_treats_an_unset_offset_as_the_start() -> None:
+    with _client(ItemsServer()) as client:
+        result = client.query("roads", protocol="ogc-features", limit=2, extra_params={"offset": None})
+    assert [feature.id for feature in result.features] == [0, 1]
+
+
 def test_ogc_features_refuses_a_negative_offset() -> None:
     with _client(_refuse) as client, pytest.raises(ValueError, match="non-negative"):
         client.source(_descriptor("ogc-features")).query(offset=-5)

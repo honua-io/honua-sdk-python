@@ -28,7 +28,7 @@ from honua_sdk.realtime import SubscriptionFilter
 Box = tuple[float, float, float, float]
 
 
-def _wms_bbox(bbox: Any) -> str:
+def _wms_bbox(bbox: Any, crs: str = "EPSG:3857") -> str:
     sent: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -36,7 +36,7 @@ def _wms_bbox(bbox: Any) -> str:
         return httpx.Response(200, content=b"image")
 
     with HonuaClient("https://example.test", transport=httpx.MockTransport(handler)) as client:
-        client.wms("roads").map(layers=["roads"], bbox=bbox, width=64, height=64)
+        client.wms("roads").map(layers=["roads"], bbox=bbox, width=64, height=64, crs=crs)
     return sent[0]
 
 
@@ -120,6 +120,13 @@ def test_non_numeric_coordinates_are_rejected() -> None:
 
 def test_box_crossing_the_antimeridian_is_sent_as_written() -> None:
     assert _items_params(bbox=(170, -20, -170, -10))["bbox"] == "170,-20,-170,-10"
+
+
+def test_map_box_crosses_the_antimeridian_on_the_axis_that_holds_longitude() -> None:
+    assert _wms_bbox((10, 170, 20, -170), "EPSG:4326") == "10,170,20,-170"
+    assert _wms_bbox((170, 10, -170, 20), "CRS:84") == "170,10,-170,20"
+    with pytest.raises(ValueError, match="lower bounds"):
+        _wms_bbox((10, 0, -10, 10), "EPSG:4326")
 
 
 def test_three_dimensional_box_is_ordered_corner_by_corner() -> None:

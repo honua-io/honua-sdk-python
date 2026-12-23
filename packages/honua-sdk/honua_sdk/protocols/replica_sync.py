@@ -74,7 +74,7 @@ from ._replica_sync_models import (
     SynchronizeReplicaOptions,
     SynchronizeReplicaResult,
 )
-from ._replica_uploads import QueuedUpload, is_refusal
+from ._replica_uploads import QueuedUpload, proves_nothing_applied
 
 __all__ = [
     "GRPC_DOWNLOAD_REPLICA_PAGE_METHOD",
@@ -299,7 +299,7 @@ class ReplicaSyncClient(_SyncProtocol):
                 "POST", f"{self.path}/synchronizeReplica", data=upload.form, idempotency_key=upload.upload_key
             )
         except HonuaHttpError as error:
-            if is_refusal(error):
+            if proves_nothing_applied(error, upload):
                 store.release_upload(upload)
             raise
         result = parse_synchronize_replica(payload)
@@ -503,7 +503,7 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
                 "POST", f"{self.path}/synchronizeReplica", data=upload.form, idempotency_key=upload.upload_key
             )
         except HonuaHttpError as error:
-            if is_refusal(error):
+            if proves_nothing_applied(error, upload):
                 store.release_upload(upload)
             raise
         result = parse_synchronize_replica(payload)

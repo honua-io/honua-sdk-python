@@ -33,7 +33,7 @@ class QueuePush:
 
     def retry_smaller(self, upload: QueuedUpload, error: HonuaHttpError) -> bool:
         """Make the next requests smaller. Return whether that can get past *error*."""
-        accepted = accepted_edit_count(error, upload.edit_count)
+        accepted = accepted_edit_count(error, upload)
         if accepted is None:
             return False
         self._max_edits = accepted

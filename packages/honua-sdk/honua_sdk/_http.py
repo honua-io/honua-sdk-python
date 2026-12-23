@@ -526,6 +526,14 @@ def _dispatch_error_from_context(ctx: HttpErrorContext) -> HonuaHttpError:
     )
 
 
+def _with_retry_count(error: HonuaHttpError, response: httpx.Response) -> HonuaHttpError:
+    # ``response.request`` raises when the response was built without a request.
+    request: httpx.Request | None = getattr(response, "_request", None)
+    if request is not None:
+        error.retries = request.extensions.get(RETRIES_EXTENSION, 0)
+    return error
+
+
 def _build_http_error(
     *,
     status_code: int,
@@ -543,7 +551,7 @@ def _build_http_error(
         headers=headers,
         retry_after_seconds=retry_after,
     )
-    return _dispatch_error_from_context(
+    error = _dispatch_error_from_context(
         HttpErrorContext(
             status_code=status_code,
             message=message,
@@ -554,6 +562,7 @@ def _build_http_error(
             receipt=receipt,
         )
     )
+    return _with_retry_count(error, response)
 
 
 def _first_non_empty_str(mapping: Mapping[str, Any], keys: tuple[str, ...]) -> str | None:
@@ -728,7 +737,7 @@ def _build_geoservices_error(
         protocol_code=error_code,
         retry_after_seconds=retry_after,
     )
-    return _dispatch_error_from_context(
+    error = _dispatch_error_from_context(
         HttpErrorContext(
             status_code=status_code,
             message=message,
@@ -740,6 +749,7 @@ def _build_geoservices_error(
             error_code=error_code,
         )
     )
+    return _with_retry_count(error, response)
 
 
 #: Every error type the HTTP library raises. They share no base class.
@@ -773,6 +783,9 @@ _TIMEOUT_PHASES: dict[type[httpx.TimeoutException], str] = {
 
 #: Request extension in which the retry transports count how often they sent the request.
 ATTEMPTS_EXTENSION = "honua_attempts"
+
+#: Request extension in which they count the attempts that followed a failure, without a renewed sign-in.
+RETRIES_EXTENSION = "honua_retries"
 
 
 def _to_timeout_error(error: httpx.TimeoutException, request: httpx.Request) -> HonuaTimeoutError:

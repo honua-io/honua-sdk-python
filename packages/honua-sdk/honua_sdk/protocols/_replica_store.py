@@ -379,7 +379,9 @@ class LocalReplicaStore:
         (edit_count,) = self._conn.execute(
             "SELECT COUNT(*) FROM pending_edits WHERE upload_key = ?", (upload_key,)
         ).fetchone()
-        return QueuedUpload(upload_key, str(row["replica_id"]), json.loads(row["form_json"]), int(edit_count))
+        return QueuedUpload(
+            upload_key, str(row["replica_id"]), json.loads(row["form_json"]), int(edit_count), sent_before=True
+        )
 
     def settle_upload(self, upload: QueuedUpload, result: SynchronizeReplicaResult) -> None:
         """Record the server's answer to *upload*: drop the applied edits, keep the others with a reason."""

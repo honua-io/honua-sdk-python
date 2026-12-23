@@ -18,6 +18,7 @@ from honua_sdk.protocols.replica_sync import (
     LocalReplicaStore,
     ReplicaGrpcSyncOptions,
     ReplicaSyncClient,
+    ReplicaLayerEdits,
     SynchronizeReplicaOptions,
 )
 
@@ -45,6 +46,23 @@ class LocalReplica:
 
     def push(self) -> Any:
         return self.sync.push_edits(self.replica_id, store=self.store)
+
+    def send_without_key(self, direction: Any, **options: Any) -> Any:
+        """Send the queued edits with the call that takes the caller's options and adds no idempotency key."""
+        waiting = self.store.list_pending_edits(self.replica_id)
+        payloads = {
+            operation: [edit.payload for edit in waiting if edit.operation == operation] for operation in ("add", "update")
+        }
+        edits = ReplicaLayerEdits(layer_id=self.layer_id, adds=payloads["add"], updates=payloads["update"])
+        result = self.sync.synchronize(
+            SynchronizeReplicaOptions(
+                replica_id=self.replica_id, sync_direction=direction, edits=[edits] if waiting else None, **options
+            ),
+            self.store,
+        )
+        if result.success and waiting:
+            self.store.clear_pending_edits(self.replica_id, [edit.edit_id for edit in waiting])
+        return result
 
     def pending_count(self) -> int:
         return len(self.store.list_pending_edits(self.replica_id))
@@ -91,13 +109,15 @@ def lost_response(run: ScenarioRun, name: str) -> str:
         replica.queue("add", None, attributes, geometry={"x": -157.9, "y": 21.3})
         run.environment.proxy.clear_log()
         run.environment.proxy.arm("drop-response", match={"method": "POST", "path": EDIT_REQUEST_PATH})
+        with_key = run.parameters["key"] == "supplied"
         try:
-            return "applied" if replica.push().success else "failed"
+            result = replica.push() if with_key else replica.send_without_key("upload")
         except HonuaTransportError as error:
             run.notes.append(f"{type(error).__name__}: {error}")
-            if run.parameters["key"] == "absent":
+            if not with_key:
                 return "unknown"
-        return "applied" if replica.push().success else "failed"
+            result = replica.push()
+        return "applied" if result.success else "failed"
 
 
 def drain_two_updates(run: ScenarioRun, object_id: int) -> int:
@@ -122,31 +142,16 @@ def drain_with_one_bad_edit(run: ScenarioRun, updated_ids: list[int], deleted_id
             replica.queue("update", object_id, {"objectid": object_id, "status": "queued"})
         for object_id in deleted_ids:
             replica.queue("delete", object_id)
-        rejected: set[int] = set()
         for _ in range(LARGEST_DRAIN_COUNT):
-            if not replica.pending_count():
+            waiting = [edit for edit in replica.store.list_pending_edits(replica.replica_id) if edit.rejection is None]
+            if not waiting:
                 break
             try:
-                result = replica.push()
+                replica.push()
             except HonuaError as error:
                 run.notes.append(f"{type(error).__name__}: {error}")
-                break
-            rejected.update(conflict.object_id for conflict in result.conflicts)
-            rejected.update(_failed_ids(result.edit_results))
-            if not result.success:
-                run.notes.append(f"the push failed and left {replica.pending_count()} edits queued")
-                break
-        rejected.update(conflict.object_id for conflict in replica.store.list_conflicts(replica.replica_id))
-        return sorted(rejected)
-
-
-def _failed_ids(edit_results: Any) -> Iterator[int]:
-    """Object ids of failed rows in the per-layer receipts, which the SDK hands over as the server sent them."""
-    for receipt in edit_results:
-        for group in ("addResults", "updateResults", "deleteResults"):
-            for row in receipt.get(group) or ():
-                if not row.get("success"):
-                    yield int(row["objectId"])
+        queued = replica.store.list_pending_edits(replica.replica_id)
+        return sorted(edit.object_id for edit in queued if edit.rejection is not None)
 
 
 def _row_text(row: Any) -> str:
@@ -171,20 +176,11 @@ def round_trip_with_server_deletes(run: ScenarioRun) -> None:
 
 def _synchronize_with_review(replica: LocalReplica) -> Any:
     state = replica.store.get_replica(replica.replica_id)
-    edits, edit_ids = replica.store.snapshot_pending_layer_edits(replica.replica_id)
-    result = replica.sync.synchronize(
-        SynchronizeReplicaOptions(
-            replica_id=replica.replica_id,
-            sync_direction="bidirectional" if edits else "download",
-            edits=edits,
-            replica_server_gen=state.server_gen,
-            conflict_handling="manualReview",
-        ),
-        replica.store,
+    return replica.send_without_key(
+        "bidirectional" if replica.pending_count() else "download",
+        replica_server_gen=state.server_gen,
+        conflict_handling="manualReview",
     )
-    if result.success and edit_ids:
-        replica.store.clear_pending_edits(replica.replica_id, edit_ids)
-    return result
 
 
 def _status_in(details: Mapping[str, Any], *sides: str) -> str:

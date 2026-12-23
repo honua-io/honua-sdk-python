@@ -135,18 +135,19 @@ response oracles to drift/flake over repeated runs.
 
 ## Standing up a live target locally
 
-The live lane reuses honua-server's `docker/client-compat/compose.yml` seed
-(`test_service` / layer 0) plus the in-repo second layer
-(`eval/seed/spatial-join-second-layer.sql`, needed because
-`analytics.spatial-join` rejects a self-join). Point the eval at it with:
+`conformance/start-server.sh`, at the root of the repository, starts the server
+the live lane uses: honua-server's client-compat seed (`test_service` / layer 0)
+plus a second layer to join (`conformance/seed/spatial-join-layer.sql`, needed
+because `analytics.spatial-join` rejects a self-join). Its image and seed
+revision come from `conformance/server-pin.json`. From the repository root:
 
 ```bash
+conformance/start-server.sh
+set -a; . artifacts/conformance/server/server.env; set +a
 export HONUA_GP_EVAL_USE_STUB=0
-export HONUA_BASE_URL=http://localhost:5000
-export HONUA_API_KEY=...
 # Redirect the legacy demo names baked into the generator to the seeded layer:
-export HONUA_GP_PATH_MAP='{"roads":"honua://services/test_service/0","segments_attrs":"honua://services/test_service/0"}'
-python eval/run_eval.py --require-supported-pass-rate 1.0
+export HONUA_GP_PATH_MAP='{"roads":"honua://services/test_service/0","segments_attrs":"honua://services/test_service/0","segments":"honua://services/test_service/0"}'
+python packages/honua-gp/eval/run_eval.py --require-supported-pass-rate 1.0
 ```
 
 The server must have PostgreSQL-backed durable job storage available (the OGC

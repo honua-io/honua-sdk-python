@@ -452,8 +452,8 @@ print(f"buffer_legacy_suffix ok output={result[0]}")
 # SpatialJoin: the join_features MUST resolve to a different layerId than
 # target_features -- honua-server's analytics.spatial-join rejects a self-join
 # ("joinLayerId must differ from the target layerId"). The trailing ``/1`` on
-# the join path resolves to layer 1, which the ephemeral-server-smoke seeds via
-# packages/honua-gp/eval/seed/spatial-join-second-layer.sql. Keep join at /1.
+# the join path resolves to layer 1, which conformance/seed/spatial-join-layer.sql
+# registers. Keep join at /1.
 _supported(
     "spatial_join_addresses_parcels",
     "transport",

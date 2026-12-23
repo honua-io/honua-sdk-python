@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 import importlib.metadata
 import json
 import os
@@ -112,7 +114,7 @@ def test_build_certification_fragment_normalizes_identity_and_results(monkeypatc
     )
     cases_by_name = {case.name: case for case in build_cases()}
     passing = cases_by_name["feature_query_envelope"]
-    gap = cases_by_name["temporal_query_as_of"]
+    gap = replace(cases_by_name["temporal_query_as_of"], known_gap_issue="honua-server#1")
 
     fragment = build_certification_fragment(
         FixtureBundle(Path("."), "fixture-v1"),

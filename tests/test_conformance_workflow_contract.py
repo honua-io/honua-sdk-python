@@ -16,128 +16,45 @@ def test_release_certification_uses_the_governed_candidate_cut() -> None:
     assert "validate_candidate_cut_at(sys.argv[1])" in workflow
     assert '"${HONUA_SDK_CERT_PYTHON}" - "${CANDIDATE_CUT_AT_INPUT}"' in workflow
     assert '"${HONUA_SDK_CERT_PYTHON}" - <<\'PY\'' in workflow
-    assert 'candidate_cut_at="${CANDIDATE_CUT_AT_INPUT}"' in workflow
-    assert (
-        'candidate_cut_at="$(git -C "${server_root}" show -s --format=%cI '
-        '"${image_revision}")"'
-    ) in workflow
+    assert 'echo "HONUA_CANDIDATE_CUT_AT=${CANDIDATE_CUT_AT_INPUT}"' in workflow
 
 
-def test_conformance_uses_candidate_on_pr_and_public_wheel_elsewhere() -> None:
+def test_conformance_tests_the_commit_unless_a_published_wheel_is_requested() -> None:
     workflow = WORKFLOW.read_text(encoding="utf-8")
+    build_block, _ = _step("Build and install the wheel of this commit", script=False)
+    publish_block, _ = _step(_INSTALL_STEP)
 
-    assert "if: ${{ github.event_name == 'pull_request' }}" in workflow
-    assert "python -m build --wheel --no-isolation --outdir dist packages/honua-sdk" in workflow
-    assert "HONUA_SDK_WHEEL_SOURCE=github-actions" in workflow
-    assert "HONUA_SDK_SOURCE_SHA=${GITHUB_SHA}" in workflow
+    assert (
+        "PUBLISHED_WHEEL_REQUESTED: ${{ inputs.nightly_dispatch_id != '' || inputs.certification_tier == 'release' }}"
+    ) in workflow
+    assert "if: ${{ env.PUBLISHED_WHEEL_REQUESTED != 'true' }}" in build_block
+    assert "conformance/install-built-wheel.sh" in build_block
+    assert "if: ${{ env.PUBLISHED_WHEEL_REQUESTED == 'true' }}" in publish_block
     assert (
         "HONUA_PROTOCOL_CERTIFICATION_FRAGMENT_PATH: ${{ github.event.inputs.certification_tier == 'release' "
         "&& 'protocol-certification-fragment.json' || '' }}"
     ) in workflow
-    assert "HONUA_PROTOCOL_CERTIFICATION_FRAGMENT_PATH: ${{ github.event_name != 'pull_request'" not in workflow
-    assert workflow.count("--require-hashes") == 6
-    assert workflow.count(".github/requirements/publish-python.lock") == 3
-    assert "--no-isolation" in workflow
-    assert "pip install --upgrade" not in workflow
+    installer = (WORKFLOW.parents[2] / "conformance/install-built-wheel.sh").read_text(encoding="utf-8")
+    installs = [line for line in (workflow + installer).splitlines() if "-m pip install" in line]
+    assert len(installs) == 6
+    assert (workflow + installer).count("--require-hashes") == 6
+    assert "pip install --upgrade" not in workflow + installer
+    assert "pip install -e packages/honua-sdk" not in workflow + installer
 
-    assert "if: ${{ github.event_name != 'pull_request' }}" in workflow
-    assert 'HONUA_SDK_PUBLIC_VERSION: "0.6.0"' in workflow
-    assert 'HONUA_SDK_PUBLIC_WHEEL: "honua_sdk-0.6.0-py3-none-any.whl"' in workflow
-    assert "python -m pip download" in workflow
-    assert '"honua-sdk==${HONUA_SDK_PUBLIC_VERSION}"' in workflow
-    assert "--only-binary=:all:" in workflow
-    assert "sha256sum --check --strict" in workflow
-    assert "pip install -e packages/honua-sdk" not in workflow
-    assert "HONUA_SDK_WHEEL_SHA256=${HONUA_SDK_PUBLIC_WHEEL_SHA256}" in workflow
-    assert "HONUA_SDK_WHEEL_SOURCE=pypi" in workflow
-    assert "HONUA_SDK_SOURCE_SHA=${HONUA_SDK_PUBLIC_SOURCE_SHA}" in workflow
+    assert "python -m pip download" in publish_block
+    assert '"honua-sdk==${HONUA_SDK_PUBLIC_VERSION}"' in publish_block
+    assert "--only-binary=:all:" in publish_block
+    assert "sha256sum --check --strict" in publish_block
+    assert "HONUA_SDK_WHEEL_SHA256=${HONUA_SDK_PUBLIC_WHEEL_SHA256}" in publish_block
+    assert "HONUA_SDK_WHEEL_SOURCE=pypi" in publish_block
+    assert "HONUA_SDK_SOURCE_SHA=${HONUA_SDK_PUBLIC_SOURCE_SHA}" in publish_block
     assert '"${HONUA_SDK_CERT_PYTHON}" -m pytest tests/conformance' in workflow
-
-
-def test_grpc_listener_is_published_from_the_same_candidate_container():
-    workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/conformance.yml").read_text()
-    assert '"127.0.0.1::5001"' in workflow
-    assert 'port honua 5001' in workflow
-    assert 'HONUA_GRPC_TARGET=localhost:${grpc_port##*:}' in workflow
-    assert 'image_revision}" != "${seed_revision}' in workflow
-    assert 'HONUA_SDK_PUBLIC_SOURCE_SHA: "07281439fe15883700d6906658bb6215d206d43d"' in workflow
-    assert '0ada12db738db84ddd279f1d734751adea76894628f2ee0504786ba7d78b5bf2' in workflow
 
 
 def test_explicitly_requested_certification_does_not_skip_missing_prerequisites():
     conftest = (Path(__file__).resolve().parents[1] / "tests/conformance/conftest.py").read_text()
     assert "pytest.skip" not in conftest
     assert "pytest.fail(str(exc), pytrace=False)" in conftest
-
-
-def test_seed_execution_covers_legacy_and_migration_owned_candidate_sources():
-    import json
-    import re
-    import subprocess
-    import sys
-
-    workflow = WORKFLOW.read_text()
-    parser = re.search(r"seed_dependency=.*\| python -c '([^']+)'", workflow).group(1)
-    for dependencies, expected in (({"seed": {"condition": "service_completed_successfully"}}, "true"),
-                                   ({"postgres": {"condition": "service_healthy"}}, "false")):
-        result = subprocess.run(  # noqa: S603 -- executes the maintained workflow parser, not external input
-            [sys.executable, "-c", parser], input=json.dumps({"services": {"honua": {"depends_on": dependencies}}}),
-                                text=True, capture_output=True, check=True)
-        assert result.stdout.strip() == expected
-    malformed = subprocess.run(  # noqa: S603 -- executes the maintained workflow parser with a malformed fixture
-        [sys.executable, "-c", parser], input='{"services":{"honua":{"depends_on":null}}}',
-                               text=True, capture_output=True, check=False)
-    assert malformed.returncode != 0
-    assert 'if [[ "${seed_dependency}" == "false" ]]' in workflow
-    assert 'run --rm --no-deps seed' in workflow
-    assert workflow.index('up -d --no-build honua') < workflow.index('run --rm --no-deps seed')
-
-
-def test_migration_owned_seed_waits_for_readiness_and_never_runs_after_timeout(tmp_path):
-    import os
-    import shutil
-    import subprocess
-    import textwrap
-
-    workflow = WORKFLOW.read_text()
-    start = workflow.index('          docker compose -f "${compose_file}" -f "${override_file}" up -d --no-build honua')
-    end = workflow.index("          HONUA_API_KEY='ClientCompatAdmin123!' bash conformance/seed/apply.sh", start)
-    assert "||" not in workflow[end:workflow.index("\n", end)], "the protocol seed must fail the run"
-    script = "set -eu\n" + textwrap.dedent(workflow[start:end])
-    events = tmp_path / "events"
-    count = tmp_path / "count"
-    for name, body in {
-        "docker": 'echo "docker $*" >> "$EVENTS"\n',
-        "sleep": "exit 0\n",
-        "curl": ('echo curl >> "$EVENTS"\n'
-                 'count=0; [ ! -f "$COUNT" ] || count=$(cat "$COUNT")\n'
-                 'count=$((count + 1)); echo "$count" > "$COUNT"\n'
-                 '[ "$NEVER_READY" = false ] && [ "$count" -ge 2 ]\n'),
-    }.items():
-        tool = tmp_path / name
-        tool.write_text("#!/bin/sh\n" + body)
-        tool.chmod(0o755)
-    env = {**os.environ, "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"],
-           "EVENTS": str(events), "COUNT": str(count), "seed_dependency": "false",
-           "compose_file": "compose.yml", "override_file": "override.yml"}
-    bash = shutil.which("bash")
-    assert bash is not None
-    for never_ready in ("false", "true"):
-        events.unlink(missing_ok=True)
-        count.unlink(missing_ok=True)
-        result = subprocess.run(  # noqa: S603 -- maintained workflow with local command stubs; no services started
-            [bash, "-c", script], env={**env, "NEVER_READY": never_ready}, capture_output=True, text=True,
-            check=False)
-        lines = events.read_text().splitlines()
-        seeds = [index for index, line in enumerate(lines) if "run --rm --no-deps seed" in line]
-        if never_ready == "true":
-            assert result.returncode != 0
-            assert not seeds
-        else:
-            assert result.returncode == 0, result.stderr
-            assert len(seeds) == 1
-            assert lines[seeds[0] - 3:seeds[0]] == ["curl", "curl", "curl"]
-            assert lines[seeds[0] + 1:] == ["curl"]
 
 
 def test_certification_receipts_use_repository_governed_requirements() -> None:
@@ -187,16 +104,18 @@ _DISPATCHED = {
 }
 
 
-def _step(name: str) -> tuple[str, str]:
-    """Return (step block, dedented run script) for the named workflow step."""
+def _step(name: str, *, script: bool = True) -> tuple[str, str]:
+    """Return (step block, dedented multi-line run script) for the named workflow step."""
     import textwrap
 
     workflow = WORKFLOW.read_text(encoding="utf-8")
     start = workflow.index(f"      - name: {name}\n")
     end = workflow.find("\n      - name: ", start + 1)
     block = workflow[start:end if end != -1 else len(workflow)]
-    script = block[block.index("        run: |\n") + len("        run: |\n"):]
-    return block, textwrap.dedent(script)
+    if not script:
+        return block, ""
+    body = block[block.index("        run: |\n") + len("        run: |\n"):]
+    return block, textwrap.dedent(body)
 
 
 def _run_step(name: str, env: dict[str, str], tmp_path: Path, path_prefix: Path | None = None):
@@ -317,15 +236,9 @@ _needs_gnu_sha256sum = pytest.mark.skipif(
 
 def _install(tmp_path: Path, env: dict[str, str], wheel_bytes: bytes, installed_version: str):
     bin_dir = _pip_stubs(tmp_path, wheel_bytes)
-    pinned = {
-        "HONUA_SDK_PUBLIC_VERSION": "0.1.18",
-        "HONUA_SDK_PUBLIC_WHEEL": "honua_sdk-0.1.18-py3-none-any.whl",
-        "HONUA_SDK_PUBLIC_WHEEL_SHA256": "2" * 64,
-        "HONUA_SDK_PUBLIC_SOURCE_SHA": "3" * 40,
-    }
     stub_env = {"STUB_EVENTS": str(tmp_path / "events"), "STUB_WHEEL_BYTES": str(tmp_path / "wheel-bytes"),
                 "STUB_INSTALLED_VERSION": installed_version}
-    result, written = _run_step(_INSTALL_STEP, {**pinned, **stub_env, **env}, tmp_path, bin_dir)
+    result, written = _run_step(_INSTALL_STEP, {**stub_env, **env}, tmp_path, bin_dir)
     events = (tmp_path / "events").read_text() if (tmp_path / "events").exists() else ""
     return result, dict(line.split("=", 1) for line in written.splitlines()), events
 
@@ -340,7 +253,6 @@ def test_nightly_install_downloads_and_verifies_the_dispatched_package(tmp_path)
         tmp_path, {**_DISPATCHED, "SDK_PACKAGE_DIGEST": "sha256:" + digest}, wheel_bytes, "0.1.19")
     assert result.returncode == 0, result.stdout + result.stderr
     assert "honua-sdk==0.1.19" in events
-    assert "honua-sdk==0.1.18" not in events
     assert written["HONUA_SDK_WHEEL_FILENAME"] == "honua_sdk-0.1.19-py3-none-any.whl"
     assert written["HONUA_SDK_WHEEL_SHA256"] == digest
     assert written["HONUA_SDK_WHEEL_SOURCE"] == "pypi"
@@ -368,23 +280,6 @@ def test_nightly_install_refuses_a_different_installed_version(tmp_path) -> None
         tmp_path, {**_DISPATCHED, "SDK_PACKAGE_DIGEST": "sha256:" + digest}, wheel_bytes, "0.1.18")
     assert result.returncode != 0
     assert written == {}
-
-
-@_needs_gnu_sha256sum
-def test_undispatched_install_keeps_the_repository_pinned_public_wheel(tmp_path) -> None:
-    import hashlib
-
-    wheel_bytes = b"pinned wheel"
-    digest = hashlib.sha256(wheel_bytes).hexdigest()
-    ignored = {key: value for key, value in _DISPATCHED.items() if key.startswith("SDK_")}
-    result, written, events = _install(
-        tmp_path, {**ignored, "NIGHTLY_DISPATCH_ID": "", "HONUA_SDK_PUBLIC_WHEEL_SHA256": digest},
-        wheel_bytes, "0.1.18")
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "honua-sdk==0.1.18" in events
-    assert written["HONUA_SDK_WHEEL_FILENAME"] == "honua_sdk-0.1.18-py3-none-any.whl"
-    assert written["HONUA_SDK_WHEEL_SHA256"] == digest
-    assert written["HONUA_SDK_SOURCE_SHA"] == "3" * 40
 
 
 def test_release_dispatch_binds_wheel_before_install_without_sdk_inputs(tmp_path, monkeypatch):

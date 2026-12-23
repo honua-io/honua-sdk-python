@@ -177,6 +177,7 @@ except HonuaRateLimitError as exc:
 ### Opt POST into retries with an explicit idempotency key
 
 ```python
+# Fragment. Needs client: HonuaClient; geom: dict[str, Any]
 result = client.apply_edits(
     "parcels",
     layer_id=0,
@@ -191,6 +192,7 @@ transport generates a fresh `uuid4().hex` per call.
 ### Tighten timeout for a single hot path
 
 ```python
+# Fragment. Needs client: HonuaClient; descriptor: SourceDescriptor
 from honua_sdk import Pagination, Query
 
 preview = client.with_options(timeout=2.0)

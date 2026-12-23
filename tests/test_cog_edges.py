@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import struct
-import sys
-import types
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
+
+from _cog_samples import range_transport
+from _optional_libraries import hide_libraries
 
 from honua_sdk import (
     AsyncCogSession,
@@ -121,7 +122,8 @@ def test_cog_transport_and_session_edge_guards() -> None:
             build_cloud_raster_tile_path(*bad_args)
 
 
-def test_cog_tiff_and_window_edge_cases() -> None:
+def test_cog_tiff_and_window_edge_cases(monkeypatch: pytest.MonkeyPatch) -> None:
+    hide_libraries(monkeypatch, "imagecodecs", "rasterio")
     with pytest.raises(HonuaCogError, match="shorter than 8 bytes"):
         parse_tiff_header(b"II*")
     with pytest.raises(HonuaCogError, match="not a valid TIFF"):
@@ -219,81 +221,22 @@ def test_coverage_query_and_parser_edge_cases() -> None:
         build_coverage_result(httpx.Response(200, text="<root/>", headers={"Content-Type": "application/xml"}), "image/tiff", 1024)
 
 
-def _install_fake_raster_stack(monkeypatch: pytest.MonkeyPatch) -> None:
-    class FakeArray:
-        def __init__(self, data: bytes, shape: tuple[int, ...] = (16,)) -> None:
-            self.data, self.shape = data, shape
-
-        def reshape(self, shape: tuple[int, ...]) -> FakeArray:
-            return FakeArray(self.data, shape)
-
-        def copy(self) -> FakeArray:
-            return FakeArray(self.data, self.shape)
-
-        def astype(self, _dtype: Any) -> FakeArray:
-            return self
-
-    class FakeCoordArray(list[float]):
-        def __add__(self, delta: object) -> list[float]:
-            offset = float(delta) if isinstance(delta, (int, float)) else 0.0
-            return [v + offset for v in self]
-
-        def __sub__(self, delta: object) -> list[float]:
-            offset = float(delta) if isinstance(delta, (int, float)) else 0.0
-            return [v - offset for v in self]
-
-    class FakeDataArray:
-        def __init__(self, data: Any, dims: Any, coords: Any) -> None:
-            self.data, self.dims, self.coords = data, dims, coords
-            self.transform: Any = None
-            self.crs: str | None = None
-            self.rio = self
-
-        def write_transform(self, transform: Any) -> FakeDataArray:
-            self.transform = transform
-            return self
-
-        def write_crs(self, crs: str) -> FakeDataArray:
-            self.crs = crs
-            return self
-
-    fake_np = types.ModuleType("numpy")
-    fake_np.dtype = lambda code: code  # type: ignore[attr-defined]
-    fake_np.frombuffer = lambda buf, dtype=None: FakeArray(buf)  # type: ignore[attr-defined]
-    fake_np.linspace = lambda start, _stop, num, endpoint=True: FakeCoordArray([float(start)] * num)  # type: ignore[attr-defined]
-    fake_xr = types.ModuleType("xarray")
-    fake_xr.DataArray = FakeDataArray  # type: ignore[attr-defined]
-    fake_transform = types.ModuleType("rasterio.transform")
-    fake_transform.from_bounds = lambda *args: ("affine", args)  # type: ignore[attr-defined]
-    for name, mod in (
-        ("numpy", fake_np),
-        ("xarray", fake_xr),
-        ("rasterio", types.ModuleType("rasterio")),
-        ("rasterio.transform", fake_transform),
-        ("rioxarray", types.ModuleType("rioxarray")),
-    ):
-        monkeypatch.setitem(sys.modules, name, mod)
-
-
-def test_cog_window_to_numpy_and_rioxarray_adapters(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cog_window_to_numpy_and_rioxarray_adapters() -> None:
+    pytest.importorskip("rioxarray")
     fixture_bytes = (FIXTURES / "cog_roster_z12_deflate.tif").read_bytes()
-
-    def range_handler(request: httpx.Request) -> httpx.Response:
-        start_s, end_s = request.headers["range"].removeprefix("bytes=").split("-", 1)
-        start, end = int(start_s), min(int(end_s), len(fixture_bytes) - 1)
-        return httpx.Response(206, content=fixture_bytes[start : end + 1], headers={"Content-Range": f"bytes {start}-{end}/{len(fixture_bytes)}"})
-
-    opts = CogSessionOptions(transport=httpx.MockTransport(range_handler), limits=CogTransferLimits(initial_header_bytes=1200))
+    opts = CogSessionOptions(transport=range_transport(fixture_bytes))
     with CogSession.open("https://cdn.example/cog.tif", options=opts) as session:
         meta = session.inspect()
         assert meta.bounds is not None
         window = session.read_window(meta.bounds, (4, 4))
 
-    _install_fake_raster_stack(monkeypatch)
-    assert window.to_numpy().shape == (1, 4, 4)
-    assert window.__array__("float32").shape == (1, 4, 4)
-    da = window.to_rioxarray()
-    assert (da.dims, da.crs, da.transform[0]) == (("band", "y", "x"), "EPSG:3857", "affine")
+    assert window.to_numpy().tobytes() == window.raw_samples
+    assert window.__array__("float32").dtype == "float32"
+    raster = window.to_rioxarray()
+    assert (raster.dims, raster.shape, raster.rio.crs.to_epsg()) == (("band", "y", "x"), (1, 4, 4), 3857)
+    assert raster.rio.bounds() == pytest.approx(meta.bounds)
+    assert (raster.values == window.to_numpy()).all()
+    assert raster.rio.nodata == window.nodata == 0
 
 
 def test_cog_security_streaming_dos_and_fail_closed_decoding() -> None:

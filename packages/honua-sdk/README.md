@@ -78,7 +78,7 @@ with HonuaClient("https://demo.honua.io") as client:
             locator=SourceLocator(service_id="maui-zoning", layer_id=2),
         )
     )
-    result = source.query(Query(where="island = 'Maui'", out_fields=["*"]))
+    result = source.query(Query(where="island = 'Maui'", fields=["*"]))
     print(f"Found {len(result.features)} features")
     for feature in result.features[:3]:
         print(feature.id, feature.properties)
@@ -110,7 +110,7 @@ async def main() -> None:
                 locator=SourceLocator(service_id="maui-zoning", layer_id=2),
             )
         )
-        result = await source.query(Query(where="island = 'Maui'", out_fields=["*"]))
+        result = await source.query(Query(where="island = 'Maui'", fields=["*"]))
         print(f"Found {len(result.features)} features")
         async for feature in source.stream(Query(where="zone_code = '929'")):  # parks
             print(feature.id, feature.properties)

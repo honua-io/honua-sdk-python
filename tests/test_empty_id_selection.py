@@ -7,8 +7,6 @@ from typing import Any
 import httpx
 import pytest
 
-from _frontdoor_fakes import _install_fake_pyarrow
-
 from honua_sdk import AsyncHonuaClient, HonuaClient, Query, SourceDescriptor
 
 pytestmark = pytest.mark.anyio
@@ -38,7 +36,7 @@ def sent(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
 
     for client_type in (HonuaClient, AsyncHonuaClient):
         monkeypatch.setattr(client_type, "grpc", open_grpc)
-    _install_fake_pyarrow(monkeypatch)
+    pytest.importorskip("pyarrow")
     return requests
 
 

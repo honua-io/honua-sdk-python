@@ -7,7 +7,7 @@ from typing import Any
 import httpx
 import pytest
 
-from _frontdoor_fakes import _FakeSyncGrpcClient, _install_fake_pyarrow
+from _frontdoor_fakes import _FakeSyncGrpcClient
 
 from honua_sdk import AsyncHonuaClient, HonuaCapabilityNotSupportedError, HonuaClient, Query, SourceDescriptor
 
@@ -256,7 +256,7 @@ def test_client_query_refuses_dropped_options() -> None:
 @pytest.mark.parametrize("query", [Query(extra_params={"gdbVersion": "a"}), Query(cql_filter="a = 1")])
 def test_grpc_refuses_options_it_cannot_carry(query: Query, monkeypatch: pytest.MonkeyPatch) -> None:
     pytest.importorskip("grpc")
-    _install_fake_pyarrow(monkeypatch)
+    pytest.importorskip("pyarrow")
     monkeypatch.setattr(HonuaClient, "grpc", lambda self, **kwargs: _FakeSyncGrpcClient())
     with _client(_refuse) as client:
         source = client.source(_descriptor("grpc"))

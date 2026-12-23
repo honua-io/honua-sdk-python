@@ -503,8 +503,8 @@ from honua_sdk.grpc import HonuaGrpcClient, QueryFeaturesRequest, build_grpc_met
 request = QueryFeaturesRequest(
     service_id="test_service",
     layer_id=0,
-    out_fields=["objectid", "name"],
-    return_geometry=True,
+    fields=["objectid", "name"],
+    include_geometry=True,
 )
 
 metadata = build_grpc_metadata(bearer_token="token")

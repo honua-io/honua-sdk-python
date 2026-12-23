@@ -107,6 +107,7 @@ arguments.
 - **`offset`** — first row to read.
 
 ```python
+# Fragment. Needs client: HonuaClient; source: Source; process: Callable[[Any], None]
 from honua_sdk import Pagination, Query
 
 q = Query(where="1=1", pagination=Pagination(page_size=500, limit=10_000))
@@ -130,6 +131,7 @@ the offset of the first row that was not read. Rows already yielded by
 `stream()` or `iter_features()` stay valid.
 
 ```python
+# Fragment. Needs source: Source
 from honua_sdk import HonuaIncompleteResultError
 
 try:
@@ -147,6 +149,7 @@ mirroring GeoServices REST's `query(geometry=..., spatial_relationship=...)` and
 desktop GIS API summary-statistics queries.
 
 ```python
+# Fragment. Needs client: HonuaClient
 # "Select by location": features WITHIN a polygon (GeoServices REST JSON, GeoJSON, or
 # any shapely/`__geo_interface__` geometry are accepted).
 result = client.query(
@@ -173,7 +176,7 @@ summary = client.query(
 )
 
 # Distinct values / count-only:
-client.query("parcels", return_distinct_values=True, out_fields="zone")
+client.query("parcels", return_distinct_values=True, fields="zone")
 client.query("parcels", where="area > 1000", return_count_only=True)
 ```
 

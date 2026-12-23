@@ -100,7 +100,7 @@ with HonuaClient(base_url="https://demo.honua.io") as client:
         )
     )
     result = source.query(
-        Query(where="island = 'Maui'", out_fields=["*"])
+        Query(where="island = 'Maui'", fields=["*"])
     )
 
     print(f"Found {len(result.features)} features")
@@ -220,7 +220,7 @@ with HonuaClient(base_url="https://demo.honua.io") as client:
             locator=SourceLocator(service_id="maui-zoning", layer_id=2),
         )
     )
-    result = source.query(Query(where="island = 'Maui'", out_fields=["*"]))
+    result = source.query(Query(where="island = 'Maui'", fields=["*"]))
     for feature in result.features:
         # Typed ``QueryFeature`` -- attributes live under ``.properties``.
         print(feature.id, feature.properties)

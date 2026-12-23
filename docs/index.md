@@ -31,7 +31,7 @@ with HonuaClient("https://your-honua-server.com") as client:
             locator=SourceLocator(service_id="test_service", layer_id=0),
         )
     )
-    result = source.query(Query(where="status = 'active'", out_fields=["*"]))
+    result = source.query(Query(where="status = 'active'", fields=["*"]))
     for feature in result.features[:3]:
         print(feature.id, feature.properties)
 ```

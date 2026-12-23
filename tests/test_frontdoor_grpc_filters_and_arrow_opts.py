@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sys
 import types
 from typing import Any
 
@@ -121,7 +120,7 @@ def test_grpc_count_only_preserves_zero_count(monkeypatch: pytest.MonkeyPatch) -
 
 
 def test_source_iter_arrow_forwards_timeout_and_extra_headers(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(sys.modules, "pyarrow", types.SimpleNamespace())
+    pytest.importorskip("pyarrow")
     captured: list[dict[str, Any]] = []
 
     def fake_query_arrow(*_args: Any, **opts: Any) -> Any:
@@ -139,7 +138,7 @@ def test_source_iter_arrow_forwards_timeout_and_extra_headers(monkeypatch: pytes
 
 @pytest.mark.anyio
 async def test_async_source_iter_arrow_forwards_timeout_and_extra_headers(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(sys.modules, "pyarrow", types.SimpleNamespace())
+    pytest.importorskip("pyarrow")
     captured: list[dict[str, Any]] = []
 
     async def fake_query_arrow(*_args: Any, **opts: Any) -> Any:

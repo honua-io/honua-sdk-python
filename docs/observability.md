@@ -32,6 +32,7 @@ propagator under the instrumentation scope `"Honua.Sdk"`.
 You can also register explicit providers or disable instrumentation at runtime:
 
 ```python
+# Fragment. Needs my_tracer: Any; my_meter: Any
 from honua_sdk.telemetry import (
     TelemetryConfig,
     configure_telemetry,

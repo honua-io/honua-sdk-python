@@ -1,0 +1,5 @@
+# Test tools for the agent adapters. The frameworks come from the "ai" extra in
+# packages/honua-sdk/pyproject.toml when the two locks are compiled: ai.lock takes the
+# newest supported versions and ai-oldest.lock the oldest.
+pip==26.2.1
+pytest==9.0.3

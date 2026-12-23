@@ -25,7 +25,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager
 from copy import deepcopy
 from types import TracebackType
-from typing import Any
+from typing import Any, Self
 
 from honua_gp._audit import _shape_of, record_call
 from honua_gp._compat import anchor_for
@@ -224,7 +224,7 @@ class _BaseCursor:
         self._entered = False
         self._closed = False
 
-    def __enter__(self) -> "_BaseCursor":
+    def __enter__(self) -> Self:
         if self._entered:
             raise HonuaGpConfigurationError(f"{self.qualified_name} is already open.")
         self._record_cm = record_call(

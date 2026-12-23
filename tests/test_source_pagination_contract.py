@@ -10,8 +10,6 @@ from typing import Any
 import httpx
 import pytest
 
-from _frontdoor_fakes import _install_fake_pyarrow
-
 from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaIncompleteResultError, Query, connect
 from honua_sdk.grpc import Feature, FeaturePage, QueryFeaturesResponse, SpatialReference
 
@@ -86,7 +84,7 @@ def services(monkeypatch: pytest.MonkeyPatch) -> tuple[CappedService, AsyncCappe
     sync, asynchronous = CappedService(), AsyncCappedService()
     monkeypatch.setattr(HonuaClient, "grpc", lambda self, **kwargs: sync)
     monkeypatch.setattr(AsyncHonuaClient, "grpc", lambda self, **kwargs: asynchronous)
-    _install_fake_pyarrow(monkeypatch)
+    pytest.importorskip("pyarrow")
     return sync, asynchronous
 
 
@@ -102,14 +100,14 @@ async def test_native_convenience_methods_obey_paging_contract(services, case):
         assert source.protocol_id == "grpc"
         assert [f.id for f in source.query_all(**options)] == expected
         assert [f.id for f in source.stream(**options)] == expected
-        assert [r["id"] for r in source.to_arrow(**options).rows] == expected
-        assert [r["id"] for t in source.iter_arrow(**options) for r in t.rows] == expected
+        assert [r["id"] for r in source.to_arrow(**options).to_pylist()] == expected
+        assert [r["id"] for t in source.iter_arrow(**options) for r in t.to_pylist()] == expected
     async with AsyncHonuaClient("https://example.test") as client:
         source = client.layer(service, layer, protocol="grpc")
         assert [f.id for f in await source.query_all(**options)] == expected
         assert [f.id async for f in source.iter_features(**options)] == expected
-        assert [r["id"] for r in (await source.to_arrow(**options)).rows] == expected
-        assert [r["id"] async for t in source.iter_arrow(**options) for r in t.rows] == expected
+        assert [r["id"] for r in (await source.to_arrow(**options)).to_pylist()] == expected
+        assert [r["id"] async for t in source.iter_arrow(**options) for r in t.to_pylist()] == expected
     for server in services:
         assert len(server.requests) == (0 if case["limit"] == 0 else 4)
         assert all(r.limit == (case["limit"] or 0) and r.offset == case["offset"] for r in server.requests)
@@ -250,6 +248,5 @@ def test_each_streamed_batch_inherits_first_page_crs(services):
         batches = list(client.layer("parks", 0, protocol="grpc").iter_arrow(page_size=CAP))
     assert len(batches) > 1
     for batch in batches:
-        field, _ = batch.columns[0]
-        metadata = field[2]
+        metadata = batch.schema.field("geometry").metadata
         assert json.loads(metadata[b"ARROW:extension:metadata"])["crs"] == "EPSG:3857"

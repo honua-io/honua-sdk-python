@@ -24,11 +24,12 @@ responses. New code should prefer ``Query`` / ``Result[QueryFeature]``
 via the [Source facade](source-facade.md).
 
 ```python
+# Fragment. Needs client: HonuaClient; descriptor: SourceDescriptor
 from honua_sdk import Pagination, Query
 
 q = Query(
     where="status = 'active'",
-    out_fields=["id", "name"],
+    fields=["id", "name"],
     pagination=Pagination(limit=100),
 )
 for feature in client.source(descriptor).iter_features(q):

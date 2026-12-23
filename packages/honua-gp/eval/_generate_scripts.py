@@ -442,7 +442,7 @@ _supported(
     "buffer_legacy_suffix",
     "transport",
     "Buffer via the Buffer_analysis legacy suffix alias.",
-    """result = gp.Buffer_analysis("honua://services/test_service/0", "trails_buffer", "15 Meters")
+    """result = gp.Buffer_analysis("honua://services/test_service/0", "trails_buffer", "15 Meters", dissolve_option="ALL")
 print(f"buffer_legacy_suffix ok output={result[0]}")
 """,
     1,
@@ -559,12 +559,12 @@ _supported(
     "transport",
     "Buffer a layer in degrees: a bare number asks for a unit, then the unit is written.",
     """try:
-    gp.analysis.Buffer("honua://services/test_service/0", "roads_buf_num", 50)
+    gp.analysis.Buffer("honua://services/test_service/0", "roads_buf_num", 50, dissolve_option="ALL")
 except gp.HonuaGpConfigurationError as exc:
     print(f"unit needed: {exc}")
 else:
     raise SystemExit("a bare number was accepted on a layer in degrees")
-result = gp.analysis.Buffer("honua://services/test_service/0", "roads_buf_num", "50 Meters")
+result = gp.analysis.Buffer("honua://services/test_service/0", "roads_buf_num", "50 Meters", dissolve_option="ALL")
 print(f"buffer_numeric_distance ok output={result[0]}")
 """,
     2,
@@ -576,7 +576,7 @@ _supported(
     "transport",
     "Project a layer then buffer the projected output.",
     """gp.management.Project("honua://services/test_service/0", "parcels_wgs", 4326)
-result = gp.analysis.Buffer("honua://services/test_service/0", "parcels_buf", "1 Kilometers")
+result = gp.analysis.Buffer("honua://services/test_service/0", "parcels_buf", "1 Kilometers", dissolve_option="ALL")
 print(f"project_kilometers_buffer ok output={result[0]}")
 """,
     2,

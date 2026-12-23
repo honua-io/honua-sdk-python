@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 from _promoted_fakes import NumberedLayersClient
@@ -127,11 +128,14 @@ def test_buffer_projects_layer_id_distance_unit_and_dissolve(_isolated_audit_dir
     assert proc.results_fetches == ["job-1"]
 
 
-def test_buffer_dissolve_none_maps_to_dissolve_false(_isolated_audit_dir: Path) -> None:
+@pytest.mark.parametrize("options", [{"dissolve_option": "NONE"}, {"dissolve_option": None}, {}])
+def test_buffer_makes_one_shape_per_feature_unless_asked_to_dissolve(
+    _isolated_audit_dir: Path, options: dict[str, Any]
+) -> None:
     proc = _FakeProcessesClient()
     _configure(proc)
 
-    honua_gp.analysis.Buffer("honua://services/t/0", "out", "10 Meters", dissolve_option="NONE")
+    honua_gp.analysis.Buffer("honua://services/t/0", "out", "10 Meters", **options)
 
     _, payload = proc.calls[0]
     assert payload["inputs"]["dissolve"] is False

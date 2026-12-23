@@ -155,7 +155,7 @@ COMPAT: dict[str, FunctionEntry] = {
             "Projects analysis.Buffer onto honua-server's layer-aware "
             "analytics.buffer-aggregate process: in_features -> layerId, the "
             "linear distance is split into distance+unit, and dissolve_option "
-            "NONE maps to dissolve=false, ALL and LIST to dissolve=true; "
+            "NONE (the default) maps to dissolve=false, ALL and LIST to dissolve=true; "
             "dissolve_field is required by LIST and refused otherwise. Runs as an async OGC API "
             "Processes job (submit + poll). Deviation: the scripting API's per-feature "
             "FULL/LIST buffer side table is not modelled; dissolve is "

@@ -11,6 +11,7 @@ from typing import Any
 import httpx
 
 from honua_sdk._auth_core import normalize_auth_headers
+from honua_sdk._error_text import error_details, explained_message
 from honua_sdk._http import (
     _resolve_dynamic_auth_headers_async,
     build_sensitive_auth_headers,
@@ -18,7 +19,7 @@ from honua_sdk._http import (
 )
 from honua_sdk._stream_bounds import _read_bounded, _read_bounded_async, _validate_content_length_bound
 from honua_sdk.auth import AuthProvider
-from honua_sdk.errors import HonuaError, TerminalFailureReceipt, error_details, explained_message
+from honua_sdk.errors import HonuaError, TerminalFailureReceipt
 
 from ._mcp_models import (
     MCP_PROTOCOL_VERSION_HEADER,

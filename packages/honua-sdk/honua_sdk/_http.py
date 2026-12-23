@@ -291,13 +291,12 @@ def validate_external_client_auth_configuration(
     )
 
 
-def ensure_base_url_can_change(*, uses_supplied_client: bool) -> None:
-    """Refuse a new base URL for a client whose HTTP client the caller supplied."""
-    if uses_supplied_client:
-        raise ValueError(
-            "with_options() cannot change `base_url` of a client that uses a supplied HTTP client. "
-            "Build a new client with an HTTP client configured for that base URL."
-        )
+def supplied_client_base_url_error() -> ValueError:
+    """Build the error for a new base URL on a client whose HTTP client the caller supplied."""
+    return ValueError(
+        "with_options() cannot change `base_url` of a client that uses a supplied HTTP client. "
+        "Build a new client with an HTTP client configured for that base URL."
+    )
 
 
 def apply_sticky_options(kwargs: dict[str, Any], client: object, timeout: float | httpx.Timeout | None) -> None:

@@ -34,6 +34,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any, TypeAlias
 
+from ._error_text import error_details, explained_message
 from ._redaction import is_credential_name, redact_document_around_features, redact_headers, redact_text
 
 __all__ = [
@@ -222,35 +223,6 @@ def _field_errors(value: object) -> tuple[FieldFailure, ...]:
                     if isinstance(message, str)
                 )
     return tuple(failures)
-
-
-def error_details(body: object) -> tuple[str, ...]:
-    """Return every explanation that an error body gives besides its message, with credentials masked."""
-    if not isinstance(body, Mapping):
-        return ()
-    error = body.get("error")
-    source = error if isinstance(error, Mapping) else body
-    texts = [*_text_items(source.get("details")), *_text_items(source.get("detail"))]
-    errors = source.get("errors") or body.get("errors")
-    for failure in _field_errors(errors):
-        if failure.message:
-            place = failure.path or failure.field_id
-            texts.append(f"{place}: {failure.message}" if place else failure.message)
-    texts.extend(_text_items(errors))
-    return tuple(redact_text(text) for text in texts)
-
-
-def _text_items(value: object) -> list[str]:
-    items = value if isinstance(value, list) else [value]
-    return [item for item in items if isinstance(item, str) and item]
-
-
-def explained_message(message: str, details: tuple[str, ...]) -> str:
-    unsaid = [detail for detail in details if detail not in message]
-    if not unsaid:
-        return message
-    separator = " " if message.endswith((".", "!", "?")) else ": "
-    return f"{message}{separator}{' '.join(unsaid)}"
 
 
 def _number(value: object) -> float | None:

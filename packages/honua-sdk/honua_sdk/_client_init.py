@@ -10,8 +10,8 @@ from typing import TYPE_CHECKING, Any, TypeVar
 import httpx
 
 from ._http import (
-    ensure_base_url_can_change,
     ensure_secure_credential_transport,
+    supplied_client_base_url_error,
     validate_auth_configuration,
     validate_external_client_auth_configuration,
 )
@@ -161,7 +161,8 @@ def clone_client_with_options(
 
 
 def _clone_for_base_url(source: _ClientT, base_url: str, wrap_transport: Callable[[Any], Any]) -> _ClientT:
-    ensure_base_url_can_change(uses_supplied_client=source._uses_supplied_client)
+    if source._uses_supplied_client:
+        raise supplied_client_base_url_error()
     source_transport = getattr(source, "_init_transport", None)
     cls: Any = source.__class__
     clone: _ClientT = cls(

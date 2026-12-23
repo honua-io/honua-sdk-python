@@ -20,12 +20,12 @@ from honua_sdk.http import (
     decode_model,
     encode_path_segment,  # noqa: F401
     encode_request_path,
-    ensure_base_url_can_change,
     ensure_secure_credential_transport,
     extract_trusted_authority,
     join_base_path,
     merge_request_headers,
     normalize_base_url,
+    supplied_client_base_url_error,
     to_http_error,
     to_transport_error,
     validate_auth_configuration,
@@ -313,7 +313,8 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
             clone = copy.copy(self)
             clone._owns_client = False
         else:
-            ensure_base_url_can_change(uses_supplied_client=self._uses_supplied_client)
+            if self._uses_supplied_client:
+                raise supplied_client_base_url_error()
             transport = self._init_transport
             clone = self.__class__(
                 base_url,

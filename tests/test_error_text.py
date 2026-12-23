@@ -62,6 +62,7 @@ def test_the_agent_tool_result_names_the_field() -> None:
             ("where: No field x.", "Also bad."),
             "Invalid. where: No field x. Also bad.",
         ),
+        ({"message": "Invalid.", "errors": {"": ["No field x."]}}, ("No field x.",), "Invalid. No field x."),
         ("plain text", (), "Bad Request"),
         (["a list"], (), "Bad Request"),
     ],
@@ -77,6 +78,20 @@ def test_details_are_masked() -> None:
     error = to_http_error(httpx.Response(400, json={"error": {"message": "Bad.", "details": [f"token={secret}"]}}))
     assert len(error.details) == 1
     assert secret not in f"{error} {error.details}"
+
+
+@pytest.mark.parametrize(
+    "errors",
+    [
+        {"api_key": ["password: abcdefgh12345678"]},
+        {"api_key": ["abcdefgh12345678"]},
+        [{"path": "api_key", "message": "password: abcdefgh12345678"}],
+    ],
+)
+def test_a_field_named_like_a_credential_does_not_unmask_its_message(errors: Any) -> None:
+    error = to_http_error(httpx.Response(400, json={"message": "Bad.", "errors": errors}))
+    assert error.details[0].startswith("api_key: ")
+    assert "abcdefgh12345678" not in f"{error} {error.details}"
 
 
 class _AlwaysTimesOut(httpx.BaseTransport, httpx.AsyncBaseTransport):

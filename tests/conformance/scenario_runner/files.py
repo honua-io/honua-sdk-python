@@ -47,7 +47,7 @@ def agent_tools_keep_columns(run: ScenarioRun) -> None:
     arguments = {
         "service_id": run.environment.service,
         "layer_id": run.environment.layer_id("edge"),
-        "fields": ["*"],
+        "out_fields": ["*"],
         "limit": 1,
     }
     with open_client(run) as client:

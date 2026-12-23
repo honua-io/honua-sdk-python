@@ -45,6 +45,9 @@ class FakeFeatureServer:
         self._srid = srid
         self._layer_srids = layer_srids or {}
 
+    def metadata(self) -> dict[str, Any]:
+        return {"layers": [{"id": layer_id, "name": f"layer-{layer_id}"} for layer_id in range(4)]}
+
     def schema(self, layer_id: int) -> Any:
         return type("_Schema", (), {"srid": self._layer_srids.get(layer_id, self._srid), "layer_id": layer_id})()
 
@@ -70,6 +73,18 @@ class FakeClient:
 
     def feature_server(self, service_id: str) -> FakeFeatureServer:
         return FakeFeatureServer(self._srid, self._layer_srids)
+
+
+class NamedLayersClient:
+    """Client base whose every service lists the layers these tests name."""
+
+    layer_names = ("roads", "parcels", "shapes")
+
+    def feature_server(self, service_id: str) -> NamedLayersClient:
+        return self
+
+    def metadata(self) -> dict[str, Any]:
+        return {"layers": [{"id": layer_id, "name": name} for layer_id, name in enumerate(self.layer_names)]}
 
 
 class ScriptedProcesses:

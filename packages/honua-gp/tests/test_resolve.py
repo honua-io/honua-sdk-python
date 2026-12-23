@@ -163,14 +163,6 @@ def test_descriptor_mapping_rejects_named_honua_uri_layer() -> None:
         descriptor_mapping(resolved)
 
 
-def test_descriptor_mapping_falls_back_to_workspace_context() -> None:
-    honua_gp.get_session().workspace = "honua://services/transport"
-    resolved = resolve("roads")
-    descriptor = descriptor_mapping(resolved)
-    assert descriptor["locator"]["serviceId"] == "transport"
-    assert descriptor["locator"]["layerId"] == 0
-
-
 def test_resolve_layer_id_raises_typed_error_not_nameerror() -> None:
     """A honua:// services URI with no layer segment has no locator.layerId
     (descriptor_mapping leaves it unset), so resolve_layer_id must surface a
@@ -228,10 +220,10 @@ def test_workspace_layer_names_resolve_through_the_service_layer_list() -> None:
     assert resolve_layer_id("owners") == 5
     assert resolve_layer_id("3") == 3
     assert resolve_layer_id("cadastre/4") == 4
-    with pytest.raises(honua_gp.HonuaGpResolveError):
-        resolve_layer_id("\u00b2")
     assert descriptor_mapping(resolve("Parcels"))["locator"] == {"serviceId": "cadastre", "layerId": 2}
     assert client.calls == ["metadata"]
+    with pytest.raises(honua_gp.HonuaGpResolveError):
+        resolve_layer_id("\u00b2")
     with pytest.raises(honua_gp.HonuaGpResolveError, match="no layer or table named 'rivers'"):
         resolve_layer_id("rivers")
     with pytest.raises(honua_gp.HonuaGpResolveError, match="no layer or table named 'rivers'"):
@@ -239,6 +231,11 @@ def test_workspace_layer_names_resolve_through_the_service_layer_list() -> None:
 
 
 def test_workspace_layer_name_without_a_readable_layer_list_is_refused_for_processes() -> None:
+    class _UnreachableClient:
+        def feature_server(self, service_id: str) -> _TwoLayerFeatureServer:
+            raise RuntimeError("connection refused")
+
+    honua_gp.configure(client=_UnreachableClient())
     honua_gp.get_session().workspace = "honua://services/transport"
 
     with pytest.raises(honua_gp.HonuaGpResolveError, match="Could not read the layer list"):

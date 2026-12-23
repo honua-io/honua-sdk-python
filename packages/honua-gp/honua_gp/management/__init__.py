@@ -47,9 +47,9 @@ from honua_gp._errors import (
     HonuaGpConfigurationError,
     HonuaGpResolveError,
 )
-from honua_gp._output_artifact import output_source_for
+from honua_gp._layer_reads import open_layer_source
 from honua_gp._process_tools import Result, run_layer_process
-from honua_gp._resolve import descriptor_mapping, resolve
+from honua_gp._resolve import confirm_layer, resolve
 from honua_gp._session import HonuaSession, LayerAlias, get_session
 
 # Session-backed (alias) functions
@@ -256,14 +256,7 @@ def _layer_count(session: HonuaSession, alias: LayerAlias, where: str | None) ->
     instead of a misleading ``Selection(count=0)`` success.
     """
 
-    source = output_source_for(alias)
-    if source is None:
-        client = session.client()
-        if not hasattr(client, "source"):
-            raise HonuaGpConfigurationError("Configured Honua client does not expose Source facade.")
-        resolved = resolve(alias.name, session=session)
-        descriptor = descriptor_mapping(resolved, session=session)
-        source = client.source(descriptor)
+    source, _ = open_layer_source(alias.name, session=session)
     result = source.query(where=where) if where else source.query()
     total = getattr(result, "total_count", None)
     if isinstance(total, int):
@@ -284,20 +277,9 @@ def GetCount(in_rows: Any) -> int:
     # backend is reached (e.g. ``GetCount(None)`` -> ``HonuaGpResolveError``,
     # or an unconfigured session -> ``HonuaGpConfigurationError``).
     with record_call(qualified, args=(in_rows,), kwargs={}, writer=session.audit_writer()) as record:
-        layer_name = str(in_rows) if isinstance(in_rows, str) else None
-        alias = session.get_layer(layer_name) if layer_name is not None else None
-        resolved = resolve(alias.name if alias is not None else in_rows, session=session)
-        where = alias.where if alias is not None else None
-
-        source = output_source_for(alias)
-        if source is None:
-            client = session.client()
-            if not hasattr(client, "source"):
-                raise HonuaGpConfigurationError("Configured Honua client does not expose Source facade.")
-            descriptor = descriptor_mapping(resolved, session=session)
         try:
-            if source is None:
-                source = client.source(descriptor)
+            source, alias = open_layer_source(in_rows, session=session)
+            where = alias.where if alias is not None else None
             result = source.query(where=where) if where else source.query()
         except (ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError):
             raise
@@ -465,7 +447,7 @@ class DescribeResult:
 # layer-metadata endpoint that honua_admin and honua_sdk expose. The dataset
 # argument resolves through the same alias / path-map / workspace machinery
 # every other shim function uses (``_resolve.resolve`` +
-# ``_resolve.descriptor_mapping``), so a MakeFeatureLayer alias, a
+# ``_resolve.confirm_layer``), so a MakeFeatureLayer alias, a
 # ``honua://services/<svc>/<layer>`` URI, or a plain workspace-relative name
 # all work identically.
 
@@ -512,46 +494,21 @@ _SCRIPTING_FIELD_TYPES: dict[str, str] = {
 }
 
 
-def _resolve_layer_locator(dataset: Any) -> tuple[str, int]:
-    """Resolve a scripting-API dataset argument to a honua-server ``(serviceId, layerId)``."""
-
-    session = get_session()
-    alias = session.get_layer(dataset) if isinstance(dataset, str) else None
-    resolved = resolve(alias.name if alias is not None else dataset, session=session)
-    descriptor = descriptor_mapping(resolved, session=session)
-    locator = descriptor.get("locator") or {}
-    service_id = locator.get("serviceId")
-    layer_id = locator.get("layerId")
-    if not isinstance(service_id, str) or not service_id:
-        raise HonuaGpResolveError(
-            str(dataset),
-            hint=(
-                "Describe/ListFields could not resolve a Honua serviceId for this "
-                "dataset. Set env.workspace to a honua://services/<service> "
-                "URI, register the dataset via MakeFeatureLayer, or add a "
-                "HONUA_GP_PATH_MAP entry."
-            ),
-        )
-    if not isinstance(layer_id, int) or isinstance(layer_id, bool) or layer_id < 0:
-        layer_id = 0
-    return service_id, layer_id
-
-
 def _fetch_layer_schema(dataset: Any) -> Any:
     session = get_session()
-    service_id, layer_id = _resolve_layer_locator(dataset)
     client = session.client()
     if not hasattr(client, "feature_server"):
         raise HonuaGpConfigurationError(
             "Configured Honua client does not expose feature_server(); "
             "Describe/ListFields require a FeatureServer-capable client."
         )
-    feature_server = client.feature_server(service_id)
+    locator = confirm_layer(resolve(dataset, session=session), session=session)
+    feature_server = client.feature_server(locator.service_id)
     if not hasattr(feature_server, "schema"):
         raise HonuaGpConfigurationError(
             "Configured feature_server() client does not expose schema(layer_id)."
         )
-    return feature_server.schema(layer_id)
+    return feature_server.schema(locator.layer_id)
 
 
 def _field_describe_from_schema_field(entry: Any) -> FieldDescribe:

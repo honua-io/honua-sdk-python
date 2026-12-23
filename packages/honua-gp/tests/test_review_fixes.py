@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 import honua_gp
+from _promoted_fakes import NamedLayersClient
 from honua_gp._process_tools import _parse_search_radius
 from honua_gp._resolve import resolve_layer_id
 from honua_gp._session import HonuaSession
@@ -198,7 +199,7 @@ def test_da_cursors_use_layer_object_id_field_name_from_schema() -> None:
                 return {"addResults": [{"objectId": 43, "success": True}]}
             return {"updateResults": [{"objectId": 42, "success": True}]}
 
-    class _CustomOidClient:
+    class _CustomOidClient(NamedLayersClient):
         def source(self, descriptor: Any) -> Any:
             return _CustomOidSource()
 
@@ -237,11 +238,12 @@ def test_da_update_cursor_raises_on_failed_update_or_delete_results() -> None:
                 ]
             }
 
-    class _Client:
+    class _Client(NamedLayersClient):
         def source(self, descriptor: Any) -> Any:
             return _FailingEditSource()
 
     honua_gp.configure(client=_Client())
+    honua_gp.env.workspace = "honua://services/test_service"
 
     with pytest.raises(honua_gp.ExecuteError, match="row locked") as exc_info:
         with honua_gp.da.UpdateCursor("roads", ["OID@", "STATUS"]) as cursor:
@@ -263,11 +265,12 @@ def test_da_insert_cursor_raises_on_failed_add_results() -> None:
                 ]
             }
 
-    class _Client:
+    class _Client(NamedLayersClient):
         def source(self, descriptor: Any) -> Any:
             return _FailingAddSource()
 
     honua_gp.configure(client=_Client())
+    honua_gp.env.workspace = "honua://services/test_service"
 
     with pytest.raises(honua_gp.ExecuteError, match="constraint failed") as exc_info:
         with honua_gp.da.InsertCursor("roads", ["STATUS"]) as cursor:
@@ -366,6 +369,8 @@ def test_search_cursor_works_with_real_sdk_source_1_0_kwargs() -> None:
                 200,
                 json={"features": [{"attributes": {"OBJECTID": 1, "NAME": "A"}}], "exceededTransferLimit": False},
             )
+        if request.url.path.endswith("/FeatureServer"):
+            return httpx.Response(200, json={"layers": [{"id": 0, "name": "parcels"}]})
         return httpx.Response(200, json={"id": 0, "name": "parcels", "objectIdField": "OBJECTID", "fields": []})
 
     with HonuaClient("https://gis.example.com", transport=httpx.MockTransport(_handler)) as client:

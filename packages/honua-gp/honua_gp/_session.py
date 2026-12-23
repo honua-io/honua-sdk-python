@@ -13,8 +13,10 @@ from __future__ import annotations
 
 import os
 import threading
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import unquote, urlsplit
 
 from ._audit import AuditWriter, default_writer
 from ._errors import HonuaGpConfigurationError
@@ -35,6 +37,50 @@ class LayerAlias:
     output: OutputArtifact | None = None
     """Inline job output a layer-aware GP tool bound to this name; ``None``
     for aliases backed by a server layer."""
+
+
+@dataclass(frozen=True)
+class ServiceLayers:
+    """The layers and tables a FeatureServer service reports."""
+
+    names: tuple[tuple[str, int], ...]
+    ids: frozenset[int]
+
+    @classmethod
+    def from_metadata(cls, metadata: Any) -> ServiceLayers:
+        entries = [
+            entry
+            for key in ("layers", "tables")
+            for entry in (metadata.get(key) if isinstance(metadata, Mapping) else None) or ()
+            if isinstance(entry, Mapping) and type(entry.get("id")) is int
+        ]
+        return cls(
+            names=tuple(
+                (entry["name"].strip(), entry["id"]) for entry in entries if isinstance(entry.get("name"), str)
+            ),
+            ids=frozenset(entry["id"] for entry in entries),
+        )
+
+    def matching_ids(self, name: str) -> list[int]:
+        """Ids of the layers called ``name``: an exact match, else one that ignores case."""
+
+        wanted = name.strip()
+        exact = [layer_id for known, layer_id in self.names if known == wanted]
+        return exact or [layer_id for known, layer_id in self.names if known.casefold() == wanted.casefold()]
+
+
+def server_key(url: str) -> tuple[str, str, int | None, str]:
+    """Identity of a server root; two spellings of one address share a key."""
+
+    split = urlsplit(url.strip())
+    scheme = split.scheme.lower()
+    try:
+        port = split.port
+    except ValueError:
+        port = None
+    if port is None:
+        port = {"http": 80, "https": 443}.get(scheme)
+    return scheme, (split.hostname or "").lower(), port, unquote(split.path).rstrip("/").lower()
 
 
 @dataclass
@@ -71,7 +117,7 @@ class HonuaSession:
     _owns_admin: bool = field(default=False, repr=False)
     _layers: dict[str, LayerAlias] = field(default_factory=dict, repr=False)
     _unbound_outputs: dict[str, str] = field(default_factory=dict, repr=False)
-    _service_layer_ids: dict[str, dict[str, int]] = field(default_factory=dict, repr=False)
+    _service_layers: dict[str, ServiceLayers] = field(default_factory=dict, repr=False)
     _audit_writer: AuditWriter | None = field(default=None, repr=False)
     _lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
 
@@ -97,10 +143,31 @@ class HonuaSession:
         self._processes = None
         self._owns_client = False
         self._owns_admin = False
+        self._service_layers = {}
         try:
             _close_resource(client)
         finally:
             _close_resource(admin)
+
+    def _forget_layers_locked(self) -> None:
+        self._layers = {}
+        self._unbound_outputs = {}
+        self._service_layers = {}
+
+    def _start_clean_session_locked(self) -> None:
+        self._close_clients_locked()
+        self._forget_layers_locked()
+        self.api_key = None
+        self.bearer_token = None
+        self.extra_client_options = {}
+
+    def _is_other_server_locked(self, address: str | None) -> bool:
+        """True unless ``address`` names the server this session already talks to."""
+
+        current = _client_address(self._client) or self.base_url
+        if self._client is None and current is None:
+            return False
+        return current is None or address is None or server_key(address) != server_key(current)
 
     def _apply_connection_settings_locked(
         self,
@@ -120,6 +187,8 @@ class HonuaSession:
         return changed
 
     def _set_injected_client_locked(self, client: Any) -> None:
+        if client is not self._client and self._is_other_server_locked(_client_address(client)):
+            self._forget_layers_locked()
         previous = self._client if self._owns_client and self._client is not client else None
         self._client = client
         self._owns_client = False
@@ -143,10 +212,17 @@ class HonuaSession:
         processes_client: Any | None = None,
         **client_kwargs: Any,
     ) -> None:
-        """Configure the session, closing owned clients when connection settings change."""
+        """Configure the session, closing owned clients when connection settings change.
+
+        A ``base_url`` for another server starts a clean session: the previous
+        clients, sign-in details, client options and layer names are dropped, so
+        pass the new server's sign-in details in the same call or a later one.
+        """
 
         settings = {"base_url": base_url, "api_key": api_key, "bearer_token": bearer_token}
         with self._lock:
+            if base_url is not None and self._is_other_server_locked(base_url):
+                self._start_clean_session_locked()
             if self._apply_connection_settings_locked(settings, client_kwargs):
                 self._close_clients_locked()
             if client is not None:
@@ -248,7 +324,7 @@ class HonuaSession:
 
         Set when a layer-aware tool reserves a name that has no prior alias;
         cleared when the name is registered. Until then the name must not
-        resolve to a workspace dataset or layer 0.
+        resolve to a workspace layer.
         """
 
         with self._lock:
@@ -258,27 +334,30 @@ class HonuaSession:
         with self._lock:
             return self._unbound_outputs.get(name)
 
-    def service_layer_ids(self, service_id: str) -> dict[str, int]:
-        """Return ``{casefolded layer name: layer id}`` for a FeatureServer service.
+    def forget_service_layers(self, service_id: str) -> None:
+        """Read the service's layer list again the next time it is needed."""
 
-        Read once per service from ``client().feature_server(service_id).metadata()``
-        (its ``layers`` and ``tables``) and cached until :meth:`reset`.
+        with self._lock:
+            self._service_layers.pop(service_id, None)
+
+    def service_layers(self, service_id: str) -> ServiceLayers:
+        """Return the layers and tables a FeatureServer service reports.
+
+        Read from ``client().feature_server(service_id).metadata()`` and kept
+        until the client changes.
         """
 
         with self._lock:
-            cached = self._service_layer_ids.get(service_id)
+            cached = self._service_layers.get(service_id)
         if cached is not None:
             return cached
         # Read outside the lock so a slow server does not block other session use.
-        metadata = self.client().feature_server(service_id).metadata()
-        index: dict[str, int] = {}
-        for key in ("layers", "tables"):
-            for entry in metadata.get(key) or ():
-                name, layer_id = entry.get("name"), entry.get("id")
-                if isinstance(name, str) and isinstance(layer_id, int) and not isinstance(layer_id, bool):
-                    index.setdefault(name.strip().casefold(), layer_id)
+        client = self.client()
+        layers = ServiceLayers.from_metadata(client.feature_server(service_id).metadata())
         with self._lock:
-            return self._service_layer_ids.setdefault(service_id, index)
+            if self._client is client:
+                self._service_layers[service_id] = layers
+        return layers
 
     def resolve_layer_or_source(self, name: str) -> str:
         """Return the underlying source string for an alias, or the input if none registered."""
@@ -309,9 +388,7 @@ class HonuaSession:
             self.scratch_workspace = None
             self.extra_client_options = {}
             self.extra_env_options = {}
-            self._layers = {}
-            self._unbound_outputs = {}
-            self._service_layer_ids = {}
+            self._forget_layers_locked()
             self._audit_writer = None
 
     # Internal builders
@@ -356,6 +433,11 @@ class HonuaSession:
         return HonuaAdminClient(self.base_url, **kwargs)
 
 
+def _client_address(client: Any) -> str | None:
+    address = getattr(client, "base_url", None)
+    return str(address) if address else None
+
+
 def _close_resource(resource: Any) -> None:
     if resource is None:
         return
@@ -398,5 +480,7 @@ def get_session() -> HonuaSession:
 __all__ = [
     "HonuaSession",
     "LayerAlias",
+    "ServiceLayers",
     "get_session",
+    "server_key",
 ]

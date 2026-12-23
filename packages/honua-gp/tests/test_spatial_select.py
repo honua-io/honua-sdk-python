@@ -99,6 +99,9 @@ class _SpatialFakeClient:
         sources = self._sources
 
         class _FS:
+            def metadata(self) -> dict[str, Any]:
+                return {"layers": [{"id": layer, "name": f"layer-{layer}"} for svc, layer in sources if svc == service_id]}
+
             def schema(self, layer_id: int) -> _FakeSchema:
                 return sources[(service_id, layer_id)].schema()
 

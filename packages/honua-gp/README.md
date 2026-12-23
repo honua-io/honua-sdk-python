@@ -19,9 +19,15 @@ count = int(gp.management.GetCount("roads_lyr"))
 ```
 
 Replace `transport` and `1` with the Service name and `layerId` returned when
-you publish your Layer. Use the complete `honua://services/<service>/<layerId>`
-URI: a Dataset name inside `gp.env.workspace` does not look up the published
-Layer and defaults to Layer 0. Replace the filter with one valid for your data.
+you publish your Layer, and the filter with one valid for your data. With
+`gp.env.workspace = "honua://services/<service>"` you can use the Layer's name
+instead. Before a read, an edit or a description, honua-gp checks the name or
+id against the Service's list of Layers. It raises `HonuaGpResolveError` and
+sends nothing if the Layer is not listed or the list cannot be read.
+
+Calling `gp.configure` with the address of another server starts a clean
+session: sign-in details, client options and layer names from the previous
+server are dropped, so pass the new server's sign-in details with it.
 
 The supported operations and their current limitations are listed in the
 [compatibility matrix](docs/compatibility-matrix.md). Unsupported operations

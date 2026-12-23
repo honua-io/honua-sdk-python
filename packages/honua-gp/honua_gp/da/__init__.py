@@ -40,8 +40,8 @@ from honua_gp._errors import (
     HonuaGpUnsupportedError,
 )
 from honua_gp._geojson import geometry_centroid_xy
-from honua_gp._output_artifact import OUTPUT_READ_ONLY_REASON, OutputArtifactSource, output_source_for
-from honua_gp._resolve import descriptor_mapping, resolve
+from honua_gp._layer_reads import open_layer_source as _client_source
+from honua_gp._output_artifact import OUTPUT_READ_ONLY_REASON, OutputArtifactSource
 from honua_gp._session import get_session
 
 from ._edits import _check_apply_edits_result, _EditResponse, _geometry_for_write
@@ -65,20 +65,6 @@ def _wrap_source_error(qualified: str, exc: BaseException) -> ExecuteError:
         compat_anchor=anchor_for(qualified),
         cause=exc,
     )
-
-
-def _client_source(name: str) -> Any:
-    session = get_session()
-    alias = session.get_layer(name)
-    output_source = output_source_for(alias)
-    if output_source is not None:
-        return output_source, alias
-    client = session.client()
-    if not hasattr(client, "source"):
-        raise HonuaGpConfigurationError("Configured Honua client does not expose Source facade.")
-    resolved = resolve(alias.name if alias is not None else name, session=session)
-    descriptor = descriptor_mapping(resolved, session=session)
-    return client.source(descriptor), alias
 
 
 def _combine_where(*clauses: str | None) -> str | None:

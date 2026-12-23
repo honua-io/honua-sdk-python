@@ -7,36 +7,19 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from ._errors import HonuaGpConfigurationError, HonuaGpResolveError
-from ._resolve import descriptor_mapping, resolve
+from ._resolve import locate_layer, resolve
 from ._session import HonuaSession
 
 HONUA_LAYER_URI_RE = re.compile(r"^honua://services/(?P<service>[^/]+)/(?P<layer>\d+)$")
-
-
-def origin_from_descriptor(descriptor: dict[str, Any] | Any) -> str | None:
-    """Build a ``honua://services/<service>/<layer>`` URI from a resolved descriptor."""
-
-    locator = descriptor.get("locator") or {}
-    service_id = locator.get("serviceId")
-    layer_id = locator.get("layerId")
-    if (
-        isinstance(service_id, str)
-        and service_id
-        and isinstance(layer_id, int)
-        and not isinstance(layer_id, bool)
-    ):
-        return f"honua://services/{service_id}/{layer_id}"
-    return None
 
 
 def layer_origin(value: Any, *, session: HonuaSession) -> str | None:
     """Return the ``honua://services/<service>/<layer>`` a tool input resolves to, if any."""
 
     try:
-        descriptor = descriptor_mapping(resolve(value, session=session), session=session)
+        return locate_layer(resolve(value, session=session), session=session).uri
     except HonuaGpResolveError:
         return None
-    return origin_from_descriptor(descriptor)
 
 
 def layer_srid(origin: str | None, *, session: HonuaSession) -> int | None:
@@ -141,7 +124,6 @@ __all__ = [
     "combine_where",
     "layer_origin",
     "layer_srid",
-    "origin_from_descriptor",
     "reject_flag",
     "reject_if_set",
     "reject_token",

@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 import honua_gp
+from _promoted_fakes import NamedLayersClient
 
 
 def test_make_feature_layer_registers_alias(stub_clients) -> None:
@@ -43,7 +44,7 @@ def test_get_count_uses_make_feature_layer_workspace() -> None:
 
             return _Result()
 
-    class _RecordingClient:
+    class _RecordingClient(NamedLayersClient):
         def source(self, descriptor: object) -> object:
             captured["descriptor"] = descriptor
             return _RecordingSource()
@@ -187,11 +188,12 @@ def test_select_layer_by_attribute_propagates_backend_failures() -> None:
         def query(self, **_: object) -> object:
             raise RuntimeError("backend exploded")
 
-    class _ExplodingClient:
+    class _ExplodingClient(NamedLayersClient):
         def source(self, descriptor: object) -> object:
             return _ExplodingSource()
 
     honua_gp.configure(client=_ExplodingClient())
+    honua_gp.env.workspace = "honua://services/test_service"
     honua_gp.management.MakeFeatureLayer("roads", "roads_lyr")
 
     with pytest.raises(honua_gp.ExecuteError) as info:
@@ -221,11 +223,12 @@ def test_select_layer_by_attribute_rolls_back_alias_on_backend_failure() -> None
         def query(self, **_: object) -> object:
             raise RuntimeError("backend exploded")
 
-    class _ExplodingClient:
+    class _ExplodingClient(NamedLayersClient):
         def source(self, descriptor: object) -> object:
             return _ExplodingSource()
 
     honua_gp.configure(client=_ExplodingClient())
+    honua_gp.env.workspace = "honua://services/test_service"
     honua_gp.management.MakeFeatureLayer("roads", "roads_lyr", where_clause="STATUS = 'OPEN'")
 
     alias = honua_gp.get_session().get_layer("roads_lyr")
@@ -422,21 +425,20 @@ def test_list_fields_no_match_returns_empty_list(stub_clients) -> None:
 
 
 def test_describe_dataset_not_found_raises_execute_error(stub_clients) -> None:
-    """A dataset the stub's catalog does not know about must surface as an
-    ``ExecuteError`` (mirroring how a real 404 from honua-server would be
-    wrapped), not a bare exception or a silent empty result."""
+    """A dataset the stub's catalog does not list must surface as an
+    ``ExecuteError`` that names it, not a bare exception or a silent empty result."""
 
     honua_gp.env.workspace = "honua://services/does-not-exist"
-    with pytest.raises(honua_gp.ExecuteError) as info:
+    with pytest.raises(honua_gp.ExecuteError, match="'segments'") as info:
         honua_gp.Describe("segments")
-    assert info.value.function == "management.Describe"
+    assert info.value.error_kind == "resolve"
 
 
 def test_list_fields_dataset_not_found_raises_execute_error(stub_clients) -> None:
     honua_gp.env.workspace = "honua://services/does-not-exist"
-    with pytest.raises(honua_gp.ExecuteError) as info:
+    with pytest.raises(honua_gp.ExecuteError, match="'segments'") as info:
         honua_gp.management.ListFields("segments")
-    assert info.value.function == "management.ListFields"
+    assert info.value.error_kind == "resolve"
 
 
 def test_describe_unconfigured_client_raises_configuration_error() -> None:

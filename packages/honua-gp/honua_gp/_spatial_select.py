@@ -23,9 +23,9 @@ from ._compat import anchor_for, entry_for
 from ._dispatch import raise_unsupported
 from ._errors import ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError
 from ._geojson import geometry_to_geojson, materialize_feature_collection
+from ._layer_reads import open_layer_source
 from ._output_artifact import output_source_for
 from ._projector_helpers import bind_named_args
-from ._resolve import descriptor_mapping, resolve
 from ._session import HonuaSession, LayerAlias, get_session
 
 _QUALIFIED = "management.SelectLayerByLocation"
@@ -284,11 +284,8 @@ def _target_source(session: HonuaSession, alias: LayerAlias) -> Any:
             _QUALIFIED,
             "honua_gp does not evaluate spatial selections against inline GP job results",
         )
-    client = session.client()
-    if not hasattr(client, "source"):
-        raise HonuaGpConfigurationError("Configured Honua client does not expose Source facade.")
-    resolved = resolve(alias.name, session=session)
-    return client.source(descriptor_mapping(resolved, session=session))
+    source, _ = open_layer_source(alias.name, session=session)
+    return source
 
 
 def _compute_candidate_where(

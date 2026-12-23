@@ -20,6 +20,7 @@ from typing import Any
 import pytest
 
 import honua_gp
+from _promoted_fakes import NamedLayersClient
 
 INPUT = "honua://services/roads/0"
 
@@ -91,7 +92,7 @@ class _LayerZeroSource:
         yield from self._features
 
 
-class _LayerZeroClient:
+class _LayerZeroClient(NamedLayersClient):
     """Every server read lands here and is recorded; it only knows the input dataset."""
 
     def __init__(self) -> None:

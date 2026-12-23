@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 import honua_gp
+from _promoted_fakes import NamedLayersClient
 from honua_gp import _raster_tools, da
 from honua_gp._errors import (
     ExecuteError,
@@ -171,6 +172,14 @@ def test_da_helpers_oid_edits_shape_payload_and_sql() -> None:
         da._order_by_from_sql_clause((None, "GROUP BY x"))
 
 
+class _SingleSourceClient(NamedLayersClient):
+    def __init__(self, source: Any) -> None:
+        self._source = source
+
+    def source(self, _descriptor: Any) -> Any:
+        return self._source
+
+
 class _FakeCursorSource:
     def __init__(
         self,
@@ -197,7 +206,7 @@ class _FakeCursorSource:
 
 def test_da_search_and_update_cursor_errors() -> None:
     def _use(src: Any) -> None:
-        honua_gp.configure(base_url="https://example.test", api_key="k", client=SimpleNamespace(source=lambda _d: src))
+        honua_gp.configure(base_url="https://example.test", api_key="k", client=_SingleSourceClient(src))
 
     _use(_FakeCursorSource([{"attributes": {"OBJECTID": 1, "name": "a"}}]))
     cur = da.SearchCursor("layers/0", "name")
@@ -251,7 +260,7 @@ def test_da_flush_errors_and_stubs() -> None:
             return {f"{key[:-1]}Results": [{"success": True} for _ in batch] for key, batch in _kw.items()}
 
     def _use(src: Any) -> None:
-        honua_gp.configure(base_url="https://example.test", api_key="k", client=SimpleNamespace(source=lambda _d: src))
+        honua_gp.configure(base_url="https://example.test", api_key="k", client=_SingleSourceClient(src))
 
     _use(_EditSource(has_edits=False))
     with pytest.raises(HonuaGpConfigurationError, match="apply_edits"):

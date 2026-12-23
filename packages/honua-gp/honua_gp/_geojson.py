@@ -17,8 +17,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from ._errors import HonuaGpConfigurationError
-from ._projector_helpers import combine_where, layer_srid, origin_from_descriptor
-from ._resolve import descriptor_mapping, resolve
+from ._layer_reads import layer_alias, open_layer_source
+from ._projector_helpers import combine_where, layer_origin, layer_srid
 from ._session import HonuaSession
 
 _DIMENSIONS_2D = 2
@@ -184,7 +184,7 @@ def materialize_feature_collection(
 ) -> MaterializedLayer:
     """Materialize a server layer or bound GP output as an inline GeoJSON FeatureCollection."""
 
-    alias = session.get_layer(value) if isinstance(value, str) else None
+    alias = layer_alias(value, session=session)
     if alias is not None and alias.output is not None:
         effective_where = combine_where(alias.where, where)
         if effective_where:
@@ -200,16 +200,10 @@ def materialize_feature_collection(
             srid=srid,
         )
 
-    resolved = resolve(alias.name if alias is not None else value, session=session)
-    descriptor = descriptor_mapping(resolved, session=session)
+    source, _ = open_layer_source(value, session=session)
     effective_where = combine_where(alias.where if alias is not None else None, where)
-
-    client = session.client()
-    if not hasattr(client, "source"):
-        raise HonuaGpConfigurationError("Configured Honua client does not expose Source facade.")
-    source = client.source(descriptor)
     rows = list(source.iter_features(where=effective_where) if effective_where else source.iter_features())
-    origin = origin_from_descriptor(descriptor)
+    origin = layer_origin(value, session=session)
     srid = layer_srid(origin, session=session) or _srid_from_rows(rows)
     features = [feature_to_geojson(row) for row in rows]
     return MaterializedLayer(

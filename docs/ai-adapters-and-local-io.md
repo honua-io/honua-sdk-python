@@ -87,8 +87,9 @@ a supported version, `mcp>=1.21.1,<3`.
 
 Clients see each tool's title, full input schema, and `readOnlyHint` / `destructiveHint`. A
 refused or failed call returns an MCP result with `isError: true` and the error envelope in
-`structuredContent`. Registration raises `ValueError` and changes nothing when a high-level server
-already has a tool with one of the names. A custom server receives only the options its `add_tool()`
+`structuredContent`. Registration raises `ValueError` and changes nothing when a `FastMCP` or
+`MCPServer` already has a tool with one of the names. A custom server applies its own rule for a
+repeated name. It receives only the options its `add_tool()`
 or `tool()` accepts, and `omitted_hints` on the result names what it could not carry, for example
 `("readOnlyHint", "destructiveHint")`:
 

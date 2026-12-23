@@ -318,6 +318,11 @@ def test_name_clash_is_refused_on_a_server_with_only_a_tool_decorator() -> None:
     assert server.registered == {}
 
 
+class _NameInferringServer(_PlainServer):
+    def add_tool(self, fn: Any, *, title: str, description: str) -> None:  # type: ignore[override]
+        self.registered[fn.__name__] = (fn, title, description)
+
+
 class _OpenServer(_PlainServer):
     def add_tool(self, fn: Any, **options: Any) -> None:
         self.registered[options["name"]] = options
@@ -330,6 +335,7 @@ class _OpenServer(_PlainServer):
         (_PlainDecoratorServer, ("title", "readOnlyHint", "destructiveHint")),
         (_TitledServer, ("description", "readOnlyHint", "destructiveHint")),
         (_PositionalTitleServer, ("title", "description", "readOnlyHint", "destructiveHint")),
+        (_NameInferringServer, ("readOnlyHint", "destructiveHint")),
         (_OpenServer, ()),
     ],
 )

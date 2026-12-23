@@ -19,6 +19,7 @@ _RESERVED_PREFIXES = ("_", "model_")
 """How a parameter name cannot start when the server validates arguments with ``pydantic``."""
 
 _HINTS_BY_TOOL_OPTION: Mapping[str, tuple[str, ...]] = {
+    "name": (),  # A server without this option names the tool after the function.
     "title": ("title",),
     "description": ("description",),
     "annotations": ("readOnlyHint", "destructiveHint"),
@@ -291,7 +292,8 @@ def register_mcp_tools(
 
     Returns the ordered tuple of registered tool names. Its ``omitted_hints`` names the metadata
     the server's registration function has no parameter for. Raises :class:`ValueError`, before
-    registering anything, when a high-level server already has a tool with one of the names.
+    registering anything, when a ``FastMCP`` or ``MCPServer`` already has a tool with one of the
+    names. A duck-typed server applies its own rule for a repeated name.
     """
     handlers = create_mcp_tool_handlers(source, options=options)
     _refuse_name_clashes(mcp_server, handlers)

@@ -16,7 +16,7 @@ def _page(*blocks: str) -> str:
 
 def test_documented_examples_match_the_installed_packages(tmp_path: Path) -> None:
     pages = tracked_pages(ROOT)
-    assert {"README.md", "INSTALL.md", "CHANGELOG.md", "packages/honua-sdk/README.md"} <= set(pages)
+    assert {"README.md", "INSTALL.md", "packages/honua-sdk/README.md"} <= set(pages)
     problems = example_problems(pages, tmp_path)
     assert not problems, (
         "Repair these examples. When a block needs names from the reader's own code, start it with "
@@ -62,9 +62,10 @@ def test_indented_blocks_are_found() -> None:
     assert python_blocks("1. Step\n\n    ```python\n    value = 1\n    ```\n") == [(4, "value = 1\n")]
 
 
-def test_a_new_page_is_found_without_being_listed(tmp_path: Path) -> None:
+def test_every_tracked_page_but_the_release_history_is_found(tmp_path: Path) -> None:
     (tmp_path / "guide").mkdir()
     (tmp_path / "guide" / "new.md").write_text("text", encoding="utf-8")
     run_git(tmp_path, "init", "-q")
-    run_git(tmp_path, "add", "guide/new.md")
+    (tmp_path / "CHANGELOG.md").write_text("text", encoding="utf-8")
+    run_git(tmp_path, "add", ".")
     assert tracked_pages(tmp_path) == {"guide/new.md": "text"}

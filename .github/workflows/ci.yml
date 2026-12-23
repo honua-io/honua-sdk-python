@@ -397,7 +397,8 @@ jobs:
         run: bash .github/scripts/check-wheel-consumers.sh wheelhouse
 
   all-extras:
-    runs-on: ubuntu-latest
+    # The conformance workflow tests need this image's GNU sha256sum.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

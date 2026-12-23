@@ -11,6 +11,6 @@ pip==26.2.1
 protobuf==6.33.5
 pytest==9.0.3
 pyyaml==6.0.3
-pyarrow==21.0.0
+pyarrow==23.0.1
 polars==1.35.2
 duckdb==1.4.3

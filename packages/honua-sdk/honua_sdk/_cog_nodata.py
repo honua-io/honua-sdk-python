@@ -45,40 +45,41 @@ def _as_sample(value: float, pixel_type: str) -> int | float | None:
     return sample
 
 
-def _declared_nodata(metadata: CogMetadata) -> int | float | None:
+def declared_nodata(metadata: CogMetadata) -> WindowNodata | None:
+    """Return the nodata value the file declares, or ``None`` when its pixels cannot hold one."""
     if metadata.nodata is None:
         return None
-    try:
-        return _as_sample(int(metadata.nodata), metadata.pixel_type)
-    except ValueError:
-        pass
-    try:
-        return _as_sample(float(metadata.nodata), metadata.pixel_type)
-    except ValueError:
-        return None
+    for parse in (int, float):
+        try:
+            value = _as_sample(parse(metadata.nodata), metadata.pixel_type)
+        except ValueError:
+            continue
+        return None if value is None else WindowNodata(value, is_declared=True)
+    return None
 
 
 def _is_same_sample(left: float, right: float) -> bool:
     return left == right or (math.isnan(left) and math.isnan(right))
 
 
-def resolve_window_nodata(
-    metadata: CogMetadata, fill_value: float | None, *, has_missing_pixels: bool
-) -> WindowNodata | None:
-    """Return the value for missing pixels: the file's own, else *fill_value* when the window needs one."""
-    declared = _declared_nodata(metadata)
-    fill = None if fill_value is None else _as_sample(fill_value, metadata.pixel_type)
-    if fill_value is not None and fill is None:
+def check_fill_value(metadata: CogMetadata, fill_value: float | None) -> None:
+    """Refuse a *fill_value* that the pixels cannot hold or that contradicts the file."""
+    if fill_value is None:
+        return
+    fill = _as_sample(fill_value, metadata.pixel_type)
+    if fill is None:
         raise ValueError(f"fill_value {fill_value!r} does not fit the {metadata.pixel_type} pixels of this COG.")
-    if declared is not None:
-        if fill is not None and not _is_same_sample(fill, declared):
-            raise ValueError(
-                f"This COG declares nodata {metadata.nodata}, so missing pixels cannot be filled with {fill_value!r}. "
-                "Leave fill_value out."
-            )
-        return WindowNodata(declared, is_declared=True)
-    if not has_missing_pixels:
-        return None
+    declared = declared_nodata(metadata)
+    if declared is not None and not _is_same_sample(fill, declared.value):
+        raise ValueError(
+            f"This COG declares nodata {metadata.nodata}, so missing pixels cannot be filled with {fill_value!r}. "
+            "Leave fill_value out."
+        )
+
+
+def chosen_nodata(metadata: CogMetadata, fill_value: float | None) -> WindowNodata:
+    """Return the caller's *fill_value* for the gaps of a file that declares no usable nodata value."""
+    fill = None if fill_value is None else _as_sample(fill_value, metadata.pixel_type)
     if fill is None:
         reason = "no nodata value"
         if metadata.nodata is not None:

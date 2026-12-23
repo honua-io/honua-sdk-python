@@ -154,7 +154,10 @@ class CogSession(_ctr._CogSessionBase):
         metadata = self.inspect()
         plan = _cw.plan_window_read(metadata, bounds, out_size)
         _ctr.validate_decoded_window_budget(plan, metadata, self._tracker.limits)
-        nodata = _cn.resolve_window_nodata(metadata, fill_value, has_missing_pixels=plan.has_missing_pixels)
+        _cn.check_fill_value(metadata, fill_value)
+        nodata = _cn.declared_nodata(metadata)
+        if nodata is None and plan.has_missing_pixels:
+            nodata = _cn.chosen_nodata(metadata, fill_value)
         plan = replace(plan, nodata=nodata)
         decoded_tiles: dict[tuple[int, int], bytes] = {}
         tile_shape = (plan.overview.tile_width, plan.overview.tile_height)

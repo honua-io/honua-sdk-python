@@ -64,8 +64,8 @@ silently stop running. The locks are described in `.github/requirements/README.m
 ## Python examples in Markdown
 
 `tests/test_doc_snippets.py` type-checks the `python` blocks of every tracked
-Markdown page against the installed packages, reading the blocks of a page from
-top to bottom as one program. A block that continues code the page does not show
+Markdown page, except the generated `CHANGELOG.md`, against the installed
+packages. It reads the blocks of a page from top to bottom as one program. A block that continues code the page does not show
 starts with a label that declares the names it needs:
 
 ````text

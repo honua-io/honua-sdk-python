@@ -16,6 +16,8 @@ _PYTHON_FENCE = re.compile(
     r"^(?P<indent>[ \t]*)(?P<fence>`{3,}|~{3,})[ \t]*(?:python3?|py)\b[^\n]*\n(?P<code>.*?)^(?P=indent)(?P=fence)[ \t]*$",
     re.DOTALL | re.MULTILINE | re.IGNORECASE,
 )
+RELEASE_HISTORY = "CHANGELOG.md"
+"""Written by the release automation, and its examples show the API of the release they belong to."""
 _FRAGMENT_LABEL = re.compile(r"^# Fragment\. Needs (?P<needs>.+)$")
 _TOP_LEVEL_AWAIT = ast.PyCF_ALLOW_TOP_LEVEL_AWAIT
 _TYPE_NAME = re.compile(r"[A-Za-z_]\w*")
@@ -39,9 +41,9 @@ def run_git(root: Path, *arguments: str) -> str:
 
 
 def tracked_pages(root: Path) -> dict[str, str]:
-    """Return the text of every tracked Markdown file, keyed by its path in the repository."""
+    """Return the text of every tracked Markdown file but the release history, keyed by its repository path."""
     listing = run_git(root, "ls-files", "-z", "*.md")
-    return {name: (root / name).read_text(encoding="utf-8") for name in listing.split("\0") if name}
+    return {name: (root / name).read_text(encoding="utf-8") for name in listing.split("\0") if name and name != RELEASE_HISTORY}
 
 
 def python_blocks(text: str) -> list[tuple[int, str]]:
@@ -117,7 +119,7 @@ def example_problems(pages: Mapping[str, str], workspace: Path) -> list[str]:
 def _type_problems(page_of_module: Mapping[str, str], workspace: Path) -> list[str]:
     settings = workspace / "mypy.ini"
     settings.write_text(_SETTINGS, encoding="utf-8")
-    command = [sys.executable, "-m", "mypy", "--config-file", settings.name, "--no-error-summary", "--no-pretty"]
+    command = [sys.executable, "-m", "mypy", "--no-color-output", "--config-file", settings.name, "--no-error-summary", "--no-pretty"]
     check = subprocess.run(  # noqa: S603 -- type-checks generated files without running them
         [*command, *(f"{module}.py" for module in page_of_module)],
         cwd=workspace,

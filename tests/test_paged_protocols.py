@@ -348,3 +348,14 @@ async def test_stac_reads_a_full_last_page_once_when_the_server_ignores_offsets(
     ids = await _read_from(STAC_ITEMS, lambda _: httpx.Response(200, json=page), asynchronous=asynchronous)
 
     assert ids == list(range(5))
+
+
+@pytest.mark.parametrize("asynchronous", [False, True], ids=["sync", "async"])
+async def test_odata_rows_of_two_layers_may_share_object_ids(asynchronous: bool) -> None:
+    rows = [{"ObjectId": object_id, "Name": f"{layer}-{object_id}"} for layer in "ab" for object_id in range(5)]
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        skip, top = (int(request.url.params[name]) for name in ("$skip", "$top"))
+        return httpx.Response(200, json={"value": rows[skip : skip + top]})
+
+    assert await _read_from(ODATA_FEATURES, answer, asynchronous=asynchronous) == [*range(5), *range(5)]

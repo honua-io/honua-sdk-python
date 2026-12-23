@@ -4,7 +4,8 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterator, Mapping
+import json
+from collections.abc import AsyncIterator, Hashable, Iterator, Mapping
 from typing import Any
 
 import httpx
@@ -41,10 +42,15 @@ __all__ = [
 ]
 
 
-def _entity_key(entity: Mapping[str, Any]) -> Any:
-    if "ObjectId" in entity:
-        return (entity.get("LayerId"), entity["ObjectId"])
-    return entity.get("@odata.id", entity.get("Id"))
+def _entity_key(entity: Mapping[str, Any]) -> Hashable | None:
+    """Identify a row; object ids are unique per layer, so without the layer the whole row has to match."""
+    object_id = entity.get("ObjectId")
+    if object_id is None:
+        key: Hashable | None = entity.get("@odata.id", entity.get("Id"))
+        return key
+    if entity.get("LayerId") is None:
+        return json.dumps(entity, sort_keys=True, default=str)
+    return (entity["LayerId"], object_id)
 
 
 _ENTITY_PAGES = PageLayout(

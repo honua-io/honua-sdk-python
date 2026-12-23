@@ -64,7 +64,7 @@ def _coerce_tool_result(
     policy: AgentSafetyPolicy,
 ) -> ToolResult:
     is_result = isinstance(raw, ToolResult)
-    sanitized_data, masked_fields = redact_document(raw.data if is_result else raw)
+    sanitized_data, masked_fields = redact_document(raw.data if is_result else raw, keep_features=True)
     redaction_notice = {"redacted_fields": list(masked_fields)} if masked_fields else {}
     if is_result:
         meta_dict = {**sanitize_data(raw.metadata), **redaction_notice}

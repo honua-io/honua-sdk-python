@@ -313,7 +313,7 @@ class HonuaAgentToolkit:
         return str(base_url)
 
     def _finalize_success(self, tool_name: str, outcome: DispatchOutcome) -> ToolResult:
-        sanitized, masked_fields = redact_document(outcome.data)
+        sanitized, masked_fields = redact_document(outcome.data, keep_features=True)
         byte_count = self._policy.enforce_response_budget(tool_name, sanitized)
         metadata: dict[str, Any] = {"response_bytes": byte_count}
         if outcome.truncated:

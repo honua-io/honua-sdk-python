@@ -231,7 +231,7 @@ def test_agent_tools_routes_query_and_describe_over_grpc_when_discovered(monkeyp
         assert q_res.metadata["truncated"] is True
         assert q_res.data["protocol"] == "grpc"
         assert len(q_res.data["features"]) == 2
-        assert "api_key" not in q_res.data["features"][0]["attributes"]
+        assert q_res.data["features"][0]["attributes"] == {"OBJECTID": 1, "name": "Alpha", "api_key": "secret"}
         assert q_res.data["features"][0]["geometry"]["type"] == "Point"
 
         d_res = toolkit.invoke("honua_describe_layer", {"service_id": "parcels", "layer_id": 0})

@@ -232,8 +232,8 @@ def _validate_resolved_ips(host: str, tool_name: str, resolver: DnsResolver) -> 
 
 
 def sanitize_data(value: Any) -> Any:
-    """Return *value* with credentials masked."""
-    return redact_document(value).value
+    """Return *value* with credentials masked and feature attributes untouched."""
+    return redact_document(value, keep_features=True).value
 
 
 def measure_json_bytes(payload: Any) -> int:

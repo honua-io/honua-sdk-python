@@ -20,7 +20,7 @@ from ._audit import _shape_of, record_call
 from ._compat import anchor_for
 from ._dispatch import raise_unsupported
 from ._errors import ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError, HonuaGpUnsupportedError
-from ._layer_reads import LayerReader, attrs_for_feature
+from ._layer_reads import attrs_for_feature, open_layer
 from ._projector_helpers import bind_named_args
 from ._session import get_session
 
@@ -259,9 +259,7 @@ def _build_structured_array(
 
 
 def _fetch_features(spec: _ExportSpec) -> tuple[list[Any], tuple[str, ...], str, dict[str, str]]:
-    from .da import _client_source
-
-    layer = LayerReader(*_client_source(spec.in_table))
+    layer = open_layer(spec.in_table)
     oid_field = layer.oid_field
     schema_names, schema_types = _schema_field_types(layer.source)
     query_kwargs: dict[str, Any] = {}

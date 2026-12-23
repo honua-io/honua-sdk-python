@@ -46,7 +46,13 @@ from ._replica_sync_models import (
     ReplicaPageResponse,
     SynchronizeReplicaResult,
 )
-from ._replica_uploads import QueuedUpload, build_layer_edits, build_upload_form, next_upload_edits
+from ._replica_uploads import (
+    DEFAULT_EDITS_PER_UPLOAD,
+    QueuedUpload,
+    build_layer_edits,
+    build_upload_form,
+    next_upload_edits,
+)
 
 
 def _replica_params(state: LocalReplicaState) -> tuple[Any, ...]:
@@ -291,13 +297,16 @@ class LocalReplicaStore:
         field_name = self._require_object_id_field(edit.replica_id, edit.layer_id)
         return replace(edit, object_id=payload_object_id(edit.payload, field_name))
 
-    def next_upload(self, replica_id: str, *, last_edit_id: int | None = None) -> QueuedUpload | None:
+    def next_upload(
+        self, replica_id: str, *, last_edit_id: int | None = None, max_edits: int = DEFAULT_EDITS_PER_UPLOAD
+    ) -> QueuedUpload | None:
         """Return the next upload request: one whose outcome is unknown, or a new one from the queue.
 
         The request and its idempotency key are stored before they are returned. Until
         :meth:`settle_upload` or :meth:`release_upload` records the outcome, every call
         returns the same request, also after a restart. ``last_edit_id`` leaves edits
-        that were queued after it for a later upload.
+        that were queued after it for a later upload. A new request holds at most
+        ``max_edits`` edits.
         """
         with self._conn:
             self._conn.execute("BEGIN IMMEDIATE")
@@ -305,19 +314,19 @@ class LocalReplicaStore:
                 "SELECT * FROM pending_uploads WHERE replica_id = ? ORDER BY rowid LIMIT 1", (replica_id,)
             ).fetchone()
             if row is not None:
-                return QueuedUpload(str(row["upload_key"]), replica_id, json.loads(row["form_json"]))
+                return self._stored_upload(row)
             self._write_rejections(unsendable_edits(self._waiting_edits(replica_id)))
             waiting = self._waiting_edits(replica_id)
             if last_edit_id is not None:
                 waiting = [edit for edit in waiting if edit.edit_id <= last_edit_id]
-            edits = next_upload_edits(waiting)
+            edits = next_upload_edits(waiting, max_edits)
             if not edits:
                 return None
             state = self.get_replica(replica_id)
             form = build_upload_form(
                 replica_id, self._layer_edits(replica_id, edits), state.server_gen if state is not None else None
             )
-            upload = QueuedUpload(uuid.uuid4().hex, replica_id, form)
+            upload = QueuedUpload(uuid.uuid4().hex, replica_id, form, len(edits))
             self._conn.execute(
                 "INSERT INTO pending_uploads (upload_key, replica_id, form_json, created_at) VALUES (?, ?, ?, ?)",
                 (upload.upload_key, replica_id, json.dumps(form), now_ms()),
@@ -327,6 +336,13 @@ class LocalReplicaStore:
                 [(upload.upload_key, edit.edit_id) for edit in edits],
             )
         return upload
+
+    def _stored_upload(self, row: sqlite3.Row) -> QueuedUpload:
+        upload_key = str(row["upload_key"])
+        (edit_count,) = self._conn.execute(
+            "SELECT COUNT(*) FROM pending_edits WHERE upload_key = ?", (upload_key,)
+        ).fetchone()
+        return QueuedUpload(upload_key, str(row["replica_id"]), json.loads(row["form_json"]), int(edit_count))
 
     def settle_upload(self, upload: QueuedUpload, result: SynchronizeReplicaResult) -> None:
         """Record the server's answer to *upload*: drop the applied edits, keep the others with a reason."""

@@ -72,7 +72,13 @@ from ._replica_sync_models import (
     SynchronizeReplicaOptions,
     SynchronizeReplicaResult,
 )
-from ._replica_uploads import QueuedUpload, is_refusal, merge_upload_results
+from ._replica_uploads import (
+    DEFAULT_EDITS_PER_UPLOAD,
+    QueuedUpload,
+    accepted_edit_count,
+    is_refusal,
+    merge_upload_results,
+)
 
 __all__ = [
     "GRPC_DOWNLOAD_REPLICA_PAGE_METHOD",
@@ -268,8 +274,11 @@ class ReplicaSyncClient(_SyncProtocol):
         Without ``edits``, the queue in ``store`` is uploaded. Each request keeps one
         idempotency key in ``store`` and is sent again by the next push until its outcome
         is known, so a lost reply neither drops nor repeats an edit. An edit that the server
-        did not apply stays in the queue with a ``rejection``. To repeat explicit ``edits``
-        yourself, call :meth:`synchronize` with an ``idempotency_key`` in its options.
+        did not apply stays in the queue with a ``rejection``.
+
+        A long queue goes out in several requests that fit the server's edit limit, with the
+        edits of one feature in order. Explicit ``edits`` are one request as you built it. To
+        repeat them yourself, call :meth:`synchronize` with an ``idempotency_key`` in its options.
         """
         if edits is not None:
             options = _explicit_push_options(replica_id, edits, store)
@@ -280,8 +289,16 @@ class ReplicaSyncClient(_SyncProtocol):
         pending = store.list_pending_edits(replica_id)
         self._store_object_id_fields(replica_id, dict.fromkeys(edit.layer_id for edit in pending), store)
         last_edit_id = max((edit.edit_id for edit in pending), default=0)
-        while (upload := store.next_upload(replica_id, last_edit_id=last_edit_id)) is not None:
-            results.append(self._send_upload(upload, store))
+        max_edits = DEFAULT_EDITS_PER_UPLOAD
+        while upload := store.next_upload(replica_id, last_edit_id=last_edit_id, max_edits=max_edits):
+            try:
+                results.append(self._send_upload(upload, store))
+            except HonuaHttpError as error:
+                accepted = accepted_edit_count(error, upload.edit_count)
+                if accepted is None:
+                    raise
+                max_edits = accepted
+                continue
             if not results[-1].success:
                 break
         return merge_upload_results(replica_id, results)
@@ -465,8 +482,11 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
         Without ``edits``, the queue in ``store`` is uploaded. Each request keeps one
         idempotency key in ``store`` and is sent again by the next push until its outcome
         is known, so a lost reply neither drops nor repeats an edit. An edit that the server
-        did not apply stays in the queue with a ``rejection``. To repeat explicit ``edits``
-        yourself, call :meth:`synchronize` with an ``idempotency_key`` in its options.
+        did not apply stays in the queue with a ``rejection``.
+
+        A long queue goes out in several requests that fit the server's edit limit, with the
+        edits of one feature in order. Explicit ``edits`` are one request as you built it. To
+        repeat them yourself, call :meth:`synchronize` with an ``idempotency_key`` in its options.
         """
         if edits is not None:
             options = _explicit_push_options(replica_id, edits, store)
@@ -477,8 +497,16 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
         pending = store.list_pending_edits(replica_id)
         await self._store_object_id_fields(replica_id, dict.fromkeys(edit.layer_id for edit in pending), store)
         last_edit_id = max((edit.edit_id for edit in pending), default=0)
-        while (upload := store.next_upload(replica_id, last_edit_id=last_edit_id)) is not None:
-            results.append(await self._send_upload(upload, store))
+        max_edits = DEFAULT_EDITS_PER_UPLOAD
+        while upload := store.next_upload(replica_id, last_edit_id=last_edit_id, max_edits=max_edits):
+            try:
+                results.append(await self._send_upload(upload, store))
+            except HonuaHttpError as error:
+                accepted = accepted_edit_count(error, upload.edit_count)
+                if accepted is None:
+                    raise
+                max_edits = accepted
+                continue
             if not results[-1].success:
                 break
         return merge_upload_results(replica_id, results)

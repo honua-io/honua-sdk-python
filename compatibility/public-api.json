@@ -22453,7 +22453,7 @@
             },
             "next_upload": {
               "kind": "method",
-              "signature": "(self, replica_id: 'str', *, last_edit_id: 'int | None' = None) -> 'QueuedUpload | None'"
+              "signature": "(self, replica_id: 'str', *, last_edit_id: 'int | None' = None, max_edits: 'int' = 500) -> 'QueuedUpload | None'"
             },
             "object_id_field": {
               "kind": "method",

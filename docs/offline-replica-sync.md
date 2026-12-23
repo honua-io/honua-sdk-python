@@ -54,9 +54,9 @@ with (
 ## Queue offline edits, push, and handle conflicts
 
 While disconnected, enqueue adds, updates, and deletes in FIFO order with `store.queue_edit()`.
-When connectivity returns, `push_edits()` uploads them through `synchronizeReplica`, one layer per
-request, persists any server-reported conflicts into SQLite, and clears the edits that the server
-applied from the queue:
+When connectivity returns, `push_edits()` uploads them through `synchronizeReplica`, one layer and
+at most 500 edits per request, persists any server-reported conflicts into SQLite, and clears the
+edits that the server applied from the queue:
 
 ```python
 from honua_sdk import HonuaClient
@@ -110,6 +110,11 @@ object ID, or an add or update without attributes or a geometry. To change a fea
 added offline, give the add a negative `object_id` and use the same number in the later edits. The
 SDK replaces it with the server's object ID after the add. Edits of one feature reach the server in
 the order you queued them.
+
+If the server accepts fewer edits in one request, `push_edits()` reads the limit from the refusal
+and sends smaller requests. Each request is applied completely or not at all, but a push of several
+requests can stop between them. The edits that were not sent stay queued for the next push. Edits
+that you pass to `push_edits(edits=...)` are not split.
 
 ### When the server does not apply an edit
 

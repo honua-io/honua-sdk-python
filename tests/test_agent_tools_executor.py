@@ -40,7 +40,7 @@ _MOCK_JSON_ROUTES: dict[str, tuple[int, dict[str, Any]]] = {
         200,
         {
             "features": [
-                {"attributes": {"tmk_txt": "1", "api_key": "must-redact"}},
+                {"attributes": {"tmk_txt": "1", "api_key": "ordinary column value"}},
                 {"attributes": {"tmk_txt": "2"}},
                 {"attributes": {"tmk_txt": "3"}},
             ]
@@ -112,7 +112,7 @@ def test_sync_toolkit_executes_all_read_tools_with_truncation_and_redaction() ->
         assert query_res.ok is True
         assert query_res.metadata["truncated"] is True
         assert len(query_res.data["features"]) == 2
-        assert "api_key" not in query_res.data["features"][0]["attributes"]
+        assert query_res.data["features"][0]["attributes"]["api_key"] == "ordinary column value"
         assert json.loads(query_res.to_json())["ok"] is True
 
         assert toolkit.invoke("honua_describe_layer", {"service_id": "maui-parcels", "layer_id": 1}).data["name"] == "Parcels"

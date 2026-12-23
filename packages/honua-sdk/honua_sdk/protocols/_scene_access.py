@@ -10,6 +10,7 @@ from urllib.parse import parse_qsl, quote, urlsplit, urlunsplit
 
 import httpx
 
+from honua_sdk._redaction import REDACTED
 from honua_sdk.errors import HonuaError
 
 from ._base import BinaryResponse, JsonObject
@@ -46,7 +47,6 @@ from ._scene_transport import (
 SceneRequestHook: TypeAlias = Callable[[httpx.Request], None]
 AsyncSceneRequestHook: TypeAlias = Callable[[httpx.Request], Awaitable[None]]
 
-_REDACTED = "[REDACTED]"
 _TOKEN_PLACEHOLDER = "{token}"  # noqa: S105 -- template placeholder, not a secret
 
 
@@ -268,7 +268,7 @@ class _BaseSceneAccessSession:
         return (
             f"{type(self).__name__}(scene_id={self._scene_id!r}, contract_version={self._contract_version!r}, "
             f"transport={self._selected_transport.kind!r}, scopes={len(self._asset_scopes)}, "
-            f"token={_REDACTED!r}, expires_at={self._expires_at.isoformat()!r})"
+            f"token={REDACTED!r}, expires_at={self._expires_at.isoformat()!r})"
         )
 
     def __str__(self) -> str:

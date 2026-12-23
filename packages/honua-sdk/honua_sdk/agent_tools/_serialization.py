@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
+from honua_sdk._redaction import redact_text
 from honua_sdk.errors import (
     FailureKind,
     HonuaCapabilityNotSupportedError,
@@ -19,7 +20,7 @@ from honua_sdk.errors import (
 from honua_sdk.geoprocessing import GeoprocessingTimeoutError, SubmissionOptions
 from honua_sdk.models import LayerSchema, Pagination, Query, QueryFeature, Result
 
-from ._safety import AgentSafetyViolation, redact_text
+from ._safety import AgentSafetyViolation
 
 _DEFAULT_GP_TIMEOUT = 120.0
 _GUIDANCE_BY_KIND: Mapping[FailureKind, str] = {

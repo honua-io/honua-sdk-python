@@ -18,6 +18,8 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import Any
 
+from honua_sdk._redaction import redact_text
+
 from ._audit import _shape_of, record_call
 from ._compat import COMPAT, FunctionEntry, anchor_for
 from ._errors import (
@@ -252,7 +254,9 @@ def dispatch_process(
         except Exception as exc:  # honua_sdk transport errors -- wrap, keep cause.
             _rollback_output_registrations(session, rollback_log)
             kind = exc.__class__.__name__
-            LOGGER.warning("honua_gp.%s failed via process %s: %s", qualified_name, entry.process_id, exc)
+            LOGGER.warning(
+                "honua_gp.%s failed via process %s: %s", qualified_name, entry.process_id, redact_text(str(exc))
+            )
             raise ExecuteError(
                 f"{qualified_name} failed: {exc}",
                 function=qualified_name,
@@ -295,7 +299,7 @@ def dispatch_admin(
             raise
         except Exception as exc:
             kind = exc.__class__.__name__
-            LOGGER.warning("honua_gp.%s failed via admin client: %s", qualified_name, exc)
+            LOGGER.warning("honua_gp.%s failed via admin client: %s", qualified_name, redact_text(str(exc)))
             raise ExecuteError(
                 f"{qualified_name} failed: {exc}",
                 function=qualified_name,
@@ -335,7 +339,7 @@ def dispatch_source(
             raise
         except Exception as exc:
             kind = exc.__class__.__name__
-            LOGGER.warning("honua_gp.%s failed via source client: %s", qualified_name, exc)
+            LOGGER.warning("honua_gp.%s failed via source client: %s", qualified_name, redact_text(str(exc)))
             raise ExecuteError(
                 f"{qualified_name} failed: {exc}",
                 function=qualified_name,

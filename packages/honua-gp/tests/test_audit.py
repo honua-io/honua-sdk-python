@@ -54,13 +54,14 @@ def test_redact_value_redacts_paths_and_urls() -> None:
     assert _redact_value("/srv/data/parcels.gdb/Parcels").startswith("<local-path>")
     assert _redact_value("C:\\GIS\\parcels.gdb\\Parcels").startswith("<local-path>")
     assert _redact_value("https://user:pass@db.example.com/?token=abcd").startswith("https://")
-    assert _redact_value("super-secret-token", context="api_key") == "<redacted>"
+    assert _redact_value({"api_key": "super-secret-token"}) == {"api_key": "[REDACTED]"}
+    assert _redact_value("my secret") == "[REDACTED]"
 
 
-def test_missing_admin_redactor_fails_before_audit_writes(tmp_path: Path) -> None:
-    fake_admin = tmp_path / "honua_admin"
-    fake_admin.mkdir()
-    (fake_admin / "__init__.py").write_text("", encoding="utf-8")
+def test_missing_redactor_fails_before_audit_writes(tmp_path: Path) -> None:
+    fake_sdk = tmp_path / "honua_sdk"
+    fake_sdk.mkdir()
+    (fake_sdk / "__init__.py").write_text("", encoding="utf-8")
     gp_source = Path(__file__).resolve().parents[1]
     env = {
         **os.environ,
@@ -77,15 +78,6 @@ def test_missing_admin_redactor_fails_before_audit_writes(tmp_path: Path) -> Non
     assert result.returncode != 0
     assert "ModuleNotFoundError" in result.stderr
     assert not (tmp_path / "audit").exists()
-
-
-def test_audit_uses_the_shared_admin_redaction_rules() -> None:
-    from honua_admin import _redaction
-
-    from honua_gp import _audit
-
-    assert _audit._redact_url is _redaction._redact_url
-    assert _audit._is_sensitive_context is _redaction._is_sensitive_context
 
 
 def test_shape_of_summarizes_without_leaking_values() -> None:

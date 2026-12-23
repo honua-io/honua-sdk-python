@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import importlib
 import inspect
+import sys
 import time
 from typing import Any
 
@@ -27,7 +28,8 @@ class _DuckStructuredTool:
         self.coroutine = kwargs.get("coroutine")
 
 
-def test_mcp_adapter_handlers_and_fastmcp_registration() -> None:
+def test_mcp_adapter_handlers_and_fastmcp_registration(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "mcp.types", None)
     registry = default_tool_registry()
     calls: list[tuple[str, dict[str, Any]]] = []
 
@@ -43,13 +45,14 @@ def test_mcp_adapter_handlers_and_fastmcp_registration() -> None:
     mcp_response = asyncio.run(handlers["honua_query_features"].call({"service_id": "p", "layer_id": 0, "limit": 99}))
     assert mcp_response["isError"] is False
     assert calls[-1][1]["limit"] == 5
-    assert "token" not in mcp_response["structuredContent"]["data"]
+    assert mcp_response["structuredContent"]["data"]["token"] == "[REDACTED]"
+    assert mcp_response["structuredContent"]["metadata"]["redacted_fields"] == ["token"]
 
     class _FakeFastMcpAdd:
         def __init__(self) -> None:
             self.registered: dict[str, Any] = {}
 
-        def add_tool(self, fn: Any, *, name: str, description: str) -> None:
+        def add_tool(self, fn: Any, *, name: str, description: str, **_options: Any) -> None:
             self.registered[name] = (fn, description)
 
     fast_add = _FakeFastMcpAdd()
@@ -63,7 +66,8 @@ def test_mcp_adapter_handlers_and_fastmcp_registration() -> None:
     assert asyncio.run(fast_add.registered["honua_list_services"][0]())["isError"] is False
 
 
-def test_mcp_low_level_decorator_and_unsupported_servers() -> None:
+def test_mcp_low_level_decorator_and_unsupported_servers(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "mcp.types", None)
     registry = default_tool_registry()
     policy = AgentSafetyPolicy(allowed_tools=frozenset({"honua_list_services", "honua_query_features"}))
     opts = McpAdapterOptions(policy=policy, executor=lambda name, args: {"services": ["parcels"]})
@@ -90,7 +94,7 @@ def test_mcp_low_level_decorator_and_unsupported_servers() -> None:
         def __init__(self) -> None:
             self.registered: dict[str, Any] = {}
 
-        def tool(self, *, name: str, description: str) -> Any:
+        def tool(self, *, name: str, description: str, **_options: Any) -> Any:
             return lambda fn: self.registered.__setitem__(name, (fn, description)) or fn
 
     dec_server = _FakeDecoratorMcp()
@@ -254,3 +258,24 @@ def test_registry_executor_async_and_error_paths() -> None:
     err_payload = asyncio.run(err_handlers["honua_list_services"].call({}))
     assert err_payload["isError"] is True
     assert err_payload["structuredContent"]["ok"] is False
+
+
+def test_executor_result_lists_every_masked_field() -> None:
+    results = {
+        "honua_list_services": ToolResult(
+            tool="honua_list_services",
+            ok=True,
+            data={"token": "abc"},
+            metadata={"redacted_fields": ["owner.password"], "url": "https://gis.example/x?token=abc"},
+        ),
+        "honua_list_scenes": ToolResult(tool="honua_list_scenes", ok=True, data={}, metadata=None),  # type: ignore[arg-type]
+        "honua_portal_search": ToolResult(
+            tool="honua_portal_search", ok=True, data={}, metadata={"redacted_fields": None}
+        ),
+    }
+    options = McpAdapterOptions(executor=lambda name, _arguments: results[name])
+    handlers = create_mcp_tool_handlers(default_tool_registry(), options=options)
+    metadata = asyncio.run(handlers["honua_list_services"].call({}))["structuredContent"]["metadata"]
+    assert metadata["redacted_fields"] == ["owner.password", "token", "metadata.url"]
+    for tool in ("honua_list_scenes", "honua_portal_search"):
+        assert asyncio.run(handlers[tool].call({}))["isError"] is False

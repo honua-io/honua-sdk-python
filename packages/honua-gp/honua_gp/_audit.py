@@ -17,8 +17,8 @@ The file path is ``${HONUA_GP_AUDIT_DIR}/audit-YYYYMMDD.jsonl`` in UTC (or
 ``base_dir/audit-YYYYMMDD.jsonl`` when an explicit ``AuditWriter(base_dir=...)``
 is configured). Audit file writing is opt-in: when neither ``HONUA_GP_AUDIT_DIR``
 nor an explicit ``base_dir`` is set, no files or directories are created in the
-caller's working directory. Redaction delegates to :mod:`honua_admin._redaction`
-so we don't reinvent path / secret heuristics.
+caller's working directory. Credentials and local
+directories are masked by :mod:`honua_sdk._redaction`.
 """
 
 from __future__ import annotations
@@ -36,14 +36,7 @@ from typing import Any
 
 # Import failure must stop the process before any audit line is written.
 # A local substitute returns URLs unchanged and would record credentials.
-from honua_admin._redaction import (
-    _is_sensitive_context,
-    _looks_like_bare_secret,
-    _looks_like_path,
-    _looks_like_url,
-    _redact_path,
-    _redact_url,
-)
+from honua_sdk._redaction import redact_audit_text, redact_document
 
 _AUDIT_LOCK = threading.Lock()
 _AUDIT_DIR_ENV = "HONUA_GP_AUDIT_DIR"
@@ -70,28 +63,15 @@ def _utc_timestamp(now: datetime | None = None) -> str:
     return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _redact_str(value: str, *, context: str | None = None) -> str:
-    if _is_sensitive_context(context):
-        return "<redacted>"
-    if _looks_like_url(value):
-        return _redact_url(value)
-    if _looks_like_bare_secret(value):
-        return "<redacted>"
-    if _looks_like_path(value):
-        return _redact_path(value)
-    return value
+def _redact_value(value: Any) -> Any:
+    return redact_document(value, _audited_leaf).value
 
 
-def _redact_value(value: Any, *, context: str | None = None) -> Any:
+def _audited_leaf(value: Any) -> Any:
     if isinstance(value, str):
-        return _redact_str(value, context=context)
-    if isinstance(value, Mapping):
-        return {str(key): _redact_value(item, context=str(key)) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_redact_value(item, context=context) for item in value]
+        return redact_audit_text(value)
     if isinstance(value, (int, float, bool)) or value is None:
         return value
-    # Fall back to a shape-only representation: type tag rather than __repr__.
     return {"type": type(value).__name__}
 
 
@@ -180,15 +160,10 @@ def record_call(
     """
 
     target = writer or _DEFAULT_WRITER_SLOT[0]
-    redacted_args = [_redact_value(value, context=f"arg{index}") for index, value in enumerate(args)]
-    redacted_kwargs = {
-        str(key): _redact_value(value, context=str(key))
-        for key, value in (kwargs or {}).items()
-    }
     record: dict[str, Any] = {
         "function": function,
-        "args": redacted_args,
-        "kwargs": redacted_kwargs,
+        "args": _redact_value(list(args)),
+        "kwargs": _redact_value(dict(kwargs or {})),
         "status": "ok",
     }
     start = time.perf_counter()

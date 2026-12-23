@@ -32,12 +32,12 @@ from __future__ import annotations
 
 import json
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
 from ._audit import _redact_value, _shape_of, record_call
-from ._compat import FunctionEntry, anchor_for, entry_for
+from ._compat import anchor_for, entry_for
 from ._distance import METRES, parse_distance
 from ._errors import (
     ExecuteError,
@@ -49,7 +49,7 @@ from ._management_projectors import MANAGEMENT_PROJECTORS
 from ._output_artifact import OutputArtifact, read_output_artifact
 from ._overlay_projectors import ANALYSIS_OVERLAY_PROJECTORS
 from ._process_jobs import JobOutcome, submit_and_wait
-from ._projector_helpers import combine_where
+from ._projector_helpers import bind_named_args, combine_where
 from ._projector_helpers import (
     layer_origin as _layer_origin,
 )
@@ -104,25 +104,6 @@ class Result:
 
     def getOutput(self, index: int) -> Any:
         return self[index]
-
-
-def _bound(entry: FunctionEntry, args: Sequence[Any], kwargs: Mapping[str, Any]) -> dict[str, Any]:
-    """Bind positional and keyword arguments in the manifest's positional parameter order.
-
-    Uses the full ``positional_params`` signature (output + non-input params
-    included) so positional binding matches the real scripting API, not just the
-    ``param_map`` subset that the server-catalog contract validates.
-    """
-
-    ordered = list(entry.positional_params) or list(entry.param_map.keys())
-    bound: dict[str, Any] = {}
-    for index, value in enumerate(args):
-        if index < len(ordered):
-            bound[ordered[index]] = value
-        else:
-            bound[f"arg_{index + 1}"] = value
-    bound.update(kwargs)
-    return bound
 
 
 def _csv_fields(value: Any) -> str | None:
@@ -230,6 +211,11 @@ def _bind_output(
 # submission) unless it is the scripting-API default the shim already implements.
 
 
+def _validate_where_clause(qualified: str, where_clause: Any) -> None:
+    if where_clause is not None and not isinstance(where_clause, str):
+        raise HonuaGpConfigurationError(f"{qualified} where_clause={where_clause!r} must be SQL text.")
+
+
 def _validate_buffer_options(bound: Mapping[str, Any]) -> None:
     _reject_token(
         "analysis.Buffer line_side", bound.get("line_side"),
@@ -247,6 +233,16 @@ def _validate_buffer_options(bound: Mapping[str, Any]) -> None:
         "analysis.Buffer method", bound.get("method"),
         spec=(("PLANAR",), "honua-server's buffer process is planar-only; GEODESIC is not modelled."),
     )
+    _reject_token(
+        "analysis.Buffer dissolve_option", bound.get("dissolve_option"),
+        spec=(("NONE", "ALL", "LIST"), "use NONE, ALL or LIST."),
+    )
+    by_field = str(bound.get("dissolve_option")).strip().upper() == "LIST"
+    has_fields = bool(_csv_fields(bound.get("dissolve_field")))
+    if has_fields and not by_field:
+        raise HonuaGpConfigurationError("analysis.Buffer dissolve_field applies only with dissolve_option='LIST'.")
+    if by_field and not has_fields:
+        raise HonuaGpConfigurationError("analysis.Buffer dissolve_option='LIST' needs a dissolve_field.")
 
 
 def _validate_spatial_join_options(bound: Mapping[str, Any]) -> None:
@@ -274,6 +270,12 @@ def _validate_spatial_join_options(bound: Mapping[str, Any]) -> None:
         "analysis.SpatialJoin distance_field_name", bound.get("distance_field_name"),
         reason="the join distance is not written back as an output field by analytics.spatial-join.",
     )
+    match_option = bound.get("match_option")
+    within_distance = match_option is not None and _match_option_to_predicate(match_option) == "dwithin"
+    if bound.get("search_radius") is not None and not within_distance:
+        raise HonuaGpConfigurationError(
+            "analysis.SpatialJoin search_radius applies only with match_option='WITHIN_A_DISTANCE'."
+        )
 
 
 def _validate_dissolve_options(bound: Mapping[str, Any]) -> None:
@@ -408,7 +410,7 @@ def _project_buffer(bound: Mapping[str, Any], *, session: HonuaSession, projecte
     # Scripting-API dissolve_option ALL/LIST -> dissolve=true; NONE -> dissolve=false.
     dissolve_option = bound.get("dissolve_option")
     if dissolve_option is not None:
-        inputs["dissolve"] = str(dissolve_option).upper() != "NONE"
+        inputs["dissolve"] = str(dissolve_option).strip().upper() != "NONE"
     if bound.get("dissolve_field"):
         inputs["groupByFields"] = _csv_fields(bound.get("dissolve_field"))
     where = _input_filter("in_features", bound, session=session)
@@ -584,7 +586,7 @@ def _project_project(bound: Mapping[str, Any], *, session: HonuaSession, project
 
 
 def _coerce_srid(value: Any) -> int:
-    """Coerce a scripting-API spatial-reference argument into an integer SRID.
+    """Coerce a scripting-API spatial-reference argument into a positive integer SRID.
 
     The scripting API's ``out_coor_system`` is usually an EPSG/WKID int (``4326``) or a
     numeric string. honua-server's ``conversion.feature-project`` takes a
@@ -593,17 +595,13 @@ def _coerce_srid(value: Any) -> int:
     message instead of POSTing an unparseable value.
     """
 
-    if isinstance(value, bool):
-        raise HonuaGpConfigurationError("Project out_coor_system must be an EPSG/WKID code, not a bool.")
-    if isinstance(value, int):
-        return value
-    if isinstance(value, str) and value.strip().isdigit():
-        return int(value.strip())
-    factory_code = getattr(value, "factoryCode", None)
-    if isinstance(factory_code, int):
-        return factory_code
+    code = getattr(value, "factoryCode", value)
+    if isinstance(code, str) and code.strip().isdigit():
+        code = int(code)
+    if isinstance(code, int) and not isinstance(code, bool) and code > 0:
+        return code
     raise HonuaGpConfigurationError(
-        f"Project out_coor_system {value!r} must be an EPSG/WKID code "
+        f"Project out_coor_system {value!r} must be a positive EPSG/WKID code "
         "(integer or numeric string); SpatialReference objects are not "
         "resolvable by the shim. Pass the WKID directly (e.g. 4326)."
     )
@@ -639,10 +637,11 @@ def run_layer_process(qualified: str, *args: Any, **kwargs: Any) -> Result:
         raise HonuaGpConfigurationError(f"No projection adapter registered for {qualified}.")
 
     session = get_session()
-    bound = _bound(entry, args, kwargs)
     anchor = anchor_for(qualified)
 
     with record_call(qualified, args=args, kwargs=kwargs, writer=session.audit_writer()) as record:
+        bound = bind_named_args(qualified, entry.positional_params, (args, kwargs))
+        _validate_where_clause(qualified, bound.get("where_clause"))
         projected = _ProjectedCall(inputs={})
         try:
             _mark_requested_output(bound, session)

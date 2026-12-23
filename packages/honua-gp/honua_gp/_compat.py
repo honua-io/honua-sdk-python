@@ -155,7 +155,8 @@ COMPAT: dict[str, FunctionEntry] = {
             "Projects analysis.Buffer onto honua-server's layer-aware "
             "analytics.buffer-aggregate process: in_features -> layerId, the "
             "linear distance is split into distance+unit, and dissolve_option "
-            "NONE/ALL maps to dissolve=false/true. Runs as an async OGC API "
+            "NONE maps to dissolve=false, ALL and LIST to dissolve=true; "
+            "dissolve_field is required by LIST and refused otherwise. Runs as an async OGC API "
             "Processes job (submit + poll). Deviation: the scripting API's per-feature "
             "FULL/LIST buffer side table is not modelled; dissolve is "
             "all-or-nothing plus optional groupByFields. line_side, "
@@ -200,7 +201,8 @@ COMPAT: dict[str, FunctionEntry] = {
             "analytics.spatial-join: target_features -> layerId, join_features "
             "-> joinLayerId, and match_option -> predicate "
             "(INTERSECT/CONTAINS/WITHIN/WITHIN_A_DISTANCE+search_radius -> "
-            "intersects/contains/within/dwithin). Runs as an async job. "
+            "intersects/contains/within/dwithin); search_radius is refused with "
+            "any other match_option. Runs as an async job. "
             "Partial: the scripting API's join_operation (ONE_TO_ONE vs ONE_TO_MANY), "
             "join_type (KEEP_ALL/KEEP_COMMON), field_mapping, and "
             "distance_field_name are not modelled; the process emits the "
@@ -735,7 +737,7 @@ COMPAT: dict[str, FunctionEntry] = {
         notes=(
             "Projects sa.Slope onto honua-server's surface.slope GDAL-worker "
             "process (DEM 'source' in, slope raster out). units maps to the server "
-            "units enum (degrees/percent; radians rejected server-side) and "
+            "units enum (degrees/percent; any other unit is refused) and "
             "z_factor -> zFactor. Returns a honua_gp.RasterResult handle."
         ),
         param_map={"units": "units", "z_factor": "zFactor"},

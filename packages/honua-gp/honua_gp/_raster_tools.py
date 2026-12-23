@@ -180,8 +180,42 @@ def raster_inputs(
     return inputs
 
 
+_INPUT_CARRIERS = frozenset({"source", "layerId", "rasterId", "sources", "points", "zones"})
+_RESAMPLING = (
+    "nearestneighbor", "nearest-neighbor", "nearest", "bilinear", "cubic", "bicubic", "lanczos",
+)
+_CHOICES: dict[str, tuple[str, ...]] = {
+    "units": ("degrees", "degree", "percent"),
+    "resampling": _RESAMPLING,
+    "operator": ("first", "last"),
+    "dataType": ("Byte", "Int16", "UInt16", "Int32", "UInt32", "Float32", "Float64"),
+    "windowRadius": ("1",),
+    "statistics": ("count", "sum", "mean", "min", "max", "stddev", "variance"),
+}
+
+
+def _validate_choice(name: str, value: str) -> None:
+    choices = _CHOICES.get(name)
+    if choices is None:
+        return
+    chosen = value.split(",") if name == "statistics" else [value]
+    if not {item.strip().lower() for item in chosen} <= {choice.lower() for choice in choices}:
+        raise HonuaGpConfigurationError(f"{name}={value!r} is not supported; use one of: {', '.join(choices)}.")
+
+
+def add_generic_parameters(named: dict[str, Any], parameters: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Add ``parameters`` to the named arguments, refusing any input the call already set."""
+
+    for name in parameters or {}:
+        if name in named:
+            raise HonuaGpConfigurationError(f"{name} is set more than once: by its named argument and in parameters=.")
+        if name in _INPUT_CARRIERS:
+            raise HonuaGpConfigurationError(f"parameters= cannot set {name}; pass the data as the tool's own argument.")
+    return {**named, **(parameters or {})}
+
+
 def merge_parameters(inputs: dict[str, Any], parameters: Mapping[str, Any] | None) -> None:
-    """String-canonicalize and merge ``parameters`` into a process ``inputs`` bag.
+    """Check, string-canonicalize and merge ``parameters`` into a process ``inputs`` bag.
 
     ``None`` values are dropped so unset optional kwargs never reach the server;
     non-string scalars are canonicalized (``bool`` -> ``"true"``/``"false"``,
@@ -192,7 +226,9 @@ def merge_parameters(inputs: dict[str, Any], parameters: Mapping[str, Any] | Non
     for key, value in parameters.items():
         if value is None:
             continue
-        inputs[key] = value if isinstance(value, str) else _stringify(value)
+        text = value if isinstance(value, str) else _stringify(value)
+        _validate_choice(key, text)
+        inputs[key] = text
 
 
 def named_parameters(param_map: Mapping[str, str], **kwargs: Any) -> dict[str, Any]:
@@ -469,6 +505,7 @@ def _data_uri_bytes(uri: str) -> bytes | None:
 
 __all__ = [
     "RasterResult",
+    "add_generic_parameters",
     "as_raster_reference",
     "encode_feature_collection",
     "encode_source_list",

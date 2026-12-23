@@ -32,6 +32,7 @@ from honua_gp._compat import entry_for
 from honua_gp._dispatch import raise_unsupported
 from honua_gp._raster_tools import (
     RasterResult,
+    add_generic_parameters,
     as_raster_reference,
     encode_feature_collection,
     encode_source_list,
@@ -47,15 +48,11 @@ def _server_params(qualified: str, named: Mapping[str, Any], parameters: Mapping
 
     ``named`` is keyed by the scripting-API keyword and translated through the entry's
     ``param_map`` into honua-server input names; ``parameters`` (already keyed by
-    server input name) is layered on top so a caller can reach any input the
-    named kwargs do not surface.
+    server input name) reaches any input the named kwargs do not surface.
     """
     entry = entry_for(qualified)
     param_map = entry.param_map if entry is not None else {}
-    server = named_parameters(param_map, **dict(named))
-    if parameters:
-        server.update(parameters)
-    return server
+    return add_generic_parameters(named_parameters(param_map, **dict(named)), parameters)
 
 
 def _as_raster_result(value: Any) -> RasterResult:
@@ -321,9 +318,8 @@ def RasterCalculator(
     ``expression`` is an allow-listed band-math expression (e.g. ``"(A-B)/(A+B)"``).
     """
     inputs: dict[str, Any] = {"sources": encode_source_list(in_rasters, min_sources=1)}
-    server = _server_params("sa.RasterCalculator", {"data_type": data_type, "no_data": no_data}, parameters)
-    server["expression"] = expression
-    merge_parameters(inputs, server)
+    named = {"expression": expression, "data_type": data_type, "no_data": no_data}
+    merge_parameters(inputs, _server_params("sa.RasterCalculator", named, parameters))
     return _as_raster_result(run_raster_process("sa.RasterCalculator", inputs))
 
 

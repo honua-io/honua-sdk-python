@@ -47,10 +47,6 @@ def test_dispatch_bind_project_resolve_and_rollback(monkeypatch: pytest.MonkeyPa
         source_params=("in_features",),
         output_params=("out_fc",),
     )
-    bound = _dispatch.bind_arguments("analysis.FakeTool", ("layer_a", "out_a", 1, "overflow"), {}, entry=entry)
-    assert bound["in_features"] == "layer_a"
-    assert bound["arg_4"] == "overflow"
-
     inputs, outputs, meta = _dispatch._project_to_process_inputs(
         entry,
         {"in_features": ("layer_a", 42), "out_fc": "out_a", "extra": "val"},

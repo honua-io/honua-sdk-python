@@ -118,7 +118,7 @@ with HonuaClient("https://demo.honua.io") as client:
     print("Mounted MCP tools:", sorted(registered))
 ```
 
-## Local geospatial CSV and FlatGeobuf (`honua_sdk.io`)
+## Local geospatial CSV, FlatGeobuf and GeoParquet (`honua_sdk.io`)
 
 `honua_sdk.io` reads and writes local files using the same `Result[QueryFeature]` model returned
 by `Source.query()`, so local datasets plug straight into downstream analysis and upload
@@ -183,6 +183,38 @@ subset = read_flatgeobuf(
 )
 print([feature.properties["name"] for feature in subset.features])
 ```
+
+### GeoParquet (`read_geoparquet`)
+
+`read_geoparquet` reads a GeoParquet file, or the bytes that
+`client.query_parquet(..., as_table=False)` returns. It needs `honua-sdk[arrow,geometry]`.
+
+### Filter, time range and order
+
+`FlatGeobufReadOptions` and `GeoParquetReadOptions` select and order the rows of a file in the same way:
+
+```python
+from honua_sdk.io import FlatGeobufReadOptions
+
+options = FlatGeobufReadOptions(
+    where="status = 'open' AND depth BETWEEN 2 AND 10",
+    bbox=(-158.0, 21.2, -157.7, 21.35),
+    time_field="observed_at",
+    time_range=("2026-02-01T00:00:00Z", "2026-08-01T00:00:00Z"),
+    order_by="depth asc, station_id desc",
+    max_features=100,
+)
+```
+
+- `where` accepts comparisons, `IN`, `BETWEEN`, `LIKE` and `IS NULL`, joined by `AND`, `OR` and `NOT`.
+  Values are numbers, `'text'`, `TRUE`, `FALSE`, `DATE '2026-02-01'` and `TIMESTAMP '2026-02-01 08:30:00'`.
+  A row whose test depends on a null is left out, as in SQL.
+- `bbox` uses the coordinates of the file.
+- `time_range` includes both bounds; `None` leaves a side open. A time without an offset is UTC.
+- `order_by` puts a null above every value. Text sorts by code point.
+- `max_features` applies after the selection and the order.
+
+A column that the file does not have, or a filter that the reader cannot apply, raises `ValueError`.
 
 ## Runnable example
 

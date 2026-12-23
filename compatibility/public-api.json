@@ -9834,12 +9834,17 @@
               "annotation": "Mapping[str, Any] | None",
               "default": "None",
               "name": "spatial_reference"
+            },
+            {
+              "annotation": "'tuple[DegradedReason, ...]'",
+              "default": "()",
+              "name": "degraded"
             }
           ],
           "kind": "class",
           "module": "honua_sdk.models",
           "qualname": "FeatureQueryResult",
-          "signature": "(features: 'tuple[QueryFeature, ...]', protocol: 'str', source: 'str', query: 'FeatureQuery', exceeded_transfer_limit: 'bool' = False, total_count: 'int | None' = None, pages_seen: 'int' = 0, spatial_reference: 'Mapping[str, Any] | None' = None) -> None"
+          "signature": "(features: 'tuple[QueryFeature, ...]', protocol: 'str', source: 'str', query: 'FeatureQuery', exceeded_transfer_limit: 'bool' = False, total_count: 'int | None' = None, pages_seen: 'int' = 0, spatial_reference: 'Mapping[str, Any] | None' = None, degraded: \"'tuple[DegradedReason, ...]'\" = ()) -> None"
         },
         "FeatureSet": {
           "fields": [
@@ -16898,8 +16903,10 @@
         "CsvWriteOptions",
         "FlatGeobufReadOptions",
         "FlatGeobufWriteOptions",
+        "GeoParquetReadOptions",
         "read_csv_features",
         "read_flatgeobuf",
+        "read_geoparquet",
         "write_csv_features",
         "write_flatgeobuf"
       ],
@@ -17003,6 +17010,26 @@
               "name": "max_features"
             },
             {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "where"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "time_field"
+            },
+            {
+              "annotation": "tuple[TimeBound, TimeBound] | None",
+              "default": "None",
+              "name": "time_range"
+            },
+            {
+              "annotation": "str | Sequence[str] | None",
+              "default": "None",
+              "name": "order_by"
+            },
+            {
               "annotation": "Literal['auto', 'pyogrio', 'fiona']",
               "default": "'auto'",
               "name": "backend"
@@ -17011,7 +17038,7 @@
           "kind": "class",
           "module": "honua_sdk.io._flatgeobuf",
           "qualname": "FlatGeobufReadOptions",
-          "signature": "(bbox: 'tuple[float, float, float, float] | None' = None, columns: 'tuple[str, ...] | None' = None, max_features: 'int | None' = None, backend: \"Literal['auto', 'pyogrio', 'fiona']\" = 'auto') -> None"
+          "signature": "(bbox: 'tuple[float, float, float, float] | None' = None, columns: 'tuple[str, ...] | None' = None, max_features: 'int | None' = None, where: 'str | None' = None, time_field: 'str | None' = None, time_range: 'tuple[TimeBound, TimeBound] | None' = None, order_by: 'str | Sequence[str] | None' = None, backend: \"Literal['auto', 'pyogrio', 'fiona']\" = 'auto') -> None"
         },
         "FlatGeobufWriteOptions": {
           "fields": [
@@ -17036,6 +17063,49 @@
           "qualname": "FlatGeobufWriteOptions",
           "signature": "(crs: 'str' = 'EPSG:4326', spatial_index: 'bool' = True, backend: \"Literal['auto', 'pyogrio', 'fiona']\" = 'auto') -> None"
         },
+        "GeoParquetReadOptions": {
+          "fields": [
+            {
+              "annotation": "tuple[float, float, float, float] | None",
+              "default": "None",
+              "name": "bbox"
+            },
+            {
+              "annotation": "tuple[str, ...] | None",
+              "default": "None",
+              "name": "columns"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "max_features"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "where"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "time_field"
+            },
+            {
+              "annotation": "tuple[TimeBound, TimeBound] | None",
+              "default": "None",
+              "name": "time_range"
+            },
+            {
+              "annotation": "str | Sequence[str] | None",
+              "default": "None",
+              "name": "order_by"
+            }
+          ],
+          "kind": "class",
+          "module": "honua_sdk.io._geoparquet",
+          "qualname": "GeoParquetReadOptions",
+          "signature": "(bbox: 'tuple[float, float, float, float] | None' = None, columns: 'tuple[str, ...] | None' = None, max_features: 'int | None' = None, where: 'str | None' = None, time_field: 'str | None' = None, time_range: 'tuple[TimeBound, TimeBound] | None' = None, order_by: 'str | Sequence[str] | None' = None) -> None"
+        },
         "read_csv_features": {
           "kind": "function",
           "module": "honua_sdk.io.local_formats",
@@ -17047,6 +17117,12 @@
           "module": "honua_sdk.io._flatgeobuf",
           "qualname": "read_flatgeobuf",
           "signature": "(path: 'str | Path', *, options: 'FlatGeobufReadOptions | None' = None) -> 'Result[QueryFeature]'"
+        },
+        "read_geoparquet": {
+          "kind": "function",
+          "module": "honua_sdk.io._geoparquet",
+          "qualname": "read_geoparquet",
+          "signature": "(source: 'str | Path | bytes', *, options: 'GeoParquetReadOptions | None' = None) -> 'Result[QueryFeature]'"
         },
         "write_csv_features": {
           "kind": "function",

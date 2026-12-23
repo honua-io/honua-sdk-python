@@ -7,7 +7,8 @@ from typing import Any
 
 from honua_sdk import HonuaClient
 from honua_sdk.agent_tools import AgentSafetyPolicy, HonuaAgentToolkit, ToolkitOptions
-from honua_sdk.io import FlatGeobufReadOptions, read_flatgeobuf
+from honua_sdk.io import FlatGeobufReadOptions, GeoParquetReadOptions, read_flatgeobuf, read_geoparquet
+from honua_sdk.models import QueryFeature, Result
 
 from .environment import ScenarioRun, sha256_of
 from .sources import open_client, open_layer, read_all, row_ids
@@ -32,10 +33,24 @@ def _rows_from_live_layer(client: HonuaClient, run: ScenarioRun, combined: dict[
     )
 
 
-def _rows_from_geoparquet(client: HonuaClient, run: ScenarioRun, _: dict[str, Any]) -> list[int]:
-    table = client.query_parquet(run.environment.service, run.environment.layer_id("points_900"))
-    run.notes.append("the SDK decodes a GeoParquet file but cannot apply a filter, bbox, time range or order to it")
-    return [int(value) for value in table["objectid"].to_pylist()]
+def _in_file(combined: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "where": combined["where"],
+        "bbox": tuple(combined["bbox"]),
+        "time_field": "observed_at",
+        "time_range": (combined["timeFrom"], combined["timeTo"]),
+        "order_by": "amount ASC, objectid DESC",
+    }
+
+
+def _file_row_ids(result: Result[QueryFeature]) -> list[int]:
+    return [int(row.properties["objectid"]) for row in result.features]
+
+
+def _rows_from_geoparquet(client: HonuaClient, run: ScenarioRun, combined: dict[str, Any]) -> list[int]:
+    layer_id = run.environment.layer_id("points_900")
+    file = client.query_parquet(run.environment.service, layer_id, as_table=False)
+    return _file_row_ids(read_geoparquet(file, options=GeoParquetReadOptions(**_in_file(combined))))
 
 
 def _rows_from_flatgeobuf(_: HonuaClient, run: ScenarioRun, combined: dict[str, Any]) -> list[int]:
@@ -45,9 +60,7 @@ def _rows_from_flatgeobuf(_: HonuaClient, run: ScenarioRun, combined: dict[str, 
     address = f"{layer}/query?where=1%3D1&outFields=*&f=fgb"
     with urllib.request.urlopen(address, timeout=60) as response:
         path.write_bytes(response.read())
-    run.notes.append("the SDK reads a FlatGeobuf file by bbox only, with no filter, time range or order")
-    rows = read_flatgeobuf(path, options=FlatGeobufReadOptions(bbox=tuple(combined["bbox"]))).features
-    return [int(row.properties["objectid"]) for row in rows]
+    return _file_row_ids(read_flatgeobuf(path, options=FlatGeobufReadOptions(**_in_file(combined))))
 
 
 ROWS_FROM_SOURCE = {

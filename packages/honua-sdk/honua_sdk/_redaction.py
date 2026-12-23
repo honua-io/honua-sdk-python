@@ -24,7 +24,7 @@ _ORDINARY_TOKEN_USE = re.compile(
     r"(?:^tokens|tokens?counts?|(?:max|min|total|prompt|completion|input|output)tokens"
     r"|(?:continuation|next|page|resume|sync)tokens?)$"
 )
-_SIGN_IN_WORD = re.compile(r"auth(?!or(?!i[sz])|schemes?$)")
+_SIGN_IN_WORD = re.compile(r"auth(?!or(?!i[sz]))")
 _SIGN_IN_DESCRIPTION = re.compile(
     r"(?:auth(?:entication)?(?:methods?|mode|schemes?|type)|authenticat(?:e|ed|ion))$"
 )

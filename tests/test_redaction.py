@@ -146,7 +146,7 @@ def test_error_url_and_headers_mask_credentials() -> None:
 
 @pytest.mark.parametrize(
     "name",
-    ["token", "API_KEY", "apikey", "dbPassword", "X-Honua-Token", "Set-Cookie", "clientSecret", "auth", "aws_secret_access_key", "basic_auth", "token_value", "private_key_pem", "pageTokenSecret", "oauthClient", "userpassword", "client_secret_arn", "tokens_2", "authen_key", "authorized_keys", "authheader", "proxy_auth_header"],
+    ["token", "API_KEY", "apikey", "dbPassword", "X-Honua-Token", "Set-Cookie", "clientSecret", "auth", "aws_secret_access_key", "basic_auth", "token_value", "private_key_pem", "pageTokenSecret", "oauthClient", "userpassword", "client_secret_arn", "tokens_2", "authen_key", "authorized_keys", "authschemes_value", "authheader", "proxy_auth_header"],
 )
 def test_credential_names(name: str) -> None:
     assert is_credential_name(name)

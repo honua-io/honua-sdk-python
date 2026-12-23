@@ -7,6 +7,7 @@ import importlib
 import inspect
 import sys
 import time
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -307,6 +308,14 @@ class _PlainDecoratorServer:
 class _PositionalTitleServer(_PlainServer):
     def add_tool(self, fn: Any, title: str = "", /, *, name: str) -> None:  # type: ignore[override]
         self.registered[name] = (fn, title)
+
+
+def test_name_clash_is_refused_on_a_server_with_only_a_tool_decorator() -> None:
+    server = _PlainDecoratorServer()
+    server._tool_manager = SimpleNamespace(get_tool={"honua_list_scenes": object()}.get)  # type: ignore[attr-defined]
+    with pytest.raises(ValueError, match="honua_list_scenes"):
+        register_mcp_tools(server, default_tool_registry())
+    assert server.registered == {}
 
 
 class _OpenServer(_PlainServer):

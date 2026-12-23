@@ -269,9 +269,13 @@ def test_executor_result_lists_every_masked_field() -> None:
             metadata={"redacted_fields": ["owner.password"], "url": "https://gis.example/x?token=abc"},
         ),
         "honua_list_scenes": ToolResult(tool="honua_list_scenes", ok=True, data={}, metadata=None),  # type: ignore[arg-type]
+        "honua_portal_search": ToolResult(
+            tool="honua_portal_search", ok=True, data={}, metadata={"redacted_fields": None}
+        ),
     }
     options = McpAdapterOptions(executor=lambda name, _arguments: results[name])
     handlers = create_mcp_tool_handlers(default_tool_registry(), options=options)
     metadata = asyncio.run(handlers["honua_list_services"].call({}))["structuredContent"]["metadata"]
     assert metadata["redacted_fields"] == ["owner.password", "token", "metadata.url"]
-    assert asyncio.run(handlers["honua_list_scenes"].call({}))["isError"] is False
+    for tool in ("honua_list_scenes", "honua_portal_search"):
+        assert asyncio.run(handlers[tool].call({}))["isError"] is False

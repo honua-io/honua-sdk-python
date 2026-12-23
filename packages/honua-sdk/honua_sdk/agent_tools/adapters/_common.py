@@ -67,8 +67,9 @@ def _coerce_tool_result(
     metadata = raw.metadata if is_result and isinstance(raw.metadata, Mapping) else {}
     sanitized_data, masked_fields = redact_document(raw.data if is_result else raw, keep_features=True)
     meta_dict, masked_metadata = redact_document(metadata, keep_features=True)
+    already_masked = meta_dict.get("redacted_fields")
     masked_names = [
-        *meta_dict.get("redacted_fields", ()),
+        *(already_masked if isinstance(already_masked, list) else ()),
         *masked_fields,
         *(f"metadata.{name}" for name in masked_metadata),
     ]

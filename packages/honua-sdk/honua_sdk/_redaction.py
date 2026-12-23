@@ -20,6 +20,7 @@ _CREDENTIAL_NAME_ENDINGS = frozenset(
         "accesskey",
         "accesskeyid",
         "apikey",
+        "authheader",
         "authkey",
         "basicauth",
         "authorization",
@@ -72,16 +73,16 @@ _URL_PARAMETER = re.compile(r"([?&#])([^=&#]*+)=([^&#]+)")
 _AUTHORIZATION = re.compile(
     r"(?<![\w-])((?:proxy-)?authorization\\?[\"']?\s*[:=]\s*\\?[\"']?)"
     r"(?:((?:digest|aws4-hmac-sha256)[ \t]+)[^\r\n]+"
-    r"|((?:(?:basic|bearer|api-?key|negotiate|token)[ \t]+\\?[\"'<]?)?)([^\s'\"`<>]+(?:[ \t]+[^\s'\"`<>]+)?))",
+    r"|((?:(?:basic|bearer|api-?key|negotiate|token)[ \t]+\\?[\"'`<]?)?)([^\s'\"`<>]+(?:[ \t]+[^\s'\"`<>]+)?))",
     re.IGNORECASE,
 )
 _COOKIE = re.compile(r"(?<![\w-])((?:set-)?cookie\s*:\s*)([^\r\n'\"]+)", re.IGNORECASE)
-_SCHEME_TOKEN = re.compile(r"\b(bearer|basic)(\s+\\?[\"'<]?)(?![\w-]+=[\"'])([^\s'\"`<>,;]+)", re.IGNORECASE)
+_SCHEME_TOKEN = re.compile(r"\b(bearer|basic)(\s+\\?[\"'`<]?)(?![\w-]+=[\"'])([^\s'\"`<>,;]+)", re.IGNORECASE)
 _ASSIGNED_NAME = re.compile(r"(?<![\w.-])([a-z_][\w.-]*+)\\?[\"']?\s*[:=]\s*", re.IGNORECASE)
 _ASSIGNED_VALUE = re.compile(
-    r"(?P<quote>[\"'])(?:(?!(?P=quote))[^\\\r\n]|\\.)*+(?P=quote)?"
-    r"|(?P<escaped_quote>\\[\"'])(?:(?!(?P=escaped_quote))[^\r\n])*+(?P=escaped_quote)?"
-    r"|(?!(?:bearer|basic)\s)(?:[^\s&'\"`<>;]|'(?=\w))+",
+    r"(?P<quote>[\"'`])(?:(?!(?P=quote))[^\\\r\n]|\\.)*+(?P<closing>(?P=quote))?"
+    r"|(?P<escaped_quote>\\[\"'])(?:\\\\\\[\"']|(?!(?P=escaped_quote))[^\r\n])*+(?P<escaped_closing>(?P=escaped_quote))?"
+    r"|(?!(?:bearer|basic)\s)(?:[^\s&'\"`<>;]|'(?=[^\s&'\"`<>;,.:)}\]]))+",
     re.IGNORECASE,
 )
 _SELF_IDENTIFYING_CREDENTIAL = re.compile(
@@ -101,10 +102,10 @@ class RedactedDocument(NamedTuple):
 
 
 def _joined_name_endings(name: str) -> tuple[str, ...]:
-    words = [word.lower() for word in _NAME_WORD.findall(name)]
-    while words and (words[-1].isdigit() or words[-1] in _QUALIFYING_WORDS):
-        words.pop()
-    return tuple("".join(words[start:]) for start in range(len(words)))
+    """Return each run of words that ends *name*, with and without a trailing qualifier such as ``value``."""
+    words = [word.lower() for word in _NAME_WORD.findall(name) if not word.isdigit()]
+    unqualified = words[:-1] if words and words[-1] in _QUALIFYING_WORDS else words
+    return tuple("".join(run[start:]) for run in (unqualified, words) for start in range(len(run)))
 
 
 def is_credential_name(name: str) -> bool:
@@ -258,12 +259,10 @@ def _mask_assignments(text: str) -> str:
 
 
 def _mask_assigned_value(match: re.Match[str]) -> str:
-    value = match.group(0)
-    quote_mark = match["quote"] or match["escaped_quote"]
-    if quote_mark is None:
-        return _mask(value)
-    is_closed = len(value) > len(quote_mark) and value.endswith(quote_mark)
-    return f"{quote_mark}{REDACTED}{quote_mark if is_closed else ''}"
+    opening = match["quote"] or match["escaped_quote"]
+    if opening is None:
+        return _mask(match.group(0))
+    return f"{opening}{REDACTED}{match['closing'] or match['escaped_closing'] or ''}"
 
 
 def _mask_scheme_token(match: re.Match[str]) -> str:

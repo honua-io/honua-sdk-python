@@ -235,7 +235,6 @@ def register_mcp_tools(
     if callable(tool_decorator):
         for handler in handlers.values():
             tool_decorator(**_high_level_tool_options(handler))(_wrap_high_level_fn(handler))
-            _publish_exact_input_schema(mcp_server, handler)
         return tuple(handlers)
 
     raise TypeError(

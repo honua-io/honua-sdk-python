@@ -111,6 +111,7 @@ class ClientEventHookOptions(TypedDict, total=False):
     """Optional extensibility keyword arguments for client construction."""
 
     event_hooks: Mapping[str, Sequence[Callable[..., Any]]] | None
+    grpc_target: str | None
 
 
 class ClientGrpcOptions(TypedDict, total=False):

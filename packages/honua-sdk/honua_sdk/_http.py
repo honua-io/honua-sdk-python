@@ -189,8 +189,11 @@ def _normalize_host(host: str) -> str:
     return host.strip().strip("[]").rstrip(".").lower()
 
 
-def _grpc_target_hosts(target: str) -> tuple[str, ...]:
-    """Return every host a gRPC dial target can connect to.
+_GRPC_DEFAULT_PORT = 443
+
+
+def _grpc_target_origins(target: str) -> tuple[tuple[str, int], ...]:
+    """Return the ``(host, port)`` of every address a gRPC dial target can connect to.
 
     ``ipv4:``/``ipv6:`` targets list several comma-separated addresses and the
     channel may use any of them, so each one is returned.
@@ -206,28 +209,32 @@ def _grpc_target_hosts(target: str) -> tuple[str, ...]:
         addresses = candidate.split(":", 1)[1].split(",")
     else:
         addresses = [candidate]
-    hosts = tuple(urlsplit(f"//{address.strip()}").hostname for address in addresses)
-    if not hosts or any(not host for host in hosts):
+    return tuple(_grpc_origin(address, target) for address in addresses)
+
+
+def _grpc_origin(address: str, target: str) -> tuple[str, int]:
+    try:
+        parts = urlsplit(f"//{address.strip()}")
+        host, port = parts.hostname, parts.port
+    except ValueError as error:
+        raise ValueError(f"Cannot read the address of gRPC target {target!r}.") from error
+    if not host:
         raise ValueError(f"Cannot extract host from gRPC target {target!r}.")
-    return tuple(host for host in hosts if host)
+    return _normalize_host(host), _GRPC_DEFAULT_PORT if port is None else port
 
 
-def _ensure_grpc_credential_target(
-    target: str,
-    *,
-    configured_host: str | None,
-    refuse_plaintext: bool,
-) -> None:
-    """Refuse a credentialed gRPC target the client is not configured for.
+def _ensure_grpc_credential_target(target: str, *, configured_target: str, refuse_plaintext: bool) -> None:
+    """Refuse a gRPC target that the credential of the client is not meant for.
 
-    Every address of *target* must equal *configured_host* (skipped when
-    ``None``), and with *refuse_plaintext* every address must be loopback.
+    Every address of *target* must be one of *configured_target*, by host and
+    port, and with *refuse_plaintext* every address must be loopback.
     """
-    for host in _grpc_target_hosts(target):
-        if configured_host is not None and _normalize_host(host) != _normalize_host(configured_host):
-            raise ValueError(
-                f"Refusing to send credentials to gRPC target {target!r}: "
-                f"host {host!r} does not match configured client host {configured_host!r}."
+    configured = _grpc_target_origins(configured_target)
+    for host, port in _grpc_target_origins(target):
+        if (host, port) not in configured:
+            raise HonuaError(
+                f"Refusing to send credentials to gRPC target {target!r}, because the client is configured for "
+                f"{configured_target!r}. Name another address with `grpc_target=` when you create the client."
             )
         if refuse_plaintext and not _is_loopback_host(host):
             raise ValueError(

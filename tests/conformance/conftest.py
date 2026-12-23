@@ -52,7 +52,9 @@ def conformance_client(conformance_target):
             pytrace=False,
         )
 
-    with HonuaClient(conformance_target.base_url, api_key=conformance_target.api_key) as client:
+    with HonuaClient(
+        conformance_target.base_url, api_key=conformance_target.api_key, grpc_target=conformance_target.grpc_target
+    ) as client:
         yield client
 
 

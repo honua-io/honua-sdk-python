@@ -65,9 +65,9 @@ _CLIENT_OPTION_KEYS = frozenset(
         "transport",
         "max_retries",
         "allow_insecure_http",
+        "grpc_target",
     }
 )
-_CONNECT_OPTION_KEYS = _CLIENT_OPTION_KEYS | {"grpc_target"}
 
 
 class _BaseConnectOptions(TypedDict, total=False):
@@ -111,18 +111,11 @@ def _normalize_connect_url(url: str) -> str:
     return urlunsplit((parts.scheme, parts.netloc, cleaned_path, "", ""))
 
 
-def _split_connect_options(
-    options: Mapping[str, Any],
-    *,
-    caller: str,
-) -> tuple[dict[str, Any], str | None]:
-    unexpected = sorted(set(options) - _CONNECT_OPTION_KEYS)
+def _checked_connect_options(options: Mapping[str, Any], *, caller: str) -> dict[str, Any]:
+    unexpected = sorted(set(options) - _CLIENT_OPTION_KEYS)
     if unexpected:
         raise TypeError(f"{caller}() got an unexpected keyword argument {unexpected[0]!r}")
-    client_kwargs = {key: value for key, value in options.items() if key in _CLIENT_OPTION_KEYS}
-    raw_target = options.get("grpc_target")
-    grpc_target = str(raw_target).strip() if isinstance(raw_target, str) and raw_target.strip() else None
-    return client_kwargs, grpc_target
+    return dict(options)
 
 
 def _capabilities_from_manifest(payload: Mapping[str, Any]) -> DataPlaneCapabilities:
@@ -272,13 +265,13 @@ async def _probe_capabilities_async(client: AsyncHonuaClient) -> DataPlaneCapabi
 def connect(url: str, **options: Unpack[ConnectOptions]) -> "HonuaClient":
     """Connect to a Honua server, probe capabilities, and return a configured :class:`HonuaClient`."""
     server_url = _normalize_connect_url(url)
-    client_kwargs, grpc_target = _split_connect_options(options, caller="connect")
+    client_kwargs = _checked_connect_options(options, caller="connect")
     client = _HonuaClient(server_url, **client_kwargs)
     succeeded = False
     try:
         capabilities = _probe_capabilities_sync(client)
         client._discovered_capabilities = capabilities
-        client._default_grpc_target = grpc_target or _extract_grpc_target(capabilities)
+        client._default_grpc_target = client._configured_grpc_target or _extract_grpc_target(capabilities)
         succeeded = True
         return client
     finally:
@@ -289,7 +282,7 @@ def connect(url: str, **options: Unpack[ConnectOptions]) -> "HonuaClient":
 def connect_source(url: str, **options: Unpack[ConnectOptions]) -> ConnectedSource:
     """Connect to any Honua server or standalone STAC/COG/PMTiles/GeoParquet/WFS/OData/OGC URL."""
     parsed = _validate_source_url(url)
-    client_kwargs, grpc_target = _split_connect_options(options, caller="connect_source")
+    client_kwargs = _checked_connect_options(options, caller="connect_source")
     hint = _detect_static_source_hint(parsed)
     if hint is not None:
         hint_opts = {
@@ -299,7 +292,6 @@ def connect_source(url: str, **options: Unpack[ConnectOptions]) -> ConnectedSour
             ),
         }
         hint_client = _build_standalone_sync_client(hint.base_url, hint_opts, hint.endpoint_root)
-        hint_client._default_grpc_target = grpc_target
         return ConnectedSource(hint_client, hint)
 
     probe_opts = {**client_kwargs, "_default_params": _filter_persistent_query_params(parsed.query_params)}
@@ -310,7 +302,6 @@ def connect_source(url: str, **options: Unpack[ConnectOptions]) -> ConnectedSour
             classified = _classify_json_probe(parsed, landing)
             if classified is not None:
                 origin_client._endpoint_root = classified.endpoint_root
-                origin_client._default_grpc_target = grpc_target
                 return ConnectedSource(origin_client, classified)
     except BaseException:
         origin_client.close()
@@ -323,7 +314,7 @@ def connect_source(url: str, **options: Unpack[ConnectOptions]) -> ConnectedSour
     try:
         capabilities = _probe_capabilities_sync(client)
         client._discovered_capabilities = capabilities
-        client._default_grpc_target = grpc_target or _extract_grpc_target(capabilities)
+        client._default_grpc_target = client._configured_grpc_target or _extract_grpc_target(capabilities)
         inspection = SourceInspection(
             protocol="honua-server",
             url=parsed.raw,
@@ -348,13 +339,13 @@ class _AsyncConnectHandle(Coroutine[Any, Any, "_AsyncHonuaClient"]):
 
     async def _open(self) -> "_AsyncHonuaClient":
         server_url = _normalize_connect_url(self._url)
-        client_kwargs, grpc_target = _split_connect_options(self._options, caller="async_connect")
+        client_kwargs = _checked_connect_options(self._options, caller="async_connect")
         client = _AsyncHonuaClient(server_url, **client_kwargs)
         succeeded = False
         try:
             capabilities = await _probe_capabilities_async(client)
             client._discovered_capabilities = capabilities
-            client._default_grpc_target = grpc_target or _extract_grpc_target(capabilities)
+            client._default_grpc_target = client._configured_grpc_target or _extract_grpc_target(capabilities)
             succeeded = True
             return client
         finally:
@@ -401,7 +392,7 @@ class _AsyncConnectSourceHandle(Coroutine[Any, Any, AsyncConnectedSource]):
 
     async def _open(self) -> AsyncConnectedSource:
         parsed = _validate_source_url(self._url)
-        client_kwargs, grpc_target = _split_connect_options(self._options, caller="async_connect_source")
+        client_kwargs = _checked_connect_options(self._options, caller="async_connect_source")
         hint = _detect_static_source_hint(parsed)
         if hint is not None:
             hint_opts = {
@@ -411,7 +402,6 @@ class _AsyncConnectSourceHandle(Coroutine[Any, Any, AsyncConnectedSource]):
                 ),
             }
             hint_client = _build_standalone_async_client(hint.base_url, hint_opts, hint.endpoint_root)
-            hint_client._default_grpc_target = grpc_target
             return AsyncConnectedSource(hint_client, hint)
 
         probe_opts = {**client_kwargs, "_default_params": _filter_persistent_query_params(parsed.query_params)}
@@ -422,7 +412,6 @@ class _AsyncConnectSourceHandle(Coroutine[Any, Any, AsyncConnectedSource]):
                 classified = _classify_json_probe(parsed, landing)
                 if classified is not None:
                     origin_client._endpoint_root = classified.endpoint_root
-                    origin_client._default_grpc_target = grpc_target
                     return AsyncConnectedSource(origin_client, classified)
         except BaseException:
             await origin_client.close()
@@ -435,7 +424,7 @@ class _AsyncConnectSourceHandle(Coroutine[Any, Any, AsyncConnectedSource]):
         try:
             capabilities = await _probe_capabilities_async(client)
             client._discovered_capabilities = capabilities
-            client._default_grpc_target = grpc_target or _extract_grpc_target(capabilities)
+            client._default_grpc_target = client._configured_grpc_target or _extract_grpc_target(capabilities)
             inspection = SourceInspection(
                 protocol="honua-server",
                 url=parsed.raw,

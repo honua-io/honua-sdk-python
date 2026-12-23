@@ -64,6 +64,7 @@ class _HonuaClientState:
     _options_timeout: float | None
     _options_max_retries: int | None
     _discovered_capabilities: DataPlaneCapabilities | None
+    _configured_grpc_target: str | None
     _default_grpc_target: str | None
     _retry_methods: frozenset[str]
     _base_url: httpx.URL
@@ -75,7 +76,7 @@ def extract_event_hooks(
     external_client: object | None,
 ) -> dict[str, tuple[Callable[..., Any], ...]] | None:
     """Validate and freeze caller-supplied ``event_hooks`` kwargs for client init."""
-    unexpected = sorted(set(options) - {"event_hooks"})
+    unexpected = sorted(set(options) - {"event_hooks", "grpc_target"})
     if unexpected:
         raise TypeError(f"Unexpected keyword argument {unexpected[0]!r}")
     raw = options.get("event_hooks")
@@ -138,7 +139,8 @@ def apply_client_init(
     target._options_timeout = None
     target._options_max_retries = None
     target._discovered_capabilities = None
-    target._default_grpc_target = None
+    target._configured_grpc_target = (options.get("grpc_target") or "").strip() or None
+    target._default_grpc_target = target._configured_grpc_target
     target._retry_methods = frozenset()
 
 

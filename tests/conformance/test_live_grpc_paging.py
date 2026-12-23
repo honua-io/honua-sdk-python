@@ -35,7 +35,9 @@ def test_grpc_query_and_stream_windows(
     assert [feature.id for feature in stream] == rows
 
     async def check_async() -> None:
-        async with AsyncHonuaClient(target.base_url, api_key=target.api_key) as client:
+        async with AsyncHonuaClient(
+            target.base_url, api_key=target.api_key, grpc_target=target.grpc_target
+        ) as client:
             source = client.layer(target.service_id, target.layer_id, protocol="grpc", grpc_target=target.grpc_target)
             result = await source.query_all(offset=offset, limit=limit, page_size=2, order_by="objectid ASC")
             stream = source.stream(offset=offset, limit=limit, page_size=2, order_by="objectid ASC")

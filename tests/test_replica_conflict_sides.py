@@ -353,3 +353,40 @@ def test_the_local_row_is_the_row_of_the_server_after_the_choice(
     replica.pull(edits=[])
 
     assert (replica.local_name(), replica.server.rows[1]) == (name, name)
+
+
+def test_an_edit_queued_before_an_explicit_one_waits_with_it(replica: ReviewedReplica) -> None:
+    replica.queue("queued name")
+    update = {"attributes": {OBJECT_ID_FIELD: 1, "name": "explicit name"}}
+    edits = [ReplicaLayerEdits(0, updates=[update])]
+    replica.sync.push_edits(REPLICA, edits, replica.store, conflict_handling="manualReview")
+    replica.pull()
+
+    replica.push()
+
+    assert replica.server.rows[1] == "server name"
+    assert len(replica.open_conflicts()) == 1
+    replica.resolve("keep_client")
+    replica.push()
+    assert replica.server.rows[1] == "explicit name"
+
+
+@pytest.mark.parametrize(("choice", "name"), [("keep_client", "client name"), ("keep_server", "server name")])
+def test_an_edit_that_an_earlier_release_queued_without_an_object_id_can_be_settled(
+    replica: ReviewedReplica, choice: str, name: str
+) -> None:
+    replica.store.queue_edit(
+        REPLICA, LocalEditDraft(0, "update", payload={"attributes": {OBJECT_ID_FIELD: 1, "name": "client name"}})
+    )
+    with sqlite3.connect(replica.path) as database:
+        database.execute("UPDATE pending_edits SET object_id = NULL")
+        database.execute("DELETE FROM replica_layers")
+    database.close()
+    replica.push()
+    replica.pull()
+
+    replica.resolve(choice)
+    assert replica.store.requeue_edits(REPLICA) == 0
+    replica.push()
+
+    assert (replica.server.rows[1], replica.queued_names()) == (name, [])

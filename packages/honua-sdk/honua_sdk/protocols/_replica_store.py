@@ -351,6 +351,17 @@ class LocalReplicaStore:
         field_name = self._require_object_id_field(edit.replica_id, edit.layer_id)
         return replace(edit, object_id=payload_object_id(edit.payload, field_name))
 
+    def _write_missing_object_ids(self, replica_id: str) -> None:
+        """Name the feature of each update that an earlier release queued with the ID only in its payload."""
+        self._conn.executemany(
+            "UPDATE pending_edits SET object_id = ? WHERE edit_id = ? AND object_id IS NULL",
+            [
+                (self._with_object_id(edit).object_id, edit.edit_id)
+                for edit in self.list_pending_edits(replica_id)
+                if edit.operation == "update" and edit.object_id is None
+            ],
+        )
+
     def next_upload(
         self,
         replica_id: str,
@@ -378,7 +389,8 @@ class LocalReplicaStore:
                 if may_repeat_upload(int(row["created_at"]), now_ms()):
                     return upload
                 self._give_up_upload(upload)
-            edits_in_queue = [self._with_object_id(edit) for edit in self.list_pending_edits(replica_id)]
+            self._write_missing_object_ids(replica_id)
+            edits_in_queue = self.list_pending_edits(replica_id)
             self._leave_undecided(edits_behind_unknown_outcomes(edits_in_queue))
             self._reject(unsendable_edits(self._waiting_edits(replica_id)))
             waiting = self._waiting_edits(replica_id)
@@ -654,7 +666,9 @@ class LocalReplicaStore:
                         [(result.replica_id, change.layer_id, int(oid)) for oid in change.delete_ids],
                     )
             self._conflicts.insert(result.replica_id, result.conflicts)
-            self._conflicts.queue_withheld_edits(result.replica_id, result.conflicts)
+            if result.conflicts:
+                self._write_missing_object_ids(result.replica_id)
+                self._conflicts.queue_withheld_edits(result.replica_id, result.conflicts)
             self._record_server_side(result.replica_id, result)
             self._conn.execute(UPSERT_REPLICA_SQL, _replica_params(next_state))
         return self.get_replica(result.replica_id) or next_state

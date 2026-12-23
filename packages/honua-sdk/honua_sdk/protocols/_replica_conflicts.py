@@ -7,7 +7,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import replace
 from typing import get_args
 
-from ._replica_edit_rules import conflicting_edit
+from ._replica_edit_rules import DEPENDS_ON_REJECTED_EDIT, conflicting_edit
 from ._replica_store_schema import (
     INSERT_CONFLICT_SQL,
     INSERT_PENDING_EDIT_SQL,
@@ -30,6 +30,10 @@ _WITHHELD_BY_SERVER = "The server kept its own version of the feature."
 _DISCARD_EDITS_SQL = """
 DELETE FROM pending_edits
 WHERE replica_id = ? AND layer_id = ? AND object_id = ? AND outcome_unknown = 0
+"""
+_HOLD_QUEUED_EDITS_SQL = """
+UPDATE pending_edits SET rejection = ?
+WHERE replica_id = ? AND layer_id = ? AND object_id = ? AND rejection IS NULL AND upload_key IS NULL
 """
 _REQUEUE_REJECTED_EDITS_SQL = """
 UPDATE pending_edits SET rejection = NULL
@@ -157,7 +161,19 @@ class ConflictTable:
         ).fetchall()
 
     def queue_withheld_edits(self, replica_id: str, conflicts: Sequence[ReplicaConflictRecord]) -> None:
-        """Put the edits of a request that did not come from the queue into it, where they wait for a choice."""
+        """Put the edits of a request that did not come from the queue into it, where they wait for a choice.
+
+        The edits of the same features that are in the queue already wait with them.
+        """
+        withheld = [
+            (conflict, edit)
+            for conflict in conflicts
+            if not conflict.applied and (edit := conflict.client_edit) is not None and edit.operation != "add"
+        ]
+        self._conn.executemany(
+            _HOLD_QUEUED_EDITS_SQL,
+            [(DEPENDS_ON_REJECTED_EDIT, replica_id, conflict.layer_id, conflict.object_id) for conflict, _ in withheld],
+        )
         self._conn.executemany(
             INSERT_PENDING_EDIT_SQL,
             [
@@ -170,8 +186,7 @@ class ConflictTable:
                     now_ms(),
                     _WITHHELD_BY_SERVER,
                 )
-                for conflict in conflicts
-                if not conflict.applied and (edit := conflict.client_edit) is not None and edit.operation != "add"
+                for conflict, edit in withheld
             ],
         )
 

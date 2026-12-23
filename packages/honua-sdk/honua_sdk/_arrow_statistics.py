@@ -5,10 +5,9 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
-from ._endpoints import parse_json_response_body
 from ._json_pages import dict_rows
+from ._responses import parse_json_response_body
 from .arrow import ensure_pyarrow
-from .errors import HonuaError
 
 if TYPE_CHECKING:
     import httpx
@@ -58,10 +57,9 @@ def statistics_table(feature_set: Mapping[str, Any]) -> "pa.Table":
         HonuaError: The answer holds no list of features.
     """
     pa = ensure_pyarrow()
-    if not isinstance(feature_set.get("features"), list):
-        raise HonuaError("The server answered a statistics query with JSON that holds no features.")
     rows = [feature.get("attributes") or {} for feature in dict_rows(feature_set, "features")]
-    declared = {str(field["name"]): field.get("type") for field in dict_rows(feature_set, "fields") if "name" in field}
+    fields = dict_rows(feature_set, "fields") if "fields" in feature_set else []
+    declared = {str(field["name"]): field.get("type") for field in fields if "name" in field}
     names = dict.fromkeys([*declared, *(name for row in rows for name in row)])
     return pa.table({name: _column(pa, [row.get(name) for row in rows], declared.get(name)) for name in names})
 

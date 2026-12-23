@@ -212,6 +212,9 @@ jobs:
           pip install --no-deps --no-build-isolation -e "packages/honua-sdk[grpc]"
           pip install --no-deps --no-build-isolation -e "packages/honua-admin"
 
+      - name: Verify the generated agent index is current
+        run: python scripts/gen_llms.py --check
+
       - name: Run compatibility gate
         run: python scripts/compatibility_gate.py
 

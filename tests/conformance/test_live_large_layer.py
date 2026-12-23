@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Callable
 from typing import Any
 
@@ -57,6 +58,23 @@ def test_reader_returns_every_row(
     async_ids = asyncio.run(read_async())
     assert (len(set(ids)), len(set(async_ids))) == (ROW_COUNT, ROW_COUNT)
     assert len(ids) == len(async_ids) == ROW_COUNT
+
+
+def test_statistics_over_arrow_return_every_group(
+    conformance_client: HonuaClient, conformance_target: ConformanceTarget
+) -> None:
+    pytest.importorskip("pyarrow")
+    count = {"statisticType": "count", "onStatisticField": "objectid", "outStatisticFieldName": "rows"}
+    options = {"extra_params": {"outStatistics": json.dumps([count]), "groupByFieldsForStatistics": "objectid"}}
+
+    async def read_async() -> Any:
+        target = conformance_target
+        async with AsyncHonuaClient(target.base_url, api_key=target.api_key) as client:
+            return await client.layer(SERVICE_ID, 0).to_arrow(**options)
+
+    for table in (conformance_client.layer(SERVICE_ID, 0).to_arrow(**options), asyncio.run(read_async())):
+        assert (table.num_rows, len(set(table["objectid"].to_pylist()))) == (ROW_COUNT, ROW_COUNT)
+        assert set(table["rows"].to_pylist()) == {1}
 
 
 @pytest.mark.parametrize("limit", [None, 5000])

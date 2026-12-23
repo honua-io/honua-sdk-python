@@ -1352,12 +1352,14 @@ class HonuaClient(_HonuaClientState):
         **options: Unpack[ColumnarQueryOptions],
     ) -> "pa.Table":
         """Query a FeatureServer layer as a GeoArrow IPC stream (``f=arrow``)."""
+        from ._arrow_statistics import decode_columnar_response
         from .arrow import decode_arrow_ipc, ensure_pyarrow
 
         _endpoints.validate_columnar_options(options, response_format="arrow")
         ensure_pyarrow()
         opts = {**options, "where": where, "response_format": "arrow", "base_url": str(self._base_url)}
-        return decode_arrow_ipc((self._request_columnar(service_id, layer_id, opts)).content)
+        response = self._request_columnar(service_id, layer_id, opts)
+        return decode_columnar_response(response, decode_arrow_ipc, options.get("extra_params"))
 
     def iter_arrow(
         self, service_id: str | ServiceAddress, layer_id: int, *, where: str = "1=1",
@@ -1373,6 +1375,7 @@ class HonuaClient(_HonuaClientState):
         **options: Unpack[ParquetQueryOptions],
     ) -> "bytes | pa.Table":
         """Query a FeatureServer layer as GeoParquet 1.1.0 (``f=parquet``; ``as_table=False`` returns bytes)."""
+        from ._arrow_statistics import decode_columnar_response
         from .arrow import decode_parquet, ensure_pyarrow
 
         _endpoints.validate_columnar_options(options, response_format="parquet")
@@ -1380,8 +1383,10 @@ class HonuaClient(_HonuaClientState):
         if as_table:
             ensure_pyarrow()
         opts = {**options, "where": where, "response_format": "parquet", "base_url": str(self._base_url)}
-        content = (self._request_columnar(service_id, layer_id, opts)).content
-        return decode_parquet(content) if as_table else content
+        response = self._request_columnar(service_id, layer_id, opts)
+        if not as_table:
+            return response.content
+        return decode_columnar_response(response, decode_parquet, options.get("extra_params"))
 
     def apply_edits(
         self,

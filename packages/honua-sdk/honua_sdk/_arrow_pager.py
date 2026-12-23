@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator, Iterator, Mapping
 from typing import TYPE_CHECKING, Any, Literal
 
 from ._arrow_join import join_pages
+from ._arrow_statistics import requests_statistics
 from ._async_page_walker import walk_pages_async
 from ._endpoints import ColumnarQueryOptions
 from ._page_walk import PagePosition, PageReading, PageWindow, row_key_set
@@ -57,10 +58,6 @@ class _ArrowRead:
         self._row_count_requested = False
 
     @property
-    def _is_statistics(self) -> bool:
-        return "outStatistics" in self._filters
-
-    @property
     def _is_distinct(self) -> bool:
         return str(self._filters.get("returnDistinctValues", False)).casefold() == "true"
 
@@ -81,7 +78,7 @@ class _ArrowRead:
         that a page was cut short. It counts features, so it never describes
         statistics or distinct rows.
         """
-        if self._row_count_requested or self._is_statistics or self._is_distinct:
+        if self._row_count_requested or requests_statistics(self._filters) or self._is_distinct:
             return False
         return self.window.limit is None or table.num_rows < self.window.limit
 
@@ -90,13 +87,12 @@ class _ArrowRead:
         self._total = _coerce_total_count(payload.get("count"))
 
     def read(self, table: "pa.Table") -> PageReading["pa.Table"]:
-        reads_until_empty = self._total is None and not self._is_statistics
         return PageReading(
             page=table,
             row_count=table.num_rows,
             row_keys=_object_ids(table) or (_page_content(table) if self._total is None else frozenset()),
             total=self._total,
-            more=table.num_rows > 0 if reads_until_empty else None,
+            more=table.num_rows > 0 if self._total is None else None,
         )
 
     def clip(self, table: "pa.Table") -> "pa.Table":

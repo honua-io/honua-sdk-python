@@ -1,0 +1,79 @@
+"""A server answers a columnar statistics query in JSON; the clients still return a typed table."""
+
+from __future__ import annotations
+
+import datetime
+from typing import Any
+
+import httpx
+import pytest
+
+from honua_sdk import AsyncHonuaClient, HonuaClient
+
+pa = pytest.importorskip("pyarrow")
+pytestmark = pytest.mark.anyio
+
+STATISTICS = {"outStatistics": "[]", "groupByFieldsForStatistics": "zone"}
+FIELDS = [
+    {"name": "zone", "type": "esriFieldTypeString"},
+    {"name": "parcels", "type": "esriFieldTypeInteger"},
+    {"name": "area", "type": "esriFieldTypeDouble"},
+    {"name": "latest", "type": "esriFieldTypeDate"},
+    {"name": "active", "type": "esriFieldTypeSmallInteger"},
+]
+GROUPS = [
+    {"zone": "A", "parcels": 2**53 + 1, "area": 12, "latest": 1_767_225_600_000, "active": "true"},
+    {"zone": "B", "parcels": 3, "area": None, "latest": None, "active": "false"},
+    {"zone": None, "parcels": 1, "area": 0.5, "latest": 1_767_225_600_001, "active": "true"},
+]
+
+
+def _answer(groups: list[dict[str, Any]], *, fields: list[dict[str, str]] | None = None) -> httpx.MockTransport:
+    def handle(request: httpx.Request) -> httpx.Response:
+        start = int(request.url.params.get("resultOffset", 0))
+        page = groups[start : start + 2]
+        payload: dict[str, Any] = {"features": [{"attributes": group} for group in page]}
+        return httpx.Response(200, json=payload if fields is None else {**payload, "fields": fields})
+
+    return httpx.MockTransport(handle)
+
+
+async def _read_both(transport: httpx.MockTransport, method: str) -> list[Any]:
+    arguments: dict[str, Any] = {"extra_params": STATISTICS}
+    with HonuaClient("https://example.test", transport=transport) as client:
+        table = getattr(client, method)("parcels", 0, **arguments)
+    async with AsyncHonuaClient("https://example.test", transport=transport) as client:
+        return [table, await getattr(client, method)("parcels", 0, **arguments)]
+
+
+@pytest.mark.parametrize("method", ["query_arrow", "query_parquet"])
+async def test_statistics_answer_becomes_a_typed_table(method: str) -> None:
+    for table in await _read_both(_answer(GROUPS, fields=FIELDS), method):
+        assert table.schema.types == [
+            pa.string(), pa.int64(), pa.float64(), pa.timestamp("us", tz="UTC"), pa.string()
+        ]
+        new_year = datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC)
+        assert table.to_pylist() == [
+            {"zone": "A", "parcels": 2**53 + 1, "area": 12.0, "latest": new_year, "active": "true"},
+            {"zone": "B", "parcels": 3, "area": None, "latest": None, "active": "false"},
+        ]
+
+
+async def test_statistics_answer_without_rows_keeps_its_columns() -> None:
+    for table in await _read_both(_answer([], fields=FIELDS[:2]), "query_arrow"):
+        assert (table.num_rows, table.schema.names) == (0, ["zone", "parcels"])
+        assert table.schema.types == [pa.string(), pa.int64()]
+
+
+async def test_statistics_answer_without_field_types_is_inferred() -> None:
+    for table in await _read_both(_answer([{"parcels": 3}, {"parcels": 1, "zone": "B"}]), "query_arrow"):
+        assert table.to_pylist() == [{"parcels": 3, "zone": None}, {"parcels": 1, "zone": "B"}]
+
+
+async def test_source_reads_every_statistics_group_into_one_table() -> None:
+    transport = _answer(GROUPS, fields=FIELDS)
+    with HonuaClient("https://example.test", transport=transport) as client:
+        table = client.layer("parcels", 0).to_arrow(extra_params=STATISTICS)
+    async with AsyncHonuaClient("https://example.test", transport=transport) as client:
+        async_table = await client.layer("parcels", 0).to_arrow(extra_params=STATISTICS)
+    assert table["zone"].to_pylist() == async_table["zone"].to_pylist() == ["A", "B", None]

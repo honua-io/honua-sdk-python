@@ -128,6 +128,14 @@ async def test_a_server_that_ignores_the_offset_is_reported(monkeypatch: pytest.
         await read(monkeypatch, layer, extra_params={"returnDistinctValues": "true"})
 
 
+@pytest.mark.parametrize("read", [_read_sync, _read_async])
+async def test_statistics_groups_are_read_past_a_page_cap(monkeypatch: pytest.MonkeyPatch, read: Any) -> None:
+    layer = ArrowLayer(row_count=30, max_record_count=20)
+    ids = await read(monkeypatch, layer, page_size=1000, extra_params={"outStatistics": "[]"})
+    assert ids == list(range(1, 31))
+    assert layer.count_params == []
+
+
 def test_page_cap_is_not_an_option(monkeypatch: pytest.MonkeyPatch) -> None:
     _install_fake_pyarrow(monkeypatch)
     with HonuaClient("https://example.test") as client, pytest.raises(TypeError, match="max_pages"):

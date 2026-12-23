@@ -1,0 +1,64 @@
+"""Turn the JSON answer to a columnar statistics query into a table."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from typing import TYPE_CHECKING, Any
+
+from ._endpoints import parse_json_response_body
+from ._json_pages import dict_rows
+from .arrow import ensure_pyarrow
+
+if TYPE_CHECKING:
+    import httpx
+    import pyarrow as pa
+
+_INTEGER_FIELD_TYPES = frozenset(
+    {"esriFieldTypeOID", "esriFieldTypeSmallInteger", "esriFieldTypeInteger", "esriFieldTypeBigInteger"}
+)
+_FLOAT_FIELD_TYPES = frozenset({"esriFieldTypeSingle", "esriFieldTypeDouble"})
+_TEXT_FIELD_TYPES = frozenset({"esriFieldTypeString", "esriFieldTypeGUID", "esriFieldTypeGlobalID"})
+_DATE_FIELD_TYPE = "esriFieldTypeDate"
+
+
+def requests_statistics(extra_params: Mapping[str, Any] | None) -> bool:
+    return "outStatistics" in (extra_params or {})
+
+
+def decode_columnar_response(
+    response: "httpx.Response",
+    decode: Callable[[bytes], "pa.Table"],
+    extra_params: Mapping[str, Any] | None,
+) -> "pa.Table":
+    """Decode a columnar response; a server may answer a statistics query in JSON whatever format it was asked for."""
+    if requests_statistics(extra_params) and "json" in response.headers.get("content-type", "").lower():
+        return statistics_table(parse_json_response_body(response))
+    return decode(response.content)
+
+
+def statistics_table(feature_set: Mapping[str, Any]) -> "pa.Table":
+    """Return the attribute rows of a feature set, typed by the fields it declares."""
+    pa = ensure_pyarrow()
+    rows = [feature.get("attributes") or {} for feature in dict_rows(feature_set, "features")]
+    declared = {str(field["name"]): field.get("type") for field in dict_rows(feature_set, "fields") if "name" in field}
+    names = list(declared) or list(dict.fromkeys(name for row in rows for name in row))
+    return pa.table({name: _column(pa, [row.get(name) for row in rows], declared.get(name)) for name in names})
+
+
+def _column(pa: Any, values: list[Any], field_type: str | None) -> Any:
+    try:
+        if field_type == _DATE_FIELD_TYPE:
+            return pa.array(values, type=pa.timestamp("ms", tz="UTC")).cast(pa.timestamp("us", tz="UTC"))
+        if field_type in _FLOAT_FIELD_TYPES:
+            return pa.array([None if value is None else float(value) for value in values], type=pa.float64())
+        if field_type in _INTEGER_FIELD_TYPES:
+            return pa.array(values, type=pa.int64())
+        if field_type in _TEXT_FIELD_TYPES:
+            return pa.array(values, type=pa.string())
+    except (ValueError, TypeError):
+        # The declared type describes the source field, which a statistic need not share.
+        return pa.array(values)
+    return pa.array(values)
+
+
+__all__ = ["decode_columnar_response", "requests_statistics", "statistics_table"]

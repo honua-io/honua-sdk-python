@@ -74,6 +74,25 @@ starts with a label that declares the names it needs:
 ```
 ````
 
+`tests/test_doc_example_runs.py` then runs every block of those pages in the
+same order. `tests/doc_server/` answers each HTTP, gRPC and WebSocket call from
+fixtures, so no network is used. The test fails when a block raises, when the
+body of one of its functions or loops never runs, or when it sends a request
+that the offline server does not know. It needs every optional library, so it
+runs in the required `all-extras` CI job and skips where a library is missing.
+
+When you add an example:
+
+- Call the functions you define, and use names that an earlier block of the page
+  defines while they still work. A client is closed after its `with` block.
+- Give a new `Fragment` name a value in `reader_names` in
+  `tests/doc_server/session.py`.
+- Add the answer to a new endpoint to the route table of its protocol in
+  `tests/doc_server/`, in the shape that the server sends.
+
+`CHANGELOG.md` is the only page that neither test reads: the release automation
+writes it, and its examples show the API of the release they belong to.
+
 ## Code layout rules
 
 - `honua_sdk/async_client.py` is the hand-written source of truth;

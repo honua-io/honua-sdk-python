@@ -11,7 +11,7 @@ from urllib.parse import parse_qs
 import httpx
 import pytest
 
-from honua_sdk import AsyncHonuaClient, HonuaClient
+from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaResponseError
 from honua_sdk.protocols.replica_sync import (
     AsyncReplicaSyncClient,
     CreateReplicaOptions,
@@ -224,8 +224,32 @@ def test_sync_queue_push_conflicts_persistence_and_unregister(tmp_path: Path) ->
             assert state.layer_server_gens[0] == 10
             assert len(reopened.list_replicas()) == 1
 
-        assert sync.unregister_replica("rep-1", store=store) is True
+        sync.unregister_replica("rep-1", store=store)
         assert store.get_replica("rep-1") is None
+
+
+@pytest.mark.parametrize("reply", [{"success": False}, {"success": None}, {"replicaID": "rep-1"}, {}])
+def test_an_unregistration_the_server_does_not_confirm_raises_and_keeps_the_local_replica(reply: dict[str, Any]) -> None:
+    _, serve = _make_rest_router()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=reply) if request.url.path.endswith("/unRegisterReplica") else serve(request)
+
+    async def unregister_async(store: LocalReplicaStore) -> None:
+        async with AsyncHonuaClient("https://example.test", transport=httpx.MockTransport(handler)) as client:
+            await AsyncReplicaSyncClient(client, "field_ops").unregister_replica("rep-1", store=store)
+
+    with (
+        HonuaClient("https://example.test", transport=httpx.MockTransport(handler)) as client,
+        LocalReplicaStore() as store,
+    ):
+        sync = ReplicaSyncClient(client, "field_ops")
+        sync.create_replica(CreateReplicaOptions("tablet-a", layers=[0]), store=store)
+        with pytest.raises(HonuaResponseError):
+            sync.unregister_replica("rep-1", store=store)
+        with pytest.raises(HonuaResponseError):
+            asyncio.run(unregister_async(store))
+        assert store.get_replica("rep-1") is not None
 
 
 def test_atomic_initial_snapshot_rollback_and_concurrent_push_preservation() -> None:
@@ -300,6 +324,7 @@ def test_async_replica_sync_and_idempotency() -> None:
                 store.queue_edit("rep-1", LocalEditDraft(0, "delete", object_id=1))
                 assert (await sync.push_edits("rep-1", store=store)).success is True
                 assert store.list_pending_edits("rep-1") == ()
-                assert await sync.unregister_replica("rep-1", store=store) is True
+                await sync.unregister_replica("rep-1", store=store)
+                assert store.get_replica("rep-1") is None
 
     asyncio.run(scenario())

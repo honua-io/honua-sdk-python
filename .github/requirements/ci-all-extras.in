@@ -12,3 +12,5 @@ pyyaml==6.0.3
 imagecodecs
 pillow
 zstandard
+# The documentation plots its results.
+matplotlib

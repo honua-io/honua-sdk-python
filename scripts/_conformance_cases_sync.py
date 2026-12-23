@@ -144,7 +144,7 @@ def _rs_unregister(client: HonuaClient, target: ConformanceTarget, bundle: Fixtu
     replicas = client.replica_sync(target.service_id)
     created = replicas.create_replica(
         CreateReplicaOptions(replica_name=f"cert-{uuid.uuid4().hex[:12]}", layers=[target.layer_id]))
-    require(replicas.unregister_replica(created.replica_id) is True, "unregister_replica did not confirm")
+    replicas.unregister_replica(created.replica_id)
     remaining = [replica.replica_id for replica in replicas.list_replicas()]
     require(created.replica_id not in remaining, "unregistered replica is still listed")
     return {"replica_id": created.replica_id}

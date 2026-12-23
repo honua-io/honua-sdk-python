@@ -105,6 +105,8 @@ Use `AsyncTerrainClient(async_client)` and `AsyncVectorTileServerClient(async_cl
 `AsyncHonuaClient`:
 
 ```python
+import asyncio
+
 from honua_sdk import AsyncHonuaClient
 from honua_sdk.protocols.terrain import AsyncTerrainClient, TerrainTileCoord
 from honua_sdk.protocols.vector_tiles import AsyncVectorTileServerClient, VectorTileCoord
@@ -118,6 +120,9 @@ async def fetch_tiles() -> None:
         rgb = await terrain.terrain_rgb_tile("oahu-dem", TerrainTileCoord(z=10, x=62, y=448))
         mvt = await vt.tile(VectorTileCoord(z=10, x=200, y=400))
         print(len(rgb.content), len(mvt.content))
+
+
+asyncio.run(fetch_tiles())
 ```
 
 ## Runnable example

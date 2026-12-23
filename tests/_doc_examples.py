@@ -18,7 +18,7 @@ _PYTHON_FENCE = re.compile(
 )
 RELEASE_HISTORY = "CHANGELOG.md"
 """Written by the release automation, and its examples show the API of the release they belong to."""
-_FRAGMENT_LABEL = re.compile(r"^# Fragment\. Needs (?P<needs>.+)$")
+_FRAGMENT_LABEL = re.compile(r"^# Fragment\. Needs (?P<needs>.+)$", re.MULTILINE)
 _TOP_LEVEL_AWAIT = ast.PyCF_ALLOW_TOP_LEVEL_AWAIT
 _TYPE_NAME = re.compile(r"[A-Za-z_]\w*")
 _REPORTED_LINE = re.compile(r"^(?P<module>\w+)\.py:(?P<line>\d+): (?P<message>error: .*)$")
@@ -64,16 +64,20 @@ def _declared_type(annotation: str) -> str:
     return _TYPE_NAME.sub(qualify, annotation)
 
 
+def fragment_needs(line: str) -> dict[str, str]:
+    """Return the names, with their types, that the label at the start of *line* asks the reader to supply."""
+    label = _FRAGMENT_LABEL.match(line)
+    needs = (need.partition(":") for need in label["needs"].split(";")) if label else ()
+    return {name.strip(): annotation.strip() for name, _, annotation in needs}
+
+
 def _declare_needs(line: str) -> str:
     """Turn the label of a fragment into the declarations of the names its reader must supply."""
-    label = _FRAGMENT_LABEL.match(line)
-    if label is None:
+    needs = fragment_needs(line)
+    if not needs:
         return line
-    declarations = ["import typing as _typing", "import honua_sdk as _sdk"]
-    for need in label["needs"].split(";"):
-        name, _, annotation = need.partition(":")
-        declarations.append(f"{name.strip()} = _typing.cast({_declared_type(annotation.strip())!r}, None)")
-    return "; ".join(declarations)
+    casts = [f"{name} = _typing.cast({_declared_type(annotation)!r}, None)" for name, annotation in needs.items()]
+    return "; ".join(["import typing as _typing", "import honua_sdk as _sdk", *casts])
 
 
 def _page_module(blocks: list[tuple[int, str]]) -> str:

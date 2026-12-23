@@ -26,9 +26,14 @@ with CogSession.open("https://cdn.example/imagery.tif", options=CogSessionOption
     window = session.read_window(meta.bounds, (128, 128))
     ledger = session.transfer()
     print(meta.width, meta.height, support.code, ledger.requests, ledger.bytes_fetched)
-    # Optional [raster] extra:
-    # array = window.to_numpy()
-    # da = window.to_rioxarray()
+```
+
+With the `raster` extra installed, turn a window into a NumPy array or a georeferenced `xarray.DataArray`:
+
+```python
+array = window.to_numpy()        # (bands, height, width)
+pixels = window.to_rioxarray()
+print(array.shape, pixels.rio.crs)
 ```
 
 ### Missing pixels

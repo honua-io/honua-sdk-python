@@ -153,6 +153,8 @@ with HonuaClient("https://your-honua-server.com") as client:
 Both factories have full async counterparts on `AsyncHonuaClient`:
 
 ```python
+import asyncio
+
 from honua_sdk import AsyncHonuaClient
 from honua_sdk.protocols.static_map import StaticMapCenter, StaticMapRequest
 
@@ -166,6 +168,9 @@ async def render_preview() -> None:
             )
         )
         print(len(image.content))
+
+
+asyncio.run(render_preview())
 ```
 
 ## Runnable example

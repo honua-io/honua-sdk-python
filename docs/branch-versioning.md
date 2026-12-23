@@ -134,6 +134,8 @@ and poll `vm.job_status(version_guid, job.job_id)` until `status.is_terminal` is
 `AsyncVersionManagementClient` mirrors every method and context manager on `AsyncHonuaClient`:
 
 ```python
+import asyncio
+
 from honua_sdk import AsyncHonuaClient
 from honua_sdk.protocols.version_management import (
     AsyncVersionManagementClient,
@@ -148,6 +150,9 @@ async def reconcile_branch(version_guid: str) -> None:
             print("Async edit moment:", session.start_moment)
         result = await vm.reconcile(version_guid, ReconcileOptions(with_post=True))
         print(result)
+
+
+asyncio.run(reconcile_branch("{11111111-2222-3333-4444-555555555555}"))
 ```
 
 ## Runnable example

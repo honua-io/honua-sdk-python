@@ -77,6 +77,7 @@ def call(request: pytest.FixtureRequest) -> Call:
     ("arguments", "explanation"),
     [
         ({**_LAYER, "filter": "a = 1"}, "Unknown argument 'filter'. Did you mean 'where'?"),
+        ({**_LAYER, "filter": None}, "Unknown argument 'filter'. Did you mean 'where'?"),
         ({**_LAYER, "return_geometry": "false"}, "Argument 'return_geometry' must be of type boolean. Did you mean false?"),
         ({**_LAYER, "limit": "2"}, "Argument 'limit' must be of type integer. Did you mean 2?"),
         ({**_LAYER, "limit": 0}, "Argument 'limit' must be at least 1."),

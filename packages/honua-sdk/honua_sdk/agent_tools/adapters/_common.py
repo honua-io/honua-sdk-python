@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import inspect
+import json
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
 import anyio
 
-from honua_sdk._redaction import redact_document_around_features, redact_text
+from honua_sdk._redaction import redact_document, redact_document_around_features, redact_text
 from honua_sdk.agent_tools._arguments import authorize_call
 from honua_sdk.agent_tools._executor import (
     _CAUGHT_ERRORS,
@@ -65,6 +66,8 @@ def _coerce_mcp_result(tool_name: str, answer: McpCallToolResult, policy: AgentS
     """Pass on what another MCP server returned: its data unchanged, and its failure as a failure."""
     if answer.is_error:
         explanation = " ".join(block.text for block in answer.content if block.text)
+        if not explanation and answer.structured_content is not None:
+            explanation = json.dumps(redact_document(answer.structured_content).value, default=str)
         error = ToolErrorDetail(
             code="tool_error",
             kind=FailureKind.UNKNOWN.value,
@@ -72,7 +75,9 @@ def _coerce_mcp_result(tool_name: str, answer: McpCallToolResult, policy: AgentS
             retryable=False,
             guidance="Read the message, correct the call, and check the state of the server before you repeat it.",
         )
-        return ToolResult(tool=tool_name, ok=False, error=error)
+        refusal = ToolResult(tool=tool_name, ok=False, error=error)
+        policy.enforce_response_budget(tool_name, refusal.to_dict())
+        return refusal
     data = answer.structured_content
     if data is None:
         data = {"content": [dict(block.raw) for block in answer.content]}

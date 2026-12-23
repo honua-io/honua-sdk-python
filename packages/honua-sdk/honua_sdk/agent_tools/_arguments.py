@@ -9,6 +9,8 @@ import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import Any
 
+from honua_sdk._redaction import is_credential_name
+
 from ._safety import CONFIRMATION_ARGUMENT, AgentSafetyPolicy
 from ._schemas import ToolSpec
 
@@ -49,11 +51,34 @@ def authorize_call(policy: AgentSafetyPolicy, spec: ToolSpec, arguments: Mapping
     """Return the arguments to run *spec* with, once *policy* permits the call and they match its schema.
 
     Raises :class:`ValueError` that names every wrong argument. A person is asked to confirm a
-    call only after its arguments are known to be valid.
+    call only after its arguments are known to be valid. An optional argument sent as null is
+    left out, unless its schema accepts null.
     """
+    if not isinstance(arguments, Mapping):
+        raise TypeError("Tool arguments must be a mapping.")
     policy._require_permitted(spec)
     _require_valid_arguments(spec, arguments)
-    return policy.authorize(spec, arguments)
+    return policy.authorize(spec, _without_unset_members(spec.input_schema, arguments))
+
+
+def _without_unset_members(schema: Any, value: Any) -> Any:
+    if not isinstance(schema, Mapping):
+        return value
+    if isinstance(value, Mapping):
+        return {
+            name: _without_unset_members(_properties(schema).get(name), member)
+            for name, member in value.items()
+            if member is not None or not _is_unset(schema, name)
+        }
+    if _MATCHES_TYPE["array"](value):
+        return [_without_unset_members(schema.get("items"), item) for item in value]
+    return value
+
+
+def _is_unset(schema: Mapping[str, Any], name: str) -> bool:
+    """Return whether null for the member *name* means that the sender left it out."""
+    properties = _properties(schema)
+    return name in properties and any(_value_problems(name, properties[name], None))
 
 
 def _require_valid_arguments(spec: ToolSpec, arguments: Mapping[str, Any]) -> None:
@@ -92,15 +117,15 @@ def _required_names(schema: Mapping[str, Any]) -> list[str]:
 
 
 def _member_problems(prefix: str, schema: Mapping[str, Any], members: Mapping[str, Any]) -> Iterator[str]:
-    """Report missing and mistyped members. An optional member sent as null counts as left out."""
+    """Report missing and mistyped members."""
     properties = _properties(schema)
     for name in _required_names(schema):
-        accepts_null = name in members and not any(_value_problems(name, properties.get(name), None))
-        if members.get(name) is None and not accepts_null:
+        if name not in members or (members[name] is None and _is_unset(schema, name)):
             yield f"Argument {prefix + name!r} is required."
+    undeclared = None if "patternProperties" in schema else schema.get("additionalProperties")
     for name, value in members.items():
-        if value is not None:
-            yield from _value_problems(prefix + name, properties.get(name, schema.get("additionalProperties")), value)
+        if value is not None or not _is_unset(schema, name):
+            yield from _value_problems(prefix + name, properties.get(name, undeclared), value)
 
 
 def _unknown_member_problems(prefix: str, schema: Mapping[str, Any], members: Mapping[str, Any]) -> Iterator[str]:
@@ -118,7 +143,8 @@ def _value_problems(path: str, schema: Any, value: Any) -> Iterator[str]:
     choices = schema.get("enum")
     if not _has_declared_type(schema, value):
         expected = " or ".join(_declared_types(schema))
-        yield f"Argument {path!r} must be of type {expected}.{_suggest_value(schema, value)}"
+        suggestion = "" if is_credential_name(path) else _suggest_value(schema, value)
+        yield f"Argument {path!r} must be of type {expected}.{suggestion}"
     elif isinstance(choices, (list, tuple)) and value not in choices:
         yield f"Argument {path!r} must be one of {json.dumps(list(choices))}.{_suggest_choice(choices, value)}"
     elif isinstance(value, Mapping):
@@ -158,9 +184,10 @@ def _range_problems(path: str, schema: Mapping[str, Any], value: float) -> Itera
 
 def _closest_name(name: str, properties: Mapping[str, Any]) -> str | None:
     """Return the declared argument that is spelled like *name*, or else the one whose description uses the word."""
-    similar = difflib.get_close_matches(name.lower(), list(properties), n=1)
+    declared_by_lower_name = {declared.lower(): declared for declared in properties}
+    similar = difflib.get_close_matches(name.lower(), list(declared_by_lower_name), n=1)
     if similar:
-        return similar[0]
+        return declared_by_lower_name[similar[0]]
     word = re.compile(rf"\b{re.escape(name)}\b", re.IGNORECASE)
     described = (
         declared

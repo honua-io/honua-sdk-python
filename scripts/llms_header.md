@@ -4,7 +4,7 @@
 
 - Requires Python 3.11 or later.
 - For a new application, use gRPC for live data and edits, and PMTiles, GeoParquet and COG files through the CDN for public, read-heavy data. The calls on `Source` also work with existing REST services.
-- The functions and methods under "Public API" are the complete set. Do not guess other names.
+- The functions and methods under "Public API" are the stable set. Do not guess a name that is missing there; look for it in the documentation.
 - Each `Async…` client has the methods of its synchronous twin; await them.
 
 ## Install

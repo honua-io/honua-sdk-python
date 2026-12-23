@@ -55,7 +55,7 @@ def server() -> _JobServer:
 
 @pytest.fixture(params=["sync", "async"])
 def invoke(request: pytest.FixtureRequest, server: _JobServer) -> Invoke:
-    transport = httpx.MockTransport(server.respond)
+    transport = httpx.MockTransport(lambda sent: server.respond(sent))
     options = ToolkitOptions(policy=AgentSafetyPolicy(allow_mutations=True, require_confirmation_for_mutations=False))
 
     def run_sync(tool: str, arguments: dict[str, Any]) -> ToolResult:
@@ -122,6 +122,32 @@ def test_a_submitted_job_stays_known_when_its_state_cannot_be_read(
     server.status = "successful"
     assert invoke(_CHECK, {"job_id": "job-7"}).data["results"] == _OUTPUTS
     assert server.submissions == 1
+
+
+def test_a_job_that_ends_during_the_wait_is_reported_with_its_last_state(invoke: Invoke, server: _JobServer) -> None:
+    respond = server.respond
+
+    def end_after_submission(request: httpx.Request) -> httpx.Response:
+        response = respond(request)
+        server.status = "successful"
+        return response
+
+    server.respond = end_after_submission  # type: ignore[method-assign]
+    server.failures["/results"] = 503
+    _unfinished(invoke(_EXECUTE, {**_BUFFER, "timeout_seconds": 5}), "successful")
+
+
+def test_a_cancelled_check_leaves_the_job_running(server: _JobServer) -> None:
+    async def check() -> None:
+        async with AsyncHonuaClient(_URL, transport=httpx.MockTransport(server.respond)) as client:
+            await HonuaAgentToolkit(client).ainvoke(_CHECK, {"job_id": "job-7", "timeout_seconds": 60})
+
+    async def cancel_check() -> None:
+        with pytest.raises(asyncio.TimeoutError):
+            await asyncio.wait_for(check(), timeout=0.2)
+
+    asyncio.run(cancel_check())
+    assert {method for method, _path in server.sent} == {"GET"}
 
 
 @pytest.mark.parametrize("call", [(_EXECUTE, _BUFFER), (_CHECK, {"job_id": "job-7"})])

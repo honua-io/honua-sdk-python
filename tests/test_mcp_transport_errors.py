@@ -151,7 +151,7 @@ async def test_credentials_in_the_reason_are_masked(error_at: Any, fail: Handler
 async def test_every_field_of_a_server_error_is_masked(error_at: Any, status_code: int) -> None:
     leak = f"refused token={_SECRET}"
     failure = {"code": leak, "severity": leak, "path": leak, "fieldId": leak, "message": leak}
-    data = {"detail": leak, "password": _SECRET, "nested": [{"url": f"https://gis.example.test/?token={_SECRET}"}]}
+    data = {"detail": leak, "password": _SECRET, leak: 1, "nested": [{"url": f"https://gis.example.test/?token={_SECRET}"}]}
     rpc_error = {"code": 1, "message": leak, "data": data, "machineCode": leak, "errors": [failure]}
     answer = {"error": {**rpc_error, "correlationId": leak}}
 

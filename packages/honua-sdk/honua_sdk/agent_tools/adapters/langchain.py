@@ -72,21 +72,10 @@ def _build_args_schema(spec: ToolSpec) -> Any:
     )
 
 
-def _without_nulls(value: Any) -> Any:
-    if isinstance(value, list):
-        return [_without_nulls(item) for item in value]
-    if isinstance(value, Mapping):
-        return {key: _without_nulls(item) for key, item in value.items() if item is not None}
-    return value
-
-
-def _strip_none_optional(spec: ToolSpec, kwargs: Mapping[str, Any]) -> dict[str, Any]:
-    required = set(spec.input_schema.get("required", ()))
-    return {
-        k: _without_nulls(v)
-        for k, v in kwargs.items()
-        if v is not None or k in required
-    }
+def _without_defaults(spec: ToolSpec, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """Leave out the nulls that LangChain fills in for optional arguments."""
+    optional = set(spec.input_schema.get("properties", {})) - set(spec.input_schema.get("required", ()))
+    return {name: value for name, value in arguments.items() if value is not None or name not in optional}
 
 
 def _make_langchain_tool(
@@ -97,11 +86,11 @@ def _make_langchain_tool(
     tool_cls = _resolve_structured_tool_cls(opts.tool_cls)
 
     def _sync_call(**kwargs: Any) -> str | dict[str, Any]:
-        result = resolved.invoke_sync(spec.name, _strip_none_optional(spec, kwargs))
+        result = resolved.invoke_sync(spec.name, _without_defaults(spec, kwargs))
         return format_tool_result(result, opts.output_format)
 
     async def _async_call(**kwargs: Any) -> str | dict[str, Any]:
-        result = await resolved.invoke_async(spec.name, _strip_none_optional(spec, kwargs))
+        result = await resolved.invoke_async(spec.name, _without_defaults(spec, kwargs))
         return format_tool_result(result, opts.output_format)
 
     def _refuse_incomplete_call(error: Any) -> str | dict[str, Any]:

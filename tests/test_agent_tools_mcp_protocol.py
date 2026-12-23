@@ -102,6 +102,21 @@ def test_every_advertised_argument_reaches_the_call_under_its_own_name(server_ty
         assert result["structuredContent"]["data"] == {"received": sent}
 
 
+@pytest.mark.parametrize("server_type", [HighLevelServer, LowLevelServer], ids=["high-level", "low-level"])
+def test_no_other_name_stands_for_an_argument(server_type: Any) -> None:
+    spec = ToolSpec(
+        name="custom_lookup",
+        title="Look up",
+        description="Look up a feature.",
+        effect=ToolEffect.READ,
+        input_schema={"type": "object", "properties": {"feature-id": {"type": "string"}}},
+    )
+    server = server_type("honua")
+    register_mcp_tools(server, ToolRegistry([spec]), options=McpAdapterOptions(executor=lambda _name, received: received))
+    result = exchange(server, lambda session: session.call_tool(spec.name, {"aliased_argument_0": "a-1"}))
+    assert "Unknown argument 'aliased_argument_0'" in result["structuredContent"]["error"]["message"]
+
+
 def test_name_clash_is_refused_and_leaves_the_server_unchanged() -> None:
     server = HighLevelServer("honua")
 

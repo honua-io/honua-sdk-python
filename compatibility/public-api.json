@@ -16018,12 +16018,17 @@
               "annotation": "bool",
               "default": "False",
               "name": "dismiss_on_timeout"
+            },
+            {
+              "annotation": "bool",
+              "default": "True",
+              "name": "dismiss_on_cancel"
             }
           ],
           "kind": "class",
           "module": "honua_sdk._geoprocessing_lifecycle",
           "qualname": "WaitOptions",
-          "signature": "(poll_interval: 'float' = 0.5, timeout: 'float | None' = 120.0, dismiss_on_timeout: 'bool' = False) -> None"
+          "signature": "(poll_interval: 'float' = 0.5, timeout: 'float | None' = 120.0, dismiss_on_timeout: 'bool' = False, dismiss_on_cancel: 'bool' = True) -> None"
         },
         "ZonalStatisticName": {
           "kind": "constant",

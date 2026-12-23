@@ -160,6 +160,9 @@ _NESTED = {
         ({"area": {"zoneId": 1, "zone": 2}}, "Unknown argument 'area.zone'. Did you mean 'area.zoneId'?"),
         ({"headers": {"X-Trace": 5}}, "'headers.X-Trace' must be of type string. Did you mean \"5\"?"),
         ({"mode": "neerest"}, "'mode' must be one of [\"exact\", \"nearest\"]. Did you mean \"nearest\"?"),
+        ({"headers": {"X-Trace": None}}, "'headers.X-Trace' must be of type string."),
+        ({"LEVEL_": 1}, "Unknown argument 'LEVEL_'. Did you mean 'level'?"),
+        ({"areas": None}, "Unknown argument 'areas'. Did you mean 'area'?"),
         ({"level": "high"}, "'level' must be of type integer or null."),
         ({"levels": 1}, "Unknown argument 'levels'. Did you mean 'level'?"),
     ],
@@ -173,10 +176,32 @@ def test_values_that_match_a_nested_schema_are_accepted() -> None:
     assert _run(_NESTED, arguments).ok is True
 
 
+def test_only_nulls_that_mean_left_out_are_removed() -> None:
+    received: list[Any] = []
+    optional: dict[str, Any] = {"zoneId": {"type": ["integer", "null"]}, "note": {"type": "string"}}
+    schema = {"properties": {"area": {"type": "object", "properties": optional}, "inputs": {"type": "object"}}}
+    spec = ToolSpec(name="lookup", title="Look up", description="Look up.", effect=ToolEffect.READ, input_schema=schema)
+    source = resolve_tool_source(ToolRegistry([spec]), executor=lambda _name, arguments: received.append(arguments))
+    source.invoke_sync("lookup", {"area": {"zoneId": None, "note": None}, "inputs": {"nodata": None}})
+    assert received == [{"area": {"zoneId": None}, "inputs": {"nodata": None}}]
+
+
+def test_a_mistyped_credential_is_not_repeated() -> None:
+    result = _run({"properties": {"api_key": {"type": "array"}}}, {"api_key": "abcdefgh12345678"})
+    assert "'api_key' must be of type array." in _refusal(result).message
+    assert "abcdefgh12345678" not in result.to_json()
+
+
+@pytest.mark.parametrize("arguments", ["parcels", 5, ["a"]])
+def test_arguments_that_are_no_mapping_are_refused(invoke: Invoke, arguments: Any) -> None:
+    assert "must be a mapping" in _refusal(invoke(_QUERY, arguments)).message
+
+
 @pytest.mark.parametrize(
     "schema",
     [
         {"type": "object"},
+        {"additionalProperties": {"type": "string"}, "patternProperties": {"^x-": {"type": "integer"}}},
         {"properties": {"a": {}}, "additionalProperties": True},
         {"properties": {"a": {}}, "additionalProperties": False, "patternProperties": {"^x-": {}}},
         {"properties": {"a": {}}, "anyOf": [{"required": ["b"]}]},

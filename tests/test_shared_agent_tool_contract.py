@@ -159,6 +159,13 @@ def test_a_failed_call_is_an_outer_failure_with_the_server_explanation() -> None
         assert failure["removes"] not in result.to_json()
 
 
+def test_a_failure_explained_only_by_structured_content_keeps_the_explanation() -> None:
+    answer = McpCallToolResult.from_dict({"isError": True, "content": [], "structuredContent": {"reason": "Unknown park."}})
+    _spec, bridged = _BridgedServer(answer).offer(_READ_ONLY)
+    result = bridged.invoke_sync("parks", {})
+    assert result.error is not None and "Unknown park." in result.error.message
+
+
 @pytest.mark.parametrize("case", CONTRACT["availability"], ids=lambda case: str(case["client"]))
 def test_only_tools_that_can_run_are_listed(case: dict[str, Any]) -> None:
     listed = _listed_tools(case["client"])
@@ -170,7 +177,7 @@ def _listed_tools(group: str | None) -> set[str]:
     if group is None:
         return {spec.name for spec in resolve_tool_source(default_tool_registry(), policy=_permit_all()).specs}
     capabilities = [
-        {"id": capability, "supported": True, "available": name == group}
+        {"id": capability, "supported": True, "enabled": True, "available": name == group}
         for name, capability in _SERVER_CAPABILITIES.items()
     ]
 

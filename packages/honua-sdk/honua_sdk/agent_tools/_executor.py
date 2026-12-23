@@ -180,34 +180,44 @@ def _handle_gp_execute(ctx: _CallContext, args: Mapping[str, Any]) -> _ToolGener
     submitted = yield gp.submit_request(process_id, inputs, options)
     job = submitted if submitted.process_id else replace(submitted, process_id=process_id)
     try:
-        return (yield from _finish_job(gp, job, timeout))
+        job = yield from _wait_for_end(gp, job, WaitOptions(timeout=timeout))
+        return (yield from _read_outputs(gp, job))
     except GeoprocessingJobError:
         raise
     except (HonuaError, OSError) as error:
         if not job.job_id:
             raise
-        return serialize_unfinished_job(job, str(error))
+        return _report_unfinished_job(job, error)
 
 
 def _handle_gp_get_job(ctx: _CallContext, args: Mapping[str, Any]) -> _ToolGenerator:
     timeout = optional_positive_finite_float(args, "timeout_seconds", DEFAULT_JOB_WAIT_SECONDS)
     gp = ctx.client.geoprocessing()
     job = yield gp.job(require_str(args, "job_id"))
-    return (yield from _finish_job(gp, job, timeout))
+    try:
+        job = yield from _wait_for_end(gp, job, WaitOptions(timeout=timeout, dismiss_on_cancel=False))
+    except GeoprocessingTimeoutError as error:
+        return _report_unfinished_job(job, error)
+    return (yield from _read_outputs(gp, job))
 
 
-def _finish_job(gp: Any, job: GeoprocessingJob, timeout: float) -> _ToolGenerator:
-    """Wait for *job* and return its outputs, or its state when it runs longer than *timeout* seconds."""
-    finished = job
-    if job.inline_results is None:
-        try:
-            finished = yield gp.wait_for_job(job, WaitOptions(timeout=timeout))
-        except GeoprocessingTimeoutError as error:
-            return serialize_unfinished_job(replace(job, status=error.job.status), str(error))
+def _wait_for_end(
+    gp: Any, job: GeoprocessingJob, options: WaitOptions
+) -> Generator[Any, Any, GeoprocessingJob]:
+    finished = job if job.inline_results is not None else (yield gp.wait_for_job(job, options))
     if not finished.succeeded:
         raise GeoprocessingJobError(finished)
-    results = yield gp.results(finished)
-    return DispatchOutcome(data={**serialize_job(replace(job, status=finished.status)), "results": results})
+    return replace(job, status=finished.status)
+
+
+def _read_outputs(gp: Any, job: GeoprocessingJob) -> _ToolGenerator:
+    results = yield gp.results(job)
+    return DispatchOutcome(data={**serialize_job(job), "results": results})
+
+
+def _report_unfinished_job(job: GeoprocessingJob, error: Exception) -> DispatchOutcome:
+    last_seen = error.job if isinstance(error, GeoprocessingTimeoutError) else job
+    return serialize_unfinished_job(replace(job, status=last_seen.status), str(error))
 
 
 _CORE_HANDLERS: Mapping[str, _CoreHandler] = {
@@ -339,8 +349,6 @@ class HonuaAgentToolkit:
     def _prepare_call(self, tool_name: str, arguments: Mapping[str, Any] | None) -> _PreparedCall:
         spec = self._registry.get(tool_name)
         args_mapping: Mapping[str, Any] = {} if arguments is None else arguments
-        if not isinstance(args_mapping, Mapping):
-            raise TypeError("Tool arguments must be a mapping.")
         target_client = (
             self._admin_client
             if tool_name in self._admin_ops and self._admin_client is not None

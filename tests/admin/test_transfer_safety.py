@@ -27,7 +27,8 @@ from honua_sdk.errors import HonuaError, HonuaTransportError
 EARLIER = b"the earlier export"
 
 
-def _call(mode: str, base_url: str, transport: Any, call: Callable[[Any], Any]) -> Any:
+def _call(mode: str, server: tuple[str, Any], call: Callable[[Any], Any]) -> Any:
+    base_url, transport = server
     if mode == "sync":
         with HonuaAdminClient(base_url, api_key="key", transport=transport, max_retries=0) as client:
             return call(client)
@@ -73,7 +74,7 @@ def half_a_body_url() -> Iterator[str]:
 
 def test_a_connection_cut_half_way_keeps_the_earlier_file(mode: str, earlier_export: Path, half_a_body_url: str) -> None:
     with pytest.raises(HonuaTransportError):
-        _call(mode, half_a_body_url, None, lambda client: client.export_layer(_export(earlier_export)))
+        _call(mode, (half_a_body_url, None), lambda client: client.export_layer(_export(earlier_export)))
     assert earlier_export.read_bytes() == EARLIER
     assert list(earlier_export.parent.iterdir()) == [earlier_export]
 
@@ -91,7 +92,7 @@ def test_a_body_shorter_than_declared_is_not_a_finished_export(mode: str, earlie
         lambda request: httpx.Response(200, headers={"Content-Length": "8"}, stream=_ShortBody())
     )
     with pytest.raises(HonuaTransportError, match="4 of 8 bytes"):
-        _call(mode, "https://example.test", transport, lambda client: client.export_layer(_export(earlier_export)))
+        _call(mode, ("https://example.test", transport), lambda client: client.export_layer(_export(earlier_export)))
     assert earlier_export.read_bytes() == EARLIER
 
 
@@ -100,7 +101,7 @@ def test_a_finished_export_replaces_the_file_and_keeps_its_mode(mode: str, earli
     link.symlink_to(earlier_export)
     earlier_mode = earlier_export.stat().st_mode
     transport = httpx.MockTransport(lambda request: httpx.Response(200, content=b"new"))
-    result = _call(mode, "https://example.test", transport, lambda client: client.export_layer(_export(link)))
+    result = _call(mode, ("https://example.test", transport), lambda client: client.export_layer(_export(link)))
     assert result.destination == link and link.is_symlink()
     assert earlier_export.read_bytes() == b"new"
     assert earlier_export.stat().st_mode == earlier_mode
@@ -111,7 +112,7 @@ def test_an_export_through_a_link_creates_the_folder_of_its_target(tmp_path: Pat
     link = tmp_path / "latest.csv"
     link.symlink_to(tmp_path / "exports" / "roads.csv")
     transport = httpx.MockTransport(lambda request: httpx.Response(200, content=b"new"))
-    _call("sync", "https://example.test", transport, lambda client: client.export_layer(_export(link)))
+    _call("sync", ("https://example.test", transport), lambda client: client.export_layer(_export(link)))
     assert (tmp_path / "exports" / "roads.csv").read_bytes() == b"new"
 
 
@@ -132,8 +133,7 @@ def test_a_finished_export_without_a_download_address_is_an_error(mode: str, ear
     with pytest.raises(HonuaError, match="download address"):
         _call(
             mode,
-            "https://example.test",
-            _finished_job(None, []),
+            ("https://example.test", _finished_job(None, [])),
             lambda client: client.export_layer(_export(earlier_export), poll=poll),
         )
     assert earlier_export.read_bytes() == EARLIER
@@ -145,8 +145,7 @@ def test_a_relative_download_address_keeps_the_base_path(mode: str, address: str
     poll = TransferPollOptions(poll_interval=0.0, timeout=5.0)
     result = _call(
         mode,
-        "https://example.test/gis/",
-        _finished_job(address, requested),
+        ("https://example.test/gis/", _finished_job(address, requested)),
         lambda client: client.export_layer(_export(None), poll=poll),
     )
     assert result.content == b"new"
@@ -204,7 +203,7 @@ def _import(source: Any, **fields: Any) -> DatasetImportRequest:
 def test_a_file_import_sends_every_field_and_loads_the_named_layer(mode: str) -> None:
     server = _ImportServer()
     request = _import(FileImportSource(b"data", filename="two.gpkg"), source_layer="parcels", upload_id="up-1")
-    outcome = _call(mode, "https://example.test", httpx.MockTransport(server), lambda client: client.import_dataset(request))
+    outcome = _call(mode, ("https://example.test", httpx.MockTransport(server)), lambda client: client.import_dataset(request))
     assert outcome.receipt.table_name == "parcels"
     assert server.received[0].keys() == SERVER_IMPORT_FIELDS
     assert server.received[0]["LoadMode"] == "Replace"
@@ -215,7 +214,7 @@ def test_a_url_import_sends_every_field_the_server_takes_and_refuses_the_rest(mo
     source = UrlImportSource("https://files.example/two.gpkg", filename="two.gpkg")
 
     def run(request: DatasetImportRequest) -> Any:
-        return _call(mode, "https://example.test", httpx.MockTransport(server), lambda client: client.import_dataset(request))
+        return _call(mode, ("https://example.test", httpx.MockTransport(server)), lambda client: client.import_dataset(request))
 
     for unsupported in ("source_layer", "upload_id"):
         with pytest.raises(ValueError, match=unsupported):

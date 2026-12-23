@@ -18767,7 +18767,7 @@
             "push_edits": {
               "async": true,
               "kind": "method",
-              "signature": "(self, replica_id: 'str', edits: 'Sequence[ReplicaLayerEdits] | None' = None, store: 'LocalReplicaStore | None' = None, *, idempotency_key: 'str | None' = None) -> 'SynchronizeReplicaResult'"
+              "signature": "(self, replica_id: 'str', edits: 'Sequence[ReplicaLayerEdits] | None' = None, store: 'LocalReplicaStore | None' = None) -> 'SynchronizeReplicaResult'"
             },
             "sync_grpc_replica": {
               "async": true,
@@ -25555,7 +25555,7 @@
             },
             "push_edits": {
               "kind": "method",
-              "signature": "(self, replica_id: 'str', edits: 'Sequence[ReplicaLayerEdits] | None' = None, store: 'LocalReplicaStore | None' = None, *, idempotency_key: 'str | None' = None) -> 'SynchronizeReplicaResult'"
+              "signature": "(self, replica_id: 'str', edits: 'Sequence[ReplicaLayerEdits] | None' = None, store: 'LocalReplicaStore | None' = None) -> 'SynchronizeReplicaResult'"
             },
             "sync_grpc_replica": {
               "kind": "method",

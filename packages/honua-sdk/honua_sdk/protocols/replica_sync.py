@@ -122,7 +122,6 @@ def _explicit_push_options(
     replica_id: str,
     edits: Sequence[ReplicaLayerEdits],
     store: LocalReplicaStore | None,
-    idempotency_key: str | None,
 ) -> SynchronizeReplicaOptions:
     state = store.get_replica(replica_id) if store is not None else None
     return SynchronizeReplicaOptions(
@@ -130,7 +129,6 @@ def _explicit_push_options(
         sync_direction="upload",
         edits=edits,
         replica_server_gen=state.server_gen if state is not None else None,
-        idempotency_key=idempotency_key,
     )
 
 
@@ -251,24 +249,20 @@ class ReplicaSyncClient(_SyncProtocol):
         replica_id: str,
         edits: Sequence[ReplicaLayerEdits] | None = None,
         store: LocalReplicaStore | None = None,
-        *,
-        idempotency_key: str | None = None,
     ) -> SynchronizeReplicaResult:
         """Upload local edits for a replica.
 
         Without ``edits``, the queue in ``store`` is uploaded. Each request keeps one
         idempotency key in ``store`` and is sent again by the next push until its outcome
         is known, so a lost reply neither drops nor repeats an edit. An edit that the server
-        did not apply stays in the queue with a ``rejection``. ``idempotency_key`` applies to
-        explicit ``edits`` only.
+        did not apply stays in the queue with a ``rejection``. To repeat explicit ``edits``
+        yourself, call :meth:`synchronize` with an ``idempotency_key`` in its options.
         """
         if edits is not None:
-            options = _explicit_push_options(replica_id, edits, store, idempotency_key)
+            options = _explicit_push_options(replica_id, edits, store)
             return self.synchronize(options, store=store)
         if store is None:
             raise HonuaReplicaSyncError("Provide edits or a LocalReplicaStore with queued pending edits.")
-        if idempotency_key is not None:
-            raise HonuaReplicaSyncError("Queued edits carry stored idempotency keys. Omit idempotency_key.")
         results: list[SynchronizeReplicaResult] = []
         pending = store.list_pending_edits(replica_id)
         self._store_object_id_fields(replica_id, dict.fromkeys(edit.layer_id for edit in pending), store)
@@ -439,24 +433,20 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
         replica_id: str,
         edits: Sequence[ReplicaLayerEdits] | None = None,
         store: LocalReplicaStore | None = None,
-        *,
-        idempotency_key: str | None = None,
     ) -> SynchronizeReplicaResult:
         """Upload local edits for a replica.
 
         Without ``edits``, the queue in ``store`` is uploaded. Each request keeps one
         idempotency key in ``store`` and is sent again by the next push until its outcome
         is known, so a lost reply neither drops nor repeats an edit. An edit that the server
-        did not apply stays in the queue with a ``rejection``. ``idempotency_key`` applies to
-        explicit ``edits`` only.
+        did not apply stays in the queue with a ``rejection``. To repeat explicit ``edits``
+        yourself, call :meth:`synchronize` with an ``idempotency_key`` in its options.
         """
         if edits is not None:
-            options = _explicit_push_options(replica_id, edits, store, idempotency_key)
+            options = _explicit_push_options(replica_id, edits, store)
             return await self.synchronize(options, store=store)
         if store is None:
             raise HonuaReplicaSyncError("Provide edits or a LocalReplicaStore with queued pending edits.")
-        if idempotency_key is not None:
-            raise HonuaReplicaSyncError("Queued edits carry stored idempotency keys. Omit idempotency_key.")
         results: list[SynchronizeReplicaResult] = []
         pending = store.list_pending_edits(replica_id)
         await self._store_object_id_fields(replica_id, dict.fromkeys(edit.layer_id for edit in pending), store)

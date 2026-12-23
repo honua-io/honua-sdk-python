@@ -66,15 +66,11 @@ def _replica_params(state: LocalReplicaState) -> tuple[Any, ...]:
 
 
 def _feature_rows(
-    replica_id: str,
-    layer_id: int,
-    features: Sequence[Mapping[str, Any]],
-    object_id_field: str,
+    replica_layer: tuple[str, int], features: Sequence[Mapping[str, Any]], object_id_field: str
 ) -> list[tuple[Any, ...]]:
     return [
         (
-            replica_id,
-            layer_id,
+            *replica_layer,
             oid,
             global_id,
             dumps_json(attrs),
@@ -181,7 +177,7 @@ class LocalReplicaStore:
         """Insert or replace cached features for a replica layer."""
         if not features:
             return 0
-        rows = _feature_rows(replica_id, layer_id, features, self._require_object_id_field(replica_id, layer_id))
+        rows = _feature_rows((replica_id, layer_id), features, self._require_object_id_field(replica_id, layer_id))
         with self._conn:
             self._conn.executemany(UPSERT_FEATURE_SQL, rows)
         return len(rows)
@@ -485,7 +481,7 @@ class LocalReplicaStore:
         all_rows = [
             row
             for layer in result.layers
-            for row in _feature_rows(replica_id, layer.layer_id, layer.features, object_id_fields[layer.layer_id])
+            for row in _feature_rows((replica_id, layer.layer_id), layer.features, object_id_fields[layer.layer_id])
         ]
         with self._conn:
             self._conn.execute(UPSERT_REPLICA_SQL, _replica_params(state))
@@ -531,7 +527,7 @@ class LocalReplicaStore:
                 if downloaded:
                     field_name = self._require_object_id_field(result.replica_id, change.layer_id)
                     self._conn.executemany(
-                        UPSERT_FEATURE_SQL, _feature_rows(result.replica_id, change.layer_id, downloaded, field_name)
+                        UPSERT_FEATURE_SQL, _feature_rows((result.replica_id, change.layer_id), downloaded, field_name)
                     )
                 if change.delete_ids:
                     self._conn.executemany(

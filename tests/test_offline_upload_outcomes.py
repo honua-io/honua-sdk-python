@@ -24,6 +24,7 @@ from honua_sdk.protocols.replica_sync import (
     LocalReplicaStore,
     ReplicaLayerEdits,
     ReplicaSyncClient,
+    SynchronizeReplicaOptions,
 )
 
 pytestmark = pytest.mark.anyio
@@ -216,12 +217,9 @@ def test_explicit_edits_take_a_caller_key() -> None:
     layers = _Layers()
     server = LostReplyServer(layers.upload, lost_replies=0)
     edits = [ReplicaLayerEdits(0, adds=[{"attributes": {"name": "x"}}])]
-    with _client(server) as client, _open_store() as store:
-        sync = ReplicaSyncClient(client, "field_ops")
-        sync.push_edits(REPLICA, edits, idempotency_key="caller-key")
-        store.queue_edit(REPLICA, _add("queued"))
-        with pytest.raises(HonuaReplicaSyncError, match="idempotency_key"):
-            sync.push_edits(REPLICA, store=store, idempotency_key="caller-key")
+    options = SynchronizeReplicaOptions(REPLICA, sync_direction="upload", edits=edits, idempotency_key="caller-key")
+    with _client(server) as client:
+        ReplicaSyncClient(client, "field_ops").synchronize(options)
     assert server.keys == ["caller-key"]
 
 

@@ -212,6 +212,7 @@ def test_flatgeobuf_missing_deps_raise_clear_install_hint(monkeypatch: pytest.Mo
 
 class _FakeFionaCollection:
     crs_wkt = "EPSG:4326"
+    schema: dict[str, Any] = {"geometry": "Point", "properties": {}}
 
     def __init__(self, records: list[dict[str, Any]], open_calls: list[dict[str, Any]], written: list[dict[str, Any]]) -> None:
         self._records = records

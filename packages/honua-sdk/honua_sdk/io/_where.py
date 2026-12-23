@@ -6,6 +6,7 @@ import operator
 import re
 from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from typing import Any
 
 Condition = Callable[[Mapping[str, Any]], bool | None]
@@ -74,7 +75,13 @@ def _compare(compare: Callable[[Any, Any], bool], left: Any, right: Any) -> bool
         left, right = as_instant(left), as_instant(right)
     if isinstance(left, str) != isinstance(right, str):
         raise ValueError(f"Cannot compare {left!r} with {right!r}.")
+    if isinstance(left, float) or isinstance(right, float):
+        left, right = _decimal_as_float(left), _decimal_as_float(right)
     return bool(compare(left, right))
+
+
+def _decimal_as_float(value: Any) -> Any:
+    return float(value) if isinstance(value, Decimal) else value
 
 
 def _negated(condition: Condition) -> Condition:
@@ -102,7 +109,9 @@ def _comparison(symbol: str, left: _Operand, right: _Operand) -> Condition:
 
 
 def _like(value: _Operand, pattern: _Operand) -> Condition:
-    def matches(text: str, wildcard: str) -> bool:
+    def matches(text: Any, wildcard: Any) -> bool:
+        if not isinstance(text, str) or not isinstance(wildcard, str):
+            raise ValueError(f"LIKE needs text, not {text!r} and {wildcard!r}.")
         expression = "".join({"%": ".*", "_": "."}.get(character, re.escape(character)) for character in wildcard)
         return re.fullmatch(expression, text, re.DOTALL) is not None
 
@@ -214,7 +223,7 @@ class _Parser:
             text = word[1:-1].replace("''", "'")
             return lambda row: text
         if kind == "number":
-            number = int(word) if word.lstrip("+-").isdigit() else float(word)
+            number = int(word) if word.lstrip("+-").isdigit() else Decimal(word)
             return lambda row: number
         if kind == "word" and word.upper() in {"DATE", "TIMESTAMP"} and self._next_is_text():
             instant = as_instant(self._operand()({}))

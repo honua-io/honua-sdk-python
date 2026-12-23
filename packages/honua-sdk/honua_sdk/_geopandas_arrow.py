@@ -176,6 +176,12 @@ def geoparquet_geometries(table: Any) -> tuple[str | None, list[Any]]:
     return name, _decode_wkb_column(table.column(name), extension)
 
 
+def geoparquet_crs(table: Any) -> Any:
+    """Return the reference system of the geometry column of a GeoParquet table, or ``None`` when it states none."""
+    geo_meta = _parse_json_metadata(_schema_metadata_str(table.schema.metadata, "geo"))
+    return _resolve_arrow_crs(table, _resolve_arrow_geometry_column(table, None, geo_meta), geo_meta)
+
+
 def arrow_to_geodataframe(
     table: Any,
     *,

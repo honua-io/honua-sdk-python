@@ -6,13 +6,21 @@ import struct
 import sys
 from collections.abc import Callable
 from datetime import UTC, datetime
+from decimal import Decimal
 from functools import partial
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from honua_sdk.io import FlatGeobufReadOptions, GeoParquetReadOptions, read_flatgeobuf, read_geoparquet
+from honua_sdk.io import (
+    FlatGeobufReadOptions,
+    FlatGeobufWriteOptions,
+    GeoParquetReadOptions,
+    read_flatgeobuf,
+    read_geoparquet,
+    write_flatgeobuf,
+)
 
 pa = pytest.importorskip("pyarrow")
 pq = pytest.importorskip("pyarrow.parquet")
@@ -141,6 +149,7 @@ def test_a_null_sorts_above_every_value(order_by: str, expected: int, tmp_path: 
         ({"where": "category = 'red' amount"}, "Cannot read the filter"),
         ({"where": "UPPER(category) = 'RED'"}, "Cannot read the filter"),
         ({"where": "category > 3"}, "Cannot compare"),
+        ({"where": "objectid LIKE 1"}, "LIKE needs text"),
         ({"order_by": "colour"}, "no column 'colour'"),
         ({"order_by": "amount sideways"}, "order"),
         ({"time_range": ("2026-01-01", None)}, "time_field"),
@@ -179,3 +188,80 @@ def test_a_table_without_geometry_reads_as_rows() -> None:
     rows = read_geoparquet(sink.getvalue().to_pybytes(), options=GeoParquetReadOptions(where="objectid > 1")).features
 
     assert [(row.properties, row.geometry) for row in rows] == [({"objectid": 2}, None)]
+
+
+@pytest.mark.parametrize(
+    ("where", "expected"),
+    [
+        ("price = 0.1", [1]),
+        ("price IN (0.2)", [2]),
+        ("price >= 0.1", [1, 2, 3]),
+        ("price < 0.1", []),
+        ("price BETWEEN 0.1 AND 0.3", [1, 2, 3]),
+        ("price = 3e-1", [3]),
+        ("price > 0", [1, 2, 3]),
+        ("price = weight", [1, 2]),
+    ],
+)
+def test_a_decimal_column_compares_exactly(where: str, expected: list[int]) -> None:
+    prices = pa.array([Decimal("0.10"), Decimal("0.20"), Decimal("0.30")], pa.decimal128(10, 2))
+    sink = pa.BufferOutputStream()
+    pq.write_table(pa.table({"objectid": [1, 2, 3], "price": prices, "weight": [0.1, 0.2, 0.4]}), sink)
+
+    assert _ids(read_geoparquet(sink.getvalue().to_pybytes(), options=GeoParquetReadOptions(where=where))) == expected
+
+
+@pytest.mark.parametrize(
+    ("options", "expected"),
+    [
+        ({"where": "seen = '2026-01-01T03:00:00Z'"}, [1]),
+        ({"where": "seen >= '2026-01-01T03:00:00Z'"}, [1]),
+        ({"where": "seen < '2026-01-01 04:00:00'"}, [1, 2]),
+        ({"order_by": "seen"}, [2, 1]),
+    ],
+)
+@pytest.mark.parametrize("backend", ["fiona", "pyogrio"])
+def test_times_compare_as_times_in_every_backend(
+    backend: Any, options: dict[str, Any], expected: list[int], tmp_path: Path
+) -> None:
+    fiona = pytest.importorskip("fiona")
+    pytest.importorskip(backend)
+    path = tmp_path / "times.fgb"
+    schema = {"geometry": "Point", "properties": {"objectid": "int", "seen": "datetime"}}
+    rows = [
+        {"objectid": 1, "seen": "2026-01-01T03:00:00+00:00"},
+        {"objectid": 2, "seen": "2026-01-01T07:00:00+05:00"},
+    ]
+    with fiona.open(str(path), "w", driver="FlatGeobuf", crs="EPSG:4326", schema=schema, SPATIAL_INDEX="NO") as target:
+        for row in rows:
+            target.write({"geometry": {"type": "Point", "coordinates": (0.0, 0.0)}, "properties": row})
+
+    assert _ids(read_flatgeobuf(path, options=FlatGeobufReadOptions(backend=backend, **options))) == expected
+
+
+def test_times_read_with_fiona_can_be_written_again(tmp_path: Path) -> None:
+    rows = _read("fiona", tmp_path)
+    copy = tmp_path / "copy.fgb"
+
+    write_flatgeobuf(rows, copy, options=FlatGeobufWriteOptions(backend="fiona", spatial_index=False))
+
+    copied = read_flatgeobuf(copy, options=FlatGeobufReadOptions(backend="fiona"))
+    assert [row.properties for row in copied.features] == [row.properties for row in rows.features]
+    assert copied.features[0].properties["seen"] == ROWS[0]["seen"]
+
+
+@pytest.mark.parametrize(
+    ("geo", "crs"),
+    [
+        ("", "EPSG:4326"),
+        (',"crs":null', None),
+        (',"crs":{"id":{"authority":"EPSG","code":26904}}', "EPSG:26904"),
+    ],
+)
+def test_geoparquet_states_the_reference_system_of_its_box(geo: str, crs: Any) -> None:
+    table = pa.table({"objectid": [1], "geometry": pa.array([_point(1.0)], pa.binary())})
+    metadata = '{"version":"1.1.0","primary_column":"geometry","columns":{"geometry":{"encoding":"WKB"' + geo + "}}}"
+    sink = pa.BufferOutputStream()
+    pq.write_table(table.replace_schema_metadata({"geo": metadata}), sink)
+
+    assert read_geoparquet(sink.getvalue().to_pybytes()).raw == {"format": "geoparquet", "crs": crs}

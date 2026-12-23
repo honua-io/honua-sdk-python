@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from honua_sdk._geopandas_arrow import geoparquet_geometries
+from honua_sdk._geopandas_arrow import geoparquet_crs, geoparquet_geometries
 from honua_sdk.arrow import decode_parquet
 from honua_sdk.models import QueryFeature, Result
 
@@ -33,9 +33,8 @@ def _shapely() -> Any:
     return shapely
 
 
-def _rows(data: bytes, source: str, options: FileQueryOptions) -> Iterator[QueryFeature]:
+def _rows(table: Any, source: str, options: FileQueryOptions) -> Iterator[QueryFeature]:
     shapely = _shapely()
-    table = decode_parquet(data)
     geometry_column, geometries = geoparquet_geometries(table)
     if geometry_column is not None:
         table = table.drop_columns([geometry_column])
@@ -65,14 +64,15 @@ def read_geoparquet(
     opts = options or GeoParquetReadOptions()
     name = "geoparquet" if isinstance(source, bytes) else str(source)
     data = source if isinstance(source, bytes) else Path(source).read_bytes()
-    features = select_rows(_rows(data, name, opts), opts)
+    table = decode_parquet(data)
+    features = select_rows(_rows(table, name, opts), opts)
     return Result(
         features=features,
         total_count=len(features),
         extent=compute_extent(feature.geometry for feature in features),
         protocol=_PROTOCOL,
         source_id=name,
-        raw={"format": "geoparquet"},
+        raw={"format": "geoparquet", "crs": geoparquet_crs(table)},
     )
 
 

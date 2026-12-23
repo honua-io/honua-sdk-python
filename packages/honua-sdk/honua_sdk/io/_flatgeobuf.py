@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -69,17 +70,22 @@ def _collect_property_columns(features: Sequence[QueryFeature]) -> list[str]:
 def _read_fgb_fiona(fiona_mod: Any, path: Path, opts: FlatGeobufReadOptions) -> Result[QueryFeature]:
     with fiona_mod.open(str(path), driver="FlatGeobuf") as src:
         records = src.filter(bbox=opts.bbox) if opts.bbox is not None else src
-        features = select_rows((_feature_from_record(record, path) for record in records), opts)
+        time_fields = [name for name, kind in src.schema["properties"].items() if kind == "datetime"]
+        features = select_rows((_feature_from_record(record, path, time_fields) for record in records), opts)
         crs = getattr(src, "crs_wkt", None) or getattr(src, "crs", None)
     return _result(features, path, {"format": "flatgeobuf", "backend": "fiona", "crs": crs})
 
 
-def _feature_from_record(record: Any, path: Path) -> QueryFeature:
+def _feature_from_record(record: Any, path: Path, time_fields: Sequence[str]) -> QueryFeature:
+    properties = dict(record.get("properties") or {})
+    for name in time_fields:
+        if isinstance(properties.get(name), str):
+            properties[name] = datetime.fromisoformat(properties[name])
     raw_geometry = record.get("geometry")
     raw_geometry = getattr(raw_geometry, "__geo_interface__", raw_geometry)
     return QueryFeature(
         id=record.get("id"),
-        properties=dict(record.get("properties") or {}),
+        properties=properties,
         geometry=dict(raw_geometry) if isinstance(raw_geometry, Mapping) else None,
         protocol="local-flatgeobuf",
         source=str(path),
@@ -139,6 +145,8 @@ def _infer_fiona_schema(features: Sequence[QueryFeature]) -> dict[str, Any]:
             prop_types[col] = "int"
         elif isinstance(sample, float):
             prop_types[col] = "float"
+        elif isinstance(sample, datetime):
+            prop_types[col] = "datetime"
         else:
             prop_types[col] = "str"
     return {"geometry": geom_type, "properties": prop_types}

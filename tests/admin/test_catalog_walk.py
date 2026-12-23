@@ -6,6 +6,7 @@ from typing import Any
 
 import httpx
 import pytest
+from honua_sdk import HonuaResponseError
 
 from honua_admin import (
     AsyncHonuaAdminClient,
@@ -176,5 +177,5 @@ def test_page_rejects_a_json_list_from_the_server(make_client: Any, catalog: str
         return httpx.Response(200, json=make_api_response([]))
 
     with make_client(handler) as client:
-        with pytest.raises(ValueError, match="page object"):
+        with pytest.raises(HonuaResponseError, match="page object"):
             _read_one_page(client, catalog)

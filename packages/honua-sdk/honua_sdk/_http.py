@@ -5,6 +5,7 @@ from __future__ import annotations
 import ipaddress
 import math
 import os
+import re
 import uuid
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -28,6 +29,7 @@ from .errors import (
     HonuaError,
     HonuaHttpError,
     HonuaRateLimitError,
+    HonuaResponseError,
     HonuaTimeoutError,
     HonuaTransportError,
     _http_failure_receipt,
@@ -533,11 +535,7 @@ def _build_http_error(
     response: httpx.Response,
 ) -> HonuaHttpError:
     """Construct the right :class:`HonuaHttpError` subtype for *status_code*."""
-    request_id = (
-        response.headers.get("x-request-id")
-        or response.headers.get("honua-request-id")
-        or response.headers.get("x-correlation-id")
-    )
+    request_id = _response_request_id(response)
     headers = redact_headers(response.headers)
     retry_after = parse_retry_after(response.headers.get("retry-after"))
     receipt = _http_failure_receipt(
@@ -577,13 +575,7 @@ def to_http_error(response: httpx.Response) -> HonuaHttpError:
         except ValueError:
             body = response.text
     if isinstance(body, Mapping):
-        error = body.get("error")
-        if isinstance(error, Mapping):
-            candidate = _first_non_empty_str(error, ("message",))
-        else:
-            candidate = _first_non_empty_str(body, ("detail", "message", "title"))
-        if candidate is not None:
-            message = candidate
+        message = describe_failure(body) or message
 
     return _build_http_error(
         status_code=response.status_code,
@@ -593,47 +585,98 @@ def to_http_error(response: httpx.Response) -> HonuaHttpError:
     )
 
 
-def raise_for_geoservices_error(response: httpx.Response, payload: Mapping[str, Any]) -> None:
-    """Raise if a successful (2xx) GeoServices JSON body carries an error envelope.
+def describe_failure(body: Mapping[str, Any]) -> str | None:
+    """Return the server's own explanation from an error body, or ``None`` when it gives none."""
+    error = body.get("error")
+    if isinstance(error, Mapping):
+        return _first_non_empty_str(error, ("message", "detail", "title", "code"))
+    if isinstance(error, str) and error:
+        return _first_non_empty_str(body, ("detail", "message", "title", "error_description")) or error
+    return _first_non_empty_str(body, ("detail", "message", "title"))
 
-    The GeoServices REST protocol (FeatureServer / MapServer / ImageServer
-    / GeometryServer / GeocodeServer) reports failures as HTTP 200 with a body
-    of the form ``{"error": {"code": <int>, "message": <str>, "details": [...]}}``
-    rather than a non-success HTTP status. Without this check those errors flow
-    back to callers as ordinary success dicts (e.g. an ``applyEdits`` that the
-    server rejected would never raise). Detect that envelope and surface it
-    through the same :class:`HonuaHttpError` hierarchy used for transport-level
-    failures, carrying the server-reported error ``code``.
 
-    The detection is deliberately narrow — it only fires when ``error`` is a
-    mapping containing an integer ``code`` — so a legitimate payload that merely
-    happens to include an ``"error"`` field is left untouched.
+#: The members of a JSON object that only reports an outcome. A body with any
+#: other member, such as a job document or edit results, carries an answer.
+_ENVELOPE_MEMBERS = frozenset(
+    {
+        "code",
+        "correlationId",
+        "data",
+        "detail",
+        "details",
+        "error",
+        "errorCode",
+        "errors",
+        "instance",
+        "message",
+        "requestId",
+        "status",
+        "success",
+        "timestamp",
+        "title",
+        "traceId",
+        "type",
+    }
+)
+
+
+def declares_failure(body: Mapping[str, Any]) -> bool:
+    """Return whether *body* says that the request failed."""
+    if body.get("success") is False:
+        return True
+    error = body.get("error")
+    return isinstance(error, Mapping) and _first_non_empty_str(error, ("message", "code")) is not None
+
+
+def raise_for_error_envelope(response: httpx.Response, payload: Mapping[str, Any]) -> None:
+    """Raise when the JSON body of a successful response reports a failure.
+
+    The GeoServices REST protocol answers HTTP 200 with a body of the form
+    ``{"error": {"code": 400, "message": "...", "details": [...]}}``. Such an
+    error raises the exception for its code. A body that has no numeric code
+    but says that the request failed raises :class:`HonuaResponseError`, unless
+    it also carries an answer, such as the status of a failed job.
     """
     error = payload.get("error")
-    if not isinstance(error, Mapping):
-        return
-    code = error.get("code")
-    if not isinstance(code, int) or isinstance(code, bool):
-        return
+    code = _integer_code(error.get("code")) if isinstance(error, Mapping) else None
+    if code is not None:
+        raise _build_geoservices_error(
+            error_code=code,
+            message=describe_failure(payload) or response.reason_phrase or "GeoServices request failed",
+            body=payload,
+            response=response,
+        )
+    if declares_failure(payload) and _ENVELOPE_MEMBERS.issuperset(payload):
+        message = describe_failure(payload) or "The server reported that the request failed."
+        raise build_response_error(response, message, payload)
 
-    message = response.reason_phrase or "GeoServices request failed"
-    candidate = error.get("message")
-    if isinstance(candidate, str) and candidate:
-        message = candidate
 
-    body: Any | None = payload
-    if response.content:
-        try:
-            body = response.json()
-        except ValueError:
-            body = payload
-
-    raise _build_geoservices_error(
-        error_code=code,
-        message=message,
-        body=body,
-        response=response,
+def build_response_error(response: httpx.Response, message: str, body: Any = None) -> HonuaResponseError:
+    """Construct the error for a successful *response* whose body is not a usable answer."""
+    return HonuaResponseError(
+        response.status_code,
+        message,
+        body=response.text if body is None else body,
+        request_id=_response_request_id(response),
+        headers=redact_headers(response.headers),
     )
+
+
+def _integer_code(code: object) -> int | None:
+    if isinstance(code, int) and not isinstance(code, bool):
+        return code
+    if isinstance(code, str) and re.fullmatch(r"-?\d{1,10}", code):
+        return int(code)
+    return None
+
+
+def _response_request_id(response: httpx.Response) -> str | None:
+    request_id: str | None = (
+        response.headers.get("x-request-id")
+        or response.headers.get("honua-request-id")
+        or response.headers.get("x-correlation-id")
+    )
+    return request_id
 
 
 # GeoServices auth/token error codes. These are an application code space,
@@ -675,11 +718,7 @@ def _build_geoservices_error(
     codes -> :class:`HonuaAuthError`) rather than reinterpreting the envelope
     code as an HTTP status, and records the original GeoServices REST code on ``error_code``.
     """
-    request_id = (
-        response.headers.get("x-request-id")
-        or response.headers.get("honua-request-id")
-        or response.headers.get("x-correlation-id")
-    )
+    request_id = _response_request_id(response)
     headers = redact_headers(response.headers)
     status_code = _normalize_geoservices_status(error_code)
     retry_after = parse_retry_after(response.headers.get("retry-after"))

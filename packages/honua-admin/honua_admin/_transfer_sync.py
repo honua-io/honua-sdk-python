@@ -14,6 +14,8 @@ from honua_sdk._stream_bounds import _read_bounded, _read_error_body
 from honua_sdk.http import (
     HTTP_LIBRARY_ERRORS,
     NonClosingTransport,
+    check_download_type,
+    decode_model,
     encode_request_path,
     join_base_path,
     sticky_timeout,
@@ -139,7 +141,7 @@ class AdminTransferMixin:
             import_job_path(job_id),
             **transfer_request_kwargs(request_options),
         )
-        return ImportJobStatus.from_dict(require_json_object(payload, "import job"))
+        return decode_model(ImportJobStatus.from_dict, require_json_object(payload, "import job"))
 
     def wait_for_import_job(
         self,
@@ -173,7 +175,7 @@ class AdminTransferMixin:
             headers=self._idempotency_headers(idem_key, extra=extra_headers),
             timeout=timeout,
         )
-        return CancelImportJobResponse.from_dict(require_json_object(payload, "cancel import job"))
+        return decode_model(CancelImportJobResponse.from_dict, require_json_object(payload, "cancel import job"))
 
     def get_export_job(
         self,
@@ -187,7 +189,7 @@ class AdminTransferMixin:
             operation_status_path(operation_id),
             **transfer_request_kwargs(request_options),
         )
-        return ExportJobStatus.from_dict(require_json_object(payload, "export operation"))
+        return decode_model(ExportJobStatus.from_dict, require_json_object(payload, "export operation"))
 
     def wait_for_export_job(
         self,
@@ -270,7 +272,8 @@ class AdminTransferMixin:
                 if response.status_code == HTTPStatus.ACCEPTED:
                     _read_bounded(response, MAX_ACCEPTED_BODY_BYTES)
                     payload = require_json_object(_endpoints.unwrap_envelope(response), "export accepted")
-                    return LayerExportResult(status="queued", accepted=ExportAcceptedResponse.from_dict(payload))
+                    accepted = decode_model(ExportAcceptedResponse.from_dict, payload)
+                    return LayerExportResult(status="queued", accepted=accepted)
                 return self._consume_export_response(response, target)
         except HTTP_LIBRARY_ERRORS as exc:
             raise to_transport_error(exc) from exc
@@ -324,6 +327,7 @@ class AdminTransferMixin:
         if not response.is_success:
             _read_error_body(response)
             raise to_http_error(response)
+        check_download_type(response)
         check_export_content_length(response, target.max_bytes)
         with ExportStreamSink(target.destination, target.max_bytes) as sink:
             for chunk in response.iter_bytes():

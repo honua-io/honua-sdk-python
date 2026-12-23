@@ -11,7 +11,6 @@ import httpx
 
 from . import _geocoding_batch
 from ._auth_refresh import build_auth_refresh_hook
-from ._endpoints import parse_json_response_body
 from ._geocoding_models import (
     BatchGeocodeLocation,
     BatchGeocodeOptions,
@@ -39,6 +38,7 @@ from ._http import (
     validate_auth_configuration,
     validate_external_client_auth_configuration,
 )
+from ._responses import parse_json_response_body, required_rows
 from ._retry import RetryTransport
 from .auth import AuthProvider
 
@@ -300,7 +300,7 @@ class HonuaGeocodingClient:
         )
 
         results: list[GeocodeSuggestion] = []
-        for suggestion in data.get("suggestions", []):
+        for suggestion in required_rows(data, "suggestions"):
             if not isinstance(suggestion, Mapping):
                 # Skip malformed (non-object) entries rather than raising a raw
                 # AttributeError outside the Honua error contract.

@@ -23,6 +23,7 @@ from ._http import (
     to_transport_error,
 )
 from ._page_walk import PagePosition, PageReading, PageWindow
+from ._responses import parse_json_response_body, with_rows
 from .async_client import AsyncHonuaClient
 from .models import ServiceAddress
 
@@ -163,7 +164,7 @@ class AsyncHonuaPortalClient(_pu._PortalClientBase):
     ) -> _pm.PortalSearchResult:
         """Fetch one page from ``GET /sharing/rest/search``."""
         req = self._prepare_search_request(query, start=start, num=num)
-        return _pm.PortalSearchResult.from_dict(await self._request_json(req))
+        return _pm.PortalSearchResult.from_dict(with_rows(await self._request_json(req), "results"))
 
     async def search_pages(
         self,
@@ -253,7 +254,7 @@ class AsyncHonuaPortalClient(_pu._PortalClientBase):
             raise to_transport_error(exc) from exc
         if not response.is_success:
             raise to_http_error(response)
-        return _pu._parse_portal_json(response)
+        return parse_json_response_body(response)
 
 
 __all__ = [

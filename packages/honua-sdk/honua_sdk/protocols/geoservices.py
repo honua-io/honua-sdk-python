@@ -9,6 +9,7 @@ from typing import Any
 
 import httpx
 
+from honua_sdk import _endpoints
 from honua_sdk._async_page_walker import walk_pages_async, walk_rows_async
 from honua_sdk._client_protocol import (
     SupportsAsyncFeatureService,
@@ -256,7 +257,7 @@ class GeoServicesFeatureServerClient(_SyncProtocol):
             response_format=response_format,
             extra_params=extra_params,
         )
-        return AttachmentQueryResult.from_dict(self._json("GET", f"{self.path}/{layer_id}/queryAttachments", params=params))
+        return _feature.parse_attachment_query(self._json("GET", f"{self.path}/{layer_id}/queryAttachments", params=params))
 
     def list_attachments(self, layer_id: int, object_id: int, *, extra_params: Params = None) -> tuple[AttachmentInfo, ...]:
         """List a single feature's attachments via the canonical infos resource."""
@@ -452,7 +453,7 @@ class GeoServicesImageServerClient(_SyncProtocol):
         return self._json("GET", f"{self.path}/identify", params=_params({"f": response_format, "geometry": _query_value(geometry)}, extra_params))
 
     def query(self, *, response_format: str = "json", extra_params: Params = None) -> JsonObject:
-        return self._json("GET", f"{self.path}/query", params=_params({"f": response_format}, extra_params))
+        return _endpoints.check_feature_query_answer(self._json("GET", f"{self.path}/query", params=_params({"f": response_format}, extra_params)))
 
     def tile(self, level: int, row: int, col: int) -> bytes:
         return self._bytes(f"{self.path}/tile/{level}/{row}/{col}")
@@ -801,7 +802,7 @@ class AsyncGeoServicesFeatureServerClient(_AsyncProtocol):
             response_format=response_format,
             extra_params=extra_params,
         )
-        return AttachmentQueryResult.from_dict(await self._json("GET", f"{self.path}/{layer_id}/queryAttachments", params=params))
+        return _feature.parse_attachment_query(await self._json("GET", f"{self.path}/{layer_id}/queryAttachments", params=params))
 
     async def list_attachments(
         self, layer_id: int, object_id: int, *, extra_params: Params = None
@@ -999,7 +1000,7 @@ class AsyncGeoServicesImageServerClient(_AsyncProtocol):
         return await self._json("GET", f"{self.path}/identify", params=_params({"f": response_format, "geometry": _query_value(geometry)}, extra_params))
 
     async def query(self, *, response_format: str = "json", extra_params: Params = None) -> JsonObject:
-        return await self._json("GET", f"{self.path}/query", params=_params({"f": response_format}, extra_params))
+        return _endpoints.check_feature_query_answer(await self._json("GET", f"{self.path}/query", params=_params({"f": response_format}, extra_params)))
 
     async def tile(self, level: int, row: int, col: int) -> bytes:
         return await self._bytes(f"{self.path}/tile/{level}/{row}/{col}")

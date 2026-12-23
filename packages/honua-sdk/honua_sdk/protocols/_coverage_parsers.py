@@ -21,6 +21,7 @@ from honua_sdk._http import (
     to_transport_error,
 )
 from honua_sdk._raster_errors import parse_ows_exception, parse_xml_attributes, strip_xml_tags
+from honua_sdk._responses import check_content
 from honua_sdk.errors import HonuaError, HonuaWcsExceptionError, WcsExceptionDetails
 
 from ._base import FeatureId
@@ -297,6 +298,7 @@ def _finalize_coverage_bytes(
                 ),
             )
         raise HonuaError("Coverage endpoint returned XML instead of a binary coverage payload.")
+    check_content(response, content)
     return CoverageResult(
         content=content,
         content_type=content_type,

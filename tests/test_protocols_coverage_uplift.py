@@ -20,6 +20,10 @@ from honua_sdk.protocols import BinaryResponse, ODataQuery
 # Sync OGC Maps / Tiles / Coverages / Processes
 
 
+# An answer that satisfies every list call of these path tests.
+_EVERY_LIST: dict[str, Any] = {"ok": True, "collections": [], "features": [], "value": []}
+
+
 def test_ogc_maps_openapi_styled_and_tilesets_paths() -> None:
     seen: list[str] = []
 
@@ -93,7 +97,7 @@ def test_ogc_coverages_collections_collection_and_coverage_paths() -> None:
         seen.append(path)
         if path.endswith("/coverage"):
             return httpx.Response(200, content=b"raster-bytes")
-        return httpx.Response(200, json={"ok": True})
+        return httpx.Response(200, json=_EVERY_LIST)
 
     transport = httpx.MockTransport(handler)
     with HonuaClient("http://example.test", transport=transport) as client:
@@ -141,7 +145,7 @@ def test_stac_collections_collection_and_item_paths() -> None:
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request.url.raw_path.decode("ascii").split("?")[0])
-        return httpx.Response(200, json={"ok": True})
+        return httpx.Response(200, json=_EVERY_LIST)
 
     transport = httpx.MockTransport(handler)
     with HonuaClient("http://example.test", transport=transport) as client:
@@ -359,14 +363,14 @@ def test_featureserver_query_related_records_builds_request() -> None:
 
 
 def test_featureserver_query_pages_rejects_invalid_arguments() -> None:
-    transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"features": []}))
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"ok": True, "features": []}))
     with HonuaClient("http://example.test", transport=transport) as client:
         with pytest.raises(ValueError):
             list(client.feature_server("X").query_pages(0, page_size=0))
 
 
 def test_featureserver_query_pages_returns_when_limit_is_zero() -> None:
-    transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"features": []}))
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"ok": True, "features": []}))
     with HonuaClient("http://example.test", transport=transport) as client:
         pages = list(client.feature_server("X").query_pages(0, limit=0))
     assert pages == []
@@ -374,7 +378,7 @@ def test_featureserver_query_pages_returns_when_limit_is_zero() -> None:
 
 def test_image_server_default_path_when_no_service_id() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"ok": True})
+        return httpx.Response(200, json={"ok": True, "features": []})
 
     transport = httpx.MockTransport(handler)
     with HonuaClient("http://example.test", transport=transport) as client:
@@ -569,7 +573,7 @@ async def test_async_ogc_coverages_endpoints() -> None:
         seen.append(path)
         if path.endswith("/coverage"):
             return httpx.Response(200, content=b"img")
-        return httpx.Response(200, json={"ok": True})
+        return httpx.Response(200, json=_EVERY_LIST)
 
     transport = httpx.MockTransport(handler)
     async with AsyncHonuaClient("http://example.test", transport=transport) as client:
@@ -637,7 +641,7 @@ async def test_async_ogc_tiles_endpoints() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         if "/tiles/" in request.url.path and request.url.path.split("/")[-2].isdigit():
             return httpx.Response(200, content=b"t")
-        return httpx.Response(200, json={"ok": True})
+        return httpx.Response(200, json=_EVERY_LIST)
 
     transport = httpx.MockTransport(handler)
     async with AsyncHonuaClient("http://example.test", transport=transport) as client:
@@ -664,7 +668,7 @@ async def test_async_stac_collections_collection_item_and_search_helpers() -> No
                     "features": [{"type": "Feature", "id": "s1"}],
                 },
             )
-        return httpx.Response(200, json={"ok": True})
+        return httpx.Response(200, json=_EVERY_LIST)
 
     transport = httpx.MockTransport(handler)
     async with AsyncHonuaClient("http://example.test", transport=transport) as client:
@@ -817,7 +821,7 @@ async def test_async_image_server_default_path_endpoints() -> None:
             return httpx.Response(200, content=b"t")
         if request.url.path.endswith("/exportImage"):
             return httpx.Response(200, content=b"img")
-        return httpx.Response(200, json={"ok": True})
+        return httpx.Response(200, json={"ok": True, "features": []})
 
     transport = httpx.MockTransport(handler)
     async with AsyncHonuaClient("http://example.test", transport=transport) as client:

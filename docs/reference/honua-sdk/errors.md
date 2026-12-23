@@ -12,7 +12,11 @@ The SDK raises a focused hierarchy rooted at
 from [`HonuaHttpError`][honua_sdk.errors.HonuaHttpError], with
 [`HonuaAuthError`][honua_sdk.errors.HonuaAuthError] (401/403) and
 [`HonuaRateLimitError`][honua_sdk.errors.HonuaRateLimitError] (429) as
-the two specialized HTTP subclasses worth catching individually.
+the two specialized HTTP subclasses worth catching individually. A success
+response that is not a usable answer (a web page, an error report, JSON
+without a required list, or data that does not fit the model) raises
+[`HonuaResponseError`][honua_sdk.errors.HonuaResponseError], so an empty
+result always means that the server found nothing.
 Transport-level failures derive from
 [`HonuaTransportError`][honua_sdk.errors.HonuaTransportError], with
 [`HonuaTimeoutError`][honua_sdk.errors.HonuaTimeoutError] for explicit
@@ -42,6 +46,7 @@ for retry recipes, and [Clients](clients.md) for how `timeout=` and
 ::: honua_sdk.errors.HonuaHttpError
 ::: honua_sdk.errors.HonuaAuthError
 ::: honua_sdk.errors.HonuaRateLimitError
+::: honua_sdk.errors.HonuaResponseError
 ::: honua_sdk.errors.HonuaTransportError
 ::: honua_sdk.errors.HonuaTimeoutError
 ::: honua_sdk.errors.HonuaIncompleteResultError

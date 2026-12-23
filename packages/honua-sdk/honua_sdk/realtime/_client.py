@@ -18,6 +18,7 @@ from honua_sdk._http import (
     to_http_error,
 )
 from honua_sdk._redaction import redact_text
+from honua_sdk._responses import decode_json
 
 from ._events import (
     FeatureChangeEvent,
@@ -235,7 +236,7 @@ class AsyncFeatureStreamClient:
             raise FeatureStreamError("capabilities-failed", redact_text(str(exc))) from exc
         if response.is_error:
             raise to_http_error(response)
-        payload = response.json()
+        payload = decode_json(response)
         if not isinstance(payload, Mapping):
             raise FeatureStreamError("invalid-capabilities", "Capabilities response must be a JSON object.")
         return FeatureStreamCapabilities.from_dict(payload)

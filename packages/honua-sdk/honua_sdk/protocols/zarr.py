@@ -11,6 +11,7 @@ from honua_sdk._client_protocol import (
     SupportsSyncStream,
 )
 from honua_sdk._http import to_http_error
+from honua_sdk._responses import check_content
 from honua_sdk._stream_bounds import _read_error_body, _read_error_body_async
 
 from ._base import _AsyncProtocol, _SyncProtocol
@@ -101,6 +102,7 @@ class ZarrClient(_SyncProtocol):
             buf = bytearray()
             for chunk in resp.iter_bytes():
                 _append_bounded_zarr(buf, chunk, limit)
+            check_content(resp, bytes(buf))
             return status, hdrs, bytes(buf), url
 
     def assess(self, registration: ZarrStoreRegistration, options: ZarrReadinessOptions) -> ZarrMaturityAssessment:
@@ -159,6 +161,7 @@ class AsyncZarrClient(_AsyncProtocol):
             buf = bytearray()
             async for chunk in resp.aiter_bytes():
                 _append_bounded_zarr(buf, chunk, limit)
+            check_content(resp, bytes(buf))
             return status, hdrs, bytes(buf), url
 
     def assess(self, registration: ZarrStoreRegistration, options: ZarrReadinessOptions) -> ZarrMaturityAssessment:

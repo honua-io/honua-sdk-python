@@ -9,6 +9,7 @@ from typing import Any, Literal
 
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from honua_sdk._http import encode_path_segment
+from honua_sdk._responses import required_rows
 
 from ._base import FeatureId, JsonObject, Params, _params
 
@@ -151,8 +152,7 @@ class H3AggregationResult:
     @classmethod
     def from_ogc_response(cls, payload: Mapping[str, Any], *, resolution: int) -> "H3AggregationResult":
         """Parse an OGC API Features ``/h3`` GeoJSON FeatureCollection response."""
-        raw_features = payload.get("features")
-        items = raw_features if isinstance(raw_features, list) else []
+        items = required_rows(payload, "features")
         cells = tuple(_feature_to_cell(feature, "properties") for feature in items if isinstance(feature, Mapping))
         returned = payload.get("numberReturned")
         count = returned if isinstance(returned, int) and not isinstance(returned, bool) else len(cells)
@@ -167,8 +167,7 @@ class H3AggregationResult:
     @classmethod
     def from_featureserver_response(cls, payload: Mapping[str, Any], *, resolution: int) -> "H3AggregationResult":
         """Parse a GeoServices FeatureServer ``queryH3`` QueryResponse."""
-        raw_features = payload.get("features")
-        items = raw_features if isinstance(raw_features, list) else []
+        items = required_rows(payload, "features")
         cells = tuple(_feature_to_cell(feature, "attributes") for feature in items if isinstance(feature, Mapping))
         exceeded = bool(payload.get("exceededTransferLimit", False))
         return cls(

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Unpack
 
-from honua_sdk.http import encode_path_segment
+from honua_sdk.http import decode_model_list, encode_path_segment
 
 from ._models import Folder
 from ._subclient_options import (
@@ -50,7 +50,7 @@ def _list_spec(options: FolderCallOptions) -> RawEndpoint[tuple[list[Folder], st
     return build_catalog_endpoint(
         CatalogRequest("GET", "/api/v1/admin/folders"),
         options,
-        lambda payload, etag: ([Folder.from_dict(folder) for folder in payload], etag),
+        lambda payload, etag: (decode_model_list(Folder.from_dict, payload), etag),
     )
 
 

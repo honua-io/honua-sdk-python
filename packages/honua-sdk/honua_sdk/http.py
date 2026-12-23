@@ -36,6 +36,10 @@ HTTP helpers (no leading underscore):
 * :func:`to_http_error`             — :class:`httpx.Response` → :class:`HonuaHttpError`
 * ``HTTP_LIBRARY_ERRORS``           — every error type that ``httpx`` raises, for ``except`` clauses
 * :func:`to_transport_error`        — any of ``HTTP_LIBRARY_ERRORS`` → :class:`HonuaTransportError`
+* :func:`decode_json`, :func:`parse_json_response_body`, :func:`check_content`,
+  :func:`check_download_type`, :func:`required_rows`, :func:`with_rows`, :func:`decode_model`,
+  :func:`decode_model_list`          — decoders that raise :class:`HonuaResponseError`
+  when a success response is not a usable answer
 * :func:`parse_retry_after`         — accepts seconds-int or HTTP-date
 
 Paged reads:
@@ -46,7 +50,7 @@ Paged reads:
 Error classes:
 
 * :class:`HonuaAuthError`, :class:`HonuaHttpError`, :class:`HonuaRateLimitError`,
-  :class:`HonuaTimeoutError`, :class:`HonuaTransportError`
+  :class:`HonuaResponseError`, :class:`HonuaTimeoutError`, :class:`HonuaTransportError`
 """
 
 from __future__ import annotations
@@ -83,12 +87,23 @@ from ._http import (
 )
 from ._page_walk import PagePosition, PageReading, PageWindow, row_key_set
 from ._page_walker import walk_pages
+from ._responses import (
+    check_content,
+    check_download_type,
+    decode_json,
+    decode_model,
+    decode_model_list,
+    parse_json_response_body,
+    required_rows,
+    with_rows,
+)
 from ._retry import NonClosingTransport, RetryTransport
 from .auth import AuthProvider
 from .errors import (
     HonuaAuthError,
     HonuaHttpError,
     HonuaRateLimitError,
+    HonuaResponseError,
     HonuaTimeoutError,
     HonuaTransportError,
 )
@@ -102,6 +117,7 @@ __all__ = [
     "HonuaAuthError",
     "HonuaHttpError",
     "HonuaRateLimitError",
+    "HonuaResponseError",
     "HonuaTimeoutError",
     "HonuaTransportError",
     "NonClosingTransport",
@@ -115,6 +131,11 @@ __all__ = [
     "build_auth_refresh_hook_async",
     "build_idempotency_headers",
     "build_sensitive_auth_headers",
+    "check_content",
+    "check_download_type",
+    "decode_json",
+    "decode_model",
+    "decode_model_list",
     "encode_path_segment",
     "encode_request_path",
     "ensure_base_url_can_change",
@@ -123,9 +144,11 @@ __all__ = [
     "join_base_path",
     "merge_request_headers",
     "normalize_base_url",
+    "parse_json_response_body",
     "parse_retry_after",
     "refresh_auth_headers",
     "refresh_auth_headers_async",
+    "required_rows",
     "row_key_set",
     "sticky_timeout",
     "to_http_error",
@@ -134,4 +157,5 @@ __all__ = [
     "validate_external_client_auth_configuration",
     "walk_pages",
     "walk_pages_async",
+    "with_rows",
 ]

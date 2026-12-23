@@ -13,6 +13,7 @@ from honua_sdk import (
     HonuaHttpError,
 )
 from honua_sdk.errors import HonuaTransportError
+from honua_sdk.errors import HonuaResponseError
 from honua_sdk.geocoding import GeocodeResult, GeocodeSuggestion, ReverseGeocodeResult
 
 
@@ -389,23 +390,19 @@ async def test_custom_locator_name_in_path() -> None:
     assert "/rest/services/MyLocator/GeocodeServer/findAddressCandidates" in seen["path"]
 
 
-async def test_non_json_response_returns_raw_dict() -> None:
-    """A 200 with non-JSON body should still be tolerated by the helper."""
+async def test_a_response_that_is_not_json_raises() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, content=b"not json")
 
     async with _async_client_with_transport(handler) as client:
-        results = await client.forward_geocode("test")
-
-    # No candidates key in the raw dict path, so results is empty.
-    assert results == []
+        with pytest.raises(HonuaResponseError, match="not JSON"):
+            await client.forward_geocode("test")
 
 
-async def test_empty_response_body_returns_empty_results() -> None:
+async def test_an_empty_response_body_raises() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, content=b"")
 
     async with _async_client_with_transport(handler) as client:
-        results = await client.forward_geocode("test")
-
-    assert results == []
+        with pytest.raises(HonuaResponseError, match="empty response"):
+            await client.forward_geocode("test")

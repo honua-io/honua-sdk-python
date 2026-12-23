@@ -7,6 +7,7 @@ from typing import Any
 
 import httpx
 import pytest
+from honua_sdk import HonuaResponseError
 
 from honua_admin import (
     AdminCompatibilityFeatureFlags,
@@ -91,14 +92,13 @@ async def test_async_list_services_returns_typed_summaries() -> None:
     assert result[1].service_name == "testing"
 
 
-async def test_async_list_services_empty_payload() -> None:
+async def test_async_list_services_without_data_raises() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=make_api_response(None))
 
     async with _async_admin_client(handler) as client:
-        result = await client.list_services()
-
-    assert result == []
+        with pytest.raises(HonuaResponseError):
+            await client.list_services()
 
 
 async def test_async_list_services_http_error() -> None:
@@ -516,12 +516,13 @@ async def test_async_list_connections_returns_typed_summaries() -> None:
     assert result[0].connection_id == "conn-001"
 
 
-async def test_async_list_connections_empty_payload() -> None:
+async def test_async_list_connections_without_data_raises() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=make_api_response(None))
 
     async with _async_admin_client(handler) as client:
-        assert await client.list_connections() == []
+        with pytest.raises(HonuaResponseError):
+            await client.list_connections()
 
 
 async def test_async_get_connection_returns_detail() -> None:
@@ -728,12 +729,13 @@ async def test_async_list_layers_with_filter() -> None:
     assert result[0].storage_layer_id == 1
 
 
-async def test_async_list_layers_empty_payload() -> None:
+async def test_async_list_layers_without_data_raises() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=make_api_response(None))
 
     async with _async_admin_client(handler) as client:
-        assert await client.list_layers("conn-001") == []
+        with pytest.raises(HonuaResponseError):
+            await client.list_layers("conn-001")
 
 
 async def test_async_publish_layer() -> None:
@@ -785,14 +787,13 @@ async def test_async_set_service_layers_enabled() -> None:
     assert len(result) == 1
 
 
-async def test_async_set_service_layers_enabled_empty_payload() -> None:
+async def test_async_set_service_layers_enabled_without_data_raises() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=make_api_response(None))
 
     async with _async_admin_client(handler) as client:
-        result = await client.set_service_layers_enabled("conn-001", False)
-
-    assert result == []
+        with pytest.raises(HonuaResponseError):
+            await client.set_service_layers_enabled("conn-001", False)
 
 
 # Discovery
@@ -888,14 +889,13 @@ async def test_async_get_config_returns_dict() -> None:
     assert result == {"key": "value"}
 
 
-async def test_async_get_config_returns_empty_dict_for_non_mapping() -> None:
+async def test_async_get_config_that_is_not_an_object_raises() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=make_api_response([1, 2, 3]))
 
     async with _async_admin_client(handler) as client:
-        result = await client.get_config()
-
-    assert result == {}
+        with pytest.raises(HonuaResponseError):
+            await client.get_config()
 
 
 # The admin async client must apply request-time auth headers through the

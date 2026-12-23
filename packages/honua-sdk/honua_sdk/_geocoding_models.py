@@ -15,6 +15,8 @@ from typing import Any
 
 import httpx
 
+from ._responses import required_rows
+
 
 @dataclass
 class GeocodeResult:
@@ -133,7 +135,7 @@ def _extract_location_xy(location: Any) -> tuple[float, float] | None:
 
 def _parse_forward_candidates(data: Mapping[str, Any]) -> list[GeocodeResult]:
     results: list[GeocodeResult] = []
-    for candidate in data.get("candidates", []):
+    for candidate in required_rows(data, "candidates"):
         if not isinstance(candidate, Mapping):
             continue
         coords = _extract_location_xy(candidate.get("location"))

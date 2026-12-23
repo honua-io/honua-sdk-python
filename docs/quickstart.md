@@ -351,6 +351,7 @@ The SDK raises a small hierarchy of typed errors. Catch broadly with
 | `HonuaIncompleteResultError` | A paged read could not reach the last row | Resume from `error.resume_offset`; see [how pagination works](pagination.md) |
 | `HonuaRateLimitError` (429) | Server rate limit hit | Honor `error.retry_after` (seconds); the SDK already retries idempotent methods |
 | `HonuaHttpError` (any 4xx/5xx) | Other server-side errors | Inspect `error.status_code` and `error.body` |
+| `HonuaResponseError` | A success response is a web page, an error report or data without its required members | Check the base URL and any proxy or sign-in page in front of the server; `error.body` holds what the server sent |
 | `HonuaTimeoutError` | Request exceeded the configured timeout | Pass `timeout=` to the client or use `client.with_options(timeout=...)` for a one-off |
 | `HonuaTransportError` | DNS/connect/read failure | Network issue; the SDK already retries safe methods |
 

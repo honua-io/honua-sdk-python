@@ -65,6 +65,7 @@ from ._query_dispatch import (
     stac_items_kwargs,
     validate_query_routing,
 )
+from ._responses import check_content, parse_json_or_text_response_body, parse_json_response_body, with_rows
 from ._retry import NonClosingTransport, RetryTransport
 from ._source_columnar import LayerSourceOptions
 from ._stream_bounds import (
@@ -315,7 +316,8 @@ class HonuaClient(_HonuaClientState):
         """Fetch the readiness payload from ``/healthz/ready``.
 
         Returns:
-            The raw readiness JSON payload as a ``dict``.
+            The raw readiness JSON payload as a ``dict``, or ``{"raw": <text>}``
+            when the server answers in plain text.
 
         Per-request options (``timeout`` / ``extra_headers``) are forwarded
         to :meth:`_request`.
@@ -326,12 +328,8 @@ class HonuaClient(_HonuaClientState):
                 was received.
         """
         prep = _endpoints.build_readiness_request()
-        return self._request_json(
-            prep.method,
-            prep.path,
-            timeout=timeout,
-            extra_headers=extra_headers,
-        )
+        response = self._request(prep.method, prep.path, timeout=timeout, extra_headers=extra_headers)
+        return parse_json_or_text_response_body(response)
 
     def capabilities(
         self,
@@ -474,13 +472,14 @@ class HonuaClient(_HonuaClientState):
             HonuaTransportError: The request failed at the transport layer.
         """
         prep = _endpoints.build_list_services_request(response_format=response_format, folder_name=folder_name)
-        return self._request_json(
+        payload = self._request_json(
             prep.method,
             prep.path,
             params=prep.params,
             timeout=timeout,
             extra_headers=extra_headers,
         )
+        return with_rows(payload, "services")
 
     def list_service_summaries(
         self,
@@ -1203,7 +1202,7 @@ class HonuaClient(_HonuaClientState):
             extra_params=extra_params,
             base_url=str(self._base_url),
         )
-        return self._request_json(
+        payload = self._request_json(
             prep.method,
             prep.path,
             params=prep.params,
@@ -1211,6 +1210,7 @@ class HonuaClient(_HonuaClientState):
             timeout=timeout,
             extra_headers=extra_headers,
         )
+        return _endpoints.check_feature_query_answer(payload)
 
     def query_feature_set(
         self,
@@ -1328,7 +1328,7 @@ class HonuaClient(_HonuaClientState):
                 _read_bounded(response, max_bytes)
         except HTTP_LIBRARY_ERRORS as exc:
             raise to_transport_error(exc) from exc
-        _endpoints.check_binary_response_for_error(response)
+        check_content(response)
         return response
 
     def query_arrow(
@@ -1540,6 +1540,7 @@ class HonuaClient(_HonuaClientState):
             timeout=timeout,
             extra_headers=extra_headers,
         )
+        check_content(response)
         return response.content
 
     def _request_json(
@@ -1568,7 +1569,7 @@ class HonuaClient(_HonuaClientState):
             extra_headers=extra_headers,
             idempotency_key=idempotency_key,
         )
-        return _endpoints.parse_json_response_body(response)
+        return parse_json_response_body(response)
 
     @contextmanager
     def stream_request(

@@ -17,6 +17,7 @@ from honua_sdk.http import (
     build_auth_refresh_hook_async,
     build_idempotency_headers,
     build_sensitive_auth_headers,
+    decode_model,
     encode_path_segment,  # noqa: F401
     encode_request_path,
     ensure_base_url_can_change,
@@ -33,6 +34,7 @@ from honua_sdk.http import (
 
 from . import _endpoints
 from ._catalog import LayerListQuery, PublishedLayerPage, ServiceListPage, ServiceListQuery
+from ._export_models import require_json_object
 from ._models import (
     DEFAULT_STYLE_ENCODING as _DEFAULT_STYLE_ENCODING,
 )
@@ -497,8 +499,8 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         )
         payload = _endpoints.unwrap_envelope(response)
         if response.status_code == 202:
-            return BackgroundImportResponse.from_dict(payload)
-        return ImportResult.from_dict(payload)
+            return decode_model(BackgroundImportResponse.from_dict, payload)
+        return decode_model(ImportResult.from_dict, payload)
 
     # Folders
 
@@ -695,7 +697,7 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
             timeout=timeout,
             extra_headers=extra_headers,
         )
-        return AdminVersionResponse.from_dict(data)
+        return decode_model(AdminVersionResponse.from_dict, data)
 
     async def get_capabilities(
         self,
@@ -721,7 +723,7 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
             timeout=timeout,
             extra_headers=extra_headers,
         )
-        return AdminCapabilitiesResponse.from_dict(data)
+        return decode_model(AdminCapabilitiesResponse.from_dict, data)
 
     async def get_capability_flags(
         self,
@@ -811,7 +813,7 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
             timeout=timeout,
             extra_headers=extra_headers,
         )
-        return MigrationSourceInventoryArtifact.from_dict(data)
+        return decode_model(MigrationSourceInventoryArtifact.from_dict, data)
 
     async def validate_toolbox_translation(
         self,
@@ -857,7 +859,7 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
             timeout=timeout,
             extra_headers=extra_headers,
         )
-        return ToolboxTranslationReport.from_dict(data)
+        return decode_model(ToolboxTranslationReport.from_dict, data)
 
     # Connections
 
@@ -1217,8 +1219,7 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         """Return the server's effective admin configuration block.
 
         Returns:
-            The server-side admin config as a plain ``dict``; an empty
-            ``dict`` when the server returns a non-mapping payload.
+            The server-side admin config as a plain ``dict``.
 
         Per-request options (``timeout`` / ``extra_headers``) are forwarded
         to :meth:`_request`.
@@ -1233,9 +1234,7 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
             timeout=timeout,
             extra_headers=extra_headers,
         )
-        if isinstance(data, dict):
-            return data
-        return {}
+        return dict(require_json_object(data, "config"))
 
     def job_diagnostics(self) -> "AsyncAdminJobDiagnostics":
         """Return an async control-plane job diagnostics reader for ``/api/v1/admin/jobs/{jobId}/diagnostics``."""

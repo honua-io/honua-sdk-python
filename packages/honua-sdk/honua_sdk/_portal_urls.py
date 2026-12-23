@@ -10,9 +10,7 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import httpx
 
-from ._endpoints import parse_json_response_body
 from ._http import (
-    _build_http_error,
     _ensure_same_origin_continuation,
     _has_control_character,
     apply_sticky_options,
@@ -33,7 +31,6 @@ from ._portal_models import (
     PortalSearchOptions,
     PortalTokenCredential,
     PortalTokenOptions,
-    _opt_str,
 )
 from .auth import SENSITIVE_AUTH_HEADER_NAMES, AuthProvider, StaticAuthProvider
 from .models import ServiceAddress
@@ -188,16 +185,6 @@ def _build_portal_request_kwargs(
     if spec.data is not None:
         kwargs["data"] = spec.data
     return kwargs
-
-
-def _parse_portal_json(response: httpx.Response) -> dict[str, Any]:
-    """Parse a Portal JSON body and raise on protocol error envelopes."""
-    payload = parse_json_response_body(response)
-    error = payload.get("error")
-    if isinstance(error, Mapping):
-        message = _opt_str(error.get("message")) or response.reason_phrase or "Portal request failed"
-        raise _build_http_error(status_code=400, message=message, body=payload, response=response)
-    return payload
 
 
 class _PortalClientBase:

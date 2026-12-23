@@ -12,6 +12,8 @@ Hierarchy:
 
     * :class:`HonuaAuthError` — 401 / 403 (auth or authorization failure).
     * :class:`HonuaRateLimitError` — 429 (with optional ``retry_after``).
+    * :class:`HonuaResponseError` — the server answered with a success status,
+      but the body is an error report, a web page or not the requested data.
   * :class:`HonuaTransportError` — request failed before any HTTP response
     (DNS, connect, TLS, read-on-broken-socket, etc.).
 
@@ -49,6 +51,7 @@ __all__ = [
     "HonuaRasterBudgetError",
     "HonuaRasterConcurrencyError",
     "HonuaRateLimitError",
+    "HonuaResponseError",
     "HonuaTimeoutError",
     "HonuaTransportError",
     "HonuaWcsExceptionError",
@@ -422,6 +425,9 @@ class HonuaHttpError(HonuaError):
             GeoServices codes are an application code space, not HTTP statuses.
     """
 
+    #: Machine code of a failure that the server gave no code and no known kind.
+    _unnamed_failure_code: str = _default_code(FailureKind.UNKNOWN)
+
     def __init__(  # noqa: PLR0913 — kwarg-only fields surface server diagnostics
         self,
         status_code: int,
@@ -448,6 +454,8 @@ class HonuaHttpError(HonuaError):
             protocol_code=error_code,
             correlation_id=request_id,
         )
+        if self.receipt.code == _default_code(FailureKind.UNKNOWN):
+            self.receipt = replace(self.receipt, code=self._unnamed_failure_code)
         self.failure_kind = self.receipt.kind
         self.machine_code = self.receipt.code
         self.retryable = self.receipt.retryable
@@ -528,6 +536,26 @@ class HonuaRateLimitError(HonuaHttpError):
             receipt=resolved_receipt,
         )
         self.retry_after = self.receipt.retry_after_seconds
+
+
+class HonuaResponseError(HonuaHttpError):
+    """The server answered with a success status, but the body is not a usable answer.
+
+    Raised when the body is a web page, an error report without a numeric
+    code, a reply with ``"success": false``, JSON without a required member, or
+    data that does not fit the expected model. An empty result never raises
+    this error.
+
+    Attributes:
+        status_code: The success status of the response, usually ``200``.
+        message: What the server reported, or what is wrong with the body.
+        body: Parsed JSON body when available, otherwise the raw text,
+            with credentials masked.
+        machine_code: The text code that the server reported, or
+            ``invalid_response``.
+    """
+
+    _unnamed_failure_code = "invalid_response"
 
 
 class HonuaTransportError(HonuaError):

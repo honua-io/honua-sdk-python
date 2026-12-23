@@ -14,8 +14,8 @@ import httpx
 from honua_sdk._bbox import FLAT_RULE, format_coordinate, parse_bbox
 from honua_sdk._http import _is_loopback_host
 from honua_sdk._stream_bounds import _validate_content_length_bound
-from honua_sdk.errors import HonuaError, HonuaTimeoutError
-from honua_sdk.http import encode_path_segment, extract_trusted_authority
+from honua_sdk.errors import HonuaError, HonuaResponseError, HonuaTimeoutError
+from honua_sdk.http import decode_model, encode_path_segment, extract_trusted_authority
 
 from ._export_models import (
     ExportAcceptedResponse,
@@ -159,12 +159,13 @@ def receipt_from_import_result(result: ImportResult) -> ImportReceipt | None:
 def parse_import_response(status_code: int, payload: Any) -> DatasetImportOutcome:
     """Convert an HTTP 200 or 202 import response payload into :class:`DatasetImportOutcome`."""
     if not isinstance(payload, Mapping):
-        raise HonuaError(f"Expected JSON object in import response, got {type(payload).__name__}.")
+        message = f"Expected JSON object in import response, got {type(payload).__name__}."
+        raise HonuaResponseError(status_code, message, body=payload)
     data = dict(payload)
     if status_code == HTTPStatus.ACCEPTED:
-        background = BackgroundImportResponse.from_dict(data)
+        background = decode_model(BackgroundImportResponse.from_dict, data)
         return DatasetImportOutcome(status="queued", job_id=background.job_id, background=background)
-    result = ImportResult.from_dict(data)
+    result = decode_model(ImportResult.from_dict, data)
     return DatasetImportOutcome(
         status="completed" if result.success else "failed",
         result=result,

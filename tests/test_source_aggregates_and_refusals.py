@@ -22,6 +22,9 @@ def anyio_backend() -> str:
     return "asyncio"
 
 
+PLACED = {"attributes": {}, "geometry": {"x": 1, "y": 2, "spatialReference": {"wkid": 4326}}}
+
+
 async def _query(source: Any, query: Query) -> Any:
     result = source.query(query)
     return await result if inspect.isawaitable(result) else result
@@ -44,11 +47,15 @@ async def test_a_plain_read_has_no_aggregate_rows(client_type: type[Any]) -> Non
 
 
 @pytest.mark.parametrize("client_type", CLIENT_TYPES)
-@pytest.mark.parametrize("operation", ["query", "edit"])
-async def test_a_grpc_layer_without_a_number_is_refused(client_type: type[Any], operation: str) -> None:
+@pytest.mark.parametrize(
+    ("method", "arguments"), [("query", {}), ("apply_edits", {"deletes": [1]}), ("apply_edits", {"adds": [PLACED]})]
+)
+async def test_a_grpc_layer_without_a_number_is_refused(
+    client_type: type[Any], method: str, arguments: dict[str, Any]
+) -> None:
     locator = SourceLocator(service_id="parcels", layer_id="roads")  # type: ignore[arg-type]
     source = client_type("http://example.test").source(SourceDescriptor(id="roads", protocol="grpc", locator=locator))
     with pytest.raises(HonuaCapabilityNotSupportedError, match="a layer is a number, not 'roads'"):
-        call = source.query() if operation == "query" else source.apply_edits(deletes=[1])
+        call = getattr(source, method)(**arguments)
         if inspect.isawaitable(call):
             await call

@@ -443,7 +443,7 @@ def grpc_apply_edits_sync(
     """Apply edits synchronously over gRPC and return a normalized :class:`ApplyEditsResult`."""
     edits = _EncodedEdits.from_kwargs(edit_kwargs)
     if _stated_spatial_references(edits):
-        schema = grpc_schema_sync(client, descriptor, descriptor.locator.layer_id or 0)
+        schema = grpc_schema_sync(client, descriptor, _grpc_layer_id(descriptor))
         edits = edits.in_layer_coordinates(schema.srid)
     request = _build_grpc_edits_request(descriptor, edits, edit_kwargs)
     if not (request.adds or request.updates or request.deletes):
@@ -461,7 +461,7 @@ async def grpc_apply_edits_async(
     """Apply edits asynchronously over gRPC and return a normalized :class:`ApplyEditsResult`."""
     edits = _EncodedEdits.from_kwargs(edit_kwargs)
     if _stated_spatial_references(edits):
-        schema = await grpc_schema_async(client, descriptor, descriptor.locator.layer_id or 0)
+        schema = await grpc_schema_async(client, descriptor, _grpc_layer_id(descriptor))
         edits = edits.in_layer_coordinates(schema.srid)
     request = _build_grpc_edits_request(descriptor, edits, edit_kwargs)
     if not (request.adds or request.updates or request.deletes):

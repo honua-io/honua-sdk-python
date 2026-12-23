@@ -294,7 +294,7 @@ def build_apply_edits_request(  # noqa: PLR0913 - mirrors the public client sign
     return PreparedRequest(
         method="POST",
         path=f"{_service_path(service_id, 'FeatureServer', base_url)}/{layer_id}/applyEdits",
-        json=RepeatableWrite(payload) if headers and "Idempotency-Key" in headers else payload,
+        json=RepeatableWrite(payload) if (headers or {}).get("Idempotency-Key", "").strip() else payload,
         headers=headers,
     )
 
@@ -303,7 +303,7 @@ def is_empty_edit(request: PreparedRequest) -> bool:
     """Whether an ``applyEdits`` request names no feature to add, update or delete."""
     payload = request.json or {}
     deletes = payload.get("deletes")
-    named = deletes.strip(", ") if isinstance(deletes, str) else deletes
+    named = deletes.replace(",", " ").strip() if isinstance(deletes, str) else deletes
     return not (payload.get("adds") or payload.get("updates") or named)
 
 

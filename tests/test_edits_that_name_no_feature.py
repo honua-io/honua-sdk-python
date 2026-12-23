@@ -19,6 +19,7 @@ EMPTY_EDITS: list[dict[str, Any]] = [
     {"deletes": []},
     {"deletes": ""},
     {"deletes": " , "},
+    {"deletes": "\t,\n"},
     {"adds": [], "updates": (), "deletes": ()},
 ]
 

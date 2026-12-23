@@ -32,7 +32,7 @@ class SelectionBatches:
             return
         ids = sorted(set(self._query.ids or ()))
         for start in range(0, len(ids), _IDS_PER_REQUEST):
-            if self._remaining == 0 and self._results:
+            if start and self._remaining == 0:
                 self._stopped_early = True
                 return
             yield replace(

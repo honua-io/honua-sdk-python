@@ -70,6 +70,16 @@ async def test_a_read_that_stops_at_the_limit_says_whether_rows_remain(
         assert (len(result.features), result.exceeded_transfer_limit) == expected
 
 
+@pytest.mark.parametrize("protocol", DESCRIPTORS)
+async def test_rows_that_the_server_sent_past_the_limit_are_reported(protocol: str) -> None:
+    page = {
+        "value": [{"ObjectId": row} for row in range(LAYER_ROWS)],
+        "features": [{"type": "Feature", "id": row, "properties": {}, "geometry": None} for row in range(LAYER_ROWS)],
+    }
+    for result in await _query(lambda _: httpx.Response(200, json=page), protocol, limit=15):
+        assert (len(result.features), result.exceeded_transfer_limit) == (15, True)
+
+
 async def test_a_total_stated_on_the_first_linked_page_holds_for_the_read() -> None:
     def respond(request: httpx.Request) -> httpx.Response:
         first = int(request.url.params.get("$skiptoken", 0))

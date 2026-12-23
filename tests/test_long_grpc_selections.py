@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from honua_sdk import AsyncHonuaClient, HonuaClient, Query
+from honua_sdk import AsyncHonuaClient, HonuaClient, Query, _source_grpc
 from honua_sdk.errors import HonuaGrpcError
 from honua_sdk.grpc import Feature, FeaturePage, QueryFeaturesResponse
 from honua_sdk.models import Pagination
@@ -114,6 +114,18 @@ async def test_a_count_covers_the_whole_selection(
 ) -> None:
     result = await _read(layer, "query", COUNT)
     assert (result.total_count, result.features) == (len(SELECTED), ())
+
+
+async def test_a_stream_asks_for_no_more_ids_after_its_limit(
+    layer: _IdLimitedLayer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    built: list[int] = []
+    build = _source_grpc._build_grpc_request
+    monkeypatch.setattr(
+        _source_grpc, "_build_grpc_request", lambda *args, **options: built.append(1) or build(*args, **options)
+    )
+    assert len(list(await _read(layer, "stream", _selection(limit=10)))) == 10
+    assert (len(built), layer.id_counts) == (1, [250])
 
 
 @pytest.mark.parametrize("whole", [Query(ids=SELECTED, order_by="name"), _selection(offset=5)], ids=["order", "offset"])

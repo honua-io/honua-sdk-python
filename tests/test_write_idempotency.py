@@ -139,15 +139,17 @@ async def test_a_write_with_the_callers_key_is_retried_until_its_reply_arrives()
     assert server.keys == async_server.keys == ["lot-42", "lot-42"]
 
 
-async def test_a_write_without_a_key_is_sent_once_and_its_outcome_stays_unknown() -> None:
+@pytest.mark.parametrize("key", [None, "", "  "])
+async def test_a_write_without_a_key_is_sent_once_and_its_outcome_stays_unknown(key: str | None) -> None:
     table, async_table = _Table(), _Table()
     server, async_server = LostReplyServer(table.add_features), LostReplyServer(async_table.add_features)
     adds = [{"attributes": {"name": "lot 42"}}]
     with HonuaClient("http://example.test", transport=RetryTransport(httpx.MockTransport(server), backoff_initial=0)) as client:
         with pytest.raises(HonuaTransportError):
-            client.layer("parcels", 0).apply_edits(adds=adds)
+            client.layer("parcels", 0).apply_edits(adds=adds, idempotency_key=key)
     async_transport = AsyncRetryTransport(httpx.MockTransport(async_server), backoff_initial=0)
     async with AsyncHonuaClient("http://example.test", transport=async_transport) as async_client:
         with pytest.raises(HonuaTransportError):
-            await async_client.layer("parcels", 0).apply_edits(adds=adds)
-    assert server.keys == async_server.keys == [None]
+            await async_client.layer("parcels", 0).apply_edits(adds=adds, idempotency_key=key)
+    assert len(server.keys) == len(async_server.keys) == 1
+    assert table.rows == async_table.rows == adds

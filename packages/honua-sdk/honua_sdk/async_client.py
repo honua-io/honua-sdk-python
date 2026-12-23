@@ -1418,28 +1418,22 @@ class AsyncHonuaClient(_HonuaClientState):
     ) -> dict[str, Any]:
         """Submit a layer-level GeoServices ``applyEdits`` request.
 
-        An edit that names no feature sends no request and returns empty results.
-
         Args:
             service_id: A one-segment identifier or explicit ServiceAddress.
             layer_id: Numeric layer index within the FeatureServer.
             adds: Features to insert: SDK features, GeoJSON features, mappings
                 with ``attributes`` and ``geometry``, or a GeoDataFrame.
-            updates: Features to update, in the same shapes, each with its
-                object ID.
-            deletes: Either a sequence of object ids or a comma-string of
-                ids to delete.
-            rollback_on_failure: Whether the server should roll the entire
-                batch back if any individual edit fails.
+            updates: Features to update, in the same shapes, each with its object ID.
+            deletes: Object ids to delete, as a sequence or a comma-string.
+            rollback_on_failure: Whether one failed edit rolls the entire batch back.
             idempotency_key: Stripe-style ``Idempotency-Key`` header value.
-                With a value, the client retries the call like a read, and
-                your own repeats of the call are safe as well. When ``None``,
-                the call is sent once, unless ``retry_methods`` includes
-                ``POST``: then each call gets a fresh key that all its
-                attempts share.
+                With a value, the client retries the call like a read, and your own
+                repeats are safe as well. When ``None``, the call is sent once, unless
+                ``retry_methods`` includes ``POST``: then its attempts share a fresh key.
 
         Returns:
-            The raw ``applyEdits`` response payload as a ``dict``.
+            The raw ``applyEdits`` response payload as a ``dict``. An edit that names no
+            feature sends no request and has empty results.
 
         Per-request options (``timeout`` / ``extra_headers`` /
         ``idempotency_key``) are forwarded to :meth:`_request`.

@@ -349,7 +349,9 @@ class QueryPages:
             return self._take_count()
         limit = self.query.limit
         if limit is not None:
-            items = items[:max(0, limit - len(self.features))]
+            wanted = max(0, limit - len(self.features))
+            self.exceeded = self.exceeded or len(items) > wanted
+            items = items[:wanted]
         self.features.extend(items)
         return limit is not None and len(self.features) >= limit
 

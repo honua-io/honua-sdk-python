@@ -1970,7 +1970,7 @@ removes the containers.</p>
 <tr>
 <td><code>conformance</code></td>
 <td><code>conformance.yml</code></td>
-<td>The shared geospatial-grpc fixtures and the live cases in <code>tests/conformance</code></td>
+<td>The shared geospatial-grpc fixtures and the live cases in <code>tests/conformance</code> and <code>packages/honua-gp/tests/live</code></td>
 </tr>
 <tr>
 <td><code>scenarios</code></td>
@@ -1990,14 +1990,19 @@ removes the containers.</p>
 </tbody>
 </table>
 <p>These checks run on every pull request and every trunk push, without a path
-filter. <code>ephemeral-server-smoke</code> is skipped on a pull request from a fork. They test the wheel or packages built from that commit. The conformance
+filter. <code>ephemeral-server-smoke</code> is skipped on a pull request from a fork. They test
+the wheels or packages built from that commit. The conformance
 workflow tests a published wheel only when the release repository dispatches it:
 a nightly dispatch (<code>nightly_dispatch_id</code>) needs <code>sdk_package</code>,
 <code>sdk_package_version</code>, <code>sdk_package_digest</code>, <code>sdk_source_sha</code>,
 <code>requirements_ref</code> and <code>requirements_revision</code>, and a release dispatch takes the
 wheel from the release manifest. The downloaded wheel must match the digest.</p>
-<p>A check blocks a merge only when the trunk ruleset lists it as required, which
-is a repository setting. Treat a red live check as blocking in either case.</p>
+<p>The required check <code>package</code> waits for these jobs. It fails when one of them
+fails, is skipped or runs no test, so a red live job blocks the merge. A pull
+request from a fork therefore cannot pass it. On a pull request <code>ci.yml</code> calls
+the two workflows; on trunk they run on their own.</p>
+<p><code>conformance-scenarios.yml</code> is not part of <code>package</code> yet, because the suite still
+reports gaps outside this repository. Treat a new red scenario as blocking.</p>
 <p>The fixture version is pinned in <code>conformance/FIXTURES_VERSION</code> (1:1 with a
 <code>geospatial.v1</code> schema release) and must equal the workflow's
 <code>CONFORMANCE_FIXTURES_VERSION</code>.</p>
@@ -2006,12 +2011,17 @@ is a repository setting. Treat a red live check as blocking in either case.</p>
 <span class="w">  </span>--repo<span class="w"> </span>honua-io/geospatial-grpc<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--dest<span class="w"> </span><span class="s2">"./conformance-fixtures-</span><span class="k">$(</span>cat<span class="w"> </span>conformance/FIXTURES_VERSION<span class="k">)</span><span class="s2">"</span>
 conformance/install-built-wheel.sh<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">/artifacts/conformance/venv"</span><span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>.github/requirements/publish-python.lock<span class="w"> </span>.github/requirements/conformance-extras.lock
+<span class="w">  </span>.github/requirements/ci-all-extras.lock
 <span class="nb">set</span><span class="w"> </span>-a<span class="p">;</span><span class="w"> </span>.<span class="w"> </span>artifacts/conformance/server/server.env<span class="p">;</span><span class="w"> </span><span class="nb">set</span><span class="w"> </span>+a
 <span class="nv">HONUA_SDK_INSTALL_ROOT</span><span class="o">=</span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">/artifacts/conformance/venv"</span><span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>artifacts/conformance/venv/bin/python<span class="w"> </span>-m<span class="w"> </span>pytest<span class="w"> </span>tests/conformance<span class="w"> </span>-q<span class="w"> </span>--run-integration<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>-m<span class="w"> </span><span class="s2">"integration and conformance"</span><span class="w"> </span>-rsxX
+<span class="nv">HONUA_SDK_INSTALL_ROOT</span><span class="o">=</span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">/artifacts/conformance/venv"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>artifacts/conformance/venv/bin/python<span class="w"> </span>-m<span class="w"> </span>pytest<span class="w"> </span>packages/honua-gp/tests/live<span class="w"> </span>-q
 </code></pre></div>
+<p>The seed adds <code>large_layer</code>: 50,000 projected polygons, some without geometry,
+some with a hole and some with null values. The server returns at most 400 rows
+in a page, so a reader that stops at the first page fails.</p>
 <h3 id="conformance-scenarios">Conformance scenarios<a class="headerlink" href="#conformance-scenarios" title="Permanent link">&para;</a></h3>
 <p><code>tests/conformance/test_scenarios.py</code> runs the scenarios through the SDK and
 writes what it observed to a results file. The suite's own checker then decides
@@ -2022,6 +2032,39 @@ honua-server describes, at the <code>suiteCommit</code> of the pin file, and the
 <div class="highlight"><pre><span></span><code><span class="nv">SDK_CONFORMANCE_ENVIRONMENT</span><span class="o">=</span>/path/to/environment.json<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>python3<span class="w"> </span>-m<span class="w"> </span>pytest<span class="w"> </span>tests/conformance/test_scenarios.py<span class="w"> </span>-q<span class="w"> </span>--run-integration
 </code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Workflow</th>
+<th>Tier</th>
+<th>Server</th>
+<th>Package</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>conformance-scenarios.yml</code></td>
+<td><code>pr</code></td>
+<td>The pinned image</td>
+<td>The wheel of the commit</td>
+</tr>
+<tr>
+<td><code>conformance-nightly.yml</code></td>
+<td><code>nightly</code></td>
+<td>The pinned image</td>
+<td>The wheel of the trunk commit</td>
+</tr>
+<tr>
+<td><code>conformance-candidate.yml</code></td>
+<td><code>candidate</code></td>
+<td>The image named in the dispatch</td>
+<td>The published wheel named in the dispatch</td>
+</tr>
+</tbody>
+</table>
+<p>The job <code>nightly</code> of a pull request is red while the last nightly run on trunk is
+red, older than three days or missing. To repair it, dispatch
+<code>conformance-nightly.yml</code> on the branch of the pull request.</p>
 <h3 id="expected-failures">Expected failures<a class="headerlink" href="#expected-failures" title="Permanent link">&para;</a></h3>
 <p><code>build_cases()</code> in <code>scripts/_conformance.py</code> is the case registry. A case that
 fails because of an open server issue is listed in <code>KNOWN_SERVER_GAPS</code> with the

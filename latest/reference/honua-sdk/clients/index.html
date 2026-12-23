@@ -10401,8 +10401,7 @@ with <code>attributes</code> and <code>geometry</code>, or a GeoDataFrame.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Features to update, in the same shapes, each with its
-object ID.</p>
+                <p>Features to update, in the same shapes, each with its object ID.</p>
               </div>
             </td>
             <td>
@@ -10418,8 +10417,7 @@ object ID.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Either a sequence of object ids or a comma-string of
-ids to delete.</p>
+                <p>Object ids to delete, as a sequence or a comma-string.</p>
               </div>
             </td>
             <td>
@@ -10435,8 +10433,7 @@ ids to delete.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Whether the server should roll the entire
-batch back if any individual edit fails.</p>
+                <p>Whether one failed edit rolls the entire batch back.</p>
               </div>
             </td>
             <td>
@@ -10453,9 +10450,9 @@ batch back if any individual edit fails.</p>
             <td>
               <div class="doc-md-description">
                 <p>Stripe-style <code>Idempotency-Key</code> header value.
-When <code>None</code> and <code>retry_methods</code> includes <code>POST</code>, each
-call gets a fresh one that all its attempts share. Pass a
-value to make your own repeats of the call safe as well.</p>
+With a value, the client retries the call like a read, and your own
+repeats are safe as well. When <code>None</code>, the call is sent once, unless
+<code>retry_methods</code> includes <code>POST</code>: then its attempts share a fresh key.</p>
               </div>
             </td>
             <td>
@@ -10481,7 +10478,17 @@ value to make your own repeats of the call safe as well.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The raw <code>applyEdits</code> response payload as a <code>dict</code>.</p>
+                <p>The raw <code>applyEdits</code> response payload as a <code>dict</code>. An edit that names no</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="dict">dict</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>feature sends no request and has empty results.</p>
               </div>
             </td>
           </tr>
@@ -15188,8 +15195,7 @@ with <code>attributes</code> and <code>geometry</code>, or a GeoDataFrame.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Features to update, in the same shapes, each with its
-object ID.</p>
+                <p>Features to update, in the same shapes, each with its object ID.</p>
               </div>
             </td>
             <td>
@@ -15205,8 +15211,7 @@ object ID.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Either a sequence of object ids or a comma-string of
-ids to delete.</p>
+                <p>Object ids to delete, as a sequence or a comma-string.</p>
               </div>
             </td>
             <td>
@@ -15222,8 +15227,7 @@ ids to delete.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Whether the server should roll the entire
-batch back if any individual edit fails.</p>
+                <p>Whether one failed edit rolls the entire batch back.</p>
               </div>
             </td>
             <td>
@@ -15240,9 +15244,9 @@ batch back if any individual edit fails.</p>
             <td>
               <div class="doc-md-description">
                 <p>Stripe-style <code>Idempotency-Key</code> header value.
-When <code>None</code> and <code>retry_methods</code> includes <code>POST</code>, each
-call gets a fresh one that all its attempts share. Pass a
-value to make your own repeats of the call safe as well.</p>
+With a value, the client retries the call like a read, and your own
+repeats are safe as well. When <code>None</code>, the call is sent once, unless
+<code>retry_methods</code> includes <code>POST</code>: then its attempts share a fresh key.</p>
               </div>
             </td>
             <td>
@@ -15268,7 +15272,17 @@ value to make your own repeats of the call safe as well.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The raw <code>applyEdits</code> response payload as a <code>dict</code>.</p>
+                <p>The raw <code>applyEdits</code> response payload as a <code>dict</code>. An edit that names no</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="dict">dict</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>feature sends no request and has empty results.</p>
               </div>
             </td>
           </tr>

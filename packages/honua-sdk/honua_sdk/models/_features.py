@@ -161,7 +161,6 @@ class FeatureQuery:
         return_count_only: Request only the matching count (``returnCountOnly``).
         page_size: Per-request page size for paginated protocols.
         limit: Maximum features collected across all pages.
-        max_pages: Cap on the number of pages walked. ``None`` is unbounded.
         extra_params: Free-form per-protocol query parameter overrides.
         service_url: Explicit FeatureServer service URL; source remains the logical identity.
     """
@@ -181,7 +180,6 @@ class FeatureQuery:
     return_count_only: bool = False
     page_size: int | None = None
     limit: int | None = None
-    max_pages: int | None = None
     extra_params: Mapping[str, Any] = field(default_factory=dict)
     service_url: str | None = None
 

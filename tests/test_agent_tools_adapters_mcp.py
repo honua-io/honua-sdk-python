@@ -7,6 +7,7 @@ import importlib
 import inspect
 import sys
 import time
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -279,3 +280,70 @@ def test_executor_result_lists_every_masked_field() -> None:
     assert metadata["redacted_fields"] == ["owner.password", "token", "metadata.url"]
     for tool in ("honua_list_scenes", "honua_portal_search"):
         assert asyncio.run(handlers[tool].call({}))["isError"] is False
+
+
+class _PlainServer:
+    """Accept only what its ``add_tool`` declares."""
+
+    def __init__(self) -> None:
+        self.registered: dict[str, Any] = {}
+
+    def add_tool(self, fn: Any, *, name: str, description: str) -> None:
+        self.registered[name] = (fn, description)
+
+
+class _TitledServer(_PlainServer):
+    def add_tool(self, fn: Any, *, name: str, title: str) -> None:  # type: ignore[override]
+        self.registered[name] = (fn, title)
+
+
+class _PlainDecoratorServer:
+    def __init__(self) -> None:
+        self.registered: dict[str, Any] = {}
+
+    def tool(self, *, name: str, description: str) -> Any:
+        return lambda fn: self.registered.setdefault(name, (fn, description))
+
+
+class _PositionalTitleServer(_PlainServer):
+    def add_tool(self, fn: Any, title: str = "", /, *, name: str) -> None:  # type: ignore[override]
+        self.registered[name] = (fn, title)
+
+
+def test_name_clash_is_refused_on_a_server_with_only_a_tool_decorator() -> None:
+    server = _PlainDecoratorServer()
+    server._tool_manager = SimpleNamespace(get_tool={"honua_list_scenes": object()}.get)  # type: ignore[attr-defined]
+    with pytest.raises(ValueError, match="honua_list_scenes"):
+        register_mcp_tools(server, default_tool_registry())
+    assert server.registered == {}
+
+
+class _NameInferringServer(_PlainServer):
+    def add_tool(self, fn: Any, *, title: str, description: str) -> None:  # type: ignore[override]
+        self.registered[fn.__name__] = (fn, title, description)
+
+
+class _OpenServer(_PlainServer):
+    def add_tool(self, fn: Any, **options: Any) -> None:
+        self.registered[options["name"]] = options
+
+
+@pytest.mark.parametrize(
+    ("server_type", "omitted_hints"),
+    [
+        (_PlainServer, ("title", "readOnlyHint", "destructiveHint")),
+        (_PlainDecoratorServer, ("title", "readOnlyHint", "destructiveHint")),
+        (_TitledServer, ("description", "readOnlyHint", "destructiveHint")),
+        (_PositionalTitleServer, ("title", "description", "readOnlyHint", "destructiveHint")),
+        (_NameInferringServer, ("readOnlyHint", "destructiveHint")),
+        (_OpenServer, ()),
+    ],
+)
+def test_registration_adapts_to_the_server_and_reports_omitted_hints(
+    server_type: Any, omitted_hints: tuple[str, ...]
+) -> None:
+    server = server_type()
+    registration = register_mcp_tools(server, default_tool_registry())
+    permitted = tuple(tool.name for tool in default_tool_registry().list_tools(AgentSafetyPolicy()))
+    assert tuple(server.registered) == registration == permitted
+    assert registration.omitted_hints == omitted_hints

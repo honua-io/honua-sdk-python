@@ -172,3 +172,24 @@ def test_mid_iteration_flush_keeps_original_selection(monkeypatch, delete):
                 cursor.flush()
     assert roads.open_ids == []
     assert roads.batches == ["1,2,3,4"] * 2
+
+
+def test_search_cursor_reads_a_layer_of_more_than_one_hundred_pages(monkeypatch):
+    row_count, server_page_limit = 12_000, 80
+
+    def serve(request):
+        if not request.url.path.endswith("/query"):
+            return httpx.Response(200, json={"objectIdField": "OBJECTID"})
+        params = request.url.params
+        start = int(params.get("resultOffset", 0))
+        stop = min(start + min(int(params["resultRecordCount"]), server_page_limit), row_count)
+        return httpx.Response(200, json={
+            "objectIdFieldName": "OBJECTID",
+            "features": [{"attributes": {"OBJECTID": n}} for n in range(start + 1, stop + 1)],
+            "exceededTransferLimit": stop < row_count,
+        })
+
+    with HonuaClient("http://example.test", transport=httpx.MockTransport(serve)) as client:
+        monkeypatch.setattr(da, "_client_source", lambda _: (client.layer("roads", 0), None))
+        with da.SearchCursor("roads", ["OID@"]) as cursor:
+            assert [row[0] for row in cursor] == list(range(1, row_count + 1))

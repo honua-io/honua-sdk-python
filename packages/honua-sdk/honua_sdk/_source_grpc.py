@@ -15,7 +15,7 @@ from ._edit_features import encode_with_ids
 from ._source_grpc_filters import build_grpc_spatial_filter, coerce_grpc_spatial_ref, extract_grpc_aggregation
 from ._source_grpc_pages import (
     CollectedRows,
-    PageWindow,
+    StreamWindow,
     _grpc_extent_dict,
     _grpc_feature_to_query_feature,
     _result_from_grpc_response,
@@ -174,7 +174,7 @@ async def grpc_query_async(
 def _grpc_pages_sync(source_obj: Any, query: Query, timeout: Any) -> Generator[Any, None]:
     request = _build_grpc_request(source_obj.descriptor, query, limit=query.limit or 0)
     _reject_streaming_aggregation(request)
-    window = PageWindow(query)
+    window = StreamWindow(query)
     if window.done:
         return
     with (
@@ -185,6 +185,7 @@ def _grpc_pages_sync(source_obj: Any, query: Query, timeout: Any) -> Generator[A
             yield window.take(page)
             if window.done:
                 return
+        window.check_ended()
 
 
 def grpc_stream_sync(
@@ -214,7 +215,7 @@ def grpc_collect_sync(source_obj: Any, query: Query, timeout: Any) -> Result[Que
 async def _grpc_pages_async(source_obj: Any, query: Query, timeout: Any) -> AsyncGenerator[Any, None]:
     request = _build_grpc_request(source_obj.descriptor, query, limit=query.limit or 0)
     _reject_streaming_aggregation(request)
-    window = PageWindow(query)
+    window = StreamWindow(query)
     if window.done:
         return
     async with (
@@ -225,6 +226,7 @@ async def _grpc_pages_async(source_obj: Any, query: Query, timeout: Any) -> Asyn
             yield window.take(page)
             if window.done:
                 return
+        window.check_ended()
 
 
 async def grpc_stream_async(

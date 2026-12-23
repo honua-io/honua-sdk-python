@@ -6,16 +6,20 @@ from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from typing import Any
 
+from honua_sdk._async_page_walker import walk_pages_async
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest, client_base_url
+from honua_sdk._page_walk import PagePosition, PageReading, PageWindow
+from honua_sdk._page_walker import walk_pages
 from honua_sdk.errors import HonuaHttpError
 from honua_sdk.models import ServiceAddress
 
-from ._base import _AsyncProtocol, _iter_page_indices, _SyncProtocol
+from ._base import _AsyncProtocol, _SyncProtocol
 from ._replica_downloads import merge_pull_results, needs_another_window, next_position, stored_position
 from ._replica_grpc_codec import (
     grpc_call_kwargs,
     make_unary_replica_callable,
     next_grpc_page_request,
+    replica_page_reading,
     validate_replica_page_request,
 )
 from ._replica_store import LocalReplicaStore
@@ -321,12 +325,15 @@ class ReplicaSyncClient(_SyncProtocol):
         """Resume and drain gRPC replica pages into ``store`` until a checkpoint completes."""
         service_id = _service_label(self.service_id)
         replica_id, state = _init_grpc_state((str(client_base_url(self.client)), service_id), store, options)
-        for _ in _iter_page_indices(options.max_pages):
+
+        def fetch(_: PagePosition) -> PageReading[LocalReplicaState]:
             request = next_grpc_page_request(service_id, state, options)
             page = self.download_replica_page(request, grpc_channel, options.grpc_options)
-            state = store.apply_replica_page(replica_id, options.layer_id, page)
-            if page.is_complete:
-                break
+            return replica_page_reading(page, store.apply_replica_page(replica_id, options.layer_id, page))
+
+        window = PageWindow(options.page_size, start_key=state.page_token)
+        for applied in walk_pages(fetch, window):
+            state = applied
         return state
 # gen_sync: end ReplicaSyncClient
 
@@ -506,10 +513,13 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
         """Resume and drain gRPC replica pages into ``store`` until a checkpoint completes."""
         service_id = _service_label(self.service_id)
         replica_id, state = _init_grpc_state((str(client_base_url(self.client)), service_id), store, options)
-        for _ in _iter_page_indices(options.max_pages):
+
+        async def fetch(_: PagePosition) -> PageReading[LocalReplicaState]:
             request = next_grpc_page_request(service_id, state, options)
             page = await self.download_replica_page(request, grpc_channel, options.grpc_options)
-            state = store.apply_replica_page(replica_id, options.layer_id, page)
-            if page.is_complete:
-                break
+            return replica_page_reading(page, store.apply_replica_page(replica_id, options.layer_id, page))
+
+        window = PageWindow(options.page_size, start_key=state.page_token)
+        async for applied in walk_pages_async(fetch, window):
+            state = applied
         return state

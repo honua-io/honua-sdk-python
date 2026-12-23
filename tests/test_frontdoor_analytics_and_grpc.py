@@ -51,8 +51,6 @@ def test_iter_arrow_paginates_slices_limit_and_validates(monkeypatch: pytest.Mon
             list(client.iter_arrow("parcels", 0, bad_opt=1))  # type: ignore[call-overload]
         with pytest.raises(ValueError, match="page_size"):
             list(client.iter_arrow("parcels", 0, page_size=0))
-        with pytest.raises(ValueError, match="max_pages"):
-            list(client.iter_arrow("parcels", 0, max_pages=0))
         with pytest.raises(ValueError, match="limit"):
             list(client.iter_arrow("parcels", 0, limit=0))
         with pytest.raises(ValueError, match="offset"):
@@ -80,6 +78,11 @@ async def test_async_iter_arrow_paginates(monkeypatch: pytest.MonkeyPatch) -> No
         assert [b.num_rows for b in src_batches] == [2, 1]
 
 
+def _one_matching_row(request: httpx.Request) -> httpx.Response:
+    assert request.url.params["returnCountOnly"] == "true"
+    return httpx.Response(200, json={"count": 1})
+
+
 def test_to_arrow_polars_and_duckdb_interop(monkeypatch: pytest.MonkeyPatch) -> None:
     _install_fake_pyarrow(monkeypatch)
     fake_table = _FakeArrowTable([{"id": 1, "island": "Maui"}])
@@ -100,7 +103,7 @@ def test_to_arrow_polars_and_duckdb_interop(monkeypatch: pytest.MonkeyPatch) -> 
     fake_duckdb = _FakeDuckConn()
     monkeypatch.setitem(sys.modules, "duckdb", fake_duckdb)
 
-    with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda r: httpx.Response(200))) as client:
+    with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(_one_matching_row)) as client:
         src = client.layer("maui-zoning", 2)
         assert src.to_arrow(where="1=1") is fake_table
         assert src.to_polars(where="1=1") == {"polars_rows": 1}
@@ -167,7 +170,7 @@ async def test_async_source_to_arrow_polars_duckdb(monkeypatch: pytest.MonkeyPat
     monkeypatch.setitem(sys.modules, "polars", types.SimpleNamespace(from_arrow=lambda tbl: {"pl": tbl.num_rows}))
     monkeypatch.setitem(sys.modules, "duckdb", types.SimpleNamespace(from_arrow=lambda tbl: {"ddb": tbl.num_rows}))
 
-    async with AsyncHonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda r: httpx.Response(200))) as client:
+    async with AsyncHonuaClient("https://demo.honua.io", transport=httpx.MockTransport(_one_matching_row)) as client:
         src = client.layer("maui-zoning", 2)
         assert await src.to_arrow(where="1=1") is fake_table
         assert await src.to_polars(where="1=1") == {"pl": 1}
@@ -337,19 +340,17 @@ async def test_grpc_streams_only_cap_total_rows_for_explicit_limit(monkeypatch: 
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize(("max_pages", "limit"), [(0, None), (-1, None), (1, None), (2, 3), (2, 2), (None, None)])
+@pytest.mark.parametrize("limit", [0, 2, 3, 4, None])
 async def test_grpc_cursor_respects_selection_and_fetches_only_each_chunk(
-    monkeypatch: pytest.MonkeyPatch, max_pages: int | None, limit: int | None
+    monkeypatch: pytest.MonkeyPatch, limit: int | None
 ) -> None:
     _install_fake_pyarrow(monkeypatch)
     sync_grpc = _CappedGrpcClient()
     async_grpc = _AsyncCappedGrpcClient()
     monkeypatch.setattr(HonuaClient, "grpc", lambda self, **kw: sync_grpc)
     monkeypatch.setattr(AsyncHonuaClient, "grpc", lambda self, **kw: async_grpc)
-    query = Query(pagination=Pagination(offset=1, page_size=2, limit=limit, max_pages=max_pages))
+    query = Query(pagination=Pagination(offset=1, page_size=2, limit=limit))
     expected = list(range(2, 7))[:limit]
-    if max_pages is not None:
-        expected = expected[:max(0, max_pages) * 2]
     with HonuaClient("http://example.test") as client:
         source = client.layer("parcels", 0, protocol="grpc")
         assert [f.id for f in source.stream(query)] == expected

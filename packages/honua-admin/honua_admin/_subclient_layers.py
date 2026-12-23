@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import builtins
 from collections.abc import Mapping
+from itertools import count
+from operator import attrgetter
 from typing import Any, Unpack
 
-from honua_sdk.http import encode_path_segment
+from honua_sdk.http import PagePosition, PageReading, encode_path_segment, walk_pages, walk_pages_async
 
 from . import _endpoints
 from ._catalog import LayerListQuery, PublishedLayerPage
@@ -151,14 +153,14 @@ class AdminLayersClient:
         """List published layers for *conn_id*."""
         service_name = options.get("service_name")
         call_options = _extract_call_options(options)
-        collected: list[PublishedLayerSummary] = []
-        page_number = _endpoints.DEFAULT_CATALOG_PAGE
-        while True:
-            page = self.list_page(conn_id, LayerListQuery(page=page_number, service_name=service_name), **call_options)
-            advanced = _endpoints._advance_catalog_page(collected, page)
-            if advanced is None:
-                return collected
-            page_number = advanced
+        page_numbers = count(_endpoints.DEFAULT_CATALOG_PAGE)
+
+        def fetch(_: PagePosition) -> PageReading[PublishedLayerPage]:
+            query = LayerListQuery(page=next(page_numbers), service_name=service_name)
+            page = self.list_page(conn_id, query, **call_options)
+            return _endpoints.catalog_page_reading(page, attrgetter("service_name", "storage_layer_id"))
+
+        return [item for page in walk_pages(fetch, _endpoints.CATALOG_WINDOW) for item in page.items]
 
     def list_page(
         self, conn_id: str, query: LayerListQuery | None = None, **options: Unpack[AdminCallOptions]
@@ -231,16 +233,14 @@ class AsyncAdminLayersClient:
         """List published layers for *conn_id*."""
         service_name = options.get("service_name")
         call_options = _extract_call_options(options)
-        collected: list[PublishedLayerSummary] = []
-        page_number = _endpoints.DEFAULT_CATALOG_PAGE
-        while True:
-            page = await self.list_page(
-                conn_id, LayerListQuery(page=page_number, service_name=service_name), **call_options
-            )
-            advanced = _endpoints._advance_catalog_page(collected, page)
-            if advanced is None:
-                return collected
-            page_number = advanced
+        page_numbers = count(_endpoints.DEFAULT_CATALOG_PAGE)
+
+        async def fetch(_: PagePosition) -> PageReading[PublishedLayerPage]:
+            query = LayerListQuery(page=next(page_numbers), service_name=service_name)
+            page = await self.list_page(conn_id, query, **call_options)
+            return _endpoints.catalog_page_reading(page, attrgetter("service_name", "storage_layer_id"))
+
+        return [item async for page in walk_pages_async(fetch, _endpoints.CATALOG_WINDOW) for item in page.items]
 
     async def list_page(
         self, conn_id: str, query: LayerListQuery | None = None, **options: Unpack[AdminCallOptions]

@@ -16,7 +16,7 @@ import pytest
 
 from honua_sdk import AsyncHonuaClient, HonuaClient
 from honua_sdk import cli
-from honua_sdk.errors import HonuaAuthError
+from honua_sdk.errors import HonuaAuthError, HonuaIncompleteResultError
 from honua_sdk._redaction import redact_text
 from honua_sdk.gp_diagnostics import (
     EXIT_EXPIRED,
@@ -346,6 +346,15 @@ def test_pages_keep_cursors_truncation_and_missing_evidence() -> None:
     assert calls[2][0] == "c1"
     assert {call[2] for call in calls} == {"test-key"}
     assert {call[3] for call in calls} == {"/api/v1/admin/jobs/job-1/diagnostics"}
+
+
+def test_event_stream_raises_when_the_server_repeats_a_cursor() -> None:
+    page = {**_pages()["start"]}
+    page["events"] = {**page["events"], "nextCursor": "start"}
+
+    with _client(lambda _: httpx.Response(200, json=page)) as client:
+        with pytest.raises(HonuaIncompleteResultError):
+            list(client.job_diagnostics().iter_event_pages("job-1", events=2))
 
 
 def test_diagnostics_rejects_unbounded_event_page_before_calling_the_server() -> None:

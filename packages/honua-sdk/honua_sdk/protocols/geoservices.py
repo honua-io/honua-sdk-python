@@ -9,6 +9,7 @@ from typing import Any
 
 import httpx
 
+from honua_sdk._async_page_walker import walk_pages_async, walk_rows_async
 from honua_sdk._client_protocol import (
     SupportsAsyncFeatureService,
     SupportsAsyncMapService,
@@ -20,6 +21,8 @@ from honua_sdk._client_protocol import (
 )
 from honua_sdk._edit_features import EditFeatures
 from honua_sdk._http import encode_path_segment
+from honua_sdk._page_walk import PagePosition, PageReading
+from honua_sdk._page_walker import walk_pages, walk_rows
 from honua_sdk.models import Feature, FeatureSet, LayerSchema, ServiceAddress
 
 from . import _geoservices_feature as _feature
@@ -135,7 +138,6 @@ class GeoServicesFeatureServerClient(_SyncProtocol):
         *,
         page_size: int = 1000,
         limit: int | None = None,
-        max_pages: int | None = 100,
         where: str = "1=1",
         out_fields: CsvValue = "*",
         return_geometry: bool = True,
@@ -143,43 +145,43 @@ class GeoServicesFeatureServerClient(_SyncProtocol):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> Iterator[FeatureSet]:
-        spec = _feature.PageSpec(page_size=page_size, limit=limit, max_pages=max_pages, extra_params=extra_params)
-        return _feature.iter_feature_pages_sync(
-            lambda page_extra: self.query(
+        def fetch(position: PagePosition) -> PageReading[FeatureSet]:
+            payload = self.query(
                 layer_id,
                 where=where,
                 out_fields=out_fields,
                 return_geometry=return_geometry,
-                extra_params=page_extra,
+                extra_params=_feature.feature_page_params(extra_params, position),
                 timeout=timeout,
                 extra_headers=extra_headers,
-            ),
-            spec,
-        )
+            )
+            return _feature.read_feature_page(payload)
+
+        return walk_pages(fetch, _feature.feature_page_window(page_size, limit, extra_params))
 
     def query_all(
-        self, layer_id: int, *, page_size: int = 1000, limit: int | None = None, max_pages: int | None = 100,
+        self, layer_id: int, *, page_size: int = 1000, limit: int | None = None,
         where: str = "1=1", out_fields: CsvValue = "*", return_geometry: bool = True,
         extra_params: Params = None, timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> list[Feature]:
         pages = self.query_pages(
-            layer_id, page_size=page_size, limit=limit, max_pages=max_pages, where=where, out_fields=out_fields,
+            layer_id, page_size=page_size, limit=limit, where=where, out_fields=out_fields,
             return_geometry=return_geometry, extra_params=extra_params, timeout=timeout, extra_headers=extra_headers,
         )
-        return _feature.collect_all_features_sync(pages, limit)
+        return list(walk_rows(pages, _feature.features_of, limit))
 
     def query_items(
-        self, layer_id: int, *, page_size: int = 1000, limit: int | None = None, max_pages: int | None = 100,
+        self, layer_id: int, *, page_size: int = 1000, limit: int | None = None,
         where: str = "1=1", out_fields: CsvValue = "*", return_geometry: bool = True,
         extra_params: Params = None, timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> Iterator[Feature]:
         pages = self.query_pages(
-            layer_id, page_size=page_size, limit=limit, max_pages=max_pages, where=where, out_fields=out_fields,
+            layer_id, page_size=page_size, limit=limit, where=where, out_fields=out_fields,
             return_geometry=return_geometry, extra_params=extra_params, timeout=timeout, extra_headers=extra_headers,
         )
-        return _feature.iter_feature_items_sync(pages, limit)
+        return walk_rows(pages, _feature.features_of, limit)
 
     def apply_edits(
         self,
@@ -674,7 +676,6 @@ class AsyncGeoServicesFeatureServerClient(_AsyncProtocol):
         *,
         page_size: int = 1000,
         limit: int | None = None,
-        max_pages: int | None = 100,
         where: str = "1=1",
         out_fields: CsvValue = "*",
         return_geometry: bool = True,
@@ -682,44 +683,45 @@ class AsyncGeoServicesFeatureServerClient(_AsyncProtocol):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> AsyncIterator[FeatureSet]:
-        spec = _feature.PageSpec(page_size=page_size, limit=limit, max_pages=max_pages, extra_params=extra_params)
-        async for page in _feature.iter_feature_pages_async(
-            lambda page_extra: self.query(
+        async def fetch(position: PagePosition) -> PageReading[FeatureSet]:
+            payload = await self.query(
                 layer_id,
                 where=where,
                 out_fields=out_fields,
                 return_geometry=return_geometry,
-                extra_params=page_extra,
+                extra_params=_feature.feature_page_params(extra_params, position),
                 timeout=timeout,
                 extra_headers=extra_headers,
-            ),
-            spec,
-        ):
+            )
+            return _feature.read_feature_page(payload)
+
+        window = _feature.feature_page_window(page_size, limit, extra_params)
+        async for page in walk_pages_async(fetch, window):
             yield page
 
     async def query_all(
-        self, layer_id: int, *, page_size: int = 1000, limit: int | None = None, max_pages: int | None = 100,
+        self, layer_id: int, *, page_size: int = 1000, limit: int | None = None,
         where: str = "1=1", out_fields: CsvValue = "*", return_geometry: bool = True,
         extra_params: Params = None, timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> list[Feature]:
         pages = self.query_pages(
-            layer_id, page_size=page_size, limit=limit, max_pages=max_pages, where=where, out_fields=out_fields,
+            layer_id, page_size=page_size, limit=limit, where=where, out_fields=out_fields,
             return_geometry=return_geometry, extra_params=extra_params, timeout=timeout, extra_headers=extra_headers,
         )
-        return await _feature.collect_all_features_async(pages, limit)
+        return [feature async for feature in walk_rows_async(pages, _feature.features_of, limit)]
 
     async def query_items(
-        self, layer_id: int, *, page_size: int = 1000, limit: int | None = None, max_pages: int | None = 100,
+        self, layer_id: int, *, page_size: int = 1000, limit: int | None = None,
         where: str = "1=1", out_fields: CsvValue = "*", return_geometry: bool = True,
         extra_params: Params = None, timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> AsyncIterator[Feature]:
         pages = self.query_pages(
-            layer_id, page_size=page_size, limit=limit, max_pages=max_pages, where=where, out_fields=out_fields,
+            layer_id, page_size=page_size, limit=limit, where=where, out_fields=out_fields,
             return_geometry=return_geometry, extra_params=extra_params, timeout=timeout, extra_headers=extra_headers,
         )
-        async for item in _feature.iter_feature_items_async(pages, limit):
+        async for item in walk_rows_async(pages, _feature.features_of, limit):
             yield item
 
     async def apply_edits(

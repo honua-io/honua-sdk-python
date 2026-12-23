@@ -348,6 +348,7 @@ The SDK raises a small hierarchy of typed errors. Catch broadly with
 | Exception | When it fires | What to do |
 |-----------|--------------|------------|
 | `HonuaAuthError` (401/403) | Missing/invalid API key or bearer token | Confirm `api_key=` or `bearer_token=` is set on the client |
+| `HonuaIncompleteResultError` | A paged read could not reach the last row | Resume from `error.resume_offset`; see [how pagination works](pagination.md) |
 | `HonuaRateLimitError` (429) | Server rate limit hit | Honor `error.retry_after` (seconds); the SDK already retries idempotent methods |
 | `HonuaHttpError` (any 4xx/5xx) | Other server-side errors | Inspect `error.status_code` and `error.body` |
 | `HonuaTimeoutError` | Request exceeded the configured timeout | Pass `timeout=` to the client or use `client.with_options(timeout=...)` for a one-off |

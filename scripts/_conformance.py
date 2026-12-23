@@ -921,7 +921,7 @@ def _run_ogc_features_items(
         _require(len(properties) > 0, f"OGC {page} feature has no properties")
         return feature, properties
 
-    pages = iter(ogc.items_pages(collection_id, page_size=1, limit=2, max_pages=2))
+    pages = iter(ogc.items_pages(collection_id, page_size=1, limit=2))
     items = next(pages, None)
     _require(isinstance(items, Mapping), "OGC items response is not an object")
     _require(items.get("type") == "FeatureCollection", "OGC items is not a FeatureCollection")

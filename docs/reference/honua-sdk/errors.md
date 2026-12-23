@@ -16,7 +16,11 @@ the two specialized HTTP subclasses worth catching individually.
 Transport-level failures derive from
 [`HonuaTransportError`][honua_sdk.errors.HonuaTransportError], with
 [`HonuaTimeoutError`][honua_sdk.errors.HonuaTimeoutError] for explicit
-deadline misses.
+deadline misses. A paged read that cannot reach its last row raises
+[`HonuaIncompleteResultError`][honua_sdk.errors.HonuaIncompleteResultError].
+An edit with a value that is not a feature raises
+[`HonuaInvalidFeatureError`][honua_sdk.errors.HonuaInvalidFeatureError] before a
+request is sent.
 
 Catch ``HonuaError`` to handle any SDK failure; catch the narrower
 subclasses when you want retry or surfacing logic tuned to a specific
@@ -43,3 +47,5 @@ for retry recipes, and [Clients](clients.md) for how `timeout=` and
 ::: honua_sdk.errors.HonuaRateLimitError
 ::: honua_sdk.errors.HonuaTransportError
 ::: honua_sdk.errors.HonuaTimeoutError
+::: honua_sdk.errors.HonuaIncompleteResultError
+::: honua_sdk.errors.HonuaInvalidFeatureError

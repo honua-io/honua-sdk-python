@@ -363,8 +363,6 @@ def test_featureserver_query_pages_rejects_invalid_arguments() -> None:
     with HonuaClient("http://example.test", transport=transport) as client:
         with pytest.raises(ValueError):
             list(client.feature_server("X").query_pages(0, page_size=0))
-        with pytest.raises(ValueError):
-            list(client.feature_server("X").query_pages(0, max_pages=0))
 
 
 def test_featureserver_query_pages_returns_when_limit_is_zero() -> None:

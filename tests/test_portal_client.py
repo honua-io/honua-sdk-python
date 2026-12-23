@@ -10,6 +10,7 @@ from honua_sdk import (
     HonuaClient,
     HonuaError,
     HonuaHttpError,
+    HonuaIncompleteResultError,
     HonuaTimeoutError,
     HonuaTransportError,
     StaticAuthProvider,
@@ -112,7 +113,8 @@ def test_search_paging_guards_non_advancing_cursor_and_validation() -> None:
 
     _, transport = record_transport({"/sharing/rest/search": stuck_search})
     with HonuaPortalClient("https://honua.example", config=PortalClientConfig(transport=transport)) as portal:
-        assert len(list(portal.search_pages(page_size=1, max_pages=10))) == 1
+        with pytest.raises(HonuaIncompleteResultError):
+            list(portal.search_pages(page_size=1))
         assert calls == 1
         with pytest.raises(ValueError, match="start"):
             portal.search(start=0)

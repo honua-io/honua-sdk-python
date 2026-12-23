@@ -116,39 +116,6 @@ def test_build_apply_edits_passes_deletes_string_verbatim() -> None:
     assert prep.json is not None and prep.json["deletes"] == "1,2,3"
 
 
-# Paging helpers (pure)
-
-
-def test_validate_paging_rejects_non_positive_values() -> None:
-    with pytest.raises(ValueError, match="page_size"):
-        _endpoints.validate_paging(0, 5)
-    with pytest.raises(ValueError, match="max_pages"):
-        _endpoints.validate_paging(10, 0)
-
-
-def test_initial_offset_honours_result_offset() -> None:
-    assert _endpoints.initial_offset(None) == 0
-    assert _endpoints.initial_offset({}) == 0
-    assert _endpoints.initial_offset({"resultOffset": 42}) == 42
-
-
-def test_page_record_count_clamps_by_remaining() -> None:
-    assert _endpoints.page_record_count(1000, None) == 1000
-    assert _endpoints.page_record_count(1000, 50) == 50
-    assert _endpoints.page_record_count(1000, 5000) == 1000
-
-
-def test_page_extra_params_overrides_paging_fields() -> None:
-    merged = _endpoints.page_extra_params(
-        {"resultOffset": 999, "extra": "value"},
-        offset=10,
-        record_count=20,
-    )
-    assert merged["resultOffset"] == 10
-    assert merged["resultRecordCount"] == 20
-    assert merged["extra"] == "value"
-
-
 # Idempotency / JSON parsing
 
 

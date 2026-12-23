@@ -6,6 +6,8 @@ Hierarchy:
 
   * :class:`HonuaCapabilityNotSupportedError` — a source/protocol cannot
     satisfy the requested capability.
+  * :class:`HonuaIncompleteResultError` — a paged read could not reach the
+    last row.
   * :class:`HonuaHttpError` — server returned a non-success HTTP response.
 
     * :class:`HonuaAuthError` — 401 / 403 (auth or authorization failure).
@@ -43,6 +45,7 @@ __all__ = [
     "HonuaError",
     "HonuaGrpcError",
     "HonuaHttpError",
+    "HonuaIncompleteResultError",
     "HonuaInvalidFeatureError",
     "HonuaRasterBudgetError",
     "HonuaRasterConcurrencyError",
@@ -368,6 +371,25 @@ class HonuaCapabilityNotSupportedError(HonuaError):
         self.protocol = protocol
         self.source_id = source_id
         self.reason = reason
+
+
+class HonuaIncompleteResultError(HonuaError):
+    """Raised when a paged read stops before the server's last row.
+
+    Attributes:
+        reason: Why the read could not continue.
+        rows_read: Rows received before the read stopped.
+        resume_offset: Offset of the first row that was not read. Pass it as
+            ``offset`` to continue from there.
+    """
+
+    def __init__(self, reason: str, *, rows_read: int, resume_offset: int) -> None:
+        super().__init__(
+            f"Incomplete result: {reason}. Read {rows_read} rows; resume from offset {resume_offset}."
+        )
+        self.reason = reason
+        self.rows_read = rows_read
+        self.resume_offset = resume_offset
 
 
 class HonuaHttpError(HonuaError):

@@ -18,7 +18,7 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from honua_sdk import HonuaClient
+from honua_sdk import HonuaClient, HonuaIncompleteResultError
 
 gpd = pytest.importorskip("geopandas")
 from shapely.geometry import Point
@@ -69,7 +69,7 @@ def test_geodataframe_to_geojson_columnar_output() -> None:
 # FeatureServer non-advancing-cursor guard (bounded tracking set)
 
 
-def test_query_pages_stops_on_non_advancing_cursor() -> None:
+def test_query_pages_raises_on_non_advancing_cursor() -> None:
     calls = {"n": 0}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -85,11 +85,10 @@ def test_query_pages_stops_on_non_advancing_cursor() -> None:
 
     transport = httpx.MockTransport(handler)
     with HonuaClient("http://example.test", transport=transport, max_retries=0) as client:
-        pages = list(client.feature_server("parcels").query_pages(0, page_size=2, max_pages=10))
-
-    # First page yielded; the identical second page trips the guard and stops —
-    # we do NOT loop to max_pages.
-    assert [[f.object_id for f in p.features] for p in pages] == [[1, 2]]
+        pages = client.feature_server("parcels").query_pages(0, page_size=2)
+        assert [feature.object_id for feature in next(pages).features] == [1, 2]
+        with pytest.raises(HonuaIncompleteResultError, match="previous page"):
+            next(pages)
     assert calls["n"] == 2
 
 

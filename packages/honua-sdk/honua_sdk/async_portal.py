@@ -10,6 +10,7 @@ import httpx
 
 from . import _portal_models as _pm
 from . import _portal_urls as _pu
+from ._async_page_walker import walk_pages_async
 from ._async_retry import AsyncNonClosingTransport, AsyncRetryTransport
 from ._auth_refresh import build_auth_refresh_hook_async
 from ._http import (
@@ -20,9 +21,9 @@ from ._http import (
     to_http_error,
     to_transport_error,
 )
+from ._page_walk import PagePosition, PageReading, PageWindow
 from .async_client import AsyncHonuaClient
 from .models import ServiceAddress
-from .protocols._base import _iter_page_indices
 
 if TYPE_CHECKING:
     from .protocols import AsyncGeoServicesFeatureServerClient
@@ -167,27 +168,26 @@ class AsyncHonuaPortalClient(_pu._PortalClientBase):
         query: str | _pm.PortalSearchOptions | None = None,
         *,
         page_size: int = 25,
-        max_pages: int | None = 100,
     ) -> AsyncIterator[_pm.PortalSearchResult]:
-        """Yield pages from ``/sharing/rest/search`` following ``nextStart`` until ``-1``."""
+        """Yield pages from ``/sharing/rest/search`` following ``nextStart`` to the last item."""
         base_opts = self._prepare_search_base(query, page_size=page_size)
-        current_start = base_opts.start
-        for _ in _iter_page_indices(max_pages):
-            page = await self.search(replace(base_opts, start=current_start))
+
+        async def fetch(position: PagePosition) -> PageReading[_pm.PortalSearchResult]:
+            start = position.offset + 1 if position.continuation is None else position.continuation.target
+            return _pm.search_page_reading(await self.search(replace(base_opts, start=start)))
+
+        window = PageWindow(base_opts.num, start_offset=base_opts.start - 1, start_key=base_opts.start)
+        async for page in walk_pages_async(fetch, window):
             yield page
-            if not page.has_next or page.next_start <= current_start:
-                return
-            current_start = page.next_start
 
     async def search_all(
         self,
         query: str | _pm.PortalSearchOptions | None = None,
         *,
         page_size: int = 25,
-        max_pages: int | None = 100,
     ) -> AsyncIterator[_pm.PortalItem]:
         """Iterate every item across paged ``/sharing/rest/search`` responses."""
-        async for page in self.search_pages(query, page_size=page_size, max_pages=max_pages):
+        async for page in self.search_pages(query, page_size=page_size):
             for entry in page.results:
                 yield entry
 

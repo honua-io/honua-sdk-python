@@ -1,4 +1,4 @@
-"""Normalize native gRPC responses and apply one row/page budget to every consumer."""
+"""Normalize native gRPC responses and apply one row limit to every consumer."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from ._source_grpc_filters import extract_grpc_aggregation
+from .errors import HonuaIncompleteResultError
 from .models import Query, QueryFeature, Result, SourceDescriptor
 from .models._geometry import geometry_to_geo_interface
 
@@ -14,32 +15,41 @@ if TYPE_CHECKING:
     from .grpc import FeaturePage
 
 
-class PageWindow:
-    """Count actual transport pages. The wire limit of zero means unbounded."""
+class StreamWindow:
+    """Apply the row limit to a feature stream and check that the stream finished."""
 
     def __init__(self, query: Query) -> None:
-        self.rows = query.limit
-        self.pages = query.max_pages
-        self.last = False
+        self._remaining = query.limit
+        self._start_offset = query.offset or 0
+        self._rows_read = 0
+        self._last_page_seen: bool | None = None
         self._reference: Any = None
 
     @property
     def done(self) -> bool:
-        return self.last or self.rows == 0 or (self.pages is not None and self.pages <= 0)
+        return bool(self._last_page_seen) or self._remaining == 0
 
     def take(self, page: FeaturePage) -> FeaturePage:
-        if self.pages is not None:
-            self.pages -= 1
-        self.last = page.is_last_page
+        self._last_page_seen = page.is_last_page
         if page.spatial_reference is not None:
             self._reference = page.spatial_reference
         elif self._reference is not None:
             page = replace(page, spatial_reference=self._reference)
-        if self.rows is not None:
-            if len(page.features) > self.rows:
-                page = replace(page, features=page.features[: self.rows], is_last_page=False)
-            self.rows -= len(page.features)
+        if self._remaining is not None:
+            if len(page.features) > self._remaining:
+                page = replace(page, features=page.features[: self._remaining], is_last_page=False)
+            self._remaining -= len(page.features)
+        self._rows_read += len(page.features)
         return page
+
+    def check_ended(self) -> None:
+        """Raise when the stream closed after a page that was not the last one."""
+        if self._last_page_seen is False and not self.done:
+            raise HonuaIncompleteResultError(
+                "the stream ended before its last page",
+                rows_read=self._rows_read,
+                resume_offset=self._start_offset + self._rows_read,
+            )
 
 
 def _response_metadata(response: Any) -> dict[str, Any]:

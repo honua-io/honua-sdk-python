@@ -284,6 +284,7 @@ def parse_extract_changes(payload: Mapping[str, Any]) -> ExtractChangesResult:
         layer_changes=_parse_layer_changes(payload.get("layerChanges")),
         layer_server_gens=_parse_layer_server_gens(payload.get("layerServerGens")),
         exceeded_transfer_limit=bool(payload.get("exceededTransferLimit", False)),
+        full_resync_required=bool(payload.get("fullResyncRequired", False)),
     )
 
 
@@ -333,4 +334,5 @@ def parse_synchronize_replica(payload: Mapping[str, Any]) -> SynchronizeReplicaR
         edit_results=dict_tuple(payload.get("editResults")),
         conflicts=conflicts,
         exceeded_transfer_limit=bool(payload.get("exceededTransferLimit", False)),
+        full_resync_required=bool(payload.get("fullResyncRequired", False)),
     )

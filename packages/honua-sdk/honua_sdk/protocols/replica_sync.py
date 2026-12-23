@@ -14,7 +14,7 @@ from honua_sdk.errors import HonuaHttpError
 from honua_sdk.models import ServiceAddress
 
 from ._base import _AsyncProtocol, _SyncProtocol
-from ._replica_downloads import merge_pull_results, needs_another_window, next_position, stored_position
+from ._replica_downloads import PullWindows
 from ._replica_grpc_codec import (
     grpc_call_kwargs,
     make_unary_replica_callable,
@@ -219,11 +219,16 @@ class ReplicaSyncClient(_SyncProtocol):
         )
         result = parse_synchronize_replica(payload)
         if store is not None and store.get_replica(options.replica_id) is not None:
-            self._store_object_id_fields(
-                options.replica_id, dict.fromkeys(change.layer_id for change in result.edits), store
-            )
-            store.apply_sync_result(replace(result, replica_id=options.replica_id))
+            self._apply_download(options.replica_id, result, store)
         return result if result.replica_id is not None else replace(result, replica_id=options.replica_id)
+
+    def _apply_download(
+        self, replica_id: str, result: SynchronizeReplicaResult, store: LocalReplicaStore
+    ) -> None:
+        self._store_object_id_fields(
+            replica_id, dict.fromkeys(change.layer_id for change in result.edits), store
+        )
+        store.apply_sync_result(replace(result, replica_id=replica_id))
 
     def pull_changes(self, replica_id: str, store: LocalReplicaStore | None = None) -> SynchronizeReplicaResult:
         """Download server changes for a replica, resuming from ``store`` cursors when provided.
@@ -231,18 +236,26 @@ class ReplicaSyncClient(_SyncProtocol):
         With a known replica in ``store``, this repeats the download until the server has no
         more changes. The stored position moves only then, so a pull that fails part way
         loses nothing and the next one starts from the same position.
+
+        When the server no longer holds the changes since that position, it sends a complete
+        copy. This replaces the stored features once all of it has arrived, and the result
+        states ``full_resync_required``. Queued edits stay.
         """
         state = store.get_replica(replica_id) if store is not None else None
-        if state is None:
+        if store is None or state is None:
             return self.synchronize(SynchronizeReplicaOptions(replica_id=replica_id), store=store)
-        position = stored_position(state)
-        windows: list[SynchronizeReplicaResult] = []
-        while not windows or needs_another_window(windows[-1]):
-            if windows:
-                position = next_position(position, windows[-1])
-            options = SynchronizeReplicaOptions(replica_id=replica_id, replica_server_gen=position)
-            windows.append(self.synchronize(options, store=store))
-        return merge_pull_results(windows)
+        windows = PullWindows(state)
+        while windows.incomplete:
+            window = self.synchronize(
+                SynchronizeReplicaOptions(replica_id=replica_id, replica_server_gen=windows.position)
+            )
+            windows.add(window)
+            if not windows.is_full_copy:
+                self._apply_download(replica_id, window, store)
+        result = windows.merged()
+        if windows.is_full_copy:
+            self._apply_download(replica_id, result, store)
+        return result
 
     def push_edits(
         self,
@@ -403,11 +416,16 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
         )
         result = parse_synchronize_replica(payload)
         if store is not None and store.get_replica(options.replica_id) is not None:
-            await self._store_object_id_fields(
-                options.replica_id, dict.fromkeys(change.layer_id for change in result.edits), store
-            )
-            store.apply_sync_result(replace(result, replica_id=options.replica_id))
+            await self._apply_download(options.replica_id, result, store)
         return result if result.replica_id is not None else replace(result, replica_id=options.replica_id)
+
+    async def _apply_download(
+        self, replica_id: str, result: SynchronizeReplicaResult, store: LocalReplicaStore
+    ) -> None:
+        await self._store_object_id_fields(
+            replica_id, dict.fromkeys(change.layer_id for change in result.edits), store
+        )
+        store.apply_sync_result(replace(result, replica_id=replica_id))
 
     async def pull_changes(self, replica_id: str, store: LocalReplicaStore | None = None) -> SynchronizeReplicaResult:
         """Download server changes for a replica, resuming from ``store`` cursors when provided.
@@ -415,18 +433,26 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
         With a known replica in ``store``, this repeats the download until the server has no
         more changes. The stored position moves only then, so a pull that fails part way
         loses nothing and the next one starts from the same position.
+
+        When the server no longer holds the changes since that position, it sends a complete
+        copy. This replaces the stored features once all of it has arrived, and the result
+        states ``full_resync_required``. Queued edits stay.
         """
         state = store.get_replica(replica_id) if store is not None else None
-        if state is None:
+        if store is None or state is None:
             return await self.synchronize(SynchronizeReplicaOptions(replica_id=replica_id), store=store)
-        position = stored_position(state)
-        windows: list[SynchronizeReplicaResult] = []
-        while not windows or needs_another_window(windows[-1]):
-            if windows:
-                position = next_position(position, windows[-1])
-            options = SynchronizeReplicaOptions(replica_id=replica_id, replica_server_gen=position)
-            windows.append(await self.synchronize(options, store=store))
-        return merge_pull_results(windows)
+        windows = PullWindows(state)
+        while windows.incomplete:
+            window = await self.synchronize(
+                SynchronizeReplicaOptions(replica_id=replica_id, replica_server_gen=windows.position)
+            )
+            windows.add(window)
+            if not windows.is_full_copy:
+                await self._apply_download(replica_id, window, store)
+        result = windows.merged()
+        if windows.is_full_copy:
+            await self._apply_download(replica_id, result, store)
+        return result
 
     async def push_edits(
         self,

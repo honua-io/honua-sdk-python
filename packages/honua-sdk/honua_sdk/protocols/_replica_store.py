@@ -495,7 +495,8 @@ class LocalReplicaStore:
 
         The cursors advance only when the server has delivered every change up to them.
         A failed sync changes nothing. A partial one stores its rows and keeps the cursors,
-        so the next download starts from the same position.
+        so the next download starts from the same position. A complete one that states
+        ``full_resync_required`` replaces every stored feature of the replica. Queued edits stay.
         """
         if not result.replica_id:
             return None
@@ -522,6 +523,8 @@ class LocalReplicaStore:
         )
         conflict_rows = _conflict_rows(result.replica_id, result.conflicts)
         with self._conn:
+            if result.full_resync_required and advance_cursors:
+                self._conn.execute("DELETE FROM features WHERE replica_id = ?", (result.replica_id,))
             for change in result.edits:
                 downloaded = (*change.add_features, *change.update_features)
                 if downloaded:

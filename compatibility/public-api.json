@@ -20629,12 +20629,17 @@
               "annotation": "bool",
               "default": "False",
               "name": "exceeded_transfer_limit"
+            },
+            {
+              "annotation": "bool",
+              "default": "False",
+              "name": "full_resync_required"
             }
           ],
           "kind": "class",
           "module": "honua_sdk.protocols._replica_sync_models",
           "qualname": "ExtractChangesResult",
-          "signature": "(success: 'bool', replica_id: 'str | None' = None, server_gen: 'int' = 0, min_server_gen: 'int' = 0, max_server_gen: 'int' = 0, transport_type: 'str | None' = None, response_type: 'str | None' = None, layer_changes: 'tuple[ReplicaLayerChanges, ...]' = (), layer_server_gens: 'tuple[ReplicaLayerServerGen, ...]' = (), exceeded_transfer_limit: 'bool' = False) -> None"
+          "signature": "(success: 'bool', replica_id: 'str | None' = None, server_gen: 'int' = 0, min_server_gen: 'int' = 0, max_server_gen: 'int' = 0, transport_type: 'str | None' = None, response_type: 'str | None' = None, layer_changes: 'tuple[ReplicaLayerChanges, ...]' = (), layer_server_gens: 'tuple[ReplicaLayerServerGen, ...]' = (), exceeded_transfer_limit: 'bool' = False, full_resync_required: 'bool' = False) -> None"
         },
         "FAILED_PRINT_JOB_STATUSES": {
           "kind": "constant",
@@ -26590,12 +26595,17 @@
               "annotation": "bool",
               "default": "False",
               "name": "exceeded_transfer_limit"
+            },
+            {
+              "annotation": "bool",
+              "default": "False",
+              "name": "full_resync_required"
             }
           ],
           "kind": "class",
           "module": "honua_sdk.protocols._replica_sync_models",
           "qualname": "SynchronizeReplicaResult",
-          "signature": "(success: 'bool', replica_id: 'str | None' = None, sync_direction: 'str' = 'download', server_gen: 'int | None' = None, edits: 'tuple[ReplicaLayerChanges, ...]' = (), layer_server_gens: 'tuple[ReplicaLayerServerGen, ...]' = (), applied_adds: 'int | None' = None, applied_updates: 'int | None' = None, applied_deletes: 'int | None' = None, edit_results: 'tuple[Mapping[str, Any], ...]' = (), conflicts: 'tuple[ReplicaConflictRecord, ...]' = (), exceeded_transfer_limit: 'bool' = False) -> None"
+          "signature": "(success: 'bool', replica_id: 'str | None' = None, sync_direction: 'str' = 'download', server_gen: 'int | None' = None, edits: 'tuple[ReplicaLayerChanges, ...]' = (), layer_server_gens: 'tuple[ReplicaLayerServerGen, ...]' = (), applied_adds: 'int | None' = None, applied_updates: 'int | None' = None, applied_deletes: 'int | None' = None, edit_results: 'tuple[Mapping[str, Any], ...]' = (), conflicts: 'tuple[ReplicaConflictRecord, ...]' = (), exceeded_transfer_limit: 'bool' = False, full_resync_required: 'bool' = False) -> None"
         },
         "TERMINAL_PRINT_JOB_STATUSES": {
           "kind": "constant",

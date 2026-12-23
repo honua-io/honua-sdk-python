@@ -139,6 +139,13 @@ position only then. If it fails part way, the rows it received stay, and the nex
 the same position. A single `synchronize()` call that exceeds the transfer limit also leaves the
 position where it was.
 
+The server keeps its change history for a limited time. A replica that was offline for longer gets a
+complete copy instead of the changes. `pull_changes()` then replaces the stored features, so that
+rows deleted on the server also leave the local copy, and the result has
+`full_resync_required=True`. The replacement happens in one step, after the whole copy has arrived.
+Queued edits stay. While such a copy is due, the server answers a push with HTTP 409: call
+`pull_changes()` and push again.
+
 The SDK reads the object ID field of each layer from the layer's metadata. If you fill a store
 yourself, name the fields with `store.set_object_id_fields(replica_id, {0: "OBJECTID"})`.
 

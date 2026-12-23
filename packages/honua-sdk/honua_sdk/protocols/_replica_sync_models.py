@@ -135,7 +135,11 @@ class ExtractChangesOptions:
 
 @dataclass(frozen=True, slots=True)
 class ExtractChangesResult:
-    """Response from ``POST /FeatureServer/extractChanges``."""
+    """Response from ``POST /FeatureServer/extractChanges``.
+
+    ``full_resync_required`` says that the changes are a complete copy that replaces
+    earlier downloads, because the server no longer holds the changes asked for.
+    """
 
     success: bool
     replica_id: str | None = None
@@ -147,6 +151,7 @@ class ExtractChangesResult:
     layer_changes: tuple[ReplicaLayerChanges, ...] = ()
     layer_server_gens: tuple[ReplicaLayerServerGen, ...] = ()
     exceeded_transfer_limit: bool = False
+    full_resync_required: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -192,7 +197,11 @@ class SynchronizeReplicaOptions:
 
 @dataclass(frozen=True, slots=True)
 class SynchronizeReplicaResult:
-    """Response from ``POST /FeatureServer/synchronizeReplica``."""
+    """Response from ``POST /FeatureServer/synchronizeReplica``.
+
+    ``full_resync_required`` says that ``edits`` are a complete copy that replaces
+    earlier downloads, because the server no longer holds the changes asked for.
+    """
 
     success: bool
     replica_id: str | None = None
@@ -206,6 +215,7 @@ class SynchronizeReplicaResult:
     edit_results: tuple[Mapping[str, Any], ...] = ()
     conflicts: tuple[ReplicaConflictRecord, ...] = ()
     exceeded_transfer_limit: bool = False
+    full_resync_required: bool = False
 
 
 @dataclass(frozen=True, slots=True)

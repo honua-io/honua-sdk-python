@@ -13,7 +13,7 @@ from honua_sdk._async_page_walker import walk_json_pages_async, walk_rows_async
 from honua_sdk._http import encode_path_segment
 from honua_sdk._json_pages import JsonPageRequest, JsonPageSource, PageLayout, json_page_window
 from honua_sdk._page_walker import walk_json_pages, walk_rows
-from honua_sdk.errors import HonuaCapabilityNotSupportedError
+from honua_sdk._query import stac_items_refusal
 
 from ._base import (
     FeatureId,
@@ -40,12 +40,7 @@ _ITEMS_PARAMETERS = frozenset({"f", "limit", "offset", "bbox", "datetime"})
 def _items_request(root: str, collection_id: FeatureId, params: Params) -> JsonPageRequest:
     unlisted = sorted(name for name in params or () if name.lower() not in _ITEMS_PARAMETERS)
     if unlisted:
-        raise HonuaCapabilityNotSupportedError(
-            "query",
-            "stac",
-            source_id=str(collection_id),
-            reason=f"collection items accept no {', '.join(unlisted)}; use stac().search_items(...).",
-        )
+        raise stac_items_refusal(str(collection_id), ", ".join(unlisted))
     return JsonPageRequest("GET", f"{root}/collections/{encode_path_segment(str(collection_id))}/items", params)
 
 

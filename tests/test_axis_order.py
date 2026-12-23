@@ -10,6 +10,7 @@ import httpx
 import pytest
 
 from honua_sdk import AsyncHonuaClient, HonuaClient, SourceDescriptor
+from honua_sdk._axis_order import _puts_north_first, x_first
 from honua_sdk.arrow import result_to_arrow
 
 pytest.importorskip("geopandas")
@@ -119,13 +120,29 @@ def test_arrow_text_geometry_holds_x_then_y_without_shapely(monkeypatch: pytest.
     assert json.loads(text) == _point(x, y)
 
 
-def test_web_mercator_needs_no_axis_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("code", "sent", "held"),
+    [(3857, _point(3.0, 4.0), _point(3.0, 4.0)), (4326, _point(4.0, 3.0), _point(3.0, 4.0)), (2193, None, None)],
+)
+def test_arrow_needs_no_axis_lookup_for_common_crs_or_no_geometry(
+    code: int, sent: Any, held: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
     pytest.importorskip("pyarrow")
-    x, y = WELLINGTON
-    with HonuaClient("https://example.test", transport=_serve(f"{EPSG}3857", _point(x, y))) as client:
+    _puts_north_first.cache_clear()
+    with HonuaClient("https://example.test", transport=_serve(f"{EPSG}{code}", sent)) as client:
         result = client.source(DESCRIPTOR).query()
-    monkeypatch.setitem(sys.modules, "pyproj", None)
+    for module in ("pyproj", "shapely"):
+        monkeypatch.setitem(sys.modules, module, None)
+    text = result_to_arrow(result).column("geometry")[0].as_py() if sent else None
+    assert (json.loads(text) if text else None) == held
     assert result_to_arrow(result).num_rows == 1
+
+
+def test_bounds_of_a_geometry_turn_with_its_coordinates() -> None:
+    line = {"type": "LineString", "coordinates": [[1.0, 10.0, 5.0], [2.0, 20.0, 6.0]]}
+    turned = x_first({**line, "bbox": [1.0, 10.0, 5.0, 2.0, 20.0, 6.0]}, f"{EPSG}2193")
+    assert turned["coordinates"] == [[10.0, 1.0, 5.0], [20.0, 2.0, 6.0]]
+    assert turned["bbox"] == [10.0, 1.0, 5.0, 20.0, 2.0, 6.0]
 
 
 def test_features_keep_the_order_the_server_sent() -> None:

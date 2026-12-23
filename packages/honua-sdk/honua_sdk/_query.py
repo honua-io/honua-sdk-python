@@ -9,6 +9,7 @@ from typing import Any
 
 from ._bbox import parse_bbox
 from ._geoservices_query import spatial_filter_params, statistics_params
+from .errors import HonuaCapabilityNotSupportedError
 from .models import Feature, FeatureQuery, QueryFeature, QueryProtocol, ServiceAddress, normalize_protocol
 from .models._features import _GeoServicesAttributes
 from .models._sources import _service_reference
@@ -187,6 +188,12 @@ def odata_layer_id(query: FeatureQuery) -> int | None:
 
 def query_filter(query: FeatureQuery) -> str | None:
     return query.filter if query.filter is not None else query.where
+
+
+def stac_items_refusal(source_id: str | None, unlisted: str) -> HonuaCapabilityNotSupportedError:
+    """Return the error for an *unlisted* option that STAC collection items do not accept."""
+    reason = f"collection items accept no {unlisted}; use stac().search_items(...)."
+    return HonuaCapabilityNotSupportedError("query", "stac", source_id=source_id, reason=reason)
 
 
 def query_page_size(query: FeatureQuery, default: int) -> int:

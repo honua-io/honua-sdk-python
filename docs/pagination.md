@@ -36,7 +36,9 @@ items endpoint has no other filter, field list or sort order, so `where`,
 OGC API Features returns coordinates in the axis order that the CRS defines, and
 `result.features` keeps them that way. WGS 84 is requested as CRS84, so longitude
 comes first; EPSG:2193, for example, puts north first. GeoPandas and Arrow
-conversions always hold x, y, so they turn the coordinates of such a CRS.
+conversions always hold x, y, so they turn the coordinates of such a CRS. To look
+up the axis order of a CRS other than WGS 84 or Web Mercator they need `pyproj`,
+which `honua-sdk[geometry]` installs.
 
 If a feature already has a property named `geometry`, both conversions keep it
 and choose the first unused name for the geometry column, starting with `geometry_1`.

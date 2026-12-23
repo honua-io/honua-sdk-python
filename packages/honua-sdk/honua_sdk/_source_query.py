@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
+from ._query import stac_items_refusal
 from ._result_crs import _ogc_crs_uri
 from .errors import HonuaCapabilityNotSupportedError
 from .models import FeatureQuery, FeatureQueryResult, Query, QueryFeature, Result, SourceDescriptor
@@ -91,9 +92,7 @@ _CQL_FILTER_PROTOCOLS = frozenset(("ogc-features",))
 def _protocol_filters(protocol: str, query: Query) -> tuple[str | None, str | None]:
     """Select exactly one predicate channel, preserving explicit CQL precedence."""
     if protocol == "stac" and (query.where is not None or query.cql_filter is not None):
-        raise HonuaCapabilityNotSupportedError(
-            "query", protocol, reason="collection items accept no filter; use stac().search_items(...)."
-        )
+        raise stac_items_refusal(None, "filter")
     if protocol not in _CQL_FILTER_PROTOCOLS:
         if query.cql_filter is not None:
             raise HonuaCapabilityNotSupportedError(

@@ -25,6 +25,7 @@ from ._query import (
     query_feature_from_mapping,
     query_filter,
     query_page_size,
+    stac_items_refusal,
 )
 from .errors import HonuaCapabilityNotSupportedError
 from .models import FeatureQuery, FeatureQueryResult, QueryFeature
@@ -68,9 +69,10 @@ def _reject_feature_server_options(query: FeatureQuery, normalized_protocol: str
         "return_distinct_values": query.return_distinct_values,
         "return_count_only": query.return_count_only,
         "geometry omission": not query.return_geometry,
-        "filter": normalized_protocol == "stac" and query_filter(query) is not None,
         "bbox": normalized_protocol == "odata" and query.bbox is not None,
     }
+    if normalized_protocol == "stac" and query_filter(query) is not None:
+        raise stac_items_refusal(query.source, "filter")
     unsupported = [name for name, requested in requested_options.items() if requested]
     if unsupported:
         raise HonuaCapabilityNotSupportedError(

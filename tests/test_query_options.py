@@ -235,7 +235,12 @@ async def test_stac_collection_items_refuse_an_unlisted_parameter(name: str) -> 
             with pytest.raises(HonuaCapabilityNotSupportedError, match=rf"accept no {name};.*search_items"):
                 read("scenes", extra_params=unlisted)
     async with _async_client(_refuse) as client:
-        for read_async in (client.stac().items, client.stac().items_all):
+        async_stac = client.stac()
+
+        async def read_pages(*args: Any, **options: Any) -> list[Any]:
+            return [page async for page in async_stac.item_pages(*args, **options)]
+
+        for read_async in (async_stac.items, async_stac.items_all, read_pages):
             with pytest.raises(HonuaCapabilityNotSupportedError, match=f"accept no {name};"):
                 await read_async("scenes", extra_params=unlisted)
 

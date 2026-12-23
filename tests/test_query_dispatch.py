@@ -51,7 +51,7 @@ def test_validate_query_routing_allows_filter_only() -> None:
 @pytest.mark.parametrize("predicate", ["where", "filter"])
 def test_validate_query_routing_refuses_a_stac_filter(predicate: str) -> None:
     """STAC collection items accept no filter in either slot."""
-    with pytest.raises(HonuaCapabilityNotSupportedError, match="cannot carry filter"):
+    with pytest.raises(HonuaCapabilityNotSupportedError, match="accept no filter.*search_items"):
         validate_query_routing(_query(protocol="stac", **{predicate: "name = 'a'"}), "stac")
 
 

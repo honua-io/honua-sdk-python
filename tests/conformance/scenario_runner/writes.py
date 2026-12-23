@@ -162,50 +162,23 @@ def lost_response(run: ScenarioRun) -> None:
     )
 
 
-def _send_updates_in_order(run: ScenarioRun, object_id: int) -> int:
-    """Send two updates in order with the SDK's own retries. The SDK has no edit queue for a live layer."""
-    run.notes.append("The SDK has no edit queue on this transport. The runner sends the edits in order.")
-    run.environment.proxy.arm("respond", match={"method": "POST", "path": EDIT_REQUEST_PATH}, status=503, body="")
-    waiting = ["first", "second"]
-    with open_client(run) as client:
-        source = open_layer(client, run, run.environment.layer_id("editable"))
-        for _ in range(replica.LARGEST_DRAIN_COUNT):
-            if not waiting:
-                break
-            try:
-                source.apply_edits(
-                    updates=[{"attributes": {"objectid": object_id, "status": waiting[0]}}],
-                    idempotency_key=uuid.uuid4().hex,
-                )
-                waiting.pop(0)
-            except HonuaError as error:
-                run.notes.append(f"{type(error).__name__}: {error}")
-    return len(waiting)
+def _require_edit_queue(run: ScenarioRun) -> None:
+    if run.transport != REPLICA:
+        raise RuntimeError("the SDK queues edits for a downloaded replica only, not for a layer on this transport")
 
 
 def retry_keeps_order(run: ScenarioRun) -> None:
-    _refuse_grpc(run)
+    _require_edit_queue(run)
     object_id = run.answer("layers.editable.firstRow.id")
-    drain = replica.drain_two_updates if run.transport == REPLICA else _send_updates_in_order
-    run.observations["pendingCount"] = drain(run, object_id)
+    run.observations["pendingCount"] = replica.drain_two_updates(run, object_id)
     run.observations["finalStatus"] = server_rows(run, "editable", f"objectid = {object_id}")[0]["status"]
 
 
-def _apply_batch_with_one_bad_edit(run: ScenarioRun, updated_ids: list[int], deleted_ids: list[int]) -> list[int]:
-    run.notes.append("The SDK has no edit queue on this transport. The runner sends one batch without rollback.")
-    with open_client(run) as client:
-        result = open_layer(client, run, run.environment.layer_id("editable")).apply_edits(
-            updates=[{"attributes": {"objectid": key, "status": "queued"}} for key in updated_ids],
-            deletes=deleted_ids,
-            rollback_on_failure=False,
-        )
-    outcomes = (*result.update_results, *result.delete_results)
-    return sorted(outcome.object_id for outcome in outcomes if not outcome.success)
-
-
 def one_bad_edit(run: ScenarioRun) -> None:
-    drain = replica.drain_with_one_bad_edit if run.transport == REPLICA else _apply_batch_with_one_bad_edit
-    run.observations["rejectedIds"] = drain(run, [*QUEUED_IDS, MISSING_ID], BATCH_DELETED_IDS)
+    _require_edit_queue(run)
+    run.observations["rejectedIds"] = replica.drain_with_one_bad_edit(
+        run, [*QUEUED_IDS, MISSING_ID], BATCH_DELETED_IDS
+    )
     rows = {row["objectid"]: row for row in server_rows(run, "editable")}
     run.observations.update(
         appliedIds=sorted(key for key, row in rows.items() if row["status"] == "queued"),

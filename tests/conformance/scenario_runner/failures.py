@@ -150,7 +150,9 @@ def discovery_without_admin_rights(run: ScenarioRun) -> None:
             run.observations["missingLayerTypedError"] = False
             run.notes.append(f"{type(error).__name__}: {error}")
         listed = _listed_layers(client, run)
-    run.observations["layers"] = [{"id": int(layer_id), "name": name} for layer_id, name in sorted(listed)]
+    run.observations["layers"] = sorted(
+        ({"id": int(layer_id), "name": name} for layer_id, name in listed), key=lambda layer: layer["id"]
+    )
 
 
 def _layer_at_second_origin(client: HonuaClient, run: ScenarioRun, layer_id: int) -> Any:

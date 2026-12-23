@@ -9,13 +9,12 @@ from decimal import Decimal
 from typing import Any
 
 from honua_sdk import HonuaClient, HonuaError
-from honua_sdk.errors import HonuaIncompleteResultError
+from honua_sdk.errors import HonuaCapabilityNotSupportedError, HonuaIncompleteResultError
 from honua_sdk.models import Query
 
 from .environment import Attempt, ScenarioRun, id_hash, sha256_of
 from .replica import download_ids
 from .sources import (
-    GEOSERVICES,
     GRPC,
     ODATA,
     OGC,
@@ -160,35 +159,14 @@ def _groups_from_server(source: Any) -> list[dict[str, Any]]:
     ]
 
 
-def _groups_from_rows(rows: Iterable[Any]) -> list[dict[str, Any]]:
-    groups: dict[str, dict[str, Any]] = {}
-    for row in map(attributes_of, rows):
-        group = groups.setdefault(row["category"], {"category": row["category"], "count": 0, "amountSum": 0})
-        group["count"] += 1
-        group["amountSum"] += row["amount"]
-    return [groups[name] for name in sorted(groups)]
-
-
 def count_and_aggregate(run: ScenarioRun) -> None:
     condition = where(run.transport, run.answer("queries.group3.where"))
     observed = run.observations
     with open_client(run) as client:
         source = open_layer(client, run, run.environment.layer_id("points_50k"))
-        if run.transport in (GEOSERVICES, GRPC):
-            observed["count"], observed["amountSum"] = _aggregates_from_server(source, {})
-            observed["filteredCount"], observed["filteredAmountSum"] = _aggregates_from_server(source, condition)
-            observed["groups"] = _groups_from_server(source)
-            return
-        run.notes.append("The SDK has no aggregate call on this transport. The numbers come from the rows it read.")
-        rows = read_all(source)
-        filtered = read_all(source, **condition)
-    observed.update(
-        count=len(rows),
-        amountSum=sum(attributes_of(row)["amount"] for row in rows),
-        filteredCount=len(filtered),
-        filteredAmountSum=sum(attributes_of(row)["amount"] for row in filtered),
-        groups=_groups_from_rows(rows),
-    )
+        observed["count"], observed["amountSum"] = _aggregates_from_server(source, {})
+        observed["filteredCount"], observed["filteredAmountSum"] = _aggregates_from_server(source, condition)
+        observed["groups"] = _groups_from_server(source)
 
 
 def windows_and_empty_selections(run: ScenarioRun) -> None:
@@ -199,7 +177,10 @@ def windows_and_empty_selections(run: ScenarioRun) -> None:
         observed["windowIds"] = row_ids(window.features)
         observed["limitZeroRowCount"] = len(source.query(limit=0).features)
         environment.proxy.clear_log()
-        delete_rows(client, run, [])
+        try:
+            open_layer(client, run, environment.layer_id("editable")).apply_edits(deletes=[])
+        except HonuaCapabilityNotSupportedError as error:
+            run.notes.append(str(error))
         observed["editRequestCount"] = sum(
             entry["method"] in ("PUT", "PATCH", "DELETE") or entry["path"].endswith("/applyEdits")
             for entry in environment.proxy.requests()
@@ -209,7 +190,7 @@ def windows_and_empty_selections(run: ScenarioRun) -> None:
 
 
 def _shortest_decimal(value: Any) -> str:
-    text = format(Decimal(repr(float(value))), "f")
+    text = format(Decimal(str(value)), "f")
     return text.rstrip("0").rstrip(".") if "." in text else text
 
 

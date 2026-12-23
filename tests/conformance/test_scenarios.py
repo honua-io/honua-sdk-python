@@ -28,7 +28,7 @@ from scenario_runner.environment import (
 
 def _sends_an_invalid_token(case: Any) -> bool:
     """The server locks out an address after repeated bad credentials, so these cases run after all others."""
-    return case.parameters.get("failure") == "bad-token" or case.scenario["title"] == "Attachments"
+    return case.parameters.get("failure") == "bad-token" or "badTokenTypedError" in case.scenario["observations"]
 
 
 ENVIRONMENT = Environment.from_process()
@@ -56,7 +56,7 @@ def results() -> Iterator[list[dict[str, Any]]]:
 
 @pytest.fixture
 def scenario_run(case: Any, tmp_path: Path) -> Iterator[ScenarioRun]:
-    writes = case.scenario["id"].startswith("W") or "editable" in case.scenario["layers"]
+    writes = not {"editable", "replica"}.isdisjoint(case.scenario["layers"])
     ENVIRONMENT.proxy.clear_faults()
     if writes:
         ENVIRONMENT.change_data("reset")

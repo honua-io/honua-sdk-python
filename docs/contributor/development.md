@@ -107,11 +107,11 @@ deletes its temporary Folder, and returns the Service to Root.
 
 Every live job tests one seeded Honua Server. `conformance/server-pin.json`
 holds its image digest, the server revision its seed comes from, and the commit
-of the scenario suite. No other file names a server image; a test fails when one
+of the scenario suite. No other file pins a server image; a test fails when one
 does. Move the three values together, in a reviewed pull request.
 
-Start the same server on your machine. Docker, git, jq and Python 3 are
-required:
+Start the same server on your machine. It needs Docker; the header of the
+script lists the other tools and its settings, such as another port or image:
 
 ```bash
 conformance/start-server.sh
@@ -119,8 +119,7 @@ conformance/start-server.sh
 
 The script writes the addresses and credentials to
 `artifacts/conformance/server/server.env`. `conformance/start-server.sh stop`
-removes the containers. The header of the script lists its settings, such as
-another port or image.
+removes the containers.
 
 | Check | Workflow | What it tests |
 |---|---|---|
@@ -130,7 +129,7 @@ another port or image.
 | `ephemeral-server-smoke` | `honua-gp-eval.yml` | The geoprocessing scripts and their recorded results |
 
 These checks run on every pull request and every trunk push, without a path
-filter. They test the wheel or packages built from that commit. The conformance
+filter. `ephemeral-server-smoke` is skipped on a pull request from a fork. They test the wheel or packages built from that commit. The conformance
 workflow tests a published wheel only when the release repository dispatches it:
 a nightly dispatch (`nightly_dispatch_id`) needs `sdk_package`,
 `sdk_package_version`, `sdk_package_digest`, `sdk_source_sha`,

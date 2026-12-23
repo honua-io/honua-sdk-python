@@ -146,13 +146,14 @@ def test_start_server_runs_the_pin_and_seeds_a_migrated_database(tmp_path: Path)
     result, events, written = _start(tmp_path, HONUA_SERVER_IMAGE="", HONUA_SERVER_SEED_REF="")
     assert result.returncode == 0, result.stdout + result.stderr
     assert f"docker pull --quiet {_pin()['serverImage']}" in events
-    assert any(f"fetch --quiet --depth 1 --filter=blob:none origin {_pin()['seedRevision']}" in event for event in events)
+    assert any(f"fetch --quiet --depth 1 --filter=blob:none --end-of-options origin {_pin()['seedRevision']}" in event for event in events)
     started, ready, seeded = (_position(events, text) for text in ("up -d --no-build honua", "ready", "run --rm --no-deps seed"))
     assert started < ready < seeded
     stopped, restarted = _position(events, "stop honua"), _position(events, "start honua")
     assert seeded < stopped < restarted
     assert "ready" in events[restarted:]
     assert written["HONUA_SERVER_IMAGE"] == _pin()["serverImage"]
+    assert _pin()["serverImage"].endswith("@" + written["HONUA_SERVER_IMAGE_DIGEST"])
     assert written["HONUA_SERVER_COMMIT"] == _pin()["seedRevision"]
     assert written["HONUA_GRPC_TARGET"] == "localhost:41000"
     assert {"HONUA_BASE_URL", "HONUA_API_KEY", "HONUA_CERT_COG_ID", "HONUA_CERT_ZARR_STORE_ID"} <= written.keys()
@@ -176,6 +177,17 @@ def test_start_server_takes_the_fixtures_of_a_requested_image_from_its_own_revis
     assert f"docker pull --quiet {image}" in events
     assert any(event.endswith(f"origin {revision}") for event in events)
     assert written["HONUA_SERVER_COMMIT"] == revision
+
+
+@_needs_posix_tools
+def test_start_server_runs_the_digest_that_a_tag_names(tmp_path: Path) -> None:
+    result, _, written = _start(tmp_path, HONUA_SERVER_IMAGE="ghcr.io/honua-io/honua-server:nightly-aot")
+    assert result.returncode == 0, result.stdout + result.stderr
+    digest = "sha256:" + "1" * 64
+    assert written["HONUA_SERVER_IMAGE"] == f"ghcr.io/honua-io/honua-server@{digest}"
+    assert written["HONUA_SERVER_IMAGE_DIGEST"] == digest
+    override = (tmp_path / "state" / "compose.override.yml").read_text(encoding="utf-8")
+    assert f"image: ghcr.io/honua-io/honua-server@{digest}" in override
 
 
 @_needs_posix_tools

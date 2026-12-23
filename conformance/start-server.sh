@@ -48,7 +48,7 @@ fetch_fixtures() {
   git -C "${server_root}" remote add origin https://github.com/honua-io/honua-server.git
   git -C "${server_root}" sparse-checkout set --no-cone \
     /docker/client-compat/ /tests/seed/ /src/Honua.Server/appsettings.Development.json
-  git -C "${server_root}" fetch --quiet --depth 1 --filter=blob:none origin "$1"
+  git -C "${server_root}" fetch --quiet --depth 1 --filter=blob:none --end-of-options origin "$1"
   git -C "${server_root}" checkout --quiet FETCH_HEAD
 }
 
@@ -97,7 +97,9 @@ apply_sql() {
 seed_server() {
   apply_sql "${script_dir}/seed/spatial-join-layer.sql"
   "${compose[@]}" build --quiet seed
-  if [[ "$("${compose[@]}" config --format json | jq '.services.seed | has("healthcheck")')" == true ]]; then
+  local seed_stays_up
+  seed_stays_up=$("${compose[@]}" config --format json | jq '.services.seed | has("healthcheck")')
+  if [[ "${seed_stays_up}" == true ]]; then
     "${compose[@]}" up -d --no-deps --wait --wait-timeout 900 seed
   else
     "${compose[@]}" run --rm --no-deps seed
@@ -113,9 +115,12 @@ seed_server() {
 start() {
   local image="${HONUA_SERVER_IMAGE:-$(pin serverImage)}"
   docker pull --quiet "${image}"
-  local digest revision seed_revision grpc_address
-  digest=$(docker image inspect "${image}" --format '{{ index .RepoDigests 0 }}')
-  digest="${digest##*@}"
+  local digest revision seed_revision cut_at grpc_address
+  # A tag can move while the server starts, so run the digest it names now.
+  if [[ "${image}" != *@sha256:* ]]; then
+    image=$(docker image inspect "${image}" --format '{{ index .RepoDigests 0 }}')
+  fi
+  digest="${image##*@}"
   [[ "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "${image} has no immutable digest"
   revision=$(image_revision "${image}")
   [[ "${revision}" =~ ^[0-9a-f]{40}$ ]] || fail "${image} does not name the revision it was built from"
@@ -140,6 +145,7 @@ start() {
   wait_until_ready
   seed_server
 
+  cut_at=$(git -C "${server_root}" show -s --format=%cI HEAD)
   grpc_address=$("${compose[@]}" port honua 5001)
   [[ "${grpc_address}" =~ ^127\.0\.0\.1:[0-9]+$ ]] || fail "the gRPC endpoint has no loopback address"
   {
@@ -151,7 +157,7 @@ start() {
     echo "HONUA_SERVER_IMAGE=${image}"
     echo "HONUA_SERVER_IMAGE_DIGEST=${digest}"
     echo "HONUA_SERVER_COMMIT=${revision}"
-    echo "HONUA_CANDIDATE_CUT_AT=$(git -C "${server_root}" show -s --format=%cI HEAD)"
+    echo "HONUA_CANDIDATE_CUT_AT=${cut_at}"
     echo "HONUA_SEED_PROFILE=client-compat"
   } >> "${environment_file}"
   echo "Honua Server ${revision} (${digest}) is ready at ${base_url}"

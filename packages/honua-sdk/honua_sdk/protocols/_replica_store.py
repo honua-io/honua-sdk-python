@@ -12,6 +12,8 @@ from typing import Any
 
 from ._replica_edit_rules import (
     DEPENDS_ON_REJECTED_EDIT,
+    DEPENDS_ON_UNKNOWN_OUTCOME,
+    OUTCOME_UNKNOWN,
     checked_draft,
     created_object_ids,
     payload_object_id,
@@ -51,6 +53,7 @@ from ._replica_uploads import (
     QueuedUpload,
     build_layer_edits,
     build_upload_form,
+    may_repeat_upload,
     next_upload_edits,
 )
 
@@ -255,8 +258,8 @@ class LocalReplicaStore:
     def list_pending_edits(self, replica_id: str) -> tuple[PendingLocalEdit, ...]:
         """List the offline edits that the server has not applied, in the order they were queued.
 
-        An edit with a ``rejection`` was refused. Discard it with :meth:`clear_pending_edits`
-        or send it again with :meth:`requeue_edits`.
+        An edit with a ``rejection`` was refused, or has an ``outcome_unknown``. Discard it with
+        :meth:`clear_pending_edits` or send it again with :meth:`requeue_edits`.
         """
         rows = self._conn.execute(
             "SELECT * FROM pending_edits WHERE replica_id = ? ORDER BY edit_id ASC",
@@ -285,10 +288,10 @@ class LocalReplicaStore:
     def _waiting_edits(self, replica_id: str) -> list[PendingLocalEdit]:
         return [self._with_object_id(edit) for edit in self.list_pending_edits(replica_id) if edit.rejection is None]
 
-    def _write_rejections(self, reasons: Mapping[int, str]) -> None:
+    def _write_rejections(self, reasons: Mapping[int, str], *, outcome_unknown: bool = False) -> None:
         self._conn.executemany(
-            "UPDATE pending_edits SET rejection = ?, upload_key = NULL WHERE edit_id = ?",
-            [(reason, edit_id) for edit_id, reason in reasons.items()],
+            "UPDATE pending_edits SET rejection = ?, outcome_unknown = ?, upload_key = NULL WHERE edit_id = ?",
+            [(reason, int(outcome_unknown), edit_id) for edit_id, reason in reasons.items()],
         )
 
     def _with_object_id(self, edit: PendingLocalEdit) -> PendingLocalEdit:
@@ -304,17 +307,22 @@ class LocalReplicaStore:
 
         The request and its idempotency key are stored before they are returned. Until
         :meth:`settle_upload` or :meth:`release_upload` records the outcome, every call
-        returns the same request, also after a restart. ``last_edit_id`` leaves edits
-        that were queued after it for a later upload. A new request holds at most
-        ``max_edits`` edits.
+        returns the same request, also after a restart, for as long as the server is sure
+        to recognise its key. After that the edits stay in the queue with an
+        ``outcome_unknown`` and are not sent.
+
+        ``last_edit_id`` leaves edits that were queued after it for a later upload. A new
+        request holds at most ``max_edits`` edits.
         """
         with self._conn:
             self._conn.execute("BEGIN IMMEDIATE")
-            row = self._conn.execute(
-                "SELECT * FROM pending_uploads WHERE replica_id = ? ORDER BY rowid LIMIT 1", (replica_id,)
-            ).fetchone()
-            if row is not None:
-                return self._stored_upload(row)
+            for row in self._conn.execute(
+                "SELECT * FROM pending_uploads WHERE replica_id = ? ORDER BY rowid", (replica_id,)
+            ).fetchall():
+                upload = self._stored_upload(row)
+                if may_repeat_upload(int(row["created_at"]), now_ms()):
+                    return upload
+                self._give_up_upload(upload)
             self._write_rejections(unsendable_edits(self._waiting_edits(replica_id)))
             waiting = self._waiting_edits(replica_id)
             if last_edit_id is not None:
@@ -347,14 +355,9 @@ class LocalReplicaStore:
     def settle_upload(self, upload: QueuedUpload, result: SynchronizeReplicaResult) -> None:
         """Record the server's answer to *upload*: drop the applied edits, keep the others with a reason."""
         with self._conn:
-            if self._forget_upload(upload) == 0:
+            edits = self._uploaded_edits(upload)
+            if self._forget_upload(upload) == 0 or not edits:
                 return
-            rows = self._conn.execute(
-                "SELECT * FROM pending_edits WHERE upload_key = ? ORDER BY edit_id ASC", (upload.upload_key,)
-            ).fetchall()
-            if not rows:
-                return
-            edits = [self._with_object_id(row_to_pending_edit(row)) for row in rows]
             reasons = rejected_edits(edits, result)
             self._write_rejections(reasons)
             self._conn.executemany(
@@ -364,6 +367,26 @@ class LocalReplicaStore:
             self._conn.executemany(INSERT_CONFLICT_SQL, _conflict_rows(upload.replica_id, result.conflicts))
             rejected_ids = {edit.object_id for edit in edits if edit.edit_id in reasons}
             self._carry_outcome_to_later_edits(edits[0], rejected_ids, created_object_ids(edits, result, reasons))
+
+    def _uploaded_edits(self, upload: QueuedUpload) -> list[PendingLocalEdit]:
+        rows = self._conn.execute(
+            "SELECT * FROM pending_edits WHERE upload_key = ? ORDER BY edit_id ASC", (upload.upload_key,)
+        ).fetchall()
+        return [self._with_object_id(row_to_pending_edit(row)) for row in rows]
+
+    def _give_up_upload(self, upload: QueuedUpload) -> None:
+        edits = self._uploaded_edits(upload)
+        self._forget_upload(upload)
+        self._write_rejections({edit.edit_id: OUTCOME_UNKNOWN for edit in edits}, outcome_unknown=True)
+        uploaded = {(edit.layer_id, edit.object_id) for edit in edits if edit.object_id is not None}
+        self._write_rejections(
+            {
+                edit.edit_id: DEPENDS_ON_UNKNOWN_OUTCOME
+                for edit in self._waiting_edits(upload.replica_id)
+                if (edit.layer_id, edit.object_id) in uploaded
+            },
+            outcome_unknown=True,
+        )
 
     def _carry_outcome_to_later_edits(
         self, uploaded: PendingLocalEdit, rejected_ids: set[int | None], created_ids: Mapping[int, int]
@@ -397,12 +420,20 @@ class LocalReplicaStore:
         ).rowcount
 
     def requeue_edits(self, replica_id: str, edit_ids: Sequence[int] | None = None) -> int:
-        """Send rejected edits again with the next push. ``None`` requeues every rejected edit."""
-        rejected = {edit.edit_id for edit in self.list_pending_edits(replica_id) if edit.rejection is not None}
-        requeued = rejected if edit_ids is None else rejected.intersection(int(edit_id) for edit_id in edit_ids)
+        """Send rejected edits again with the next push.
+
+        ``None`` requeues every rejected edit except those with an ``outcome_unknown``. The
+        server may have applied these, so name them once you know that it did not.
+        """
+        rejected = [edit for edit in self.list_pending_edits(replica_id) if edit.rejection is not None]
+        if edit_ids is None:
+            requeued = {edit.edit_id for edit in rejected if not edit.outcome_unknown}
+        else:
+            requeued = {edit.edit_id for edit in rejected}.intersection(int(edit_id) for edit_id in edit_ids)
         with self._conn:
             self._conn.executemany(
-                "UPDATE pending_edits SET rejection = NULL WHERE edit_id = ?", [(edit_id,) for edit_id in requeued]
+                "UPDATE pending_edits SET rejection = NULL, outcome_unknown = 0 WHERE edit_id = ?",
+                [(edit_id,) for edit_id in requeued],
             )
         return len(requeued)
 

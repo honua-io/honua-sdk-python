@@ -57,7 +57,9 @@ for `HonuaClient`, `HonuaAdminClient` and their async forms, whether you pass th
 retry transport as `transport=` or inside your own `client=`.
 
 The key covers the attempts of one call. To repeat a call yourself, for example
-after a restart, pass the same `idempotency_key` to both calls. Queued offline
+after a restart, pass the same `idempotency_key` to both calls. The server
+remembers a key for 24 hours after it applied the write. Later than that, read the
+data first, because a repeat with the same key is a new write. Queued offline
 edits do this for you: see [Offline Replica Sync](offline-replica-sync.md).
 
 ## Transport-exception retries

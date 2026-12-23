@@ -288,6 +288,9 @@ class PendingLocalEdit:
 
     ``rejection`` says why the server did not apply the edit. A rejected edit stays
     in the queue and is not sent again until it is requeued.
+
+    ``outcome_unknown`` says that this edit, or an earlier one to the same feature, was
+    sent too long ago to repeat it safely and may already be applied.
     """
 
     edit_id: int
@@ -298,6 +301,7 @@ class PendingLocalEdit:
     payload: Mapping[str, Any] | None = None
     created_at: int = 0
     rejection: str | None = None
+    outcome_unknown: bool = False
 
 
 @dataclass(frozen=True, slots=True)

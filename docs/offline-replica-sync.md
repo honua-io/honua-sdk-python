@@ -132,7 +132,31 @@ Each upload request and its idempotency key are stored in the SQLite file before
 sent. If the connection drops, or the server answers with a timeout, a conflict, a rate limit or a
 server error, the outcome is unknown: `push_edits()` raises, the edits stay queued, and the next
 `push_edits()` sends the identical request with the same key, also after a restart. The server
-applies it once. It remembers a key for 24 hours, so push again within that time.
+applies it once.
+
+The server remembers a key for 24 hours. If the first attempt is more than 23 hours old,
+`push_edits()` does not send the request again, because the server could apply it twice. Its edits,
+and later edits of the same features, stay in the queue with `outcome_unknown=True`. Other edits are
+sent, and the result has `success=False` until you decide. Compare the edits with the layer, for
+example after `pull_changes()`:
+
+```python
+from honua_sdk.protocols.replica_sync import LocalReplicaStore
+
+replica_id = "rep-1"
+
+with LocalReplicaStore("field_cache.sqlite") as store:
+    for edit in store.list_pending_edits(replica_id):
+        if edit.outcome_unknown:
+            print("Check the layer for:", edit.edit_id, edit.operation, edit.object_id, edit.payload)
+```
+
+- Discard an edit that the layer already holds with `store.clear_pending_edits(replica_id, [edit_id])`.
+- Send an edit that the layer does not hold with `store.requeue_edits(replica_id, [edit_id])`. Name
+  the later edits of the same feature in the same call. Without a list of IDs, `requeue_edits()`
+  leaves these edits alone.
+- If you discard an add, queue later edits of that feature again with the object ID that the server
+  gave it.
 
 If the server refuses the request, `push_edits()` raises and the edits return to the queue, where
 you can discard them with `clear_pending_edits()`.

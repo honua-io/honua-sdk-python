@@ -24,6 +24,8 @@ _BODY_TOO_LARGE_STATUS = 413
 _STATED_EDIT_LIMIT = re.compile(r"exceed the maximum of (\d+) (?:edits per transaction|features per operation)")
 #: The number of features that a server accepts in one operation unless it is configured otherwise.
 DEFAULT_EDITS_PER_UPLOAD = 500
+#: The server remembers a key for 24 hours. The last hour is left for a request that is still on its way.
+_KEY_REUSE_WINDOW_MS = 23 * 60 * 60 * 1000
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +90,14 @@ def is_refusal(error: HonuaHttpError) -> bool:
     return error.status_code in _REFUSAL_STATUSES and error.status_code not in _UNDECIDED_STATUSES
 
 
+def may_repeat_upload(first_sent_at: int, now: int) -> bool:
+    """Whether the server still recognises an upload that was first sent at *first_sent_at*.
+
+    A first attempt that lies in the future means that the clock was changed, so its age is not known.
+    """
+    return 0 <= now - first_sent_at < _KEY_REUSE_WINDOW_MS
+
+
 def accepted_edit_count(error: HonuaHttpError, sent: int) -> int | None:
     """Return how many edits to send instead when *error* refuses a request of *sent* edits for its size.
 
@@ -101,10 +111,12 @@ def accepted_edit_count(error: HonuaHttpError, sent: int) -> int | None:
     return max(1, min(int(stated[1]), sent - 1)) if stated is not None else None
 
 
-def merge_upload_results(replica_id: str, results: Sequence[SynchronizeReplicaResult]) -> SynchronizeReplicaResult:
+def merge_upload_results(
+    replica_id: str, results: Sequence[SynchronizeReplicaResult], *, outcomes_known: bool
+) -> SynchronizeReplicaResult:
     """Combine the replies to the requests of one push into a single result."""
     return SynchronizeReplicaResult(
-        success=all(result.success for result in results),
+        success=outcomes_known and all(result.success for result in results),
         replica_id=replica_id,
         sync_direction="upload",
         server_gen=results[-1].server_gen if results else None,

@@ -274,7 +274,9 @@ class ReplicaSyncClient(_SyncProtocol):
         Without ``edits``, the queue in ``store`` is uploaded. Each request keeps one
         idempotency key in ``store`` and is sent again by the next push until its outcome
         is known, so a lost reply neither drops nor repeats an edit. An edit that the server
-        did not apply stays in the queue with a ``rejection``.
+        did not apply stays in the queue with a ``rejection``. After 23 hours the server may no
+        longer recognise the key, so the edits stay in the queue with an ``outcome_unknown``
+        and the result is not a ``success`` until you requeue or discard them.
 
         A long queue goes out in several requests that fit the server's edit limit, with the
         edits of one feature in order. Explicit ``edits`` are one request as you built it. To
@@ -301,7 +303,8 @@ class ReplicaSyncClient(_SyncProtocol):
                 continue
             if not results[-1].success:
                 break
-        return merge_upload_results(replica_id, results)
+        outcomes_known = not any(edit.outcome_unknown for edit in store.list_pending_edits(replica_id))
+        return merge_upload_results(replica_id, results, outcomes_known=outcomes_known)
 
     def _send_upload(self, upload: QueuedUpload, store: LocalReplicaStore) -> SynchronizeReplicaResult:
         try:
@@ -482,7 +485,9 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
         Without ``edits``, the queue in ``store`` is uploaded. Each request keeps one
         idempotency key in ``store`` and is sent again by the next push until its outcome
         is known, so a lost reply neither drops nor repeats an edit. An edit that the server
-        did not apply stays in the queue with a ``rejection``.
+        did not apply stays in the queue with a ``rejection``. After 23 hours the server may no
+        longer recognise the key, so the edits stay in the queue with an ``outcome_unknown``
+        and the result is not a ``success`` until you requeue or discard them.
 
         A long queue goes out in several requests that fit the server's edit limit, with the
         edits of one feature in order. Explicit ``edits`` are one request as you built it. To
@@ -509,7 +514,8 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
                 continue
             if not results[-1].success:
                 break
-        return merge_upload_results(replica_id, results)
+        outcomes_known = not any(edit.outcome_unknown for edit in store.list_pending_edits(replica_id))
+        return merge_upload_results(replica_id, results, outcomes_known=outcomes_known)
 
     async def _send_upload(self, upload: QueuedUpload, store: LocalReplicaStore) -> SynchronizeReplicaResult:
         try:

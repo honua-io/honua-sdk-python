@@ -23161,12 +23161,17 @@
               "annotation": "str | None",
               "default": "None",
               "name": "rejection"
+            },
+            {
+              "annotation": "bool",
+              "default": "False",
+              "name": "outcome_unknown"
             }
           ],
           "kind": "class",
           "module": "honua_sdk.protocols._replica_sync_models",
           "qualname": "PendingLocalEdit",
-          "signature": "(edit_id: 'int', replica_id: 'str', layer_id: 'int', operation: 'LocalEditOperation', object_id: 'int | None' = None, payload: 'Mapping[str, Any] | None' = None, created_at: 'int' = 0, rejection: 'str | None' = None) -> None"
+          "signature": "(edit_id: 'int', replica_id: 'str', layer_id: 'int', operation: 'LocalEditOperation', object_id: 'int | None' = None, payload: 'Mapping[str, Any] | None' = None, created_at: 'int' = 0, rejection: 'str | None' = None, outcome_unknown: 'bool' = False) -> None"
         },
         "PmtilesArchiveMetadata": {
           "fields": [

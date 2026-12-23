@@ -58,7 +58,8 @@ CREATE TABLE IF NOT EXISTS pending_edits (
     payload_json TEXT,
     created_at INTEGER NOT NULL,
     upload_key TEXT,
-    rejection TEXT
+    rejection TEXT,
+    outcome_unknown INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS pending_uploads (
@@ -83,7 +84,11 @@ CREATE TABLE IF NOT EXISTS conflicts (
 );
 """
 
-_ADDED_PENDING_EDIT_COLUMNS = {"upload_key": "TEXT", "rejection": "TEXT"}
+_ADDED_PENDING_EDIT_COLUMNS = {
+    "upload_key": "TEXT",
+    "rejection": "TEXT",
+    "outcome_unknown": "INTEGER NOT NULL DEFAULT 0",
+}
 
 UPSERT_REPLICA_SQL = """
 INSERT INTO replicas (
@@ -228,6 +233,7 @@ def row_to_pending_edit(row: sqlite3.Row) -> PendingLocalEdit:
         payload=loads_json(raw_payload) if raw_payload is not None else None,
         created_at=int(row["created_at"]),
         rejection=row["rejection"],
+        outcome_unknown=bool(row["outcome_unknown"]),
     )
 
 

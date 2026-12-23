@@ -31,13 +31,15 @@ def grpc_addresses(target: str) -> tuple[GrpcAddress, ...]:
     """Return every address that a channel for *target* can connect to.
 
     Raises:
-        ValueError: The target is not ``host``, ``host:port``, ``dns:///host:port`` or a list of
-            addresses after ``ipv4:`` or ``ipv6:``.
+        ValueError: The target is not ``host``, ``host:port``, one of these after ``dns:`` or
+            ``dns:///``, or a list of addresses after ``ipv4:`` or ``ipv6:``.
     """
     candidate = target.strip()
     if candidate.startswith("dns://"):
         resolver, _, name = candidate[len("dns://") :].partition("/")
         return (_address(name, target)._replace(resolver=resolver),)
+    if candidate.startswith("dns:"):
+        return (_address(candidate[len("dns:") :], target),)
     if candidate.startswith(("ipv4:", "ipv6:")):
         version = int(candidate[3])
         addresses = tuple(_address(part.strip(), target) for part in candidate[len("ipv4:") :].split(","))

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import inspect
+import sys
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -41,11 +43,13 @@ def anyio_backend() -> str:
 class _Origin(services.FeatureServiceServicer):
     """An empty layer that keeps the credential of every call that arrives."""
 
-    def __init__(self) -> None:
+    def __init__(self, socket_path: Path | None = None) -> None:
         self.credentials: list[str | None] = []
         self._server = grpc.server(ThreadPoolExecutor(max_workers=2))
         services.add_FeatureServiceServicer_to_server(self, self._server)
         self.address = f"127.0.0.1:{self._server.add_insecure_port('127.0.0.1:0')}"
+        if socket_path is not None and sys.platform != "win32":
+            self._server.add_insecure_port(f"unix:{socket_path}")
         self._server.start()
 
     def QueryFeatures(self, request: Any, context: Any) -> messages.QueryFeaturesResponse:
@@ -106,6 +110,36 @@ async def test_an_anonymous_client_may_open_another_address(
     await _finish(client.layer("parcels", 0, protocol="grpc", grpc_target=other.address).query())
     await _finish(client.close())
     assert other.credentials == [None]
+
+
+@pytest.mark.parametrize("client_type", CLIENT_TYPES)
+@pytest.mark.parametrize(
+    "scheme",
+    [pytest.param("unix", marks=pytest.mark.skipif(sys.platform == "win32", reason="needs Unix sockets")), "dns"],
+)
+async def test_an_anonymous_client_opens_every_form_of_grpc_target(
+    client_type: type[Any], scheme: str, tmp_path: Path
+) -> None:
+    origin = _Origin(socket_path=tmp_path / "s")
+    target = f"unix:{tmp_path / 's'}" if scheme == "unix" else f"dns:{origin.address}"
+    client = client_type("http://127.0.0.1:1", grpc_target=target)
+    await _finish(client.grpc().query_features(QueryFeaturesRequest(service_id="parcels", layer_id=0)))
+    await _finish(client.close())
+    origin.stop()
+
+    assert origin.credentials == [None]
+
+
+@pytest.mark.parametrize("client_type", CLIENT_TYPES)
+async def test_an_empty_target_means_the_origin_of_the_base_url(
+    client_type: type[Any], origins: tuple[_Origin, _Origin]
+) -> None:
+    configured, _ = origins
+    client = client_type(f"http://{configured.address}", api_key=API_KEY, grpc_target="")
+    await _finish(client.layer("parcels", 0, protocol="grpc").query())
+    await _finish(client.close())
+
+    assert configured.credentials == [API_KEY]
 
 
 async def test_an_address_from_a_discovery_reply_gets_no_credential(origins: tuple[_Origin, _Origin]) -> None:
@@ -189,6 +223,7 @@ def test_a_configured_target_that_is_not_text_is_refused() -> None:
         ("ipv6:[::1]:8443", ("::1", 8443)),
         ("ipv4:127.0.0.1:8443", ("127.0.0.1", 8443)),
         ("dns:///api.example.test", ("api.example.test", 443)),
+        ("dns:api.example.test:8443", ("api.example.test", 8443)),
         (" api.example.test:8443 ", ("api.example.test", 8443)),
     ],
 )

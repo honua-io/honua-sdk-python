@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from .source import AsyncSourceClientProtocol, SourceClientProtocol
 
-from ._bbox import parse_bbox
+from ._bbox import FLAT_RULE, parse_bbox
 from ._source_grpc_filters import build_grpc_spatial_filter, coerce_grpc_spatial_ref, extract_grpc_aggregation
 from ._source_grpc_pages import (
     CollectedRows,
@@ -38,7 +38,7 @@ _WGS84_SRID = 4326
 
 
 def _parse_bbox_envelope(bbox: str | Sequence[int | float]) -> dict[str, Any]:
-    xmin, ymin, xmax, ymax = (float(value) for value in parse_bbox(bbox, sizes=(4,)))
+    xmin, ymin, xmax, ymax = (float(value) for value in parse_bbox(bbox, FLAT_RULE))
     return {"xmin": xmin, "ymin": ymin, "xmax": xmax, "ymax": ymax}
 
 

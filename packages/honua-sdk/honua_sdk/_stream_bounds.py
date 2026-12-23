@@ -10,7 +10,7 @@ import httpx
 from . import _endpoints
 from ._http import _ensure_same_origin_continuation, encode_request_path, join_base_path
 from ._query_dispatch import merge_request_headers
-from ._retry_core import READ_REQUEST_EXTENSION
+from ._retry_core import READ_REQUEST_EXTENSION, ReadForm
 from .errors import HonuaError
 
 DEFAULT_MAX_ERROR_BODY_BYTES = 65_536
@@ -267,14 +267,15 @@ def build_client_request_kwargs(
     elif getattr(client, "_options_timeout", None) is not None:
         kwargs["timeout"] = httpx.Timeout(client._options_timeout)
     opt_retries = getattr(client, "_options_max_retries", None)
-    extensions = dict(opts.get("extensions") or {})
+    extensions: dict[str, Any] = {}
     if opt_retries is not None:
         extensions["honua_max_retries"] = opt_retries
-    if extensions:
-        kwargs["extensions"] = extensions
-    if extensions.get(READ_REQUEST_EXTENSION):
+    if isinstance(opts.get("data"), ReadForm):
+        extensions[READ_REQUEST_EXTENSION] = True
         # Following a redirect can turn the POST into a GET without its filter.
         kwargs["follow_redirects"] = False
+    if extensions:
+        kwargs["extensions"] = extensions
     return kwargs
 
 
@@ -314,7 +315,6 @@ def prepare_columnar_stream(
     req_opts = {
         "params": prep.params,
         "data": prep.data,
-        "extensions": prep.extensions,
         "headers": merge_request_headers(prep.headers, options.get("extra_headers"), None),
         "timeout": options.get("timeout"),
     }

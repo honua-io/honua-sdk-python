@@ -239,7 +239,7 @@ def _extra_params_for_query(protocol: str, query: Query) -> dict[str, Any]:
             params.setdefault("offset", query.offset)
     if query.crs is not None:
         params = {**_crs_param(protocol, query.crs), **params}
-    if query.ids is not None:
+    if query.ids is not None and not selects_no_ids(query):
         if protocol != "geoservices-feature-service":
             raise HonuaCapabilityNotSupportedError(
                 "query",

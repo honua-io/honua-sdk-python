@@ -11,7 +11,7 @@ from typing import Any, BinaryIO
 from urllib.parse import urlsplit
 
 import httpx
-from honua_sdk._bbox import format_coordinate, parse_bbox
+from honua_sdk._bbox import FLAT_RULE, format_coordinate, parse_bbox
 from honua_sdk._http import _is_loopback_host
 from honua_sdk._stream_bounds import _validate_content_length_bound
 from honua_sdk.errors import HonuaError, HonuaTimeoutError
@@ -194,7 +194,7 @@ def outcome_from_import_job(
 
 
 def _export_bbox(bbox: str | Sequence[float]) -> str:
-    coordinates = parse_bbox(bbox, sizes=(4,))
+    coordinates = parse_bbox(bbox, FLAT_RULE)
     xmin, ymin, xmax, ymax = coordinates
     if xmin >= xmax or ymin >= ymax:
         raise ValueError("bbox requires xmin < xmax and ymin < ymax.")

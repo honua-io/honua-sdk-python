@@ -88,6 +88,10 @@ class Query:
         include_geometry: Whether to include geometry in the response.
         crs: Output coordinate reference system (EPSG code or WKID).
         extra_params: Free-form per-protocol query parameter overrides.
+
+    Running a query raises
+    :class:`~honua_sdk.errors.HonuaCapabilityNotSupportedError` when the
+    source's protocol cannot carry one of these options.
     """
 
     where: str | None = None

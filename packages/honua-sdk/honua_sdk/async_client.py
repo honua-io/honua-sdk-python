@@ -1048,7 +1048,6 @@ class AsyncHonuaClient(_HonuaClientState):
             features, resolved protocol, source, and the effective query.
 
         Raises:
-            HonuaCapabilityNotSupportedError: The protocol cannot carry an option in the query.
             HonuaHttpError: A page request returned a non-success status.
             HonuaTransportError: A page request failed at the transport layer.
         """
@@ -1139,7 +1138,6 @@ class AsyncHonuaClient(_HonuaClientState):
             Normalized :class:`QueryFeature` objects.
 
         Raises:
-            HonuaCapabilityNotSupportedError: The protocol cannot carry an option in the query.
             HonuaHttpError: A page request returned a non-success status.
             HonuaTransportError: A page request failed at the transport layer.
         """
@@ -1261,7 +1259,6 @@ class AsyncHonuaClient(_HonuaClientState):
             prep.path,
             params=prep.params,
             data=prep.data,
-            extensions=prep.extensions,
             timeout=timeout,
             extra_headers=extra_headers,
         )
@@ -1647,7 +1644,6 @@ class AsyncHonuaClient(_HonuaClientState):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
-        extensions: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         response = await self._request(
             method,
@@ -1660,7 +1656,6 @@ class AsyncHonuaClient(_HonuaClientState):
             timeout=timeout,
             extra_headers=extra_headers,
             idempotency_key=idempotency_key,
-            extensions=extensions,
         )
         return _endpoints.parse_json_response_body(response)
 
@@ -1693,13 +1688,12 @@ class AsyncHonuaClient(_HonuaClientState):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
-        extensions: Mapping[str, Any] | None = None,
     ) -> httpx.Response:
         """Issue a single HTTP request (async) with per-call overrides and body dispatch."""
         merged_headers = merge_request_headers(headers, extra_headers, idempotency_key)
         req_opts: dict[str, Any] = {
             "params": params, "json_body": json_body, "files": files, "data": data,
-            "content": content, "headers": merged_headers, "timeout": timeout, "extensions": extensions,
+            "content": content, "headers": merged_headers, "timeout": timeout,
         }
         try:
             request_kwargs = build_client_request_kwargs(self, (method, path), req_opts)

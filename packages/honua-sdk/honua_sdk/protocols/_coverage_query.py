@@ -8,7 +8,7 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-from honua_sdk._bbox import format_bbox
+from honua_sdk._bbox import FLAT_RULE, BboxRule, format_bbox
 from honua_sdk._http import encode_path_segment
 
 from ._base import FeatureId, Params, _params
@@ -21,6 +21,7 @@ from ._coverage_models import (
     WcsGetCoverageRequest,
 )
 
+_WCS_BBOX_RULE = BboxRule(label="BBOX", sizes=(4,))
 _MAX_SCALE_SIZE = 8192
 _AXIS_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]*$")
 
@@ -146,7 +147,7 @@ def build_ogc_coverage_query(request: CoverageRequest) -> tuple[dict[str, Any], 
     token, accept = _OGC_COVERAGE_FORMATS[fmt_key]
     params: dict[str, Any] = {"f": token}
     if request.bbox is not None:
-        params["bbox"] = format_bbox(request.bbox, sizes=(4,))
+        params["bbox"] = format_bbox(request.bbox, FLAT_RULE)
     if request.bbox_crs is not None:
         params["bbox-crs"] = request.bbox_crs
     if request.output_crs is not None:
@@ -268,7 +269,7 @@ def build_wcs_get_coverage_query(
         "FORMAT": media_type,
     }
     if request.bbox is not None:
-        params["BBOX"] = format_bbox(request.bbox, label="BBOX", sizes=(4,))
+        params["BBOX"] = format_bbox(request.bbox, _WCS_BBOX_RULE)
     if request.bbox_crs is not None:
         params["BBOXCRS"] = request.bbox_crs
     if request.subsets:

@@ -123,8 +123,10 @@ def test_box_crossing_the_antimeridian_is_sent_as_written() -> None:
 
 
 def test_map_box_crosses_the_antimeridian_on_the_axis_that_holds_longitude() -> None:
-    assert _wms_bbox((10, 170, 20, -170), "EPSG:4326") == "10,170,20,-170"
-    assert _wms_bbox((170, 10, -170, 20), "CRS:84") == "170,10,-170,20"
+    for latitude_first in ("EPSG:4326", "urn:ogc:def:crs:EPSG::4326", "http://www.opengis.net/def/crs/EPSG/0/4326"):
+        assert _wms_bbox((10, 170, 20, -170), latitude_first) == "10,170,20,-170"
+    for longitude_first in ("CRS:84", "http://www.opengis.net/def/crs/OGC/1.3/CRS84"):
+        assert _wms_bbox((170, 10, -170, 20), longitude_first) == "170,10,-170,20"
     with pytest.raises(ValueError, match="lower bounds"):
         _wms_bbox((10, 0, -10, 10), "EPSG:4326")
 

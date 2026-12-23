@@ -4,9 +4,10 @@
 
 from __future__ import annotations
 
-from honua_sdk._bbox import format_bbox
+from honua_sdk._bbox import BboxRule, format_bbox
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from honua_sdk._http import encode_path_segment
+from honua_sdk._result_crs import _crs_for_typed
 
 from ._base import (
     BboxValue,
@@ -23,7 +24,8 @@ from ._base import (
 
 def _map_bbox(bbox: BboxValue, crs: str) -> str:
     """Write *bbox* in the axis order of *crs*: WMS 1.3.0 puts latitude first for EPSG:4326."""
-    return format_bbox(bbox, longitude_axis=1 if crs.upper() == "EPSG:4326" else 0)
+    longitude_first = crs.upper().endswith("CRS84") or _crs_for_typed(crs) != "EPSG:4326"
+    return format_bbox(bbox, BboxRule(longitude_axis=0 if longitude_first else 1))
 
 
 class WmsClient(_SyncProtocol):

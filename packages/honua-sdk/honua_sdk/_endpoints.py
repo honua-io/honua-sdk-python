@@ -29,7 +29,7 @@ from ._http import (
     encode_path_segment,
     raise_for_geoservices_error,
 )
-from ._retry_core import READ_REQUEST_EXTENSION
+from ._retry_core import ReadForm
 from .models import (
     ApplyEditsResult,
     DataPlaneCapabilities,
@@ -55,7 +55,6 @@ class PreparedRequest:
     json: Mapping[str, Any] | None = None
     headers: Mapping[str, str] | None = None
     data: Mapping[str, Any] | None = None
-    extensions: Mapping[str, Any] | None = None
 
 
 # Readiness / capabilities / catalog
@@ -132,7 +131,7 @@ def build_query_features_request(  # noqa: PLR0913 - mirrors the public client s
     host = base_url if base_url and path.startswith("/") else ""
     query_url = f"{host}{path}?{httpx.QueryParams(params)}"
     if len(query_url) > MAX_QUERY_URL_LENGTH:
-        return PreparedRequest(method="POST", path=path, data=params, extensions={READ_REQUEST_EXTENSION: True})
+        return PreparedRequest(method="POST", path=path, data=ReadForm(params))
     return PreparedRequest(method="GET", path=path, params=params)
 
 

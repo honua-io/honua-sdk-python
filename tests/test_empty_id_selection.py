@@ -9,7 +9,7 @@ import pytest
 
 from _frontdoor_fakes import _install_fake_pyarrow
 
-from honua_sdk import AsyncHonuaClient, HonuaClient, Query
+from honua_sdk import AsyncHonuaClient, HonuaClient, Query, SourceDescriptor
 
 pytestmark = pytest.mark.anyio
 
@@ -109,6 +109,23 @@ async def test_columnar_geodataframes_skip_the_request(columnar_format: str) -> 
         assert len(client.layer("roads", 0).to_geodataframe(ids=[], format=columnar_format)) == 0
     async with AsyncHonuaClient("https://example.test", transport=transport) as client:
         assert len(await client.layer("roads", 0).to_geodataframe(ids=[], format=columnar_format)) == 0
+
+
+@pytest.mark.parametrize("protocol", ["ogc-features", "stac", "odata"])
+async def test_protocols_without_id_filters_also_yield_no_rows(protocol: str, sent: list[Any]) -> None:
+    locator = {"layer_id": 0} if protocol == "odata" else {"collection_id": "roads"}
+    descriptor = SourceDescriptor.from_dict(
+        {"id": "roads", "protocol": protocol, "locator": locator, "capabilities": ["query", "stream"]}
+    )
+    with HonuaClient("https://example.test", transport=_whole_layer(sent)) as client:
+        source = client.source(descriptor)
+        result = source.query(ids=[])
+        assert (result.features, result.total_count) == ((), 0)
+        assert list(source.stream(ids=[])) == []
+        assert source.to_arrow(ids=[]).num_rows == 0
+    async with AsyncHonuaClient("https://example.test", transport=_whole_layer(sent)) as client:
+        assert (await client.source(descriptor).query(ids=[])).features == ()
+    assert sent == []
 
 
 def test_later_ids_replace_an_empty_list(sent: list[Any]) -> None:

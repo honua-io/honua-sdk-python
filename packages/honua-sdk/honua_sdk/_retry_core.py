@@ -203,6 +203,10 @@ def _envelope_retry_after(response: httpx.Response) -> float | None:
 READ_REQUEST_EXTENSION = "honua_read"
 
 
+class ReadForm(dict[str, Any]):
+    """Form fields of a POST that only reads."""
+
+
 def should_retry_request(request: httpx.Request, retry_methods: frozenset[str]) -> bool:
     """Return whether ``request`` is eligible for retry given ``retry_methods``.
 

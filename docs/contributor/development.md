@@ -160,7 +160,7 @@ removes the containers.
 | Check | Workflow | What it tests |
 |---|---|---|
 | `conformance` | `conformance.yml` | The shared geospatial-grpc fixtures and the live cases in `tests/conformance` and `packages/honua-gp/tests/live` |
-| `scenarios` | `conformance.yml` | Every scenario of the cross-SDK suite that honua-server publishes for this SDK |
+| `scenarios` | `conformance-scenarios.yml` | Every scenario of the cross-SDK suite that honua-server publishes for this SDK |
 | `grpc-interop` | `ci.yml` | The gRPC client in `tests/grpc` |
 | `ephemeral-server-smoke` | `honua-gp-eval.yml` | The geoprocessing scripts and their recorded results |
 

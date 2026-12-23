@@ -41,9 +41,9 @@ class SelectionBatches:
                 pagination=replace(self._query.pagination, limit=self._remaining),
             )
 
-    def count_row(self) -> None:
+    def count_rows(self, row_count: int) -> None:
         if self._remaining is not None:
-            self._remaining -= 1
+            self._remaining -= row_count
 
     def add(self, result: Result[QueryFeature]) -> None:
         self._results.append(result)

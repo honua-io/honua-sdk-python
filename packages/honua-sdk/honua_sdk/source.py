@@ -643,8 +643,9 @@ class AsyncSource:
         self, query: Query | Mapping[str, Any] | None = None, **query_kwargs: Unpack[QueryOptions]
     ) -> AsyncIterator["pa.Table"]:
         """Yield paginated GeoArrow :class:`pyarrow.Table` batches from this source."""
-        async for table in _col.async_source_iter_arrow(self, query, query_kwargs):
-            yield table
+        async with aclosing(_col.async_source_iter_arrow(self, query, query_kwargs)) as tables:
+            async for table in tables:
+                yield table
 
     async def to_polars(self, query: Query | Mapping[str, Any] | None = None, **query_kwargs: Unpack[QueryOptions]) -> "pl.DataFrame":
         """Run a query and return its features as a Polars ``DataFrame``."""

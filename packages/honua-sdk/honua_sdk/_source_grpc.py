@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator, AsyncIterator, Generator, Iterator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Generator, Iterator, Mapping, Sequence
 from contextlib import aclosing, closing
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
@@ -27,6 +27,7 @@ from ._source_grpc_pages import (
     read_unary_page,
     requested_stream_limit,
     unary_window,
+    without_refused_limit,
 )
 from ._source_grpc_selection import SelectionBatches
 from ._source_query import selects_no_ids
@@ -238,21 +239,31 @@ async def grpc_query_async(source_obj: Any, query: Query, *, timeout: Any = None
     return batches.result()
 
 
+def _stream_window_sync(grpc_client: Any, request: Any, window: StreamWindow) -> Generator[Any, None]:
+    with closing(grpc_client.query_features_stream(request)) as stream:
+        for page in stream:
+            yield window.take(page)
+            if window.done:
+                return
+    window.check_ended()
+
+
 def _grpc_pages_sync(source_obj: Any, query: Query, timeout: Any) -> Generator[Any, None]:
     request = _build_grpc_request(source_obj.descriptor, query, limit=requested_stream_limit(query))
     _reject_streaming_aggregation(request)
     window = StreamWindow(query)
     if window.done:
         return
-    with (
-        open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client,
-        closing(grpc_client.query_features_stream(request)) as stream,
-    ):
-        for page in stream:
-            yield window.take(page)
-            if window.done:
-                return
-        window.check_ended()
+    with open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client:
+        try:
+            yield from _stream_window_sync(grpc_client, request, window)
+        except HonuaGrpcError as error:
+            retry = without_refused_limit(request, error)
+            if retry is None:
+                raise
+        else:
+            return
+        yield from _stream_window_sync(grpc_client, retry, window)
 
 
 def grpc_stream_sync(
@@ -267,7 +278,7 @@ def grpc_stream_sync(
         with closing(_grpc_pages_sync(source_obj, batch, timeout)) as pages:
             for page in pages:
                 for feat in page.features:
-                    batches.count_row()
+                    batches.count_rows(1)
                     yield _grpc_feature_to_query_feature(feat, source_obj.descriptor)
 
 
@@ -285,21 +296,35 @@ def grpc_collect_sync(source_obj: Any, query: Query, timeout: Any) -> Result[Que
     return batches.result()
 
 
+async def _stream_window_async(grpc_client: Any, request: Any, window: StreamWindow) -> AsyncGenerator[Any, None]:
+    async with aclosing(grpc_client.query_features_stream(request)) as stream:
+        async for page in stream:
+            yield window.take(page)
+            if window.done:
+                return
+    window.check_ended()
+
+
 async def _grpc_pages_async(source_obj: Any, query: Query, timeout: Any) -> AsyncGenerator[Any, None]:
     request = _build_grpc_request(source_obj.descriptor, query, limit=requested_stream_limit(query))
     _reject_streaming_aggregation(request)
     window = StreamWindow(query)
     if window.done:
         return
-    async with (
-        open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client,
-        aclosing(grpc_client.query_features_stream(request)) as stream,
-    ):
-        async for page in stream:
-            yield window.take(page)
-            if window.done:
-                return
-        window.check_ended()
+    async with open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client:
+        try:
+            async with aclosing(_stream_window_async(grpc_client, request, window)) as pages:
+                async for page in pages:
+                    yield page
+        except HonuaGrpcError as error:
+            retry = without_refused_limit(request, error)
+            if retry is None:
+                raise
+        else:
+            return
+        async with aclosing(_stream_window_async(grpc_client, retry, window)) as pages:
+            async for page in pages:
+                yield page
 
 
 async def grpc_stream_async(
@@ -314,7 +339,7 @@ async def grpc_stream_async(
         async with aclosing(_grpc_pages_async(source_obj, batch, timeout)) as pages:
             async for page in pages:
                 for feat in page.features:
-                    batches.count_row()
+                    batches.count_rows(1)
                     yield _grpc_feature_to_query_feature(feat, source_obj.descriptor)
 
 
@@ -558,15 +583,21 @@ def _page_to_arrow(page: Any, descriptor: SourceDescriptor, query: Query) -> Any
     return result_to_arrow(rows.result())
 
 
-def grpc_iter_arrow_sync(source_obj: Any, query: Query, *, timeout: Any = None) -> Iterator[Any]:
+def grpc_iter_arrow_sync(source_obj: Any, query: Query, *, timeout: Any = None) -> Generator[Any, None]:
     """Stream Arrow tables directly from gRPC ``QueryFeaturesStream`` pages."""
-    with closing(_grpc_pages_sync(source_obj, query, timeout)) as pages:
-        for page in pages:
-            yield _page_to_arrow(page, source_obj.descriptor, query)
+    batches = SelectionBatches(query)
+    for batch in batches:
+        with closing(_grpc_pages_sync(source_obj, batch, timeout)) as pages:
+            for page in pages:
+                batches.count_rows(len(page.features))
+                yield _page_to_arrow(page, source_obj.descriptor, query)
 
 
-async def grpc_iter_arrow_async(source_obj: Any, query: Query, *, timeout: Any = None) -> AsyncIterator[Any]:
+async def grpc_iter_arrow_async(source_obj: Any, query: Query, *, timeout: Any = None) -> AsyncGenerator[Any, None]:
     """Stream Arrow tables asynchronously from gRPC ``QueryFeaturesStream`` pages."""
-    async with aclosing(_grpc_pages_async(source_obj, query, timeout)) as pages:
-        async for page in pages:
-            yield _page_to_arrow(page, source_obj.descriptor, query)
+    batches = SelectionBatches(query)
+    for batch in batches:
+        async with aclosing(_grpc_pages_async(source_obj, batch, timeout)) as pages:
+            async for page in pages:
+                batches.count_rows(len(page.features))
+                yield _page_to_arrow(page, source_obj.descriptor, query)

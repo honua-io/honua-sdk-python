@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
 
 _DEFAULT_UNARY_PAGE_SIZE = 1000
-#: A server refuses a limit above its page maximum. This stays below the maximum that a server has by default.
+#: A server refuses a limit above its page maximum, which is higher than this by default.
 _LARGEST_REQUESTED_STREAM_LIMIT = _DEFAULT_UNARY_PAGE_SIZE
 
 
@@ -79,6 +79,11 @@ def requested_stream_limit(query: Query) -> int:
     """
     limit = query.limit or 0
     return limit if limit <= _LARGEST_REQUESTED_STREAM_LIMIT else 0
+
+
+def without_refused_limit(request: QueryFeaturesRequest, error: HonuaGrpcError) -> QueryFeaturesRequest | None:
+    """Return the request that streams every row, when *error* refuses only the limit of *request*."""
+    return replace(request, limit=0) if request.limit and _refuses_page_size(error) else None
 
 
 class StreamWindow:

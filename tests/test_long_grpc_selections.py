@@ -133,6 +133,14 @@ async def test_a_stream_asks_for_no_more_ids_after_its_limit(
     assert (len(built), layer.id_counts) == (1, [250])
 
 
+@pytest.mark.parametrize("limit", [None, 600, 0])
+async def test_arrow_tables_hold_every_selected_row_once(layer: _IdLimitedLayer, limit: int | None) -> None:
+    pytest.importorskip("pyarrow")
+    tables = await _read(layer, "iter_arrow", _selection(limit=limit))
+    assert sum(table.num_rows for table in tables) == len(IN_ORDER[:limit])
+    assert max(layer.id_counts, default=0) <= SERVER_ID_LIMIT
+
+
 @pytest.mark.parametrize("whole", [Query(ids=SELECTED, order_by="name"), _selection(offset=5)], ids=["order", "offset"])
 async def test_an_order_or_offset_is_never_applied_to_a_part(
     layer: _IdLimitedLayer, whole: Query

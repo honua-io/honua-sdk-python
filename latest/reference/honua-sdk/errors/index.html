@@ -1955,7 +1955,8 @@ subclasses when you want retry or surfacing logic tuned to a specific
 failure mode. See
 <a href="../../../quickstart/#common-errors">Quickstart › Common errors</a> for
 worked examples.</p>
-<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaRateLimitError</span><span class="p">,</span> <span class="n">HonuaTimeoutError</span>
+<div class="highlight"><pre><span></span><code><span class="c1"># Fragment. Needs client: HonuaClient</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaRateLimitError</span><span class="p">,</span> <span class="n">HonuaTimeoutError</span>
 
 <span class="k">try</span><span class="p">:</span>
     <span class="n">result</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">query_features</span><span class="p">(</span><span class="s2">"svc"</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>

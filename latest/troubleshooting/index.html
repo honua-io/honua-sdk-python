@@ -1975,7 +1975,7 @@ exercise the surfaces it supports without masking required FeatureServer regress
         <span class="p">)</span>
     <span class="p">)</span>
     <span class="n">result</span> <span class="o">=</span> <span class="n">source</span><span class="o">.</span><span class="n">query</span><span class="p">(</span>
-        <span class="n">Query</span><span class="p">(</span><span class="n">where</span><span class="o">=</span><span class="n">where</span><span class="p">,</span> <span class="n">out_fields</span><span class="o">=</span><span class="p">[</span><span class="s2">"objectid"</span><span class="p">,</span> <span class="s2">"uid"</span><span class="p">,</span> <span class="s2">"description"</span><span class="p">])</span>
+        <span class="n">Query</span><span class="p">(</span><span class="n">where</span><span class="o">=</span><span class="n">where</span><span class="p">,</span> <span class="n">fields</span><span class="o">=</span><span class="p">[</span><span class="s2">"objectid"</span><span class="p">,</span> <span class="s2">"uid"</span><span class="p">,</span> <span class="s2">"description"</span><span class="p">])</span>
     <span class="p">)</span>
     <span class="n">objectids</span> <span class="o">=</span> <span class="p">[</span>
         <span class="n">feature</span><span class="o">.</span><span class="n">properties</span><span class="p">[</span><span class="s2">"objectid"</span><span class="p">]</span>

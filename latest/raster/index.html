@@ -1648,6 +1648,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Direct COG sessions (CogSession / AsyncCogSession)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#missing-pixels" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Missing pixels
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1738,6 +1755,7 @@
 <span class="n">limits</span> <span class="o">=</span> <span class="n">CogTransferLimits</span><span class="p">(</span><span class="n">max_window_requests</span><span class="o">=</span><span class="mi">16</span><span class="p">,</span> <span class="n">max_total_bytes</span><span class="o">=</span><span class="mi">8</span> <span class="o">*</span> <span class="mi">1024</span> <span class="o">*</span> <span class="mi">1024</span><span class="p">)</span>
 <span class="k">with</span> <span class="n">CogSession</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="s2">"https://cdn.example/imagery.tif"</span><span class="p">,</span> <span class="n">options</span><span class="o">=</span><span class="n">CogSessionOptions</span><span class="p">(</span><span class="n">limits</span><span class="o">=</span><span class="n">limits</span><span class="p">))</span> <span class="k">as</span> <span class="n">session</span><span class="p">:</span>
     <span class="n">meta</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">inspect</span><span class="p">()</span>
+    <span class="k">assert</span> <span class="n">meta</span><span class="o">.</span><span class="n">bounds</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">,</span> <span class="s2">"the file has no georeferencing"</span>
     <span class="n">support</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">check_support</span><span class="p">(</span><span class="s2">"png"</span><span class="p">)</span>
     <span class="n">window</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">read_window</span><span class="p">(</span><span class="n">meta</span><span class="o">.</span><span class="n">bounds</span><span class="p">,</span> <span class="p">(</span><span class="mi">128</span><span class="p">,</span> <span class="mi">128</span><span class="p">))</span>
     <span class="n">ledger</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">transfer</span><span class="p">()</span>
@@ -1745,6 +1763,19 @@
     <span class="c1"># Optional [raster] extra:</span>
     <span class="c1"># array = window.to_numpy()</span>
     <span class="c1"># da = window.to_rioxarray()</span>
+</code></pre></div>
+<h3 id="missing-pixels">Missing pixels<a class="headerlink" href="#missing-pixels" title="Permanent link">&para;</a></h3>
+<p>A window can reach past the edge of the image, or cover tiles the file leaves out. Those pixels get the nodata value the file declares, never a zero that looks like a measurement:</p>
+<ul>
+<li><code>window.nodata</code> is the value of a missing pixel, and <code>window.valid_mask</code> (or <code>window.to_valid_mask()</code> as a NumPy array) says which pixels were measured. Pixels stored with the nodata value count as missing.</li>
+<li><code>window.to_rioxarray()</code> carries the nodata value, so a file written from it declares it too.</li>
+<li>When the file declares no nodata value, such a window raises <code>HonuaCogError</code> with code <code>nodata-undeclared</code>. Pass <code>fill_value</code> to choose the value; the mask still tells the gaps from real pixels that hold the same value.</li>
+</ul>
+<p>To read past the western edge of an image that declares no nodata value:</p>
+<div class="highlight"><pre><span></span><code><span class="n">west</span><span class="p">,</span> <span class="n">south</span><span class="p">,</span> <span class="n">east</span><span class="p">,</span> <span class="n">north</span> <span class="o">=</span> <span class="n">meta</span><span class="o">.</span><span class="n">bounds</span>
+<span class="k">with</span> <span class="n">CogSession</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="s2">"https://cdn.example/imagery.tif"</span><span class="p">)</span> <span class="k">as</span> <span class="n">session</span><span class="p">:</span>
+    <span class="n">edge</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">read_window</span><span class="p">((</span><span class="n">west</span> <span class="o">-</span> <span class="mi">100</span><span class="p">,</span> <span class="n">south</span><span class="p">,</span> <span class="n">east</span><span class="p">,</span> <span class="n">north</span><span class="p">),</span> <span class="p">(</span><span class="mi">128</span><span class="p">,</span> <span class="mi">128</span><span class="p">),</span> <span class="n">fill_value</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">edge</span><span class="o">.</span><span class="n">nodata</span><span class="p">,</span> <span class="n">edge</span><span class="o">.</span><span class="n">valid_mask</span><span class="o">.</span><span class="n">count</span><span class="p">(</span><span class="mi">0</span><span class="p">))</span>
 </code></pre></div>
 <p>You can also open a direct session from a STAC GeoTIFF asset mapping with <code>CogSession.from_stac_asset(asset)</code>.</p>
 <h2 id="managed-honua-cog-tiles-clientcog">Managed Honua COG tiles (<code>client.cog()</code>)<a class="headerlink" href="#managed-honua-cog-tiles-clientcog" title="Permanent link">&para;</a></h2>

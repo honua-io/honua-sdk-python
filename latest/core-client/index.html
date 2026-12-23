@@ -1968,7 +1968,7 @@ the shared Source/Query/Result API. <code>client.source(...)</code> binds a
 <code>SourceDescriptor</code> to a reusable facade; <code>source.query()</code> collects normalized
 <code>QueryFeature</code> entries, and <code>source.stream()</code>/<code>source.iter_features()</code> streams
 the same normalized features:</p>
-<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaClient</span><span class="p">,</span> <span class="n">Query</span><span class="p">,</span> <span class="n">SourceDescriptor</span><span class="p">,</span> <span class="n">SourceLocator</span>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaClient</span><span class="p">,</span> <span class="n">Pagination</span><span class="p">,</span> <span class="n">Query</span><span class="p">,</span> <span class="n">SourceDescriptor</span><span class="p">,</span> <span class="n">SourceLocator</span>
 
 <span class="k">with</span> <span class="n">HonuaClient</span><span class="p">(</span><span class="s2">"https://honua.example"</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
     <span class="n">parcels</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">source</span><span class="p">(</span>
@@ -1982,8 +1982,8 @@ the same normalized features:</p>
     <span class="n">result</span> <span class="o">=</span> <span class="n">parcels</span><span class="o">.</span><span class="n">query</span><span class="p">(</span>
         <span class="n">Query</span><span class="p">(</span>
             <span class="n">where</span><span class="o">=</span><span class="s2">"status = 'active'"</span><span class="p">,</span>
-            <span class="n">out_fields</span><span class="o">=</span><span class="p">[</span><span class="s2">"objectid"</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">,</span> <span class="s2">"status"</span><span class="p">],</span>
-            <span class="n">pagination</span><span class="o">=</span><span class="p">{</span><span class="s2">"limit"</span><span class="p">:</span> <span class="mi">2000</span><span class="p">},</span>
+            <span class="n">fields</span><span class="o">=</span><span class="p">[</span><span class="s2">"objectid"</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">,</span> <span class="s2">"status"</span><span class="p">],</span>
+            <span class="n">pagination</span><span class="o">=</span><span class="n">Pagination</span><span class="p">(</span><span class="n">limit</span><span class="o">=</span><span class="mi">2000</span><span class="p">),</span>
         <span class="p">)</span>
     <span class="p">)</span>
 
@@ -1998,8 +1998,8 @@ the same normalized features:</p>
 aliases such as <code>feature-server</code>, <code>featureserver</code>, <code>feature-service</code>, and
 <code>ogc_api_features</code> are accepted. The full alias table is exposed as
 <code>honua_sdk.PROTOCOL_ALIASES</code> and normalized through
-<code>honua_sdk.normalize_protocol(...)</code>. Python uses snake_case for query fields
-(<code>out_fields</code>, <code>return_geometry</code>, <code>query_all()</code>), while TypeScript and .NET use
+<code>honua_sdk.normalize_protocol(...)</code>. Python uses snake_case for query options
+(<code>page_size</code>, <code>include_geometry</code>, <code>query_all()</code>), while TypeScript and .NET use
 their idiomatic casing.
 <code>SourceDescriptor.supports(...)</code> reflects protocol-advertised capabilities;
 <code>source.supports(...)</code> reflects the normalized operations this Python facade can
@@ -2157,7 +2157,8 @@ delete outcomes in typed operation results:</p>
 a GeoJSON Feature, a mapping with <code>attributes</code> and <code>geometry</code>, or a whole GeoDataFrame.
 <code>source.insert_cursor()</code> takes the same: one feature with <code>insert_row()</code>, a list or a GeoDataFrame
 with <code>insert_rows()</code>. Anything else raises <code>HonuaInvalidFeatureError</code> before a request is sent.</p>
-<div class="highlight"><pre><span></span><code><span class="n">source</span><span class="o">.</span><span class="n">apply_edits</span><span class="p">(</span><span class="n">adds</span><span class="o">=</span><span class="n">frame</span><span class="p">)</span>            <span class="c1"># a GeoDataFrame in any EPSG or ESRI CRS</span>
+<div class="highlight"><pre><span></span><code><span class="c1"># Fragment. Needs source: Source; frame: Any</span>
+<span class="n">source</span><span class="o">.</span><span class="n">apply_edits</span><span class="p">(</span><span class="n">adds</span><span class="o">=</span><span class="n">frame</span><span class="p">)</span>            <span class="c1"># a GeoDataFrame in any EPSG or ESRI CRS</span>
 
 <span class="k">with</span> <span class="n">source</span><span class="o">.</span><span class="n">insert_cursor</span><span class="p">()</span> <span class="k">as</span> <span class="n">cursor</span><span class="p">:</span>
     <span class="n">cursor</span><span class="o">.</span><span class="n">insert_rows</span><span class="p">(</span><span class="n">frame</span><span class="p">)</span>

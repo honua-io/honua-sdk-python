@@ -2895,7 +2895,8 @@ covered by the canonical surface.</p>
 <p>See <a href="../../../protocol-examples/">Protocol examples</a> for side-by-side recipes
 that show the same query running against each supported protocol via the
 facade.</p>
-<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">Query</span><span class="p">,</span> <span class="n">SourceDescriptor</span><span class="p">,</span> <span class="n">SourceLocator</span>
+<div class="highlight"><pre><span></span><code><span class="c1"># Fragment. Needs client: HonuaClient</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">Query</span><span class="p">,</span> <span class="n">SourceDescriptor</span><span class="p">,</span> <span class="n">SourceLocator</span>
 
 <span class="n">descriptor</span> <span class="o">=</span> <span class="n">SourceDescriptor</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="s2">"svc"</span><span class="p">,</span> <span class="n">protocol</span><span class="o">=</span><span class="s2">"geoservices-feature-service"</span><span class="p">,</span>
                               <span class="n">locator</span><span class="o">=</span><span class="n">SourceLocator</span><span class="p">(</span><span class="n">service_id</span><span class="o">=</span><span class="s2">"svc"</span><span class="p">,</span> <span class="n">layer_id</span><span class="o">=</span><span class="mi">0</span><span class="p">))</span>

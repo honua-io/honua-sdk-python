@@ -2142,7 +2142,8 @@ arguments.</p>
   many pages that takes.</li>
 <li><strong><code>offset</code></strong> — first row to read.</li>
 </ul>
-<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">Pagination</span><span class="p">,</span> <span class="n">Query</span>
+<div class="highlight"><pre><span></span><code><span class="c1"># Fragment. Needs client: HonuaClient; source: Source; process: Callable[[Any], None]</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">Pagination</span><span class="p">,</span> <span class="n">Query</span>
 
 <span class="n">q</span> <span class="o">=</span> <span class="n">Query</span><span class="p">(</span><span class="n">where</span><span class="o">=</span><span class="s2">"1=1"</span><span class="p">,</span> <span class="n">pagination</span><span class="o">=</span><span class="n">Pagination</span><span class="p">(</span><span class="n">page_size</span><span class="o">=</span><span class="mi">500</span><span class="p">,</span> <span class="n">limit</span><span class="o">=</span><span class="mi">10_000</span><span class="p">))</span>
 <span class="k">for</span> <span class="n">feature</span> <span class="ow">in</span> <span class="n">source</span><span class="o">.</span><span class="n">iter_features</span><span class="p">(</span><span class="n">q</span><span class="p">):</span>
@@ -2161,7 +2162,8 @@ previous page again, repeats a link to the next page, or stops sending rows
 while it still reports more. The error holds <code>rows_read</code> and <code>resume_offset</code>,
 the offset of the first row that was not read. Rows already yielded by
 <code>stream()</code> or <code>iter_features()</code> stay valid.</p>
-<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaIncompleteResultError</span>
+<div class="highlight"><pre><span></span><code><span class="c1"># Fragment. Needs source: Source</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaIncompleteResultError</span>
 
 <span class="k">try</span><span class="p">:</span>
     <span class="n">features</span> <span class="o">=</span> <span class="n">source</span><span class="o">.</span><span class="n">query_all</span><span class="p">(</span><span class="n">page_size</span><span class="o">=</span><span class="mi">1000</span><span class="p">)</span>
@@ -2174,7 +2176,8 @@ the offset of the first row that was not read. Rows already yielded by
 filter and server-side statistics on the GeoServices FeatureServer path,
 mirroring GeoServices REST's <code>query(geometry=..., spatial_relationship=...)</code> and
 desktop GIS API summary-statistics queries.</p>
-<div class="highlight"><pre><span></span><code><span class="c1"># "Select by location": features WITHIN a polygon (GeoServices REST JSON, GeoJSON, or</span>
+<div class="highlight"><pre><span></span><code><span class="c1"># Fragment. Needs client: HonuaClient</span>
+<span class="c1"># "Select by location": features WITHIN a polygon (GeoServices REST JSON, GeoJSON, or</span>
 <span class="c1"># any shapely/`__geo_interface__` geometry are accepted).</span>
 <span class="n">result</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">query</span><span class="p">(</span>
     <span class="s2">"parcels"</span><span class="p">,</span>
@@ -2200,7 +2203,7 @@ desktop GIS API summary-statistics queries.</p>
 <span class="p">)</span>
 
 <span class="c1"># Distinct values / count-only:</span>
-<span class="n">client</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="s2">"parcels"</span><span class="p">,</span> <span class="n">return_distinct_values</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">out_fields</span><span class="o">=</span><span class="s2">"zone"</span><span class="p">)</span>
+<span class="n">client</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="s2">"parcels"</span><span class="p">,</span> <span class="n">return_distinct_values</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">fields</span><span class="o">=</span><span class="s2">"zone"</span><span class="p">)</span>
 <span class="n">client</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="s2">"parcels"</span><span class="p">,</span> <span class="n">where</span><span class="o">=</span><span class="s2">"area &gt; 1000"</span><span class="p">,</span> <span class="n">return_count_only</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 </code></pre></div>
 <p>On the <code>Source</code> facade these route through <code>Query.spatial_filter</code> and the

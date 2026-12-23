@@ -2557,8 +2557,8 @@ Factory methods are synchronous; methods that issue requests are awaited:</p>
 <span class="n">request</span> <span class="o">=</span> <span class="n">QueryFeaturesRequest</span><span class="p">(</span>
     <span class="n">service_id</span><span class="o">=</span><span class="s2">"test_service"</span><span class="p">,</span>
     <span class="n">layer_id</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
-    <span class="n">out_fields</span><span class="o">=</span><span class="p">[</span><span class="s2">"objectid"</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">],</span>
-    <span class="n">return_geometry</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">fields</span><span class="o">=</span><span class="p">[</span><span class="s2">"objectid"</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">],</span>
+    <span class="n">include_geometry</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
 <span class="p">)</span>
 
 <span class="n">metadata</span> <span class="o">=</span> <span class="n">build_grpc_metadata</span><span class="p">(</span><span class="n">bearer_token</span><span class="o">=</span><span class="s2">"token"</span><span class="p">)</span>

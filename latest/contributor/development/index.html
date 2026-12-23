@@ -1662,6 +1662,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#python-examples-in-markdown" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Python examples in Markdown
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#code-layout-rules" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1849,6 +1860,18 @@ python<span class="w"> </span>-m<span class="w"> </span>honua_gp._cli<span class
 also set <code>HONUA_ENABLE_WRITE_SMOKE=true</code> and <code>HONUA_FOLDER_TEST_SERVICE</code> to an
 existing disposable Service in Root. The test moves that Service, renames and
 deletes its temporary Folder, and returns the Service to Root.</p>
+<p>The <code>all-extras</code> CI job runs the whole suite on built wheels with every optional
+library and passes <code>--fail-on-skip</code>, so a test that needs a library cannot
+silently stop running. The locks are described in <code>.github/requirements/README.md</code>.</p>
+<h2 id="python-examples-in-markdown">Python examples in Markdown<a class="headerlink" href="#python-examples-in-markdown" title="Permanent link">&para;</a></h2>
+<p><code>tests/test_doc_snippets.py</code> type-checks the <code>python</code> blocks of every tracked
+Markdown page, except the generated <code>CHANGELOG.md</code>, against the installed
+packages. It reads the blocks of a page from top to bottom as one program. A block that continues code the page does not show
+starts with a label that declares the names it needs:</p>
+<div class="highlight"><pre><span></span><code>```python
+# Fragment. Needs client: HonuaClient; rows: list[dict[str, object]]
+```
+</code></pre></div>
 <h2 id="code-layout-rules">Code layout rules<a class="headerlink" href="#code-layout-rules" title="Permanent link">&para;</a></h2>
 <ul>
 <li><code>honua_sdk/async_client.py</code> is the hand-written source of truth;

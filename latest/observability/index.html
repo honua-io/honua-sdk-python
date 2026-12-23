@@ -1844,7 +1844,8 @@ such as OTLP) in your application to export spans and metrics.</p>
 discovers the globally configured <code>TracerProvider</code>, <code>MeterProvider</code>, and W3C
 propagator under the instrumentation scope <code>"Honua.Sdk"</code>.</p>
 <p>You can also register explicit providers or disable instrumentation at runtime:</p>
-<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.telemetry</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+<div class="highlight"><pre><span></span><code><span class="c1"># Fragment. Needs my_tracer: Any; my_meter: Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.telemetry</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">TelemetryConfig</span><span class="p">,</span>
     <span class="n">configure_telemetry</span><span class="p">,</span>
     <span class="n">disable_telemetry</span><span class="p">,</span>

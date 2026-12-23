@@ -1843,7 +1843,8 @@ auth providers.</p>
 <code>RefreshableBearerTokenProvider</code>. The SDK calls the provider before each request
 and refreshes when the cached token is missing or within the configured refresh
 window.</p>
-<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">BearerToken</span><span class="p">,</span> <span class="n">HonuaClient</span><span class="p">,</span> <span class="n">RefreshableBearerTokenProvider</span>
+<div class="highlight"><pre><span></span><code><span class="c1"># Fragment. Needs issue_token: Callable[[], dict[str, Any]]</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">BearerToken</span><span class="p">,</span> <span class="n">HonuaClient</span><span class="p">,</span> <span class="n">RefreshableBearerTokenProvider</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">refresh_token</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">BearerToken</span><span class="p">:</span>
@@ -1884,7 +1885,10 @@ raises <code>ValueError</code>, so a key is never sent in clear text by accident
 matches the .NET SDK.</p>
 <p>To send credentials over plain HTTP anyway, for example inside a private
 network, opt in explicitly:</p>
-<div class="highlight"><pre><span></span><code><span class="n">client</span> <span class="o">=</span> <span class="n">HonuaClient</span><span class="p">(</span><span class="s2">"http://honua.internal:8080"</span><span class="p">,</span> <span class="n">api_key</span><span class="o">=</span><span class="n">key</span><span class="p">,</span> <span class="n">allow_insecure_http</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><span class="c1"># Fragment. Needs key: str</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaClient</span>
+
+<span class="n">client</span> <span class="o">=</span> <span class="n">HonuaClient</span><span class="p">(</span><span class="s2">"http://honua.internal:8080"</span><span class="p">,</span> <span class="n">api_key</span><span class="o">=</span><span class="n">key</span><span class="p">,</span> <span class="n">allow_insecure_http</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 </code></pre></div>
 <p>or set <code>HONUA_ALLOW_INSECURE_HTTP=1</code> in the environment. Both are accepted by
 the clients listed above and by <code>honua_gp.configure(...)</code>, which applies the
@@ -1893,7 +1897,8 @@ raises <code>HonuaGpConfigurationError</code>. Anonymous clients are not affecte
 <h2 id="rotation">Rotation<a class="headerlink" href="#rotation" title="Permanent link">&para;</a></h2>
 <p><code>auth_provider</code> is resolved per request. This lets applications rotate API keys
 or bearer tokens without reconstructing the SDK client:</p>
-<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">CallableAuthProvider</span><span class="p">,</span> <span class="n">HonuaClient</span>
+<div class="highlight"><pre><span></span><code><span class="c1"># Fragment. Needs current_key_from_secret_manager: Callable[[], str]</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">CallableAuthProvider</span><span class="p">,</span> <span class="n">HonuaClient</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">current_headers</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
@@ -1910,7 +1915,8 @@ cross-host redirects.</p>
 <p>Use <code>RefreshableBearerTokenProvider.revoke()</code> when a logout, token revocation,
 or incident response flow invalidates the current token. The provider calls the
 optional revocation hook with the cached token and clears the token store.</p>
-<div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">revoke_token</span><span class="p">(</span><span class="n">token</span><span class="p">:</span> <span class="n">BearerToken</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<div class="highlight"><pre><span></span><code><span class="c1"># Fragment. Needs revoke_with_identity_provider: Callable[[str], None]</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">revoke_token</span><span class="p">(</span><span class="n">token</span><span class="p">:</span> <span class="n">BearerToken</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
     <span class="n">revoke_with_identity_provider</span><span class="p">(</span><span class="n">token</span><span class="o">.</span><span class="n">access_token</span><span class="p">)</span>
 
 

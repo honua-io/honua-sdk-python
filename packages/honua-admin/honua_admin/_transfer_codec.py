@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import time
 from collections.abc import Mapping, Sequence
 from email.message import Message
@@ -12,6 +11,7 @@ from typing import Any, BinaryIO
 from urllib.parse import urlsplit
 
 import httpx
+from honua_sdk._bbox import FLAT_RULE, format_coordinate, parse_bbox
 from honua_sdk._http import _is_loopback_host
 from honua_sdk._stream_bounds import _validate_content_length_bound
 from honua_sdk.errors import HonuaError, HonuaTimeoutError
@@ -40,7 +40,6 @@ IMPORT_JOB_CANCEL_PATH = "/api/v1/admin/import/jobs/{job_id}/cancel"
 LAYER_EXPORT_PATH = "/api/v1/admin/services/{service_name}/layers/{layer_index}/export"
 OPERATION_STATUS_PATH = "/api/v1/admin/operations/{operation_id}"
 MAX_ACCEPTED_BODY_BYTES = 65_536
-_BBOX_COORDINATE_COUNT = 4
 
 
 def require_non_empty_id(value: str, label: str) -> str:
@@ -194,21 +193,12 @@ def outcome_from_import_job(
     )
 
 
-def _format_bbox(bbox: str | tuple[float, float, float, float]) -> str:
-    if isinstance(bbox, str):
-        trimmed = bbox.strip()
-        if not trimmed:
-            raise ValueError("bbox must not be empty.")
-        return trimmed
-    if len(bbox) != _BBOX_COORDINATE_COUNT:
-        raise ValueError("bbox tuple must contain exactly 4 finite numbers: (xmin, ymin, xmax, ymax).")
-    xmin, ymin, xmax, ymax = bbox
-    for coord in (xmin, ymin, xmax, ymax):
-        if isinstance(coord, bool) or not math.isfinite(coord):
-            raise ValueError("bbox coordinates must be finite numbers.")
+def _export_bbox(bbox: str | Sequence[float]) -> str:
+    coordinates = parse_bbox(bbox, FLAT_RULE)
+    xmin, ymin, xmax, ymax = coordinates
     if xmin >= xmax or ymin >= ymax:
         raise ValueError("bbox requires xmin < xmax and ymin < ymax.")
-    return f"{xmin},{ymin},{xmax},{ymax}"
+    return ",".join(format_coordinate(value) for value in coordinates)
 
 
 def _format_out_fields(out_fields: str | Sequence[str]) -> str | None:
@@ -229,7 +219,7 @@ def build_layer_export_path_and_params(request: LayerExportRequest) -> tuple[str
     if request.where is not None and request.where.strip():
         params["where"] = request.where.strip()
     if request.bbox is not None:
-        params["bbox"] = _format_bbox(request.bbox)
+        params["bbox"] = _export_bbox(request.bbox)
     if request.out_fields is not None:
         formatted = _format_out_fields(request.out_fields)
         if formatted is not None:

@@ -88,6 +88,10 @@ class Query:
         include_geometry: Whether to include geometry in the response.
         crs: Output coordinate reference system (EPSG code or WKID).
         extra_params: Free-form per-protocol query parameter overrides.
+
+    Running a query raises
+    :class:`~honua_sdk.errors.HonuaCapabilityNotSupportedError` when the
+    source's protocol cannot carry one of these options.
     """
 
     where: str | None = None
@@ -230,8 +234,8 @@ class Result(Generic[T]):
 
         Feature attributes become columns and each feature's geometry
         (via its ``__geo_interface__`` bridge) becomes the geometry column. The
-        CRS is resolved from the result's ``query.crs`` / ``extent`` spatial
-        reference, defaulting to ``EPSG:4326`` for GeoJSON sources.
+        CRS is the one the response states. A response that states none gets the
+        GeoJSON default ``EPSG:4326``, or no CRS when the query asked for one.
 
         Pass ``source="arrow"`` (or omit ``source`` when ``raw["arrow_table"]``
         is attached) to convert through the Arrow/GeoArrow fast path in

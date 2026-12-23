@@ -14,7 +14,7 @@ from . import _cog_tiff as _ct
 from . import _cog_transport as _ctr
 from . import _cog_window as _cw
 from ._client_protocol import SupportsSyncRequest
-from ._http import to_transport_error
+from ._http import HTTP_LIBRARY_ERRORS, to_transport_error
 from ._stream_bounds import _read_error_body
 from .errors import HonuaCogError
 from .protocols._base import BinaryResponse
@@ -112,7 +112,7 @@ class CogSession(_ctr._CogSessionBase):
                     if len(chunks) > meta.length:
                         self._tracker.reject_range_overflow(meta, response, len(chunks))
                 return self._tracker.record_response_body(meta, response, bytes(chunks))
-        except httpx.HTTPError as exc:
+        except HTTP_LIBRARY_ERRORS as exc:
             raise to_transport_error(exc) from exc
 
     def inspect(self) -> _cm.CogMetadata:

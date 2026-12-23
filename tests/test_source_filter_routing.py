@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import pytest
 
+from honua_sdk.errors import HonuaCapabilityNotSupportedError
 from honua_sdk.models import Query, SourceDescriptor, SourceLocator
 from honua_sdk._source_query import _feature_query_for_source
 
@@ -140,7 +141,7 @@ def test_cql_filter_on_featureserver_raises() -> None:
     descriptor = _featureserver_descriptor()
     query = Query(cql_filter="POPULATION>100000")
 
-    with pytest.raises(ValueError, match="cql_filter is only valid for CQL-based protocols"):
+    with pytest.raises(HonuaCapabilityNotSupportedError, match="cql_filter is only valid for CQL-based protocols"):
         _feature_query_for_source(descriptor, query)
 
 
@@ -148,5 +149,5 @@ def test_cql_filter_on_odata_raises() -> None:
     descriptor = _odata_descriptor()
     query = Query(cql_filter="Total gt 100")
 
-    with pytest.raises(ValueError, match="cql_filter is only valid for CQL-based protocols"):
+    with pytest.raises(HonuaCapabilityNotSupportedError, match="cql_filter is only valid for CQL-based protocols"):
         _feature_query_for_source(descriptor, query)

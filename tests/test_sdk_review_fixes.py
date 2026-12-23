@@ -10,7 +10,8 @@ import pytest
 
 from honua_sdk import AsyncHonuaClient, HonuaClient
 from honua_sdk._http import to_transport_error
-from honua_sdk._query import _bbox_values, feature_server_extra_params, query_feature_from_feature_server
+from honua_sdk._bbox import parse_bbox
+from honua_sdk._query import feature_server_extra_params, query_feature_from_feature_server
 from honua_sdk.auth import BearerToken
 from honua_sdk.models import FeatureQuery, FeatureSet
 from honua_sdk.models._geometry import geometry_to_geo_interface, geometry_to_shapely
@@ -267,7 +268,7 @@ def test_feature_set_propagates_root_has_z_and_has_m_to_geometry_bridge() -> Non
 
 
 def test_six_element_3d_bbox_accepted() -> None:
-    assert _bbox_values((-158.0, 21.0, -10.0, -157.0, 22.0, 500.0)) == (
+    assert parse_bbox((-158.0, 21.0, -10.0, -157.0, 22.0, 500.0)) == (
         -158.0,
         21.0,
         -10.0,
@@ -275,7 +276,7 @@ def test_six_element_3d_bbox_accepted() -> None:
         22.0,
         500.0,
     )
-    assert _bbox_values("-158,21,-10,-157,22,500") == (-158.0, 21.0, -10.0, -157.0, 22.0, 500.0)
+    assert parse_bbox("-158,21,-10,-157,22,500") == (-158.0, 21.0, -10.0, -157.0, 22.0, 500.0)
 
     params = feature_server_extra_params(
         FeatureQuery(source="roads", bbox=(-158.0, 21.0, -10.0, -157.0, 22.0, 500.0))
@@ -286,9 +287,9 @@ def test_six_element_3d_bbox_accepted() -> None:
     assert envelope["zmax"] == 500.0
 
     with pytest.raises(ValueError, match="4 values.*6 values"):
-        _bbox_values((0, 0, 10))
+        parse_bbox((0, 0, 10))
     with pytest.raises(ValueError, match="4 values.*6 values"):
-        _bbox_values((0, 0, 0, 10, 10))
+        parse_bbox((0, 0, 0, 10, 10))
 
 
 # 5. OGC pagination last-page loop prevention

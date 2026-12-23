@@ -15,6 +15,7 @@ import httpx
 
 from ._auth_core import BearerToken
 from ._http import (
+    HTTP_LIBRARY_ERRORS,
     _has_control_character,
     _insecure_http_opted_in_by_env,
     _is_loopback_host,
@@ -263,7 +264,7 @@ def post_oauth_form(
         else:
             with httpx.Client(timeout=request.timeout_seconds, follow_redirects=False) as owned:
                 response = owned.post(request.endpoint, data=request.form_fields, headers=headers)
-    except httpx.HTTPError as exc:
+    except HTTP_LIBRARY_ERRORS as exc:
         raise OAuthError("transport_error", redact_text(str(exc))) from exc
     payload = _try_parse_json(response)
     raise_for_oauth_error(response, payload)
@@ -288,7 +289,7 @@ async def post_oauth_form_async(
         else:
             async with httpx.AsyncClient(timeout=request.timeout_seconds, follow_redirects=False) as owned:
                 response = await owned.post(request.endpoint, data=request.form_fields, headers=headers)
-    except httpx.HTTPError as exc:
+    except HTTP_LIBRARY_ERRORS as exc:
         raise OAuthError("transport_error", redact_text(str(exc))) from exc
     payload = _try_parse_json(response)
     raise_for_oauth_error(response, payload)
@@ -312,7 +313,7 @@ def post_revocation_form(
         else:
             with httpx.Client(timeout=request.timeout_seconds, follow_redirects=False) as owned:
                 response = owned.post(request.endpoint, data=request.form_fields)
-    except httpx.HTTPError as exc:
+    except HTTP_LIBRARY_ERRORS as exc:
         raise OAuthError("transport_error", redact_text(str(exc))) from exc
     raise_for_oauth_error(response)
 
@@ -334,7 +335,7 @@ async def post_revocation_form_async(
         else:
             async with httpx.AsyncClient(timeout=request.timeout_seconds, follow_redirects=False) as owned:
                 response = await owned.post(request.endpoint, data=request.form_fields)
-    except httpx.HTTPError as exc:
+    except HTTP_LIBRARY_ERRORS as exc:
         raise OAuthError("transport_error", redact_text(str(exc))) from exc
     raise_for_oauth_error(response)
 

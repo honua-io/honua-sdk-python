@@ -669,13 +669,15 @@ def _build_geoservices_error(
     )
 
 
-def to_transport_error(error: httpx.HTTPError) -> HonuaTransportError:
-    """Map an httpx transport-level error to the Honua exception hierarchy.
+#: Every error type the HTTP library raises. They share no base class.
+HTTP_LIBRARY_ERRORS = (httpx.HTTPError, httpx.InvalidURL, httpx.StreamError, httpx.CookieConflict)
+
+
+def to_transport_error(error: Exception) -> HonuaTransportError:
+    """Map one of :data:`HTTP_LIBRARY_ERRORS` to the Honua exception hierarchy.
 
     ``httpx.TimeoutException`` becomes :class:`HonuaTimeoutError`; every
-    other transport-level :class:`httpx.RequestError` (and any other
-    :class:`httpx.HTTPError` arriving without a response) becomes
-    :class:`HonuaTransportError`.
+    other error becomes :class:`HonuaTransportError`.
     """
     message = str(error) or error.__class__.__name__
     request = getattr(error, "request", None)

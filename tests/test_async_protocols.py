@@ -532,7 +532,7 @@ async def test_sdkpy_002_async_records_relative_next_keeps_collection_path() -> 
     async with AsyncHonuaClient("https://example.test/honua/", transport=httpx.MockTransport(handler)) as client:
         pages = [
             page
-            async for page in client.ogc_records().collection("catalog").record_pages(page_size=1, max_pages=3)
+            async for page in client.ogc_records().collection("catalog").record_pages(page_size=1)
         ]
 
     assert [page["records"][0]["id"] for page in pages] == ["record-1", "record-2"]

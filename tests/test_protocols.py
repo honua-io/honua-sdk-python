@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from honua_sdk import HonuaClient
-from honua_sdk.errors import HonuaError
+from honua_sdk.errors import HonuaError, HonuaIncompleteResultError
 from honua_sdk.protocols import BinaryResponse, ODataQuery
 
 
@@ -27,7 +27,7 @@ def test_sdkpy_002_records_relative_next_keeps_collection_path() -> None:
         return httpx.Response(200, json={"records": [{"id": "record-2"}], "links": []})
 
     with HonuaClient("https://example.test/honua/", transport=httpx.MockTransport(handler)) as client:
-        pages = list(client.ogc_records().collection("catalog").record_pages(page_size=1, max_pages=3))
+        pages = list(client.ogc_records().collection("catalog").record_pages(page_size=1))
 
     assert [page["records"][0]["id"] for page in pages] == ["record-1", "record-2"]
     assert seen[0].startswith("/honua/ogc/records/collections/catalog/items")
@@ -249,10 +249,7 @@ def test_stac_item_iterators_follow_next_links_and_clip_limit() -> None:
     assert seen == [{"limit": "2", "offset": "0"}, {"offset": "2", "limit": "2"}]
 
 
-def test_stac_iter_items_breaks_on_non_advancing_next_link() -> None:
-    # A buggy/hostile server returns a constant, self-referential ``next`` link
-    # pointing at a full page. With an unbounded walk (max_pages=None) the loop
-    # must terminate via the non-advancing-cursor guard rather than fetch forever.
+def test_stac_item_pages_raise_on_non_advancing_next_link() -> None:
     calls = {"n": 0}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -265,12 +262,10 @@ def test_stac_iter_items_breaks_on_non_advancing_next_link() -> None:
 
     transport = httpx.MockTransport(handler)
     with HonuaClient("http://example.test", transport=transport) as client:
-        pages = list(client.stac().item_pages("imagery", page_size=2, max_pages=None))
+        with pytest.raises(HonuaIncompleteResultError):
+            list(client.stac().item_pages("imagery", page_size=2))
 
-    # First page is fetched/yielded; the second fetch returns the identical next
-    # link, which trips the non-advancing guard and stops the unbounded walk.
     assert calls["n"] == 2
-    assert len(pages) == 2
 
 
 def test_odata_query_helpers_and_iterators() -> None:

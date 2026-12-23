@@ -343,43 +343,6 @@ def build_export_map_request(  # noqa: PLR0913 - mirrors the public client signa
     )
 
 
-# Paged query_features_all (pure paging logic; I/O remains on the client)
-
-
-def validate_paging(page_size: int, max_pages: int) -> None:
-    """Argument validation shared by sync/async ``query_features_all``."""
-    if page_size <= 0:
-        raise ValueError("page_size must be greater than zero.")
-    if max_pages <= 0:
-        raise ValueError("max_pages must be greater than zero.")
-
-
-def initial_offset(extra_params: Mapping[str, Any] | None) -> int:
-    """Honour any ``resultOffset`` value already in ``extra_params``."""
-    return int((extra_params or {}).get("resultOffset", 0))
-
-
-def page_extra_params(
-    base_extra_params: Mapping[str, Any],
-    *,
-    offset: int,
-    record_count: int,
-) -> dict[str, Any]:
-    """Merge the per-page offset/limit on top of ``base_extra_params``."""
-    return {
-        **dict(base_extra_params),
-        "resultOffset": offset,
-        "resultRecordCount": record_count,
-    }
-
-
-def page_record_count(page_size: int, remaining: int | None) -> int:
-    """Return the per-page record count clamped by any remaining budget."""
-    if remaining is None:
-        return page_size
-    return min(page_size, remaining)
-
-
 def parse_json_response_body(response: "Any") -> dict[str, Any]:
     """Parse an :class:`httpx.Response` into the SDK's ``dict`` convention.
 
@@ -413,9 +376,6 @@ __all__ = [
     "build_query_features_request",
     "build_readiness_request",
     "check_binary_response_for_error",
-    "initial_offset",
-    "page_extra_params",
-    "page_record_count",
     "parse_apply_edits_result",
     "parse_capabilities",
     "parse_feature_set",
@@ -423,5 +383,4 @@ __all__ = [
     "parse_service_summaries",
     "prepare_columnar_query_request",
     "validate_columnar_options",
-    "validate_paging",
 ]

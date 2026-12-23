@@ -312,7 +312,7 @@ def test_ogc_iter_items_stops_on_exact_page_size_when_links_present_without_next
         )
 
     with HonuaClient("http://example.test", transport=httpx.MockTransport(handler)) as client:
-        items = list(client.ogc_features().collection("parcels").iter_items(page_size=2, max_pages=None))
+        items = list(client.ogc_features().collection("parcels").iter_items(page_size=2))
 
     assert [i["id"] for i in items] == [1, 2]
     assert calls == 1
@@ -335,7 +335,7 @@ def test_ogc_iter_items_stops_when_number_matched_reached_without_links() -> Non
         )
 
     with HonuaClient("http://example.test", transport=httpx.MockTransport(handler)) as client:
-        items = list(client.ogc_features().collection("parcels").iter_items(page_size=2, max_pages=None))
+        items = list(client.ogc_features().collection("parcels").iter_items(page_size=2))
 
     assert [i["id"] for i in items] == [1, 2]
     assert calls == 1
@@ -360,7 +360,7 @@ def test_ogc_iter_items_offset_pages_while_number_matched_exceeds_fetched_despit
         )
 
     with HonuaClient("http://example.test", transport=httpx.MockTransport(handler)) as client:
-        items = list(client.ogc_features().collection("parcels").iter_items(page_size=2, max_pages=None))
+        items = list(client.ogc_features().collection("parcels").iter_items(page_size=2))
 
     assert [i["id"] for i in items] == [1, 2, 3, 4]
     assert len(offsets) == 2
@@ -386,7 +386,7 @@ async def test_async_ogc_iter_items_stops_on_exact_page_size_without_next_link()
     async with AsyncHonuaClient("http://example.test", transport=httpx.MockTransport(handler)) as client:
         items = [
             item
-            async for item in client.ogc_features().collection("parcels").iter_items(page_size=2, max_pages=None)
+            async for item in client.ogc_features().collection("parcels").iter_items(page_size=2)
         ]
 
     assert [i["id"] for i in items] == [1, 2]

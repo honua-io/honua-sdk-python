@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import httpx
 import pytest
 
-from honua_sdk import AsyncHonuaClient, HonuaClient, async_connect
+from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaIncompleteResultError, async_connect
 from honua_sdk.grpc import (
     ApplyEditsRequest,
     AsyncHonuaGrpcClient,
@@ -264,21 +264,41 @@ def test_grpc_channel_pool_shared_when_clone_opens_before_parent() -> None:
         assert fake_channel.close.call_count == 1
 
 
-def test_grpc_iter_arrow_enforces_max_pages(monkeypatch: pytest.MonkeyPatch) -> None:
-    class _ThreePageGrpc:
-        def __enter__(self) -> "_ThreePageGrpc":
+@pytest.mark.anyio
+async def test_grpc_stream_that_closes_before_its_last_page_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    pages = [FeaturePage(features=[Feature(id=idx, attributes={"n": idx})]) for idx in range(2)]
+
+    class _CutShortGrpc:
+        def __enter__(self) -> "_CutShortGrpc":
             return self
 
         def __exit__(self, *args: object) -> None:
             return None
 
         def query_features_stream(self, req: Any) -> Any:
-            for idx in range(3):
-                yield FeaturePage(features=[Feature(id=idx, attributes={"n": idx})], is_last_page=(idx == 2))
+            yield from pages
 
-    monkeypatch.setattr(HonuaClient, "grpc", lambda self, **kw: _ThreePageGrpc())
-    monkeypatch.setattr("honua_sdk.arrow.result_to_arrow", lambda res: res.features[0].id)
-    with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda r: httpx.Response(200))) as client:
-        src = client.layer("parcels", 0, protocol="grpc")
-        assert list(src.iter_arrow(max_pages=1)) == [0]
-        assert list(src.iter_arrow(max_pages=2)) == [0, 1]
+    class _AsyncCutShortGrpc:
+        async def __aenter__(self) -> "_AsyncCutShortGrpc":
+            return self
+
+        async def __aexit__(self, *args: object) -> None:
+            return None
+
+        async def query_features_stream(self, req: Any) -> Any:
+            for page in pages:
+                yield page
+
+    monkeypatch.setattr(HonuaClient, "grpc", lambda self, **kw: _CutShortGrpc())
+    monkeypatch.setattr(AsyncHonuaClient, "grpc", lambda self, **kw: _AsyncCutShortGrpc())
+    with HonuaClient("https://demo.honua.io") as client:
+        source = client.layer("parcels", 0, protocol="grpc")
+        with pytest.raises(HonuaIncompleteResultError) as sync_error:
+            source.query_all(offset=5)
+        assert [feature.id for feature in source.stream(limit=2)] == [0, 1]
+    async with AsyncHonuaClient("https://demo.honua.io") as client:
+        source = client.layer("parcels", 0, protocol="grpc")
+        with pytest.raises(HonuaIncompleteResultError) as async_error:
+            await source.query_all(offset=5)
+    for error in (sync_error.value, async_error.value):
+        assert (error.rows_read, error.resume_offset) == (2, 7)

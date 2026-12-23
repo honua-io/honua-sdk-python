@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
-from typing import TYPE_CHECKING, Any, TypedDict, cast
+from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, TypedDict
 from urllib.parse import urlsplit
 
-from ._arrow_pager import ArrowPager, AsyncArrowPager
+from ._arrow_pager import ArrowPager, AsyncArrowPager, ColumnarFormat
 from ._source_query import _coerce_query, _feature_query_for_source, _query_layer_id, _split_query_call
 from .errors import HonuaHttpError
 from .models import Query, ServiceAddress, SourceDescriptor, SourceLocator, normalize_protocol
@@ -15,11 +15,9 @@ from .models._sources import _service_reference
 if TYPE_CHECKING:
     import pyarrow as pa
 
-    from .source import AsyncSourceClientProtocol, SourceClientProtocol
-
 _FEATURE_SERVICE_PROTOCOL = "geoservices-feature-service"
 _ROW_SOURCES = frozenset({"features", "geojson", "result", "json"})
-_COLUMNAR_SOURCES = frozenset({"arrow", "parquet"})
+_COLUMNAR_FORMATS: Mapping[str, ColumnarFormat] = {"arrow": "arrow", "parquet": "parquet"}
 _AUTO_FALLBACK_STATUSES = frozenset({400, 404, 406, 415, 501})
 _LAYER_SOURCE_OPTION_KEYS = frozenset({"protocol", "transport", "grpc_target"})
 _VIZ_OPTION_KEYS = frozenset({"renderer"})
@@ -46,7 +44,6 @@ class QueryOptions(TypedDict, total=False):
     limit: int | None
     offset: int | None
     page_size: int | None
-    max_pages: int | None
     cql_filter: str | None
     where_as_cql: bool | None
     extra_params: Mapping[str, Any] | None
@@ -126,24 +123,16 @@ def build_collection_descriptor(collection_id: str, *, protocol: str = "ogc-feat
     )
 
 
-def resolve_columnar_dispatch(
-    client: SourceClientProtocol | AsyncSourceClientProtocol,
-    source_mode: str | None,
-    *,
-    owner: str,
-) -> Callable[..., Any] | None:
-    """Validate ``to_geodataframe(..., format=...|source=...)`` and return the bound client method or ``None``."""
-    if source_mode is None:
+def _requested_columnar_format(mode: str | None, *, owner: str) -> ColumnarFormat | None:
+    """Validate ``to_geodataframe(..., format=...|source=...)``; ``None`` means a row format."""
+    if mode is None or mode in _ROW_SOURCES:
         return None
-    mode = source_mode.strip().lower()
-    if mode in _ROW_SOURCES:
-        return None
-    if mode not in _COLUMNAR_SOURCES:
+    if mode not in _COLUMNAR_FORMATS:
         raise ValueError(
-            f"Unsupported {owner}.to_geodataframe source {source_mode!r}. "
+            f"Unsupported {owner}.to_geodataframe source {mode!r}. "
             "Expected one of: 'auto', 'arrow', 'parquet', 'json', 'features', 'geojson', 'result'."
         )
-    return client.query_arrow if mode == "arrow" else client.query_parquet
+    return _COLUMNAR_FORMATS[mode]
 
 
 def _resolve_requested_format(options: Mapping[str, Any]) -> tuple[str | None, dict[str, Any]]:
@@ -172,7 +161,7 @@ def build_columnar_source_call(
     query: Query | Mapping[str, Any] | None,
     query_kwargs: Mapping[str, Any],
 ) -> tuple[str | ServiceAddress, int, str, dict[str, Any]]:
-    """Build ``(service_ref, layer_id, where, options)`` for ``query_arrow`` / ``query_parquet``."""
+    """Build ``(service_ref, layer_id, where, options)`` for a paged Arrow or Parquet read."""
     from ._query import feature_server_extra_params
     if descriptor.protocol != _FEATURE_SERVICE_PROTOCOL:
         raise ValueError(
@@ -190,24 +179,38 @@ def build_columnar_source_call(
         descriptor.locator.url,
         descriptor.protocol,
     )
-    layer_id = _query_layer_id(descriptor) or 0
-    where = feature_query.where or "1=1"
-    extra_params = feature_server_extra_params(feature_query)
-    if resolved.limit is not None:
-        extra_params.setdefault("resultRecordCount", resolved.limit)
     options: dict[str, Any] = {
         "out_fields": resolved.fields if resolved.fields is not None else "*",
         "return_geometry": resolved.include_geometry,
     }
-    if resolved.crs is not None:
-        options["out_sr"] = resolved.crs
-    if extra_params:
-        options["extra_params"] = extra_params
-    if timeout is not None:
-        options["timeout"] = timeout
-    if extra_headers is not None:
-        options["extra_headers"] = extra_headers
-    return service_ref, layer_id, where, options
+    for key, value in (
+        ("out_sr", resolved.crs),
+        ("extra_params", feature_server_extra_params(feature_query) or None),
+        ("page_size", resolved.page_size),
+        ("limit", resolved.limit),
+        ("offset", resolved.offset),
+        ("timeout", timeout),
+        ("extra_headers", extra_headers),
+    ):
+        if value is not None:
+            options[key] = value
+    return service_ref, _query_layer_id(descriptor) or 0, feature_query.where or "1=1", options
+
+
+def _read_columnar_table(
+    source_obj: Any, response_format: ColumnarFormat, query: Any, query_kwargs: Mapping[str, Any]
+) -> "pa.Table":
+    service_ref, layer_id, where, options = build_columnar_source_call(source_obj.descriptor, query, query_kwargs)
+    pager = ArrowPager(source_obj._client, service_ref, layer_id, response_format)
+    return pager.read_table(where=where, options=options)
+
+
+async def _read_columnar_table_async(
+    source_obj: Any, response_format: ColumnarFormat, query: Any, query_kwargs: Mapping[str, Any]
+) -> "pa.Table":
+    service_ref, layer_id, where, options = build_columnar_source_call(source_obj.descriptor, query, query_kwargs)
+    pager = AsyncArrowPager(source_obj._client, service_ref, layer_id, response_format)
+    return await pager.read_table(where=where, options=options)
 
 
 def _requests_no_rows(query: Query | Mapping[str, Any] | None, query_kwargs: Mapping[str, Any]) -> bool:
@@ -215,66 +218,51 @@ def _requests_no_rows(query: Query | Mapping[str, Any] | None, query_kwargs: Map
 
 
 def _plan_gdf_dispatch(
-    source_obj: Any,
-    query: Any,
-    options: Mapping[str, Any],
-) -> tuple[str, Callable[..., Any] | None, tuple[Any, ...] | None, dict[str, Any]]:
-    owner = type(source_obj).__name__
-    mode, query_kwargs = _resolve_requested_format(options)
-    normalized = mode.strip().lower() if mode is not None else None
-    no_rows = _requests_no_rows(query, query_kwargs)
-    if normalized == "auto":
-        if not no_rows and _can_try_auto_arrow(source_obj):
-            call = build_columnar_source_call(source_obj.descriptor, query, query_kwargs)
-            return "auto_arrow", source_obj._client.query_arrow, call, query_kwargs
-        return "row", None, None, query_kwargs
-    if source_obj.descriptor.protocol == "grpc" and normalized == "arrow":
-        return "grpc_arrow", None, None, query_kwargs
-    method = resolve_columnar_dispatch(source_obj._client, mode, owner=owner)
-    if method is not None and not no_rows:
-        return "columnar", method, build_columnar_source_call(source_obj.descriptor, query, query_kwargs), query_kwargs
-    return "row", None, None, query_kwargs
+    source_obj: Any, query: Any, options: Mapping[str, Any]
+) -> tuple[ColumnarFormat | None, bool, dict[str, Any]]:
+    """Return the columnar format to read, whether rows may replace it, and the query options."""
+    requested, query_kwargs = _resolve_requested_format(options)
+    mode = requested.strip().lower() if requested is not None else None
+    rows_may_replace = mode == "auto"
+    if rows_may_replace:
+        columnar_format: ColumnarFormat | None = "arrow" if _can_try_auto_arrow(source_obj) else None
+    else:
+        columnar_format = _requested_columnar_format(mode, owner=type(source_obj).__name__)
+    if _requests_no_rows(query, query_kwargs):
+        columnar_format = None
+    return columnar_format, rows_may_replace, query_kwargs
 
 
 def source_to_geodataframe(source_obj: Any, query: Any, options: Mapping[str, Any]) -> Any:
     """Execute ``Source.to_geodataframe`` with ``format='auto'|'arrow'|'parquet'|'json'``."""
-    kind, method, call, query_kwargs = _plan_gdf_dispatch(source_obj, query, options)
-    if kind == "grpc_arrow":
+    columnar_format, rows_may_replace, query_kwargs = _plan_gdf_dispatch(source_obj, query, options)
+    if columnar_format is not None:
         from .geopandas import arrow_to_geodataframe
 
-        return arrow_to_geodataframe(source_to_arrow(source_obj, query, query_kwargs))
-    if kind in {"auto_arrow", "columnar"} and method is not None and call is not None:
-        service_ref, layer_id, where, call_opts = call
+        if source_obj.descriptor.protocol == "grpc" and columnar_format == "arrow":
+            return arrow_to_geodataframe(source_to_arrow(source_obj, query, query_kwargs))
         try:
-            table = method(service_ref, layer_id, where=where, **call_opts)
+            return arrow_to_geodataframe(_read_columnar_table(source_obj, columnar_format, query, query_kwargs))
         except HonuaHttpError as exc:
-            if kind != "auto_arrow" or exc.status_code not in _AUTO_FALLBACK_STATUSES:
+            if not rows_may_replace or exc.status_code not in _AUTO_FALLBACK_STATUSES:
                 raise
-        else:
-            from .geopandas import arrow_to_geodataframe
-
-            return arrow_to_geodataframe(table)
     return source_obj._collect(query, **query_kwargs).to_geodataframe()
 
 
 async def async_source_to_geodataframe(source_obj: Any, query: Any, options: Mapping[str, Any]) -> Any:
     """Execute ``AsyncSource.to_geodataframe`` with ``format='auto'|'arrow'|'parquet'|'json'``."""
-    kind, method, call, query_kwargs = _plan_gdf_dispatch(source_obj, query, options)
-    if kind == "grpc_arrow":
+    columnar_format, rows_may_replace, query_kwargs = _plan_gdf_dispatch(source_obj, query, options)
+    if columnar_format is not None:
         from .geopandas import arrow_to_geodataframe
 
-        return arrow_to_geodataframe(await async_source_to_arrow(source_obj, query, query_kwargs))
-    if kind in {"auto_arrow", "columnar"} and method is not None and call is not None:
-        service_ref, layer_id, where, call_opts = call
+        if source_obj.descriptor.protocol == "grpc" and columnar_format == "arrow":
+            return arrow_to_geodataframe(await async_source_to_arrow(source_obj, query, query_kwargs))
         try:
-            table = await method(service_ref, layer_id, where=where, **call_opts)
-        except HonuaHttpError as exc:
-            if kind != "auto_arrow" or exc.status_code not in _AUTO_FALLBACK_STATUSES:
-                raise
-        else:
-            from .geopandas import arrow_to_geodataframe
-
+            table = await _read_columnar_table_async(source_obj, columnar_format, query, query_kwargs)
             return arrow_to_geodataframe(table)
+        except HonuaHttpError as exc:
+            if not rows_may_replace or exc.status_code not in _AUTO_FALLBACK_STATUSES:
+                raise
     return (await source_obj._collect(query, **query_kwargs)).to_geodataframe()
 
 
@@ -283,9 +271,8 @@ def source_to_arrow(source_obj: Any, query: Any, query_kwargs: Mapping[str, Any]
     from .arrow import result_to_arrow
 
     if source_obj.descriptor.protocol == _FEATURE_SERVICE_PROTOCOL and not _requests_no_rows(query, query_kwargs):
-        service_ref, layer_id, where, call_opts = build_columnar_source_call(source_obj.descriptor, query, query_kwargs)
         try:
-            return cast("pa.Table", source_obj._client.query_arrow(service_ref, layer_id, where=where, **call_opts))
+            return _read_columnar_table(source_obj, "arrow", query, query_kwargs)
         except HonuaHttpError as exc:
             if exc.status_code not in _AUTO_FALLBACK_STATUSES:
                 raise
@@ -297,45 +284,12 @@ async def async_source_to_arrow(source_obj: Any, query: Any, query_kwargs: Mappi
     from .arrow import result_to_arrow
 
     if source_obj.descriptor.protocol == _FEATURE_SERVICE_PROTOCOL and not _requests_no_rows(query, query_kwargs):
-        service_ref, layer_id, where, call_opts = build_columnar_source_call(source_obj.descriptor, query, query_kwargs)
         try:
-            return cast(
-                "pa.Table", await source_obj._client.query_arrow(service_ref, layer_id, where=where, **call_opts)
-            )
+            return await _read_columnar_table_async(source_obj, "arrow", query, query_kwargs)
         except HonuaHttpError as exc:
             if exc.status_code not in _AUTO_FALLBACK_STATUSES:
                 raise
     return result_to_arrow(await source_obj._collect(query, **query_kwargs))
-
-
-def _source_iter_arrow_args(
-    descriptor: SourceDescriptor,
-    query: Any,
-    query_kwargs: Mapping[str, Any],
-) -> tuple[str | ServiceAddress, int, str, dict[str, Any]]:
-    resolved, timeout, extra_headers, _ = _split_query_call(query, query_kwargs)
-    call_kwargs = {
-        key: val
-        for key, val in (("timeout", timeout), ("extra_headers", extra_headers))
-        if val is not None
-    }
-    service_ref, layer_id, where, options = build_columnar_source_call(descriptor, resolved, call_kwargs)
-    extra = dict(options.get("extra_params") or {})
-    extra.pop("resultRecordCount", None)
-    extra.pop("resultOffset", None)
-    if extra:
-        options["extra_params"] = extra
-    else:
-        options.pop("extra_params", None)
-    for key, val in (
-        ("page_size", resolved.page_size),
-        ("max_pages", resolved.max_pages),
-        ("limit", resolved.limit),
-        ("offset", resolved.offset),
-    ):
-        if val is not None:
-            options[key] = val
-    return service_ref, layer_id, where, options
 
 
 def source_iter_arrow(source_obj: Any, query: Any, query_kwargs: Mapping[str, Any]) -> Iterator["pa.Table"]:
@@ -345,7 +299,7 @@ def source_iter_arrow(source_obj: Any, query: Any, query_kwargs: Mapping[str, An
 
         resolved, timeout, _, _ = _split_query_call(query, query_kwargs)
         return grpc_iter_arrow_sync(source_obj, resolved, timeout=timeout)
-    service_ref, layer_id, where, options = _source_iter_arrow_args(source_obj.descriptor, query, query_kwargs)
+    service_ref, layer_id, where, options = build_columnar_source_call(source_obj.descriptor, query, query_kwargs)
     if options.get("limit") == 0:
         return iter(())
     return ArrowPager(source_obj._client, service_ref, layer_id).iter_pages(where=where, options=options)
@@ -364,7 +318,7 @@ def async_source_iter_arrow(source_obj: Any, query: Any, query_kwargs: Mapping[s
 
         resolved, timeout, _, _ = _split_query_call(query, query_kwargs)
         return grpc_iter_arrow_async(source_obj, resolved, timeout=timeout)
-    service_ref, layer_id, where, options = _source_iter_arrow_args(source_obj.descriptor, query, query_kwargs)
+    service_ref, layer_id, where, options = build_columnar_source_call(source_obj.descriptor, query, query_kwargs)
     if options.get("limit") == 0:
         return _no_tables()
     return AsyncArrowPager(source_obj._client, service_ref, layer_id).iter_pages(where=where, options=options)

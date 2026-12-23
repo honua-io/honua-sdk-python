@@ -8,7 +8,7 @@ import pytest
 
 from honua_sdk import CallableAuthProvider, FeatureQuery, Pagination, Query, SourceDescriptor, SourceLocator
 from honua_sdk.async_client import AsyncHonuaClient
-from honua_sdk.errors import HonuaHttpError, HonuaTransportError
+from honua_sdk.errors import HonuaHttpError, HonuaIncompleteResultError, HonuaTransportError
 
 
 @pytest.fixture
@@ -189,11 +189,10 @@ async def test_query_features_all_continues_after_server_capped_short_page() -> 
     assert seen_offsets == [0, 5]
 
 
-async def test_query_features_all_stops_on_non_advancing_cursor() -> None:
+async def test_query_features_all_raises_on_non_advancing_cursor() -> None:
     # A server that ignores ``resultOffset`` returns the same
-    # full page with exceededTransferLimit=true forever. The non-advancing
-    # cursor guard must stop after the first page rather than looping to
-    # max_pages and duplicating features.
+    # full page with exceededTransferLimit=true forever. The rows after the
+    # first page are unreachable, so a partial list must not look complete.
     call_count = {"n": 0}
 
     async def handler(_request: httpx.Request) -> httpx.Response:
@@ -212,12 +211,11 @@ async def test_query_features_all_stops_on_non_advancing_cursor() -> None:
 
     transport = httpx.MockTransport(handler)
     async with AsyncHonuaClient("http://example.test", transport=transport) as client:
-        features = await client.query_features_all("parcels", 0, page_size=2, max_pages=100)
+        with pytest.raises(HonuaIncompleteResultError) as error:
+            await client.query_features_all("parcels", 0, page_size=2)
 
-    # Only the first page is kept; no duplicates, and we stop after detecting
-    # the stall (one extra probe page) rather than walking all 100 pages.
-    assert [feature.object_id for feature in features] == [1, 2]
-    assert call_count["n"] < 100
+    assert (error.value.rows_read, error.value.resume_offset) == (2, 2)
+    assert call_count["n"] == 2
 
 
 async def test_query_features_all_compares_cursor_ids_to_previous_page_only() -> None:
@@ -241,7 +239,7 @@ async def test_query_features_all_compares_cursor_ids_to_previous_page_only() ->
 
     transport = httpx.MockTransport(handler)
     async with AsyncHonuaClient("http://example.test", transport=transport) as client:
-        features = await client.query_features_all("parcels", 0, page_size=2, max_pages=3)
+        features = await client.query_features_all("parcels", 0, page_size=2, limit=6)
 
     assert [feature.object_id for feature in features] == [1, 2, 3, 4, 1, 2]
     assert call_count["n"] == 3

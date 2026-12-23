@@ -9,6 +9,7 @@ from typing import Any
 
 import httpx
 
+from ._page_walk import Continuation, PageReading, row_key_set
 from .auth import AuthProvider, BearerToken
 from .errors import HonuaError
 from .models import ServiceAddress
@@ -265,6 +266,18 @@ class PortalSearchResult:
             results=tuple(items),
             raw=dict(payload),
         )
+
+
+def search_page_reading(page: PortalSearchResult) -> PageReading[PortalSearchResult]:
+    """Read where the next page of a search starts; ``-1`` says that there is none."""
+    return PageReading(
+        page=page,
+        row_count=len(page.results),
+        row_keys=row_key_set(item.id for item in page.results),
+        total=page.total if "total" in page.raw else None,
+        more=False if "nextStart" in page.raw else None,
+        continuation=Continuation(page.next_start, page.next_start) if page.has_next else None,
+    )
 
 
 @dataclass(frozen=True)

@@ -17,7 +17,7 @@ from honua_sdk import (
     SourceDescriptor,
     SourceLocator,
 )
-from honua_sdk.errors import HonuaTransportError
+from honua_sdk.errors import HonuaIncompleteResultError, HonuaTransportError
 
 
 def test_query_features_builds_expected_request() -> None:
@@ -268,11 +268,10 @@ def test_source_query_maps_feature_server_count_only_response() -> None:
     assert result.total_count == 9
 
 
-def test_query_features_all_stops_on_non_advancing_cursor() -> None:
+def test_query_features_all_raises_on_non_advancing_cursor() -> None:
     # A server that ignores ``resultOffset`` returns the same
-    # full page with exceededTransferLimit=true forever. The non-advancing
-    # cursor guard must stop after the first page rather than looping to
-    # max_pages and duplicating features.
+    # full page with exceededTransferLimit=true forever. The rows after the
+    # first page are unreachable, so a partial list must not look complete.
     call_count = {"n": 0}
 
     def handler(_request: httpx.Request) -> httpx.Response:
@@ -291,12 +290,11 @@ def test_query_features_all_stops_on_non_advancing_cursor() -> None:
 
     transport = httpx.MockTransport(handler)
     with HonuaClient("http://example.test", transport=transport) as client:
-        features = client.query_features_all("parcels", 0, page_size=2, max_pages=100)
+        with pytest.raises(HonuaIncompleteResultError) as error:
+            client.query_features_all("parcels", 0, page_size=2)
 
-    # Only the first page is kept; no duplicates, and we stop after detecting
-    # the stall (one extra probe page) rather than walking all 100 pages.
-    assert [feature.object_id for feature in features] == [1, 2]
-    assert call_count["n"] <= 2
+    assert (error.value.rows_read, error.value.resume_offset) == (2, 2)
+    assert call_count["n"] == 2
 
 
 def test_query_features_all_compares_cursor_ids_to_previous_page_only() -> None:
@@ -320,7 +318,7 @@ def test_query_features_all_compares_cursor_ids_to_previous_page_only() -> None:
 
     transport = httpx.MockTransport(handler)
     with HonuaClient("http://example.test", transport=transport) as client:
-        features = client.query_features_all("parcels", 0, page_size=2, max_pages=3)
+        features = client.query_features_all("parcels", 0, page_size=2, limit=6)
 
     assert [feature.object_id for feature in features] == [1, 2, 3, 4, 1, 2]
     assert call_count["n"] == 3

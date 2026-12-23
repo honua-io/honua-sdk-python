@@ -31,7 +31,6 @@ def resolve_feature_query(
     return_count_only: bool | None = None,
     page_size: int | None = None,
     limit: int | None = None,
-    max_pages: int | None = None,
     extra_params: Mapping[str, Any] | None = None,
 ) -> FeatureQuery:
     if isinstance(source, FeatureQuery):
@@ -58,11 +57,6 @@ def resolve_feature_query(
             ),
             page_size=page_size if page_size is not None else source.page_size,
             limit=limit if limit is not None else source.limit,
-            # A pre-built FeatureQuery owns its own page cap: per the
-            # ``client.query`` contract the per-call kwargs are ignored for a
-            # pre-built query, so ``source.max_pages`` (``None`` = unbounded)
-            # wins outright and the method-level default never clobbers it.
-            max_pages=source.max_pages,
             extra_params=merged_extra_params,
         )
 
@@ -87,7 +81,6 @@ def resolve_feature_query(
         return_count_only=bool(return_count_only),
         page_size=page_size,
         limit=limit,
-        max_pages=max_pages,
         extra_params=dict(extra_params or {}),
     )
 
@@ -198,10 +191,6 @@ def query_filter(query: FeatureQuery) -> str | None:
 
 def query_page_size(query: FeatureQuery, default: int) -> int:
     return default if query.page_size is None else query.page_size
-
-
-def query_max_pages(query: FeatureQuery, default: int) -> int:
-    return default if query.max_pages is None else query.max_pages
 
 
 def query_feature_from_feature_server(feature: Feature, *, source: str, protocol: str) -> QueryFeature:

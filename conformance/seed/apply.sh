@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Extends the server's client-compat fixture with the data the SDK operation catalog reads:
-# local geocoder rows, a pgRouting network, a temporal column, and an S3 (LocalStack) Web Mercator
-# COG and Zarr datacube registered through the admin API. Writes the registered ids to $GITHUB_ENV.
+# Extends the server's client-compat fixture with the data the SDK conformance suite reads: local
+# geocoder rows, a pgRouting network, a temporal column, a layer that spans many response pages, and
+# an S3 (LocalStack) Web Mercator COG and Zarr datacube registered through the admin API. Writes the
+# registered ids to $GITHUB_ENV.
 #
 # Usage: apply.sh <compose args...>   e.g. apply.sh -f compose.yml -f override.yml
 set -euo pipefail
@@ -35,7 +36,7 @@ admin_post() {
   printf '%s' "${body}"
 }
 
-for script in geocoder.sql routing.sql temporal.sql; do
+for script in geocoder.sql routing.sql temporal.sql large-layer.sql; do
   echo "Applying ${script}"
   "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d honua_compat < "${seed_dir}/${script}"
 done

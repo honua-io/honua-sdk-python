@@ -18,6 +18,7 @@ from honua_sdk._redaction import (
     is_credential_name,
     redact_audit_text,
     redact_document,
+    redact_headers,
     redact_text,
     redact_url,
 )
@@ -26,6 +27,7 @@ from honua_sdk.agent_tools._serialization import serialize_error
 from honua_sdk.diagnostics import sanitize_headers
 from honua_sdk.errors import HonuaGrpcError, HonuaTransportError
 from honua_sdk.gp_diagnostics import diagnostics_failure
+from honua_sdk.protocols._scene_contracts import _sanitize_discovery_value
 from honua_sdk.protocols._scene_transport import _sanitize_http_error, _sanitize_transport_error
 
 _REPOSITORY = Path(__file__).resolve().parents[1]
@@ -144,15 +146,131 @@ def test_error_url_and_headers_mask_credentials() -> None:
 
 @pytest.mark.parametrize(
     "name",
-    ["token", "API_KEY", "apikey", "dbPassword", "X-Honua-Token", "Set-Cookie", "clientSecret", "auth", "aws_secret_access_key", "basic_auth", "token_value", "private_key_pem", "authheader", "proxy_auth_header"],
+    ["token", "API_KEY", "apikey", "dbPassword", "X-Honua-Token", "Set-Cookie", "clientSecret", "auth", "aws_secret_access_key", "basic_auth", "token_value", "private_key_pem", "pageTokenSecret", "oauthClient", "userpassword", "client_secret_arn", "tokens_2", "authen_key", "authorized_keys", "authschemes_value", "authheader", "proxy_auth_header"],
 )
 def test_credential_names(name: str) -> None:
     assert is_credential_name(name)
 
 
+_CREDENTIAL_TERMS = (
+    "token",
+    "secret",
+    "password",
+    "passwd",
+    "passphrase",
+    "credential",
+    "cookie",
+    "bearer",
+    "dsn",
+    "auth",
+    "authorization",
+    "proxy authorization",
+    "api key",
+    "private key",
+    "connection string",
+    "connection uri",
+    "auth token",
+    "auth header",
+    "auth secret",
+    "auth key",
+    "auth password",
+    "auth credential",
+    "access token",
+    "refresh token",
+    "id token",
+    "client secret",
+    "set cookie",
+    "x api key",
+    "x honua token",
+)
+_NAME_AFFIXES = (
+    "{}",
+    "x {}",
+    "db {}",
+    "{} value",
+    "{} pem",
+    "{} header value",
+    "{} value text",
+    "{} id text",
+    "{} type",
+    "{} name",
+    "{} url",
+    "my {} raw value 2",
+)
+_NAME_STYLES: dict[str, Callable[[list[str]], str]] = {
+    "snake": "_".join,
+    "kebab": "-".join,
+    "spaced": " ".join,
+    "dotted": ".".join,
+    "upper": lambda words: "_".join(words).upper(),
+    "camel": lambda words: words[0] + "".join(word.capitalize() for word in words[1:]),
+    "pascal": lambda words: "".join(word.capitalize() for word in words),
+    "joined": "".join,
+}
+
+
+def _denotes_no_credential(term: str, affix: str, style: str) -> bool:
+    describes_how_to_sign_in = term == "auth" and affix == "{} type"
+    reads_like_letters_inside_a_word = term == "dsn" and style == "joined" and affix.startswith("my")
+    return describes_how_to_sign_in or reads_like_letters_inside_a_word
+
+
+@pytest.mark.parametrize("style", _NAME_STYLES)
+@pytest.mark.parametrize("term", _CREDENTIAL_TERMS)
+def test_every_compound_of_a_credential_term_is_a_credential_name(term: str, style: str) -> None:
+    names = [
+        _NAME_STYLES[style](affix.format(term).split())
+        for affix in _NAME_AFFIXES
+        if not _denotes_no_credential(term, affix, style)
+    ]
+    assert [name for name in names if not is_credential_name(name)] == []
+
+
+@pytest.mark.parametrize("style", _NAME_STYLES)
+@pytest.mark.parametrize("term", [term for term in _CREDENTIAL_TERMS if term not in {"token", "dsn", "auth"}])
+def test_plural_credential_terms_are_credential_names(term: str, style: str) -> None:
+    assert is_credential_name(_NAME_STYLES[style](f"{term}s".split()))
+
+
+@pytest.mark.parametrize("ending", ["header", "key", "secret", "header value", "url"])
+@pytest.mark.parametrize(
+    "ordinary_name",
+    [
+        "auth type",
+        "auth method",
+        "auth mode",
+        "auth schemes",
+        "authentication",
+        "authentication type",
+        "next page token",
+        "sync token",
+        "resume tokens",
+        "max tokens",
+        "token count",
+        "tokens",
+    ],
+)
+def test_an_ordinary_name_stops_being_ordinary_when_it_continues(ordinary_name: str, ending: str) -> None:
+    for style in ("snake", "kebab", "camel", "upper"):
+        assert not is_credential_name(_NAME_STYLES[style](ordinary_name.split()))
+        assert is_credential_name(_NAME_STYLES[style](f"{ordinary_name} {ending}".split()))
+
+
+def test_names_with_two_qualifiers_are_masked_wherever_a_name_is_checked() -> None:
+    name = "authorization_header_value"
+    assert redact_document({name: _SECRET}) == ({name: REDACTED}, (name,))
+    assert redact_text(f"{name}={_SECRET}") == f"{name}={REDACTED}"
+    assert redact_url(f"https://gis.example/x?{name}={_SECRET}") == f"https://gis.example/x?{name}={REDACTED}"
+    assert redact_headers({name: _SECRET, "Accept": "a"}) == {"Accept": "a"}
+
+
+def test_scene_discovery_keeps_flags_about_credentials() -> None:
+    assert _sanitize_discovery_value({"requiresAuth": True, "authToken": _SECRET}) == {"requiresAuth": True}
+
+
 @pytest.mark.parametrize(
     "name",
-    ["ROADSNAME", "SECRETARY", "TOKENS", "token_count", "nextPageToken", "author", "authority", "auth_schemes", "", "distance"],
+    ["ROADSNAME", "SECRETARY", "TOKENS", "token_count", "nextPageToken", "sync_tokens", "maxTokens", "author", "authors", "authority", "authentication", "WWW-Authenticate", "auth_schemes", "auth_method", "plateau_thickness", "", "distance"],
 )
 def test_names_of_ordinary_fields(name: str) -> None:
     assert not is_credential_name(name)

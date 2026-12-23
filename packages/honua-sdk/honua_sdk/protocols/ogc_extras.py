@@ -7,9 +7,13 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Iterator, Mapping
 from typing import Any
 
+from honua_sdk._async_page_walker import walk_json_pages_async, walk_rows_async
 from honua_sdk._bbox import format_bbox
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from honua_sdk._http import encode_path_segment
+from honua_sdk._json_pages import JsonPageRequest, JsonPageSource, PageLayout, json_page_window
+from honua_sdk._page_walk import PageWindow
+from honua_sdk._page_walker import walk_json_pages, walk_rows
 
 from ._base import (
     BboxValue,
@@ -19,10 +23,6 @@ from ._base import (
     Params,
     _AsyncProtocol,
     _csv,
-    _iter_page_indices,
-    _next_link,
-    _normalize_page_limit,
-    _normalize_total_limit,
     _ogc_collection_path,
     _ogc_records_params,
     _params,
@@ -483,10 +483,19 @@ class AsyncOgcProcessesClient(_AsyncProtocol):
         await self._json("DELETE", f"{self.root}/jobs/{encode_path_segment(job_id)}")
 
 
+_RECORDS_ROOT = "/ogc/records"
+_RECORD_PAGES = PageLayout(_records_from_page, lambda record: record.get("id"))
+
+
+def _record_pages(collection_id: FeatureId, params: Params, window: PageWindow) -> JsonPageSource:
+    first = JsonPageRequest("GET", f"{_ogc_collection_path(_RECORDS_ROOT, collection_id)}/items", params)
+    return JsonPageSource(_RECORD_PAGES, first, window)
+
+
 class OgcRecordsClient(_SyncProtocol):
     """OGC API Records wrapper."""
 
-    root = "/ogc/records"
+    root = _RECORDS_ROOT
 
     def collection(self, collection_id: FeatureId) -> "OgcRecordsCollectionClient":
         return OgcRecordsCollectionClient(self.client, collection_id)
@@ -595,7 +604,6 @@ class OgcRecordsClient(_SyncProtocol):
         limit: int | None = None,
         offset: int | None = None,
         page_size: int | None = None,
-        max_pages: int | None = None,
         bbox: BboxValue | None = None,
         datetime: str | None = None,
         filter: str | None = None,
@@ -611,7 +619,6 @@ class OgcRecordsClient(_SyncProtocol):
             limit=limit,
             offset=offset,
             page_size=page_size,
-            max_pages=max_pages,
             bbox=bbox,
             datetime=datetime,
             filter=filter,
@@ -713,7 +720,6 @@ class OgcRecordsCollectionClient:
         limit: int | None = None,
         offset: int | None = None,
         page_size: int | None = None,
-        max_pages: int | None = None,
         bbox: BboxValue | None = None,
         datetime: str | None = None,
         filter: str | None = None,
@@ -723,78 +729,26 @@ class OgcRecordsCollectionClient:
         sortby: str | None = None,
         type: str | None = None,
     ) -> Iterator[JsonObject]:
-        effective_page_size = _normalize_page_limit(page_size, limit)
-        total_limit = _normalize_total_limit(limit)
-        if total_limit == 0:
-            return
-
-        fetched = 0
-        next_href: str | None = None
-        previous_next_href: str | None = None
-        # Final URL of the page just read. A relative ``rel=next`` resolves
-        # against it, so a collection path (or a redirect) is not dropped.
-        response_url: str | None = None
-        current_offset = 0 if offset is None else max(0, offset)
-        records = OgcRecordsClient(self.client)
-        for _ in _iter_page_indices(max_pages):
-            remaining = effective_page_size if total_limit is None else max(0, total_limit - fetched)
-            if remaining < 1:
-                break
-            page_limit = min(effective_page_size, remaining)
-            page_params = _ogc_records_params(
-                response_format=response_format,
-                extra_params=extra_params,
-                limit=page_limit,
-                offset=current_offset,
-                bbox=bbox,
-                datetime=datetime,
-                filter=filter,
-                q=q,
-                ids=ids,
-                properties=properties,
-                sortby=sortby,
-                type=type,
-            )
-            if next_href is not None:
-                page, response_url = records._json_href_page(next_href, response_url=response_url)
-            else:
-                page, response_url = records._json_page(
-                    "GET",
-                    f"{_ogc_collection_path(records.root, self.collection_id)}/items",
-                    params=page_params,
-                )
-
-            followed_continuation = next_href is not None
-            yield page
-            page_records = _records_from_page(page)
-            fetched += len(page_records)
-            next_href = _next_link(page)
-            # Guard against a self-referential / non-advancing cursor: if the
-            # server keeps returning the same non-null next link, stop instead
-            # of fetching the same page forever (matches the FeatureServer
-            # query_pages id-subset guard).
-            if next_href is not None and next_href == previous_next_href:
-                return
-            previous_next_href = next_href
-            if next_href is None:
-                if followed_continuation:
-                    break
-                if len(page_records) < page_limit:
-                    break
-                current_offset += len(page_records)
+        params = _ogc_records_params(
+            response_format=response_format,
+            extra_params=extra_params,
+            bbox=bbox,
+            datetime=datetime,
+            filter=filter,
+            q=q,
+            ids=ids,
+            properties=properties,
+            sortby=sortby,
+            type=type,
+        )
+        source = _record_pages(self.collection_id, params, json_page_window(page_size, limit, offset))
+        yield from walk_json_pages(self.client, source)
 
     def records_all(self, **kwargs: Any) -> list[JsonObject]:
         return list(self.iter_records(**kwargs))
 
     def iter_records(self, **kwargs: Any) -> Iterator[JsonObject]:
-        emitted = 0
-        limit = kwargs.get("limit")
-        for page in self.record_pages(**kwargs):
-            for record in _records_from_page(page):
-                if limit is not None and emitted >= limit:
-                    return
-                yield record
-                emitted += 1
+        yield from walk_rows(self.record_pages(**kwargs), _records_from_page, kwargs.get("limit"))
 
     def items_all(self, **kwargs: Any) -> list[JsonObject]:
         return self.records_all(**kwargs)
@@ -806,7 +760,7 @@ class OgcRecordsCollectionClient:
 class AsyncOgcRecordsClient(_AsyncProtocol):
     """Async OGC API Records wrapper."""
 
-    root = "/ogc/records"
+    root = _RECORDS_ROOT
 
     def collection(self, collection_id: FeatureId) -> "AsyncOgcRecordsCollectionClient":
         return AsyncOgcRecordsCollectionClient(self.client, collection_id)
@@ -915,7 +869,6 @@ class AsyncOgcRecordsClient(_AsyncProtocol):
         limit: int | None = None,
         offset: int | None = None,
         page_size: int | None = None,
-        max_pages: int | None = None,
         bbox: BboxValue | None = None,
         datetime: str | None = None,
         filter: str | None = None,
@@ -931,7 +884,6 @@ class AsyncOgcRecordsClient(_AsyncProtocol):
             limit=limit,
             offset=offset,
             page_size=page_size,
-            max_pages=max_pages,
             bbox=bbox,
             datetime=datetime,
             filter=filter,
@@ -1035,7 +987,6 @@ class AsyncOgcRecordsCollectionClient:
         limit: int | None = None,
         offset: int | None = None,
         page_size: int | None = None,
-        max_pages: int | None = None,
         bbox: BboxValue | None = None,
         datetime: str | None = None,
         filter: str | None = None,
@@ -1045,78 +996,28 @@ class AsyncOgcRecordsCollectionClient:
         sortby: str | None = None,
         type: str | None = None,
     ) -> AsyncIterator[JsonObject]:
-        effective_page_size = _normalize_page_limit(page_size, limit)
-        total_limit = _normalize_total_limit(limit)
-        if total_limit == 0:
-            return
-
-        fetched = 0
-        next_href: str | None = None
-        previous_next_href: str | None = None
-        # Final URL of the page just read. A relative ``rel=next`` resolves
-        # against it, so a collection path (or a redirect) is not dropped.
-        response_url: str | None = None
-        current_offset = 0 if offset is None else max(0, offset)
-        records = AsyncOgcRecordsClient(self.client)
-        for _ in _iter_page_indices(max_pages):
-            remaining = effective_page_size if total_limit is None else max(0, total_limit - fetched)
-            if remaining < 1:
-                break
-            page_limit = min(effective_page_size, remaining)
-            page_params = _ogc_records_params(
-                response_format=response_format,
-                extra_params=extra_params,
-                limit=page_limit,
-                offset=current_offset,
-                bbox=bbox,
-                datetime=datetime,
-                filter=filter,
-                q=q,
-                ids=ids,
-                properties=properties,
-                sortby=sortby,
-                type=type,
-            )
-            if next_href is not None:
-                page, response_url = await records._json_href_page(next_href, response_url=response_url)
-            else:
-                page, response_url = await records._json_page(
-                    "GET",
-                    f"{_ogc_collection_path(records.root, self.collection_id)}/items",
-                    params=page_params,
-                )
-
-            followed_continuation = next_href is not None
+        params = _ogc_records_params(
+            response_format=response_format,
+            extra_params=extra_params,
+            bbox=bbox,
+            datetime=datetime,
+            filter=filter,
+            q=q,
+            ids=ids,
+            properties=properties,
+            sortby=sortby,
+            type=type,
+        )
+        source = _record_pages(self.collection_id, params, json_page_window(page_size, limit, offset))
+        async for page in walk_json_pages_async(self.client, source):
             yield page
-            page_records = _records_from_page(page)
-            fetched += len(page_records)
-            next_href = _next_link(page)
-            # Guard against a self-referential / non-advancing cursor: if the
-            # server keeps returning the same non-null next link, stop instead
-            # of fetching the same page forever (matches the FeatureServer
-            # query_pages id-subset guard).
-            if next_href is not None and next_href == previous_next_href:
-                return
-            previous_next_href = next_href
-            if next_href is None:
-                if followed_continuation:
-                    break
-                if len(page_records) < page_limit:
-                    break
-                current_offset += len(page_records)
 
     async def records_all(self, **kwargs: Any) -> list[JsonObject]:
         return [record async for record in self.iter_records(**kwargs)]
 
     async def iter_records(self, **kwargs: Any) -> AsyncIterator[JsonObject]:
-        emitted = 0
-        limit = kwargs.get("limit")
-        async for page in self.record_pages(**kwargs):
-            for record in _records_from_page(page):
-                if limit is not None and emitted >= limit:
-                    return
-                yield record
-                emitted += 1
+        async for record in walk_rows_async(self.record_pages(**kwargs), _records_from_page, kwargs.get("limit")):
+            yield record
 
     async def items_all(self, **kwargs: Any) -> list[JsonObject]:
         return await self.records_all(**kwargs)

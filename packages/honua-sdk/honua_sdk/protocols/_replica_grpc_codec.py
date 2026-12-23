@@ -7,6 +7,8 @@ from collections.abc import Mapping
 from dataclasses import asdict, is_dataclass
 from typing import Any
 
+from honua_sdk._page_walk import Continuation, PageReading
+
 from ._replica_sync_models import (
     GRPC_DOWNLOAD_REPLICA_PAGE_METHOD,
     MAX_GRPC_REPLICA_PAGE_SIZE,
@@ -234,6 +236,17 @@ def next_grpc_page_request(
         layer_id=options.layer_id,
         checkpoint=state.checkpoint,
         page_size=options.page_size,
+    )
+
+
+def replica_page_reading(page: ReplicaPageResponse, applied: LocalReplicaState) -> PageReading[LocalReplicaState]:
+    """Read the token of the next replica page; only the last page carries none."""
+    token = page.next_page_token
+    return PageReading(
+        page=applied,
+        row_count=len(page.upserts) + len(page.deleted_object_ids),
+        more=False,
+        continuation=None if token is None else Continuation(token, token),
     )
 
 

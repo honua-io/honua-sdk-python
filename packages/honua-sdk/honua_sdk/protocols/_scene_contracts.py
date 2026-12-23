@@ -297,7 +297,7 @@ def _sanitize_discovery_value(value: Any) -> Any:
     if isinstance(value, Mapping):
         cleaned: dict[str, Any] = {}
         for key, item in value.items():
-            if is_credential_name(str(key)):
+            if is_credential_name(str(key)) and not isinstance(item, bool):
                 continue
             if str(key).lower() == "headers" and isinstance(item, Mapping):
                 cleaned[str(key)] = sanitize_scene_headers({str(k): str(v) for k, v in item.items()})

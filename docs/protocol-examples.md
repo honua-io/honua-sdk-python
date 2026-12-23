@@ -68,7 +68,7 @@ with HonuaClient(SERVER) as client:
 
     parcels = ogc.collection(COLLECTION_ID)
     items = parcels.items(limit=100, bbox=BBOX)     # dict GeoJSON FeatureCollection
-    first_pages = list(parcels.items_pages(page_size=500, max_pages=2))
+    first_pages = list(parcels.items_pages(page_size=500, limit=1000))
     for feature in parcels.iter_items(page_size=500, limit=1000):
         print(feature["id"])
     all_items = parcels.items_all(page_size=500, limit=1000)  # list[dict]
@@ -247,7 +247,7 @@ with HonuaClient(SERVER) as client:
     collections = stac.collections()                # dict JSON
     collection = stac.collection(STAC_COLLECTION_ID)
     items = stac.items(STAC_COLLECTION_ID, extra_params={"limit": 10})
-    item_pages = list(stac.item_pages(STAC_COLLECTION_ID, page_size=100, max_pages=2))
+    item_pages = list(stac.item_pages(STAC_COLLECTION_ID, page_size=100, limit=200))
     item_list = stac.items_all(STAC_COLLECTION_ID, page_size=100, limit=500)
     item = stac.item(STAC_COLLECTION_ID, "scene-001")
     search = stac.search(json_body={"collections": [STAC_COLLECTION_ID], "limit": 10})
@@ -388,7 +388,7 @@ with HonuaClient(SERVER) as client:
         filter="Status eq 'active'",
         select=["ObjectId", "Name"],
     )
-    feature_pages = list(odata.features_pages(layer_id=LAYER_ID, page_size=500, max_pages=2))
+    feature_pages = list(odata.features_pages(layer_id=LAYER_ID, page_size=500, limit=1000))
     feature_list = odata.features_all(layer_id=LAYER_ID, page_size=500, limit=2000)
     feature = odata.feature(LAYER_ID, 123)          # dict JSON
 ```

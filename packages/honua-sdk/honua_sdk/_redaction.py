@@ -15,44 +15,19 @@ from urllib.parse import quote, unquote, urlsplit
 
 REDACTED = "[REDACTED]"
 
-_CREDENTIAL_NAME_ENDINGS = frozenset(
-    {
-        "accesskey",
-        "accesskeyid",
-        "apikey",
-        "authheader",
-        "authkey",
-        "basicauth",
-        "authorization",
-        "bearer",
-        "connectionstring",
-        "connectionuri",
-        "cookie",
-        "credential",
-        "credentials",
-        "dsn",
-        "passphrase",
-        "passwd",
-        "password",
-        "privatekey",
-        "pwd",
-        "secret",
-        "secretkey",
-        "token",
-        # Names written without separators or capitals to split on.
-        "accesstoken",
-        "authtoken",
-        "clientsecret",
-        "idtoken",
-        "refreshtoken",
-        "secretaccesskey",
-        "sessiontoken",
-        "xapikey",
-        "xhonuatoken",
-    }
+_CREDENTIAL_PHRASE = re.compile(
+    r"passw(?:or)?d|passphrase|credential|cookie|bearer|authorization|token|secret(?!ar[yi])"
+    r"|(?:api|access|private|auth)key|connection(?:string|uri)"
 )
-_QUALIFYING_WORDS = frozenset({"header", "pem", "value"})
-_PAGING_TOKEN_ENDINGS = frozenset({"continuationtoken", "nexttoken", "pagetoken", "resumetoken", "synctoken"})
+_CREDENTIAL_WORD = re.compile(r"^dsn|dsn$|pwd$")
+_ORDINARY_TOKEN_USE = re.compile(
+    r"(?:^tokens|tokens?counts?|(?:max|min|total|prompt|completion|input|output)tokens"
+    r"|(?:continuation|next|page|resume|sync)tokens?)$"
+)
+_SIGN_IN_WORD = re.compile(r"auth(?!or(?!i[sz]))")
+_SIGN_IN_DESCRIPTION = re.compile(
+    r"(?:auth(?:entication)?(?:methods?|mode|schemes?|type)|authenticat(?:e|ed|ion))$"
+)
 _SIGNATURE_PARAMETERS = frozenset(
     {
         "sig",
@@ -101,23 +76,21 @@ class RedactedDocument(NamedTuple):
     masked_fields: tuple[str, ...]
 
 
-def _joined_name_endings(name: str) -> tuple[str, ...]:
-    """Return each run of words that ends *name*, with and without a trailing qualifier such as ``value``."""
-    words = [word.lower() for word in _NAME_WORD.findall(name) if not word.isdigit()]
-    unqualified = words[:-1] if words and words[-1] in _QUALIFYING_WORDS else words
-    return tuple("".join(run[start:]) for run in (unqualified, words) for start in range(len(run)))
-
-
 def is_credential_name(name: str) -> bool:
     """Return whether a field, header, or parameter called *name* holds a credential.
 
-    Whole words decide, so ``api_key``, ``dbPassword`` and ``X-Honua-Token`` match while
-    ``token_count``, ``SECRETARY`` and ``nextPageToken`` do not.
+    A credential term counts wherever it stands in the name, so ``api_key``, ``dbPassword`` and
+    ``authorization_header_value`` match. ``ROADSNAME`` and ``SECRETARY`` only share letters with
+    a term. A name that ends as ``token_count``, ``nextPageToken`` or ``auth_type`` does holds a
+    quantity, a position in a list or a way to sign in.
     """
-    endings = _joined_name_endings(name)
-    if not endings or not _PAGING_TOKEN_ENDINGS.isdisjoint(endings):
-        return False
-    return endings[0] == "auth" or not _CREDENTIAL_NAME_ENDINGS.isdisjoint(endings)
+    words = [word.lower() for word in _NAME_WORD.findall(name)]
+    joined = "".join(words)
+    if _CREDENTIAL_PHRASE.search(_ORDINARY_TOKEN_USE.sub("", joined)):
+        return True
+    if any(_CREDENTIAL_WORD.search(word) for word in words):
+        return True
+    return _SIGN_IN_DESCRIPTION.search(joined) is None and any(_SIGN_IN_WORD.search(word) for word in words)
 
 
 def is_signature_parameter(name: str) -> bool:

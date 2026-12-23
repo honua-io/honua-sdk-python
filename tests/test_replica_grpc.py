@@ -10,7 +10,7 @@ import httpx
 import pytest
 
 from honua_sdk import AsyncHonuaClient, HonuaClient
-from honua_sdk.errors import HonuaHttpError
+from honua_sdk.errors import HonuaHttpError, HonuaIncompleteResultError
 from honua_sdk.grpc._generated.geospatial.v1 import common_pb2, spatial_types_pb2
 from honua_sdk.protocols._replica_grpc_codec import (
     _encode_bytes_field,
@@ -146,6 +146,19 @@ def test_grpc_download_replica_page_with_geometry_and_resume() -> None:
         state2 = sync.sync_grpc_replica(store, channel, ReplicaGrpcSyncOptions(layer_id=0, page_size=50))
         assert state2.checkpoint == "chk-gen-45"
         assert [f.object_id for f in store.list_features(state2.replica_id, 0)] == [2, 3]
+
+
+def test_grpc_replica_sync_raises_when_the_server_repeats_a_page_token() -> None:
+    page = _build_wire_replica_page(_WirePageSpec(features=[(1, "Alpha", None)], next_page_token="tok-page-2"))
+    channel = _FakeSyncGrpcChannel([page, page, page])
+    with (
+        HonuaClient("https://example.test", transport=httpx.MockTransport(lambda _: httpx.Response(200))) as client,
+        LocalReplicaStore() as store,
+        pytest.raises(HonuaIncompleteResultError),
+    ):
+        ReplicaSyncClient(client, "field_ops").sync_grpc_replica(store, channel, ReplicaGrpcSyncOptions(layer_id=0))
+
+    assert len(channel.requests) == 2
 
 
 def test_grpc_replica_store_namespaces_by_server_origin() -> None:

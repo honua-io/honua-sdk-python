@@ -31,6 +31,9 @@ class _FakeArrowTable:
     def slice(self, offset: int, length: int) -> "_FakeArrowTable":
         return _FakeArrowTable(self.rows[offset : offset + length])
 
+    def to_pylist(self) -> list[dict[str, Any]]:
+        return self.rows
+
     def append_column(self, field: Any, array: Any) -> "_FakeArrowTable":
         self.columns.append((field, array))
         return self

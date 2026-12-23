@@ -27,6 +27,7 @@ EXPECTED_CORE_TOOLS = (
     "honua_portal_search",
     "honua_gp_list_processes",
     "honua_gp_execute",
+    "honua_gp_get_job",
 )
 
 

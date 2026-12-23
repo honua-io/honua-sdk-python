@@ -5,7 +5,7 @@ from __future__ import annotations
 import importlib
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Annotated, Any
 
 from honua_sdk.agent_tools._safety import AgentSafetyPolicy
 from honua_sdk.agent_tools._schemas import ToolSpec
@@ -17,19 +17,13 @@ from ._common import (
     ToolExecutor,
     format_tool_result,
     resolve_tool_source,
+    without_defaults,
 )
 
 _INSTALL_HINT = (
     "langchain-core is required for to_langchain_tools(). "
     "Install it with:  pip install langchain-core"
 )
-
-_SCALAR_TYPE_MAP: Mapping[str, type[Any]] = {
-    "string": str,
-    "integer": int,
-    "number": float,
-    "boolean": bool,
-}
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,76 +50,27 @@ def _pascal_name(raw: str) -> str:
     return "".join(part[0].upper() + part[1:] for part in raw.replace("-", "_").split("_") if part)
 
 
-def _schema_to_python_type(pydantic: Any, schema: Mapping[str, Any], name_hint: str) -> Any:
-    raw_type = str(schema.get("type", ""))
-    if raw_type in _SCALAR_TYPE_MAP:
-        return _SCALAR_TYPE_MAP[raw_type]
-    if raw_type == "array":
-        items = schema.get("items")
-        if isinstance(items, Mapping):
-            item_type = _schema_to_python_type(pydantic, items, f"{name_hint}Item")
-            return list[item_type]  # type: ignore[valid-type]
-        return list[Any]
-    if raw_type == "object":
-        nested_props = schema.get("properties")
-        if isinstance(nested_props, Mapping) and nested_props:
-            return _create_pydantic_model(pydantic, f"{_pascal_name(name_hint)}Model", schema)
-        return dict[str, Any]
-    return Any
-
-
-def _field_kwargs(prop_def: Mapping[str, Any]) -> dict[str, Any]:
-    kwargs: dict[str, Any] = {"description": str(prop_def.get("description", ""))}
-    if isinstance(prop_def.get("minimum"), int | float):
-        kwargs["ge"] = prop_def["minimum"]
-    if isinstance(prop_def.get("maximum"), int | float):
-        kwargs["le"] = prop_def["maximum"]
-    return kwargs
-
-
-def _create_pydantic_model(pydantic: Any, model_name: str, schema: Mapping[str, Any]) -> Any:
-    properties = schema.get("properties", {})
-    required = set(schema.get("required", ()))
-    fields_spec: dict[str, Any] = {}
-    for prop_name, prop_def in properties.items():
-        if not isinstance(prop_def, Mapping):
-            continue
-        py_type = _schema_to_python_type(pydantic, prop_def, f"{model_name}_{prop_name}")
-        fkwargs = _field_kwargs(prop_def)
-        if prop_name in required:
-            fields_spec[prop_name] = (py_type, pydantic.Field(..., **fkwargs))
-        else:
-            fields_spec[prop_name] = (py_type | None, pydantic.Field(default=None, **fkwargs))
-    return pydantic.create_model(model_name, **fields_spec)
-
-
 def _build_args_schema(spec: ToolSpec) -> Any:
-    """Build a recursive Pydantic args model when ``pydantic`` is installed, else return the JSON Schema dict."""
+    """Return a ``pydantic`` model that publishes the tool's schema, or the schema itself without ``pydantic``.
+
+    The model checks only that required arguments are present. It keeps unknown and mistyped
+    arguments, so that the tool can refuse them.
+    """
     try:
         pydantic = importlib.import_module("pydantic")
     except ImportError:
         return dict(spec.input_schema)
-    return _create_pydantic_model(pydantic, f"{_pascal_name(spec.name)}Args", spec.input_schema)
-
-
-def _normalize_arg_value(value: Any) -> Any:
-    model_dump = getattr(value, "model_dump", None)
-    if callable(model_dump):
-        return model_dump(exclude_none=True)
-    if isinstance(value, list):
-        return [_normalize_arg_value(item) for item in value]
-    if isinstance(value, Mapping):
-        return {k: _normalize_arg_value(v) for k, v in value.items() if v is not None}
-    return value
-
-
-def _strip_none_optional(spec: ToolSpec, kwargs: Mapping[str, Any]) -> dict[str, Any]:
     required = set(spec.input_schema.get("required", ()))
-    return {
-        k: _normalize_arg_value(v)
-        for k, v in kwargs.items()
-        if v is not None or k in required
+    fields: dict[str, Any] = {
+        name: (
+            Annotated[Any, pydantic.WithJsonSchema(dict(definition))] if isinstance(definition, Mapping) else Any,
+            ... if name in required else None,
+        )
+        for name, definition in spec.input_schema.get("properties", {}).items()
     }
+    return pydantic.create_model(
+        f"{_pascal_name(spec.name)}Args", __config__=pydantic.ConfigDict(extra="allow"), **fields
+    )
 
 
 def _make_langchain_tool(
@@ -136,12 +81,16 @@ def _make_langchain_tool(
     tool_cls = _resolve_structured_tool_cls(opts.tool_cls)
 
     def _sync_call(**kwargs: Any) -> str | dict[str, Any]:
-        result = resolved.invoke_sync(spec.name, _strip_none_optional(spec, kwargs))
+        result = resolved.invoke_sync(spec.name, without_defaults(spec, kwargs))
         return format_tool_result(result, opts.output_format)
 
     async def _async_call(**kwargs: Any) -> str | dict[str, Any]:
-        result = await resolved.invoke_async(spec.name, _strip_none_optional(spec, kwargs))
+        result = await resolved.invoke_async(spec.name, without_defaults(spec, kwargs))
         return format_tool_result(result, opts.output_format)
+
+    def _refuse_incomplete_call(error: Any) -> str | dict[str, Any]:
+        sent = error.errors()[0]["input"]
+        return format_tool_result(resolved.invoke_sync(spec.name, sent), opts.output_format)
 
     _sync_call.__name__ = spec.name
     _async_call.__name__ = spec.name
@@ -158,6 +107,7 @@ def _make_langchain_tool(
         "args_schema": _build_args_schema(spec),
         "coroutine": _async_call,
         "metadata": metadata,
+        "handle_validation_error": _refuse_incomplete_call,
     }
     if not resolved.is_async_native:
         call_kwargs["func"] = _sync_call

@@ -8,7 +8,7 @@ from typing import Any
 import httpx
 import pytest
 
-from honua_sdk import AsyncHonuaClient, HonuaClient
+from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaError
 from honua_sdk._http import to_transport_error
 from honua_sdk._bbox import parse_bbox
 from honua_sdk._query import feature_server_extra_params, query_feature_from_feature_server
@@ -72,7 +72,7 @@ def test_scene_asset_path_allows_normalized_in_root_path() -> None:
 def test_grpc_rejects_cross_host_target_when_credentials_attached() -> None:
     pytest.importorskip("grpc")
     with HonuaClient("http://localhost:8080", api_key="secret-key") as client:
-        with pytest.raises(ValueError, match="does not match configured client host"):
+        with pytest.raises(HonuaError, match="Refusing to send credentials to gRPC target"):
             client.grpc(target="remote.example.test:50051")
 
 
@@ -86,21 +86,21 @@ def test_grpc_rejects_plaintext_non_loopback_with_credentials_without_opt_in() -
 def test_grpc_checks_every_address_of_a_multi_address_target() -> None:
     pytest.importorskip("grpc")
     with HonuaClient("https://10.0.0.1", api_key="secret-key") as client:
-        with pytest.raises(ValueError, match="does not match configured client host"):
+        with pytest.raises(HonuaError, match="Refusing to send credentials to gRPC target"):
             client.grpc(target="ipv4:10.0.0.1:443,203.0.113.5:443")
     with HonuaClient("http://127.0.0.1:8080", api_key="secret-key") as local_client:
-        with pytest.raises(ValueError, match="does not match configured client host"):
+        with pytest.raises(HonuaError, match="Refusing to send credentials to gRPC target"):
             local_client.grpc(insecure=True, target="ipv4:127.0.0.1:50051,203.0.113.5:50051")
 
 
-def test_grpc_allows_same_host_different_port_with_tls_and_loopback_plaintext() -> None:
+def test_grpc_allows_a_configured_port_with_tls_and_loopback_plaintext() -> None:
     pytest.importorskip("grpc")
-    with HonuaClient("https://api.example.test", api_key="secret-key") as client:
+    with HonuaClient("https://api.example.test", grpc_target="api.example.test:50051", api_key="secret-key") as client:
         grpc_client = client.grpc(target="api.example.test:50051")
         grpc_client.close()
 
-    with HonuaClient("http://localhost:8080", api_key="secret-key") as local_client:
-        local_grpc = local_client.grpc(target="localhost:50051")
+    with HonuaClient("http://localhost:8080", grpc_target="localhost:50051", api_key="secret-key") as local_client:
+        local_grpc = local_client.grpc()
         local_grpc.close()
 
 
@@ -115,7 +115,7 @@ def test_grpc_allows_anonymous_cross_host_and_plaintext() -> None:
 async def test_async_grpc_enforces_host_binding_and_transport_security() -> None:
     pytest.importorskip("grpc")
     async with AsyncHonuaClient("https://api.example.test", api_key="secret-key") as client:
-        with pytest.raises(ValueError, match="does not match configured client host"):
+        with pytest.raises(HonuaError, match="Refusing to send credentials to gRPC target"):
             client.grpc(target="other.example.test:50051")
         with pytest.raises(ValueError, match="allow_insecure_http=True"):
             client.grpc(insecure=True)

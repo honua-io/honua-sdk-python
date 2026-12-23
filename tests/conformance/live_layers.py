@@ -35,6 +35,10 @@ SCRATCH_LAYER = LiveLayer("test_service", 0, 0)
 ATTACHMENT_LAYER = LiveLayer("cert_relations", 20, 20)
 
 
+def client_options(target: ConformanceTarget) -> dict[str, Any]:
+    return {"api_key": target.api_key, "grpc_target": target.grpc_target}
+
+
 def open_layer(client: Any, protocol: str, layer: LiveLayer = LARGE_LAYER) -> Any:
     if protocol == OGC:
         return client.collection(str(layer.number))
@@ -42,22 +46,22 @@ def open_layer(client: Any, protocol: str, layer: LiveLayer = LARGE_LAYER) -> An
         locator = SourceLocator(layer_id=layer.number)
         return client.source(SourceDescriptor(id=str(layer.number), protocol=ODATA, locator=locator))
     if protocol == GRPC:
-        grpc_target = os.environ["HONUA_GRPC_TARGET"]
-        return client.layer(layer.service_id, layer.index, protocol=GRPC, grpc_target=grpc_target)
+        return client.layer(layer.service_id, layer.index, protocol=GRPC)
     return client.layer(layer.service_id, layer.index)
 
 
 def with_both_clients(
-    target: ConformanceTarget, call: Callable[[Any], Any], **client_options: Any
+    target: ConformanceTarget, call: Callable[[Any], Any], **extra_options: Any
 ) -> tuple[Any, Any]:
     """Return what *call* gets from the synchronous client and from the asynchronous one."""
+    options = {**client_options(target), **extra_options}
 
     async def call_async() -> Any:
-        async with AsyncHonuaClient(target.base_url, api_key=target.api_key, **client_options) as client:
+        async with AsyncHonuaClient(target.base_url, **options) as client:
             answer = call(client)
             return [row async for row in answer] if isinstance(answer, AsyncIterator) else await answer
 
-    with HonuaClient(target.base_url, api_key=target.api_key, **client_options) as client:
+    with HonuaClient(target.base_url, **options) as client:
         answer = call(client)
         answer = list(answer) if isinstance(answer, Iterator) else answer
     return answer, asyncio.run(call_async())

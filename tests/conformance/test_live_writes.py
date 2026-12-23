@@ -18,7 +18,16 @@ from honua_sdk._async_retry import AsyncRetryTransport
 from honua_sdk._retry import RetryTransport
 from honua_sdk.errors import HonuaTransportError
 from honua_sdk.protocols.replica_sync import CreateReplicaOptions, LocalEditDraft, LocalReplicaStore
-from live_layers import ATTACHMENT_LAYER, GEOSERVICES, GRPC, SCRATCH_LAYER, ask_server, open_layer, server_count
+from live_layers import (
+    ATTACHMENT_LAYER,
+    GEOSERVICES,
+    GRPC,
+    SCRATCH_LAYER,
+    ask_server,
+    client_options,
+    open_layer,
+    server_count,
+)
 from scripts._conformance import ConformanceTarget
 
 pytestmark = [pytest.mark.integration, pytest.mark.conformance, pytest.mark.anyio]
@@ -43,7 +52,7 @@ async def _done(call: Any) -> Any:
 
 @asynccontextmanager
 async def _open_client(target: ConformanceTarget, client_type: type[Any], **options: Any) -> AsyncIterator[Any]:
-    client = client_type(target.base_url, api_key=target.api_key, **options)
+    client = client_type(target.base_url, **client_options(target), **options)
     try:
         yield client
     finally:
@@ -68,7 +77,7 @@ class ScratchRows:
         return {"attributes": attributes, "geometry": {"x": -122.45, "y": 37.75}}
 
     def seed(self, count: int) -> list[int]:
-        with HonuaClient(self.target.base_url, api_key=self.target.api_key) as client:
+        with HonuaClient(self.target.base_url, **client_options(self.target)) as client:
             result = self.layer(client).apply_edits(adds=[self.feature(str(number)) for number in range(count)])
         assert result.all_succeeded, result
         return [int(item.object_id) for item in result.add_results]
@@ -85,7 +94,7 @@ def rows(conformance_target: ConformanceTarget) -> Iterator[ScratchRows]:
     scratch = ScratchRows(conformance_target, f"sdk-write-{uuid.uuid4().hex}")
     yield scratch
     if leftovers := list(scratch.statuses()):
-        with HonuaClient(conformance_target.base_url, api_key=conformance_target.api_key) as client:
+        with HonuaClient(conformance_target.base_url, **client_options(conformance_target)) as client:
             assert scratch.layer(client).apply_edits(deletes=leftovers).all_succeeded
     assert server_count(conformance_target, SCRATCH_LAYER) == seeded_count
 

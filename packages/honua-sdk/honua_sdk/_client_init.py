@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 import httpx
 
+from ._grpc_address import grpc_addresses
 from ._http import (
     ensure_secure_credential_transport,
     supplied_client_base_url_error,
@@ -64,9 +65,18 @@ class _HonuaClientState:
     _options_timeout: float | None
     _options_max_retries: int | None
     _discovered_capabilities: DataPlaneCapabilities | None
+    _configured_grpc_target: str | None
     _default_grpc_target: str | None
     _retry_methods: frozenset[str]
     _base_url: httpx.URL
+
+
+def _checked_grpc_target(grpc_target: str | None, *, has_credentials: bool) -> str | None:
+    if grpc_target is not None and not isinstance(grpc_target, str):
+        raise TypeError("grpc_target must be a string such as 'honua.example:8081'.")
+    if grpc_target and has_credentials:
+        grpc_addresses(grpc_target)
+    return grpc_target or None
 
 
 def extract_event_hooks(
@@ -75,9 +85,6 @@ def extract_event_hooks(
     external_client: object | None,
 ) -> dict[str, tuple[Callable[..., Any], ...]] | None:
     """Validate and freeze caller-supplied ``event_hooks`` kwargs for client init."""
-    unexpected = sorted(set(options) - {"event_hooks"})
-    if unexpected:
-        raise TypeError(f"Unexpected keyword argument {unexpected[0]!r}")
     raw = options.get("event_hooks")
     if raw is None:
         return None
@@ -109,6 +116,9 @@ def apply_client_init(
     options: Mapping[str, Any],
 ) -> None:
     """Validate constructor inputs and populate shared state on *target*."""
+    unexpected = sorted(set(options) - {"event_hooks", "grpc_target"})
+    if unexpected:
+        raise TypeError(f"Unexpected keyword argument {unexpected[0]!r}")
     if spec.external_client is not None and spec.transport is not None:
         raise ValueError("Provide either `client` or `transport`, not both.")
     event_hooks = extract_event_hooks(options, external_client=spec.external_client)
@@ -119,9 +129,10 @@ def apply_client_init(
         bearer_token=spec.bearer_token,
         auth_provider=spec.auth_provider,
     )
+    has_credentials = bool(spec.api_key) or bool(spec.bearer_token) or spec.auth_provider is not None
     ensure_secure_credential_transport(
         spec.base_url,
-        has_credentials=bool(spec.api_key) or bool(spec.bearer_token) or spec.auth_provider is not None,
+        has_credentials=has_credentials,
         allow_insecure_http=spec.allow_insecure_http,
     )
 
@@ -138,6 +149,9 @@ def apply_client_init(
     target._options_timeout = None
     target._options_max_retries = None
     target._discovered_capabilities = None
+    target._configured_grpc_target = _checked_grpc_target(
+        options.get("grpc_target"), has_credentials=has_credentials
+    )
     target._default_grpc_target = None
     target._retry_methods = frozenset()
 

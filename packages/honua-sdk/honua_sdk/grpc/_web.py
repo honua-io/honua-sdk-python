@@ -14,6 +14,7 @@ import grpc
 import grpc.aio
 import httpx
 
+from honua_sdk._grpc_address import grpc_addresses
 from honua_sdk._http import HTTP_LIBRARY_ERRORS
 
 _CONTENT_TYPE = "application/grpc-web+proto"
@@ -58,10 +59,16 @@ class GrpcWebRpcError(grpc.RpcError):  # type: ignore[misc]
 
 
 def grpc_web_base_url(target: str, scheme: str) -> str:
-    """Return the HTTP origin for a ``host:port`` target, or the target itself when it is a URL."""
+    """Return the HTTP origin for a target, or the target itself when it is a URL.
+
+    A target names one address, and without a port it means port 443, as for a gRPC channel.
+    """
     if target.startswith(("http://", "https://")):
         return target.rstrip("/")
-    return f"{scheme}://{target}"
+    address, *others = grpc_addresses(target)
+    if others or address.resolver:
+        raise ValueError(f"The grpc-web transport cannot open {target!r}. Name one host with an optional port.")
+    return f"{scheme}://{address.authority}"
 
 
 def _frame(message: bytes) -> bytes:

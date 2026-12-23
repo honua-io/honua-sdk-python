@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from typing import Any
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote
 
 import httpx
 from anyio import to_thread
@@ -22,6 +22,7 @@ from ._auth_core import (
     AuthProvider,
     normalize_auth_headers,
 )
+from ._grpc_address import grpc_addresses
 from ._raster_errors import HttpErrorContext, build_specialized_raster_error
 from ._redaction import redact_headers, redact_url
 from .errors import (
@@ -190,47 +191,20 @@ def _normalize_host(host: str) -> str:
     return host.strip().strip("[]").rstrip(".").lower()
 
 
-def _grpc_target_hosts(target: str) -> tuple[str, ...]:
-    """Return every host a gRPC dial target can connect to.
+def _ensure_grpc_credential_target(target: str, *, configured_target: str, refuse_plaintext: bool) -> None:
+    """Refuse a gRPC target that the credential of the client is not meant for.
 
-    ``ipv4:``/``ipv6:`` targets list several comma-separated addresses and the
-    channel may use any of them, so each one is returned.
+    Every address of *target* must be one of *configured_target*, by host and
+    port, and with *refuse_plaintext* every address must be loopback.
     """
-    candidate = target.strip()
-    if not candidate:
-        raise ValueError("gRPC target must be non-empty.")
-    if candidate.startswith("dns:///"):
-        addresses = [candidate[len("dns:///") :]]
-    elif candidate.startswith("dns://"):
-        addresses = [candidate[len("dns://") :].partition("/")[2]]
-    elif candidate.startswith(("ipv4:", "ipv6:")):
-        addresses = candidate.split(":", 1)[1].split(",")
-    else:
-        addresses = [candidate]
-    hosts = tuple(urlsplit(f"//{address.strip()}").hostname for address in addresses)
-    if not hosts or any(not host for host in hosts):
-        raise ValueError(f"Cannot extract host from gRPC target {target!r}.")
-    return tuple(host for host in hosts if host)
-
-
-def _ensure_grpc_credential_target(
-    target: str,
-    *,
-    configured_host: str | None,
-    refuse_plaintext: bool,
-) -> None:
-    """Refuse a credentialed gRPC target the client is not configured for.
-
-    Every address of *target* must equal *configured_host* (skipped when
-    ``None``), and with *refuse_plaintext* every address must be loopback.
-    """
-    for host in _grpc_target_hosts(target):
-        if configured_host is not None and _normalize_host(host) != _normalize_host(configured_host):
-            raise ValueError(
-                f"Refusing to send credentials to gRPC target {target!r}: "
-                f"host {host!r} does not match configured client host {configured_host!r}."
+    configured = grpc_addresses(configured_target)
+    for origin in grpc_addresses(target):
+        if origin not in configured:
+            raise HonuaError(
+                f"Refusing to send credentials to gRPC target {target!r}, because the client is configured for "
+                f"{configured_target!r}. Name another address with `grpc_target=` when you create the client."
             )
-        if refuse_plaintext and not _is_loopback_host(host):
+        if refuse_plaintext and not _is_loopback_host(origin.host):
             raise ValueError(
                 f"Refusing to send credentials over plaintext gRPC to non-loopback target {target!r}. "
                 "Use TLS (`insecure=False`) or opt in explicitly with `allow_insecure_http=True` on the client."

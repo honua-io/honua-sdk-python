@@ -144,3 +144,28 @@ async def test_credentials_in_the_reason_are_masked(error_at: Any, fail: Handler
     text = str(await error_at("tools/list", fail))
     assert "refused" in text
     assert _SECRET not in text
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("status_code", [200, 503])
+async def test_every_field_of_a_server_error_is_masked(error_at: Any, status_code: int) -> None:
+    leak = f"refused token={_SECRET}"
+    failure = {"code": leak, "severity": leak, "path": leak, "fieldId": leak, "message": leak}
+    data = {"detail": leak, "password": _SECRET, leak: 1, "nested": [{"url": f"https://gis.example.test/?token={_SECRET}"}]}
+    rpc_error = {"code": 1, "message": leak, "data": data, "machineCode": leak, "errors": [failure]}
+    answer = {"error": {**rpc_error, "correlationId": leak}}
+
+    error = await error_at("tools/list", lambda _request: httpx.Response(status_code, json=answer))
+
+    assert error.receipt is not None and error.receipt.field_errors
+    assert "refused" in error.rpc_data["detail"]
+    fields = {"text": str(error), **vars(error)}
+    assert [name for name, value in fields.items() if _SECRET in repr(value)] == []
+
+
+@pytest.mark.anyio
+async def test_server_data_without_a_credential_is_kept(error_at: Any) -> None:
+    data = {"field": "zoning_cod", "known": ["zoning_code", "owner"], "limit": 5, "strict": True, "next": None}
+    answer = {"error": {"code": 1, "message": "Invalid params", "data": data}}
+    error = await error_at("tools/list", lambda _request: httpx.Response(200, json=answer))
+    assert error.rpc_data == data

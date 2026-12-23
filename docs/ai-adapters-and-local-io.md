@@ -85,10 +85,13 @@ schemas. `register_mcp_tools()` mounts them on a high-level server (`FastMCP` in
 `MCPServer` in `mcp` 2.x) or on a low-level `mcp.server.lowlevel.Server`. The `ai` extra installs
 a supported version, `mcp>=1.21.1,<3`.
 
+A `ToolRegistry` without an `executor` offers no tools, because none of them could run.
+
 Clients see each tool's title, full input schema, and `readOnlyHint` / `destructiveHint`. A
 refused or failed call returns an MCP result with `isError: true` and the error envelope in
 `structuredContent`. Registration raises `ValueError` and changes nothing when a `FastMCP` or
-`MCPServer` already has a tool with one of the names. A custom server applies its own rule for a
+`MCPServer` already has a tool with one of the names. A low-level server keeps the tools it
+has: both sets are listed and callable, and a repeated name fails the request to list them. A custom server applies its own rule for a
 repeated name. It receives only the options its `add_tool()`
 or `tool()` accepts, and `omitted_hints` on the result names what it could not carry, for example
 `("readOnlyHint", "destructiveHint")`:

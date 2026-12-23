@@ -1588,7 +1588,8 @@ class AsyncHonuaGeoprocessing(_AsyncFluentGeoprocessingMixin):
 
         Raises :class:`GeoprocessingTimeoutError` carrying recoverable ``job_id``,
         last observed ``job``, and any ``dismiss_outcome``. Best-effort dismisses
-        when the awaiting task is cancelled or ``options.dismiss_on_timeout`` is True.
+        when the awaiting task is cancelled, unless ``options.dismiss_on_cancel`` is False,
+        and on timeout when ``options.dismiss_on_timeout`` is True.
         """
         import asyncio
 
@@ -1612,7 +1613,8 @@ class AsyncHonuaGeoprocessing(_AsyncFluentGeoprocessingMixin):
                 current = await self.job(job_id)
                 poll_delay = _next_poll_delay(poll_delay)
         except asyncio.CancelledError:
-            await self._safe_dismiss(job_id)
+            if opts.dismiss_on_cancel:
+                await self._safe_dismiss(job_id)
             raise
         return current
 

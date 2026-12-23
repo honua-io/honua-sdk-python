@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import importlib
 import inspect
+import sys
 import time
 from typing import Any
 
@@ -27,7 +28,8 @@ class _DuckStructuredTool:
         self.coroutine = kwargs.get("coroutine")
 
 
-def test_mcp_adapter_handlers_and_fastmcp_registration() -> None:
+def test_mcp_adapter_handlers_and_fastmcp_registration(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "mcp.types", None)
     registry = default_tool_registry()
     calls: list[tuple[str, dict[str, Any]]] = []
 
@@ -50,7 +52,7 @@ def test_mcp_adapter_handlers_and_fastmcp_registration() -> None:
         def __init__(self) -> None:
             self.registered: dict[str, Any] = {}
 
-        def add_tool(self, fn: Any, *, name: str, description: str) -> None:
+        def add_tool(self, fn: Any, *, name: str, description: str, **_options: Any) -> None:
             self.registered[name] = (fn, description)
 
     fast_add = _FakeFastMcpAdd()
@@ -64,7 +66,8 @@ def test_mcp_adapter_handlers_and_fastmcp_registration() -> None:
     assert asyncio.run(fast_add.registered["honua_list_services"][0]())["isError"] is False
 
 
-def test_mcp_low_level_decorator_and_unsupported_servers() -> None:
+def test_mcp_low_level_decorator_and_unsupported_servers(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "mcp.types", None)
     registry = default_tool_registry()
     policy = AgentSafetyPolicy(allowed_tools=frozenset({"honua_list_services", "honua_query_features"}))
     opts = McpAdapterOptions(policy=policy, executor=lambda name, args: {"services": ["parcels"]})
@@ -91,7 +94,7 @@ def test_mcp_low_level_decorator_and_unsupported_servers() -> None:
         def __init__(self) -> None:
             self.registered: dict[str, Any] = {}
 
-        def tool(self, *, name: str, description: str) -> Any:
+        def tool(self, *, name: str, description: str, **_options: Any) -> Any:
             return lambda fn: self.registered.__setitem__(name, (fn, description)) or fn
 
     dec_server = _FakeDecoratorMcp()

@@ -142,7 +142,7 @@ and actionable `guidance`.
 ## Framework adapters (LangChain, PydanticAI, MCP)
 
 To mount governed `HonuaAgentToolkit` tools directly into LangChain, PydanticAI,
-or MCP servers (`FastMCP` / `mcp.server.Server`) with zero hard dependencies,
+or MCP servers (`FastMCP`, `MCPServer`, or the low-level `Server`) with zero hard dependencies,
 see [AI Framework Adapters and Local Geospatial I/O](ai-adapters-and-local-io.md)
 and [`examples/ai_adapters_and_local_io.py`](https://github.com/honua-io/honua-sdk-python/blob/trunk/examples/ai_adapters_and_local_io.py).
 

@@ -81,8 +81,13 @@ with HonuaClient("https://demo.honua.io") as client:
 ### MCP server bridge (`create_mcp_tool_handlers` / `register_mcp_tools`)
 
 `create_mcp_tool_handlers()` builds zero-dependency governed async handlers with MCP JSON
-schemas. `register_mcp_tools()` mounts them directly onto `FastMCP` (via `add_tool()` or
-`tool()`) or a low-level `mcp.server.Server` (`list_tools()` / `call_tool()`):
+schemas. `register_mcp_tools()` mounts them on a high-level server (`FastMCP` in `mcp` 1.x,
+`MCPServer` in `mcp` 2.x) or on a low-level `mcp.server.lowlevel.Server`. The `ai` extra installs
+a supported version, `mcp>=1.21.1,<3`.
+
+Clients see each tool's title, full input schema, and `readOnlyHint` / `destructiveHint`. A
+refused or failed call returns an MCP result with `isError: true` and the error envelope in
+`structuredContent`:
 
 ```python
 from honua_sdk import HonuaClient
@@ -102,7 +107,7 @@ with HonuaClient("https://demo.honua.io") as client:
     handlers = create_mcp_tool_handlers(client, options=McpAdapterOptions(policy=policy))
     print("Registered MCP handlers:", sorted(handlers))
 
-    # Mount onto any FastMCP or mcp.server.Server instance:
+    # Mount onto any FastMCP, MCPServer, or low-level Server instance:
     # names = register_mcp_tools(mcp_server, client, options=McpAdapterOptions(policy=policy))
 ```
 

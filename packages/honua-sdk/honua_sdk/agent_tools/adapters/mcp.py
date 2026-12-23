@@ -48,24 +48,24 @@ def _to_mcp_payload(result: ToolResult) -> dict[str, Any]:
     }
 
 
-def _to_native_call_result(payload: Mapping[str, Any]) -> Any:
+def _mcp_type(name: str) -> Any:
+    """Return a type of the installed ``mcp`` package, or ``None`` when it is not installed."""
     try:
         mcp_types = importlib.import_module("mcp.types")
     except ImportError:
-        return dict(payload)
-    call_result_cls = getattr(mcp_types, "CallToolResult", None)
-    text_content_cls = getattr(mcp_types, "TextContent", None)
+        return None
+    return getattr(mcp_types, name, None)
+
+
+def _to_native_call_result(payload: Mapping[str, Any]) -> Any:
+    call_result_cls = _mcp_type("CallToolResult")
+    text_content_cls = _mcp_type("TextContent")
     if call_result_cls is None or text_content_cls is None:
         return dict(payload)
-    content_items = [
-        text_content_cls(type="text", text=str(item.get("text", "")))
-        for item in payload.get("content", ())
-        if isinstance(item, Mapping)
-    ]
     return call_result_cls(
-        content=content_items,
-        isError=bool(payload.get("isError", False)),
-        structuredContent=payload.get("structuredContent"),
+        content=[text_content_cls(type="text", text=item["text"]) for item in payload["content"]],
+        isError=payload["isError"],
+        structuredContent=payload["structuredContent"],
     )
 
 
@@ -92,18 +92,8 @@ def create_mcp_tool_handlers(
 
 
 def _build_mcp_tool_descriptor(handler: McpToolHandler) -> Any:
-    try:
-        mcp_types = importlib.import_module("mcp.types")
-    except ImportError:
-        return dict(handler.schema)
-    tool_cls = getattr(mcp_types, "Tool", None)
-    if tool_cls is None:
-        return dict(handler.schema)
-    return tool_cls(
-        name=handler.spec.name,
-        description=handler.spec.description,
-        inputSchema=dict(handler.spec.input_schema),
-    )
+    tool_cls = _mcp_type("Tool")
+    return dict(handler.schema) if tool_cls is None else tool_cls(**handler.schema)
 
 
 def _prop_annotation(prop_def: Mapping[str, Any]) -> Any:
@@ -123,7 +113,8 @@ def _build_schema_signature(spec: ToolSpec) -> tuple[inspect.Signature, dict[str
     properties = spec.input_schema.get("properties", {})
     required = set(spec.input_schema.get("required", ()))
     params: list[inspect.Parameter] = []
-    annotations: dict[str, Any] = {"return": dict[str, Any]}
+    return_annotation = _mcp_type("CallToolResult") or dict[str, Any]
+    annotations: dict[str, Any] = {"return": return_annotation}
     for prop_name, prop_def in properties.items():
         if not isinstance(prop_def, Mapping) or not prop_name.isidentifier():
             continue
@@ -143,15 +134,15 @@ def _build_schema_signature(spec: ToolSpec) -> tuple[inspect.Signature, dict[str
                 annotation=ann,
             )
         )
-    return inspect.Signature(parameters=params, return_annotation=dict[str, Any]), annotations
+    return inspect.Signature(parameters=params, return_annotation=return_annotation), annotations
 
 
-def _wrap_fastmcp_fn(handler: McpToolHandler) -> Callable[..., Awaitable[dict[str, Any]]]:
+def _wrap_high_level_fn(handler: McpToolHandler) -> Callable[..., Awaitable[Any]]:
     required = set(handler.spec.input_schema.get("required", ()))
 
-    async def _fn(**kwargs: Any) -> dict[str, Any]:
+    async def _fn(**kwargs: Any) -> Any:
         filtered = {k: v for k, v in kwargs.items() if v is not None or k in required}
-        return await handler.call(filtered)
+        return _to_native_call_result(await handler.call(filtered))
 
     sig, annotations = _build_schema_signature(handler.spec)
     _fn.__name__ = handler.spec.name
@@ -159,6 +150,24 @@ def _wrap_fastmcp_fn(handler: McpToolHandler) -> Callable[..., Awaitable[dict[st
     _fn.__annotations__ = annotations
     _fn.__signature__ = sig  # type: ignore[attr-defined]
     return _fn
+
+
+def _high_level_tool_options(handler: McpToolHandler) -> dict[str, Any]:
+    annotations_cls = _mcp_type("ToolAnnotations")
+    hints = handler.schema["annotations"]
+    return {
+        "name": handler.spec.name,
+        "title": handler.spec.title,
+        "description": handler.spec.description,
+        "annotations": dict(hints) if annotations_cls is None else annotations_cls(**hints),
+    }
+
+
+def _publish_exact_input_schema(mcp_server: Any, handler: McpToolHandler) -> None:
+    """Replace the schema a high-level server derives from the signature, which has no descriptions or limits."""
+    tool_manager = getattr(mcp_server, "_tool_manager", None)
+    if tool_manager is not None:
+        tool_manager.get_tool(handler.spec.name).parameters = dict(handler.spec.input_schema)
 
 
 def _register_low_level_server(mcp_server: Any, handlers: Mapping[str, McpToolHandler]) -> None:
@@ -169,11 +178,27 @@ def _register_low_level_server(mcp_server: Any, handlers: Mapping[str, McpToolHa
         handler = handlers.get(name)
         if handler is None:
             raise KeyError(f"Unknown Honua MCP tool: {name!r}")
-        payload = await handler.call(arguments)
-        return _to_native_call_result(payload)
+        return _to_native_call_result(await handler.call(arguments))
 
-    mcp_server.list_tools()(_list_tools)
-    mcp_server.call_tool()(_call_tool)
+    if not callable(getattr(mcp_server, "add_request_handler", None)):
+        mcp_server.list_tools()(_list_tools)
+        mcp_server.call_tool()(_call_tool)
+        return
+
+    async def _handle_list_request(_context: Any, _params: Any) -> Any:
+        return _mcp_type("ListToolsResult")(tools=await _list_tools())
+
+    async def _handle_call_request(_context: Any, params: Any) -> Any:
+        if params.name not in handlers:
+            message = f"Unknown Honua MCP tool: {params.name!r}"
+            return _mcp_type("CallToolResult")(
+                content=[_mcp_type("TextContent")(type="text", text=message)],
+                isError=True,
+            )
+        return await _call_tool(params.name, params.arguments)
+
+    mcp_server.add_request_handler("tools/list", _mcp_type("PaginatedRequestParams"), _handle_list_request)
+    mcp_server.add_request_handler("tools/call", _mcp_type("CallToolRequestParams"), _handle_call_request)
 
 
 def register_mcp_tools(
@@ -182,7 +207,11 @@ def register_mcp_tools(
     *,
     options: McpAdapterOptions | None = None,
 ) -> tuple[str, ...]:
-    """Mount governed Honua agent tools onto a ``FastMCP``, ``mcp.server.Server``, or duck-typed MCP server.
+    """Mount governed Honua agent tools onto a high-level, low-level, or duck-typed MCP server.
+
+    High-level servers are ``FastMCP`` (``mcp`` 1.x) and ``MCPServer`` (``mcp`` 2.x); the
+    low-level one is ``mcp.server.lowlevel.Server``. Clients see each tool's full input schema
+    and its read-only and destructive hints, and a refused or failed call has ``isError`` set.
 
     Returns the ordered tuple of registered tool names.
     """
@@ -190,26 +219,26 @@ def register_mcp_tools(
     add_tool = getattr(mcp_server, "add_tool", None)
     if callable(add_tool):
         for handler in handlers.values():
-            add_tool(
-                _wrap_fastmcp_fn(handler),
-                name=handler.spec.name,
-                description=handler.spec.description,
-            )
+            add_tool(_wrap_high_level_fn(handler), **_high_level_tool_options(handler))
+            _publish_exact_input_schema(mcp_server, handler)
         return tuple(handlers)
 
-    if callable(getattr(mcp_server, "list_tools", None)) and callable(getattr(mcp_server, "call_tool", None)):
+    has_tool_decorators = callable(getattr(mcp_server, "list_tools", None)) and callable(
+        getattr(mcp_server, "call_tool", None)
+    )
+    if has_tool_decorators or callable(getattr(mcp_server, "add_request_handler", None)):
         _register_low_level_server(mcp_server, handlers)
         return tuple(handlers)
 
     tool_decorator = getattr(mcp_server, "tool", None)
     if callable(tool_decorator):
         for handler in handlers.values():
-            tool_decorator(name=handler.spec.name, description=handler.spec.description)(_wrap_fastmcp_fn(handler))
+            tool_decorator(**_high_level_tool_options(handler))(_wrap_high_level_fn(handler))
         return tuple(handlers)
 
     raise TypeError(
-        "Unsupported mcp_server object. Expected a FastMCP server exposing add_tool()/tool() "
-        "or an mcp.server.Server exposing list_tools()/call_tool()."
+        "Unsupported mcp_server object. Expected a FastMCP or MCPServer exposing add_tool()/tool(), "
+        "or an mcp.server.lowlevel.Server."
     )
 
 

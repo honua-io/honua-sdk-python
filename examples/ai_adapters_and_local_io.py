@@ -62,7 +62,7 @@ class _DuckFastMcpServer:
     def __init__(self) -> None:
         self.registered: dict[str, Any] = {}
 
-    def add_tool(self, fn: Any, *, name: str, description: str) -> None:
+    def add_tool(self, fn: Any, *, name: str, description: str, **_options: Any) -> None:
         self.registered[name] = (fn, description)
 
 

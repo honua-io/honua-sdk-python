@@ -72,15 +72,13 @@ class ToolSpec:
 
     def to_mcp(self) -> dict[str, Any]:
         """Export this tool in Model Context Protocol (MCP) format."""
+        is_read_only = not self.mutating and self.effect is ToolEffect.READ
         return {
             "name": self.name,
             "title": self.title,
             "description": self.description,
             "inputSchema": dict(self.input_schema),
-            "annotations": {
-                "readOnlyHint": not self.mutating and self.effect is ToolEffect.READ,
-                "destructiveHint": self.mutating,
-            },
+            "annotations": {"readOnlyHint": is_read_only, "destructiveHint": not is_read_only},
         }
 
 

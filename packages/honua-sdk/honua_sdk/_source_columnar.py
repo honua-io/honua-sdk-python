@@ -311,9 +311,7 @@ async def _no_tables() -> AsyncGenerator["pa.Table", None]:
         yield table
 
 
-def async_source_iter_arrow(
-    source_obj: Any, query: Any, query_kwargs: Mapping[str, Any]
-) -> AsyncGenerator["pa.Table", None]:
+def async_source_iter_arrow(source_obj: Any, query: Any, query_kwargs: Mapping[str, Any]) -> AsyncGenerator["pa.Table"]:
     """Yield paginated GeoArrow tables from an :class:`AsyncSource`."""
     if source_obj.descriptor.protocol == "grpc":
         from ._source_grpc import grpc_iter_arrow_async

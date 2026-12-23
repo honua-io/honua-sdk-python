@@ -63,9 +63,8 @@ from ._query_dispatch import (
     odata_items_kwargs,
     ogc_features_items_kwargs,
     stac_items_kwargs,
-    validate_query_routing,
-    validate_row_stream_routing,
 )
+from ._query_routing import validate_query_routing, validate_row_stream_routing
 from ._responses import check_content, parse_json_or_text_response_body, parse_json_response_body, with_rows
 from ._source_columnar import LayerSourceOptions
 from ._stream_bounds import (

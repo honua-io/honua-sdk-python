@@ -140,7 +140,7 @@ def apply_client_init(
     target._options_max_retries = None
     target._discovered_capabilities = None
     target._configured_grpc_target = (options.get("grpc_target") or "").strip() or None
-    target._default_grpc_target = target._configured_grpc_target
+    target._default_grpc_target = None
     target._retry_methods = frozenset()
 
 

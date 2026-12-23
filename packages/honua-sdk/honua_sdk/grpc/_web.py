@@ -58,18 +58,24 @@ class GrpcWebRpcError(grpc.RpcError):  # type: ignore[misc]
         return self._status.trailing_metadata
 
 
-_TARGET_PORT = re.compile(r":\d+$")
+_TARGET_PORT = re.compile(r"(?<=[\w.\]-]):\d+$", re.ASCII)
+_ADDRESS_SCHEME = re.compile(r"^(?:dns:///|ipv4:|ipv6:(?=\[))")
+_SINGLE_ADDRESS = re.compile(r"(?:\[[0-9A-Fa-f:.]+\]|[\w.-]+)(?::\d+)?", re.ASCII)
 
 
 def grpc_web_base_url(target: str, scheme: str) -> str:
     """Return the HTTP origin for a target, or the target itself when it is a URL.
 
-    A target without a port means port 443, as it does for a gRPC channel.
+    A target names one address, and without a port it means port 443, as for a gRPC channel.
     """
+    target = target.strip()
     if target.startswith(("http://", "https://")):
         return target.rstrip("/")
-    port = "" if _TARGET_PORT.search(target) else ":443"
-    return f"{scheme}://{target}{port}"
+    address = _ADDRESS_SCHEME.sub("", target)
+    if _SINGLE_ADDRESS.fullmatch(address) is None:
+        raise ValueError(f"The grpc-web transport cannot open {target!r}. Name one host with an optional port.")
+    port = "" if _TARGET_PORT.search(address) else ":443"
+    return f"{scheme}://{address}{port}"
 
 
 def _frame(message: bytes) -> bytes:

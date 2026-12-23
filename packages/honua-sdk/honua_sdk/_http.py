@@ -186,12 +186,16 @@ def _is_loopback_host(host: str) -> bool:
 
 
 def _normalize_host(host: str) -> str:
-    return host.strip().strip("[]").rstrip(".").lower()
+    name = host.strip().strip("[]").rstrip(".").lower()
+    try:
+        return str(ipaddress.ip_address(name))
+    except ValueError:
+        return name
 
 
 _GRPC_DEFAULT_PORT = 443
 _HIGHEST_PORT = 65535
-_GRPC_ADDRESS = re.compile(r"(?P<host>\[[0-9A-Fa-f:.%]+\]|[\w.-]+)(?::(?P<port>\d{1,5}))?")
+_GRPC_ADDRESS = re.compile(r"(?P<host>\[[0-9A-Fa-f:.%]+\]|[\w.-]+)(?::(?P<port>\d{1,5}))?", re.ASCII)
 
 
 class _GrpcOrigin(NamedTuple):

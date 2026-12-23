@@ -115,9 +115,15 @@ async def test_an_address_from_a_discovery_reply_gets_no_credential(origins: tup
 
 
 @pytest.mark.parametrize("target", ["api.example.test", "dns:///API.example.test:443", "api.example.test.:443"])
-def test_a_spelling_of_the_configured_address_is_the_same_origin(target: str) -> None:
+@pytest.mark.parametrize("transport", ["grpc", "grpc-web"])
+def test_a_spelling_of_the_configured_address_is_the_same_origin(target: str, transport: Any) -> None:
     with HonuaClient("https://api.example.test", api_key=API_KEY) as client:
-        client.grpc(target=target).close()
+        client.grpc(target=target, transport=transport).close()
+
+
+def test_an_ipv6_address_has_one_origin_in_every_spelling() -> None:
+    with HonuaClient("https://[::1]:8443", api_key=API_KEY) as client:
+        client.grpc(target="[0:0:0:0:0:0:0:1]:8443").close()
 
 
 @pytest.mark.parametrize(
@@ -140,6 +146,7 @@ def test_any_other_address_is_refused(target: str) -> None:
         "api.example.test:443?query",
         "api.example.test:443#part",
         "api.example.test:0",
+        "api.example.test:\uff14\uff14\uff13",
         "api.example.test:99999",
         "api.example.test,other.example.test",
     ],
@@ -152,9 +159,32 @@ def test_a_target_that_is_not_an_address_is_refused(target: str, place: str) -> 
             client.grpc(target=opened, transport="grpc-web")
 
 
-@pytest.mark.parametrize("target", ["127.0.0.1", "[::1]", "localhost:443"])
-def test_a_browser_transport_reads_a_target_without_a_port_as_a_grpc_channel_does(target: str) -> None:
-    assert httpx.URL(grpc_web_base_url(target, "http")).port == 443
+@pytest.mark.parametrize(
+    ("target", "address"),
+    [
+        ("127.0.0.1", ("127.0.0.1", 443)),
+        ("[::1]", ("::1", 443)),
+        ("ipv6:[::1]:8443", ("::1", 8443)),
+        ("ipv4:127.0.0.1:8443", ("127.0.0.1", 8443)),
+        ("dns:///api.example.test", ("api.example.test", 443)),
+        (" api.example.test:8443 ", ("api.example.test", 8443)),
+    ],
+)
+def test_a_browser_transport_opens_the_address_that_a_grpc_channel_does(target: str, address: tuple[str, int]) -> None:
+    url = httpx.URL(grpc_web_base_url(target, "http"))
+
+    assert (url.host, url.port) == address
+
+
+@pytest.mark.parametrize("target", ["ipv4:127.0.0.1:443,127.0.0.2:443", "dns://127.0.0.1/api.example.test"])
+def test_a_browser_transport_refuses_a_target_that_is_not_one_address(target: str) -> None:
+    with pytest.raises(ValueError, match="Name one host"):
+        grpc_web_base_url(target, "https")
+
+
+def test_a_configured_grpc_address_leaves_the_protocol_of_a_layer_alone() -> None:
+    with HonuaClient("https://api.example.test", api_key=API_KEY, grpc_target="api.example.test:8081") as client:
+        assert client.layer("parcels", 0).descriptor.protocol == "geoservices-feature-service"
 
 
 def test_an_ipv6_base_url_is_its_own_grpc_address() -> None:

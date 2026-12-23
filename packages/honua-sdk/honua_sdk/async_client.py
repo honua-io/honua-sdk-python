@@ -934,7 +934,7 @@ class AsyncHonuaClient(_HonuaClientState):
             HonuaError: An explicit target is not the address the client is
                 configured for, while credentials are attached.
             ValueError: The client base_url has no host to derive a target from,
-                an explicit target is not an address, or plaintext transport is
+                the target is not an address, or plaintext transport is
                 requested for a non-loopback target with credentials without
                 the client's ``allow_insecure_http`` opt-in.
         """

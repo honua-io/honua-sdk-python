@@ -149,8 +149,8 @@ _DATA, _HEADERS, _RESET, _SETTINGS = 0, 1, 3, 4
 _END_STREAM, _ACKNOWLEDGED = 1, 1
 
 
-def _frame(kind: int, flags: int, stream: int, payload: bytes = b"") -> bytes:
-    return len(payload).to_bytes(3, "big") + bytes([kind, flags]) + stream.to_bytes(4, "big") + payload
+def _frame(kind_and_flags: tuple[int, int], stream: int, payload: bytes = b"") -> bytes:
+    return len(payload).to_bytes(3, "big") + bytes(kind_and_flags) + stream.to_bytes(4, "big") + payload
 
 
 class _ResettingServer(socketserver.ThreadingTCPServer):
@@ -169,21 +169,21 @@ class _ResettingConnection(socketserver.StreamRequestHandler):
 
     def handle(self) -> None:
         self.rfile.read(len(b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"))
-        self.wfile.write(_frame(_SETTINGS, 0, 0))
+        self.wfile.write(_frame((_SETTINGS, 0), 0))
         while head := self.rfile.read(9):
             self.rfile.read(int.from_bytes(head[:3], "big"))
             kind, flags, stream = head[3], head[4], int.from_bytes(head[5:], "big")
             if kind == _SETTINGS and not flags & _ACKNOWLEDGED:
-                self.wfile.write(_frame(_SETTINGS, _ACKNOWLEDGED, 0))
+                self.wfile.write(_frame((_SETTINGS, _ACKNOWLEDGED), 0))
             if kind in (_DATA, _HEADERS) and flags & _END_STREAM:
                 self.server.calls += 1
-                self.wfile.write(_frame(_RESET, 0, stream, self.server.reset_code.to_bytes(4, "big")))
+                self.wfile.write(_frame((_RESET, 0), stream, self.server.reset_code.to_bytes(4, "big")))
 
 
 @both_clients
 @pytest.mark.parametrize("reset_code", [2, 8, 11], ids=["internal-error", "cancel", "enhance-your-calm"])
-@pytest.mark.parametrize(("key", "attempts"), [("pier-1", 2), (None, 1)])
-async def test_a_reset_stream_is_a_lost_reply(client_type: Any, reset_code: int, key: str | None, attempts: int) -> None:
+@pytest.mark.parametrize("key", ["pier-1", None])
+async def test_a_reset_stream_is_a_lost_reply(client_type: Any, reset_code: int, key: str | None) -> None:
     with _ResettingServer(reset_code) as server:
         Thread(target=server.serve_forever, daemon=True).start()
         client = client_type(f"http://127.0.0.1:{server.server_address[1]}", max_retries=1)
@@ -194,7 +194,7 @@ async def test_a_reset_stream_is_a_lost_reply(client_type: Any, reset_code: int,
         await closed if inspect.isawaitable(closed) else closed
         server.shutdown()
 
-    assert server.calls == attempts
+    assert server.calls == (2 if key else 1)
 
 
 @both_clients

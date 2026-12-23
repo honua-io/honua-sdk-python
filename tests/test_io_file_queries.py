@@ -212,7 +212,7 @@ def test_a_decimal_column_compares_exactly(where: str, expected: list[int]) -> N
 
 
 @pytest.mark.parametrize(
-    ("options", "expected"),
+    "options_and_ids",
     [
         ({"where": "seen = '2026-01-01T03:00:00Z'"}, [1]),
         ({"where": "seen >= '2026-01-01T03:00:00Z'"}, [1]),
@@ -222,8 +222,9 @@ def test_a_decimal_column_compares_exactly(where: str, expected: list[int]) -> N
 )
 @pytest.mark.parametrize("backend", ["fiona", "pyogrio"])
 def test_times_compare_as_times_in_every_backend(
-    backend: Any, options: dict[str, Any], expected: list[int], tmp_path: Path
+    backend: Any, options_and_ids: tuple[dict[str, Any], list[int]], tmp_path: Path
 ) -> None:
+    options, expected = options_and_ids
     fiona = pytest.importorskip("fiona")
     pytest.importorskip(backend)
     path = tmp_path / "times.fgb"

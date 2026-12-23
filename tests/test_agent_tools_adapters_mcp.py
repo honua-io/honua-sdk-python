@@ -109,9 +109,9 @@ def test_registry_executor_sync_paths() -> None:
 
 def test_registry_executor_async_and_error_paths() -> None:
     registry = default_tool_registry()
-    handlers = create_mcp_tool_handlers(registry)
+    assert create_mcp_tool_handlers(registry) == {}
     with pytest.raises(RuntimeError, match="without a bound client or executor"):
-        asyncio.run(handlers["honua_list_services"].call({}))
+        asyncio.run(resolve_tool_source(registry).invoke_async("honua_list_services", {}))
 
     async def _async_exec(name: str, args: dict[str, Any]) -> ToolResult:
         return ToolResult(tool=name, ok=True, data={"args": dict(args)})

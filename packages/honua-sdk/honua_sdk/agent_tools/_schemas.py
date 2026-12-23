@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ._safety import AgentSafetyPolicy, ToolEffect
+
+if TYPE_CHECKING:
+    from ._mcp_models import McpToolInfo
 
 
 def _string_prop(description: str) -> dict[str, Any]:
@@ -50,6 +53,29 @@ class ToolSpec:
     input_schema: Mapping[str, Any]
     mutating: bool = False
     tags: tuple[str, ...] = ()
+    destructive: bool = True
+    """Whether a tool that changes something may also overwrite or delete. Ignored for a read-only tool."""
+
+    @classmethod
+    def from_mcp(cls, tool: McpToolInfo) -> ToolSpec:
+        """Describe a tool of another MCP server, so that a policy governs calls to it.
+
+        Hints that the server leaves out take their MCP defaults: the tool changes something
+        and may be destructive. A tool with both hints set counts as destructive.
+        """
+        hints = tool.annotations or {}
+        claims_read_only = hints.get("readOnlyHint") is True
+        is_destructive = hints.get("destructiveHint", not claims_read_only) is not False
+        is_read_only = claims_read_only and not is_destructive
+        return cls(
+            name=tool.name,
+            title=str(hints.get("title") or tool.name),
+            description=tool.description or "",
+            effect=ToolEffect.READ if is_read_only else ToolEffect.MUTATION,
+            input_schema=tool.input_schema or {"type": "object"},
+            mutating=not is_read_only,
+            destructive=is_destructive,
+        )
 
     def to_openai(self) -> dict[str, Any]:
         """Export this tool in OpenAI function-calling format."""
@@ -78,7 +104,7 @@ class ToolSpec:
             "title": self.title,
             "description": self.description,
             "inputSchema": dict(self.input_schema),
-            "annotations": {"readOnlyHint": is_read_only, "destructiveHint": not is_read_only},
+            "annotations": {"readOnlyHint": is_read_only, "destructiveHint": not is_read_only and self.destructive},
         }
 
 

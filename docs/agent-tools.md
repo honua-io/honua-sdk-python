@@ -70,6 +70,17 @@ with the `job_id`, the last known `status`, and a `next_step` that says to check
 job with `honua_gp_get_job`, so an agent has no reason to submit it a second time. A policy
 that lists `honua_gp_execute` in `allowed_tools` should list `honua_gp_get_job` too.
 
+A tool is listed only when it can run. Admin tools need an `admin_client`. When the client
+came from `honua_sdk.connect()`, a tool is left out if the server reports that the
+capability behind it, such as `scene.catalog`, is not available.
+
+## Shortened results
+
+`result.metadata` has `truncated: true` and the `applied_limit` when a call returned fewer
+rows than it asked for, because the policy's `max_features` is lower or more rows exist.
+A call that got exactly the number of rows it asked for is not marked. For
+`honua_query_features`, `data.exceededTransferLimit` says whether more rows exist.
+
 ## Argument checks
 
 Every call is checked against the tool's published input schema before anything is
@@ -160,6 +171,29 @@ with (
 `TerminalFailureReceipt`-backed HTTP/gRPC/geoprocessing failures serialize into
 a uniform `ToolResult` envelope with `ok: false`, `code`, `kind`, `retryable`,
 and actionable `guidance`.
+
+## Tools of another MCP server
+
+`ToolSpec.from_mcp()` turns a tool that `HonuaMcpClient` lists into a definition that a
+policy governs. A tool that does not declare itself read-only counts as mutating, so it is
+neither listed nor called until the policy allows mutations and the call is confirmed:
+
+```python
+from honua_sdk.agent_tools import AgentSafetyPolicy, ToolRegistry, ToolSpec
+from honua_sdk.agent_tools.adapters import McpAdapterOptions, create_mcp_tool_handlers
+from honua_sdk.agent_tools.mcp_client import HonuaMcpClient, McpClientConfig
+
+with HonuaMcpClient(McpClientConfig(endpoint_url="https://demo.honua.io/mcp")) as remote:
+    registry = ToolRegistry([ToolSpec.from_mcp(tool) for tool in remote.list_tools().tools])
+    handlers = create_mcp_tool_handlers(
+        registry,
+        options=McpAdapterOptions(policy=AgentSafetyPolicy(), executor=remote.call_tool),
+    )
+    print(sorted(handlers))
+```
+
+The data of a successful call is passed on unchanged. A result with `isError` becomes
+`ok: false` with the server's explanation, and credentials in it are masked.
 
 ## Framework adapters (LangChain, PydanticAI, MCP)
 

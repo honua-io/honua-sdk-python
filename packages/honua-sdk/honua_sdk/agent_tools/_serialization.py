@@ -40,7 +40,23 @@ class DispatchOutcome:
     """Internal result returned by a single tool handler before response budgeting."""
 
     data: Any
-    truncated: bool = False
+    shortened_to: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RowLimit:
+    """The number of rows that a call asked for, and the number that it was allowed."""
+
+    requested: int | None
+    applied: int
+
+    def when_lowered(self) -> int | None:
+        """Return the applied limit when it replaced a higher requested one."""
+        return self.applied if self.requested is not None and self.requested > self.applied else None
+
+    def when_more_rows_exist(self, returned: int) -> int | None:
+        """Return the applied limit unless the caller got every row that it asked for."""
+        return self.applied if self.requested is None or returned < self.requested else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -266,11 +282,11 @@ def serialize_scene_resolution(resolution: Any) -> dict[str, Any]:
     }
 
 
-def serialize_search_result(page: Any, max_features: int) -> DispatchOutcome:
-    """Serialize a sharing search page and enforce the policy row cap."""
+def serialize_search_result(page: Any, limit: RowLimit) -> DispatchOutcome:
+    """Serialize a sharing search page and enforce the applied row limit."""
     items = list(page.results)
-    truncated = len(items) > max_features
-    bounded = items[:max_features]
+    bounded = items[: limit.applied]
+    has_more = len(items) > len(bounded) or page.next_start > 0
     payload = {
         "query": page.query,
         "total": page.total,
@@ -291,7 +307,8 @@ def serialize_search_result(page: Any, max_features: int) -> DispatchOutcome:
             for item in bounded
         ],
     }
-    return DispatchOutcome(data=payload, truncated=truncated)
+    shortened_to = limit.when_more_rows_exist(len(bounded)) if has_more else limit.when_lowered()
+    return DispatchOutcome(data=payload, shortened_to=shortened_to)
 
 
 def require_str(args: Mapping[str, Any], key: str) -> str:
@@ -380,17 +397,17 @@ def _serialize_query_feature(feature: QueryFeature) -> dict[str, Any]:
     return item
 
 
-def serialize_query_result(result: Result[QueryFeature], max_features: int) -> DispatchOutcome:
-    """Serialize a canonical :class:`Result` and enforce the policy row cap."""
-    overflow = len(result.features) > max_features
-    truncated = overflow or bool(result.exceeded_transfer_limit)
-    bounded = result.features[:max_features]
+def serialize_query_result(result: Result[QueryFeature], limit: RowLimit) -> DispatchOutcome:
+    """Serialize a canonical :class:`Result` and enforce the applied row limit."""
+    bounded = result.features[: limit.applied]
+    has_more = len(result.features) > len(bounded) or bool(result.exceeded_transfer_limit)
     payload: dict[str, Any] = {
         "features": [_serialize_query_feature(feat) for feat in bounded],
         "protocol": result.protocol,
-        "exceededTransferLimit": truncated,
+        "exceededTransferLimit": has_more,
     }
-    return DispatchOutcome(data=payload, truncated=truncated)
+    shortened_to = limit.when_more_rows_exist(len(bounded)) if has_more else limit.when_lowered()
+    return DispatchOutcome(data=payload, shortened_to=shortened_to)
 
 
 def serialize_layer_schema(schema: LayerSchema) -> dict[str, Any]:

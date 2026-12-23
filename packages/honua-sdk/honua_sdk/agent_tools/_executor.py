@@ -32,6 +32,7 @@ from ._schemas import ToolRegistry, ToolSpec, default_tool_registry
 from ._serialization import (
     DEFAULT_JOB_WAIT_SECONDS,
     DispatchOutcome,
+    RowLimit,
     ToolErrorDetail,
     ToolResult,
     build_source_query_args,
@@ -63,12 +64,22 @@ _CAUGHT_ERRORS = (
 _DEFAULT_SEARCH_NUM = 25
 
 
+@dataclass(frozen=True, slots=True)
+class _PreparedCall:
+    """One permitted call with the arguments to run it with and the ones that the caller sent."""
+
+    tool_name: str
+    arguments: Mapping[str, Any]
+    arguments_as_sent: Mapping[str, Any]
+
+
 @dataclass(slots=True)
 class _CallContext:
     """Execution state and cleanup hooks shared across sync and async drivers."""
 
     client: Any
     max_features: int
+    arguments_as_sent: Mapping[str, Any]
     closers: list[Callable[[], Any]] = field(default_factory=list)
 
 
@@ -119,7 +130,7 @@ def _handle_query_features(ctx: _CallContext, args: Mapping[str, Any]) -> _ToolG
     service_id, layer_id, query, effective_limit = build_source_query_args(args, ctx.max_features)
     source = ctx.client.layer(service_id, layer_id)
     result = yield source.query(query)
-    return serialize_query_result(result, effective_limit)
+    return serialize_query_result(result, RowLimit(ctx.arguments_as_sent.get("limit"), effective_limit))
 
 
 def _handle_describe_layer(ctx: _CallContext, args: Mapping[str, Any]) -> _ToolGenerator:
@@ -154,7 +165,7 @@ def _handle_sharing_search(ctx: _CallContext, args: Mapping[str, Any]) -> _ToolG
     sharing = ctx.client.portal()
     ctx.closers.append(sharing.close)
     page = yield sharing.search(require_str(args, "query"), start=start, num=num)
-    return serialize_search_result(page, ctx.max_features)
+    return serialize_search_result(page, RowLimit(ctx.arguments_as_sent.get("num"), num))
 
 
 def _handle_gp_list_processes(ctx: _CallContext, args: Mapping[str, Any]) -> _ToolGenerator:
@@ -209,6 +220,18 @@ _CORE_HANDLERS: Mapping[str, _CoreHandler] = {
     "honua_gp_list_processes": _handle_gp_list_processes,
     "honua_gp_execute": _handle_gp_execute,
     "honua_gp_get_job": _handle_gp_get_job,
+}
+
+#: The capabilities that a server must not report as unavailable for a tool to be listed.
+_NEEDED_CAPABILITIES: Mapping[str, tuple[str, ...]] = {
+    "honua_query_features": ("query.features",),
+    "honua_describe_layer": ("query.features",),
+    "honua_list_scenes": ("scene.catalog",),
+    "honua_resolve_scene": ("scene.catalog",),
+    "honua_portal_search": ("identity.portal-sharing",),
+    "honua_gp_list_processes": ("process.ogc-api-processes",),
+    "honua_gp_execute": ("process.ogc-api-processes", "jobs.runner"),
+    "honua_gp_get_job": ("process.ogc-api-processes", "jobs.runner"),
 }
 
 
@@ -267,20 +290,28 @@ class HonuaAgentToolkit:
         return self._registry
 
     def list_tools(self) -> tuple[ToolSpec, ...]:
-        """Return all registered tools permitted by the active safety policy."""
-        return self._registry.list_tools(self._policy)
+        """Return the registered tools that the policy permits and that this toolkit and its server can run."""
+        return tuple(spec for spec in self._registry.list_tools(self._policy) if self._can_run(spec.name))
 
     def to_openai_tools(self) -> list[dict[str, Any]]:
         """Export policy-permitted tools in OpenAI function-calling format."""
-        return self._registry.to_openai_tools(self._policy)
+        return [spec.to_openai() for spec in self.list_tools()]
 
     def to_anthropic_tools(self) -> list[dict[str, Any]]:
         """Export policy-permitted tools in Anthropic tool-use format."""
-        return self._registry.to_anthropic_tools(self._policy)
+        return [spec.to_anthropic() for spec in self.list_tools()]
 
     def to_mcp_tools(self) -> list[dict[str, Any]]:
         """Export policy-permitted tools in MCP tool format."""
-        return self._registry.to_mcp_tools(self._policy)
+        return [spec.to_mcp() for spec in self.list_tools()]
+
+    def _can_run(self, tool_name: str) -> bool:
+        if tool_name in self._admin_ops:
+            return self._admin_client is not None
+        discovered = self._client.discovered_capabilities
+        reported = discovered.features if discovered is not None else {}
+        needed = _NEEDED_CAPABILITIES.get(tool_name, ())
+        return tool_name in _CORE_HANDLERS and all(reported.get(capability, True) for capability in needed)
 
     def _narrowed_by(self, policy: AgentSafetyPolicy) -> HonuaAgentToolkit:
         """Return a toolkit over the same tools that also enforces *policy*."""
@@ -292,8 +323,7 @@ class HonuaAgentToolkit:
     def invoke(self, tool_name: str, arguments: Mapping[str, Any] | None = None) -> ToolResult:
         """Execute a registered tool synchronously and return a structured :class:`ToolResult`."""
         try:
-            bounded_args = self._prepare_call(tool_name, arguments)
-            outcome = self._dispatch_sync(tool_name, bounded_args)
+            outcome = self._dispatch_sync(self._prepare_call(tool_name, arguments))
             return self._finalize_success(tool_name, outcome)
         except _CAUGHT_ERRORS as exc:
             return ToolResult(tool=tool_name, ok=False, error=serialize_error(exc))
@@ -301,13 +331,12 @@ class HonuaAgentToolkit:
     async def ainvoke(self, tool_name: str, arguments: Mapping[str, Any] | None = None) -> ToolResult:
         """Execute a registered tool asynchronously and return a structured :class:`ToolResult`."""
         try:
-            bounded_args = self._prepare_call(tool_name, arguments)
-            outcome = await self._dispatch_async(tool_name, bounded_args)
+            outcome = await self._dispatch_async(self._prepare_call(tool_name, arguments))
             return self._finalize_success(tool_name, outcome)
         except _CAUGHT_ERRORS as exc:
             return ToolResult(tool=tool_name, ok=False, error=serialize_error(exc))
 
-    def _prepare_call(self, tool_name: str, arguments: Mapping[str, Any] | None) -> dict[str, Any]:
+    def _prepare_call(self, tool_name: str, arguments: Mapping[str, Any] | None) -> _PreparedCall:
         spec = self._registry.get(tool_name)
         args_mapping: Mapping[str, Any] = {} if arguments is None else arguments
         if not isinstance(args_mapping, Mapping):
@@ -331,7 +360,7 @@ class HonuaAgentToolkit:
             )
         for policy in self._origin_policies:
             policy.validate_origin(self._target_origin_url(tool_name), tool_name)
-        return authorize_call(self._policy, spec, args_mapping)
+        return _PreparedCall(tool_name, authorize_call(self._policy, spec, args_mapping), args_mapping)
 
     def _target_origin_url(self, tool_name: str) -> str:
         if tool_name not in self._admin_ops or self._admin_client is None:
@@ -353,39 +382,42 @@ class HonuaAgentToolkit:
         sanitized, masked_fields = redact_document_around_features(outcome.data)
         byte_count = self._policy.enforce_response_budget(tool_name, sanitized)
         metadata: dict[str, Any] = {"response_bytes": byte_count}
-        if outcome.truncated:
+        if outcome.shortened_to is not None:
             metadata["truncated"] = True
+            metadata["applied_limit"] = outcome.shortened_to
         if masked_fields:
             metadata["redacted_fields"] = list(masked_fields)
         return ToolResult(tool=tool_name, ok=True, data=sanitized, metadata=metadata)
 
-    def _dispatch_sync(self, tool_name: str, args: Mapping[str, Any]) -> DispatchOutcome:
-        if tool_name in self._admin_ops:
+    def _dispatch_sync(self, call: _PreparedCall) -> DispatchOutcome:
+        if call.tool_name in self._admin_ops:
             if self._admin_client is None:
                 raise ValueError("Admin tool requires ToolkitOptions(admin_client=...) to execute.")
-            data = invoke_admin_operation_sync(self._admin_client, self._admin_ops[tool_name], args)
+            data = invoke_admin_operation_sync(self._admin_client, self._admin_ops[call.tool_name], call.arguments)
             return DispatchOutcome(data=data)
         if not isinstance(self._client, HonuaClient):
             raise TypeError("invoke() requires a synchronous HonuaClient; use ainvoke() for AsyncHonuaClient.")
-        handler = _CORE_HANDLERS.get(tool_name)
+        handler = _CORE_HANDLERS.get(call.tool_name)
         if handler is None:
-            raise KeyError(tool_name)
-        ctx = _CallContext(client=self._client, max_features=self._policy.max_features)
-        return _drive_sync(handler(ctx, args), ctx.closers)
+            raise KeyError(call.tool_name)
+        ctx = _CallContext(self._client, self._policy.max_features, call.arguments_as_sent)
+        return _drive_sync(handler(ctx, call.arguments), ctx.closers)
 
-    async def _dispatch_async(self, tool_name: str, args: Mapping[str, Any]) -> DispatchOutcome:
-        if tool_name in self._admin_ops:
+    async def _dispatch_async(self, call: _PreparedCall) -> DispatchOutcome:
+        if call.tool_name in self._admin_ops:
             if self._admin_client is None:
                 raise ValueError("Admin tool requires ToolkitOptions(admin_client=...) to execute.")
-            data = await invoke_admin_operation_async(self._admin_client, self._admin_ops[tool_name], args)
+            data = await invoke_admin_operation_async(
+                self._admin_client, self._admin_ops[call.tool_name], call.arguments
+            )
             return DispatchOutcome(data=data)
         if not isinstance(self._client, AsyncHonuaClient):
             raise TypeError("ainvoke() requires an AsyncHonuaClient; use invoke() for HonuaClient.")
-        handler = _CORE_HANDLERS.get(tool_name)
+        handler = _CORE_HANDLERS.get(call.tool_name)
         if handler is None:
-            raise KeyError(tool_name)
-        ctx = _CallContext(client=self._client, max_features=self._policy.max_features)
-        return await _drive_async(handler(ctx, args), ctx.closers)
+            raise KeyError(call.tool_name)
+        ctx = _CallContext(self._client, self._policy.max_features, call.arguments_as_sent)
+        return await _drive_async(handler(ctx, call.arguments), ctx.closers)
 
 
 __all__ = [

@@ -24,6 +24,9 @@ async def _succeed_unless_geoprocessing(name: str, arguments: dict[str, Any]) ->
     return {"tool": name, "arguments": arguments}
 
 
+_RUNNABLE = McpAdapterOptions(executor=_succeed_unless_geoprocessing)
+
+
 @pytest.fixture(params=[HighLevelServer, LowLevelServer], ids=["high-level", "low-level"])
 def ask(request: pytest.FixtureRequest) -> Callable[[Callable[[Any], Awaitable[Any]]], dict[str, Any]]:
     server = request.param("honua")
@@ -116,7 +119,7 @@ def test_name_clash_is_refused_and_leaves_the_server_unchanged() -> None:
 
 
 def test_real_servers_carry_every_hint() -> None:
-    registration = register_mcp_tools(HighLevelServer("honua"), default_tool_registry())
+    registration = register_mcp_tools(HighLevelServer("honua"), default_tool_registry(), options=_RUNNABLE)
     assert registration.omitted_hints == ()
 
 
@@ -196,7 +199,7 @@ def test_registration_adapts_to_the_server_and_reports_omitted_hints(
     server_type: Any, omitted_hints: tuple[str, ...]
 ) -> None:
     server = server_type("honua")
-    registration = register_mcp_tools(server, default_tool_registry())
+    registration = register_mcp_tools(server, default_tool_registry(), options=_RUNNABLE)
     permitted = tuple(tool.name for tool in default_tool_registry().list_tools(AgentSafetyPolicy()))
     offers = _offers(server)
     assert tuple(offers) == registration == permitted
@@ -227,7 +230,7 @@ def test_name_clash_is_refused_on_a_server_with_only_a_tool_decorator() -> None:
     server = HighLevelServer("honua")
     server.add_tool(lambda: "own", name="honua_list_scenes")
     with pytest.raises(ValueError, match="honua_list_scenes"):
-        register_mcp_tools(_decorator_only(server), default_tool_registry())
+        register_mcp_tools(_decorator_only(server), default_tool_registry(), options=_RUNNABLE)
     assert list(_offers(server)) == ["honua_list_scenes"]
 
 

@@ -15,6 +15,7 @@ from honua_admin import (
     ServiceListPage,
     ServiceListQuery,
 )
+from honua_sdk import HonuaIncompleteResultError
 
 from .conftest import layer_page, make_api_response, service_page
 
@@ -52,10 +53,13 @@ def _item(catalog: str, index: int) -> dict[str, Any]:
 
 def _pages(catalog: str, case: str) -> dict[int, dict[str, Any]]:
     build = service_page if catalog == "services" else layer_page
-    if case == "empty":
-        return {1: build([], total=10)}
+    if case == "none":
+        return {1: build([], total=0)}
     if case == "short":
-        return {1: build([_item(catalog, 1)], total=10)}
+        return {
+            1: build([_item(catalog, 1)], total=2),
+            2: build([_item(catalog, 2)], total=2, page=2),
+        }
     if case == "total":
         return {1: build([_item(catalog, i) for i in range(1, 101)], total=100)}
     return {
@@ -65,7 +69,7 @@ def _pages(catalog: str, case: str) -> dict[int, dict[str, Any]]:
 
 
 def _expected_count(case: str) -> int:
-    return {"empty": 0, "short": 1, "total": 100, "next": 101}[case]
+    return {"none": 0, "short": 2, "total": 100, "next": 101}[case]
 
 
 async def _read(catalog: str, async_client: bool, handler: Any) -> list[Any]:
@@ -87,8 +91,8 @@ async def _read(catalog: str, async_client: bool, handler: Any) -> list[Any]:
 @pytest.mark.anyio
 @pytest.mark.parametrize("async_client", [False, True])
 @pytest.mark.parametrize("catalog", ["services", "layers"])
-@pytest.mark.parametrize("case", ["empty", "short", "total", "next"])
-async def test_full_list_stops_for_a_reason(async_client: bool, catalog: str, case: str) -> None:
+@pytest.mark.parametrize("case", ["none", "short", "total", "next"])
+async def test_full_list_reads_until_the_total(async_client: bool, catalog: str, case: str) -> None:
     calls: list[httpx.Request] = []
     pages = _pages(catalog, case)
 
@@ -99,7 +103,7 @@ async def test_full_list_stops_for_a_reason(async_client: bool, catalog: str, ca
 
     result = await _read(catalog, async_client, handler)
 
-    assert [int(request.url.params["page"]) for request in calls] == ([1, 2] if case == "next" else [1])
+    assert [int(request.url.params["page"]) for request in calls] == sorted(pages)
     assert {request.url.params["pageSize"] for request in calls} == {"100"}
     assert len(result) == _expected_count(case)
     for request in calls:
@@ -107,6 +111,19 @@ async def test_full_list_stops_for_a_reason(async_client: bool, catalog: str, ca
         assert request.extensions["timeout"]["connect"] == 1.5
         if catalog == "layers":
             assert request.url.params["serviceName"] == "roads"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("async_client", [False, True])
+@pytest.mark.parametrize("catalog", ["services", "layers"])
+async def test_full_list_raises_when_rows_stop_before_the_total(async_client: bool, catalog: str) -> None:
+    build = service_page if catalog == "services" else layer_page
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=make_api_response(build([], total=10)))
+
+    with pytest.raises(HonuaIncompleteResultError):
+        await _read(catalog, async_client, handler)
 
 
 @pytest.mark.parametrize("parse", [ServiceListPage.from_dict, PublishedLayerPage.from_dict])

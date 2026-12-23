@@ -20,10 +20,11 @@ from ._http import (
     to_http_error,
     to_transport_error,
 )
+from ._page_walk import PagePosition, PageReading, PageWindow
+from ._page_walker import walk_pages
 from ._retry import NonClosingTransport, RetryTransport
 from .client import HonuaClient
 from .models import ServiceAddress
-from .protocols._base import _iter_page_indices
 
 if TYPE_CHECKING:
     from .protocols import GeoServicesFeatureServerClient
@@ -168,27 +169,25 @@ class HonuaPortalClient(_pu._PortalClientBase):
         query: str | _pm.PortalSearchOptions | None = None,
         *,
         page_size: int = 25,
-        max_pages: int | None = 100,
     ) -> Iterator[_pm.PortalSearchResult]:
-        """Yield pages from ``/sharing/rest/search`` following ``nextStart`` until ``-1``."""
+        """Yield pages from ``/sharing/rest/search`` following ``nextStart`` to the last item."""
         base_opts = self._prepare_search_base(query, page_size=page_size)
-        current_start = base_opts.start
-        for _ in _iter_page_indices(max_pages):
-            page = self.search(replace(base_opts, start=current_start))
-            yield page
-            if not page.has_next or page.next_start <= current_start:
-                return
-            current_start = page.next_start
+
+        def fetch(position: PagePosition) -> PageReading[_pm.PortalSearchResult]:
+            start = position.offset + 1 if position.continuation is None else position.continuation.target
+            return _pm.search_page_reading(self.search(replace(base_opts, start=start)))
+
+        window = PageWindow(base_opts.num, start_offset=base_opts.start - 1, start_key=base_opts.start)
+        yield from walk_pages(fetch, window)
 
     def search_all(
         self,
         query: str | _pm.PortalSearchOptions | None = None,
         *,
         page_size: int = 25,
-        max_pages: int | None = 100,
     ) -> Iterator[_pm.PortalItem]:
         """Iterate every item across paged ``/sharing/rest/search`` responses."""
-        for page in self.search_pages(query, page_size=page_size, max_pages=max_pages):
+        for page in self.search_pages(query, page_size=page_size):
             yield from page.results
 
     def item(self, item_id: str, *, request: _pm.PortalRequestOptions | None = None) -> _pm.PortalItem:

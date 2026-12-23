@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import builtins
+from itertools import count
+from operator import attrgetter
 from typing import Any, Unpack
 
-from honua_sdk.http import encode_path_segment
+from honua_sdk.http import PagePosition, PageReading, encode_path_segment, walk_pages, walk_pages_async
 
 from . import _endpoints
 from ._catalog import ServiceListPage, ServiceListQuery
@@ -140,14 +142,13 @@ class AdminServicesClient:
 
     def list(self, **options: Unpack[AdminCallOptions]) -> list[AdminServiceSummary]:
         """List all published services."""
-        collected: list[AdminServiceSummary] = []
-        page_number = _endpoints.DEFAULT_CATALOG_PAGE
-        while True:
-            page = self.list_page(ServiceListQuery(page=page_number), **options)
-            advanced = _endpoints._advance_catalog_page(collected, page)
-            if advanced is None:
-                return collected
-            page_number = advanced
+        page_numbers = count(_endpoints.DEFAULT_CATALOG_PAGE)
+
+        def fetch(_: PagePosition) -> PageReading[ServiceListPage]:
+            page = self.list_page(ServiceListQuery(page=next(page_numbers)), **options)
+            return _endpoints.catalog_page_reading(page, attrgetter("service_name"))
+
+        return [item for page in walk_pages(fetch, _endpoints.CATALOG_WINDOW) for item in page.items]
 
     def list_page(
         self, query: ServiceListQuery | None = None, **options: Unpack[AdminCallOptions]
@@ -192,14 +193,13 @@ class AsyncAdminServicesClient:
 
     async def list(self, **options: Unpack[AdminCallOptions]) -> list[AdminServiceSummary]:
         """List all published services."""
-        collected: list[AdminServiceSummary] = []
-        page_number = _endpoints.DEFAULT_CATALOG_PAGE
-        while True:
-            page = await self.list_page(ServiceListQuery(page=page_number), **options)
-            advanced = _endpoints._advance_catalog_page(collected, page)
-            if advanced is None:
-                return collected
-            page_number = advanced
+        page_numbers = count(_endpoints.DEFAULT_CATALOG_PAGE)
+
+        async def fetch(_: PagePosition) -> PageReading[ServiceListPage]:
+            page = await self.list_page(ServiceListQuery(page=next(page_numbers)), **options)
+            return _endpoints.catalog_page_reading(page, attrgetter("service_name"))
+
+        return [item async for page in walk_pages_async(fetch, _endpoints.CATALOG_WINDOW) for item in page.items]
 
     async def list_page(
         self, query: ServiceListQuery | None = None, **options: Unpack[AdminCallOptions]

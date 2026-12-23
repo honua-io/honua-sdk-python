@@ -35,9 +35,9 @@ class _Ogc:
         assert limit == 1
         return self._pages[offset]
 
-    def items_pages(self, collection_id: str, *, page_size: int, limit: int, max_pages: int):
+    def items_pages(self, collection_id: str, *, page_size: int, limit: int):
         assert collection_id == "0"
-        assert (page_size, limit, max_pages) == (1, 2, 2)
+        assert (page_size, limit) == (1, 2)
         first = self._pages[0]
         yield first
         links = first.get("links", [])

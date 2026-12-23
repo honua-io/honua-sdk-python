@@ -4,9 +4,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import TypeVar
 
+import httpx
+
+from . import _endpoints
+from ._client_protocol import SupportsSyncRequest
+from ._json_pages import JsonObject, JsonPageSource
 from ._page_walk import PagePosition, PageReading, PageWalk, PageWindow
 
 PageT = TypeVar("PageT")
@@ -26,9 +31,9 @@ def walk_pages(
     walk = PageWalk(window)
     while (position := walk.position) is not None:
         reading = fetch(position)
-        walk.accept(reading)
-        yield reading.page
-        walk.advance(reading)
+        if walk.accept(reading):
+            yield reading.page
+            walk.advance(reading)
 
 
 def walk_rows(
@@ -46,4 +51,28 @@ def walk_rows(
             emitted += 1
 
 
-__all__ = ["walk_pages", "walk_rows"]
+def walk_json_pages(
+    client: SupportsSyncRequest,
+    source: JsonPageSource,
+    *,
+    timeout: float | httpx.Timeout | None = None,
+    extra_headers: Mapping[str, str] | None = None,
+) -> Iterator[JsonObject]:
+    """Yield the JSON pages of ``source``, following the server's links or stepping the offset."""
+
+    def fetch(position: PagePosition) -> PageReading[JsonObject]:
+        request = source.request_at(position)
+        response = client._request(
+            request.method,
+            request.url,
+            params=request.params,
+            json_body=request.json_body,
+            timeout=timeout,
+            extra_headers=extra_headers,
+        )
+        return source.read(_endpoints.parse_json_response_body(response), str(response.url))
+
+    yield from walk_pages(fetch, source.window)
+
+
+__all__ = ["walk_json_pages", "walk_pages", "walk_rows"]

@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
-import itertools
 from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
 from typing import Any
-from urllib.parse import parse_qsl, urlsplit
 
 import httpx
 
+from ._async_page_walker import walk_json_pages_async, walk_rows_async
 from ._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
-from ._endpoints import parse_json_response_body
 from ._http import encode_path_segment
-from .protocols._base import _resolve_continuation_href
+from ._json_pages import JsonPageRequest, JsonPageSource, PageLayout, dict_rows, json_page_window
+from ._page_walk import PageWindow
+from ._page_walker import walk_json_pages, walk_rows
 from .protocols._h3 import (
     _AsyncOgcCollectionH3Mixin,
     _AsyncOgcH3Mixin,
@@ -100,112 +100,15 @@ def _item_path(collection_id: FeatureId, feature_id: FeatureId) -> str:
 
 
 def _features_from_collection(response: Mapping[str, Any]) -> list[JsonObject]:
-    features = response.get("features")
-    if not isinstance(features, list):
-        return []
-    return [feature for feature in features if isinstance(feature, dict)]
+    return dict_rows(response, "features")
 
 
-def _has_links_field(response: Mapping[str, Any]) -> bool:
-    links = response.get("links")
-    return isinstance(links, Sequence) and not isinstance(links, (str, bytes))
+_ITEM_PAGES = PageLayout(_features_from_collection, lambda feature: feature.get("id"), ends_without_link=True)
 
 
-def _number_matched(response: Mapping[str, Any]) -> int | None:
-    raw = response.get("numberMatched")
-    if isinstance(raw, bool):
-        return None
-    if isinstance(raw, int):
-        return raw
-    if isinstance(raw, float) and raw.is_integer():
-        return int(raw)
-    return None
-
-
-def _should_continue_offset_fallback(
-    response: Mapping[str, Any],
-    *,
-    total_fetched: int,
-    full_page: bool,
-) -> bool:
-    """Return whether pagination should fall back to offset stepping without ``rel="next"``.
-
-    ``full_page`` is true only when no ``rel="next"`` link was ever followed and
-    the page held at least ``page_limit`` features. A ``numberMatched`` count
-    decides first (continue while ``total_fetched``, the offset of the next
-    page, is below it); without one, a server that sends a ``links`` array but
-    no ``rel="next"`` has signalled the last page. This prevents an infinite
-    loop when the final page happens to contain exactly ``page_size`` features.
-    """
-    if not full_page:
-        return False
-    matched = _number_matched(response)
-    if matched is not None:
-        return total_fetched < matched
-    return not _has_links_field(response)
-
-
-def _next_link(response: Mapping[str, Any]) -> str | None:
-    links = response.get("links")
-    if not isinstance(links, Sequence) or isinstance(links, str):
-        return None
-    for link in links:
-        if not isinstance(link, Mapping):
-            continue
-        if link.get("rel") == "next" and isinstance(link.get("href"), str):
-            return str(link["href"])
-    return None
-
-
-def _path_and_params_from_href(href: str) -> tuple[str, dict[str, str]]:
-    """Split an href for compatibility with callers of the legacy helper."""
-    parsed = urlsplit(href)
-    path = parsed.path or href
-    return path, dict(parse_qsl(parsed.query, keep_blank_values=True))
-
-
-def _page_from_response(response: httpx.Response) -> tuple[JsonObject, str]:
-    """Return a JSON page and the URL the server actually answered from.
-
-    A relative ``rel=next`` must resolve against that URL, not the URL the
-    client asked for, so a redirect cannot send the next page back through
-    the pre-redirect path.
-    """
-    return parse_json_response_body(response), str(response.url)
-
-
-def _normalize_page_size(page_size: int | None, limit: int | None) -> int:
-    if isinstance(page_size, int) and page_size > 0:
-        return page_size
-    if isinstance(limit, int) and limit > 0:
-        return limit
-    return 100
-
-
-def _iter_page_indices(max_pages: int | None) -> Iterator[int]:
-    """Yield page indices for a pagination loop, honouring an unbounded cap.
-
-    ``max_pages=None`` means *unbounded* -- the loop walks every page the server
-    advertises (the next-link / short-page guard is what stops it), matching the
-    FeatureServer walker. A positive ``int`` caps the walk; ``max_pages <= 0`` yields nothing.
-    """
-    if max_pages is None:
-        return itertools.count()
-    if max_pages <= 0:
-        return iter(())
-    return iter(range(max_pages))
-
-
-def _normalize_offset(offset: int | None) -> int:
-    if not isinstance(offset, int):
-        return 0
-    return max(0, offset)
-
-
-def _normalize_total_limit(limit: int | None) -> int | None:
-    if isinstance(limit, int):
-        return max(0, limit)
-    return None
+def _item_pages(collection_id: FeatureId, params: Mapping[str, Any], window: PageWindow) -> JsonPageSource:
+    first = JsonPageRequest("GET", f"{_collection_path(collection_id)}/items", params)
+    return JsonPageSource(_ITEM_PAGES, first, window)
 
 
 class HonuaOgcFeatures(_SyncOgcH3Mixin):
@@ -333,7 +236,6 @@ class HonuaOgcFeatures(_SyncOgcH3Mixin):
         limit: int | None = None,
         offset: int | None = None,
         page_size: int | None = None,
-        max_pages: int | None = None,
         bbox: BboxValue | None = None,
         datetime: str | None = None,
         filter: str | None = None,
@@ -353,7 +255,6 @@ class HonuaOgcFeatures(_SyncOgcH3Mixin):
                 limit=limit,
                 offset=offset,
                 page_size=page_size,
-                max_pages=max_pages,
                 bbox=bbox,
                 datetime=datetime,
                 filter=filter,
@@ -375,7 +276,6 @@ class HonuaOgcFeatures(_SyncOgcH3Mixin):
         limit: int | None = None,
         offset: int | None = None,
         page_size: int | None = None,
-        max_pages: int | None = None,
         bbox: BboxValue | None = None,
         datetime: str | None = None,
         filter: str | None = None,
@@ -392,7 +292,6 @@ class HonuaOgcFeatures(_SyncOgcH3Mixin):
             limit=limit,
             offset=offset,
             page_size=page_size,
-            max_pages=max_pages,
             bbox=bbox,
             datetime=datetime,
             filter=filter,
@@ -413,7 +312,6 @@ class HonuaOgcFeatures(_SyncOgcH3Mixin):
         limit: int | None = None,
         offset: int | None = None,
         page_size: int | None = None,
-        max_pages: int | None = None,
         bbox: BboxValue | None = None,
         datetime: str | None = None,
         filter: str | None = None,
@@ -430,7 +328,6 @@ class HonuaOgcFeatures(_SyncOgcH3Mixin):
             limit=limit,
             offset=offset,
             page_size=page_size,
-            max_pages=max_pages,
             bbox=bbox,
             datetime=datetime,
             filter=filter,
@@ -627,7 +524,6 @@ class HonuaOgcFeatureCollection(_SyncOgcCollectionH3Mixin):
         limit: int | None = None,
         offset: int | None = None,
         page_size: int | None = None,
-        max_pages: int | None = None,
         bbox: BboxValue | None = None,
         datetime: str | None = None,
         filter: str | None = None,
@@ -645,7 +541,6 @@ class HonuaOgcFeatureCollection(_SyncOgcCollectionH3Mixin):
                 limit=limit,
                 offset=offset,
                 page_size=page_size,
-                max_pages=max_pages,
                 bbox=bbox,
                 datetime=datetime,
                 filter=filter,
@@ -666,7 +561,6 @@ class HonuaOgcFeatureCollection(_SyncOgcCollectionH3Mixin):
         limit: int | None = None,
         offset: int | None = None,
         page_size: int | None = None,
-        max_pages: int | None = None,
         bbox: BboxValue | None = None,
         datetime: str | None = None,
         filter: str | None = None,
@@ -677,73 +571,23 @@ class HonuaOgcFeatureCollection(_SyncOgcCollectionH3Mixin):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> Iterator[JsonObject]:
-        effective_page_size = _normalize_page_size(page_size, limit)
-        start_offset = _normalize_offset(offset)
-        total_limit = _normalize_total_limit(limit)
-        if total_limit == 0:
-            return
-
-        fetched = 0
-        next_href: str | None = None
-        previous_next_href: str | None = None
-        used_next_link = False
-        response_url = (
-            f"{str(self.client._base_url).rstrip('/')}/ogc/features/collections/"
-            f"{encode_path_segment(str(self.collection_id))}/items"
+        params = _items_params(
+            response_format=response_format,
+            extra_params=extra_params,
+            bbox=bbox,
+            datetime=datetime,
+            filter=filter,
+            ids=ids,
+            properties=properties,
+            sortby=sortby,
+            crs=crs,
         )
-        for page in _iter_page_indices(max_pages):
-            remaining = effective_page_size if total_limit is None else max(0, total_limit - fetched)
-            if remaining < 1:
-                break
-
-            page_limit = min(effective_page_size, remaining)
-            if next_href is not None:
-                used_next_link = True
-                path, params = _resolve_continuation_href(next_href, response_url)
-                http_response = self.client._request(
-                    "GET",
-                    path,
-                    params=params,
-                    timeout=timeout,
-                    extra_headers=extra_headers,
-                )
-            else:
-                http_response = self.client._request(
-                    "GET",
-                    f"{_collection_path(self.collection_id)}/items",
-                    params=_items_params(
-                        response_format=response_format,
-                        extra_params=extra_params,
-                        limit=page_limit,
-                        offset=start_offset + page * effective_page_size,
-                        bbox=bbox,
-                        datetime=datetime,
-                        filter=filter,
-                        ids=ids,
-                        properties=properties,
-                        sortby=sortby,
-                        crs=crs,
-                    ),
-                    timeout=timeout,
-                    extra_headers=extra_headers,
-                )
-            response, response_url = _page_from_response(http_response)
-            yield response
-            page_features = _features_from_collection(response)
-            fetched += len(page_features)
-            next_href = _next_link(response)
-            if next_href is None and not _should_continue_offset_fallback(
-                response,
-                total_fetched=start_offset + fetched,
-                full_page=not used_next_link and len(page_features) >= max(page_limit, 1),
-            ):
-                break
-            # Guard against a non-advancing cursor: a server that echoes a
-            # constant ``rel=next`` would otherwise loop forever (max_pages=None
-            # is unbounded) re-fetching the same page. Mirrors the STAC walker.
-            if next_href is not None and next_href == previous_next_href:
-                break
-            previous_next_href = next_href
+        yield from walk_json_pages(
+            self.client,
+            _item_pages(self.collection_id, params, json_page_window(page_size, limit, offset)),
+            timeout=timeout,
+            extra_headers=extra_headers,
+        )
 
     def iter_items(
         self,
@@ -753,7 +597,6 @@ class HonuaOgcFeatureCollection(_SyncOgcCollectionH3Mixin):
         limit: int | None = None,
         offset: int | None = None,
         page_size: int | None = None,
-        max_pages: int | None = None,
         bbox: BboxValue | None = None,
         datetime: str | None = None,
         filter: str | None = None,
@@ -764,14 +607,12 @@ class HonuaOgcFeatureCollection(_SyncOgcCollectionH3Mixin):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> Iterator[JsonObject]:
-        emitted = 0
-        for page in self.items_pages(
+        pages = self.items_pages(
             response_format=response_format,
             extra_params=extra_params,
             limit=limit,
             offset=offset,
             page_size=page_size,
-            max_pages=max_pages,
             bbox=bbox,
             datetime=datetime,
             filter=filter,
@@ -781,12 +622,8 @@ class HonuaOgcFeatureCollection(_SyncOgcCollectionH3Mixin):
             crs=crs,
             timeout=timeout,
             extra_headers=extra_headers,
-        ):
-            for item in _features_from_collection(page):
-                if limit is not None and emitted >= limit:
-                    return
-                yield item
-                emitted += 1
+        )
+        yield from walk_rows(pages, _features_from_collection, limit)
 
     def item(
         self,
@@ -1014,7 +851,6 @@ class AsyncHonuaOgcFeatures(_AsyncOgcH3Mixin):
         limit: int | None = None,
         offset: int | None = None,
         page_size: int | None = None,
-        max_pages: int | None = None,
         bbox: BboxValue | None = None,
         datetime: str | None = None,
         filter: str | None = None,
@@ -1034,7 +870,6 @@ class AsyncHonuaOgcFeatures(_AsyncOgcH3Mixin):
                 limit=limit,
                 offset=offset,
                 page_size=page_size,
-                max_pages=max_pages,
                 bbox=bbox,
                 datetime=datetime,
                 filter=filter,
@@ -1056,7 +891,6 @@ class AsyncHonuaOgcFeatures(_AsyncOgcH3Mixin):
         limit: int | None = None,
         offset: int | None = None,
         page_size: int | None = None,
-        max_pages: int | None = None,
         bbox: BboxValue | None = None,
         datetime: str | None = None,
         filter: str | None = None,
@@ -1073,7 +907,6 @@ class AsyncHonuaOgcFeatures(_AsyncOgcH3Mixin):
             limit=limit,
             offset=offset,
             page_size=page_size,
-            max_pages=max_pages,
             bbox=bbox,
             datetime=datetime,
             filter=filter,
@@ -1095,7 +928,6 @@ class AsyncHonuaOgcFeatures(_AsyncOgcH3Mixin):
         limit: int | None = None,
         offset: int | None = None,
         page_size: int | None = None,
-        max_pages: int | None = None,
         bbox: BboxValue | None = None,
         datetime: str | None = None,
         filter: str | None = None,
@@ -1112,7 +944,6 @@ class AsyncHonuaOgcFeatures(_AsyncOgcH3Mixin):
             limit=limit,
             offset=offset,
             page_size=page_size,
-            max_pages=max_pages,
             bbox=bbox,
             datetime=datetime,
             filter=filter,
@@ -1305,7 +1136,6 @@ class AsyncHonuaOgcFeatureCollection(_AsyncOgcCollectionH3Mixin):
         limit: int | None = None,
         offset: int | None = None,
         page_size: int | None = None,
-        max_pages: int | None = None,
         bbox: BboxValue | None = None,
         datetime: str | None = None,
         filter: str | None = None,
@@ -1324,7 +1154,6 @@ class AsyncHonuaOgcFeatureCollection(_AsyncOgcCollectionH3Mixin):
                 limit=limit,
                 offset=offset,
                 page_size=page_size,
-                max_pages=max_pages,
                 bbox=bbox,
                 datetime=datetime,
                 filter=filter,
@@ -1345,7 +1174,6 @@ class AsyncHonuaOgcFeatureCollection(_AsyncOgcCollectionH3Mixin):
         limit: int | None = None,
         offset: int | None = None,
         page_size: int | None = None,
-        max_pages: int | None = None,
         bbox: BboxValue | None = None,
         datetime: str | None = None,
         filter: str | None = None,
@@ -1356,73 +1184,24 @@ class AsyncHonuaOgcFeatureCollection(_AsyncOgcCollectionH3Mixin):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> AsyncIterator[JsonObject]:
-        effective_page_size = _normalize_page_size(page_size, limit)
-        start_offset = _normalize_offset(offset)
-        total_limit = _normalize_total_limit(limit)
-        if total_limit == 0:
-            return
-
-        fetched = 0
-        next_href: str | None = None
-        previous_next_href: str | None = None
-        used_next_link = False
-        response_url = (
-            f"{str(self.client._base_url).rstrip('/')}/ogc/features/collections/"
-            f"{encode_path_segment(str(self.collection_id))}/items"
+        params = _items_params(
+            response_format=response_format,
+            extra_params=extra_params,
+            bbox=bbox,
+            datetime=datetime,
+            filter=filter,
+            ids=ids,
+            properties=properties,
+            sortby=sortby,
+            crs=crs,
         )
-        for page in _iter_page_indices(max_pages):
-            remaining = effective_page_size if total_limit is None else max(0, total_limit - fetched)
-            if remaining < 1:
-                break
-
-            page_limit = min(effective_page_size, remaining)
-            if next_href is not None:
-                used_next_link = True
-                path, params = _resolve_continuation_href(next_href, response_url)
-                http_response = await self.client._request(
-                    "GET",
-                    path,
-                    params=params,
-                    timeout=timeout,
-                    extra_headers=extra_headers,
-                )
-            else:
-                http_response = await self.client._request(
-                    "GET",
-                    f"{_collection_path(self.collection_id)}/items",
-                    params=_items_params(
-                        response_format=response_format,
-                        extra_params=extra_params,
-                        limit=page_limit,
-                        offset=start_offset + page * effective_page_size,
-                        bbox=bbox,
-                        datetime=datetime,
-                        filter=filter,
-                        ids=ids,
-                        properties=properties,
-                        sortby=sortby,
-                        crs=crs,
-                    ),
-                    timeout=timeout,
-                    extra_headers=extra_headers,
-                )
-            response, response_url = _page_from_response(http_response)
-            yield response
-            page_features = _features_from_collection(response)
-            fetched += len(page_features)
-            next_href = _next_link(response)
-            if next_href is None and not _should_continue_offset_fallback(
-                response,
-                total_fetched=start_offset + fetched,
-                full_page=not used_next_link and len(page_features) >= max(page_limit, 1),
-            ):
-                break
-            # Guard against a non-advancing cursor: a server that echoes a
-            # constant ``rel=next`` would otherwise loop forever (max_pages=None
-            # is unbounded) re-fetching the same page. Mirrors the STAC walker.
-            if next_href is not None and next_href == previous_next_href:
-                break
-            previous_next_href = next_href
+        async for page in walk_json_pages_async(
+            self.client,
+            _item_pages(self.collection_id, params, json_page_window(page_size, limit, offset)),
+            timeout=timeout,
+            extra_headers=extra_headers,
+        ):
+            yield page
 
     async def iter_items(
         self,
@@ -1432,7 +1211,6 @@ class AsyncHonuaOgcFeatureCollection(_AsyncOgcCollectionH3Mixin):
         limit: int | None = None,
         offset: int | None = None,
         page_size: int | None = None,
-        max_pages: int | None = None,
         bbox: BboxValue | None = None,
         datetime: str | None = None,
         filter: str | None = None,
@@ -1443,14 +1221,12 @@ class AsyncHonuaOgcFeatureCollection(_AsyncOgcCollectionH3Mixin):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> AsyncIterator[JsonObject]:
-        emitted = 0
-        async for page in self.items_pages(
+        pages = self.items_pages(
             response_format=response_format,
             extra_params=extra_params,
             limit=limit,
             offset=offset,
             page_size=page_size,
-            max_pages=max_pages,
             bbox=bbox,
             datetime=datetime,
             filter=filter,
@@ -1460,12 +1236,9 @@ class AsyncHonuaOgcFeatureCollection(_AsyncOgcCollectionH3Mixin):
             crs=crs,
             timeout=timeout,
             extra_headers=extra_headers,
-        ):
-            for item in _features_from_collection(page):
-                if limit is not None and emitted >= limit:
-                    return
-                yield item
-                emitted += 1
+        )
+        async for item in walk_rows_async(pages, _features_from_collection, limit):
+            yield item
 
     async def item(
         self,

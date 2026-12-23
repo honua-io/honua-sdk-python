@@ -35,6 +35,11 @@ HTTP helpers (no leading underscore):
 * :func:`to_transport_error`        — :class:`httpx.HTTPError` → :class:`HonuaTransportError`
 * :func:`parse_retry_after`         — accepts seconds-int or HTTP-date
 
+Paged reads:
+
+* :func:`walk_pages`, :func:`walk_pages_async` — read pages until the last row, or raise
+* :class:`PageWindow`, :class:`PagePosition`, :class:`PageReading`, :func:`row_key_set`
+
 Error classes:
 
 * :class:`HonuaAuthError`, :class:`HonuaHttpError`, :class:`HonuaRateLimitError`,
@@ -43,6 +48,7 @@ Error classes:
 
 from __future__ import annotations
 
+from ._async_page_walker import walk_pages_async
 from ._async_retry import AsyncNonClosingTransport, AsyncRetryTransport
 from ._auth_refresh import (
     build_auth_refresh_hook,
@@ -69,6 +75,8 @@ from ._http import (
     validate_auth_configuration,
     validate_external_client_auth_configuration,
 )
+from ._page_walk import PagePosition, PageReading, PageWindow, row_key_set
+from ._page_walker import walk_pages
 from ._retry import NonClosingTransport, RetryTransport
 from .auth import AuthProvider
 from .errors import (
@@ -90,6 +98,9 @@ __all__ = [
     "HonuaTimeoutError",
     "HonuaTransportError",
     "NonClosingTransport",
+    "PagePosition",
+    "PageReading",
+    "PageWindow",
     "RetryTransport",
     "apply_sensitive_auth_headers",
     "apply_sensitive_auth_headers_async",
@@ -107,8 +118,11 @@ __all__ = [
     "parse_retry_after",
     "refresh_auth_headers",
     "refresh_auth_headers_async",
+    "row_key_set",
     "to_http_error",
     "to_transport_error",
     "validate_auth_configuration",
     "validate_external_client_auth_configuration",
+    "walk_pages",
+    "walk_pages_async",
 ]

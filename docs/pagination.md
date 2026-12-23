@@ -103,10 +103,12 @@ for feature in client.iter_query("parcels", page_size=1000):
 
 A read either reaches the last row or raises
 [`HonuaIncompleteResultError`][honua_sdk.errors.HonuaIncompleteResultError].
-It raises when the server returns the previous page again, repeats a link to
-the next page, or stops sending rows while it still reports more. The error
-holds `rows_read` and `resume_offset`, the offset of the first row that was
-not read. Rows already yielded by `stream()` or `iter_features()` stay valid.
+Every paged protocol follows this rule, including portal search, replica
+changes and the admin lists. A read raises when the server returns the
+previous page again, repeats a link to the next page, or stops sending rows
+while it still reports more. The error holds `rows_read` and `resume_offset`,
+the offset of the first row that was not read. Rows already yielded by
+`stream()` or `iter_features()` stay valid.
 
 ```python
 from honua_sdk import HonuaIncompleteResultError

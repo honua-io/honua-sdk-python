@@ -13356,11 +13356,11 @@
             },
             "search_all": {
               "kind": "method",
-              "signature": "(self, query: 'str | _pm.PortalSearchOptions | None' = None, *, page_size: 'int' = 25, max_pages: 'int | None' = 100) -> 'AsyncIterator[_pm.PortalItem]'"
+              "signature": "(self, query: 'str | _pm.PortalSearchOptions | None' = None, *, page_size: 'int' = 25) -> 'AsyncIterator[_pm.PortalItem]'"
             },
             "search_pages": {
               "kind": "method",
-              "signature": "(self, query: 'str | _pm.PortalSearchOptions | None' = None, *, page_size: 'int' = 25, max_pages: 'int | None' = 100) -> 'AsyncIterator[_pm.PortalSearchResult]'"
+              "signature": "(self, query: 'str | _pm.PortalSearchOptions | None' = None, *, page_size: 'int' = 25) -> 'AsyncIterator[_pm.PortalSearchResult]'"
             }
           },
           "module": "honua_sdk.async_portal",
@@ -13455,11 +13455,11 @@
             },
             "search_all": {
               "kind": "method",
-              "signature": "(self, query: 'str | _pm.PortalSearchOptions | None' = None, *, page_size: 'int' = 25, max_pages: 'int | None' = 100) -> 'Iterator[_pm.PortalItem]'"
+              "signature": "(self, query: 'str | _pm.PortalSearchOptions | None' = None, *, page_size: 'int' = 25) -> 'Iterator[_pm.PortalItem]'"
             },
             "search_pages": {
               "kind": "method",
-              "signature": "(self, query: 'str | _pm.PortalSearchOptions | None' = None, *, page_size: 'int' = 25, max_pages: 'int | None' = 100) -> 'Iterator[_pm.PortalSearchResult]'"
+              "signature": "(self, query: 'str | _pm.PortalSearchOptions | None' = None, *, page_size: 'int' = 25) -> 'Iterator[_pm.PortalSearchResult]'"
             }
           },
           "module": "honua_sdk.portal",
@@ -17001,15 +17001,15 @@
             "items_all": {
               "async": true,
               "kind": "method",
-              "signature": "(self, *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, limit: 'int | None' = None, offset: 'int | None' = None, page_size: 'int | None' = None, max_pages: 'int | None' = None, bbox: 'BboxValue | None' = None, datetime: 'str | None' = None, filter: 'str | None' = None, ids: 'CsvValue | None' = None, properties: 'CsvValue | None' = None, sortby: 'str | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[JsonObject]'"
+              "signature": "(self, *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, limit: 'int | None' = None, offset: 'int | None' = None, page_size: 'int | None' = None, bbox: 'BboxValue | None' = None, datetime: 'str | None' = None, filter: 'str | None' = None, ids: 'CsvValue | None' = None, properties: 'CsvValue | None' = None, sortby: 'str | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[JsonObject]'"
             },
             "items_pages": {
               "kind": "method",
-              "signature": "(self, *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, limit: 'int | None' = None, offset: 'int | None' = None, page_size: 'int | None' = None, max_pages: 'int | None' = None, bbox: 'BboxValue | None' = None, datetime: 'str | None' = None, filter: 'str | None' = None, ids: 'CsvValue | None' = None, properties: 'CsvValue | None' = None, sortby: 'str | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'AsyncIterator[JsonObject]'"
+              "signature": "(self, *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, limit: 'int | None' = None, offset: 'int | None' = None, page_size: 'int | None' = None, bbox: 'BboxValue | None' = None, datetime: 'str | None' = None, filter: 'str | None' = None, ids: 'CsvValue | None' = None, properties: 'CsvValue | None' = None, sortby: 'str | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'AsyncIterator[JsonObject]'"
             },
             "iter_items": {
               "kind": "method",
-              "signature": "(self, *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, limit: 'int | None' = None, offset: 'int | None' = None, page_size: 'int | None' = None, max_pages: 'int | None' = None, bbox: 'BboxValue | None' = None, datetime: 'str | None' = None, filter: 'str | None' = None, ids: 'CsvValue | None' = None, properties: 'CsvValue | None' = None, sortby: 'str | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'AsyncIterator[JsonObject]'"
+              "signature": "(self, *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, limit: 'int | None' = None, offset: 'int | None' = None, page_size: 'int | None' = None, bbox: 'BboxValue | None' = None, datetime: 'str | None' = None, filter: 'str | None' = None, ids: 'CsvValue | None' = None, properties: 'CsvValue | None' = None, sortby: 'str | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'AsyncIterator[JsonObject]'"
             },
             "metadata": {
               "async": true,
@@ -17081,15 +17081,15 @@
             "items_all": {
               "async": true,
               "kind": "method",
-              "signature": "(self, collection_id: 'FeatureId', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, limit: 'int | None' = None, offset: 'int | None' = None, page_size: 'int | None' = None, max_pages: 'int | None' = None, bbox: 'BboxValue | None' = None, datetime: 'str | None' = None, filter: 'str | None' = None, ids: 'CsvValue | None' = None, properties: 'CsvValue | None' = None, sortby: 'str | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[JsonObject]'"
+              "signature": "(self, collection_id: 'FeatureId', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, limit: 'int | None' = None, offset: 'int | None' = None, page_size: 'int | None' = None, bbox: 'BboxValue | None' = None, datetime: 'str | None' = None, filter: 'str | None' = None, ids: 'CsvValue | None' = None, properties: 'CsvValue | None' = None, sortby: 'str | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[JsonObject]'"
             },
             "items_pages": {
               "kind": "method",
-              "signature": "(self, collection_id: 'FeatureId', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, limit: 'int | None' = None, offset: 'int | None' = None, page_size: 'int | None' = None, max_pages: 'int | None' = None, bbox: 'BboxValue | None' = None, datetime: 'str | None' = None, filter: 'str | None' = None, ids: 'CsvValue | None' = None, properties: 'CsvValue | None' = None, sortby: 'str | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'AsyncIterator[JsonObject]'"
+              "signature": "(self, collection_id: 'FeatureId', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, limit: 'int | None' = None, offset: 'int | None' = None, page_size: 'int | None' = None, bbox: 'BboxValue | None' = None, datetime: 'str | None' = None, filter: 'str | None' = None, ids: 'CsvValue | None' = None, properties: 'CsvValue | None' = None, sortby: 'str | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'AsyncIterator[JsonObject]'"
             },
             "iter_items": {
               "kind": "method",
-              "signature": "(self, collection_id: 'FeatureId', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, limit: 'int | None' = None, offset: 'int | None' = None, page_size: 'int | None' = None, max_pages: 'int | None' = None, bbox: 'BboxValue | None' = None, datetime: 'str | None' = None, filter: 'str | None' = None, ids: 'CsvValue | None' = None, properties: 'CsvValue | None' = None, sortby: 'str | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'AsyncIterator[JsonObject]'"
+              "signature": "(self, collection_id: 'FeatureId', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, limit: 'int | None' = None, offset: 'int | None' = None, page_size: 'int | None' = None, bbox: 'BboxValue | None' = None, datetime: 'str | None' = None, filter: 'str | None' = None, ids: 'CsvValue | None' = None, properties: 'CsvValue | None' = None, sortby: 'str | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'AsyncIterator[JsonObject]'"
             },
             "landing": {
               "async": true,
@@ -17152,15 +17152,15 @@
             },
             "items_all": {
               "kind": "method",
-              "signature": "(self, *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, limit: 'int | None' = None, offset: 'int | None' = None, page_size: 'int | None' = None, max_pages: 'int | None' = None, bbox: 'BboxValue | None' = None, datetime: 'str | None' = None, filter: 'str | None' = None, ids: 'CsvValue | None' = None, properties: 'CsvValue | None' = None, sortby: 'str | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[JsonObject]'"
+              "signature": "(self, *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, limit: 'int | None' = None, offset: 'int | None' = None, page_size: 'int | None' = None, bbox: 'BboxValue | None' = None, datetime: 'str | None' = None, filter: 'str | None' = None, ids: 'CsvValue | None' = None, properties: 'CsvValue | None' = None, sortby: 'str | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[JsonObject]'"
             },
             "items_pages": {
               "kind": "method",
-              "signature": "(self, *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, limit: 'int | None' = None, offset: 'int | None' = None, page_size: 'int | None' = None, max_pages: 'int | None' = None, bbox: 'BboxValue | None' = None, datetime: 'str | None' = None, filter: 'str | None' = None, ids: 'CsvValue | None' = None, properties: 'CsvValue | None' = None, sortby: 'str | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'Iterator[JsonObject]'"
+              "signature": "(self, *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, limit: 'int | None' = None, offset: 'int | None' = None, page_size: 'int | None' = None, bbox: 'BboxValue | None' = None, datetime: 'str | None' = None, filter: 'str | None' = None, ids: 'CsvValue | None' = None, properties: 'CsvValue | None' = None, sortby: 'str | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'Iterator[JsonObject]'"
             },
             "iter_items": {
               "kind": "method",
-              "signature": "(self, *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, limit: 'int | None' = None, offset: 'int | None' = None, page_size: 'int | None' = None, max_pages: 'int | None' = None, bbox: 'BboxValue | None' = None, datetime: 'str | None' = None, filter: 'str | None' = None, ids: 'CsvValue | None' = None, properties: 'CsvValue | None' = None, sortby: 'str | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'Iterator[JsonObject]'"
+              "signature": "(self, *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, limit: 'int | None' = None, offset: 'int | None' = None, page_size: 'int | None' = None, bbox: 'BboxValue | None' = None, datetime: 'str | None' = None, filter: 'str | None' = None, ids: 'CsvValue | None' = None, properties: 'CsvValue | None' = None, sortby: 'str | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'Iterator[JsonObject]'"
             },
             "metadata": {
               "kind": "method",
@@ -17220,15 +17220,15 @@
             },
             "items_all": {
               "kind": "method",
-              "signature": "(self, collection_id: 'FeatureId', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, limit: 'int | None' = None, offset: 'int | None' = None, page_size: 'int | None' = None, max_pages: 'int | None' = None, bbox: 'BboxValue | None' = None, datetime: 'str | None' = None, filter: 'str | None' = None, ids: 'CsvValue | None' = None, properties: 'CsvValue | None' = None, sortby: 'str | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[JsonObject]'"
+              "signature": "(self, collection_id: 'FeatureId', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, limit: 'int | None' = None, offset: 'int | None' = None, page_size: 'int | None' = None, bbox: 'BboxValue | None' = None, datetime: 'str | None' = None, filter: 'str | None' = None, ids: 'CsvValue | None' = None, properties: 'CsvValue | None' = None, sortby: 'str | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[JsonObject]'"
             },
             "items_pages": {
               "kind": "method",
-              "signature": "(self, collection_id: 'FeatureId', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, limit: 'int | None' = None, offset: 'int | None' = None, page_size: 'int | None' = None, max_pages: 'int | None' = None, bbox: 'BboxValue | None' = None, datetime: 'str | None' = None, filter: 'str | None' = None, ids: 'CsvValue | None' = None, properties: 'CsvValue | None' = None, sortby: 'str | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'Iterator[JsonObject]'"
+              "signature": "(self, collection_id: 'FeatureId', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, limit: 'int | None' = None, offset: 'int | None' = None, page_size: 'int | None' = None, bbox: 'BboxValue | None' = None, datetime: 'str | None' = None, filter: 'str | None' = None, ids: 'CsvValue | None' = None, properties: 'CsvValue | None' = None, sortby: 'str | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'Iterator[JsonObject]'"
             },
             "iter_items": {
               "kind": "method",
-              "signature": "(self, collection_id: 'FeatureId', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, limit: 'int | None' = None, offset: 'int | None' = None, page_size: 'int | None' = None, max_pages: 'int | None' = None, bbox: 'BboxValue | None' = None, datetime: 'str | None' = None, filter: 'str | None' = None, ids: 'CsvValue | None' = None, properties: 'CsvValue | None' = None, sortby: 'str | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'Iterator[JsonObject]'"
+              "signature": "(self, collection_id: 'FeatureId', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, limit: 'int | None' = None, offset: 'int | None' = None, page_size: 'int | None' = None, bbox: 'BboxValue | None' = None, datetime: 'str | None' = None, filter: 'str | None' = None, ids: 'CsvValue | None' = None, properties: 'CsvValue | None' = None, sortby: 'str | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'Iterator[JsonObject]'"
             },
             "landing": {
               "kind": "method",
@@ -18070,11 +18070,11 @@
             },
             "search_all": {
               "kind": "method",
-              "signature": "(self, query: 'str | _pm.PortalSearchOptions | None' = None, *, page_size: 'int' = 25, max_pages: 'int | None' = 100) -> 'AsyncIterator[_pm.PortalItem]'"
+              "signature": "(self, query: 'str | _pm.PortalSearchOptions | None' = None, *, page_size: 'int' = 25) -> 'AsyncIterator[_pm.PortalItem]'"
             },
             "search_pages": {
               "kind": "method",
-              "signature": "(self, query: 'str | _pm.PortalSearchOptions | None' = None, *, page_size: 'int' = 25, max_pages: 'int | None' = 100) -> 'AsyncIterator[_pm.PortalSearchResult]'"
+              "signature": "(self, query: 'str | _pm.PortalSearchOptions | None' = None, *, page_size: 'int' = 25) -> 'AsyncIterator[_pm.PortalSearchResult]'"
             }
           },
           "module": "honua_sdk.async_portal",
@@ -18129,7 +18129,7 @@
             },
             "feature_pages": {
               "kind": "method",
-              "signature": "(self, *, layer_id: 'int | None' = None, query: 'ODataQuery | None' = None, filter: 'str | None' = None, select: 'CsvValue | None' = None, orderby: 'ODataOrderBy | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, max_pages: 'int | None' = None, extra_params: 'Params' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'AsyncIterator[JsonObject]'"
+              "signature": "(self, *, layer_id: 'int | None' = None, query: 'ODataQuery | None' = None, filter: 'str | None' = None, select: 'CsvValue | None' = None, orderby: 'ODataOrderBy | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, extra_params: 'Params' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'AsyncIterator[JsonObject]'"
             },
             "features": {
               "async": true,
@@ -18139,19 +18139,19 @@
             "features_all": {
               "async": true,
               "kind": "method",
-              "signature": "(self, *, layer_id: 'int | None' = None, query: 'ODataQuery | None' = None, filter: 'str | None' = None, select: 'CsvValue | None' = None, orderby: 'ODataOrderBy | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, max_pages: 'int | None' = None, extra_params: 'Params' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[JsonObject]'"
+              "signature": "(self, *, layer_id: 'int | None' = None, query: 'ODataQuery | None' = None, filter: 'str | None' = None, select: 'CsvValue | None' = None, orderby: 'ODataOrderBy | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, extra_params: 'Params' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[JsonObject]'"
             },
             "features_pages": {
               "kind": "method",
-              "signature": "(self, *, layer_id: 'int | None' = None, query: 'ODataQuery | None' = None, filter: 'str | None' = None, select: 'CsvValue | None' = None, orderby: 'ODataOrderBy | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, max_pages: 'int | None' = None, extra_params: 'Params' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'AsyncIterator[JsonObject]'"
+              "signature": "(self, *, layer_id: 'int | None' = None, query: 'ODataQuery | None' = None, filter: 'str | None' = None, select: 'CsvValue | None' = None, orderby: 'ODataOrderBy | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, extra_params: 'Params' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'AsyncIterator[JsonObject]'"
             },
             "iter_features": {
               "kind": "method",
-              "signature": "(self, *, layer_id: 'int | None' = None, query: 'ODataQuery | None' = None, filter: 'str | None' = None, select: 'CsvValue | None' = None, orderby: 'ODataOrderBy | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, max_pages: 'int | None' = None, extra_params: 'Params' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'AsyncIterator[JsonObject]'"
+              "signature": "(self, *, layer_id: 'int | None' = None, query: 'ODataQuery | None' = None, filter: 'str | None' = None, select: 'CsvValue | None' = None, orderby: 'ODataOrderBy | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, extra_params: 'Params' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'AsyncIterator[JsonObject]'"
             },
             "iter_layers": {
               "kind": "method",
-              "signature": "(self, *, query: 'ODataQuery | None' = None, filter: 'str | None' = None, select: 'CsvValue | None' = None, orderby: 'ODataOrderBy | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, max_pages: 'int | None' = None, extra_params: 'Params' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'AsyncIterator[JsonObject]'"
+              "signature": "(self, *, query: 'ODataQuery | None' = None, filter: 'str | None' = None, select: 'CsvValue | None' = None, orderby: 'ODataOrderBy | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, extra_params: 'Params' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'AsyncIterator[JsonObject]'"
             },
             "layer": {
               "async": true,
@@ -18160,7 +18160,7 @@
             },
             "layer_pages": {
               "kind": "method",
-              "signature": "(self, *, query: 'ODataQuery | None' = None, filter: 'str | None' = None, select: 'CsvValue | None' = None, orderby: 'ODataOrderBy | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, max_pages: 'int | None' = None, extra_params: 'Params' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'AsyncIterator[JsonObject]'"
+              "signature": "(self, *, query: 'ODataQuery | None' = None, filter: 'str | None' = None, select: 'CsvValue | None' = None, orderby: 'ODataOrderBy | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, extra_params: 'Params' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'AsyncIterator[JsonObject]'"
             },
             "layers": {
               "async": true,
@@ -18170,7 +18170,7 @@
             "layers_all": {
               "async": true,
               "kind": "method",
-              "signature": "(self, *, query: 'ODataQuery | None' = None, filter: 'str | None' = None, select: 'CsvValue | None' = None, orderby: 'ODataOrderBy | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, max_pages: 'int | None' = None, extra_params: 'Params' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[JsonObject]'"
+              "signature": "(self, *, query: 'ODataQuery | None' = None, filter: 'str | None' = None, select: 'CsvValue | None' = None, orderby: 'ODataOrderBy | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, extra_params: 'Params' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[JsonObject]'"
             },
             "metadata": {
               "async": true,
@@ -18399,7 +18399,7 @@
             },
             "record_pages": {
               "kind": "method",
-              "signature": "(self, collection_id: 'FeatureId', *, response_format: 'str' = 'json', extra_params: 'Params' = None, limit: 'int | None' = None, offset: 'int | None' = None, page_size: 'int | None' = None, max_pages: 'int | None' = None, bbox: 'BboxValue | None' = None, datetime: 'str | None' = None, filter: 'str | None' = None, q: 'str | None' = None, ids: 'CsvValue | None' = None, properties: 'CsvValue | None' = None, sortby: 'str | None' = None, type: 'str | None' = None) -> 'AsyncIterator[JsonObject]'"
+              "signature": "(self, collection_id: 'FeatureId', *, response_format: 'str' = 'json', extra_params: 'Params' = None, limit: 'int | None' = None, offset: 'int | None' = None, page_size: 'int | None' = None, bbox: 'BboxValue | None' = None, datetime: 'str | None' = None, filter: 'str | None' = None, q: 'str | None' = None, ids: 'CsvValue | None' = None, properties: 'CsvValue | None' = None, sortby: 'str | None' = None, type: 'str | None' = None) -> 'AsyncIterator[JsonObject]'"
             },
             "records": {
               "async": true,
@@ -18464,7 +18464,7 @@
             },
             "record_pages": {
               "kind": "method",
-              "signature": "(self, *, response_format: 'str' = 'json', extra_params: 'Params' = None, limit: 'int | None' = None, offset: 'int | None' = None, page_size: 'int | None' = None, max_pages: 'int | None' = None, bbox: 'BboxValue | None' = None, datetime: 'str | None' = None, filter: 'str | None' = None, q: 'str | None' = None, ids: 'CsvValue | None' = None, properties: 'CsvValue | None' = None, sortby: 'str | None' = None, type: 'str | None' = None) -> 'AsyncIterator[JsonObject]'"
+              "signature": "(self, *, response_format: 'str' = 'json', extra_params: 'Params' = None, limit: 'int | None' = None, offset: 'int | None' = None, page_size: 'int | None' = None, bbox: 'BboxValue | None' = None, datetime: 'str | None' = None, filter: 'str | None' = None, q: 'str | None' = None, ids: 'CsvValue | None' = None, properties: 'CsvValue | None' = None, sortby: 'str | None' = None, type: 'str | None' = None) -> 'AsyncIterator[JsonObject]'"
             },
             "records": {
               "async": true,
@@ -18936,7 +18936,7 @@
             },
             "item_pages": {
               "kind": "method",
-              "signature": "(self, collection_id: 'FeatureId', *, extra_params: 'Params' = None, page_size: 'int | None' = None, limit: 'int | None' = None, max_pages: 'int | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'AsyncIterator[JsonObject]'"
+              "signature": "(self, collection_id: 'FeatureId', *, extra_params: 'Params' = None, page_size: 'int | None' = None, limit: 'int | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'AsyncIterator[JsonObject]'"
             },
             "items": {
               "async": true,
@@ -18946,15 +18946,15 @@
             "items_all": {
               "async": true,
               "kind": "method",
-              "signature": "(self, collection_id: 'FeatureId', *, extra_params: 'Params' = None, page_size: 'int | None' = None, limit: 'int | None' = None, max_pages: 'int | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[JsonObject]'"
+              "signature": "(self, collection_id: 'FeatureId', *, extra_params: 'Params' = None, page_size: 'int | None' = None, limit: 'int | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[JsonObject]'"
             },
             "iter_items": {
               "kind": "method",
-              "signature": "(self, collection_id: 'FeatureId', *, extra_params: 'Params' = None, page_size: 'int | None' = None, limit: 'int | None' = None, max_pages: 'int | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'AsyncIterator[JsonObject]'"
+              "signature": "(self, collection_id: 'FeatureId', *, extra_params: 'Params' = None, page_size: 'int | None' = None, limit: 'int | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'AsyncIterator[JsonObject]'"
             },
             "iter_search_items": {
               "kind": "method",
-              "signature": "(self, *, params: 'Params' = None, json_body: 'Mapping[str, Any] | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, max_pages: 'int | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'AsyncIterator[JsonObject]'"
+              "signature": "(self, *, params: 'Params' = None, json_body: 'Mapping[str, Any] | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'AsyncIterator[JsonObject]'"
             },
             "search": {
               "async": true,
@@ -18964,11 +18964,11 @@
             "search_items": {
               "async": true,
               "kind": "method",
-              "signature": "(self, *, params: 'Params' = None, json_body: 'Mapping[str, Any] | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, max_pages: 'int | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[JsonObject]'"
+              "signature": "(self, *, params: 'Params' = None, json_body: 'Mapping[str, Any] | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[JsonObject]'"
             },
             "search_pages": {
               "kind": "method",
-              "signature": "(self, *, params: 'Params' = None, json_body: 'Mapping[str, Any] | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, max_pages: 'int | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'AsyncIterator[JsonObject]'"
+              "signature": "(self, *, params: 'Params' = None, json_body: 'Mapping[str, Any] | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'AsyncIterator[JsonObject]'"
             }
           },
           "module": "honua_sdk.protocols.stac",
@@ -21168,11 +21168,11 @@
             },
             "search_all": {
               "kind": "method",
-              "signature": "(self, query: 'str | _pm.PortalSearchOptions | None' = None, *, page_size: 'int' = 25, max_pages: 'int | None' = 100) -> 'Iterator[_pm.PortalItem]'"
+              "signature": "(self, query: 'str | _pm.PortalSearchOptions | None' = None, *, page_size: 'int' = 25) -> 'Iterator[_pm.PortalItem]'"
             },
             "search_pages": {
               "kind": "method",
-              "signature": "(self, query: 'str | _pm.PortalSearchOptions | None' = None, *, page_size: 'int' = 25, max_pages: 'int | None' = 100) -> 'Iterator[_pm.PortalSearchResult]'"
+              "signature": "(self, query: 'str | _pm.PortalSearchOptions | None' = None, *, page_size: 'int' = 25) -> 'Iterator[_pm.PortalSearchResult]'"
             }
           },
           "module": "honua_sdk.portal",
@@ -22475,7 +22475,7 @@
             },
             "feature_pages": {
               "kind": "method",
-              "signature": "(self, *, layer_id: 'int | None' = None, query: 'ODataQuery | None' = None, filter: 'str | None' = None, select: 'CsvValue | None' = None, orderby: 'ODataOrderBy | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, max_pages: 'int | None' = None, extra_params: 'Params' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'Iterator[JsonObject]'"
+              "signature": "(self, *, layer_id: 'int | None' = None, query: 'ODataQuery | None' = None, filter: 'str | None' = None, select: 'CsvValue | None' = None, orderby: 'ODataOrderBy | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, extra_params: 'Params' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'Iterator[JsonObject]'"
             },
             "features": {
               "kind": "method",
@@ -22483,19 +22483,19 @@
             },
             "features_all": {
               "kind": "method",
-              "signature": "(self, *, layer_id: 'int | None' = None, query: 'ODataQuery | None' = None, filter: 'str | None' = None, select: 'CsvValue | None' = None, orderby: 'ODataOrderBy | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, max_pages: 'int | None' = None, extra_params: 'Params' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[JsonObject]'"
+              "signature": "(self, *, layer_id: 'int | None' = None, query: 'ODataQuery | None' = None, filter: 'str | None' = None, select: 'CsvValue | None' = None, orderby: 'ODataOrderBy | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, extra_params: 'Params' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[JsonObject]'"
             },
             "features_pages": {
               "kind": "method",
-              "signature": "(self, *, layer_id: 'int | None' = None, query: 'ODataQuery | None' = None, filter: 'str | None' = None, select: 'CsvValue | None' = None, orderby: 'ODataOrderBy | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, max_pages: 'int | None' = None, extra_params: 'Params' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'Iterator[JsonObject]'"
+              "signature": "(self, *, layer_id: 'int | None' = None, query: 'ODataQuery | None' = None, filter: 'str | None' = None, select: 'CsvValue | None' = None, orderby: 'ODataOrderBy | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, extra_params: 'Params' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'Iterator[JsonObject]'"
             },
             "iter_features": {
               "kind": "method",
-              "signature": "(self, *, layer_id: 'int | None' = None, query: 'ODataQuery | None' = None, filter: 'str | None' = None, select: 'CsvValue | None' = None, orderby: 'ODataOrderBy | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, max_pages: 'int | None' = None, extra_params: 'Params' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'Iterator[JsonObject]'"
+              "signature": "(self, *, layer_id: 'int | None' = None, query: 'ODataQuery | None' = None, filter: 'str | None' = None, select: 'CsvValue | None' = None, orderby: 'ODataOrderBy | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, extra_params: 'Params' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'Iterator[JsonObject]'"
             },
             "iter_layers": {
               "kind": "method",
-              "signature": "(self, *, query: 'ODataQuery | None' = None, filter: 'str | None' = None, select: 'CsvValue | None' = None, orderby: 'ODataOrderBy | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, max_pages: 'int | None' = None, extra_params: 'Params' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'Iterator[JsonObject]'"
+              "signature": "(self, *, query: 'ODataQuery | None' = None, filter: 'str | None' = None, select: 'CsvValue | None' = None, orderby: 'ODataOrderBy | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, extra_params: 'Params' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'Iterator[JsonObject]'"
             },
             "layer": {
               "kind": "method",
@@ -22503,7 +22503,7 @@
             },
             "layer_pages": {
               "kind": "method",
-              "signature": "(self, *, query: 'ODataQuery | None' = None, filter: 'str | None' = None, select: 'CsvValue | None' = None, orderby: 'ODataOrderBy | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, max_pages: 'int | None' = None, extra_params: 'Params' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'Iterator[JsonObject]'"
+              "signature": "(self, *, query: 'ODataQuery | None' = None, filter: 'str | None' = None, select: 'CsvValue | None' = None, orderby: 'ODataOrderBy | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, extra_params: 'Params' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'Iterator[JsonObject]'"
             },
             "layers": {
               "kind": "method",
@@ -22511,7 +22511,7 @@
             },
             "layers_all": {
               "kind": "method",
-              "signature": "(self, *, query: 'ODataQuery | None' = None, filter: 'str | None' = None, select: 'CsvValue | None' = None, orderby: 'ODataOrderBy | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, max_pages: 'int | None' = None, extra_params: 'Params' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[JsonObject]'"
+              "signature": "(self, *, query: 'ODataQuery | None' = None, filter: 'str | None' = None, select: 'CsvValue | None' = None, orderby: 'ODataOrderBy | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, extra_params: 'Params' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[JsonObject]'"
             },
             "metadata": {
               "kind": "method",
@@ -22857,7 +22857,7 @@
             },
             "record_pages": {
               "kind": "method",
-              "signature": "(self, collection_id: 'FeatureId', *, response_format: 'str' = 'json', extra_params: 'Params' = None, limit: 'int | None' = None, offset: 'int | None' = None, page_size: 'int | None' = None, max_pages: 'int | None' = None, bbox: 'BboxValue | None' = None, datetime: 'str | None' = None, filter: 'str | None' = None, q: 'str | None' = None, ids: 'CsvValue | None' = None, properties: 'CsvValue | None' = None, sortby: 'str | None' = None, type: 'str | None' = None) -> 'Iterator[JsonObject]'"
+              "signature": "(self, collection_id: 'FeatureId', *, response_format: 'str' = 'json', extra_params: 'Params' = None, limit: 'int | None' = None, offset: 'int | None' = None, page_size: 'int | None' = None, bbox: 'BboxValue | None' = None, datetime: 'str | None' = None, filter: 'str | None' = None, q: 'str | None' = None, ids: 'CsvValue | None' = None, properties: 'CsvValue | None' = None, sortby: 'str | None' = None, type: 'str | None' = None) -> 'Iterator[JsonObject]'"
             },
             "records": {
               "kind": "method",
@@ -22913,7 +22913,7 @@
             },
             "record_pages": {
               "kind": "method",
-              "signature": "(self, *, response_format: 'str' = 'json', extra_params: 'Params' = None, limit: 'int | None' = None, offset: 'int | None' = None, page_size: 'int | None' = None, max_pages: 'int | None' = None, bbox: 'BboxValue | None' = None, datetime: 'str | None' = None, filter: 'str | None' = None, q: 'str | None' = None, ids: 'CsvValue | None' = None, properties: 'CsvValue | None' = None, sortby: 'str | None' = None, type: 'str | None' = None) -> 'Iterator[JsonObject]'"
+              "signature": "(self, *, response_format: 'str' = 'json', extra_params: 'Params' = None, limit: 'int | None' = None, offset: 'int | None' = None, page_size: 'int | None' = None, bbox: 'BboxValue | None' = None, datetime: 'str | None' = None, filter: 'str | None' = None, q: 'str | None' = None, ids: 'CsvValue | None' = None, properties: 'CsvValue | None' = None, sortby: 'str | None' = None, type: 'str | None' = None) -> 'Iterator[JsonObject]'"
             },
             "records": {
               "kind": "method",
@@ -25161,11 +25161,6 @@
               "name": "page_size"
             },
             {
-              "annotation": "int | None",
-              "default": "None",
-              "name": "max_pages"
-            },
-            {
               "annotation": "ReplicaGrpcOptions | None",
               "default": "None",
               "name": "grpc_options"
@@ -25179,7 +25174,7 @@
           "kind": "class",
           "module": "honua_sdk.protocols._replica_sync_models",
           "qualname": "ReplicaGrpcSyncOptions",
-          "signature": "(layer_id: 'int', page_size: 'int' = 100, max_pages: 'int | None' = None, grpc_options: 'ReplicaGrpcOptions | None' = None, server_namespace: 'str | None' = None) -> None"
+          "signature": "(layer_id: 'int', page_size: 'int' = 100, grpc_options: 'ReplicaGrpcOptions | None' = None, server_namespace: 'str | None' = None) -> None"
         },
         "ReplicaInfo": {
           "fields": [
@@ -26143,7 +26138,7 @@
             },
             "item_pages": {
               "kind": "method",
-              "signature": "(self, collection_id: 'FeatureId', *, extra_params: 'Params' = None, page_size: 'int | None' = None, limit: 'int | None' = None, max_pages: 'int | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'Iterator[JsonObject]'"
+              "signature": "(self, collection_id: 'FeatureId', *, extra_params: 'Params' = None, page_size: 'int | None' = None, limit: 'int | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'Iterator[JsonObject]'"
             },
             "items": {
               "kind": "method",
@@ -26151,15 +26146,15 @@
             },
             "items_all": {
               "kind": "method",
-              "signature": "(self, collection_id: 'FeatureId', *, extra_params: 'Params' = None, page_size: 'int | None' = None, limit: 'int | None' = None, max_pages: 'int | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[JsonObject]'"
+              "signature": "(self, collection_id: 'FeatureId', *, extra_params: 'Params' = None, page_size: 'int | None' = None, limit: 'int | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[JsonObject]'"
             },
             "iter_items": {
               "kind": "method",
-              "signature": "(self, collection_id: 'FeatureId', *, extra_params: 'Params' = None, page_size: 'int | None' = None, limit: 'int | None' = None, max_pages: 'int | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'Iterator[JsonObject]'"
+              "signature": "(self, collection_id: 'FeatureId', *, extra_params: 'Params' = None, page_size: 'int | None' = None, limit: 'int | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'Iterator[JsonObject]'"
             },
             "iter_search_items": {
               "kind": "method",
-              "signature": "(self, *, params: 'Params' = None, json_body: 'Mapping[str, Any] | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, max_pages: 'int | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'Iterator[JsonObject]'"
+              "signature": "(self, *, params: 'Params' = None, json_body: 'Mapping[str, Any] | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'Iterator[JsonObject]'"
             },
             "search": {
               "kind": "method",
@@ -26167,11 +26162,11 @@
             },
             "search_items": {
               "kind": "method",
-              "signature": "(self, *, params: 'Params' = None, json_body: 'Mapping[str, Any] | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, max_pages: 'int | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[JsonObject]'"
+              "signature": "(self, *, params: 'Params' = None, json_body: 'Mapping[str, Any] | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[JsonObject]'"
             },
             "search_pages": {
               "kind": "method",
-              "signature": "(self, *, params: 'Params' = None, json_body: 'Mapping[str, Any] | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, max_pages: 'int | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'Iterator[JsonObject]'"
+              "signature": "(self, *, params: 'Params' = None, json_body: 'Mapping[str, Any] | None' = None, page_size: 'int | None' = None, limit: 'int | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'Iterator[JsonObject]'"
             }
           },
           "module": "honua_sdk.protocols.stac",

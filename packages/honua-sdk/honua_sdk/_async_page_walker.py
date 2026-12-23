@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
 from typing import TypeVar
 
+import httpx
+
+from . import _endpoints
+from ._client_protocol import SupportsAsyncRequest
+from ._json_pages import JsonObject, JsonPageSource
 from ._page_walk import PagePosition, PageReading, PageWalk, PageWindow
 
 PageT = TypeVar("PageT")
@@ -24,9 +29,9 @@ async def walk_pages_async(
     walk = PageWalk(window)
     while (position := walk.position) is not None:
         reading = await fetch(position)
-        walk.accept(reading)
-        yield reading.page
-        walk.advance(reading)
+        if walk.accept(reading):
+            yield reading.page
+            walk.advance(reading)
 
 
 async def walk_rows_async(
@@ -44,4 +49,29 @@ async def walk_rows_async(
             emitted += 1
 
 
-__all__ = ["walk_pages_async", "walk_rows_async"]
+async def walk_json_pages_async(
+    client: SupportsAsyncRequest,
+    source: JsonPageSource,
+    *,
+    timeout: float | httpx.Timeout | None = None,
+    extra_headers: Mapping[str, str] | None = None,
+) -> AsyncIterator[JsonObject]:
+    """Yield the JSON pages of ``source``, following the server's links or stepping the offset."""
+
+    async def fetch(position: PagePosition) -> PageReading[JsonObject]:
+        request = source.request_at(position)
+        response = await client._request(
+            request.method,
+            request.url,
+            params=request.params,
+            json_body=request.json_body,
+            timeout=timeout,
+            extra_headers=extra_headers,
+        )
+        return source.read(_endpoints.parse_json_response_body(response), str(response.url))
+
+    async for page in walk_pages_async(fetch, source.window):
+        yield page
+
+
+__all__ = ["walk_json_pages_async", "walk_pages_async", "walk_rows_async"]

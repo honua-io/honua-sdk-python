@@ -1,7 +1,7 @@
 """Coverage uplift tests for ``honua_sdk.ogc``.
 
-Targets sync paging edge cases (next-link traversal, max_pages cutoff,
-short final page break), the sync helper methods that are not exercised
+Targets sync paging edge cases (next-link traversal, row limit, short final
+page break), the sync helper methods that are not exercised
 elsewhere (conformance/queryables/get_collection/iter_items/items_pages),
 the full asynchronous surface (landing/conformance/collections/get_collection/
 queryables/items/items_pages/items_all/iter_items/item/create/replace/patch/
@@ -18,15 +18,10 @@ import pytest
 
 from honua_sdk import HonuaClient
 from honua_sdk.async_client import AsyncHonuaClient
-from honua_sdk.ogc import (
-    _features_from_collection,
-    _iter_page_indices,
-    _next_link,
-    _normalize_offset,
-    _normalize_page_size,
-    _normalize_total_limit,
-    _path_and_params_from_href,
-)
+from honua_sdk._json_pages import json_page_window, next_link, resolve_continuation_href
+from honua_sdk._page_walk import PageWindow
+from honua_sdk.errors import HonuaIncompleteResultError
+from honua_sdk.ogc import _ITEM_PAGES, _features_from_collection
 
 
 @pytest.fixture
@@ -44,59 +39,45 @@ class TestPrivateHelpers:
         ) == [{"type": "Feature"}]
 
     def test_next_link_returns_none_when_links_missing_or_bad(self) -> None:
-        assert _next_link({}) is None
-        assert _next_link({"links": None}) is None
-        assert _next_link({"links": "string-is-sequence-but-rejected"}) is None
+        assert next_link({}) is None
+        assert next_link({"links": None}) is None
+        assert next_link({"links": "string-is-sequence-but-rejected"}) is None
         # links contains non-mapping entries and self-link only
         assert (
-            _next_link({"links": ["bad", {"rel": "self", "href": "/x"}]}) is None
+            next_link({"links": ["bad", {"rel": "self", "href": "/x"}]}) is None
         )
         # next link with non-string href
-        assert _next_link({"links": [{"rel": "next", "href": 42}]}) is None
+        assert next_link({"links": [{"rel": "next", "href": 42}]}) is None
 
     def test_next_link_returns_href(self) -> None:
         assert (
-            _next_link({"links": [{"rel": "next", "href": "/items?page=2"}]})
-            == "/items?page=2"
+            next_link({"links": [{"rel": "next", "href": "/items?page=2"}]})
+            == {"rel": "next", "href": "/items?page=2"}
         )
 
-    def test_path_and_params_from_href(self) -> None:
-        path, params = _path_and_params_from_href("/items?a=1&b=2")
-        assert path == "/items"
-        assert params == {"a": "1", "b": "2"}
-        # Bare path (no query) still returns the path with empty params
-        bare_path, bare_params = _path_and_params_from_href("/just-a-path")
-        assert bare_path == "/just-a-path"
-        assert bare_params == {}
+    def test_resolve_continuation_href(self) -> None:
+        page_url = "https://example.test/root/items?limit=2"
+        assert resolve_continuation_href("/items?a=1&b=2&a=3", page_url) == (
+            "https://example.test/items",
+            {"a": ["1", "3"], "b": "2"},
+        )
+        assert resolve_continuation_href("next", page_url) == ("https://example.test/root/next", {})
 
-    def test_normalize_page_size_falls_back(self) -> None:
-        assert _normalize_page_size(50, None) == 50
-        assert _normalize_page_size(None, 25) == 25
-        assert _normalize_page_size(None, None) == 100
-        # Zero or negative values fall through to the default
-        assert _normalize_page_size(0, None) == 100
-        assert _normalize_page_size(-5, None) == 100
-
-    def test_iter_page_indices(self) -> None:
-        # A positive cap yields exactly that many 0-based indices.
-        assert list(_iter_page_indices(3)) == [0, 1, 2]
-        # Non-positive caps yield nothing.
-        assert list(_iter_page_indices(0)) == []
-        assert list(_iter_page_indices(-5)) == []
-        # ``None`` is unbounded (no silent 100-page cap); sample the prefix.
-        unbounded = _iter_page_indices(None)
-        assert [next(unbounded) for _ in range(150)] == list(range(150))
-
-    def test_normalize_offset(self) -> None:
-        assert _normalize_offset(None) == 0
-        assert _normalize_offset(-3) == 0
-        assert _normalize_offset(12) == 12
-
-    def test_normalize_total_limit(self) -> None:
-        assert _normalize_total_limit(None) is None
-        assert _normalize_total_limit(0) == 0
-        assert _normalize_total_limit(-1) == 0
-        assert _normalize_total_limit(7) == 7
+    @pytest.mark.parametrize(
+        ("requested", "window"),
+        [
+            ((None, None, None), PageWindow(100)),
+            ((50, None, None), PageWindow(50)),
+            ((None, 25, None), PageWindow(25, 25)),
+            ((0, None, None), PageWindow(100)),
+            ((-5, None, -3), PageWindow(100)),
+            ((None, -1, None), PageWindow(100, 0)),
+            ((None, None, 12), PageWindow(100, None, 12)),
+            ((None, None, "7"), PageWindow(100, None, 7)),
+        ],
+    )
+    def test_page_window(self, requested: tuple[Any, Any, Any], window: PageWindow) -> None:
+        assert json_page_window(*requested) == window
 
 
 # Sync HonuaOgcFeatures coverage
@@ -239,7 +220,7 @@ def test_sdkpy_002_items_pages_resolves_relative_next_against_redirect() -> None
     ) as client:
         # page_size=2 makes the one-feature terminal page short, so the walk
         # stops instead of issuing another offset request.
-        pages = list(client.ogc_features().collection("parcels").items_pages(page_size=2, max_pages=3))
+        pages = list(client.ogc_features().collection("parcels").items_pages(page_size=2))
 
     assert [page["features"][0]["id"] for page in pages] == [1, 2]
     assert len(seen) == 3
@@ -324,9 +305,8 @@ def test_sync_items_pages_facade_delegates_through_features_class() -> None:
     assert pages and items == [{"id": 1}] and items_all == [{"id": 1}]
 
 
-def test_sync_items_pages_max_pages_cutoff() -> None:
-    """``max_pages`` should bound the number of pages even when next links
-    keep arriving."""
+def test_sync_items_pages_stops_at_the_limit() -> None:
+    """``limit`` bounds the number of pages even when next links keep arriving."""
 
     counter = {"n": 0}
 
@@ -347,24 +327,15 @@ def test_sync_items_pages_max_pages_cutoff() -> None:
         pages = list(
             client.ogc_features()
             .collection("parcels")
-            .items_pages(page_size=2, max_pages=2)
+            .items_pages(page_size=2, limit=4)
         )
 
     assert len(pages) == 2
     assert counter["n"] == 2
 
 
-def test_sync_items_pages_unbounded_walks_past_legacy_cap() -> None:
-    """``max_pages=None`` must walk every advertised page, not stop at 100.
-
-    The cursor-based walkers treat ``None`` as unbounded, like the
-    FeatureServer walker. Walking 150 advertised pages proves there is no
-    100-page cap.
-
-    The cursor must *advance* between pages (a distinct ``rel=next`` href each
-    time); a real paginating server does this, and the non-advancing-cursor
-    guard intentionally stops a server that echoes a constant next link.
-    """
+def test_sync_items_pages_follows_more_than_one_hundred_links() -> None:
+    """A read follows every advertised page, however many there are."""
     total = 150
     counter = {"n": 0}
 
@@ -392,17 +363,15 @@ def test_sync_items_pages_unbounded_walks_past_legacy_cap() -> None:
         pages = list(
             client.ogc_features()
             .collection("parcels")
-            .items_pages(page_size=2, max_pages=None)
+            .items_pages(page_size=2)
         )
 
     assert len(pages) == total
     assert counter["n"] == total
 
 
-def test_sync_items_pages_breaks_on_non_advancing_next_link() -> None:
-    """A server echoing a constant ``rel=next`` plus a full page must not loop
-    forever. ``max_pages=None`` is unbounded, so the only thing that can stop
-    the walk is the non-advancing-cursor guard."""
+def test_sync_items_pages_raises_on_non_advancing_next_link() -> None:
+    """A server that repeats one ``rel=next`` never reaches its last row."""
 
     counter = {"n": 0}
 
@@ -421,16 +390,9 @@ def test_sync_items_pages_breaks_on_non_advancing_next_link() -> None:
 
     with HonuaClient(
         "http://example.test", transport=httpx.MockTransport(handler)
-    ) as client:
-        pages = list(
-            client.ogc_features()
-            .collection("parcels")
-            .items_pages(page_size=2, max_pages=None)
-        )
+    ) as client, pytest.raises(HonuaIncompleteResultError, match="repeated a link"):
+        list(client.ogc_features().collection("parcels").items_pages(page_size=2))
 
-    # First page is fetched and yielded; the second response repeats the same
-    # next href, so the walk stops instead of re-fetching indefinitely.
-    assert len(pages) == 2
     assert counter["n"] == 2
 
 
@@ -504,7 +466,7 @@ async def test_sdkpy_002_async_items_pages_resolves_relative_next_against_redire
     ) as client:
         pages = [
             page
-            async for page in client.ogc_features().collection("parcels").items_pages(page_size=2, max_pages=3)
+            async for page in client.ogc_features().collection("parcels").items_pages(page_size=2)
         ]
 
     assert [page["features"][0]["id"] for page in pages] == [1, 2]
@@ -560,9 +522,8 @@ async def test_async_items_pages_follows_next_link() -> None:
     assert len(seen_paths) == 2
 
 
-async def test_async_items_pages_breaks_on_non_advancing_next_link() -> None:
-    """Async mirror of the non-advancing-cursor guard: a constant ``rel=next``
-    plus a full page must stop the unbounded walk instead of looping."""
+async def test_async_items_pages_raises_on_non_advancing_next_link() -> None:
+    """Async form of the repeated ``rel=next`` check."""
 
     counter = {"n": 0}
 
@@ -580,14 +541,10 @@ async def test_async_items_pages_breaks_on_non_advancing_next_link() -> None:
     async with AsyncHonuaClient(
         "http://example.test", transport=httpx.MockTransport(handler)
     ) as client:
-        pages = [
-            page
-            async for page in client.ogc_features()
-            .collection("parcels")
-            .items_pages(page_size=2, max_pages=None)
-        ]
+        with pytest.raises(HonuaIncompleteResultError, match="repeated a link"):
+            async for _ in client.ogc_features().collection("parcels").items_pages(page_size=2):
+                pass
 
-    assert len(pages) == 2
     assert counter["n"] == 2
 
 

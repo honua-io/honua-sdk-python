@@ -318,7 +318,6 @@ class ReplicaGrpcSyncOptions:
 
     layer_id: int
     page_size: int = 100
-    max_pages: int | None = None
     grpc_options: ReplicaGrpcOptions | None = None
     server_namespace: str | None = None
 

@@ -94,7 +94,7 @@ class _ArrowRead:
         return PageReading(
             page=table,
             row_count=table.num_rows,
-            row_keys=_object_ids(table) or (_page_content(table) if reads_until_empty else frozenset()),
+            row_keys=_object_ids(table) or (_page_content(table) if self._total is None else frozenset()),
             total=self._total,
             more=table.num_rows > 0 if reads_until_empty else None,
         )

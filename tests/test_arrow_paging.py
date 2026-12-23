@@ -132,3 +132,12 @@ def test_page_cap_is_not_an_option(monkeypatch: pytest.MonkeyPatch) -> None:
     _install_fake_pyarrow(monkeypatch)
     with HonuaClient("https://example.test") as client, pytest.raises(TypeError, match="max_pages"):
         list(client.iter_arrow("parcels", 0, max_pages=1))
+
+
+@pytest.mark.parametrize("read", [_read_sync, _read_async])
+async def test_repeated_statistics_rows_are_reported(monkeypatch: pytest.MonkeyPatch, read: Any) -> None:
+    layer = ArrowLayer(row_count=2, max_record_count=2)
+    answers = iter([_FakeArrowTable([{"id": 1}, {"id": 2}])] * 3)
+    monkeypatch.setattr(layer, "page", lambda _params: next(answers))
+    with pytest.raises(HonuaIncompleteResultError, match="previous page again"):
+        await read(monkeypatch, layer, page_size=2, extra_params={"outStatistics": "[]"})

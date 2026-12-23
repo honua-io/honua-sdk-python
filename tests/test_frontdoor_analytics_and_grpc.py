@@ -78,6 +78,11 @@ async def test_async_iter_arrow_paginates(monkeypatch: pytest.MonkeyPatch) -> No
         assert [b.num_rows for b in src_batches] == [2, 1]
 
 
+def _one_matching_row(request: httpx.Request) -> httpx.Response:
+    assert request.url.params["returnCountOnly"] == "true"
+    return httpx.Response(200, json={"count": 1})
+
+
 def test_to_arrow_polars_and_duckdb_interop(monkeypatch: pytest.MonkeyPatch) -> None:
     _install_fake_pyarrow(monkeypatch)
     fake_table = _FakeArrowTable([{"id": 1, "island": "Maui"}])
@@ -98,7 +103,7 @@ def test_to_arrow_polars_and_duckdb_interop(monkeypatch: pytest.MonkeyPatch) -> 
     fake_duckdb = _FakeDuckConn()
     monkeypatch.setitem(sys.modules, "duckdb", fake_duckdb)
 
-    with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda r: httpx.Response(200))) as client:
+    with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(_one_matching_row)) as client:
         src = client.layer("maui-zoning", 2)
         assert src.to_arrow(where="1=1") is fake_table
         assert src.to_polars(where="1=1") == {"polars_rows": 1}
@@ -165,7 +170,7 @@ async def test_async_source_to_arrow_polars_duckdb(monkeypatch: pytest.MonkeyPat
     monkeypatch.setitem(sys.modules, "polars", types.SimpleNamespace(from_arrow=lambda tbl: {"pl": tbl.num_rows}))
     monkeypatch.setitem(sys.modules, "duckdb", types.SimpleNamespace(from_arrow=lambda tbl: {"ddb": tbl.num_rows}))
 
-    async with AsyncHonuaClient("https://demo.honua.io", transport=httpx.MockTransport(lambda r: httpx.Response(200))) as client:
+    async with AsyncHonuaClient("https://demo.honua.io", transport=httpx.MockTransport(_one_matching_row)) as client:
         src = client.layer("maui-zoning", 2)
         assert await src.to_arrow(where="1=1") is fake_table
         assert await src.to_polars(where="1=1") == {"pl": 1}

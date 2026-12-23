@@ -1,10 +1,11 @@
-"""Paginated GeoArrow table iterators backing ``iter_arrow`` and ``Source.iter_arrow``."""
+"""Page through columnar queries for ``iter_arrow`` and the table and frame readers."""
 
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Iterator, Mapping
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
+from ._arrow_join import join_pages
 from ._async_page_walker import walk_pages_async
 from ._endpoints import ColumnarQueryOptions
 from ._page_walk import PagePosition, PageReading, PageWindow, row_key_set
@@ -14,6 +15,8 @@ from .models import ServiceAddress
 
 if TYPE_CHECKING:
     import pyarrow as pa
+
+ColumnarFormat = Literal["arrow", "parquet"]
 
 _DEFAULT_ARROW_PAGE_SIZE = 1000
 
@@ -57,6 +60,10 @@ class _ArrowRead:
     def _is_statistics(self) -> bool:
         return "outStatistics" in self._filters
 
+    @property
+    def _is_distinct(self) -> bool:
+        return str(self._filters.get("returnDistinctValues", False)).casefold() == "true"
+
     def page_options(self, position: PagePosition) -> dict[str, Any]:
         window = {"resultOffset": position.offset, "resultRecordCount": position.record_count}
         return {**self._request_options, "extra_params": {**self._filters, **window}}
@@ -71,9 +78,10 @@ class _ArrowRead:
         """Whether this page leaves open where the last row is.
 
         An Arrow page carries no more-rows flag, so only the match count shows
-        that a page was cut short. The count never describes statistics rows.
+        that a page was cut short. It counts features, so it never describes
+        statistics or distinct rows.
         """
-        if self._row_count_requested or self._is_statistics or table.num_rows == 0:
+        if self._row_count_requested or self._is_statistics or self._is_distinct:
             return False
         return self.window.limit is None or table.num_rows < self.window.limit
 
@@ -86,7 +94,7 @@ class _ArrowRead:
         return PageReading(
             page=table,
             row_count=table.num_rows,
-            row_keys=_object_ids(table),
+            row_keys=_object_ids(table) or (_page_content(table) if reads_until_empty else frozenset()),
             total=self._total,
             more=table.num_rows > 0 if reads_until_empty else None,
         )
@@ -106,58 +114,103 @@ def _object_ids(table: "pa.Table") -> frozenset[Any]:
     return row_key_set(table.column(names[0]).to_pylist()) if len(names) == 1 else frozenset()
 
 
-class ArrowPager:
-    """Paginated synchronous GeoArrow table iterator backing ``HonuaClient.iter_arrow``."""
+def _page_content(table: "pa.Table") -> frozenset[Any]:
+    """Identify a page without object ids, so a server that ignores the offset cannot repeat it forever."""
+    return frozenset({repr(table.to_pylist())}) if table.num_rows > 0 else frozenset()
 
-    def __init__(self, client: Any, service_id: str | ServiceAddress, layer_id: int) -> None:
+
+def _at_least_one_row(options: Mapping[str, Any]) -> dict[str, Any]:
+    """Ask for one row in place of none, because a page is what carries the schema."""
+    return {**options, "limit": 1} if options.get("limit") == 0 else dict(options)
+
+
+def _join_within_limit(pages: list["pa.Table"], options: Mapping[str, Any]) -> "pa.Table":
+    table = join_pages(pages)
+    return table.slice(0, 0) if options.get("limit") == 0 else table
+
+
+class ArrowPager:
+    """Read a layer's columnar pages with a synchronous client."""
+
+    def __init__(
+        self,
+        client: Any,
+        service_id: str | ServiceAddress,
+        layer_id: int,
+        response_format: ColumnarFormat = "arrow",
+    ) -> None:
         self._client = client
-        self._service_id = service_id
-        self._layer_id = layer_id
+        self._layer = (service_id, layer_id)
+        self._query = client.query_parquet if response_format == "parquet" else client.query_arrow
 
     def iter_pages(self, *, where: str = "1=1", options: Mapping[str, Any] | None = None) -> Iterator["pa.Table"]:
-        from .arrow import ensure_pyarrow  # noqa: PLC0415
-
-        ensure_pyarrow()
-        read = _ArrowRead(options or {})
-        layer = (self._service_id, self._layer_id)
-
-        def fetch(position: PagePosition) -> PageReading["pa.Table"]:
-            table = self._client.query_arrow(*layer, where=where, **read.page_options(position))
-            if read.needs_row_count(table):
-                read.record_row_count(self._client.query_features(*layer, where=where, **read.row_count_options()))
-            return read.read(table)
-
-        for page in walk_pages(fetch, read.window):
-            table = read.clip(page)
+        """Yield each page that holds rows."""
+        for table in self._walk(where, options or {}):
             if table.num_rows > 0:
                 yield table
 
+    def read_table(self, *, where: str = "1=1", options: Mapping[str, Any] | None = None) -> "pa.Table":
+        """Return every row in one table, which has the layer's columns even when no row matches."""
+        requested = options or {}
+        return _join_within_limit(list(self._walk(where, _at_least_one_row(requested))), requested)
+
+    def _walk(self, where: str, options: Mapping[str, Any]) -> Iterator["pa.Table"]:
+        from .arrow import ensure_pyarrow  # noqa: PLC0415
+
+        ensure_pyarrow()
+        read = _ArrowRead(options)
+
+        def fetch(position: PagePosition) -> PageReading["pa.Table"]:
+            table = self._query(*self._layer, where=where, **read.page_options(position))
+            if read.needs_row_count(table):
+                payload = self._client.query_features(*self._layer, where=where, **read.row_count_options())
+                read.record_row_count(payload)
+            return read.read(table)
+
+        for page in walk_pages(fetch, read.window):
+            yield read.clip(page)
+
 
 class AsyncArrowPager:
-    """Paginated asynchronous GeoArrow table iterator backing ``AsyncHonuaClient.iter_arrow``."""
+    """Read a layer's columnar pages with an asynchronous client."""
 
-    def __init__(self, client: Any, service_id: str | ServiceAddress, layer_id: int) -> None:
+    def __init__(
+        self,
+        client: Any,
+        service_id: str | ServiceAddress,
+        layer_id: int,
+        response_format: ColumnarFormat = "arrow",
+    ) -> None:
         self._client = client
-        self._service_id = service_id
-        self._layer_id = layer_id
+        self._layer = (service_id, layer_id)
+        self._query = client.query_parquet if response_format == "parquet" else client.query_arrow
 
     async def iter_pages(
         self, *, where: str = "1=1", options: Mapping[str, Any] | None = None
     ) -> AsyncIterator["pa.Table"]:
+        """Yield each page that holds rows."""
+        async for table in self._walk(where, options or {}):
+            if table.num_rows > 0:
+                yield table
+
+    async def read_table(self, *, where: str = "1=1", options: Mapping[str, Any] | None = None) -> "pa.Table":
+        """Return every row in one table, which has the layer's columns even when no row matches."""
+        requested = options or {}
+        pages = [table async for table in self._walk(where, _at_least_one_row(requested))]
+        return _join_within_limit(pages, requested)
+
+    async def _walk(self, where: str, options: Mapping[str, Any]) -> AsyncIterator["pa.Table"]:
         from .arrow import ensure_pyarrow  # noqa: PLC0415
 
         ensure_pyarrow()
-        read = _ArrowRead(options or {})
-        layer = (self._service_id, self._layer_id)
+        read = _ArrowRead(options)
 
         async def fetch(position: PagePosition) -> PageReading["pa.Table"]:
-            table = await self._client.query_arrow(*layer, where=where, **read.page_options(position))
+            table = await self._query(*self._layer, where=where, **read.page_options(position))
             if read.needs_row_count(table):
-                payload = await self._client.query_features(*layer, where=where, **read.row_count_options())
+                payload = await self._client.query_features(*self._layer, where=where, **read.row_count_options())
                 read.record_row_count(payload)
             return read.read(table)
 
         async for page in walk_pages_async(fetch, read.window):
-            table = read.clip(page)
-            if table.num_rows > 0:
-                yield table
+            yield read.clip(page)

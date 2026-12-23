@@ -105,6 +105,21 @@ async def test_rows_missing_from_the_server_count_raise(monkeypatch: pytest.Monk
     assert (error.value.rows_read, error.value.resume_offset) == (1400, 1400)
 
 
+async def test_distinct_rows_are_read_until_an_empty_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    layer = ArrowLayer(row_count=30, max_record_count=10)
+    expected = list(range(1, 31))
+    options = {"extra_params": {"returnDistinctValues": "true"}}
+    assert await _read_both(monkeypatch, layer, **options) == (expected, expected)
+    assert (layer.offsets, layer.count_params) == ([0, 10, 20, 30] * 2, [])
+
+
+async def test_a_server_that_ignores_the_offset_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    layer = ArrowLayer(row_count=30, max_record_count=10)
+    monkeypatch.setattr(layer, "page", lambda _params: _FakeArrowTable([{"id": 1}]))
+    with pytest.raises(HonuaIncompleteResultError, match="previous page again"):
+        await _read_both(monkeypatch, layer, extra_params={"returnDistinctValues": "true"})
+
+
 def test_page_cap_is_not_an_option(monkeypatch: pytest.MonkeyPatch) -> None:
     _install_fake_pyarrow(monkeypatch)
     with HonuaClient("https://example.test") as client, pytest.raises(TypeError, match="max_pages"):

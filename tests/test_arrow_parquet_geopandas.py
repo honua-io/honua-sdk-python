@@ -200,6 +200,7 @@ def test_result_and_source_to_geodataframe_arrow_and_parquet() -> None:
 
     arrow_bytes = ARROW_FIXTURE.read_bytes()
     parquet_bytes = PARQUET_3857_FIXTURE.read_bytes()
+    rows_by_filter = {"assessed_value > 0": 3, "1=1": 1}
     table = decode_arrow_ipc(arrow_bytes)
 
     res_with_arrow: Result[Any] = Result(raw={"arrow_table": table})
@@ -216,6 +217,8 @@ def test_result_and_source_to_geodataframe_arrow_and_parquet() -> None:
         empty_res.to_geodataframe(source="xml")
 
     def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.params.get("returnCountOnly") == "true":
+            return httpx.Response(200, json={"count": rows_by_filter[request.url.params["where"]]})
         if request.url.params.get("f") == "arrow":
             return httpx.Response(200, content=arrow_bytes, headers={"content-type": "application/vnd.apache.arrow.stream"})
         return httpx.Response(200, content=parquet_bytes, headers={"content-type": "application/vnd.apache.parquet"})
@@ -244,8 +247,11 @@ async def test_async_source_to_geodataframe_arrow_and_parquet() -> None:
 
     arrow_bytes = ARROW_FIXTURE.read_bytes()
     parquet_bytes = PARQUET_CRS84_FIXTURE.read_bytes()
+    rows_by_filter = {"assessed_value > 0": 3, "1=1": 2}
 
     def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.params.get("returnCountOnly") == "true":
+            return httpx.Response(200, json={"count": rows_by_filter[request.url.params["where"]]})
         if request.url.params.get("f") == "arrow":
             return httpx.Response(200, content=arrow_bytes, headers={"content-type": "application/vnd.apache.arrow.stream"})
         return httpx.Response(200, content=parquet_bytes, headers={"content-type": "application/vnd.apache.parquet"})
@@ -258,7 +264,7 @@ async def test_async_source_to_geodataframe_arrow_and_parquet() -> None:
                 locator=SourceLocator(service_id="parcels", layer_id=0),
             )
         )
-        gdf_arrow = await src.to_geodataframe(Query(where="1=1"), source="arrow")
+        gdf_arrow = await src.to_geodataframe(Query(where="assessed_value > 0"), source="arrow")
         gdf_parquet = await src.to_geodataframe(source="parquet")
 
     assert gdf_arrow.crs.to_epsg() == 4326
@@ -292,7 +298,7 @@ def test_build_columnar_source_call_preserves_bbox_and_rejects_cql() -> None:
     assert bbox_extra["geometryType"] == "esriGeometryEnvelope"
     assert bbox_extra["spatialRel"] == "esriSpatialRelIntersects"
     assert bbox_extra["inSR"] == 4326
-    assert bbox_extra["resultRecordCount"] == 50
+    assert bbox_opts["limit"] == 50
 
     with pytest.raises(ValueError, match="cql_filter"):
         build_columnar_source_call(descriptor, Query(cql_filter="zone = 'R1'"), {})
@@ -342,6 +348,8 @@ def test_source_to_geodataframe_columnar_sends_bbox_query_params() -> None:
 
     def handler(request: httpx.Request) -> httpx.Response:
         captured.append(request)
+        if request.url.params.get("returnCountOnly") == "true":
+            return httpx.Response(200, json={"count": 3})
         return httpx.Response(200, content=arrow_bytes, headers={"content-type": "application/vnd.apache.arrow.stream"})
 
     with HonuaClient("https://honua.example", transport=httpx.MockTransport(handler)) as client:

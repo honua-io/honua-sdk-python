@@ -87,6 +87,7 @@ class ZarrClient(_SyncProtocol):
         if not isinstance(self.client, SupportsSyncStream):
             resp = self.client._request("GET", path, headers={"Accept": accept})
             body = enforce_byte_limit(resp.content, resp.headers.get("content-length"), limit)
+            check_content(resp, body)
             return resp.status_code, {k.lower(): v for k, v in resp.headers.items()}, body, str(resp.url)
         with self.client.stream_request(
             "GET",
@@ -146,6 +147,7 @@ class AsyncZarrClient(_AsyncProtocol):
         if not isinstance(self.client, SupportsAsyncStream):
             resp = await self.client._request("GET", path, headers={"Accept": accept})
             body = enforce_byte_limit(resp.content, resp.headers.get("content-length"), limit)
+            check_content(resp, body)
             return resp.status_code, {k.lower(): v for k, v in resp.headers.items()}, body, str(resp.url)
         async with self.client.stream_request(
             "GET",

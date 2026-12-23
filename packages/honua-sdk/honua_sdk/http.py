@@ -37,7 +37,7 @@ HTTP helpers (no leading underscore):
 * ``HTTP_LIBRARY_ERRORS``           — every error type that ``httpx`` raises, for ``except`` clauses
 * :func:`to_transport_error`        — any of ``HTTP_LIBRARY_ERRORS`` → :class:`HonuaTransportError`
 * :func:`decode_json`, :func:`parse_json_response_body`, :func:`check_content`,
-  :func:`check_download_type`, :func:`required_rows`, :func:`with_rows`, :func:`decode_model`,
+  :func:`required_rows`, :func:`with_rows`, :func:`decode_model`,
   :func:`decode_model_list`          — decoders that raise :class:`HonuaResponseError`
   when a success response is not a usable answer
 * :func:`parse_retry_after`         — accepts seconds-int or HTTP-date
@@ -89,7 +89,6 @@ from ._page_walk import PagePosition, PageReading, PageWindow, row_key_set
 from ._page_walker import walk_pages
 from ._responses import (
     check_content,
-    check_download_type,
     decode_json,
     decode_model,
     decode_model_list,
@@ -132,7 +131,6 @@ __all__ = [
     "build_idempotency_headers",
     "build_sensitive_auth_headers",
     "check_content",
-    "check_download_type",
     "decode_json",
     "decode_model",
     "decode_model_list",

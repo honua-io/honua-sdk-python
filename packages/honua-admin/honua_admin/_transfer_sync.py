@@ -14,7 +14,7 @@ from honua_sdk._stream_bounds import _read_bounded, _read_error_body
 from honua_sdk.http import (
     HTTP_LIBRARY_ERRORS,
     NonClosingTransport,
-    check_download_type,
+    check_content,
     decode_model,
     encode_request_path,
     join_base_path,
@@ -37,6 +37,7 @@ from ._export_models import (
 from ._transfer_codec import (
     IMPORT_UPLOAD_URL_PATH,
     MAX_ACCEPTED_BODY_BYTES,
+    MAX_ERROR_REPORT_BYTES,
     ExportStreamSink,
     build_layer_export_path_and_params,
     build_multipart_import_fields,
@@ -327,9 +328,16 @@ class AdminTransferMixin:
         if not response.is_success:
             _read_error_body(response)
             raise to_http_error(response)
-        check_download_type(response)
         check_export_content_length(response, target.max_bytes)
+        chunks = response.iter_bytes()
+        head = bytearray()
+        for chunk in chunks:
+            head += chunk
+            if len(head) >= MAX_ERROR_REPORT_BYTES:
+                break
+        check_content(response, bytes(head))
         with ExportStreamSink(target.destination, target.max_bytes) as sink:
-            for chunk in response.iter_bytes():
+            sink.write(bytes(head))
+            for chunk in chunks:
                 sink.write(chunk)
         return sink.build_result(response.headers, target.metadata)

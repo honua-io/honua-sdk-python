@@ -8,6 +8,7 @@ import httpx
 import pytest
 
 from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaHttpError, HonuaTimeoutError
+from honua_sdk._retry import RetryTransport
 from honua_sdk.agent_tools import HonuaAgentToolkit
 from honua_sdk.agent_tools._serialization import serialize_error
 from honua_sdk.http import to_http_error, to_transport_error
@@ -120,11 +121,12 @@ async def test_an_async_timeout_states_path_limit_and_attempts(monkeypatch: pyte
     _check_timeout(raised.value, "3 attempts")
 
 
-def test_a_timeout_counts_the_retries_of_a_supplied_retry_transport() -> None:
-    supplied = httpx.Client(base_url=_BASE_URL, transport=_AlwaysTimesOut(), timeout=httpx.Timeout(9, read=0.5))
+def test_a_timeout_counts_the_retries_of_a_supplied_retry_transport(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("honua_sdk._retry.time.sleep", lambda _seconds: None)
+    supplied = httpx.Client(base_url=_BASE_URL, transport=RetryTransport(_AlwaysTimesOut(), max_retries=1), timeout=httpx.Timeout(9, read=0.5))
     with supplied, HonuaClient(_BASE_URL, client=supplied) as client, pytest.raises(HonuaTimeoutError) as raised:
         client.query_features("parcels", 0)
-    _check_timeout(raised.value, "1 attempt")
+    _check_timeout(raised.value, "2 attempts")
 
 
 @pytest.mark.parametrize("error", [httpx.ReadTimeout("slow"), httpx.ConnectError("refused")])

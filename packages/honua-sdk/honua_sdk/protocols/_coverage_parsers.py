@@ -15,6 +15,7 @@ from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from honua_sdk._http import (
     HTTP_LIBRARY_ERRORS,
     _ensure_same_origin_continuation,
+    build_response_error,
     encode_request_path,
     join_base_path,
     to_http_error,
@@ -283,7 +284,7 @@ def _finalize_coverage_bytes(
         )
     raw_ct = response.headers.get("content-type", spec.accept)
     content_type = raw_ct.split(";", 1)[0].strip().lower() or spec.accept
-    if "xml" in content_type:
+    if "xml" in content_type and content_type != "application/xhtml+xml":
         xml_text = content.decode("utf-8", errors="replace")
         parsed = parse_ows_exception(xml_text)
         if parsed is not None:
@@ -297,7 +298,8 @@ def _finalize_coverage_bytes(
                     headers=dict(response.headers),
                 ),
             )
-        raise HonuaError("Coverage endpoint returned XML instead of a binary coverage payload.")
+        message = "Coverage endpoint returned XML instead of a binary coverage payload."
+        raise build_response_error(response, message, xml_text)
     check_content(response, content)
     return CoverageResult(
         content=content,

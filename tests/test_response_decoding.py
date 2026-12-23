@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
 import httpx
@@ -11,7 +12,8 @@ import pytest
 from honua_admin import AsyncHonuaAdminClient, HonuaAdminClient
 from honua_admin.webhooks import AlertChannelType
 from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaHttpError, HonuaResponseError
-from honua_sdk.protocols import StaticMapCenter, StaticMapRequest, VectorTileCoord
+from honua_sdk._responses import check_content
+from honua_sdk.protocols import (AsyncZarrClient, CoverageRequest, StaticMapCenter, StaticMapRequest, VectorTileCoord, ZarrClient, ZarrTileRequest)
 
 _BASE_URL = "https://gis.example.test"
 _WEB_PAGE = "<!DOCTYPE html><html><body>Please sign in</body></html>"
@@ -241,17 +243,107 @@ def test_readiness_accepts_plain_text_but_not_a_web_page() -> None:
         client.readiness()
 
 
+class _Streamed(httpx.SyncByteStream, httpx.AsyncByteStream):
+    """A body that arrives in chunks, so that nothing can read it before the call does."""
+
+    def __init__(self, *chunks: bytes) -> None:
+        self._chunks = chunks
+
+    def __iter__(self) -> Iterator[bytes]:
+        yield from self._chunks
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        for chunk in self._chunks:
+            yield chunk
+
+
+def _streamed(content_type: str, *chunks: bytes) -> httpx.Response:
+    return httpx.Response(200, headers={"Content-Type": content_type}, stream=_Streamed(*chunks))
+
+
+_STREAMED_FAILURES = [
+    ("text/html", _WEB_PAGE.encode(), "web page"),
+    ("application/xhtml+xml", _WEB_PAGE.encode(), "web page"),
+    ("application/octet-stream", _WEB_PAGE.encode(), "web page"),
+    ("application/json", b'{"error": {"code": "OFFLINE", "message": "The layer is offline."}}', "The layer is offline"),
+    ("application/json", b'{"success": false, "message": "The layer is offline."}', "The layer is offline"),
+]
+
+
 @pytest.mark.anyio
 @pytest.mark.parametrize("client_type", [HonuaAdminClient, AsyncHonuaAdminClient])
-async def test_an_export_that_answers_with_a_web_page_writes_no_file(client_type: Any, tmp_path: Any) -> None:
+@pytest.mark.parametrize("failure", _STREAMED_FAILURES)
+async def test_an_export_that_answers_with_an_error_writes_no_file(
+    client_type: Any, failure: tuple[str, bytes, str], tmp_path: Any
+) -> None:
+    content_type, body, reason = failure
     target = tmp_path / "export.zip"
-    with pytest.raises(HonuaResponseError, match="web page"):
+    with pytest.raises(HonuaResponseError, match=reason):
         await _answer(
             client_type,
             lambda c: c.download_export(f"{_BASE_URL}/exports/1", destination=target),
-            httpx.Response(200, html=_WEB_PAGE),
+            _streamed(content_type, body[:20], body[20:]),
         )
     assert not target.exists()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("client_type", [HonuaAdminClient, AsyncHonuaAdminClient])
+@pytest.mark.parametrize("chunk_size", [1_000, 65_536, 200_000])
+async def test_a_large_export_is_written_whole(client_type: Any, chunk_size: int, tmp_path: Any) -> None:
+    content = b'{"type": "FeatureCollection", "features": [' + b"0," * 100_000 + b"0]}"
+    chunks = [content[start : start + chunk_size] for start in range(0, len(content), chunk_size)]
+    target = tmp_path / "export.json"
+    await _answer(
+        client_type,
+        lambda c: c.download_export(f"{_BASE_URL}/exports/1", destination=target),
+        _streamed("application/json", *chunks),
+    )
+    assert target.read_bytes() == content
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("client_type", [HonuaClient, AsyncHonuaClient])
+@pytest.mark.parametrize("failure", _STREAMED_FAILURES)
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda c: c.zarr().tile(ZarrTileRequest(1, "WorldCRS84Quad", 2, 1, 1)),
+        lambda c: c.ogc_coverages().get_coverage("1", CoverageRequest(allow_full_coverage=True)),
+    ],
+    ids=["zarr tile", "coverage"],
+)
+async def test_streamed_rasters_raise_the_reported_error(
+    client_type: Any, failure: tuple[str, bytes, str], call: Any
+) -> None:
+    content_type, body, reason = failure
+    with pytest.raises(HonuaResponseError, match=reason):
+        await _answer(client_type, call, _streamed(content_type, body))
+
+
+@pytest.mark.parametrize("accept", ["TEXT/HTML", "application/xhtml+xml"])
+def test_a_page_requested_by_media_type_is_content(accept: str) -> None:
+    request = httpx.Request("GET", _BASE_URL, headers={"Accept": accept})
+    check_content(httpx.Response(200, html=_WEB_PAGE, request=request))
+
+
+@pytest.mark.anyio
+async def test_a_tile_from_a_client_that_cannot_stream_is_checked() -> None:
+    page = httpx.Response(200, html=_WEB_PAGE, request=httpx.Request("GET", _BASE_URL))
+
+    class PlainClient:
+        def _request(self, *_args: Any, **_kwargs: Any) -> httpx.Response:
+            return page
+
+    class AsyncPlainClient:
+        async def _request(self, *_args: Any, **_kwargs: Any) -> httpx.Response:
+            return page
+
+    tile = ZarrTileRequest(1, "WorldCRS84Quad", 2, 1, 1)
+    with pytest.raises(HonuaResponseError, match="web page"):
+        ZarrClient(PlainClient()).tile(tile)  # type: ignore[arg-type]
+    with pytest.raises(HonuaResponseError, match="web page"):
+        await AsyncZarrClient(AsyncPlainClient()).tile(tile)  # type: ignore[arg-type]
 
 
 def test_the_error_is_an_http_error_with_masked_content() -> None:

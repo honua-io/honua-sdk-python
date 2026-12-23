@@ -40,6 +40,8 @@ IMPORT_JOB_CANCEL_PATH = "/api/v1/admin/import/jobs/{job_id}/cancel"
 LAYER_EXPORT_PATH = "/api/v1/admin/services/{service_name}/layers/{layer_index}/export"
 OPERATION_STATUS_PATH = "/api/v1/admin/operations/{operation_id}"
 MAX_ACCEPTED_BODY_BYTES = 65_536
+#: How much of an export is checked for an error report before anything is written.
+MAX_ERROR_REPORT_BYTES = 65_536
 
 
 def require_non_empty_id(value: str, label: str) -> str:

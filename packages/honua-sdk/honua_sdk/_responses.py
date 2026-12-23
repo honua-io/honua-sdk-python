@@ -3,8 +3,7 @@
 * :func:`decode_json` for JSON answers, and :func:`parse_json_response_body` for the
   same answers in the SDK's ``dict`` form.
 * :func:`parse_json_or_text_response_body` for the readiness probe, which answers with either.
-* :func:`check_content` for images, tiles, attachments, XML and other content, and
-  :func:`check_download_type` for a download that is streamed to a file.
+* :func:`check_content` for images, tiles, attachments, exports, XML and other content.
 * :func:`required_rows`, :func:`with_rows`, :func:`decode_model` and
   :func:`decode_model_list` for the parts of a decoded answer.
 """
@@ -78,6 +77,7 @@ def parse_json_or_text_response_body(response: httpx.Response) -> dict[str, Any]
 def check_content(response: httpx.Response, content: bytes | None = None) -> None:
     """Raise when *response* carries an error report or a web page instead of the requested content.
 
+    Give *content* for a streamed response: the whole body, or its first part.
     A download with a ``Content-Disposition`` header is a stored file: its
     content is the caller's own, whatever it looks like.
     """
@@ -86,7 +86,7 @@ def check_content(response: httpx.Response, content: bytes | None = None) -> Non
         return
     if _is_html(response, body):
         if not _asked_for_html(response):
-            raise build_response_error(response, _WEB_PAGE_MESSAGE)
+            raise build_response_error(response, _WEB_PAGE_MESSAGE, _text(body))
         return
     if "json" in _media_type(response) or body.lstrip()[:1] == b"{":
         try:
@@ -96,16 +96,9 @@ def check_content(response: httpx.Response, content: bytes | None = None) -> Non
         if isinstance(payload, Mapping):
             raise_for_error_envelope(response, payload)
     elif body.lstrip()[:1] == b"<" and _XML_REPORT.search(body[:_SNIFFED_BYTES]):
-        report = parse_ows_exception(body.decode("utf-8", errors="replace"))
+        report = parse_ows_exception(_text(body))
         if report is not None:
-            raise build_response_error(response, f"{report.code}: {report.message}")
-
-
-def check_download_type(response: httpx.Response) -> None:
-    """Raise when a download answers with a web page. The body stays unread."""
-    is_page = _media_type(response) in _HTML_MEDIA_TYPES and "content-disposition" not in response.headers
-    if is_page and not _asked_for_html(response):
-        raise build_response_error(response, _WEB_PAGE_MESSAGE, "")
+            raise build_response_error(response, f"{report.code}: {report.message}", _text(body))
 
 
 def required_rows(payload: Any, key: str) -> list[Any]:
@@ -134,7 +127,6 @@ def decode_model(parse: Callable[[Any], _ModelT], payload: Any) -> _ModelT:
         raise HonuaResponseError(200, f"The response does not match {model}: {error}", body=payload) from error
 
 
-
 def decode_model_list(parse: Callable[[Any], _ModelT], rows: Any) -> list[_ModelT]:
     """Return ``parse(row)`` for each row, or raise :class:`HonuaResponseError` when *rows* is not a list."""
     if not isinstance(rows, list):
@@ -146,6 +138,10 @@ def _is_html(response: httpx.Response, body: bytes) -> bool:
     return _media_type(response) in _HTML_MEDIA_TYPES or _HTML_START.match(body[:_SNIFFED_BYTES]) is not None
 
 
+def _text(body: bytes) -> str:
+    return body.decode("utf-8", errors="replace")
+
+
 def _media_type(response: httpx.Response) -> str:
     content_type: str = response.headers.get("content-type", "")
     return content_type.partition(";")[0].strip().lower()
@@ -155,7 +151,10 @@ def _asked_for_html(response: httpx.Response) -> bool:
     request = _request(response)
     if request is None:
         return False
-    if "text/html" in request.headers.get("accept", "") or request.url.path.lower().endswith((".html", ".htm")):
+    accepted = request.headers.get("accept", "").lower()
+    if any(media_type in accepted for media_type in _HTML_MEDIA_TYPES):
+        return True
+    if request.url.path.lower().endswith((".html", ".htm")):
         return True
     parameters = request.url.params.multi_items()
     return any(name.lower() in _FORMAT_PARAMETERS and "html" in value.lower() for name, value in parameters)
@@ -173,7 +172,6 @@ def _request(response: httpx.Response) -> httpx.Request | None:
 
 __all__ = [
     "check_content",
-    "check_download_type",
     "decode_json",
     "decode_model",
     "decode_model_list",

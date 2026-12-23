@@ -6321,6 +6321,9 @@ auth kwargs may be passed — configure them on the client instead.</p>
 is <code>localhost</code> or a loopback address (127.0.0.0/8, <code>::1</code>); pass
 <code>allow_insecure_http=True</code> or set <code>HONUA_ALLOW_INSECURE_HTTP=1</code> to
 opt in. Anonymous clients are not affected.</p>
+<p>gRPC calls go to the host and port of <code>base_url</code>, or to <code>grpc_target</code>
+when gRPC has an address of its own. They carry the credential to that
+address only.</p>
 <p>Retries: only idempotent methods (GET/HEAD/PUT/DELETE/OPTIONS) on
 transient statuses (429/502/503/504) are retried by default. Opt
 POST in by configuring <code>retry_methods</code> on the underlying retry
@@ -8685,16 +8688,16 @@ unary + streaming <code>QueryFeatures</code> with server-side spatial filters,
 statistics, and aggregation) from the same base URL and authentication
 this client was constructed with — so the gRPC surface is reachable in
 the same token-scoped harness without re-plumbing a channel.</p>
-<p>The dial target defaults to the REST <code>base_url</code>'s <code>host:port</code> (the
-Honua gRPC service shares the REST authority). Authentication is carried
+<p>The dial target defaults to the <code>grpc_target</code> of the client, or else
+to the REST <code>base_url</code>'s <code>host:port</code>. Authentication is carried
 as gRPC call metadata derived from the client's <code>api_key</code> /
 <code>bearer_token</code> / <code>auth_provider</code> via
 :func:<code>honua_sdk.grpc.build_grpc_metadata</code>. Transport security defaults
 to TLS for an <code>https</code> base URL and plaintext otherwise; override with
 <code>credentials=</code> (a :class:<code>grpc.ChannelCredentials</code>) or
 <code>insecure=True</code>.</p>
-<p>When credentials are attached, an explicit <code>target</code> must match the
-client's configured host, and plaintext (<code>insecure=True</code>) channels to
+<p>When credentials are attached, an explicit <code>target</code> must be the
+client's configured host and port, and plaintext (<code>insecure=True</code>) channels to
 non-loopback targets are refused unless the client was built with
 <code>allow_insecure_http=True</code> (or <code>HONUA_ALLOW_INSECURE_HTTP=1</code> is set).</p>
 
@@ -8720,7 +8723,7 @@ non-loopback targets are refused unless the client was built with
             <td>
               <div class="doc-md-description">
                 <p>Explicit <code>host:port</code> gRPC dial target. Defaults to the
-REST base URL's authority.</p>
+client's own.</p>
               </div>
             </td>
             <td>
@@ -8832,13 +8835,23 @@ auth-derived metadata.</p>
       <tbody>
           <tr class="doc-section-item">
             <td>
+                  <code><a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaError" href="../errors/#honua_sdk.errors.HonuaError">HonuaError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>An explicit target is not the address the client is
+configured for, while credentials are attached.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
                   <code><span title="ValueError">ValueError</span></code>
             </td>
             <td>
               <div class="doc-md-description">
                 <p>The client base_url has no host to derive a target from,
-an explicit target host does not match the client's configured
-host while credentials are attached, or plaintext transport is
+the target is not an address, or plaintext transport is
 requested for a non-loopback target with credentials without
 the client's <code>allow_insecure_http</code> opt-in.</p>
               </div>
@@ -11019,6 +11032,9 @@ auth kwargs may be passed — configure them on the client instead.</p>
 is <code>localhost</code> or a loopback address (127.0.0.0/8, <code>::1</code>); pass
 <code>allow_insecure_http=True</code> or set <code>HONUA_ALLOW_INSECURE_HTTP=1</code> to
 opt in. Anonymous clients are not affected.</p>
+<p>gRPC calls go to the host and port of <code>base_url</code>, or to <code>grpc_target</code>
+when gRPC has an address of its own. They carry the credential to that
+address only.</p>
 <p>Retries: only idempotent methods (GET/HEAD/PUT/DELETE/OPTIONS) on
 transient statuses (429/502/503/504) are retried by default. Opt
 POST in by configuring <code>retry_methods</code> on the underlying retry
@@ -13443,16 +13459,16 @@ unary + streaming <code>QueryFeatures</code> with server-side spatial filters,
 statistics, and aggregation) from the same base URL and authentication
 this client was constructed with — so the gRPC surface is reachable in
 the same token-scoped harness without re-plumbing a channel.</p>
-<p>The dial target defaults to the REST <code>base_url</code>'s <code>host:port</code> (the
-Honua gRPC service shares the REST authority). Authentication is carried
+<p>The dial target defaults to the <code>grpc_target</code> of the client, or else
+to the REST <code>base_url</code>'s <code>host:port</code>. Authentication is carried
 as gRPC call metadata derived from the client's <code>api_key</code> /
 <code>bearer_token</code> / <code>auth_provider</code> via
 :func:<code>honua_sdk.grpc.build_grpc_metadata</code>. Transport security defaults
 to TLS for an <code>https</code> base URL and plaintext otherwise; override with
 <code>credentials=</code> (a :class:<code>grpc.ChannelCredentials</code>) or
 <code>insecure=True</code>.</p>
-<p>When credentials are attached, an explicit <code>target</code> must match the
-client's configured host, and plaintext (<code>insecure=True</code>) channels to
+<p>When credentials are attached, an explicit <code>target</code> must be the
+client's configured host and port, and plaintext (<code>insecure=True</code>) channels to
 non-loopback targets are refused unless the client was built with
 <code>allow_insecure_http=True</code> (or <code>HONUA_ALLOW_INSECURE_HTTP=1</code> is set).</p>
 
@@ -13478,7 +13494,7 @@ non-loopback targets are refused unless the client was built with
             <td>
               <div class="doc-md-description">
                 <p>Explicit <code>host:port</code> gRPC dial target. Defaults to the
-REST base URL's authority.</p>
+client's own.</p>
               </div>
             </td>
             <td>
@@ -13590,13 +13606,23 @@ auth-derived metadata.</p>
       <tbody>
           <tr class="doc-section-item">
             <td>
+                  <code><a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaError" href="../errors/#honua_sdk.errors.HonuaError">HonuaError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>An explicit target is not the address the client is
+configured for, while credentials are attached.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
                   <code><span title="ValueError">ValueError</span></code>
             </td>
             <td>
               <div class="doc-md-description">
                 <p>The client base_url has no host to derive a target from,
-an explicit target host does not match the client's configured
-host while credentials are attached, or plaintext transport is
+the target is not an address, or plaintext transport is
 requested for a non-loopback target with credentials without
 the client's <code>allow_insecure_http</code> opt-in.</p>
               </div>

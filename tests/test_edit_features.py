@@ -44,6 +44,10 @@ _LABELLED_POINT = {"x": -157.8, "y": 21.3, "spatialReference": WGS84}
 
 FEATURES: dict[str, tuple[Any, dict[str, Any]]] = {
     "wire": ({"attributes": ATTRIBUTES, "geometry": {"x": 1.0, "y": 2.0}}, {"x": 1.0, "y": 2.0}),
+    "wire with an empty reference": (
+        {"attributes": ATTRIBUTES, "geometry": {"x": 1.0, "y": 2.0, "spatialReference": None}},
+        {"x": 1.0, "y": 2.0},
+    ),
     "wire with GeoJSON geometry": ({"attributes": ATTRIBUTES, "geometry": _POINT}, _LABELLED_POINT),
     "GeoJSON": ({"type": "Feature", "id": 7, "properties": ATTRIBUTES, "geometry": _POINT}, _LABELLED_POINT),
     "Feature": (Feature(ATTRIBUTES, {"x": 1.0, "y": 2.0, "z": 3.0}, has_z=True), {"x": 1.0, "y": 2.0, "z": 3.0, "hasZ": True}),
@@ -98,6 +102,8 @@ async def test_every_feature_shape_becomes_one_wire_feature(name: str) -> None:
         [{"attributes": ATTRIBUTES, "geometry": "POINT (1 2)"}],
         [{"attributes": ATTRIBUTES, "geometry": {"lon": 1, "lat": 2}}],
         [{"attributes": ATTRIBUTES, "geometry": {"xmin": 0, "ymin": 0, "xmax": 1, "ymax": 1}}],
+        [{"attributes": ATTRIBUTES, "geometry": {"x": 1, "y": 2, "spatialReference": {"wkid": "4326"}}}],
+        [{"attributes": ATTRIBUTES, "geometry": {"x": 1, "y": 2, "spatialReference": 4326}}],
         [{"attributes": ATTRIBUTES, "geometry": {"type": "Point", "coordinates": []}}],
         [{"attributes": ATTRIBUTES, "geometry": {"type": "GeometryCollection", "geometries": []}}],
     ],
@@ -240,18 +246,54 @@ def test_a_frame_keeps_an_id_field_that_belongs_to_the_layer() -> None:
     assert [feature["attributes"] for feature in recorder.features("updates")] == [{"name": "x", "OBJECTID": 3}]
 
 
+@pytest.mark.parametrize("column", ["id", "OBJECTID"])
+def test_a_frame_row_without_an_id_leaves_the_other_object_ids_whole(column: str) -> None:
+    gpd = pytest.importorskip("geopandas")
+    import pandas as pd
+    from shapely.geometry import Point
+
+    from honua_sdk.geopandas import ogc_features_to_geodataframe
+
+    if column == "id":
+        frame = ogc_features_to_geodataframe(
+            {"features": [{"type": "Feature", "id": 3, "properties": {"name": "x"}, "geometry": _POINT}]}
+        )
+    else:
+        frame = gpd.GeoDataFrame({"OBJECTID": [3], "name": ["x"]}, geometry=[Point(1, 2)], crs="EPSG:4326")
+    attributes = dict(frame.attrs)
+    frame = pd.concat([frame, gpd.GeoDataFrame({"name": ["y"]}, geometry=[Point(3, 4)], crs="EPSG:4326")])
+    frame[column] = frame[column].astype("float64")
+    frame.attrs = attributes
+    recorder = _EditRecorder()
+    with _client(recorder) as client:
+        client.apply_edits("parcels", 0, updates=frame)
+    first, second = recorder.features("updates")
+    assert first["attributes"] == {"name": "x", "OBJECTID": 3}
+    assert isinstance(first["attributes"]["OBJECTID"], int)
+    assert second["attributes"].get("OBJECTID") is None
+
+
+def test_an_update_with_two_object_id_fields_is_refused() -> None:
+    recorder = _EditRecorder()
+    ambiguous = {"id": 1, "attributes": {"OBJECTID": 1, "objectid": 2}}
+    with _client(recorder) as client, pytest.raises(HonuaInvalidFeatureError, match="Ambiguous"):
+        client.apply_edits("parcels", 0, updates=[ambiguous])
+    assert recorder.bodies == []
+
+
 def test_a_frame_states_where_its_coordinates_are_or_is_refused() -> None:
     gpd = pytest.importorskip("geopandas")
-    from shapely.geometry import Point
+    from shapely.geometry import GeometryCollection, Point
 
     def frame(crs: str | None, *coordinates: float) -> Any:
         return gpd.GeoDataFrame({"name": ["x"]}, geometry=[Point(*coordinates)], crs=crs)
 
+    collection = gpd.GeoDataFrame({"name": ["x"]}, geometry=[GeometryCollection([Point(1, 2)])], crs="EPSG:4326")
     recorder = _EditRecorder()
     with _client(recorder) as client:
         for accepted in (frame("OGC:CRS84", 1, 2), frame("ESRI:102003", 1, 2), frame(None, 1, 2), frame("EPSG:4326")):
             client.apply_edits("parcels", 0, adds=accepted)
-        for refused in (frame("+proj=laea +lat_0=12 +lon_0=34", 1, 2), gpd.GeoDataFrame({"name": ["x"]})):
+        for refused in (frame("+proj=laea +lat_0=12 +lon_0=34", 1, 2), gpd.GeoDataFrame({"name": ["x"]}), collection):
             with pytest.raises(HonuaInvalidFeatureError):
                 client.apply_edits("parcels", 0, adds=refused)
     geometries = [feature.get("geometry") for feature in recorder.features()]

@@ -222,7 +222,7 @@ class ReplicaSyncClient(_SyncProtocol):
         result = parse_synchronize_replica(payload)
         if store is not None and store.get_replica(options.replica_id) is not None:
             self._store_object_id_fields(
-                options.replica_id, (change.layer_id for change in result.edits), store
+                options.replica_id, dict.fromkeys(change.layer_id for change in result.edits), store
             )
             store.apply_sync_result(replace(result, replica_id=options.replica_id))
         return result if result.replica_id is not None else replace(result, replica_id=options.replica_id)
@@ -410,7 +410,7 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
         result = parse_synchronize_replica(payload)
         if store is not None and store.get_replica(options.replica_id) is not None:
             await self._store_object_id_fields(
-                options.replica_id, (change.layer_id for change in result.edits), store
+                options.replica_id, dict.fromkeys(change.layer_id for change in result.edits), store
             )
             store.apply_sync_result(replace(result, replica_id=options.replica_id))
         return result if result.replica_id is not None else replace(result, replica_id=options.replica_id)

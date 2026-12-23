@@ -69,11 +69,26 @@ def encode_geometry(geometry: Any) -> dict[str, Any] | None:
             return {**_from_geojson(geometry), "spatialReference": dict(_GEOJSON_SPATIAL_REFERENCE)}
         if _WIRE_GEOMETRY_KEYS.isdisjoint(geometry):
             raise HonuaInvalidFeatureError(f"Not a point, multipoint, polyline or polygon: {_shown(geometry)}.")
-        return deepcopy(dict(geometry))
+        return _with_checked_reference(geometry)
     interface = getattr(geometry, "__geo_interface__", None)
     if not isinstance(interface, Mapping):
         raise HonuaInvalidFeatureError(f"Not a geometry: {_shown(geometry)}.")
     return None if getattr(geometry, "is_empty", False) else _from_geojson(interface)
+
+
+def _with_checked_reference(geometry: Mapping[str, Any]) -> dict[str, Any]:
+    encoded = deepcopy(dict(geometry))
+    reference = encoded.get("spatialReference")
+    if not reference:
+        encoded.pop("spatialReference", None)
+        return encoded
+    wkids = [reference.get(key) for key in ("wkid", "latestWkid")] if isinstance(reference, Mapping) else []
+    stated = [wkid for wkid in wkids if wkid is not None]
+    if any(isinstance(wkid, bool) or not isinstance(wkid, int) for wkid in stated) or not (
+        stated or (isinstance(reference, Mapping) and reference.get("wkt"))
+    ):
+        raise HonuaInvalidFeatureError(f"Not a spatial reference: {_shown(reference)}.")
+    return encoded
 
 
 def _shown(value: Any) -> str:
@@ -99,9 +114,24 @@ def encode_with_ids(features: EditFeatures) -> list[tuple[dict[str, Any], int | 
     ]
 
 
+def _object_id_name(attributes: Mapping[str, Any], field: str = _DEFAULT_OBJECT_ID_FIELD) -> str | None:
+    unnamed = [name for name in attributes if not isinstance(name, str)]
+    if unnamed:
+        raise HonuaInvalidFeatureError(f"A field name must be text, not {_shown(unnamed[0])}.")
+    try:
+        return _object_id_field(attributes, field)
+    except ValueError as error:
+        raise HonuaInvalidFeatureError(str(error)) from error
+
+
 def _object_id_in(attributes: Mapping[str, Any]) -> int | None:
-    field = _object_id_field(attributes)
-    return _object_id_value(attributes[field]) if field is not None and attributes[field] is not None else None
+    field = _object_id_name(attributes)
+    if field is None or attributes[field] is None:
+        return None
+    try:
+        return _object_id_value(attributes[field])
+    except ValueError as error:
+        raise HonuaInvalidFeatureError(f"Not an object ID: {_shown(attributes[field])}.") from error
 
 
 _Identity: TypeAlias = "tuple[str, int] | None"
@@ -188,7 +218,7 @@ def _identity_from(field: str, feature_id: Any) -> _Identity:
 
 
 def _with_object_id(feature: dict[str, Any], identity: _Identity) -> dict[str, Any]:
-    if identity is None or _object_id_field(feature["attributes"], identity[0]) is not None:
+    if identity is None or _object_id_name(feature["attributes"], identity[0]) is not None:
         return feature
     return {**feature, "attributes": {**feature["attributes"], identity[0]: identity[1]}}
 
@@ -210,8 +240,26 @@ def _encode_frame(frame: Any) -> list[tuple[dict[str, Any], _Identity]]:
             f"The CRS of the GeoDataFrame has no EPSG or ESRI code: {_shown(crs.to_string())}."
             " Reproject it with to_crs()."
         )
-    features = geodataframe_to_features(frame)
+    try:
+        features = geodataframe_to_features(frame)
+    except (TypeError, ValueError, IndexError) as error:
+        raise HonuaInvalidFeatureError(f"The GeoDataFrame cannot be written: {error}") from error
     field = sdk_object_id_field(frame) or _DEFAULT_OBJECT_ID_FIELD
+    for feature in features:
+        attributes = feature["attributes"]
+        name = _object_id_name(attributes, field)
+        if name is not None:
+            attributes[name] = _whole_number(attributes[name])
     has_added_id = "id" in sdk_added_columns(frame) and "id" in frame.columns
     ids: Sequence[Any] = frame["id"].tolist() if has_added_id else [None] * len(features)
-    return [(feature, _identity_from(field, value)) for feature, value in zip(features, ids, strict=True)]
+    return [
+        (feature, _identity_from(field, _whole_number(value))) for feature, value in zip(features, ids, strict=True)
+    ]
+
+
+def _whole_number(value: Any) -> Any:
+    """Undo pandas' change of an integer column to floats, which it makes when a row has no value."""
+    try:
+        return int(value) if not isinstance(value, (str, bool)) and float(value).is_integer() else value
+    except (TypeError, ValueError):
+        return value

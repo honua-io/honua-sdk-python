@@ -87,6 +87,19 @@ async def test_geojson_is_written_only_to_a_layer_in_the_same_reference(monkeypa
             assert sent == ([(3, {"name": "a"}, {"x": 1.0, "y": 2.0})] if wkid == 4326 else [])
 
 
+def test_a_reference_that_cannot_be_compared_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    grpc = _SyncGrpc(4326)
+    monkeypatch.setattr(grpc, "query_features", lambda request: QueryFeaturesResponse())
+    monkeypatch.setattr(HonuaClient, "grpc", lambda self, **kw: grpc)
+    geometry = {"x": 1, "y": 2, "spatialReference": {"wkt": "PROJCS[...]"}}
+    with HonuaClient("https://example.test", transport=_http()) as client:
+        with pytest.raises(HonuaInvalidFeatureError):
+            client.layer("parcels", 0, protocol="grpc").apply_edits(adds=[{"attributes": {}, "geometry": geometry}])
+        with pytest.raises(HonuaInvalidFeatureError, match="object ID"):
+            client.layer("parcels", 0, protocol="grpc").apply_edits(updates=[{"attributes": {"OBJECTID": "a"}}])
+    assert grpc.edits == []
+
+
 def test_layer_coordinates_need_no_schema_read(monkeypatch: pytest.MonkeyPatch) -> None:
     grpc = _SyncGrpc(3857)
     monkeypatch.setattr(HonuaClient, "grpc", lambda self, **kw: grpc)

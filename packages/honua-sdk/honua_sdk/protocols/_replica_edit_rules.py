@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Container, Iterator, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
@@ -201,8 +201,10 @@ def rejected_edits(edits: Sequence[PendingLocalEdit], result: SynchronizeReplica
     return reasons
 
 
-def created_object_ids(edits: Sequence[PendingLocalEdit], result: SynchronizeReplicaResult) -> dict[int, int]:
-    """Map the local ID of each uploaded add to the object ID that the server gave the feature."""
+def created_object_ids(
+    edits: Sequence[PendingLocalEdit], result: SynchronizeReplicaResult, rejected: Container[int]
+) -> dict[int, int]:
+    """Map the local ID of each applied add to the object ID that the server gave the feature."""
     adds = _of_operation(edits, "add")
     results = list(_operation_results(result, edits[0].layer_id, "add"))
     if len(results) != len(adds):
@@ -210,5 +212,5 @@ def created_object_ids(edits: Sequence[PendingLocalEdit], result: SynchronizeRep
     return {
         edit.object_id: item["objectId"]
         for edit, item in zip(adds, results, strict=True)
-        if edit.object_id is not None and item.get("success") is not False and _is_object_id(item.get("objectId"))
+        if edit.object_id is not None and edit.edit_id not in rejected and _is_object_id(item.get("objectId"))
     }

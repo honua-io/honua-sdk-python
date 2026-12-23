@@ -106,6 +106,14 @@ def test_a_finished_export_replaces_the_file_and_keeps_its_mode(mode: str, earli
     assert sorted(earlier_export.parent.iterdir()) == [link, earlier_export]
 
 
+def test_an_export_through_a_link_creates_the_folder_of_its_target(tmp_path: Path) -> None:
+    link = tmp_path / "latest.csv"
+    link.symlink_to(tmp_path / "exports" / "roads.csv")
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, content=b"new"))
+    _call("sync", "https://example.test", transport, lambda client: client.export_layer(_export(link)))
+    assert (tmp_path / "exports" / "roads.csv").read_bytes() == b"new"
+
+
 def _finished_job(download_url: str | None, requested: list[str]) -> httpx.MockTransport:
     def handle(request: httpx.Request) -> httpx.Response:
         requested.append(request.url.raw_path.decode())

@@ -340,7 +340,9 @@ class LocalReplicaStore:
             rows = self._conn.execute(
                 "SELECT * FROM pending_edits WHERE upload_key = ? ORDER BY edit_id ASC", (upload.upload_key,)
             ).fetchall()
-            edits = [row_to_pending_edit(row) for row in rows]
+            if not rows:
+                return
+            edits = [self._with_object_id(row_to_pending_edit(row)) for row in rows]
             reasons = rejected_edits(edits, result)
             self._write_rejections(reasons)
             self._conn.executemany(
@@ -349,7 +351,7 @@ class LocalReplicaStore:
             )
             self._conn.executemany(INSERT_CONFLICT_SQL, _conflict_rows(upload.replica_id, result.conflicts))
             rejected_ids = {edit.object_id for edit in edits if edit.edit_id in reasons}
-            self._carry_outcome_to_later_edits(edits[0], rejected_ids, created_object_ids(edits, result))
+            self._carry_outcome_to_later_edits(edits[0], rejected_ids, created_object_ids(edits, result, reasons))
 
     def _carry_outcome_to_later_edits(
         self, uploaded: PendingLocalEdit, rejected_ids: set[int | None], created_ids: Mapping[int, int]

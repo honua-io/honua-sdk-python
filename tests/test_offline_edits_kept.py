@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -119,6 +121,34 @@ def test_edits_of_one_feature_are_applied_in_the_order_they_were_made(local_id: 
         assert store.list_pending_edits(REPLICA) == ()
     assert list(server.rows.values()) == ["draft" if local_id is None else "final name"]
     assert OBJECT_ID_FIELD not in server.uploads[0]["features"]["adds"][0]["attributes"]
+
+
+def test_edits_of_an_add_that_was_not_applied_still_belong_to_it() -> None:
+    server = ReplicaServer()
+    server.upload_reply = {"appliedAdds": 0}
+    with _offline(server) as (sync, store):
+        store.queue_edit(REPLICA, _add("new", -1))
+        store.queue_edit(REPLICA, _rename(-1, "renamed"))
+        sync.push_edits(REPLICA, store=store)
+        kept = store.list_pending_edits(REPLICA)
+    assert [(edit.object_id, edit.rejection is not None) for edit in kept] == [(-1, True), (-1, True)]
+
+
+def test_a_delete_waits_for_an_update_that_was_queued_without_its_object_id(tmp_path: Path) -> None:
+    server = ReplicaServer({1: "a"})
+    server.kept_by_server = {1}
+    with HonuaClient("http://example.test", transport=httpx.MockTransport(server)) as client:
+        sync = ReplicaSyncClient(client, "field_ops")
+        with LocalReplicaStore(tmp_path / "field.db") as store:
+            sync.create_replica(CreateReplicaOptions("tablet", layers=[0]), store=store)
+            store.queue_edit(REPLICA, LocalEditDraft(0, "update", None, {"attributes": {OBJECT_ID_FIELD: 1, "name": "b"}}))
+            store.queue_edit(REPLICA, _delete(1))
+        with sqlite3.connect(tmp_path / "field.db") as database:
+            database.execute("UPDATE pending_edits SET object_id = NULL WHERE operation = 'update'")
+        with LocalReplicaStore(tmp_path / "field.db") as store:
+            sync.push_edits(REPLICA, store=store)
+            assert [edit.rejection is not None for edit in store.list_pending_edits(REPLICA)] == [True, True]
+    assert server.rows == {1: "a"}
 
 
 def test_later_edits_wait_when_an_earlier_one_is_rejected() -> None:

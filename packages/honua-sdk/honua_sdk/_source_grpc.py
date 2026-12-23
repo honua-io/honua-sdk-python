@@ -253,8 +253,8 @@ async def grpc_collect_async(source_obj: Any, query: Query, timeout: Any) -> Res
     return rows.result()
 
 
-def _stated_spatial_references(edits: _EncodedEdits) -> set[int]:
-    """Return the WKIDs that the geometries of *edits* state."""
+def _stated_spatial_references(edits: _EncodedEdits) -> set[int | None]:
+    """Return the WKIDs that the geometries of *edits* state. ``None`` is a reference without one."""
     references = [
         feature["geometry"]["spatialReference"]
         for features in (edits.adds, edits.updates)
@@ -264,8 +264,8 @@ def _stated_spatial_references(edits: _EncodedEdits) -> set[int]:
     return {_canonical_wkid(reference.get("latestWkid") or reference.get("wkid")) for reference in references}
 
 
-def _canonical_wkid(wkid: Any) -> int:
-    return _WEB_MERCATOR if wkid in _WEB_MERCATOR_ALIASES else int(wkid or 0)
+def _canonical_wkid(wkid: int | None) -> int | None:
+    return _WEB_MERCATOR if wkid in _WEB_MERCATOR_ALIASES else wkid
 
 
 @dataclass(frozen=True, slots=True)
@@ -286,9 +286,9 @@ class _EncodedEdits:
     def in_layer_coordinates(self, layer_srid: int | None) -> _EncodedEdits:
         """Drop the spatial references, which must all name the layer's own, as the RPC carries none."""
         stated = _stated_spatial_references(self)
-        if stated - {_canonical_wkid(layer_srid)}:
+        if None in stated or stated != {_canonical_wkid(layer_srid)}:
             raise HonuaInvalidFeatureError(
-                f"gRPC edits must be in the layer's spatial reference {layer_srid}, not {sorted(stated)}."
+                f"gRPC edits must be in the layer's spatial reference {layer_srid}, not {stated}."
                 " Reproject the features, or edit the layer over the geoservices-feature-service protocol."
             )
         return _EncodedEdits(

@@ -345,11 +345,11 @@ class ExportStreamSink:
 
     def __enter__(self) -> ExportStreamSink:
         if self._path is not None:
-            self._path.parent.mkdir(parents=True, exist_ok=True)
+            target = self._path.resolve()
+            target.parent.mkdir(parents=True, exist_ok=True)
             if self._path.exists() and not self._path.is_file():
                 self._owned_file = self._path.open("wb")
             else:
-                target = self._path.resolve()
                 self._partial_path = target.with_name(f".{uuid.uuid4().hex}.part")
                 self._owned_file = self._partial_path.open("xb")
         return self

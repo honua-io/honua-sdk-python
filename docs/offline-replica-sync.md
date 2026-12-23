@@ -151,6 +151,8 @@ with LocalReplicaStore("field_cache.sqlite") as store:
             print("Check the layer for:", edit.edit_id, edit.operation, edit.object_id, edit.payload)
 ```
 
+- Decide on the edits of one feature in the order you made them. A later edit is not sent while an
+  earlier one is undecided.
 - Discard an edit that the layer already holds with `store.clear_pending_edits(replica_id, [edit_id])`.
 - Send an edit that the layer does not hold with `store.requeue_edits(replica_id, [edit_id])`. Name
   the later edits of the same feature in the same call. Without a list of IDs, `requeue_edits()`

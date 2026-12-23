@@ -323,6 +323,7 @@ class LocalReplicaStore:
                 if may_repeat_upload(int(row["created_at"]), now_ms()):
                     return upload
                 self._give_up_upload(upload)
+            self._hold_edits_behind_unknown_outcomes(replica_id)
             self._write_rejections(unsendable_edits(self._waiting_edits(replica_id)))
             waiting = self._waiting_edits(replica_id)
             if last_edit_id is not None:
@@ -378,12 +379,18 @@ class LocalReplicaStore:
         edits = self._uploaded_edits(upload)
         self._forget_upload(upload)
         self._write_rejections({edit.edit_id: OUTCOME_UNKNOWN for edit in edits}, outcome_unknown=True)
-        uploaded = {(edit.layer_id, edit.object_id) for edit in edits if edit.object_id is not None}
+
+    def _hold_edits_behind_unknown_outcomes(self, replica_id: str) -> None:
+        first_undecided: dict[tuple[int, int], int] = {}
+        for edit in map(self._with_object_id, self.list_pending_edits(replica_id)):
+            if edit.outcome_unknown and edit.object_id is not None:
+                first_undecided.setdefault((edit.layer_id, edit.object_id), edit.edit_id)
         self._write_rejections(
             {
                 edit.edit_id: DEPENDS_ON_UNKNOWN_OUTCOME
-                for edit in self._waiting_edits(upload.replica_id)
-                if (edit.layer_id, edit.object_id) in uploaded
+                for edit in self._waiting_edits(replica_id)
+                if edit.object_id is not None
+                and first_undecided.get((edit.layer_id, edit.object_id), edit.edit_id) < edit.edit_id
             },
             outcome_unknown=True,
         )
@@ -391,19 +398,19 @@ class LocalReplicaStore:
     def _carry_outcome_to_later_edits(
         self, uploaded: PendingLocalEdit, rejected_ids: set[int | None], created_ids: Mapping[int, int]
     ) -> None:
-        later = [edit for edit in self._waiting_edits(uploaded.replica_id) if edit.layer_id == uploaded.layer_id]
+        queued = [edit for edit in self.list_pending_edits(uploaded.replica_id) if edit.layer_id == uploaded.layer_id]
         self._write_rejections(
             {
                 edit.edit_id: DEPENDS_ON_REJECTED_EDIT
-                for edit in later
-                if edit.object_id is not None and edit.object_id in rejected_ids
+                for edit in map(self._with_object_id, queued)
+                if edit.rejection is None and edit.object_id is not None and edit.object_id in rejected_ids
             }
         )
         self._conn.executemany(
             "UPDATE pending_edits SET object_id = ? WHERE edit_id = ?",
             [
                 (created_ids[edit.object_id], edit.edit_id)
-                for edit in later
+                for edit in queued
                 if edit.object_id is not None and edit.object_id in created_ids
             ],
         )
@@ -553,11 +560,16 @@ class LocalReplicaStore:
         if not result.success:
             return existing
         advance_cursors = result.sync_direction != "upload" and not result.exceeded_transfer_limit
-        merged_gens = dict(existing.layer_server_gens)
+        is_full_copy = result.full_resync_required and advance_cursors
+        states_position = result.server_gen is not None or bool(result.layer_server_gens)
+        keeps_position = not (is_full_copy and states_position)
+        merged_gens = dict(existing.layer_server_gens) if keeps_position else {}
+        next_gen = existing.server_gen if keeps_position else None
         if advance_cursors:
             for item in result.layer_server_gens:
                 merged_gens[item.layer_id] = item.server_gen
-        next_gen = result.server_gen if (advance_cursors and result.server_gen is not None) else existing.server_gen
+            if result.server_gen is not None:
+                next_gen = result.server_gen
         next_state = LocalReplicaState(
             replica_id=existing.replica_id,
             service_id=existing.service_id,
@@ -570,7 +582,7 @@ class LocalReplicaStore:
         )
         conflict_rows = _conflict_rows(result.replica_id, result.conflicts)
         with self._conn:
-            if result.full_resync_required and advance_cursors:
+            if is_full_copy:
                 self._conn.execute("DELETE FROM features WHERE replica_id = ?", (result.replica_id,))
             for change in result.edits:
                 downloaded = (*change.add_features, *change.update_features)

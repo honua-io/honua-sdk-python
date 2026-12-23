@@ -12,7 +12,7 @@ import httpx
 import pytest
 
 from _lost_reply_server import LostReplyServer
-from _replica_server import REPLICA, ReplicaServer
+from _replica_server import OBJECT_ID_FIELD, REPLICA, ReplicaServer
 from honua_sdk import AsyncHonuaClient, HonuaClient
 from honua_sdk.errors import HonuaTransportError
 from honua_sdk.protocols.replica_sync import (
@@ -120,6 +120,58 @@ def test_an_edit_named_in_a_requeue_is_sent_under_a_new_key(clock: _Clock) -> No
         assert sync.push_edits(REPLICA, store=store).applied_adds == 1
         assert store.list_pending_edits(REPLICA) == ()
     assert server.uploads.keys[0] != server.uploads.keys[1]
+
+
+@pytest.mark.parametrize("stored_object_id", [5, None])
+def test_an_edit_queued_after_the_window_does_not_overtake_an_undecided_one(
+    clock: _Clock, tmp_path: Path, stored_object_id: int | None
+) -> None:
+    path = tmp_path / "field.sqlite"
+    server = _FirstReplyLost({5: "old", 6: "other"})
+    with HonuaClient("http://example.test", transport=httpx.MockTransport(server)) as client:
+        with LocalReplicaStore(path) as store:
+            sync = ReplicaSyncClient(client, "field_ops")
+            sync.create_replica(CreateReplicaOptions("tablet", layers=[0]), store=store)
+            payload = {"attributes": {OBJECT_ID_FIELD: 5, "name": "first"}}
+            store.queue_edit(REPLICA, LocalEditDraft(0, "update", 5, payload))
+            with sqlite3.connect(path) as database:
+                database.execute("UPDATE pending_edits SET object_id = ?", (stored_object_id,))
+            with pytest.raises(HonuaTransportError):
+                sync.push_edits(REPLICA, store=store)
+            clock.now += 24 * HOUR
+            sync.push_edits(REPLICA, store=store)
+            store.queue_edit(REPLICA, _rename(5, "second"))
+            store.queue_edit(REPLICA, _rename(6, "independent"))
+
+            assert not sync.push_edits(REPLICA, store=store).success
+
+            assert server.layer.rows == {5: "first", 6: "independent"}
+            first, second = store.list_pending_edits(REPLICA)
+            assert (first.outcome_unknown, second.outcome_unknown) == (True, True)
+
+            store.requeue_edits(REPLICA, [second.edit_id])
+            assert not sync.push_edits(REPLICA, store=store).success
+            assert server.layer.rows[5] == "first"
+
+            store.requeue_edits(REPLICA, [first.edit_id])
+            sync.push_edits(REPLICA, store=store)
+            assert [edit.edit_id for edit in store.list_pending_edits(REPLICA)] == [second.edit_id]
+            store.requeue_edits(REPLICA, [second.edit_id])
+            assert sync.push_edits(REPLICA, store=store).success
+            assert server.layer.rows[5] == "second"
+
+
+def test_edits_of_a_new_feature_can_be_decided_one_by_one(clock: _Clock) -> None:
+    with _after_a_lost_reply() as (server, sync, store):
+        store.queue_edit(REPLICA, _rename(-1, "renamed"))
+        clock.now += 24 * HOUR
+        sync.push_edits(REPLICA, store=store)
+        server.layer.rows.popitem()
+        for edit in store.list_pending_edits(REPLICA):
+            store.requeue_edits(REPLICA, [edit.edit_id])
+            result = sync.push_edits(REPLICA, store=store)
+        assert result.success
+        assert list(server.layer.rows.values()) == ["old", "renamed"]
 
 
 def test_the_first_attempt_is_remembered_across_a_restart(clock: _Clock, tmp_path: Path) -> None:

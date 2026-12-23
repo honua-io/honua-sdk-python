@@ -68,6 +68,36 @@ def test_rows_deleted_on_the_server_leave_the_local_copy() -> None:
         assert len(store.list_pending_edits(REPLICA)) == 1
 
 
+@pytest.mark.parametrize(
+    ("server_gen", "layer_gens"), [(None, {0: 40}), (40, {}), (40, {0: 40})], ids=["per layer", "one", "both"]
+)
+def test_a_full_copy_replaces_every_stored_position(server_gen: int | None, layer_gens: dict[int, int]) -> None:
+    stated = [{"id": layer_id, "serverGen": generation} for layer_id, generation in layer_gens.items()]
+    windows = (
+        download_window(None, {}, layerServerGens=[{"id": 0, "serverGen": 20}, {"id": 1, "serverGen": 20}]),
+        _full_copy(server_gen, {1: "kept"}, layerServerGens=stated),
+    )
+    with _local_copy(*windows) as (_, sync, store):
+        sync.pull_changes(REPLICA, store=store)
+        sync.pull_changes(REPLICA, store=store)
+        state = store.get_replica(REPLICA)
+        assert state is not None
+        assert (state.server_gen, state.layer_server_gens) == (server_gen, layer_gens)
+
+
+def test_a_full_copy_in_several_windows_keeps_the_position_of_each_layer() -> None:
+    both = [{"id": 0, "serverGen": 5}, {"id": 1, "serverGen": 30}]
+    windows = (
+        _full_copy(5, {1: "kept"}, exceededTransferLimit=True, layerServerGens=both),
+        download_window(40, {3: "new"}, layerServerGens=[{"id": 0, "serverGen": 40}]),
+    )
+    with _local_copy(*windows) as (_, sync, store):
+        sync.pull_changes(REPLICA, store=store)
+        state = store.get_replica(REPLICA)
+        assert state is not None
+        assert state.layer_server_gens == {0: 40, 1: 30}
+
+
 def test_a_full_copy_in_several_windows_keeps_the_rows_of_each_window() -> None:
     windows = (
         _full_copy(5, {1: "kept"}, exceededTransferLimit=True),

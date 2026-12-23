@@ -52,10 +52,12 @@ class PullWindows:
             self._full_copy_reached = reached
 
     def merged(self) -> SynchronizeReplicaResult:
-        """Combine the windows. The last one states the outcome and the position reached."""
+        """Combine the windows. The last one states the outcome, and the last mention of a layer its position."""
+        layer_gens = {item.layer_id: item for window in self._windows for item in window.layer_server_gens}
         return replace(
             self._windows[-1],
             edits=tuple(change for window in self._windows for change in window.edits),
             conflicts=tuple(conflict for window in self._windows for conflict in window.conflicts),
+            layer_server_gens=tuple(layer_gens.values()),
             full_resync_required=self.is_full_copy,
         )

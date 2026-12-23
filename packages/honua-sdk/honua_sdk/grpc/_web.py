@@ -125,12 +125,8 @@ def _parse_trailers(block: bytes) -> list[tuple[str, str]]:
     return trailers
 
 
-def _status_code(value: str | None) -> grpc.StatusCode:
-    try:
-        number = int(value) if value is not None else grpc.StatusCode.UNKNOWN.value[0]
-    except ValueError:
-        return grpc.StatusCode.UNKNOWN
-    return next((code for code in grpc.StatusCode if code.value[0] == number), grpc.StatusCode.UNKNOWN)
+def _status_code(value: str) -> grpc.StatusCode:
+    return next((code for code in grpc.StatusCode if code.value[0] == int(value)), grpc.StatusCode.UNKNOWN)
 
 
 _HTTP_STATUS_CODES = {
@@ -184,13 +180,13 @@ class _CallDecoder:
     def status(self) -> GrpcWebStatus:
         trailers = self._trailers if self._trailers is not None else list(self._initial)
         values = dict(trailers)
-        if "grpc-status" not in values:
+        if not values.get("grpc-status", "").isdecimal():
             if self._http_status != httpx.codes.OK:
                 code = _HTTP_STATUS_CODES.get(self._http_status, grpc.StatusCode.UNKNOWN)
                 return self._status_of(code, f"gRPC-Web request failed with HTTP {self._http_status}.")
             return self._status_of(grpc.StatusCode.UNAVAILABLE, "gRPC-Web response ended without a status.")
         return GrpcWebStatus(
-            _status_code(values.get("grpc-status")),
+            _status_code(values["grpc-status"]),
             unquote(values.get("grpc-message", "")),
             self._initial,
             tuple(trailers),

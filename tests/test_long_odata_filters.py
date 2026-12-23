@@ -31,6 +31,7 @@ class FeatureSet:
         self.refusal: tuple[int, dict[str, Any]] | None = None
         self.answer_headers: dict[str, str] = {}
         self.unavailable = 0
+        self.refusals_in_a_row: int | None = None
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
@@ -45,8 +46,15 @@ class FeatureSet:
         (part,) = json.loads(request.content)["requests"]
         assert part["method"] == "GET"
         assert not urlsplit(part["url"]).scheme
-        status, body = self.refusal or (200, self._page(part["url"]))
+        status, body = self._next_refusal() or (200, self._page(part["url"]))
         return httpx.Response(200, json={"responses": [{"id": part["id"], "status": status, "headers": self.answer_headers, "body": body}]})
+
+    def _next_refusal(self) -> tuple[int, dict[str, Any]] | None:
+        if self.refusals_in_a_row is not None:
+            if self.refusals_in_a_row == 0:
+                return None
+            self.refusals_in_a_row -= 1
+        return self.refusal
 
     def _page(self, url: str) -> dict[str, Any]:
         query = {name: values[0] for name, values in parse_qs(urlsplit(url).query).items()}
@@ -135,6 +143,61 @@ async def test_a_batched_read_is_retried_like_any_other_read(
     rows = await _with_client(client_type, server, lambda client: _source(client).query_all(where=LONG_FILTER))
 
     assert [row.id for row in rows] == [1]
+
+
+@pytest.fixture
+def waits(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """The time that the clients wait before each repeated request, without the waiting."""
+    seconds: list[float] = []
+
+    async def wait(delay: float) -> None:
+        seconds.append(delay)
+
+    monkeypatch.setattr("honua_sdk._retry_core.random.uniform", lambda low, high: 0.0)
+    monkeypatch.setattr("honua_sdk._retry.time.sleep", seconds.append)
+    monkeypatch.setattr("honua_sdk._async_retry.asyncio.sleep", wait)
+    return seconds
+
+
+@both_clients
+@pytest.mark.parametrize("status", [429, 502, 503, 504])
+async def test_a_temporary_refusal_inside_the_batch_is_retried(
+    client_type: Any, status: int, waits: list[float]
+) -> None:
+    server = FeatureSet([1])
+    server.refusal, server.refusals_in_a_row = (status, {"error": {"message": "busy"}}), 2
+    server.answer_headers = {"Retry-After": "2"}
+
+    rows = await _with_client(client_type, server, lambda client: _source(client).query_all(where=LONG_FILTER))
+
+    assert [row.id for row in rows] == [1]
+    assert (len(server.requests), waits) == (3, [2.0, 2.0])
+
+
+@both_clients
+async def test_a_lasting_refusal_inside_the_batch_ends_with_its_error(client_type: Any, waits: list[float]) -> None:
+    server = FeatureSet([1])
+    server.refusal = (503, {"error": {"message": "busy"}})
+
+    with pytest.raises(HonuaHttpError, match="busy") as caught:
+        await _with_client(client_type, server, lambda client: _source(client).query_all(where=LONG_FILTER))
+
+    assert (caught.value.status_code, caught.value.retries, len(waits), len(server.requests)) == (503, 3, 3, 4)
+
+
+@both_clients
+@pytest.mark.parametrize("answer", [(500, {}), (400, {}), (503, {"Honua-Retryable": "false"})])
+async def test_a_final_refusal_inside_the_batch_is_not_retried(
+    client_type: Any, answer: tuple[int, dict[str, str]], waits: list[float]
+) -> None:
+    status, headers = answer
+    server = FeatureSet([1])
+    server.refusal, server.answer_headers = (status, {"error": {"message": "no"}}), headers
+
+    with pytest.raises(HonuaHttpError):
+        await _with_client(client_type, server, lambda client: _source(client).query_all(where=LONG_FILTER))
+
+    assert (len(server.requests), waits) == (1, [])
 
 
 @both_clients

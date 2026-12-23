@@ -35,6 +35,7 @@ class _Layer(services.FeatureServiceServicer):
     def __init__(self) -> None:
         self.lost_replies = 0
         self.status = grpc.StatusCode.UNAVAILABLE
+        self.message = "the reply is lost"
         self.keys: list[str] = []
         self.rows: dict[str, str] = {}
         self.target = ""
@@ -43,7 +44,7 @@ class _Layer(services.FeatureServiceServicer):
         self.keys.append(request.idempotency_key)
         self.rows[request.idempotency_key or f"attempt {len(self.keys)}"] = "Pier"
         if len(self.keys) <= self.lost_replies:
-            context.abort(self.status, "the reply is lost")
+            context.abort(self.status, self.message)
         response = messages.ApplyEditsResponse()
         response.add_results.add(success=True, object_id=7)
         return response
@@ -146,26 +147,53 @@ async def test_the_retry_budget_of_the_client_bounds_the_attempts(
 
 
 _DATA, _HEADERS, _RESET, _SETTINGS = 0, 1, 3, 4
-_END_STREAM, _ACKNOWLEDGED = 1, 1
+_END_STREAM, _ACKNOWLEDGED, _END_HEADERS = 1, 1, 4
 
 
 def _frame(kind_and_flags: tuple[int, int], stream: int, payload: bytes = b"") -> bytes:
     return len(payload).to_bytes(3, "big") + bytes(kind_and_flags) + stream.to_bytes(4, "big") + payload
 
 
-class _ResettingServer(socketserver.ThreadingTCPServer):
-    """An HTTP/2 server that takes every call completely and resets its stream instead of answering."""
+def _reset(code: int) -> list[tuple[tuple[int, int], bytes]]:
+    return [((_RESET, 0), code.to_bytes(4, "big"))]
+
+
+def _field(name: bytes, value: bytes) -> bytes:
+    return b"\x00" + bytes([len(name)]) + name + bytes([len(value)]) + value
+
+
+_OPENING = ((_HEADERS, _END_HEADERS), b"\x88" + _field(b"content-type", b"application/grpc"))
+_EMPTY_MESSAGE = b"\x00" * 5
+_REPLIES_WITHOUT_STATUS = {
+    "headers only": [((_HEADERS, _END_HEADERS | _END_STREAM), _OPENING[1])],
+    "message only": [_OPENING, ((_DATA, _END_STREAM), _EMPTY_MESSAGE)],
+    "part of a message": [_OPENING, ((_DATA, _END_STREAM), b"\x00\x00\x00\x00\x05ab")],
+    "trailers without a status": [
+        _OPENING,
+        ((_DATA, 0), _EMPTY_MESSAGE),
+        ((_HEADERS, _END_HEADERS | _END_STREAM), _field(b"x-served-by", b"edge")),
+    ],
+    "status that is not a number": [
+        _OPENING,
+        ((_DATA, 0), _EMPTY_MESSAGE),
+        ((_HEADERS, _END_HEADERS | _END_STREAM), _field(b"grpc-status", b"none")),
+    ],
+}
+
+
+class _ScriptedServer(socketserver.ThreadingTCPServer):
+    """An HTTP/2 server that takes every call completely and answers with the same frames."""
 
     daemon_threads = True
 
-    def __init__(self, reset_code: int) -> None:
-        super().__init__(("127.0.0.1", 0), _ResettingConnection)
-        self.reset_code = reset_code
+    def __init__(self, reply: list[tuple[tuple[int, int], bytes]]) -> None:
+        super().__init__(("127.0.0.1", 0), _ScriptedConnection)
+        self.reply = reply
         self.calls = 0
 
 
-class _ResettingConnection(socketserver.StreamRequestHandler):
-    server: _ResettingServer
+class _ScriptedConnection(socketserver.StreamRequestHandler):
+    server: _ScriptedServer
 
     def handle(self) -> None:
         self.rfile.read(len(b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"))
@@ -177,14 +205,30 @@ class _ResettingConnection(socketserver.StreamRequestHandler):
                 self.wfile.write(_frame((_SETTINGS, _ACKNOWLEDGED), 0))
             if kind in (_DATA, _HEADERS) and flags & _END_STREAM:
                 self.server.calls += 1
-                self.wfile.write(_frame((_RESET, 0), stream, self.server.reset_code.to_bytes(4, "big")))
+                for kind_and_flags, payload in self.server.reply:
+                    self.wfile.write(_frame(kind_and_flags, stream, payload))
 
 
 @both_clients
 @pytest.mark.parametrize("reset_code", [2, 8, 11], ids=["internal-error", "cancel", "enhance-your-calm"])
 @pytest.mark.parametrize("key", ["pier-1", None])
 async def test_a_reset_stream_is_a_lost_reply(client_type: Any, reset_code: int, key: str | None) -> None:
-    with _ResettingServer(reset_code) as server:
+    assert await _calls_until_a_transport_error(client_type, _reset(reset_code), key) == (2 if key else 1)
+
+
+@both_clients
+@pytest.mark.parametrize("reply", _REPLIES_WITHOUT_STATUS.values(), ids=_REPLIES_WITHOUT_STATUS)
+@pytest.mark.parametrize("key", ["pier-1", None])
+async def test_a_reply_without_a_status_is_a_lost_reply(
+    client_type: Any, reply: list[tuple[tuple[int, int], bytes]], key: str | None
+) -> None:
+    assert await _calls_until_a_transport_error(client_type, reply, key) == (2 if key else 1)
+
+
+async def _calls_until_a_transport_error(
+    client_type: Any, reply: list[tuple[tuple[int, int], bytes]], key: str | None
+) -> int:
+    with _ScriptedServer(reply) as server:
         Thread(target=server.serve_forever, daemon=True).start()
         client = client_type(f"http://127.0.0.1:{server.server_address[1]}", max_retries=1)
         with pytest.raises(HonuaTransportError):
@@ -193,12 +237,25 @@ async def test_a_reset_stream_is_a_lost_reply(client_type: Any, reset_code: int,
         closed = client.close()
         await closed if inspect.isawaitable(closed) else closed
         server.shutdown()
-
-    assert server.calls == (2 if key else 1)
+    return server.calls
 
 
 @both_clients
-@pytest.mark.parametrize("trailers", [b"", b"grpc-status:0\r\n"], ids=["no-status", "no-message"])
+@pytest.mark.parametrize("message", ["Stream removed", "the reply is lost", "No status received from the upstream"])
+async def test_a_failure_that_the_server_states_is_not_a_lost_reply(
+    client_type: Any, message: str, layer: _Layer
+) -> None:
+    layer.lost_replies, layer.status, layer.message = 1, grpc.StatusCode.INTERNAL, message
+
+    with pytest.raises(HonuaGrpcError) as caught:
+        await _add(client_type, layer, idempotency_key="pier-1")
+
+    assert not isinstance(caught.value, HonuaTransportError)
+    assert (caught.value.code, layer.keys) == (grpc.StatusCode.INTERNAL, ["pier-1"])
+
+
+@both_clients
+@pytest.mark.parametrize("trailers", [b"", b"grpc-status:none\r\n", b"grpc-status:0\r\n"], ids=["no-status", "no-number", "no-message"])
 async def test_a_browser_transport_reply_that_breaks_off_is_a_lost_reply(client_type: Any, trailers: bytes) -> None:
     class Incomplete(BaseHTTPRequestHandler):
         def do_POST(self) -> None:

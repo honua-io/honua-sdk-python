@@ -40,6 +40,7 @@ from ._replica_sync_codec import (
     parse_replica_summaries,
     parse_synchronize_replica,
     requested_layer_ids,
+    require_conflict_handling,
     require_replica_id,
     require_unregistered,
     resolve_replica_service_path,
@@ -145,7 +146,7 @@ def _conflict_handling(options: PushEditsOptions) -> ReplicaConflictHandling:
     unexpected = sorted(set(options) - {"conflict_handling"})
     if unexpected:
         raise TypeError(f"Unexpected keyword argument {unexpected[0]!r}")
-    return options.get("conflict_handling", "lastWriteWins")
+    return require_conflict_handling(options.get("conflict_handling", "lastWriteWins"))
 
 
 def _init_grpc_state(

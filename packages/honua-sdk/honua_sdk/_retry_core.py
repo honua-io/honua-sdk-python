@@ -44,6 +44,8 @@ _DEFAULT_RETRY_METHODS: frozenset[str] = frozenset(
     {"GET", "HEAD", "PUT", "DELETE", "OPTIONS"}
 )
 
+_HEADERS_ABOUT_RETRIES = frozenset({"retry-after", "honua-retryable", "honua-error-retryable"})
+
 _DEFAULT_MAX_RETRIES = 3
 _DEFAULT_INITIAL_BACKOFF = 0.5  # 500 ms
 _DEFAULT_MAX_BACKOFF = 5.0  # 5 s
@@ -212,6 +214,34 @@ class ReadBody(dict[str, Any]):
     """JSON body of a POST that only reads."""
 
 
+_BATCH_PATH_END = "/$batch"
+
+
+def is_batched_read(request: httpx.Request) -> bool:
+    """Return whether *request* carries one read in the body of an OData batch request."""
+    return bool(request.extensions.get(READ_REQUEST_EXTENSION)) and request.url.path.endswith(_BATCH_PATH_END)
+
+
+def batched_answer(response: httpx.Response) -> httpx.Response | None:
+    """Return the answer to the only read of a batch request, or ``None`` when *response* does not hold one."""
+    payload = _read_buffered_json_mapping(response)
+    answers = payload.get("responses") if payload is not None else None
+    if not isinstance(answers, list) or len(answers) != 1 or not isinstance(answers[0], Mapping):
+        return None
+    status, headers = answers[0].get("status"), answers[0].get("headers") or {}
+    if not isinstance(status, int) or not isinstance(headers, Mapping):
+        return None
+    kept = {name: str(value) for name, value in headers.items() if name.lower() in _HEADERS_ABOUT_RETRIES}
+    return httpx.Response(status, json=answers[0].get("body"), headers=kept)
+
+
+def answer_to(request: httpx.Request, response: httpx.Response) -> httpx.Response:
+    """Return what the server answered to the read or write of *request*, also inside a batch answer."""
+    if response.status_code != _HTTP_OK or not is_batched_read(request):
+        return response
+    return batched_answer(response) or response
+
+
 #: Request extension that marks a write which the server applies once, however often it arrives.
 REPEATABLE_WRITE_EXTENSION = "honua_repeatable_write"
 
@@ -329,12 +359,15 @@ __all__ = [
     "_RETRIABLE_TRANSPORT_EXCEPTIONS",
     "AsyncAuthRefreshHook",
     "AuthRefreshHook",
+    "answer_to",
     "attach_idempotency_key",
+    "batched_answer",
     "can_replay_request",
     "compute_backoff",
     "compute_delay",
     "extract_geoservices_error",
     "is_auth_challenge_response",
+    "is_batched_read",
     "is_stream_bounded_request",
     "needs_envelope_inspection",
     "normalize_retry_methods",

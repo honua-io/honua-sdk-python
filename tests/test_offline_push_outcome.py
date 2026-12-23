@@ -15,6 +15,7 @@ from _replica_server import REPLICA, ReplicaServer
 from honua_sdk import AsyncHonuaClient, HonuaClient
 from honua_sdk.protocols.replica_sync import (
     CreateReplicaOptions,
+    HonuaReplicaSyncError,
     LocalEditDraft,
     LocalReplicaStore,
     ReplicaLayerEdits,
@@ -185,3 +186,36 @@ async def test_explicit_edits_succeed_only_when_all_are_applied(
     async with _offline(client_type, server, tmp_path) as (sync, _):
         result = await _finished(sync.push_edits(REPLICA, edits))
     assert result.success is succeeds
+
+
+@with_each_client
+@pytest.mark.parametrize("queued", [[_rename(1, "A")], []], ids=["queued edit", "empty queue"])
+async def test_an_unknown_conflict_handling_is_refused_before_anything_is_sent(
+    client_type: type[Any], queued: list[LocalEditDraft], tmp_path: Path
+) -> None:
+    server = ReplicaServer({1: "a"})
+    async with _offline(client_type, server, tmp_path) as (sync, store):
+        for draft in queued:
+            store.queue_edit(REPLICA, draft)
+        for edits in (None, [ReplicaLayerEdits(layer_id=0, delete_ids=[1])]):
+            with pytest.raises(HonuaReplicaSyncError, match="Unsupported conflict_handling: 'newest'"):
+                await _finished(sync.push_edits(REPLICA, edits, store, conflict_handling="newest"))
+        for edits in (None, [ReplicaLayerEdits(layer_id=0, delete_ids=[1])]):
+            with pytest.raises(HonuaReplicaSyncError, match="Unsupported conflict_handling: None"):
+                await _finished(sync.push_edits(REPLICA, edits, store, conflict_handling=None))
+    assert server.uploads == []
+
+
+@with_each_client
+async def test_an_unknown_conflict_handling_is_refused_while_an_upload_is_repeated(
+    client_type: type[Any], tmp_path: Path
+) -> None:
+    server = ReplicaServer({1: "a"})
+    async with _offline(client_type, server, tmp_path) as (sync, store):
+        store.queue_edit(REPLICA, _rename(1, "A"))
+        store.next_upload(REPLICA)
+        with pytest.raises(HonuaReplicaSyncError, match="Unsupported conflict_handling"):
+            await _finished(sync.push_edits(REPLICA, store=store, conflict_handling="newest"))
+        with pytest.raises(HonuaReplicaSyncError, match="Unsupported conflict_handling"):
+            store.next_upload(REPLICA, conflict_handling="newest")  # type: ignore[arg-type]
+    assert server.uploads == []

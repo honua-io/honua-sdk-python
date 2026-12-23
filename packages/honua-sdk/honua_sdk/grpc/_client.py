@@ -1,6 +1,7 @@
 """gRPC clients for Honua FeatureService."""
 from __future__ import annotations
 
+import re
 from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, TypedDict, Unpack
@@ -48,13 +49,15 @@ _ERRORS_WITHOUT_REPLY = {
 }
 
 
-#: gRPC gives each reset code of HTTP/2 a status, although the call ended without one from the server.
-_RESET_STREAM = "Received RST_STREAM with error code"
+#: gRPC makes up a status for a call that ended without one from the server, and says so in these words.
+_ENDED_WITHOUT_STATUS = re.compile(
+    r"No status received|Stream removed \(.*\)|.*Received RST_STREAM with error code.*", re.DOTALL
+)
 
 
 def _grpc_error(error: grpc.RpcError) -> HonuaGrpcError:
     message = error.details() or str(error)
-    code = grpc.StatusCode.UNAVAILABLE if _RESET_STREAM in message else error.code()
+    code = grpc.StatusCode.UNAVAILABLE if _ENDED_WITHOUT_STATUS.fullmatch(message) else error.code()
     error_type = _ERRORS_WITHOUT_REPLY.get(code, HonuaGrpcError)
     return error_type(
         code, message,

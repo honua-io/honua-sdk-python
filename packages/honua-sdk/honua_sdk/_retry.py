@@ -26,6 +26,7 @@ from ._retry_core import (
     _DEFAULT_RETRY_STATUSES,
     _RETRIABLE_TRANSPORT_EXCEPTIONS,
     AuthRefreshHook,
+    answer_to,
     attach_idempotency_key,
     can_replay_request,
     compute_backoff,
@@ -193,10 +194,17 @@ class RetryTransport(httpx.BaseTransport):
                 state.auth_refreshed = True
                 continue
 
-            if state.remaining <= 0 or not should_retry_response(response, self._retry_statuses):
+            answer = answer_to(request, response)
+            if state.remaining <= 0 or not should_retry_response(answer, self._retry_statuses):
                 return response
 
-            self._wait_after_response(response, state)
+            # Read (bounded) and close the unsuccessful response BEFORE sleeping so the
+            # underlying connection is returned to the pool during the backoff
+            # window. Holding it across the sleep would tie up pooled capacity
+            # under a 429/503 storm exactly when the server is already degraded.
+            _read_error_body(response)
+            response.close()
+            self._wait_after_answer(answer, state)
 
     def _resolve_retry_budget(self, request: httpx.Request) -> int:
         if not should_retry_request(request, self._retry_methods):
@@ -237,13 +245,13 @@ class RetryTransport(httpx.BaseTransport):
         state.remaining -= 1
         state.attempt += 1
 
-    def _wait_after_response(self, response: httpx.Response, state: _RetryState) -> None:
-        delay = self._compute_delay(response, state.attempt)
-        trigger = retry_trigger_label(response)
+    def _wait_after_answer(self, answer: httpx.Response, state: _RetryState) -> None:
+        delay = self._compute_delay(answer, state.attempt)
+        trigger = retry_trigger_label(answer)
         if state.observation is not None:
             record_retry = getattr(state.observation, "record_retry", None)
             if callable(record_retry):
-                record_retry(delay, reason=trigger, status_code=response.status_code)
+                record_retry(delay, reason=trigger, status_code=answer.status_code)
         _LOGGER.debug(
             "Retrying %s %s after %s (attempt %s/%s, delay %.3fs)",
             state.request.method,
@@ -253,12 +261,6 @@ class RetryTransport(httpx.BaseTransport):
             state.budget,
             delay,
         )
-        # Read (bounded) and close the unsuccessful response BEFORE sleeping so the
-        # underlying connection is returned to the pool during the backoff
-        # window. Holding it across the sleep would tie up pooled capacity
-        # under a 429/503 storm exactly when the server is already degraded.
-        _read_error_body(response)
-        response.close()
         time.sleep(delay)
         state.remaining -= 1
         state.attempt += 1

@@ -73,6 +73,7 @@ def _open_store(path: Path | str = ":memory:") -> LocalReplicaStore:
     store = LocalReplicaStore(path)
     if store.get_replica(REPLICA) is None:
         store.save_replica(LocalReplicaState(replica_id=REPLICA, service_id="field_ops", replica_name="t", server_gen=10))
+        store.set_object_id_fields(REPLICA, {0: "OBJECTID", 1: "OBJECTID"})
     return store
 
 
@@ -239,6 +240,11 @@ def test_a_store_file_from_an_earlier_release_opens_with_its_queue(tmp_path: Pat
     connection.commit()
     connection.close()
     layers = _Layers()
-    with _client(LostReplyServer(layers.upload, lost_replies=0)) as client, _open_store(path) as store:
+    uploads = LostReplyServer(layers.upload, lost_replies=0)
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"objectIdField": "OBJECTID"}) if request.method == "GET" else uploads(request)
+
+    with _client(answer) as client, LocalReplicaStore(path) as store:
         assert ReplicaSyncClient(client, "field_ops").push_edits(REPLICA, store=store).applied_adds == 1
     assert layers.names() == ["old"]

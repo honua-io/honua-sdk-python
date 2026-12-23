@@ -55,8 +55,8 @@ with (
 
 While disconnected, enqueue adds, updates, and deletes in FIFO order with `store.queue_edit()`.
 When connectivity returns, `push_edits()` uploads them through `synchronizeReplica`, one layer per
-request, persists any server-reported conflicts into SQLite, and clears uploaded edits from the
-queue on success:
+request, persists any server-reported conflicts into SQLite, and clears the edits that the server
+applied from the queue:
 
 ```python
 from honua_sdk import HonuaClient
@@ -81,12 +81,15 @@ with (
             layer_id=0,
             operation="update",
             object_id=1,
-            payload={"attributes": {"OBJECTID": 1, "status": "inspected"}},
+            payload={"attributes": {"status": "inspected"}},
         ),
     )
 
     upload = sync.push_edits(replica_id, store=store)
     print("Applied updates:", upload.applied_updates)
+
+    for edit in store.list_pending_edits(replica_id):
+        print("Not applied:", edit.operation, edit.object_id, edit.payload, edit.rejection)
 
     for conflict in store.list_conflicts(replica_id, status="open"):
         store.resolve_conflict(
@@ -102,6 +105,22 @@ with (
     print("Downloaded deltas at serverGen:", download.server_gen)
 ```
 
+`queue_edit()` refuses an edit that the server could never apply: an update or delete without an
+object ID, or an add or update without attributes or a geometry. To change a feature that you
+added offline, give the add a negative `object_id` and use the same number in the later edits. The
+SDK replaces it with the server's object ID after the add. Edits of one feature reach the server in
+the order you queued them.
+
+### When the server does not apply an edit
+
+The edit stays in the queue, with its attributes, and `rejection` says why. Later queued edits of
+the same feature are kept back with it. The next push does not send them. Decide what to do with
+each one:
+
+- `store.requeue_edits(replica_id, [edit.edit_id])` sends it again with the next push. After a
+  conflict, call `pull_changes()` first so that the edit is based on the server's current row.
+- `store.clear_pending_edits(replica_id, [edit.edit_id])` discards it.
+
 ### When a reply is lost
 
 Each upload request and its idempotency key are stored in the SQLite file before the request is
@@ -112,6 +131,16 @@ applies it once. It remembers a key for 24 hours, so push again within that time
 
 If the server refuses the request, `push_edits()` raises and the edits return to the queue, where
 you can discard them with `clear_pending_edits()`.
+
+### How far a pull has come
+
+`pull_changes()` repeats the download until the server has no more changes, and moves the stored
+position only then. If it fails part way, the rows it received stay, and the next pull starts from
+the same position. A single `synchronize()` call that exceeds the transfer limit also leaves the
+position where it was.
+
+The SDK reads the object ID field of each layer from the layer's metadata. If you fill a store
+yourself, name the fields with `store.set_object_id_fields(replica_id, {0: "OBJECTID"})`.
 
 For full control over bidirectional sync, conflict policy (`"lastWriteWins"` or
 `"manualReview"`), or idempotency keys, call `sync.synchronize(SynchronizeReplicaOptions(...), store=store)`.

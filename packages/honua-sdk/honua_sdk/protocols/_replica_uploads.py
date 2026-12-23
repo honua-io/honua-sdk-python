@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from honua_sdk.errors import HonuaHttpError
 
+from ._replica_edit_rules import feature_to_upload
 from ._replica_sync_codec import build_synchronize_form
 from ._replica_sync_models import (
     PendingLocalEdit,
@@ -49,26 +50,25 @@ def next_upload_edits(pending: Sequence[PendingLocalEdit]) -> tuple[PendingLocal
     return tuple(batch)
 
 
-def build_layer_edits(edits: Sequence[PendingLocalEdit]) -> ReplicaLayerEdits:
+def build_layer_edits(edits: Sequence[PendingLocalEdit], object_id_field: str) -> ReplicaLayerEdits:
     """Build the layer entry that carries *edits*, which all belong to one layer."""
     return ReplicaLayerEdits(
         layer_id=edits[0].layer_id,
-        adds=tuple(edit.payload for edit in edits if edit.operation == "add" and edit.payload is not None),
-        updates=tuple(edit.payload for edit in edits if edit.operation == "update" and edit.payload is not None),
+        adds=tuple(feature_to_upload(edit, object_id_field) for edit in edits if edit.operation == "add"),
+        updates=tuple(feature_to_upload(edit, object_id_field) for edit in edits if edit.operation == "update"),
         delete_ids=tuple(edit.object_id for edit in edits if edit.operation == "delete" and edit.object_id is not None),
     )
 
 
-def build_upload_form(
-    replica_id: str, edits: Sequence[PendingLocalEdit], replica_server_gen: int | None
-) -> dict[str, str]:
+def build_upload_form(replica_id: str, edits: ReplicaLayerEdits, replica_server_gen: int | None) -> dict[str, str]:
     """Build the ``synchronizeReplica`` form that uploads *edits*."""
     return build_synchronize_form(
         SynchronizeReplicaOptions(
             replica_id=replica_id,
             sync_direction="upload",
-            edits=(build_layer_edits(edits),),
+            edits=(edits,),
             replica_server_gen=replica_server_gen,
+            return_ids_for_adds=True,
         )
     )
 

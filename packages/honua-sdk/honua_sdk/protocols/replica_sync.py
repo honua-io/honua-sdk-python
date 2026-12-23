@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
+from dataclasses import replace
 from typing import Any
 
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest, client_base_url
@@ -10,6 +11,7 @@ from honua_sdk.errors import HonuaHttpError
 from honua_sdk.models import ServiceAddress
 
 from ._base import _AsyncProtocol, _iter_page_indices, _SyncProtocol
+from ._replica_downloads import merge_pull_results, needs_another_window, next_position, stored_position
 from ._replica_grpc_codec import (
     grpc_call_kwargs,
     make_unary_replica_callable,
@@ -24,9 +26,11 @@ from ._replica_sync_codec import (
     encode_replica_id_segment,
     parse_create_replica,
     parse_extract_changes,
+    parse_object_id_field,
     parse_replica_info,
     parse_replica_summaries,
     parse_synchronize_replica,
+    requested_layer_ids,
     require_replica_id,
     resolve_replica_service_path,
 )
@@ -110,21 +114,6 @@ def _service_label(service_id: str | ServiceAddress) -> str:
     return service_id.url if isinstance(service_id, ServiceAddress) else service_id
 
 
-def _build_pull_options(replica_id: str, store: LocalReplicaStore | None) -> SynchronizeReplicaOptions:
-    state = store.get_replica(replica_id) if store is not None else None
-    layer_gens = (
-        tuple(ReplicaLayerServerGen(layer_id=lid, server_gen=gen) for lid, gen in state.layer_server_gens.items())
-        if state is not None
-        else ()
-    )
-    return SynchronizeReplicaOptions(
-        replica_id=replica_id,
-        sync_direction="download",
-        replica_server_gen=state.server_gen if state is not None else None,
-        layer_server_gens=layer_gens,
-    )
-
-
 def _explicit_push_options(
     replica_id: str,
     edits: Sequence[ReplicaLayerEdits],
@@ -182,10 +171,27 @@ class ReplicaSyncClient(_SyncProtocol):
     ) -> CreateReplicaResult:
         """Create and register a replica; optionally persist its initial snapshot to ``store``."""
         form = build_create_replica_form(options)
+        object_id_fields = self._object_id_fields(requested_layer_ids(options)) if store is not None else {}
         result = parse_create_replica(self._json("POST", f"{self.path}/createReplica", data=form))
         if store is not None:
-            store.apply_create_replica(_service_label(self.service_id), result)
+            unread = [layer.layer_id for layer in result.layers if layer.layer_id not in object_id_fields]
+            object_id_fields.update(self._object_id_fields(unread))
+            store.apply_create_replica(_service_label(self.service_id), result, object_id_fields)
         return result
+
+    def _object_id_fields(self, layer_ids: Iterable[int]) -> dict[int, str]:
+        return {
+            layer_id: parse_object_id_field(
+                layer_id, self._json("GET", f"{self.path}/{layer_id}", params={"f": "json"})
+            )
+            for layer_id in layer_ids
+        }
+
+    def _store_object_id_fields(
+        self, replica_id: str, layer_ids: Iterable[int], store: LocalReplicaStore
+    ) -> None:
+        unknown = [layer_id for layer_id in layer_ids if store.object_id_field(replica_id, layer_id) is None]
+        store.set_object_id_fields(replica_id, self._object_id_fields(unknown))
 
     def extract_changes(self, options: ExtractChangesOptions) -> ExtractChangesResult:
         """Extract delta changes for a replica or explicit layer generation cursors."""
@@ -197,7 +203,11 @@ class ReplicaSyncClient(_SyncProtocol):
         options: SynchronizeReplicaOptions,
         store: LocalReplicaStore | None = None,
     ) -> SynchronizeReplicaResult:
-        """Execute download, upload, or bidirectional replica sync."""
+        """Execute download, upload, or bidirectional replica sync.
+
+        The download position in ``store`` moves only when the reply is complete. When the
+        reply exceeds the transfer limit, use :meth:`pull_changes` to download the rest.
+        """
         form = build_synchronize_form(options)
         payload = self._json(
             "POST",
@@ -206,13 +216,31 @@ class ReplicaSyncClient(_SyncProtocol):
             idempotency_key=options.idempotency_key,
         )
         result = parse_synchronize_replica(payload)
-        if store is not None and result.replica_id and store.get_replica(result.replica_id) is not None:
-            store.apply_sync_result(result)
-        return result
+        if store is not None and store.get_replica(options.replica_id) is not None:
+            self._store_object_id_fields(
+                options.replica_id, (change.layer_id for change in result.edits), store
+            )
+            store.apply_sync_result(replace(result, replica_id=options.replica_id))
+        return result if result.replica_id is not None else replace(result, replica_id=options.replica_id)
 
     def pull_changes(self, replica_id: str, store: LocalReplicaStore | None = None) -> SynchronizeReplicaResult:
-        """Download server changes for a replica, resuming from ``store`` cursors when provided."""
-        return self.synchronize(_build_pull_options(replica_id, store), store=store)
+        """Download server changes for a replica, resuming from ``store`` cursors when provided.
+
+        With a known replica in ``store``, this repeats the download until the server has no
+        more changes. The stored position moves only then, so a pull that fails part way
+        loses nothing and the next one starts from the same position.
+        """
+        state = store.get_replica(replica_id) if store is not None else None
+        if state is None:
+            return self.synchronize(SynchronizeReplicaOptions(replica_id=replica_id), store=store)
+        position = stored_position(state)
+        windows: list[SynchronizeReplicaResult] = []
+        while not windows or needs_another_window(windows[-1]):
+            if windows:
+                position = next_position(position, windows[-1])
+            options = SynchronizeReplicaOptions(replica_id=replica_id, replica_server_gen=position)
+            windows.append(self.synchronize(options, store=store))
+        return merge_pull_results(windows)
 
     def push_edits(
         self,
@@ -226,8 +254,9 @@ class ReplicaSyncClient(_SyncProtocol):
 
         Without ``edits``, the queue in ``store`` is uploaded. Each request keeps one
         idempotency key in ``store`` and is sent again by the next push until its outcome
-        is known, so a lost reply neither drops nor repeats an edit. ``idempotency_key``
-        applies to explicit ``edits`` only.
+        is known, so a lost reply neither drops nor repeats an edit. An edit that the server
+        did not apply stays in the queue with a ``rejection``. ``idempotency_key`` applies to
+        explicit ``edits`` only.
         """
         if edits is not None:
             options = _explicit_push_options(replica_id, edits, store, idempotency_key)
@@ -237,7 +266,9 @@ class ReplicaSyncClient(_SyncProtocol):
         if idempotency_key is not None:
             raise HonuaReplicaSyncError("Queued edits carry stored idempotency keys. Omit idempotency_key.")
         results: list[SynchronizeReplicaResult] = []
-        last_edit_id = max((edit.edit_id for edit in store.list_pending_edits(replica_id)), default=0)
+        pending = store.list_pending_edits(replica_id)
+        self._store_object_id_fields(replica_id, dict.fromkeys(edit.layer_id for edit in pending), store)
+        last_edit_id = max((edit.edit_id for edit in pending), default=0)
         while (upload := store.next_upload(replica_id, last_edit_id=last_edit_id)) is not None:
             results.append(self._send_upload(upload, store))
             if not results[-1].success:
@@ -325,10 +356,27 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
     ) -> CreateReplicaResult:
         """Create and register a replica; optionally persist its initial snapshot to ``store``."""
         form = build_create_replica_form(options)
+        object_id_fields = await self._object_id_fields(requested_layer_ids(options)) if store is not None else {}
         result = parse_create_replica(await self._json("POST", f"{self.path}/createReplica", data=form))
         if store is not None:
-            store.apply_create_replica(_service_label(self.service_id), result)
+            unread = [layer.layer_id for layer in result.layers if layer.layer_id not in object_id_fields]
+            object_id_fields.update(await self._object_id_fields(unread))
+            store.apply_create_replica(_service_label(self.service_id), result, object_id_fields)
         return result
+
+    async def _object_id_fields(self, layer_ids: Iterable[int]) -> dict[int, str]:
+        return {
+            layer_id: parse_object_id_field(
+                layer_id, await self._json("GET", f"{self.path}/{layer_id}", params={"f": "json"})
+            )
+            for layer_id in layer_ids
+        }
+
+    async def _store_object_id_fields(
+        self, replica_id: str, layer_ids: Iterable[int], store: LocalReplicaStore
+    ) -> None:
+        unknown = [layer_id for layer_id in layer_ids if store.object_id_field(replica_id, layer_id) is None]
+        store.set_object_id_fields(replica_id, await self._object_id_fields(unknown))
 
     async def extract_changes(self, options: ExtractChangesOptions) -> ExtractChangesResult:
         """Extract delta changes for a replica or explicit layer generation cursors."""
@@ -340,7 +388,11 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
         options: SynchronizeReplicaOptions,
         store: LocalReplicaStore | None = None,
     ) -> SynchronizeReplicaResult:
-        """Execute download, upload, or bidirectional replica sync."""
+        """Execute download, upload, or bidirectional replica sync.
+
+        The download position in ``store`` moves only when the reply is complete. When the
+        reply exceeds the transfer limit, use :meth:`pull_changes` to download the rest.
+        """
         form = build_synchronize_form(options)
         payload = await self._json(
             "POST",
@@ -349,13 +401,31 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
             idempotency_key=options.idempotency_key,
         )
         result = parse_synchronize_replica(payload)
-        if store is not None and result.replica_id and store.get_replica(result.replica_id) is not None:
-            store.apply_sync_result(result)
-        return result
+        if store is not None and store.get_replica(options.replica_id) is not None:
+            await self._store_object_id_fields(
+                options.replica_id, (change.layer_id for change in result.edits), store
+            )
+            store.apply_sync_result(replace(result, replica_id=options.replica_id))
+        return result if result.replica_id is not None else replace(result, replica_id=options.replica_id)
 
     async def pull_changes(self, replica_id: str, store: LocalReplicaStore | None = None) -> SynchronizeReplicaResult:
-        """Download server changes for a replica, resuming from ``store`` cursors when provided."""
-        return await self.synchronize(_build_pull_options(replica_id, store), store=store)
+        """Download server changes for a replica, resuming from ``store`` cursors when provided.
+
+        With a known replica in ``store``, this repeats the download until the server has no
+        more changes. The stored position moves only then, so a pull that fails part way
+        loses nothing and the next one starts from the same position.
+        """
+        state = store.get_replica(replica_id) if store is not None else None
+        if state is None:
+            return await self.synchronize(SynchronizeReplicaOptions(replica_id=replica_id), store=store)
+        position = stored_position(state)
+        windows: list[SynchronizeReplicaResult] = []
+        while not windows or needs_another_window(windows[-1]):
+            if windows:
+                position = next_position(position, windows[-1])
+            options = SynchronizeReplicaOptions(replica_id=replica_id, replica_server_gen=position)
+            windows.append(await self.synchronize(options, store=store))
+        return merge_pull_results(windows)
 
     async def push_edits(
         self,
@@ -369,8 +439,9 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
 
         Without ``edits``, the queue in ``store`` is uploaded. Each request keeps one
         idempotency key in ``store`` and is sent again by the next push until its outcome
-        is known, so a lost reply neither drops nor repeats an edit. ``idempotency_key``
-        applies to explicit ``edits`` only.
+        is known, so a lost reply neither drops nor repeats an edit. An edit that the server
+        did not apply stays in the queue with a ``rejection``. ``idempotency_key`` applies to
+        explicit ``edits`` only.
         """
         if edits is not None:
             options = _explicit_push_options(replica_id, edits, store, idempotency_key)
@@ -380,7 +451,9 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
         if idempotency_key is not None:
             raise HonuaReplicaSyncError("Queued edits carry stored idempotency keys. Omit idempotency_key.")
         results: list[SynchronizeReplicaResult] = []
-        last_edit_id = max((edit.edit_id for edit in store.list_pending_edits(replica_id)), default=0)
+        pending = store.list_pending_edits(replica_id)
+        await self._store_object_id_fields(replica_id, dict.fromkeys(edit.layer_id for edit in pending), store)
+        last_edit_id = max((edit.edit_id for edit in pending), default=0)
         while (upload := store.next_upload(replica_id, last_edit_id=last_edit_id)) is not None:
             results.append(await self._send_upload(upload, store))
             if not results[-1].success:

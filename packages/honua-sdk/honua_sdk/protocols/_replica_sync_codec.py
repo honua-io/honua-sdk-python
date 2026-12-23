@@ -287,9 +287,26 @@ def parse_extract_changes(payload: Mapping[str, Any]) -> ExtractChangesResult:
     )
 
 
+def requested_layer_ids(options: CreateReplicaOptions) -> tuple[int, ...]:
+    """Return the layer IDs that *options* names, or none when it asks for the server's default layers."""
+    names = _csv(options.layers).split(",") if options.layers is not None else []
+    return tuple(int(name) for name in names if name.strip().isdecimal())
+
+
+def parse_object_id_field(layer_id: int, payload: Mapping[str, Any]) -> str:
+    """Return the object ID field that the metadata of a layer names."""
+    field_name = opt_str(payload, "objectIdField")
+    if not field_name:
+        raise HonuaReplicaSyncError(f"The metadata of layer {layer_id} names no objectIdField.")
+    return field_name
+
+
 def parse_synchronize_replica(payload: Mapping[str, Any]) -> SynchronizeReplicaResult:
     """Parse ``POST /FeatureServer/synchronizeReplica`` response."""
     err = HonuaReplicaSyncError
+    sync_direction = opt_str(payload, "syncDirection")
+    if sync_direction not in _VALID_SYNC_DIRECTIONS:
+        raise HonuaReplicaSyncError(f"The synchronizeReplica reply has no valid syncDirection: {sync_direction!r}.")
     raw_conflicts = payload.get("conflicts", [])
     conflicts = tuple(
         ReplicaConflictRecord(
@@ -306,7 +323,7 @@ def parse_synchronize_replica(payload: Mapping[str, Any]) -> SynchronizeReplicaR
     return SynchronizeReplicaResult(
         success=bool(payload.get("success", False)),
         replica_id=opt_str(payload, "replicaID"),
-        sync_direction=opt_str(payload, "syncDirection") or "download",
+        sync_direction=sync_direction,
         server_gen=opt_int(payload, "serverGen", err),
         edits=_parse_layer_changes(payload.get("edits")),
         layer_server_gens=_parse_layer_server_gens(payload.get("layerServerGens")),

@@ -22371,7 +22371,7 @@
           "methods": {
             "apply_create_replica": {
               "kind": "method",
-              "signature": "(self, service_id: 'str', result: 'CreateReplicaResult') -> 'LocalReplicaState'"
+              "signature": "(self, service_id: 'str', result: 'CreateReplicaResult', object_id_fields: 'Mapping[int, str]') -> 'LocalReplicaState'"
             },
             "apply_replica_page": {
               "kind": "method",
@@ -22429,6 +22429,10 @@
               "kind": "method",
               "signature": "(self, replica_id: 'str', *, last_edit_id: 'int | None' = None) -> 'QueuedUpload | None'"
             },
+            "object_id_field": {
+              "kind": "method",
+              "signature": "(self, replica_id: 'str', layer_id: 'int') -> 'str | None'"
+            },
             "queue_edit": {
               "kind": "method",
               "signature": "(self, replica_id: 'str', edit: 'LocalEditDraft') -> 'PendingLocalEdit'"
@@ -22441,6 +22445,10 @@
               "kind": "method",
               "signature": "(self, upload: 'QueuedUpload') -> 'None'"
             },
+            "requeue_edits": {
+              "kind": "method",
+              "signature": "(self, replica_id: 'str', edit_ids: 'Sequence[int] | None' = None) -> 'int'"
+            },
             "resolve_conflict": {
               "kind": "method",
               "signature": "(self, replica_id: 'str', resolution: 'LocalConflictResolution') -> 'int'"
@@ -22448,6 +22456,10 @@
             "save_replica": {
               "kind": "method",
               "signature": "(self, state: 'LocalReplicaState') -> 'LocalReplicaState'"
+            },
+            "set_object_id_fields": {
+              "kind": "method",
+              "signature": "(self, replica_id: 'str', object_id_fields: 'Mapping[int, str]') -> 'None'"
             },
             "settle_upload": {
               "kind": "method",
@@ -23118,12 +23130,17 @@
               "annotation": "int",
               "default": "0",
               "name": "created_at"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "rejection"
             }
           ],
           "kind": "class",
           "module": "honua_sdk.protocols._replica_sync_models",
           "qualname": "PendingLocalEdit",
-          "signature": "(edit_id: 'int', replica_id: 'str', layer_id: 'int', operation: 'LocalEditOperation', object_id: 'int | None' = None, payload: 'Mapping[str, Any] | None' = None, created_at: 'int' = 0) -> None"
+          "signature": "(edit_id: 'int', replica_id: 'str', layer_id: 'int', operation: 'LocalEditOperation', object_id: 'int | None' = None, payload: 'Mapping[str, Any] | None' = None, created_at: 'int' = 0, rejection: 'str | None' = None) -> None"
         },
         "PmtilesArchiveMetadata": {
           "fields": [

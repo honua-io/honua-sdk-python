@@ -6455,23 +6455,17 @@ at <code>docs/core-client.md</code>.</p>
     <div class="doc doc-contents ">
 
         <p>Return a clone with overridden options.</p>
-<p>When only <code>timeout</code> and/or <code>max_retries</code> are supplied, the
-returned client <strong>reuses the original's</strong> :class:<code>httpx.Client</code>
-and its connection pool — only the per-request <code>timeout</code> and
-(optionally) the per-request retry budget are overridden. In this
-transport-sharing mode the clone does <strong>not</strong> own the underlying
-client; calling :meth:<code>close</code> on the clone is a no-op. Only the
-original is responsible for closing the transport.</p>
-<p><strong>Passing <code>base_url</code> creates an independent client; the
-transport is NOT shared.</strong> Because the underlying
-:class:<code>httpx.Client</code> binds its <code>base_url</code> (and
-authority-bound timeouts, event hooks, and connection-pool keys)
-at construction time, swapping the base URL on a shared client
-would silently target the wrong host for any code path that
-relies on those bindings. To avoid that footgun, supplying
-<code>base_url</code> builds a fresh :class:<code>httpx.Client</code> for the
-clone and the clone owns it — you must <code>clone.close()</code> (or use <code>with</code>) independently of the
-original.</p>
+<p>A clone made with <code>timeout</code> or <code>max_retries</code> only <strong>shares the
+original's</strong> :class:<code>httpx.Client</code>, also when the caller supplied
+it. The overrides apply to each request. The clone does <strong>not</strong> own
+the shared client: calling :meth:<code>close</code> on the clone is a no-op, and
+only the owner of the client closes it.</p>
+<p>A clone made with <code>base_url</code> owns a new :class:<code>httpx.Client</code>
+with its own connection pool, because a :class:<code>httpx.Client</code>
+binds its base URL at construction. Close that clone separately.
+A client built with <code>client=</code> cannot change its base URL, because
+the SDK cannot copy the proxy, certificates and headers of the
+supplied client.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -6494,11 +6488,8 @@ original.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>When set, overrides the per-request timeout. Smaller
-<code>timeout</code> values automatically build an independent
-client (with the smaller transport timeout); larger
-values reuse the parent's transport with a per-request
-<code>httpx.Timeout(...)</code> override.</p>
+                <p>Timeout in seconds for each request of the clone. It can
+be shorter or longer than the original's.</p>
               </div>
             </td>
             <td>
@@ -6514,9 +6505,8 @@ values reuse the parent's transport with a per-request
             </td>
             <td>
               <div class="doc-md-description">
-                <p>When set, overrides the retry budget. <code>0</code>
-disables retries on the clone via a per-request extension
-read by the retry transport.</p>
+                <p>Retry budget for each request of the clone. <code>0</code>
+disables retries.</p>
               </div>
             </td>
             <td>
@@ -6532,10 +6522,7 @@ read by the retry transport.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>When set, the returned clone is fully independent
-(owns its own :class:<code>httpx.Client</code> and connection
-pool) and must be closed separately. The transport is
-NOT shared with the original.</p>
+                <p>Base URL of the clone.</p>
               </div>
             </td>
             <td>
@@ -6561,47 +6548,31 @@ NOT shared with the original.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>class:<code>HonuaClient</code> — transport-sharing when the</p>
+                <p>class:<code>HonuaClient</code> with the overrides applied.</p>
               </div>
             </td>
           </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
           <tr class="doc-section-item">
-<td></td>            <td>
-                  <code>&#39;HonuaClient&#39;</code>
+            <td>
+                  <code><span title="ValueError">ValueError</span></code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>override timeout is greater than or equal to the parent's</p>
-              </div>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-<td></td>            <td>
-                  <code>&#39;HonuaClient&#39;</code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>configured timeout, independently-owned when <code>base_url</code> is</p>
-              </div>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-<td></td>            <td>
-                  <code>&#39;HonuaClient&#39;</code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>supplied or when <code>timeout</code> is smaller than the parent's</p>
-              </div>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-<td></td>            <td>
-                  <code>&#39;HonuaClient&#39;</code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>configured timeout.</p>
+                <p><code>base_url</code> is set and the caller supplied the
+original's HTTP client.</p>
               </div>
             </td>
           </tr>
@@ -6642,7 +6613,17 @@ NOT shared with the original.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The raw readiness JSON payload as a <code>dict</code>.</p>
+                <p>The raw readiness JSON payload as a <code>dict</code>, or <code>{"raw": &lt;text&gt;}</code></p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="dict">dict</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>when the server answers in plain text.</p>
               </div>
             </td>
           </tr>
@@ -11169,24 +11150,17 @@ at <code>docs/core-client.md</code>.</p>
     <div class="doc doc-contents ">
 
         <p>Return a clone with overridden options.</p>
-<p>When only <code>timeout</code> and/or <code>max_retries</code> are supplied, the
-returned client <strong>reuses the original's</strong> :class:<code>httpx.AsyncClient</code>
-and its connection pool — only the per-request <code>timeout</code> and
-(optionally) the per-request retry budget are overridden. In this
-transport-sharing mode the clone does <strong>not</strong> own the underlying
-client; awaiting :meth:<code>close</code> on the clone is a no-op. Only the
-original is responsible for closing the transport.</p>
-<p><strong>Passing <code>base_url</code> creates an independent client; the
-transport is NOT shared.</strong> Because the underlying
-:class:<code>httpx.AsyncClient</code> binds its <code>base_url</code> (and
-authority-bound timeouts, event hooks, and connection-pool keys)
-at construction time, swapping the base URL on a shared client
-would silently target the wrong host for any code path that
-relies on those bindings. To avoid that footgun, supplying
-<code>base_url</code> builds a fresh :class:<code>httpx.AsyncClient</code> for the
-clone and the clone owns it — you must <code>await
-clone.close()</code> (or use <code>async with</code>) independently of the
-original.</p>
+<p>A clone made with <code>timeout</code> or <code>max_retries</code> only <strong>shares the
+original's</strong> :class:<code>httpx.AsyncClient</code>, also when the caller supplied
+it. The overrides apply to each request. The clone does <strong>not</strong> own
+the shared client: awaiting :meth:<code>close</code> on the clone is a no-op, and
+only the owner of the client closes it.</p>
+<p>A clone made with <code>base_url</code> owns a new :class:<code>httpx.AsyncClient</code>
+with its own connection pool, because an :class:<code>httpx.AsyncClient</code>
+binds its base URL at construction. Close that clone separately.
+A client built with <code>client=</code> cannot change its base URL, because
+the SDK cannot copy the proxy, certificates and headers of the
+supplied client.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -11209,11 +11183,8 @@ original.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>When set, overrides the per-request timeout. Smaller
-<code>timeout</code> values automatically build an independent
-client (with the smaller transport timeout); larger
-values reuse the parent's transport with a per-request
-<code>httpx.Timeout(...)</code> override.</p>
+                <p>Timeout in seconds for each request of the clone. It can
+be shorter or longer than the original's.</p>
               </div>
             </td>
             <td>
@@ -11229,9 +11200,8 @@ values reuse the parent's transport with a per-request
             </td>
             <td>
               <div class="doc-md-description">
-                <p>When set, overrides the retry budget. <code>0</code>
-disables retries on the clone via a per-request extension
-read by the retry transport.</p>
+                <p>Retry budget for each request of the clone. <code>0</code>
+disables retries.</p>
               </div>
             </td>
             <td>
@@ -11247,10 +11217,7 @@ read by the retry transport.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>When set, the returned clone is fully independent
-(owns its own :class:<code>httpx.AsyncClient</code> and connection
-pool) and must be closed separately. The transport is
-NOT shared with the original.</p>
+                <p>Base URL of the clone.</p>
               </div>
             </td>
             <td>
@@ -11276,47 +11243,31 @@ NOT shared with the original.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>class:<code>AsyncHonuaClient</code> — transport-sharing when the</p>
+                <p>class:<code>AsyncHonuaClient</code> with the overrides applied.</p>
               </div>
             </td>
           </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
           <tr class="doc-section-item">
-<td></td>            <td>
-                  <code>&#39;AsyncHonuaClient&#39;</code>
+            <td>
+                  <code><span title="ValueError">ValueError</span></code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>override timeout is greater than or equal to the parent's</p>
-              </div>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-<td></td>            <td>
-                  <code>&#39;AsyncHonuaClient&#39;</code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>configured timeout, independently-owned when <code>base_url</code> is</p>
-              </div>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-<td></td>            <td>
-                  <code>&#39;AsyncHonuaClient&#39;</code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>supplied or when <code>timeout</code> is smaller than the parent's</p>
-              </div>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-<td></td>            <td>
-                  <code>&#39;AsyncHonuaClient&#39;</code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>configured timeout.</p>
+                <p><code>base_url</code> is set and the caller supplied the
+original's HTTP client.</p>
               </div>
             </td>
           </tr>
@@ -11361,7 +11312,17 @@ NOT shared with the original.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The raw readiness JSON payload as a <code>dict</code>.</p>
+                <p>The raw readiness JSON payload as a <code>dict</code>, or <code>{"raw": &lt;text&gt;}</code></p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="dict">dict</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>when the server answers in plain text.</p>
               </div>
             </td>
           </tr>

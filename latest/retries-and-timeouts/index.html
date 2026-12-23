@@ -2173,21 +2173,23 @@ you want a clone that applies the same overrides across many requests:</p>
 </code></pre></div>
 <p>Behaviour notes:</p>
 <ul>
-<li><strong>Timeout floor.</strong> The underlying <code>httpx.Client</code> binds its timeout at
-  construction. Tightening the timeout (<code>new &lt; init</code>) builds an
-  <strong>independent clone</strong> with its own <code>httpx.Client</code> so the lower
-  transport timeout actually applies. Loosening (<code>new &gt;= init</code>) reuses
-  the parent's <code>httpx.Client</code> and pool with a per-request
-  <code>httpx.Timeout(...)</code> override.</li>
-<li><strong>Connection-pool sharing.</strong> Transport-sharing clones do not own the
-  transport — calling <code>close()</code> on the clone is a no-op; only the
-  parent's <code>close()</code> (or context-manager exit) tears the pool down.</li>
-<li><strong><code>base_url</code> always clones.</strong> Passing <code>base_url=</code> always builds an
-  independent clone; the clone owns its <code>httpx.Client</code> and must be
-  closed independently.</li>
+<li><strong>One HTTP client.</strong> A clone made with <code>timeout=</code> or <code>max_retries=</code> uses the
+  original's <code>httpx.Client</code> and connection pool, also when you supplied that
+  client with <code>client=</code>. The timeout applies to each request and can be
+  shorter or longer than the original's. The geocoder and the portal client
+  that you get from the clone use the same overrides.</li>
+<li><strong>Closing.</strong> The clone does not own the shared <code>httpx.Client</code>: <code>close()</code> on
+  the clone is a no-op. The original's <code>close()</code> (or context-manager exit)
+  closes the connection pool, unless you supplied the client.</li>
+<li><strong><code>base_url</code>.</strong> A clone made with <code>base_url=</code> owns a new <code>httpx.Client</code>, so
+  close it separately. If you supplied the original's <code>httpx.Client</code>,
+  <code>with_options(base_url=...)</code> raises <code>ValueError</code>, because the SDK cannot copy
+  the proxy, certificates and headers of your client. Build a second client
+  with an <code>httpx.Client</code> for that base URL.</li>
 <li><strong><code>max_retries</code> overrides</strong> are forwarded to the retry transport via
-  <code>request.extensions["honua_max_retries"]</code>, so they apply even on
-  transport-sharing clones.</li>
+  <code>request.extensions["honua_max_retries"]</code>, so they apply to
+  a shared <code>httpx.Client</code>. They have no effect on a client that you supplied
+  without the SDK's <code>RetryTransport</code>.</li>
 </ul>
 <h2 id="worked-recipes">Worked recipes<a class="headerlink" href="#worked-recipes" title="Permanent link">&para;</a></h2>
 <h3 id="honor-server-provided-retry-after">Honor server-provided <code>Retry-After</code><a class="headerlink" href="#honor-server-provided-retry-after" title="Permanent link">&para;</a></h3>

@@ -1555,6 +1555,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#honua_sdk.errors.HonuaResponseError" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        HonuaResponseError
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#honua_sdk.errors.HonuaTransportError" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1840,6 +1851,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#honua_sdk.errors.HonuaResponseError" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        HonuaResponseError
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#honua_sdk.errors.HonuaTransportError" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1909,7 +1931,11 @@
 from <a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaHttpError" href="#honua_sdk.errors.HonuaHttpError"><code>HonuaHttpError</code></a>, with
 <a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaAuthError" href="#honua_sdk.errors.HonuaAuthError"><code>HonuaAuthError</code></a> (401/403) and
 <a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaRateLimitError" href="#honua_sdk.errors.HonuaRateLimitError"><code>HonuaRateLimitError</code></a> (429) as
-the two specialized HTTP subclasses worth catching individually.
+the two specialized HTTP subclasses worth catching individually. A success
+response that is not a usable answer (a web page, an error report, JSON
+without a required list, or data that does not fit the model) raises
+<a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaResponseError" href="#honua_sdk.errors.HonuaResponseError"><code>HonuaResponseError</code></a>, so an empty
+result always means that the server found nothing.
 Transport-level failures derive from
 <a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaTransportError" href="#honua_sdk.errors.HonuaTransportError"><code>HonuaTransportError</code></a>, with
 <a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaTimeoutError" href="#honua_sdk.errors.HonuaTimeoutError"><code>HonuaTimeoutError</code></a> for explicit
@@ -1918,6 +1944,12 @@ deadline misses. A paged read that cannot reach its last row raises
 An edit with a value that is not a feature raises
 <a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaInvalidFeatureError" href="#honua_sdk.errors.HonuaInvalidFeatureError"><code>HonuaInvalidFeatureError</code></a> before a
 request is sent.</p>
+<p>The text of an HTTP error includes what the server explained, such as the name
+of an unknown field; <code>error.details</code> holds the same explanations as a tuple.
+The text of a request timeout names the request path, the limit that passed and
+the number of attempts, also available as <code>error.request_path</code>,
+<code>error.limit_seconds</code> and <code>error.attempts</code>. Credentials are masked in all of
+them.</p>
 <p>Catch <code>HonuaError</code> to handle any SDK failure; catch the narrower
 subclasses when you want retry or surfacing logic tuned to a specific
 failure mode. See
@@ -2031,6 +2063,17 @@ can <code>except</code> them individually while still catching
               <div class="doc-md-description">
                 <p>Server-supplied error message (defaults to the
 response reason phrase when none was provided in the body).</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><span title="honua_sdk.errors.HonuaHttpError.details">details</span></code></td>
+            <td>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>What the server explained besides the message, such as the
+name of an unknown field. <code>str(error)</code> includes these texts.</p>
               </div>
             </td>
           </tr>
@@ -2371,6 +2414,114 @@ headers (<code>Authorization</code>, <code>Cookie</code>, <code>Proxy-Authorizat
 
 
 
+<h2 id="honua_sdk.errors.HonuaResponseError" class="doc doc-heading">
+            <code>honua_sdk.errors.HonuaResponseError</code>
+
+
+<a href="#honua_sdk.errors.HonuaResponseError" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaHttpError" href="#honua_sdk.errors.HonuaHttpError">HonuaHttpError</a></code></p>
+
+
+
+        <p>The server answered with a success status, but the body is not a usable answer.</p>
+<p>Raised when the body is a web page, an error report without a numeric
+code, a reply with <code>"success": false</code>, JSON without a required member, or
+data that does not fit the expected model. An empty result never raises
+this error.</p>
+
+
+<p><span class="doc-section-title">Attributes:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td><code><span title="honua_sdk.errors.HonuaResponseError.status_code">status_code</span></code></td>
+            <td>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The success status of the response, usually <code>200</code>.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><span title="honua_sdk.errors.HonuaResponseError.message">message</span></code></td>
+            <td>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>What the server reported, or what is wrong with the body.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><span title="honua_sdk.errors.HonuaResponseError.body">body</span></code></td>
+            <td>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Parsed JSON body when available, otherwise the raw text,
+with credentials masked.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><span title="honua_sdk.errors.HonuaResponseError.machine_code">machine_code</span></code></td>
+            <td>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The text code that the server reported, or
+<code>invalid_response</code>.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
 <h2 id="honua_sdk.errors.HonuaTransportError" class="doc doc-heading">
             <code>honua_sdk.errors.HonuaTransportError</code>
 
@@ -2391,6 +2542,43 @@ Catch this (or its parent :class:<code>HonuaError</code>) for retry-style logic
 that does not depend on a response body. Wraps the underlying
 :class:<code>httpx.HTTPError</code> via the standard <code>__cause__</code> chain when
 raised by the SDK transport layer.</p>
+
+
+<p><span class="doc-section-title">Attributes:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td><code><span title="honua_sdk.errors.HonuaTransportError.cause_type">cause_type</span></code></td>
+            <td>
+                  <code><span title="str">str</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Class name of the underlying HTTP library error, or
+<code>None</code>.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><span title="honua_sdk.errors.HonuaTransportError.url">url</span></code></td>
+            <td>
+                  <code><span title="str">str</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>URL of the failed request with credentials masked, or <code>None</code>.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
 
 
 
@@ -2443,6 +2631,55 @@ raised by the SDK transport layer.</p>
 treat timeouts and other transport failures uniformly. Raised when
 the underlying :class:<code>httpx.Timeout</code> (connect / read / write / pool)
 fires before the server returns a response.</p>
+
+
+<p><span class="doc-section-title">Attributes:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td><code><span title="honua_sdk.errors.HonuaTimeoutError.request_path">request_path</span></code></td>
+            <td>
+                  <code><span title="str">str</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Path of the request, with credentials masked, or
+<code>None</code> when no single HTTP request timed out.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><span title="honua_sdk.errors.HonuaTimeoutError.limit_seconds">limit_seconds</span></code></td>
+            <td>
+                  <code><span title="float">float</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The time limit that passed, for each attempt, or
+<code>None</code> when the request had no such limit.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><span title="honua_sdk.errors.HonuaTimeoutError.attempts">attempts</span></code></td>
+            <td>
+                  <code><span title="int">int</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>How often the request was sent.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
 
 
 

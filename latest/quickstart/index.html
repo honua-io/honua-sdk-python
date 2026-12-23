@@ -2468,12 +2468,17 @@ GeoDataFrame's CRS is correct without guessing <code>EPSG:4326</code>.</p>
 <tr>
 <td><code>HonuaHttpError</code> (any 4xx/5xx)</td>
 <td>Other server-side errors</td>
-<td>Inspect <code>error.status_code</code> and <code>error.body</code></td>
+<td>Read <code>error.details</code> for what the server explained, and inspect <code>error.status_code</code> and <code>error.body</code></td>
+</tr>
+<tr>
+<td><code>HonuaResponseError</code></td>
+<td>A success response is a web page, an error report or data without its required members</td>
+<td>Check the base URL and any proxy or sign-in page in front of the server; <code>error.body</code> holds what the server sent</td>
 </tr>
 <tr>
 <td><code>HonuaTimeoutError</code></td>
 <td>Request exceeded the configured timeout</td>
-<td>Pass <code>timeout=</code> to the client or use <code>client.with_options(timeout=...)</code> for a one-off</td>
+<td>The text names the path, the limit and the attempts. Pass <code>timeout=</code> to the client or use <code>client.with_options(timeout=...)</code> for a one-off</td>
 </tr>
 <tr>
 <td><code>HonuaTransportError</code></td>

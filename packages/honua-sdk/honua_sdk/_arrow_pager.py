@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator, Iterator, Mapping
 from typing import TYPE_CHECKING, Any, Literal
 
 from ._arrow_join import join_pages
-from ._arrow_statistics import requests_statistics
+from ._arrow_statistics import requests_statistics, statistics_order
 from ._async_page_walker import walk_pages_async
 from ._endpoints import ColumnarQueryOptions
 from ._page_walk import PagePosition, PageReading, PageWindow, row_key_set
@@ -52,6 +52,8 @@ class _ArrowRead:
             raise ValueError("offset must be non-negative.")
         self.window = PageWindow(int(options.get("page_size", _DEFAULT_ARROW_PAGE_SIZE)), limit, int(offset))
         self._filters = {key: value for key, value in extra_params.items() if key not in _PAGING_PARAMS}
+        if requests_statistics(self._filters) and (order := statistics_order(self._filters)):
+            self._filters["orderByFields"] = order
         self._request_options = {key: value for key, value in options.items() if key in _REQUEST_OPTION_KEYS}
         self._remaining = limit
         self._total: int | None = None

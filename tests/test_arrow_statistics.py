@@ -92,6 +92,29 @@ def test_a_page_whose_only_group_is_null_joins_the_other_pages(field: dict[str, 
     assert table.to_pylist() == groups
 
 
+@pytest.mark.parametrize(
+    ("groups", "requested", "sent"),
+    [
+        ("zone, owner", None, "zone,owner"),
+        ("zone,owner", "parcels DESC", "parcels DESC,zone,owner"),
+        ("zone,owner", "ZONE DESC", "ZONE DESC,owner"),
+    ],
+)
+def test_groups_are_paged_in_an_order_that_leaves_no_ties(groups: str, requested: str | None, sent: str) -> None:
+    orders: list[str | None] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        orders.append(request.url.params.get("orderByFields"))
+        return httpx.Response(200, json={"features": []})
+
+    extra_params = {"outStatistics": "[]", "groupByFieldsForStatistics": groups}
+    if requested is not None:
+        extra_params["orderByFields"] = requested
+    with HonuaClient("https://example.test", transport=httpx.MockTransport(handle)) as client:
+        client.layer("parcels", 0).to_arrow(extra_params=extra_params)
+    assert orders == [sent]
+
+
 async def test_source_reads_every_statistics_group_into_one_table() -> None:
     transport = _answer(GROUPS, fields=FIELDS)
     with HonuaClient("https://example.test", transport=transport) as client:

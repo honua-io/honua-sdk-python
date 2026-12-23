@@ -67,7 +67,7 @@ from honua_sdk.protocols.replica_sync import (
     ReplicaSyncClient,
 )
 
-replica_id = "rep-1"
+replica_id = "rep-field-1"  # created.replica_id of the download above
 
 with (
     HonuaClient("https://your-honua-server.com", api_key="<api-key>") as client,
@@ -175,7 +175,7 @@ example after `pull_changes()`:
 ```python
 from honua_sdk.protocols.replica_sync import LocalReplicaStore
 
-replica_id = "rep-1"
+replica_id = "rep-field-1"
 
 with LocalReplicaStore("field_cache.sqlite") as store:
     for edit in store.list_pending_edits(replica_id):

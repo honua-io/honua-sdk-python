@@ -87,3 +87,27 @@ def test_successful_call_returns_the_tool_result(ask: Any) -> None:
 
 def test_unknown_tool_is_an_error_result(ask: Any) -> None:
     assert ask(lambda session: session.call_tool("honua_missing", {}))["isError"] is True
+
+
+def _exchange(server: Any, question: Callable[[Any], Awaitable[Any]]) -> dict[str, Any]:
+    async def _run() -> Any:
+        async with _connect(server) as session:
+            return await question(session)
+
+    return asyncio.run(_run()).model_dump(by_alias=True, exclude_none=True)
+
+
+def test_name_clash_is_refused_and_leaves_the_server_unchanged() -> None:
+    server = HighLevelServer("honua")
+
+    def _own_tool(town: str) -> str:
+        return f"own {town}"
+
+    server.add_tool(_own_tool, name="honua_list_scenes")
+    before = _exchange(server, lambda session: session.list_tools())
+    options = McpAdapterOptions(executor=_succeed_unless_geoprocessing)
+    with pytest.raises(ValueError, match="honua_list_scenes"):
+        register_mcp_tools(server, default_tool_registry(), options=options)
+    assert _exchange(server, lambda session: session.list_tools()) == before
+    result = _exchange(server, lambda session: session.call_tool("honua_list_scenes", {"town": "Hilo"}))
+    assert result["content"][0]["text"] == "own Hilo"

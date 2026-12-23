@@ -87,7 +87,8 @@ a supported version, `mcp>=1.21.1,<3`.
 
 Clients see each tool's title, full input schema, and `readOnlyHint` / `destructiveHint`. A
 refused or failed call returns an MCP result with `isError: true` and the error envelope in
-`structuredContent`:
+`structuredContent`. Registration raises `ValueError` and changes nothing when a high-level server
+already has a tool with one of the names:
 
 ```python
 from honua_sdk import HonuaClient

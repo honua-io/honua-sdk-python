@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import importlib
 import inspect
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -163,10 +163,23 @@ def _high_level_tool_options(handler: McpToolHandler) -> dict[str, Any]:
     }
 
 
+def _registered_tool(mcp_server: Any, name: str) -> Any:
+    tool_manager = getattr(mcp_server, "_tool_manager", None)
+    return None if tool_manager is None else tool_manager.get_tool(name)
+
+
+def _refuse_name_clashes(mcp_server: Any, tool_names: Iterable[str]) -> None:
+    clashes = [name for name in tool_names if _registered_tool(mcp_server, name) is not None]
+    if clashes:
+        raise ValueError(
+            f"The MCP server already has tools named {', '.join(clashes)}. No Honua tool was registered. "
+            "Rename the existing tools, or leave these out with AgentSafetyPolicy.denied_tools."
+        )
+
+
 def _publish_exact_input_schema(mcp_server: Any, handler: McpToolHandler) -> None:
     """Replace the schema a high-level server derives from the signature, which has no descriptions or limits."""
-    tool_manager = getattr(mcp_server, "_tool_manager", None)
-    registered = None if tool_manager is None else tool_manager.get_tool(handler.spec.name)
+    registered = _registered_tool(mcp_server, handler.spec.name)
     if registered is not None:
         registered.parameters = dict(handler.spec.input_schema)
 
@@ -214,11 +227,13 @@ def register_mcp_tools(
     low-level one is ``mcp.server.lowlevel.Server``. Clients see each tool's full input schema
     and its read-only and destructive hints, and a refused or failed call has ``isError`` set.
 
-    Returns the ordered tuple of registered tool names.
+    Returns the ordered tuple of registered tool names. Raises :class:`ValueError`, before
+    registering anything, when a high-level server already has a tool with one of the names.
     """
     handlers = create_mcp_tool_handlers(source, options=options)
     add_tool = getattr(mcp_server, "add_tool", None)
     if callable(add_tool):
+        _refuse_name_clashes(mcp_server, handlers)
         for handler in handlers.values():
             add_tool(_wrap_high_level_fn(handler), **_high_level_tool_options(handler))
             _publish_exact_input_schema(mcp_server, handler)

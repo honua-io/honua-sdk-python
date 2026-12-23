@@ -301,11 +301,14 @@ def filters_survive(run: ScenarioRun) -> None:
 
 
 def _polygon_options(run: ScenarioRun) -> dict[str, Any]:
+    """Return the options of the read, and note where they differ from what a caller would write."""
     geometry = run.answer("queries.polygon1200.geometry")
     if run.transport in (OGC, ODATA):
         condition = where(run.transport, intersects_text(run.transport, geometry["coordinates"][0]))
-        # The server takes seconds to evaluate this polygon over OData, for every page.
-        return {**condition, "page_size": 800} if run.transport == ODATA else condition
+        if run.transport == ODATA:
+            run.notes.append("polygon: read with 800 rows a page, because the server evaluates it anew for every page")
+            return {**condition, "page_size": 800}
+        return condition
     return {"spatial_filter": {"geometry": geometry, "relationship": "intersects", "inSR": 4326}}
 
 

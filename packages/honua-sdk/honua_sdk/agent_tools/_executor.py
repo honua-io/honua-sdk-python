@@ -5,14 +5,14 @@ from __future__ import annotations
 import inspect
 from collections.abc import Callable, Generator, Mapping
 from copy import copy
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Any, cast
 
 from honua_sdk._redaction import redact_document_around_features
 from honua_sdk.async_client import AsyncHonuaClient
 from honua_sdk.client import HonuaClient
 from honua_sdk.errors import HonuaError
-from honua_sdk.geoprocessing import GeoprocessingJob, GeoprocessingJobError, GeoprocessingTimeoutError, WaitOptions
+from honua_sdk.geoprocessing import GeoprocessingTimeoutError
 
 from ._admin_bridge import (
     AdminToolFilter,
@@ -22,6 +22,7 @@ from ._admin_bridge import (
     invoke_admin_operation_sync,
 )
 from ._arguments import authorize_call
+from ._job_tools import check_job, execute_process, list_processes
 from ._safety import (
     AgentSafetyPolicy,
     AgentSafetyViolation,
@@ -30,26 +31,21 @@ from ._safety import (
 )
 from ._schemas import ToolRegistry, ToolSpec, default_tool_registry
 from ._serialization import (
-    DEFAULT_JOB_WAIT_SECONDS,
     DispatchOutcome,
     RowLimit,
     ToolErrorDetail,
     ToolResult,
     build_source_query_args,
-    optional_positive_finite_float,
     optional_positive_int,
     optional_str_list,
-    parse_gp_execute_args,
     require_int,
     require_str,
     serialize_error,
-    serialize_job,
     serialize_layer_schema,
     serialize_query_result,
     serialize_scene_resolution,
     serialize_scene_summary,
     serialize_search_result,
-    serialize_unfinished_job,
 )
 
 _CAUGHT_ERRORS = (
@@ -74,7 +70,7 @@ class _PreparedCall:
 
 
 @dataclass(slots=True)
-class _CallContext:
+class CallContext:
     """Execution state and cleanup hooks shared across sync and async drivers."""
 
     client: Any
@@ -83,11 +79,11 @@ class _CallContext:
     closers: list[Callable[[], Any]] = field(default_factory=list)
 
 
-_ToolGenerator = Generator[Any, Any, DispatchOutcome]
-_CoreHandler = Callable[[_CallContext, Mapping[str, Any]], _ToolGenerator]
+ToolGenerator = Generator[Any, Any, DispatchOutcome]
+_CoreHandler = Callable[[CallContext, Mapping[str, Any]], ToolGenerator]
 
 
-def _drive_sync(gen: _ToolGenerator, closers: list[Callable[[], Any]]) -> DispatchOutcome:
+def _drive_sync(gen: ToolGenerator, closers: list[Callable[[], Any]]) -> DispatchOutcome:
     """Step a single-source tool generator synchronously and run registered closers."""
     try:
         pending = next(gen)
@@ -105,7 +101,7 @@ def _drive_sync(gen: _ToolGenerator, closers: list[Callable[[], Any]]) -> Dispat
             close()
 
 
-async def _drive_async(gen: _ToolGenerator, closers: list[Callable[[], Any]]) -> DispatchOutcome:
+async def _drive_async(gen: ToolGenerator, closers: list[Callable[[], Any]]) -> DispatchOutcome:
     """Step a single-source tool generator asynchronously and await registered closers."""
     try:
         pending = next(gen)
@@ -126,31 +122,31 @@ async def _drive_async(gen: _ToolGenerator, closers: list[Callable[[], Any]]) ->
                 await outcome
 
 
-def _handle_query_features(ctx: _CallContext, args: Mapping[str, Any]) -> _ToolGenerator:
+def _handle_query_features(ctx: CallContext, args: Mapping[str, Any]) -> ToolGenerator:
     service_id, layer_id, query, effective_limit = build_source_query_args(args, ctx.max_features)
     source = ctx.client.layer(service_id, layer_id)
     result = yield source.query(query)
     return serialize_query_result(result, RowLimit(ctx.arguments_as_sent.get("limit"), effective_limit))
 
 
-def _handle_describe_layer(ctx: _CallContext, args: Mapping[str, Any]) -> _ToolGenerator:
+def _handle_describe_layer(ctx: CallContext, args: Mapping[str, Any]) -> ToolGenerator:
     source = ctx.client.layer(require_str(args, "service_id"), require_int(args, "layer_id"))
     schema = yield source.schema()
     return DispatchOutcome(data=serialize_layer_schema(schema))
 
 
-def _handle_list_services(ctx: _CallContext, args: Mapping[str, Any]) -> _ToolGenerator:
+def _handle_list_services(ctx: CallContext, args: Mapping[str, Any]) -> ToolGenerator:
     folder = args.get("folder_name")
     services = yield ctx.client.list_services(folder_name=str(folder) if folder is not None else None)
     return DispatchOutcome(data=services)
 
 
-def _handle_list_scenes(ctx: _CallContext, args: Mapping[str, Any]) -> _ToolGenerator:
+def _handle_list_scenes(ctx: CallContext, args: Mapping[str, Any]) -> ToolGenerator:
     scenes = yield ctx.client.scenes().list_scenes(capabilities=optional_str_list(args, "capabilities"))
     return DispatchOutcome(data={"scenes": [serialize_scene_summary(item) for item in scenes]})
 
 
-def _handle_resolve_scene(ctx: _CallContext, args: Mapping[str, Any]) -> _ToolGenerator:
+def _handle_resolve_scene(ctx: CallContext, args: Mapping[str, Any]) -> ToolGenerator:
     res = yield ctx.client.scenes().resolve_scene(
         require_str(args, "scene_id"),
         required_capabilities=optional_str_list(args, "required_capabilities"),
@@ -159,65 +155,13 @@ def _handle_resolve_scene(ctx: _CallContext, args: Mapping[str, Any]) -> _ToolGe
     return DispatchOutcome(data=serialize_scene_resolution(res))
 
 
-def _handle_sharing_search(ctx: _CallContext, args: Mapping[str, Any]) -> _ToolGenerator:
+def _handle_sharing_search(ctx: CallContext, args: Mapping[str, Any]) -> ToolGenerator:
     start = optional_positive_int(args, "start", 1)
     num = min(optional_positive_int(args, "num", _DEFAULT_SEARCH_NUM), ctx.max_features)
     sharing = ctx.client.portal()
     ctx.closers.append(sharing.close)
     page = yield sharing.search(require_str(args, "query"), start=start, num=num)
     return serialize_search_result(page, RowLimit(ctx.arguments_as_sent.get("num"), num))
-
-
-def _handle_gp_list_processes(ctx: _CallContext, args: Mapping[str, Any]) -> _ToolGenerator:
-    del args
-    processes = yield ctx.client.geoprocessing().processes()
-    return DispatchOutcome(data=processes)
-
-
-def _handle_gp_execute(ctx: _CallContext, args: Mapping[str, Any]) -> _ToolGenerator:
-    process_id, inputs, options, timeout = parse_gp_execute_args(args)
-    gp = ctx.client.geoprocessing()
-    submitted = yield gp.submit_request(process_id, inputs, options)
-    job = submitted if submitted.process_id else replace(submitted, process_id=process_id)
-    try:
-        job = yield from _wait_for_end(gp, job, WaitOptions(timeout=timeout))
-        return (yield from _read_outputs(gp, job))
-    except GeoprocessingJobError:
-        raise
-    except (HonuaError, OSError) as error:
-        if not job.job_id:
-            raise
-        return _report_unfinished_job(job, error)
-
-
-def _handle_gp_get_job(ctx: _CallContext, args: Mapping[str, Any]) -> _ToolGenerator:
-    timeout = optional_positive_finite_float(args, "timeout_seconds", DEFAULT_JOB_WAIT_SECONDS)
-    gp = ctx.client.geoprocessing()
-    job = yield gp.job(require_str(args, "job_id"))
-    try:
-        job = yield from _wait_for_end(gp, job, WaitOptions(timeout=timeout, dismiss_on_cancel=False))
-    except GeoprocessingTimeoutError as error:
-        return _report_unfinished_job(job, error)
-    return (yield from _read_outputs(gp, job))
-
-
-def _wait_for_end(
-    gp: Any, job: GeoprocessingJob, options: WaitOptions
-) -> Generator[Any, Any, GeoprocessingJob]:
-    finished = job if job.inline_results is not None else (yield gp.wait_for_job(job, options))
-    if not finished.succeeded:
-        raise GeoprocessingJobError(finished)
-    return replace(job, status=finished.status)
-
-
-def _read_outputs(gp: Any, job: GeoprocessingJob) -> _ToolGenerator:
-    results = yield gp.results(job)
-    return DispatchOutcome(data={**serialize_job(job), "results": results})
-
-
-def _report_unfinished_job(job: GeoprocessingJob, error: Exception) -> DispatchOutcome:
-    last_seen = error.job if isinstance(error, GeoprocessingTimeoutError) else job
-    return serialize_unfinished_job(replace(job, status=last_seen.status), str(error))
 
 
 _CORE_HANDLERS: Mapping[str, _CoreHandler] = {
@@ -227,9 +171,9 @@ _CORE_HANDLERS: Mapping[str, _CoreHandler] = {
     "honua_list_scenes": _handle_list_scenes,
     "honua_resolve_scene": _handle_resolve_scene,
     "honua_portal_search": _handle_sharing_search,
-    "honua_gp_list_processes": _handle_gp_list_processes,
-    "honua_gp_execute": _handle_gp_execute,
-    "honua_gp_get_job": _handle_gp_get_job,
+    "honua_gp_list_processes": list_processes,
+    "honua_gp_execute": execute_process,
+    "honua_gp_get_job": check_job,
 }
 
 #: The capabilities that a server must not report as unavailable for a tool to be listed.
@@ -408,7 +352,7 @@ class HonuaAgentToolkit:
         handler = _CORE_HANDLERS.get(call.tool_name)
         if handler is None:
             raise KeyError(call.tool_name)
-        ctx = _CallContext(self._client, self._policy.max_features, call.arguments_as_sent)
+        ctx = CallContext(self._client, self._policy.max_features, call.arguments_as_sent)
         return _drive_sync(handler(ctx, call.arguments), ctx.closers)
 
     async def _dispatch_async(self, call: _PreparedCall) -> DispatchOutcome:
@@ -424,7 +368,7 @@ class HonuaAgentToolkit:
         handler = _CORE_HANDLERS.get(call.tool_name)
         if handler is None:
             raise KeyError(call.tool_name)
-        ctx = _CallContext(self._client, self._policy.max_features, call.arguments_as_sent)
+        ctx = CallContext(self._client, self._policy.max_features, call.arguments_as_sent)
         return await _drive_async(handler(ctx, call.arguments), ctx.closers)
 
 

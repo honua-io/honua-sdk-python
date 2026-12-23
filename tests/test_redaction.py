@@ -25,7 +25,7 @@ from honua_sdk._redaction import (
 from honua_sdk.agent_tools import HonuaAgentToolkit, sanitize_data
 from honua_sdk.agent_tools._serialization import serialize_error
 from honua_sdk.diagnostics import sanitize_headers
-from honua_sdk.errors import HonuaGrpcError, HonuaTransportError
+from honua_sdk.errors import HonuaGrpcError, HonuaHttpError, HonuaTransportError
 from honua_sdk.gp_diagnostics import diagnostics_failure
 from honua_sdk.protocols._scene_contracts import _sanitize_discovery_value
 from honua_sdk.protocols._scene_transport import _sanitize_http_error, _sanitize_transport_error
@@ -59,6 +59,18 @@ def _transport_error(text: str) -> str:
 
 def _grpc_error(text: str) -> str:
     return HonuaGrpcError(3, text).message
+
+
+def _http_request_id(text: str) -> str:
+    return HonuaHttpError(500, "failed", request_id=text).request_id or ""
+
+
+def _grpc_details_document(text: str) -> str:
+    return HonuaGrpcError(3, "no", {"violations": [{"description": text}]}).details["violations"][0]["description"]
+
+
+def _grpc_details_bytes(text: str) -> str:
+    return HonuaGrpcError(3, "no", [text.encode()]).details[0].decode()
 
 
 def _scene_http_error(text: str) -> str:
@@ -96,7 +108,10 @@ _EXITS: list[Callable[[str], str]] = [
     _http_error_body,
     _http_field_error,
     _transport_error,
+    _http_request_id,
     _grpc_error,
+    _grpc_details_document,
+    _grpc_details_bytes,
     _scene_http_error,
     _scene_transport_error,
     _job_diagnostics_failure,
@@ -123,6 +138,19 @@ def test_diagnostic_bundle_leaves_out_headers_with_a_credential(shape: str) -> N
 def test_masking_twice_changes_nothing(shape: str) -> None:
     _, masked = _CREDENTIAL_SHAPES[shape]
     assert redact_text(masked) == masked
+
+
+def test_grpc_details_keep_what_is_no_credential() -> None:
+    details = {"password": _SECRET, "field": "name", "row": 3, "binary": b"\xff\x00\x01"}
+    assert HonuaGrpcError(3, "no", details).details == {**details, "password": REDACTED}
+    marker = object()
+    assert HonuaGrpcError(3, "no", marker).details is marker
+    assert HonuaGrpcError(3, "no").details is None
+
+
+def test_request_id_without_a_credential_is_kept() -> None:
+    assert HonuaHttpError(500, "failed", request_id="0HN7:0001").request_id == "0HN7:0001"
+    assert HonuaHttpError(500, "failed").request_id is None
 
 
 def test_error_url_and_headers_mask_credentials() -> None:

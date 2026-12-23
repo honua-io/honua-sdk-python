@@ -37,7 +37,13 @@ from enum import StrEnum
 from typing import Any, TypeAlias
 
 from ._error_text import error_details, explained_message
-from ._redaction import is_credential_name, redact_document_around_features, redact_headers, redact_text
+from ._redaction import (
+    is_credential_name,
+    redact_document,
+    redact_document_around_features,
+    redact_headers,
+    redact_text,
+)
 
 __all__ = [
     "CogUnsupportedDetails",
@@ -466,7 +472,7 @@ class HonuaHttpError(HonuaError):
         self.status_code = status_code
         self.message = message
         self.body = redact_document_around_features(body).value
-        self.request_id = request_id
+        self.request_id = _masked_text(request_id)
         self.headers: Mapping[str, str] = redact_headers(headers)
         self.error_code = error_code
         self.receipt = receipt or _http_failure_receipt(
@@ -641,7 +647,7 @@ class HonuaGrpcError(HonuaError):
         super().__init__(f"gRPC {code_display}: {message}")
         self.code = code
         self.message = message
-        self.details = redact_text(details) if isinstance(details, str) else details
+        self.details = redact_document(details).value
         self.receipt = _grpc_failure_receipt(code, initial_metadata, trailing_metadata)
         self.failure_kind = self.receipt.kind
         self.machine_code = self.receipt.code

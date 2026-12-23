@@ -8,7 +8,7 @@ from typing import Any
 import httpx
 import pytest
 
-from honua_sdk import AsyncHonuaClient, HonuaClient
+from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaError
 
 pa = pytest.importorskip("pyarrow")
 pytestmark = pytest.mark.anyio
@@ -68,6 +68,28 @@ async def test_statistics_answer_without_rows_keeps_its_columns() -> None:
 async def test_statistics_answer_without_field_types_is_inferred() -> None:
     for table in await _read_both(_answer([{"parcels": 3}, {"parcels": 1, "zone": "B"}]), "query_arrow"):
         assert table.to_pylist() == [{"parcels": 3, "zone": None}, {"parcels": 1, "zone": "B"}]
+
+
+async def test_statistics_answer_keeps_a_column_that_its_fields_leave_out() -> None:
+    for table in await _read_both(_answer([{"zone": "A", "parcels": 3}], fields=FIELDS[:1]), "query_arrow"):
+        assert table.to_pylist() == [{"zone": "A", "parcels": 3}]
+
+
+@pytest.mark.parametrize("body", ["not json", "[]", "{}"])
+async def test_statistics_answer_without_features_raises(body: str) -> None:
+    headers = {"content-type": "application/json"}
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, text=body, headers=headers))
+    with pytest.raises(HonuaError):
+        await _read_both(transport, "query_arrow")
+
+
+@pytest.mark.parametrize("field", [FIELDS[1], FIELDS[4]], ids=["integer", "boolean"])
+def test_a_page_whose_only_group_is_null_joins_the_other_pages(field: dict[str, str]) -> None:
+    name = field["name"]
+    groups = [{name: GROUPS[0][name]}, {name: GROUPS[1][name]}, {name: None}]
+    with HonuaClient("https://example.test", transport=_answer(groups, fields=[field])) as client:
+        table = client.layer("parcels", 0).to_arrow(extra_params=STATISTICS)
+    assert table.to_pylist() == groups
 
 
 async def test_source_reads_every_statistics_group_into_one_table() -> None:

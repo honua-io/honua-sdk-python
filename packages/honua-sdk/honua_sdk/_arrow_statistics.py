@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 from ._endpoints import parse_json_response_body
 from ._json_pages import dict_rows
 from .arrow import ensure_pyarrow
+from .errors import HonuaError
 
 if TYPE_CHECKING:
     import httpx
@@ -37,11 +38,17 @@ def decode_columnar_response(
 
 
 def statistics_table(feature_set: Mapping[str, Any]) -> "pa.Table":
-    """Return the attribute rows of a feature set, typed by the fields it declares."""
+    """Return the attribute rows of a feature set, typed by the fields it declares.
+
+    Raises:
+        HonuaError: The answer holds no list of features.
+    """
     pa = ensure_pyarrow()
+    if not isinstance(feature_set.get("features"), list):
+        raise HonuaError("The server answered a statistics query with JSON that holds no features.")
     rows = [feature.get("attributes") or {} for feature in dict_rows(feature_set, "features")]
     declared = {str(field["name"]): field.get("type") for field in dict_rows(feature_set, "fields") if "name" in field}
-    names = list(declared) or list(dict.fromkeys(name for row in rows for name in row))
+    names = dict.fromkeys([*declared, *(name for row in rows for name in row)])
     return pa.table({name: _column(pa, [row.get(name) for row in rows], declared.get(name)) for name in names})
 
 
@@ -52,13 +59,19 @@ def _column(pa: Any, values: list[Any], field_type: str | None) -> Any:
         if field_type in _FLOAT_FIELD_TYPES:
             return pa.array([None if value is None else float(value) for value in values], type=pa.float64())
         if field_type in _INTEGER_FIELD_TYPES:
-            return pa.array(values, type=pa.int64())
+            return _integer_column(pa, values)
         if field_type in _TEXT_FIELD_TYPES:
             return pa.array(values, type=pa.string())
     except (ValueError, TypeError):
         # The declared type describes the source field, which a statistic need not share.
         return pa.array(values)
     return pa.array(values)
+
+
+def _integer_column(pa: Any, values: list[Any]) -> Any:
+    """Leave a column without values untyped: servers declare booleans, sent as text, as integers too."""
+    has_only_nulls = bool(values) and all(value is None for value in values)
+    return pa.array(values, type=pa.null() if has_only_nulls else pa.int64())
 
 
 __all__ = ["decode_columnar_response", "requests_statistics", "statistics_table"]

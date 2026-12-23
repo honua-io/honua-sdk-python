@@ -419,3 +419,15 @@ async def test_odata_rows_with_null_entity_ids_are_all_returned(*, asynchronous:
         return httpx.Response(200, json={"value": rows[skip : skip + top]})
 
     assert await _read_from(protocol, answer, asynchronous=asynchronous) == list(range(12))
+
+
+@pytest.mark.parametrize("asynchronous", [False, True], ids=["sync", "async"])
+async def test_odata_short_last_page_may_equal_part_of_the_page_before(*, asynchronous: bool) -> None:
+    rows = [{"@odata.id": None, "Name": 1}] * 3
+    protocol = replace(ODATA_FEATURES, id_of=lambda row: row["Name"])
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        skip = int(request.url.params["$skip"])
+        return httpx.Response(200, json={"@odata.count": 3, "value": rows[skip : skip + 2]})
+
+    assert await _read_from(protocol, answer, asynchronous=asynchronous) == [1, 1, 1]

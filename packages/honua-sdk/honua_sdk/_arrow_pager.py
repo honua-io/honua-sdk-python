@@ -128,8 +128,13 @@ class _ArrowRead:
             row_count=table.num_rows,
             row_keys=self._row_keys,
             total=self._total,
-            more=table.num_rows > 0 if self._total is None else None,
+            more=self._has_more(table) if self._total is None else None,
         )
+
+    def _has_more(self, table: "pa.Table") -> bool:
+        """Without a count, a read goes on until an empty page. Ungrouped statistics are one row in all."""
+        is_ungrouped = requests_statistics(self._filters) and not self._filters.get("groupByFieldsForStatistics")
+        return bool(table.num_rows > (1 if is_ungrouped else 0))
 
     def clip(self, table: "pa.Table") -> "pa.Table":
         """Drop rows past the limit, which a server may ignore."""

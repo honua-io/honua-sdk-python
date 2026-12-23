@@ -161,9 +161,16 @@ async def test_equal_pages_from_a_server_that_honours_the_offset_are_all_read(mo
 @pytest.mark.parametrize("read", [_read_sync, _read_async])
 async def test_statistics_groups_are_read_past_a_page_cap(monkeypatch: pytest.MonkeyPatch, read: Any) -> None:
     layer = ArrowLayer(row_count=30, max_record_count=20)
-    ids = await read(monkeypatch, layer, page_size=1000, extra_params={"outStatistics": "[]"})
+    grouped = {"outStatistics": "[]", "groupByFieldsForStatistics": "id"}
+    ids = await read(monkeypatch, layer, page_size=1000, extra_params=grouped)
     assert ids == list(range(1, 31))
     assert layer.count_params == []
+
+
+async def test_ungrouped_statistics_take_one_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    layer = ArrowLayer(row_count=1, max_record_count=20)
+    assert await _read_both(monkeypatch, layer, extra_params={"outStatistics": "[]"}) == ([1], [1])
+    assert layer.offsets == [0, 0]
 
 
 def test_page_cap_is_not_an_option(monkeypatch: pytest.MonkeyPatch) -> None:

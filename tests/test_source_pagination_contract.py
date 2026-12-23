@@ -197,6 +197,19 @@ async def test_native_query_raises_when_the_server_stops_advancing(services, mon
 
 
 @pytest.mark.anyio
+async def test_native_query_reads_a_short_last_page_equal_to_part_of_the_page_before(services, monkeypatch):
+    rows = (ROWS_WITHOUT_IDS[0],) * (CAP + 1)
+
+    def answer(_self: Any, request: Any) -> QueryFeaturesResponse:
+        end = request.offset + CAP
+        return QueryFeaturesResponse(features=rows[request.offset : end], exceeded_transfer_limit=end < len(rows))
+
+    monkeypatch.setattr(CappedService, "query_features", answer)
+    for result in await _query_both():
+        assert len(result.features) == len(rows)
+
+
+@pytest.mark.anyio
 async def test_native_query_clips_rows_past_the_limit(services, monkeypatch):
     response = QueryFeaturesResponse(features=ROWS[:CAP])
     monkeypatch.setattr(CappedService, "query_features", lambda self, request: response)

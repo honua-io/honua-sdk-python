@@ -50,7 +50,14 @@ def computes_statistics(query: FeatureQuery, normalized_protocol: str) -> bool:
     )
 
 
-def validate_query_routing(query: FeatureQuery, normalized_protocol: str, *, streams_rows: bool = False) -> None:
+def validate_query_routing(query: FeatureQuery, normalized_protocol: str) -> None:
+    """Reject a query that its protocol cannot answer, except for statistics that the SDK computes."""
+    if computes_statistics(query, normalized_protocol):
+        query = replace(query, out_statistics=None, group_by=None, return_geometry=True)
+    validate_row_stream_routing(query, normalized_protocol)
+
+
+def validate_row_stream_routing(query: FeatureQuery, normalized_protocol: str) -> None:
     """Reject incompatible Service URLs and silent ``where``→CQL forwarding.
 
     Mirrors the rule enforced by :func:`honua_sdk._source_query._feature_query_for_source`
@@ -72,11 +79,7 @@ def validate_query_routing(query: FeatureQuery, normalized_protocol: str, *, str
                 source_id=query.source,
                 reason="a Service URL addresses GeoServices FeatureServer sources only.",
             )
-        if streams_rows or not computes_statistics(query, normalized_protocol):
-            _reject_feature_server_options(query, normalized_protocol)
-        else:
-            rows_only = replace(query, out_statistics=None, group_by=None, return_geometry=True)
-            _reject_feature_server_options(rows_only, normalized_protocol)
+        _reject_feature_server_options(query, normalized_protocol)
     if normalized_protocol not in _CQL_FILTER_DISPATCH_PROTOCOLS:
         return
     if query.where is not None and query.filter is None:
@@ -433,4 +436,5 @@ __all__ = [
     "stac_items_kwargs",
     "stac_pages_kwargs",
     "validate_query_routing",
+    "validate_row_stream_routing",
 ]

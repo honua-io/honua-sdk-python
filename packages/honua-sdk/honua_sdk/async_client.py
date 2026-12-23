@@ -64,6 +64,7 @@ from ._query_dispatch import (
     ogc_features_items_kwargs,
     stac_items_kwargs,
     validate_query_routing,
+    validate_row_stream_routing,
 )
 from ._responses import check_content, parse_json_or_text_response_body, parse_json_response_body, with_rows
 from ._source_columnar import LayerSourceOptions
@@ -1143,7 +1144,7 @@ class AsyncHonuaClient(_HonuaClientState):
             extra_params=extra_params,
         )
         normalized_protocol = normalize_query_protocol(query.protocol)  # type: ignore[arg-type]
-        validate_query_routing(query, normalized_protocol, streams_rows=True)
+        validate_row_stream_routing(query, normalized_protocol)
         extra_headers = merge_idempotency_into_headers(extra_headers, idempotency_key)
 
         if normalized_protocol == "feature-server":

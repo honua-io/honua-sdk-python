@@ -10,6 +10,7 @@ from ._source_grpc_filters import extract_grpc_aggregation
 from .models import Query, QueryFeature, Result
 
 _IDS_PER_REQUEST = 250
+_ID_SPLITTING_PROTOCOLS = frozenset(("grpc", "odata"))
 
 
 class SelectionBatches:
@@ -19,9 +20,9 @@ class SelectionBatches:
     and the server decides whether it accepts the number of ids.
     """
 
-    def __init__(self, query: Query, *, splits_ids: bool = True) -> None:
+    def __init__(self, query: Query, protocol: str) -> None:
         self._query = query
-        self._is_split = splits_ids and _can_be_split(query)
+        self._is_split = protocol in _ID_SPLITTING_PROTOCOLS and _can_be_split(query)
         counts_only = extract_grpc_aggregation(query.aggregation).get("return_count_only")
         self._remaining = None if counts_only else query.limit
         self._results: list[Result[QueryFeature]] = []

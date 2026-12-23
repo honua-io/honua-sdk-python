@@ -215,7 +215,7 @@ def grpc_query_sync(source_obj: Any, query: Query, *, timeout: Any = None) -> Re
         HonuaIncompleteResultError: The server stopped advancing before the
             last row.
     """
-    batches = SelectionBatches(query)
+    batches = SelectionBatches(query, "grpc")
     for batch in batches:
         batches.add(_query_batch_sync(source_obj, batch, timeout))
     return batches.result()
@@ -228,7 +228,7 @@ async def grpc_query_async(source_obj: Any, query: Query, *, timeout: Any = None
         HonuaIncompleteResultError: The server stopped advancing before the
             last row.
     """
-    batches = SelectionBatches(query)
+    batches = SelectionBatches(query, "grpc")
     for batch in batches:
         batches.add(await _query_batch_async(source_obj, batch, timeout))
     return batches.result()
@@ -268,7 +268,7 @@ def grpc_stream_sync(
     timeout: Any = None,
 ) -> Iterator[QueryFeature]:
     """Stream normalized features from a synchronous gRPC source."""
-    batches = SelectionBatches(query)
+    batches = SelectionBatches(query, "grpc")
     for batch in batches:
         with closing(_grpc_pages_sync(source_obj, batch, timeout)) as pages:
             for page in pages:
@@ -281,7 +281,7 @@ def grpc_collect_sync(source_obj: Any, query: Query, timeout: Any) -> Result[Que
     """Materialize the complete row stream. Count and statistics use the unary RPC."""
     if _requires_unary(query):
         return grpc_query_sync(source_obj, query, timeout=timeout)
-    batches = SelectionBatches(query)
+    batches = SelectionBatches(query, "grpc")
     for batch in batches:
         rows = CollectedRows(source_obj.descriptor, batch)
         with closing(_grpc_pages_sync(source_obj, batch, timeout)) as pages:
@@ -329,7 +329,7 @@ async def grpc_stream_async(
     timeout: Any = None,
 ) -> AsyncGenerator[QueryFeature, None]:
     """Stream normalized features from an asynchronous gRPC source."""
-    batches = SelectionBatches(query)
+    batches = SelectionBatches(query, "grpc")
     for batch in batches:
         async with aclosing(_grpc_pages_async(source_obj, batch, timeout)) as pages:
             async for page in pages:
@@ -342,7 +342,7 @@ async def grpc_collect_async(source_obj: Any, query: Query, timeout: Any) -> Res
     """Materialize the complete row stream. Count and statistics use the unary RPC."""
     if _requires_unary(query):
         return await grpc_query_async(source_obj, query, timeout=timeout)
-    batches = SelectionBatches(query)
+    batches = SelectionBatches(query, "grpc")
     for batch in batches:
         rows = CollectedRows(source_obj.descriptor, batch)
         async with aclosing(_grpc_pages_async(source_obj, batch, timeout)) as pages:
@@ -440,7 +440,7 @@ def _page_to_arrow(page: Any, descriptor: SourceDescriptor, query: Query) -> Any
 
 def grpc_iter_arrow_sync(source_obj: Any, query: Query, *, timeout: Any = None) -> Generator[Any, None]:
     """Stream Arrow tables directly from gRPC ``QueryFeaturesStream`` pages."""
-    batches = SelectionBatches(query)
+    batches = SelectionBatches(query, "grpc")
     for batch in batches:
         with closing(_grpc_pages_sync(source_obj, batch, timeout)) as pages:
             for page in pages:
@@ -450,7 +450,7 @@ def grpc_iter_arrow_sync(source_obj: Any, query: Query, *, timeout: Any = None) 
 
 async def grpc_iter_arrow_async(source_obj: Any, query: Query, *, timeout: Any = None) -> AsyncGenerator[Any, None]:
     """Stream Arrow tables asynchronously from gRPC ``QueryFeaturesStream`` pages."""
-    batches = SelectionBatches(query)
+    batches = SelectionBatches(query, "grpc")
     for batch in batches:
         async with aclosing(_grpc_pages_async(source_obj, batch, timeout)) as pages:
             async for page in pages:

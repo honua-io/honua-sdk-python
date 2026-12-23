@@ -164,7 +164,7 @@ class Source:
         self._require("query")
         if self.descriptor.protocol == "grpc":
             return _grpc.grpc_query_sync(self, query_model, timeout=timeout)
-        batches = SelectionBatches(query_model, splits_ids=self.descriptor.protocol == "odata")
+        batches = SelectionBatches(query_model, self.descriptor.protocol)
         for batch in batches:
             feature_query = _feature_query_for_source(self.descriptor, batch)
             legacy_result = self._client.query(
@@ -204,7 +204,7 @@ class Source:
         if self.descriptor.protocol == "grpc":
             yield from _grpc.grpc_stream_sync(self, query_model, timeout=timeout)
             return
-        batches = SelectionBatches(query_model, splits_ids=self.descriptor.protocol == "odata")
+        batches = SelectionBatches(query_model, self.descriptor.protocol)
         for batch in batches:
             feature_query = _feature_query_for_source(self.descriptor, batch)
             for feature in self._client.iter_query(
@@ -455,7 +455,7 @@ class AsyncSource:
         self._require("query")
         if self.descriptor.protocol == "grpc":
             return await _grpc.grpc_query_async(self, query_model, timeout=timeout)
-        batches = SelectionBatches(query_model, splits_ids=self.descriptor.protocol == "odata")
+        batches = SelectionBatches(query_model, self.descriptor.protocol)
         for batch in batches:
             feature_query = _feature_query_for_source(self.descriptor, batch)
             legacy_result = await self._client.query(
@@ -497,7 +497,7 @@ class AsyncSource:
                 async for feature in stream:
                     yield feature
             return
-        batches = SelectionBatches(query_model, splits_ids=self.descriptor.protocol == "odata")
+        batches = SelectionBatches(query_model, self.descriptor.protocol)
         for batch in batches:
             feature_query = _feature_query_for_source(self.descriptor, batch)
             async for feature in self._client.iter_query(

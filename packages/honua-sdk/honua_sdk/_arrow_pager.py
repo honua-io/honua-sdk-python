@@ -5,7 +5,8 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Iterator, Mapping
 from typing import TYPE_CHECKING, Any, Literal
 
-from ._arrow_join import join_pages
+from ._arrow_join import join_pages, join_statistics_pages
+from ._arrow_statistics import requests_statistics, statistics_order
 from ._async_page_walker import walk_pages_async
 from ._endpoints import ColumnarQueryOptions
 from ._page_walk import PagePosition, PageReading, PageWindow, row_key_set
@@ -51,14 +52,17 @@ class _ArrowRead:
             raise ValueError("offset must be non-negative.")
         self.window = PageWindow(int(options.get("page_size", _DEFAULT_ARROW_PAGE_SIZE)), limit, int(offset))
         self._filters = {key: value for key, value in extra_params.items() if key not in _PAGING_PARAMS}
+        if requests_statistics(self._filters) and (order := statistics_order(self._filters)):
+            self._filters["orderByFields"] = order
         self._request_options = {key: value for key, value in options.items() if key in _REQUEST_OPTION_KEYS}
         self._remaining = limit
         self._total: int | None = None
         self._row_count_requested = False
-
-    @property
-    def _is_statistics(self) -> bool:
-        return "outStatistics" in self._filters
+        self._row_keys: frozenset[Any] = frozenset()
+        self._previous_rows: list[str] = []
+        self._pages_told_apart = 0
+        self._looks_repeated = False
+        self._offset_honoured = False
 
     @property
     def _is_distinct(self) -> bool:
@@ -81,7 +85,7 @@ class _ArrowRead:
         that a page was cut short. It counts features, so it never describes
         statistics or distinct rows.
         """
-        if self._row_count_requested or self._is_statistics or self._is_distinct:
+        if self._row_count_requested or requests_statistics(self._filters) or self._is_distinct:
             return False
         return self.window.limit is None or table.num_rows < self.window.limit
 
@@ -89,15 +93,50 @@ class _ArrowRead:
         self._row_count_requested = True
         self._total = _coerce_total_count(payload.get("count"))
 
+    def identify(self, table: "pa.Table", position: PagePosition) -> None:
+        """Work out what tells this page from the one before it: its object ids, or else its whole content."""
+        self._row_keys = _object_ids(table)
+        self._looks_repeated = False
+        if self._row_keys or self._offset_honoured or table.num_rows == 0:
+            return
+        rows = [repr(row) for row in table.to_pylist()]
+        repeated_page_size = min(position.record_count, len(self._previous_rows))
+        if 0 < repeated_page_size <= len(rows) and rows == self._previous_rows[: len(rows)]:
+            self._looks_repeated = True
+        else:
+            self._pages_told_apart += 1
+            self._previous_rows = rows
+        self._row_keys = frozenset({("page", self._pages_told_apart)})
+
+    def offset_check_options(self, position: PagePosition) -> dict[str, Any] | None:
+        """Options for a query past the last row, or ``None`` when this page needs no such check.
+
+        Rows without object ids can be equal on two pages that the server read
+        correctly. Only a server that ignores the offset returns rows past the
+        last one.
+        """
+        if self._total is None or not self._looks_repeated:
+            return None
+        return self.page_options(PagePosition(self._total, position.record_count))
+
+    def record_offset_check(self, past_the_end: "pa.Table") -> None:
+        if past_the_end.num_rows == 0:
+            self._offset_honoured = True
+            self._row_keys = frozenset()
+
     def read(self, table: "pa.Table") -> PageReading["pa.Table"]:
-        reads_until_empty = self._total is None and not self._is_statistics
         return PageReading(
             page=table,
             row_count=table.num_rows,
-            row_keys=_object_ids(table) or (_page_content(table) if self._total is None else frozenset()),
+            row_keys=self._row_keys,
             total=self._total,
-            more=table.num_rows > 0 if reads_until_empty else None,
+            more=self._has_more(table) if self._total is None else None,
         )
+
+    def _has_more(self, table: "pa.Table") -> bool:
+        """Without a count, a read goes on until an empty page. Ungrouped statistics are one row in all."""
+        is_ungrouped = requests_statistics(self._filters) and not self._filters.get("groupByFieldsForStatistics")
+        return bool(table.num_rows > (1 if is_ungrouped else 0))
 
     def clip(self, table: "pa.Table") -> "pa.Table":
         """Drop rows past the limit, which a server may ignore."""
@@ -114,9 +153,9 @@ def _object_ids(table: "pa.Table") -> frozenset[Any]:
     return row_key_set(table.column(names[0]).to_pylist()) if len(names) == 1 else frozenset()
 
 
-def _page_content(table: "pa.Table") -> frozenset[Any]:
-    """Identify a page without object ids, so a server that ignores the offset cannot repeat it forever."""
-    return frozenset({repr(table.to_pylist())}) if table.num_rows > 0 else frozenset()
+def _join(pages: list["pa.Table"], options: Mapping[str, Any] | None) -> "pa.Table":
+    join = join_statistics_pages if requests_statistics((options or {}).get("extra_params")) else join_pages
+    return join(pages)
 
 
 class ArrowPager:
@@ -141,7 +180,7 @@ class ArrowPager:
 
     def read_table(self, *, where: str = "1=1", options: Mapping[str, Any] | None = None) -> "pa.Table":
         """Return every row in one table, which has the layer's columns even when no row matches."""
-        return join_pages(list(self._walk(where, options or {})))
+        return _join(list(self._walk(where, options or {})), options)
 
     def _walk(self, where: str, options: Mapping[str, Any]) -> Iterator["pa.Table"]:
         from .arrow import ensure_pyarrow  # noqa: PLC0415
@@ -151,9 +190,12 @@ class ArrowPager:
 
         def fetch(position: PagePosition) -> PageReading["pa.Table"]:
             table = self._query(*self._layer, where=where, **read.page_options(position))
+            read.identify(table, position)
             if read.needs_row_count(table):
                 payload = self._client.query_features(*self._layer, where=where, **read.row_count_options())
                 read.record_row_count(payload)
+            if (check := read.offset_check_options(position)) is not None:
+                read.record_offset_check(self._query(*self._layer, where=where, **check))
             return read.read(table)
 
         for page in walk_pages(fetch, read.window):
@@ -184,7 +226,7 @@ class AsyncArrowPager:
 
     async def read_table(self, *, where: str = "1=1", options: Mapping[str, Any] | None = None) -> "pa.Table":
         """Return every row in one table, which has the layer's columns even when no row matches."""
-        return join_pages([table async for table in self._walk(where, options or {})])
+        return _join([table async for table in self._walk(where, options or {})], options)
 
     async def _walk(self, where: str, options: Mapping[str, Any]) -> AsyncIterator["pa.Table"]:
         from .arrow import ensure_pyarrow  # noqa: PLC0415
@@ -194,9 +236,12 @@ class AsyncArrowPager:
 
         async def fetch(position: PagePosition) -> PageReading["pa.Table"]:
             table = await self._query(*self._layer, where=where, **read.page_options(position))
+            read.identify(table, position)
             if read.needs_row_count(table):
                 payload = await self._client.query_features(*self._layer, where=where, **read.row_count_options())
                 read.record_row_count(payload)
+            if (check := read.offset_check_options(position)) is not None:
+                read.record_offset_check(await self._query(*self._layer, where=where, **check))
             return read.read(table)
 
         async for page in walk_pages_async(fetch, read.window):

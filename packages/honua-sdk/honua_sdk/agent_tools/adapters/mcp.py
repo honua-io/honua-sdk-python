@@ -213,7 +213,8 @@ def _unsupported_tool_options(register_tool: Callable[..., Any]) -> list[str]:
         return []
     if any(parameter.kind is inspect.Parameter.VAR_KEYWORD for parameter in parameters.values()):
         return []
-    return [option for option in _HINTS_BY_TOOL_OPTION if option not in parameters]
+    accepted = {name for name, parameter in parameters.items() if parameter.kind is not parameter.POSITIONAL_ONLY}
+    return [option for option in _HINTS_BY_TOOL_OPTION if option not in accepted]
 
 
 def _supported_tool_options(handler: McpToolHandler, unsupported: Iterable[str]) -> dict[str, Any]:
@@ -293,9 +294,9 @@ def register_mcp_tools(
     registering anything, when a high-level server already has a tool with one of the names.
     """
     handlers = create_mcp_tool_handlers(source, options=options)
+    _refuse_name_clashes(mcp_server, handlers)
     add_tool = getattr(mcp_server, "add_tool", None)
     if callable(add_tool):
-        _refuse_name_clashes(mcp_server, handlers)
         unsupported = _unsupported_tool_options(add_tool)
         for handler in handlers.values():
             add_tool(_wrap_high_level_fn(handler), **_supported_tool_options(handler, unsupported))

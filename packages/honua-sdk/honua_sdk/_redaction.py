@@ -20,13 +20,14 @@ _CREDENTIAL_PHRASE = re.compile(
     r"|(?:api|access|private|auth)key|connection(?:string|uri)"
 )
 _CREDENTIAL_WORD = re.compile(r"^dsn|dsn$|pwd$")
-_SIGN_IN_WORD = re.compile(r"auth(?!or|en|scheme)")
 _ORDINARY_TOKEN_USE = re.compile(
-    r"^tokens$|tokens?count(?!r)"
-    r"|(?:(?:max|min|total|prompt|completion|input|output)tokens|(?:continuation|next|page|resume|sync)tokens?)"
-    r"(?!ecret)"
+    r"(?:^tokens|tokens?counts?|(?:max|min|total|prompt|completion|input|output)tokens"
+    r"|(?:continuation|next|page|resume|sync)tokens?)$"
 )
-_SIGN_IN_DESCRIPTIONS = frozenset({"method", "methods", "mode", "scheme", "schemes", "type"})
+_SIGN_IN_WORD = re.compile(r"auth(?!or(?!i[sz])|schemes?$)")
+_SIGN_IN_DESCRIPTION = re.compile(
+    r"(?:auth(?:entication)?(?:methods?|mode|schemes?|type)|authenticat(?:e|ed|ion))$"
+)
 _SIGNATURE_PARAMETERS = frozenset(
     {
         "sig",
@@ -80,17 +81,16 @@ def is_credential_name(name: str) -> bool:
 
     A credential term counts wherever it stands in the name, so ``api_key``, ``dbPassword`` and
     ``authorization_header_value`` match. ``ROADSNAME`` and ``SECRETARY`` only share letters with
-    a term. ``token_count``, ``nextPageToken`` and ``auth_type`` hold a quantity, a position in a
-    list and a way to sign in.
+    a term. A name that ends as ``token_count``, ``nextPageToken`` or ``auth_type`` does holds a
+    quantity, a position in a list or a way to sign in.
     """
-    words = [word.lower() for word in _NAME_WORD.findall(name) if not word.isdigit()]
-    if _CREDENTIAL_PHRASE.search(_ORDINARY_TOKEN_USE.sub(" ", "".join(words))):
+    words = [word.lower() for word in _NAME_WORD.findall(name)]
+    joined = "".join(words)
+    if _CREDENTIAL_PHRASE.search(_ORDINARY_TOKEN_USE.sub("", joined)):
         return True
-    return any(
-        _CREDENTIAL_WORD.search(word)
-        or (_SIGN_IN_WORD.search(word) and not _SIGN_IN_DESCRIPTIONS.intersection(words[position + 1 : position + 2]))
-        for position, word in enumerate(words)
-    )
+    if any(_CREDENTIAL_WORD.search(word) for word in words):
+        return True
+    return _SIGN_IN_DESCRIPTION.search(joined) is None and any(_SIGN_IN_WORD.search(word) for word in words)
 
 
 def is_signature_parameter(name: str) -> bool:

@@ -304,6 +304,11 @@ class _PlainDecoratorServer:
         return lambda fn: self.registered.setdefault(name, (fn, description))
 
 
+class _PositionalTitleServer(_PlainServer):
+    def add_tool(self, fn: Any, title: str = "", /, *, name: str) -> None:  # type: ignore[override]
+        self.registered[name] = (fn, title)
+
+
 class _OpenServer(_PlainServer):
     def add_tool(self, fn: Any, **options: Any) -> None:
         self.registered[options["name"]] = options
@@ -315,6 +320,7 @@ class _OpenServer(_PlainServer):
         (_PlainServer, ("title", "readOnlyHint", "destructiveHint")),
         (_PlainDecoratorServer, ("title", "readOnlyHint", "destructiveHint")),
         (_TitledServer, ("description", "readOnlyHint", "destructiveHint")),
+        (_PositionalTitleServer, ("title", "description", "readOnlyHint", "destructiveHint")),
         (_OpenServer, ()),
     ],
 )

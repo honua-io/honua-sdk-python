@@ -146,7 +146,7 @@ def test_error_url_and_headers_mask_credentials() -> None:
 
 @pytest.mark.parametrize(
     "name",
-    ["token", "API_KEY", "apikey", "dbPassword", "X-Honua-Token", "Set-Cookie", "clientSecret", "auth", "aws_secret_access_key", "basic_auth", "token_value", "private_key_pem", "pageTokenSecret", "oauthClient", "userpassword", "client_secret_arn", "authheader", "proxy_auth_header"],
+    ["token", "API_KEY", "apikey", "dbPassword", "X-Honua-Token", "Set-Cookie", "clientSecret", "auth", "aws_secret_access_key", "basic_auth", "token_value", "private_key_pem", "pageTokenSecret", "oauthClient", "userpassword", "client_secret_arn", "tokens_2", "authen_key", "authorized_keys", "authheader", "proxy_auth_header"],
 )
 def test_credential_names(name: str) -> None:
     assert is_credential_name(name)
@@ -232,6 +232,30 @@ def test_plural_credential_terms_are_credential_names(term: str, style: str) -> 
     assert is_credential_name(_NAME_STYLES[style](f"{term}s".split()))
 
 
+@pytest.mark.parametrize("ending", ["header", "key", "secret", "header value", "url"])
+@pytest.mark.parametrize(
+    "ordinary_name",
+    [
+        "auth type",
+        "auth method",
+        "auth mode",
+        "auth schemes",
+        "authentication",
+        "authentication type",
+        "next page token",
+        "sync token",
+        "resume tokens",
+        "max tokens",
+        "token count",
+        "tokens",
+    ],
+)
+def test_an_ordinary_name_stops_being_ordinary_when_it_continues(ordinary_name: str, ending: str) -> None:
+    for style in ("snake", "kebab", "camel", "upper"):
+        assert not is_credential_name(_NAME_STYLES[style](ordinary_name.split()))
+        assert is_credential_name(_NAME_STYLES[style](f"{ordinary_name} {ending}".split()))
+
+
 def test_names_with_two_qualifiers_are_masked_wherever_a_name_is_checked() -> None:
     name = "authorization_header_value"
     assert redact_document({name: _SECRET}) == ({name: REDACTED}, (name,))
@@ -246,7 +270,7 @@ def test_scene_discovery_keeps_flags_about_credentials() -> None:
 
 @pytest.mark.parametrize(
     "name",
-    ["ROADSNAME", "SECRETARY", "TOKENS", "token_count", "nextPageToken", "sync_tokens", "maxTokens", "author", "authors", "authority", "authentication", "auth_schemes", "auth_method", "plateau_thickness", "", "distance"],
+    ["ROADSNAME", "SECRETARY", "TOKENS", "token_count", "nextPageToken", "sync_tokens", "maxTokens", "author", "authors", "authority", "authentication", "WWW-Authenticate", "auth_schemes", "auth_method", "plateau_thickness", "", "distance"],
 )
 def test_names_of_ordinary_fields(name: str) -> None:
     assert not is_credential_name(name)

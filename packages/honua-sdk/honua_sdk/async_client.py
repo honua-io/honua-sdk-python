@@ -1389,8 +1389,8 @@ class AsyncHonuaClient(_HonuaClientState):
         self, service_id: str | ServiceAddress, layer_id: int, *, where: str = "1=1",
         **options: Unpack[ParquetQueryOptions],
     ) -> "bytes | pa.Table":
-        """Query a FeatureServer layer as GeoParquet 1.1.0 (``f=parquet``; ``as_table=False`` returns bytes)."""
-        from ._arrow_statistics import decode_columnar_response
+        """Query a FeatureServer layer as GeoParquet 1.1.0 (``f=parquet``; ``as_table=False`` returns its bytes)."""
+        from ._arrow_statistics import decode_columnar_response, parquet_content
         from .arrow import decode_parquet, ensure_pyarrow
 
         _endpoints.validate_columnar_options(options, response_format="parquet")
@@ -1400,7 +1400,7 @@ class AsyncHonuaClient(_HonuaClientState):
         opts = {**options, "where": where, "response_format": "parquet", "base_url": str(self._base_url)}
         response = await self._request_columnar(service_id, layer_id, opts)
         if not as_table:
-            return response.content
+            return parquet_content(response, options.get("extra_params"))
         return decode_columnar_response(response, decode_parquet, options.get("extra_params"))
 
     async def apply_edits(

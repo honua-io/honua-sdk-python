@@ -15,12 +15,14 @@ _WKID_TO_EPSG: dict[int, str] = {
     4326: "EPSG:4326",
 }
 _GEOJSON_DEFAULT_CRS = "EPSG:4326"
+_OGC_CRS84_URI = "http://www.opengis.net/def/crs/OGC/1.3/CRS84"
+_OGC_EPSG_URI_PREFIX = "http://www.opengis.net/def/crs/EPSG/0/"
 
 
 def _crs_from_spatial_reference(
     spatial_ref: dict[str, Any] | None,
 ) -> str | None:
-    """Derive a CRS string from a GeoServices REST ``spatialReference`` dict.
+    """Derive a CRS string from a ``spatialReference`` dict carrying a WKID or a CRS ``uri``.
 
     Returns ``None`` when the spatial reference is absent or cannot be mapped.
     """
@@ -34,7 +36,8 @@ def _crs_from_spatial_reference(
                 return _WKID_TO_EPSG[wkid]
             return f"EPSG:{wkid}"
 
-    return None
+    uri = spatial_ref.get("uri")
+    return _normalize_geojson_crs_identifier(uri) if isinstance(uri, str) else None
 
 
 def _normalize_geojson_crs_identifier(identifier: str) -> str | None:
@@ -69,11 +72,18 @@ def _crs_for_typed(crs_hint: Any, *, fallback: str | None = None) -> str | None:
     return fallback
 
 
+def _ogc_crs_uri(crs: int | str) -> str:
+    """Return the OGC URI for *crs*. WGS 84 becomes CRS84, which keeps longitude first."""
+    resolved = _crs_for_typed(crs)
+    if resolved == _GEOJSON_DEFAULT_CRS:
+        return _OGC_CRS84_URI
+    if resolved is not None and resolved.startswith("EPSG:"):
+        return _OGC_EPSG_URI_PREFIX + resolved.removeprefix("EPSG:")
+    return str(crs)
+
+
 def _result_crs(result: Any) -> str | None:
-    """Resolve the requested CRS, then explicit extent or response metadata."""
-    hint = getattr(getattr(result, "query", None), "crs", None)
-    if hint is not None:
-        return _crs_for_typed(hint)
+    """Return the CRS that the response states for the result's coordinates, if any."""
     for payload in (getattr(result, "extent", None), getattr(result, "raw", None)):
         reference = payload.get("spatialReference") if isinstance(payload, Mapping) else None
         if isinstance(reference, Mapping):

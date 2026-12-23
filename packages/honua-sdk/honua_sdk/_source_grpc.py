@@ -20,6 +20,7 @@ from ._source_grpc_pages import (
     _result_from_grpc_response,
 )
 from ._source_query import selects_no_ids
+from .errors import HonuaCapabilityNotSupportedError
 from .models import (
     ApplyEditsResult,
     EditOperationResult,
@@ -66,7 +67,13 @@ def _build_grpc_request(descriptor: SourceDescriptor, query: Query, *, limit: in
     if query.offset is not None and query.offset < 0:
         raise ValueError("offset must be non-negative")
     if query.cql_filter is not None:
-        raise ValueError("cql_filter is only valid for CQL-based protocols")
+        raise HonuaCapabilityNotSupportedError(
+            "query", descriptor.protocol, reason="cql_filter is only valid for CQL-based protocols"
+        )
+    if query.extra_params:
+        raise HonuaCapabilityNotSupportedError(
+            "query", descriptor.protocol, reason="extra_params are query-string parameters and apply to HTTP protocols."
+        )
     spatial_filter = None
     if query.spatial_filter is not None:
         spatial_filter = build_grpc_spatial_filter(query.spatial_filter)

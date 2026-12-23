@@ -230,8 +230,8 @@ class Result(Generic[T]):
 
         Feature attributes become columns and each feature's geometry
         (via its ``__geo_interface__`` bridge) becomes the geometry column. The
-        CRS is resolved from the result's ``query.crs`` / ``extent`` spatial
-        reference, defaulting to ``EPSG:4326`` for GeoJSON sources.
+        CRS is the one the response states. A response that states none gets the
+        GeoJSON default ``EPSG:4326``, or no CRS when the query asked for one.
 
         Pass ``source="arrow"`` (or omit ``source`` when ``raw["arrow_table"]``
         is attached) to convert through the Arrow/GeoArrow fast path in

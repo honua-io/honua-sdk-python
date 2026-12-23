@@ -59,7 +59,6 @@ from ._query_dispatch import (
     merge_request_headers,
     odata_items_kwargs,
     ogc_features_items_kwargs,
-    reject_odata_bbox,
     stac_items_kwargs,
     validate_query_routing,
 )
@@ -1048,7 +1047,7 @@ class AsyncHonuaClient(_HonuaClientState):
             features, resolved protocol, source, and the effective query.
 
         Raises:
-            ValueError: ``bbox`` is supplied for the OData protocol.
+            HonuaCapabilityNotSupportedError: The protocol cannot carry an option in the query.
             HonuaHttpError: A page request returned a non-success status.
             HonuaTransportError: A page request failed at the transport layer.
         """
@@ -1139,7 +1138,7 @@ class AsyncHonuaClient(_HonuaClientState):
             Normalized :class:`QueryFeature` objects.
 
         Raises:
-            ValueError: ``bbox`` is supplied for the OData protocol.
+            HonuaCapabilityNotSupportedError: The protocol cannot carry an option in the query.
             HonuaHttpError: A page request returned a non-success status.
             HonuaTransportError: A page request failed at the transport layer.
         """
@@ -1202,7 +1201,6 @@ class AsyncHonuaClient(_HonuaClientState):
                 )
             return
 
-        reject_odata_bbox(query)
         async for odata_row in self.odata().iter_features(
             **odata_items_kwargs(
                 query, timeout=timeout, extra_headers=extra_headers

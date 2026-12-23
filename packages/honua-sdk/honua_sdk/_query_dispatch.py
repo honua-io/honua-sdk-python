@@ -27,6 +27,7 @@ from ._query import (
     query_filter,
     query_page_size,
 )
+from .errors import HonuaCapabilityNotSupportedError
 from .models import FeatureQuery, FeatureQueryResult, QueryFeature
 
 # Protocols whose ``filter`` slot expects CQL2-text; rejecting silent
@@ -46,8 +47,10 @@ def validate_query_routing(query: FeatureQuery, normalized_protocol: str) -> Non
     require callers to use that slot (or ``Source.query`` with
     ``where_as_cql=True``) instead.
     """
-    if query.service_url is not None and normalized_protocol != "feature-server":
-        raise ValueError("A Service URL is supported only for FeatureServer queries.")
+    if normalized_protocol != "feature-server":
+        if query.service_url is not None:
+            raise ValueError("A Service URL is supported only for FeatureServer queries.")
+        _reject_feature_server_options(query, normalized_protocol)
     if normalized_protocol not in _CQL_FILTER_DISPATCH_PROTOCOLS:
         return
     if query.where is not None and query.filter is None:
@@ -55,6 +58,26 @@ def validate_query_routing(query: FeatureQuery, normalized_protocol: str) -> Non
             "Query.where is a SQL-style filter; pass `cql_filter=...` "
             "(CQL2-text) when targeting OGC Features or STAC. To accept "
             "silent forwarding, pass where_as_cql=True explicitly."
+        )
+
+
+def _reject_feature_server_options(query: FeatureQuery, normalized_protocol: str) -> None:
+    requested_options = {
+        "spatial_filter": query.spatial_filter,
+        "out_statistics": query.out_statistics,
+        "group_by": query.group_by,
+        "return_distinct_values": query.return_distinct_values,
+        "return_count_only": query.return_count_only,
+        "geometry omission": not query.return_geometry,
+        "bbox": normalized_protocol == "odata" and query.bbox is not None,
+    }
+    unsupported = [name for name, requested in requested_options.items() if requested]
+    if unsupported:
+        raise HonuaCapabilityNotSupportedError(
+            "query",
+            normalized_protocol,
+            source_id=query.source,
+            reason=f"the protocol cannot carry {', '.join(unsupported)}.",
         )
 
 
@@ -166,14 +189,17 @@ def ogc_features_pages_kwargs(
     extra_headers: Mapping[str, str] | None,
 ) -> dict[str, Any]:
     """Kwargs for ``ogc_features().collection(...).items_pages(...)``."""
+    extra_params = dict(query.extra_params)
+    offset = extra_params.pop("offset", None)
     return {
+        "offset": None if offset is None else int(offset),
         "filter": query_filter(query),
         "bbox": query.bbox,
         "properties": field_list(query.fields),
         "page_size": query.page_size,
         "limit": query.limit,
         "max_pages": query.max_pages,
-        "extra_params": query.extra_params,
+        "extra_params": extra_params,
         "timeout": timeout,
         "extra_headers": extra_headers,
     }
@@ -236,26 +262,13 @@ def stac_items_kwargs(
     return stac_pages_kwargs(query, timeout=timeout, extra_headers=extra_headers)
 
 
-def reject_odata_bbox(query: FeatureQuery) -> None:
-    """OData has no spatial-filter equivalent; reject ``bbox`` at the dispatcher."""
-    if query.bbox is not None:
-        raise ValueError(
-            "bbox is not supported for OData shared queries; "
-            "express spatial filters in `filter`."
-        )
-
-
 def odata_pages_kwargs(
     query: FeatureQuery,
     *,
     timeout: float | httpx.Timeout | None,
     extra_headers: Mapping[str, str] | None,
 ) -> dict[str, Any]:
-    """Kwargs for ``odata().features_pages(...)`` (dispatcher fan-out).
-
-    Callers must invoke :func:`reject_odata_bbox` first; this helper does
-    not re-validate ``bbox``.
-    """
+    """Kwargs for ``odata().features_pages(...)`` (dispatcher fan-out)."""
     return {
         "layer_id": odata_layer_id(query),
         "filter": query_filter(query),
@@ -311,7 +324,6 @@ class QueryPages:
             return client.stac().item_pages(
                 query.source, **stac_pages_kwargs(query, timeout=timeout, extra_headers=extra_headers)
             )
-        reject_odata_bbox(query)
         return client.odata().features_pages(
             **odata_pages_kwargs(query, timeout=timeout, extra_headers=extra_headers)
         )
@@ -333,6 +345,8 @@ class QueryPages:
                 query_feature_from_mapping(item, source=source, protocol=self.protocol)
                 for item in odata_features_from_page(page)
             ]
+        if self.protocol == "ogc-features" and isinstance(page.get("coordRefSys"), str):
+            self.spatial_reference = self.spatial_reference or {"uri": page["coordRefSys"]}
         self.total_count, self.exceeded = ogc_pagination_signals(page)
         return [
             query_feature_from_geojson(item, source=source, protocol=self.protocol)
@@ -373,7 +387,6 @@ __all__ = [
     "odata_pages_kwargs",
     "ogc_features_items_kwargs",
     "ogc_features_pages_kwargs",
-    "reject_odata_bbox",
     "stac_items_kwargs",
     "stac_pages_kwargs",
     "validate_query_routing",

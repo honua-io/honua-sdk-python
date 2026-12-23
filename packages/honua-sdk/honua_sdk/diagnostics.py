@@ -18,6 +18,7 @@ from urllib.parse import parse_qsl, unquote, urlsplit, urlunsplit
 import httpx
 
 from ._http import HTTP_LIBRARY_ERRORS
+from ._redaction import contains_credential
 
 DIAGNOSTIC_SCHEMA_URL = "https://honua.io/schemas/diagnostic-bundle.v1.json"
 DIAGNOSTIC_SCHEMA_SHA256 = "4dd7282d17bb417d56f1c3cfa243e03b612a401e5d22be766658849287e431a9"
@@ -76,11 +77,7 @@ _SAFE_PATH_SEGMENTS = frozenset(
     }
 )
 _SAFE_QUERY_NAMES = frozenset({"f", "format", "limit", "offset", "page", "status"})
-_SECRET_PATTERN = re.compile(
-    r"(?i)(?:bearer\s+|basic\s+|password\s*[=:]|secret\s*[=:]|token\s*[=:]|api[-_]?key\s*[=:]"
-    r"|AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}|[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
-    r"|[^\s/@]+@[^\s/@]+\.[^\s/@]+)"
-)
+_EMAIL_ADDRESS = re.compile(r"[^\s/@]@[^\s/@][^\s/@.]*+\.[^\s/@]")
 
 
 class DiagnosticError(ValueError):
@@ -225,7 +222,7 @@ def sanitize_headers(value: object) -> list[dict[str, str]]:
         if canonical_name is None:
             continue
         header_value = _header_value(raw_value)
-        if header_value is None or _SECRET_PATTERN.search(header_value):
+        if header_value is None or _is_private(header_value):
             continue
         if "\r" in header_value or "\n" in header_value:
             continue
@@ -266,7 +263,7 @@ def normalize_diagnostic_path(raw_url: str) -> str:
         {
             name
             for name, _ in parse_qsl(parsed.query, keep_blank_values=True)
-            if name in _SAFE_QUERY_NAMES and not _SECRET_PATTERN.search(name)
+            if name in _SAFE_QUERY_NAMES and not _is_private(name)
         }
     )
     if query_names:
@@ -429,7 +426,7 @@ def _assert_replay_artifact_safe(bundle: Mapping[str, Any]) -> None:
                     not isinstance(name, str)
                     or name.lower() not in _SAFE_HEADER_NAMES
                     or not isinstance(value, str)
-                    or _SECRET_PATTERN.search(value)
+                    or _is_private(value)
                 ):
                     raise DiagnosticSafetyError("Replay artifact contains unsafe headers.")
         for body_name in ("responseBody",):
@@ -443,7 +440,7 @@ def _verify_body_metadata(body: Mapping[str, Any]) -> None:
     content_hash = body.get("contentSha256")
     redacted = body.get("redactionApplied")
     truncated = body.get("truncated")
-    if isinstance(preview, str) and _SECRET_PATTERN.search(preview):
+    if isinstance(preview, str) and _is_private(preview):
         raise DiagnosticSafetyError("Replay artifact contains credential-shaped body content.")
     if (
         isinstance(preview, str)
@@ -639,15 +636,19 @@ def _copy_optional_safe_string(source: Mapping[str, Any], target: dict[str, Any]
     value = source[name]
     if not isinstance(value, str):
         raise DiagnosticSafetyError(f"Diagnostic {name} must be a string when present.")
-    if value and not _SECRET_PATTERN.search(value) and "\r" not in value and "\n" not in value:
+    if value and not _is_private(value) and "\r" not in value and "\n" not in value:
         target[name] = value[:maximum]
 
 
 def _safe_metadata(value: str, field: str, maximum: int) -> str:
     normalized = value.strip()
-    if not normalized or len(normalized) > maximum or _SECRET_PATTERN.search(normalized):
+    if not normalized or len(normalized) > maximum or _is_private(normalized):
         raise DiagnosticSafetyError(f"Diagnostic {field} is empty, over-budget, or credential-shaped.")
     return normalized
+
+
+def _is_private(text: str) -> bool:
+    return contains_credential(text) or _EMAIL_ADDRESS.search(text) is not None
 
 
 def _header_value(value: object) -> str | None:

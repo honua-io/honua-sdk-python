@@ -8,7 +8,7 @@ from typing import Any
 
 import httpx
 
-from ._http import HTTP_LIBRARY_ERRORS, _sanitize_transport_message
+from ._http import HTTP_LIBRARY_ERRORS
 from ._oauth_common import (
     DEFAULT_OAUTH_TIMEOUT_SECONDS,
     InsecureHttpPolicy,
@@ -19,6 +19,7 @@ from ._oauth_common import (
     read_optional_str,
     validate_positive_finite,
 )
+from ._redaction import redact_text
 
 
 @dataclass(frozen=True)
@@ -156,7 +157,7 @@ class OidcDiscovery:
                 with httpx.Client(timeout=resolved.timeout_seconds, follow_redirects=False) as owned:
                     response = owned.get(url, headers=headers)
         except HTTP_LIBRARY_ERRORS as exc:
-            raise OAuthError("discovery_failed", _sanitize_transport_message(str(exc))) from exc
+            raise OAuthError("discovery_failed", redact_text(str(exc))) from exc
         raise_for_oauth_error(response)
         payload = decode_json_response(response, "discovery")
         return parse_discovery_document(payload, issuer_url, insecure_http_policy=policy)
@@ -180,7 +181,7 @@ class OidcDiscovery:
                 async with httpx.AsyncClient(timeout=resolved.timeout_seconds, follow_redirects=False) as owned:
                     response = await owned.get(url, headers=headers)
         except HTTP_LIBRARY_ERRORS as exc:
-            raise OAuthError("discovery_failed", _sanitize_transport_message(str(exc))) from exc
+            raise OAuthError("discovery_failed", redact_text(str(exc))) from exc
         raise_for_oauth_error(response)
         payload = decode_json_response(response, "discovery")
         return parse_discovery_document(payload, issuer_url, insecure_http_policy=policy)

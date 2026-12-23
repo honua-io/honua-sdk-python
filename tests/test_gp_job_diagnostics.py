@@ -17,6 +17,7 @@ import pytest
 from honua_sdk import AsyncHonuaClient, HonuaClient
 from honua_sdk import cli
 from honua_sdk.errors import HonuaAuthError
+from honua_sdk._redaction import redact_text
 from honua_sdk.gp_diagnostics import (
     EXIT_EXPIRED,
     EXIT_INTERRUPTED,
@@ -27,7 +28,6 @@ from honua_sdk.gp_diagnostics import (
     iter_local_event_pages,
     load_local_receipt,
     parse_job_diagnostics,
-    redact_secrets,
 )
 
 _SECRET = "super-secret-value"
@@ -459,11 +459,13 @@ def test_local_receipt_uses_the_same_formatter_and_discloses_gaps(tmp_path: Path
     assert all(_SECRET not in item.message for page in pages for item in page.events.items)
 
 
-def test_redact_secrets_covers_assignments_userinfo_and_caller_credentials() -> None:
-    assert redact_secrets(f"token={_SECRET}") == "token=[REDACTED]"
-    assert redact_secrets(f"https://user:{_SECRET}@git.example.com/org/tools.git") == "[REDACTED]"
-    assert redact_secrets(f"header {_SECRET}", secrets=[_SECRET]) == "header [REDACTED]"
-    assert "Bearer [REDACTED]" in redact_secrets(f"Authorization: Bearer {_SECRET}")
+def test_redact_text_covers_assignments_userinfo_and_caller_credentials() -> None:
+    assert redact_text(f"token={_SECRET}") == "token=[REDACTED]"
+    assert redact_text(f"https://user:{_SECRET}@git.example.com/org/tools.git") == (
+        "https://[REDACTED]@git.example.com/org/tools.git"
+    )
+    assert redact_text(f"header {_SECRET}", secrets=[_SECRET]) == "header [REDACTED]"
+    assert "Bearer [REDACTED]" in redact_text(f"Authorization: Bearer {_SECRET}")
 
 
 def test_inspect_and_logs_do_not_call_the_devkit(

@@ -94,7 +94,7 @@ def test_confirmation_callback_receives_sanitized_arguments_and_enforces_decisio
     assert "confirmation_token" not in cleaned
     assert len(seen) == 1
     assert seen[0].confirmation_token == "tok-1"
-    assert "api_key" not in seen[0].arguments
+    assert seen[0].arguments["api_key"] == "[REDACTED]"
 
     reject_policy = AgentSafetyPolicy(allow_mutations=True, confirmation_callback=lambda _req: False)
     with pytest.raises(AgentSafetyViolation) as rejected:
@@ -219,8 +219,15 @@ def test_sanitize_data_redacts_nested_sensitive_keys() -> None:
         "authority": "EPSG",
         "auth_schemes": ["apiKey"],
         "requires_authentication": True,
-        "nested": {"safeField": "ok"},
-        "items": [{"id": 1}],
+        "api_key": "[REDACTED]",
+        "auth_header": "[REDACTED]",
+        "nested": {
+            "authorization": "[REDACTED]",
+            "proxy_authorization": "[REDACTED]",
+            "dbConnectionString": "[REDACTED]",
+            "safeField": "ok",
+        },
+        "items": [{"password": "[REDACTED]", "id": 1}],
     }
 
 
@@ -281,3 +288,40 @@ def test_sanitize_data_and_redact_text_scrub_embedded_credential_values() -> Non
     assert redact_text("Bearer tok_123") == "Bearer [REDACTED]"
     long_non_secret = "Basic " + ("a" * 30_000)
     assert redact_text(long_non_secret) == long_non_secret
+
+
+_ORDINARY_ATTRIBUTES = {
+    "OBJECTID": 7,
+    "ROADSNAME": "Standard Bearer Way",
+    "SECRETARY": "A. Clerk",
+    "TOKENS": 12,
+    "token_count": 3,
+    "TOKEN": "tree",
+    "NOTES": "password=none, see https://user:x@gis.example/?token=a",
+}
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        {"features": [{"id": "TOKEN", "attributes": _ORDINARY_ATTRIBUTES, "geometry": {"x": 1.0, "y": 2.0}}]},
+        {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": _ORDINARY_ATTRIBUTES}]},
+        {"results": {"output": {"type": "Feature", "properties": _ORDINARY_ATTRIBUTES}}},
+    ],
+    ids=["geoservices", "geojson-collection", "geojson-feature"],
+)
+def test_feature_attributes_are_returned_unchanged(document: dict[str, object]) -> None:
+    assert sanitize_data(document) == document
+
+
+def test_rows_and_ordinary_text_outside_features_are_returned_unchanged() -> None:
+    rows = [{"ROADSNAME": "Standard Bearer Way", "SECRETARY": "A. Clerk", "TOKENS": 12, "token_count": 3}]
+    assert sanitize_data(rows) == rows
+
+
+def test_credentials_beside_feature_attributes_are_masked() -> None:
+    document = {"features": [{"attributes": {"TOKEN": "tree"}, "token": "abc"}], "url": "https://gis.example/?token=abc"}
+    assert sanitize_data(document) == {
+        "features": [{"attributes": {"TOKEN": "tree"}, "token": "[REDACTED]"}],
+        "url": "https://gis.example/?token=[REDACTED]",
+    }

@@ -14,10 +14,10 @@ import httpx
 from honua_sdk._http import (
     HTTP_LIBRARY_ERRORS,
     _resolve_dynamic_auth_headers_async,
-    _sanitize_transport_message,
     build_sensitive_auth_headers,
     to_http_error,
 )
+from honua_sdk._redaction import redact_text
 
 from ._events import (
     FeatureChangeEvent,
@@ -232,7 +232,7 @@ class AsyncFeatureStreamClient:
                 ) as owned:
                     response = await owned.get(url, headers=headers)
         except HTTP_LIBRARY_ERRORS as exc:
-            raise FeatureStreamError("capabilities-failed", _sanitize_transport_message(str(exc))) from exc
+            raise FeatureStreamError("capabilities-failed", redact_text(str(exc))) from exc
         if response.is_error:
             raise to_http_error(response)
         payload = response.json()

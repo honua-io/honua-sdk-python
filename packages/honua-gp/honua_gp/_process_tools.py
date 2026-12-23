@@ -799,9 +799,7 @@ def run_layer_process(qualified: str, *args: Any, **kwargs: Any) -> Result:
         # the same heuristics as args/kwargs; the typed inputs (layerId,
         # distance, unit, predicate, targetSrid) carry no secrets. Encoded
         # geometries are recorded as a count (``audit_inputs``).
-        record["process_inputs"] = _redact_value(
-            dict(projected.audit_inputs or projected.inputs), context="process_inputs"
-        )
+        record["process_inputs"] = _redact_value(dict(projected.audit_inputs or projected.inputs))
         record["job_id"] = outcome.job_id
         record["job_status"] = outcome.status
         record["result_shape"] = _shape_of({"output": output_name, "jobId": outcome.job_id})

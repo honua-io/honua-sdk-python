@@ -11,6 +11,7 @@ import httpx
 
 from honua_sdk._async_retry import AsyncNonClosingTransport
 from honua_sdk._http import HTTP_LIBRARY_ERRORS, to_http_error, to_transport_error
+from honua_sdk._redaction import redact_document, redact_text, text_leaf_masker
 from honua_sdk._retry import NonClosingTransport
 from honua_sdk._stream_bounds import (
     _read_bounded,
@@ -26,7 +27,6 @@ from ._scene_scope import (
     canonicalize_scene_request_url,
     canonicalize_scene_url,
     has_url_userinfo,
-    redact_sensitive_text,
     sanitize_scene_headers,
     strip_credential_query_params,
 )
@@ -105,20 +105,10 @@ async def _send_session_request_async(
     return response
 
 
-def _redact_json_value(value: Any, secret: str) -> Any:
-    if isinstance(value, str):
-        return redact_sensitive_text(value, secret)
-    if isinstance(value, Mapping):
-        return {str(k): _redact_json_value(v, secret) for k, v in value.items()}
-    if isinstance(value, list):
-        return [_redact_json_value(item, secret) for item in value]
-    return value
-
-
 def _sanitize_http_error(response: httpx.Response, secret: str, extra_headers: tuple[str, ...]) -> HonuaHttpError:
     base = to_http_error(response)
-    message = redact_sensitive_text(base.message, secret)
-    body = _redact_json_value(base.body, secret) if base.body is not None else None
+    message = redact_text(base.message, (secret,))
+    body = redact_document(base.body, text_leaf_masker((secret,))).value
     headers = sanitize_scene_headers(base.headers, extra_headers)
     if isinstance(base, HonuaAuthError):
         return HonuaAuthError(
@@ -151,11 +141,11 @@ def _sanitize_http_error(response: httpx.Response, secret: str, extra_headers: t
 
 def _sanitize_transport_error(exc: Exception, secret: str) -> HonuaTransportError:
     mapped = to_transport_error(exc)
-    redacted_msg = redact_sensitive_text(str(mapped), secret)
+    redacted_msg = redact_text(str(mapped), (secret,))
     clean_exc = type(mapped)(redacted_msg)
     clean_exc.cause_type = getattr(mapped, "cause_type", exc.__class__.__name__)  # type: ignore[attr-defined]
     raw_url = getattr(mapped, "url", None)
-    clean_exc.url = redact_sensitive_text(raw_url, secret) if isinstance(raw_url, str) else None  # type: ignore[attr-defined]
+    clean_exc.url = redact_text(raw_url, (secret,)) if isinstance(raw_url, str) else None  # type: ignore[attr-defined]
     return clean_exc
 
 

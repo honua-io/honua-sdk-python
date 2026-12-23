@@ -9,12 +9,12 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 import httpx
 
+from honua_sdk._redaction import REDACTED, is_credential_name
 from honua_sdk.errors import HonuaError
 
 from ._scene_scope import (
     _ALLOWED_SCHEMES,
     _MAX_TCP_PORT,
-    _REDACTED,
     HonuaSceneAssetScope,
     _canonicalize_scope_prefix,
     _normalize_idna_host,
@@ -156,7 +156,7 @@ class _ParsedAccessEnvelope:
     def __repr__(self) -> str:
         return (
             f"_ParsedAccessEnvelope(scene_id={self.scene_id!r}, "
-            f"contract_version={self.contract_version!r}, token={_REDACTED!r})"
+            f"contract_version={self.contract_version!r}, token={REDACTED!r})"
         )
 
 
@@ -297,10 +297,9 @@ def _sanitize_discovery_value(value: Any) -> Any:
     if isinstance(value, Mapping):
         cleaned: dict[str, Any] = {}
         for key, item in value.items():
-            lowered = str(key).lower()
-            if lowered in ("token", "access_token", "accesstoken"):
+            if is_credential_name(str(key)):
                 continue
-            if lowered == "headers" and isinstance(item, Mapping):
+            if str(key).lower() == "headers" and isinstance(item, Mapping):
                 cleaned[str(key)] = sanitize_scene_headers({str(k): str(v) for k, v in item.items()})
                 continue
             cleaned[str(key)] = _sanitize_discovery_value(item)

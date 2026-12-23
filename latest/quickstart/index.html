@@ -2250,8 +2250,8 @@ GeoArrow IPC and GeoParquet directly into PyArrow, Polars, or DuckDB:</p>
 
     <span class="n">raw_parquet</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">query_parquet</span><span class="p">(</span><span class="s2">"maui-zoning"</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="n">where</span><span class="o">=</span><span class="s2">"island = 'Maui'"</span><span class="p">,</span> <span class="n">as_table</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 </code></pre></div>
-<p>The reverse helper, <code>honua_sdk.geopandas.geodataframe_to_features</code>, turns an
-edited GeoDataFrame back into payloads ready for <code>apply_edits</code>.</p>
+<p>To write an edited GeoDataFrame back, pass it to <code>apply_edits</code> as <code>adds</code> or
+<code>updates</code>. See <a href="../core-client/#edits">Edits</a> for the other shapes it accepts.</p>
 <p>If you prefer to skip the <code>geopandas</code> extra and stay on raw dicts, see the
 appendix at the bottom of this file for the manual GeoServices REST JSON conversion.</p>
 <h2 id="step-4-explore-and-plot-the-data-60-seconds">Step 4: Explore and plot the data (60 seconds)<a class="headerlink" href="#step-4-explore-and-plot-the-data-60-seconds" title="Permanent link">&para;</a></h2>

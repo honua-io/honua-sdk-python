@@ -1587,6 +1587,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#honua_sdk.errors.HonuaInvalidFeatureError" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        HonuaInvalidFeatureError
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1861,6 +1872,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#honua_sdk.errors.HonuaInvalidFeatureError" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        HonuaInvalidFeatureError
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1892,7 +1914,10 @@ Transport-level failures derive from
 <a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaTransportError" href="#honua_sdk.errors.HonuaTransportError"><code>HonuaTransportError</code></a>, with
 <a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaTimeoutError" href="#honua_sdk.errors.HonuaTimeoutError"><code>HonuaTimeoutError</code></a> for explicit
 deadline misses. A paged read that cannot reach its last row raises
-<a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaIncompleteResultError" href="#honua_sdk.errors.HonuaIncompleteResultError"><code>HonuaIncompleteResultError</code></a>.</p>
+<a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaIncompleteResultError" href="#honua_sdk.errors.HonuaIncompleteResultError"><code>HonuaIncompleteResultError</code></a>.
+An edit with a value that is not a feature raises
+<a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaInvalidFeatureError" href="#honua_sdk.errors.HonuaInvalidFeatureError"><code>HonuaInvalidFeatureError</code></a> before a
+request is sent.</p>
 <p>Catch <code>HonuaError</code> to handle any SDK failure; catch the narrower
 subclasses when you want retry or surfacing logic tuned to a specific
 failure mode. See
@@ -2536,6 +2561,37 @@ fires before the server returns a response.</p>
 
 
   </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="honua_sdk.errors.HonuaInvalidFeatureError" class="doc doc-heading">
+            <code>honua_sdk.errors.HonuaInvalidFeatureError</code>
+
+
+<a href="#honua_sdk.errors.HonuaInvalidFeatureError" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaError" href="#honua_sdk.errors.HonuaError">HonuaError</a></code>, <code><span title="ValueError">ValueError</span></code></p>
+
+
+
+        <p>Raised before any request when a value passed as an edit is not a feature the server can store.</p>
+
+
+
+
+
+
+
+
 
     </div>
 

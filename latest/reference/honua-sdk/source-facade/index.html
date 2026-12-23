@@ -1963,6 +1963,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#honua_sdk.cursors.InsertCursor.insert_rows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        insert_rows
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -2780,6 +2791,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#honua_sdk.cursors.InsertCursor.insert_rows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        insert_rows
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -3129,11 +3151,12 @@ Use :meth:<code>query_all</code> or :meth:<code>stream</code> for all matching r
                 <code>adds</code>
             </td>
             <td>
-                  <code><span title="collections.abc.Sequence">Sequence</span>[<span title="collections.abc.Mapping">Mapping</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>]] | None</code>
+                  <code><span title="honua_sdk._edit_features.EditFeatures">EditFeatures</span> | None</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Sequence of feature mappings to insert.</p>
+                <p>Features to insert: SDK features, GeoJSON features, mappings
+with <code>attributes</code> and <code>geometry</code>, or a GeoDataFrame.</p>
               </div>
             </td>
             <td>
@@ -3145,11 +3168,12 @@ Use :meth:<code>query_all</code> or :meth:<code>stream</code> for all matching r
                 <code>updates</code>
             </td>
             <td>
-                  <code><span title="collections.abc.Sequence">Sequence</span>[<span title="collections.abc.Mapping">Mapping</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>]] | None</code>
+                  <code><span title="honua_sdk._edit_features.EditFeatures">EditFeatures</span> | None</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Sequence of feature mappings to update by <code>OBJECTID</code>.</p>
+                <p>Features to update, in the same shapes, each with its
+object ID.</p>
               </div>
             </td>
             <td>
@@ -4106,7 +4130,29 @@ the row's object id; queued updates flush in batches through
 
     <div class="doc doc-contents ">
 
-        <p>Queue a feature for insertion, flushing when the batch fills.</p>
+        <p>Queue one feature for insertion, flushing when the batch fills.</p>
+<p><code>attributes</code> is a mapping of attribute values, or a whole feature: a <code>Feature</code>, a
+<code>QueryFeature</code>, a GeoJSON Feature or a mapping with <code>attributes</code> and <code>geometry</code>.
+<code>geometry</code> is a GeoServices or GeoJSON mapping or a Shapely geometry. A Shapely
+geometry carries no CRS and must be in the coordinates of the layer.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="honua_sdk.cursors.InsertCursor.insert_rows" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">insert_rows</span><span class="p">(</span><span class="n">features</span><span class="p">)</span></code>
+
+<a href="#honua_sdk.cursors.InsertCursor.insert_rows" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Queue every feature of a list or GeoDataFrame, flushing when a batch fills.</p>
 
 
     </div>

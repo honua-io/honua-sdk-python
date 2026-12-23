@@ -2151,6 +2151,48 @@ delete outcomes in typed operation results:</p>
 <span class="k">if</span> <span class="ow">not</span> <span class="n">result</span><span class="o">.</span><span class="n">all_succeeded</span><span class="p">:</span>
     <span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">raw</span><span class="p">)</span>
 </code></pre></div>
+<p><code>adds</code> and <code>updates</code> take the features you already have: a <code>Feature</code> or <code>QueryFeature</code> from a query,
+a GeoJSON Feature, a mapping with <code>attributes</code> and <code>geometry</code>, or a whole GeoDataFrame.
+<code>source.insert_cursor()</code> takes the same: one feature with <code>insert_row()</code>, a list or a GeoDataFrame
+with <code>insert_rows()</code>. Anything else raises <code>HonuaInvalidFeatureError</code> before a request is sent.</p>
+<div class="highlight"><pre><span></span><code><span class="n">source</span><span class="o">.</span><span class="n">apply_edits</span><span class="p">(</span><span class="n">adds</span><span class="o">=</span><span class="n">frame</span><span class="p">)</span>            <span class="c1"># a GeoDataFrame in any EPSG or ESRI CRS</span>
+
+<span class="k">with</span> <span class="n">source</span><span class="o">.</span><span class="n">insert_cursor</span><span class="p">()</span> <span class="k">as</span> <span class="n">cursor</span><span class="p">:</span>
+    <span class="n">cursor</span><span class="o">.</span><span class="n">insert_rows</span><span class="p">(</span><span class="n">frame</span><span class="p">)</span>
+</code></pre></div>
+<p>Where the coordinates are:</p>
+<table>
+<thead>
+<tr>
+<th>Geometry</th>
+<th>Coordinates</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GeoDataFrame with a CRS</td>
+<td>The CRS of the frame. The server projects them into the layer.</td>
+</tr>
+<tr>
+<td>GeoJSON geometry</td>
+<td>Longitude and latitude, EPSG:4326. The server projects them into the layer.</td>
+</tr>
+<tr>
+<td>GeoServices geometry with a <code>spatialReference</code></td>
+<td>As stated. The server projects them into the layer.</td>
+</tr>
+<tr>
+<td>Shapely geometry, a GeoServices geometry without a <code>spatialReference</code>, or a GeoDataFrame without a CRS</td>
+<td>The coordinates of the layer.</td>
+</tr>
+</tbody>
+</table>
+<p>A feature object does not record the CRS that a query asked for. To write back rows that you read in
+another CRS, use the GeoDataFrame of the result, which does.</p>
+<p>An edit over gRPC carries no spatial reference. The SDK checks that stated references match the layer
+and raises <code>HonuaInvalidFeatureError</code> when they do not.</p>
+<p>The SDK adds columns such as <code>id</code> when it builds a GeoDataFrame from features. It does not send them
+back as attributes.</p>
 <h2 id="errors-and-retries">Errors And Retries<a class="headerlink" href="#errors-and-retries" title="Permanent link">&para;</a></h2>
 <p>Non-2xx HTTP responses raise <code>HonuaHttpError</code>. The exception includes:</p>
 <ul>

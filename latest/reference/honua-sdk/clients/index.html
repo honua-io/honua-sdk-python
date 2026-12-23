@@ -10399,11 +10399,12 @@ the last matching feature.</p>
                 <code>adds</code>
             </td>
             <td>
-                  <code><span title="collections.abc.Sequence">Sequence</span>[<span title="collections.abc.Mapping">Mapping</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>]] | None</code>
+                  <code><span title="honua_sdk._edit_features.EditFeatures">EditFeatures</span> | None</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Sequence of feature mappings to insert.</p>
+                <p>Features to insert: SDK features, GeoJSON features, mappings
+with <code>attributes</code> and <code>geometry</code>, or a GeoDataFrame.</p>
               </div>
             </td>
             <td>
@@ -10415,11 +10416,12 @@ the last matching feature.</p>
                 <code>updates</code>
             </td>
             <td>
-                  <code><span title="collections.abc.Sequence">Sequence</span>[<span title="collections.abc.Mapping">Mapping</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>]] | None</code>
+                  <code><span title="honua_sdk._edit_features.EditFeatures">EditFeatures</span> | None</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Sequence of feature mappings to update by <code>OBJECTID</code>.</p>
+                <p>Features to update, in the same shapes, each with its
+object ID.</p>
               </div>
             </td>
             <td>
@@ -10470,12 +10472,9 @@ batch back if any individual edit fails.</p>
             <td>
               <div class="doc-md-description">
                 <p>Stripe-style <code>Idempotency-Key</code> header value.
-When <code>None</code> and the underlying retry transport is
-configured to retry <code>POST</code> (i.e. the caller opted in via
-<code>retry_methods</code>), a fresh <code>uuid4</code> hex is generated so
-that retries are de-duplicated server-side. Pass an explicit
-value to make the request idempotent across application
-retries as well.</p>
+When <code>None</code> and <code>retry_methods</code> includes <code>POST</code>, each
+call gets a fresh one that all its attempts share. Pass a
+value to make your own repeats of the call safe as well.</p>
               </div>
             </td>
             <td>
@@ -10615,11 +10614,12 @@ retries as well.</p>
                 <code>adds</code>
             </td>
             <td>
-                  <code><span title="collections.abc.Sequence">Sequence</span>[<span title="collections.abc.Mapping">Mapping</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>]] | None</code>
+                  <code><span title="honua_sdk._edit_features.EditFeatures">EditFeatures</span> | None</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Sequence of feature mappings to insert.</p>
+                <p>Features to insert: SDK features, GeoJSON features, mappings
+with <code>attributes</code> and <code>geometry</code>, or a GeoDataFrame.</p>
               </div>
             </td>
             <td>
@@ -10631,11 +10631,12 @@ retries as well.</p>
                 <code>updates</code>
             </td>
             <td>
-                  <code><span title="collections.abc.Sequence">Sequence</span>[<span title="collections.abc.Mapping">Mapping</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>]] | None</code>
+                  <code><span title="honua_sdk._edit_features.EditFeatures">EditFeatures</span> | None</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Sequence of feature mappings to update by <code>OBJECTID</code>.</p>
+                <p>Features to update, in the same shapes, each with its
+object ID.</p>
               </div>
             </td>
             <td>
@@ -15205,11 +15206,12 @@ the last matching feature.</p>
                 <code>adds</code>
             </td>
             <td>
-                  <code><span title="collections.abc.Sequence">Sequence</span>[<span title="collections.abc.Mapping">Mapping</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>]] | None</code>
+                  <code><span title="honua_sdk._edit_features.EditFeatures">EditFeatures</span> | None</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Sequence of feature mappings to insert.</p>
+                <p>Features to insert: SDK features, GeoJSON features, mappings
+with <code>attributes</code> and <code>geometry</code>, or a GeoDataFrame.</p>
               </div>
             </td>
             <td>
@@ -15221,11 +15223,12 @@ the last matching feature.</p>
                 <code>updates</code>
             </td>
             <td>
-                  <code><span title="collections.abc.Sequence">Sequence</span>[<span title="collections.abc.Mapping">Mapping</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>]] | None</code>
+                  <code><span title="honua_sdk._edit_features.EditFeatures">EditFeatures</span> | None</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Sequence of feature mappings to update by <code>OBJECTID</code>.</p>
+                <p>Features to update, in the same shapes, each with its
+object ID.</p>
               </div>
             </td>
             <td>
@@ -15276,12 +15279,9 @@ batch back if any individual edit fails.</p>
             <td>
               <div class="doc-md-description">
                 <p>Stripe-style <code>Idempotency-Key</code> header value.
-When <code>None</code> and the underlying retry transport is
-configured to retry <code>POST</code> (i.e. the caller opted in via
-<code>retry_methods</code>), a fresh <code>uuid4</code> hex is generated so
-that retries are de-duplicated server-side. Pass an explicit
-value to make the request idempotent across application
-retries as well.</p>
+When <code>None</code> and <code>retry_methods</code> includes <code>POST</code>, each
+call gets a fresh one that all its attempts share. Pass a
+value to make your own repeats of the call safe as well.</p>
               </div>
             </td>
             <td>
@@ -15425,11 +15425,12 @@ retries as well.</p>
                 <code>adds</code>
             </td>
             <td>
-                  <code><span title="collections.abc.Sequence">Sequence</span>[<span title="collections.abc.Mapping">Mapping</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>]] | None</code>
+                  <code><span title="honua_sdk._edit_features.EditFeatures">EditFeatures</span> | None</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Sequence of feature mappings to insert.</p>
+                <p>Features to insert: SDK features, GeoJSON features, mappings
+with <code>attributes</code> and <code>geometry</code>, or a GeoDataFrame.</p>
               </div>
             </td>
             <td>
@@ -15441,11 +15442,12 @@ retries as well.</p>
                 <code>updates</code>
             </td>
             <td>
-                  <code><span title="collections.abc.Sequence">Sequence</span>[<span title="collections.abc.Mapping">Mapping</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>]] | None</code>
+                  <code><span title="honua_sdk._edit_features.EditFeatures">EditFeatures</span> | None</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Sequence of feature mappings to update by <code>OBJECTID</code>.</p>
+                <p>Features to update, in the same shapes, each with its
+object ID.</p>
               </div>
             </td>
             <td>

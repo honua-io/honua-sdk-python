@@ -1994,6 +1994,12 @@ asynchronous export jobs:</p>
     <span class="p">)</span>
     <span class="nb">print</span><span class="p">(</span><span class="s2">"Export status:"</span><span class="p">,</span> <span class="n">export_result</span><span class="o">.</span><span class="n">status</span><span class="p">,</span> <span class="s2">"bytes:"</span><span class="p">,</span> <span class="n">export_result</span><span class="o">.</span><span class="n">bytes_written</span><span class="p">)</span>
 </code></pre></div>
+<p>An export to a file path replaces the file only when the whole export has arrived. A download that
+stops part-way raises an error and leaves the earlier file as it was. An export to an open stream
+has no such protection.</p>
+<p><code>overwrite_existing=True</code> replaces a table that already exists. Without it the server refuses the
+import. <code>source_layer</code> and <code>upload_id</code> apply to a file upload only: with a <code>UrlImportSource</code> they
+raise <code>ValueError</code> before a request is sent.</p>
 <h2 id="runnable-example">Runnable example<a class="headerlink" href="#runnable-example" title="Permanent link">&para;</a></h2>
 <p>Run the offline alerts, webhook channels, schedules, and import/export walkthrough with zero
 external server required:</p>

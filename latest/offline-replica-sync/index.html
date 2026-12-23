@@ -794,6 +794,45 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Queue offline edits, push, and handle conflicts">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#when-the-server-does-not-apply-an-edit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When the server does not apply an edit
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-a-reply-is-lost" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When a reply is lost
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#how-far-a-pull-has-come" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How far a pull has come
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1761,6 +1800,45 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Queue offline edits, push, and handle conflicts">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#when-the-server-does-not-apply-an-edit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When the server does not apply an edit
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-a-reply-is-lost" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When a reply is lost
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#how-far-a-pull-has-come" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How far a pull has come
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1848,9 +1926,9 @@ atomically:</p>
 </code></pre></div>
 <h2 id="queue-offline-edits-push-and-handle-conflicts">Queue offline edits, push, and handle conflicts<a class="headerlink" href="#queue-offline-edits-push-and-handle-conflicts" title="Permanent link">&para;</a></h2>
 <p>While disconnected, enqueue adds, updates, and deletes in FIFO order with <code>store.queue_edit()</code>.
-When connectivity returns, <code>push_edits()</code> snapshots pending edits, uploads them via
-<code>synchronizeReplica</code>, persists any server-reported conflicts into SQLite, and clears uploaded
-edits from the queue on success:</p>
+When connectivity returns, <code>push_edits()</code> uploads them through <code>synchronizeReplica</code>, one layer per
+request, persists any server-reported conflicts into SQLite, and clears the edits that the server
+applied from the queue:</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaClient</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.protocols.replica_sync</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">LocalConflictResolution</span><span class="p">,</span>
@@ -1873,12 +1951,15 @@ edits from the queue on success:</p>
             <span class="n">layer_id</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
             <span class="n">operation</span><span class="o">=</span><span class="s2">"update"</span><span class="p">,</span>
             <span class="n">object_id</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>
-            <span class="n">payload</span><span class="o">=</span><span class="p">{</span><span class="s2">"attributes"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"OBJECTID"</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s2">"status"</span><span class="p">:</span> <span class="s2">"inspected"</span><span class="p">}},</span>
+            <span class="n">payload</span><span class="o">=</span><span class="p">{</span><span class="s2">"attributes"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"status"</span><span class="p">:</span> <span class="s2">"inspected"</span><span class="p">}},</span>
         <span class="p">),</span>
     <span class="p">)</span>
 
     <span class="n">upload</span> <span class="o">=</span> <span class="n">sync</span><span class="o">.</span><span class="n">push_edits</span><span class="p">(</span><span class="n">replica_id</span><span class="p">,</span> <span class="n">store</span><span class="o">=</span><span class="n">store</span><span class="p">)</span>
     <span class="nb">print</span><span class="p">(</span><span class="s2">"Applied updates:"</span><span class="p">,</span> <span class="n">upload</span><span class="o">.</span><span class="n">applied_updates</span><span class="p">)</span>
+
+    <span class="k">for</span> <span class="n">edit</span> <span class="ow">in</span> <span class="n">store</span><span class="o">.</span><span class="n">list_pending_edits</span><span class="p">(</span><span class="n">replica_id</span><span class="p">):</span>
+        <span class="nb">print</span><span class="p">(</span><span class="s2">"Not applied:"</span><span class="p">,</span> <span class="n">edit</span><span class="o">.</span><span class="n">operation</span><span class="p">,</span> <span class="n">edit</span><span class="o">.</span><span class="n">object_id</span><span class="p">,</span> <span class="n">edit</span><span class="o">.</span><span class="n">payload</span><span class="p">,</span> <span class="n">edit</span><span class="o">.</span><span class="n">rejection</span><span class="p">)</span>
 
     <span class="k">for</span> <span class="n">conflict</span> <span class="ow">in</span> <span class="n">store</span><span class="o">.</span><span class="n">list_conflicts</span><span class="p">(</span><span class="n">replica_id</span><span class="p">,</span> <span class="n">status</span><span class="o">=</span><span class="s2">"open"</span><span class="p">):</span>
         <span class="n">store</span><span class="o">.</span><span class="n">resolve_conflict</span><span class="p">(</span>
@@ -1893,6 +1974,35 @@ edits from the queue on success:</p>
     <span class="n">download</span> <span class="o">=</span> <span class="n">sync</span><span class="o">.</span><span class="n">pull_changes</span><span class="p">(</span><span class="n">replica_id</span><span class="p">,</span> <span class="n">store</span><span class="o">=</span><span class="n">store</span><span class="p">)</span>
     <span class="nb">print</span><span class="p">(</span><span class="s2">"Downloaded deltas at serverGen:"</span><span class="p">,</span> <span class="n">download</span><span class="o">.</span><span class="n">server_gen</span><span class="p">)</span>
 </code></pre></div>
+<p><code>queue_edit()</code> refuses an edit that the server could never apply: an update or delete without an
+object ID, or an add or update without attributes or a geometry. To change a feature that you
+added offline, give the add a negative <code>object_id</code> and use the same number in the later edits. The
+SDK replaces it with the server's object ID after the add. Edits of one feature reach the server in
+the order you queued them.</p>
+<h3 id="when-the-server-does-not-apply-an-edit">When the server does not apply an edit<a class="headerlink" href="#when-the-server-does-not-apply-an-edit" title="Permanent link">&para;</a></h3>
+<p>The edit stays in the queue, with its attributes, and <code>rejection</code> says why. Later queued edits of
+the same feature are kept back with it. The next push does not send them. Decide what to do with
+each one:</p>
+<ul>
+<li><code>store.requeue_edits(replica_id, [edit.edit_id])</code> sends it again with the next push. After a
+  conflict, call <code>pull_changes()</code> first so that the edit is based on the server's current row.</li>
+<li><code>store.clear_pending_edits(replica_id, [edit.edit_id])</code> discards it.</li>
+</ul>
+<h3 id="when-a-reply-is-lost">When a reply is lost<a class="headerlink" href="#when-a-reply-is-lost" title="Permanent link">&para;</a></h3>
+<p>Each upload request and its idempotency key are stored in the SQLite file before the request is
+sent. If the connection drops, or the server answers with a timeout, a conflict, a rate limit or a
+server error, the outcome is unknown: <code>push_edits()</code> raises, the edits stay queued, and the next
+<code>push_edits()</code> sends the identical request with the same key, also after a restart. The server
+applies it once. It remembers a key for 24 hours, so push again within that time.</p>
+<p>If the server refuses the request, <code>push_edits()</code> raises and the edits return to the queue, where
+you can discard them with <code>clear_pending_edits()</code>.</p>
+<h3 id="how-far-a-pull-has-come">How far a pull has come<a class="headerlink" href="#how-far-a-pull-has-come" title="Permanent link">&para;</a></h3>
+<p><code>pull_changes()</code> repeats the download until the server has no more changes, and moves the stored
+position only then. If it fails part way, the rows it received stay, and the next pull starts from
+the same position. A single <code>synchronize()</code> call that exceeds the transfer limit also leaves the
+position where it was.</p>
+<p>The SDK reads the object ID field of each layer from the layer's metadata. If you fill a store
+yourself, name the fields with <code>store.set_object_id_fields(replica_id, {0: "OBJECTID"})</code>.</p>
 <p>For full control over bidirectional sync, conflict policy (<code>"lastWriteWins"</code> or
 <code>"manualReview"</code>), or idempotency keys, call <code>sync.synchronize(SynchronizeReplicaOptions(...), store=store)</code>.
 Use <code>sync.extract_changes(ExtractChangesOptions(...))</code> to inspect deltas without mutating a

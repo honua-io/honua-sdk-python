@@ -2078,8 +2078,7 @@ transports; both share the policy verbatim.</p>
 <p>Only requests whose HTTP method is in <code>retry_methods</code> are retried. By
 default the set is the idempotent five (<code>GET</code>, <code>HEAD</code>, <code>PUT</code>, <code>DELETE</code>,
 <code>OPTIONS</code>) so mutations through <code>POST</code> are never silently duplicated.</p>
-<p>Callers who know their <code>POST</code>s are safe (for example, they carry an
-<code>Idempotency-Key</code> header) can opt in:</p>
+<p>Callers can opt <code>POST</code> in:</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaClient</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.http</span><span class="w"> </span><span class="kn">import</span> <span class="n">RetryTransport</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">httpx</span>
@@ -2090,10 +2089,14 @@ default the set is the idempotent five (<code>GET</code>, <code>HEAD</code>, <co
 <span class="p">)</span>
 <span class="n">client</span> <span class="o">=</span> <span class="n">HonuaClient</span><span class="p">(</span><span class="s2">"https://example.com"</span><span class="p">,</span> <span class="n">transport</span><span class="o">=</span><span class="n">transport</span><span class="p">)</span>
 </code></pre></div>
-<p>When <code>POST</code> is in <code>retry_methods</code>, mutating helpers such as
-<a class="autorefs autorefs-internal" title="apply_edits(service_id, layer_id, *, adds=None, updates=None, deletes=None, rollback_on_failure=True, idempotency_key=None, timeout=None, extra_headers=None)" href="../reference/honua-sdk/clients/#honua_sdk.HonuaClient.apply_edits"><code>HonuaClient.apply_edits</code></a> auto-generate an
-<code>Idempotency-Key</code> (a fresh <code>uuid4().hex</code>) if the caller did not supply
-one — see <code>build_idempotency_headers</code> in <code>honua_sdk._endpoints</code>.</p>
+<p>A transport that retries <code>POST</code> adds one <code>Idempotency-Key</code> (a fresh <code>uuid4().hex</code>)
+to each write that carries none, and sends the same key with every attempt. The
+server then applies the write once, even when the first reply is lost. This holds
+for <code>HonuaClient</code>, <code>HonuaAdminClient</code> and their async forms, whether you pass the
+retry transport as <code>transport=</code> or inside your own <code>client=</code>.</p>
+<p>The key covers the attempts of one call. To repeat a call yourself, for example
+after a restart, pass the same <code>idempotency_key</code> to both calls. Queued offline
+edits do this for you: see <a href="../offline-replica-sync/">Offline Replica Sync</a>.</p>
 <h2 id="transport-exception-retries">Transport-exception retries<a class="headerlink" href="#transport-exception-retries" title="Permanent link">&para;</a></h2>
 <p>In addition to retriable status codes, the transport retries the
 following <code>httpx</code> exception classes (defined in
@@ -2205,8 +2208,8 @@ the parsed value on a 429 that escaped the retry budget:</p>
     <span class="n">idempotency_key</span><span class="o">=</span><span class="s2">"apply-2026-05-21-batch-001"</span><span class="p">,</span>
 <span class="p">)</span>
 </code></pre></div>
-<p>If you opt POST into <code>retry_methods</code> and omit <code>idempotency_key</code>, the SDK
-auto-generates a fresh <code>uuid4().hex</code> per request.</p>
+<p>If you opt POST into <code>retry_methods</code> and omit <code>idempotency_key</code>, the retry
+transport generates a fresh <code>uuid4().hex</code> per call.</p>
 <h3 id="tighten-timeout-for-a-single-hot-path">Tighten timeout for a single hot path<a class="headerlink" href="#tighten-timeout-for-a-single-hot-path" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">Pagination</span><span class="p">,</span> <span class="n">Query</span>
 

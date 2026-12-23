@@ -100,6 +100,9 @@ def _read_fgb_pyogrio(pyogrio_mod: Any, path: Path, opts: FlatGeobufReadOptions)
         kwargs["columns"] = list(opts.columns)
     if opts.max_features is not None and not opts.needs_every_row:
         kwargs["max_features"] = opts.max_features
+    if _import_optional("pyarrow") is not None:
+        # Without Arrow, an integer column that holds a null is read as floats, which lose digits.
+        kwargs.update(use_arrow=True, arrow_to_pandas_kwargs={"integer_object_nulls": True})
     dataframe = pyogrio_mod.read_dataframe(str(path), **kwargs)
     features = select_rows(_features_from_dataframe(dataframe, path), opts)
     crs = str(getattr(dataframe, "crs", "")) or None

@@ -165,7 +165,9 @@ print(wkt_buffer.getvalue())
 
 FlatGeobuf support uses `pyogrio` or `fiona` lazily (`pip install pyogrio` with
 `honua-sdk[geopandas]`, or `pip install fiona`). `FlatGeobufReadOptions` supports spatial
-bounding-box pushdown (`bbox`), column projection (`columns`), and `max_features`:
+bounding-box pushdown (`bbox`), column projection (`columns`), and `max_features`.
+With `pyogrio`, install `honua-sdk[arrow]` too if an integer column can hold nulls: without
+it such a column is read as floating-point numbers, which cannot hold every integer above 2^53:
 
 ```python
 from pathlib import Path

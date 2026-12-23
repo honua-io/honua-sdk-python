@@ -265,3 +265,21 @@ def test_geoparquet_states_the_reference_system_of_its_box(geo: str, crs: Any) -
     pq.write_table(table.replace_schema_metadata({"geo": metadata}), sink)
 
     assert read_geoparquet(sink.getvalue().to_pybytes()).raw == {"format": "geoparquet", "crs": crs}
+
+
+@pytest.mark.parametrize("backend", ["fiona", "pyogrio"])
+def test_a_large_integer_beside_a_null_keeps_every_digit(tmp_path: Path, backend: str) -> None:
+    fiona = pytest.importorskip("fiona")
+    pytest.importorskip(backend)
+    path = tmp_path / "ids.fgb"
+    schema = {"geometry": "Point", "properties": {"asset": "int64"}}
+    with fiona.open(str(path), "w", driver="FlatGeobuf", crs="EPSG:4326", schema=schema, SPATIAL_INDEX="NO") as target:
+        for asset in (9007199254740993, None):
+            point = {"type": "Point", "coordinates": (1.0, 2.0)}
+            target.write({"geometry": point, "properties": {"asset": asset}})
+
+    selected = read_flatgeobuf(path, options=FlatGeobufReadOptions(where="asset = 9007199254740993", backend=backend))
+    nulls = read_flatgeobuf(path, options=FlatGeobufReadOptions(where="asset IS NULL", backend=backend))
+
+    assert [feature.properties["asset"] for feature in selected.features] == [9007199254740993]
+    assert len(nulls.features) == 1

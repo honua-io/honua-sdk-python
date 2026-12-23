@@ -4,6 +4,8 @@
 # an S3 (LocalStack) Web Mercator COG and Zarr datacube registered through the admin API. Writes the
 # registered ids to $GITHUB_ENV.
 #
+# The server must be stopped, so that it reads the metadata these scripts store; this script starts it.
+#
 # Usage: apply.sh <compose args...>   e.g. apply.sh -f compose.yml -f override.yml
 set -euo pipefail
 
@@ -42,7 +44,7 @@ for script in geocoder.sql routing.sql temporal.sql large-layer.sql; do
 done
 
 "${compose[@]}" --profile multidim-fixture up -d --no-build --wait localstack
-"${compose[@]}" restart honua
+"${compose[@]}" start honua
 wait_ready
 
 python3 "${seed_dir}/build_cog.py" "${work}/test-layer.tif"

@@ -48,6 +48,8 @@ ignore = []
 # usefully apply to fixtures, demos, or one-shot scripts. Long lines are
 # also routine inside fixture data.
 "tests/**" = ["E501", "PLR0913", "PLR2004", "SIM", "B017", "PLC0415", "I001", "UP037", "UP017", "F401", "E402", "E741", "PLR0911", "PLR0915", "PLR0912", "RUF022", "RUF043", "PLW0108", "PLR5501", "S101", "S105", "S106"]
+# The runner calls the local server and the data command that the scenario environment file names.
+"tests/conformance/scenario_runner/**" = ["S310", "S603"]
 "packages/honua-gp/tests/**" = ["E501", "PLR0913", "PLR2004", "SIM", "B017", "B905", "PLC0415", "I001", "UP037", "UP017", "F401", "E402", "E741", "PLR0911", "PLR0915", "PLR0912", "RUF005", "RUF007", "RUF012", "RUF022", "RUF043", "RUF059", "RUF100", "PLW0108", "PLR5501", "S101", "S105", "S106", "S603"]
 "packages/honua-gp/eval/**" = ["E501", "PLR0913", "PLR0917", "PLR2004", "PLC0415", "I001", "UP035", "UP037", "UP017", "F401", "E402", "E741", "PLR0911", "PLR0915", "PLR0912", "RUF012", "RUF022", "RUF043", "RUF100", "PLW0108", "PLR5501", "SIM105", "SIM108", "S101", "S105", "S106", "S110", "S603", "S607"]
 "packages/honua-gp/examples/**" = ["E501", "PLR0913", "PLR2004", "PLC0415", "I001", "UP037", "UP017", "F401", "E402", "E741", "PLR0911", "PLR0915", "PLR0912", "RUF022", "RUF043", "PLW0108", "PLR5501", "SIM108", "SIM105", "S105", "S106"]

@@ -1,77 +1,57 @@
-"""Opt-in Docker interoperability against the independently built release server."""
+"""Opt-in interoperability of the gRPC client with the pinned server."""
 from __future__ import annotations
 
-import json
+import os
+import shutil
+import socket
 import subprocess
-import time
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
-from urllib.error import URLError
-from urllib.request import urlopen
 
 import pytest
 
-SERVER_REVISION = "0e03bdd06b3ca3fb1b82388110bb5dfa19b9f8fa"
-SERVER_IMAGE = "ghcr.io/honua-io/honua-server:nightly-0e03bdd@sha256:dcf3296f17a456a876c23133fae50b5b32628d4ec710e8bdab58f57d2394d750"
+START_SERVER = Path(__file__).resolve().parents[2] / "conformance" / "start-server.sh"
 
 
 def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool:
     return collection_path.name == "test_server_interop.py" and not config.getoption("--run-integration")
 
 
-def _fetch(path: str) -> bytes:
-    url = f"https://raw.githubusercontent.com/honua-io/honua-server/{SERVER_REVISION}/{path}"
-    for delay in (0, 10, 30, 60, 120):
-        time.sleep(delay)
-        try:
-            with urlopen(url, timeout=15) as response:
-                return response.read()
-        except URLError:
-            if delay == 120:
-                raise
-    raise AssertionError("unreachable")
+def _free_port() -> int:
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        return int(listener.getsockname()[1])
 
 
 @pytest.fixture(scope="module")
 def grpc_target(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
-    """Use canonical conformance configuration/seed, including its documented admin password.
+    """Start the pinned server in its own project and give the address of its gRPC listener."""
+    state = tmp_path_factory.mktemp("grpc-interop")
+    environment = {
+        **os.environ,
+        "COMPOSE_PROJECT_NAME": f"grpc-interop-{uuid.uuid4().hex[:12]}",
+        "HONUA_SERVER_IMAGE": "",
+        "HONUA_SERVER_SEED_REF": "",
+        "HONUA_SERVER_PORT": str(_free_port()),
+        "HONUA_SERVER_STATE_DIR": str(state),
+    }
+    bash = shutil.which("bash")
+    assert bash is not None
 
-    No local server build or Python service stub participates. Docker is required;
-    infrastructure failures fail this explicitly requested suite.
-    """
-    root = tmp_path_factory.mktemp("grpc-interop")
-    compose_dir = root / "docker" / "client-compat"
-    compose_dir.mkdir(parents=True)
-    compose = compose_dir / "compose.yml"
-    compose.write_bytes(_fetch("docker/client-compat/compose.yml"))
-    seed = _fetch("tests/seed/client-compat-v1.sql").decode()
-    override = root / "override.json"
-    override.write_text(json.dumps({"services": {"honua": {
-        "image": SERVER_IMAGE,
-        "ports": ["127.0.0.1::5001"],
-    }}}))
-    command = ["docker", "compose", "-p", f"grpc-interop-{uuid.uuid4().hex[:12]}",
-               "-f", str(compose), "-f", str(override)]
-
-    def run(*args: str, input_text: str | None = None) -> str:
-        result = subprocess.run(  # noqa: S603 -- fixed Docker commands, no shell
-            [*command, *args], input=input_text, capture_output=True, text=True, timeout=240, check=False,
+    def run(command: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(  # noqa: S603 -- the repository's own script, no shell expansion
+            [bash, str(START_SERVER), command], env=environment, capture_output=True, text=True, timeout=1200,
+            check=False,
         )
-        assert result.returncode == 0, result.stdout + result.stderr
-        return result.stdout.strip()
 
+    started = run("start")
     try:
-        # pg_isready over the Unix socket can succeed during image initialization,
-        # before PostgreSQL restarts to listen on TCP. Wait for TCP before Honua's migrations.
-        run("up", "-d", "--wait", "postgres", "redis")
-        run("exec", "-T", "postgres", "sh", "-c",
-            "until pg_isready -h postgres -U postgres; do sleep 1; done")
-        run("up", "-d", "--no-build", "--wait", "--wait-timeout", "180", "honua")
-        run("exec", "-T", "postgres", "psql", "-U", "postgres", "-d", "honua_compat",
-            "-v", "ON_ERROR_STOP=1", input_text=seed)
-        yield run("port", "honua", "5001")
+        assert started.returncode == 0, started.stdout + started.stderr
+        settings = dict(line.split("=", 1) for line in (state / "server.env").read_text().splitlines())
+        yield settings["HONUA_GRPC_TARGET"]
     finally:
-        logs = subprocess.run([*command, "logs", "--no-color"], capture_output=True, text=True, check=False)  # noqa: S603
-        (root / "server.log").write_text(logs.stdout + logs.stderr)
-        run("down", "-v", "--remove-orphans")
+        (state / "server.log").write_text(run("logs").stdout)
+        stopped = run("stop")
+        if started.returncode == 0:
+            assert stopped.returncode == 0, stopped.stdout + stopped.stderr

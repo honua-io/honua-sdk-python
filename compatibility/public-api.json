@@ -8408,7 +8408,7 @@
             "read_window": {
               "async": true,
               "kind": "method",
-              "signature": "(self, bbox: 'Sequence[float]', size: 'tuple[int, int]') -> '_cm.CogWindowData'"
+              "signature": "(self, bbox: 'Sequence[float]', size: 'tuple[int, int]', *, fill_value: 'float | None' = None) -> '_cm.CogWindowData'"
             },
             "tile": {
               "async": true,
@@ -9322,7 +9322,7 @@
             },
             "read_window": {
               "kind": "method",
-              "signature": "(self, bbox: 'Sequence[float]', size: 'tuple[int, int]') -> '_cm.CogWindowData'"
+              "signature": "(self, bbox: 'Sequence[float]', size: 'tuple[int, int]', *, fill_value: 'float | None' = None) -> '_cm.CogWindowData'"
             },
             "tile": {
               "kind": "method",
@@ -12582,7 +12582,7 @@
             "read_window": {
               "async": true,
               "kind": "method",
-              "signature": "(self, bbox: 'Sequence[float]', size: 'tuple[int, int]') -> '_cm.CogWindowData'"
+              "signature": "(self, bbox: 'Sequence[float]', size: 'tuple[int, int]', *, fill_value: 'float | None' = None) -> '_cm.CogWindowData'"
             },
             "tile": {
               "async": true,
@@ -12834,7 +12834,7 @@
             },
             "read_window": {
               "kind": "method",
-              "signature": "(self, bbox: 'Sequence[float]', size: 'tuple[int, int]') -> '_cm.CogWindowData'"
+              "signature": "(self, bbox: 'Sequence[float]', size: 'tuple[int, int]', *, fill_value: 'float | None' = None) -> '_cm.CogWindowData'"
             },
             "tile": {
               "kind": "method",
@@ -13126,6 +13126,14 @@
               "name": "raw_samples"
             },
             {
+              "annotation": "bytes",
+              "name": "valid_mask"
+            },
+            {
+              "annotation": "int | float | None",
+              "name": "nodata"
+            },
+            {
               "annotation": "CogTransferLedger",
               "name": "transfer"
             }
@@ -13139,11 +13147,15 @@
             "to_rioxarray": {
               "kind": "method",
               "signature": "(self) -> 'Any'"
+            },
+            "to_valid_mask": {
+              "kind": "method",
+              "signature": "(self) -> 'Any'"
             }
           },
           "module": "honua_sdk._cog_models",
           "qualname": "CogWindowData",
-          "signature": "(width: 'int', height: 'int', band_count: 'int', pixel_type: 'str', bbox: 'tuple[float, float, float, float]', crs: 'str | None', raw_samples: 'bytes', transfer: 'CogTransferLedger') -> None"
+          "signature": "(width: 'int', height: 'int', band_count: 'int', pixel_type: 'str', bbox: 'tuple[float, float, float, float]', crs: 'str | None', raw_samples: 'bytes', valid_mask: 'bytes', nodata: 'int | float | None', transfer: 'CogTransferLedger') -> None"
         },
         "DEFAULT_PROMOTION_PROCESS_ID": {
           "kind": "constant",

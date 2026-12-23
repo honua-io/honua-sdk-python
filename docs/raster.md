@@ -21,6 +21,7 @@ from honua_sdk.cog import CogSessionOptions, CogTransferLimits
 limits = CogTransferLimits(max_window_requests=16, max_total_bytes=8 * 1024 * 1024)
 with CogSession.open("https://cdn.example/imagery.tif", options=CogSessionOptions(limits=limits)) as session:
     meta = session.inspect()
+    assert meta.bounds is not None, "the file has no georeferencing"
     support = session.check_support("png")
     window = session.read_window(meta.bounds, (128, 128))
     ledger = session.transfer()
@@ -28,6 +29,21 @@ with CogSession.open("https://cdn.example/imagery.tif", options=CogSessionOption
     # Optional [raster] extra:
     # array = window.to_numpy()
     # da = window.to_rioxarray()
+```
+
+### Missing pixels
+
+A window can reach past the edge of the image, or cover tiles the file leaves out. Those pixels get the nodata value the file declares, never a zero that looks like a measurement:
+
+- `window.nodata` is the value of a missing pixel, and `window.valid_mask` (or `window.to_valid_mask()` as a NumPy array) says which pixels were measured. Pixels stored with the nodata value count as missing.
+- `window.to_rioxarray()` carries the nodata value, so a file written from it declares it too.
+- When the file declares no nodata value, such a window raises `HonuaCogError` with code `nodata-undeclared`. Pass `fill_value` to choose the value; the mask still tells the gaps from real pixels that hold the same value.
+
+```python
+west, south, east, north = meta.bounds
+with CogSession.open("https://cdn.example/imagery.tif") as session:
+    edge = session.read_window((west - 100, south, east, north), (128, 128), fill_value=0)
+print(edge.nodata, edge.valid_mask.count(0))
 ```
 
 You can also open a direct session from a STAC GeoTIFF asset mapping with `CogSession.from_stac_asset(asset)`.

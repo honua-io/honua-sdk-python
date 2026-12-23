@@ -39,7 +39,9 @@ def parse_read(response: httpx.Response) -> JsonObject:
     if not response.request.url.path.endswith(f"/{_BATCH_ENDPOINT}"):
         return payload
     answer = _only_answer(response, payload)
-    read = httpx.Response(answer["status"], json=answer.get("body"), request=response.request)
+    headers = answer.get("headers") or {}
+    retry_after = {name: str(value) for name, value in headers.items() if name.lower() == "retry-after"}
+    read = httpx.Response(answer["status"], json=answer.get("body"), headers=retry_after, request=response.request)
     if not read.is_success:
         raise to_http_error(read)
     return parse_json_response_body(read)

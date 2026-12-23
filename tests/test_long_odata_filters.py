@@ -29,6 +29,7 @@ class FeatureSet:
         self.requests: list[httpx.Request] = []
         self.queries: list[dict[str, str]] = []
         self.refusal: tuple[int, dict[str, Any]] | None = None
+        self.answer_headers: dict[str, str] = {}
         self.unavailable = 0
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
@@ -45,7 +46,7 @@ class FeatureSet:
         assert part["method"] == "GET"
         assert not urlsplit(part["url"]).scheme
         status, body = self.refusal or (200, self._page(part["url"]))
-        return httpx.Response(200, json={"responses": [{"id": part["id"], "status": status, "body": body}]})
+        return httpx.Response(200, json={"responses": [{"id": part["id"], "status": status, "headers": self.answer_headers, "body": body}]})
 
     def _page(self, url: str) -> dict[str, Any]:
         query = {name: values[0] for name, values in parse_qs(urlsplit(url).query).items()}
@@ -115,11 +116,12 @@ async def test_a_short_filter_stays_in_the_url(client_type: Any) -> None:
 async def test_a_refusal_inside_the_batch_is_the_error_of_the_read(client_type: Any) -> None:
     server = FeatureSet([1])
     server.refusal = (400, {"error": {"code": "400", "message": "Unknown field 'name'"}})
+    server.answer_headers = {"retry-after": "7"}
 
     with pytest.raises(HonuaHttpError, match="Unknown field 'name'") as caught:
         await _with_client(client_type, server, lambda client: _source(client).query_all(where=LONG_FILTER))
 
-    assert caught.value.status_code == 400
+    assert (caught.value.status_code, caught.value.retry_after) == (400, 7)
 
 
 @both_clients

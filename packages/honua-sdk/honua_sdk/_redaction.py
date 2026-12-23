@@ -100,11 +100,24 @@ def is_signature_parameter(name: str) -> bool:
 
 def redact_text(text: str, secrets: Sequence[str] = ()) -> str:
     """Mask credentials in free text, plus each caller-known value in *secrets*."""
-    redacted = text
-    for secret in secrets:
-        if secret and secret != REDACTED:
-            redacted = redacted.replace(secret, REDACTED).replace(quote(secret, safe=""), REDACTED)
-    redacted = _USERINFO.sub(rf"\1{REDACTED}@", redacted)
+    for secret in filter(None, secrets):
+        text = _replace_outside_marker(_replace_outside_marker(text, secret), quote(secret, safe=""))
+    return _mask_until_stable(text, _mask_text_once)
+
+
+def _replace_outside_marker(text: str, secret: str) -> str:
+    return REDACTED.join(part.replace(secret, REDACTED) for part in text.split(REDACTED))
+
+
+def _mask_until_stable(text: str, mask_once: Callable[[str], str]) -> str:
+    """Apply *mask_once* until it changes nothing, so that masking the result again changes nothing."""
+    while (masked := mask_once(text)) != text:
+        text = masked
+    return text
+
+
+def _mask_text_once(text: str) -> str:
+    redacted = _USERINFO.sub(rf"\1{REDACTED}@", text)
     redacted = _TEXT_PARAMETER.sub(_mask_parameter, redacted)
     redacted = _AUTHORIZATION.sub(_mask_authorization, redacted)
     redacted = _COOKIE.sub(lambda match: match.group(1) + REDACTED, redacted)
@@ -115,7 +128,7 @@ def redact_text(text: str, secrets: Sequence[str] = ()) -> str:
 
 def redact_url(url: str) -> str:
     """Mask userinfo and credential parameters of a string known to be one URL."""
-    return redact_text(_URL_PARAMETER.sub(_mask_whole_parameter, url))
+    return _mask_until_stable(url, lambda text: redact_text(_URL_PARAMETER.sub(_mask_whole_parameter, text)))
 
 
 def contains_credential(text: str) -> bool:
@@ -202,11 +215,11 @@ class _FeatureKeepingWalk(_DocumentWalk):
 
 def _mask(value: str) -> str:
     """Replace *value* with the marker, keeping punctuation that closes the surrounding text."""
-    remainder = value.removeprefix(REDACTED)
-    credential = remainder.rstrip(_TRAILING_PUNCTUATION)
-    if remainder == value and not credential:
+    _, marker, unmasked = value.rpartition(REDACTED)
+    credential = unmasked.rstrip(_TRAILING_PUNCTUATION)
+    if not marker and not credential:
         return value
-    return REDACTED + remainder[len(credential) :]
+    return REDACTED + unmasked[len(credential) :]
 
 
 def _mask_parameter(match: re.Match[str]) -> str:
@@ -305,11 +318,11 @@ def redact_audit_text(value: str) -> str:
             return f"file://{redact_local_path(parsed.path)}"
         return redact_url(value)
     redacted = redact_text(value)
-    if redacted != value:
-        return redacted
-    if "secret" in value.casefold() or "password" in value.casefold():
+    if looks_like_local_path(redacted):
+        redacted = redact_local_path(redacted)
+    if REDACTED not in redacted and ("secret" in value.casefold() or "password" in value.casefold()):
         return REDACTED
-    return redact_local_path(value) if looks_like_local_path(value) else value
+    return redacted
 
 
 def looks_like_url(value: str) -> bool:

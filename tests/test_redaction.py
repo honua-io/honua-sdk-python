@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import json
 from collections.abc import Callable
+from itertools import product
 from pathlib import Path
 from typing import Any
 
@@ -123,6 +124,31 @@ def test_diagnostic_bundle_leaves_out_headers_with_a_credential(shape: str) -> N
 def test_masking_twice_changes_nothing(shape: str) -> None:
     _, masked = _CREDENTIAL_SHAPES[shape]
     assert redact_text(masked) == masked
+
+
+_NAMES_BEFORE_A_VALUE = ("password", "?token", "#Authorization", "Cookie", "Authorization: Bearer", "/srv/a.shp?api_key")
+_SEPARATORS = ("=", ": ", ':"', "='", '=\\"')
+_VALUE_PARTS = (_SECRET, REDACTED, "&", "'", '"', "`", ";", ")", "]", "\\", " ", "\n", ">", "/", "AKIA0123456789ABCDEF")
+
+
+@pytest.mark.parametrize("mask", [redact_text, redact_url, redact_audit_text])
+def test_masking_any_masked_value_changes_nothing(mask: Callable[[str], str]) -> None:
+    values = ["".join(parts) for length in (1, 2, 3) for parts in product(_VALUE_PARTS, repeat=length)]
+    texts = map("".join, product(_NAMES_BEFORE_A_VALUE, _SEPARATORS, values))
+    changed = {text: masked for text in texts if mask(masked := mask(text)) != masked}
+    assert dict(list(changed.items())[:10]) == {}
+
+
+@pytest.mark.parametrize("value", [f"key-{REDACTED}", f"{REDACTED}{REDACTED}", f"\\{REDACTED}"])
+def test_a_marker_inside_a_value_keeps_its_own_bracket(value: str) -> None:
+    assert redact_text(f"[api_key: {value}]") == f"[api_key: {REDACTED}]"
+
+
+@pytest.mark.parametrize("secret", ["[REDACTED", "REDACTED", "RED", REDACTED, "]"])
+def test_a_credential_that_resembles_the_marker_leaves_the_marker_whole(secret: str) -> None:
+    masked = redact_text(f"rejected {secret}", [secret])
+    assert masked == f"rejected {REDACTED}"
+    assert redact_text(masked, [secret]) == masked
 
 
 def test_error_url_and_headers_mask_credentials() -> None:
@@ -341,6 +367,7 @@ def test_url_values_are_masked_up_to_the_next_parameter() -> None:
         ("relative/roads.shp", "relative/roads.shp"),
         ("line\n/srv/a", "line\n/srv/a"),
         ("api_key=hunter2", "api_key=[REDACTED]"),
+        ("/srv/data/roads?token=hunter2", "<local-path>/roads?token=[REDACTED]"),
         ("my secret", "[REDACTED]"),
         ("Password1", "[REDACTED]"),
         ("plain text", "plain text"),

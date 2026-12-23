@@ -20,6 +20,10 @@ _FGB_INSTALL_HINT = (
 )
 
 
+#: Every integer up to this one has a floating-point number of its own.
+_LARGEST_EXACT_FLOAT = 2**53
+
+
 @dataclass(frozen=True, slots=True)
 class FlatGeobufReadOptions(FileQueryOptions):
     """Options controlling local FlatGeobuf reads."""
@@ -106,13 +110,31 @@ def _read_fgb_pyogrio(pyogrio_mod: Any, path: Path, opts: FlatGeobufReadOptions)
         kwargs["columns"] = list(opts.columns)
     if opts.max_features is not None and not opts.needs_every_row:
         kwargs["max_features"] = opts.max_features
-    if _import_optional("pyarrow") is not None:
-        # Without Arrow, an integer column that holds a null is read as floats, which lose digits.
-        kwargs.update(use_arrow=True, arrow_to_pandas_kwargs={"integer_object_nulls": True})
     dataframe = pyogrio_mod.read_dataframe(str(path), **kwargs)
+    if _import_optional("pyarrow") is not None and _has_rounded_integers(pyogrio_mod, path, dataframe):
+        dataframe = pyogrio_mod.read_dataframe(
+            str(path), use_arrow=True, arrow_to_pandas_kwargs={"integer_object_nulls": True}, **kwargs
+        )
     features = select_rows(_features_from_dataframe(dataframe, path), opts)
     crs = str(getattr(dataframe, "crs", "")) or None
     return _result(features, path, {"format": "flatgeobuf", "backend": "pyogrio", "crs": crs})
+
+
+def _has_rounded_integers(pyogrio_mod: Any, path: Path, dataframe: Any) -> bool:
+    """Whether an integer column of the file, which holds a null, was read as floats that lost digits.
+
+    Arrow keeps the digits. It is not the first choice because it cannot read an empty selection of an indexed file.
+    """
+    large = {
+        str(name)
+        for name, kind in getattr(dataframe, "dtypes", {}).items()
+        if kind == "float64" and (dataframe[name].abs() >= _LARGEST_EXACT_FLOAT).any()
+    }
+    if not large:
+        return False
+    info = pyogrio_mod.read_info(str(path))
+    kinds = dict(zip(info["fields"], info["dtypes"], strict=True))
+    return any(str(kinds.get(name, "")).startswith("int") for name in large)
 
 
 def _features_from_dataframe(dataframe: Any, path: Path) -> Iterator[QueryFeature]:

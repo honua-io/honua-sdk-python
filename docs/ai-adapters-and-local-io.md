@@ -222,6 +222,7 @@ options = FlatGeobufReadOptions(
 - `max_features` applies after the selection and the order.
 
 A column that the file does not have, or a filter that the reader cannot apply, raises `ValueError`.
+The columns are compared with the rows inside `bbox`, so a box without rows returns none and raises nothing.
 
 ## Runnable example
 

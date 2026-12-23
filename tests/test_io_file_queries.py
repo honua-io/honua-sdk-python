@@ -334,3 +334,22 @@ def test_options_that_no_file_can_answer_are_refused(options_type: Any, options:
 def test_a_requested_column_that_the_file_does_not_have_is_refused(read: Callable[..., Any]) -> None:
     with pytest.raises(ValueError, match="no column 'colour'"):
         read(columns=("objectid", "colour"))
+
+
+@pytest.mark.parametrize("bbox", [(50.0, 50.0, 51.0, 51.0), (170.0, 50.0, -170.0, 51.0)])
+@pytest.mark.parametrize("backend", ["fiona", "pyogrio"])
+def test_a_box_without_rows_selects_nothing_in_an_indexed_file(
+    tmp_path: Path, backend: str, bbox: tuple[float, float, float, float]
+) -> None:
+    fiona = pytest.importorskip("fiona")
+    pytest.importorskip(backend)
+    path = tmp_path / "indexed.fgb"
+    schema = {"geometry": "Point", "properties": {"asset": "int64"}}
+    with fiona.open(str(path), "w", driver="FlatGeobuf", crs="EPSG:4326", schema=schema, SPATIAL_INDEX="YES") as target:
+        for asset in (9007199254740993, None):
+            point = {"type": "Point", "coordinates": (1.0, 2.0)}
+            target.write({"geometry": point, "properties": {"asset": asset}})
+
+    result = read_flatgeobuf(path, options=FlatGeobufReadOptions(bbox=bbox, backend=backend))
+
+    assert (result.features, result.total_count) == ((), 0)

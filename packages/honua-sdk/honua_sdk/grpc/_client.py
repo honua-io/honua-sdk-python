@@ -48,10 +48,16 @@ _ERRORS_WITHOUT_REPLY = {
 }
 
 
+#: gRPC gives each reset code of HTTP/2 a status, although the call ended without one from the server.
+_RESET_STREAM = "Received RST_STREAM with error code"
+
+
 def _grpc_error(error: grpc.RpcError) -> HonuaGrpcError:
-    error_type = _ERRORS_WITHOUT_REPLY.get(error.code(), HonuaGrpcError)
+    message = error.details() or str(error)
+    code = grpc.StatusCode.UNAVAILABLE if _RESET_STREAM in message else error.code()
+    error_type = _ERRORS_WITHOUT_REPLY.get(code, HonuaGrpcError)
     return error_type(
-        error.code(), error.details() or str(error),
+        code, message,
         initial_metadata=_rpc_metadata(error, "initial_metadata"),
         trailing_metadata=_rpc_metadata(error, "trailing_metadata"),
     )

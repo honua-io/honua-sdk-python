@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import inspect
+import socketserver
 from collections.abc import Iterator
 from concurrent import futures
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
 from typing import Any
 
 import pytest
@@ -140,3 +143,83 @@ async def test_the_retry_budget_of_the_client_bounds_the_attempts(
         await _add(client_type, layer, max_retries=max_retries, idempotency_key="pier-1")
 
     assert len(layer.keys) == 1 + max_retries
+
+
+_DATA, _HEADERS, _RESET, _SETTINGS = 0, 1, 3, 4
+_END_STREAM, _ACKNOWLEDGED = 1, 1
+
+
+def _frame(kind: int, flags: int, stream: int, payload: bytes = b"") -> bytes:
+    return len(payload).to_bytes(3, "big") + bytes([kind, flags]) + stream.to_bytes(4, "big") + payload
+
+
+class _ResettingServer(socketserver.ThreadingTCPServer):
+    """An HTTP/2 server that takes every call completely and resets its stream instead of answering."""
+
+    daemon_threads = True
+
+    def __init__(self, reset_code: int) -> None:
+        super().__init__(("127.0.0.1", 0), _ResettingConnection)
+        self.reset_code = reset_code
+        self.calls = 0
+
+
+class _ResettingConnection(socketserver.StreamRequestHandler):
+    server: _ResettingServer
+
+    def handle(self) -> None:
+        self.rfile.read(len(b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"))
+        self.wfile.write(_frame(_SETTINGS, 0, 0))
+        while head := self.rfile.read(9):
+            self.rfile.read(int.from_bytes(head[:3], "big"))
+            kind, flags, stream = head[3], head[4], int.from_bytes(head[5:], "big")
+            if kind == _SETTINGS and not flags & _ACKNOWLEDGED:
+                self.wfile.write(_frame(_SETTINGS, _ACKNOWLEDGED, 0))
+            if kind in (_DATA, _HEADERS) and flags & _END_STREAM:
+                self.server.calls += 1
+                self.wfile.write(_frame(_RESET, 0, stream, self.server.reset_code.to_bytes(4, "big")))
+
+
+@both_clients
+@pytest.mark.parametrize("reset_code", [2, 8, 11], ids=["internal-error", "cancel", "enhance-your-calm"])
+@pytest.mark.parametrize(("key", "attempts"), [("pier-1", 2), (None, 1)])
+async def test_a_reset_stream_is_a_lost_reply(client_type: Any, reset_code: int, key: str | None, attempts: int) -> None:
+    with _ResettingServer(reset_code) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        client = client_type(f"http://127.0.0.1:{server.server_address[1]}", max_retries=1)
+        with pytest.raises(HonuaTransportError):
+            result = client.layer("harbour", 0, protocol="grpc").apply_edits(adds=ADDED, idempotency_key=key)
+            await result if inspect.isawaitable(result) else result
+        closed = client.close()
+        await closed if inspect.isawaitable(closed) else closed
+        server.shutdown()
+
+    assert server.calls == attempts
+
+
+@both_clients
+@pytest.mark.parametrize("trailers", [b"", b"grpc-status:0\r\n"], ids=["no-status", "no-message"])
+async def test_a_browser_transport_reply_that_breaks_off_is_a_lost_reply(client_type: Any, trailers: bytes) -> None:
+    class Incomplete(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers["Content-Length"]))
+            body = b"\x80" + len(trailers).to_bytes(4, "big") + trailers if trailers else b""
+            self.send_response(200)
+            self.send_header("Content-Type", "application/grpc-web+proto")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_: object) -> None:
+            pass
+
+    request = messages.ApplyEditsRequest(service_id="harbour")
+    with ThreadingHTTPServer(("127.0.0.1", 0), Incomplete) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        client = client_type(f"http://127.0.0.1:{server.server_port}")
+        with pytest.raises(HonuaTransportError):
+            result = client.grpc(transport="grpc-web").apply_edits(request)
+            await result if inspect.isawaitable(result) else result
+        closed = client.close()
+        await closed if inspect.isawaitable(closed) else closed
+        server.shutdown()

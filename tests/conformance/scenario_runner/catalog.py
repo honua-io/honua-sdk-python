@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 
-from . import failures, files, reads, replica, writes
+from . import failures, files, live, load, reads, replica, writes
 from .environment import ScenarioRun
 
 SCENARIO_STEPS: Mapping[str, Callable[[ScenarioRun], None]] = {
@@ -23,6 +23,7 @@ SCENARIO_STEPS: Mapping[str, Callable[[ScenarioRun], None]] = {
     "R13": failures.credentials_stay_on_origin,
     "R14": failures.server_under_path_prefix,
     "R15": files.file_sources_honour_query,
+    "R16": load.shared_client_under_load,
     "R17": files.agent_tools_keep_columns,
     "W01": writes.edit_receipts,
     "W02": writes.lost_response,
@@ -31,4 +32,5 @@ SCENARIO_STEPS: Mapping[str, Callable[[ScenarioRun], None]] = {
     "W05": replica.round_trip_with_server_deletes,
     "W08": replica.conflict,
     "W09": writes.attachments,
+    "W10": live.live_updates,
 }

@@ -43,10 +43,15 @@ class ControlPort:
     def clear_log(self) -> None:
         self._send("DELETE", "/log")
 
+    def log(self) -> list[dict[str, Any]]:
+        """What the proxy saw: a request when it arrives and its response before the last byte leaves."""
+        entries: list[dict[str, Any]] = self._send("GET", "/log")
+        return entries
+
     def requests(self, *, method: str | None = None, path: str = "") -> list[dict[str, Any]]:
         return [
             entry
-            for entry in self._send("GET", "/log")
+            for entry in self.log()
             if entry["event"] == "request"
             and method in (None, entry["method"])
             and re.search(path, entry["path"], re.IGNORECASE)

@@ -32,9 +32,9 @@ def _rows_from_live_layer(client: HonuaClient, run: ScenarioRun, combined: dict[
     )
 
 
-def _rows_from_geoparquet(client: HonuaClient, run: ScenarioRun, combined: dict[str, Any]) -> list[int]:
+def _rows_from_geoparquet(client: HonuaClient, run: ScenarioRun, _: dict[str, Any]) -> list[int]:
     table = client.query_parquet(run.environment.service, run.environment.layer_id("points_900"))
-    run.notes.append(f"the SDK decodes a GeoParquet file but cannot apply {sorted(combined)} to it")
+    run.notes.append("the SDK decodes a GeoParquet file but cannot apply a filter, bbox, time range or order to it")
     return [int(value) for value in table["objectid"].to_pylist()]
 
 

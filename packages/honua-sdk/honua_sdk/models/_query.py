@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Generic, TypeVar, cast
 
@@ -45,6 +45,27 @@ class Pagination:
         )
 
 
+def _feature_ids(ids: Any) -> tuple[int, ...] | None:
+    """Return the ids to select, or ``None`` for no id filter. An unreadable selection raises."""
+    if ids is None:
+        return None
+    if isinstance(ids, (bytes, Mapping)):
+        raise ValueError(f"ids must be whole numbers or comma-separated text; got {type(ids).__name__}.")
+    if isinstance(ids, str):
+        ids = ids.split(",")
+    return tuple(_feature_id(item) for item in (ids if isinstance(ids, Iterable) else (ids,)))
+
+
+def _feature_id(value: Any) -> int:
+    try:
+        feature_id = int(value)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(f"ids must be whole numbers; got {value!r}.") from exc
+    if isinstance(value, bool) or (not isinstance(value, str) and feature_id != value):
+        raise ValueError(f"ids must be whole numbers; got {value!r}.")
+    return feature_id
+
+
 @dataclass(frozen=True)
 class Query:
     """Cross-SDK query model with Pythonic field names.
@@ -78,7 +99,9 @@ class Query:
         spatial_filter: Free-form spatial-filter mapping (geometry, relation, SR).
         bbox: ``(minx, miny, maxx, maxy)`` spatial filter; comma-string also accepted.
         fields: Field selector; ``["*"]`` or ``"*"`` selects all.
-        ids: Optional feature/object IDs to filter by.
+        ids: Feature/object IDs to filter by. Any iterable of whole numbers, one
+            number, or comma-separated text. Stored as a tuple. An empty iterable
+            matches no rows, and a value that names no ID raises :class:`ValueError`.
         order_by: Sort specification forwarded to the protocol.
         pagination: :class:`Pagination` options (``limit``, ``page_size``, ...).
         aggregation: Protocol-neutral aggregation request mapping.
@@ -110,7 +133,7 @@ class Query:
         if isinstance(pagination, Mapping):
             pagination = Pagination.from_dict(pagination)
         object.__setattr__(self, "pagination", pagination)
-        object.__setattr__(self, "ids", tuple(int(item) for item in self.ids) if self.ids is not None else None)
+        object.__setattr__(self, "ids", _feature_ids(self.ids))
         object.__setattr__(self, "spatial_filter", dict(self.spatial_filter) if self.spatial_filter else None)
         object.__setattr__(self, "aggregation", dict(self.aggregation) if self.aggregation else None)
         object.__setattr__(self, "extra_params", dict(self.extra_params))
@@ -119,12 +142,6 @@ class Query:
     def from_dict(cls, payload: Mapping[str, Any]) -> "Query":
         pagination = _first_present(payload, "pagination", "page")
         raw_include_geom = _first_present(payload, "includeGeometry", "include_geometry")
-        raw_ids = payload.get("ids")
-        parsed_ids = (
-            tuple(int(item) for item in raw_ids)
-            if isinstance(raw_ids, Sequence) and not isinstance(raw_ids, (str, bytes))
-            else None
-        )
         return cls(
             where=_optional_str(payload.get("where")),
             cql_filter=_optional_str(_first_present(payload, "cqlFilter", "cql_filter")),
@@ -132,7 +149,7 @@ class Query:
             spatial_filter=_mapping_value(_first_present(payload, "spatialFilter", "spatial_filter")),
             bbox=_first_present(payload, "bbox", "boundingBox", "bounding_box"),
             fields=payload.get("fields"),
-            ids=parsed_ids,
+            ids=payload.get("ids"),
             order_by=_first_present(payload, "orderBy", "order_by"),
             pagination=Pagination.from_dict(pagination) if isinstance(pagination, Mapping) else Pagination(),
             aggregation=_mapping_value(payload.get("aggregation")),

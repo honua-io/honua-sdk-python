@@ -285,8 +285,9 @@ class ReplicaSyncClient(_SyncProtocol):
         Without ``edits``, the queue in ``store`` is uploaded. Each request keeps one
         idempotency key in ``store`` and is sent again by the next push until its outcome
         is known, so a lost reply neither drops nor repeats an edit. An edit that the server
-        did not apply stays in the queue with a ``rejection``, the edits after it are still sent
-        and the result is not a ``success``. After 23 hours the server may have
+        did not apply stays in the queue with a ``rejection`` and the edits after it are still sent.
+        The result is not a ``success`` when the server refused an edit; an edit that it withheld
+        for a conflict is in ``conflicts`` instead. After 23 hours the server may have
         forgotten the key, so the edits stay in the queue with an ``outcome_unknown``
         and the result is not a ``success`` until you requeue or discard them.
 
@@ -518,8 +519,9 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
         Without ``edits``, the queue in ``store`` is uploaded. Each request keeps one
         idempotency key in ``store`` and is sent again by the next push until its outcome
         is known, so a lost reply neither drops nor repeats an edit. An edit that the server
-        did not apply stays in the queue with a ``rejection``, the edits after it are still sent
-        and the result is not a ``success``. After 23 hours the server may have
+        did not apply stays in the queue with a ``rejection`` and the edits after it are still sent.
+        The result is not a ``success`` when the server refused an edit; an edit that it withheld
+        for a conflict is in ``conflicts`` instead. After 23 hours the server may have
         forgotten the key, so the edits stay in the queue with an ``outcome_unknown``
         and the result is not a ``success`` until you requeue or discard them.
 

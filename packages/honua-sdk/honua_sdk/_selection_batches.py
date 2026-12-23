@@ -11,6 +11,8 @@ from .models import Query, QueryFeature, Result
 
 _IDS_PER_REQUEST = 250
 _ID_SPLITTING_PROTOCOLS = frozenset(("grpc", "odata"))
+#: Raw OData options that cover the whole selection, like an order or an offset.
+_WHOLE_SELECTION_OPTIONS = frozenset(("$apply", "$orderby", "$skip", "$top"))
 
 
 class SelectionBatches:
@@ -70,6 +72,8 @@ class SelectionBatches:
 
 def _can_be_split(query: Query) -> bool:
     if query.ids is None or len(query.ids) <= _IDS_PER_REQUEST or query.order_by or query.offset:
+        return False
+    if not _WHOLE_SELECTION_OPTIONS.isdisjoint(query.extra_params):
         return False
     out_statistics, _, return_distinct, _ = _aggregation_fields(query)
     return not (out_statistics or return_distinct)

@@ -159,6 +159,25 @@ async def test_a_limit_covers_the_whole_selection_of_ids(client_type: Any) -> No
 
 
 @both_clients
+@pytest.mark.parametrize(
+    ("option", "expected"), [("$skip", IDS[700:]), ("$top", IDS[:700]), ("$orderby", IDS), ("$apply", IDS)]
+)
+async def test_an_option_in_odata_syntax_covers_the_whole_selection_of_ids(
+    client_type: Any, option: str, expected: list[int]
+) -> None:
+    server = FeatureSet(IDS)
+    values = {"$skip": "700", "$top": "700", "$orderby": "ObjectId", "$apply": "identity"}
+
+    result = await _with_client(
+        client_type, server, lambda client: _source(client).query(ids=IDS, extra_params={option: values[option]})
+    )
+
+    assert all(query["$filter"].count(",") == len(IDS) - 1 for query in server.queries)
+    assert result.features
+    assert [row.id for row in result.features] == expected[: len(result.features)]
+
+
+@both_clients
 async def test_no_ids_select_no_rows_without_a_request(client_type: Any) -> None:
     server = FeatureSet(IDS)
 

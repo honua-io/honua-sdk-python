@@ -22,24 +22,35 @@ _GEO_KEY = b"geo"
 _PAGE_SPECIFIC_GEO_KEYS = frozenset({"geometry_types", "bbox"})
 
 
-def join_pages(pages: Sequence["pa.Table"], *, widen_numbers: bool = False) -> "pa.Table":
+def join_pages(pages: Sequence["pa.Table"]) -> "pa.Table":
     """Return the rows of every page in order.
 
     A column that some pages leave out, or type as null because they hold no
-    value for it, is null for the rows of those pages. With ``widen_numbers``,
-    a column of integers on one page and of fractions on another holds floats.
+    value for it, is null for the rows of those pages.
 
     Raises:
         HonuaError: Two pages give one column different types, or describe
             its geometry differently.
     """
+    return _join(pages, promote_options="default")
+
+
+def join_statistics_pages(pages: Sequence["pa.Table"]) -> "pa.Table":
+    """Join pages like :func:`join_pages`, and hold integers of one page and fractions of another as floats.
+
+    The types of statistics come from the values of each page.
+    """
+    return _join(pages, promote_options="permissive")
+
+
+def _join(pages: Sequence["pa.Table"], *, promote_options: str) -> "pa.Table":
     with_rows = [page for page in pages if page.num_rows > 0] or list(pages[:1])
     if len(with_rows) == 1:
         return with_rows[0]
     pa = ensure_pyarrow()
     _check_geometry_descriptions(with_rows)
     try:
-        table = pa.concat_tables(with_rows, promote_options="permissive" if widen_numbers else "default")
+        table = pa.concat_tables(with_rows, promote_options=promote_options)
     except (pa.ArrowInvalid, pa.ArrowTypeError) as exc:
         raise HonuaError(f"The server changed the columns between pages of one query: {exc}") from exc
     geo_metadata = _joined_geo_metadata([_geo_metadata(page) for page in with_rows])
@@ -101,4 +112,4 @@ def _joined_geometry_types(*columns: Mapping[str, Any]) -> list[str]:
     return sorted({name for names in listed for name in names}) if all(listed) else []
 
 
-__all__ = ["join_pages"]
+__all__ = ["join_pages", "join_statistics_pages"]

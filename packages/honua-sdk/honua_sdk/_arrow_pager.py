@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Iterator, Mapping
 from typing import TYPE_CHECKING, Any, Literal
 
-from ._arrow_join import join_pages
+from ._arrow_join import join_pages, join_statistics_pages
 from ._arrow_statistics import requests_statistics, statistics_order
 from ._async_page_walker import walk_pages_async
 from ._endpoints import ColumnarQueryOptions
@@ -154,8 +154,8 @@ def _object_ids(table: "pa.Table") -> frozenset[Any]:
 
 
 def _join(pages: list["pa.Table"], options: Mapping[str, Any] | None) -> "pa.Table":
-    """Join pages. The types of statistics come from the values of each page, so they can differ in width."""
-    return join_pages(pages, widen_numbers=requests_statistics((options or {}).get("extra_params")))
+    join = join_statistics_pages if requests_statistics((options or {}).get("extra_params")) else join_pages
+    return join(pages)
 
 
 class ArrowPager:

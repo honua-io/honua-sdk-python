@@ -127,7 +127,6 @@ async def test_unary_rows_keep_unknown_totals_and_aggregates_keep_server_counts(
         assert source.query(count).total_count == 0
         assert source.query_all(count) == ()
         assert source.query_all(stats)[0].properties == {"total": 42}
-        assert len(source.query_all(max_pages=1)) == CAP
     async with AsyncHonuaClient("https://example.test") as client:
         source = client.layer("roads", 0, protocol="grpc")
         assert (await source.query(limit=0, page_size=CAP)).features == ()
@@ -135,12 +134,11 @@ async def test_unary_rows_keep_unknown_totals_and_aggregates_keep_server_counts(
         assert (await source.query(count)).total_count == 0
         assert await source.query_all(count) == ()
         assert (await source.query_all(stats))[0].properties == {"total": 42}
-        assert len(await source.query_all(max_pages=1)) == CAP
     for response in (result, async_result):
         assert len(response.features) == CAP
         assert response.total_count is None and response.exceeded_transfer_limit
     for server in services:
-        assert len(server.requests) == 5
+        assert len(server.requests) == 4
         assert server.requests[0].limit == CAP
 
 

@@ -233,12 +233,11 @@ with HonuaClient("https://honua.example") as client:
 The helper stops when:
 
 - the requested `limit` is reached
-- a page returns fewer features than requested
 - `exceededTransferLimit` is absent or false
-- `max_pages` is reached
 
-Use `max_pages` as a guardrail for broad queries. Keep `page_size` aligned with
-the server layer's configured maximum record count.
+It raises `HonuaIncompleteResultError` when the server still reports more rows
+but stops returning new ones. A layer may cap a page below `page_size`; the
+helper continues from the rows it received.
 
 The async client exposes the same methods:
 

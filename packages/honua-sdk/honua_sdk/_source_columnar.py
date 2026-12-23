@@ -46,7 +46,6 @@ class QueryOptions(TypedDict, total=False):
     limit: int | None
     offset: int | None
     page_size: int | None
-    max_pages: int | None
     cql_filter: str | None
     where_as_cql: bool | None
     extra_params: Mapping[str, Any] | None
@@ -310,7 +309,6 @@ def _source_iter_arrow_args(
 ) -> tuple[str | ServiceAddress, int, str, dict[str, Any]]:
     kw = dict(query_kwargs)
     page_size = kw.pop("page_size", None)
-    max_pages = kw.pop("max_pages", None)
     limit = kw.pop("limit", None)
     offset = kw.pop("offset", None)
     timeout = kw.pop("timeout", None)
@@ -332,7 +330,6 @@ def _source_iter_arrow_args(
         options.pop("extra_params", None)
     for key, val in (
         ("page_size", page_size if page_size is not None else resolved.page_size),
-        ("max_pages", max_pages if max_pages is not None else resolved.max_pages),
         ("limit", limit if limit is not None else resolved.limit),
         ("offset", offset if offset is not None else resolved.offset),
     ):

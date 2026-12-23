@@ -337,19 +337,17 @@ async def test_grpc_streams_only_cap_total_rows_for_explicit_limit(monkeypatch: 
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize(("max_pages", "limit"), [(0, None), (-1, None), (1, None), (2, 3), (2, 2), (None, None)])
+@pytest.mark.parametrize("limit", [0, 2, 3, 4, None])
 async def test_grpc_cursor_respects_selection_and_fetches_only_each_chunk(
-    monkeypatch: pytest.MonkeyPatch, max_pages: int | None, limit: int | None
+    monkeypatch: pytest.MonkeyPatch, limit: int | None
 ) -> None:
     _install_fake_pyarrow(monkeypatch)
     sync_grpc = _CappedGrpcClient()
     async_grpc = _AsyncCappedGrpcClient()
     monkeypatch.setattr(HonuaClient, "grpc", lambda self, **kw: sync_grpc)
     monkeypatch.setattr(AsyncHonuaClient, "grpc", lambda self, **kw: async_grpc)
-    query = Query(pagination=Pagination(offset=1, page_size=2, limit=limit, max_pages=max_pages))
+    query = Query(pagination=Pagination(offset=1, page_size=2, limit=limit))
     expected = list(range(2, 7))[:limit]
-    if max_pages is not None:
-        expected = expected[:max(0, max_pages) * 2]
     with HonuaClient("http://example.test") as client:
         source = client.layer("parcels", 0, protocol="grpc")
         assert [f.id for f in source.stream(query)] == expected

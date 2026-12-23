@@ -10,7 +10,7 @@ Covers the GeoServices REST request-construction parity gaps closed for Esri-SDK
 * ``out_statistics`` / ``group_by`` / ``return_distinct_values`` /
   ``return_count_only`` translated to ``outStatistics`` /
   ``groupByFieldsForStatistics`` / ``returnDistinctValues`` / ``returnCountOnly``.
-* ``max_pages=None`` walks unbounded; a bounded walk that truncates warns.
+* A walk has no page cap; only ``limit`` ends it early.
 * :meth:`HonuaClient.grpc` builds the analytic gRPC client from the same config.
 """
 
@@ -424,35 +424,23 @@ def _paginating_client(page_count: int, *, always_exceeded: bool = False) -> Hon
     return HonuaClient("https://example.test", transport=httpx.MockTransport(handler))
 
 
-def test_iter_query_unbounded_walks_past_default_cap() -> None:
-    # 150 pages of one feature each — would silently stop at the old 100 cap.
+def test_iter_query_walks_every_page() -> None:
     with _paginating_client(150) as client:
-        features = list(client.iter_query("default", page_size=1, max_pages=None))
+        features = list(client.iter_query("default", page_size=1))
     assert len(features) == 150
 
 
-def test_query_unbounded_collects_all_pages() -> None:
+def test_query_collects_all_pages() -> None:
     with _paginating_client(120) as client:
-        result = client.query("default", page_size=1, max_pages=None)
+        result = client.query("default", page_size=1)
     assert len(result.features) == 120
 
 
-def test_query_warns_when_bounded_walk_truncates() -> None:
+def test_query_reports_more_rows_past_the_limit() -> None:
     with _paginating_client(10, always_exceeded=True) as client:
-        with pytest.warns(ResourceWarning, match="max_pages=3"):
-            result = client.query("default", page_size=1, max_pages=3)
-    assert len(result.features) == 3
-    assert result.exceeded_transfer_limit is True
-
-
-def test_query_does_not_warn_when_limit_set() -> None:
-    import warnings
-
-    with _paginating_client(10, always_exceeded=True) as client:
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", ResourceWarning)
-            result = client.query("default", page_size=1, max_pages=3, limit=2)
+        result = client.query("default", page_size=1, limit=2)
     assert len(result.features) == 2
+    assert result.exceeded_transfer_limit is True
 
 
 # Source facade: spatial filter + aggregation routing

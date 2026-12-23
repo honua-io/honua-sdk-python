@@ -341,7 +341,6 @@ def build_source_query_args(args: Mapping[str, Any], max_features: int) -> tuple
         pagination=Pagination(
             limit=effective_limit + 1,
             page_size=effective_limit + 1,
-            max_pages=1,
             offset=offset,
         ),
     )

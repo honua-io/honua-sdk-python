@@ -29,13 +29,11 @@ class Pagination:
     Attributes:
         limit: Maximum features to return across all pages.
         page_size: Per-request page size for paginated protocols.
-        max_pages: Cap on the number of pages walked.
         offset: Starting offset for the first page (when supported).
     """
 
     limit: int | None = None
     page_size: int | None = None
-    max_pages: int | None = None
     offset: int | None = None
 
     @classmethod
@@ -43,7 +41,6 @@ class Pagination:
         return cls(
             limit=_optional_int(payload.get("limit")),
             page_size=_optional_int(_first_present(payload, "pageSize", "page_size")),
-            max_pages=_optional_int(_first_present(payload, "maxPages", "max_pages")),
             offset=_optional_int(payload.get("offset")),
         )
 
@@ -147,10 +144,6 @@ class Query:
     @property
     def page_size(self) -> int | None:
         return self.pagination.page_size
-
-    @property
-    def max_pages(self) -> int | None:
-        return self.pagination.max_pages
 
     @property
     def offset(self) -> int | None:

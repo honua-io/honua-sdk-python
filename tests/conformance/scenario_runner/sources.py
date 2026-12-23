@@ -21,8 +21,7 @@ EDIT_REQUEST_PATH = r"/(applyEdits|synchronizeReplica|geospatial\.v1\.FeatureSer
 
 
 def open_client(run: ScenarioRun, base_url: str | None = None, **options: Any) -> HonuaClient:
-    grpc_target = run.environment.grpc_target if run.transport == GRPC else None
-    return HonuaClient(base_url or run.environment.values["proxyUrl"], grpc_target=grpc_target, **options)
+    return HonuaClient(base_url or run.environment.values["proxyUrl"], **options)
 
 
 def open_layer(client: HonuaClient | AsyncHonuaClient, run: ScenarioRun, layer_id: int | str) -> Any:
@@ -36,7 +35,7 @@ def open_layer(client: HonuaClient | AsyncHonuaClient, run: ScenarioRun, layer_i
                 SourceDescriptor(id=str(layer_id), protocol="odata", locator=SourceLocator(layer_id=layer_id))
             )
         case "grpc":
-            return client.layer(service, layer_id, protocol="grpc", grpc_target=run.environment.grpc_target)
+            return client.layer(service, layer_id, protocol="grpc")
         case _:
             return client.layer(service, layer_id, protocol="geoservices-feature-service")
 

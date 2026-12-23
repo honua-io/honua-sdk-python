@@ -32,7 +32,6 @@ def _query(**overrides: object) -> FeatureQuery:
     return FeatureQuery(**defaults)  # type: ignore[arg-type]
 
 
-
 def test_validate_query_routing_rejects_where_without_filter() -> None:
     """``where`` on OGC Features must not be silently routed to CQL."""
     query = _query(protocol="ogc-features", where="name = 'a'")

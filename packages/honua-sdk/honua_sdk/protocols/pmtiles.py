@@ -8,6 +8,7 @@ import httpx
 
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from honua_sdk._http import (
+    HTTP_LIBRARY_ERRORS,
     _ensure_same_origin_continuation,
     encode_request_path,
     join_base_path,
@@ -175,7 +176,7 @@ class PmtilesClient(_SyncProtocol):
                 for chunk in resp.iter_bytes():
                     _append_bounded_chunk(buf, chunk, cap)
                 return build_validated_range_result(meta, bytes(buf))
-        except httpx.HTTPError as exc:
+        except HTTP_LIBRARY_ERRORS as exc:
             raise to_transport_error(exc) from exc
 
     def _budgeted_range(self, path: str, byte_range: PmtilesByteRange, budget: TransferBudget) -> PmtilesRangeResult:
@@ -278,7 +279,7 @@ class AsyncPmtilesClient(_AsyncProtocol):
                 async for chunk in resp.aiter_bytes():
                     _append_bounded_chunk(buf, chunk, cap)
                 return build_validated_range_result(meta, bytes(buf))
-        except httpx.HTTPError as exc:
+        except HTTP_LIBRARY_ERRORS as exc:
             raise to_transport_error(exc) from exc
 
     async def _budgeted_range(

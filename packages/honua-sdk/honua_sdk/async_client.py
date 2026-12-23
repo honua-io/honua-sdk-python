@@ -37,6 +37,7 @@ from ._grpc_pool import (
     resolve_client_grpc_config,
 )
 from ._http import (
+    HTTP_LIBRARY_ERRORS,
     apply_sensitive_auth_headers_async,
     build_sensitive_auth_headers,
     extract_trusted_authority,
@@ -1259,6 +1260,8 @@ class AsyncHonuaClient(_HonuaClientState):
             prep.method,
             prep.path,
             params=prep.params,
+            data=prep.data,
+            extensions=prep.extensions,
             timeout=timeout,
             extra_headers=extra_headers,
         )
@@ -1407,14 +1410,14 @@ class AsyncHonuaClient(_HonuaClientState):
     async def _request_columnar(
         self, service_id: str | ServiceAddress, layer_id: int, options: Mapping[str, Any]
     ) -> httpx.Response:
-        kwargs, max_bytes = prepare_columnar_stream(self, (service_id, layer_id), options)
         try:
+            kwargs, max_bytes = prepare_columnar_stream(self, (service_id, layer_id), options)
             async with self._client.stream(**kwargs) as response:
                 if not response.is_success:
                     await _read_error_body_async(response)
                     raise to_http_error(response)
                 await _read_bounded_async(response, max_bytes)
-        except httpx.HTTPError as exc:
+        except HTTP_LIBRARY_ERRORS as exc:
             raise to_transport_error(exc) from exc
         _endpoints.check_binary_response_for_error(response)
         return response
@@ -1644,6 +1647,7 @@ class AsyncHonuaClient(_HonuaClientState):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
+        extensions: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         response = await self._request(
             method,
@@ -1656,6 +1660,7 @@ class AsyncHonuaClient(_HonuaClientState):
             timeout=timeout,
             extra_headers=extra_headers,
             idempotency_key=idempotency_key,
+            extensions=extensions,
         )
         return _endpoints.parse_json_response_body(response)
 
@@ -1667,11 +1672,11 @@ class AsyncHonuaClient(_HonuaClientState):
         **options: Unpack[StreamRequestOptions],
     ) -> AsyncIterator[httpx.Response]:
         """Open a streaming HTTP response with same-origin, auth, and retry configuration."""
-        request_kwargs = prepare_stream_request_kwargs(self, (method, path), options)
         try:
+            request_kwargs = prepare_stream_request_kwargs(self, (method, path), options)
             async with self._client.stream(**request_kwargs) as response:
                 yield response
-        except httpx.HTTPError as exc:
+        except HTTP_LIBRARY_ERRORS as exc:
             raise to_transport_error(exc) from exc
 
     async def _request(
@@ -1688,17 +1693,18 @@ class AsyncHonuaClient(_HonuaClientState):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
+        extensions: Mapping[str, Any] | None = None,
     ) -> httpx.Response:
         """Issue a single HTTP request (async) with per-call overrides and body dispatch."""
         merged_headers = merge_request_headers(headers, extra_headers, idempotency_key)
         req_opts: dict[str, Any] = {
             "params": params, "json_body": json_body, "files": files, "data": data,
-            "content": content, "headers": merged_headers, "timeout": timeout,
+            "content": content, "headers": merged_headers, "timeout": timeout, "extensions": extensions,
         }
-        request_kwargs = build_client_request_kwargs(self, (method, path), req_opts)
         try:
+            request_kwargs = build_client_request_kwargs(self, (method, path), req_opts)
             response = await self._client.request(**request_kwargs)
-        except httpx.HTTPError as exc:
+        except HTTP_LIBRARY_ERRORS as exc:
             raise to_transport_error(exc) from exc
         if not response.is_success:
             raise to_http_error(response)

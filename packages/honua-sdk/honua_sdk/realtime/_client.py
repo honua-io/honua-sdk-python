@@ -12,6 +12,7 @@ import anyio
 import httpx
 
 from honua_sdk._http import (
+    HTTP_LIBRARY_ERRORS,
     _resolve_dynamic_auth_headers_async,
     _sanitize_transport_message,
     build_sensitive_auth_headers,
@@ -230,7 +231,7 @@ class AsyncFeatureStreamClient:
                     follow_redirects=False,
                 ) as owned:
                     response = await owned.get(url, headers=headers)
-        except httpx.HTTPError as exc:
+        except HTTP_LIBRARY_ERRORS as exc:
             raise FeatureStreamError("capabilities-failed", _sanitize_transport_message(str(exc))) from exc
         if response.is_error:
             raise to_http_error(response)

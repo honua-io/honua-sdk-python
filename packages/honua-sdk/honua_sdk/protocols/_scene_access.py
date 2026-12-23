@@ -10,6 +10,7 @@ from urllib.parse import parse_qsl, quote, urlsplit, urlunsplit
 
 import httpx
 
+from honua_sdk._http import HTTP_LIBRARY_ERRORS
 from honua_sdk.errors import HonuaError
 
 from ._base import BinaryResponse, JsonObject
@@ -328,7 +329,7 @@ class SceneAccessSession(_BaseSceneAccessSession):
                 response = _send_session_request_sync(
                     self._http_client, request, max_bytes=opts.max_response_bytes
                 )
-            except httpx.HTTPError as exc:
+            except HTTP_LIBRARY_ERRORS as exc:
                 raise _sanitize_transport_error(exc, self._secret_token) from None
             redirect, result = self._evaluate_hop((method, current_url), response)
             if result is not None:
@@ -383,7 +384,7 @@ class AsyncSceneAccessSession(_BaseSceneAccessSession):
                 response = await _send_session_request_async(
                     self._http_client, request, max_bytes=opts.max_response_bytes
                 )
-            except httpx.HTTPError as exc:
+            except HTTP_LIBRARY_ERRORS as exc:
                 raise _sanitize_transport_error(exc, self._secret_token) from None
             redirect, result = self._evaluate_hop((method, current_url), response)
             if result is not None:

@@ -10,7 +10,7 @@ from urllib.parse import urljoin
 import httpx
 
 from honua_sdk._async_retry import AsyncNonClosingTransport
-from honua_sdk._http import to_http_error, to_transport_error
+from honua_sdk._http import HTTP_LIBRARY_ERRORS, to_http_error, to_transport_error
 from honua_sdk._retry import NonClosingTransport
 from honua_sdk._stream_bounds import (
     _read_bounded,
@@ -149,7 +149,7 @@ def _sanitize_http_error(response: httpx.Response, secret: str, extra_headers: t
     )
 
 
-def _sanitize_transport_error(exc: httpx.HTTPError, secret: str) -> HonuaTransportError:
+def _sanitize_transport_error(exc: Exception, secret: str) -> HonuaTransportError:
     mapped = to_transport_error(exc)
     redacted_msg = redact_sensitive_text(str(mapped), secret)
     clean_exc = type(mapped)(redacted_msg)
@@ -244,7 +244,7 @@ def _fetch_public_endpoint_sync(host_client: Any, url: str, config: Mapping[str,
             request = http_client.build_request(method, current_url, headers=safe_headers, timeout=opts.timeout)
             try:
                 response = _send_session_request_sync(http_client, request, max_bytes=opts.max_response_bytes)
-            except httpx.HTTPError as exc:
+            except HTTP_LIBRARY_ERRORS as exc:
                 raise to_transport_error(exc) from exc
             redirect, result = _evaluate_public_hop((method, current_url), response, error_cls)
             if result is not None:
@@ -267,7 +267,7 @@ async def _fetch_public_endpoint_async(host_client: Any, url: str, config: Mappi
             request = http_client.build_request(method, current_url, headers=safe_headers, timeout=opts.timeout)
             try:
                 response = await _send_session_request_async(http_client, request, max_bytes=opts.max_response_bytes)
-            except httpx.HTTPError as exc:
+            except HTTP_LIBRARY_ERRORS as exc:
                 raise to_transport_error(exc) from exc
             redirect, result = _evaluate_public_hop((method, current_url), response, error_cls)
             if result is not None:

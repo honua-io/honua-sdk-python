@@ -11,7 +11,7 @@ import httpx
 
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from honua_sdk._geoprocessing_lifecycle import href_path_and_params
-from honua_sdk._http import to_http_error, to_transport_error
+from honua_sdk._http import HTTP_LIBRARY_ERRORS, to_http_error, to_transport_error
 from honua_sdk._stream_bounds import (
     _read_bounded,
     _read_bounded_async,
@@ -276,7 +276,7 @@ class PrintingClient(_SyncProtocol):
                         _read_error_body(response)
                         raise to_http_error(response)
                     return _build_downloaded_file(response, _read_bounded(response, budget))
-            except httpx.HTTPError as exc:
+            except HTTP_LIBRARY_ERRORS as exc:
                 raise to_transport_error(exc) from exc
         call_kwargs = _per_call_kwargs(
             timeout=options.timeout if options is not None else None,
@@ -385,7 +385,7 @@ class AsyncPrintingClient(_AsyncProtocol):
                         await _read_error_body_async(response)
                         raise to_http_error(response)
                     return _build_downloaded_file(response, await _read_bounded_async(response, budget))
-            except httpx.HTTPError as exc:
+            except HTTP_LIBRARY_ERRORS as exc:
                 raise to_transport_error(exc) from exc
         call_kwargs = _per_call_kwargs(
             timeout=options.timeout if options is not None else None,

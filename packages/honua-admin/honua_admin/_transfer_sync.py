@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO
 import httpx
 from honua_sdk._stream_bounds import _read_bounded, _read_error_body
 from honua_sdk.http import (
+    HTTP_LIBRARY_ERRORS,
     NonClosingTransport,
     encode_request_path,
     join_base_path,
@@ -270,7 +271,7 @@ class AdminTransferMixin:
                     payload = require_json_object(_endpoints.unwrap_envelope(response), "export accepted")
                     return LayerExportResult(status="queued", accepted=ExportAcceptedResponse.from_dict(payload))
                 return self._consume_export_response(response, target)
-        except httpx.HTTPError as exc:
+        except HTTP_LIBRARY_ERRORS as exc:
             raise to_transport_error(exc) from exc
 
     def _download_export_url(
@@ -287,7 +288,7 @@ class AdminTransferMixin:
             try:
                 with self._client.stream(**kwargs) as response:
                     return self._consume_export_response(response, target)
-            except httpx.HTTPError as exc:
+            except HTTP_LIBRARY_ERRORS as exc:
                 raise to_transport_error(exc) from exc
         return self._stream_off_origin_export(resolved, target, options)
 
@@ -310,7 +311,7 @@ class AdminTransferMixin:
                 anon.stream("GET", str(url)) as response,
             ):
                 return self._consume_export_response(response, target)
-        except httpx.HTTPError as exc:
+        except HTTP_LIBRARY_ERRORS as exc:
             raise to_transport_error(exc) from exc
 
     def _consume_export_response(

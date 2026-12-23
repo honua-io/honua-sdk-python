@@ -199,14 +199,19 @@ def _envelope_retry_after(response: httpx.Response) -> float | None:
     return None
 
 
-def should_retry_method(method: str, retry_methods: frozenset[str]) -> bool:
-    """Return whether ``method`` is eligible for retry given ``retry_methods``.
+#: Request extension that marks a POST which only reads, so that it is retried like a GET.
+READ_REQUEST_EXTENSION = "honua_read"
+
+
+def should_retry_request(request: httpx.Request, retry_methods: frozenset[str]) -> bool:
+    """Return whether ``request`` is eligible for retry given ``retry_methods``.
 
     The comparison is case-insensitive: the request method is uppercased
     before being checked against ``retry_methods`` (which the transports
     normalize at construction time).
     """
-    return method.upper() in retry_methods
+    method = "GET" if request.extensions.get(READ_REQUEST_EXTENSION) else request.method.upper()
+    return method in retry_methods
 
 
 def should_retry_status(
@@ -302,7 +307,7 @@ __all__ = [
     "normalize_retry_methods",
     "parse_retryable_header",
     "retry_trigger_label",
-    "should_retry_method",
+    "should_retry_request",
     "should_retry_response",
     "should_retry_status",
 ]

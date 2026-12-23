@@ -18,11 +18,10 @@ where the sync/async split is unavoidable.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, TypedDict
+from dataclasses import dataclass, replace
+from typing import Any, TypedDict
 
-if TYPE_CHECKING:
-    import httpx
+import httpx
 
 from ._bbox import format_bbox
 from ._http import (
@@ -30,6 +29,7 @@ from ._http import (
     encode_path_segment,
     raise_for_geoservices_error,
 )
+from ._retry_core import READ_REQUEST_EXTENSION
 from .models import (
     ApplyEditsResult,
     DataPlaneCapabilities,
@@ -54,6 +54,8 @@ class PreparedRequest:
     params: Mapping[str, Any] | None = None
     json: Mapping[str, Any] | None = None
     headers: Mapping[str, str] | None = None
+    data: Mapping[str, Any] | None = None
+    extensions: Mapping[str, Any] | None = None
 
 
 # Readiness / capabilities / catalog
@@ -97,6 +99,10 @@ def parse_service_summaries(payload: Mapping[str, Any]) -> list[ServiceSummary]:
 # FeatureServer query
 
 
+#: Longest query URL sent as a GET. Servers and proxies refuse longer ones, from about 2,000 characters up.
+MAX_QUERY_URL_LENGTH = 2_000
+
+
 def build_query_features_request(  # noqa: PLR0913 - mirrors the public client signature
     service_id: str | ServiceAddress,
     layer_id: int,
@@ -107,7 +113,7 @@ def build_query_features_request(  # noqa: PLR0913 - mirrors the public client s
     return_geometry: bool = True,
     extra_params: Mapping[str, Any] | None = None,
 ) -> PreparedRequest:
-    """Build a FeatureServer ``query`` GET request."""
+    """Build a FeatureServer ``query`` request: a GET, or a form POST when the URL would be too long."""
     if isinstance(out_fields, Sequence) and not isinstance(out_fields, str):
         out_fields_value = ",".join(str(value) for value in out_fields)
     else:
@@ -122,11 +128,11 @@ def build_query_features_request(  # noqa: PLR0913 - mirrors the public client s
     if extra_params:
         params.update(extra_params)
 
-    return PreparedRequest(
-        method="GET",
-        path=f"{_service_path(service_id, 'FeatureServer', base_url)}/{layer_id}/query",
-        params=params,
-    )
+    path = f"{_service_path(service_id, 'FeatureServer', base_url)}/{layer_id}/query"
+    query_url = f"{base_url or ''}{path}?{httpx.QueryParams(params)}"
+    if len(query_url) > MAX_QUERY_URL_LENGTH:
+        return PreparedRequest(method="POST", path=path, data=params, extensions={READ_REQUEST_EXTENSION: True})
+    return PreparedRequest(method="GET", path=path, params=params)
 
 
 DEFAULT_MAX_COLUMNAR_BYTES = 256 * 1024 * 1024
@@ -213,7 +219,7 @@ def build_columnar_query_request(
     *,
     options: Mapping[str, Any],
 ) -> PreparedRequest:
-    """Build a FeatureServer ``query`` GET request for ``f=arrow`` or ``f=parquet``."""
+    """Build a FeatureServer ``query`` request for ``f=arrow`` or ``f=parquet``."""
     response_format = str(options["response_format"])
     merged_extra: dict[str, Any] = {}
     out_sr = options.get("out_sr")
@@ -235,12 +241,7 @@ def build_columnar_query_request(
     )
     accept = _COLUMNAR_ACCEPT_HEADERS.get(response_format)
     headers = {"Accept": accept} if accept is not None else None
-    return PreparedRequest(
-        method=base.method,
-        path=base.path,
-        params=base.params,
-        headers=headers,
-    )
+    return replace(base, headers=headers)
 
 
 def check_binary_response_for_error(response: "Any") -> None:

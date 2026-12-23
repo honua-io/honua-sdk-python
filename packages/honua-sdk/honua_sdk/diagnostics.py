@@ -17,6 +17,8 @@ from urllib.parse import parse_qsl, unquote, urlsplit, urlunsplit
 
 import httpx
 
+from ._http import HTTP_LIBRARY_ERRORS
+
 DIAGNOSTIC_SCHEMA_URL = "https://honua.io/schemas/diagnostic-bundle.v1.json"
 DIAGNOSTIC_SCHEMA_SHA256 = "4dd7282d17bb417d56f1c3cfa243e03b612a401e5d22be766658849287e431a9"
 DIAGNOSTIC_SCHEMA_BYTES = 6494
@@ -334,7 +336,7 @@ def probe_capabilities(
             }
     except DiagnosticSafetyError:
         raise
-    except (httpx.HTTPError, OSError):
+    except (*HTTP_LIBRARY_ERRORS, OSError):
         return {"method": "GET", "url": target, "capturedAt": captured_at}
 
 
@@ -392,7 +394,7 @@ def replay_diagnostic_bundle(
             }
     except DiagnosticSafetyError:
         raise
-    except (httpx.HTTPError, OSError) as exc:
+    except (*HTTP_LIBRARY_ERRORS, OSError) as exc:
         raise DiagnosticSafetyError("Replay request failed without producing an artifact.") from exc
 
     consent = cast(dict[str, Any], validated["consent"])

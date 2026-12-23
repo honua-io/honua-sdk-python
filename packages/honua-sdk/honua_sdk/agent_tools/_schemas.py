@@ -82,6 +82,12 @@ class ToolSpec:
         }
 
 
+_JOB_WAIT_PROPERTY: Mapping[str, Any] = {
+    "type": "number",
+    "description": "Maximum seconds to wait for job completion (defaults to 120).",
+    "minimum": 0.1,
+}
+
 CORE_TOOL_SPECS: tuple[ToolSpec, ...] = (
     ToolSpec(
         name="honua_query_features",
@@ -189,8 +195,9 @@ CORE_TOOL_SPECS: tuple[ToolSpec, ...] = (
         name="honua_gp_execute",
         title="Execute geoprocessing process",
         description=(
-            "Submit a server-side OGC API Processes job, wait for completion, "
-            "and return outputs. Requires allow_mutations=True."
+            "Submit a server-side OGC API Processes job, wait for completion, and return outputs. "
+            "A job that outlasts the wait keeps running: its job_id is returned for honua_gp_get_job. "
+            "Requires allow_mutations=True."
         ),
         effect=ToolEffect.JOB,
         mutating=True,
@@ -203,15 +210,28 @@ CORE_TOOL_SPECS: tuple[ToolSpec, ...] = (
                     "description": "Process input arguments matching the process description.",
                     "additionalProperties": True,
                 },
-                "timeout_seconds": {
-                    "type": "number",
-                    "description": "Maximum seconds to wait for job completion (defaults to 120).",
-                    "minimum": 0.1,
-                },
+                "timeout_seconds": _JOB_WAIT_PROPERTY,
                 "idempotency_key": _string_prop("Optional idempotency key for safe retries."),
                 "confirmation_token": _string_prop("Host-issued confirmation token when required by policy."),
             },
             required=("process_id", "inputs"),
+        ),
+    ),
+    ToolSpec(
+        name="honua_gp_get_job",
+        title="Check geoprocessing job",
+        description=(
+            "Wait for a geoprocessing job that was already submitted, and return its outputs. "
+            "A job that outlasts the wait keeps running and can be checked again."
+        ),
+        effect=ToolEffect.READ,
+        tags=("geoprocessing", "ogc"),
+        input_schema=_object_schema(
+            {
+                "job_id": _string_prop("The job_id that honua_gp_execute returned."),
+                "timeout_seconds": _JOB_WAIT_PROPERTY,
+            },
+            required=("job_id",),
         ),
     ),
 )

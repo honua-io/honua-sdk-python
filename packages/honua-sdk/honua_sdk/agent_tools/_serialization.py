@@ -17,12 +17,12 @@ from honua_sdk.errors import (
     HonuaTransportError,
     TerminalFailureReceipt,
 )
-from honua_sdk.geoprocessing import GeoprocessingTimeoutError, SubmissionOptions
+from honua_sdk.geoprocessing import GeoprocessingJob, GeoprocessingTimeoutError, SubmissionOptions
 from honua_sdk.models import LayerSchema, Pagination, Query, QueryFeature, Result
 
 from ._safety import AgentSafetyViolation
 
-_DEFAULT_GP_TIMEOUT = 120.0
+DEFAULT_JOB_WAIT_SECONDS = 120.0
 _GUIDANCE_BY_KIND: Mapping[FailureKind, str] = {
     FailureKind.AUTHENTICATION: "Provide valid credentials or refresh the authentication token before retrying.",
     FailureKind.AUTHORIZATION: "Verify the caller has permission for this service, layer, or admin operation.",
@@ -134,7 +134,7 @@ def _serialize_receipt(receipt: TerminalFailureReceipt, message: str) -> ToolErr
 
 def _serialize_non_receipt_error(exc: BaseException) -> ToolErrorDetail:
     scrubbed = redact_text(str(exc))
-    if isinstance(exc, HonuaTimeoutError | GeoprocessingTimeoutError | TimeoutError):
+    if isinstance(exc, HonuaTimeoutError | TimeoutError):
         return ToolErrorDetail(
             code="request_timeout",
             kind=FailureKind.UNAVAILABLE.value,
@@ -194,10 +194,33 @@ def serialize_error(exc: BaseException) -> ToolErrorDetail:
             retryable=exc.retryable,
             guidance=redact_text(exc.guidance),
         )
+    if isinstance(exc, GeoprocessingTimeoutError):
+        return ToolErrorDetail(
+            code="job_still_running",
+            kind=FailureKind.UNAVAILABLE.value,
+            message=redact_text(str(exc)),
+            retryable=False,
+            guidance=redact_text(_advise_job_check(exc.job_id)),
+        )
     receipt = getattr(exc, "receipt", None)
     if isinstance(receipt, TerminalFailureReceipt):
         return _serialize_receipt(receipt, str(exc))
     return _serialize_non_receipt_error(exc)
+
+
+def _advise_job_check(job_id: str) -> str:
+    return f"Call honua_gp_get_job with job_id {job_id!r} to check this job again. Do not submit it a second time."
+
+
+def serialize_job(job: GeoprocessingJob) -> dict[str, Any]:
+    """Serialize what identifies a job and its last known status."""
+    return {"job_id": job.job_id, "status": job.status, "process_id": job.process_id}
+
+
+def serialize_unfinished_job(job: GeoprocessingJob, reason: str) -> DispatchOutcome:
+    """Report a submitted job without its outputs, why they are missing, and how to get them."""
+    data = {**serialize_job(job), "detail": redact_text(reason), "next_step": _advise_job_check(job.job_id)}
+    return DispatchOutcome(data=data)
 
 
 def _iso_or_none(value: datetime | None) -> str | None:
@@ -408,7 +431,7 @@ def parse_gp_execute_args(args: Mapping[str, Any]) -> tuple[str, dict[str, Any],
     raw_inputs = args.get("inputs")
     if not isinstance(raw_inputs, Mapping):
         raise ValueError("Argument 'inputs' must be a JSON object.")
-    timeout = optional_positive_finite_float(args, "timeout_seconds", _DEFAULT_GP_TIMEOUT)
+    timeout = optional_positive_finite_float(args, "timeout_seconds", DEFAULT_JOB_WAIT_SECONDS)
     raw_key = args.get("idempotency_key")
     key = str(raw_key) if isinstance(raw_key, str) else None
     return process_id, dict(raw_inputs), SubmissionOptions(idempotency_key=key), timeout

@@ -63,6 +63,12 @@ and call `await toolkit.ainvoke(tool_name, arguments)`.
 | `honua_portal_search` | `read` | No | Search the `/sharing/rest` catalog with bounded pagination. |
 | `honua_gp_list_processes` | `read` | No | List server-side OGC API Processes geoprocessing tools. |
 | `honua_gp_execute` | `job` | Yes | Submit and wait on a server-side geoprocessing job (requires `allow_mutations=True`). |
+| `honua_gp_get_job` | `read` | No | Wait again for a job that was already submitted, and return its outputs. |
+
+A job that runs longer than `timeout_seconds` is not cancelled. The result has `ok: true`
+with the `job_id`, the last known `status`, and a `next_step` that says to check the same
+job with `honua_gp_get_job`, so an agent has no reason to submit it a second time. A policy
+that lists `honua_gp_execute` in `allowed_tools` should list `honua_gp_get_job` too.
 
 ## Argument checks
 

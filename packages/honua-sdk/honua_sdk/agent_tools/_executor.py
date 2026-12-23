@@ -5,14 +5,14 @@ from __future__ import annotations
 import inspect
 from collections.abc import Callable, Generator, Mapping
 from copy import copy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, cast
 
 from honua_sdk._redaction import redact_document_around_features
 from honua_sdk.async_client import AsyncHonuaClient
 from honua_sdk.client import HonuaClient
 from honua_sdk.errors import HonuaError
-from honua_sdk.geoprocessing import GeoprocessingJobError, GeoprocessingTimeoutError
+from honua_sdk.geoprocessing import GeoprocessingJob, GeoprocessingJobError, GeoprocessingTimeoutError, WaitOptions
 
 from ._admin_bridge import (
     AdminToolFilter,
@@ -30,21 +30,25 @@ from ._safety import (
 )
 from ._schemas import ToolRegistry, ToolSpec, default_tool_registry
 from ._serialization import (
+    DEFAULT_JOB_WAIT_SECONDS,
     DispatchOutcome,
     ToolErrorDetail,
     ToolResult,
     build_source_query_args,
+    optional_positive_finite_float,
     optional_positive_int,
     optional_str_list,
     parse_gp_execute_args,
     require_int,
     require_str,
     serialize_error,
+    serialize_job,
     serialize_layer_schema,
     serialize_query_result,
     serialize_scene_resolution,
     serialize_scene_summary,
     serialize_search_result,
+    serialize_unfinished_job,
 )
 
 _CAUGHT_ERRORS = (
@@ -95,8 +99,12 @@ async def _drive_async(gen: _ToolGenerator, closers: list[Callable[[], Any]]) ->
     try:
         pending = next(gen)
         while True:
-            resolved = await pending if inspect.isawaitable(pending) else pending
-            pending = gen.send(resolved)
+            try:
+                resolved = await pending if inspect.isawaitable(pending) else pending
+            except _CAUGHT_ERRORS as error:
+                pending = gen.throw(error)
+            else:
+                pending = gen.send(resolved)
     except StopIteration as finished:
         return cast(DispatchOutcome, finished.value)
     finally:
@@ -158,20 +166,37 @@ def _handle_gp_list_processes(ctx: _CallContext, args: Mapping[str, Any]) -> _To
 def _handle_gp_execute(ctx: _CallContext, args: Mapping[str, Any]) -> _ToolGenerator:
     process_id, inputs, options, timeout = parse_gp_execute_args(args)
     gp = ctx.client.geoprocessing()
-    job = yield gp.submit_request(process_id, inputs, options)
+    submitted = yield gp.submit_request(process_id, inputs, options)
+    job = submitted if submitted.process_id else replace(submitted, process_id=process_id)
+    try:
+        return (yield from _finish_job(gp, job, timeout))
+    except GeoprocessingJobError:
+        raise
+    except (HonuaError, OSError) as error:
+        if not job.job_id:
+            raise
+        return serialize_unfinished_job(job, str(error))
+
+
+def _handle_gp_get_job(ctx: _CallContext, args: Mapping[str, Any]) -> _ToolGenerator:
+    timeout = optional_positive_finite_float(args, "timeout_seconds", DEFAULT_JOB_WAIT_SECONDS)
+    gp = ctx.client.geoprocessing()
+    job = yield gp.job(require_str(args, "job_id"))
+    return (yield from _finish_job(gp, job, timeout))
+
+
+def _finish_job(gp: Any, job: GeoprocessingJob, timeout: float) -> _ToolGenerator:
+    """Wait for *job* and return its outputs, or its state when it runs longer than *timeout* seconds."""
+    finished = job
     if job.inline_results is None:
-        job = yield gp.wait(job, timeout=timeout)
-    if not job.succeeded:
-        raise GeoprocessingJobError(job)
-    results = yield gp.results(job)
-    return DispatchOutcome(
-        data={
-            "job_id": job.job_id,
-            "status": job.status,
-            "process_id": job.process_id or process_id,
-            "results": results,
-        }
-    )
+        try:
+            finished = yield gp.wait_for_job(job, WaitOptions(timeout=timeout))
+        except GeoprocessingTimeoutError as error:
+            return serialize_unfinished_job(replace(job, status=error.job.status), str(error))
+    if not finished.succeeded:
+        raise GeoprocessingJobError(finished)
+    results = yield gp.results(finished)
+    return DispatchOutcome(data={**serialize_job(replace(job, status=finished.status)), "results": results})
 
 
 _CORE_HANDLERS: Mapping[str, _CoreHandler] = {
@@ -183,6 +208,7 @@ _CORE_HANDLERS: Mapping[str, _CoreHandler] = {
     "honua_portal_search": _handle_sharing_search,
     "honua_gp_list_processes": _handle_gp_list_processes,
     "honua_gp_execute": _handle_gp_execute,
+    "honua_gp_get_job": _handle_gp_get_job,
 }
 
 

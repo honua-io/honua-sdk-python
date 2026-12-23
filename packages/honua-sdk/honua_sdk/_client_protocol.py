@@ -107,8 +107,8 @@ class SupportsAsyncRequest(Protocol):
     ) -> httpx.Response: ...
 
 
-class ClientEventHookOptions(TypedDict, total=False):
-    """Optional extensibility keyword arguments for client construction."""
+class ClientInitOptions(TypedDict, total=False):
+    """Less common keyword arguments for client construction."""
 
     event_hooks: Mapping[str, Sequence[Callable[..., Any]]] | None
     grpc_target: str | None

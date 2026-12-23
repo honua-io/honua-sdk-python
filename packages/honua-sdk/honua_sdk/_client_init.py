@@ -76,9 +76,6 @@ def extract_event_hooks(
     external_client: object | None,
 ) -> dict[str, tuple[Callable[..., Any], ...]] | None:
     """Validate and freeze caller-supplied ``event_hooks`` kwargs for client init."""
-    unexpected = sorted(set(options) - {"event_hooks", "grpc_target"})
-    if unexpected:
-        raise TypeError(f"Unexpected keyword argument {unexpected[0]!r}")
     raw = options.get("event_hooks")
     if raw is None:
         return None
@@ -110,6 +107,9 @@ def apply_client_init(
     options: Mapping[str, Any],
 ) -> None:
     """Validate constructor inputs and populate shared state on *target*."""
+    unexpected = sorted(set(options) - {"event_hooks", "grpc_target"})
+    if unexpected:
+        raise TypeError(f"Unexpected keyword argument {unexpected[0]!r}")
     if spec.external_client is not None and spec.transport is not None:
         raise ValueError("Provide either `client` or `transport`, not both.")
     event_hooks = extract_event_hooks(options, external_client=spec.external_client)

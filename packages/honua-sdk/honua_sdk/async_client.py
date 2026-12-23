@@ -23,8 +23,8 @@ from ._client_init import (
     merge_event_hooks,
 )
 from ._client_protocol import (
-    ClientEventHookOptions,
     ClientGrpcOptions,
+    ClientInitOptions,
     StreamRequestOptions,
 )
 from ._edit_features import EditFeatures
@@ -202,7 +202,7 @@ class AsyncHonuaClient(_HonuaClientState):
         transport: httpx.AsyncBaseTransport | None = None,
         max_retries: int = 3,
         allow_insecure_http: bool = False,
-        **options: Unpack[ClientEventHookOptions],
+        **options: Unpack[ClientInitOptions],
     ) -> None:
         spec = ClientInitSpec(
             base_url=base_url, timeout=timeout, api_key=api_key, bearer_token=bearer_token,
@@ -934,7 +934,7 @@ class AsyncHonuaClient(_HonuaClientState):
             HonuaError: An explicit target is not the address the client is
                 configured for, while credentials are attached.
             ValueError: The client base_url has no host to derive a target from,
-                or plaintext transport is
+                an explicit target is not an address, or plaintext transport is
                 requested for a non-loopback target with credentials without
                 the client's ``allow_insecure_http`` opt-in.
         """

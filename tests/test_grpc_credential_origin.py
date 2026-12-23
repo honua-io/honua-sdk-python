@@ -119,8 +119,35 @@ def test_a_spelling_of_the_configured_address_is_the_same_origin(target: str) ->
         client.grpc(target=target).close()
 
 
-@pytest.mark.parametrize("target", ["api.example.test:80", "ipv4:203.0.113.5:443", "api.example.test:443:9"])
+@pytest.mark.parametrize(
+    "target", ["api.example.test:80", "ipv4:203.0.113.5:443", "dns://192.0.2.53/api.example.test:443"]
+)
 def test_any_other_address_is_refused(target: str) -> None:
     with HonuaClient("https://api.example.test", api_key=API_KEY) as client:
-        with pytest.raises((HonuaError, ValueError)):
+        with pytest.raises(HonuaError, match="configured"):
             client.grpc(target=target)
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "api.example.test:443:9",
+        "https://api.example.test",
+        "unix:/api.example.test",
+        "user@api.example.test:443",
+        "api.example.test:443/path",
+        "api.example.test:443?query",
+        "api.example.test:443#part",
+    ],
+)
+def test_a_target_that_is_not_an_address_is_refused(target: str) -> None:
+    options: dict[str, Any] = {"api_key": API_KEY, "grpc_target": target}
+    with HonuaClient("https://api.example.test", **options) as client:
+        with pytest.raises(ValueError, match="not a host with an optional port"):
+            client.grpc(target=target, transport="grpc-web")
+
+
+def test_an_ipv6_base_url_is_its_own_grpc_address() -> None:
+    with HonuaClient("https://[::1]:8443", api_key=API_KEY) as client:
+        client.grpc(transport="grpc").close()
+        client.grpc(target="ipv6:[::1]:8443").close()

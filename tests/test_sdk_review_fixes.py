@@ -95,12 +95,11 @@ def test_grpc_checks_every_address_of_a_multi_address_target() -> None:
 
 def test_grpc_allows_a_configured_port_with_tls_and_loopback_plaintext() -> None:
     pytest.importorskip("grpc")
-    options = {"api_key": "secret-key"}
-    with HonuaClient("https://api.example.test", grpc_target="api.example.test:50051", **options) as client:
+    with HonuaClient("https://api.example.test", grpc_target="api.example.test:50051", api_key="secret-key") as client:
         grpc_client = client.grpc(target="api.example.test:50051")
         grpc_client.close()
 
-    with HonuaClient("http://localhost:8080", grpc_target="localhost:50051", **options) as local_client:
+    with HonuaClient("http://localhost:8080", grpc_target="localhost:50051", api_key="secret-key") as local_client:
         local_grpc = local_client.grpc()
         local_grpc.close()
 

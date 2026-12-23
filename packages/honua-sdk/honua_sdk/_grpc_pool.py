@@ -106,7 +106,7 @@ def grpc_target_from_base_url(base_url: httpx.URL) -> str:
     port = base_url.port
     if port is None:
         port = _HTTPS_DEFAULT_PORT if base_url.scheme == "https" else _HTTP_DEFAULT_PORT
-    return f"{host}:{port}"
+    return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
 
 
 def default_grpc_transport(base_url: httpx.URL) -> "GrpcTransport":

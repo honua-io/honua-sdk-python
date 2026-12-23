@@ -89,7 +89,7 @@ def load_grpc_edit_config() -> GrpcEditConfig | None:
         ) from exc
 
     use_tls = _parse_use_tls()
-    _ensure_grpc_credential_target(target, configured_host=None, refuse_plaintext=not use_tls)
+    _ensure_grpc_credential_target(target, configured_target=target, refuse_plaintext=not use_tls)
 
     return GrpcEditConfig(
         target=target,

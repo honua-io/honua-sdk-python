@@ -71,12 +71,11 @@ class _HonuaClientState:
     _base_url: httpx.URL
 
 
-def _checked_grpc_target(grpc_target: str | None, *, has_credentials: bool) -> str | None:
+def _grpc_target_option(options: Mapping[str, Any]) -> str | None:
+    grpc_target = options.get("grpc_target")
     if grpc_target is not None and not isinstance(grpc_target, str):
         raise TypeError("grpc_target must be a string such as 'honua.example:8081'.")
-    if grpc_target and has_credentials:
-        grpc_addresses(grpc_target)
-    return grpc_target or None
+    return (grpc_target or "").strip() or None
 
 
 def extract_event_hooks(
@@ -130,11 +129,14 @@ def apply_client_init(
         auth_provider=spec.auth_provider,
     )
     has_credentials = bool(spec.api_key) or bool(spec.bearer_token) or spec.auth_provider is not None
+    grpc_target = _grpc_target_option(options)
     ensure_secure_credential_transport(
         spec.base_url,
         has_credentials=has_credentials,
         allow_insecure_http=spec.allow_insecure_http,
     )
+    if grpc_target is not None and has_credentials:
+        grpc_addresses(grpc_target)
 
     target._init_timeout = spec.timeout
     target._init_api_key = spec.api_key
@@ -149,9 +151,7 @@ def apply_client_init(
     target._options_timeout = None
     target._options_max_retries = None
     target._discovered_capabilities = None
-    target._configured_grpc_target = _checked_grpc_target(
-        options.get("grpc_target"), has_credentials=has_credentials
-    )
+    target._configured_grpc_target = grpc_target
     target._default_grpc_target = None
     target._retry_methods = frozenset()
 

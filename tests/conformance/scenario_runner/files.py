@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import urllib.request
 from typing import Any
 
 from honua_sdk import HonuaClient
 from honua_sdk.agent_tools import AgentSafetyPolicy, HonuaAgentToolkit, ToolkitOptions
+from honua_sdk.io import FlatGeobufReadOptions, read_flatgeobuf
 
 from .environment import ScenarioRun, sha256_of
 from .sources import open_client, open_layer, read_all, row_ids
@@ -30,16 +32,35 @@ def _rows_from_live_layer(client: HonuaClient, run: ScenarioRun, combined: dict[
     )
 
 
+def _rows_from_geoparquet(client: HonuaClient, run: ScenarioRun, combined: dict[str, Any]) -> list[int]:
+    table = client.query_parquet(run.environment.service, run.environment.layer_id("points_900"))
+    run.notes.append(f"the SDK decodes a GeoParquet file but cannot apply {sorted(combined)} to it")
+    return [int(value) for value in table["objectid"].to_pylist()]
+
+
+def _rows_from_flatgeobuf(_: HonuaClient, run: ScenarioRun, combined: dict[str, Any]) -> list[int]:
+    layer_id = run.environment.layer_id("points_900")
+    path = run.work_directory / "points.fgb"
+    layer = f"{run.environment.values['proxyUrl']}/rest/services/{run.environment.service}/FeatureServer/{layer_id}"
+    address = f"{layer}/query?where=1%3D1&outFields=*&f=fgb"
+    with urllib.request.urlopen(address, timeout=60) as response:
+        path.write_bytes(response.read())
+    run.notes.append("the SDK reads a FlatGeobuf file by bbox only, with no filter, time range or order")
+    rows = read_flatgeobuf(path, options=FlatGeobufReadOptions(bbox=tuple(combined["bbox"]))).features
+    return [int(row.properties["objectid"]) for row in rows]
+
+
+ROWS_FROM_SOURCE = {
+    "live": ("queries.combined", _rows_from_live_layer),
+    "geoparquet-export": ("queries.combinedInFile", _rows_from_geoparquet),
+    "flatgeobuf-file": ("queries.combinedInFile", _rows_from_flatgeobuf),
+}
+
+
 def file_sources_honour_query(run: ScenarioRun) -> None:
-    combined = run.answer("queries.combined")
-    source = run.parameters["source"]
-    if source == "live":
-        with open_client(run) as client:
-            ids = _rows_from_live_layer(client, run, combined)
-    elif source == "geoparquet-export":
-        raise RuntimeError("the SDK decodes a GeoParquet export but has no call that queries the file")
-    else:
-        raise RuntimeError("the SDK reads a FlatGeobuf file by bbox only, with no filter, time range or order")
+    answer, rows_from = ROWS_FROM_SOURCE[run.parameters["source"]]
+    with open_client(run) as client:
+        ids = rows_from(client, run, run.answer(answer))
     run.observations.update(rowCount=len(ids), orderedIdsSha256=sha256_of(ids))
 
 

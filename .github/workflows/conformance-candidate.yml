@@ -1,0 +1,30 @@
+name: Python SDK Candidate Conformance
+
+# Runs every conformance scenario with a published honua-sdk wheel on the image of a server release candidate.
+
+on:
+  workflow_dispatch:
+    inputs:
+      server_image:
+        description: "Candidate honua-server image: sha256:<64 hex>, or a reference that ends in one."
+        required: true
+      sdk_package_version:
+        description: "Exact published honua-sdk version."
+        required: true
+      sdk_package_digest:
+        description: "sha256:<64 hex> of the universal wheel file."
+        required: true
+
+permissions:
+  contents: read
+  packages: read
+  actions: read
+
+jobs:
+  scenarios:
+    uses: ./.github/workflows/conformance-scenarios.yml
+    with:
+      tier: candidate
+      server-image: ${{ inputs.server_image }}
+      sdk-package-version: ${{ inputs.sdk_package_version }}
+      sdk-package-digest: ${{ inputs.sdk_package_digest }}

@@ -91,6 +91,10 @@ class Environment:
     def second_origin(self) -> ControlPort:
         return ControlPort(self.values["secondOriginControlUrl"])
 
+    @property
+    def tests_a_published_package(self) -> bool:
+        return bool(self.values["tier"] == "candidate")
+
     def layer_id(self, name: str) -> int:
         return next(int(layer["id"]) for layer in self.scenarios["layers"] if layer["name"] == name)
 
@@ -104,13 +108,13 @@ class Environment:
         return importlib.import_module(name)
 
     def applicable_cases(self) -> list[Any]:
-        """Every combination the suite requires of this SDK at the tier of the environment."""
-        checker = self._suite_module("check_results")
+        """Every combination the suite requires of this SDK at the tier of the environment, exceptions left out."""
+        catalog = self._suite_module("cases")
         suite_directory = Path(self.values["scenariosPath"]).parent
         sdks = json.loads((suite_directory / "sdks.v1.json").read_text(encoding="utf-8"))["sdks"]
-        suite = checker.Suite(self.scenarios, sdks, [])
+        suite = catalog.Suite(self.scenarios, sdks, [])
         return [
-            case for case in checker.cases_for(suite, SDK_KEY) if checker.is_required(case, self.values["tier"])
+            case for case in catalog.cases_for(suite, SDK_KEY) if catalog.is_required(case, self.values["tier"])
         ]
 
     def broken_assertions(self, case: Any, observations: Mapping[str, Any]) -> list[Any]:

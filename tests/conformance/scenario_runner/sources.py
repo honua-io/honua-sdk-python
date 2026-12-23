@@ -6,7 +6,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
-from honua_sdk import HonuaClient
+from honua_sdk import AsyncHonuaClient, HonuaClient
 from honua_sdk.models import SourceDescriptor, SourceLocator
 
 from .environment import ScenarioRun
@@ -24,7 +24,7 @@ def open_client(run: ScenarioRun, base_url: str | None = None, **options: Any) -
     return HonuaClient(base_url or run.environment.values["proxyUrl"], **options)
 
 
-def open_layer(client: HonuaClient, run: ScenarioRun, layer_id: int | str) -> Any:
+def open_layer(client: HonuaClient | AsyncHonuaClient, run: ScenarioRun, layer_id: int | str) -> Any:
     """Open one layer of the seeded service the way the SDK documents it for the transport."""
     service = run.environment.service
     match run.transport:

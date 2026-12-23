@@ -186,6 +186,10 @@ def test_single_item_without_a_crs_header_states_none() -> None:
         ("ogc-features", Query(aggregation={"return_count_only": True})),
         ("stac", Query(include_geometry=False)),
         ("stac", Query(crs=3857)),
+        ("stac", Query(cql_filter="cloud < 10")),
+        ("stac", Query(where="cloud < 10", where_as_cql=True)),
+        ("stac", Query(fields=["datetime"])),
+        ("stac", Query(order_by="datetime")),
         ("stac", Query(spatial_filter={"geometry": {"x": 1, "y": 2}})),
         ("odata", Query(include_geometry=False)),
         ("odata", Query(crs=3857)),
@@ -205,6 +209,34 @@ async def test_option_a_protocol_cannot_carry_is_refused(protocol: str, query: Q
         source = client.source(_descriptor(protocol))
         with pytest.raises(HonuaCapabilityNotSupportedError):
             await source.query(query)
+
+
+async def test_stac_collection_items_send_only_what_the_endpoint_lists() -> None:
+    listed = {"bbox": "0,0,1,1", "datetime": "2026-01-01T00:00:00Z", "f": "json"}
+    server = ItemsServer()
+    with _client(server) as client:
+        assert len(client.stac().items_all("scenes", extra_params=listed, page_size=5, limit=7)) == 7
+        client.stac().items("scenes", extra_params=listed)
+        source = client.source(_descriptor("stac"))
+        assert source.query(bbox=(0, 0, 1, 1), fields="*", offset=5).features
+    async with _async_client(server) as client:
+        await client.stac().items("scenes", extra_params=listed)
+    sent = {name for request in server.requests for name in request.url.params}
+    assert sent == {*listed, "limit", "offset"}
+
+
+@pytest.mark.parametrize("name", ["filter", "fields", "sortby", "collections"])
+async def test_stac_collection_items_refuse_an_unlisted_parameter(name: str) -> None:
+    unlisted = {name: "a", "bbox": "0,0,1,1"}
+    with _client(_refuse) as client:
+        stac = client.stac()
+        for read in (stac.items, stac.items_all, lambda *a, **k: list(stac.item_pages(*a, **k))):
+            with pytest.raises(HonuaCapabilityNotSupportedError, match=rf"accept no {name};.*search_items"):
+                read("scenes", extra_params=unlisted)
+    async with _async_client(_refuse) as client:
+        for read_async in (client.stac().items, client.stac().items_all):
+            with pytest.raises(HonuaCapabilityNotSupportedError, match=f"accept no {name};"):
+                await read_async("scenes", extra_params=unlisted)
 
 
 def test_client_query_refuses_dropped_options() -> None:

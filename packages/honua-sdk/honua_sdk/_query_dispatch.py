@@ -55,7 +55,8 @@ def validate_query_routing(query: FeatureQuery, normalized_protocol: str) -> Non
     if query.where is not None and query.filter is None:
         raise ValueError(
             "Query.where is a SQL-style filter; pass `cql_filter=...` "
-            "(CQL2-text) when targeting OGC Features or STAC. To accept "
+            "(CQL2-text) when targeting OGC Features. STAC collection items "
+            "accept no filter; use `stac().search_items(...)`. To accept "
             "silent forwarding, pass where_as_cql=True explicitly."
         )
 
@@ -188,10 +189,8 @@ def ogc_features_items_kwargs(
 def _stac_extra_params(query: FeatureQuery) -> dict[str, Any]:
     """Assemble the STAC ``extra_params`` dict from the canonical query slots.
 
-    STAC's search endpoint encodes ``bbox`` / ``filter`` / ``fields`` as
-    query-string params rather than dedicated kwargs on the iterator, so
-    we splice them into ``extra_params`` (preserving any caller-supplied
-    values via ``setdefault``).
+    Caller-supplied values win. The items request refuses the ones that the
+    endpoint does not list, such as ``filter`` and ``fields``.
     """
     params = dict(query.extra_params)
     if query.bbox is not None:

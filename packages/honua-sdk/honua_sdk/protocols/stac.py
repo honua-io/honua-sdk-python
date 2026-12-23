@@ -13,6 +13,7 @@ from honua_sdk._async_page_walker import walk_json_pages_async, walk_rows_async
 from honua_sdk._http import encode_path_segment
 from honua_sdk._json_pages import JsonPageRequest, JsonPageSource, PageLayout, json_page_window
 from honua_sdk._page_walker import walk_json_pages, walk_rows
+from honua_sdk.errors import HonuaCapabilityNotSupportedError
 
 from ._base import (
     FeatureId,
@@ -32,7 +33,19 @@ def _item_key(item: Mapping[str, Any]) -> tuple[Any, Any] | None:
 _ITEM_PAGES = PageLayout(_features_from_page, _item_key)
 
 
+#: The query parameters that the server lists for ``/collections/{id}/items``. It refuses any other.
+_ITEMS_PARAMETERS = frozenset({"f", "limit", "offset", "bbox", "datetime"})
+
+
 def _items_request(root: str, collection_id: FeatureId, params: Params) -> JsonPageRequest:
+    unlisted = sorted(name for name in params or () if name.lower() not in _ITEMS_PARAMETERS)
+    if unlisted:
+        raise HonuaCapabilityNotSupportedError(
+            "query",
+            "stac",
+            source_id=str(collection_id),
+            reason=f"collection items accept no {', '.join(unlisted)}; use stac().search_items(...) with collections.",
+        )
     return JsonPageRequest("GET", f"{root}/collections/{encode_path_segment(str(collection_id))}/items", params)
 
 
@@ -79,10 +92,11 @@ class StacClient(_SyncProtocol):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> JsonObject:
+        request = _items_request(self.root, collection_id, extra_params)
         return self._json(
-            "GET",
-            f"{self.root}/collections/{encode_path_segment(str(collection_id))}/items",
-            params=extra_params,
+            request.method,
+            request.url,
+            params=request.params,
             timeout=timeout,
             extra_headers=extra_headers,
         )
@@ -253,10 +267,11 @@ class AsyncStacClient(_AsyncProtocol):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> JsonObject:
+        request = _items_request(self.root, collection_id, extra_params)
         return await self._json(
-            "GET",
-            f"{self.root}/collections/{encode_path_segment(str(collection_id))}/items",
-            params=extra_params,
+            request.method,
+            request.url,
+            params=request.params,
             timeout=timeout,
             extra_headers=extra_headers,
         )

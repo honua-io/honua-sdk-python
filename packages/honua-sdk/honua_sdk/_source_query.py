@@ -101,7 +101,8 @@ def _protocol_filters(protocol: str, query: Query) -> tuple[str | None, str | No
     if query.where is not None and not query.where_as_cql:
         raise ValueError(
             "Query.where is a SQL-style filter; pass `cql_filter=...` "
-            "(CQL2-text) when targeting OGC Features or STAC. To accept "
+            "(CQL2-text) when targeting OGC Features. STAC collection items "
+            "accept no filter; use `stac().search_items(...)`. To accept "
             "silent forwarding, pass where_as_cql=True explicitly."
         )
     return None, query.where

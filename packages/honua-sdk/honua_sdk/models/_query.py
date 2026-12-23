@@ -80,13 +80,13 @@ class Query:
       Features, STAC) this raises :class:`ValueError` at routing time,
       because silently forwarding SQL syntax to a CQL endpoint is a
       footgun that masks bugs.
-    * ``cql_filter`` — CQL2-text filter for CQL protocols (OGC Features,
-      STAC). On SQL-style protocols this raises :class:`ValueError` —
-      CQL2-text is not valid for FeatureServer / OData.
+    * ``cql_filter`` — CQL2-text filter for OGC Features. STAC collection
+      items accept no filter, and CQL2-text is not valid for FeatureServer /
+      OData, so there the query is refused.
     * ``where_as_cql=True`` — escape hatch for protocol-agnostic callers
       that have already verified the ``where`` string is valid CQL2-text.
       With the flag set, ``where`` is forwarded to the CQL ``filter``
-      field on OGC/STAC without raising. The flag is a no-op on SQL-style
+      field on OGC Features without raising. The flag is a no-op on SQL-style
       protocols (``where`` still routes to SQL ``where``).
 
     When both ``where`` and ``cql_filter`` are set on a CQL-based
@@ -94,7 +94,7 @@ class Query:
 
     Attributes:
         where: SQL-style filter for FeatureServer/OData endpoints.
-        cql_filter: CQL2-text filter for OGC Features / STAC.
+        cql_filter: CQL2-text filter for OGC Features.
         where_as_cql: When True, forwards ``where`` to CQL endpoints without raising.
         spatial_filter: Free-form spatial-filter mapping (geometry, relation, SR).
         bbox: ``(minx, miny, maxx, maxy)`` spatial filter; comma-string also accepted.

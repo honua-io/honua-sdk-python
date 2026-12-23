@@ -425,9 +425,7 @@ def test_shared_query_routes_ogc_stac_and_odata() -> None:
             FeatureQuery(
                 source="imagery",
                 protocol="stac",
-                filter="eo:cloud_cover < 10",
                 bbox=[-158, 21, -157, 22],
-                fields=["datetime"],
                 limit=1,
             )
         )
@@ -463,9 +461,7 @@ def test_shared_query_routes_ogc_stac_and_odata() -> None:
         {
             "path": "/stac/collections/imagery/items",
             "query": {
-                "filter": "eo:cloud_cover < 10",
                 "bbox": "-158,21,-157,22",
-                "fields": "datetime",
                 "limit": "1",
                 "offset": "0",
             },
@@ -1015,13 +1011,12 @@ def test_dispatcher_rejects_silent_where_to_cql_forwarding(protocol: str) -> Non
             )
 
 
-@pytest.mark.parametrize("protocol", ["ogc-features", "stac"])
-def test_dispatcher_accepts_filter_for_cql_protocols(protocol: str) -> None:
+def test_dispatcher_accepts_filter_for_ogc_features() -> None:
     """``filter=`` (CQL slot) keeps working on the legacy dispatcher."""
 
     def handler(request: httpx.Request) -> httpx.Response:
         path = request.url.raw_path.decode("ascii").split("?")[0]
-        if path.startswith("/ogc/features/") or path.startswith("/stac/"):
+        if path.startswith("/ogc/features/"):
             return httpx.Response(
                 200,
                 json={"type": "FeatureCollection", "features": []},
@@ -1032,11 +1027,11 @@ def test_dispatcher_accepts_filter_for_cql_protocols(protocol: str) -> None:
     with HonuaClient("http://example.test", transport=transport) as client:
         result = client.query(
             "collection-1",
-            protocol=protocol,
+            protocol="ogc-features",
             filter="STATE='CA'",
             limit=1,
         )
-    assert result.protocol == protocol
+    assert result.protocol == "ogc-features"
 
 
 @pytest.mark.parametrize("protocol", ["stac", "odata"])

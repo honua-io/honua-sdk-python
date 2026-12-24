@@ -13,7 +13,7 @@ from ._async_page_walker import walk_json_pages_async, walk_rows_async
 from ._axis_order import _puts_north_first
 from ._bbox import format_bbox
 from ._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
-from ._feature_reference import geojson_reference, geometry_reference
+from ._feature_reference import axis_uri, feature_reference, geojson_reference
 from ._geojson_crs import UNKNOWN_CRS_MEMBER, with_page_crs_on_features
 from ._http import encode_path_segment
 from ._json_pages import JsonPageRequest, JsonPageSource, PageLayout, dict_rows, json_page_window
@@ -104,8 +104,13 @@ _CRS_IDENTIFIER = re.compile(r"[^\s<>\"\[\]:]+:[^\s<>\"\[\]]+")
 
 
 def _stated_crs(feature: Mapping[str, Any]) -> str | None:
-    """Return the CRS that *feature* names other than by ``coordRefSys``. ``None`` means longitude, latitude."""
-    reference = geometry_reference(feature.get("geometry")) or geojson_reference(feature)
+    """Return the CRS that the geometry of *feature*, or else *feature*, names. ``None`` means longitude, latitude."""
+    named = feature.get("coordRefSys")
+    if named is not None and not isinstance(named, str):
+        raise ValueError(f"Name the coordinate system with crs. The coordRefSys is not an identifier: {named!r}.")
+    reference = feature_reference(feature)
+    if uri := axis_uri(reference):
+        return uri
     if not feature.get("geometry") or reference is None:
         return None
     crs = _crs_from_spatial_reference(reference)
@@ -128,13 +133,13 @@ def _content_crs(
     A geometry in a system that is unknown, or that only fixes x, y order for a north-first system, is refused.
     """
     own_header = {name.lower(): value for name, value in (extra_headers or {}).items()}.get("content-crs")
-    stated = next((item for item in (crs, own_header, feature.get("coordRefSys")) if item is not None), None)
+    stated = crs if crs is not None else own_header
     if stated is None:
         stated = _stated_crs(feature)
     if stated is None:
         return {}
     identifier = crs_uri(stated).strip() if isinstance(stated, str) else ""
-    if not _CRS_IDENTIFIER.fullmatch(identifier):
+    if not identifier.isascii() or not _CRS_IDENTIFIER.fullmatch(identifier):
         raise ValueError(f"Name the coordinate system of the geometry with crs. This is not an identifier: {stated!r}.")
     return {"Content-Crs": f"<{identifier}>"}
 

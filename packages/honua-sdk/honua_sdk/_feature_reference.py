@@ -28,7 +28,7 @@ _WGS84 = f"EPSG:{WGS84_WKID}"
 #: Protocols whose GeoJSON is longitude, latitude unless it states something else. ``""`` is a feature the caller made.
 _GEOJSON_PROTOCOLS = frozenset({"", "ogc-features", "stac", "odata"})
 #: Protocols whose features never hold GeoJSON, so the caller has put it there. ``None`` is a typed ``Feature``.
-_GEOSERVICES_PROTOCOLS = frozenset({None, "geoservices-feature-service", "geoservices-map-service"})
+_GEOSERVICES_PROTOCOLS = frozenset({None, "feature-server", "geoservices-feature-service", "geoservices-map-service"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,8 +51,8 @@ def geojson_reference(geojson: Mapping[str, Any]) -> Mapping[str, Any] | None:
     if not any(member in geojson for member in CRS_MEMBERS):
         return None
     uri = geojson.get("coordRefSys")
-    if isinstance(uri, str) and uri.strip():
-        return {"uri": uri.strip()}
+    if isinstance(uri, str):
+        return {"uri": uri.strip()} if uri.strip() else UNKNOWN_REFERENCE
     return reference_from_crs(crs_from_geojson(geojson)) or UNKNOWN_REFERENCE
 
 

@@ -328,7 +328,7 @@ class LocalReplicaStore:
 
     def _unsendable_edits(self, replica_id: str, waiting: Sequence[PendingLocalEdit]) -> dict[int, str]:
         reference = replica_reference(self.get_replica(replica_id))
-        return {**unlocated_edits(waiting, reference), **unsendable_edits(waiting)}
+        return unsendable_edits(waiting, unlocated_edits(waiting, reference))
 
     def _layer_edits(self, replica_id: str, edits: Sequence[PendingLocalEdit]) -> ReplicaLayerEdits:
         return build_layer_edits(edits, self._require_object_id_field(replica_id, edits[0].layer_id))

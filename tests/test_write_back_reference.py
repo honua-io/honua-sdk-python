@@ -153,6 +153,8 @@ def test_a_feature_is_a_spatial_filter_in_its_system() -> None:
             layer.query(spatial_filter={"geometry": unknown})
         with pytest.raises(ValueError, match="in_sr"):
             layer.query(spatial_filter={"geometry": {**POINT, "crs": {"type": "name", "properties": {"name": "?"}}}})
+        with pytest.raises(ValueError, match="in_sr"):
+            layer.query(spatial_filter={"geometry": {**POINT, "crs": None}})
         layer.query(spatial_filter={"geometry": unknown, "in_sr": 2227})
     assert [params["inSR"] for params in asked[1:]] == ["102100", "2227"]
     assert json.loads(asked[-1]["geometry"]) == {"x": 1.0, "y": 2.0}
@@ -163,14 +165,21 @@ def test_geojson_in_place_of_a_geoservices_geometry_names_its_system_or_is_refus
     server = _Server(stated)
     with _client(server) as client:
         layer = client.layer("parcels", 0)
-        for feature in (layer.query().features[0], client.query_feature_set("parcels", 0).features[0]):
+        reads = [
+            *layer.query().features,
+            *layer.stream(),
+            *client.query_feature_set("parcels", 0).features,
+            *client.query("parcels").features,
+            *client.iter_query("parcels"),
+        ]
+        for feature in reads:
             changed = replace(feature, geometry=POINT)
             if stated is WEB_MERCATOR:
                 with pytest.raises(HonuaInvalidFeatureError, match="spatialReference of the geometry"):
                     layer.apply_edits(updates=[changed])
                 changed = replace(feature, geometry={**POINT, "spatialReference": {"wkid": 4326}})
             layer.apply_edits(updates=[changed])
-    assert server.references == [{"wkid": 4326}] * 2
+    assert server.references == [{"wkid": 4326}] * 5
 
 
 @pytest.mark.parametrize(
@@ -277,9 +286,24 @@ def test_an_item_that_names_its_system_in_a_crs_member(name: str, sent: str | No
             assert server.content_crs == [sent]
 
 
-@pytest.mark.parametrize("crs", ["2193", "garbage", "EPSG:2193\r\nX: 1", 'PROJCRS["Mine",ID["EPSG",1]]'])
+@pytest.mark.parametrize("crs", ["2193", "garbage", "é:1", "EPSG:2193\r\nX: 1", 'PROJCRS["Mine",ID["EPSG",1]]'])
 def test_text_that_is_no_identifier_is_not_sent_as_the_system_of_an_item(crs: str) -> None:
     server = _OgcServer(None)
     with _client(server) as client, pytest.raises(ValueError, match="not an identifier"):
         client.ogc_features().collection("parcels").replace_item(7, {"type": "Feature", "geometry": POINT}, crs=crs)
     assert server.content_crs == []
+
+
+@pytest.mark.parametrize(
+    "named",
+    [{"spatialReference": {"wkid": 3857}}, {"crs": {"type": "name", "properties": {"name": "EPSG:3857"}}}],
+    ids=["spatialReference", "crs"],
+)
+def test_a_new_geometry_of_an_item_is_written_in_the_system_that_it_names(named: dict[str, Any]) -> None:
+    server = _OgcServer(f"{EPSG}2193")
+    with _client(server) as client:
+        collection = client.ogc_features().collection("parcels")
+        item = collection.item(7, crs=f"{EPSG}2193")
+        collection.replace_item(7, {**item, "geometry": {**POINT, **named}})
+        collection.replace_item(7, {**item, "geometry": {**POINT, "spatialReference": {"wkid": 4326}}})
+    assert server.content_crs == [f"<{EPSG}3857>", None]

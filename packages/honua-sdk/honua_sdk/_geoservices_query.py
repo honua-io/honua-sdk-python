@@ -133,7 +133,7 @@ def coerce_geometry(geometry: Any, *, default_type: str | None = None) -> tuple[
     # GeoJSON geometry: has a "type" + "coordinates".
     if "type" in geometry and "coordinates" in geometry:
         converted = _geojson_geometry_to_geoservices(geometry)
-        reference = geometry_reference(geometry)
+        reference = geometry_reference(geometry) or (UNKNOWN_REFERENCE if geometry.get("crs", "") is None else None)
         located = converted if reference is None else {**converted, "spatialReference": _label_or_unknown(reference)}
         return located, _GEOJSON_TO_GEOSERVICES_TYPE.get(str(geometry.get("type")), "esriGeometryPolygon")
 

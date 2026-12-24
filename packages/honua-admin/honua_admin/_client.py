@@ -28,6 +28,7 @@ from honua_sdk.http import (
     join_base_path,
     merge_request_headers,
     normalize_base_url,
+    supplied_client_base_url,
     supplied_client_base_url_error,
     to_http_error,
     to_transport_error,
@@ -221,10 +222,7 @@ class HonuaAdminClient(AdminSubclientsMixin, AdminTransferMixin):
         self._retry_methods: frozenset[str] = frozenset()
         if client is not None:
             self._client = client
-            # Capture the public ``base_url`` from the supplied client so we
-            # never reach into the private ``_base_url`` attribute of
-            # :class:`httpx.Client` from request-time code paths.
-            self._base_url: httpx.URL = httpx.URL(client.base_url)
+            self._base_url: httpx.URL = supplied_client_base_url(base_url, client)
             return
 
         normalized_base_url = normalize_base_url(base_url)

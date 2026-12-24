@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 import httpx
 from honua_sdk._bbox import FLAT_RULE, format_coordinate, parse_bbox
-from honua_sdk._http import _is_loopback_host, join_base_path
+from honua_sdk._http import _is_loopback_host, under_base_path
 from honua_sdk._stream_bounds import _validate_content_length_bound
 from honua_sdk.errors import HonuaError, HonuaResponseError, HonuaTimeoutError
 from honua_sdk.http import decode_model, encode_path_segment, extract_trusted_authority
@@ -246,13 +246,6 @@ def parse_content_disposition_filename(header: str | None) -> str | None:
     return name or None
 
 
-def _under_base_path(reference: str, path: str, base_url: httpx.URL) -> str:
-    prefix = base_url.path.rstrip("/")
-    if not path.startswith("/") or path == prefix or path.startswith(f"{prefix}/"):
-        return reference
-    return join_base_path(base_url, reference)
-
-
 def resolve_export_download_url(
     download_url: str,
     base_url: httpx.URL,
@@ -264,7 +257,7 @@ def resolve_export_download_url(
     if parsed.netloc and not parsed.scheme:
         raise HonuaError("Refusing protocol-relative export download URL.")
     if not parsed.scheme:
-        return base_url.join(_under_base_path(raw, parsed.path, base_url)), True
+        return base_url.join(under_base_path(raw, base_url)), True
     target = httpx.URL(raw)
     if target.scheme not in ("http", "https") or not target.host:
         raise HonuaError(f"Unsupported export download URL scheme: {target.scheme!r}.")

@@ -13,13 +13,14 @@ from . import _portal_urls as _pu
 from ._async_page_walker import walk_pages_async
 from ._async_retry import AsyncNonClosingTransport, AsyncRetryTransport
 from ._auth_refresh import build_auth_refresh_hook_async
-from ._default_transport import AsyncDefaultTransport
+from ._default_transport import AsyncClientRoutes, AsyncDefaultTransport
 from ._http import (
     HTTP_LIBRARY_ERRORS,
     apply_sensitive_auth_headers_async,
     build_sensitive_auth_headers,
     copy_sticky_options,
     extract_trusted_authority,
+    normalize_base_url,
     to_http_error,
     to_transport_error,
 )
@@ -230,22 +231,32 @@ class AsyncHonuaPortalClient(_pu._PortalClientBase):
             override = None if base_url.rstrip("/") == str(self._parent_client._base_url).rstrip("/") else base_url
             return self._parent_client.with_options(base_url=override)
         if effective_token is None and not self._owns_client:
-            return AsyncHonuaClient(base_url, client=self._client)
+            client = AsyncHonuaClient(str(self._client.base_url) or base_url, client=self._client)
+            client._base_url = httpx.URL(normalize_base_url(base_url))
+            return client
 
         api_key, auth_provider = self._service_client_auth(effective_token)
-        transport: httpx.AsyncBaseTransport | None = (
-            AsyncNonClosingTransport(self._transport) if self._transport is not None else None
-        )
-        return AsyncHonuaClient(
+        client = AsyncHonuaClient(
             base_url,
             timeout=self._config.timeout,
             api_key=api_key,
             auth_provider=auth_provider,
             follow_redirects=self._config.follow_redirects,
-            transport=transport,
+            transport=self._service_transport(),
             max_retries=self._config.max_retries,
             allow_insecure_http=self._config.allow_insecure_http,
         )
+        if self._config.client is not None and self._parent_client is None:
+            client._client.timeout = self._client.timeout
+        return client
+
+    def _service_transport(self) -> httpx.AsyncBaseTransport | None:
+        if self._transport is not None:
+            return AsyncNonClosingTransport(self._transport)
+        uses_supplied_client = not self._owns_client and (
+            self._parent_client is None or self._parent_client._uses_supplied_client
+        )
+        return AsyncClientRoutes(self._client) if uses_supplied_client else None
 
     async def _request_json(self, spec: _pu._PortalHttpRequest) -> dict[str, Any]:
         kwargs = self._build_request_kwargs(spec)

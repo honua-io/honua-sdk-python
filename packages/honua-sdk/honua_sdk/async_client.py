@@ -46,6 +46,7 @@ from ._http import (
     copy_sticky_options,
     extract_trusted_authority,
     normalize_base_url,
+    supplied_client_base_url,
     to_http_error,
     to_transport_error,
 )
@@ -215,7 +216,7 @@ class AsyncHonuaClient(_HonuaClientState):
         self._init_transport: httpx.AsyncBaseTransport | None = transport
         if client is not None:
             self._client = client
-            self._base_url = httpx.URL(client.base_url)
+            self._base_url = supplied_client_base_url(base_url, client)
             return
 
         normalized_base_url = normalize_base_url(base_url)

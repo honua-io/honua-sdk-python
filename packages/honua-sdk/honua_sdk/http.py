@@ -31,6 +31,8 @@ HTTP helpers (no leading underscore):
 * :func:`apply_sensitive_auth_headers_async` — awaitable variant for async
   clients; resolves dynamic/async auth providers without blocking the loop
 * :func:`extract_trusted_authority`
+* :func:`supplied_client_base_url` — the base URL of requests over a supplied HTTP client
+* :func:`under_base_path`           — keep a root-relative link under the path of the base URL
 * :func:`supplied_client_base_url_error` — the error for a new base URL on a supplied HTTP client
 * :func:`sticky_timeout`            — timeout of a client after ``with_options``
 * :func:`ensure_secure_credential_transport` — refuse credentials over
@@ -91,6 +93,7 @@ from ._http import (
     normalize_base_url,
     parse_retry_after,
     sticky_timeout,
+    supplied_client_base_url,
     supplied_client_base_url_error,
     to_http_error,
     to_transport_error,
@@ -166,6 +169,7 @@ __all__ = [
     "required_rows",
     "row_key_set",
     "sticky_timeout",
+    "supplied_client_base_url",
     "supplied_client_base_url_error",
     "to_http_error",
     "to_transport_error",

@@ -12,7 +12,7 @@ CLI output stay in lock-step.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from ._compat_promoted import build_promoted_entries
@@ -138,6 +138,14 @@ _INLINE_OUTPUT_NOTE = (
 
 _PROMOTED = build_promoted_entries(FunctionEntry, inline_output_note=_INLINE_OUTPUT_NOTE)
 
+_CURSOR_COLUMNS_NOTE = (
+    "'*' stands for every field in the layer's order; the layer's shape field holds the coordinate pair, as SHAPE@XY."
+)
+_RASTER_ENVIRONMENT_NOTE = (
+    " env.extent, env.mask, env.cellSize, env.snapRaster and env.outputCoordinateSystem are refused, except the one "
+    "that the tool takes as an argument."
+)
+
 COMPAT: dict[str, FunctionEntry] = {
     # analysis.* (15)
     # NOTE on the analysis.* and management.* entries below, which mix
@@ -205,8 +213,11 @@ COMPAT: dict[str, FunctionEntry] = {
             "any other match_option. Runs as an async job. "
             "Partial: the scripting API's join_operation (ONE_TO_ONE vs ONE_TO_MANY), "
             "join_type (KEEP_ALL/KEEP_COMMON), field_mapping, and "
-            "distance_field_name are not modelled; the process emits the "
-            "server's carry-field join shape. A nondefault value for any of "
+            "distance_field_name are not modelled. Every attribute field of the "
+            "join layer is copied onto the target features with the value of the "
+            "first match the server returns, or null without a match; a field "
+            "whose name the target layer also uses becomes <name>_1. "
+            "A nondefault value for any of "
             "those four raises HonuaGpConfigurationError before submission "
             "instead of being silently dropped. A filter or selection on "
             "join_features is rejected; one on target_features is sent as where. "
@@ -618,7 +629,7 @@ COMPAT: dict[str, FunctionEntry] = {
         status="partial",
         notes=(
             "Read-only iteration over Source.iter_features; forwards where/out_fields/order_by/out_sr where possible "
-            "and rejects unsupported sql_clause variants or explode_to_points."
+            "and rejects unsupported sql_clause variants or explode_to_points. " + _CURSOR_COLUMNS_NOTE
         ),
         param_map={
             "in_table": "layer_name",
@@ -634,7 +645,9 @@ COMPAT: dict[str, FunctionEntry] = {
         status="supported",
         notes=(
             "Buffered updates; flush on __exit__ or explicit cursor.flush(). "
-            "Deviates from the scripting API's per-row commit."
+            "Deviates from the scripting API's per-row commit. "
+            "A row whose shape the script did not change keeps its geometry. Setting a shape to None is "
+            "refused, because the server keeps the geometry of an existing feature. " + _CURSOR_COLUMNS_NOTE
         ),
         param_map={
             "in_table": "layer_name",
@@ -645,7 +658,10 @@ COMPAT: dict[str, FunctionEntry] = {
     "da.InsertCursor": FunctionEntry(
         backend="source",
         status="supported",
-        notes="Buffered inserts; flush on __exit__. Deviates from the scripting API's per-row commit.",
+        notes=(
+            "Buffered inserts; flush on __exit__. Deviates from the scripting API's per-row commit. "
+            + _CURSOR_COLUMNS_NOTE
+        ),
         param_map={
             "in_table": "layer_name",
             "field_names": "fields",
@@ -1026,6 +1042,13 @@ COMPAT: dict[str, FunctionEntry] = {
 
 SUPPORTED_FUNCTIONS = tuple(name for name, entry in COMPAT.items() if entry.is_supported)
 STUBBED_FUNCTIONS = tuple(name for name, entry in COMPAT.items() if entry.status == "stub")
+
+
+COMPAT.update({
+    name: replace(entry, notes=entry.notes + _RASTER_ENVIRONMENT_NOTE)
+    for name, entry in COMPAT.items()
+    if entry.backend == "raster"
+})
 
 
 def entry_for(qualified_name: str) -> FunctionEntry | None:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import sys
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +49,21 @@ def _reset_session() -> Iterator[None]:
     honua_gp.reset()
     yield
     honua_gp.reset()
+
+
+@pytest.fixture(autouse=True)
+def _server_contract(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Refuse every tool request that the pinned server refuses, whichever fake transport a test uses."""
+
+    from eval._stub import refuse_undeclared_inputs
+    from honua_gp import _process_jobs, _process_tools, _raster_tools
+
+    def submit(processes: Any, process_id: str, inputs: Mapping[str, Any], **options: Any) -> Any:
+        refuse_undeclared_inputs(process_id, inputs)
+        return _process_jobs.submit_and_wait(processes, process_id, inputs, **options)
+
+    monkeypatch.setattr(_process_tools, "submit_and_wait", submit)
+    monkeypatch.setattr(_raster_tools, "submit_and_wait", submit)
 
 
 @pytest.fixture

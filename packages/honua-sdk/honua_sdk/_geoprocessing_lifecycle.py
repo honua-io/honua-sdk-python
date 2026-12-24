@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, Literal, TypeGuard, cast
@@ -31,7 +32,7 @@ from ._stream_bounds import (
     _read_error_body,
     _read_error_body_async,
 )
-from .errors import HonuaError, TerminalFailureReceipt, _http_failure_receipt
+from .errors import HonuaError, HonuaHttpError, HonuaTimeoutError, TerminalFailureReceipt, _http_failure_receipt
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .geoprocessing import GeoprocessingJob
@@ -342,6 +343,18 @@ class SubmissionOptions:
         validate_idempotency_key(self.idempotency_key)
 
 
+SYNC_EXECUTION_WINDOW = 30.0
+"""Seconds after which the server gives up a synchronous execution, whatever the client allows."""
+
+
+def is_unanswered_execution(error: HonuaError) -> bool:
+    """Whether a synchronous execution took too long or failed on the server, so that a job can say what happened."""
+    return isinstance(error, HonuaTimeoutError) or (
+        isinstance(error, HonuaHttpError)
+        and (error.status_code == HTTPStatus.REQUEST_TIMEOUT or error.status_code >= HTTPStatus.INTERNAL_SERVER_ERROR)
+    )
+
+
 @dataclass(frozen=True)
 class WaitOptions:
     """Bounded polling options for waiting on a geoprocessing job.
@@ -358,7 +371,10 @@ class WaitOptions:
 
 @dataclass(frozen=True)
 class ExecutionOptions:
-    """Combined submission and polling options for end-to-end GP calls."""
+    """Combined submission and polling options for end-to-end GP calls.
+
+    Without ``raise_on_failure``, a call whose job fails returns the status document of the job instead of outputs.
+    """
 
     submission: SubmissionOptions = field(default_factory=SubmissionOptions)
     wait: WaitOptions = field(default_factory=WaitOptions)
@@ -402,9 +418,31 @@ class GeoprocessingTimeoutError(HonuaError, TimeoutError):
         self.cancellation_requested = resolved.dismiss_on_timeout or dismiss_outcome is not None
         detail = (
             f"Geoprocessing job {job.job_id!r} did not reach a terminal status within {resolved.timeout}s "
-            f"(last status: {job.status!r})."
+            f"(last status: {job.status!r}{f', {job.message}' if job.message else ''})."
         )
         super().__init__(detail)
+
+
+class GeoprocessingPollError(HonuaError):
+    """The status or the results of a submitted job could not be read.
+
+    The job may still be running or done; ``job.status`` is the last known status. Continue with ``job_id`` instead of
+    submitting the job again. ``__cause__`` says why the request failed.
+    """
+
+    def __init__(self, job: "GeoprocessingJob", cause: Exception) -> None:
+        self.job = job
+        self.job_id = job.job_id
+        super().__init__(f"Geoprocessing job {job.job_id!r} could not be read (last status: {job.status!r}): {cause}")
+
+
+@contextmanager
+def reading_job(last_seen: "GeoprocessingJob") -> Iterator[None]:
+    """Keep the id of the job in the error when its status or its results cannot be read."""
+    try:
+        yield
+    except HonuaError as exc:
+        raise GeoprocessingPollError(last_seen, exc) from exc
 
 
 def parse_dismiss_response(

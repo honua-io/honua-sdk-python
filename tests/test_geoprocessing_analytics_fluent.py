@@ -99,7 +99,7 @@ class _MockGpServer:
             job_id = path.split("/")[-2]
             return httpx.Response(
                 200,
-                json={"output": {"href": f"honua://artifacts/{job_id}.geojson", "mediaType": "application/geo+json"}},
+                json={"output": {"href": f"honua-feature-stream:{job_id}.geojson", "mediaType": "application/geo+json"}},
             )
         raise AssertionError(f"Unexpected request {request.method} {path}")
 
@@ -254,7 +254,7 @@ def test_sync_all_twelve_fluent_wrappers_and_chain() -> None:
         HOTSPOT_PROCESS_ID,
         SUMMARIZE_PROCESS_ID,
     ]
-    assert server.submissions[13][1]["input"] == "honua://artifacts/job-13.geojson"
+    assert server.submissions[13][1]["input"] == "honua-feature-stream:job-13.geojson"
 
 
 @pytest.mark.anyio

@@ -15,7 +15,9 @@ _RASTER = {
         "mediaType": "image/tiff; application=geotiff",
     }
 }
-_RASTER_PROCESS = "analytics.kernel-density"
+_RASTER_PROCESS = "surface.slope"
+#: The process through which the SDK runs every raster process.
+_PLAN_PROCESS = "honua-geoprocessing"
 _EARLIER_JOB = "job-id"
 
 
@@ -37,6 +39,6 @@ class ProcessServer(_MockFluentGpServer):
         if request.method == "DELETE":
             return httpx.Response(200, json={"jobID": path.rsplit("/", 1)[-1], "status": "dismissed"})
         response = self.handle(request)
-        if path == f"/ogc/processes/processes/{_RASTER_PROCESS}/execution":
+        if path == f"/ogc/processes/processes/{_PLAN_PROCESS}/execution":
             self.jobs[response.json()["jobID"]] = (_RASTER_PROCESS, _RASTER)
         return response

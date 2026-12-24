@@ -17,7 +17,7 @@ import pytest
 
 from honua_sdk import AsyncHonuaClient, HonuaClient
 from honua_sdk.errors import HonuaError
-from honua_sdk.geoprocessing import LayerReference
+from honua_sdk.geoprocessing import RasterReference
 from honua_sdk.raster import (
     find_raster_output,
     inline_raster_bytes,
@@ -31,7 +31,7 @@ def anyio_backend() -> str:
 
 
 def _status(job_id: str, status: str) -> dict[str, Any]:
-    return {"jobID": job_id, "status": status, "processID": "raster.kernel-density", "type": "process"}
+    return {"jobID": job_id, "status": status, "processID": "surface.slope", "type": "process"}
 
 
 # Pure output selection (no optional deps)
@@ -213,9 +213,9 @@ def test_execute_raster_end_to_end() -> None:
             return httpx.Response(200, json=results_outputs_map)
         raise AssertionError(f"unexpected {path}")
 
-    layer = LayerReference.from_geojson({"type": "FeatureCollection", "features": []})
+    raster = RasterReference.from_layer_id("elevation")
     with HonuaClient("http://example.test", transport=httpx.MockTransport(handler)) as client:
-        array = client.geoprocessing().execute_raster("raster.kernel-density", layer, poll_interval=0.0)
+        array = client.geoprocessing().execute_raster("surface.slope", raster, poll_interval=0.0)
 
     assert float(array.sum()) == pytest.approx(66.0)
 
@@ -266,8 +266,8 @@ async def test_async_execute_raster_end_to_end() -> None:
             return httpx.Response(200, json=results_outputs_map)
         raise AssertionError(f"unexpected {path}")
 
-    layer = LayerReference.from_geojson({"type": "FeatureCollection", "features": []})
+    raster = RasterReference.from_layer_id("elevation")
     async with AsyncHonuaClient("http://example.test", transport=httpx.MockTransport(handler)) as client:
-        array = await client.geoprocessing().execute_raster("raster.kernel-density", layer, poll_interval=0.0)
+        array = await client.geoprocessing().execute_raster("surface.slope", raster, poll_interval=0.0)
 
     assert float(array.sum()) == pytest.approx(66.0)

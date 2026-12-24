@@ -16,6 +16,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from honua_sdk._rings import group_rings
+
 from ._errors import HonuaGpConfigurationError
 from ._layer_reads import dataset_srid, layer_alias, open_layer
 from ._projector_helpers import combine_where, layer_origin
@@ -44,16 +46,6 @@ class MaterializedLayer:
         return " ".join(["<GeoJSON FeatureCollection", *details]) + ">"
 
 
-def _ring_signed_area(ring: Sequence[Sequence[Any]]) -> float:
-    area = 0.0
-    count = len(ring)
-    for idx in range(count):
-        x1, y1 = float(ring[idx][0]), float(ring[idx][1])
-        x2, y2 = float(ring[(idx + 1) % count][0]), float(ring[(idx + 1) % count][1])
-        area += x1 * y2 - x2 * y1
-    return area / 2.0
-
-
 def _vertex(point: Sequence[Any], *, dimensions: int) -> list[float]:
     x = float(point[0])
     y = float(point[1])
@@ -65,14 +57,9 @@ def _vertex(point: Sequence[Any], *, dimensions: int) -> list[float]:
 def _geoservices_rings_to_geojson(
     rings: Sequence[Sequence[Sequence[Any]]], *, dimensions: int
 ) -> dict[str, Any]:
-    polygons: list[list[list[list[float]]]] = []
-    for idx, ring in enumerate(rings):
-        coords = [_vertex(v, dimensions=dimensions) for v in ring]
-        is_hole = idx != 0 and _ring_signed_area(ring) > 0
-        if is_hole and polygons:
-            polygons[-1].append(coords)
-        else:
-            polygons.append([coords])
+    polygons = [
+        [[_vertex(v, dimensions=dimensions) for v in ring] for ring in part] for part in group_rings(rings)
+    ]
     if len(polygons) == 1:
         return {"type": "Polygon", "coordinates": polygons[0]}
     return {"type": "MultiPolygon", "coordinates": polygons}

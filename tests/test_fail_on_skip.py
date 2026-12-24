@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -13,15 +14,17 @@ SKIPS_ONE_TEST = "import pytest\ndef test_it():\n    pytest.skip('no library')\n
 SKIPS_THE_MODULE = "import pytest\npytest.importorskip('no_such_library')\ndef test_it(): pass\n"
 FAILS_AS_EXPECTED = "import pytest\n@pytest.mark.xfail(strict=True)\ndef test_it():\n    assert False\n"
 PASSES = "def test_it(): pass\n"
+_TESTS = Path(__file__).parent
 
 
 def _run(directory: Path, source: str, *options: str) -> subprocess.CompletedProcess[str]:
-    shutil.copy(Path(__file__).with_name("conftest.py"), directory)
+    for name in ("conftest.py", "_process_requests.py"):
+        shutil.copy(_TESTS / name, directory)
     (directory / "test_a.py").write_text(source, encoding="utf-8")
     (directory / "test_b.py").write_text(PASSES, encoding="utf-8")
     return subprocess.run(  # noqa: S603 -- runs the test files written above
         [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *options, str(directory)],
-        capture_output=True, text=True, cwd=directory, check=False,
+        capture_output=True, text=True, cwd=directory, check=False, env={**os.environ, "PYTHONPATH": str(_TESTS.parent)},
     )
 
 

@@ -10,6 +10,7 @@ from typing import Any
 import httpx
 import pytest
 
+from _process_requests import AREA_INPUTS, BUFFER_INPUTS
 from honua_sdk import AsyncHonuaClient, HonuaClient
 from honua_sdk.errors import FailureKind, HonuaError, HonuaHttpError, HonuaTimeoutError
 from honua_sdk.geoprocessing import (
@@ -102,8 +103,9 @@ def test_idempotency_key_validation_and_submit_plan_header() -> None:
         seen_headers.append(request.headers.get("Idempotency-Key"))
         return httpx.Response(201, json=_status("job-plan-1", "accepted", "honua-geoprocessing"))
 
+    plan = {"planId": "p1", "steps": [{"stepId": "s1", "processId": "geometry.area", "inputs": AREA_INPUTS}]}
     with HonuaClient("https://gp.example.test", transport=httpx.MockTransport(handler)) as client:
-        job = client.geoprocessing().submit_plan({"planId": "p1", "steps": []}, idempotency_key="  plan-key-1  ")
+        job = client.geoprocessing().submit_plan(plan, idempotency_key="  plan-key-1  ")
         assert job.job_id == "job-plan-1"
         assert seen_headers == ["plan-key-1"]
 
@@ -269,7 +271,7 @@ def test_dismiss_malformed_and_timeout_cleanup_failure() -> None:
         gp = client.geoprocessing()
         job = gp.submit_request(
             "geometry.buffer",
-            {"inputGeoJson": "{}"},
+            BUFFER_INPUTS,
             SubmissionOptions(outputs={"outputFeatureLayer": {"transmissionMode": "value"}}),
         )
         assert job.job_id == "job-o"
@@ -283,6 +285,7 @@ def test_dismiss_malformed_and_timeout_cleanup_failure() -> None:
 
 
 @pytest.mark.anyio
+@pytest.mark.usefixtures("catalog_sink_offered")
 async def test_async_persist_failure_and_safe_dismiss_cleanup() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         if request.method == "POST":

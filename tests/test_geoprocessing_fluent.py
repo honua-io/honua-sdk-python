@@ -56,6 +56,12 @@ def _data_uri(payload: Mapping[str, Any], media: str = "application/geo+json") -
     return f"data:{media};base64,{encoded}"
 
 
+def labelled(collection: Mapping[str, Any], srid: int) -> dict[str, Any]:
+    """The collection as the server returns it, with the coordinate system it is in."""
+    label = {"schemaVersion": "honua.feature-crs/v1", "state": "known", "srid": srid}
+    return {**collection, "honua:spatialReference": label}
+
+
 @dataclass
 class _MockFluentGpServer:
     fail_process: str | None = None
@@ -80,10 +86,10 @@ class _MockFluentGpServer:
                 "featuresRejected": 0,
             }
             result = {"outputFeatureLayer": {"kind": "FeatureLayer", "href": _data_uri(receipt, "application/json")}}
-        elif pid == "stats.summary":
-            result = {"totalArea": 42.5, "count": 7}
+        elif pid == "statistics.calculate":
+            result = {"outputTable": {"value": [{"mean": 42.5}]}}
         else:
-            result = {"outputFeatureLayer": {"kind": "FeatureLayer", "href": _data_uri(SAMPLE_FC)}}
+            result = {"outputFeatureLayer": {"kind": "FeatureLayer", "href": _data_uri(labelled(SAMPLE_FC, 3857))}}
         self.jobs[job_id] = (pid, result)
         return httpx.Response(201, json={"jobID": job_id, "status": "accepted", "processID": pid})
 
@@ -217,6 +223,7 @@ async def test_single_step_fluent_vector_helpers_async() -> None:
     assert server.calls[0][1]["distance"] == "12.5" and server.calls[0][1]["dissolve"] == "false"
 
 
+@pytest.mark.usefixtures("catalog_sink_offered")
 def test_fluent_chain_sync_persist_and_immutability() -> None:
     server = _MockFluentGpServer()
     opts = ChainOptions(crs=CrsReference.from_epsg(3857), wait=WaitOptions(poll_interval=0.0), idempotency_prefix="p1")
@@ -229,7 +236,6 @@ def test_fluent_chain_sync_persist_and_immutability() -> None:
             base.intersect(SAMPLE_FC)
             .union(SAMPLE_FC)
             .erase(SAMPLE_FC)
-            .step("geometry.make-valid", {"strict": "true"})
             .persist(LayerDestination(layer="other_out", target_srid=3857, load_mode="replace"))
         )
         res_a = branch_a.run()
@@ -240,11 +246,12 @@ def test_fluent_chain_sync_persist_and_immutability() -> None:
     assert res_a.last_job.job_id == res_a.job_ids[-1]
     assert server.calls[0][2] == "p1-1-buffer"
     assert server.calls[3][1]["targetSrid"] == "3857"
-    assert len(res_b.steps) == 6
+    assert len(res_b.steps) == 5
     assert res_b.sink_receipt is not None and res_b.sink_receipt.layer == "other_out"
 
 
 @pytest.mark.anyio
+@pytest.mark.usefixtures("catalog_sink_offered")
 async def test_fluent_chain_async_and_failure_handling() -> None:
     server = _MockFluentGpServer()
     opts = ChainOptions(
@@ -352,21 +359,18 @@ async def test_example_fluent_vector_chain_helpers_sync_and_async() -> None:
         base_url="https://gp.example.test",
         source_layer_id=10,
         clip_aoi=SAMPLE_FC,
-        destination=LayerDestination(layer="buffered_zones", target_srid=3857, load_mode="replace"),
-        reopen_service_id="buffered_zones",
-        reopen_layer_id=0,
         poll_interval=0.0,
         reconnect_timeout=5.0,
     )
     sync_server = _MockFluentGpServer()
     with HonuaClient("https://gp.example.test", transport=httpx.MockTransport(sync_server.handle)) as client:
         sync_out = run_fluent_vector_chain(client.geoprocessing(), config)
-    assert sync_out.sink_receipt is not None and sync_out.sink_receipt.committed is True and len(sync_out.steps) == 4
+    assert len(sync_out.steps) == 3
 
     async_server = _MockFluentGpServer()
     async with AsyncHonuaClient("https://gp.example.test", transport=httpx.MockTransport(async_server.handle)) as client:
         async_out = await run_fluent_vector_chain_async(client.geoprocessing(), config)
-    assert async_out.sink_receipt is not None and async_out.sink_receipt.committed is True and len(async_out.steps) == 4
+    assert len(async_out.steps) == 3
 
 
 def _decode_geojson_data_uri(uri: str) -> dict[str, Any]:
@@ -391,10 +395,9 @@ async def test_overlay_inline_geojson_uses_input_data_uri_sync_and_async() -> No
         gp.chain(SAMPLE_FC, chain_opts).clip(SAMPLE_FC).run()
 
     assert len(server.calls) == 5
-    for _, inputs, _ in server.calls:
-        assert "inputGeoJson" not in inputs
+    assert _decode_geojson_data_uri(server.calls[0][1]["input"]) == labelled(SAMPLE_FC, 4326)
+    for _, inputs, _ in server.calls[1:]:
         assert _decode_geojson_data_uri(inputs["input"]) == SAMPLE_FC
-    assert server.calls[0][1]["sourceCrs"] == "EPSG:4326"
 
     async_server = _MockFluentGpServer()
     async with AsyncHonuaClient("https://gp.example.test", transport=httpx.MockTransport(async_server.handle)) as client:
@@ -403,7 +406,6 @@ async def test_overlay_inline_geojson_uses_input_data_uri_sync_and_async() -> No
         await gp_async.chain(SAMPLE_FC, chain_opts).intersect(SAMPLE_FC).run()
 
     for _, inputs, _ in async_server.calls:
-        assert "inputGeoJson" not in inputs
         assert _decode_geojson_data_uri(inputs["input"]) == SAMPLE_FC
 
 
@@ -413,20 +415,20 @@ async def test_chain_final_non_layer_step_sync_and_async() -> None:
     sync_server = _MockFluentGpServer()
     with HonuaClient("https://gp.example.test", transport=httpx.MockTransport(sync_server.handle)) as client:
         gp = client.geoprocessing()
-        res = gp.chain(1, opts).buffer(25.0).step("stats.summary", {"metric": "area"}).run()
-        assert res.results == {"totalArea": 42.5, "count": 7}
+        res = gp.chain(1, opts).buffer(25.0).step("statistics.calculate", {"fields": "population"}).run()
+        assert res.results == {"outputTable": {"value": [{"mean": 42.5}]}}
         assert res.sink_receipt is None and len(res.steps) == 2
         with pytest.raises(HonuaError):
-            gp.chain(1, opts).step("stats.summary").buffer(25.0).run()
+            gp.chain(SAMPLE_FC, opts).step("statistics.calculate", {"fields": "population"}).buffer(25.0).run()
 
     async_server = _MockFluentGpServer()
     async with AsyncHonuaClient("https://gp.example.test", transport=httpx.MockTransport(async_server.handle)) as client:
         gp_async = client.geoprocessing()
-        res_async = await gp_async.chain(1, opts).buffer(25.0).step("stats.summary", {"metric": "area"}).run()
-        assert res_async.results == {"totalArea": 42.5, "count": 7}
+        res_async = await gp_async.chain(1, opts).buffer(25.0).step("statistics.calculate", {"fields": "population"}).run()
+        assert res_async.results == {"outputTable": {"value": [{"mean": 42.5}]}}
         assert res_async.sink_receipt is None and len(res_async.steps) == 2
         with pytest.raises(HonuaError):
-            await gp_async.chain(1, opts).step("stats.summary").buffer(25.0).run()
+            await gp_async.chain(SAMPLE_FC, opts).step("statistics.calculate", {"fields": "population"}).buffer(25.0).run()
 
 
 @pytest.mark.anyio
@@ -434,7 +436,6 @@ async def test_buffer_wire_contract_dispatches_by_layer_kind_sync_and_async() ->
     fast = ExecutionOptions(wait=WaitOptions(poll_interval=0.0, timeout=5.0))
     inline_ref = LayerReference.from_geojson(SAMPLE_FC, crs=CrsReference.from_epsg(3857))
     artifact_ref = LayerReference.from_artifact("honua-feature-stream:buf-1", crs=CrsReference.from_epsg(3857))
-    query_ref = LayerReference.from_query_result("qr-1")
 
     sync_server = _MockFluentGpServer()
     with HonuaClient("https://gp.example.test", transport=httpx.MockTransport(sync_server.handle)) as client:
@@ -442,8 +443,6 @@ async def test_buffer_wire_contract_dispatches_by_layer_kind_sync_and_async() ->
         gp.buffer(4, 100.0, BufferOptions(execution=fast))
         gp.buffer(inline_ref, 200.0, BufferOptions(unit="feet", dissolve=True, execution=fast))
         gp.buffer(artifact_ref, 300.0, BufferOptions(execution=fast))
-        with pytest.raises(ValueError, match="queryResult"):
-            gp.buffer(query_ref, 50.0, BufferOptions(execution=fast))
 
     assert [call[0] for call in sync_server.calls] == [
         "analytics.buffer-aggregate",
@@ -451,24 +450,21 @@ async def test_buffer_wire_contract_dispatches_by_layer_kind_sync_and_async() ->
         "analytics.buffer-aggregate-managed",
     ]
     assert sync_server.calls[0][1]["layerId"] == "4" and "input" not in sync_server.calls[0][1]
-    assert "inputGeoJson" not in sync_server.calls[1][1] and "layerId" not in sync_server.calls[1][1]
-    assert _decode_geojson_data_uri(sync_server.calls[1][1]["input"]) == SAMPLE_FC
-    assert sync_server.calls[1][1]["sourceCrs"] == "EPSG:3857"
+    assert _decode_geojson_data_uri(sync_server.calls[1][1]["input"]) == labelled(SAMPLE_FC, 3857)
     assert sync_server.calls[2][1]["input"] == "honua-feature-stream:buf-1"
+    assert sync_server.calls[2][1]["sourceCrs"] == "EPSG:3857"
 
     async_server = _MockFluentGpServer()
     async with AsyncHonuaClient("https://gp.example.test", transport=httpx.MockTransport(async_server.handle)) as client:
         gp_async = client.geoprocessing()
         await gp_async.buffer(inline_ref, 200.0, BufferOptions(execution=fast))
         await gp_async.buffer(artifact_ref, 300.0, BufferOptions(execution=fast))
-        with pytest.raises(ValueError, match="queryResult"):
-            await gp_async.buffer(query_ref, 50.0, BufferOptions(execution=fast))
 
     assert [call[0] for call in async_server.calls] == [
         "analytics.buffer-aggregate-managed",
         "analytics.buffer-aggregate-managed",
     ]
-    assert _decode_geojson_data_uri(async_server.calls[0][1]["input"]) == SAMPLE_FC
+    assert _decode_geojson_data_uri(async_server.calls[0][1]["input"]) == labelled(SAMPLE_FC, 3857)
     assert async_server.calls[1][1]["input"] == "honua-feature-stream:buf-1"
 
 
@@ -476,7 +472,6 @@ async def test_buffer_wire_contract_dispatches_by_layer_kind_sync_and_async() ->
 async def test_dissolve_wire_contract_dispatches_by_layer_kind_sync_and_async() -> None:
     fast = ExecutionOptions(wait=WaitOptions(poll_interval=0.0, timeout=5.0))
     artifact_ref = LayerReference.from_artifact("honua-feature-stream:dis-1")
-    query_ref = LayerReference.from_query_result("qr-2")
 
     sync_server = _MockFluentGpServer()
     with HonuaClient("https://gp.example.test", transport=httpx.MockTransport(sync_server.handle)) as client:
@@ -484,8 +479,6 @@ async def test_dissolve_wire_contract_dispatches_by_layer_kind_sync_and_async() 
         gp.dissolve(7, fields=["zone"], options=DissolveOptions(unit="kilometers", execution=fast))
         gp.dissolve(SAMPLE_FC, fields="zone", options=DissolveOptions(unit="kilometers", execution=fast))
         gp.dissolve(artifact_ref, options=DissolveOptions(execution=fast))
-        with pytest.raises(ValueError, match="queryResult"):
-            gp.dissolve(query_ref, options=DissolveOptions(execution=fast))
 
     assert [call[0] for call in sync_server.calls] == [
         "generalization.dissolve",
@@ -493,7 +486,6 @@ async def test_dissolve_wire_contract_dispatches_by_layer_kind_sync_and_async() 
         "analytics.buffer-aggregate-managed",
     ]
     assert sync_server.calls[0][1] == {"layerId": "7", "dissolve": "true", "groupByFields": "zone"}
-    assert "inputGeoJson" not in sync_server.calls[1][1]
     assert _decode_geojson_data_uri(sync_server.calls[1][1]["input"]) == SAMPLE_FC
     assert sync_server.calls[1][1]["distance"] == "0" and sync_server.calls[1][1]["unit"] == "kilometers"
     assert sync_server.calls[2][1]["input"] == "honua-feature-stream:dis-1"
@@ -504,8 +496,6 @@ async def test_dissolve_wire_contract_dispatches_by_layer_kind_sync_and_async() 
         gp_async = client.geoprocessing()
         await gp_async.dissolve(7, fields=["zone"], options=DissolveOptions(execution=fast))
         await gp_async.dissolve(SAMPLE_FC, fields=["zone"], options=DissolveOptions(execution=fast))
-        with pytest.raises(ValueError, match="queryResult"):
-            await gp_async.dissolve(query_ref, options=DissolveOptions(execution=fast))
 
     assert [call[0] for call in async_server.calls] == [
         "generalization.dissolve",
@@ -547,10 +537,10 @@ async def test_chain_buffer_and_dissolve_dispatch_dynamically_sync_and_async() -
 
 
 @pytest.mark.anyio
-async def test_overlay_rejects_catalog_and_query_result_inputs_sync_and_async() -> None:
+async def test_overlay_rejects_catalog_inputs_sync_and_async() -> None:
     fast = ExecutionOptions(wait=WaitOptions(poll_interval=0.0, timeout=5.0))
     opts = ChainOptions(wait=WaitOptions(poll_interval=0.0))
-    unsupported = (1, LayerReference.from_catalog_layer(2), LayerReference.from_query_result("qr-9"))
+    unsupported = (1, LayerReference.from_catalog_layer(2))
 
     sync_server = _MockFluentGpServer()
     with HonuaClient("https://gp.example.test", transport=httpx.MockTransport(sync_server.handle)) as client:

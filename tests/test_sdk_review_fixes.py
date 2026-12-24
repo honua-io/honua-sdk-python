@@ -451,16 +451,18 @@ def test_execute_dataframe_respects_payload_and_parameter_crs() -> None:
 
     # A payload-declared CRS (26904) is read as such, then reprojected back to source_crs (3857).
     with HonuaClient("http://example.test", transport=_make_handler(fc_with_crs)) as client:
-        out_payload_crs = client.geoprocessing().execute_dataframe("geometry.buffer", src, poll_interval=0.0)
+        out_payload_crs = client.geoprocessing().execute_dataframe(
+            "geometry.buffer", src, parameters={"distance": 5}, poll_interval=0.0
+        )
     assert out_payload_crs.crs is not None
     assert out_payload_crs.crs.to_epsg() == 3857
     expected = gpd.GeoSeries([Point(618000.0, 2356000.0)], crs="EPSG:26904").to_crs("EPSG:3857")
     assert out_payload_crs.geometry.iloc[0].distance(expected.iloc[0]) < 1e-3
 
-    # Reprojection parameter targetSrid prevents overwriting back to source_crs (3857).
+    # Reprojection parameter toSrid prevents overwriting back to source_crs (3857).
     with HonuaClient("http://example.test", transport=_make_handler(fc_plain)) as client:
         out_reprojected = client.geoprocessing().execute_dataframe(
-            "conversion.feature-project", src, parameters={"targetSrid": 4326}, poll_interval=0.0
+            "geometry.project", src, parameters={"toSrid": 4326}, poll_interval=0.0
         )
     assert out_reprojected.crs is not None
     assert out_reprojected.crs.to_epsg() == 4326

@@ -12,13 +12,14 @@ from honua_sdk.errors import HonuaError
 
 
 def test_focused_example_submits_polls_and_fetches_results() -> None:
+    inputs = {"wkb": {"type": "Point", "coordinates": [-157.8583, 21.3069]}, "srid": 4326, "distance": 100}
     requests: list[tuple[str, str]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         requests.append((request.method, request.url.path))
         if request.method == "POST":
             assert json.loads(request.content) == {
-                "inputs": {"inputGeoJson": "{}", "distance": 100},
+                "inputs": inputs,
                 "response": "document",
             }
             return httpx.Response(
@@ -49,7 +50,7 @@ def test_focused_example_submits_polls_and_fetches_results() -> None:
     result = run_job(
         "http://example.test",
         "geometry.buffer",
-        {"inputGeoJson": "{}", "distance": 100},
+        inputs,
         poll_interval=0.0,
         deadline_seconds=1.0,
         transport=httpx.MockTransport(handler),

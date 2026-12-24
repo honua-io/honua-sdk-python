@@ -2,18 +2,19 @@
 
 from __future__ import annotations
 
+import asyncio
+import time
 from collections.abc import AsyncGenerator, Generator, Iterator, Mapping, Sequence
 from contextlib import aclosing, closing
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    import httpx
-
     from .source import AsyncSourceClientProtocol, SourceClientProtocol
 
 from ._async_page_walker import walk_pages_async
 from ._bbox import FLAT_RULE, parse_bbox
+from ._grpc_calls import GrpcAttempts, GrpcCallOptions, call_async, call_sync, retry_budget
 from ._page_walk import PagePosition, PageReading
 from ._page_walker import walk_pages
 from ._query import require_one_spatial_filter
@@ -33,7 +34,7 @@ from ._source_grpc_pages import (
     without_refused_limit,
 )
 from ._source_query import selects_no_ids
-from .errors import HonuaCapabilityNotSupportedError, HonuaGrpcError
+from .errors import HonuaCapabilityNotSupportedError, HonuaGrpcError, HonuaGrpcTransportError
 from .models import (
     Extent,
     Field,
@@ -126,16 +127,13 @@ def _build_grpc_request(descriptor: SourceDescriptor, query: Query, *, limit: in
 def open_grpc_client(
     client: SourceClientProtocol | AsyncSourceClientProtocol,
     descriptor: SourceDescriptor,
-    *,
-    timeout: float | httpx.Timeout | None = None,
+    options: GrpcCallOptions | None = None,
 ) -> Any:
     """Open a gRPC client from a bound :class:`SourceClientProtocol` / :class:`AsyncSourceClientProtocol`."""
     raw_target = descriptor.raw.get("grpc_target") or getattr(client, "default_grpc_target", None)
-    kwargs: dict[str, Any] = {}
+    kwargs = (options or GrpcCallOptions()).client_arguments()
     if isinstance(raw_target, str) and raw_target.strip():
         kwargs["target"] = raw_target.strip()
-    if timeout is not None:
-        kwargs["timeout"] = timeout
     return client.grpc(**kwargs)
 
 
@@ -157,28 +155,36 @@ def _answer_without_request(source_obj: Any, query: Query, request: Any) -> Resu
     return None
 
 
+def _read_attempts(client: Any) -> GrpcAttempts:
+    return GrpcAttempts(retry_budget(client))
+
+
 def _query_batch_sync(
     source_obj: Any,
     query: Query,
-    timeout: Any,
+    options: GrpcCallOptions | None,
 ) -> Result[QueryFeature]:
     request = _build_grpc_request(source_obj.descriptor, query, limit=query.limit or query.page_size or 0)
     empty = _answer_without_request(source_obj, query, request)
     if empty is not None:
         return empty
-    with open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client:
+    with open_grpc_client(source_obj._client, source_obj.descriptor, options) as grpc_client:
+
+        def read(page_request: Any) -> Any:
+            return call_sync(grpc_client.query_features, page_request, _read_attempts(source_obj._client))
+
         if request.return_count_only:
-            return _result_from_grpc_response(grpc_client.query_features(request), source_obj.descriptor, query)
+            return _result_from_grpc_response(read(request), source_obj.descriptor, query)
 
         requests = UnaryPageRequests(request)
 
         def fetch(position: PagePosition) -> PageReading[Any]:
             try:
-                return read_unary_page(grpc_client.query_features(requests.page(position)))
+                return read_unary_page(read(requests.page(position)))
             except HonuaGrpcError as error:
                 if not requests.leave_size_to_server(error):
                     raise
-            return read_unary_page(grpc_client.query_features(requests.page(position)))
+            return read_unary_page(read(requests.page(position)))
 
         response = join_unary_pages(list(walk_pages(fetch, unary_window(query))), query.limit)
     return _result_from_grpc_response(response, source_obj.descriptor, query)
@@ -187,32 +193,36 @@ def _query_batch_sync(
 async def _query_batch_async(
     source_obj: Any,
     query: Query,
-    timeout: Any,
+    options: GrpcCallOptions | None,
 ) -> Result[QueryFeature]:
     request = _build_grpc_request(source_obj.descriptor, query, limit=query.limit or query.page_size or 0)
     empty = _answer_without_request(source_obj, query, request)
     if empty is not None:
         return empty
-    async with open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client:
+    async with open_grpc_client(source_obj._client, source_obj.descriptor, options) as grpc_client:
+
+        async def read(page_request: Any) -> Any:
+            return await call_async(grpc_client.query_features, page_request, _read_attempts(source_obj._client))
+
         if request.return_count_only:
-            return _result_from_grpc_response(await grpc_client.query_features(request), source_obj.descriptor, query)
+            return _result_from_grpc_response(await read(request), source_obj.descriptor, query)
 
         requests = UnaryPageRequests(request)
 
         async def fetch(position: PagePosition) -> PageReading[Any]:
             try:
-                return read_unary_page(await grpc_client.query_features(requests.page(position)))
+                return read_unary_page(await read(requests.page(position)))
             except HonuaGrpcError as error:
                 if not requests.leave_size_to_server(error):
                     raise
-            return read_unary_page(await grpc_client.query_features(requests.page(position)))
+            return read_unary_page(await read(requests.page(position)))
 
         pages = [page async for page in walk_pages_async(fetch, unary_window(query))]
         response = join_unary_pages(pages, query.limit)
     return _result_from_grpc_response(response, source_obj.descriptor, query)
 
 
-def grpc_query_sync(source_obj: Any, query: Query, *, timeout: Any = None) -> Result[QueryFeature]:
+def grpc_query_sync(source_obj: Any, query: Query, options: GrpcCallOptions | None = None) -> Result[QueryFeature]:
     """Read every page of a unary gRPC feature query into one :class:`Result`.
 
     Raises:
@@ -221,11 +231,13 @@ def grpc_query_sync(source_obj: Any, query: Query, *, timeout: Any = None) -> Re
     """
     batches = SelectionBatches(query, "grpc")
     for batch in batches:
-        batches.add(_query_batch_sync(source_obj, batch, timeout))
+        batches.add(_query_batch_sync(source_obj, batch, options))
     return batches.result()
 
 
-async def grpc_query_async(source_obj: Any, query: Query, *, timeout: Any = None) -> Result[QueryFeature]:
+async def grpc_query_async(
+    source_obj: Any, query: Query, options: GrpcCallOptions | None = None
+) -> Result[QueryFeature]:
     """Read every page of a unary gRPC feature query into one :class:`Result`.
 
     Raises:
@@ -234,26 +246,35 @@ async def grpc_query_async(source_obj: Any, query: Query, *, timeout: Any = None
     """
     batches = SelectionBatches(query, "grpc")
     for batch in batches:
-        batches.add(await _query_batch_async(source_obj, batch, timeout))
+        batches.add(await _query_batch_async(source_obj, batch, options))
     return batches.result()
 
 
 def _stream_window_sync(grpc_client: Any, request: Any, window: StreamWindow) -> Generator[Any, None]:
-    with closing(grpc_client.query_features_stream(request)) as stream:
-        for page in stream:
-            yield window.take(page)
-            if window.done:
-                return
-    window.check_ended()
+    """Yield the pages of a stream, which is opened again as long as it fails before its first page."""
+    while True:
+        try:
+            with closing(grpc_client.query_features_stream(request)) as stream:
+                for page in stream:
+                    yield window.take(page)
+                    if window.done:
+                        return
+            window.check_ended()
+            return
+        except HonuaGrpcTransportError as error:
+            delay = window.delay_after(error)
+            if delay is None:
+                raise
+        time.sleep(delay)
 
 
-def _grpc_pages_sync(source_obj: Any, query: Query, timeout: Any) -> Generator[Any, None]:
+def _grpc_pages_sync(source_obj: Any, query: Query, options: GrpcCallOptions | None) -> Generator[Any, None]:
     request = _build_grpc_request(source_obj.descriptor, query, limit=requested_stream_limit(query))
     _reject_streaming_aggregation(request)
-    window = StreamWindow(query)
+    window = StreamWindow(query, _read_attempts(source_obj._client))
     if window.done:
         return
-    with open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client:
+    with open_grpc_client(source_obj._client, source_obj.descriptor, options) as grpc_client:
         try:
             yield from _stream_window_sync(grpc_client, request, window)
         except HonuaGrpcError as error:
@@ -268,27 +289,26 @@ def _grpc_pages_sync(source_obj: Any, query: Query, timeout: Any) -> Generator[A
 def grpc_stream_sync(
     source_obj: Any,
     query: Query,
-    *,
-    timeout: Any = None,
+    options: GrpcCallOptions | None = None,
 ) -> Iterator[QueryFeature]:
     """Stream normalized features from a synchronous gRPC source."""
     batches = SelectionBatches(query, "grpc")
     for batch in batches:
-        with closing(_grpc_pages_sync(source_obj, batch, timeout)) as pages:
+        with closing(_grpc_pages_sync(source_obj, batch, options)) as pages:
             for page in pages:
                 for feat in page.features:
                     batches.count_rows(1)
                     yield _grpc_feature_to_query_feature(feat, source_obj.descriptor)
 
 
-def grpc_collect_sync(source_obj: Any, query: Query, timeout: Any) -> Result[QueryFeature]:
+def grpc_collect_sync(source_obj: Any, query: Query, options: GrpcCallOptions | None) -> Result[QueryFeature]:
     """Materialize the complete row stream. Count and statistics use the unary RPC."""
     if _requires_unary(query):
-        return grpc_query_sync(source_obj, query, timeout=timeout)
+        return grpc_query_sync(source_obj, query, options)
     batches = SelectionBatches(query, "grpc")
     for batch in batches:
         rows = CollectedRows(source_obj.descriptor, batch)
-        with closing(_grpc_pages_sync(source_obj, batch, timeout)) as pages:
+        with closing(_grpc_pages_sync(source_obj, batch, options)) as pages:
             for page in pages:
                 rows.add(page)
         batches.add(rows.result())
@@ -296,21 +316,32 @@ def grpc_collect_sync(source_obj: Any, query: Query, timeout: Any) -> Result[Que
 
 
 async def _stream_window_async(grpc_client: Any, request: Any, window: StreamWindow) -> AsyncGenerator[Any, None]:
-    async with aclosing(grpc_client.query_features_stream(request)) as stream:
-        async for page in stream:
-            yield window.take(page)
-            if window.done:
-                return
-    window.check_ended()
+    """Yield the pages of a stream, which is opened again as long as it fails before its first page."""
+    while True:
+        try:
+            async with aclosing(grpc_client.query_features_stream(request)) as stream:
+                async for page in stream:
+                    yield window.take(page)
+                    if window.done:
+                        return
+            window.check_ended()
+            return
+        except HonuaGrpcTransportError as error:
+            delay = window.delay_after(error)
+            if delay is None:
+                raise
+        await asyncio.sleep(delay)
 
 
-async def _grpc_pages_async(source_obj: Any, query: Query, timeout: Any) -> AsyncGenerator[Any, None]:
+async def _grpc_pages_async(
+    source_obj: Any, query: Query, options: GrpcCallOptions | None
+) -> AsyncGenerator[Any, None]:
     request = _build_grpc_request(source_obj.descriptor, query, limit=requested_stream_limit(query))
     _reject_streaming_aggregation(request)
-    window = StreamWindow(query)
+    window = StreamWindow(query, _read_attempts(source_obj._client))
     if window.done:
         return
-    async with open_grpc_client(source_obj._client, source_obj.descriptor, timeout=timeout) as grpc_client:
+    async with open_grpc_client(source_obj._client, source_obj.descriptor, options) as grpc_client:
         try:
             async with aclosing(_stream_window_async(grpc_client, request, window)) as pages:
                 async for page in pages:
@@ -329,27 +360,26 @@ async def _grpc_pages_async(source_obj: Any, query: Query, timeout: Any) -> Asyn
 async def grpc_stream_async(
     source_obj: Any,
     query: Query,
-    *,
-    timeout: Any = None,
+    options: GrpcCallOptions | None = None,
 ) -> AsyncGenerator[QueryFeature, None]:
     """Stream normalized features from an asynchronous gRPC source."""
     batches = SelectionBatches(query, "grpc")
     for batch in batches:
-        async with aclosing(_grpc_pages_async(source_obj, batch, timeout)) as pages:
+        async with aclosing(_grpc_pages_async(source_obj, batch, options)) as pages:
             async for page in pages:
                 for feat in page.features:
                     batches.count_rows(1)
                     yield _grpc_feature_to_query_feature(feat, source_obj.descriptor)
 
 
-async def grpc_collect_async(source_obj: Any, query: Query, timeout: Any) -> Result[QueryFeature]:
+async def grpc_collect_async(source_obj: Any, query: Query, options: GrpcCallOptions | None) -> Result[QueryFeature]:
     """Materialize the complete row stream. Count and statistics use the unary RPC."""
     if _requires_unary(query):
-        return await grpc_query_async(source_obj, query, timeout=timeout)
+        return await grpc_query_async(source_obj, query, options)
     batches = SelectionBatches(query, "grpc")
     for batch in batches:
         rows = CollectedRows(source_obj.descriptor, batch)
-        async with aclosing(_grpc_pages_async(source_obj, batch, timeout)) as pages:
+        async with aclosing(_grpc_pages_async(source_obj, batch, options)) as pages:
             async for page in pages:
                 rows.add(page)
         batches.add(rows.result())
@@ -368,7 +398,7 @@ _GRPC_GEOMETRY_LABELS: Mapping[str, str | None] = {
 }
 
 
-def _schema_from_grpc_response(response: Any, descriptor: SourceDescriptor, layer_id: int) -> LayerSchema:
+def _schema_from_grpc_response(response: Any, descriptor: SourceDescriptor) -> LayerSchema:
     geom_label = _GRPC_GEOMETRY_LABELS.get(response.geometry_type.name, response.geometry_type.name)
     sr = response.spatial_reference
     sr_dict: dict[str, Any] | None = None
@@ -391,7 +421,7 @@ def _schema_from_grpc_response(response: Any, descriptor: SourceDescriptor, laye
     )
     return LayerSchema(
         name=descriptor.id,
-        layer_id=layer_id,
+        layer_id=_grpc_layer_id(descriptor),
         geometry_type=geom_label,
         fields=fields,
         srid=srid,
@@ -402,65 +432,67 @@ def _schema_from_grpc_response(response: Any, descriptor: SourceDescriptor, laye
     )
 
 
-def _schema_request(descriptor: SourceDescriptor, layer_id: int) -> Any:
+def _schema_request(descriptor: SourceDescriptor) -> Any:
     from .grpc import QueryFeaturesRequest  # noqa: PLC0415
 
     return QueryFeaturesRequest(
         service_id=descriptor.locator.service_id or descriptor.id,
-        layer_id=layer_id,
+        layer_id=_grpc_layer_id(descriptor),
         where="1=0",
         include_geometry=False,
         limit=0,
     )
 
 
-def layer_schema_sync(grpc_client: Any, descriptor: SourceDescriptor, layer_id: int) -> LayerSchema:
-    """Read a typed :class:`LayerSchema` over an open gRPC client via a zero-row metadata query."""
-    response = grpc_client.query_features(_schema_request(descriptor, layer_id))
-    return _schema_from_grpc_response(response, descriptor, layer_id)
+def grpc_schema_sync(
+    client: Any, descriptor: SourceDescriptor, options: GrpcCallOptions | None = None
+) -> LayerSchema:
+    """Fetch a typed :class:`LayerSchema` over gRPC via a zero-row metadata query."""
+    with open_grpc_client(client, descriptor, options) as grpc_client:
+        request = _schema_request(descriptor)
+        response = call_sync(grpc_client.query_features, request, _read_attempts(client))
+    return _schema_from_grpc_response(response, descriptor)
 
 
-async def layer_schema_async(grpc_client: Any, descriptor: SourceDescriptor, layer_id: int) -> LayerSchema:
-    """Asynchronous form of :func:`layer_schema_sync`."""
-    response = await grpc_client.query_features(_schema_request(descriptor, layer_id))
-    return _schema_from_grpc_response(response, descriptor, layer_id)
-
-
-def grpc_schema_sync(client: Any, descriptor: SourceDescriptor, layer_id: int) -> LayerSchema:
-    """Fetch a typed :class:`LayerSchema` over gRPC."""
-    with open_grpc_client(client, descriptor) as grpc_client:
-        return layer_schema_sync(grpc_client, descriptor, layer_id)
-
-
-async def grpc_schema_async(client: Any, descriptor: SourceDescriptor, layer_id: int) -> LayerSchema:
+async def grpc_schema_async(
+    client: Any, descriptor: SourceDescriptor, options: GrpcCallOptions | None = None
+) -> LayerSchema:
     """Fetch a typed :class:`LayerSchema` asynchronously over gRPC."""
-    async with open_grpc_client(client, descriptor) as grpc_client:
-        return await layer_schema_async(grpc_client, descriptor, layer_id)
+    async with open_grpc_client(client, descriptor, options) as grpc_client:
+        request = _schema_request(descriptor)
+        response = await call_async(grpc_client.query_features, request, _read_attempts(client))
+    return _schema_from_grpc_response(response, descriptor)
 
 
-def _page_to_arrow(page: Any, descriptor: SourceDescriptor, query: Query) -> Any:
-    from .arrow import result_to_arrow  # noqa: PLC0415
-
+def _page_result(page: Any, descriptor: SourceDescriptor, query: Query) -> Result[QueryFeature]:
     rows = CollectedRows(descriptor, query)
     rows.add(page)
-    return result_to_arrow(rows.result())
+    return rows.result()
 
 
-def grpc_iter_arrow_sync(source_obj: Any, query: Query, *, timeout: Any = None) -> Generator[Any, None]:
-    """Stream Arrow tables directly from gRPC ``QueryFeaturesStream`` pages."""
+def grpc_iter_arrow_sync(source_obj: Any, query: Query, options: GrpcCallOptions | None = None) -> Generator[Any, None]:
+    """Stream Arrow tables directly from gRPC ``QueryFeaturesStream`` pages, all with one schema."""
+    from ._declared_arrow import DeclaredColumns  # noqa: PLC0415
+
+    columns = DeclaredColumns()
     batches = SelectionBatches(query, "grpc")
     for batch in batches:
-        with closing(_grpc_pages_sync(source_obj, batch, timeout)) as pages:
+        with closing(_grpc_pages_sync(source_obj, batch, options)) as pages:
             for page in pages:
                 batches.count_rows(len(page.features))
-                yield _page_to_arrow(page, source_obj.descriptor, query)
+                yield columns.table(_page_result(page, source_obj.descriptor, query))
 
 
-async def grpc_iter_arrow_async(source_obj: Any, query: Query, *, timeout: Any = None) -> AsyncGenerator[Any, None]:
-    """Stream Arrow tables asynchronously from gRPC ``QueryFeaturesStream`` pages."""
+async def grpc_iter_arrow_async(
+    source_obj: Any, query: Query, options: GrpcCallOptions | None = None
+) -> AsyncGenerator[Any, None]:
+    """Stream Arrow tables asynchronously from gRPC ``QueryFeaturesStream`` pages, all with one schema."""
+    from ._declared_arrow import DeclaredColumns  # noqa: PLC0415
+
+    columns = DeclaredColumns()
     batches = SelectionBatches(query, "grpc")
     for batch in batches:
-        async with aclosing(_grpc_pages_async(source_obj, batch, timeout)) as pages:
+        async with aclosing(_grpc_pages_async(source_obj, batch, options)) as pages:
             async for page in pages:
                 batches.count_rows(len(page.features))
-                yield _page_to_arrow(page, source_obj.descriptor, query)
+                yield columns.table(_page_result(page, source_obj.descriptor, query))

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, TypedDict
 from urllib.parse import urlsplit
 
 from ._arrow_pager import ArrowPager, AsyncArrowPager, ColumnarFormat
-from ._source_query import _coerce_query, _feature_query_for_source, _query_layer_id, _split_query_call
+from ._source_query import _coerce_query, _feature_query_for_source, _query_layer_id, split_grpc_call
 from .errors import HonuaHttpError
 from .models import Query, ServiceAddress, SourceDescriptor, SourceLocator, normalize_protocol
 from .models._sources import _service_reference
@@ -214,7 +214,7 @@ async def _read_columnar_table_async(
 
 
 def _requests_no_rows(query: Query | Mapping[str, Any] | None, query_kwargs: Mapping[str, Any]) -> bool:
-    return _split_query_call(query, query_kwargs)[0].limit == 0
+    return split_grpc_call(query, query_kwargs)[0].limit == 0
 
 
 def _plan_gdf_dispatch(
@@ -297,8 +297,8 @@ def source_iter_arrow(source_obj: Any, query: Any, query_kwargs: Mapping[str, An
     if source_obj.descriptor.protocol == "grpc":
         from ._source_grpc import grpc_iter_arrow_sync
 
-        resolved, timeout, _, _ = _split_query_call(query, query_kwargs)
-        return grpc_iter_arrow_sync(source_obj, resolved, timeout=timeout)
+        resolved, call_options = split_grpc_call(query, query_kwargs)
+        return grpc_iter_arrow_sync(source_obj, resolved, call_options)
     service_ref, layer_id, where, options = build_columnar_source_call(source_obj.descriptor, query, query_kwargs)
     if options.get("limit") == 0:
         return iter(())
@@ -316,8 +316,8 @@ def async_source_iter_arrow(source_obj: Any, query: Any, query_kwargs: Mapping[s
     if source_obj.descriptor.protocol == "grpc":
         from ._source_grpc import grpc_iter_arrow_async
 
-        resolved, timeout, _, _ = _split_query_call(query, query_kwargs)
-        return grpc_iter_arrow_async(source_obj, resolved, timeout=timeout)
+        resolved, call_options = split_grpc_call(query, query_kwargs)
+        return grpc_iter_arrow_async(source_obj, resolved, call_options)
     service_ref, layer_id, where, options = build_columnar_source_call(source_obj.descriptor, query, query_kwargs)
     if options.get("limit") == 0:
         return _no_tables()

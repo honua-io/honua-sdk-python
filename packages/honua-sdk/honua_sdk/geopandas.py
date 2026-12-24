@@ -406,9 +406,7 @@ def _typed_features_frame(features: Any, crs: str | None, coordinate_crs: str | 
         geometries.append(_shape(x_first(geo, coordinate_crs)) if geo else None)
 
     frame = pd.DataFrame(rows, dtype=object)
-    geometry_name = _available_geometry_column(frame.columns)
-    frame[geometry_name] = geometries
-    gdf = gpd.GeoDataFrame(frame, geometry=geometry_name)
+    gdf = _with_geometry(frame, geometries)
     if crs is not None:
         gdf = gdf.set_crs(crs)
     if not has_id_field and "id" in gdf.columns:
@@ -416,6 +414,23 @@ def _typed_features_frame(features: Any, crs: str | None, coordinate_crs: str | 
     if object_id_field is not None:
         gdf.attrs[_OBJECT_ID_FIELD_ATTR] = object_id_field
     return gdf
+
+
+def _with_geometry(frame: pd.DataFrame, geometries: list[Any]) -> gpd.GeoDataFrame:
+    """Add the *geometries* of the features to *frame*, beside a field that is called geometry too."""
+    name = _available_geometry_column(frame.columns)
+    frame[name] = geometries
+    return gpd.GeoDataFrame(frame, geometry=name)
+
+
+def _exact_integers(frame: pd.DataFrame, rows: list[dict[str, Any]]) -> pd.DataFrame:
+    """Restore the integers of *rows* that pandas rounded because their column also holds nulls or decimals."""
+    for name in frame.select_dtypes("float").columns:
+        values = [row.get(name) for row in rows]
+        if any(isinstance(value, int) and int(float(value)) != value for value in values):
+            whole = all(value is None or isinstance(value, int) for value in values)
+            frame[name] = pd.array(values, dtype="Int64") if whole else pd.Series(values, dtype=object)
+    return frame
 
 
 def result_to_geodataframe(result: Any) -> gpd.GeoDataFrame:
@@ -473,7 +488,7 @@ def features_to_geodataframe(
         rows.append(attrs)
         geometries.append(geom)
 
-    gdf = gpd.GeoDataFrame(rows, geometry=geometries)
+    gdf = _with_geometry(_exact_integers(pd.DataFrame(rows, index=range(len(rows))), rows), geometries)
 
     if crs is not None:
         gdf = gdf.set_crs(crs)
@@ -575,7 +590,7 @@ def _geojson_feature_collection_to_geodataframe(
         geometries.append(_shape(x_first(geometry, coordinate_crs)) if geometry else None)
 
     frame = pd.DataFrame(rows, dtype=object)
-    gdf = gpd.GeoDataFrame(frame, geometry=geometries)
+    gdf = _with_geometry(frame, geometries)
     crs = _crs_from_geojson(feature_collection)
     if crs is not None:
         gdf = gdf.set_crs(crs)

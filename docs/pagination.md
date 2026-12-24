@@ -102,7 +102,11 @@ instead, and `stream()` and `iter_arrow()` process it incrementally.
 The stream starts at `offset`. The server chooses each page size. The SDK
 clips the final page to the remaining row `limit`. If the stream closes before
 its last page, the read raises `HonuaIncompleteResultError`.
-Omit `limit` to read all matching rows. Setting `limit=0` reads no rows.
+Omit `limit` to read all matching rows. Setting `limit=0` reads no rows, and a
+negative `limit` raises `ValueError`, over every protocol.
+
+Every table of `iter_arrow()` has the columns that the layer declares, with the same
+types, also when a table has no value or no row. A JSON field is a text column there.
 
 Count-only and statistics queries use the unary RPC. A count of zero is
 a valid total. If the server provides no total on a feature response,

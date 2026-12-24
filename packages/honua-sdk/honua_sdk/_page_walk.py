@@ -32,6 +32,8 @@ class PageWindow:
     def __post_init__(self) -> None:
         if self.page_size <= 0:
             raise ValueError("page_size must be greater than zero.")
+        if self.limit is not None and self.limit < 0:
+            raise ValueError("limit must be non-negative. Leave it out to read every row.")
 
 
 @dataclass(frozen=True, slots=True)

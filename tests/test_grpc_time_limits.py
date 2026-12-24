@@ -140,7 +140,7 @@ async def test_the_time_that_the_caller_spends_between_rows_does_not_count(layer
 @pytest.mark.parametrize("client_type", _CLIENT_TYPES)
 async def test_a_stream_that_falls_silent_ends_with_a_timeout_error(client_type: Any, layer: _Layer) -> None:
     layer.pause = 20.0
-    client = client_type(f"http://{layer.target}", timeout=0.3)
+    client = client_type(f"http://{layer.target}", timeout=0.3, max_retries=0)
 
     started = time.monotonic()
     with pytest.raises(HonuaTimeoutError, match=r"did not arrive within 0\.3 s"):

@@ -70,7 +70,7 @@ def json_page_window(page_size: int | None, limit: int | None, offset: int | str
     """Return the rows to read, with the default page size when the caller chose none."""
     return PageWindow(
         page_size=next((size for size in (page_size, limit) if size is not None and size > 0), _DEFAULT_PAGE_SIZE),
-        limit=None if limit is None else max(0, limit),
+        limit=limit,
         start_offset=max(0, int(offset or 0)),
     )
 

@@ -66,6 +66,13 @@ remembers a key for 24 hours after it applied the write. Later than that, read t
 data first, because a repeat with the same key is a new write. Queued offline
 edits do this for you: see [Offline Replica Sync](offline-replica-sync.md).
 
+### Reads over gRPC
+
+The reads of a gRPC source, such as `query()`, `stream()` and `schema()`, are repeated
+up to `max_retries` times while the server is unavailable or too slow. A stream is
+opened again only when it fails before its first page, because your code may have used
+the rows of that page. A client from `client.grpc()` sends each call once.
+
 ### Edits over gRPC
 
 `Source.apply_edits` on a gRPC source repeats an edit whose reply is lost when you
@@ -177,6 +184,8 @@ Every public client method accepts three per-call overrides:
 | `timeout` | Forwarded to the underlying `httpx` request as a per-request timeout. For gRPC, see [below](#timeouts-over-grpc). |
 | `extra_headers` | Merged onto the request headers (lower precedence than `idempotency_key`). |
 | `idempotency_key` | Sets the `Idempotency-Key` request header. |
+
+A gRPC source sends both kinds of header as call metadata, with lower-case names.
 
 ```python
 result = client.list_services(timeout=5.0, extra_headers={"X-Trace": "abc"})

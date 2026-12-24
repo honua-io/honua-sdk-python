@@ -28,6 +28,7 @@ from . import _source_columnar as _col
 from . import _source_grpc as _grpc
 from . import _source_grpc_edits as _grpc_edits
 from ._edit_features import EditFeatures
+from ._grpc_calls import GrpcCallOptions
 from ._odata_crs import layer_with_requested_crs, require_stored_crs
 from ._selection_batches import SelectionBatches
 from ._source_columnar import QueryOptions
@@ -37,6 +38,7 @@ from ._source_query import (
     _feature_query_for_source,
     _result_from_legacy,
     _split_query_call,
+    split_grpc_call,
 )
 from .errors import HonuaCapabilityNotSupportedError
 from .models import (
@@ -75,6 +77,12 @@ def _schema_from_ogc_queryables(collection_id: str, payload: Mapping[str, Any]) 
     if "fields" not in metadata and isinstance(raw_props, Mapping):
         metadata["fields"] = raw_props
     return LayerSchema.from_metadata(metadata)
+
+
+def _of_layer(descriptor: SourceDescriptor, layer_id: int | None) -> SourceDescriptor:
+    """Return *descriptor*, addressed to another layer of its service when *layer_id* names one."""
+    resolved = _layer_id(descriptor) if layer_id is None else layer_id
+    return replace(descriptor, locator=replace(descriptor.locator, layer_id=resolved))
 
 
 def _unsupported_schema_error(descriptor: SourceDescriptor) -> HonuaCapabilityNotSupportedError:
@@ -164,7 +172,9 @@ class Source:
         query_model, timeout, extra_headers, idempotency_key = _split_query_call(query, options)
         self._require("query")
         if self.descriptor.protocol == "grpc":
-            return _grpc.grpc_query_sync(self, query_model, timeout=timeout)
+            return _grpc.grpc_query_sync(
+                self, query_model, GrpcCallOptions.for_read(timeout, extra_headers, idempotency_key)
+            )
         self._require_answerable_crs(query_model, timeout, extra_headers)
         batches = SelectionBatches(query_model, self.descriptor.protocol)
         for batch in batches:
@@ -201,9 +211,9 @@ class Source:
     ) -> Result[QueryFeature]:
         if self.descriptor.protocol != "grpc":
             return self.query(query, **options)
-        query_model, timeout, _, _ = _split_query_call(query, options)
+        query_model, call_options = split_grpc_call(query, options)
         self._require("query")
-        return _grpc.grpc_collect_sync(self, query_model, timeout)
+        return _grpc.grpc_collect_sync(self, query_model, call_options)
 
     def stream(
         self,
@@ -214,7 +224,9 @@ class Source:
         query_model, timeout, extra_headers, idempotency_key = _split_query_call(query, options)
         self._require("stream")
         if self.descriptor.protocol == "grpc":
-            yield from _grpc.grpc_stream_sync(self, query_model, timeout=timeout)
+            yield from _grpc.grpc_stream_sync(
+                self, query_model, GrpcCallOptions.for_read(timeout, extra_headers, idempotency_key)
+            )
             return
         self._require_answerable_crs(query_model, timeout, extra_headers)
         batches = SelectionBatches(query_model, self.descriptor.protocol)
@@ -287,8 +299,7 @@ class Source:
         """
         protocol = self.descriptor.protocol
         if protocol == "grpc":
-            resolved = _layer_id(self.descriptor) if layer_id is None else layer_id
-            return _grpc.grpc_schema_sync(self._client, self.descriptor, resolved)
+            return _grpc.grpc_schema_sync(self._client, _of_layer(self.descriptor, layer_id))
         if protocol == "geoservices-feature-service":
             resolved = _layer_id(self.descriptor) if layer_id is None else layer_id
             return cast(LayerSchema, self.protocol("geoservices-feature-service").schema(resolved))
@@ -467,7 +478,9 @@ class AsyncSource:
         query_model, timeout, extra_headers, idempotency_key = _split_query_call(query, options)
         self._require("query")
         if self.descriptor.protocol == "grpc":
-            return await _grpc.grpc_query_async(self, query_model, timeout=timeout)
+            return await _grpc.grpc_query_async(
+                self, query_model, GrpcCallOptions.for_read(timeout, extra_headers, idempotency_key)
+            )
         await self._require_answerable_crs(query_model, timeout, extra_headers)
         batches = SelectionBatches(query_model, self.descriptor.protocol)
         for batch in batches:
@@ -504,9 +517,9 @@ class AsyncSource:
     ) -> Result[QueryFeature]:
         if self.descriptor.protocol != "grpc":
             return await self.query(query, **options)
-        query_model, timeout, _, _ = _split_query_call(query, options)
+        query_model, call_options = split_grpc_call(query, options)
         self._require("query")
-        return await _grpc.grpc_collect_async(self, query_model, timeout)
+        return await _grpc.grpc_collect_async(self, query_model, call_options)
 
     async def stream(
         self,
@@ -517,7 +530,9 @@ class AsyncSource:
         query_model, timeout, extra_headers, idempotency_key = _split_query_call(query, options)
         self._require("stream")
         if self.descriptor.protocol == "grpc":
-            async with aclosing(_grpc.grpc_stream_async(self, query_model, timeout=timeout)) as stream:
+            async with aclosing(_grpc.grpc_stream_async(
+                self, query_model, GrpcCallOptions.for_read(timeout, extra_headers, idempotency_key)
+            )) as stream:
                 async for feature in stream:
                     yield feature
             return
@@ -580,8 +595,7 @@ class AsyncSource:
         """
         protocol = self.descriptor.protocol
         if protocol == "grpc":
-            resolved = _layer_id(self.descriptor) if layer_id is None else layer_id
-            return await _grpc.grpc_schema_async(self._client, self.descriptor, resolved)
+            return await _grpc.grpc_schema_async(self._client, _of_layer(self.descriptor, layer_id))
         if protocol == "geoservices-feature-service":
             resolved = _layer_id(self.descriptor) if layer_id is None else layer_id
             return cast(LayerSchema, await self.protocol("geoservices-feature-service").schema(resolved))

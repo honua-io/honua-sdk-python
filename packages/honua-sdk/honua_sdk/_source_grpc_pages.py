@@ -6,9 +6,10 @@ from collections.abc import Hashable, Mapping, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
+from ._grpc_calls import GrpcAttempts
 from ._page_walk import PagePosition, PageReading, PageWindow, row_key_set
 from ._source_grpc_filters import extract_grpc_aggregation
-from .errors import HonuaGrpcError, HonuaIncompleteResultError
+from .errors import HonuaGrpcError, HonuaGrpcTransportError, HonuaIncompleteResultError
 from .models import Query, QueryFeature, Result, SourceDescriptor
 from .models._geometry import geometry_to_geo_interface
 
@@ -89,7 +90,8 @@ def without_refused_limit(request: QueryFeaturesRequest, error: HonuaGrpcError) 
 class StreamWindow:
     """Apply the row limit to a feature stream and check that the stream finished."""
 
-    def __init__(self, query: Query) -> None:
+    def __init__(self, query: Query, attempts: GrpcAttempts) -> None:
+        self._attempts = attempts
         self._remaining = query.limit
         self._start_offset = query.offset or 0
         self._rows_read = 0
@@ -99,6 +101,10 @@ class StreamWindow:
     @property
     def done(self) -> bool:
         return bool(self._last_page_seen) or self._remaining == 0
+
+    def delay_after(self, error: HonuaGrpcTransportError) -> float | None:
+        """Return the seconds to wait before the stream is opened again, or ``None`` when it may not be."""
+        return self._attempts.delay_after(error) if self._last_page_seen is None else None
 
     def take(self, page: FeaturePage) -> FeaturePage:
         self._last_page_seen = page.is_last_page

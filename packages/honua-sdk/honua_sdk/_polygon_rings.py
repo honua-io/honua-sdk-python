@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
+from dataclasses import dataclass, field
 from functools import cached_property
 from itertools import pairwise
 from math import hypot
@@ -35,35 +36,68 @@ def polygon_parts(rings: Sequence[Ring]) -> list[list[Ring]]:
     A ring inside an exterior is a hole of it, and a ring inside a hole is an exterior
     again. The direction of these rings does not matter, because not every service and
     caller keeps to clockwise exteriors. Of two rings that cross, the smaller one is a hole
-    only if it runs the other way. Empty rings are left out.
+    only if it runs the other way. A hole in the area that two exteriors share goes to one
+    that runs the other way, and first to the one before it. Empty rings are left out.
     """
     if len(rings) == 1:
         return [list(rings)]
     outlines = [_Outline(ring) for ring in rings if len(ring) > 0]
-    around = _larger_rings_around(outlines)
-    exteriors = {index for index, larger in enumerate(around) if len(larger) % 2 == 0}
-    parts = {index: [outlines[index].ring] for index in sorted(exteriors)}
-    for index, larger in enumerate(around):
-        if index not in exteriors:
-            smallest = min(exteriors.intersection(larger), key=lambda exterior: outlines[exterior].area, default=index)
-            parts.setdefault(smallest, []).append(outlines[index].ring)
+    surroundings = _rings_around(outlines)
+    exterior_of: dict[int, int] = {}
+    for index in sorted(range(len(outlines)), key=lambda index: outlines[index].area, reverse=True):
+        around = _directly_around(index, outlines, surroundings)
+        if around is not None and exterior_of[around] == around:
+            exterior_of[index] = around
+        else:
+            exterior_of[index] = index
+    parts = {index: [outlines[index].ring] for index in range(len(outlines)) if exterior_of[index] == index}
+    for index in range(len(outlines)):
+        if exterior_of[index] != index:
+            parts[exterior_of[index]].append(outlines[index].ring)
     return list(parts.values())
 
 
-def _larger_rings_around(outlines: Sequence[_Outline]) -> list[list[int]]:
-    """Return for each outline the indexes of the larger ones that it lies in."""
-    around: list[list[int]] = [[] for _ in outlines]
+@dataclass(frozen=True, slots=True)
+class _Surroundings:
+    """The larger rings that a ring lies in, and those of the other direction that it lies in but crosses."""
+
+    whole: list[int] = field(default_factory=list)
+    crossed: list[int] = field(default_factory=list)
+
+
+def _rings_around(outlines: Sequence[_Outline]) -> list[_Surroundings]:
+    around = [_Surroundings() for _ in outlines]
     reachable: list[int] = []
     for index in sorted(range(len(outlines)), key=lambda index: outlines[index].west):
         outline = outlines[index]
         reachable = [other for other in reachable if outlines[other].east >= outline.west]
         for other in reachable:
-            if outlines[other].holds(outline):
-                around[index].append(other)
-            elif outline.holds(outlines[other]):
-                around[other].append(index)
+            smaller, larger = sorted((index, other), key=lambda each: outlines[each].area)
+            if not outlines[larger].surrounds(outlines[smaller]):
+                continue
+            if not outlines[larger].is_left_by(outlines[smaller]):
+                around[smaller].whole.append(larger)
+            elif outlines[larger].is_clockwise != outlines[smaller].is_clockwise:
+                around[smaller].crossed.append(larger)
         reachable.append(index)
     return around
+
+
+def _directly_around(
+    index: int, outlines: Sequence[_Outline], surroundings: Sequence[_Surroundings]
+) -> int | None:
+    """Return the ring that decides what the ring at *index* is, or ``None`` when it lies in no other."""
+    around = surroundings[index]
+    outwards = sorted((*around.whole, *around.crossed), key=lambda other: outlines[other].area)
+    if all(outer in surroundings[inner].whole for inner, outer in pairwise(outwards)):
+        return next(iter(outwards), None)
+    direction = outlines[index].is_clockwise
+    candidates = [other for other in outwards if outlines[other].is_clockwise != direction] or outwards
+    further_out = {outer for other in candidates for outer in surroundings[other].whole}
+    return min(
+        (other for other in candidates if other not in further_out),
+        key=lambda other: (other in around.crossed, index - other if other < index else len(outlines) + other),
+    )
 
 
 def _pairs(values: Sequence[float]) -> Iterator[tuple[float, float]]:
@@ -89,25 +123,20 @@ class _Outline:
         self.west, self.east, self.south, self.north = min(xs), max(xs), min(ys), max(ys)
         self._bands: list[list[_Edge]] = []
 
-    def holds(self, inner: _Outline) -> bool:
-        """Whether *inner* is smaller and lies in this ring, where it may touch the ring.
+    def surrounds(self, inner: _Outline) -> bool:
+        """Whether *inner* is smaller and mostly within this ring.
 
-        A rounded vertex of *inner* may lie just outside, so a point well inside it decides,
-        and two rings of the same direction that cross are separate parts.
+        A rounded vertex of *inner* may lie just outside, so a point well inside it decides.
         """
         if self.area <= inner.area or self.south > inner.north or self.north < inner.south:
             return False
         x, y = inner.point_within
-        if not self.south <= y <= self.north:
-            return False
-        if not self._covers(x, y):
-            return False
-        return self.is_clockwise != inner.is_clockwise or not self._is_left_by(inner)
+        return self.south <= y <= self.north and self._covers(x, y)
 
     def _covers(self, x: float, y: float) -> bool:
         return sum(crossing < x for crossing in self._crossings_at(y)) % 2 == 1
 
-    def _is_left_by(self, inner: _Outline) -> bool:
+    def is_left_by(self, inner: _Outline) -> bool:
         """Whether *inner* reaches outside this ring by more than rounding explains."""
         margin = _ROUNDING_SHARE * max(self.east - self.west, self.north - self.south)
         return any(

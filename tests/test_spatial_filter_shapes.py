@@ -164,6 +164,34 @@ def test_parts_that_overlap_stay_two_parts(parts: tuple[Any, Any], step: int) ->
     assert sum(part.area for part in area.geoms) == pytest.approx(sum(part.area for part in parts))
 
 
+_OVERLAPPING_WITH_HOLES = {
+    "a hole that reaches into the other part": (
+        shapely.box(0, 0, 10, 10) - shapely.box(3, 2, 8, 8),
+        shapely.box(5, 0, 15, 10.5),
+    ),
+    "two crossing holes": (
+        shapely.Point(0, 0).buffer(10) - shapely.Point(0, 0).buffer(8),
+        shapely.Point(6, 0).buffer(10) - shapely.Point(6, 0).buffer(8),
+    ),
+    "a hole in the shared area": (
+        shapely.Point(0, 0).buffer(10) - shapely.Point(0, 0).buffer(2),
+        shapely.Point(4, 0).buffer(10),
+    ),
+    "a hole in the hole of the other part": (
+        shapely.Point(0, 0).buffer(10) - shapely.Point(0, 0).buffer(2),
+        shapely.Point(3, 0).buffer(10) - shapely.Point(3, 0).buffer(8),
+    ),
+}
+
+
+@pytest.mark.parametrize("parts", _OVERLAPPING_WITH_HOLES.values(), ids=_OVERLAPPING_WITH_HOLES)
+@pytest.mark.parametrize("step", [1, -1])
+def test_parts_that_overlap_keep_their_holes(parts: tuple[Any, Any], step: int) -> None:
+    _, area = _sent_area(spatial_filter={"geometry": shapely.MultiPolygon(parts[::step])})
+
+    assert [part.normalize() for part in area.geoms] == [part.normalize() for part in parts[::step]]
+
+
 @pytest.mark.parametrize("over", [0.0000001, -0.0000001])
 @pytest.mark.parametrize("hole_first", [True, False])
 def test_a_hole_with_a_rounded_vertex_at_the_edge_stays_a_hole(over: float, *, hole_first: bool) -> None:

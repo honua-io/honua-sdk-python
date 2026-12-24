@@ -72,7 +72,7 @@ def _source(client: Any) -> Any:
 
 @pytest.mark.parametrize("client_type", _CLIENT_TYPES)
 @pytest.mark.parametrize(
-    ("timeouts", "expected"),
+    "case",
     [
         ((300.0, None, None), 300.0),
         ((300.0, 90.0, None), 90.0),
@@ -83,9 +83,9 @@ def _source(client: Any) -> Any:
     ],
 )
 async def test_a_query_has_the_time_that_the_client_or_the_call_gives(
-    client_type: Any, timeouts: tuple[Any, Any, Any], expected: float | None, layer: _Layer
+    client_type: Any, case: tuple[tuple[Any, Any, Any], float | None], layer: _Layer
 ) -> None:
-    client_timeout, clone_timeout, call_timeout = timeouts
+    (client_timeout, clone_timeout, call_timeout), expected = case
     client = client_type(f"http://{layer.target}", timeout=client_timeout)
     bound = client if clone_timeout is None else client.with_options(timeout=clone_timeout)
 
@@ -149,26 +149,26 @@ async def test_a_stream_that_falls_silent_ends_with_a_timeout_error(client_type:
     await _finish(client.close())
 
 
-def _web_page(number: int, last: bool) -> bytes:
-    page = messages.FeaturePage(is_last_page=last)
+def _web_page(number: int) -> bytes:
+    page = messages.FeaturePage(is_last_page=number == 2)
     page.features.add(id=number)
     body = page.SerializeToString()
     return b"\x00" + len(body).to_bytes(4, "big") + body
 
 
-@pytest.mark.parametrize("asynchronous", [False, True])
-async def test_a_web_stream_limits_the_silence_of_the_connection_and_sends_no_deadline(asynchronous: bool) -> None:
+@pytest.mark.parametrize("client_type", [HonuaGrpcClient, HonuaGrpcAsyncClient])
+async def test_a_web_stream_limits_the_silence_of_the_connection_and_sends_no_deadline(client_type: Any) -> None:
     requests: list[httpx.Request] = []
 
     def answer(request: httpx.Request) -> httpx.Response:
         requests.append(request)
         trailers = b"grpc-status: 0\r\n"
-        body = _web_page(1, False) + _web_page(2, True) + b"\x80" + len(trailers).to_bytes(4, "big") + trailers
+        body = _web_page(1) + _web_page(2) + b"\x80" + len(trailers).to_bytes(4, "big") + trailers
         return httpx.Response(200, headers={"content-type": "application/grpc-web+proto"}, content=body)
 
     transport = httpx.MockTransport(answer)
     wanted = QueryFeaturesRequest(service_id="parcels", layer_id=0)
-    if asynchronous:
+    if client_type is HonuaGrpcAsyncClient:
         web = AsyncGrpcWebChannel("https://edge.test", http_client=httpx.AsyncClient(transport=transport))
         client = HonuaGrpcAsyncClient("edge.test:443", channel=web, timeout=7.0)
         pages = [page async for page in client.query_features_stream(wanted)]

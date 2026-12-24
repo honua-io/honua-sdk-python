@@ -107,10 +107,8 @@ class HonuaGeocodingClient:
                 auth_provider=auth_provider,
             )
 
-        # Always wrap with the retry transport — even at ``max_retries == 0`` —
-        # matching the core client so retry installation is consistent across
-        # the SDK. The transport only retries when its budget is positive, so a
-        # zero budget is a single attempt (no behaviour change).
+        # Always wrap with the retry transport, as the core client does. A zero
+        # retry budget is a single attempt.
         inner = transport or DefaultTransport()
         retry_transport = RetryTransport(inner, max_retries=max_retries)
         retry_transport.set_auth_refresh(build_auth_refresh_hook(trusted_authority, auth_provider))

@@ -17,6 +17,8 @@ import httpx
 from honua_sdk._grpc_address import grpc_addresses
 from honua_sdk._http import HTTP_LIBRARY_ERRORS
 
+from ._web_status import GrpcWebRpcError, GrpcWebStatus
+
 _CONTENT_TYPE = "application/grpc-web+proto"
 _FRAME_HEADER = struct.Struct(">BI")
 _TRAILER_FLAG = 0x80
@@ -26,36 +28,6 @@ _MAX_TIMEOUT_DIGITS = 99_999_999
 Metadata = Sequence[tuple[str, str]]
 Serializer = Callable[[Any], bytes]
 Deserializer = Callable[[bytes], Any]
-
-
-@dataclass(frozen=True, slots=True)
-class GrpcWebStatus:
-    """Final status and metadata of one gRPC-Web call."""
-
-    code: grpc.StatusCode
-    details: str
-    initial_metadata: tuple[tuple[str, str], ...]
-    trailing_metadata: tuple[tuple[str, str], ...]
-
-
-class GrpcWebRpcError(grpc.RpcError):  # type: ignore[misc]
-    """A failed gRPC-Web call, shaped like the error a native channel raises."""
-
-    def __init__(self, status: GrpcWebStatus) -> None:
-        super().__init__(status.details)
-        self._status = status
-
-    def code(self) -> grpc.StatusCode:
-        return self._status.code
-
-    def details(self) -> str:
-        return self._status.details
-
-    def initial_metadata(self) -> tuple[tuple[str, str], ...]:
-        return self._status.initial_metadata
-
-    def trailing_metadata(self) -> tuple[tuple[str, str], ...]:
-        return self._status.trailing_metadata
 
 
 def grpc_web_base_url(target: str, scheme: str) -> str:

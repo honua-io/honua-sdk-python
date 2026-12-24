@@ -39,7 +39,7 @@ class CoordinateSystem:
 
     def x_first(self, feature: Any, geometry: Mapping[str, Any]) -> Mapping[str, Any]:
         """Return the GeoJSON *geometry* of *feature* with its coordinates in x, y order."""
-        return x_first(geometry, _axis_uri(feature_reference(feature)) if states_reference(feature) else self.uri)
+        return x_first(geometry, _axis_uri(feature_reference(feature)) or self.uri)
 
 
 def geojson_reference(geojson: Mapping[str, Any]) -> Mapping[str, Any] | None:
@@ -123,10 +123,13 @@ def stated_axis_uri(collection: Any) -> str | None:
 
 def _mapping_system(collection: Mapping[str, Any]) -> CoordinateSystem:
     reference = geojson_reference(collection)
-    if reference is not None:
-        return CoordinateSystem(_crs_from_spatial_reference(reference), _axis_uri(reference))
     features = collection.get("features")
-    return common_system(features if isinstance(features, list | tuple) else ()) or CoordinateSystem(_WGS84)
+    rows = features if isinstance(features, list | tuple) else ()
+    if reference is None:
+        return common_system(rows) or CoordinateSystem(_WGS84)
+    system = CoordinateSystem(_crs_from_spatial_reference(reference), _axis_uri(reference))
+    _check_same_system(system, rows)
+    return system
 
 
 def states_reference(feature: Any) -> bool:

@@ -354,3 +354,26 @@ def test_the_pages_of_an_answer_are_in_one_system() -> None:
 
     frame = _two_pages(f"{prefix}/EPSG/0/4326", f"{prefix}/OGC/1.3/CRS84").to_geodataframe()
     assert [(point.x, point.y) for point in frame.geometry] == [(1.0, 2.0)] * 2
+
+
+@pytest.mark.parametrize("member", ["crs", "honua:spatialReference"])
+@pytest.mark.parametrize("holder", ["feature", "geometry"])
+def test_a_feature_that_repeats_the_system_of_its_page_keeps_the_axis_order(member: str, holder: str) -> None:
+    named = {"crs": {"type": "name", "properties": {"name": "EPSG:4326"}}, "honua:spatialReference": {"wkid": 4326}}
+    feature: dict[str, Any] = {"type": "Feature", "id": 1, "properties": {}}
+    feature["geometry"] = {"type": "Point", "coordinates": [21.0, -157.0]}
+    (feature if holder == "feature" else feature["geometry"])[member] = named[member]
+    uri = "http://www.opengis.net/def/crs/EPSG/0/4326"
+
+    result = ask_source("ogc-features", {"features": [feature]}, {"Content-Crs": f"<{uri}>"})
+    (point,) = result.to_geodataframe().geometry
+    assert (point.x, point.y) == (-157.0, 21.0)
+
+
+def test_a_geojson_file_whose_features_are_in_another_system_is_refused() -> None:
+    def named(code: int) -> dict[str, Any]:
+        return {"crs": {"type": "name", "properties": {"name": f"EPSG:{code}"}}}
+
+    feature = {"type": "Feature", "properties": {}, "geometry": {"type": "Point", "coordinates": [1.0, 2.0]}}
+    with pytest.raises(ValueError, match="different coordinate systems"):
+        ogc_features_to_geodataframe({"features": [{**feature, **named(2193)}], **named(32610)})

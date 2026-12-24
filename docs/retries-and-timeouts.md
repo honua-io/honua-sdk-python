@@ -103,7 +103,12 @@ client = HonuaClient(
 )
 ```
 
-Use `httpx.AsyncHTTPTransport(proxy=...)` for an async client.
+Use `httpx.AsyncHTTPTransport(proxy=...)` for an async client. gRPC-Web, the default
+for an `https://` server, uses the same transport, or the connections of `client=`.
+Native gRPC cannot use either: name its proxy in the `grpc_proxy` variable.
+
+The realtime client opens WebSockets with the `websockets` package, which reads the
+proxy variables from version 15 on.
 
 ## Transport-exception retries
 
@@ -174,11 +179,12 @@ result = client.list_services(timeout=5.0, extra_headers={"X-Trace": "abc"})
 ### Timeouts over gRPC
 
 A gRPC source and `client.grpc()` use the timeout of the client, or the one that
-you pass to the call. A single query or edit must finish within it. A stream
-(`stream()`, `query_all()`, `iter_arrow()`) may last as long as it needs: the
-timeout limits the wait for each message, and the time that your own code spends
-between rows does not count. Over gRPC-Web, the default for an `https://` server, it
-limits the time that the connection is silent. An `httpx.Timeout` counts by its `read` limit, and
+you pass to the call. Each request for a page, and each edit, must finish within
+it. A stream (`stream()`, `query_all()`, `iter_arrow()`) may last as long as it
+needs: the timeout limits the wait for each message, and the time that your own code
+spends between rows does not count. Over gRPC-Web, the default for an `https://`
+server, it limits the time that the connection is silent. An `httpx.Timeout` counts
+by its `read` limit, and
 `httpx.Timeout(None)` sets no limit.
 
 ## `with_options()` — sticky overrides

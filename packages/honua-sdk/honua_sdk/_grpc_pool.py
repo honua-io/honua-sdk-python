@@ -32,6 +32,7 @@ class GrpcHostConfig:
     auth_provider: Any
     allow_insecure_http: bool
     grpc_target: str | None = None
+    web_transport: Any = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -192,6 +193,7 @@ def resolve_client_grpc_config(
         _ChannelOptions(
             credentials=credentials, insecure=use_insecure, interceptors=interceptors, transport=transport,
             path_prefix="" if explicit_target else _encoded_path(config.base_url),
+            web_transport=config.web_transport,
         ),
     )
 

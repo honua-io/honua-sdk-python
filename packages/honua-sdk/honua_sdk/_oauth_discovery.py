@@ -156,8 +156,8 @@ class OidcDiscovery:
                 response = client.get(url, headers=headers)
             else:
                 with httpx.Client(
-                transport=DefaultTransport(), timeout=resolved.timeout_seconds, follow_redirects=False
-            ) as owned:
+                    transport=DefaultTransport(), timeout=resolved.timeout_seconds, follow_redirects=False
+                ) as owned:
                     response = owned.get(url, headers=headers)
         except HTTP_LIBRARY_ERRORS as exc:
             raise OAuthError("discovery_failed", redact_text(str(exc))) from exc
@@ -182,8 +182,8 @@ class OidcDiscovery:
                 response = await client.get(url, headers=headers)
             else:
                 async with httpx.AsyncClient(
-                transport=AsyncDefaultTransport(), timeout=resolved.timeout_seconds, follow_redirects=False
-            ) as owned:
+                    transport=AsyncDefaultTransport(), timeout=resolved.timeout_seconds, follow_redirects=False
+                ) as owned:
                     response = await owned.get(url, headers=headers)
         except HTTP_LIBRARY_ERRORS as exc:
             raise OAuthError("discovery_failed", redact_text(str(exc))) from exc

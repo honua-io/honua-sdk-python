@@ -27,7 +27,7 @@ from ._client_protocol import (
     ClientInitOptions,
     StreamRequestOptions,
 )
-from ._default_transport import AsyncDefaultTransport
+from ._default_transport import AsyncDefaultTransport, anonymous_async_transport
 from ._edit_features import EditFeatures
 from ._endpoints import ColumnarQueryOptions, ParquetQueryOptions
 from ._grpc_pool import (
@@ -952,6 +952,7 @@ class AsyncHonuaClient(_HonuaClientState):
         host = GrpcHostConfig(
             self._base_url, self._init_api_key, self._init_bearer_token,
             self._init_auth_provider, self._init_allow_insecure_http, self._configured_grpc_target,
+            anonymous_async_transport(self),
         )
         resolved_target, metadata, channel_options = resolve_client_grpc_config(host, overrides)
         channel = get_or_create_grpc_pool(GrpcPoolBinding(self, self._client, self._owns_client)).acquire(

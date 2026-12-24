@@ -16275,7 +16275,7 @@
           },
           "module": "honua_sdk.grpc._web",
           "qualname": "AsyncGrpcWebChannel",
-          "signature": "(base_url: 'str', *, http_client: 'httpx.AsyncClient | None' = None) -> 'None'"
+          "signature": "(base_url: 'str', *, http_client: 'httpx.AsyncClient | None' = None, transport: 'httpx.AsyncBaseTransport | None' = None) -> 'None'"
         },
         "AsyncHonuaGrpcClient": {
           "kind": "class",
@@ -16578,7 +16578,7 @@
           },
           "module": "honua_sdk.grpc._web",
           "qualname": "GrpcWebChannel",
-          "signature": "(base_url: 'str', *, http_client: 'httpx.Client | None' = None) -> 'None'"
+          "signature": "(base_url: 'str', *, http_client: 'httpx.Client | None' = None, transport: 'httpx.BaseTransport | None' = None) -> 'None'"
         },
         "HonuaGrpcAsyncClient": {
           "kind": "class",

@@ -244,10 +244,16 @@ class GrpcWebStreamCall:
 class GrpcWebChannel:
     """Synchronous gRPC-Web channel compatible with generated ``*Stub`` classes."""
 
-    def __init__(self, base_url: str, *, http_client: httpx.Client | None = None) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        *,
+        http_client: httpx.Client | None = None,
+        transport: httpx.BaseTransport | None = None,
+    ) -> None:
         self._base_url = base_url.rstrip("/")
         self._owns_client = http_client is None
-        self._http = http_client if http_client is not None else httpx.Client(transport=DefaultTransport())
+        self._http = http_client or httpx.Client(transport=transport or DefaultTransport())
 
     def unary_unary(
         self, method: str, request_serializer: Serializer, response_deserializer: Deserializer, **_: Any
@@ -346,10 +352,16 @@ class AsyncGrpcWebStreamCall:
 class AsyncGrpcWebChannel:
     """Async gRPC-Web channel compatible with generated ``*Stub`` classes."""
 
-    def __init__(self, base_url: str, *, http_client: httpx.AsyncClient | None = None) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        *,
+        http_client: httpx.AsyncClient | None = None,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
         self._base_url = base_url.rstrip("/")
         self._owns_client = http_client is None
-        self._http = http_client if http_client is not None else httpx.AsyncClient(transport=AsyncDefaultTransport())
+        self._http = http_client or httpx.AsyncClient(transport=transport or AsyncDefaultTransport())
 
     def unary_unary(
         self, method: str, request_serializer: Serializer, response_deserializer: Deserializer, **_: Any

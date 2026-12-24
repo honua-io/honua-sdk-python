@@ -12,12 +12,12 @@ from itertools import product
 from threading import Thread
 from typing import Any
 
+import httpx
 import pytest
 
 from honua_admin import AsyncHonuaAdminClient, HonuaAdminClient
-from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaTransportError
+from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaError, HonuaTransportError
 from honua_sdk.async_geocoding import AsyncHonuaGeocodingClient
-from honua_sdk._default_transport import anonymous_async_transport, anonymous_transport
 from honua_sdk._oauth_common import OAuthEndpointRequest, post_oauth_form, post_oauth_form_async
 from honua_sdk._portal_models import PortalClientConfig
 from honua_sdk.async_portal import AsyncHonuaPortalClient
@@ -25,6 +25,8 @@ from honua_sdk.geocoding import HonuaGeocodingClient
 from honua_sdk.grpc import QueryFeaturesRequest
 from honua_sdk.grpc._proxy import proxy_channel_options
 from honua_sdk.portal import HonuaPortalClient
+from honua_sdk.protocols import SceneAccessFetchOptions
+from honua_sdk.protocols._scene_transport import _fetch_public_endpoint_async, _fetch_public_endpoint_sync
 
 pytestmark = pytest.mark.anyio
 
@@ -209,15 +211,11 @@ async def test_a_redirect_to_another_origin_carries_no_credential_through_the_pr
 async def test_scene_assets_are_fetched_through_the_proxy_without_the_credential(
     client_type: Any, proxy: type[_Proxy]
 ) -> None:
-    import httpx
-
     client = client_type(_SERVER, **_options())
-    if client_type is HonuaClient:
-        with httpx.Client(transport=anonymous_transport(client)) as assets:
-            assets.get("http://tiles.example.test/tileset.json")
-    else:
-        async with httpx.AsyncClient(transport=anonymous_async_transport(client)) as assets:
-            await assets.get("http://tiles.example.test/tileset.json")
+    fetch: Any = _fetch_public_endpoint_sync if client_type is HonuaClient else _fetch_public_endpoint_async
+    config = {"error_cls": HonuaError, "fetch_options": SceneAccessFetchOptions()}
+
+    await _finish(fetch(client, "http://tiles.example.test/tileset.json", config))
     await _close(client)
 
     ((request_line, headers),) = proxy.seen
@@ -255,20 +253,40 @@ async def test_grpc_to_a_loopback_server_never_reaches_the_proxy(
     assert proxy.seen == []
 
 
+_WITHOUT_PROXY = {"grpc.enable_http_proxy": 0}
+
+
 def _native_options(target: str, *, plaintext: bool = False) -> dict[str, Any]:
     return dict(proxy_channel_options(target, plaintext=plaintext))
 
 
-def test_a_grpc_channel_follows_no_proxy_and_the_scheme(
-    proxy: type[_Proxy], monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_grpc_channel_uses_the_proxy_of_its_scheme(proxy: type[_Proxy], monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("HTTPS_PROXY", "secure.example.test:3128")
-    monkeypatch.setenv("NO_PROXY", "inside.example.test")
 
     assert _native_options("gis.example.test:443") == {"grpc.http_proxy": "http://secure.example.test:3128"}
     assert _native_options("gis.example.test:80", plaintext=True) == {"grpc.http_proxy": os.environ["HTTP_PROXY"]}
-    assert _native_options("inside.example.test:443") == {"grpc.enable_http_proxy": 0}
-    assert _native_options("dns:///localhost:443") == {"grpc.enable_http_proxy": 0}
+
+
+@pytest.mark.parametrize("scheme", ["http", "https"])
+def test_a_grpc_channel_never_uses_the_proxy_of_the_other_scheme(
+    scheme: str, proxy: type[_Proxy], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("HTTP_PROXY", "HTTPS_PROXY"):
+        monkeypatch.delenv(name)
+    monkeypatch.setenv(f"{scheme}_proxy", "http://proxy.example.test:3128")
+
+    assert _native_options("gis.example.test:443", plaintext=scheme == "https") == _WITHOUT_PROXY
+
+
+@pytest.mark.parametrize("exempt", ["gis.example.test", ".example.test", "https://gis.example.test", "*"])
+def test_a_grpc_channel_follows_no_proxy(exempt: str, proxy: type[_Proxy], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NO_PROXY", exempt)
+
+    assert _native_options("gis.example.test:443") == _WITHOUT_PROXY
+
+
+def test_a_grpc_channel_to_a_loopback_name_has_no_proxy(proxy: type[_Proxy]) -> None:
+    assert _native_options("dns:///localhost:443") == _WITHOUT_PROXY
 
 
 def test_the_proxy_variable_of_grpc_stays_in_force(proxy: type[_Proxy], monkeypatch: pytest.MonkeyPatch) -> None:
@@ -287,3 +305,28 @@ async def test_a_loopback_token_endpoint_is_reached_directly(
     await _finish(post(OAuthEndpointRequest(f"{address}/token", {"grant_type": "client_credentials"})))
 
     assert [request_line for request_line, _ in handler.seen] == ["POST /token"]
+
+
+_SECURE_SERVER = "https://gis.example.test"
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda chosen: HonuaClient(_SECURE_SERVER, transport=httpx.HTTPTransport(proxy=chosen)),
+        lambda chosen: HonuaClient(_SECURE_SERVER, client=httpx.Client(base_url=_SECURE_SERVER, proxy=chosen)),
+        lambda chosen: AsyncHonuaClient(_SECURE_SERVER, transport=httpx.AsyncHTTPTransport(proxy=chosen)),
+        lambda chosen: AsyncHonuaClient(
+            _SECURE_SERVER, client=httpx.AsyncClient(base_url=_SECURE_SERVER, proxy=chosen)
+        ),
+    ],
+)
+async def test_grpc_web_uses_the_connections_that_the_caller_supplied(
+    build: Callable[[str], Any], proxy: type[_Proxy], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = build(os.environ["HTTPS_PROXY"])
+    monkeypatch.setenv("HTTPS_PROXY", "http://unused.example.test:3128")
+
+    await _query_over_grpc(client, "grpc-web")
+
+    assert {request_line for request_line, _ in proxy.seen} == {"CONNECT gis.example.test:443"}

@@ -49,7 +49,7 @@ class TestClientConstruction:
 
         mock_ssl_creds.assert_called_once_with()
         mock_secure.assert_called_once_with(
-            "grpc.example.com:443", creds, options=(), compression=grpc.Compression.Gzip
+            "grpc.example.com:443", creds, options=_WITHOUT_PROXY, compression=grpc.Compression.Gzip
         )
         assert ("x-api-key", "k-1") in client._metadata
         mock_stub_cls.assert_called_once()
@@ -402,7 +402,7 @@ class TestAsyncClient:
 
         mock_ssl_creds.assert_called_once_with()
         mock_secure.assert_called_once_with(
-            "grpc.example.com:443", creds, options=(), compression=grpc.Compression.Gzip
+            "grpc.example.com:443", creds, options=_WITHOUT_PROXY, compression=grpc.Compression.Gzip
         )
         assert ("authorization", "Bearer tok-1") in client._metadata
         mock_stub_cls.assert_called_once()

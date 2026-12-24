@@ -10,9 +10,10 @@ import httpx
 import pytest
 
 from honua_admin import AsyncHonuaAdminClient, HonuaAdminClient
-from honua_sdk import AsyncHonuaClient, HonuaClient
-from honua_sdk._default_transport import anonymous_async_transport, anonymous_transport
+from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaError
 from honua_sdk._geoprocessing_lifecycle import _fetch_approved_artifact_async, _fetch_approved_artifact_sync
+from honua_sdk.protocols import SceneAccessFetchOptions
+from honua_sdk.protocols._scene_transport import _fetch_public_endpoint_async, _fetch_public_endpoint_sync
 
 _BASE_URL = "https://gis.example.test"
 _CANDIDATES = {"candidates": [{"address": "1 Main St", "location": {"x": 1, "y": 2}, "score": 100}]}
@@ -153,12 +154,8 @@ async def test_exports_from_another_origin_use_the_sticky_timeout(client_type: A
 
 
 async def _read_scene_asset(client: Any, url: str) -> None:
-    if isinstance(client, HonuaClient):
-        with httpx.Client(transport=anonymous_transport(client)) as assets:
-            assets.get(url)
-    else:
-        async with httpx.AsyncClient(transport=anonymous_async_transport(client)) as assets:
-            await assets.get(url)
+    fetch: Any = _fetch_public_endpoint_sync if isinstance(client, HonuaClient) else _fetch_public_endpoint_async
+    await _finish(fetch(client, url, {"error_cls": HonuaError, "fetch_options": SceneAccessFetchOptions()}))
 
 
 async def _read_artifact(client: Any, url: str) -> None:

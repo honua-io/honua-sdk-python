@@ -145,6 +145,8 @@ class _ChannelOptions:
     interceptors: tuple[Any, ...] = ()
     transport: GrpcTransport = "grpc"
     path_prefix: str = ""
+    #: Connections that a gRPC-Web channel shares instead of opening its own.
+    web_transport: Any = None
 
 
 def _resolve_initial_metadata(
@@ -247,7 +249,7 @@ class HonuaGrpcClient(_BaseGrpcClient):
     @staticmethod
     def _open_channel(target: str, options: _ChannelOptions) -> grpc.Channel | GrpcWebChannel:
         if options.transport == "grpc-web":
-            return GrpcWebChannel(_grpc_web_base_url(target, options))
+            return GrpcWebChannel(_grpc_web_base_url(target, options), transport=options.web_transport)
         creds = _resolve_channel_credentials(options)
         proxy = proxy_channel_options(target, plaintext=creds is None)
         raw_channel = (
@@ -380,7 +382,7 @@ class HonuaGrpcAsyncClient(_BaseGrpcClient):
     @staticmethod
     def _open_channel(target: str, options: _ChannelOptions) -> grpc.aio.Channel | AsyncGrpcWebChannel:
         if options.transport == "grpc-web":
-            return AsyncGrpcWebChannel(_grpc_web_base_url(target, options))
+            return AsyncGrpcWebChannel(_grpc_web_base_url(target, options), transport=options.web_transport)
         creds = _resolve_channel_credentials(options)
         extra_kwargs: dict[str, Any] = {"options": proxy_channel_options(target, plaintext=creds is None)}
         if options.interceptors:

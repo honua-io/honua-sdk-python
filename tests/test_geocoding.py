@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+from decimal import Decimal
 from typing import Any
 
 import httpx
@@ -145,7 +147,7 @@ def test_reverse_geocode_success() -> None:
 
     assert seen["method"] == "GET"
     assert "/GeocodeServer/reverseGeocode" in seen["path"]
-    assert seen["query"]["location"] == "-117.1,32.7"
+    assert json.loads(seen["query"]["location"]) == {"x": -117.1, "y": 32.7, "spatialReference": {"wkid": 4326}}
 
 
 def test_reverse_geocode_returns_none_on_empty() -> None:
@@ -399,6 +401,7 @@ def test_reverse_geocode_address_without_location_keeps_address() -> None:
 
     assert result is not None
     assert result.address == "123 Main St"
+    assert (result.latitude, result.longitude) == (None, None)
 
 
 def test_geocode_request_preserves_subpath_mount_and_encoded_locator() -> None:
@@ -424,3 +427,16 @@ def test_geocode_request_preserves_subpath_mount_and_encoded_locator() -> None:
     assert seen["raw_path"] == (
         "/honua/rest/services/World%20Locator%2Fv2/GeocodeServer/findAddressCandidates"
     )
+
+
+def test_reverse_geocode_states_the_system_of_a_projected_point() -> None:
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.params["location"])
+        assert request.url.params["outSR"] == "3857"
+        return httpx.Response(200, json={"address": {"Match_addr": "a"}, "location": {"x": 1.0, "y": 2.0}})
+
+    with _geocode_client(handler) as client:
+        client.reverse_geocode(Decimal("2.5"), 1.5, spatial_reference_wkid=3857)  # type: ignore[arg-type]
+    assert json.loads(seen[0]) == {"x": 1.5, "y": 2.5, "spatialReference": {"wkid": 3857}}

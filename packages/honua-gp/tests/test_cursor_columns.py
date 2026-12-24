@@ -11,6 +11,7 @@ from _promoted_fakes import NumberedLayersClient, ScriptedProcesses, fc_result
 
 import honua_gp
 from honua_gp import da
+from honua_sdk import HonuaHttpError
 
 ROADS = "honua://services/city/0"
 FIELDS = (
@@ -196,18 +197,41 @@ def test_removing_a_shape_that_an_earlier_update_of_the_row_gave_is_refused(road
         next(cursor)
         next(cursor)
         cursor.updateRow([(8, 9)])
-        with pytest.raises(honua_gp.HonuaGpUnsupportedError, match="cannot remove the geometry"):
+        with pytest.raises(honua_gp.HonuaGpConfigurationError, match="cannot be set to None"):
             cursor.updateRow([None])
 
 
 def test_removing_a_shape_as_json_text_is_refused(roads: RoadSource) -> None:
-    with pytest.raises(honua_gp.HonuaGpUnsupportedError, match="cannot remove the geometry"):
+    with pytest.raises(honua_gp.HonuaGpConfigurationError, match="cannot be set to None"):
         _update_first(["SHAPE@JSON"], lambda _row: ["null"])
     assert roads.edits == []
 
 
 @pytest.mark.parametrize("columns", [["SHAPE@"], ["SHAPE@JSON"], ["SHAPE@XY"], ["SHAPE@X", "SHAPE@Y"], ["Shape"]])
 def test_removing_a_shape_is_refused_because_the_server_keeps_it(roads: RoadSource, columns: list[str]) -> None:
-    with pytest.raises(honua_gp.HonuaGpUnsupportedError, match="cannot remove the geometry"):
+    with pytest.raises(honua_gp.HonuaGpConfigurationError, match="cannot be set to None"):
         _update_first(columns, lambda _row: [None] * len(columns))
     assert roads.edits == []
+
+
+def test_a_reset_sends_the_buffered_edits_before_it_reads_the_rows_again(roads: RoadSource) -> None:
+    with da.UpdateCursor(ROADS, ["SHAPE@XY"]) as cursor:
+        next(cursor)
+        cursor.updateRow([(8, 9)])
+        cursor.reset()
+        assert len(roads.queries) == 1 and len(roads.edits) == 1
+        next(cursor)
+        cursor.updateRow([(5, 6)])
+    assert [edit["updates"][0]["geometry"] for edit in roads.edits] == [{"x": 8, "y": 9}, {"x": 5, "y": 6}]
+
+
+def test_a_star_says_why_the_list_of_fields_could_not_be_read(roads: RoadSource) -> None:
+    cause = HonuaHttpError(status_code=403, message="No access to the layer.")
+
+    def refuse() -> Any:
+        raise cause
+
+    roads.schema = refuse  # type: ignore[method-assign]
+    with pytest.raises(honua_gp.HonuaGpConfigurationError, match="No access to the layer") as refused:
+        da.SearchCursor(ROADS, "*").__enter__()
+    assert refused.value.__cause__ is cause

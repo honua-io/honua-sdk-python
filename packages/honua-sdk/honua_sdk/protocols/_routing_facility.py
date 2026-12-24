@@ -12,10 +12,11 @@ from ._routing_codec import (
     _as_list,
     _as_map,
     _coord_parts,
-    _float,
+    _cost,
     _int,
     _parse_directions,
     _parse_messages,
+    _rank,
     _serialize_points_feature_set,
 )
 from ._routing_models import (
@@ -80,9 +81,9 @@ def parse_closest_facility(raw: JsonObject) -> ClosestFacilityResult:
                 name=str(attrs.get("Name", "")),
                 incident_id=_int(attrs.get("IncidentID")),
                 facility_id=_int(attrs.get("FacilityID")),
-                facility_rank=_int(attrs.get("FacilityRank")),
-                total_length_meters=_float(attrs.get("Total_Length")),
-                total_travel_time_minutes=_float(attrs.get("Total_TravelTime")),
+                facility_rank=_rank(attrs.get("FacilityRank")),
+                total_length_meters=_cost(attrs.get("Total_Length")),
+                total_travel_time_minutes=_cost(attrs.get("Total_TravelTime")),
                 paths=_coord_parts(geom.get("paths")),
                 spatial_reference=dict(gsr) if gsr else None,
             )

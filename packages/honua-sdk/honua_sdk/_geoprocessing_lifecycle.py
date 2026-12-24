@@ -402,6 +402,12 @@ class DismissOutcome:
         return self.state == "requested" and not self.job.is_terminal
 
 
+NOT_STARTED_HINT = (
+    "The server queued the job and did not start it. "
+    "It may be busy, or it may have no worker that can run this process."
+)
+
+
 class GeoprocessingTimeoutError(HonuaError, TimeoutError):
     """Client-side wait expired before the server reported a terminal job state."""
 
@@ -421,7 +427,7 @@ class GeoprocessingTimeoutError(HonuaError, TimeoutError):
             f"Geoprocessing job {job.job_id!r} did not reach a terminal status within {resolved.timeout}s "
             f"(last status: {job.status!r}{f', {job.message}' if job.message else ''})."
         )
-        super().__init__(detail)
+        super().__init__(f"{detail} {NOT_STARTED_HINT}" if job.status == "accepted" else detail)
 
 
 class GeoprocessingPollError(HonuaError):

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from decimal import Decimal
 from typing import Any
 
 import httpx
@@ -152,7 +154,7 @@ async def test_reverse_geocode_success() -> None:
 
     assert seen["method"] == "GET"
     assert "/GeocodeServer/reverseGeocode" in seen["path"]
-    assert seen["query"]["location"] == "-117.1,32.7"
+    assert json.loads(seen["query"]["location"]) == {"x": -117.1, "y": 32.7, "spatialReference": {"wkid": 4326}}
 
 
 async def test_reverse_geocode_returns_none_on_empty() -> None:
@@ -406,3 +408,26 @@ async def test_an_empty_response_body_raises() -> None:
     async with _async_client_with_transport(handler) as client:
         with pytest.raises(HonuaResponseError, match="empty response"):
             await client.forward_geocode("test")
+
+
+async def test_reverse_geocode_states_the_system_of_a_projected_point() -> None:
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.params["location"])
+        assert request.url.params["outSR"] == "3857"
+        return httpx.Response(200, json={"address": {"Match_addr": "a"}, "location": {"x": 1.0, "y": 2.0}})
+
+    async with _async_client_with_transport(handler) as client:
+        await client.reverse_geocode(Decimal("2.5"), 1.5, spatial_reference_wkid=3857)  # type: ignore[arg-type]
+    assert json.loads(seen[0]) == {"x": 1.5, "y": 2.5, "spatialReference": {"wkid": 3857}}
+
+
+async def test_reverse_geocode_gives_no_coordinates_when_the_server_gives_none() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"address": {"Match_addr": "123 Main St"}})
+
+    async with _async_client_with_transport(handler) as client:
+        result = await client.reverse_geocode(32.7, -117.1)
+    assert result is not None
+    assert (result.latitude, result.longitude) == (None, None)

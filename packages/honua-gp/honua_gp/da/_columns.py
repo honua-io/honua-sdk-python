@@ -25,9 +25,11 @@ def _named_columns(requested: Sequence[str], layer: LayerReader) -> tuple[str, .
     is_job_result = isinstance(layer.source, OutputArtifactSource)
     names = layer.source.field_names() if is_job_result else tuple(field.name for field in layer.fields)
     if not names and not is_job_result:
+        reason = f": {layer.schema_error}" if layer.schema_error is not None else ""
         raise HonuaGpConfigurationError(
-            "field_names='*' needs the layer's list of fields, which the source does not give. Name the fields."
-        )
+            f"field_names='*' needs the layer's list of fields, which the source does not give{reason}. "
+            "Name the fields."
+        ) from layer.schema_error
     return tuple(dict.fromkeys(column for name in requested for column in (names if name == "*" else (name,))))
 
 

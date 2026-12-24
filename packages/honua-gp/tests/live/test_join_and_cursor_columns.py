@@ -12,7 +12,7 @@ import httpx
 import pytest
 
 import honua_gp
-from honua_gp import HonuaGpUnsupportedError
+from honua_gp import HonuaGpConfigurationError
 from honua_gp.analysis import Near, SpatialJoin
 from honua_gp.management import MakeFeatureLayer, SelectLayerByAttribute
 from honua_sdk import HonuaClient
@@ -106,8 +106,23 @@ def test_a_row_without_a_shape_is_editable_and_a_shape_is_not_cleared_silently(m
             cursor.updateRow([(-122.45, 37.75)])
     with honua_gp.da.UpdateCursor("scratch", ["SHAPE@"]) as cursor:
         for _ in cursor:
-            with pytest.raises(HonuaGpUnsupportedError, match="cannot remove the geometry"):
+            with pytest.raises(HonuaGpConfigurationError, match="cannot be set to None"):
                 cursor.updateRow([None])
+
+
+def test_a_shape_put_back_after_a_reset_is_the_one_the_server_keeps(marker: str) -> None:
+    original, moved = (-122.45, 37.75), (-122.4, 37.7)
+    with honua_gp.da.InsertCursor(POINTS_URI, ["name", "SHAPE@XY"]) as cursor:
+        cursor.insertRow([marker, original])
+    MakeFeatureLayer(POINTS_URI, "scratch", f"name = '{marker}'")
+    with honua_gp.da.UpdateCursor("scratch", ["SHAPE@XY"]) as cursor:
+        next(cursor)
+        cursor.updateRow([moved])
+        cursor.reset()
+        assert next(cursor) == [pytest.approx(moved)]
+        cursor.updateRow([original])
+    with honua_gp.da.SearchCursor("scratch", ["SHAPE@XY"]) as cursor:
+        assert list(cursor) == [(pytest.approx(original),)]
 
 
 def test_a_spatial_join_of_a_selection_gives_only_the_selected_features() -> None:

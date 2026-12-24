@@ -231,11 +231,19 @@ def requested_output_srid(parameters: Mapping[str, Any] | None) -> int | None:
 
 
 def labelled_results(process_id: str, inputs: Mapping[str, Any], results: JsonObject) -> JsonObject:
-    """Name the coordinate system of the features that a ``geometry.*`` process returned without one."""
-    if not process_id.startswith("geometry."):
-        return results
-    srid = requested_output_srid(inputs) or int(inputs.get("srid") or inputs.get("fromSrid") or WGS84_SRID)
-    return _labelled_members(results, lambda _collection: srid)
+    """Name the coordinate system of the features that *process_id* returned without one, as *inputs* state it."""
+    srid = requested_output_srid(inputs)
+    if srid is None and process_id.startswith("geometry."):
+        srid = int(inputs.get("srid") or inputs.get("fromSrid") or WGS84_SRID)
+    elif srid is None:
+        srid = _inline_input_srid(inputs)
+    return results if srid is None else _labelled_members(results, lambda _collection: srid)
+
+
+def _inline_input_srid(inputs: Mapping[str, Any]) -> int | None:
+    features = inputs.get("input")
+    collection = collection_in_data_uri(features) if isinstance(features, str) else None
+    return None if collection is None else declared_srid(collection)
 
 
 def labelled_by_process(results: JsonObject) -> JsonObject:

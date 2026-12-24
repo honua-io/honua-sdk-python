@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import math
-import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -18,6 +17,7 @@ from ._geoprocessing_inputs import (
     format_fields,
     format_number,
 )
+from ._geoprocessing_join_filter import join_filter
 from ._geoprocessing_lifecycle import ExecutionOptions
 from ._geoprocessing_models import LayerReference
 
@@ -192,8 +192,6 @@ class HotspotOptions:
             raise ValueError(f"distance_band must be a finite positive number; got {self.distance_band!r}.")
 
 
-_SQL_TEXT_RE = re.compile(r"'(?:[^']|'')*'")
-_OR_RE = re.compile(r"\bOR\b", re.IGNORECASE)
 
 
 def _catalog_join_layer(join_layer: LayerInput | OverlayInput) -> LayerReference:
@@ -204,25 +202,6 @@ def _catalog_join_layer(join_layer: LayerInput | OverlayInput) -> LayerReference
     raise ValueError(
         "analytics.spatial-join requires join_layer to be a catalog layer int or catalogLayer LayerReference."
     )
-
-
-def _join_filter(join_layer: LayerReference, join_where: str | None) -> str | None:
-    """The one SQL filter the server applies to the join layer."""
-    selected = join_layer.to_inputs()
-    unsupported = sorted(set(selected) - {"layerId", "where"})
-    if unsupported:
-        raise ValueError(
-            f"The server filters the join layer of a spatial join by SQL only, so it cannot apply {unsupported!r} "
-            "from its selection. Use LayerSelection(where=...)."
-        )
-    clauses = [clause.strip() for clause in (selected.get("where"), join_where) if clause and clause.strip()]
-    for clause in clauses:
-        if _OR_RE.search(_SQL_TEXT_RE.sub("", clause)):
-            raise ValueError(
-                f"The server filters the join layer of a spatial join by comparisons joined by AND only, so it cannot "
-                f"apply {clause!r}."
-            )
-    return " AND ".join(clauses) or None
 
 
 def _build_catalog_spatial_join(
@@ -238,9 +217,9 @@ def _build_catalog_spatial_join(
     inputs["predicate"] = opts.predicate
     if opts.distance is not None:
         inputs["distance"] = _require_positive_finite(opts.distance, "distance")
-    join_filter = _join_filter(join, opts.join_where)
-    if join_filter is not None:
-        inputs["joinWhere"] = join_filter
+    filter_text = join_filter(join, opts.join_where)
+    if filter_text is not None:
+        inputs["joinWhere"] = filter_text
     carry = format_fields(opts.carry_fields)
     if carry is not None:
         inputs["carryFields"] = carry

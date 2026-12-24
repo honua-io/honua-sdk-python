@@ -10,7 +10,7 @@ from typing import Any
 from honua_sdk import ApplyEditsResult
 
 from honua_gp._compat import anchor_for
-from honua_gp._errors import ExecuteError, HonuaGpConfigurationError, HonuaGpUnsupportedError
+from honua_gp._errors import ExecuteError, HonuaGpConfigurationError
 
 _MAX_EDIT_FAILURE_SUMMARY = 5
 _POINT_DIMENSIONS = 2
@@ -34,13 +34,9 @@ def _changed_geometry(tokens: Mapping[str, Any], current: Mapping[str, Any]) -> 
         changed = {token: tokens[token] for token in _COORDINATE_TOKENS & tokens.keys()} if changed else {}
     geometry = _geometry_for_write(changed)
     if geometry is None and any(current.get(token) is not None for token in changed):
-        raise HonuaGpUnsupportedError(
-            "da.UpdateCursor",
-            compat_anchor=anchor_for("da.UpdateCursor"),
-            replacement_hint=(
-                "The server cannot remove the geometry of an existing feature. "
-                "Delete the row and insert it again without a geometry."
-            ),
+        raise HonuaGpConfigurationError(
+            "The shape of a row cannot be set to None: the server keeps the geometry of an existing feature. "
+            "Delete the row and insert it again without a geometry."
         )
     return geometry
 

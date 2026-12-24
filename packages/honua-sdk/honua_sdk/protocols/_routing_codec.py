@@ -189,8 +189,13 @@ def build_od_matrix_form(
     return _apply_common_options(form, opts)
 
 
-def _float(value: Any) -> float:
-    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0.0
+def _cost(value: Any) -> float | None:
+    """A length, a time or a break; ``None`` when the server gives none, which is not the same as zero."""
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def _rank(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
 def _int(value: Any) -> int:
@@ -235,8 +240,8 @@ def _parse_directions(raw: Mapping[str, Any]) -> tuple[RouteDirections, ...]:
         steps = tuple(
             DirectionStep(
                 str(a.get("text", "")),
-                _float(a.get("length")),
-                _float(a.get("time")),
+                _cost(a.get("length")),
+                _cost(a.get("time")),
                 str(a.get("maneuverType", "")),
             )
             for f in _as_list(entry.get("features"))
@@ -246,9 +251,9 @@ def _parse_directions(raw: Mapping[str, Any]) -> tuple[RouteDirections, ...]:
             RouteDirections(
                 _int(entry.get("routeId")),
                 str(entry.get("routeName", "")),
-                _float(summary.get("totalLength")),
-                _float(summary.get("totalTime")),
-                _float(summary.get("totalDriveTime")),
+                _cost(summary.get("totalLength")),
+                _cost(summary.get("totalTime")),
+                _cost(summary.get("totalDriveTime")),
                 steps,
             )
         )
@@ -269,8 +274,8 @@ def parse_route_solve(raw: JsonObject) -> RouteSolveResult:
         routes.append(
             SolvedRoute(
                 str(attrs.get("Name", "")),
-                _float(attrs.get("Total_Length")),
-                _float(attrs.get("Total_TravelTime")),
+                _cost(attrs.get("Total_Length")),
+                _cost(attrs.get("Total_TravelTime")),
                 _coord_parts(geom.get("paths")),
                 dict(gsr) if gsr else None,
             )
@@ -294,8 +299,8 @@ def parse_service_area(raw: JsonObject) -> ServiceAreaResult:
                 _int(attrs.get("ObjectID")),
                 _int(attrs.get("FacilityID")),
                 str(attrs.get("Name", "")),
-                _float(attrs.get("FromBreak")),
-                _float(attrs.get("ToBreak")),
+                _cost(attrs.get("FromBreak")),
+                _cost(attrs.get("ToBreak")),
                 _coord_parts(geom.get("rings")),
                 dict(gsr) if gsr else None,
             )
@@ -314,9 +319,9 @@ def parse_od_cost_matrix(raw: JsonObject) -> OdCostMatrixResult:
             OdCostMatrixEntry(
                 _int(attrs.get("OriginID")),
                 _int(attrs.get("DestinationID")),
-                _int(attrs.get("DestinationRank")),
-                _float(attrs.get("Total_Time")),
-                _float(attrs.get("Total_Distance")),
+                _rank(attrs.get("DestinationRank")),
+                _cost(attrs.get("Total_Time")),
+                _cost(attrs.get("Total_Distance")),
                 _coord_parts(geom.get("paths")),
             )
         )

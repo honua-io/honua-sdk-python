@@ -11,6 +11,7 @@ import math
 from collections.abc import Mapping
 from copy import deepcopy
 from datetime import date
+from decimal import Decimal
 from typing import Any
 
 from ._feature_reference import CoordinateSystem, common_system, coordinate_system, stated_axis_uri, states_reference
@@ -709,6 +710,8 @@ def _json_safe_value(value: Any) -> Any:  # noqa: PLR0911 -- value type dispatch
         pass
     if isinstance(value, date):
         return value.isoformat()
+    if isinstance(value, Decimal):
+        return int(value) if value == value.to_integral_value() else float(value)
     if hasattr(value, "item"):
         try:
             return value.item()

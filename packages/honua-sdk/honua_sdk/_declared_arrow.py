@@ -14,7 +14,9 @@ if TYPE_CHECKING:
     import pyarrow as pa
 
 _INTEGERS = frozenset({"INTEGER", "BIG_INTEGER", "DATE_TIME"})
-_DECIMALS = frozenset({"DOUBLE", "FLOAT"})
+_FLOATS = frozenset({"DOUBLE", "FLOAT"})
+#: Room for 29 digits before the point and 28 after it, the most that the server sends.
+_DECIMAL_DIGITS, _DECIMAL_SCALE = 57, 28
 
 
 class DeclaredColumns:
@@ -81,6 +83,8 @@ def _arrow_type(type_name: str) -> Any:
     pa = arrow.ensure_pyarrow()
     if type_name in _INTEGERS:
         return pa.int64()
-    if type_name in _DECIMALS:
+    if type_name in _FLOATS:
         return pa.float64()
+    if type_name == "DECIMAL":
+        return pa.decimal256(_DECIMAL_DIGITS, _DECIMAL_SCALE)
     return {"BOOLEAN": pa.bool_(), "BINARY": pa.binary()}.get(type_name, pa.string())

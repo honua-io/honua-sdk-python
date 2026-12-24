@@ -47,6 +47,22 @@ with HonuaGrpcClient(
 queries and streaming. For long-running sessions pass a refreshable
 `auth_provider` to the client; `bearer_token=` is a static token snapshot.
 
+### Values that keep every digit
+
+A layer published with exact types sends decimals and timestamps without
+rounding them, and gRPC is the protocol that carries them in full:
+
+| Field type | Python value |
+| --- | --- |
+| `DECIMAL` | `decimal.Decimal` |
+| `TIMESTAMP_OFFSET` | `str`, RFC 3339 text with its offset, such as `2024-02-29T18:29:59.123456+00:00` |
+| `DATE`, `TIME` | `str`, such as `2024-02-29` and `23:59:59.5` |
+| `DATE_TIME` | `int`, UTC milliseconds since 1970 |
+
+A layer published without exact types, which is the default, declares `DOUBLE`
+and `DATE_TIME` for the same columns. An edit writes a `Decimal` as an exact
+value. It cannot write a timestamp with an offset yet.
+
 ## Native edits
 
 Use the same TLS client for adds, updates and deletes through the versioned

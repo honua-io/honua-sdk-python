@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from decimal import Decimal
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
@@ -102,6 +103,10 @@ def _attribute(value: object) -> common.AttributeValue:
         return common.AttributeValue(null_value=common.NULL_VALUE)
     if isinstance(value, (dict, list)):
         return common.AttributeValue(json_value=json.dumps(value, separators=(",", ":"), allow_nan=False))
+    if isinstance(value, Decimal):
+        if not value.is_finite():
+            raise ValueError(f"A native edit cannot write the decimal {value}.")
+        return common.AttributeValue(decimal_value=f"{value:f}")
     for kind, case in _SCALAR_CASES:
         if isinstance(value, kind):
             attribute = common.AttributeValue()

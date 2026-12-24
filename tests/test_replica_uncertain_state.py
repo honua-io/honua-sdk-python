@@ -69,6 +69,19 @@ def test_a_repeated_upload_waits_for_the_unfinished_pull(replica: SharedReplica)
     assert len(replica.open_conflicts()) == 1
 
 
+def test_a_withdrawn_upload_still_updates_the_other_features(replica: SharedReplica) -> None:
+    replica.queue("client name")
+    replica.queue("other client name", 2)
+    replica.store.queue_edit(REPLICA, LocalEditDraft(0, "add", payload={"attributes": {"name": "new"}}))
+    replica.store.next_upload(REPLICA, conflict_handling="manualReview")
+    replica.pull(_CHANGED)
+
+    result = replica.push()
+
+    assert replica.server.rows == {1: "server name", 2: "other client name"}
+    assert [(edit.operation, edit.outcome_unknown) for edit in result.rejected_edits] == [("update", True), ("add", True)]
+
+
 def test_a_store_of_an_earlier_release_needs_a_pull_first(tmp_path: Path) -> None:
     path = tmp_path / "replica.db"
     with shared_replica(path):
@@ -167,13 +180,13 @@ def test_a_choice_settles_an_edit_with_an_unknown_outcome(
 
 
 @pytest.mark.parametrize("choice", ["keep_client", "keep_server"])
-def test_a_later_edit_can_still_be_decided_after_a_repeated_upload(replica: SharedReplica, choice: Any) -> None:
+def test_a_later_edit_can_still_be_decided_after_an_upload_was_withdrawn(replica: SharedReplica, choice: Any) -> None:
     replica.queue("client name")
     replica.store.next_upload(REPLICA, conflict_handling="manualReview")
     replica.queue("later client name")
     replica.pull(_CHANGED)
-    replica.push()
-    assert [conflict.applied for conflict in replica.open_conflicts()] == [True, False]
+    assert len(replica.push().rejected_edits) == 2
+    assert [conflict.applied for conflict in replica.open_conflicts()] == [False]
 
     replica.pull(_CHANGED)
     replica.store.resolve_conflict(REPLICA, LocalConflictResolution(0, 1, choice))

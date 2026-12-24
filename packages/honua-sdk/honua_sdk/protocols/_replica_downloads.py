@@ -42,6 +42,31 @@ def _position(server_gen: int | None, layer_server_gens: Iterable[int]) -> int |
     return server_gen if server_gen is not None else min(layer_server_gens, default=None)
 
 
+def is_complete_copy(result: SynchronizeReplicaResult) -> bool:
+    """Whether *result* replaces every stored feature of the replica."""
+    return result.full_resync_required and moves_position(result)
+
+
+def moves_position(result: SynchronizeReplicaResult) -> bool:
+    """Whether the server has delivered every change up to the position that *result* states."""
+    return result.sync_direction != "upload" and not result.exceeded_transfer_limit
+
+
+def state_after(existing: LocalReplicaState, result: SynchronizeReplicaResult) -> LocalReplicaState:
+    """Return the state that holds the position *result* reached. A complete copy replaces every position."""
+    if not moves_position(result):
+        return existing
+    stated = {item.layer_id: item.server_gen for item in result.layer_server_gens}
+    if is_complete_copy(result) and (stated or result.server_gen is not None):
+        return replace(existing, server_gen=result.server_gen, layer_server_gens=stated, is_partial=False)
+    return replace(
+        existing,
+        server_gen=existing.server_gen if result.server_gen is None else result.server_gen,
+        layer_server_gens={**existing.layer_server_gens, **stated},
+        is_partial=False,
+    )
+
+
 class PullWindows:
     """The windows of one pull, and the position that the next one starts from.
 

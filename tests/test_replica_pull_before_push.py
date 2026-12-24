@@ -144,11 +144,11 @@ def test_an_upload_with_a_lost_reply_does_not_overwrite_a_pulled_change_unseen(r
     replica.store.next_upload(REPLICA, conflict_handling="manualReview")
     replica.pull(_CHANGED)
 
-    replica.push()
+    assert not replica.push().success
 
-    assert replica.server.rows[1] == "client name"
+    assert replica.server.rows[1] == "server name"
     (conflict,) = replica.open_conflicts()
-    assert conflict.applied
+    assert not conflict.applied
     assert (conflict.server_feature or {})["attributes"]["name"] == "server name"
 
 

@@ -13,7 +13,7 @@ from typing import Any
 
 from ._replica_applied_edits import feature_after, state_at_most, with_server_ids
 from ._replica_conflicts import ConflictTable, with_queued_edits
-from ._replica_downloads import DownloadMarks, download_position
+from ._replica_downloads import DownloadMarks, download_position, is_complete_copy, moves_position, state_after
 from ._replica_edit_rules import (
     DEPENDS_ON_REJECTED_EDIT,
     OUTCOME_UNKNOWN,
@@ -97,29 +97,6 @@ def _feature_rows(
             extract_feature_parts(feature, object_id_field) for feature in features
         )
     ]
-
-
-def _is_complete_copy(result: SynchronizeReplicaResult) -> bool:
-    return result.full_resync_required and _moves_position(result)
-
-
-def _moves_position(result: SynchronizeReplicaResult) -> bool:
-    return result.sync_direction != "upload" and not result.exceeded_transfer_limit
-
-
-def _state_after(existing: LocalReplicaState, result: SynchronizeReplicaResult) -> LocalReplicaState:
-    """Return the state that holds the position *result* reached. A complete copy replaces every position."""
-    if not _moves_position(result):
-        return existing
-    stated = {item.layer_id: item.server_gen for item in result.layer_server_gens}
-    if _is_complete_copy(result) and (stated or result.server_gen is not None):
-        return replace(existing, server_gen=result.server_gen, layer_server_gens=stated, is_partial=False)
-    return replace(
-        existing,
-        server_gen=existing.server_gen if result.server_gen is None else result.server_gen,
-        layer_server_gens={**existing.layer_server_gens, **stated},
-        is_partial=False,
-    )
 
 
 class LocalReplicaStore:
@@ -398,11 +375,17 @@ class LocalReplicaStore:
             uploads = "SELECT * FROM pending_uploads WHERE replica_id = ? ORDER BY rowid"
             for row in self._conn.execute(uploads, (replica_id,)).fetchall():
                 upload = self._stored_upload(row)
-                if may_repeat_upload(int(row["created_at"]), now_ms()):
-                    if conflict_handling == "manualReview":
-                        self._downloads.require_finished(replica_id, self._uploaded_edits(upload))
-                    return upload
-                self._give_up_upload(upload)
+                uploaded = self._uploaded_edits(upload)
+                if not may_repeat_upload(int(row["created_at"]), now_ms()):
+                    self._give_up_upload(upload, uploaded)
+                    continue
+                if conflict_handling == "manualReview":
+                    self._downloads.require_finished(replica_id, uploaded)
+                    if self._conflicts.is_overtaken(upload.upload_key):
+                        self._give_up_upload(upload, uploaded)
+                        self._conflicts.send_updates_again([edit.edit_id for edit in uploaded])
+                        continue
+                return upload
             self._write_missing_object_ids(replica_id)
             if conflict_handling == "manualReview":
                 self._conflicts.hold_overtaken_edits(replica_id)
@@ -528,8 +511,7 @@ class LocalReplicaStore:
         ).fetchall()
         return [self._with_object_id(row_to_pending_edit(row)) for row in rows]
 
-    def _give_up_upload(self, upload: QueuedUpload) -> None:
-        edits = self._uploaded_edits(upload)
+    def _give_up_upload(self, upload: QueuedUpload, edits: Iterable[PendingLocalEdit]) -> None:
         self._forget_upload(upload)
         self._leave_undecided({edit.edit_id: OUTCOME_UNKNOWN for edit in edits})
 
@@ -709,9 +691,9 @@ class LocalReplicaStore:
         existing = self._require_replica(result.replica_id)
         if not result.success:
             return existing
-        next_state = replace(_state_after(existing, result), updated_at=now_ms())
+        next_state = replace(state_after(existing, result), updated_at=now_ms())
         with self._download(result.replica_id):
-            if _is_complete_copy(result):
+            if is_complete_copy(result):
                 self._conn.execute("DELETE FROM features WHERE replica_id = ?", (result.replica_id,))
             for change in result.edits:
                 downloaded = (*change.add_features, *change.update_features)
@@ -730,12 +712,12 @@ class LocalReplicaStore:
                 self._conflicts.queue_withheld_edits(result.replica_id, result.conflicts)
             self._record_server_side(result.replica_id, result)
             self._conn.execute(UPSERT_REPLICA_SQL, _replica_params(next_state))
-            if _moves_position(result):
+            if moves_position(result):
                 self._downloads.finish(result.replica_id)
         return self.get_replica(result.replica_id) or next_state
 
     def _record_server_side(self, replica_id: str, result: SynchronizeReplicaResult) -> None:
-        if _moves_position(result):
+        if moves_position(result):
             self._conflicts.record_server_rows(replica_id, None)
             return
         downloaded = {(change.layer_id, int(object_id)) for change in result.edits for object_id in change.delete_ids}

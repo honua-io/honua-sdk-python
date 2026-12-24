@@ -73,6 +73,10 @@ WHERE status = 'open' AND applied = 0 AND (replica_id, layer_id, object_id) IN (
     SELECT replica_id, layer_id, object_id FROM pending_edits WHERE edit_id = ? AND overtaken = 1
 )
 """
+_SEND_UPDATES_AGAIN_SQL = """
+UPDATE pending_edits SET rejection = NULL, outcome_unknown = 0
+WHERE edit_id = ? AND operation = 'update' AND overtaken = 0
+"""
 _FOUND_BY_DOWNLOAD = -1
 _REPLACE_FOUND_BY_DOWNLOAD_SQL = """
 DELETE FROM conflicts
@@ -298,6 +302,20 @@ class ConflictTable:
         features = [(int(row["layer_id"]), int(row["object_id"])) for row in found]
         self._open_conflicts(replica_id, features, self.rows_of_queued_edits(replica_id))
         self._conn.execute(_HOLD_OVERTAKEN_EDITS_SQL, (_OVERTAKEN, DEPENDS_ON_REJECTED_EDIT, replica_id, replica_id))
+
+    def is_overtaken(self, upload_key: str) -> bool:
+        """Whether an upload holds an edit of a feature that a download has changed since."""
+        found = self._conn.execute(
+            "SELECT 1 FROM pending_edits WHERE upload_key = ? AND overtaken = 1 LIMIT 1", (upload_key,)
+        )
+        return found.fetchone() is not None
+
+    def send_updates_again(self, edit_ids: Collection[int]) -> None:
+        """Queue the updates among *edit_ids* again, which changes nothing if the server has applied them.
+
+        Those of a feature that a download has changed keep waiting for a choice.
+        """
+        self._conn.executemany(_SEND_UPDATES_AGAIN_SQL, [(edit_id,) for edit_id in edit_ids])
 
     def mark_overwritten(self, edit_ids: Collection[int]) -> None:
         """Record that the server applied these edits over the change that a download had delivered."""

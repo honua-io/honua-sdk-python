@@ -171,7 +171,7 @@ Every public function, and every method and property of a public class, by modul
 - Smaller classes: FeatureStreamCapabilities (from_dict); FeatureStreamLayerCapability (from_dict); WebSocketConnection (close, recv, send); WebSocketHandshakeError (retryable)
 ### honua_sdk.cog
 - Functions: evaluate_cog_support, evaluate_cog_tile_matrix_set
-- Smaller classes: CogMask (decoded_tile_bytes, row_bytes); CogWindowData (to_numpy, to_rioxarray, to_valid_mask)
+- Smaller classes: CogMask (decoded_tile_bytes, row_bytes); CogSessionOptions (holds_credentials); CogWindowData (to_numpy, to_rioxarray, to_valid_mask)
 ### honua_admin
 - Functions: evaluate_admin_compatibility
 - AdminLayersClient: disable, disable_service, discover_tables, enable, enable_service, export, get_style, list, list_page, publish, update_style

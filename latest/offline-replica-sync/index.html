@@ -1935,6 +1935,10 @@
 (<code>ReplicaSyncClient</code> / <code>AsyncReplicaSyncClient</code>) with a zero-dependency SQLite store
 (<code>LocalReplicaStore</code>, using WAL mode for on-disk databases) that tracks replica generation
 cursors, cached features, queued offline edits, and unresolved sync conflicts.</p>
+<p>A new store file, with its <code>-wal</code> and <code>-shm</code> companions, is readable only by the user who creates
+it. On Windows it takes the permissions of its folder, and a file that already exists keeps its
+own. The file is not encrypted: anyone who can read it, a backup of it or the disk sees the
+features and the queued edits. Keep replicas of sensitive data on an encrypted disk.</p>
 <h2 id="create-a-replica-and-persist-locally">Create a replica and persist locally<a class="headerlink" href="#create-a-replica-and-persist-locally" title="Permanent link">&para;</a></h2>
 <p>Pass a <code>LocalReplicaStore</code> into <code>create_replica()</code>, <code>pull_changes()</code>, <code>push_edits()</code>, and
 <code>unregister_replica()</code> to keep the local SQLite database and server generation cursors in sync

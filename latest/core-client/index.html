@@ -1961,7 +1961,9 @@ layers or collections directly without descriptor boilerplate:</p>
 </code></pre></div>
 <p>In notebooks, <code>Source</code>, <code>Result</code>, and <code>LayerSchema</code> implement <code>_repr_html_()</code>,
 and <code>Source.explore()</code> / <code>Result.explore()</code> delegate to <code>lonboard.viz</code> or
-<code>GeoDataFrame.explore()</code> when <code>honua-sdk[viz]</code> is installed.</p>
+<code>GeoDataFrame.explore()</code> when <code>honua-sdk[viz]</code> is installed. A preview shows attribute values
+as text. For a tooltip in <code>lonboard</code>, pass <code>map_kwargs={"show_tooltip": True}</code> to <code>explore()</code>. If you
+turn the tooltip on later, on the map that you got, <code>lonboard</code> reads the values as HTML.</p>
 <h2 id="shared-source-queries">Shared Source Queries<a class="headerlink" href="#shared-source-queries" title="Permanent link">&para;</a></h2>
 <p>For application code that wants the same shape across data protocols, prefer
 the shared Source/Query/Result API. <code>client.source(...)</code> binds a

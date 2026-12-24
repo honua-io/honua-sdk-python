@@ -2142,7 +2142,12 @@ and actionable <code>guidance</code>.</p>
 <h2 id="tools-of-another-mcp-server">Tools of another MCP server<a class="headerlink" href="#tools-of-another-mcp-server" title="Permanent link">&para;</a></h2>
 <p><code>ToolSpec.from_mcp()</code> turns a tool that <code>HonuaMcpClient</code> lists into a definition that a
 policy governs. A tool that does not declare itself read-only counts as mutating, so it is
-neither listed nor called until the policy allows mutations and the call is confirmed:</p>
+neither listed nor called until the policy allows mutations and the call is confirmed.</p>
+<p>The other server writes these hints itself, and the SDK cannot check them. Register its tools only
+if you trust that server to describe them truthfully. Otherwise set <code>effect=ToolEffect.MUTATION</code>
+and <code>mutating=True</code> on each definition with <code>dataclasses.replace()</code>, or list the tools that you have
+checked in <code>AgentSafetyPolicy.allowed_tools</code>. A definition with the name of a built-in tool never
+makes the built-in tool less strict.</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.agent_tools</span><span class="w"> </span><span class="kn">import</span> <span class="n">AgentSafetyPolicy</span><span class="p">,</span> <span class="n">ToolRegistry</span><span class="p">,</span> <span class="n">ToolSpec</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.agent_tools.adapters</span><span class="w"> </span><span class="kn">import</span> <span class="n">McpAdapterOptions</span><span class="p">,</span> <span class="n">create_mcp_tool_handlers</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.agent_tools.mcp_client</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaMcpClient</span><span class="p">,</span> <span class="n">McpClientConfig</span>

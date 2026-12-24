@@ -1978,6 +1978,11 @@ and enforces <code>AgentSafetyPolicy</code> on every tool call.</p>
 adapter options can only narrow them: a tool, origin, or mutation must be permitted by both
 policies, the smaller row and byte limits apply, and every confirmation either policy requires
 is asked for. Converting never changes the toolkit or its registry.</p>
+<p>A policy can require confirmation without a <code>confirmation_token</code> or <code>confirmation_callback</code> to ask
+for it. If that is the adapter's policy, the confirmation of the toolkit's policy counts for both.
+If the toolkit's policy requires no confirmation or cannot ask for it either, every tool that
+changes something is refused. A toolkit whose own policy cannot ask refuses them too, even if the
+adapter's policy can ask.</p>
 <h3 id="langchain-to_langchain_tools">LangChain (<code>to_langchain_tools</code>)<a class="headerlink" href="#langchain-to_langchain_tools" title="Permanent link">&para;</a></h3>
 <p>Requires <code>pip install langchain-core</code> (or pass a duck-typed <code>tool_cls</code> in <code>LangChainAdapterOptions</code>):</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaClient</span>

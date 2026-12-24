@@ -81,7 +81,7 @@ class RepeatedPageCheck:
         if reading.row_keys or self._offset_honoured or reading.row_count == 0:
             return False
         rows = [feature.raw for feature in reading.page.features]
-        if rows == self._previous:
+        if rows == self._previous[: len(rows)]:
             return True
         self._previous = rows
         self._rows_read += reading.row_count

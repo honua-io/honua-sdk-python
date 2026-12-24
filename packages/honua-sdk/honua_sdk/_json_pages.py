@@ -126,7 +126,7 @@ class JsonPageSource:
         rows = self.layout.rows_of(page)
         self._rows_received += len(rows)
         row_keys = [self.layout.row_key(row) for row in rows]
-        self._rows_may_repeat = any(isinstance(key, RowContent) for key in row_keys)
+        self._rows_may_repeat = self._rows_may_repeat or any(isinstance(key, RowContent) for key in row_keys)
         continuation = self._continuation(page, response_url)
         has_links = isinstance(page.get("links"), list)
         more: bool | None = None

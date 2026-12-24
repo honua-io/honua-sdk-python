@@ -68,7 +68,8 @@ class PageReading(Generic[PageT]):
     after it: it was the last if the next offset returns it again.
     ``offset_after_links`` allows an offset request to follow a linked page.
     ``keys_may_repeat`` says that rows are only known by their content, so that
-    the next page may look the same. ``total`` then tells whether rows remain.
+    the next page may look the same. With a ``total``, one row past the end is
+    then requested: only a server that ignores the offset returns it.
     """
 
     page: PageT
@@ -107,6 +108,9 @@ class PageWalk:
         self._previous_row_keys: frozenset[Hashable] = frozenset()
         self._followed: set[Hashable] = set() if window.start_key is None else {window.start_key}
         self._ends_if_repeated = False
+        self._offset_is_honoured = False
+        self._checks_past_the_end = False
+        self._position_after_check: PagePosition | None = None
         self._position = self._position_after()
 
     @property
@@ -116,7 +120,17 @@ class PageWalk:
 
     def accept(self, reading: PageReading[Any]) -> bool:
         """Check a page, and return whether it holds rows to hand to the caller."""
+        if self._checks_past_the_end:
+            if reading.row_count > 0:
+                raise self._incomplete("the server returned the previous page again")
+            self._offset_is_honoured = True
+            self._checks_past_the_end = False
+            self._position = self._position_after_check
+            return False
         if self._repeats_previous_page(reading):
+            if reading.keys_may_repeat and (reading.total is not None or reading.continuation is not None):
+                self._checks_past_the_end = reading.continuation is None and not self._offset_is_honoured
+                return True
             if self._ends_if_repeated:
                 self._position = None
                 return False
@@ -126,6 +140,12 @@ class PageWalk:
 
     def advance(self, reading: PageReading[Any]) -> None:
         """Move past an accepted page."""
+        self._move_past(reading)
+        if self._checks_past_the_end and reading.total is not None:
+            self._position_after_check = self._position
+            self._position = PagePosition(reading.total, 1)
+
+    def _move_past(self, reading: PageReading[Any]) -> None:
         requested = self._requested()
         self._rows_read += reading.row_count
         if self._limit_reached() or not self._has_more(reading, requested):
@@ -171,8 +191,6 @@ class PageWalk:
         return False
 
     def _repeats_previous_page(self, reading: PageReading[Any]) -> bool:
-        if reading.keys_may_repeat and (reading.total is not None or reading.continuation is not None):
-            return False
         # A shorter page may legitimately end on rows that edits moved across the page boundary.
         repeated_page_size = min(self._requested().record_count, len(self._previous_row_keys))
         return (

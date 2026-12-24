@@ -65,6 +65,14 @@ async def test_a_read_fails_when_the_server_ignores_the_offset(client_type: Any,
     assert caught.value.resume_offset == 2
 
 
+async def test_a_shorter_last_page_is_checked_too(client_type: Any) -> None:
+    server = _NamesOnly(["Pier", "Dock", "Quay"])
+    server.honours_offset = False
+
+    with pytest.raises(HonuaIncompleteResultError, match="the previous page again"):
+        await _finish(server.client(client_type).feature_server("harbour").query_all(0, page_size=2, limit=3))
+
+
 async def test_rows_that_look_alike_are_all_read(client_type: Any) -> None:
     server = _NamesOnly(["Pier"] * 9)
 

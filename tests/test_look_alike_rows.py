@@ -54,3 +54,28 @@ async def test_a_limit_ends_the_read_of_look_alike_rows(client_type: Any) -> Non
 async def test_a_server_that_repeats_a_page_and_does_not_count_is_still_refused(client_type: Any) -> None:
     with pytest.raises(HonuaIncompleteResultError, match="previous page again"):
         await _read(client_type, _Server(9, counts=False))
+
+
+class _ServerWithoutOffset(_Server):
+    """Counts the rows but answers every request with the first of them."""
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request.url.params)
+        rows = [{"@odata.id": None, "Status": f"s{number}"} for number in range(self.rows)]
+        page = {"value": rows[: int(request.url.params["$top"])], "@odata.count": self.rows}
+        return httpx.Response(200, json=page)
+
+
+@pytest.mark.parametrize("client_type", [HonuaClient, AsyncHonuaClient])
+@pytest.mark.parametrize("rows", [4, 5, 9])
+async def test_a_server_that_counts_but_ignores_the_offset_is_refused(client_type: Any, rows: int) -> None:
+    with pytest.raises(HonuaIncompleteResultError, match="previous page again"):
+        await _read(client_type, _ServerWithoutOffset(rows, counts=True))
+
+
+async def test_the_offset_is_checked_once() -> None:
+    server = _Server(9, counts=True)
+
+    await _read(HonuaClient, server)
+
+    assert [query["$skip"] for query in server.requests].count("9") == 1

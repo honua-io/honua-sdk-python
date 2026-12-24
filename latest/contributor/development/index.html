@@ -2000,9 +2000,8 @@ wheel from the release manifest. The downloaded wheel must match the digest.</p>
 <p>The required check <code>package</code> waits for these jobs. It fails when one of them
 fails, is skipped or runs no test, so a red live job blocks the merge. A pull
 request from a fork therefore cannot pass it. On a pull request <code>ci.yml</code> calls
-the two workflows; on trunk they run on their own.</p>
-<p><code>conformance-scenarios.yml</code> is not part of <code>package</code> yet, because the suite still
-reports gaps outside this repository. Treat a new red scenario as blocking.</p>
+the three workflows; on trunk they run on their own. A scenario that fails without
+an entry in the suite's list of known gaps blocks the merge too.</p>
 <p>The fixture version is pinned in <code>conformance/FIXTURES_VERSION</code> (1:1 with a
 <code>geospatial.v1</code> schema release) and must equal the workflow's
 <code>CONFORMANCE_FIXTURES_VERSION</code>.</p>
@@ -2046,19 +2045,19 @@ honua-server describes, at the <code>suiteCommit</code> of the pin file, and the
 <td><code>conformance-scenarios.yml</code></td>
 <td><code>pr</code></td>
 <td>The pinned image</td>
-<td>The wheel of the commit</td>
+<td>The wheels of the commit</td>
 </tr>
 <tr>
 <td><code>conformance-nightly.yml</code></td>
 <td><code>nightly</code></td>
 <td>The pinned image</td>
-<td>The wheel of the trunk commit</td>
+<td>The wheels of the trunk commit</td>
 </tr>
 <tr>
 <td><code>conformance-candidate.yml</code></td>
 <td><code>candidate</code></td>
 <td>The image named in the dispatch</td>
-<td>The published wheel named in the dispatch</td>
+<td>The published <code>honua-sdk</code> and <code>honua-gp</code> wheels named in the dispatch</td>
 </tr>
 </tbody>
 </table>

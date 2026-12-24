@@ -13,7 +13,7 @@ import httpx
 import pytest
 
 from honua_admin import AsyncHonuaAdminClient, HonuaAdminClient
-from honua_sdk import HonuaError
+from honua_sdk import HonuaError, diagnostics
 from honua_sdk._async_cog import AsyncCogSession
 from honua_sdk._cog import CogSession
 from honua_sdk._default_transport import AsyncRetryingClientRoutes, RetryingClientRoutes
@@ -21,6 +21,7 @@ from honua_sdk._oauth_common import OAuthEndpointRequest, post_revocation_form, 
 from honua_sdk._oauth_discovery import OidcDiscovery
 from honua_sdk.agent_tools.mcp_client import AsyncHonuaMcpClient, HonuaMcpClient, McpClientConfig
 from honua_sdk.auth import RefreshableBearerTokenProvider
+from honua_sdk.diagnostics import DiagnosticSafetyError
 from honua_sdk.realtime import AsyncFeatureStreamClient, FeatureStreamConfig
 
 pytestmark = pytest.mark.anyio
@@ -59,7 +60,21 @@ def _stream(**options: Any) -> AsyncFeatureStreamClient:
     return AsyncFeatureStreamClient(FeatureStreamConfig(_SERVER, open_timeout_seconds=5.0, **options))
 
 
+def _replay() -> Any:
+    bundle = diagnostics.create_diagnostic_bundle(
+        content_classification="internal",
+        redaction_acknowledged=True,
+        share_with_support=False,
+        bundle_id="doctor-replay-proxy",
+        granted_by="test",
+        exchanges=[{"method": "GET", "url": "https://source.test/healthz/ready"}],
+    )
+    return diagnostics.replay_diagnostic_bundle(bundle, _SERVER)
+
+
 _CALLS: dict[str, Callable[[], Any]] = {
+    "diagnostics": lambda: diagnostics.probe_capabilities(_SERVER),
+    "diagnostics replay": _replay,
     "MCP": lambda: HonuaMcpClient(McpClientConfig(_SERVER)).initialize(),
     "async MCP": lambda: AsyncHonuaMcpClient(McpClientConfig(_SERVER)).initialize(),
     "event stream": lambda: _stream(transport="sse").connect(),
@@ -75,7 +90,7 @@ _CALLS: dict[str, Callable[[], Any]] = {
 
 @pytest.mark.parametrize("name", _CALLS)
 async def test_the_call_asks_the_proxy_for_a_tunnel(name: str, tunnel_targets: list[str]) -> None:
-    with suppress(HonuaError):
+    with suppress(HonuaError, DiagnosticSafetyError):
         outcome = _CALLS[name]()
         if inspect.isawaitable(outcome):
             await outcome

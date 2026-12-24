@@ -17,6 +17,7 @@ from urllib.parse import parse_qsl, unquote, urlsplit, urlunsplit
 
 import httpx
 
+from ._default_transport import DefaultTransport
 from ._http import HTTP_LIBRARY_ERRORS
 from ._redaction import contains_credential
 
@@ -288,6 +289,16 @@ def safe_probe_base_url(raw_url: str) -> str:
     return urlunsplit((parsed.scheme, parsed.netloc, parsed.path.rstrip("/"), "", ""))
 
 
+def _anonymous_client(timeout: float, transport: httpx.BaseTransport | None) -> httpx.Client:
+    """Return a client that uses the proxy of the environment, but no credentials of a ``.netrc`` file."""
+    return httpx.Client(
+        timeout=max(0.001, min(timeout, 30.0)),
+        follow_redirects=False,
+        trust_env=False,
+        transport=transport or DefaultTransport(),
+    )
+
+
 def probe_capabilities(
     base_url: str,
     *,
@@ -300,12 +311,7 @@ def probe_capabilities(
     captured_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
     try:
         with (
-            httpx.Client(
-                timeout=max(0.001, min(timeout, 30.0)),
-                follow_redirects=False,
-                trust_env=False,
-                transport=transport,
-            ) as client,
+            _anonymous_client(timeout, transport) as client,
             client.stream(
                 "GET",
                 target,
@@ -359,12 +365,7 @@ def replay_diagnostic_bundle(
     captured_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
     try:
         with (
-            httpx.Client(
-                timeout=max(0.001, min(timeout, 30.0)),
-                follow_redirects=False,
-                trust_env=False,
-                transport=transport,
-            ) as client,
+            _anonymous_client(timeout, transport) as client,
             client.stream(
                 method.upper(),
                 target,

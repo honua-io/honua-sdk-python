@@ -14,6 +14,7 @@ from typing import Any, Literal
 import httpx
 
 from ._auth_core import BearerToken
+from ._default_transport import AsyncDefaultTransport, DefaultTransport
 from ._http import (
     HTTP_LIBRARY_ERRORS,
     _has_control_character,
@@ -262,7 +263,9 @@ def post_oauth_form(
         if client is not None:
             response = client.post(request.endpoint, data=request.form_fields, headers=headers)
         else:
-            with httpx.Client(timeout=request.timeout_seconds, follow_redirects=False) as owned:
+            with httpx.Client(
+                transport=DefaultTransport(), timeout=request.timeout_seconds, follow_redirects=False
+            ) as owned:
                 response = owned.post(request.endpoint, data=request.form_fields, headers=headers)
     except HTTP_LIBRARY_ERRORS as exc:
         raise OAuthError("transport_error", redact_text(str(exc))) from exc
@@ -287,7 +290,9 @@ async def post_oauth_form_async(
         if client is not None:
             response = await client.post(request.endpoint, data=request.form_fields, headers=headers)
         else:
-            async with httpx.AsyncClient(timeout=request.timeout_seconds, follow_redirects=False) as owned:
+            async with httpx.AsyncClient(
+                transport=AsyncDefaultTransport(), timeout=request.timeout_seconds, follow_redirects=False
+            ) as owned:
                 response = await owned.post(request.endpoint, data=request.form_fields, headers=headers)
     except HTTP_LIBRARY_ERRORS as exc:
         raise OAuthError("transport_error", redact_text(str(exc))) from exc
@@ -311,7 +316,9 @@ def post_revocation_form(
         if client is not None:
             response = client.post(request.endpoint, data=request.form_fields)
         else:
-            with httpx.Client(timeout=request.timeout_seconds, follow_redirects=False) as owned:
+            with httpx.Client(
+                transport=DefaultTransport(), timeout=request.timeout_seconds, follow_redirects=False
+            ) as owned:
                 response = owned.post(request.endpoint, data=request.form_fields)
     except HTTP_LIBRARY_ERRORS as exc:
         raise OAuthError("transport_error", redact_text(str(exc))) from exc
@@ -333,7 +340,9 @@ async def post_revocation_form_async(
         if client is not None:
             response = await client.post(request.endpoint, data=request.form_fields)
         else:
-            async with httpx.AsyncClient(timeout=request.timeout_seconds, follow_redirects=False) as owned:
+            async with httpx.AsyncClient(
+                transport=AsyncDefaultTransport(), timeout=request.timeout_seconds, follow_redirects=False
+            ) as owned:
                 response = await owned.post(request.endpoint, data=request.form_fields)
     except HTTP_LIBRARY_ERRORS as exc:
         raise OAuthError("transport_error", redact_text(str(exc))) from exc

@@ -11,6 +11,7 @@ shared, I/O-free :mod:`honua_sdk._retry_core`.
 
 from __future__ import annotations
 
+import copy
 import logging
 import time
 from dataclasses import dataclass
@@ -158,6 +159,12 @@ class RetryTransport(httpx.BaseTransport):
     def set_auth_refresh(self, hook: AuthRefreshHook | None) -> None:
         """Configure a reactive auth-refresh hook for 401/498/499 challenges."""
         self._auth_refresh = hook
+
+    def without_auth_refresh(self) -> RetryTransport:
+        """Return the same retries over the same connections, for requests that carry no credentials."""
+        anonymous = copy.copy(self)
+        anonymous.set_auth_refresh(None)
+        return anonymous
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         telemetry = get_telemetry()

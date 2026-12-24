@@ -119,3 +119,18 @@ def test_layer_coordinates_need_no_schema_read(monkeypatch: pytest.MonkeyPatch) 
             client.layer("parcels", 0, protocol="grpc").apply_edits(adds=["a", "b"])
     assert grpc.schema_reads == 0
     assert [(item.id, item.geometry) for item in grpc.edits[0].adds] == [(8, {"x": 9.0, "y": 9.0}), (4, None)]
+
+async def test_the_schema_read_of_an_edit_has_the_time_limit_of_the_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    limits: list[object] = []
+
+    def opened(grpc: _Grpc) -> object:
+        return lambda self, **options: limits.append(options.get("timeout")) or grpc
+
+    monkeypatch.setattr(HonuaClient, "grpc", opened(_SyncGrpc(4326)))
+    monkeypatch.setattr(AsyncHonuaClient, "grpc", opened(_AsyncGrpc(4326)))
+    with HonuaClient("https://example.test", transport=_http()) as client:
+        client.layer("parcels", 0, protocol="grpc").apply_edits(updates=[_GEOJSON], timeout=2.0)
+    async with AsyncHonuaClient("https://example.test", transport=_http()) as async_client:
+        await async_client.layer("parcels", 0, protocol="grpc").apply_edits(updates=[_GEOJSON], timeout=2.0)
+
+    assert limits == [2.0] * 4

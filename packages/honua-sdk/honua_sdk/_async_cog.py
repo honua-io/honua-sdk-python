@@ -14,6 +14,7 @@ from . import _cog_tiff as _ct
 from . import _cog_transport as _ctr
 from . import _cog_window as _cw
 from ._client_protocol import SupportsAsyncRequest
+from ._default_transport import AsyncDefaultTransport
 from ._http import HTTP_LIBRARY_ERRORS, to_transport_error
 from ._stream_bounds import _read_error_body_async
 from .errors import HonuaCogError
@@ -49,7 +50,7 @@ class AsyncCogSession(_ctr._CogSessionBase):
             timeout=cfg.timeout,
             follow_redirects=False,
             headers=dict(cfg.headers) if cfg.headers else None,
-            transport=transport,
+            transport=transport or AsyncDefaultTransport(),
         )
         self._owns_http_client = True
 

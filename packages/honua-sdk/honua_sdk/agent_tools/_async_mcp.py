@@ -9,6 +9,7 @@ from typing import Any
 
 import httpx
 
+from honua_sdk._default_transport import AsyncDefaultTransport
 from honua_sdk._http import HTTP_LIBRARY_ERRORS, to_transport_error
 
 from ._mcp_codec import (
@@ -84,7 +85,7 @@ class AsyncHonuaMcpClient:
         self._http = http_client or httpx.AsyncClient(
             timeout=config.timeout,
             follow_redirects=False,
-            transport=transport,
+            transport=transport or AsyncDefaultTransport(),
         )
         self._id_counter = itertools.count(1)
         self._session_id: str | None = None

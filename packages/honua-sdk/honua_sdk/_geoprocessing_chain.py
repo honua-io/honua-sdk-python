@@ -56,6 +56,8 @@ def initial_chain_state(input_layer: LayerInput, options: ChainOptions | None) -
             f"ChainOptions.crs ({opts.crs.code}) conflicts with input LayerReference CRS ({initial_crs.code})."
         )
     crs = initial_crs or opts.crs
+    if crs is not None and crs.srid is None and initial.kind == "catalogLayer":
+        raise ValueError(f"A chain on a stored layer needs a CRS with an EPSG code, and {crs.code!r} has none.")
     source_crs = None if initial.kind == "catalogLayer" else crs
     return ChainState(initial=replace(initial, crs=source_crs, output_crs=None), crs=crs, options=opts)
 

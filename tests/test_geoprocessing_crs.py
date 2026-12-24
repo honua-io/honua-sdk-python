@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import base64
 import json
-from contextlib import nullcontext
 from typing import Any
 
 import pytest
@@ -148,15 +147,40 @@ def test_features_of_ogc_item_responses_keep_the_crs_they_agree_on(run: Run) -> 
         run(server, lambda gp: gp.clip({"type": "FeatureCollection", "features": [item(4326), item(3857)]}, FEATURES))
 
 
-@pytest.mark.parametrize(("source_crs", "refused"), [("EPSG:4326", True), (WEB_MERCATOR, False)])
-def test_a_source_crs_must_be_the_one_of_the_features(run: Run, source_crs: Any, refused: bool) -> None:
-    server = GpServer()
+def _buffer_with_source_crs(source_crs: Any) -> Any:
     layer = LayerReference.from_geojson(FEATURES, crs=WEB_MERCATOR)
     parameters = {"distance": 1, "sourceCrs": source_crs}
-    refusal = pytest.raises(ValueError, match="EPSG:3857, but sourceCrs is EPSG:4326") if refused else nullcontext()
-    with refusal:
-        run(server, lambda gp: gp.execute("analytics.buffer-aggregate-managed", layer, parameters=parameters))
-    assert len(server.sent) == (0 if refused else 1)
+    return lambda gp: gp.execute("analytics.buffer-aggregate-managed", layer, parameters=parameters)
+
+
+def test_a_source_crs_other_than_the_one_of_the_features_is_refused(run: Run) -> None:
+    server = GpServer()
+    with pytest.raises(ValueError, match="EPSG:3857, but sourceCrs is EPSG:4326"):
+        run(server, _buffer_with_source_crs("EPSG:4326"))
+    assert server.sent == []
+
+
+@pytest.mark.parametrize("source_crs", ["EPSG:3857", WEB_MERCATOR], ids=["name", "reference"])
+def test_the_source_crs_of_the_features_is_sent(run: Run, source_crs: Any) -> None:
+    server = GpServer()
+    run(server, _buffer_with_source_crs(source_crs))
+    assert len(server.sent) == 1
+
+
+def test_a_crs_name_is_sent_as_the_code_that_the_server_reads(run: Run) -> None:
+    server = GpServer()
+    layer = LayerReference.from_geojson(FEATURES, crs=WEB_MERCATOR)
+    parameters = {"fromSrid": "EPSG:3857", "toSrid": "urn:ogc:def:crs:EPSG::4326"}
+    run(server, lambda gp: gp.execute("transform.reproject", layer, parameters=parameters))
+    assert (server.sent[0][1]["fromSrid"], server.sent[0][1]["toSrid"]) == ("3857", "4326")
+
+
+def test_a_chain_refuses_a_crs_without_a_code_before_it_runs_anything(run: Run) -> None:
+    server = GpServer()
+    options = ChainOptions(crs=CrsReference.from_code("ESRI:102003"))
+    with pytest.raises(ValueError, match="needs a CRS with an EPSG code"):
+        run(server, lambda gp: gp.chain(3, options).buffer(5).run())
+    assert server.sent == []
 
 
 def test_features_in_an_unknown_crs_are_sent_as_unknown(run: Run) -> None:

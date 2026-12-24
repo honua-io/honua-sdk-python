@@ -319,6 +319,23 @@ def test_every_kind_of_list_is_written_as_text(run: Run, value: Any, sent: str) 
     assert server.sent[0][1]["groupByFields"] == sent
 
 
+@pytest.mark.parametrize("value", [[], (), set(), _Array([])], ids=["list", "tuple", "set", "array"])
+def test_an_empty_list_does_not_become_a_missing_filter(run: Run, value: Any) -> None:
+    server = GpServer()
+    layer = LayerReference.from_catalog_layer(3)
+    with pytest.raises(ValueError, match="objectIds is empty"):
+        run(server, lambda gp: gp.execute("generalization.simplify-layer", layer, parameters={"objectIds": value}))
+    assert server.sent == []
+
+
+def test_a_list_of_statistics_is_written_as_the_server_splits_it(run: Run) -> None:
+    server = GpServer()
+    layer = LayerReference.from_geojson({"type": "FeatureCollection", "features": []})
+    parameters = {"statistics": ["population:sum", "area:mean"]}
+    run(server, lambda gp: gp.execute("statistics.summarize", layer, parameters=parameters))
+    assert server.sent[0][1]["statistics"] == "population:sum;area:mean"
+
+
 def test_a_list_with_a_missing_item_is_refused(run: Run) -> None:
     parameters = {"distance": 5, "groupByFields": ["zone", None]}
     layer = LayerReference.from_catalog_layer(3)

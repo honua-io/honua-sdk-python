@@ -57,6 +57,7 @@ _BOUNDARY_INPUT = "boundary"
 _BOUNDARY_SRID_INPUT = "boundarySrid"
 _GROUP_KEYS_INPUT = "groupKeys"
 _JSON_LIST_INPUTS = frozenset({_GEOMETRY_LIST_INPUT, _GROUP_KEYS_INPUT})
+_STATISTIC_LIST_INPUTS = frozenset({"aggregates", "statistics"})
 _LAYER_SRID_INPUTS = ("fromSrid", "sourceCrs")
 _OUTPUT_SRID_INPUTS = ("toSrid", "targetSrid", "outSrid")
 
@@ -69,8 +70,10 @@ def takes_one_geometry(process_id: str) -> bool:
 def _parameter_value(name: str, value: Any) -> Any:
     """Write one process parameter the way the server reads it.
 
-    The server takes a list of names or ids as comma-separated text. It reads a list of geometries or of their group
-    keys, and anything with an object in it, as JSON. A feature collection keeps the coordinate system it names.
+    The server takes a list of names or ids as comma-separated text, and a list of statistics such as
+    ``population:sum`` as text separated by semicolons. Empty text means that the parameter is not given, so an empty
+    list is refused. The server reads a list of geometries or of their group keys, and anything with an object in it,
+    as JSON. A feature collection keeps the coordinate system it names.
     """
     if isinstance(value, Mapping):
         return with_srid(value) if value.get("type") == "FeatureCollection" else value
@@ -81,9 +84,13 @@ def _parameter_value(name: str, value: Any) -> Any:
     is_flat = not any(isinstance(item, (Mapping, list, tuple)) for item in value)
     if not is_flat or name in _JSON_LIST_INPUTS:
         return list(value)
+    if not value:
+        raise ValueError(f"The list for {name} is empty, which the server reads as no {name} at all. Leave it out.")
     if None in value:
         raise ValueError(f"The list for {name} has an item that is None.")
-    return ",".join(_parameter_text(name, item) for item in value)
+    texts = [_parameter_text(name, item) for item in value]
+    has_statistics = name in _STATISTIC_LIST_INPUTS and any(":" in text for text in texts)
+    return (";" if has_statistics else ",").join(texts)
 
 
 def _parameter_text(name: str, value: Any) -> str:
@@ -93,6 +100,8 @@ def _parameter_text(name: str, value: Any) -> str:
         return value.to_input_uri(process_id=name)
     if isinstance(value, ArtifactReference):
         return value.to_input_value()
+    if name.lower().endswith("srid") and (srid := srid_of_crs_uri(value)) is not None:
+        return str(srid)
     return value.to_srid_str() if isinstance(value, CrsReference) else labelled_data_uri(str(value))
 
 

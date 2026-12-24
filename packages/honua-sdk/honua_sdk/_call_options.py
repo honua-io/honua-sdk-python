@@ -8,6 +8,7 @@ from typing import Any
 import httpx
 
 from ._body_credentials import body_holds_credential
+from ._credential_headers import carry_credential
 from ._foreign_redirects import (
     ADDRESS_CREDENTIALS_EXTENSION,
     REQUESTS_WITHOUT_A_BODY,
@@ -15,7 +16,7 @@ from ._foreign_redirects import (
     noted_credentials,
 )
 from ._http import _is_loopback_host, ensure_secure_credential_transport
-from ._redaction import authorizes_a_request, is_credential_header
+from ._redaction import authorizes_a_request
 
 
 def apply_call_options(kwargs: dict[str, Any], client: object, timeout: float | httpx.Timeout | None) -> None:
@@ -77,7 +78,7 @@ def has_own_credentials(http_client: httpx.Client | httpx.AsyncClient) -> bool:
     return (
         http_client.auth is not None
         or bool(http_client.base_url.userinfo)
-        or any(is_credential_header(name) for name in http_client.headers)
+        or carry_credential(http_client.headers)
         or any(authorizes_a_request(name) for name in http_client.params)
         # A cookie without a domain goes to every host. Any other goes to its own domain only.
         or any(not cookie.domain for cookie in http_client.cookies.jar)
@@ -90,7 +91,7 @@ def _has_credentials(kwargs: Mapping[str, Any], http_client: httpx.Client | http
     return (
         has_own_credentials(http_client)
         or ADDRESS_CREDENTIALS_EXTENSION in (kwargs.get("extensions") or {})
-        or any(is_credential_header(name) for name in kwargs.get("headers") or ())
+        or carry_credential(kwargs.get("headers"))
         or any(is_credential_parameter(name, url.path) for name in parameter_names)
     )
 

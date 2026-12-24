@@ -11,10 +11,10 @@ from typing import TYPE_CHECKING, Any, cast
 import httpx
 
 from ._async_retry import AsyncRetryTransport
+from ._credential_headers import carry_credential
 from ._grpc_address import grpc_target_for
 from ._http import _ensure_grpc_credential_target, _insecure_http_opted_in_by_env
 from ._masked_printing import print_without_credentials
-from ._redaction import contains_credential, is_credential_header
 from ._retry import RetryTransport
 
 if TYPE_CHECKING:
@@ -185,7 +185,7 @@ def resolve_client_grpc_config(
         bool(config.api_key)
         or bool(config.bearer_token)
         or config.auth_provider is not None
-        or any(_holds_credential(name, value) for name, value in extra_metadata.items())
+        or carry_credential(extra_metadata)
     )
     configured_target = config.grpc_target or grpc_target_from_base_url(config.base_url)
     use_insecure = insecure if insecure is not None else (config.base_url.scheme != "https")
@@ -210,11 +210,6 @@ def resolve_client_grpc_config(
             web_transport=config.web_transport,
         ),
     )
-
-
-def _holds_credential(name: str, value: Any) -> bool:
-    text = value.decode(errors="replace") if isinstance(value, bytes) else str(value)
-    return is_credential_header(name) or contains_credential(text)
 
 
 def _encoded_path(base_url: httpx.URL) -> str:

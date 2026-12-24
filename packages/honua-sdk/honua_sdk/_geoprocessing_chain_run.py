@@ -180,22 +180,28 @@ def resolve_step_execution(step: PlannedStep, chain_opts: ChainOptions, step_ind
 
 
 def result_layer(outcome: _StepOutcome, chain_crs: CrsReference | None) -> LayerReference:
-    """The features of a finished step, as the input of the next one, which an empty layer in *chain_crs* also is."""
+    """The features of a finished step, as the input of the next one, in *chain_crs* when they have no geometry."""
     results = outcome.result.results
     collection = _feature_collection_from_output(results)
-    if collection is not None and not collection["features"] and declared_srid(collection) is None:
+    if collection is not None and not _has_geometry(collection) and declared_srid(collection) is None:
         return LayerReference.from_geojson(collection, crs=chain_crs)
     return LayerReference.from_result(results)
 
 
-def _returned_srid(results: JsonObject) -> int | None:
-    """The coordinate system of the returned features, or ``None`` when there are none to reproject."""
-    collection = _feature_collection_from_output(results)
-    if collection is None or not collection["features"]:
+def _has_geometry(collection: Mapping[str, Any]) -> bool:
+    return any(feature.get("geometry") for feature in collection["features"])
+
+
+def _returned_srid(result: ChainStepResult) -> int | None:
+    """The coordinate system of the returned features, or ``None`` when no geometry needs reprojecting."""
+    collection = _feature_collection_from_output(result.results)
+    if collection is None or not _has_geometry(collection):
         return None
     srid = declared_srid(collection)
     if srid is None:
-        raise HonuaError("The server did not say which coordinate system the results of the layer are in.")
+        raise HonuaError(
+            f"The server did not say which coordinate system the results of job {result.job.job_id} are in."
+        )
     return srid
 
 
@@ -294,7 +300,7 @@ class _ChainRunner:
         if _fetchable_output_href(first.result.results) is not None:
             source = requested_output_srid(first.inputs) or (yield self.gp._layer_srid(layer_id))
         else:
-            source = _returned_srid(first.result.results)
+            source = _returned_srid(first.result)
         if source is None or source == target.srid:
             return None
         params = {"fromSrid": str(source), "toSrid": target.to_srid_str()}

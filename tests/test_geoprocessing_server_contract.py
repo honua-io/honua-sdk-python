@@ -13,6 +13,9 @@ from honua_sdk.geoprocessing import GeoprocessingJobError, LayerReference, Layer
 from scripts.process_contract import ProcessRejectedError, check_execution
 
 
+_NO_FEATURES = LayerReference.from_geojson({"type": "FeatureCollection", "features": []}, crs=WEB_MERCATOR)
+
+
 class _Array:
     """Stands for a NumPy array."""
 
@@ -330,10 +333,24 @@ def test_an_empty_list_does_not_become_a_missing_filter(run: Run, value: Any) ->
 
 def test_a_list_of_statistics_is_written_as_the_server_splits_it(run: Run) -> None:
     server = GpServer()
-    layer = LayerReference.from_geojson({"type": "FeatureCollection", "features": []})
     parameters = {"statistics": ["population:sum", "area:mean"]}
-    run(server, lambda gp: gp.execute("statistics.summarize", layer, parameters=parameters))
+    run(server, lambda gp: gp.execute("statistics.summarize", _NO_FEATURES, parameters=parameters))
     assert server.sent[0][1]["statistics"] == "population:sum;area:mean"
+
+
+def test_a_list_of_field_pairs_is_written_as_the_server_splits_it(run: Run) -> None:
+    server = GpServer()
+    parameters = {"append": _NO_FEATURES, "fieldMap": ["c:a", "d:b"]}
+    run(server, lambda gp: gp.execute("data-management.append", _NO_FEATURES, parameters=parameters))
+    assert server.sent[0][1]["fieldMap"] == "c:a;d:b"
+
+
+@pytest.mark.parametrize("value", [{"a": 1}, [["a", "b"]], [{"a": 1}]], ids=["object", "lists", "objects"])
+def test_an_object_for_a_text_parameter_is_refused(run: Run, value: Any) -> None:
+    server = GpServer()
+    with pytest.raises(ValueError, match="caseFields takes text"):
+        run(server, lambda gp: gp.execute("statistics.summarize", _NO_FEATURES, parameters={"caseFields": value}))
+    assert server.sent == []
 
 
 def test_a_list_with_a_missing_item_is_refused(run: Run) -> None:

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from typing import Any
 
 from ._feature_crs import (
@@ -57,7 +57,8 @@ _BOUNDARY_INPUT = "boundary"
 _BOUNDARY_SRID_INPUT = "boundarySrid"
 _GROUP_KEYS_INPUT = "groupKeys"
 _JSON_LIST_INPUTS = frozenset({_GEOMETRY_LIST_INPUT, _GROUP_KEYS_INPUT})
-_STATISTIC_LIST_INPUTS = frozenset({"aggregates", "statistics"})
+_JSON_INPUTS = frozenset({"geometry", "outStatistics"})
+_PAIR_LIST_INPUTS = frozenset({"aggregates", "fieldMap", "remap", "statistics"})
 _LAYER_SRID_INPUTS = ("fromSrid", "sourceCrs")
 _OUTPUT_SRID_INPUTS = ("toSrid", "targetSrid", "outSrid")
 
@@ -70,27 +71,32 @@ def takes_one_geometry(process_id: str) -> bool:
 def _parameter_value(name: str, value: Any) -> Any:
     """Write one process parameter the way the server reads it.
 
-    The server takes a list of names or ids as comma-separated text, and a list of statistics such as
-    ``population:sum`` as text separated by semicolons. Empty text means that the parameter is not given, so an empty
-    list is refused. The server reads a list of geometries or of their group keys, and anything with an object in it,
-    as JSON. A feature collection keeps the coordinate system it names.
+    The server takes a list of names or ids as comma-separated text, and a list of pairs such as ``population:sum`` as
+    text separated by semicolons. Empty text means that the parameter is not given, so an empty list is refused. Only
+    a few parameters are read as JSON. A feature collection keeps the coordinate system it names.
     """
-    if isinstance(value, Mapping):
-        return with_srid(value) if value.get("type") == "FeatureCollection" else value
+    if isinstance(value, Mapping) and value.get("type") == "FeatureCollection":
+        return with_srid(value)
     if hasattr(value, "tolist"):
         value = value.tolist()
-    if not isinstance(value, (list, tuple, set, frozenset)):
-        return _parameter_text(name, value)
-    is_flat = not any(isinstance(item, (Mapping, list, tuple)) for item in value)
-    if not is_flat or name in _JSON_LIST_INPUTS:
+    is_list = isinstance(value, (list, tuple, set, frozenset))
+    if name in _JSON_LIST_INPUTS and is_list:
         return list(value)
+    if name in _JSON_INPUTS and (is_list or isinstance(value, Mapping)):
+        return value
+    if isinstance(value, Mapping) or (is_list and any(isinstance(item, (Mapping, list, tuple)) for item in value)):
+        raise ValueError(f"{name} takes text, a number, a flat list or a feature collection, not objects or lists.")
+    return _list_text(name, value) if is_list else _parameter_text(name, value)
+
+
+def _list_text(name: str, value: Collection[Any]) -> str:
     if not value:
         raise ValueError(f"The list for {name} is empty, which the server reads as no {name} at all. Leave it out.")
     if None in value:
         raise ValueError(f"The list for {name} has an item that is None.")
     texts = [_parameter_text(name, item) for item in value]
-    has_statistics = name in _STATISTIC_LIST_INPUTS and any(":" in text for text in texts)
-    return (";" if has_statistics else ",").join(texts)
+    has_pairs = name in _PAIR_LIST_INPUTS and any(":" in text for text in texts)
+    return (";" if has_pairs else ",").join(texts)
 
 
 def _parameter_text(name: str, value: Any) -> str:

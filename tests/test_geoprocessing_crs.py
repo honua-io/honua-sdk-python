@@ -90,6 +90,16 @@ def test_a_chain_knows_the_crs_that_its_first_step_asked_for(run: Run) -> None:
     assert (server.sent[1][1]["fromSrid"], server.sent[1][1]["toSrid"]) == ("2263", "3857")
 
 
+def test_a_chain_keeps_rows_without_a_geometry(run: Run) -> None:
+    unlocated = {"type": "Feature", "properties": {"name": "a"}, "geometry": None}
+    unknown = {"schemaVersion": "honua.feature-crs/v1", "state": "unknown"}
+    rows = {"type": "FeatureCollection", "honua:spatialReference": unknown, "features": [unlocated]}
+    server = GpServer(answers={"analytics.buffer-aggregate": layer_output({"value": rows})})
+    run(server, lambda gp: _chain(gp, WEB_MERCATOR))
+    assert [process for process, _inputs in server.sent] == ["analytics.buffer-aggregate", "overlay.clip"]
+    assert srid_of(server.sent[1][1]["input"]) == 3857
+
+
 def test_a_chain_does_not_guess_the_crs_of_a_result(run: Run) -> None:
     server = GpServer(answers={"analytics.buffer-aggregate": layer_output({"value": FEATURES})})
     with pytest.raises(HonuaError, match="did not say which coordinate system"):

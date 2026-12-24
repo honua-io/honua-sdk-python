@@ -91,7 +91,8 @@ with the typed models in `honua_sdk.geoprocessing`:
   spilled `honua-feature-stream:` references, or inline GeoJSON outputs so one
   process's output feeds straight into the next (`Buffer -> Clip -> Dissolve`).
   Pass `crs` for a `geometry.*` job that you submitted with `submit(...)`, because
-  some of these processes return features without their coordinate system.
+  some of these processes return features without their coordinate system. A
+  result that the server stored has its own, and refuses `crs`.
 
 ### Store a result in a catalog layer
 

@@ -10,6 +10,7 @@ import uuid
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
+from http import HTTPStatus
 from typing import Any
 from urllib.parse import quote
 
@@ -584,6 +585,8 @@ def to_http_error(response: httpx.Response) -> HonuaHttpError:
             body = response.text
     if isinstance(body, Mapping):
         message = describe_failure(body) or message
+    if response.status_code == HTTPStatus.REQUEST_URI_TOO_LONG:
+        message = f"{message}. {_TOO_LONG_FOR_AN_ADDRESS}"
 
     return _build_http_error(
         status_code=response.status_code,
@@ -756,6 +759,19 @@ def _build_geoservices_error(
 HTTP_LIBRARY_ERRORS = (httpx.HTTPError, httpx.InvalidURL, httpx.StreamError, httpx.CookieConflict)
 
 
+_TOO_LONG_FOR_AN_ADDRESS = (
+    "The address of this request is too long. Use a shorter filter, such as a bbox or a polygon with fewer "
+    "vertices, split it into several reads, or read the layer over GeoServices REST, gRPC or OData, "
+    "which take a filter of this length."
+)
+
+
+def _explained(error: Exception) -> str:
+    text = str(error) or error.__class__.__name__
+    is_too_long = isinstance(error, httpx.InvalidURL) and "too long" in text
+    return f"{text}. {_TOO_LONG_FOR_AN_ADDRESS}" if is_too_long else text
+
+
 def to_transport_error(error: Exception) -> HonuaTransportError:
     """Map one of :data:`HTTP_LIBRARY_ERRORS` to the Honua exception hierarchy.
 
@@ -768,7 +784,7 @@ def to_transport_error(error: Exception) -> HonuaTransportError:
         exc: HonuaTransportError = _to_timeout_error(error, request)
     else:
         kind = HonuaTimeoutError if isinstance(error, httpx.TimeoutException) else HonuaTransportError
-        exc = kind(f"Transport error: {str(error) or error.__class__.__name__}")
+        exc = kind(f"Transport error: {_explained(error)}")
     exc.cause_type = error.__class__.__name__
     exc.url = redact_url(str(request.url)) if request is not None else None
     return exc

@@ -20,7 +20,9 @@ from ._retry import RetryTransport
 if TYPE_CHECKING:
     from .grpc._client import GrpcTransport
 
-_POOLS_BY_SCOPE: weakref.WeakKeyDictionary[Any, "GrpcChannelPool"] = weakref.WeakKeyDictionary()
+#: The attribute that holds the pool on its scope. A registry of pools would keep every scope alive, because the
+#: channels of a pool send through the scope.
+_POOL_ATTRIBUTE = "_honua_grpc_pool"
 
 
 @print_without_credentials
@@ -64,9 +66,19 @@ class GrpcChannelPool:
     """Owner-scoped lazy pool of gRPC channels keyed by ``(target, insecure, credentials, transport)``."""
 
     def __init__(self, owner: Any) -> None:
-        self.owner: Any = owner
+        # A client that the caller dropped without closing it has to be collected with its channels.
+        self._owner = weakref.ref(owner)
         self._channels: list[tuple[tuple[str, bool, Any, str], Any]] = []
         self._tracked_channels: list[Any] = []
+
+    def is_owned_by(self, client: Any) -> bool:
+        """Return whether *client* closes this pool."""
+        return self._owner() is client
+
+    def adopt(self, client: Any) -> None:
+        """Make *client* the owner if the former owner was collected."""
+        if self._owner() is None:
+            self._owner = weakref.ref(client)
 
     def acquire(
         self,
@@ -226,10 +238,23 @@ def _is_sdk_managed_http_client(http_client: Any) -> bool:
 def get_or_create_grpc_pool(binding: GrpcPoolBinding) -> GrpcChannelPool:
     """Return the gRPC channel pool shared across *binding.owner* and its transport-sharing clones."""
     pool_key = binding.scope if binding.scope is not None else binding.owner
-    pool = _POOLS_BY_SCOPE.get(pool_key)
+    pool = _pool_of(pool_key)
     if pool is None:
         pool = GrpcChannelPool(owner=binding.owner)
-        _POOLS_BY_SCOPE[pool_key] = pool
+        setattr(pool_key, _POOL_ATTRIBUTE, pool)
+    pool.adopt(binding.owner)
+    return pool
+
+
+def _pool_of(scope: Any) -> GrpcChannelPool | None:
+    pool = getattr(scope, _POOL_ATTRIBUTE, None)
+    return pool if isinstance(pool, GrpcChannelPool) else None
+
+
+def _pop_pool(scope: Any) -> GrpcChannelPool | None:
+    pool = _pool_of(scope)
+    if pool is not None:
+        delattr(scope, _POOL_ATTRIBUTE)
     return pool
 
 
@@ -237,14 +262,9 @@ def pop_owned_grpc_pool(binding: GrpcPoolBinding) -> GrpcChannelPool | None:
     """Pop and return the gRPC channel pool if *binding.owner* is responsible for closing it."""
     if binding.scope is not None:
         if binding.owns_scope:
-            return _POOLS_BY_SCOPE.pop(binding.scope, None)
+            return _pop_pool(binding.scope)
         if _is_sdk_managed_http_client(binding.scope):
             return None
-        pool = _POOLS_BY_SCOPE.get(binding.scope)
-        if pool is not None and pool.owner is binding.owner:
-            return _POOLS_BY_SCOPE.pop(binding.scope, None)
-        return None
-    pool = _POOLS_BY_SCOPE.get(binding.owner)
-    if pool is not None and pool.owner is binding.owner:
-        return _POOLS_BY_SCOPE.pop(binding.owner, None)
-    return None
+    scope = binding.scope if binding.scope is not None else binding.owner
+    pool = _pool_of(scope)
+    return _pop_pool(scope) if pool is not None and pool.is_owned_by(binding.owner) else None

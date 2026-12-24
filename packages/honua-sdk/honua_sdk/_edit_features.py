@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import json
 import math
 import sys
 from collections.abc import Iterable, Mapping, Sequence
 from copy import deepcopy
+from datetime import date, time
 from decimal import Decimal
 from numbers import Integral
 from typing import TYPE_CHECKING, Any, TypeAlias
+from uuid import UUID
 
 from ._axis_order import x_first
 from ._feature_reference import axis_uri, feature_reference, geometry_reference, geoservices_label
@@ -28,6 +31,7 @@ EditFeatures: TypeAlias = "Iterable[EditFeature] | gpd.GeoDataFrame"
 
 _DEFAULT_OBJECT_ID_FIELD = "OBJECTID"
 _INT64_LIMIT = 2**63
+_NOT_A_TIME = "NaT"
 _WIRE_FEATURE_KEYS = frozenset({"attributes", "geometry", "id"})
 _WIRE_GEOMETRY_KEYS = frozenset({"x", "points", "paths", "rings", "curvePaths", "curveRings"})
 _GEOJSON_SPATIAL_REFERENCE = {"wkid": 4326}
@@ -61,17 +65,27 @@ def encode_updates(features: EditFeatures) -> list[dict[str, Any]]:
     return [_with_object_id(feature, identity) for feature, identity in _encoded(features)]
 
 
-def with_json_numbers(features: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Return encoded *features* with each decimal as the JSON number that every reader takes for the same value."""
+def with_json_values(features: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return encoded *features* with attribute values that JSON holds without a change, or name the one it cannot."""
     return [
-        {**feature, "attributes": {name: _json_number(name, value) for name, value in feature["attributes"].items()}}
+        {**feature, "attributes": {name: _json_value(name, value) for name, value in feature["attributes"].items()}}
         for feature in features
     ]
 
 
-def _json_number(name: str, value: Any) -> Any:
-    if not isinstance(value, Decimal):
+def _json_value(name: str, value: Any) -> Any:
+    if isinstance(value, Decimal):
+        return _json_number(name, value)
+    if value is None or isinstance(value, str | int):
         return value
+    try:
+        json.dumps(value, allow_nan=False)
+    except (TypeError, ValueError, RecursionError) as error:
+        raise HonuaInvalidFeatureError(f"The value {_shown(value)} of {name!r} does not fit JSON: {error}") from error
+    return value
+
+
+def _json_number(name: str, value: Decimal) -> int | float:
     if value.is_finite():
         is_integer = value == value.to_integral_value() and value.copy_abs() < _INT64_LIMIT
         number = int(value) if is_integer else float(value)
@@ -80,6 +94,33 @@ def _json_number(name: str, value: Any) -> Any:
     raise HonuaInvalidFeatureError(
         f"The decimal {value} of {name!r} does not fit a JSON number. Edit the layer over gRPC, or round the value."
     )
+
+
+def _plain_value(value: Any) -> Any:
+    """Return a date, a time or a UUID as its ISO text, and a scalar of an array library as a Python number."""
+    if isinstance(value, date | time):
+        text = value.isoformat()
+        return None if text == _NOT_A_TIME else text
+    if isinstance(value, UUID):
+        return str(value)
+    if type(value).__name__ == "NAType":
+        return None
+    if getattr(value, "shape", None) != ():
+        return value
+    kind = getattr(value.dtype, "kind", None)
+    if kind == "m":  # A duration has no form in JSON, and its item is a bare count.
+        return value
+    return _plain_value(_array_time(value)) if kind == "M" else value.item()
+
+
+def _array_time(value: Any) -> Any:
+    """Return a ``datetime64`` as a date or datetime, or as text when Python has none for it."""
+    moment = value.item()
+    if not isinstance(moment, int):
+        return moment
+    shortened = value.astype("datetime64[us]")
+    plain = shortened.item()
+    return str(value) if isinstance(plain, int) or shortened != value else plain
 
 
 def encode_geometry(geometry: Any, row_reference: Mapping[str, Any] | None = None) -> dict[str, Any] | None:
@@ -210,8 +251,12 @@ def _encode_one(feature: Any, position: int) -> tuple[dict[str, Any], _Identity]
     raise HonuaInvalidFeatureError(f"Feature {position} is not a feature: {_shown(feature)}. {_ACCEPTED_SHAPES}")
 
 
+def _plain_attributes(attributes: Mapping[str, Any]) -> dict[str, Any]:
+    return {name: _plain_value(value) for name, value in deepcopy(dict(attributes)).items()}
+
+
 def _wire(attributes: Mapping[str, Any], geometry: Mapping[str, Any] | None) -> dict[str, Any]:
-    feature: dict[str, Any] = {"attributes": deepcopy(dict(attributes))}
+    feature: dict[str, Any] = {"attributes": _plain_attributes(attributes)}
     if geometry is not None:
         feature["geometry"] = geometry
     return feature
@@ -244,7 +289,7 @@ def _encode_wire_feature(feature: Mapping[str, Any]) -> tuple[dict[str, Any], _I
     attributes = feature.get("attributes", {})
     if unknown or not isinstance(attributes, Mapping) or not feature.keys() & {"attributes", "geometry"}:
         raise HonuaInvalidFeatureError(f"Not a feature mapping: {_shown(dict(feature))}. {_ACCEPTED_SHAPES}")
-    encoded: dict[str, Any] = {"attributes": deepcopy(dict(attributes))}
+    encoded: dict[str, Any] = {"attributes": _plain_attributes(attributes)}
     if "geometry" in feature:
         encoded["geometry"] = encode_geometry(feature["geometry"])
     return encoded, _identity_from(_DEFAULT_OBJECT_ID_FIELD, feature.get("id"))

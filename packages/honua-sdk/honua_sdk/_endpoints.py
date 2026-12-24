@@ -24,7 +24,7 @@ from typing import Any, TypedDict
 import httpx
 
 from ._bbox import format_bbox
-from ._edit_features import EditFeatures, encode_adds, encode_updates, with_json_numbers
+from ._edit_features import EditFeatures, encode_adds, encode_updates, with_json_values
 from ._feature_reference import UNKNOWN_REFERENCE
 from ._http import (
     MAX_QUERY_URL_LENGTH,
@@ -293,9 +293,9 @@ def build_apply_edits_request(  # noqa: PLR0913 - mirrors the public client sign
         "rollbackOnFailure": rollback_on_failure,
     }
     if adds is not None:
-        payload["adds"] = with_json_numbers(encode_adds(adds))
+        payload["adds"] = with_json_values(encode_adds(adds))
     if updates is not None:
-        payload["updates"] = with_json_numbers(encode_updates(updates))
+        payload["updates"] = with_json_values(encode_updates(updates))
     if deletes is not None:
         if isinstance(deletes, str):
             payload["deletes"] = deletes

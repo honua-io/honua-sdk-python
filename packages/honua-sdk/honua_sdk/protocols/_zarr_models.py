@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from honua_sdk._masked_printing import print_without_credentials
 from honua_sdk.errors import HonuaError
 
 ZarrStorageProvider = Literal["AwsS3", "AzureBlob", "Local"]
@@ -112,6 +113,7 @@ class ZarrMaturityFailure:
     variable: str | None = None
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class ZarrMaturityAssessment:
     """Readiness summary for server-side Zarr tile rendering."""
@@ -138,6 +140,7 @@ class ZarrTileRequest:
     max_response_bytes: int | None = None
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class ZarrTileResult:
     """Rendered Zarr tile bytes (200) or empty non-intersecting result (204)."""

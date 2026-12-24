@@ -11,6 +11,7 @@ import httpx
 
 from honua_sdk._bbox import format_bbox, format_coordinate
 from honua_sdk._http import encode_path_segment
+from honua_sdk._masked_printing import print_without_credentials
 from honua_sdk._stream_bounds import validate_positive_byte_budget
 from honua_sdk.errors import HonuaError
 
@@ -92,6 +93,7 @@ class StaticMapRequest:
     filter: str | None = None
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class StaticMapFetchOptions:
     """Per-call transport limits and HTTP overrides for static map fetches."""
@@ -101,6 +103,7 @@ class StaticMapFetchOptions:
     extra_headers: Mapping[str, str] | None = None
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class StaticMapImage:
     """Rendered static map image payload and selected HTTP response metadata."""

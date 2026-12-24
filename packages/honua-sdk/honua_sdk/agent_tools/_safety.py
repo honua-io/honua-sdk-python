@@ -13,6 +13,7 @@ from enum import StrEnum
 from typing import Any, Protocol
 from urllib.parse import SplitResult, urlsplit
 
+from honua_sdk._masked_printing import print_without_credentials
 from honua_sdk._redaction import redact_document_around_features
 from honua_sdk.errors import HonuaError
 
@@ -77,6 +78,7 @@ class ToolPolicyTarget(Protocol):
     def mutating(self) -> bool: ...
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class SafetyViolationInfo:
     """Structured details carried by :class:`AgentSafetyViolation`."""
@@ -103,6 +105,7 @@ class AgentSafetyViolation(HonuaError):
         self.details = dict(info.details)
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class ConfirmationRequest:
     """Payload passed to a confirmation callback before a mutating tool executes."""
@@ -250,6 +253,7 @@ def measure_json_bytes(payload: Any) -> int:
     return len(encoded.encode("utf-8"))
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class AgentSafetyPolicy:
     """Guardrails applied before and after every agent tool invocation.

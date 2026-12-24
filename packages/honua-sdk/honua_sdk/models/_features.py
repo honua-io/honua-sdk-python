@@ -6,6 +6,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
+from honua_sdk._masked_printing import print_without_credentials
+
 from ._edits import _object_id_field
 from ._geometry import geometry_to_geo_interface, geometry_to_shapely
 from ._helpers import _optional_str
@@ -142,6 +144,7 @@ class FeatureSet:
         )
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class FeatureQuery:
     """Protocol-neutral feature query request.

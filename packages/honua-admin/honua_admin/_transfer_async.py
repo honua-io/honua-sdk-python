@@ -267,8 +267,7 @@ class AsyncAdminTransferMixin:
         path, params = build_layer_export_path_and_params(request)
         target = StreamTarget(destination=request.destination, max_bytes=request.max_bytes)
         url = self._base_url.copy_with(raw_path=encode_request_path(join_base_path(self._base_url, path)))
-        defaults = (self._options_timeout, self._options_max_retries)
-        kwargs = build_same_origin_stream_kwargs(url, params, (options, defaults))
+        kwargs = build_same_origin_stream_kwargs(url, params, (options, self))
         try:
             async with self._client.stream(**kwargs) as response:
                 if response.status_code == HTTPStatus.ACCEPTED:
@@ -289,8 +288,7 @@ class AsyncAdminTransferMixin:
         approved = options.approved_download_origins if options is not None else None
         resolved, is_same_origin = resolve_export_download_url(download_url, self._base_url, approved)
         if is_same_origin:
-            defaults = (self._options_timeout, self._options_max_retries)
-            kwargs = build_same_origin_stream_kwargs(resolved, None, (options, defaults))
+            kwargs = build_same_origin_stream_kwargs(resolved, None, (options, self))
             try:
                 async with self._client.stream(**kwargs) as response:
                     return await self._consume_export_response(response, target)

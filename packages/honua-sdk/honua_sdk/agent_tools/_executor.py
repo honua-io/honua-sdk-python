@@ -8,6 +8,7 @@ from copy import copy
 from dataclasses import dataclass, field
 from typing import Any, cast
 
+from honua_sdk._masked_printing import print_without_credentials
 from honua_sdk._redaction import redact_document_around_features
 from honua_sdk.async_client import AsyncHonuaClient
 from honua_sdk.client import HonuaClient
@@ -49,18 +50,11 @@ from ._serialization import (
     serialize_search_result,
 )
 
-_CAUGHT_ERRORS = (
-    HonuaError,
-    GeoprocessingTimeoutError,
-    TimeoutError,
-    ValueError,
-    TypeError,
-    KeyError,
-    OSError,
-)
+_CAUGHT_ERRORS = (HonuaError, GeoprocessingTimeoutError, TimeoutError, ValueError, TypeError, KeyError, OSError)
 _DEFAULT_SEARCH_NUM = 25
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class _PreparedCall:
     """One permitted call with the arguments to run it with and the ones that the caller sent."""
@@ -70,6 +64,7 @@ class _PreparedCall:
     arguments_as_sent: Mapping[str, Any]
 
 
+@print_without_credentials
 @dataclass(slots=True)
 class CallContext:
     """Execution state and cleanup hooks shared across sync and async drivers."""

@@ -10,7 +10,7 @@ from urllib.parse import parse_qsl, quote, urlsplit, urlunsplit
 
 import httpx
 
-from honua_sdk._http import HTTP_LIBRARY_ERRORS
+from honua_sdk._http import HTTP_LIBRARY_ERRORS, ensure_secure_credential_transport
 from honua_sdk._redaction import REDACTED
 from honua_sdk.errors import HonuaError
 
@@ -62,6 +62,7 @@ class _SessionInitState:
     owns_http_client: bool
     refresh_callback: Any
     clock: Callable[[], datetime] | None = None
+    allow_insecure_http: bool = False
 
 
 def _select_transport(
@@ -93,6 +94,7 @@ class _BaseSceneAccessSession:
 
     __slots__ = (
         "_affordance",
+        "_allow_insecure_http",
         "_allowed_methods",
         "_asset_scopes",
         "_clock",
@@ -111,6 +113,7 @@ class _BaseSceneAccessSession:
 
     def __init__(self, state: _SessionInitState) -> None:
         self._affordance = state.affordance
+        self._allow_insecure_http = state.allow_insecure_http
         self._clock = state.clock
         self._error_cls = state.error_cls
         self._http_client = state.http_client
@@ -189,13 +192,21 @@ class _BaseSceneAccessSession:
         return strip_credential_query_params(url, self._query_transport_names())
 
     def apply_to_request(self, request: httpx.Request, *, utc_now: datetime | None = None) -> bool:
-        """Strip credentials first, canonicalize, then attach only when *request* is strictly in scope."""
+        """Strip credentials first, canonicalize, then attach only when *request* is strictly in scope.
+
+        Raises:
+            ValueError: The scope of the server allows plain HTTP to a host that is not
+                loopback, and the client was not created with ``allow_insecure_http=True``.
+        """
         self._strip_request_credentials(request)
         if request.method.upper() not in self._allowed_methods or self.is_expired(utc_now):
             return False
         canonical_url = canonicalize_scene_request_url(str(request.url), self._query_transport_names())
         if canonical_url is None or not self.is_in_scope(canonical_url):
             return False
+        ensure_secure_credential_transport(
+            canonical_url, has_credentials=True, allow_insecure_http=self._allow_insecure_http
+        )
         if canonical_url != str(request.url):
             request.url = httpx.URL(canonical_url)
         value = self._selected_transport.value_template.replace(_TOKEN_PLACEHOLDER, self._secret_token)

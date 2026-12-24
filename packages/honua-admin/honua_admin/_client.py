@@ -16,6 +16,7 @@ from honua_sdk.http import (
     DefaultTransport,
     NonClosingTransport,
     RetryTransport,
+    apply_call_options,
     apply_sensitive_auth_headers,
     build_auth_refresh_hook,
     build_idempotency_headers,
@@ -359,9 +360,7 @@ class HonuaAdminClient(AdminSubclientsMixin, AdminTransferMixin):
         request_kwargs: dict[str, Any],
         timeout: float | httpx.Timeout | None = None,
     ) -> httpx.Response:
-        _endpoints.apply_request_overrides(
-            request_kwargs, timeout, (self._options_timeout, self._options_max_retries)
-        )
+        apply_call_options(request_kwargs, self, timeout)
         try:
             response = self._client.request(**with_whole_body(request_kwargs))
         except HTTP_LIBRARY_ERRORS as exc:

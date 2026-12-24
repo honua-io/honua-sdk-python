@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from honua_sdk._masked_printing import print_without_credentials
 from honua_sdk.errors import HonuaError
 
 from ._base import JsonObject, Params
@@ -37,6 +38,7 @@ class RouteBarrier:
     geometry: Mapping[str, Any]
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class RouteSolveOptions:
     """Optional parameters for ``NAServer/Route/solve``."""
@@ -50,6 +52,7 @@ class RouteSolveOptions:
     extra_params: Params = None
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class ServiceAreaOptions:
     """Optional parameters for ``NAServer/ServiceArea/solveServiceArea``."""
@@ -62,6 +65,7 @@ class ServiceAreaOptions:
     extra_params: Params = None
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class OdCostMatrixOptions:
     """Optional parameters for ``NAServer/ODCostMatrix/solveODCostMatrix``."""
@@ -76,6 +80,7 @@ class OdCostMatrixOptions:
     extra_params: Params = None
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class ClosestFacilityOptions:
     """Optional parameters for ``NAServer/ClosestFacility/solveClosestFacility``."""

@@ -22,6 +22,7 @@ from ._geoprocessing_results import (
     _feature_collection_from_output,
     _fetchable_output_href,
 )
+from ._masked_printing import print_without_credentials
 from .errors import HonuaError
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -56,6 +57,7 @@ class ChainOptions:
             )
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class PlannedStep:
     """One queued step of a chain."""
@@ -67,6 +69,7 @@ class PlannedStep:
     execution: ExecutionOptions | None = None
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class ChainStepResult:
     """Outcome of one executed step in a geoprocessing chain."""
@@ -76,6 +79,7 @@ class ChainStepResult:
     results: JsonObject
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class ChainRunResult:
     """Structured outcome returned by :meth:`honua_sdk.geoprocessing.GeoprocessingChain.run`.
@@ -223,6 +227,7 @@ def _resolve_chain_step(layer: LayerReference, step: PlannedStep) -> tuple[str, 
     return step.process_id, _layer_inputs(step.process_id, layer, step.params)
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class _StepOutcome:
     result: ChainStepResult

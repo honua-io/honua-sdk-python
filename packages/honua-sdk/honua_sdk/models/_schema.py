@@ -20,6 +20,8 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+from honua_sdk._masked_printing import print_without_credentials
+
 from ._helpers import _optional_int, _optional_str
 from ._json_schema import field_facts, geometry_type
 
@@ -228,6 +230,7 @@ class Extent:
         return cls(xmin=xmin, ymin=ymin, xmax=xmax, ymax=ymax, srid=srid)
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class LayerSchema:
     """Typed description of a single layer's fields, geometry, CRS, and extent.

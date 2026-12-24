@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
+from honua_sdk._masked_printing import print_without_credentials
+
 from . import _scene_contracts as _sc
 from ._scene_models import HonuaSceneMetadata, HonuaScenePackageAssetTypes
 from ._scene_package_models import HonuaTilesetContent
@@ -88,6 +90,7 @@ def _node_contents(node: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     return contents
 
 
+@print_without_credentials
 @dataclass
 class _TilesetWalkState:
     base_path: str

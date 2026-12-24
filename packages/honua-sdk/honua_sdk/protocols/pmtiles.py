@@ -6,6 +6,7 @@ from typing import Any
 
 import httpx
 
+from honua_sdk._call_options import apply_call_options
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from honua_sdk._http import (
     HTTP_LIBRARY_ERRORS,
@@ -100,20 +101,14 @@ def _stream_request_kwargs(client: Any, path: str, byte_range: PmtilesByteRange)
         url = parsed
     else:
         url = base_url.copy_with(raw_path=encode_request_path(join_base_path(base_url, path)))
-    extensions: dict[str, Any] = {"honua_stream_bounded": True}
-    opt_retries = getattr(client, "_options_max_retries", None)
-    if opt_retries is not None:
-        extensions["honua_max_retries"] = opt_retries
     kwargs: dict[str, Any] = {
         "method": "GET",
         "url": url,
         "headers": range_headers(byte_range),
         "follow_redirects": False,
-        "extensions": extensions,
+        "extensions": {"honua_stream_bounded": True},
     }
-    opt_timeout = getattr(client, "_options_timeout", None)
-    if opt_timeout is not None:
-        kwargs["timeout"] = httpx.Timeout(opt_timeout)
+    apply_call_options(kwargs, client, None)
     return kwargs
 
 

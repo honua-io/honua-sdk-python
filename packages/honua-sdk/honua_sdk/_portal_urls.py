@@ -10,10 +10,10 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import httpx
 
+from ._call_options import apply_call_options
 from ._http import (
     _ensure_same_origin_continuation,
     _has_control_character,
-    apply_sticky_options,
     encode_path_segment,
     encode_request_path,
     ensure_secure_credential_transport,
@@ -24,6 +24,7 @@ from ._http import (
     under_base_path,
     validate_external_client_auth_configuration,
 )
+from ._masked_printing import print_without_credentials
 from ._portal_models import (
     PortalClientConfig,
     PortalFeatureServiceRef,
@@ -33,7 +34,7 @@ from ._portal_models import (
     PortalTokenCredential,
     PortalTokenOptions,
 )
-from .auth import SENSITIVE_AUTH_HEADER_NAMES, AuthProvider, StaticAuthProvider
+from .auth import AuthProvider, StaticAuthProvider
 from .models import ServiceAddress
 
 _SHARING_REST_SUFFIX = "/sharing/rest"
@@ -43,6 +44,7 @@ _FEATURE_SERVER_RE = re.compile(
 )
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class _PortalHttpRequest:
     method: str
@@ -160,10 +162,6 @@ def _build_search_params(options: PortalSearchOptions) -> dict[str, Any]:
     return params
 
 
-def _has_sensitive_headers(headers: Mapping[str, str] | None) -> bool:
-    return headers is not None and any(name.lower() in SENSITIVE_AUTH_HEADER_NAMES for name in headers)
-
-
 def _build_portal_request_kwargs(
     sharing_rest_base: httpx.URL,
     spec: _PortalHttpRequest,
@@ -217,6 +215,7 @@ class _PortalClientBase:
         self._credential: PortalTokenCredential | None = None
         self._config = cfg
         self._owns_client = cfg.client is None
+        self._init_allow_insecure_http = cfg.allow_insecure_http
         self._options_timeout: float | None = None
         self._options_max_retries: int | None = None
         return cfg
@@ -323,13 +322,7 @@ class _PortalClientBase:
 
     def _build_request_kwargs(self, spec: _PortalHttpRequest) -> dict[str, Any]:
         kwargs = _build_portal_request_kwargs(self._sharing_rest_base, spec, self._token)
-        apply_sticky_options(kwargs, self, spec.request.timeout if spec.request is not None else None)
-        if _has_sensitive_headers(kwargs.get("headers")):
-            ensure_secure_credential_transport(
-                self._sharing_rest_url,
-                has_credentials=True,
-                allow_insecure_http=self._config.allow_insecure_http,
-            )
+        apply_call_options(kwargs, self, spec.request.timeout if spec.request is not None else None)
         return kwargs
 
     def _service_client_auth(self, effective_token: str | None) -> tuple[str | None, AuthProvider | None]:

@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, TypedDict
 
+from honua_sdk._masked_printing import print_without_credentials
 from honua_sdk.errors import HonuaError
 
 ReplicaSyncModel = Literal["perReplica", "perLayer", "none"]
@@ -366,6 +367,7 @@ class LocalConflictResolution:
     resolution: LocalConflictChoice
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class ReplicaGrpcOptions:
     """Call options for gRPC ``DownloadReplicaPage`` invocations."""

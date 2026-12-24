@@ -72,6 +72,7 @@ from ._auth_refresh import (
     refresh_auth_headers,
     refresh_auth_headers_async,
 )
+from ._call_options import apply_call_options
 from ._default_transport import (
     AsyncClientRoutes,
     AsyncDefaultTransport,
@@ -150,6 +151,7 @@ __all__ = [
     "PageWindow",
     "RetryTransport",
     "RetryingClientRoutes",
+    "apply_call_options",
     "apply_sensitive_auth_headers",
     "apply_sensitive_auth_headers_async",
     "build_auth_refresh_hook",

@@ -21,6 +21,7 @@ from ._http import (
     _insecure_http_opted_in_by_env,
     _is_loopback_host,
 )
+from ._masked_printing import print_without_credentials
 from ._redaction import redact_text
 from .errors import HonuaError
 
@@ -87,6 +88,7 @@ class PkceChallenge:
     code_challenge_method: str = "S256"
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class OAuthEndpointRequest:
     """Internal bundle describing a form POST to an OAuth2 endpoint."""
@@ -262,7 +264,7 @@ def post_oauth_form(
     headers = {"Accept": "application/json"}
     try:
         if client is not None:
-            response = client.post(request.endpoint, data=request.form_fields, headers=headers)
+            response = client.post(request.endpoint, data=request.form_fields, headers=headers, follow_redirects=False)
         else:
             with httpx.Client(
                 transport=DefaultTransport(), timeout=request.timeout_seconds, follow_redirects=False
@@ -289,7 +291,9 @@ async def post_oauth_form_async(
     headers = {"Accept": "application/json"}
     try:
         if client is not None:
-            response = await client.post(request.endpoint, data=request.form_fields, headers=headers)
+            response = await client.post(
+                request.endpoint, data=request.form_fields, headers=headers, follow_redirects=False
+            )
         else:
             async with httpx.AsyncClient(
                 transport=AsyncDefaultTransport(), timeout=request.timeout_seconds, follow_redirects=False
@@ -315,7 +319,7 @@ def post_revocation_form(
     )
     try:
         if client is not None:
-            response = client.post(request.endpoint, data=request.form_fields)
+            response = client.post(request.endpoint, data=request.form_fields, follow_redirects=False)
         else:
             with httpx.Client(
                 transport=DefaultTransport(), timeout=request.timeout_seconds, follow_redirects=False
@@ -339,7 +343,7 @@ async def post_revocation_form_async(
     )
     try:
         if client is not None:
-            response = await client.post(request.endpoint, data=request.form_fields)
+            response = await client.post(request.endpoint, data=request.form_fields, follow_redirects=False)
         else:
             async with httpx.AsyncClient(
                 transport=AsyncDefaultTransport(), timeout=request.timeout_seconds, follow_redirects=False

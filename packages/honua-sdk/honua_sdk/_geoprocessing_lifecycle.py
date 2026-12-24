@@ -12,6 +12,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 import httpx
 
+from ._call_options import apply_call_options
 from ._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from ._default_transport import anonymous_async_transport, anonymous_transport
 from ._geoprocessing_models import _is_strict_int, is_feature_stream_uri
@@ -27,6 +28,7 @@ from ._http import (
     to_http_error,
     to_transport_error,
 )
+from ._masked_printing import print_without_credentials
 from ._stream_bounds import (
     _read_bounded,
     _read_bounded_async,
@@ -209,20 +211,14 @@ def _same_origin_artifact_stream_kwargs(
 ) -> dict[str, Any]:
     base_url: httpx.URL = client._base_url
     url = base_url.copy_with(raw_path=encode_request_path(join_base_path(base_url, path)))
-    extensions: dict[str, Any] = {"honua_stream_bounded": True}
-    opt_retries = getattr(client, "_options_max_retries", None)
-    if opt_retries is not None:
-        extensions["honua_max_retries"] = opt_retries
     kwargs: dict[str, Any] = {
         "method": "GET",
         "url": url,
         "params": params,
         "follow_redirects": False,
-        "extensions": extensions,
+        "extensions": {"honua_stream_bounded": True},
     }
-    opt_timeout = getattr(client, "_options_timeout", None)
-    if opt_timeout is not None:
-        kwargs["timeout"] = httpx.Timeout(opt_timeout)
+    apply_call_options(kwargs, client, None)
     return kwargs
 
 
@@ -286,6 +282,7 @@ async def fetch_result_href_async(
     return response.content
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class CommittedSinkReceipt:
     """Durable commit receipt emitted by a mutating sink such as ``sink.honua-layer``."""
@@ -331,6 +328,7 @@ def is_committed_sink_payload(payload: Any) -> TypeGuard[Mapping[str, Any]]:
     )
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class SubmissionOptions:
     """Execution options for a geoprocessing submission."""

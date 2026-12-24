@@ -31,6 +31,7 @@ from ._http import (
     build_idempotency_headers,
     encode_path_segment,
 )
+from ._masked_printing import print_without_credentials
 from ._query import asks_for_another_crs
 from ._responses import decode_model, required_rows
 from ._retry_core import ReadForm, RepeatableWrite
@@ -44,6 +45,7 @@ from .models import (
 from .protocols._base import _bool_text, _service_path
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class PreparedRequest:
     """A bundle of (method, path, params, json, headers) ready for dispatch.

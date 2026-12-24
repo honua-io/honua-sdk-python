@@ -13,17 +13,18 @@ from . import _portal_urls as _pu
 from ._async_page_walker import walk_pages_async
 from ._async_retry import AsyncNonClosingTransport, AsyncRetryTransport
 from ._auth_refresh import build_auth_refresh_hook_async
+from ._call_options import copy_call_options
 from ._default_transport import AsyncClientRoutes, AsyncDefaultTransport
 from ._http import (
     HTTP_LIBRARY_ERRORS,
     apply_sensitive_auth_headers_async,
     build_sensitive_auth_headers,
-    copy_sticky_options,
     extract_trusted_authority,
     normalize_base_url,
     to_http_error,
     to_transport_error,
 )
+from ._masked_printing import print_without_credentials
 from ._page_walk import PagePosition, PageReading, PageWindow
 from ._responses import parse_json_response_body, with_rows
 from ._retry_core import with_whole_body
@@ -35,6 +36,7 @@ if TYPE_CHECKING:
     from .source import AsyncSource
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class AsyncPortalFeatureService:
     """Authenticated GeoServices FeatureServer handle resolved from a Portal item."""
@@ -88,7 +90,7 @@ class AsyncHonuaPortalClient(_pu._PortalClientBase):
     def _from_honua_client(cls, parent: AsyncHonuaClient, *, token: str | None = None) -> "AsyncHonuaPortalClient":
         instance = cls(str(parent._base_url), token=token, config=cls._parent_client_config(parent))
         instance._parent_client = parent
-        copy_sticky_options(parent, instance)
+        copy_call_options(parent, instance)
         instance._transport = parent._init_transport
         return instance
 
@@ -232,7 +234,11 @@ class AsyncHonuaPortalClient(_pu._PortalClientBase):
             override = None if base_url.rstrip("/") == str(self._parent_client._base_url).rstrip("/") else base_url
             return self._parent_client.with_options(base_url=override)
         if effective_token is None and not self._owns_client:
-            client = AsyncHonuaClient(str(self._client.base_url) or base_url, client=self._client)
+            client = AsyncHonuaClient(
+                str(self._client.base_url) or base_url,
+                client=self._client,
+                allow_insecure_http=self._config.allow_insecure_http,
+            )
             client._base_url = httpx.URL(normalize_base_url(base_url))
             return client
 

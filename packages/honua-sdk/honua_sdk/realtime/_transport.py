@@ -19,6 +19,7 @@ from honua_sdk._http import (
     ensure_secure_credential_transport,
     join_base_path,
 )
+from honua_sdk._masked_printing import print_without_credentials
 from honua_sdk.errors import HonuaError
 
 from ._events import DEFAULT_MAX_MESSAGE_BYTES, FeatureStreamError
@@ -65,6 +66,7 @@ class WebSocketHandshakeError(HonuaError):
         return self.disposition == "retryable"
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class WebSocketConnectRequest:
     """Connection parameters handed to a :data:`WebSocketConnectionFactory`."""
@@ -91,6 +93,7 @@ class WebSocketConnection(Protocol):
 WebSocketConnectionFactory = Callable[[WebSocketConnectRequest], Awaitable[WebSocketConnection]]
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class ResolvedStreamEndpoints:
     """Normalized WebSocket stream URL, SSE stream URL, and HTTP capabilities URL."""

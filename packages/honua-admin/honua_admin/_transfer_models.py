@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, BinaryIO, Literal
 
 import httpx
+from honua_sdk._masked_printing import print_without_credentials
 
 from ._models import BackgroundImportResponse, ImportResult, _snake_keys
 
@@ -93,6 +94,7 @@ class TransferPollOptions:
             raise ValueError("timeout must be a finite positive number or None.")
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class TransferRequestOptions:
     """Per-request HTTP options for dataset import and layer export calls."""
@@ -117,6 +119,7 @@ class FileImportSource:
     content_type: str = "application/octet-stream"
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class UrlImportSource:
     """Remote URL source for :class:`DatasetImportRequest`."""
@@ -152,6 +155,7 @@ class DatasetImportRequest:
             raise ValueError("table_name must be a non-empty string.")
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class ImportReceipt:
     """Typed completion receipt for a finished dataset import."""
@@ -171,6 +175,7 @@ class ImportReceipt:
     warnings: tuple[str, ...] = ()
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class ImportJobStatus:
     """Status snapshot returned by ``GET /api/v1/admin/import/jobs/{jobId}``."""
@@ -305,6 +310,7 @@ class CancelImportJobResponse:
         return cls(job_id=str(d.get("job_id") or ""), message=str(d.get("message") or ""))
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class DatasetImportOutcome:
     """Unified typed outcome for synchronous or asynchronous dataset imports."""

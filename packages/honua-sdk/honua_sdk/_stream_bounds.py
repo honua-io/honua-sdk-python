@@ -8,7 +8,8 @@ from typing import Any
 import httpx
 
 from . import _endpoints
-from ._http import _ensure_same_origin_continuation, apply_sticky_options, encode_request_path, join_base_path
+from ._call_options import apply_call_options
+from ._http import _ensure_same_origin_continuation, encode_request_path, join_base_path
 from ._query_dispatch import merge_request_headers
 from ._retry_core import READ_REQUEST_EXTENSION, REPEATABLE_WRITE_EXTENSION, ReadBody, ReadForm, RepeatableWrite
 from .errors import HonuaError
@@ -276,7 +277,9 @@ def build_client_request_kwargs(
         kwargs["follow_redirects"] = False
     elif isinstance(opts.get("json_body"), RepeatableWrite):
         kwargs["extensions"] = {REPEATABLE_WRITE_EXTENSION: True}
-    apply_sticky_options(kwargs, client, opts.get("timeout"))
+    elif opts.get("follow_redirects") is not None:
+        kwargs["follow_redirects"] = opts["follow_redirects"]
+    apply_call_options(kwargs, client, opts.get("timeout"))
     return kwargs
 
 
@@ -291,11 +294,9 @@ def prepare_stream_request_kwargs(
         "params": options.get("params"),
         "headers": merged_headers,
         "timeout": options.get("timeout"),
+        "follow_redirects": options.get("follow_redirects"),
     }
     request_kwargs = build_client_request_kwargs(client, method_and_path, req_opts)
-    follow_redirects = options.get("follow_redirects")
-    if follow_redirects is not None:
-        request_kwargs["follow_redirects"] = follow_redirects
     extensions = options.get("extensions")
     if extensions:
         merged_ext = dict(request_kwargs.get("extensions") or {})

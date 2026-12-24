@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any, Generic, Protocol, TypedDict, TypeVar, Unpack
 
 import httpx
+from honua_sdk._masked_printing import print_without_credentials
 from honua_sdk.http import decode_model, parse_json_response_body
 
 from . import _endpoints
@@ -101,6 +102,7 @@ class SupportsAsyncAdminLayerTransport(SupportsAsyncAdminTransport, Protocol):
     ) -> LayerExportResult: ...
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class JsonEndpoint(Generic[_T]):
     """Single-source-of-truth specification for an enveloped admin JSON endpoint."""
@@ -116,6 +118,7 @@ class JsonEndpoint(Generic[_T]):
     idempotency_key: str | None = None
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class RawEndpoint(Generic[_T]):
     """Single-source-of-truth specification for a raw-response admin endpoint."""
@@ -191,6 +194,7 @@ async def dispatch_raw_async(transport: SupportsAsyncAdminTransport, endpoint: R
     return endpoint.parse(response)
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class CatalogRequest:
     """Descriptor for a catalog-snapshot admin HTTP call."""

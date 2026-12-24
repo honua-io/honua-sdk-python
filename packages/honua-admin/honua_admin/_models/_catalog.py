@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from honua_sdk._masked_printing import print_without_credentials
+
 from ._base import _extract_fields, _snake_keys
 
 
@@ -31,6 +33,7 @@ class OperationProposalSummary:
         return cls(**_extract_fields(cls, d))
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class OperationProposalDetail:
     """A guardrail-routed operation proposal and its resolution state."""
@@ -80,6 +83,7 @@ class FolderMetadata:
         return cls(**_extract_fields(cls, _snake_keys(data)))
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class Folder:
     """One catalog Folder and its permanent previous path names."""
@@ -95,6 +99,7 @@ class Folder:
         return cls(**_extract_fields(cls, values))
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class ResourceMetadata:
     id: str | None
@@ -120,6 +125,7 @@ class ResourceMetadata:
         return cls(**_extract_fields(cls, d))
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class MetadataResource:
     api_version: str

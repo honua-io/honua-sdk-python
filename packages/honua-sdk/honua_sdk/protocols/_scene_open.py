@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from honua_sdk._masked_printing import print_without_credentials
+
 from ._base import BinaryResponse, JsonObject
 from ._scene_access import AsyncSceneAccessSession, SceneAccessSession
 from ._scene_contracts import (
@@ -28,6 +30,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     )
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class OpenSceneOptions:
     """Configuration for :meth:`SceneClient.open_scene` and :meth:`AsyncSceneClient.open_scene`."""

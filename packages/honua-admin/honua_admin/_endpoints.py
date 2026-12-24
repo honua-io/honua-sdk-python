@@ -125,23 +125,6 @@ def assert_no_multipart_content_type(
         raise ValueError("Do not set Content-Type for multipart uploads; httpx generates the boundary.")
 
 
-def apply_request_overrides(
-    request_kwargs: dict[str, Any],
-    timeout: float | httpx.Timeout | None,
-    defaults: tuple[float | None, int | None],
-) -> None:
-    """Attach per-call and ``with_options`` timeout and retry-budget overrides."""
-    default_timeout, default_max_retries = defaults
-    if timeout is not None:
-        request_kwargs["timeout"] = (
-            timeout if isinstance(timeout, httpx.Timeout) else httpx.Timeout(timeout)
-        )
-    elif default_timeout is not None:
-        request_kwargs["timeout"] = httpx.Timeout(default_timeout)
-    if default_max_retries is not None:
-        request_kwargs["extensions"] = {"honua_max_retries": default_max_retries}
-
-
 def build_raw_request_kwargs(
     method: str,
     url: httpx.URL,
@@ -176,7 +159,6 @@ __all__ = [
     "MAX_CATALOG_NAME_QUERY_LENGTH",
     "MAX_CATALOG_PAGE_SIZE",
     "admin_catalog_params",
-    "apply_request_overrides",
     "assert_no_multipart_content_type",
     "build_idempotency_headers",
     "build_raw_request_kwargs",

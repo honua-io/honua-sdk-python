@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, TypeAlias
 
+from honua_sdk._masked_printing import print_without_credentials
 from honua_sdk.raster import geotiff_to_xarray, open_geotiff
 
 from ._base import Params
@@ -31,6 +32,7 @@ class CoverageScaleSize:
     height: int
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class CoverageAxis:
     """Normalized axis entry from an OGC Coverages domain description."""
@@ -43,6 +45,7 @@ class CoverageAxis:
     raw: Any = None
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class CoverageDomainSet:
     """Normalized spatial/grid domain metadata from an OGC Coverages collection."""
@@ -55,6 +58,7 @@ class CoverageDomainSet:
     raw: Mapping[str, Any] = field(default_factory=dict)
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class CoverageRangeField:
     """Normalized band/field description from an OGC Coverages schema or WCS description."""
@@ -67,6 +71,7 @@ class CoverageRangeField:
     raw: Mapping[str, Any] = field(default_factory=dict)
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class CoverageRangeType:
     """Normalized range-type fields from ``GET /ogc/coverages/collections/{id}/schema``."""
@@ -76,6 +81,7 @@ class CoverageRangeType:
     raw: Mapping[str, Any] = field(default_factory=dict)
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class CoverageRequest:
     """Typed request options for ``OgcCoveragesClient.get_coverage``."""
@@ -95,6 +101,7 @@ class CoverageRequest:
     extra_params: Params = None
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class CoverageResult:
     """Binary coverage payload and metadata returned by OGC Coverages or WCS 2.0."""
@@ -115,6 +122,7 @@ class CoverageResult:
         return geotiff_to_xarray(self.content)
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class WcsCapabilitiesRequest:
     """Optional query filters for WCS 2.0.1 ``GetCapabilities``."""
@@ -152,6 +160,7 @@ class WcsCoverageDescription:
     raw_xml: str
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class WcsGetCoverageRequest:
     """Typed request options for WCS 2.0.1 ``GetCoverage``."""

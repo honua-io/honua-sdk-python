@@ -11,6 +11,9 @@ from typing import Any, Literal
 import httpx
 
 from honua_sdk._bbox import format_bbox
+from honua_sdk._call_options import has_own_credentials
+from honua_sdk._masked_printing import print_without_credentials
+from honua_sdk._redaction import is_credential_header
 from honua_sdk.auth import AsyncAuthProvider, AuthProvider
 
 from ._events import DEFAULT_MAX_CONTROL_FRAME_BYTES, DEFAULT_MAX_MESSAGE_BYTES
@@ -209,6 +212,7 @@ class ReconnectPolicy:
         return max(0.0, base + ((draw * 2.0) - 1.0) * spread)
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class FeatureStreamConfig:
     """Configuration for :class:`AsyncFeatureStreamClient`."""
@@ -255,7 +259,10 @@ class FeatureStreamConfig:
 
     @property
     def credential_mode(self) -> CredentialMode:
-        return "authenticated" if (self.api_key or self.auth_provider is not None) else "anonymous"
+        states_one = any(is_credential_header(name) for name in self.extra_headers) or (
+            self.http_client is not None and has_own_credentials(self.http_client)
+        )
+        return "authenticated" if (self.api_key or self.auth_provider is not None or states_one) else "anonymous"
 
     @property
     def insecure_policy(self) -> InsecurePolicy:

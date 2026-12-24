@@ -9,6 +9,7 @@ from typing import Any, Literal
 import httpx
 
 from honua_sdk._geoprocessing_lifecycle import DEFAULT_MAX_ARTIFACT_BYTES
+from honua_sdk._masked_printing import print_without_credentials
 from honua_sdk.errors import HonuaError
 
 from ._base import JsonObject
@@ -44,6 +45,7 @@ class PrintJobMessage:
     description: str
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class PrintJobStatus:
     """Status snapshot for an asynchronous Export Web Map print job."""
@@ -129,6 +131,7 @@ class PrintMapOptions:
     spatial_reference: PrintSpatialReference | None = None
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class PrintOperationalLayer:
     """Operational layer entry inside ``operationalLayers``."""
@@ -158,6 +161,7 @@ class PrintMapLayoutOptions:
     show_legend: bool | None = None
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class PrintMapRequest:
     """Typed ``Web_Map_as_JSON`` payload accepted by Export Web Map Task."""
@@ -188,6 +192,7 @@ class PrintExportOptions:
     wait: PrintWaitOptions | None = None
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class PrintDownloadOptions:
     """Bounded download limits and HTTP overrides for print output files."""
@@ -209,6 +214,7 @@ class PrintTaskParameter:
     choice_list: tuple[str, ...] = ()
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class PrintTaskInfo:
     """Task metadata advertised by ``Export Web Map Task``."""
@@ -250,6 +256,7 @@ class PrintLayoutTemplateInfo:
     layout_options: PrintLayoutOptionsInfo | None = None
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class PrintJobSubmission:
     """Initial response returned when submitting an asynchronous print job."""
@@ -259,6 +266,7 @@ class PrintJobSubmission:
     raw: JsonObject = field(default_factory=dict)
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class ExportMapResult:
     """Completed print export output URL and any task messages."""
@@ -271,6 +279,7 @@ class ExportMapResult:
     raw: JsonObject = field(default_factory=dict)
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class PrintDownloadedFile:
     """Downloaded print output file bytes and selected HTTP response metadata."""

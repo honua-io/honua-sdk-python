@@ -18,6 +18,7 @@ from ._feature_crs import (
     is_unlabelled,
     with_srid,
 )
+from ._masked_printing import print_without_credentials
 from .errors import HonuaError
 
 JsonObject = dict[str, Any]
@@ -206,6 +207,7 @@ class LayerSelection:
         return {name: str(value) for name, value in named.items() if value not in (None, "")}
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class ArtifactReference:
     """Typed handle for an upstream geoprocessing artifact or result reference."""

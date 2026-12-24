@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 import httpx
+from honua_sdk._masked_printing import print_without_credentials
 from honua_sdk.http import AuthProvider
 
 from honua_admin._async_client import AsyncHonuaAdminClient
@@ -27,6 +28,7 @@ from .generated import (
 )
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class AsyncRawClientOptions:
     """Connection options when constructing :class:`AsyncRawAdminClient` from a URL."""

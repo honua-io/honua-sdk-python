@@ -59,12 +59,14 @@ from ._geoprocessing_vector_analytics import (
     resolve_spatial_join_for_layer,
     summarize_params,
 )
+from ._masked_printing import print_without_credentials
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from ._geoprocessing_chain import _AsyncGpRunner, _SyncGpRunner
     from ._geoprocessing_chain_run import PlannedStep
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class _FluentCall:
     process_id: str

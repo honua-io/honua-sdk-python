@@ -9,6 +9,7 @@ from typing import Any, Literal
 
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from honua_sdk._http import encode_path_segment
+from honua_sdk._masked_printing import print_without_credentials
 from honua_sdk._query import ogc_pagination_signals
 from honua_sdk._responses import required_rows
 
@@ -76,6 +77,7 @@ class H3StatisticDefinition:
         }
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class H3QueryOptions:
     """Optional parameters for GeoServices FeatureServer ``queryH3``."""

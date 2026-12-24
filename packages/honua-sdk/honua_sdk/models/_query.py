@@ -6,6 +6,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Generic, TypeVar, cast
 
+from honua_sdk._masked_printing import print_without_credentials
+
 from ._helpers import _first_present, _mapping_value, _optional_int, _optional_str
 from ._protocols import (
     Capability,
@@ -66,6 +68,7 @@ def _feature_id(value: Any) -> int:
     return feature_id
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class Query:
     """Cross-SDK query model with Pythonic field names.

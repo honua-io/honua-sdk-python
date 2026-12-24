@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+from honua_sdk._masked_printing import print_without_credentials
+
 from ._models._base import _extract_fields, _model_list, _snake_keys
 
 
@@ -42,6 +44,7 @@ def _enum_or_str(value: StrEnum | str | None) -> str | None:
     return value.value if isinstance(value, StrEnum) else value
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class ScheduledExportRequest:
     """Request payload for creating or replacing a scheduled Share export."""
@@ -74,6 +77,7 @@ class ScheduledExportRequest:
         return payload
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class ScheduledExport:
     """Persisted scheduled Share export definition."""
@@ -102,6 +106,7 @@ class ScheduledExport:
         return cls(**_extract_fields(cls, snaked))
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class ScheduledExportPage:
     """Cursor-paginated list of scheduled Share export definitions."""
@@ -141,6 +146,7 @@ class ScheduledExportQuery:
         return {k: v for k, v in pairs if v is not None}
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class ScheduledExportRun:
     """Execution record for a scheduled or manually triggered Share export run."""

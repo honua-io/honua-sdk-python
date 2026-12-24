@@ -16,6 +16,7 @@ from . import _cog_tiff as _ct
 from . import _cog_transport as _ctr
 from . import _cog_window as _cw
 from ._client_protocol import SupportsSyncRequest
+from ._cog_origins import approved_stac_cog_url
 from ._default_transport import DefaultTransport
 from ._http import HTTP_LIBRARY_ERRORS, to_transport_error
 from ._stream_bounds import _read_error_body
@@ -68,7 +69,7 @@ class CogSession(_ctr._CogSessionBase):
         options: _cm.CogSessionOptions | None = None,
     ) -> "CogSession":
         """Validate a STAC GeoTIFF/COG asset mapping and open a lazy Range-bounded session."""
-        return cls(url=_ctr.extract_stac_cog_url(asset), options=options)
+        return cls(url=approved_stac_cog_url(asset, options), options=options)
 
     @classmethod
     def from_cloud_raster(

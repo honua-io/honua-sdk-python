@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import importlib
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
 import httpx
 
+from ._call_options import has_own_credentials
+from ._masked_printing import print_without_credentials
+from ._redaction import is_credential_header
 from .errors import HonuaCogError
 
 DEFAULT_PROMOTION_PROCESS_ID = "raster.resample"
@@ -186,6 +189,7 @@ class CogMetadata:
     byte_order: str = "<"
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class CogTileRequest:
     """Parameters for a managed COG tile request on ``/api/v1/cloud-rasters/{id}/tiles/...``."""
@@ -198,12 +202,17 @@ class CogTileRequest:
     extra_params: Mapping[str, Any] | None = None
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class CogSessionOptions:
     """Configuration options for opening a direct or server-backed COG session.
 
     ``headers`` and ``timeout`` count for every Range request, also with the ``client`` of the caller.
     Without a ``timeout``, that client uses its own and the client of the session waits 30 seconds.
+
+    ``from_stac_asset`` takes the address from the asset. It sends a credential, in ``headers`` or
+    in the ``client``, only to one of the ``approved_origins``, such as ``https://cdn.example``.
+    ``allow_insecure_http`` lets a credential go over plain HTTP to a host that is not loopback.
     """
 
     client: Any = None
@@ -212,6 +221,15 @@ class CogSessionOptions:
     headers: Mapping[str, str] | None = None
     limits: CogTransferLimits | None = None
     tile_matrix_set: str = "WebMercatorQuad"
+    approved_origins: Sequence[str] = ()
+    allow_insecure_http: bool = False
+
+    @property
+    def holds_credentials(self) -> bool:
+        """Whether a Range request with these options carries a credential."""
+        if any(is_credential_header(name) for name in self.headers or ()):
+            return True
+        return isinstance(self.client, httpx.Client | httpx.AsyncClient) and has_own_credentials(self.client)
 
 
 def range_request_options(options: CogSessionOptions) -> dict[str, Any]:

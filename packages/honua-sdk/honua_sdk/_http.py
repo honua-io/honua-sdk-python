@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, unquote_plus
 
 import httpx
 from anyio import to_thread
@@ -24,7 +24,7 @@ from ._auth_core import (
 )
 from ._grpc_address import grpc_addresses
 from ._raster_errors import HttpErrorContext, build_specialized_raster_error
-from ._redaction import redact_headers, redact_url
+from ._redaction import authorizes_a_request, redact_headers, redact_url
 from .errors import (
     HonuaAuthError,
     HonuaError,
@@ -39,8 +39,31 @@ from .errors import (
 #: Longest query URL sent as a GET. Servers and proxies refuse longer ones, from about 2,000 characters up.
 MAX_QUERY_URL_LENGTH = 2_000
 
+REQUESTS_WITHOUT_A_BODY = frozenset({"GET", "HEAD", "OPTIONS"})
+_HEADERS_FOR_ANY_ORIGIN = frozenset(
+    {
+        "accept",
+        "accept-encoding",
+        "accept-language",
+        "cache-control",
+        "connection",
+        "host",
+        "if-match",
+        "if-modified-since",
+        "if-none-match",
+        "if-range",
+        "if-unmodified-since",
+        "range",
+        "traceparent",
+        "tracestate",
+        "user-agent",
+    }
+)
+_MIN_CREDENTIAL_LENGTH_INSIDE_TEXT = 8
+
 #: Holds the names of the sign-in headers that the call states itself.
 CALL_CREDENTIALS_EXTENSION = "honua_call_credentials"
+_ADDRESS_CREDENTIALS_EXTENSION = "honua_address_credentials"
 
 
 def normalize_base_url(base_url: str) -> str:
@@ -219,6 +242,17 @@ def _insecure_http_opted_in_by_env() -> bool:
     return os.environ.get(INSECURE_HTTP_OPT_IN_ENV, "").strip().lower() in _TRUTHY_ENV_VALUES
 
 
+def is_credential_parameter(name: str, path: str) -> bool:
+    """Whether the query or form parameter *name* authorizes a request to *path*.
+
+    A parameter called just ``token`` does so under a GeoServices REST path. Elsewhere it
+    holds a position in a list.
+    """
+    if name == "token" and "/rest/" not in path:
+        return False
+    return authorizes_a_request(name)
+
+
 def ensure_secure_credential_transport(
     base_url: str | httpx.URL,
     *,
@@ -230,16 +264,17 @@ def ensure_secure_credential_transport(
     Mirrors the .NET SDK: an ``http://`` base URL is accepted with an API key,
     bearer token or auth provider only when the host is ``localhost`` or a
     loopback address (127.0.0.0/8, ``::1``). Any other host requires
-    ``allow_insecure_http=True`` or ``HONUA_ALLOW_INSECURE_HTTP=1``. Anonymous
-    clients and ``https://`` base URLs are never affected.
+    ``allow_insecure_http=True`` or ``HONUA_ALLOW_INSECURE_HTTP=1``. A user name or
+    password in the URL counts as a credential. Anonymous clients and ``https://``
+    base URLs are never affected.
 
     Raises:
         ValueError: credentials are configured for a non-loopback ``http://``
             base URL and the caller has not opted in.
     """
-    if not has_credentials or allow_insecure_http:
-        return
     url = base_url if isinstance(base_url, httpx.URL) else httpx.URL(base_url)
+    if allow_insecure_http or not (has_credentials or url.userinfo):
+        return
     if url.scheme != "http" or _is_loopback_host(url.host):
         return
     if _insecure_http_opted_in_by_env():
@@ -308,23 +343,6 @@ def supplied_client_base_url_error() -> ValueError:
     )
 
 
-def apply_sticky_options(kwargs: dict[str, Any], client: object, timeout: float | httpx.Timeout | None) -> None:
-    """Add the per-call timeout to request *kwargs*, or else the overrides *client* got from ``with_options``."""
-    if timeout is None:
-        timeout = getattr(client, "_options_timeout", None)
-    if timeout is not None:
-        kwargs["timeout"] = timeout if isinstance(timeout, httpx.Timeout) else httpx.Timeout(timeout)
-    max_retries = getattr(client, "_options_max_retries", None)
-    if max_retries is not None:
-        kwargs["extensions"] = {**(kwargs.get("extensions") or {}), "honua_max_retries": max_retries}
-
-
-def copy_sticky_options(source: Any, target: Any) -> None:
-    """Give *target* the overrides that *source* got from ``with_options``."""
-    target._options_timeout = source._options_timeout
-    target._options_max_retries = source._options_max_retries
-
-
 def sticky_timeout(client: object, default: float = 30.0) -> float:
     """Return the timeout of *client*: the ``with_options`` override, or else the constructor value."""
     override: float | None = getattr(client, "_options_timeout", None)
@@ -379,6 +397,10 @@ def apply_sensitive_auth_headers(
     Headers are only attached when the request's ``(scheme, host, port)``
     matches *trusted_authority* exactly; otherwise they are stripped to prevent
     credential leakage on redirects (including ``https`` → ``http`` downgrades).
+
+    Raises:
+        HonuaError: A request that may hold a credential in its body is redirected
+            to another origin, or the redirect repeats a credential of the address.
     """
     if trusted_authority is None:
         return
@@ -388,12 +410,53 @@ def apply_sensitive_auth_headers(
         _attach_credentials(request, {**_auth_provider_headers(auth_provider), **auth_headers})
         return
 
-    for name in SENSITIVE_AUTH_HEADER_NAMES:
-        request.headers.pop(name, None)
+    _withhold_credentials(request)
+
+
+def _withhold_credentials(request: httpx.Request) -> None:
+    """Prepare *request* for another origin than the configured one."""
+    if request.method not in REQUESTS_WITHOUT_A_BODY:
+        raise HonuaError(
+            f"Refusing to repeat a {request.method} request at {request.url.scheme}://{request.url.host}, "
+            "because its body may hold a credential or change something. "
+            "Configure the client for the address that answers it."
+        )
+    if _repeats_a_credential(request):
+        raise HonuaError(
+            f"Refusing a redirect to {request.url.scheme}://{request.url.host}, because its address repeats a "
+            "credential of the first request. Send the credential in a header, or configure the client for that host."
+        )
+    for name in [name for name in request.headers if name.lower() not in _HEADERS_FOR_ANY_ORIGIN]:
+        del request.headers[name]
+
+
+def _repeats_a_credential(request: httpx.Request) -> bool:
+    address = _fully_decoded(str(request.url))
+    values = {_fully_decoded(value) for value in request.url.params.values()}
+    return any(
+        secret in values or (len(secret) >= _MIN_CREDENTIAL_LENGTH_INSIDE_TEXT and secret in address)
+        for secret in request.extensions.get(_ADDRESS_CREDENTIALS_EXTENSION, ())
+    )
+
+
+def _fully_decoded(text: str) -> str:
+    """Decode *text* as often as an address inside a parameter of another address needs it.
+
+    A plus sign becomes a space, because it can stand for one.
+    """
+    return unquote_plus(unquote_plus(text)).replace("+", " ")
 
 
 def _attach_credentials(request: httpx.Request, configured: Mapping[str, str]) -> None:
     """Attach the *configured* headers, except where the call states its own."""
+    in_address = {
+        _fully_decoded(value)
+        for name, value in request.url.params.multi_items()
+        if value and is_credential_parameter(name, request.url.path)
+    }
+    if in_address:
+        known = request.extensions.get(_ADDRESS_CREDENTIALS_EXTENSION, frozenset())
+        request.extensions = {**request.extensions, _ADDRESS_CREDENTIALS_EXTENSION: known | in_address}
     own = httpx.Headers(configured)
     stated = [name for name in SENSITIVE_AUTH_HEADER_NAMES if request.headers.get(name) not in (None, own.get(name))]
     if stated:
@@ -450,8 +513,7 @@ async def apply_sensitive_auth_headers_async(
         _attach_credentials(request, {**await _resolve_dynamic_auth_headers_async(auth_provider), **auth_headers})
         return
 
-    for name in SENSITIVE_AUTH_HEADER_NAMES:
-        request.headers.pop(name, None)
+    _withhold_credentials(request)
 
 
 def parse_retry_after(value: str | None) -> float | None:

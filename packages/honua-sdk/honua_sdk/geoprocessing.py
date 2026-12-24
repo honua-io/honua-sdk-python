@@ -160,6 +160,7 @@ from ._geoprocessing_vector_analytics import (
     SpatialJoinPredicate,
     SummarizeOptions,
 )
+from ._masked_printing import print_without_credentials
 from ._responses import parse_json_response_body
 from .errors import HonuaError, TerminalFailureReceipt
 
@@ -321,6 +322,7 @@ class GeoprocessingJobError(HonuaError):
         super().__init__(message)
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class GeoprocessingJob:
     """An execution status, including inline outputs for synchronous execution.

@@ -5,9 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from honua_sdk._masked_printing import print_without_credentials
+
 from ._base import _dataclass_to_camel_dict, _extract_fields, _model_list, _snake_keys
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class MigrationSourceIdentity:
     display_name: str
@@ -253,6 +256,7 @@ class MigrationInventoryResource:
         return _dataclass_to_camel_dict(self)
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class MigrationInventoryStyle:
     id: str
@@ -284,6 +288,7 @@ class MigrationInventoryStyle:
         return _dataclass_to_camel_dict(self)
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class MigrationExternalDependency:
     id: str

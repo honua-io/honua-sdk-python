@@ -105,8 +105,27 @@ with HonuaClient("https://honua.example", auth_provider=CallableAuthProvider(cur
 ```
 
 Auth headers are attached only to the configured base URL authority. When
-redirects are enabled, `Authorization` and `X-API-Key` are stripped from
-cross-host redirects. The realtime client, over WebSockets and server-sent events,
+redirects are enabled, a redirect to another origin gets only standard headers that hold
+no credential, such as `Accept`, `Range` and `User-Agent`. A request that may have a body, such as a sign-in form
+or an edit, is not repeated there at all and raises `HonuaError`. The same error stops a
+redirect whose address repeats a credential from the query of the request. If you supply
+your own HTTP client, a request with a credential or a body follows no redirect. A header,
+a parameter, basic authentication or a cookie without a domain of that client counts as
+a credential. A cookie with a domain goes to that domain only.
+
+A header counts as a credential when its name says so: `Authorization`, `Cookie`, a name
+with a word such as token, secret or session, or one that ends in `-Key`, apart from
+`Idempotency-Key` and the keys of caches.
+
+A credential goes over plain HTTP only to `localhost` and loopback addresses. This
+covers the arguments of the client, a header, a query or form parameter or a user name
+in the URL, and the token of a protected scene. Any other plain HTTP address raises
+`ValueError` before the request, unless you pass `allow_insecure_http=True` or set
+`HONUA_ALLOW_INSECURE_HTTP=1`.
+
+A printed configuration, request or description shows `[REDACTED]` in place of a credential. The rows of a layer are printed as they are.
+
+The realtime client, over WebSockets and server-sent events,
 and `HonuaMcpClient` never follow a redirect, whatever HTTP client you supply.
 
 gRPC follows the same rule. Calls carry the credential to the host and port of
@@ -127,11 +146,27 @@ loopback address or `allow_insecure_http=True`, as the credential of the client 
 When the base URL has a path, such as `https://honua.example/gis`, gRPC calls go
 under that path too. An address in `grpc_target` has no path.
 
+## Sign-in with a redirect
+
+`OAuth2PkceAuthProvider.exchange_callback_url()` takes the address that the browser was
+sent back to and checks its `state`. If you read the query yourself, pass both values to
+`exchange_code()`, which refuses a code without its state:
+
+```python
+# Fragment. Needs provider: OAuth2PkceAuthProvider; pending: PkceAuthorizationRequest; query: dict[str, str]
+provider.exchange_code(query["code"], pending, received_state=query.get("state"))
+```
+
+If your web framework has already compared the state, pass
+`received_state=StateCheck.DONE_BY_CALLER`, from `honua_sdk.auth`.
+
 ## Revocation
 
 Use `RefreshableBearerTokenProvider.revoke()` when a logout, token revocation,
 or incident response flow invalidates the current token. The provider calls the
-optional revocation hook with the cached token and clears the token store.
+optional revocation hook with the cached token and clears the token store. The
+OAuth providers call their revocation endpoint in the same way. If the hook or the
+endpoint fails, the tokens are cleared all the same and `revoke()` raises the error.
 
 ```python
 # Fragment. Needs revoke_with_identity_provider: Callable[[str], None]

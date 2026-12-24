@@ -7,6 +7,8 @@ from dataclasses import dataclass, field, fields
 from types import EllipsisType
 from typing import Any, Literal, TypeAlias
 
+from honua_sdk._masked_printing import print_without_credentials
+
 from ._base import _extract_fields, _model_list, _snake_keys, _to_camel
 from ._catalog import MetadataResource
 
@@ -76,6 +78,7 @@ class PublishedLayerSummary:
         return cls(**_extract_fields(cls, d))
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class LayerStyleResponse:
     map_libre_style: dict[str, Any] | None
@@ -118,6 +121,7 @@ def style_encoding_media_type(encoding: "StyleEncoding") -> str:
         raise ValueError(f"Unsupported style encoding {encoding!r}; expected one of {valid}.") from exc
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class OgcStyleLink:
     """A single OGC link (``rel`` / ``type`` / ``href`` / ``title``)."""
@@ -133,6 +137,7 @@ class OgcStyleLink:
         return cls(**_extract_fields(cls, d))
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class OgcStyleSummary:
     """An entry in the OGC API - Styles styles list, keyed by ``style_id``."""
@@ -151,6 +156,7 @@ class OgcStyleSummary:
         return cls(**_extract_fields(cls, d))
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class OgcStylesList:
     """Response for ``GET /ogc/styles``: the styles list plus optional default."""
@@ -167,6 +173,7 @@ class OgcStylesList:
         return cls(**_extract_fields(cls, d))
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class OgcStyleMetadata:
     """Response for ``GET /ogc/styles/{styleId}/metadata``."""
@@ -309,6 +316,7 @@ class ManifestApplyRequest:
         }
 
 
+@print_without_credentials
 @dataclass
 class LayerStyleUpdateRequest:
     map_libre_style: dict[str, Any] | None = None

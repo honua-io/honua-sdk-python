@@ -37,6 +37,7 @@ from enum import StrEnum
 from typing import Any, TypeAlias
 
 from ._error_text import error_details, explained_message
+from ._masked_printing import print_without_credentials
 from ._redaction import (
     is_credential_name,
     redact_document,
@@ -111,6 +112,7 @@ class ProtocolMetadata:
     trailing: ProtocolValues
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class TerminalFailureReceipt:
     """Machine-actionable terminal failure data retained without flattening."""
@@ -675,6 +677,7 @@ class HonuaGrpcTimeoutError(HonuaGrpcTransportError, HonuaTimeoutError):
     """The time limit of a gRPC call passed before its reply arrived."""
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class RasterPromotionHint:
     """Async geoprocessing promotion target suggested for an oversized or unsupported raster request."""
@@ -684,6 +687,7 @@ class RasterPromotionHint:
     guidance: str | None = None
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class RasterBudgetDetails:
     """Structured admission-budget metadata carried by :class:`HonuaRasterBudgetError`."""
@@ -762,6 +766,7 @@ class HonuaCogError(HonuaError):
         self.message = message
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class CogUnsupportedDetails:
     """Structured metadata for a server HTTP 501 unsupported-COG-capability response."""
@@ -799,6 +804,7 @@ class HonuaCogUnsupportedError(HonuaHttpError):
         self.promotion = info.promotion
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class WcsExceptionDetails:
     """Structured metadata for an OGC WCS OWS ExceptionReport failure."""

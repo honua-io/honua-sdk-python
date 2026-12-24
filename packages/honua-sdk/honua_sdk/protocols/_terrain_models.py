@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from honua_sdk._masked_printing import print_without_credentials
 from honua_sdk.errors import HonuaError
 
 TERRAIN_RGB_OFFSET_METERS = -10000.0
@@ -78,6 +79,7 @@ class TerrainCoverageMetadata:
     has_coverage: bool = False
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class TerrainCapabilityStatus:
     """Availability status of one terrain serving format."""
@@ -98,6 +100,7 @@ class TerrainCapabilitiesMetadata:
     quantized_mesh: TerrainCapabilityStatus
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class TerrainLinkMetadata:
     """Cross-format discovery link in terrain manifests."""
@@ -109,6 +112,7 @@ class TerrainLinkMetadata:
     title: str
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class TerrainMetadata:
     """TileJSON 3.0 manifest returned by ``GET /terrain/{datasetId}/tile.json``."""
@@ -144,6 +148,7 @@ class QuantizedMeshTileRange:
     end_y: int
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class QuantizedMeshLayerMetadata:
     """Cesium quantized-mesh-1.0 manifest returned by ``GET /terrain/{datasetId}/layer.json``."""

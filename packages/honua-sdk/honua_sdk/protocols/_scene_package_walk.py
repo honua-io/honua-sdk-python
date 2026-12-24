@@ -11,6 +11,8 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 from urllib.parse import urlsplit
 
+from honua_sdk._masked_printing import print_without_credentials
+
 from ._scene_models import HonuaSceneBounds, HonuaSceneError, HonuaSceneMetadata
 from ._scene_package_models import HonuaTilesetContent
 from ._scene_package_validation import is_valid_extent
@@ -32,6 +34,7 @@ class PackageLimits:
     max_bytes: int | None
 
 
+@print_without_credentials
 @dataclass(slots=True)
 class PackageWalk:
     """The assets that the tilesets of a scene name and that are still to be fetched, in the order they appear."""

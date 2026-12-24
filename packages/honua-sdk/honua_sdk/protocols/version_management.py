@@ -27,6 +27,7 @@ from ._version_management_codec import (
     parse_version_info,
     parse_version_infos,
     parse_version_list,
+    require_success,
     resolve_version_management_path,
 )
 from ._version_management_models import (
@@ -108,12 +109,6 @@ def _version_name_form(version_name: str) -> dict[str, str]:
     if not cleaned:
         raise HonuaVersionManagementError("version_name must be a non-empty string.")
     return {"f": "json", "versionName": cleaned}
-
-
-def _require_success(reply: VersionMoment, action: str) -> VersionMoment:
-    if not reply.success:
-        raise HonuaVersionManagementError(f"The server did not {action} of the version.")
-    return reply
 
 
 # gen_sync: begin VersionManagementClient from AsyncVersionManagementClient
@@ -228,7 +223,7 @@ class VersionManagementClient(_SyncProtocol):
     @contextmanager
     def read_session(self, version_guid: str) -> Iterator[VersionSession]:
         """Manage a branch version read session with guaranteed ``stop_reading`` teardown."""
-        started = _require_success(self.start_reading(version_guid), "start the read session")
+        started = require_success(self.start_reading(version_guid), "start the read session")
         session = VersionSession(version_guid=version_guid, mode="read", start_moment=started.moment)
         try:
             yield session
@@ -242,7 +237,7 @@ class VersionManagementClient(_SyncProtocol):
         Raises:
             HonuaVersionManagementError: The server did not start the session, or did not save the edits.
         """
-        started = _require_success(self.start_editing(version_guid), "start the edit session")
+        started = require_success(self.start_editing(version_guid), "start the edit session")
         session = VersionSession(
             version_guid=version_guid,
             mode="edit",
@@ -257,7 +252,7 @@ class VersionManagementClient(_SyncProtocol):
             stopped = self.stop_editing(
                 version_guid, StopEditingOptions(save_edits=save_edits if succeeded else False)
             )
-        _require_success(stopped, "save the edits" if save_edits else "end the edit session")
+        require_success(stopped, "save the edits" if save_edits else "end the edit session")
 # gen_sync: end VersionManagementClient
 
 
@@ -371,7 +366,7 @@ class AsyncVersionManagementClient(_AsyncProtocol):
     @asynccontextmanager
     async def read_session(self, version_guid: str) -> AsyncIterator[VersionSession]:
         """Manage an async branch version read session with guaranteed ``stop_reading`` teardown."""
-        started = _require_success(await self.start_reading(version_guid), "start the read session")
+        started = require_success(await self.start_reading(version_guid), "start the read session")
         session = VersionSession(version_guid=version_guid, mode="read", start_moment=started.moment)
         try:
             yield session
@@ -385,7 +380,7 @@ class AsyncVersionManagementClient(_AsyncProtocol):
         Raises:
             HonuaVersionManagementError: The server did not start the session, or did not save the edits.
         """
-        started = _require_success(await self.start_editing(version_guid), "start the edit session")
+        started = require_success(await self.start_editing(version_guid), "start the edit session")
         session = VersionSession(
             version_guid=version_guid,
             mode="edit",
@@ -400,4 +395,4 @@ class AsyncVersionManagementClient(_AsyncProtocol):
             stopped = await self.stop_editing(
                 version_guid, StopEditingOptions(save_edits=save_edits if succeeded else False)
             )
-        _require_success(stopped, "save the edits" if save_edits else "end the edit session")
+        require_success(stopped, "save the edits" if save_edits else "end the edit session")

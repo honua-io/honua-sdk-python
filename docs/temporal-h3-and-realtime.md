@@ -157,12 +157,16 @@ asyncio.run(watch_incidents())
 ```
 
 `max_attempts` counts the attempts in a row that led to nothing. The count starts again after a
-connection that delivered a change or stayed open for 30 seconds. When the attempts run out, the
+connection that delivered a change or a heartbeat, or stayed open for 30 seconds. When the attempts run out, the
 iteration raises `FeatureStreamError`. With `transport="auto"`, server-sent events take over when a
 WebSocket cannot be opened, but they carry only one subscription. With more than one, the client
 keeps trying the WebSocket.
 
-After a `StreamResetEvent`, every subscription continues from `event.head`.
+A `StreamResetEvent` says that the server cannot continue a subscription from its cursor. The
+server then sends that subscription a new baseline, and the cursor moves when the baseline is
+complete. If the connection is lost before that, the client asks for the baseline again. The other
+subscriptions keep their cursors and lose nothing. A subscription for which the server refuses a
+baseline continues from `event.head`, without the changes in between.
 
 You can also construct `AsyncFeatureStreamClient(FeatureStreamConfig(...))` directly when you
 want to inject a custom `connection_factory` (for example, in deterministic tests or offline

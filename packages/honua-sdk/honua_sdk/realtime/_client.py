@@ -26,10 +26,12 @@ from ._events import (
     FeatureChangeEvent,
     FeatureStreamError,
     FeatureStreamEvent,
+    HeartbeatEvent,
     SnapshotBeginEvent,
     SnapshotEndEvent,
     SnapshotEvent,
     SnapshotFeatureEvent,
+    StreamErrorEvent,
     StreamResetEvent,
     StreamStatusEvent,
     parse_stream_frame,
@@ -79,7 +81,8 @@ class AsyncFeatureStreamClient:
         )
         self._last_sequence: int | None = None
         self._connected_at = 0.0
-        self._has_advanced = False
+        self._was_useful = False
+        self._reset_head: str | None = None
         self._dynamic_subscriptions: dict[str, SubscriptionFilter] = {}
         self._subscription_cursors: dict[str, str] = {}
 
@@ -130,7 +133,7 @@ class AsyncFeatureStreamClient:
             return
         await self._open_connection()
         self._connected_at = time.monotonic()
-        self._has_advanced = False
+        self._was_useful = False
 
     async def _open_connection(self) -> None:
         headers = await self._build_headers()
@@ -342,7 +345,7 @@ class AsyncFeatureStreamClient:
 
     def _had_recovered(self) -> bool:
         """Whether the last connection was of use, so that its loss starts a new count of attempts."""
-        return self._has_advanced or time.monotonic() - self._connected_at >= _STABLE_CONNECTION_SECONDS
+        return self._was_useful or time.monotonic() - self._connected_at >= _STABLE_CONNECTION_SECONDS
 
     async def _drop_connection(self, reason: str) -> None:
         connection = self._connection
@@ -420,16 +423,37 @@ class AsyncFeatureStreamClient:
     def _record_event_progress(self, event: FeatureStreamEvent) -> None:
         if isinstance(event, StreamStatusEvent) and event.session_id:
             self._session_id = event.session_id
+        elif isinstance(event, HeartbeatEvent):
+            self._was_useful = True
         elif isinstance(event, StreamResetEvent):
-            self._last_resume_cursor = event.head
-            self._subscription_cursors = dict.fromkeys(self._dynamic_subscriptions, event.head)
+            self._reset_head = event.head
+            self._replace_plain_number_cursors(event.head)
+        elif isinstance(event, StreamErrorEvent):
+            if self._reset_head:
+                self._update_cursor_state(self._reset_head, None, event.subscription_id)
+            self._reset_head = None
         elif isinstance(event, FeatureChangeEvent | SnapshotEndEvent | SnapshotEvent):
             before = (self._last_resume_cursor, dict(self._subscription_cursors), self._last_sequence)
             self._update_cursor_state(event.resume_cursor, event.sequence, event.subscription_id)
             after = (self._last_resume_cursor, self._subscription_cursors, self._last_sequence)
-            self._has_advanced = self._has_advanced or before != after
+            self._was_useful = self._was_useful or before != after
         elif isinstance(event, SnapshotBeginEvent | SnapshotFeatureEvent):
             self._last_sequence = event.sequence
+            self._reset_head = None
+
+    def _replace_plain_number_cursors(self, head: str) -> None:
+        """Start at *head* where the server cannot resume, because the cursor is a number without a family.
+
+        A reset does not name its subscription. One with an expired cursor gets a baseline, whose
+        end moves the cursor. Until then the old cursor stays, so that a baseline that was cut off
+        is sent again.
+        """
+        if self._last_resume_cursor and self._last_resume_cursor.isdigit():
+            self._last_resume_cursor = head
+        for subscription_id, sub_filter in self._dynamic_subscriptions.items():
+            cursor = self._subscription_cursors.get(subscription_id) or sub_filter.cursor
+            if cursor and cursor.isdigit():
+                self._subscription_cursors[subscription_id] = head
 
     def _update_cursor_state(
         self,

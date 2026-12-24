@@ -169,7 +169,7 @@ def test_stream_client_reconnect_backoff_handshake_503_resume_and_dynamic_replay
             assert await stream.subscribe(SubscriptionFilter(service_id="default", layer_ids=(2,)), subscription_id="dyn-sub") == "dyn-sub"
             await stream.ping()
             events = [ev async for ev in stream]
-            assert stream.session_id == "sess-1" and stream.last_resume_cursor == "features:88" and stream.last_sequence == 2
+            assert stream.session_id == "sess-1" and stream.last_resume_cursor == "features:42" and stream.last_sequence == 2
         assert not stream.is_connected and len(events) == 5
         assert isinstance(events[0], StreamStatusEvent) and isinstance(events[1], FeatureChangeEvent)
         assert isinstance(events[3], StreamResetEvent) and isinstance(events[4], HeartbeatEvent)

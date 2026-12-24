@@ -116,22 +116,67 @@ async def test_two_subscriptions_report_the_lost_connection_when_the_attempts_ru
     assert failed.value.code == "reconnect-failed"
 
 
-@pytest.mark.parametrize("head", ["features:88", ""])
-async def test_a_reset_moves_every_subscription_to_the_new_start(head: str) -> None:
+def _reset(reason: str = "retention") -> dict[str, Any]:
+    return {"type": "reset", "reason": reason, "head": "features:100"}
+
+
+def _baseline(kind: str, subscription_id: str) -> dict[str, Any]:
+    frame = {"type": f"snapshot-{kind}", "snapshotId": "s1", "subscriptionId": subscription_id, "sequence": 1}
+    return {**frame, "cursor": 90, "reason": "cursor-expired", "layerIds": [1], "complete": True, "timestamp": ""}
+
+
+async def _resumed_cursors(*frames: dict[str, Any], cursors: tuple[str, str]) -> list[str | None]:
     second = _Socket([], close_code=1000)
-    reset = {"type": "reset", "reason": "retention", "head": head}
-    server = _Server(_Socket([_change("features:50", "a"), reset]), second)
-
+    server = _Server(_Socket(frames), second)
     async with server.stream(subscription=SubscriptionFilter(layer_ids=(3,), cursor="features:1")) as stream:
-        await stream.subscribe(SubscriptionFilter(layer_ids=(1,)), subscription_id="a")
-        await stream.subscribe(SubscriptionFilter(layer_ids=(2,), cursor="features:2"), subscription_id="b")
+        for subscription_id, cursor in zip("ab", cursors, strict=True):
+            await stream.subscribe(SubscriptionFilter(layer_ids=(1,), cursor=cursor), subscription_id=subscription_id)
         await _cursors(stream)
-        assert stream.last_resume_cursor == (head or None)
+    (own,) = parse_qs(urlsplit(server.requests[-1].url).query)["cursor"]
+    return [own, *(frame.get("cursor") for frame in second.sent)]
 
-    expected = [head] if head else [None]
-    assert [frame.get("cursor") for frame in second.sent] == expected * 2
-    query = parse_qs(urlsplit(server.requests[-1].url).query)
-    assert query.get("cursor", [None]) == expected
+
+@pytest.mark.parametrize("after_the_reset", [[], [_baseline("begin", "a")]], ids=["at once", "in the baseline"])
+async def test_a_reset_that_is_cut_off_loses_no_events(after_the_reset: list[dict[str, Any]]) -> None:
+    resumed = await _resumed_cursors(_reset(), *after_the_reset, cursors=("features:2", "features:50"))
+
+    assert resumed == ["features:1", "features:2", "features:50"]
+
+
+async def test_the_end_of_the_baseline_moves_only_its_subscription() -> None:
+    end = {**_baseline("end", "a"), "resumeCursor": "features:90"}
+
+    resumed = await _resumed_cursors(
+        _reset(), _baseline("begin", "a"), end, cursors=("features:2", "features:50")
+    )
+
+    assert resumed == ["features:1", "features:90", "features:50"]
+
+
+@pytest.mark.parametrize("subscription_id", ["a", "default"])
+async def test_a_subscription_that_cannot_have_a_baseline_starts_at_the_head(subscription_id: str) -> None:
+    refusal = {"type": "error", "code": "invalid-subscription", "message": "", "subscriptionId": subscription_id}
+
+    resumed = await _resumed_cursors(_reset(), refusal, cursors=("features:2", "features:50"))
+
+    expected = {"default": "features:1", "a": "features:2", "b": "features:50", subscription_id: "features:100"}
+    assert resumed == list(expected.values())
+
+
+async def test_a_cursor_without_a_family_is_replaced_by_the_head() -> None:
+    resumed = await _resumed_cursors(_reset("cursor-epoch"), cursors=("2", "features:50"))
+
+    assert resumed == ["features:1", "features:100", "features:50"]
+
+
+async def test_a_connection_with_a_heartbeat_starts_a_new_count() -> None:
+    heartbeat = {"type": "heartbeat", "timestamp": ""}
+    server = _Server(*(_Socket([_STATUS, heartbeat]) for _ in range(6)), _Socket([], close_code=1000))
+
+    async with server.stream() as stream:
+        await _cursors(stream)
+
+    assert server.delays == [0.5] * 6
 
 
 async def test_a_server_that_accepts_and_drops_uses_up_the_attempts() -> None:

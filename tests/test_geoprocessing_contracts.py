@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import inspect
 import json
 from collections.abc import Mapping
 from typing import Any
@@ -111,6 +112,20 @@ def test_idempotency_key_validation_and_submit_plan_header() -> None:
         SubmissionOptions(idempotency_key="   ")
     with pytest.raises(ValueError, match="at most 512"):
         SubmissionOptions(idempotency_key="x" * 513)
+
+
+@pytest.mark.parametrize("client_type", [HonuaClient, AsyncHonuaClient])
+@pytest.mark.parametrize("answer", [{"success": False, "message": "no"}, {"error": {"code": 500, "message": "no"}}])
+@pytest.mark.anyio
+async def test_a_refused_dismissal_is_an_error(client_type: Any, answer: dict[str, Any]) -> None:
+    client = client_type(
+        "https://gp.example.test", transport=httpx.MockTransport(lambda _: httpx.Response(200, json=answer))
+    )
+
+    with pytest.raises(HonuaHttpError, match="no"):
+        outcome = client.geoprocessing().dismiss_job("1")
+        if inspect.isawaitable(outcome):
+            await outcome
 
 
 def test_dismiss_distinguishes_requested_202_from_confirmed_200_and_conflict_409() -> None:

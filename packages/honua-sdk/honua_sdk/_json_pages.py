@@ -125,7 +125,7 @@ class JsonPageSource:
     def read(self, page: JsonObject, response_url: str) -> PageReading[JsonObject]:
         rows = self.layout.rows_of(page)
         self._rows_received += len(rows)
-        row_keys = [self.layout.row_key(row) for row in rows]
+        row_keys = [self._key_of(row) for row in rows]
         self._rows_may_repeat = self._rows_may_repeat or any(isinstance(key, RowContent) for key in row_keys)
         continuation = self._continuation(page, response_url)
         has_links = isinstance(page.get("links"), list)
@@ -146,6 +146,10 @@ class JsonPageSource:
             offset_after_links=self.layout.count_spans_links,
             keys_may_repeat=self._rows_may_repeat,
         )
+
+    def _key_of(self, row: Any) -> Hashable:
+        key = self.layout.row_key(row)
+        return key if key is not None else RowContent(json.dumps(row, sort_keys=True, default=str))
 
     def _continuation(self, page: Mapping[str, Any], response_url: str) -> Continuation | None:
         link = next_link(page)

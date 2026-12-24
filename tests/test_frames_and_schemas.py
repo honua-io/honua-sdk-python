@@ -11,6 +11,7 @@ from honua_sdk import HonuaClient
 from honua_sdk.models import FieldType, LayerSchema
 
 _LARGE = 2**53 + 1
+_UNSIGNED = 2**64 - 1
 
 
 def _response(rows: list[dict[str, Any]]) -> dict[str, Any]:
@@ -26,6 +27,15 @@ def test_large_integers_beside_a_missing_value_keep_every_digit() -> None:
     assert frame["parcel"].tolist()[0] == _LARGE
     assert frame["parcel"].isna().tolist() == [False, True, True]
     assert frame["size"].dtype == float
+
+
+def test_an_integer_above_the_signed_range_beside_a_missing_value_keeps_every_digit() -> None:
+    pytest.importorskip("geopandas")
+    from honua_sdk.geopandas import features_to_geodataframe
+
+    values = features_to_geodataframe(_response([{"v": _UNSIGNED}, {"v": None}]))["v"].tolist()
+
+    assert values == [_UNSIGNED, None]
 
 
 def test_large_integers_beside_a_decimal_keep_every_digit() -> None:

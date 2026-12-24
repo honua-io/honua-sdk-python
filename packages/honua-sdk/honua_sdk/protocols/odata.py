@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import AsyncIterator, Hashable, Iterator, Mapping
 from dataclasses import replace
 from functools import partial
@@ -13,7 +12,7 @@ from typing import Any
 import httpx
 
 from honua_sdk._async_page_walker import walk_json_pages_async, walk_rows_async
-from honua_sdk._json_pages import JsonPageRequest, JsonPageSource, PageLayout, RowContent, json_page_window
+from honua_sdk._json_pages import JsonPageRequest, JsonPageSource, PageLayout, json_page_window
 from honua_sdk._odata_batch import in_batch_if_long, parse_read
 from honua_sdk._page_walker import walk_json_pages, walk_rows
 from honua_sdk._responses import with_rows
@@ -47,7 +46,7 @@ __all__ = [
 
 
 def _entity_key(entity: Mapping[str, Any]) -> Hashable | None:
-    """Identify a row, by the whole row when the server gives it no identity of its own.
+    """Return the identity of a row, or ``None`` when the server gives it none.
 
     That is so for an object id without its layer, as object ids are unique
     per layer, and for a null ``@odata.id``, which marks a transient entity.
@@ -55,12 +54,10 @@ def _entity_key(entity: Mapping[str, Any]) -> Hashable | None:
     object_id = entity.get("ObjectId")
     if object_id is not None and entity.get("LayerId") is not None:
         return (entity["LayerId"], object_id)
-    if object_id is None:
-        link = entity.get("@odata.id")
-        key: Hashable | None = link if link is not None else entity.get("Id")
-        if key is not None or "@odata.id" not in entity:
-            return key
-    return RowContent(json.dumps(entity, sort_keys=True, default=str))
+    if object_id is not None:
+        return None
+    link = entity.get("@odata.id")
+    return link if link is not None else entity.get("Id")
 
 
 _ENTITY_PAGES = PageLayout(

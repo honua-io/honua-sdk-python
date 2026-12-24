@@ -428,7 +428,7 @@ def _exact_integers(frame: pd.DataFrame, rows: list[dict[str, Any]]) -> pd.DataF
     for name in frame.select_dtypes("float").columns:
         values = [row.get(name) for row in rows]
         if any(isinstance(value, int) and int(float(value)) != value for value in values):
-            whole = all(value is None or isinstance(value, int) for value in values)
+            whole = all(value is None or (isinstance(value, int) and abs(value) < 2**63) for value in values)
             frame[name] = pd.array(values, dtype="Int64") if whole else pd.Series(values, dtype=object)
     return frame
 

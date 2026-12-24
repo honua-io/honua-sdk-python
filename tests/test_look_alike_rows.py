@@ -1,4 +1,4 @@
-"""OData rows without an identity may look the same on two pages."""
+"""Rows without an identity may look the same on two pages."""
 
 from __future__ import annotations
 
@@ -71,6 +71,36 @@ class _ServerWithoutOffset(_Server):
 async def test_a_server_that_counts_but_ignores_the_offset_is_refused(client_type: Any, rows: int) -> None:
     with pytest.raises(HonuaIncompleteResultError, match="previous page again"):
         await _read(client_type, _ServerWithoutOffset(rows, counts=True))
+
+
+_READS = {
+    "features": lambda client: client.ogc_features().items_all("c", page_size=2),
+    "records": lambda client: client.ogc_records().records_all("c", page_size=2),
+    "stac": lambda client: client.stac().items_all("c", page_size=2),
+    "odata": lambda client: client.odata().features_all(select="Name", page_size=2),
+}
+
+
+@pytest.mark.parametrize("client_type", [HonuaClient, AsyncHonuaClient])
+@pytest.mark.parametrize("protocol", _READS)
+async def test_a_server_that_ignores_the_offset_ends_the_read_of_rows_without_an_id(
+    client_type: Any, protocol: str
+) -> None:
+    requests: list[httpx.Request] = []
+
+    def server(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        assert len(requests) < 9, "the read does not end"
+        rows = [{"Name": "a"}, {"Name": "b"}]
+        page = {"value": rows} if protocol == "odata" else {"features": rows}
+        return httpx.Response(200, json=page)
+
+    client = client_type("https://data.example.test", transport=httpx.MockTransport(server))
+
+    with pytest.raises(HonuaIncompleteResultError, match="previous page again"):
+        outcome = _READS[protocol](client)
+        if inspect.isawaitable(outcome):
+            await outcome
 
 
 async def test_the_offset_is_checked_once() -> None:

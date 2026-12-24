@@ -86,21 +86,25 @@ def test_a_pull_request_reads_the_result_of_the_nightly_workflow() -> None:
     assert (WORKFLOWS / step["with"]["workflow"]).is_file()
 
 
-@pytest.mark.parametrize("package", ["SDK", "GP"])
+_EXACT_WHEELS = {
+    "SDK_PACKAGE_VERSION": "0.6.1", "SDK_PACKAGE_DIGEST": "sha256:" + "0" * 64,
+    "GP_PACKAGE_VERSION": "0.3.1", "GP_PACKAGE_DIGEST": "sha256:" + "0" * 64,
+}
+
+
 @pytest.mark.parametrize(
-    ("version", "digest"),
-    [("", "sha256:" + "0" * 64), ("0.6.1 --index-url=x", "sha256:" + "0" * 64), ("0.6.1", ""), ("0.6.1", "sha256:0")],
+    ("setting", "value"),
+    [(f"{package}_PACKAGE_{setting}", value) for package in ("SDK", "GP") for setting, value in (
+        ("VERSION", ""), ("VERSION", "0.6.1 --index-url=x"), ("DIGEST", ""), ("DIGEST", "sha256:0"))],
 )
-def test_a_published_wheel_needs_an_exact_version_and_digest(tmp_path: Path, package: str, version: str, digest: str) -> None:
+def test_a_published_wheel_needs_an_exact_version_and_digest(tmp_path: Path, setting: str, value: str) -> None:
     bash = shutil.which("bash")
     assert bash is not None
-    exact = {f"{name}_PACKAGE_{part}": value for name in ("SDK", "GP") for part, value in (("VERSION", "0.6.1"), ("DIGEST", "sha256:" + "0" * 64))}
-    refused = {f"{package}_PACKAGE_VERSION": version, f"{package}_PACKAGE_DIGEST": digest}
     result = subprocess.run(  # noqa: S603 -- maintained script that stops before it installs anything
         [bash, str(ROOT / "conformance" / "install-published-wheel.sh"), str(tmp_path / "environment")],
-        env={**os.environ, **exact, **refused}, capture_output=True, text=True, check=False)
+        env={**os.environ, **_EXACT_WHEELS, setting: value}, capture_output=True, text=True, check=False)
     assert result.returncode == 1
-    assert "::error::" in result.stdout and f"{package}_PACKAGE_" in result.stdout
+    assert "::error::" in result.stdout and setting in result.stdout
     assert not (tmp_path / "environment").exists()
 
 

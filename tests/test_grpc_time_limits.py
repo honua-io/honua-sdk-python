@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+import threading
 import time
 from collections.abc import Iterator
 from concurrent import futures
@@ -19,6 +20,7 @@ grpc = pytest.importorskip("grpc")
 from honua_sdk.grpc import HonuaGrpcAsyncClient, HonuaGrpcClient, QueryFeaturesRequest
 from honua_sdk.grpc._generated.geospatial.v1 import feature_service_pb2 as messages
 from honua_sdk.grpc._generated.geospatial.v1 import feature_service_pb2_grpc as services
+from honua_sdk.grpc import _message_limit
 from honua_sdk.grpc._web import AsyncGrpcWebChannel, GrpcWebChannel
 
 pytestmark = pytest.mark.anyio
@@ -179,3 +181,53 @@ async def test_a_web_stream_limits_the_silence_of_the_connection_and_sends_no_de
     assert [page.features[0].id for page in pages] == [1, 2]
     assert "grpc-timeout" not in requests[0].headers
     assert requests[0].extensions["timeout"]["read"] == 7.0
+
+
+def test_one_thread_watches_all_messages_of_a_stream(layer: _Layer, monkeypatch: pytest.MonkeyPatch) -> None:
+    layer.pages = 200
+    watchers: list[threading.Thread] = []
+    watch = _message_limit._watch
+
+    def recorded_watch(*args: Any) -> None:
+        watchers.append(threading.current_thread())
+        watch(*args)
+
+    monkeypatch.setattr(_message_limit, "_watch", recorded_watch)
+    client = HonuaClient(f"http://{layer.target}", timeout=30.0)
+
+    rows = _source(client).query_all()
+    client.close()
+
+    assert len(rows) == 200
+    (watcher,) = watchers
+    watcher.join(5)
+    assert not watcher.is_alive()
+
+
+class _StreamThatExpiresWithItsMessage:
+    """Delivers a message at the moment the time runs out, and fails after its cancellation."""
+
+    def __init__(self) -> None:
+        self.cancelled = threading.Event()
+        self.delivered = False
+
+    def __iter__(self) -> _StreamThatExpiresWithItsMessage:
+        return self
+
+    def __next__(self) -> str:
+        assert self.cancelled.wait(5)
+        if self.delivered:
+            raise grpc.RpcError("Locally cancelled by application!")
+        self.delivered = True
+        return "message"
+
+    def cancel(self) -> None:
+        self.cancelled.set()
+
+
+def test_a_limit_that_passes_as_a_message_arrives_is_reported_as_a_timeout() -> None:
+    messages_in_time = _message_limit.messages_within(_StreamThatExpiresWithItsMessage(), 0.05)
+
+    assert next(messages_in_time) == "message"
+    with pytest.raises(HonuaTimeoutError, match=r"did not arrive within 0\.05 s"):
+        next(messages_in_time)

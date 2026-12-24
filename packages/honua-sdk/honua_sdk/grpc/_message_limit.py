@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import time
+import weakref
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
@@ -39,34 +41,61 @@ def _no_message_error(seconds: float) -> HonuaGrpcTimeoutError:
 
 class _LimitedMessages:
     def __init__(self, stream: Any, seconds: float) -> None:
+        self._finished = threading.Event()
         self._stream = stream
         self._messages = iter(stream)
         self._seconds = seconds
+        self._watch_lock = threading.Lock()
+        self._wait_ends_at: float | None = None
+        self._is_watched = False
+        self._expired = False
 
     def __iter__(self) -> Iterator[Any]:
         return self
 
     def __next__(self) -> Any:
-        expired = threading.Event()
-
-        def end_call() -> None:
-            expired.set()
-            self._stream.cancel()
-
-        timer = threading.Timer(min(self._seconds, threading.TIMEOUT_MAX), end_call)
-        timer.daemon = True
-        timer.start()
+        self._start_wait()
         try:
-            message = next(self._messages)
-        except grpc.RpcError as error:
-            if expired.is_set():
+            return next(self._messages)
+        except BaseException as error:
+            self._finished.set()
+            if self._expired and isinstance(error, grpc.RpcError):
                 raise _no_message_error(self._seconds) from error
             raise
         finally:
-            timer.cancel()
-        if expired.is_set():
-            raise _no_message_error(self._seconds)
-        return message
+            with self._watch_lock:
+                self._wait_ends_at = None
+
+    def __del__(self) -> None:
+        self._finished.set()
+
+    def _start_wait(self) -> None:
+        with self._watch_lock:
+            self._wait_ends_at = time.monotonic() + self._seconds
+            if self._is_watched:
+                return
+            self._is_watched = True
+        threading.Thread(target=_watch, args=(weakref.ref(self), self._finished), daemon=True).start()
+
+    def seconds_left(self) -> float | None:
+        """Return the rest of the wait that is running; end the call when nothing is left."""
+        with self._watch_lock:
+            left = None if self._wait_ends_at is None else self._wait_ends_at - time.monotonic()
+            if left is not None and left > 0:
+                return left
+            self._is_watched = False
+            self._expired = left is not None
+        if self._expired:
+            self._stream.cancel()
+        return None
+
+
+def _watch(reference: weakref.ref[_LimitedMessages], finished: threading.Event) -> None:
+    """Sleep until a wait may have lasted too long; a stream needs one such thread, not one per message."""
+    while (messages := reference()) is not None and (left := messages.seconds_left()) is not None:
+        del messages
+        if finished.wait(min(left, threading.TIMEOUT_MAX)):
+            return
 
 
 class _AsyncLimitedMessages:

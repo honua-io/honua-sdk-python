@@ -300,8 +300,8 @@ class LocalReplicaState:
     page_token: str | None = None
     layer_server_gens: Mapping[int, int] = field(default_factory=dict)
     updated_at: int = 0
-    is_partial: bool = False
     replica_sr: int | None = None
+    is_partial: bool = False
 
 
 @dataclass(frozen=True, slots=True)

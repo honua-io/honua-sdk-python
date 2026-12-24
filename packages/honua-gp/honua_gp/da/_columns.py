@@ -22,13 +22,9 @@ def _named_columns(requested: Sequence[str], layer: LayerReader) -> tuple[str, .
 
     if "*" not in requested:
         return tuple(requested)
-    source = layer.source
-    names = (
-        source.field_names()
-        if isinstance(source, OutputArtifactSource)
-        else tuple(field.name for field in layer.fields)
-    )
-    if not names:
+    is_job_result = isinstance(layer.source, OutputArtifactSource)
+    names = layer.source.field_names() if is_job_result else tuple(field.name for field in layer.fields)
+    if not names and not is_job_result:
         raise HonuaGpConfigurationError(
             "field_names='*' needs the layer's list of fields, which the source does not give. Name the fields."
         )

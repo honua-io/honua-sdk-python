@@ -101,6 +101,13 @@ def test_a_star_on_a_job_result_reads_every_property(roads: RoadSource) -> None:
         assert list(cursor) == [(4, "a")]
 
 
+def test_a_star_on_a_job_result_without_features_reads_no_rows(roads: RoadSource) -> None:
+    honua_gp.configure(client=NumberedLayersClient(), processes_client=ScriptedProcesses(fc_result([])))
+    honua_gp.analysis.Buffer(ROADS, "buffers", "10 Meters")
+    with da.SearchCursor("buffers", "*") as cursor:
+        assert list(cursor) == []
+
+
 def _update_first(columns: Any, change: Any, *, skip: int = 0) -> None:
     with da.UpdateCursor(ROADS, columns) as cursor:
         for _ in range(skip):

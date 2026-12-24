@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from urllib.parse import unquote_plus
 
 import httpx
@@ -30,7 +31,8 @@ _HEADERS_FOR_ANY_ORIGIN = frozenset(
     }
 )
 _MIN_CREDENTIAL_LENGTH_INSIDE_TEXT = 8
-_ADDRESS_CREDENTIALS_EXTENSION = "honua_address_credentials"
+#: Holds the credentials in the address of a request.
+ADDRESS_CREDENTIALS_EXTENSION = "honua_address_credentials"
 #: Holds the method of a request that may have a body. A redirect can turn it into a GET.
 _FIRST_METHOD_EXTENSION = "honua_first_method"
 
@@ -39,11 +41,16 @@ def is_credential_parameter(name: str, path: str) -> bool:
     """Whether the query or form parameter *name* authorizes a request to *path*.
 
     A parameter called just ``token`` does so under a GeoServices REST path. Elsewhere it
-    holds a position in a list.
+    holds a position in a list, unless :func:`noted_credentials` has noted its value.
     """
     if name == "token" and "/rest/" not in f"{path}/":
         return False
     return authorizes_a_request(name)
+
+
+def noted_credentials(parameters: Iterable[tuple[str, str]]) -> frozenset[str]:
+    """Return the credentials among *parameters*, none of which holds a position in a list."""
+    return frozenset(_fully_decoded(value) for name, value in parameters if value and authorizes_a_request(name))
 
 
 def note_what_must_stay(request: httpx.Request) -> None:
@@ -56,8 +63,8 @@ def note_what_must_stay(request: httpx.Request) -> None:
         if value and is_credential_parameter(name, request.url.path)
     }
     if in_address:
-        known = request.extensions.get(_ADDRESS_CREDENTIALS_EXTENSION, frozenset())
-        request.extensions = {**request.extensions, _ADDRESS_CREDENTIALS_EXTENSION: known | in_address}
+        known = request.extensions.get(ADDRESS_CREDENTIALS_EXTENSION, frozenset())
+        request.extensions = {**request.extensions, ADDRESS_CREDENTIALS_EXTENSION: known | in_address}
 
 
 def withhold_credentials(request: httpx.Request) -> None:
@@ -83,7 +90,7 @@ def _repeats_a_credential(request: httpx.Request) -> bool:
     values = {_fully_decoded(value) for value in request.url.params.values()}
     return any(
         secret in values or (len(secret) >= _MIN_CREDENTIAL_LENGTH_INSIDE_TEXT and secret in address)
-        for secret in request.extensions.get(_ADDRESS_CREDENTIALS_EXTENSION, ())
+        for secret in request.extensions.get(ADDRESS_CREDENTIALS_EXTENSION, ())
     )
 
 

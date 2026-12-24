@@ -12,7 +12,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 import httpx
 
-from ._call_options import apply_call_options
+from ._call_options import apply_download_options
 from ._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from ._default_transport import anonymous_async_transport, anonymous_transport
 from ._geoprocessing_models import _is_strict_int, is_feature_stream_uri
@@ -218,7 +218,7 @@ def _same_origin_artifact_stream_kwargs(
         "follow_redirects": False,
         "extensions": {"honua_stream_bounded": True},
     }
-    apply_call_options(kwargs, client, None)
+    apply_download_options(kwargs, client)
     return kwargs
 
 

@@ -44,7 +44,6 @@ MAX_QUERY_URL_LENGTH = 2_000
 CALL_CREDENTIALS_EXTENSION = "honua_call_credentials"
 
 
-
 def normalize_base_url(base_url: str) -> str:
     return base_url.rstrip("/") + "/"
 

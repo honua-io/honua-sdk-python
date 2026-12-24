@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 import httpx
 
-from ._foreign_redirects import REQUESTS_WITHOUT_A_BODY, is_credential_parameter
+from ._foreign_redirects import (
+    ADDRESS_CREDENTIALS_EXTENSION,
+    REQUESTS_WITHOUT_A_BODY,
+    is_credential_parameter,
+    noted_credentials,
+)
 from ._http import ensure_secure_credential_transport
 from ._redaction import authorizes_a_request, is_credential_header
 
@@ -30,8 +35,27 @@ def apply_call_options(kwargs: dict[str, Any], client: object, timeout: float | 
     if max_retries is not None:
         kwargs["extensions"] = {**(kwargs.get("extensions") or {}), "honua_max_retries": max_retries}
     http_client = getattr(client, "_client", None)
+    # Every request repeats the parameters of the address that the client was connected to.
+    _note_credentials(kwargs, getattr(client, "_default_params", {}).items())
     if isinstance(http_client, httpx.Client | httpx.AsyncClient):
         _keep_credentials_at_their_origin(kwargs, client, http_client)
+
+
+def apply_download_options(kwargs: dict[str, Any], client: object) -> None:
+    """Complete the *kwargs* of a request for one file like :func:`apply_call_options`.
+
+    No parameter of such a request holds a position in a list, so a ``token`` is a credential.
+    """
+    parameters = httpx.QueryParams(kwargs.get("params") or {})
+    _note_credentials(kwargs, [*httpx.URL(kwargs["url"]).params.multi_items(), *parameters.multi_items()])
+    apply_call_options(kwargs, client, None)
+
+
+def _note_credentials(kwargs: dict[str, Any], parameters: Iterable[tuple[str, str]]) -> None:
+    extensions = kwargs.get("extensions") or {}
+    noted = noted_credentials(parameters) | extensions.get(ADDRESS_CREDENTIALS_EXTENSION, frozenset())
+    if noted:
+        kwargs["extensions"] = {**extensions, ADDRESS_CREDENTIALS_EXTENSION: noted}
 
 
 def _keep_credentials_at_their_origin(
@@ -67,6 +91,7 @@ def _has_credentials(kwargs: Mapping[str, Any], http_client: httpx.Client | http
     parameter_names = [*url.params, *_field_names(kwargs.get("params")), *_field_names(kwargs.get("data"))]
     return (
         has_own_credentials(http_client)
+        or ADDRESS_CREDENTIALS_EXTENSION in (kwargs.get("extensions") or {})
         or any(is_credential_header(name) for name in kwargs.get("headers") or ())
         or any(is_credential_parameter(name, url.path) for name in parameter_names)
     )
@@ -85,4 +110,4 @@ def copy_call_options(source: Any, target: Any) -> None:
     target._options_max_retries = source._options_max_retries
 
 
-__all__ = ["apply_call_options", "copy_call_options", "has_own_credentials"]
+__all__ = ["apply_call_options", "apply_download_options", "copy_call_options", "has_own_credentials"]

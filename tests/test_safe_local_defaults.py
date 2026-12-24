@@ -205,6 +205,18 @@ def test_the_guide_says_that_offline_files_are_not_encrypted() -> None:
     assert "is not encrypted" in " ".join(guide.split())
 
 
+@pytest.mark.parametrize("renderer", ["auto", "lonboard"])
+def test_the_tooltip_of_a_map_preview_shows_attributes_as_text(monkeypatch: pytest.MonkeyPatch, renderer: str) -> None:
+    geopandas = pytest.importorskip("geopandas")
+    markup, text = "<img src=x>", "&lt;img src=x&gt;"
+    frame = geopandas.GeoDataFrame({"name": [markup]}, geometry=geopandas.points_from_xy([0], [0]))
+    monkeypatch.setitem(sys.modules, "lonboard", types.SimpleNamespace(viz=lambda shown, **options: (shown, options)))
+
+    for map_kwargs, expected in (({"show_tooltip": True}, text), ({}, markup)):
+        shown, options = explore_geodataframe(frame, renderer=renderer, viz_kwargs={"map_kwargs": map_kwargs})
+        assert (shown["name"].tolist(), options) == ([expected], {"map_kwargs": map_kwargs})
+
+
 @pytest.mark.parametrize("levels", [1, 2])
 def test_a_map_preview_shows_a_named_index_as_text(monkeypatch: pytest.MonkeyPatch, levels: int) -> None:
     geopandas = pytest.importorskip("geopandas")

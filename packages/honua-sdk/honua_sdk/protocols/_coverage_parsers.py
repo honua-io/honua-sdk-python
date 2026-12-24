@@ -11,7 +11,7 @@ from typing import Any
 
 import httpx
 
-from honua_sdk._call_options import apply_call_options
+from honua_sdk._call_options import apply_download_options
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from honua_sdk._http import (
     HTTP_LIBRARY_ERRORS,
@@ -332,7 +332,7 @@ def _build_stream_kwargs(client: Any, path: str, spec: CoverageFetchSpec) -> dic
     else:
         url = client._base_url.copy_with(raw_path=encode_request_path(join_base_path(client._base_url, path)))
     kwargs: dict[str, Any] = {"url": url, "params": spec.params, "headers": {"Accept": spec.accept}}
-    apply_call_options(kwargs, client, None)
+    apply_download_options(kwargs, client)
     return kwargs
 
 

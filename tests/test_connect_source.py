@@ -8,6 +8,7 @@ from typing import Any
 import httpx
 import pytest
 
+from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaError
 from honua_sdk.connect import (
     _normalize_connect_url,
     async_connect_source,
@@ -251,3 +252,56 @@ async def test_a_raster_opens_over_plain_http_when_its_connection_opted_in(conne
         else:
             with pytest.raises(ValueError, match="allow_insecure_http"):
                 connection.open_cog()
+
+
+async def _finish(outcome: Any) -> Any:
+    return await outcome if inspect.isawaitable(outcome) else outcome
+
+
+@pytest.mark.parametrize("connect", [connect_source, async_connect_source])
+@pytest.mark.parametrize("path", ["stac", "wfs", "odata", "ogc/features", "somewhere"])
+@pytest.mark.anyio
+async def test_a_token_in_the_address_of_a_connection_needs_https(connect: Any, path: str) -> None:
+    asked: list[httpx.URL] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url)
+        return httpx.Response(200, json={})
+
+    with pytest.raises(ValueError, match="allow_insecure_http"):
+        connection = await _finish(
+            connect(f"http://data.example.com/{path}?token=long-secret", transport=httpx.MockTransport(answer))
+        )
+        await _finish(connection.client._request("GET", f"/{path}/collections"))
+
+    assert asked == []
+
+
+@pytest.mark.parametrize("connect", [connect_source, async_connect_source])
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+@pytest.mark.anyio
+async def test_a_token_in_the_address_of_a_connection_goes_to_no_other_origin(connect: Any, status: int) -> None:
+    hosts: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        hosts.append(request.url.host)
+        return httpx.Response(status, headers={"Location": f"https://other.example.com/?{request.url.query.decode()}"})
+
+    options = {"transport": httpx.MockTransport(answer), "follow_redirects": True}
+    connection = await _finish(connect("https://data.example.com/stac?token=long-secret", **options))
+
+    with pytest.raises(HonuaError, match="repeats a credential"):
+        await _finish(connection.client._request("GET", "/stac/collections"))
+
+    assert hosts == ["data.example.com"]
+
+
+@pytest.mark.parametrize("client_type", [HonuaClient, AsyncHonuaClient])
+@pytest.mark.anyio
+async def test_a_token_marks_a_page_of_a_list_but_opens_an_archive(client_type: Any) -> None:
+    server = httpx.MockTransport(lambda _request: httpx.Response(200, json={"features": []}))
+    client = client_type("http://data.example.com", transport=server)
+
+    await _finish(client._request("GET", "/stac/search", params={"token": "next:2"}))
+    with pytest.raises(ValueError, match="allow_insecure_http"):
+        await _finish(client.pmtiles().header("http://data.example.com/a.pmtiles?token=long-secret"))

@@ -175,7 +175,9 @@ def _explore_with_lonboard(gdf: Any, viz_kwargs: Mapping[str, Any]) -> Any:
         import lonboard  # noqa: PLC0415
     except ImportError as exc:
         raise ImportError(_VIZ_INSTALL_MESSAGE) from exc
-    return lonboard.viz(gdf, **viz_kwargs)
+    # The tooltip puts a value into the page as markup. The side panel shows it as text by itself.
+    has_tooltip = (viz_kwargs.get("map_kwargs") or {}).get("show_tooltip")
+    return lonboard.viz(_with_attributes_as_text(gdf) if has_tooltip else gdf, **viz_kwargs)
 
 
 #: The preview options that repeat names or values of the data.
@@ -247,10 +249,10 @@ def explore_geodataframe(
         return _explore_with_geopandas(gdf, kwargs)
     if mode == "auto":
         try:
-            import lonboard  # noqa: PLC0415
+            import lonboard  # noqa: F401, PLC0415
         except ImportError:
             return _explore_with_geopandas(gdf, kwargs)
-        return lonboard.viz(gdf, **kwargs)
+        return _explore_with_lonboard(gdf, kwargs)
     raise ValueError(f"Unsupported explore renderer {renderer!r}. Expected one of: 'auto', 'lonboard', 'geopandas'.")
 
 

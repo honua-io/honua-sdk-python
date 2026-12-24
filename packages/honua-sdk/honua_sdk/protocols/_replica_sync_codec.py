@@ -180,6 +180,11 @@ def _parse_layer_server_gens(raw: Any) -> tuple[ReplicaLayerServerGen, ...]:
     )
 
 
+def _opt_reference(item: Mapping[str, Any]) -> dict[str, Any] | None:
+    reference = item.get("spatialReference")
+    return dict(reference) if isinstance(reference, Mapping) and reference else None
+
+
 def _parse_layer_changes(raw: Any) -> tuple[ReplicaLayerChanges, ...]:
     if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
         return ()
@@ -188,14 +193,13 @@ def _parse_layer_changes(raw: Any) -> tuple[ReplicaLayerChanges, ...]:
     for item in raw:
         if not isinstance(item, Mapping):
             continue
-        sr = item.get("spatialReference")
         results.append(
             ReplicaLayerChanges(
                 layer_id=req_int(item, "id", err),
                 adds=req_int(item, "adds", err),
                 updates=req_int(item, "updates", err),
                 deletes=req_int(item, "deletes", err),
-                spatial_reference=dict(sr) if isinstance(sr, Mapping) else None,
+                spatial_reference=_opt_reference(item),
                 add_features=dict_tuple(item.get("addFeatures")),
                 update_features=dict_tuple(item.get("updateFeatures")),
                 delete_ids=int_tuple(item.get("deleteIds")),
@@ -260,6 +264,7 @@ def parse_create_replica(payload: Mapping[str, Any]) -> CreateReplicaResult:
             layer_id=req_int(item, "id", err),
             server_gen=req_int(item, "serverGen", err),
             features=dict_tuple(item.get("features")),
+            spatial_reference=_opt_reference(item),
         )
         for item in (raw_layers if isinstance(raw_layers, Sequence) else ())
         if isinstance(item, Mapping)

@@ -11,7 +11,7 @@ from ._bbox import parse_bbox
 from ._feature_reference import UNKNOWN_REFERENCE, geojson_reference
 from ._geoservices_query import spatial_filter_params, statistics_params
 from ._responses import required_rows
-from ._result_crs import geojson_2008_reference
+from ._result_crs import _is_crs84, geojson_2008_reference
 from .errors import HonuaCapabilityNotSupportedError
 from .models import Feature, FeatureQuery, QueryFeature, QueryProtocol, ServiceAddress, normalize_protocol
 from .models._features import _GeoServicesAttributes
@@ -208,10 +208,14 @@ def query_page_size(query: FeatureQuery, default: int) -> int:
     return default if query.page_size is None else query.page_size
 
 
+def asks_for_another_crs(params: Mapping[str, Any]) -> bool:
+    """Whether the parameters of a query name a CRS for the reply, other than the default of GeoJSON."""
+    return any(params.get(name) and not _is_crs84(str(params[name])) for name in _CRS_PARAMS)
+
+
 def with_known_reference(feature: QueryFeature, query: FeatureQuery) -> QueryFeature:
     """Mark the system of *feature* as unknown when *query* asks for a CRS and the response states none."""
-    asks_for_crs = any(query.extra_params.get(name) for name in _CRS_PARAMS)
-    if feature.spatial_reference or not asks_for_crs:
+    if feature.spatial_reference or not asks_for_another_crs(query.extra_params):
         return feature
     return replace(feature, spatial_reference=UNKNOWN_REFERENCE)
 

@@ -823,17 +823,13 @@ def test_build_offline_package_rejects_unsupported_edition_gate() -> None:
 def test_build_offline_package_respects_max_tilesets() -> None:
     seen: list[str] = []
     with HonuaClient("http://example.test", transport=httpx.MockTransport(_scene_asset_handler(seen))) as client:
-        result = client.scenes().build_offline_package(
-            "downtown-honolulu",
-            edition_gate="community",
-            created_at_utc=datetime(2026, 6, 1, tzinfo=UTC),
-            max_tilesets=1,
-        )
-    keys = {asset.key for asset in result.manifest.assets}
-    # The nested tileset reference is still downloaded as an asset, but with
-    # max_tilesets=1 we do not recurse into it, so its child tile is absent.
-    assert "sub/tileset.json" in keys
-    assert "sub/2.b3dm" not in keys
+        with pytest.raises(HonuaSceneError, match="max_tilesets=1"):
+            client.scenes().build_offline_package(
+                "downtown-honolulu",
+                edition_gate="community",
+                created_at_utc=datetime(2026, 6, 1, tzinfo=UTC),
+                max_tilesets=1,
+            )
     assert "/scenes/downtown-honolulu/sub/2.b3dm" not in seen
 
 

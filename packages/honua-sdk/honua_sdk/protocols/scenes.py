@@ -20,12 +20,11 @@ package manifests parse identically across SDKs.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 import httpx
 
@@ -33,6 +32,7 @@ from honua_sdk._http import encode_path_segment
 
 from . import _scene_dispatch as _sd
 from . import _scene_open as _so
+from . import _scene_package_walk as _sw
 from . import _scene_transport as _st
 from ._base import (
     BinaryResponse,
@@ -101,7 +101,6 @@ from ._scene_tileset import (
     _SCENE_METADATA_KEY,
     _TILESET_KEY,
     _content_type_for_path,
-    _initial_tileset_queue,
     _normalize_scene_relative_path,
     _resolve_tileset_relative_path,
     _scene_metadata_bytes,
@@ -312,70 +311,6 @@ def _build_manifest_asset(
     )
 
 
-def _assemble_scene_package(
-    *,
-    scene: HonuaSceneMetadata,
-    scene_metadata_bytes: bytes,
-    tileset_bytes: bytes,
-    tile_assets: Sequence[HonuaScenePackageBuildAsset],
-    package_id: str,
-    edition_gate: str,
-    server_revision: str,
-    created_at_utc: datetime,
-    stale_after_utc: datetime,
-    offline_use_expires_at_utc: datetime,
-    auth_expires_at_utc: datetime | None,
-    max_package_bytes: int | None,
-) -> HonuaScenePackageBuildResult:
-    metadata_asset = HonuaScenePackageBuildAsset(
-        asset=_build_manifest_asset(
-            key=_SCENE_METADATA_KEY,
-            asset_type=HonuaScenePackageAssetTypes.SCENE_METADATA,
-            path="scene.json",
-            content=scene_metadata_bytes,
-            role="scene-metadata",
-            required=True,
-        ),
-        content=scene_metadata_bytes,
-    )
-    tileset_asset = HonuaScenePackageBuildAsset(
-        asset=_build_manifest_asset(
-            key=_TILESET_KEY,
-            asset_type=HonuaScenePackageAssetTypes.THREE_D_TILESET,
-            path="tileset.json",
-            content=tileset_bytes,
-            role="primary-tileset",
-            required=True,
-        ),
-        content=tileset_bytes,
-    )
-    assets: list[HonuaScenePackageBuildAsset] = [metadata_asset, tileset_asset, *tile_assets]
-
-    declared_bytes = sum(len(item.content) for item in assets)
-    budget = HonuaScenePackageByteBudget(
-        max_package_bytes=max_package_bytes if max_package_bytes is not None else declared_bytes,
-        declared_bytes=declared_bytes,
-    )
-    manifest = HonuaScenePackageManifest(
-        schema_version=CURRENT_PACKAGE_SCHEMA_VERSION,
-        package_id=package_id,
-        scene_id=scene.id,
-        display_name=scene.name,
-        edition_gate=edition_gate,
-        server_revision=server_revision,
-        created_at_utc=created_at_utc,
-        stale_after_utc=stale_after_utc,
-        offline_use_expires_at_utc=offline_use_expires_at_utc,
-        auth_expires_at_utc=auth_expires_at_utc,
-        extent=scene.bounds,
-        lod=HonuaScenePackageLod(min_zoom=0, max_zoom=0),
-        byte_budget=budget,
-        attribution=scene.attribution,
-        assets=tuple(item.asset for item in assets),
-    )
-    return HonuaScenePackageBuildResult(manifest=manifest, assets=tuple(assets))
-
-
 _DEFAULT_PACKAGE_TTL_DAYS = 30
 _DEFAULT_STALE_FRACTION = 0.5
 
@@ -430,6 +365,80 @@ def _resolve_package_context(
     )
 
 
+@dataclass(frozen=True)
+class _PackageBuild:
+    """An offline package while its tiles are fetched."""
+
+    context: _PackageBuildContext
+    scene: HonuaSceneMetadata
+    scene_document: bytes
+    tileset_document: bytes
+    walk: _sw.PackageWalk
+    tile_assets: list[HonuaScenePackageBuildAsset]
+
+    def add(self, content: HonuaTilesetContent, payload: bytes) -> None:
+        self.tile_assets.append(_tile_build_asset(self.walk.add(content, payload), payload))
+
+
+def _start_package(context: _PackageBuildContext, scene: HonuaSceneMetadata, tileset: bytes) -> _PackageBuild:
+    scene_document = _scene_metadata_bytes(scene)
+    walk = _sw.PackageWalk(_sw.PackageLimits(context.max_tilesets, context.max_package_bytes))
+    walk.add_root(scene_document, tileset)
+    located = replace(scene, bounds=_sw.package_bounds(scene, walk.root))
+    return _PackageBuild(context, located, scene_document, tileset, walk, [])
+
+
+def _assemble_scene_package(build: _PackageBuild) -> HonuaScenePackageBuildResult:
+    scene, context = build.scene, build.context
+    metadata_asset = HonuaScenePackageBuildAsset(
+        asset=_build_manifest_asset(
+            key=_SCENE_METADATA_KEY,
+            asset_type=HonuaScenePackageAssetTypes.SCENE_METADATA,
+            path="scene.json",
+            content=build.scene_document,
+            role="scene-metadata",
+            required=True,
+        ),
+        content=build.scene_document,
+    )
+    tileset_asset = HonuaScenePackageBuildAsset(
+        asset=_build_manifest_asset(
+            key=_TILESET_KEY,
+            asset_type=HonuaScenePackageAssetTypes.THREE_D_TILESET,
+            path="tileset.json",
+            content=build.tileset_document,
+            role="primary-tileset",
+            required=True,
+        ),
+        content=build.tileset_document,
+    )
+    assets: list[HonuaScenePackageBuildAsset] = [metadata_asset, tileset_asset, *build.tile_assets]
+
+    declared_bytes = sum(len(item.content) for item in assets)
+    budget = HonuaScenePackageByteBudget(
+        max_package_bytes=context.max_package_bytes if context.max_package_bytes is not None else declared_bytes,
+        declared_bytes=declared_bytes,
+    )
+    manifest = HonuaScenePackageManifest(
+        schema_version=CURRENT_PACKAGE_SCHEMA_VERSION,
+        package_id=context.package_id,
+        scene_id=scene.id,
+        display_name=scene.name,
+        edition_gate=context.edition_gate,
+        server_revision=context.server_revision,
+        created_at_utc=context.created_at_utc,
+        stale_after_utc=context.stale_after_utc,
+        offline_use_expires_at_utc=context.offline_use_expires_at_utc,
+        auth_expires_at_utc=context.auth_expires_at_utc,
+        extent=scene.bounds,
+        lod=HonuaScenePackageLod(min_zoom=0, max_zoom=0),
+        byte_budget=budget,
+        attribution=scene.attribution,
+        assets=tuple(item.asset for item in assets),
+    )
+    return HonuaScenePackageBuildResult(manifest=manifest, assets=tuple(assets))
+
+
 # Clients
 
 _DEFAULT_SCENE_ROOT = "/api/scenes"
@@ -465,7 +474,7 @@ def _scene_asset_path(scene_id: str, asset_path: str) -> str:
         query = f"?{split.query}"
         cleaned = split.path
     normalized = _normalize_scene_relative_path(cleaned.lstrip("/"), original=asset_path)
-    segments = "/".join(encode_path_segment(segment) for segment in normalized.split("/"))
+    segments = "/".join(encode_path_segment(unquote(segment)) for segment in normalized.split("/"))
     return f"{_DEFAULT_TILESET_ROOT}/{encode_path_segment(scene_id)}/{segments}{query}"
 
 
@@ -594,11 +603,16 @@ class SceneClient(_SyncProtocol):
         """Bundle a scene's metadata, tileset, and tiles into an offline package.
 
         Fetches the scene metadata and root ``tileset.json``, walks the tileset
-        (recursing into nested external tilesets up to ``max_tilesets``),
-        downloads every referenced tile/content asset, and produces a
+        and its nested external tilesets, downloads every referenced
+        tile/content asset, and produces a
         ``honua.scene-package.v1`` :class:`HonuaScenePackageManifest` (with
         per-asset SHA-256 + byte sizes) alongside the downloaded bytes. The
         result validates against :meth:`HonuaScenePackageManifest.validate`.
+
+        Raises:
+            HonuaSceneError: The package would be incomplete or too large: the scene has more than
+                ``max_tilesets`` tilesets or ``max_package_bytes`` bytes, uses implicit tiling, or
+                states no bounds.
         """
         resolved = _require_scene_id(scene_id)
         context = _resolve_package_context(
@@ -615,49 +629,13 @@ class SceneClient(_SyncProtocol):
         )
 
         scene = self.get_scene(resolved, timeout=timeout, extra_headers=extra_headers)
-        scene_metadata_bytes = _scene_metadata_bytes(scene)
-
-        tileset_response = self.fetch_tile(
-            resolved, "tileset.json", timeout=timeout, extra_headers=extra_headers
-        )
-        tileset_bytes = tileset_response.content
-
-        tile_assets: list[HonuaScenePackageBuildAsset] = []
-        seen_paths: set[str] = set()
-        pending = _initial_tileset_queue(tileset_bytes)
-        processed_tilesets = 1
-        while pending:
-            content = pending.pop(0)
-            if content.resolved_path in seen_paths:
-                continue
-            seen_paths.add(content.resolved_path)
-            response = self.fetch_tile(
-                resolved, content.resolved_path, timeout=timeout, extra_headers=extra_headers
-            )
-            tile_assets.append(_tile_build_asset(content, response.content))
-            if content.is_tileset and processed_tilesets < context.max_tilesets:
-                processed_tilesets += 1
-                pending.extend(
-                    enumerate_tileset_contents(
-                        json.loads(response.content.decode("utf-8")),
-                        base_path=content.resolved_path,
-                    )
-                )
-
-        return _assemble_scene_package(
-            scene=scene,
-            scene_metadata_bytes=scene_metadata_bytes,
-            tileset_bytes=tileset_bytes,
-            tile_assets=tile_assets,
-            package_id=context.package_id,
-            edition_gate=context.edition_gate,
-            server_revision=context.server_revision,
-            created_at_utc=context.created_at_utc,
-            stale_after_utc=context.stale_after_utc,
-            offline_use_expires_at_utc=context.offline_use_expires_at_utc,
-            auth_expires_at_utc=context.auth_expires_at_utc,
-            max_package_bytes=context.max_package_bytes,
-        )
+        tileset = self.fetch_tile(resolved, "tileset.json", timeout=timeout, extra_headers=extra_headers)
+        package = _start_package(context, scene, tileset.content)
+        for content in package.walk.pending():
+            path = _scene_asset_path(resolved, content.resolved_path)
+            tile = _st.read_asset_sync(self.client, path, package.walk, timeout=timeout, extra_headers=extra_headers)
+            package.add(content, tile)
+        return _assemble_scene_package(package)
 
     def acquire_access_session(self, target: HonuaSceneEndpoint | HonuaSceneResolution | HonuaSceneAccessSessionAffordance, options: SceneAccessSessionOptions | None = None) -> SceneAccessSession:
         return _sd._acquire_sync_session_for_protocol(self, target, {"error_cls": HonuaSceneError, "options": options or SceneAccessSessionOptions()})
@@ -853,49 +831,13 @@ class AsyncSceneClient(_AsyncProtocol):
         )
 
         scene = await self.get_scene(resolved, timeout=timeout, extra_headers=extra_headers)
-        scene_metadata_bytes = _scene_metadata_bytes(scene)
-
-        tileset_response = await self.fetch_tile(
-            resolved, "tileset.json", timeout=timeout, extra_headers=extra_headers
-        )
-        tileset_bytes = tileset_response.content
-
-        tile_assets: list[HonuaScenePackageBuildAsset] = []
-        seen_paths: set[str] = set()
-        pending = _initial_tileset_queue(tileset_bytes)
-        processed_tilesets = 1
-        while pending:
-            content = pending.pop(0)
-            if content.resolved_path in seen_paths:
-                continue
-            seen_paths.add(content.resolved_path)
-            response = await self.fetch_tile(
-                resolved, content.resolved_path, timeout=timeout, extra_headers=extra_headers
-            )
-            tile_assets.append(_tile_build_asset(content, response.content))
-            if content.is_tileset and processed_tilesets < context.max_tilesets:
-                processed_tilesets += 1
-                pending.extend(
-                    enumerate_tileset_contents(
-                        json.loads(response.content.decode("utf-8")),
-                        base_path=content.resolved_path,
-                    )
-                )
-
-        return _assemble_scene_package(
-            scene=scene,
-            scene_metadata_bytes=scene_metadata_bytes,
-            tileset_bytes=tileset_bytes,
-            tile_assets=tile_assets,
-            package_id=context.package_id,
-            edition_gate=context.edition_gate,
-            server_revision=context.server_revision,
-            created_at_utc=context.created_at_utc,
-            stale_after_utc=context.stale_after_utc,
-            offline_use_expires_at_utc=context.offline_use_expires_at_utc,
-            auth_expires_at_utc=context.auth_expires_at_utc,
-            max_package_bytes=context.max_package_bytes,
-        )
+        tileset = await self.fetch_tile(resolved, "tileset.json", timeout=timeout, extra_headers=extra_headers)
+        package = _start_package(context, scene, tileset.content)
+        for content in package.walk.pending():
+            path = _scene_asset_path(resolved, content.resolved_path)
+            tile = await _st.read_asset_async(self.client, path, package.walk, timeout=timeout, extra_headers=extra_headers)
+            package.add(content, tile)
+        return _assemble_scene_package(package)
 
     async def acquire_access_session(self, target: HonuaSceneEndpoint | HonuaSceneResolution | HonuaSceneAccessSessionAffordance, options: SceneAccessSessionOptions | None = None) -> AsyncSceneAccessSession:
         return await _sd._acquire_async_session_for_protocol(self, target, {"error_cls": HonuaSceneError, "options": options or SceneAccessSessionOptions()})

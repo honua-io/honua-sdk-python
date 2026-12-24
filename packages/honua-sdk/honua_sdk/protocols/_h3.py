@@ -9,6 +9,7 @@ from typing import Any, Literal
 
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from honua_sdk._http import encode_path_segment
+from honua_sdk._query import ogc_pagination_signals
 from honua_sdk._responses import required_rows
 
 from ._base import FeatureId, JsonObject, Params, _params
@@ -139,6 +140,13 @@ def _feature_to_cell(feature: Mapping[str, Any], attr_key: str) -> H3Cell:
     return _parse_cell(attrs, feature.get("geometry"))
 
 
+def _is_cut_short(payload: Mapping[str, Any], returned_count: int) -> bool:
+    """Whether an OGC response says that the layer has more cells than it holds."""
+    matched_count, has_next_page = ogc_pagination_signals(payload)
+    has_more = matched_count is not None and matched_count > returned_count
+    return payload.get("truncated") is True or has_next_page or has_more
+
+
 @dataclass(frozen=True)
 class H3AggregationResult:
     """Typed result of an H3 hexagonal spatial aggregation query."""
@@ -160,7 +168,7 @@ class H3AggregationResult:
             resolution=resolution,
             cells=cells,
             number_returned=count,
-            exceeded_transfer_limit=False,
+            exceeded_transfer_limit=_is_cut_short(payload, count),
             raw=dict(payload),
         )
 

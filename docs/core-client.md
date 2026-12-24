@@ -334,13 +334,24 @@ Where the coordinates are:
 
 | Geometry | Coordinates |
 |---|---|
+| `Feature` or `QueryFeature` from a query or a file | The system that the feature was read in, its `spatial_reference`. The server projects them into the layer. A new GeoJSON geometry on a feature that was read over GeoServices REST in another system than EPSG:4326 must name its own, for example with `spatialReference`. |
 | GeoDataFrame with a CRS | The CRS of the frame. The server projects them into the layer. |
-| GeoJSON geometry | Longitude and latitude, EPSG:4326. The server projects them into the layer. |
+| GeoJSON geometry | The system that the feature or the geometry names, or else longitude and latitude, EPSG:4326. The server projects them into the layer. |
+| Any geometry without a stated system in `update_row()` of a cursor | The system that the row was read in. GeoJSON is an exception when the row is not GeoJSON: it is EPSG:4326. |
 | GeoServices geometry with a `spatialReference` | As stated. The server projects them into the layer. |
 | Shapely geometry, a GeoServices geometry without a `spatialReference`, or a GeoDataFrame without a CRS | The coordinates of the layer. |
 
-A feature object does not record the CRS that a query asked for. To write back rows that you read in
-another CRS, use the GeoDataFrame of the result, which does.
+So you can read rows in any CRS, change them and write them back. When a query asked for a CRS and the
+response does not say which one it used, the system is unknown, and a write raises
+`HonuaInvalidFeatureError`. Set `spatial_reference` on the feature, or the CRS on the frame, to name it.
+GeoJSON that you put on a feature in another system than EPSG:4326 has to name its own system in the geometry,
+as `spatialReference` or `crs`. Without that name, frames and files made from the feature have no CRS.
+A write also raises it for a system without an EPSG or ESRI code, because the server would take the
+coordinates for those of the layer. For a layer in such a system, send the update without its geometry.
+Raw mappings from `query_features()` do not keep the system of
+their response: add its `spatialReference` to each geometry.
+`replace_item()`, `create_item()` and `patch_item()` of OGC API Features send the system that the item
+was read in, and raise `ValueError` when it is unknown.
 
 An edit over gRPC carries no spatial reference. The SDK checks that stated references match the layer
 and raises `HonuaInvalidFeatureError` when they do not.

@@ -31,6 +31,8 @@ def with_page_crs_on_features(page: dict[str, Any]) -> dict[str, Any]:
 
 
 def _names_another_system(feature: Mapping[str, Any], system: str | None) -> bool:
+    if feature.get("coordRefSys") is not None:
+        return True
     named = [member for member in CRS_MEMBERS if feature.get(member) is not None]
     return bool(named) and (system is None or crs_from_geojson(feature) != system)
 

@@ -163,7 +163,7 @@ class GeoServicesFeatureServerClient(_SyncProtocol):
         check = _feature.RepeatedPageCheck(extra_params, params_at)
 
         def fetch(position: PagePosition) -> PageReading[FeatureSet]:
-            reading = _feature.read_feature_page(send(params_at(position)))
+            reading = _feature.read_feature_page(send(params_at(position)), extra_params)
             if check.looks_repeated(reading):
                 counted = send(check.count_params())
                 check.require_none(send(check.past_the_end_params(counted)))
@@ -716,7 +716,7 @@ class AsyncGeoServicesFeatureServerClient(_AsyncProtocol):
         check = _feature.RepeatedPageCheck(extra_params, params_at)
 
         async def fetch(position: PagePosition) -> PageReading[FeatureSet]:
-            reading = _feature.read_feature_page(await send(params_at(position)))
+            reading = _feature.read_feature_page(await send(params_at(position)), extra_params)
             if check.looks_repeated(reading):
                 counted = await send(check.count_params())
                 check.require_none(await send(check.past_the_end_params(counted)))

@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Generic, Self, TypeVar
 
 from ._edit_features import EditFeatures, encode_adds, encode_geometry, is_whole_feature
+from ._feature_reference import feature_reference, geometry_reference
 from ._source_query import _coerce_query
 from .errors import HonuaError, HonuaInvalidFeatureError
 from .models import ApplyEditsResult, QueryFeature
@@ -57,15 +58,10 @@ class _CursorEdit:
     object_id: int | None
 
 
-def _geoservices_feature_from(
-    attributes: Mapping[str, Any],
-    geometry: Any,
-    object_id: int | None = None,
-) -> _CursorEdit:
+def _edit(attributes: Mapping[str, Any], geometry: Any, encoded: dict[str, Any] | None) -> _CursorEdit:
+    """Return the edit of *attributes*, and the *encoded* geometry if the caller gave a *geometry*, even empty."""
     feature: dict[str, Any] = {"attributes": deepcopy(dict(attributes))}
-    if geometry is not None:
-        feature["geometry"] = encode_geometry(geometry)
-    return _CursorEdit(feature, object_id)
+    return _CursorEdit(feature if geometry is None else {**feature, "geometry": encoded}, None)
 
 
 def _inserted_feature(row: Any, geometry: Any) -> _CursorEdit:
@@ -79,7 +75,7 @@ def _inserted_feature(row: Any, geometry: Any) -> _CursorEdit:
             f"Expected a feature or a mapping of attribute values, not {type(row).__name__}."
             " Use insert_rows() for a list of features or a GeoDataFrame."
         )
-    return _geoservices_feature_from(row, geometry)
+    return _edit(row, geometry, encode_geometry(geometry))
 
 
 def _inserted_features(rows: EditFeatures) -> list[_CursorEdit]:
@@ -102,7 +98,16 @@ def _update_feature(
     # Both transports preserve omitted fields. Replaying the read snapshot
     # would undo an earlier write when the same row is used again.
     changes[field] = oid
-    return _geoservices_feature_from(changes, geometry, oid)
+    return replace(_edit(changes, geometry, _encode_row_geometry(feature, geometry)), object_id=oid)
+
+
+def _encode_row_geometry(row: QueryFeature, geometry: Any) -> dict[str, Any] | None:
+    """Encode the new *geometry* of *row*. One that states no system is in the system that the row was read in."""
+    reference = feature_reference(row)
+    is_shaped_like_row = isinstance(geometry, Mapping) and "type" in geometry and "type" in (row.geometry or {})
+    if is_shaped_like_row and geometry_reference(geometry) is None and reference is not None:
+        geometry = {**geometry, "spatialReference": reference}
+    return encode_geometry(geometry, reference)
 
 
 _Result = TypeVar("_Result")

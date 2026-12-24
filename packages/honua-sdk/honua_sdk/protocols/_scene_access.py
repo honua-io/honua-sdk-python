@@ -43,6 +43,7 @@ from ._scene_transport import (
     _sanitize_transport_error,
     _send_session_request_async,
     _send_session_request_sync,
+    request_timeout,
 )
 
 SceneRequestHook: TypeAlias = Callable[[httpx.Request], None]
@@ -320,7 +321,9 @@ class SceneAccessSession(_BaseSceneAccessSession):
         opts = options or SceneAccessFetchOptions()
         method, current_url, safe_headers, can_authorize = self._prepare_initial_request(url, opts)
         for _ in range(max(0, opts.max_redirects) + 1):
-            request = self._http_client.build_request(method, current_url, headers=safe_headers, timeout=opts.timeout)
+            request = self._http_client.build_request(
+                method, current_url, headers=safe_headers, timeout=request_timeout(opts.timeout)
+            )
             if can_authorize:
                 self.apply_to_request(request)
             else:
@@ -375,7 +378,9 @@ class AsyncSceneAccessSession(_BaseSceneAccessSession):
         opts = options or SceneAccessFetchOptions()
         method, current_url, safe_headers, can_authorize = self._prepare_initial_request(url, opts)
         for _ in range(max(0, opts.max_redirects) + 1):
-            request = self._http_client.build_request(method, current_url, headers=safe_headers, timeout=opts.timeout)
+            request = self._http_client.build_request(
+                method, current_url, headers=safe_headers, timeout=request_timeout(opts.timeout)
+            )
             if can_authorize:
                 self.apply_to_request(request)
             else:

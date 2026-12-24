@@ -299,15 +299,13 @@ class ConflictTable:
         self._open_conflicts(replica_id, features, self.rows_of_queued_edits(replica_id))
         self._conn.execute(_HOLD_OVERTAKEN_EDITS_SQL, (_OVERTAKEN, DEPENDS_ON_REJECTED_EDIT, replica_id, replica_id))
 
-    def mark_overwritten(self, edit_ids: Collection[int], *, came_last: bool) -> None:
-        """Record that the server applied these edits over the change that a download had delivered.
-
-        ``came_last`` states that the edits replaced that change for certain. Then it cannot be
-        overwritten again by the later edits of the same features.
-        """
+    def mark_overwritten(self, edit_ids: Collection[int]) -> None:
+        """Record that the server applied these edits over the change that a download had delivered."""
         self._conn.executemany(_MARK_OVERWRITTEN_SQL, [(edit_id,) for edit_id in edit_ids])
-        if came_last:
-            self._conn.executemany(_CLEAR_OVERTAKEN_SQL, [(edit_id,) for edit_id in edit_ids])
+
+    def release_later_edits(self, edit_ids: Collection[int]) -> None:
+        """Let the later edits of the same features go out, because these edits replaced the change of the server."""
+        self._conn.executemany(_CLEAR_OVERTAKEN_SQL, [(edit_id,) for edit_id in edit_ids])
 
     def is_undecided(self, feature: tuple[str, int, int]) -> bool:
         """Whether an edit of the feature waits in the queue until one side of a conflict is chosen."""

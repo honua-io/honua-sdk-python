@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Iterable
 from dataclasses import replace
 
@@ -66,3 +67,36 @@ class PullWindows:
             layer_server_gens=tuple(layer_gens.values()),
             full_resync_required=self.is_full_copy,
         )
+
+
+class DownloadMarks:
+    """Which replicas of a store have a download that was requested and has not been stored completely.
+
+    Every method runs inside the transaction of its caller.
+    """
+
+    def __init__(self, connection: sqlite3.Connection) -> None:
+        self._conn = connection
+
+    def begin(self, replica_id: str) -> None:
+        """Mark the download of *replica_id* as unfinished."""
+        self._conn.execute("UPDATE replicas SET download_unfinished = 1 WHERE replica_id = ?", (replica_id,))
+
+    def finish(self, replica_id: str) -> None:
+        """Record that the store holds every change that the server had."""
+        self._conn.execute("UPDATE replicas SET download_unfinished = 0 WHERE replica_id = ?", (replica_id,))
+
+    def is_unfinished(self, replica_id: str) -> bool:
+        """Whether the server may have sent changes that the store does not hold."""
+        row = self._conn.execute(
+            "SELECT download_unfinished FROM replicas WHERE replica_id = ?", (replica_id,)
+        ).fetchone()
+        return row is not None and bool(row["download_unfinished"])
+
+    def require_finished(self, replica_id: str) -> None:
+        """Raise when the server may have sent changes that no queued edit was compared with."""
+        if self.is_unfinished(replica_id):
+            raise HonuaReplicaSyncError(
+                "The last download of this replica did not finish, so a change of another user could be"
+                " overwritten unseen. Call pull_changes() before you push with 'manualReview'."
+            )

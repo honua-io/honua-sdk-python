@@ -6,24 +6,33 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from honua_sdk._edit_features import encode_geometry
-from honua_sdk._feature_reference import geometry_reference
+from honua_sdk._feature_reference import UNKNOWN_REFERENCE, geometry_reference
 from honua_sdk.errors import HonuaInvalidFeatureError
 
-from ._replica_sync_models import HonuaReplicaSyncError, LocalFeatureRecord, LocalReplicaState
+from ._replica_sync_models import (
+    UNRECORDED_REPLICA_SR,
+    HonuaReplicaSyncError,
+    LocalFeatureRecord,
+    LocalReplicaState,
+    PendingLocalEdit,
+)
 
 Reference = Mapping[str, Any]
 
 
 def replica_reference(state: LocalReplicaState | None) -> Reference | None:
     """Return the system that the replica was asked for. ``None`` means the one of each layer."""
-    return None if state is None or state.replica_sr is None else {"wkid": state.replica_sr}
+    if state is None or state.replica_sr is None:
+        return None
+    return UNKNOWN_REFERENCE if state.replica_sr == UNRECORDED_REPLICA_SR else {"wkid": state.replica_sr}
 
 
 def located_geometry(geometry: Mapping[str, Any] | None, reference: Reference | None) -> Mapping[str, Any] | None:
     """Return a downloaded *geometry* that states its system, which is *reference* unless it names another."""
-    if not geometry or reference is None or geometry_reference(geometry) is not None:
+    is_known = reference is not None and reference is not UNKNOWN_REFERENCE
+    if not geometry or not is_known or geometry_reference(geometry) is not None:
         return geometry
-    return {**geometry, "spatialReference": dict(reference)}
+    return {**geometry, "spatialReference": dict(reference or {})}
 
 
 def located_features(features: Iterable[Mapping[str, Any]], reference: Reference | None) -> list[Mapping[str, Any]]:
@@ -48,4 +57,16 @@ def located_payload(
         raise HonuaReplicaSyncError(f"The geometry of the offline edit cannot be sent. {error}") from error
 
 
-__all__ = ["located_features", "located_geometry", "located_payload", "replica_reference"]
+def unlocated_edits(pending: Iterable[PendingLocalEdit], reference: Reference | None) -> dict[int, str]:
+    """Return a reason for each edit in *pending* whose geometry is in an unknown system, keyed by edit ID."""
+    if reference is not UNKNOWN_REFERENCE:
+        return {}
+    geometries = {edit.edit_id: (edit.payload or {}).get("geometry") for edit in pending}
+    return {
+        edit_id: "The coordinate system of the geometry is unknown. Create the replica again, and repeat the edit."
+        for edit_id, geometry in geometries.items()
+        if geometry and geometry_reference(geometry) is None
+    }
+
+
+__all__ = ["located_features", "located_geometry", "located_payload", "replica_reference", "unlocated_edits"]

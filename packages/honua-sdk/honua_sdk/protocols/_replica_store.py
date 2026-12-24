@@ -22,7 +22,7 @@ from ._replica_edit_rules import (
     rejected_edits,
     unsendable_edits,
 )
-from ._replica_reference import located_features, located_geometry, located_payload, replica_reference
+from ._replica_reference import located_features, located_geometry, located_payload, replica_reference, unlocated_edits
 from ._replica_store_schema import (
     INSERT_PENDING_EDIT_SQL,
     UPSERT_FEATURE_SQL,
@@ -316,7 +316,7 @@ class LocalReplicaStore:
         ]
         kept_back = edits_behind_unknown_outcomes(edits)
         waiting = [edit for edit in edits if edit.rejection is None and edit.edit_id not in kept_back]
-        unsendable = unsendable_edits(waiting)
+        unsendable = self._unsendable_edits(replica_id, waiting)
         repeated = [edit for edit in waiting if edit.edit_id in in_flight]
         requests = [self._layer_edits(replica_id, repeated)] if repeated else []
         remaining = [edit for edit in waiting if edit.edit_id not in in_flight and edit.edit_id not in unsendable]
@@ -325,6 +325,10 @@ class LocalReplicaStore:
             sent = {edit.edit_id for edit in batch}
             remaining = [edit for edit in remaining if edit.edit_id not in sent]
         return tuple(requests)
+
+    def _unsendable_edits(self, replica_id: str, waiting: Sequence[PendingLocalEdit]) -> dict[int, str]:
+        reference = replica_reference(self.get_replica(replica_id))
+        return {**unlocated_edits(waiting, reference), **unsendable_edits(waiting)}
 
     def _layer_edits(self, replica_id: str, edits: Sequence[PendingLocalEdit]) -> ReplicaLayerEdits:
         return build_layer_edits(edits, self._require_object_id_field(replica_id, edits[0].layer_id))
@@ -404,7 +408,7 @@ class LocalReplicaStore:
             self._write_missing_object_ids(replica_id)
             edits_in_queue = self.list_pending_edits(replica_id)
             self._leave_undecided(edits_behind_unknown_outcomes(edits_in_queue))
-            self._reject(unsendable_edits(self._waiting_edits(replica_id)))
+            self._reject(self._unsendable_edits(replica_id, self._waiting_edits(replica_id)))
             waiting = self._waiting_edits(replica_id)
             if queued.last_edit_id is not None:
                 waiting = [edit for edit in waiting if edit.edit_id <= queued.last_edit_id]

@@ -11,6 +11,7 @@ from typing import Any
 
 from ._replica_edit_rules import payload_object_id
 from ._replica_sync_models import (
+    UNRECORDED_REPLICA_SR,
     HonuaReplicaSyncError,
     LocalConflictStatus,
     LocalEditDraft,
@@ -94,7 +95,7 @@ CREATE TABLE IF NOT EXISTS conflicts (
 """
 
 _ADDED_COLUMNS = {
-    "replicas": {"replica_sr": "INTEGER"},
+    "replicas": {"replica_sr": f"INTEGER DEFAULT {UNRECORDED_REPLICA_SR}"},
     "pending_edits": {
         "upload_key": "TEXT",
         "rejection": "TEXT",

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sqlite3
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -76,3 +78,22 @@ def test_an_offline_geometry_that_cannot_be_sent_is_refused_when_it_is_queued() 
         ReplicaSyncClient(client, "parcels").create_replica(CreateReplicaOptions(replica_name="r", layers=[0]), store)
         with pytest.raises(HonuaReplicaSyncError, match="cannot be sent"):
             store.queue_edit("r1", LocalEditDraft(0, "add", -1, {"geometry": {"latitude": 1.0}}))
+
+
+def test_a_store_that_did_not_record_the_system_refuses_unlocated_geometries(tmp_path: Path) -> None:
+    path = tmp_path / "replica.sqlite"
+    with _client(_ReplicaServer(None)) as client, LocalReplicaStore(path) as store:
+        ReplicaSyncClient(client, "parcels").create_replica(CreateReplicaOptions(replica_name="r", layers=[0]), store)
+        store.queue_edit("r1", LocalEditDraft(0, "add", -1, {"geometry": {"x": 5.0, "y": 6.0}}))
+        store.queue_edit("r1", LocalEditDraft(0, "update", 7, {"attributes": {"name": "b"}}))
+    with sqlite3.connect(path) as earlier_release:
+        earlier_release.execute("ALTER TABLE replicas DROP COLUMN replica_sr")
+
+    located = {"x": 5.0, "y": 6.0, "spatialReference": {"wkid": 3857}}
+    with LocalReplicaStore(path) as store:
+        with pytest.raises(HonuaReplicaSyncError, match="unknown"):
+            store.queue_edit("r1", LocalEditDraft(0, "update", 7, {"geometry": {"x": 5.0, "y": 6.0}}))
+        store.queue_edit("r1", LocalEditDraft(0, "add", -2, {"geometry": located}))
+        (request,) = store.build_pending_layer_edits("r1")
+    assert [add["geometry"] for add in request.adds] == [located]
+    assert [update.get("geometry") for update in request.updates] == [None]

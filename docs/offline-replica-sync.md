@@ -121,6 +121,8 @@ A replica holds its geometries in `replica_sr`, or in the system of each layer w
 Each cached geometry states that system, and so does each queued one, so an edit stays in place when
 the replica and the layer use different systems. A queued geometry without a `spatialReference` is in
 the system of the feature that it changes, or of the replica. GeoJSON is longitude and latitude.
+A store from an earlier release did not record `replica_sr`. Its geometries without a
+`spatialReference` are not sent: create the replica again.
 
 The local rows change when the server has applied a queued edit. The server does not send your own
 edits back, so values that it computes itself, such as an edit date, arrive only with the next change

@@ -277,9 +277,17 @@ class ReplicaPageResponse:
         return self.next_page_token is None
 
 
+#: The ``replica_sr`` of a replica from a database file that did not record which one was asked for.
+UNRECORDED_REPLICA_SR = 0
+
+
 @dataclass(frozen=True, slots=True)
 class LocalReplicaState:
-    """Persisted metadata and resumable sync tokens for an offline replica."""
+    """Persisted metadata and resumable sync tokens for an offline replica.
+
+    ``replica_sr`` is ``None`` when the geometries are in the system of each layer, and ``0`` when
+    the database file is from a release that did not record it.
+    """
 
     replica_id: str
     service_id: str

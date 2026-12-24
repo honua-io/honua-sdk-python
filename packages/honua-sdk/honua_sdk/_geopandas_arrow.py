@@ -252,13 +252,6 @@ def parquet_to_geodataframe(
     return arrow_to_geodataframe(table, geometry_column=geometry_column, crs=crs)
 
 
-def _apply_crs_override(gdf: gpd.GeoDataFrame, crs: Any) -> gpd.GeoDataFrame:
-    if crs is None:
-        return gdf
-    resolved = _crs_from_projjson_or_value(crs)
-    return gdf.set_crs(resolved, allow_override=True) if resolved is not None else gdf
-
-
 def _to_geodataframe_arrow(data: Any, crs: Any) -> gpd.GeoDataFrame:
     if isinstance(data, (bytes, bytearray, memoryview)):
         from .arrow import decode_arrow_ipc
@@ -288,10 +281,10 @@ def _to_geodataframe_auto(data: Any, crs: Any) -> gpd.GeoDataFrame:
         return arrow_to_geodataframe(data, crs=crs)
     if isinstance(data, Mapping):
         if data.get("type") == "FeatureCollection":
-            return _apply_crs_override(ogc_features_to_geodataframe(dict(data)), crs)
-        return _apply_crs_override(features_to_geodataframe(dict(data)), crs)
+            return ogc_features_to_geodataframe(dict(data), crs=crs)
+        return features_to_geodataframe(dict(data), crs=crs)
     if hasattr(data, "features"):
-        return _apply_crs_override(result_to_geodataframe(data), crs)
+        return result_to_geodataframe(data, crs=crs)
     raise TypeError(f"Cannot convert object of type {type(data).__name__} to a GeoDataFrame.")
 
 
@@ -324,10 +317,10 @@ def to_geodataframe(
     if mode == "parquet":
         return parquet_to_geodataframe(data, crs=crs)
     if mode == "result":
-        return _apply_crs_override(result_to_geodataframe(data), crs)
+        return result_to_geodataframe(data, crs=crs)
     if mode in {"features", "geojson"}:
         converter = ogc_features_to_geodataframe if mode == "geojson" else features_to_geodataframe
-        return _apply_crs_override(converter(data), crs)
+        return converter(data, crs=crs)
     raise ValueError(
         f"Unsupported GeoDataFrame source {source!r}. "
         "Expected one of: 'auto', 'arrow', 'parquet', 'result', 'features', 'geojson'."

@@ -1,0 +1,177 @@
+"""The coordinate system of features, as the data itself states it.
+
+A reference is a GeoServices ``spatialReference`` mapping. With a ``wkid`` or ``wkt`` the coordinates
+are x, y. With a ``uri`` they are in the axis order that the system defines. ``UNKNOWN_REFERENCE``
+means that a system was asked for or expected and is not stated.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from ._axis_order import x_first
+from ._geojson_crs import CRS_MEMBERS, crs_from_geojson
+from ._result_crs import (
+    UNKNOWN_REFERENCE,
+    WGS84_WKID,
+    _crs_from_spatial_reference,
+    geojson_2008_reference,
+    reference_from_crs,
+)
+
+_WGS84_REFERENCE: Mapping[str, Any] = {"wkid": WGS84_WKID}
+_WGS84 = f"EPSG:{WGS84_WKID}"
+#: Protocols whose GeoJSON is longitude, latitude unless it states something else. ``""`` is a feature the caller made.
+_GEOJSON_PROTOCOLS = frozenset({"", "ogc-features", "stac", "odata"})
+
+
+@dataclass(frozen=True, slots=True)
+class CoordinateSystem:
+    """What a collection states about its coordinates: ``crs`` names the system, ``None`` when it is unknown.
+
+    ``uri`` is set when it also fixes the axis order of the coordinates.
+    """
+
+    crs: str | None
+    uri: str | None = None
+
+    def x_first(self, feature: Any, geometry: Mapping[str, Any]) -> Mapping[str, Any]:
+        """Return the GeoJSON *geometry* of *feature* with its coordinates in x, y order."""
+        return x_first(geometry, _axis_uri(feature_reference(feature)) or self.uri)
+
+
+def geojson_reference(geojson: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """Return the reference that a GeoJSON object states in its own members. ``None`` means that it has none."""
+    if not any(member in geojson for member in CRS_MEMBERS):
+        return None
+    uri = geojson.get("coordRefSys")
+    if isinstance(uri, str) and uri.strip():
+        return {"uri": uri.strip()}
+    return reference_from_crs(crs_from_geojson(geojson)) or UNKNOWN_REFERENCE
+
+
+def _with_axis_order_of(
+    stated: Mapping[str, Any] | None, reference: Mapping[str, Any] | None
+) -> Mapping[str, Any] | None:
+    """Return *reference*, or *stated* when that names the same system together with its axis order."""
+    is_same = _crs_from_spatial_reference(stated) == _crs_from_spatial_reference(reference)
+    return stated if is_same and _axis_uri(stated) else reference
+
+
+def feature_reference(feature: Any) -> Mapping[str, Any] | None:
+    """Return the reference of the coordinates of *feature*. ``None`` means that nothing states or implies one."""
+    is_mapping = isinstance(feature, Mapping)
+    geometry = feature.get("geometry") if is_mapping else getattr(feature, "geometry", None)
+    stated = geojson_reference(feature) if is_mapping else getattr(feature, "spatial_reference", None)
+    if isinstance(geometry, Mapping):
+        if isinstance(geometry.get("spatialReference"), Mapping) and geometry["spatialReference"]:
+            reference: Mapping[str, Any] = geometry["spatialReference"]
+            return reference
+        if geometry.get("crs") is not None:
+            return _with_axis_order_of(stated, geojson_2008_reference(geometry))
+    if stated:
+        return stated
+    protocol = "" if is_mapping else getattr(feature, "protocol", None)
+    is_geojson = isinstance(geometry, Mapping) and "type" in geometry and protocol in _GEOJSON_PROTOCOLS
+    return _WGS84_REFERENCE if is_geojson else None
+
+
+def _check_same_system(system: CoordinateSystem, features: Iterable[Any]) -> None:
+    """Refuse *features* that state another system than their collection, as pages of one answer can."""
+    stated = common_system(filter(states_reference, features))
+    if stated is not None and stated.crs != system.crs:
+        raise _different_systems({stated.crs, system.crs})
+
+
+def _different_systems(systems: Iterable[str | None]) -> ValueError:
+    names = sorted(name or "an unknown system" for name in systems)
+    return ValueError(f"The features are in different coordinate systems: {', '.join(names)}. Reproject them.")
+
+
+def common_system(features: Iterable[Any]) -> CoordinateSystem | None:
+    """Return the one system of all *features* that have a geometry or state a system. ``None`` means that none does."""
+    references = {
+        id(reference): reference
+        for item in features
+        if (reference := feature_reference(item)) is not None or _has_geometry(item)
+    }
+    systems = {_crs_from_spatial_reference(reference) for reference in references.values()}
+    if len(systems) > 1:
+        raise _different_systems(systems)
+    return CoordinateSystem(systems.pop()) if systems else None
+
+
+def coordinate_system(collection: Any) -> CoordinateSystem:
+    """Return the system of a ``Result``, ``FeatureSet``, GeoJSON ``FeatureCollection`` or sequence of features."""
+    if isinstance(collection, Mapping):
+        return _mapping_system(collection)
+    features = getattr(collection, "features", collection)
+    if features is collection:
+        return common_system(features) or CoordinateSystem(None)
+    stated = list(_stated_references(collection))
+    reference = next((item for item in stated if _crs_from_spatial_reference(item)), stated[0] if stated else None)
+    if reference is not None:
+        system = CoordinateSystem(_crs_from_spatial_reference(reference), _axis_uri(reference))
+        _check_same_system(system, features)
+        return system
+    is_answer_in_another_crs = getattr(getattr(collection, "query", None), "crs", None) is not None
+    if is_answer_in_another_crs and not any(map(states_reference, features)):
+        return CoordinateSystem(None)
+    is_geojson = getattr(collection, "protocol", None) in _GEOJSON_PROTOCOLS
+    return common_system(features) or CoordinateSystem(_WGS84 if is_geojson else None)
+
+
+def stated_axis_uri(collection: Any) -> str | None:
+    """Return the identifier with which *collection* itself fixes the axis order of its coordinates, if it does."""
+    stated = [geojson_reference(collection)] if isinstance(collection, Mapping) else _stated_references(collection)
+    return next(filter(None, map(_axis_uri, stated)), None)
+
+
+def _mapping_system(collection: Mapping[str, Any]) -> CoordinateSystem:
+    reference = geojson_reference(collection)
+    features = collection.get("features")
+    rows = features if isinstance(features, list | tuple) else ()
+    if reference is None:
+        return common_system(rows) or CoordinateSystem(_WGS84)
+    system = CoordinateSystem(_crs_from_spatial_reference(reference), _axis_uri(reference))
+    _check_same_system(system, rows)
+    return system
+
+
+def states_reference(feature: Any) -> bool:
+    """Whether the data names a system for *feature*, as opposed to the default of GeoJSON."""
+    reference = feature_reference(feature)
+    return reference is not None and reference is not _WGS84_REFERENCE
+
+
+def _has_geometry(feature: Any) -> bool:
+    geometry = feature.get("geometry") if isinstance(feature, Mapping) else getattr(feature, "geometry", None)
+    return bool(geometry)
+
+
+def _stated_references(result: Any) -> Iterator[Mapping[str, Any]]:
+    payloads = (getattr(result, "raw", None), getattr(result, "extent", None))
+    stated = [payload.get("spatialReference") for payload in payloads if isinstance(payload, Mapping)]
+    for reference in (*stated, getattr(result, "spatial_reference", None)):
+        if isinstance(reference, Mapping) and reference:
+            yield reference
+
+
+def _axis_uri(reference: Mapping[str, Any] | None) -> str | None:
+    """Return the identifier that also fixes the axis order. Protocols that state a WKID always send x, y."""
+    uri = (reference or {}).get("uri")
+    return uri if isinstance(uri, str) else None
+
+
+__all__ = [
+    "UNKNOWN_REFERENCE",
+    "CoordinateSystem",
+    "common_system",
+    "coordinate_system",
+    "feature_reference",
+    "geojson_reference",
+    "stated_axis_uri",
+    "states_reference",
+]

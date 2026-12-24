@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from ._feature_crs import WGS84_SRID, declared_srid, with_srid
+from ._feature_crs import declared_srid, srid_of_crs_uri, with_srid
 from ._geoprocessing_models import CrsReference, JsonObject, LayerReference
 from ._geoprocessing_requests import (
     _layer_inputs,
@@ -14,21 +14,22 @@ from ._geoprocessing_requests import (
     takes_one_geometry,
 )
 from ._geoprocessing_results import _feature_collection_from_output, _missing_feature_collection_error
+from ._result_crs import _crs_from_spatial_reference, reference_from_crs
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     import geopandas as gpd
 
 
 def _frame_srid(gdf: gpd.GeoDataFrame) -> int:
-    if gdf.crs is None or gdf.crs.to_authority() == ("OGC", "CRS84"):
-        return WGS84_SRID
-    srid = gdf.crs.to_epsg()
+    if gdf.crs is None:
+        raise ValueError("The GeoDataFrame does not say which coordinate system it is in. Call gdf.set_crs(...) first.")
+    srid = srid_of_crs_uri(_crs_from_spatial_reference(reference_from_crs(gdf.crs)))
     if srid is None:
         raise ValueError(
             "The coordinate system of the GeoDataFrame has no EPSG code, which the server needs. "
             "Call gdf.to_crs(epsg=...) first."
         )
-    return int(srid)
+    return srid
 
 
 def _first_geometry(answer: gpd.GeoDataFrame) -> Any:
@@ -63,7 +64,7 @@ class DataframeRequest:
             for inputs, result in zip(self.inputs, results, strict=True)
         ]
         frame = self._rows_with_new_geometries(frames) if self.is_per_row else frames[0]
-        if self._frame.crs is None or frame.crs is None or self._requested_srid is not None:
+        if frame.crs is None or self._requested_srid is not None:
             return frame
         return frame.to_crs(self._frame.crs)
 

@@ -7,7 +7,7 @@ import io
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -289,27 +289,36 @@ def test_flatgeobuf_fiona_backend_read_and_write(monkeypatch: pytest.MonkeyPatch
     assert open_calls[-1]["schema"]["properties"] == {"name": "str", "active": "bool", "count": "int", "area": "float"}
 
 
+class _FakeGeom:
+    @property
+    def __geo_interface__(self) -> dict[str, Any]:
+        return {"type": "Point", "coordinates": [-157.85, 21.31]}
+
+
+class _FakeDataFrame:
+    crs = "EPSG:4326"
+    _geometry_column_name = "geometry"
+
+    index = (0,)
+    columns: ClassVar[dict[str, list[Any]]] = {"name": ["Oahu"], "geometry": [_FakeGeom()]}
+
+    def __getitem__(self, name: str) -> list[Any]:
+        return self.columns[name]
+
+    def items(self) -> Any:
+        return self.columns.items()
+
+
 def test_flatgeobuf_pyogrio_backend_read_and_write(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    class _FakeGeom:
-        @property
-        def __geo_interface__(self) -> dict[str, Any]:
-            return {"type": "Point", "coordinates": [-157.85, 21.31]}
-
-    class _FakeDataFrame:
-        crs = "EPSG:4326"
-        _geometry_column_name = "geometry"
-
-        def iterrows(self) -> Any:
-            yield 0, {"name": "Oahu", "geometry": _FakeGeom()}
-
     captured_write: dict[str, Any] = {}
 
     fake_pyogrio = SimpleNamespace(
         read_dataframe=lambda path, **kw: _FakeDataFrame(),
+        read_info=lambda path: {"fields": ["name"], "dtypes": ["object"]},
         write_dataframe=lambda gdf, path, **kw: captured_write.update({"gdf": gdf, "path": path, **kw}),
     )
     fake_geopandas = SimpleNamespace(
-        GeoDataFrame=SimpleNamespace(from_features=lambda feats, crs=None: {"features": feats, "crs": crs})
+        GeoDataFrame=lambda frame, geometry, crs: SimpleNamespace(frame=frame, geometry=geometry, crs=crs)
     )
     real_import = importlib.import_module
 
@@ -331,11 +340,6 @@ def test_flatgeobuf_pyogrio_backend_read_and_write(monkeypatch: pytest.MonkeyPat
     assert result.features[0].properties == {"name": "Oahu"}
     assert result.features[0].geometry == {"type": "Point", "coordinates": [-157.85, 21.31]}
 
-    written = write_flatgeobuf(result, fgb_path, options=FlatGeobufWriteOptions(backend="pyogrio"))
-    assert written == 1
-    assert captured_write["driver"] == "FlatGeobuf"
-    assert captured_write["layer_options"] == {"SPATIAL_INDEX": "YES"}
-
     # Missing geopandas when writing via pyogrio raises clear hint
     def _import_no_gpd(name: str, package: str | None = None) -> Any:
         if name == "pyogrio":
@@ -347,3 +351,12 @@ def test_flatgeobuf_pyogrio_backend_read_and_write(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(importlib, "import_module", _import_no_gpd)
     with pytest.raises(ImportError, match="honua-sdk\\[geopandas\\]"):
         write_flatgeobuf(result, fgb_path, options=FlatGeobufWriteOptions(backend="pyogrio"))
+
+    pytest.importorskip("pandas")
+    pytest.importorskip("shapely")
+    monkeypatch.setattr(importlib, "import_module", _import_pyogrio)
+    written = write_flatgeobuf(result, fgb_path, options=FlatGeobufWriteOptions(backend="pyogrio"))
+    assert written == 1
+    assert captured_write["gdf"].crs == "EPSG:4326"
+    assert captured_write["driver"] == "FlatGeobuf"
+    assert captured_write["layer_options"] == {"SPATIAL_INDEX": "YES"}

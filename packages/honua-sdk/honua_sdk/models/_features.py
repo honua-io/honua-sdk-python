@@ -28,7 +28,8 @@ class Feature:
     and its async sibling) via :meth:`FeatureSet.features`. Uses the
     GeoServices ``attributes``/``geometry`` shape verbatim. For the
     protocol-neutral feature shape used by :meth:`Source.query`, see
-    :class:`QueryFeature` instead.
+    :class:`QueryFeature` instead. ``spatial_reference`` is the one that the
+    response states for its coordinates.
     """
 
     attributes: Mapping[str, Any]
@@ -37,6 +38,7 @@ class Feature:
     object_id_field: str | None = None
     has_z: bool = False
     has_m: bool = False
+    spatial_reference: Mapping[str, Any] | None = None
 
     @classmethod
     def from_dict(
@@ -118,19 +120,21 @@ class FeatureSet:
         has_z = bool(payload.get("hasZ", False))
         has_m = bool(payload.get("hasM", False))
         object_id_field = _optional_str(payload.get("objectIdFieldName"))
+        reference = dict(spatial_reference) if isinstance(spatial_reference, Mapping) else None
         return cls(
             features=tuple(
                 replace(
                     Feature.from_dict(feature, object_id_field=object_id_field),
                     has_z=has_z,
                     has_m=has_m,
+                    spatial_reference=reference,
                 )
                 for feature in raw_features or []
                 if isinstance(feature, Mapping)
             ),
             fields=tuple(dict(field) for field in raw_fields or [] if isinstance(field, Mapping)),
             geometry_type=_optional_str(payload.get("geometryType")),
-            spatial_reference=dict(spatial_reference) if isinstance(spatial_reference, Mapping) else None,
+            spatial_reference=reference,
             exceeded_transfer_limit=bool(payload.get("exceededTransferLimit", False)),
             raw=dict(payload),
             has_z=has_z,
@@ -209,6 +213,10 @@ class QueryFeature:
         protocol: Canonical protocol literal the feature was served from.
         source: Identifier of the source that produced the feature.
         raw: Free-form mapping preserving the underlying protocol payload.
+        spatial_reference: Coordinate system of the geometry, as the response or file states it.
+            With a ``wkid`` or ``wkt`` the coordinates are x, y. With a ``uri`` they are in the
+            axis order that the system defines. ``{"state": "unknown"}`` means that the system is
+            not known, and ``None`` that nothing states it.
     """
 
     id: str | int | None
@@ -217,6 +225,7 @@ class QueryFeature:
     protocol: str = ""
     source: str = ""
     raw: Mapping[str, Any] = field(default_factory=dict)
+    spatial_reference: Mapping[str, Any] | None = None
 
     @property
     def __geo_interface__(self) -> dict[str, Any] | None:

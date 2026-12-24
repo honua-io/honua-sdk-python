@@ -143,8 +143,15 @@ def test_features_of_ogc_item_responses_keep_the_crs_they_agree_on(run: Run) -> 
     sent = collection_in_data_uri(server.sent[0][1]["input"])
     assert sent is not None and srid_of(server.sent[0][1]["input"]) == 4326
     assert [feature["geometry"]["coordinates"] for feature in sent["features"]] == [[-157.8, 21.3]] * 2
-    with pytest.raises(ValueError, match="not all in the same coordinate system"):
+    with pytest.raises(ValueError, match="in different coordinate systems"):
         run(server, lambda gp: gp.clip({"type": "FeatureCollection", "features": [item(4326), item(3857)]}, FEATURES))
+
+
+def test_features_in_an_unknown_crs_are_sent_as_unknown(run: Run) -> None:
+    server = GpServer()
+    run(server, lambda gp: gp.clip({**FEATURES, "crs": None}, FEATURES))
+    sent = collection_in_data_uri(server.sent[0][1]["input"])
+    assert sent is not None and sent["honua:spatialReference"]["state"] == "unknown"
 
 
 def test_features_collected_from_several_results_keep_their_crs(run: Run) -> None:
@@ -153,7 +160,7 @@ def test_features_collected_from_several_results_keep_their_crs(run: Run) -> Non
     server = GpServer()
     run(server, lambda gp: gp.buffer({"type": "FeatureCollection", "features": [labelled, labelled]}, 1))
     assert srid_of(server.sent[0][1]["input"]) == 3857
-    with pytest.raises(ValueError, match="not all in the same coordinate system"):
+    with pytest.raises(ValueError, match="in different coordinate systems"):
         run(server, lambda gp: gp.buffer({"type": "FeatureCollection", "features": [labelled, POINT]}, 1))
 
 

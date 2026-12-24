@@ -10,39 +10,41 @@ from __future__ import annotations
 import base64
 import binascii
 import json
-import re
 from collections.abc import Mapping
 from typing import Any
 from urllib.parse import unquote
 
-from ._axis_order import x_first
+from ._feature_reference import CoordinateSystem, coordinate_system, geojson_reference, states_reference
+from ._geojson_crs import CRS_MEMBERS, UNKNOWN_CRS_MEMBER
+from ._result_crs import _normalize_geojson_crs_identifier
 from .errors import HonuaError
 
 SPATIAL_REFERENCE_KEY = "honua:spatialReference"
 WGS84_SRID = 4326
 
-_REFERENCE_KEYS = (SPATIAL_REFERENCE_KEY, "coordRefSys", "crs")
 _SCHEMA_VERSION = "honua.feature-crs/v1"
-_EPSG_NAME_RE = re.compile(r"(?:^|[:/])EPSG(?::[^:]*:|:|/[^/]*/)(\d+)$", re.IGNORECASE)
-_LONGITUDE_FIRST_RE = re.compile(r"CRS:?84$", re.IGNORECASE)
 
 
 def declared_srid(collection: Mapping[str, Any]) -> int | None:
-    """The coordinate system *collection* names, or ``None`` when it names none."""
-    stated = _stated_references(collection)
-    if (label := stated.get(SPATIAL_REFERENCE_KEY)) is not None:
-        srid = label.get("srid") if isinstance(label, Mapping) else None
-        return srid if type(srid) is int and srid > 0 else None
-    if (reference := stated.get("coordRefSys")) is not None:
-        return _named_srid(reference, reference)
-    crs = stated.get("crs")
-    properties = crs.get("properties") if isinstance(crs, Mapping) else None
-    return _named_srid(properties.get("name") if isinstance(properties, Mapping) else None, crs)
+    """The coordinate system *collection* or its features name, or ``None`` when it is not stated or unknown."""
+    label = collection.get(SPATIAL_REFERENCE_KEY)
+    srid = label.get("srid") if isinstance(label, Mapping) else None
+    if type(srid) is int and srid > 0:
+        return srid
+    if is_unlabelled(collection):
+        return None
+    name = coordinate_system(collection).crs
+    if name is None:
+        return None
+    code = srid_of_crs_uri(name)
+    if code is None:
+        raise ValueError(f"The feature collection names a coordinate system without an EPSG code: {name!r}.")
+    return code
 
 
 def is_unlabelled(collection: Mapping[str, Any]) -> bool:
     """Whether *collection* says nothing at all about its coordinate system, not even that it is unknown."""
-    return not _stated_references(collection)
+    return geojson_reference(collection) is None and not any(map(states_reference, collection.get("features") or ()))
 
 
 def with_srid(collection: Mapping[str, Any], srid: int | None = None) -> Mapping[str, Any]:
@@ -55,64 +57,37 @@ def with_srid(collection: Mapping[str, Any], srid: int | None = None) -> Mapping
     if srid is not None and declared is not None and srid != declared:
         raise ValueError(f"The features are labelled EPSG:{declared}, but the call says they are in EPSG:{srid}.")
     known = srid if srid is not None else declared
-    if known is None:
-        return collection
-    label = {"schemaVersion": _SCHEMA_VERSION, "state": "known", "srid": known}
-    return {**_in_xy_order(collection), SPATIAL_REFERENCE_KEY: label}
-
-
-def _stated_references(collection: Mapping[str, Any]) -> dict[str, Any]:
-    """The members of *collection* that name its coordinate system or, when it has none, those its features agree on."""
-    own = _references(collection)
-    if own:
-        return own
-    stated: list[dict[str, Any]] = []
-    for feature in collection.get("features") or ():
-        references = _references(feature)
-        if references not in stated:
-            stated.append(references)
-    if len(stated) > 1:
-        raise ValueError("The features of the collection are not all in the same coordinate system.")
-    return stated[0] if stated else {}
-
-
-def _references(member: Mapping[str, Any]) -> dict[str, Any]:
-    return {key: member[key] for key in _REFERENCE_KEYS if member.get(key) is not None}
+    if known is not None:
+        label = {"schemaVersion": _SCHEMA_VERSION, "state": "known", "srid": known}
+        return {**_in_xy_order(collection), SPATIAL_REFERENCE_KEY: label}
+    return collection if is_unlabelled(collection) else {**_in_xy_order(collection), **UNKNOWN_CRS_MEMBER}
 
 
 def _in_xy_order(collection: Mapping[str, Any]) -> dict[str, Any]:
-    stated = _stated_references(collection)
-    reference = stated.get("coordRefSys")
-    if reference is None or SPATIAL_REFERENCE_KEY in stated:
-        return dict(collection)
+    """Copy *collection* with its coordinates as x, y and without the members that name their system."""
+    system = coordinate_system(collection)
     ordered = _without_reference(collection)
-    ordered["features"] = [_without_reference(feature) for feature in collection["features"]]
-    for feature in ordered["features"]:
-        if feature.get("geometry"):
-            feature["geometry"] = x_first(feature["geometry"], reference)
+    if "features" in collection:
+        ordered["features"] = [_feature_in_xy_order(feature, system) for feature in collection["features"]]
+    return ordered
+
+
+def _feature_in_xy_order(feature: Mapping[str, Any], system: CoordinateSystem) -> dict[str, Any]:
+    ordered = _without_reference(feature)
+    if feature.get("geometry"):
+        ordered["geometry"] = system.x_first(feature, feature["geometry"])
     return ordered
 
 
 def _without_reference(member: Mapping[str, Any]) -> dict[str, Any]:
-    return {key: value for key, value in member.items() if key != "coordRefSys"}
-
-
-def _named_srid(name: Any, member: Any) -> int | None:
-    """The EPSG code of *name*, or ``None`` when the collection has no such *member*."""
-    srid = srid_of_crs_uri(name)
-    if srid is None and member is not None:
-        raise ValueError(f"The feature collection names a coordinate system without an EPSG code: {member!r}.")
-    return srid
+    return {key: value for key, value in member.items() if key not in CRS_MEMBERS}
 
 
 def srid_of_crs_uri(name: Any) -> int | None:
     """The EPSG code of a CRS name such as ``EPSG:3857``, or ``None`` when it has none."""
-    if not isinstance(name, str):
-        return None
-    if _LONGITUDE_FIRST_RE.search(name):
-        return WGS84_SRID
-    match = _EPSG_NAME_RE.search(name)
-    return int(match.group(1)) if match is not None else None
+    identifier = _normalize_geojson_crs_identifier(name) if isinstance(name, str) else None
+    authority, _, code = (identifier or "").partition(":")
+    return int(code) if authority == "EPSG" and code.isdecimal() else None
 
 
 def as_feature_collection(value: Any) -> dict[str, Any] | None:
@@ -123,7 +98,7 @@ def as_feature_collection(value: Any) -> dict[str, Any] | None:
         return dict(value)
     if value.get("type") != "Feature" or "geometry" not in value:
         return None
-    reference = {key: value[key] for key in _REFERENCE_KEYS if key in value}
+    reference = {key: value[key] for key in CRS_MEMBERS if key in value}
     return {**reference, "type": "FeatureCollection", "features": [dict(value)]}
 
 

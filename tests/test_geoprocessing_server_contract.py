@@ -190,6 +190,16 @@ def test_a_geodataframe_needs_a_crs_with_an_epsg_code(run: Run) -> None:
     assert server.sent == []
 
 
+def test_a_geodataframe_without_a_crs_is_refused(run: Run) -> None:
+    geopandas = pytest.importorskip("geopandas")
+    from shapely.geometry import Point
+
+    server = GpServer()
+    with pytest.raises(ValueError, match="does not say which coordinate system"):
+        run(server, lambda gp: gp.execute_dataframe("geometry.centroid", geopandas.GeoDataFrame(geometry=[Point(1, 2)])))
+    assert server.sent == []
+
+
 @pytest.mark.parametrize("rows", ["none", "empty-answer"])
 def test_a_geodataframe_without_result_geometries_has_the_requested_crs(run: Run, rows: str) -> None:
     geopandas = pytest.importorskip("geopandas")

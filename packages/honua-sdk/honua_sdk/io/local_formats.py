@@ -232,10 +232,13 @@ def _require_truthful_column_names(source: XYFeatures, opts: CsvWriteOptions) ->
     columns = _CsvGeomColumns(lat_col=opts.lat_column, lon_col=opts.lon_column)
     if opts.geometry_mode != "latlon" or not columns.name_latitude_and_longitude:
         return
-    if source.crs not in (None, "EPSG:4326") and not _require_pyproj().CRS.from_user_input(source.crs).is_geographic:
+    if source.crs == "EPSG:4326" or not any(feature.geometry for feature in source.features):
+        return
+    if source.crs is None or not _require_pyproj().CRS.from_user_input(source.crs).is_geographic:
         raise ValueError(
-            f"The features are in {source.crs[:80]}, which is not latitude and longitude. Reproject them, or name the"
-            " columns for what they hold, such as CsvWriteOptions(lat_column='y', lon_column='x')."
+            f"The features are in {(source.crs or 'an unknown system')[:80]}, which is not latitude and longitude."
+            " Reproject them, or name the columns for what they hold, such as"
+            " CsvWriteOptions(lat_column='y', lon_column='x')."
         )
 
 

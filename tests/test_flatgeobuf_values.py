@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import struct
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ from honua_sdk.models import QueryFeature
 
 pytest.importorskip("geopandas")
 pytest.importorskip("pyarrow")
+np = pytest.importorskip("numpy")
 pyogrio = pytest.importorskip("pyogrio")
 
 LARGE = 9_007_199_254_740_993
@@ -53,6 +55,8 @@ def _column_from_gdal(path: Path) -> list[Any]:
         ([1, "x"], ["1", "x"]),
         ([{"a": 1}, None], ['{"a": 1}', None]),
         ([None, None], [None, None]),
+        ([np.datetime64("2020-01-02T03:04:05", "ns"), np.datetime64("NaT")], [datetime(2020, 1, 2, 3, 4, 5), None]),
+        ([np.timedelta64(90, "s").astype("m8[ns]"), None], ["0:01:30", None]),
     ],
 )
 def test_a_column_is_stored_without_a_change(
@@ -132,7 +136,7 @@ def test_a_feature_has_one_id_in_every_read(parcels: Path) -> None:
 
 @backends
 def test_an_id_stays_when_large_integers_are_read_exactly(backend: str, tmp_path: Path) -> None:
-    pytest.importorskip(backend)
+    pytest.importorskip("fiona")
     path = tmp_path / "large.fgb"
     write_flatgeobuf(_rows("value", [LARGE, None, LARGE + 2, 1]), path)
     whole = read_flatgeobuf(path, options=FlatGeobufReadOptions(backend="fiona"))

@@ -25,7 +25,9 @@ class Column:
 def native_value(value: Any) -> Any:
     """Return *value* as a plain Python object, and every marker of a missing value as ``None``."""
     if hasattr(value, "item") and not getattr(value, "shape", None):
-        value = value.item()
+        # numpy returns a time in nanoseconds as a plain integer, and one in microseconds as a datetime.
+        is_time = getattr(getattr(value, "dtype", None), "kind", "") in ("M", "m")
+        value = (value.astype(f"{value.dtype.kind}8[us]") if is_time else value).item()
     return None if _is_missing(value) else value
 
 

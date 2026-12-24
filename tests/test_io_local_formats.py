@@ -340,12 +340,6 @@ def test_flatgeobuf_pyogrio_backend_read_and_write(monkeypatch: pytest.MonkeyPat
     assert result.features[0].properties == {"name": "Oahu"}
     assert result.features[0].geometry == {"type": "Point", "coordinates": [-157.85, 21.31]}
 
-    written = write_flatgeobuf(result, fgb_path, options=FlatGeobufWriteOptions(backend="pyogrio"))
-    assert written == 1
-    assert captured_write["gdf"].crs == "EPSG:4326"
-    assert captured_write["driver"] == "FlatGeobuf"
-    assert captured_write["layer_options"] == {"SPATIAL_INDEX": "YES"}
-
     # Missing geopandas when writing via pyogrio raises clear hint
     def _import_no_gpd(name: str, package: str | None = None) -> Any:
         if name == "pyogrio":
@@ -357,3 +351,12 @@ def test_flatgeobuf_pyogrio_backend_read_and_write(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(importlib, "import_module", _import_no_gpd)
     with pytest.raises(ImportError, match="honua-sdk\\[geopandas\\]"):
         write_flatgeobuf(result, fgb_path, options=FlatGeobufWriteOptions(backend="pyogrio"))
+
+    pytest.importorskip("pandas")
+    pytest.importorskip("shapely")
+    monkeypatch.setattr(importlib, "import_module", _import_pyogrio)
+    written = write_flatgeobuf(result, fgb_path, options=FlatGeobufWriteOptions(backend="pyogrio"))
+    assert written == 1
+    assert captured_write["gdf"].crs == "EPSG:4326"
+    assert captured_write["driver"] == "FlatGeobuf"
+    assert captured_write["layer_options"] == {"SPATIAL_INDEX": "YES"}

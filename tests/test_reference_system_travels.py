@@ -295,6 +295,7 @@ def test_a_system_without_a_named_datum_is_not_given_the_code_of_a_similar_one(t
 @pytest.mark.parametrize(
     "name",
     ["EPSG:" + ":" * 40 + "x", "a:" * 400 + "x", "EPSG:" + "1." * 400 + "x", "EPSG:" * 20_000 + "x", "9" * 5_000],
+    ids=["colons", "letters", "numbers", "authorities", "digits"],
 )
 def test_a_strange_name_of_a_system_is_read_quickly(name: str) -> None:
     point = {"type": "Point", "coordinates": [1.0, 2.0]}
@@ -318,7 +319,7 @@ def test_a_definition_and_the_code_of_the_same_system_agree(tmp_path: Path) -> N
     place.assert_is_at(*read_with_gdal(tmp_path / "out.fgb"))
 
 
-@pytest.mark.parametrize("wkid", [2_000_000, "9" * 5_000])
+@pytest.mark.parametrize("wkid", [2_000_000, "9" * 5_000], ids=["unregistered", "digits"])
 def test_a_file_is_not_written_in_a_system_that_no_registry_knows(wkid: Any, tmp_path: Path) -> None:
     point = {"type": "Point", "coordinates": [1.0, 2.0]}
     reference = {"wkid": wkid} if isinstance(wkid, int) else {"wkt": wkid}

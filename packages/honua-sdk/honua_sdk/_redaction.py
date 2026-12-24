@@ -15,8 +15,6 @@ from typing import Any, NamedTuple
 from urllib.parse import quote, unquote, urlsplit
 
 REDACTED = "[REDACTED]"
-#: Stands for a document whose credentials cannot all be reached, so that none of them is shown.
-_TOO_DEEP_TO_MASK = "[nested too deeply to show]"
 
 _CREDENTIAL_PHRASE = re.compile(
     r"passw(?:or)?d|passphrase|credential|cookie|bearer|authorization|token|secret(?!ar[yi])"
@@ -199,7 +197,7 @@ def _walk_document(document: Any, walk: _DocumentWalk) -> RedactedDocument:
     try:
         return RedactedDocument(walk.visit(document, ""), tuple(walk.masked_fields))
     except RecursionError:
-        return RedactedDocument(_TOO_DEEP_TO_MASK, tuple(walk.masked_fields))
+        return RedactedDocument("[nested too deeply to show]", tuple(walk.masked_fields))
 
 
 class _DocumentWalk:

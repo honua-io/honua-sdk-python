@@ -328,3 +328,40 @@ def test_version_management_validation_and_http_errors() -> None:
         with pytest.raises(HonuaHttpError) as exc_info:
             vm.start_editing(_GUID)
         assert exc_info.value.status_code == 409
+
+
+def _answers(saved: Any, started: Any = None) -> Any:
+    def answer(request: httpx.Request) -> httpx.Response:
+        refused = {"success": False, "moment": 1700000200000}
+        accepted = {"success": True, "moment": 1700000200000}
+        is_start = request.url.path.rsplit("/", 1)[-1].startswith("start")
+        return httpx.Response(200, json=refused if (started if is_start else saved) == "refused" else accepted)
+
+    return httpx.MockTransport(answer)
+
+
+def test_an_edit_session_raises_when_the_server_did_not_save() -> None:
+    with HonuaClient("https://example.test", transport=_answers("refused")) as client:
+        vm = client.version_management("svc")
+        with pytest.raises(HonuaVersionManagementError, match="did not save the edits"):
+            with vm.edit_session(_GUID):
+                pass
+        with pytest.raises(KeyError):
+            with vm.edit_session(_GUID):
+                raise KeyError("of the caller")
+
+
+@pytest.mark.parametrize("session", ["edit_session", "read_session"])
+def test_a_session_that_the_server_did_not_start_runs_nothing(session: str) -> None:
+    with HonuaClient("https://example.test", transport=_answers("accepted", "refused")) as client:
+        with pytest.raises(HonuaVersionManagementError, match="did not start"):
+            with getattr(client.version_management("svc"), session)(_GUID):
+                pytest.fail("the session was entered")
+
+
+@pytest.mark.anyio
+async def test_an_async_edit_session_raises_when_the_server_did_not_save() -> None:
+    async with AsyncHonuaClient("https://example.test", transport=_answers("refused")) as client:
+        with pytest.raises(HonuaVersionManagementError, match="did not save the edits"):
+            async with client.version_management("svc").edit_session(_GUID):
+                pass

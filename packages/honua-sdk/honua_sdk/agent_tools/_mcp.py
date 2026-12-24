@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import itertools
 from collections.abc import Mapping
+from contextlib import AbstractContextManager
 from types import TracebackType
 from typing import Any
 
@@ -70,7 +71,10 @@ _HTTP_NOT_FOUND = 404
 
 
 class HonuaMcpClient:
-    """Synchronous Streamable-HTTP + SSE JSON-RPC 2.0 MCP client."""
+    """Synchronous Streamable-HTTP + SSE JSON-RPC 2.0 MCP client.
+
+    No request follows a redirect, also when *http_client* is set to follow them.
+    """
 
     def __init__(
         self,
@@ -197,7 +201,7 @@ class HonuaMcpClient:
             session_id=session_id,
         )
         try:
-            with self._http.stream("DELETE", self._config.endpoint_url, headers=headers) as response:
+            with self._exchange("DELETE", headers) as response:
                 if not response.is_success and response.status_code != _HTTP_NOT_FOUND:
                     body = _read_mcp_payload_sync(
                         response, max_bytes=self._config.max_response_bytes
@@ -219,12 +223,7 @@ class HonuaMcpClient:
         content = _build_rpc_envelope(method, params, request_id)
         headers = self._build_headers(protocol_version=protocol_version, session_id=self._session_id)
         try:
-            with self._http.stream(
-                "POST",
-                self._config.endpoint_url,
-                headers=headers,
-                content=content,
-            ) as response:
+            with self._exchange("POST", headers, content) as response:
                 session_id = response.headers.get(MCP_SESSION_HEADER)
                 if not response.is_success:
                     err_body = _read_mcp_payload_sync(
@@ -249,12 +248,7 @@ class HonuaMcpClient:
             session_id=self._session_id,
         )
         try:
-            with self._http.stream(
-                "POST",
-                self._config.endpoint_url,
-                headers=headers,
-                content=content,
-            ) as response:
+            with self._exchange("POST", headers, content) as response:
                 if not response.is_success:
                     body = _read_mcp_payload_sync(
                         response, max_bytes=self._config.max_response_bytes
@@ -264,6 +258,13 @@ class HonuaMcpClient:
             raise HonuaMcpError(
                 f"MCP transport error during notification '{method}': {to_transport_error(exc)}"
             ) from exc
+
+    def _exchange(
+        self, method: str, headers: Mapping[str, str], content: bytes | None = None
+    ) -> AbstractContextManager[httpx.Response]:
+        return self._http.stream(
+            method, self._config.endpoint_url, headers=headers, content=content, follow_redirects=False
+        )
 
     def _build_headers(
         self,

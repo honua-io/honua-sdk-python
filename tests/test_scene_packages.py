@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import inspect
 import json
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable, Iterator
 from datetime import UTC, datetime
 from typing import Any
 
 import httpx
 import pytest
 
-from honua_sdk import AsyncHonuaClient, HonuaClient
+from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaHttpError
 from honua_sdk.protocols import HonuaSceneEndpoint, HonuaSceneError, OpenSceneOptions, SceneAccessFetchOptions
 from honua_sdk.protocols.scenes import SceneEndpointFetchOptions
 
@@ -105,7 +105,7 @@ async def test_a_scene_without_bounds_takes_those_of_its_root_tile() -> None:
         assert result.manifest.validate(datetime.now(UTC)).is_valid
 
 
-@pytest.mark.parametrize("volume", [None, {"sphere": [0, 0, 0, 1]}, {"region": [0, 0]}, {"region": ["a"] * 6}])
+@pytest.mark.parametrize("volume", [None, {"sphere": [0, 0, 0, 1]}, {"region": [0, 0]}, {"region": ["a"] * 6}, {"region": [3.0, 0, -3.0, 1, 0, 1]}, {"region": [10**400] * 6}])
 async def test_a_scene_without_any_extent_gives_no_package(volume: Any) -> None:
     seen: list[str] = []
     files = {"tileset.json": _tileset("0.b3dm", boundingVolume=volume), "0.b3dm": b"tile"}
@@ -160,6 +160,103 @@ async def test_a_nested_tileset_that_is_not_json_is_named() -> None:
         assert "sub.json was malformed" in str(error)
 
 
+@pytest.mark.parametrize(
+    "document",
+    [
+        {},
+        {"error": "x"},
+        {"root": None},
+        {"root": {"content": {}}},
+        {"root": {"content": "a.b3dm"}},
+        {"root": {"contents": {"uri": "a.b3dm"}}},
+        {"root": {"children": {"content": {"uri": "a.b3dm"}}}},
+        {"root": {"children": [None]}},
+        {"root": {"content": {"uri": "https://cdn.example/a.b3dm"}}},
+        {"root": {"content": {"uri": "../../a.b3dm"}}},
+        {"root": {"content": {"uri": "a%2Fb.b3dm"}}},
+    ],
+    ids=str,
+)
+@pytest.mark.parametrize("is_nested", [False, True], ids=["root", "nested"])
+async def test_a_tileset_whose_tiles_cannot_be_told_gives_no_package(document: dict[str, Any], is_nested: bool) -> None:
+    broken = json.dumps(document).encode()
+    files = {"tileset.json": _tileset("sub.json"), "sub.json": broken} if is_nested else {"tileset.json": broken}
+    for error in await _with_both_clients(_scene(files, []), lambda c: c.scenes().build_offline_package("campus")):
+        assert isinstance(error, HonuaSceneError)
+
+
+async def test_a_tileset_nested_too_deeply_is_refused() -> None:
+    deep = b'{"root":' + b'{"children":[' * 1_200 + b"{}" + b"]}" * 1_200 + b"}"
+    answer = _scene({"tileset.json": deep}, [])
+    for error in await _with_both_clients(answer, lambda c: c.scenes().build_offline_package("campus")):
+        assert "too deeply" in str(error)
+
+
+async def test_a_nested_tileset_is_known_by_its_content() -> None:
+    files = {"tileset.json": _tileset("sub"), "sub": _tileset("0.b3dm"), "0.b3dm": b"tile"}
+    for result in await _with_both_clients(_scene(files, []), lambda c: c.scenes().build_offline_package("campus")):
+        assert [asset.key for asset in result.manifest.assets][2:] == ["sub", "0.b3dm"]
+        assert result.manifest.assets[2].type == result.manifest.assets[1].type
+
+
+@pytest.mark.parametrize("uri", ["m.bin", "data:application/octet-stream;base64,AAAA"])
+async def test_a_tile_that_names_other_files_gives_no_package(uri: str) -> None:
+    files = {"tileset.json": _tileset("m.gltf"), "m.gltf": json.dumps({"buffers": [{"uri": uri}]}).encode()}
+    for result in await _with_both_clients(_scene(files, []), lambda c: c.scenes().build_offline_package("campus")):
+        assert isinstance(result, HonuaSceneError) == (uri == "m.bin")
+
+
+async def test_a_root_that_names_itself_counts_once() -> None:
+    answer = _scene({"tileset.json": _tileset("tileset.json", "0.b3dm"), "0.b3dm": b"tile"}, [])
+    results = await _with_both_clients(answer, lambda c: c.scenes().build_offline_package("campus", max_tilesets=1))
+    assert [len(result.assets) for result in results] == [3, 3]
+
+
+class _LargeTile(httpx.SyncByteStream, httpx.AsyncByteStream):
+    """A body of 100 kB that counts how much of it is read."""
+
+    def __init__(self) -> None:
+        self.sent = 0
+
+    def __iter__(self) -> Iterator[bytes]:
+        for _ in range(100):
+            self.sent += 1000
+            yield b"x" * 1000
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        for chunk in self:
+            yield chunk
+
+
+async def test_the_byte_limit_stops_within_one_large_tile() -> None:
+    bodies: list[_LargeTile] = []
+    small = _scene({"tileset.json": _tileset("0.b3dm")}, [])
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if not request.url.path.endswith("0.b3dm"):
+            return small(request)
+        bodies.append(_LargeTile())
+        return httpx.Response(200, stream=bodies[-1])
+
+    for limit, sent in ((3000, 3000), (200_000, 100_000)):
+        results = await _with_both_clients(
+            answer, lambda c, most=limit: c.scenes().build_offline_package("campus", max_package_bytes=most)
+        )
+        assert [isinstance(result, HonuaSceneError) for result in results] == [limit == 3000] * 2
+        assert all(body.sent <= sent for body in bodies[-2:])
+    missing = _scene({"tileset.json": _tileset("0.b3dm")}, [])
+    with HonuaClient(HOST, transport=httpx.MockTransport(missing)) as client, pytest.raises(HonuaHttpError):
+        client.scenes().build_offline_package("campus", max_package_bytes=3000)
+
+
+async def test_a_region_up_to_the_antimeridian_is_a_valid_extent() -> None:
+    region = [-3.14159265359, -1.570796326795, 3.14159265359, 1.570796326795, 0, 10**2]
+    files = {"tileset.json": _tileset(boundingVolume={"region": region})}
+    answer = _scene(files, [], bounds=None)
+    for result in await _with_both_clients(answer, lambda c: c.scenes().build_offline_package("campus")):
+        assert result.manifest.validate(datetime.now(UTC)).is_valid
+
+
 TERRAIN = {"kind": "terrain", "url": f"{HOST}/terrain/layer.json", "format": "quantized-mesh"}
 BUILDINGS = {"kind": "3d-tiles", "url": f"{HOST}/tiles/tileset.json", "format": "3d-tiles"}
 
@@ -174,7 +271,16 @@ def _resolving(endpoints: list[dict[str, Any]], timeouts: list[float]) -> Respon
     return answer
 
 
-@pytest.mark.parametrize("endpoints", [[TERRAIN, BUILDINGS], [BUILDINGS, TERRAIN]], ids=["terrain", "buildings"])
+@pytest.mark.parametrize(
+    "endpoints",
+    [
+        [TERRAIN, BUILDINGS],
+        [BUILDINGS, TERRAIN],
+        [TERRAIN, {**BUILDINGS, "format": "json"}],
+        [TERRAIN, {"kind": "tileset", "url": BUILDINGS["url"]}],
+    ],
+    ids=["terrain", "buildings", "kind", "tileset"],
+)
 async def test_the_tileset_is_read_whatever_the_server_lists_first(endpoints: list[dict[str, Any]]) -> None:
     timeouts: list[float] = []
 
@@ -220,3 +326,19 @@ async def test_a_public_asset_has_the_timeout_of_its_client() -> None:
         _resolving([], timeouts), lambda c: c.with_options(timeout=4).scenes().fetch_endpoint_asset(endpoint)
     )
     assert timeouts == [7, 7, 2, 2, None, None, 4, 4]
+
+
+@pytest.mark.parametrize("timeout", [3, None])
+async def test_a_public_asset_has_the_timeout_of_the_http_client_of_the_caller(timeout: float | None) -> None:
+    timeouts: list[float] = []
+    endpoint = HonuaSceneEndpoint(kind="3d-tiles", url=str(BUILDINGS["url"]))
+    transport = httpx.MockTransport(_resolving([], timeouts))
+    with httpx.Client(transport=transport, timeout=timeout) as own, HonuaClient(HOST, client=own) as client:
+        client.scenes().fetch_endpoint_asset(endpoint)
+        client.with_options(timeout=4).scenes().fetch_endpoint_asset(endpoint)
+    async with (
+        httpx.AsyncClient(transport=transport, timeout=timeout) as own,
+        AsyncHonuaClient(HOST, client=own) as client,
+    ):
+        await client.scenes().fetch_endpoint_asset(endpoint)
+    assert timeouts == [timeout, 4, timeout]

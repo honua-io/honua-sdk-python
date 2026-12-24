@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
+import httpx
+
 from .errors import HonuaCogError
 
 DEFAULT_PROMOTION_PROCESS_ID = "raster.resample"
@@ -223,6 +225,13 @@ def range_request_options(options: CogSessionOptions) -> dict[str, Any]:
         # A redirect could take the headers of the caller to another host.
         request_options["follow_redirects"] = False
     return request_options
+
+
+def range_request_headers(options: CogSessionOptions, range_headers: Mapping[str, str]) -> httpx.Headers:
+    """Return the headers of the caller with *range_headers*, which come first whatever the case of a name."""
+    headers = httpx.Headers(dict(options.headers or {}))
+    headers.update(range_headers)
+    return headers
 
 
 def _require_numpy(method: str) -> Any:

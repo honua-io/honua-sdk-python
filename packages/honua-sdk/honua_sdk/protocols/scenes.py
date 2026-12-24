@@ -377,8 +377,7 @@ class _PackageBuild:
     tile_assets: list[HonuaScenePackageBuildAsset]
 
     def add(self, content: HonuaTilesetContent, payload: bytes) -> None:
-        self.walk.add(content, payload)
-        self.tile_assets.append(_tile_build_asset(content, payload))
+        self.tile_assets.append(_tile_build_asset(self.walk.add(content, payload), payload))
 
 
 def _start_package(context: _PackageBuildContext, scene: HonuaSceneMetadata, tileset: bytes) -> _PackageBuild:
@@ -633,10 +632,9 @@ class SceneClient(_SyncProtocol):
         tileset = self.fetch_tile(resolved, "tileset.json", timeout=timeout, extra_headers=extra_headers)
         package = _start_package(context, scene, tileset.content)
         for content in package.walk.pending():
-            tile = self.fetch_tile(
-                resolved, content.resolved_path, timeout=timeout, extra_headers=extra_headers
-            )
-            package.add(content, tile.content)
+            path = _scene_asset_path(resolved, content.resolved_path)
+            tile = _st.read_asset_sync(self.client, path, package.walk, timeout=timeout, extra_headers=extra_headers)
+            package.add(content, tile)
         return _assemble_scene_package(package)
 
     def acquire_access_session(self, target: HonuaSceneEndpoint | HonuaSceneResolution | HonuaSceneAccessSessionAffordance, options: SceneAccessSessionOptions | None = None) -> SceneAccessSession:
@@ -836,10 +834,9 @@ class AsyncSceneClient(_AsyncProtocol):
         tileset = await self.fetch_tile(resolved, "tileset.json", timeout=timeout, extra_headers=extra_headers)
         package = _start_package(context, scene, tileset.content)
         for content in package.walk.pending():
-            tile = await self.fetch_tile(
-                resolved, content.resolved_path, timeout=timeout, extra_headers=extra_headers
-            )
-            package.add(content, tile.content)
+            path = _scene_asset_path(resolved, content.resolved_path)
+            tile = await _st.read_asset_async(self.client, path, package.walk, timeout=timeout, extra_headers=extra_headers)
+            package.add(content, tile)
         return _assemble_scene_package(package)
 
     async def acquire_access_session(self, target: HonuaSceneEndpoint | HonuaSceneResolution | HonuaSceneAccessSessionAffordance, options: SceneAccessSessionOptions | None = None) -> AsyncSceneAccessSession:

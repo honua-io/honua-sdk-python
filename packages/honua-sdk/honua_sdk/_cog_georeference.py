@@ -15,6 +15,8 @@ _GEOKEY_GEOGRAPHIC_TYPE = 2048
 _GEOKEY_PROJECTED_CS_TYPE = 3072
 _USER_DEFINED = 32767
 _MODEL_IS_PROJECTED = 1
+_MODEL_IS_GEOGRAPHIC = 2
+_MODEL_IS_GEOCENTRIC = 3
 _RASTER_PIXEL_IS_POINT = 2
 _MIN_GEOKEY_ENTRIES = 4
 _TRANSFORMATION_MATRIX_SIZE = 16
@@ -63,7 +65,11 @@ def _inline_geo_keys(tags: Mapping[int, tuple[object, ...]]) -> dict[int, int]:
 
 def _declared_srid(geo_keys: Mapping[int, int]) -> int | None:
     """Return the code of the system of the pixels. A projected system without one is not its geographic base."""
-    is_projected = _GEOKEY_PROJECTED_CS_TYPE in geo_keys or geo_keys.get(_GEOKEY_MODEL_TYPE) == _MODEL_IS_PROJECTED
+    model = geo_keys.get(_GEOKEY_MODEL_TYPE)
+    if model == _MODEL_IS_GEOCENTRIC:
+        return None
+    names_projected = _GEOKEY_PROJECTED_CS_TYPE in geo_keys and model != _MODEL_IS_GEOGRAPHIC
+    is_projected = names_projected or model == _MODEL_IS_PROJECTED
     code = geo_keys.get(_GEOKEY_PROJECTED_CS_TYPE if is_projected else _GEOKEY_GEOGRAPHIC_TYPE)
     return None if code in (0, _USER_DEFINED) else code
 

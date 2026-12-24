@@ -83,7 +83,9 @@ of the client, unless `SceneAccessFetchOptions(timeout=...)` sets one.
 
 `scenes.build_offline_package(scene_id)` downloads the tileset, its nested tilesets and every tile. It raises
 `HonuaSceneError` instead of returning a package with gaps: when the scene has more than `max_tilesets` tilesets
-or `max_package_bytes` bytes, uses implicit tiling, or has no bounds.
+or `max_package_bytes` bytes, uses implicit tiling, has a malformed tileset, or has a `.gltf` tile with files of
+its own. The scene needs bounds, or a root tile with a bounding region that does not cross the antimeridian. The
+SDK does not look inside binary tiles: publish `.glb` and `.b3dm` tiles with their buffers and images embedded.
 
 ## Optional I3S SceneServer layer document
 

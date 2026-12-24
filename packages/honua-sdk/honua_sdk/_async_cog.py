@@ -97,7 +97,7 @@ class AsyncCogSession(_ctr._CogSessionBase):
             async with self._http_client.stream(
                 "GET",
                 self._url,
-                headers={**(self._options.headers or {}), **headers},
+                headers=_cm.range_request_headers(self._options, headers),
                 extensions={"honua_stream_bounded": True},
                 **self._request_options,
             ) as response:

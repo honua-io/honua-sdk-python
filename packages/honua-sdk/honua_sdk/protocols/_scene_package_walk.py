@@ -6,15 +6,19 @@ import json
 import math
 from collections import deque
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
+from urllib.parse import urlsplit
 
 from ._scene_models import HonuaSceneBounds, HonuaSceneError, HonuaSceneMetadata
 from ._scene_package_models import HonuaTilesetContent
-from ._scene_parse_helpers import _get_value
+from ._scene_package_validation import is_valid_extent
+from ._scene_parse_helpers import _get_str, _get_value
 from ._scene_tileset import enumerate_tileset_contents
 
 _REGION_LENGTH = 6
+#: Regions are in radians. Rounding takes away what the conversion adds to 180 degrees.
+_DEGREE_DECIMALS = 9
 _IMPLICIT_TILING_KEYS = ("implicitTiling", "implicit_tiling")
 _IMPLICIT_TILING_EXTENSION = "3DTILES_implicit_tiling"
 
@@ -40,6 +44,7 @@ class PackageWalk:
 
     def add_root(self, scene_document: bytes, tileset: bytes) -> None:
         self._count_bytes(scene_document)
+        self._seen_paths.add("tileset.json")
         self.root = self._add_tileset(tileset, "tileset.json")
 
     def pending(self) -> Iterator[HonuaTilesetContent]:
@@ -50,18 +55,34 @@ class PackageWalk:
                 self._seen_paths.add(content.resolved_path)
                 yield content
 
-    def add(self, content: HonuaTilesetContent, payload: bytes) -> None:
-        if content.is_tileset:
+    @property
+    def remaining_bytes(self) -> int | None:
+        """How many more bytes the package may hold. ``None`` means any number."""
+        return None if self.limits.max_bytes is None else self.limits.max_bytes - self.downloaded_bytes
+
+    def add(self, content: HonuaTilesetContent, payload: bytes) -> HonuaTilesetContent:
+        """Count the *payload* of *content*, and return *content* as what the payload turns out to be."""
+        document = _json_object(payload)
+        if content.is_tileset or "root" in document:
             self._add_tileset(payload, content.resolved_path)
-        else:
-            self._count_bytes(payload)
+            return replace(content, is_tileset=True)
+        if any(map(_is_external, _named_files(document))):
+            raise HonuaSceneError(
+                f"Scene {content.resolved_path} names files of its own, which offline packages do not support."
+                " Publish it as one binary file."
+            )
+        self._count_bytes(payload)
+        return content
+
+    def too_large(self) -> HonuaSceneError:
+        return HonuaSceneError(
+            f"The scene is larger than max_package_bytes={self.limits.max_bytes}. The download was stopped."
+        )
 
     def _count_bytes(self, payload: bytes) -> None:
         self.downloaded_bytes += len(payload)
         if self.limits.max_bytes is not None and self.downloaded_bytes > self.limits.max_bytes:
-            raise HonuaSceneError(
-                f"The scene is larger than max_package_bytes={self.limits.max_bytes}. The download was stopped."
-            )
+            raise self.too_large()
 
     def _add_tileset(self, payload: bytes, path: str) -> Mapping[str, Any]:
         self._count_bytes(payload)
@@ -71,12 +92,15 @@ class PackageWalk:
                 f"The scene has more than max_tilesets={self.limits.max_tilesets} tilesets,"
                 " so the package would lack tiles. Raise max_tilesets."
             )
-        document = _tileset_document(payload, path)
-        if _uses_implicit_tiling(_get_value(document, "root")):
-            raise HonuaSceneError(
-                f"Scene {path} uses implicit tiling, which offline packages do not support. Publish explicit tiles."
-            )
-        self._pending.extend(enumerate_tileset_contents(document, base_path=path))
+        try:
+            document = _tileset_document(payload, path)
+            _check_node(_get_value(document, "root"), path)
+            contents = enumerate_tileset_contents(document, base_path=path)
+        except RecursionError as error:
+            raise HonuaSceneError(f"Scene {path} is nested too deeply.") from error
+        except ValueError as error:
+            raise HonuaSceneError(f"Scene {path} names a tile that cannot be fetched: {error}") from error
+        self._pending.extend(contents)
         return document
 
 
@@ -89,8 +113,14 @@ def package_bounds(scene: HonuaSceneMetadata, tileset: Mapping[str, Any]) -> Hon
         raise HonuaSceneError(
             f"Scene {scene.id!r} states no bounds, and its tileset has no bounding region. A package needs an extent."
         )
-    west, south, east, north = map(math.degrees, region[:4])
-    return HonuaSceneBounds(west, south, east, north, min_height=region[4], max_height=region[5])
+    west, south, east, north = (round(math.degrees(angle), _DEGREE_DECIMALS) for angle in region[:4])
+    bounds = HonuaSceneBounds(west, south, east, north, min_height=region[4], max_height=region[5])
+    if not is_valid_extent(bounds):
+        raise HonuaSceneError(
+            f"Scene {scene.id!r} states no bounds, and the bounding region of its tileset is not a valid extent"
+            " or crosses the antimeridian."
+        )
+    return bounds
 
 
 def _bounding_region(tileset: Mapping[str, Any]) -> list[float] | None:
@@ -98,7 +128,10 @@ def _bounding_region(tileset: Mapping[str, Any]) -> list[float] | None:
     region = volume.get("region") if isinstance(volume, Mapping) else None
     if not isinstance(region, list) or len(region) != _REGION_LENGTH:
         return None
-    return region if all(isinstance(number, int | float) for number in region) else None
+    try:
+        return [float(number) for number in region] if all(type(number) in (int, float) for number in region) else None
+    except OverflowError:
+        return None
 
 
 def _tileset_document(payload: bytes, path: str) -> Mapping[str, Any]:
@@ -111,15 +144,51 @@ def _tileset_document(payload: bytes, path: str) -> Mapping[str, Any]:
     return document
 
 
-def _uses_implicit_tiling(node: Any) -> bool:
+def _json_object(payload: bytes) -> Mapping[str, Any]:
+    """Return the JSON object that *payload* holds, or an empty one for a binary tile."""
+    if not payload.lstrip().startswith(b"{"):
+        return {}
+    try:
+        document = json.loads(payload)
+    except (ValueError, RecursionError):
+        return {}
+    return document if isinstance(document, Mapping) else {}
+
+
+def _named_files(gltf: Mapping[str, Any]) -> Iterator[Any]:
+    for member in ("buffers", "images"):
+        entries = gltf.get(member)
+        yield from (entry.get("uri") for entry in entries or () if isinstance(entry, Mapping))
+
+
+def _is_external(uri: Any) -> bool:
+    return isinstance(uri, str) and not uri.startswith("data:")
+
+
+def _check_node(node: Any, path: str) -> None:
+    """Refuse a tile that does not name each of its contents and children, because the package would lack them."""
     if not isinstance(node, Mapping):
-        return False
+        raise HonuaSceneError(f"Scene {path} has a tile that is not an object.")
     extensions = _get_value(node, "extensions")
     is_extended = isinstance(extensions, Mapping) and _IMPLICIT_TILING_EXTENSION in extensions
     if is_extended or _get_value(node, *_IMPLICIT_TILING_KEYS) is not None:
-        return True
-    children = _get_value(node, "children")
-    return isinstance(children, list) and any(map(_uses_implicit_tiling, children))
+        raise HonuaSceneError(
+            f"Scene {path} uses implicit tiling, which offline packages do not support. Publish explicit tiles."
+        )
+    single = _get_value(node, "content")
+    for content in (*([] if single is None else [single]), *_list_of(node, "contents", path)):
+        uri = _get_str(content, "uri", "url") if isinstance(content, Mapping) else None
+        if not uri or uri.startswith("/") or urlsplit(uri).scheme or urlsplit(uri).netloc:
+            raise HonuaSceneError(f"Scene {path} has tile content without a relative URI: {str(content)[:80]}.")
+    for child in _list_of(node, "children", path):
+        _check_node(child, path)
+
+
+def _list_of(node: Mapping[str, Any], member: str, path: str) -> list[Any]:
+    value = _get_value(node, member)
+    if value is not None and not isinstance(value, list):
+        raise HonuaSceneError(f"The {member} of a tile in scene {path} are not a list.")
+    return value or []
 
 
 __all__ = ["PackageLimits", "PackageWalk", "package_bounds"]

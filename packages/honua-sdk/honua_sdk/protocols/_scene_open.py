@@ -46,7 +46,8 @@ def _format_of(endpoint: "HonuaSceneEndpoint") -> str:
 
 
 def _serves_3d_tiles(endpoint: "HonuaSceneEndpoint") -> bool:
-    return _format_of(endpoint) == HonuaSceneServingFormats.THREE_D_TILES
+    stated = {str(name).strip().lower() for name in (endpoint.endpoint_format, endpoint.format, endpoint.kind)}
+    return not stated.isdisjoint({HonuaSceneServingFormats.THREE_D_TILES, "tileset"})
 
 
 def _select_open_endpoint(

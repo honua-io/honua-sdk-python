@@ -10,6 +10,7 @@ from urllib.parse import urljoin
 import httpx
 
 from honua_sdk._async_retry import AsyncNonClosingTransport
+from honua_sdk._client_protocol import SupportsAsyncStream, SupportsSyncStream
 from honua_sdk._http import HTTP_LIBRARY_ERRORS, sticky_timeout, to_http_error, to_transport_error
 from honua_sdk._redaction import redact_document, redact_text, text_leaf_masker
 from honua_sdk._retry import NonClosingTransport
@@ -28,8 +29,9 @@ from honua_sdk.errors import (
     HonuaTransportError,
 )
 
-from ._base import BinaryResponse, JsonObject
+from ._base import BinaryResponse, JsonObject, _per_call_kwargs
 from ._scene_contracts import DEFAULT_MAX_SCENE_ASSET_BYTES
+from ._scene_package_walk import PackageWalk
 from ._scene_scope import (
     canonicalize_scene_request_url,
     canonicalize_scene_url,
@@ -68,11 +70,20 @@ def _unwrap_async_transport(host_client: Any) -> httpx.AsyncBaseTransport:
     return httpx.AsyncHTTPTransport()
 
 
+def _client_timeout(host_client: Any) -> Any:
+    """Return the timeout of *host_client*: its ``with_options`` override, or else that of the HTTP client it uses."""
+    http_client = getattr(host_client, "_client", None)
+    is_overridden = getattr(host_client, "_options_timeout", None) is not None
+    if is_overridden or not isinstance(http_client, httpx.Client | httpx.AsyncClient):
+        return sticky_timeout(host_client)
+    return http_client.timeout
+
+
 def scene_asset_client(host_client: Any) -> httpx.Client:
     """Return a client for scene assets with the timeout of *host_client* and none of its credentials."""
     return httpx.Client(
         transport=_unwrap_sync_transport(host_client),
-        timeout=sticky_timeout(host_client),
+        timeout=_client_timeout(host_client),
         follow_redirects=False,
     )
 
@@ -81,7 +92,7 @@ def async_scene_asset_client(host_client: Any) -> httpx.AsyncClient:
     """Return a client for scene assets with the timeout of *host_client* and none of its credentials."""
     return httpx.AsyncClient(
         transport=_unwrap_async_transport(host_client),
-        timeout=sticky_timeout(host_client),
+        timeout=_client_timeout(host_client),
         follow_redirects=False,
     )
 
@@ -89,6 +100,37 @@ def async_scene_asset_client(host_client: Any) -> httpx.AsyncClient:
 def request_timeout(timeout: float | httpx.Timeout | None) -> Any:
     """Return the *timeout* of one request, where ``None`` stands for the one of the HTTP client."""
     return httpx.USE_CLIENT_DEFAULT if timeout is None else timeout
+
+
+def read_asset_sync(client: Any, path: str, walk: PackageWalk, **per_call: Any) -> bytes:
+    """Read one asset of a package, and stop when it is larger than what *walk* still allows."""
+    call_kwargs = _per_call_kwargs(**per_call)
+    if walk.remaining_bytes is None or not isinstance(client, SupportsSyncStream):
+        return bytes(client._request("GET", path, **call_kwargs).content)
+    with client.stream_request("GET", path, extensions={"honua_stream_bounded": True}, **call_kwargs) as response:
+        if not response.is_success:
+            _read_error_body(response)
+            raise to_http_error(response)
+        try:
+            return _read_bounded(response, walk.remaining_bytes)
+        except HonuaError as error:
+            raise walk.too_large() from error
+
+
+async def read_asset_async(client: Any, path: str, walk: PackageWalk, **per_call: Any) -> bytes:
+    """Async twin of :func:`read_asset_sync`."""
+    call_kwargs = _per_call_kwargs(**per_call)
+    if walk.remaining_bytes is None or not isinstance(client, SupportsAsyncStream):
+        return bytes((await client._request("GET", path, **call_kwargs)).content)
+    stream = client.stream_request("GET", path, extensions={"honua_stream_bounded": True}, **call_kwargs)
+    async with stream as response:
+        if not response.is_success:
+            await _read_error_body_async(response)
+            raise to_http_error(response)
+        try:
+            return await _read_bounded_async(response, walk.remaining_bytes)
+        except HonuaError as error:
+            raise walk.too_large() from error
 
 
 def _send_session_request_sync(

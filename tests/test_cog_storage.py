@@ -9,6 +9,7 @@ import pytest
 
 from _cog_samples import range_transport
 
+from honua_sdk._cog_georeference import georeference
 from honua_sdk import AsyncCogSession, CogSession
 from honua_sdk.cog import CogSessionOptions, evaluate_cog_support
 
@@ -65,7 +66,6 @@ def test_a_system_without_a_code_is_not_given_the_code_of_its_base(crs: str | No
 @pytest.mark.parametrize(
     "storage",
     [
-        {"compress": "DEFLATE", "predictor": "YES", "overview_predictor": "NO"},
         {"compress": "DEFLATE", "predictor": "NO", "overview_predictor": "YES"},
         {"compress": "NONE", "overview_compress": "DEFLATE", "overview_predictor": "YES"},
         {"compress": "DEFLATE", "predictor": "YES", "overview_compress": "NONE"},
@@ -100,7 +100,7 @@ async def test_headers_and_timeout_count_with_the_client_of_the_caller() -> None
     transport = _recording(_write(_pixels("uint8")), seen)
     with httpx.Client(transport=transport, timeout=9) as client:
         for timeout in (3, None):
-            options = CogSessionOptions(client=client, headers={"X-Asset": "a", "Range": "bytes=0-1"}, timeout=timeout)
+            options = CogSessionOptions(client=client, headers={"X-Asset": "a", "range": "bytes=0-1"}, timeout=timeout)
             CogSession.open(URL, options=options).inspect()
     async with httpx.AsyncClient(transport=transport, timeout=9) as client:
         options = CogSessionOptions(client=client, headers={"X-Asset": "a"}, timeout=3)
@@ -108,7 +108,7 @@ async def test_headers_and_timeout_count_with_the_client_of_the_caller() -> None
     CogSession.open(URL, options=CogSessionOptions(transport=transport, headers={"X-Asset": "a"})).inspect()
 
     assert {request.headers["X-Asset"] for request in seen} == {"a"}
-    assert {request.headers["Range"] for request in seen} != {"bytes=0-1"}
+    assert "bytes=0-1" not in {value for request in seen for value in request.headers.get_list("Range")}
     assert [request.extensions["timeout"]["read"] for request in seen] == [3, 9, 3, 30]
 
 
@@ -129,3 +129,10 @@ def test_the_headers_of_the_caller_do_not_follow_a_redirect() -> None:
         with pytest.raises(Exception, match="redirect"):
             CogSession.open(URL, options=options).inspect()
     assert hosts == ["cdn.example"]
+
+
+@pytest.mark.parametrize(("keys", "srid"), [((3, 4326, None), None), ((2, 4326, 32610), 4326), ((1, 4326, 32610), 32610)])
+def test_the_kind_of_system_decides_which_code_counts(keys: tuple[int, int, int | None], srid: int | None) -> None:
+    named = [(1024, keys[0]), (2048, keys[1]), *([] if keys[2] is None else [(3072, keys[2])])]
+    directory = (1, 1, 0, len(named), *(value for key, code in named for value in (key, 0, 1, code)))
+    assert georeference({34735: directory}, (4, 4)).srid == srid

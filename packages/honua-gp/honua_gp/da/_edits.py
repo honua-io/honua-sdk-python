@@ -10,10 +10,11 @@ from typing import Any
 from honua_sdk import ApplyEditsResult
 
 from honua_gp._compat import anchor_for
-from honua_gp._errors import ExecuteError, HonuaGpConfigurationError
+from honua_gp._errors import ExecuteError, HonuaGpConfigurationError, HonuaGpUnsupportedError
 
 _MAX_EDIT_FAILURE_SUMMARY = 5
 _POINT_DIMENSIONS = 2
+_COORDINATE_TOKENS = frozenset({"SHAPE@X", "SHAPE@Y"})
 _EditResponse = Mapping[str, Any] | ApplyEditsResult
 
 
@@ -25,8 +26,33 @@ def _point(value: Any) -> dict[str, float]:
     return {"x": value[0], "y": value[1]}
 
 
-def _geometry_for_write(tokens: dict[str, Any]) -> Any:
-    if not tokens:
+def _changed_geometry(tokens: Mapping[str, Any], current: Mapping[str, Any]) -> Any:
+    """The geometry to write over *current*, or ``None`` when the row keeps the one it was read with."""
+
+    changed = {token: value for token, value in tokens.items() if _as_read(token, value) != current.get(token)}
+    if changed.keys() <= _COORDINATE_TOKENS:
+        changed = {token: tokens[token] for token in _COORDINATE_TOKENS & tokens.keys()} if changed else {}
+    geometry = _geometry_for_write(changed)
+    if geometry is None and any(current.get(token) is not None for token in changed):
+        raise HonuaGpUnsupportedError(
+            "da.UpdateCursor",
+            compat_anchor=anchor_for("da.UpdateCursor"),
+            replacement_hint=(
+                "The server cannot remove the geometry of an existing feature. "
+                "Delete the row and insert it again without a geometry."
+            ),
+        )
+    return geometry
+
+
+def _as_read(column: str, value: Any) -> Any:
+    """The value as a cursor reads it, which gives a coordinate pair as a tuple."""
+
+    return tuple(value) if column == "SHAPE@XY" and isinstance(value, list) else value
+
+
+def _geometry_for_write(tokens: Mapping[str, Any]) -> Any:
+    if all(value is None for value in tokens.values()):
         return None
     if tokens.keys() == {"SHAPE@X", "SHAPE@Y"}:
         return _point((tokens["SHAPE@X"], tokens["SHAPE@Y"]))

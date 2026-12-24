@@ -25,6 +25,8 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from honua_sdk._feature_crs import declared_srid
+
 from ._errors import ExecuteError
 
 OUTPUT_SOURCE_PREFIX = "honua-gp-output://"
@@ -46,7 +48,7 @@ class OutputArtifact:
     features: tuple[Mapping[str, Any], ...]
     srid: int | None = None
     """Spatial reference of the geometries when the collection declares it
-    (``srid`` / ``inputSrid``); layer-aware outputs without one are in the
+    (``honua:spatialReference``, ``srid`` / ``inputSrid``); layer-aware outputs without one are in the
     input layer's storage CRS."""
     origin: str | None = None
     """``honua://services/<service>/<layer>`` the job read, when known."""
@@ -156,7 +158,7 @@ def read_output_artifact(
     srid = next(
         (
             value
-            for value in (collection.get("srid"), collection.get("inputSrid"))
+            for value in (declared_srid(collection), collection.get("srid"), collection.get("inputSrid"))
             if isinstance(value, int) and not isinstance(value, bool) and value > 0
         ),
         None,
@@ -207,6 +209,12 @@ class OutputArtifactSource:
             if return_geometry and isinstance(geometry, Mapping):
                 row["geometry"] = dict(geometry)
             yield row
+
+    def field_names(self) -> tuple[str, ...]:
+        """Every property name in the result, in the order in which it first appears."""
+
+        rows = self._rows(return_geometry=False)
+        return tuple(dict.fromkeys(str(name) for row in rows for name in row["attributes"]))
 
     def query(self, where: Any = None, **options: Any) -> OutputQueryResult:
         self._check(where, options)

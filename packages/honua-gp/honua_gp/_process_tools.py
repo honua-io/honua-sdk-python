@@ -32,26 +32,29 @@ from __future__ import annotations
 
 import json
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import Any
 
 from honua_sdk._wkb import WkbEncodingError, geojson_to_base64_wkb, position_count
 
 from ._audit import _redact_value, _shape_of, record_call
 from ._compat import anchor_for, entry_for
-from ._distance import METRES, is_blank, parse_distance
+from ._distance import parse_distance
+from ._environment import check_vector_environment
 from ._errors import (
     ExecuteError,
     HonuaGpConfigurationError,
     HonuaGpResolveError,
 )
-from ._layer_reads import dataset_srid, layer_alias
+from ._layer_inputs import input_filter, reject_limited_input
+from ._layer_reads import dataset_srid
 from ._management_projectors import MANAGEMENT_PROJECTORS
 from ._output_artifact import OutputArtifact, read_output_artifact
 from ._overlay_projectors import ANALYSIS_OVERLAY_PROJECTORS
 from ._process_jobs import JobOutcome, submit_and_wait
-from ._projector_helpers import bind_named_args, combine_where
+from ._projector_helpers import bind_named_args
 from ._projector_helpers import (
     layer_origin as _layer_origin,
 )
@@ -72,6 +75,7 @@ from ._projector_helpers import (
 )
 from ._resolve import resolve_layer_id
 from ._session import HonuaSession, LayerAlias, get_session
+from ._spatial_join import project_spatial_join
 
 
 @dataclass(frozen=True)
@@ -128,8 +132,8 @@ class _ProjectedCall:
     """``honua://services/<service>/<layer>`` the process reads; kept on the bound output."""
     audit_inputs: dict[str, Any] | None = None
     """Audit view of ``inputs`` when the payload carries encoded geometries."""
-    group_values: dict[str, dict[str, Any]] | None = None
-    """``geometry.dissolve`` group key -> the dissolve field values it stands for."""
+    complete_output: Callable[[OutputArtifact], OutputArtifact] | None = None
+    """Adds to the job's result what the server process leaves out of it."""
     in_place_output: bool = False
     """True for tools (Near / Append / CalculateField) that update an existing layer name in-session."""
     srid: int | None = None
@@ -137,7 +141,7 @@ class _ProjectedCall:
 
 
 def _with_group_values(
-    artifact: OutputArtifact, group_values: Mapping[str, Mapping[str, Any]], *, compat_anchor: str | None
+    artifact: OutputArtifact, *, group_values: Mapping[str, Mapping[str, Any]]
 ) -> OutputArtifact:
     """Put the dissolve field values back on each ``geometry.dissolve`` group feature."""
 
@@ -154,7 +158,7 @@ def _with_group_values(
                 "to any dataset.",
                 function=artifact.function,
                 error_kind="unreadable_output",
-                compat_anchor=compat_anchor,
+                compat_anchor=anchor_for(artifact.function),
             )
         features.append({**feature, "properties": {**properties, **values}})
     return replace(artifact, features=tuple(features))
@@ -190,8 +194,8 @@ def _bind_output(
     job_id = outcome.job_id or f"inline-{uuid.uuid4().hex}"
     artifact = read_output_artifact(outcome.results, function=qualified, job_id=job_id, compat_anchor=compat_anchor)
     artifact = replace(artifact, origin=projected.origin, srid=artifact.srid or projected.srid)
-    if projected.group_values:
-        artifact = _with_group_values(artifact, projected.group_values, compat_anchor=compat_anchor)
+    if projected.complete_output is not None:
+        artifact = projected.complete_output(artifact)
     output_name = projected.output_name
     if not isinstance(output_name, str) or not output_name:
         return
@@ -241,39 +245,6 @@ def _validate_buffer_options(bound: Mapping[str, Any]) -> None:
         raise HonuaGpConfigurationError("analysis.Buffer dissolve_field applies only with dissolve_option='LIST'.")
     if by_field and not has_fields:
         raise HonuaGpConfigurationError("analysis.Buffer dissolve_option='LIST' needs a dissolve_field.")
-
-
-def _validate_spatial_join_options(bound: Mapping[str, Any]) -> None:
-    _reject_token(
-        "analysis.SpatialJoin join_operation", bound.get("join_operation"),
-        spec=(
-            ("JOIN_ONE_TO_ONE",),
-            "honua-server's analytics.spatial-join always emits one output row per join match; "
-            "JOIN_ONE_TO_MANY cardinality is not modelled.",
-        ),
-    )
-    _reject_token(
-        "analysis.SpatialJoin join_type", bound.get("join_type"),
-        spec=(
-            ("KEEP_ALL",),
-            "honua-server's analytics.spatial-join does not drop unmatched target features; "
-            "KEEP_COMMON is not modelled.",
-        ),
-    )
-    _reject_if_set(
-        "analysis.SpatialJoin field_mapping", bound.get("field_mapping"),
-        reason="custom field mapping/merge rules are not modelled by analytics.spatial-join.",
-    )
-    _reject_if_set(
-        "analysis.SpatialJoin distance_field_name", bound.get("distance_field_name"),
-        reason="the join distance is not written back as an output field by analytics.spatial-join.",
-    )
-    match_option = bound.get("match_option")
-    within_distance = match_option is not None and _match_option_to_predicate(match_option) == "dwithin"
-    if not within_distance and not is_blank(bound.get("search_radius")):
-        raise HonuaGpConfigurationError(
-            "analysis.SpatialJoin search_radius applies only with match_option='WITHIN_A_DISTANCE'."
-        )
 
 
 def _validate_dissolve_options(bound: Mapping[str, Any]) -> None:
@@ -327,76 +298,6 @@ def _validate_project_options(bound: Mapping[str, Any]) -> None:
     )
 
 
-# Selection and environment semantics
-#
-# A MakeFeatureLayer / SelectLayerByAttribute selection on an input layer and
-# env settings that change the output are semantics the caller expects
-# the tool to honour. Forward a selection where the process can filter that
-# input; reject everything else before submission.
-
-_UNAPPLIED_ENVIRONMENT = ("extent", "XYTolerance", "XYResolution")
-
-
-def _validate_environment(qualified: str, session: HonuaSession) -> None:
-    # Project takes its output coordinate system from out_coor_system, as the scripting API does.
-    if qualified != "management.Project" and session.output_coordinate_system is not None:
-        raise HonuaGpConfigurationError(
-            f"{qualified} does not apply env.outputCoordinateSystem="
-            f"{session.output_coordinate_system!r}; honua-server returns the output in the "
-            "input layer's spatial reference. Clear the environment setting."
-        )
-    names = [*_UNAPPLIED_ENVIRONMENT]
-    if qualified == "management.Project":
-        names.append("geographicTransformations")
-    for name in names:
-        value = session.extra_env_options.get(name)
-        if value is not None and value != "":
-            raise HonuaGpConfigurationError(
-                f"{qualified} does not apply env.{name}={value!r}; honua-server's process "
-                "has no equivalent input. Clear the environment setting."
-            )
-
-
-_SERVER_WHERE_LIMIT = 4000
-"""The longest ``where`` input, in characters, that honua-server's processes accept."""
-
-
-def _input_filter(param: str, bound: Mapping[str, Any], *, session: HonuaSession) -> dict[str, str]:
-    """Process inputs that keep a server process inside the layer's filter, selection and ``where_clause``."""
-
-    value = bound.get(param)
-    alias = layer_alias(value, session=session)
-    where = combine_where(alias and alias.where, bound.get("where_clause"))
-    if where and len(where) > _SERVER_WHERE_LIMIT:
-        raise HonuaGpConfigurationError(
-            f"{param}={value!r} has a filter of {len(where):,} characters, and the server accepts at most "
-            f"{_SERVER_WHERE_LIMIT:,}. Shorten it."
-        )
-    inputs = {"where": where} if where else {}
-    selected = alias.visible_ids if alias is not None else None
-    if selected is None:
-        return inputs
-    if not selected:
-        raise HonuaGpConfigurationError(
-            f"{param}={value!r} has no selected features, and honua-server would run on every feature. "
-            "Select at least one feature, or pass the whole layer."
-        )
-    return {**inputs, "objectIds": ",".join(str(object_id) for object_id in sorted(selected))}
-
-
-def _reject_limited_input(label: str, value: Any, *, session: HonuaSession) -> None:
-    """Refuse a layer with a filter or a selection as an input the process cannot filter."""
-
-    alias = layer_alias(value, session=session)
-    if alias is None or (not alias.where and alias.visible_ids is None):
-        return
-    limit = f"the filter {alias.where!r}" if alias.where else "a selection"
-    raise HonuaGpConfigurationError(
-        f"{label}={value!r} has {limit}, but honua-server's process cannot filter that input, so the "
-        "tool would run on every feature. Pass a layer without a filter or selection."
-    )
-
-
 # Per-tool projections (scripting-API signature -> process inputs)
 
 
@@ -414,65 +315,10 @@ def _project_buffer(bound: Mapping[str, Any], *, session: HonuaSession, projecte
     group_fields = _csv_fields(bound.get("dissolve_field"))
     if group_fields:
         inputs["groupByFields"] = group_fields
-    inputs.update(_input_filter("in_features", bound, session=session))
+    inputs.update(input_filter("in_features", bound, session=session))
     projected.inputs = inputs
     projected.origin = _layer_origin(bound.get("in_features"), session=session)
     _reserve_output(bound.get("out_feature_class"), session=session, projected=projected)
-
-
-def _project_spatial_join(bound: Mapping[str, Any], *, session: HonuaSession, projected: _ProjectedCall) -> None:
-    _validate_spatial_join_options(bound)
-    inputs: dict[str, Any] = {}
-    # Map the scripting-API match_option vocabulary onto honua-server's predicate enum.
-    match_option = bound.get("match_option")
-    if match_option is not None:
-        inputs["predicate"] = _match_option_to_predicate(match_option)
-        if inputs["predicate"] == "dwithin":
-            inputs["distance"] = _spatial_join_metres(bound, session=session)
-    _reject_limited_input("analysis.SpatialJoin join_features", bound.get("join_features"), session=session)
-    inputs["layerId"] = resolve_layer_id(bound.get("target_features"), session=session)
-    inputs["joinLayerId"] = resolve_layer_id(bound.get("join_features"), session=session)
-    inputs.update(_input_filter("target_features", bound, session=session))
-    projected.inputs = inputs
-    projected.origin = _layer_origin(bound.get("target_features"), session=session)
-    _reserve_output(bound.get("out_feature_class"), session=session, projected=projected)
-
-
-def _match_option_to_predicate(match_option: Any) -> str:
-    token = str(match_option).upper()
-    # ArcPy SpatialJoin uses target-subject semantics ("CONTAINS" means target
-    # contains join; "WITHIN" means target is within join), whereas honua-server
-    # analytics.spatial-join uses join-subject semantics ("contains" means join
-    # contains target; "within" means join is within target).
-    mapping = {
-        "INTERSECT": "intersects",
-        "CONTAINS": "within",
-        "WITHIN": "contains",
-        "WITHIN_A_DISTANCE": "dwithin",
-    }
-    if token not in mapping:
-        raise HonuaGpConfigurationError(
-            f"SpatialJoin match_option {match_option!r} has no honua-server "
-            "predicate equivalent; supported: INTERSECT, CONTAINS, WITHIN, "
-            "WITHIN_A_DISTANCE."
-        )
-    return mapping[token]
-
-
-def _spatial_join_metres(bound: Mapping[str, Any], *, session: HonuaSession) -> float:
-    search_radius = bound.get("search_radius")
-    if is_blank(search_radius):
-        raise HonuaGpConfigurationError(
-            "SpatialJoin match_option=WITHIN_A_DISTANCE requires a search_radius (e.g. '100 Meters')."
-        )
-    metres = parse_distance(
-        "analysis.SpatialJoin search_radius",
-        search_radius,
-        lambda: dataset_srid(bound.get("target_features"), session=session),
-    ).in_unit(METRES)
-    if metres <= 0:
-        raise HonuaGpConfigurationError(f"analysis.SpatialJoin search_radius={search_radius!r} must be more than zero.")
-    return metres
 
 
 _GEOMETRY_DISSOLVE = "geometry.dissolve"
@@ -492,7 +338,7 @@ def _project_dissolve_output(
 
     tool = "management.Dissolve"
     name = bound.get("in_features")
-    _reject_limited_input(f"{tool} in_features", name, session=session)
+    reject_limited_input(f"{tool} in_features", name, session=session)
     _reject_if_set(
         f"{tool} where_clause", bound.get("where_clause"),
         reason="honua_gp does not evaluate SQL against a GP job result.",
@@ -547,7 +393,8 @@ def _project_dissolve_output(
     # server's result, so the audit/eval request fingerprint records a placeholder.
     projected.audit_inputs = {**inputs, "wkbs": "<base64 WKB geometries of the input result>"}
     projected.origin = artifact.origin
-    projected.group_values = group_values or None
+    if group_values:
+        projected.complete_output = partial(_with_group_values, group_values=group_values)
     _reserve_output(bound.get("out_feature_class"), session=session, projected=projected)
 
 
@@ -563,7 +410,7 @@ def _project_dissolve(bound: Mapping[str, Any], *, session: HonuaSession, projec
     group_fields = _csv_fields(bound.get("dissolve_field"))
     if group_fields:
         inputs["groupByFields"] = group_fields
-    inputs.update(_input_filter("in_features", bound, session=session))
+    inputs.update(input_filter("in_features", bound, session=session))
     projected.inputs = inputs
     projected.origin = _layer_origin(bound.get("in_features"), session=session)
     _reserve_output(bound.get("out_feature_class"), session=session, projected=projected)
@@ -572,7 +419,7 @@ def _project_dissolve(bound: Mapping[str, Any], *, session: HonuaSession, projec
 def _project_project(bound: Mapping[str, Any], *, session: HonuaSession, projected: _ProjectedCall) -> None:
     _validate_project_options(bound)
     target_srid = _coerce_srid(bound.get("out_coor_system"))
-    _reject_limited_input("management.Project in_dataset", bound.get("in_dataset"), session=session)
+    reject_limited_input("management.Project in_dataset", bound.get("in_dataset"), session=session)
     layer_id = resolve_layer_id(bound.get("in_dataset"), session=session)
     projected.inputs = {"layerId": layer_id, "targetSrid": target_srid}
     projected.origin = _layer_origin(bound.get("in_dataset"), session=session)
@@ -604,7 +451,7 @@ def _coerce_srid(value: Any) -> int:
 # Projection registry: manifest name -> (projector).
 _PROJECTORS = {
     "analysis.Buffer": _project_buffer,
-    "analysis.SpatialJoin": _project_spatial_join,
+    "analysis.SpatialJoin": project_spatial_join,
     "management.Dissolve": _project_dissolve,
     "management.Project": _project_project,
     **ANALYSIS_OVERLAY_PROJECTORS,
@@ -639,7 +486,7 @@ def run_layer_process(qualified: str, *args: Any, **kwargs: Any) -> Result:
         projected = _ProjectedCall(inputs={})
         try:
             _mark_requested_output(bound, session)
-            _validate_environment(qualified, session)
+            check_vector_environment(qualified, session=session)
             projector(bound, session=session, projected=projected)
             processes = session.processes_client()
             outcome: JobOutcome = submit_and_wait(

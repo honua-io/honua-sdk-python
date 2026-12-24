@@ -344,6 +344,8 @@ Where the coordinates are:
 So you can read rows in any CRS, change them and write them back. When a query asked for a CRS and the
 response does not say which one it used, the system is unknown, and a write raises
 `HonuaInvalidFeatureError`. Set `spatial_reference` on the feature, or the CRS on the frame, to name it.
+GeoJSON that you put on a feature in another system than EPSG:4326 has to name its own system in the geometry,
+as `spatialReference` or `crs`. Without that name, frames and files made from the feature have no CRS.
 A write also raises it for a system without an EPSG or ESRI code, because the server would take the
 coordinates for those of the layer. Raw mappings from `query_features()` do not keep the system of
 their response: add its `spatialReference` to each geometry.

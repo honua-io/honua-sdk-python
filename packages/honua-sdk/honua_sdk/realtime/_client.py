@@ -226,7 +226,7 @@ class AsyncFeatureStreamClient:
         url = self._endpoints.capabilities_url
         try:
             if self._config.http_client is not None:
-                response = await self._config.http_client.get(url, headers=headers)
+                response = await self._config.http_client.get(url, headers=headers, follow_redirects=False)
             else:
                 async with httpx.AsyncClient(
                     transport=AsyncDefaultTransport(),
@@ -236,7 +236,7 @@ class AsyncFeatureStreamClient:
                     response = await owned.get(url, headers=headers)
         except HTTP_LIBRARY_ERRORS as exc:
             raise FeatureStreamError("capabilities-failed", redact_text(str(exc))) from exc
-        if response.is_error:
+        if not response.is_success:
             raise to_http_error(response)
         payload = decode_json(response)
         if not isinstance(payload, Mapping):

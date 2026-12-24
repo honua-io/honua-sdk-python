@@ -106,7 +106,9 @@ Both `ogc_features().h3(collection_id, resolution)` and `ogc_features().query_h3
 `AsyncHonuaClient.feature_stream()` creates an `AsyncFeatureStreamClient` bound to the
 client's base URL and auth settings. It supports capability discovery, snapshot-then-delta
 baselines, dynamic `subscribe()` / `unsubscribe()` control frames, heartbeats, and automatic
-exponential-backoff reconnection with resume cursors:
+exponential-backoff reconnection with resume cursors. A server that answers the
+handshake with a redirect gets no second request: the stream ends with
+`WebSocketHandshakeError`, so the address you configure must be the final one:
 
 ```python
 import asyncio

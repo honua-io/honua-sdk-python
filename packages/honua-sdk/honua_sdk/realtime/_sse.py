@@ -298,7 +298,7 @@ async def open_sse_stream_connection(
         headers.setdefault("Last-Event-ID", request.last_event_id)
 
     client, owned_client = _create_sse_client(request, http_client)
-    stream_cm = client.stream("GET", request.url, headers=headers)
+    stream_cm = client.stream("GET", request.url, headers=headers, follow_redirects=False)
     try:
         response = await stream_cm.__aenter__()
     except httpx.TimeoutException as exc:

@@ -18,6 +18,9 @@ _WKID_TO_EPSG: dict[int, str] = {
     4326: "EPSG:4326",
 }
 _LARGEST_EPSG_CODE = 32767
+MAX_WKID_DIGITS = len(str(2**31 - 1))
+#: Longer text is a definition, or no name at all.
+_LONGEST_IDENTIFIER = 200
 #: The confidence of pyproj that two systems are equivalent, although their names may differ.
 _EQUIVALENT_DEFINITION = 70
 #: The WKIDs up to ``_LARGEST_EPSG_CODE`` that only the ESRI authority defines.
@@ -31,9 +34,9 @@ _OGC_CRS84_URI = "http://www.opengis.net/def/crs/OGC/1.3/CRS84"
 _OGC_CRS_URI_PREFIX = "http://www.opengis.net/def/crs/"
 #: ``EPSG:4326`` and its URN and URL forms. Definition text and compound systems only contain such a code.
 _AUTHORITY_IDENTIFIER = re.compile(
-    r"(?:[^\s,?&\[\]]*[:/])?(EPSG|ESRI)[:/](?:[\w.]*[:/])*(\d+)/?", re.IGNORECASE
+    r"(?:[^\s,?&\[\]]*[:/])?(EPSG|ESRI)[:/](?:[\w.]*[:/])*(\d{1,10})/?", re.IGNORECASE
 )
-_AUTHORITY_CODE = re.compile(r"(EPSG|ESRI):(\d+)")
+_AUTHORITY_CODE = re.compile(r"(EPSG|ESRI):(\d{1,10})")
 #: The reference of coordinates whose coordinate system was asked for or expected, but is not stated.
 UNKNOWN_REFERENCE: Mapping[str, Any] = {"state": "unknown"}
 
@@ -45,8 +48,12 @@ def _crs_for_wkid(wkid: int) -> str:
     return f"{'ESRI' if is_esri else 'EPSG'}:{wkid}"
 
 
+def _is_code(text: str) -> bool:
+    return len(text) <= MAX_WKID_DIGITS and text.isdecimal()
+
+
 def _whole_wkid(value: Any) -> int | None:
-    if isinstance(value, str) and value.strip().isdecimal():
+    if isinstance(value, str) and _is_code(value.strip()):
         value = int(value)
     return value if type(value) is int and value > 0 else None
 
@@ -65,11 +72,11 @@ def _crs_from_spatial_reference(spatial_ref: Mapping[str, Any] | None) -> str | 
         named.append(identifier)
     if not isinstance(wkt, str) or not wkt.strip():
         return named[0] if named else None
-    return next(filter(_is_registered, named), wkt.strip())
+    return next(filter(is_registered, named), None) or _described_system(wkt.strip()) or wkt.strip()
 
 
 @lru_cache
-def _is_registered(identifier: str) -> bool:
+def is_registered(identifier: str) -> bool:
     """Whether the installed registry knows *identifier*. Without a registry, every code counts as known."""
     try:
         pyproj = import_module("pyproj")
@@ -155,7 +162,7 @@ def _normalize_geojson_crs_identifier(identifier: str) -> str | None:
     if _is_crs84(value):
         return _GEOJSON_DEFAULT_CRS
 
-    code = _AUTHORITY_IDENTIFIER.fullmatch(value)
+    code = _AUTHORITY_IDENTIFIER.fullmatch(value) if len(value) <= _LONGEST_IDENTIFIER else None
     return f"{code[1].upper()}:{code[2]}" if code else value
 
 
@@ -166,7 +173,7 @@ def _crs_for_typed(crs_hint: Any, *, fallback: str | None = None) -> str | None:
             return _crs_for_wkid(crs_hint)
         if isinstance(crs_hint, str):
             text = crs_hint.strip()
-            if text.isdecimal():
+            if _is_code(text):
                 return _crs_for_wkid(int(text))
             return _normalize_geojson_crs_identifier(text)
     return fallback

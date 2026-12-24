@@ -7,17 +7,17 @@ from typing import Any
 
 from ._result_crs import (
     _GEOJSON_DEFAULT_CRS,
+    MAX_WKID_DIGITS,
     _crs_for_wkid,
     _described_system,
-    _is_registered,
     _normalize_geojson_crs_identifier,
+    is_registered,
 )
 
 #: The members of a GeoJSON object that state a coordinate system.
 CRS_MEMBERS = ("coordRefSys", "crs", "honua:spatialReference")
 #: The member that says that the system of the coordinates in a GeoJSON object is unknown.
 UNKNOWN_CRS_MEMBER = {"honua:spatialReference": {"schemaVersion": "honua.feature-crs/v1", "state": "unknown"}}
-_MAX_WKID_DIGITS = len(str(2**31 - 1))
 
 
 def with_page_crs_on_features(page: dict[str, Any]) -> dict[str, Any]:
@@ -71,7 +71,7 @@ def _crs_from_legacy_feature_artifact(reference: Mapping[str, Any]) -> str | Non
 def _artifact_code(code: Any) -> int | None:
     if isinstance(code, str):
         code = code.strip().removeprefix("+").lstrip("0")
-        if len(code) <= _MAX_WKID_DIGITS and code.isdecimal():
+        if len(code) <= MAX_WKID_DIGITS and code.isdecimal():
             code = int(code)
     if type(code) is float and code.is_integer():
         code = int(code)
@@ -87,7 +87,7 @@ def _crs_from_feature_artifact(reference: Mapping[str, Any]) -> str | None:
 
 def _registered_crs(srid: int) -> str | None:
     identifiers = (_crs_for_wkid(srid), f"EPSG:{srid}", f"ESRI:{srid}")
-    return next(filter(_is_registered, identifiers), None)
+    return next(filter(is_registered, identifiers), None)
 
 
 __all__ = ["CRS_MEMBERS", "crs_from_geojson"]

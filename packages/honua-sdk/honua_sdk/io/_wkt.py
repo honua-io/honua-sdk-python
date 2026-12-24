@@ -11,7 +11,7 @@ from honua_sdk._feature_reference import feature_reference
 from honua_sdk.models import Feature, FeatureSet, QueryFeature, Result
 from honua_sdk.models._geometry import geometry_to_geo_interface
 
-_EWKT_PREFIX_RE = re.compile(r"^\s*SRID\s*=\s*(\d+)\s*;\s*", re.IGNORECASE)
+_EWKT_PREFIX_RE = re.compile(r"^\s*SRID\s*=\s*(\d{1,10})\s*;\s*", re.IGNORECASE)
 _GEOM_HEADER_RE = re.compile(
     r"^\s*(POINT|LINESTRING|POLYGON|MULTIPOINT|MULTILINESTRING|MULTIPOLYGON|GEOMETRYCOLLECTION)"
     r"(?:\s+(ZM|Z|M))?\s*(EMPTY|\(.*\))\s*$",

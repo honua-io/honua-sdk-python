@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, TextIO
 
-from honua_sdk._result_crs import _crs_for_typed
+from honua_sdk._result_crs import _crs_for_typed, is_registered
 from honua_sdk.geometry import _require_pyproj
 from honua_sdk.models import FeatureSet, QueryFeature, Result
 
@@ -234,7 +234,8 @@ def _require_truthful_column_names(source: XYFeatures, opts: CsvWriteOptions) ->
         return
     if source.crs == "EPSG:4326" or not any(feature.geometry for feature in source.features):
         return
-    if source.crs is None or not _require_pyproj().CRS.from_user_input(source.crs).is_geographic:
+    system = _require_pyproj().CRS.from_user_input(source.crs) if source.crs and is_registered(source.crs) else None
+    if system is None or not system.is_geographic:
         raise ValueError(
             f"The features are in {(source.crs or 'an unknown system')[:80]}, which is not latitude and longitude."
             " Reproject them, or name the columns for what they hold, such as"

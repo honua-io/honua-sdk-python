@@ -27,6 +27,7 @@ from honua_sdk.io import (
 from honua_sdk.models import FeatureSet, LayerSchema, QueryFeature
 from honua_sdk.realtime import FeatureStreamLayerCapability
 
+from _reference_readers import MODEL_READERS, READERS, Reader, ask_source, from_every_place, geojson_2008, geoservices_body, ogc_items, read_csv_place
 from _reference_systems import (
     PLACES,
     Place,
@@ -47,119 +48,10 @@ from honua_sdk.geopandas import (
     typed_features_to_geodataframe,
 )
 
-Reader = Callable[[Path, Place], Any]
 BACKENDS = ("pyogrio", "fiona")
 
 
-def _flatgeobuf(backend: str) -> Reader:
-    def read(folder: Path, place: Place) -> Any:
-        pytest.importorskip(backend)
-        path = write_flatgeobuf_with_gdal(folder / "in.fgb", place)
-        return read_flatgeobuf(path, options=FlatGeobufReadOptions(backend=backend))  # type: ignore[arg-type]
-
-    return read
-
-
-def _geoparquet(folder: Path, place: Place) -> Any:
-    return read_geoparquet(write_geoparquet_with_arrow(folder / "in.parquet", place))
-
-
-def _geoparquet_bytes(folder: Path, place: Place) -> Any:
-    return read_geoparquet(write_geoparquet_with_arrow(folder / "in.parquet", place).read_bytes())
-
-
-def _csv(folder: Path, place: Place) -> Any:
-    x, y = place.xy
-    return read_csv_features(io.StringIO(f"name,x,y\na,{x},{y}\n"), options=CsvReadOptions(crs=place.crs))
-
-
-def _ask(protocol: str, body: dict[str, Any], headers: dict[str, str]) -> Any:
-    locator = {"service_id": "roads", "layer_id": 0, "collection_id": "roads"}
-    descriptor = SourceDescriptor.from_dict({"id": "roads", "protocol": protocol, "locator": locator})
-    transport = httpx.MockTransport(lambda request: httpx.Response(200, json=body, headers=headers))
-    with HonuaClient("https://example.test", transport=transport) as client:
-        return client.source(descriptor).query()
-
-
-def _geoservices_body(place: Place) -> dict[str, Any]:
-    x, y = place.xy
-    row = {"attributes": {"OBJECTID": 1, "name": "a"}, "geometry": {"x": x, "y": y}}
-    return {"objectIdFieldName": "OBJECTID", "features": [row], "spatialReference": place.spatial_reference}
-
-
-def _geoservices(folder: Path, place: Place) -> Any:
-    return _ask("geoservices-feature-service", _geoservices_body(place), {})
-
-
-def _feature_set(folder: Path, place: Place) -> Any:
-    return FeatureSet.from_dict(_geoservices_body(place))
-
-
-def _ogc_page(place: Place) -> tuple[dict[str, Any], str]:
-    authority = place.system.to_authority()
-    if authority is None:
-        pytest.skip("OGC API Features names a system by its identifier")
-    x, y = place.xy
-    north_first = place.system.axis_info[0].direction == "north"
-    point = {"type": "Point", "coordinates": [y, x] if north_first else [x, y]}
-    row = {"type": "Feature", "id": 1, "properties": {"name": "a"}, "geometry": point}
-    uri = f"http://www.opengis.net/def/crs/{authority[0]}/0/{authority[1]}"
-    return {"type": "FeatureCollection", "features": [row]}, uri
-
-
-def _ogc(folder: Path, place: Place) -> Any:
-    page, uri = _ogc_page(place)
-    return _ask("ogc-features", page, {"Content-Crs": f"<{uri}>"})
-
-
-def _ogc_items(folder: Path, place: Place) -> Any:
-    page, uri = _ogc_page(place)
-    return {**page, "coordRefSys": uri}
-
-
-def _geojson_2008(folder: Path, place: Place) -> Any:
-    x, y = place.xy
-    row = {"type": "Feature", "properties": {"name": "a"}, "geometry": {"type": "Point", "coordinates": [x, y]}}
-    crs = {"type": "name", "properties": {"name": place.crs}}
-    return {"type": "FeatureCollection", "crs": crs, "features": [row]}
-
-
-def _grpc(folder: Path, place: Place) -> Any:
-    pytest.importorskip("grpc")
-    from honua_sdk._source_grpc_pages import _result_from_grpc_response
-    from honua_sdk.grpc import Feature, QueryFeaturesResponse, SpatialReference
-    from honua_sdk.models import Query
-
-    x, y = place.xy
-    row = Feature(id=1, attributes={"name": "a"}, geometry={"x": x, "y": y})
-    response = QueryFeaturesResponse(features=(row,), spatial_reference=SpatialReference(**place.spatial_reference))
-    descriptor = SourceDescriptor.from_dict({"id": "roads", "protocol": "grpc", "locator": {"service_id": "roads"}})
-    return _result_from_grpc_response(response, descriptor, Query())
-
-
-FILE_READERS: dict[str, Reader] = {
-    "flatgeobuf-pyogrio": _flatgeobuf("pyogrio"),
-    "flatgeobuf-fiona": _flatgeobuf("fiona"),
-    "geoparquet": _geoparquet,
-    "geoparquet-bytes": _geoparquet_bytes,
-    "csv": _csv,
-}
-MODEL_READERS: dict[str, Reader] = {
-    **FILE_READERS,
-    "geoservices": _geoservices,
-    "feature-set": _feature_set,
-    "ogc": _ogc,
-    "grpc": _grpc,
-}
-READERS: dict[str, Reader] = {**MODEL_READERS, "ogc-items": _ogc_items, "geojson-2008": _geojson_2008}
-
-
-def _params(readers: dict[str, Reader]) -> Any:
-    return pytest.mark.parametrize("read", readers.values(), ids=readers.keys())
-
-
-@every_place
-@_params(MODEL_READERS)
+@from_every_place(MODEL_READERS)
 def test_a_frame_of_what_was_read(read: Reader, place: Place, tmp_path: Path) -> None:
     data = read(tmp_path, place)
 
@@ -171,8 +63,7 @@ def test_a_frame_of_what_was_read(read: Reader, place: Place, tmp_path: Path) ->
         place.assert_is_at(frame.crs, frame.geometry[0])
 
 
-@every_place
-@_params(MODEL_READERS)
+@from_every_place(MODEL_READERS)
 def test_an_arrow_table_of_what_was_read(read: Reader, place: Place, tmp_path: Path) -> None:
     pytest.importorskip("pyarrow")
     geopandas = pytest.importorskip("geopandas")
@@ -184,8 +75,7 @@ def test_an_arrow_table_of_what_was_read(read: Reader, place: Place, tmp_path: P
         place.assert_is_at(frame.crs, frame.geometry[0])
 
 
-@every_place
-@_params(READERS)
+@from_every_place(READERS)
 def test_a_flatgeobuf_file_of_what_was_read(read: Reader, place: Place, tmp_path: Path) -> None:
     data = read(tmp_path, place)
     sources = [data] if isinstance(data, dict) else [data, list(data.features)]
@@ -197,8 +87,7 @@ def test_a_flatgeobuf_file_of_what_was_read(read: Reader, place: Place, tmp_path
             place.assert_is_at(*read_with_gdal(tmp_path / "out.fgb"))
 
 
-@every_place
-@_params(READERS)
+@from_every_place(READERS)
 def test_a_csv_file_holds_x_then_y(read: Reader, place: Place, tmp_path: Path) -> None:
     data = read(tmp_path, place)
     text, columns = io.StringIO(), io.StringIO()
@@ -214,10 +103,10 @@ def test_a_csv_file_holds_x_then_y(read: Reader, place: Place, tmp_path: Path) -
 
 @every_place
 def test_a_frame_of_a_raw_response(place: Place, tmp_path: Path) -> None:
-    frames = [features_to_geodataframe(_geoservices_body(place))]
+    frames = [features_to_geodataframe(geoservices_body(place))]
     if place.system.to_authority() is not None:
-        frames += [ogc_features_to_geodataframe(_ogc_items(tmp_path, place))]
-    frames += [to_geodataframe(_geojson_2008(tmp_path, place))]
+        frames += [ogc_features_to_geodataframe(ogc_items(tmp_path, place))]
+    frames += [to_geodataframe(geojson_2008(tmp_path, place))]
 
     for frame in frames:
         place.assert_is_at(frame.crs, frame.geometry[0])
@@ -273,7 +162,7 @@ def test_a_csv_file_with_different_srids_is_refused() -> None:
 
 
 def test_projected_coordinates_are_not_written_as_latitude_and_longitude(tmp_path: Path) -> None:
-    result = _csv(tmp_path, PLACES["false-easting"])
+    result = read_csv_place(tmp_path, PLACES["false-easting"])
     target = tmp_path / "out.csv"
 
     with pytest.raises(ValueError, match="not latitude and longitude"):
@@ -282,7 +171,7 @@ def test_projected_coordinates_are_not_written_as_latitude_and_longitude(tmp_pat
 
 
 def test_features_in_different_systems_do_not_share_a_label(tmp_path: Path) -> None:
-    mixed = [_csv(tmp_path, PLACES[name]).features[0] for name in ("false-easting", "north-first")]
+    mixed = [read_csv_place(tmp_path, PLACES[name]).features[0] for name in ("false-easting", "north-first")]
 
     with pytest.raises(ValueError, match="EPSG:2193, EPSG:32610"):
         write_flatgeobuf(mixed, tmp_path / "out.fgb")
@@ -360,7 +249,7 @@ def test_a_stream_capability_without_a_system_has_none() -> None:
 def test_the_system_that_a_page_states_counts_for_its_features(protocol: str, member: str, tmp_path: Path) -> None:
     place = PLACES["false-easting"]
     known = {"schemaVersion": "honua.feature-crs/v1", "state": "known", "srid": 32610}
-    page = _geojson_2008(tmp_path, place)
+    page = geojson_2008(tmp_path, place)
     if member != "crs":
         del page["crs"]
         page[member] = known
@@ -384,7 +273,7 @@ def test_a_result_with_rows_in_different_systems_is_refused(tmp_path: Path) -> N
         {"ObjectId": index, "Geometry": {"type": "Point", "coordinates": [1.0, 2.0], "crs": crs}}
         for index, crs in enumerate(names, start=1)
     ]
-    result = _ask("odata", {"value": rows}, {})
+    result = ask_source("odata", {"value": rows}, {})
 
     with pytest.raises(ValueError, match="different coordinate systems"):
         write_flatgeobuf(result, tmp_path / "out.fgb")
@@ -403,8 +292,45 @@ def test_a_system_without_a_named_datum_is_not_given_the_code_of_a_similar_one(t
     assert result.to_geodataframe().crs.equals(pyproj.CRS(airy))
 
 
-@pytest.mark.parametrize("name", ["EPSG:" + ":" * 40 + "x", "a:" * 400 + "x", "EPSG:" + "1." * 400 + "x"])
+@pytest.mark.parametrize(
+    "name",
+    ["EPSG:" + ":" * 40 + "x", "a:" * 400 + "x", "EPSG:" + "1." * 400 + "x", "EPSG:" * 20_000 + "x", "9" * 5_000],
+)
 def test_a_strange_name_of_a_system_is_read_quickly(name: str) -> None:
+    point = {"type": "Point", "coordinates": [1.0, 2.0]}
+    rows = [{"type": "Feature", "id": number, "properties": {}, "geometry": point} for number in range(100)]
+    crs = {"type": "name", "properties": {"name": name}}
+    page = {"type": "FeatureCollection", "crs": crs, "numberMatched": 100, "features": rows}
     started = time.perf_counter()
-    assert crs_from_geojson({"crs": {"type": "name", "properties": {"name": name}}}) == name
-    assert time.perf_counter() - started < 1
+    assert crs_from_geojson(page) == name
+    assert ask_source("ogc-features", page, {}).features[-1].spatial_reference == {"wkt": name}
+    assert time.perf_counter() - started < 10
+
+
+def test_a_definition_and_the_code_of_the_same_system_agree(tmp_path: Path) -> None:
+    place = PLACES["false-easting"]
+    point = {"type": "Point", "coordinates": list(place.xy)}
+    references: list[dict[str, Any]] = [{"wkid": 32610}, {"wkt": place.system.to_wkt("WKT1_ESRI")}]
+    features = [QueryFeature(id=1, properties={}, geometry=point, spatial_reference=item) for item in references]
+
+    write_flatgeobuf(features, tmp_path / "out.fgb")
+
+    place.assert_is_at(*read_with_gdal(tmp_path / "out.fgb"))
+
+
+@pytest.mark.parametrize("wkid", [2_000_000, "9" * 5_000])
+def test_a_file_is_not_written_in_a_system_that_no_registry_knows(wkid: Any, tmp_path: Path) -> None:
+    point = {"type": "Point", "coordinates": [1.0, 2.0]}
+    reference = {"wkid": wkid} if isinstance(wkid, int) else {"wkt": wkid}
+    features = [QueryFeature(id=1, properties={}, geometry=point, spatial_reference=reference)]
+
+    with pytest.raises(HonuaError, match="FlatGeobufWriteOptions"):
+        write_flatgeobuf(features, tmp_path / "out.fgb")
+    with pytest.raises(ValueError, match="not latitude and longitude"):
+        write_csv_features(features, tmp_path / "out.csv", options=CsvWriteOptions(geometry_mode="latlon"))
+
+
+def test_a_code_with_thousands_of_digits_names_no_system() -> None:
+    row = {"attributes": {}, "geometry": {"x": 1.0, "y": 2.0}}
+    feature_set = FeatureSet.from_dict({"features": [row], "spatialReference": {"wkid": "9" * 5_000}})
+    assert to_geodataframe(feature_set).crs is None

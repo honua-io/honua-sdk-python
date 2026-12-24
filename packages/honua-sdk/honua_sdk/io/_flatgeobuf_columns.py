@@ -1,4 +1,7 @@
-"""Choose the type of each FlatGeobuf column, so that every value is stored as it is."""
+"""Choose the type of each FlatGeobuf column, so that every value is stored as it is.
+
+GDAL keeps times to the millisecond.
+"""
 
 from __future__ import annotations
 

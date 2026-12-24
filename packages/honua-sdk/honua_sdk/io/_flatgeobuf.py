@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import Any, Literal
 
 from honua_sdk._geopandas_arrow import _available_geometry_column
+from honua_sdk._result_crs import is_registered
+from honua_sdk.errors import HonuaError
 from honua_sdk.models import FeatureSet, QueryFeature, Result
 
 from ._file_query import FileQueryOptions, multi_polygon, select_rows
@@ -265,6 +267,11 @@ def write_flatgeobuf(
     """
     opts = options or FlatGeobufWriteOptions()
     source = xy_features(features, crs=opts.crs)
+    if source.crs is not None and not is_registered(source.crs):
+        raise HonuaError(
+            f"pyproj does not know the coordinate system {source.crs[:80]!r}."
+            " Name it with FlatGeobufWriteOptions(crs=...)."
+        )
     backend_name, _ = _select_fgb_backend(opts.backend)
     write = _write_fgb_fiona if backend_name == "fiona" else _write_fgb_pyogrio
     write(source, Path(path), opts)

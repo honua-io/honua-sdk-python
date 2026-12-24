@@ -8,6 +8,11 @@ from dataclasses import replace
 from ._replica_sync_models import HonuaReplicaSyncError, LocalReplicaState, SynchronizeReplicaResult
 
 
+def download_position(state: LocalReplicaState) -> int | None:
+    """Return the generation that the stored copy has reached in every layer."""
+    return _position(state.server_gen, state.layer_server_gens.values())
+
+
 def _position(server_gen: int | None, layer_server_gens: Iterable[int]) -> int | None:
     """Return the generation that every layer has reached. A per-layer replica reports no common one."""
     return server_gen if server_gen is not None else min(layer_server_gens, default=None)
@@ -21,7 +26,7 @@ class PullWindows:
     """
 
     def __init__(self, state: LocalReplicaState) -> None:
-        self.position = _position(state.server_gen, state.layer_server_gens.values())
+        self.position = download_position(state)
         self._windows: list[SynchronizeReplicaResult] = []
         self._full_copy_reached: int | None = None
 

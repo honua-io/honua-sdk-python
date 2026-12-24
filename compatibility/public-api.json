@@ -22565,12 +22565,17 @@
               "annotation": "int",
               "default": "0",
               "name": "updated_at"
+            },
+            {
+              "annotation": "bool",
+              "default": "False",
+              "name": "is_partial"
             }
           ],
           "kind": "class",
           "module": "honua_sdk.protocols._replica_sync_models",
           "qualname": "LocalReplicaState",
-          "signature": "(replica_id: 'str', service_id: 'str', replica_name: 'str', sync_model: 'str' = 'perReplica', server_gen: 'int | None' = None, checkpoint: 'str | None' = None, page_token: 'str | None' = None, layer_server_gens: 'Mapping[int, int]' = <factory>, updated_at: 'int' = 0) -> None"
+          "signature": "(replica_id: 'str', service_id: 'str', replica_name: 'str', sync_model: 'str' = 'perReplica', server_gen: 'int | None' = None, checkpoint: 'str | None' = None, page_token: 'str | None' = None, layer_server_gens: 'Mapping[int, int]' = <factory>, updated_at: 'int' = 0, is_partial: 'bool' = False) -> None"
         },
         "LocalReplicaStore": {
           "kind": "class",

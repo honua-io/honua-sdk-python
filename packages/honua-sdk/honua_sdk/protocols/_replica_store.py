@@ -13,6 +13,7 @@ from typing import Any
 
 from ._replica_applied_edits import feature_after, state_at_most, with_server_ids
 from ._replica_conflicts import ConflictTable, with_queued_edits
+from ._replica_downloads import download_position
 from ._replica_edit_rules import (
     DEPENDS_ON_REJECTED_EDIT,
     OUTCOME_UNKNOWN,
@@ -77,6 +78,7 @@ def _replica_params(state: LocalReplicaState) -> tuple[Any, ...]:
         state.page_token,
         gens_json,
         updated_at,
+        int(state.is_partial),
     )
 
 
@@ -111,11 +113,12 @@ def _state_after(existing: LocalReplicaState, result: SynchronizeReplicaResult) 
         return existing
     stated = {item.layer_id: item.server_gen for item in result.layer_server_gens}
     if _is_complete_copy(result) and (stated or result.server_gen is not None):
-        return replace(existing, server_gen=result.server_gen, layer_server_gens=stated)
+        return replace(existing, server_gen=result.server_gen, layer_server_gens=stated, is_partial=False)
     return replace(
         existing,
         server_gen=existing.server_gen if result.server_gen is None else result.server_gen,
         layer_server_gens={**existing.layer_server_gens, **stated},
+        is_partial=False,
     )
 
 
@@ -411,7 +414,7 @@ class LocalReplicaStore:
                 SynchronizeReplicaOptions(
                     replica_id=replica_id,
                     edits=(self._layer_edits(replica_id, edits),),
-                    replica_server_gen=state.server_gen if state is not None else None,
+                    replica_server_gen=download_position(state) if state is not None else None,
                     conflict_handling=conflict_handling,
                 )
             )
@@ -628,6 +631,7 @@ class LocalReplicaStore:
             sync_model=result.sync_model,
             server_gen=result.server_gen,
             layer_server_gens=layer_gens,
+            is_partial=result.exceeded_transfer_limit,
         )
         without_field = [layer.layer_id for layer in result.layers if layer.layer_id not in object_id_fields]
         if without_field:

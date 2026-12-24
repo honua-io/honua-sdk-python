@@ -71,7 +71,9 @@ def _check_payload(edit: LocalEditDraft, object_id_field: str | None) -> None:
     for key in _FEATURE_KEYS:
         if payload.get(key) is not None and not isinstance(payload[key], Mapping):
             raise HonuaReplicaSyncError(f"The {key} of an offline {edit.operation} must be a mapping.")
-    if not _attributes_without_object_id(payload, object_id_field) and payload.get("geometry") is None:
+    removes_geometry = edit.operation == "update" and "geometry" in payload
+    has_geometry = payload.get("geometry") is not None or removes_geometry
+    if not has_geometry and not _attributes_without_object_id(payload, object_id_field):
         raise HonuaReplicaSyncError(f"An offline {edit.operation} needs at least one attribute or a geometry.")
     try:
         json.dumps(payload, allow_nan=False)

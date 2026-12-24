@@ -51,6 +51,10 @@ with (
     print(f"Cached {len(cached)} features at serverGen={created.server_gen}")
 ```
 
+A server can cut the first copy of a large layer short. `created.exceeded_transfer_limit` is then
+`True`, and `store.get_replica(created.replica_id).is_partial` stays `True` until a `pull_changes()`
+has delivered the features that are missing.
+
 ## Queue offline edits, push, and handle conflicts
 
 While disconnected, enqueue adds, updates, and deletes in FIFO order with `store.queue_edit()`.
@@ -107,7 +111,8 @@ with (
 ```
 
 `queue_edit()` refuses an edit that the server could never apply: an update or delete without an
-object ID, or an add or update without attributes or a geometry. To change a feature that you
+object ID, or an add or update without attributes or a geometry. An update with `"geometry": None`
+removes the geometry; without the key, the geometry stays as it is. To change a feature that you
 added offline, give the add a negative `object_id` and use the same number in the later edits. The
 SDK replaces it with the server's object ID after the add. Edits of one feature reach the server in
 the order you queued them.

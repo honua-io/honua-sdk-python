@@ -55,7 +55,9 @@ Use `vm.version_infos(owner_filter="alice")` for the compact `/versionInfos` lis
 
 Use the `read_session()` and `edit_session()` context managers so `stopReading` and
 `stopEditing` always run on exit. If an exception escapes an `edit_session()` block, the client
-automatically passes `save_edits=False` to discard uncommitted branch edits:
+automatically passes `save_edits=False` to discard uncommitted branch edits. If the server does not
+start the session, or does not save the edits, the context manager raises
+`HonuaVersionManagementError`:
 
 ```python
 from honua_sdk import HonuaClient

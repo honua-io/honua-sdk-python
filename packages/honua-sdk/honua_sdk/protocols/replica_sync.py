@@ -15,7 +15,7 @@ from honua_sdk.models import ServiceAddress
 
 from ._base import _AsyncProtocol, _SyncProtocol
 from ._replica_conflicts import with_sent_edits
-from ._replica_downloads import PullWindows
+from ._replica_downloads import PullWindows, download_position
 from ._replica_edit_rules import with_success_only_if_all_applied
 from ._replica_grpc_codec import (
     grpc_call_kwargs,
@@ -138,7 +138,7 @@ def _explicit_push_options(
         replica_id=replica_id,
         sync_direction="upload",
         edits=edits,
-        replica_server_gen=state.server_gen if state is not None else None,
+        replica_server_gen=download_position(state) if state is not None else None,
     )
 
 

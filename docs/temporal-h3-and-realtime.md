@@ -156,6 +156,14 @@ async def watch_incidents() -> None:
 asyncio.run(watch_incidents())
 ```
 
+`max_attempts` counts the attempts in a row that led to nothing. The count starts again after a
+connection that delivered a change or stayed open for 30 seconds. When the attempts run out, the
+iteration raises `FeatureStreamError`. With `transport="auto"`, server-sent events take over when a
+WebSocket cannot be opened, but they carry only one subscription. With more than one, the client
+keeps trying the WebSocket.
+
+After a `StreamResetEvent`, every subscription continues from `event.head`.
+
 You can also construct `AsyncFeatureStreamClient(FeatureStreamConfig(...))` directly when you
 want to inject a custom `connection_factory` (for example, in deterministic tests or offline
 simulations).

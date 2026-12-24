@@ -110,6 +110,12 @@ def _version_name_form(version_name: str) -> dict[str, str]:
     return {"f": "json", "versionName": cleaned}
 
 
+def _require_success(reply: VersionMoment, action: str) -> VersionMoment:
+    if not reply.success:
+        raise HonuaVersionManagementError(f"The server did not {action} of the version.")
+    return reply
+
+
 # gen_sync: begin VersionManagementClient from AsyncVersionManagementClient
 # AUTO-GENERATED from AsyncVersionManagementClient by scripts/gen_sync.py — do not edit by hand.
 class VersionManagementClient(_SyncProtocol):
@@ -222,7 +228,7 @@ class VersionManagementClient(_SyncProtocol):
     @contextmanager
     def read_session(self, version_guid: str) -> Iterator[VersionSession]:
         """Manage a branch version read session with guaranteed ``stop_reading`` teardown."""
-        started = self.start_reading(version_guid)
+        started = _require_success(self.start_reading(version_guid), "start the read session")
         session = VersionSession(version_guid=version_guid, mode="read", start_moment=started.moment)
         try:
             yield session
@@ -231,8 +237,12 @@ class VersionManagementClient(_SyncProtocol):
 
     @contextmanager
     def edit_session(self, version_guid: str, *, save_edits: bool = True) -> Iterator[VersionSession]:
-        """Manage a branch edit session; discards edits if an exception escapes."""
-        started = self.start_editing(version_guid)
+        """Manage a branch edit session; discards edits if an exception escapes.
+
+        Raises:
+            HonuaVersionManagementError: The server did not start the session, or did not save the edits.
+        """
+        started = _require_success(self.start_editing(version_guid), "start the edit session")
         session = VersionSession(
             version_guid=version_guid,
             mode="edit",
@@ -244,7 +254,10 @@ class VersionManagementClient(_SyncProtocol):
             yield session
             succeeded = True
         finally:
-            self.stop_editing(version_guid, StopEditingOptions(save_edits=save_edits if succeeded else False))
+            stopped = self.stop_editing(
+                version_guid, StopEditingOptions(save_edits=save_edits if succeeded else False)
+            )
+        _require_success(stopped, "save the edits" if save_edits else "end the edit session")
 # gen_sync: end VersionManagementClient
 
 
@@ -358,7 +371,7 @@ class AsyncVersionManagementClient(_AsyncProtocol):
     @asynccontextmanager
     async def read_session(self, version_guid: str) -> AsyncIterator[VersionSession]:
         """Manage an async branch version read session with guaranteed ``stop_reading`` teardown."""
-        started = await self.start_reading(version_guid)
+        started = _require_success(await self.start_reading(version_guid), "start the read session")
         session = VersionSession(version_guid=version_guid, mode="read", start_moment=started.moment)
         try:
             yield session
@@ -367,8 +380,12 @@ class AsyncVersionManagementClient(_AsyncProtocol):
 
     @asynccontextmanager
     async def edit_session(self, version_guid: str, *, save_edits: bool = True) -> AsyncIterator[VersionSession]:
-        """Manage an async branch edit session; discards edits if an exception escapes."""
-        started = await self.start_editing(version_guid)
+        """Manage an async branch edit session; discards edits if an exception escapes.
+
+        Raises:
+            HonuaVersionManagementError: The server did not start the session, or did not save the edits.
+        """
+        started = _require_success(await self.start_editing(version_guid), "start the edit session")
         session = VersionSession(
             version_guid=version_guid,
             mode="edit",
@@ -380,4 +397,7 @@ class AsyncVersionManagementClient(_AsyncProtocol):
             yield session
             succeeded = True
         finally:
-            await self.stop_editing(version_guid, StopEditingOptions(save_edits=save_edits if succeeded else False))
+            stopped = await self.stop_editing(
+                version_guid, StopEditingOptions(save_edits=save_edits if succeeded else False)
+            )
+        _require_success(stopped, "save the edits" if save_edits else "end the edit session")

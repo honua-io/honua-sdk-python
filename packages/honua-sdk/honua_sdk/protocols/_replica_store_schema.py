@@ -30,7 +30,8 @@ CREATE TABLE IF NOT EXISTS replicas (
     checkpoint TEXT,
     page_token TEXT,
     layer_server_gens_json TEXT NOT NULL,
-    updated_at INTEGER NOT NULL
+    updated_at INTEGER NOT NULL,
+    is_partial INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS replica_layers (
@@ -94,6 +95,7 @@ CREATE TABLE IF NOT EXISTS conflicts (
 """
 
 _ADDED_COLUMNS = {
+    "replicas": {"is_partial": "INTEGER NOT NULL DEFAULT 0"},
     "pending_edits": {
         "upload_key": "TEXT",
         "rejection": "TEXT",
@@ -112,8 +114,8 @@ _ADDED_COLUMNS = {
 UPSERT_REPLICA_SQL = """
 INSERT INTO replicas (
     replica_id, service_id, replica_name, sync_model,
-    server_gen, checkpoint, page_token, layer_server_gens_json, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    server_gen, checkpoint, page_token, layer_server_gens_json, updated_at, is_partial
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(replica_id) DO UPDATE SET
     service_id=excluded.service_id,
     replica_name=excluded.replica_name,
@@ -122,7 +124,8 @@ ON CONFLICT(replica_id) DO UPDATE SET
     checkpoint=excluded.checkpoint,
     page_token=excluded.page_token,
     layer_server_gens_json=excluded.layer_server_gens_json,
-    updated_at=excluded.updated_at
+    updated_at=excluded.updated_at,
+    is_partial=excluded.is_partial
 """
 
 UPSERT_FEATURE_SQL = """
@@ -231,6 +234,7 @@ def row_to_replica_state(row: sqlite3.Row) -> LocalReplicaState:
         page_token=row["page_token"],
         layer_server_gens=layer_gens,
         updated_at=int(row["updated_at"]),
+        is_partial=bool(row["is_partial"]),
     )
 
 

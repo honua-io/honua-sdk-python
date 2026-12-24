@@ -277,7 +277,11 @@ class ReplicaPageResponse:
 
 @dataclass(frozen=True, slots=True)
 class LocalReplicaState:
-    """Persisted metadata and resumable sync tokens for an offline replica."""
+    """Persisted metadata and resumable sync tokens for an offline replica.
+
+    ``is_partial`` says that the server cut the first copy short. The first
+    ``pull_changes()`` that completes delivers the features that are missing.
+    """
 
     replica_id: str
     service_id: str
@@ -288,6 +292,7 @@ class LocalReplicaState:
     page_token: str | None = None
     layer_server_gens: Mapping[int, int] = field(default_factory=dict)
     updated_at: int = 0
+    is_partial: bool = False
 
 
 @dataclass(frozen=True, slots=True)

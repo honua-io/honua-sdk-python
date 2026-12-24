@@ -8,19 +8,7 @@ from typing import Any
 
 from honua_sdk._masked_printing import print_without_credentials
 
-from ._models._base import _extract_fields, _model_list, _snake_keys
-
-
-def _as_dict(value: Any) -> dict[str, Any]:
-    return dict(value) if isinstance(value, Mapping) else {}
-
-
-def _as_str_tuple(value: Any) -> tuple[str, ...]:
-    return tuple(str(item) for item in value) if isinstance(value, list | tuple) else ()
-
-
-def _as_int_tuple(value: Any) -> tuple[int, ...]:
-    return tuple(int(item) for item in value) if isinstance(value, list | tuple) else ()
+from ._models._base import _as_dict, _as_int_tuple, _as_str_tuple, _extract_fields, _model_list, _snake_keys
 
 
 @print_without_credentials

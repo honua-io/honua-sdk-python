@@ -165,6 +165,7 @@ def _geometry(kind: str, *height: float) -> dict[str, Any]:
     ids=["several types", "point with height", "polygons with heights"],
 )
 def test_geometries_are_kept(backend: str, geometries: list[dict[str, Any]], tmp_path: Path) -> None:
+    pytest.importorskip(backend)
     rows = [QueryFeature(id=1, properties={"value": 1}, geometry=geometry) for geometry in geometries]
     write_flatgeobuf(rows, tmp_path / "out.fgb", options=FlatGeobufWriteOptions(backend=backend))  # type: ignore[arg-type]
     read = read_flatgeobuf(tmp_path / "out.fgb").features
@@ -173,6 +174,7 @@ def test_geometries_are_kept(backend: str, geometries: list[dict[str, Any]], tmp
 
 @pytest.mark.parametrize("other", [_geometry("Point"), _geometry("Polygon", 3.0)], ids=["no height", "other type"])
 def test_fiona_refuses_heights_that_it_would_drop(other: dict[str, Any], tmp_path: Path) -> None:
+    pytest.importorskip("fiona")
     rows = [QueryFeature(id=1, properties={}, geometry=shape) for shape in (_geometry("Point", 3.0), other)]
     with pytest.raises(ValueError, match="same type"):
         write_flatgeobuf(rows, tmp_path / "out.fgb", options=FlatGeobufWriteOptions(backend="fiona"))
@@ -180,5 +182,6 @@ def test_fiona_refuses_heights_that_it_would_drop(other: dict[str, Any], tmp_pat
 
 @backends
 def test_a_signaling_nan_is_a_missing_value(backend: str, tmp_path: Path) -> None:
+    pytest.importorskip(backend)
     write_flatgeobuf(_rows("value", [Decimal("sNaN"), 1]), tmp_path / "out.fgb", options=FlatGeobufWriteOptions(backend=backend))  # type: ignore[arg-type]
     assert _column_from_gdal(tmp_path / "out.fgb") == [None, 1]

@@ -115,7 +115,7 @@ class AdminCompatibilityMetadata:
     def from_dict(cls, data: dict[str, Any]) -> AdminCompatibilityMetadata:
         d = _snake_keys(data)
         control_plane_api = d.get("control_plane_api")
-        metadata_schemas = d.get("metadata_schemas", [])
+        metadata_schemas = d.get("metadata_schemas") or []
         features = d.get("features")
         d["control_plane_api"] = (
             AdminControlPlaneApiCompatibility.from_dict(control_plane_api)

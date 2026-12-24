@@ -73,6 +73,8 @@ def _extract_fields(cls: type, data: dict[str, Any]) -> dict[str, Any]:
         value = data.get(item.name)
         if value is None and item.default_factory is not MISSING:
             continue
+        if value is None and item.name in data and str(item.type).startswith("list["):
+            value = []
         was_left_out = describes_model and item.default is MISSING and "None" in str(item.type)
         if item.name in data or was_left_out:
             extracted[item.name] = value

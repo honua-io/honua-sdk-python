@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 import json
+from dataclasses import MISSING, fields
 from email import message_from_bytes
 from io import BytesIO
 from typing import Any
@@ -12,6 +13,7 @@ import httpx
 import pytest
 
 from honua_admin import AsyncHonuaAdminClient, DatasetImportRequest, FileImportSource, HonuaAdminClient
+from honua_admin import _models as models
 from honua_admin.cli import main as admin_main
 from honua_admin.raw import RawRequest
 from honua_sdk import HonuaHttpError
@@ -144,3 +146,23 @@ def test_an_unusable_identifier_is_a_usage_error(arguments: list[str], capsys: p
     for main in (admin_main, sdk_main):
         assert main([*arguments, "--base-url", "https://gis.example.test"]) == 2
         assert "error:" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("model", "field"),
+    [
+        (models.TableDiscoveryResponse, "tables"),
+        (models.TableInfo, "columns"),
+        (models.ManifestApplyResult, "entries"),
+        (models.MetadataManifest, "resources"),
+        (models.MetadataManifest, "drifted_resources"),
+        (models.AdminCompatibilityMetadata, "metadata_schemas"),
+        (models.ServiceSettingsResponse, "enabled_protocols"),
+        (models.ServiceSettingsResponse, "available_protocols"),
+        (models.AccessPolicyResponse, "allowed_write_roles"),
+    ],
+)
+def test_a_null_list_of_a_model_is_empty(model: Any, field: str) -> None:
+    required = {item.name: None for item in fields(model) if item.default is MISSING and item.default_factory is MISSING}
+
+    assert getattr(model.from_dict({**required, field: None}), field) == []

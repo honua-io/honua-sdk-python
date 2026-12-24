@@ -218,7 +218,7 @@ class ManifestApplyResult:
         d = _snake_keys(data)
         s = d.get("summary")
         d["summary"] = ManifestApplySummary.from_dict(s) if isinstance(s, dict) else s
-        raw_entries = d.get("entries", [])
+        raw_entries = d.get("entries") or []
         d["entries"] = [ManifestApplyEntry.from_dict(e) for e in raw_entries]
         return cls(**_extract_fields(cls, d))
 
@@ -234,9 +234,9 @@ class MetadataManifest:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> MetadataManifest:
         d = _snake_keys(data)
-        raw_res = d.get("resources", [])
+        raw_res = d.get("resources") or []
         d["resources"] = [MetadataResource.from_dict(r) for r in raw_res]
-        raw_drifted = d.get("drifted_resources", [])
+        raw_drifted = d.get("drifted_resources") or []
         d["drifted_resources"] = [MetadataResourceIdentifier.from_dict(r) for r in raw_drifted]
         return cls(**_extract_fields(cls, d))
 

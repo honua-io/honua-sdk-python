@@ -12,6 +12,8 @@ Transports / auth / error helpers:
 
 * :class:`AsyncRetryTransport`
 * :class:`RetryTransport`
+* :class:`AsyncDefaultTransport`, :class:`DefaultTransport` — the route of a client without
+  ``client=`` or ``transport=``: direct, or through the proxy that the environment names
 * :class:`AuthProvider`
 
 HTTP helpers (no leading underscore):
@@ -63,6 +65,7 @@ from ._auth_refresh import (
     refresh_auth_headers,
     refresh_auth_headers_async,
 )
+from ._default_transport import AsyncDefaultTransport, DefaultTransport
 from ._http import (
     HTTP_LIBRARY_ERRORS,
     INSECURE_HTTP_OPT_IN_ENV,
@@ -110,9 +113,11 @@ from .errors import (
 __all__ = [
     "HTTP_LIBRARY_ERRORS",
     "INSECURE_HTTP_OPT_IN_ENV",
+    "AsyncDefaultTransport",
     "AsyncNonClosingTransport",
     "AsyncRetryTransport",
     "AuthProvider",
+    "DefaultTransport",
     "HonuaAuthError",
     "HonuaHttpError",
     "HonuaRateLimitError",

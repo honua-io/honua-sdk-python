@@ -10,6 +10,7 @@ from urllib.parse import urljoin
 import httpx
 
 from honua_sdk._async_retry import AsyncNonClosingTransport
+from honua_sdk._default_transport import AsyncDefaultTransport, DefaultTransport
 from honua_sdk._http import HTTP_LIBRARY_ERRORS, to_http_error, to_transport_error
 from honua_sdk._redaction import redact_document, redact_text, text_leaf_masker
 from honua_sdk._retry import NonClosingTransport
@@ -53,7 +54,7 @@ def _unwrap_sync_transport(host_client: Any) -> httpx.BaseTransport:
     if isinstance(raw_transport, httpx.BaseTransport):
         wrapped = getattr(raw_transport, "_wrapped", raw_transport)
         return NonClosingTransport(wrapped if isinstance(wrapped, httpx.BaseTransport) else raw_transport)
-    return httpx.HTTPTransport()
+    return DefaultTransport()
 
 
 def _unwrap_async_transport(host_client: Any) -> httpx.AsyncBaseTransport:
@@ -65,7 +66,7 @@ def _unwrap_async_transport(host_client: Any) -> httpx.AsyncBaseTransport:
     if isinstance(raw_transport, httpx.AsyncBaseTransport):
         wrapped = getattr(raw_transport, "_wrapped", raw_transport)
         return AsyncNonClosingTransport(wrapped if isinstance(wrapped, httpx.AsyncBaseTransport) else raw_transport)
-    return httpx.AsyncHTTPTransport()
+    return AsyncDefaultTransport()
 
 
 def _send_session_request_sync(

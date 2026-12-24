@@ -27,6 +27,7 @@ from ._client_protocol import (
     ClientInitOptions,
     StreamRequestOptions,
 )
+from ._default_transport import AsyncDefaultTransport
 from ._edit_features import EditFeatures
 from ._endpoints import ColumnarQueryOptions, ParquetQueryOptions
 from ._grpc_pool import (
@@ -236,7 +237,7 @@ class AsyncHonuaClient(_HonuaClientState):
         # ``with_options(max_retries=…)``. Installing it unconditionally is what
         # lets a client built with ``max_retries=0`` later opt into retries via
         # ``with_options(max_retries=N)`` instead of silently no-op'ing.
-        inner = transport or httpx.AsyncHTTPTransport()
+        inner = transport or AsyncDefaultTransport()
         retry_transport = AsyncRetryTransport(inner, max_retries=max_retries)
         retry_transport.set_auth_refresh(build_auth_refresh_hook_async(trusted_authority, auth_provider))
         effective_transport: httpx.AsyncBaseTransport = retry_transport

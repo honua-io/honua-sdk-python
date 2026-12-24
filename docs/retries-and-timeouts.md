@@ -72,6 +72,36 @@ times. Without a key it sends the edit once. When no reply arrives, the call rai
 passed. The edit may have been applied, so read the data before you repeat it. Both
 errors are also a `HonuaTransportError`, as for an edit over HTTP.
 
+## Proxies
+
+A client that you create without `client=` or `transport=` reads the usual
+environment variables, as `httpx` does: `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`
+and `NO_PROXY`, in upper or lower case. This holds for `HonuaClient`,
+`HonuaAdminClient`, the portal and geocoding clients, and their async forms. The
+variables are read when you create the client.
+
+- Credentials still go only to the host and port of `base_url`. For an `https://`
+  server the proxy forwards an encrypted tunnel and does not see them.
+- Requests to `localhost` and loopback addresses never use the proxy.
+- A SOCKS proxy needs `pip install "httpx[socks]"`.
+
+To name the proxy in code, or to give it a private certificate authority, pass a
+transport. The SDK keeps its retries and its sign-in handling, and it does not
+read the environment variables:
+
+```python
+import httpx
+from honua_sdk import HonuaClient
+
+client = HonuaClient(
+    "https://honua.example",
+    api_key="honua-api-key",
+    transport=httpx.HTTPTransport(proxy="http://proxy.example:3128"),
+)
+```
+
+Use `httpx.AsyncHTTPTransport(proxy=...)` for an async client.
+
 ## Transport-exception retries
 
 In addition to retriable status codes, the transport retries the

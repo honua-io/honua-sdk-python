@@ -11,6 +11,7 @@ import httpx
 
 from . import _geocoding_batch
 from ._auth_refresh import build_auth_refresh_hook
+from ._default_transport import DefaultTransport
 from ._geocoding_models import (
     BatchGeocodeLocation,
     BatchGeocodeOptions,
@@ -110,7 +111,7 @@ class HonuaGeocodingClient:
         # matching the core client so retry installation is consistent across
         # the SDK. The transport only retries when its budget is positive, so a
         # zero budget is a single attempt (no behaviour change).
-        inner = transport or httpx.HTTPTransport()
+        inner = transport or DefaultTransport()
         retry_transport = RetryTransport(inner, max_retries=max_retries)
         retry_transport.set_auth_refresh(build_auth_refresh_hook(trusted_authority, auth_provider))
         effective_transport: httpx.BaseTransport = retry_transport

@@ -108,7 +108,8 @@ async def test_a_job_result_that_is_not_json_can_be_read(client_type: Any) -> No
     client = _client(client_type, lambda _: httpx.Response(200, text="a,b\n1,2\n", headers={"Content-Type": "text/csv"}))
 
     assert await _finish(client.ogc_processes().job_result_bytes("7")) == b"a,b\n1,2\n"
-    assert await _finish(client.ogc_processes().execute_bytes("export", {"inputs": {}})) == b"a,b\n1,2\n"
+    executed = client.ogc_processes().execute_bytes("geometry.length", {"inputs": {"wkb": "AQ==", "srid": 4326}})
+    assert await _finish(executed) == b"a,b\n1,2\n"
 
 
 @pytest.mark.parametrize(

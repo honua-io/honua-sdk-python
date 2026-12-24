@@ -12,7 +12,7 @@ import httpx
 import pytest
 
 import honua_gp
-from honua_gp import HonuaGpUnsupportedError
+from honua_gp import HonuaGpConfigurationError
 from honua_gp.analysis import Near, SpatialJoin
 from honua_gp.management import MakeFeatureLayer, SelectLayerByAttribute
 from honua_sdk import HonuaClient
@@ -106,7 +106,7 @@ def test_a_row_without_a_shape_is_editable_and_a_shape_is_not_cleared_silently(m
             cursor.updateRow([(-122.45, 37.75)])
     with honua_gp.da.UpdateCursor("scratch", ["SHAPE@"]) as cursor:
         for _ in cursor:
-            with pytest.raises(HonuaGpUnsupportedError, match="cannot remove the geometry"):
+            with pytest.raises(HonuaGpConfigurationError, match="cannot be set to None"):
                 cursor.updateRow([None])
 
 

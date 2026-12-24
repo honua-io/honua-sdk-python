@@ -31,30 +31,40 @@ from ._replica_sync_models import (
 _WITHHELD_BY_SERVER = "The server kept its own version of the feature."
 _DISCARD_EDITS_SQL = """
 DELETE FROM pending_edits
-WHERE replica_id = ? AND layer_id = ? AND object_id = ? AND outcome_unknown = 0
+WHERE replica_id = ? AND layer_id = ? AND object_id = ?
 """
 _HOLD_QUEUED_EDITS_SQL = """
 UPDATE pending_edits SET rejection = ?
 WHERE replica_id = ? AND layer_id = ? AND object_id = ? AND rejection IS NULL AND upload_key IS NULL
 """
 _REQUEUE_REJECTED_EDITS_SQL = """
-UPDATE pending_edits SET rejection = NULL, overtaken = 0
-WHERE replica_id = ? AND layer_id = ? AND object_id = ? AND outcome_unknown = 0
+UPDATE pending_edits SET rejection = NULL, outcome_unknown = 0, overtaken = 0
+WHERE replica_id = ? AND layer_id = ? AND object_id = ?
 """
 _OVERTAKEN = "The server changed the feature after this edit was queued."
 _ROWS_OF_QUEUED_EDITS_SQL = """
-SELECT DISTINCT layer_id, object_id, attributes_json, geometry_json
+SELECT layer_id, object_id, attributes_json, geometry_json
 FROM pending_edits LEFT JOIN features USING (replica_id, layer_id, object_id)
-WHERE replica_id = ? AND object_id >= 0 AND outcome_unknown = 0
+WHERE replica_id = ? AND object_id >= 0
+GROUP BY layer_id, object_id HAVING SUM(operation = 'add') = 0
 """
 _MARK_OVERTAKEN_SQL = """
 UPDATE pending_edits SET overtaken = 1
-WHERE replica_id = ? AND layer_id = ? AND object_id = ? AND outcome_unknown = 0
+WHERE replica_id = ? AND layer_id = ? AND object_id = ?
 """
 _HOLD_OVERTAKEN_EDITS_SQL = """
 UPDATE pending_edits SET rejection = CASE overtaken WHEN 1 THEN ? ELSE ? END
 WHERE replica_id = ? AND rejection IS NULL AND upload_key IS NULL AND (layer_id, object_id) IN (
     SELECT layer_id, object_id FROM pending_edits WHERE replica_id = ? AND overtaken = 1 AND rejection IS NULL
+)
+"""
+_OVERTAKEN_FEATURES_IN_QUEUE_SQL = """
+SELECT DISTINCT layer_id, object_id FROM pending_edits
+WHERE replica_id = ? AND overtaken = 1 AND rejection IS NULL AND upload_key IS NULL
+"""
+_CLEAR_OVERTAKEN_SQL = """
+UPDATE pending_edits SET overtaken = 0 WHERE (replica_id, layer_id, object_id) IN (
+    SELECT replica_id, layer_id, object_id FROM pending_edits WHERE edit_id = ?
 )
 """
 _MARK_OVERWRITTEN_SQL = """
@@ -248,21 +258,25 @@ class ConflictTable:
         """
         rows = self.rows_of_queued_edits(replica_id)
         changed = [feature for feature, row in rows_before.items() if rows.get(feature) != row]
+        self._conn.executemany(_MARK_OVERTAKEN_SQL, [(replica_id, *feature) for feature in changed])
+        self._open_conflicts(replica_id, changed, rows)
+        self.record_server_rows(replica_id, changed)
+
+    def _open_conflicts(
+        self, replica_id: str, features: Sequence[tuple[int, int]], rows: Mapping[tuple[int, int], StoredRow | None]
+    ) -> None:
+        """Open a conflict for each of *features* that has no undecided one."""
         undecided = {
             (conflict.layer_id, conflict.object_id)
             for conflict in self.records(replica_id, "open")
             if not conflict.applied
         }
-        self._conn.executemany(_MARK_OVERTAKEN_SQL, [(replica_id, *feature) for feature in changed])
-        self.insert(
-            replica_id,
-            [
-                self._overtaking_conflict((replica_id, *feature), rows.get(feature))
-                for feature in changed
-                if feature not in undecided
-            ],
-        )
-        self.record_server_rows(replica_id, changed)
+        conflicts = [
+            self._overtaking_conflict((replica_id, *feature), rows.get(feature))
+            for feature in features
+            if feature not in undecided
+        ]
+        self.insert(replica_id, conflicts)
 
     def _overtaking_conflict(self, feature: tuple[str, int, int], row: StoredRow | None) -> ReplicaConflictRecord:
         edit = row_to_pending_edit(self._queued_edits(feature)[0])
@@ -275,12 +289,25 @@ class ConflictTable:
         )
 
     def hold_overtaken_edits(self, replica_id: str) -> None:
-        """Keep each edit of a feature that a download changed in the queue until one side is chosen."""
+        """Keep each edit of a feature that a download changed in the queue until one side is chosen.
+
+        A feature whose conflict is decided already gets a new one, because its edit could not leave
+        the queue without a choice. The next download delivers the server's side of it.
+        """
+        found = self._conn.execute(_OVERTAKEN_FEATURES_IN_QUEUE_SQL, (replica_id,)).fetchall()
+        features = [(int(row["layer_id"]), int(row["object_id"])) for row in found]
+        self._open_conflicts(replica_id, features, self.rows_of_queued_edits(replica_id))
         self._conn.execute(_HOLD_OVERTAKEN_EDITS_SQL, (_OVERTAKEN, DEPENDS_ON_REJECTED_EDIT, replica_id, replica_id))
 
-    def mark_overwritten(self, edit_ids: Collection[int]) -> None:
-        """Record that the server applied these edits over the change that a download had delivered."""
+    def mark_overwritten(self, edit_ids: Collection[int], *, came_last: bool) -> None:
+        """Record that the server applied these edits over the change that a download had delivered.
+
+        ``came_last`` states that the edits replaced that change for certain. Then it cannot be
+        overwritten again by the later edits of the same features.
+        """
         self._conn.executemany(_MARK_OVERWRITTEN_SQL, [(edit_id,) for edit_id in edit_ids])
+        if came_last:
+            self._conn.executemany(_CLEAR_OVERTAKEN_SQL, [(edit_id,) for edit_id in edit_ids])
 
     def is_undecided(self, feature: tuple[str, int, int]) -> bool:
         """Whether an edit of the feature waits in the queue until one side of a conflict is chosen."""

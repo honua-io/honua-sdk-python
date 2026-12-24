@@ -31,7 +31,8 @@ CREATE TABLE IF NOT EXISTS replicas (
     page_token TEXT,
     layer_server_gens_json TEXT NOT NULL,
     updated_at INTEGER NOT NULL,
-    is_partial INTEGER NOT NULL DEFAULT 0
+    is_partial INTEGER NOT NULL DEFAULT 0,
+    download_unfinished INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS replica_layers (
@@ -95,7 +96,10 @@ CREATE TABLE IF NOT EXISTS conflicts (
 """
 
 _ADDED_COLUMNS = {
-    "replicas": {"is_partial": "INTEGER NOT NULL DEFAULT 0"},
+    "replicas": {
+        "is_partial": "INTEGER NOT NULL DEFAULT 0",
+        "download_unfinished": "INTEGER NOT NULL DEFAULT 0",
+    },
     "pending_edits": {
         "upload_key": "TEXT",
         "rejection": "TEXT",

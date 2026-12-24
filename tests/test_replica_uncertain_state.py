@@ -1,0 +1,137 @@
+"""After a lost reply no push overwrites the change of another user unseen, and every edit can still be decided."""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+
+from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaHttpError
+from honua_sdk.protocols import _replica_store
+from honua_sdk.protocols._replica_sync_codec import parse_synchronize_replica
+from honua_sdk.protocols._replica_uploads import QueueWindow
+from honua_sdk.protocols.replica_sync import (
+    AsyncReplicaSyncClient,
+    CreateReplicaOptions,
+    HonuaReplicaSyncError,
+    LocalConflictResolution,
+    LocalEditDraft,
+    LocalReplicaStore,
+    ReplicaConflictRecord,
+    ReplicaPageFeature,
+    ReplicaPageResponse,
+)
+
+from _replica_server import OBJECT_ID_FIELD, REPLICA, ReplicaServer, SharedReplica, download_window, feature, shared_replica
+
+_CHANGED = {"updateFeatures": [feature(1, "server name")]}
+
+
+@pytest.fixture
+def replica(tmp_path: Path) -> Iterator[SharedReplica]:
+    with shared_replica(tmp_path / "replica.db") as shared:
+        yield shared
+
+
+def test_a_pull_that_does_not_finish_blocks_the_push_until_one_does(replica: SharedReplica) -> None:
+    replica.queue("client name")
+    replica.server.rows[1] = "server name"
+    replica.server.windows.append(httpx.Response(504))
+    with pytest.raises(HonuaHttpError):
+        replica.sync.pull_changes(REPLICA, replica.store)
+
+    with pytest.raises(HonuaReplicaSyncError, match="pull_changes"):
+        replica.push()
+    assert replica.server.uploads == []
+
+    replica.pull(_CHANGED)
+    replica.push()
+
+    assert replica.server.rows[1] == "server name"
+    assert len(replica.open_conflicts()) == 1
+
+
+@pytest.mark.parametrize("full_copy", [False, True])
+def test_a_pull_that_stops_between_two_windows_blocks_the_push(replica: SharedReplica, *, full_copy: bool) -> None:
+    replica.queue("client name")
+    first = download_window(11, {1: "server name"}, exceededTransferLimit=True, fullResyncRequired=full_copy)
+    replica.server.windows += [first, httpx.Response(504)]
+
+    with pytest.raises(HonuaHttpError):
+        replica.sync.pull_changes(REPLICA, replica.store)
+    if full_copy:
+        with pytest.raises(HonuaReplicaSyncError, match="pull_changes"):
+            replica.push()
+    else:
+        replica.push()
+
+    assert replica.server.uploads == []
+
+
+def test_an_unfinished_pull_does_not_block_the_last_write_or_new_features(replica: SharedReplica) -> None:
+    replica.store.begin_download(REPLICA)
+    replica.store.queue_edit(REPLICA, LocalEditDraft(0, "add", payload={"attributes": {"name": "new"}}))
+    assert replica.push().success
+
+    replica.queue("client name")
+    assert replica.push("lastWriteWins").success
+
+
+def test_an_edit_with_an_unknown_outcome_does_not_overwrite_a_pulled_change(
+    replica: SharedReplica, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    replica.queue("client name")
+    replica.store.next_upload(REPLICA, conflict_handling="manualReview")
+    replica.queue("later client name")
+    monkeypatch.setattr(_replica_store, "may_repeat_upload", lambda *_: False)
+    replica.push()
+    unknown = [edit.edit_id for edit in replica.store.list_pending_edits(REPLICA) if edit.outcome_unknown]
+    assert len(unknown) == 2
+
+    replica.pull(_CHANGED)
+    assert len(replica.open_conflicts()) == 1
+    replica.store.requeue_edits(REPLICA, unknown)
+    replica.push()
+
+    assert replica.server.uploads == []
+    replica.store.resolve_conflict(REPLICA, LocalConflictResolution(0, 1, "keep_client"))
+    assert replica.push().success
+    assert replica.server.rows[1] == "later client name"
+
+
+@pytest.mark.parametrize("choice", ["keep_client", "keep_server"])
+def test_a_choice_settles_an_edit_with_an_unknown_outcome(
+    replica: SharedReplica, monkeypatch: pytest.MonkeyPatch, choice: Any
+) -> None:
+    replica.queue("client name")
+    replica.store.next_upload(REPLICA, conflict_handling="manualReview")
+    monkeypatch.setattr(_replica_store, "may_repeat_upload", lambda *_: False)
+    replica.push()
+    replica.pull(_CHANGED)
+
+    replica.store.resolve_conflict(REPLICA, LocalConflictResolution(0, 1, choice))
+
+    assert replica.push().success
+    assert replica.server.rows[1] == ("client name" if choice == "keep_client" else "server name")
+
+
+@pytest.mark.parametrize("choice", ["keep_client", "keep_server"])
+def test_a_later_edit_can_still_be_decided_after_a_repeated_upload(replica: SharedReplica, choice: Any) -> None:
+    replica.queue("client name")
+    replica.store.next_upload(REPLICA, conflict_handling="manualReview")
+    replica.queue("later client name")
+    replica.pull(_CHANGED)
+    replica.push()
+    assert [conflict.applied for conflict in replica.open_conflicts()] == [True, False]
+
+    replica.pull(_CHANGED)
+    replica.store.resolve_conflict(REPLICA, LocalConflictResolution(0, 1, choice))
+    result = replica.push()
+
+    assert result.success
+    assert (replica.store.list_pending_edits(REPLICA), replica.open_conflicts()) == ((), ())
+    assert replica.server.rows[1] == ("later client name" if choice == "keep_client" else "server name")

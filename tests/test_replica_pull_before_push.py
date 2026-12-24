@@ -10,10 +10,14 @@ from typing import Any
 import httpx
 import pytest
 
-from honua_sdk import AsyncHonuaClient, HonuaClient
+from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaHttpError
+from honua_sdk.protocols import _replica_store
+from honua_sdk.protocols._replica_sync_codec import parse_synchronize_replica
+from honua_sdk.protocols._replica_uploads import QueueWindow
 from honua_sdk.protocols.replica_sync import (
     AsyncReplicaSyncClient,
     CreateReplicaOptions,
+    HonuaReplicaSyncError,
     LocalConflictResolution,
     LocalEditDraft,
     LocalReplicaStore,
@@ -22,52 +26,15 @@ from honua_sdk.protocols.replica_sync import (
     ReplicaPageResponse,
 )
 
-from _replica_server import OBJECT_ID_FIELD, REPLICA, ReplicaServer, download_window, feature
+from _replica_server import OBJECT_ID_FIELD, REPLICA, ReplicaServer, SharedReplica, download_window, feature, shared_replica
 
 _CHANGED = {"updateFeatures": [feature(1, "server name")]}
 _DELETED = {"deleteIds": [1]}
 
 
-class SharedReplica:
-    """A replica of two rows with one queued edit of row 1, which another user changes at the server."""
-
-    def __init__(self, server: ReplicaServer, client: HonuaClient, store: LocalReplicaStore) -> None:
-        self.server = server
-        self.sync = client.replica_sync("field")
-        self.store = store
-        self._generation = 10
-
-    def queue(self, name: str, object_id: int = 1) -> None:
-        payload = {"attributes": {"name": name}}
-        self.store.queue_edit(REPLICA, LocalEditDraft(0, "update", object_id=object_id, payload=payload))
-
-    def pull(self, *changes: dict[str, Any], **reply: Any) -> None:
-        for change in changes:
-            for row in change.get("updateFeatures", []):
-                self.server.rows[row["attributes"][OBJECT_ID_FIELD]] = row["attributes"]["name"]
-            for object_id in change.get("deleteIds", []):
-                self.server.rows.pop(object_id, None)
-        self._generation += 1
-        edits = [{"id": 0, **change} for change in changes]
-        self.server.windows.append(download_window(self._generation, {}, edits=edits, **reply))
-        self.sync.pull_changes(REPLICA, self.store)
-
-    def push(self, conflict_handling: Any = "manualReview") -> Any:
-        return self.sync.push_edits(REPLICA, store=self.store, conflict_handling=conflict_handling)
-
-    def open_conflicts(self) -> tuple[ReplicaConflictRecord, ...]:
-        return self.store.list_conflicts(REPLICA, status="open")
-
-
 @pytest.fixture
 def replica(tmp_path: Path) -> Iterator[SharedReplica]:
-    server = ReplicaServer({1: "first", 2: "second"})
-    with (
-        HonuaClient("https://example.test", transport=httpx.MockTransport(server)) as client,
-        LocalReplicaStore(tmp_path / "replica.db") as store,
-    ):
-        shared = SharedReplica(server, client, store)
-        shared.sync.create_replica(CreateReplicaOptions("tablet", layers=[0]), store)
+    with shared_replica(tmp_path / "replica.db") as shared:
         yield shared
 
 
@@ -209,6 +176,46 @@ def test_a_change_that_arrives_twice_is_one_conflict(replica: SharedReplica) -> 
     assert (conflict.server_feature or {})["attributes"]["name"] == "newer server name"
 
 
+def test_the_edits_after_a_last_write_are_not_held_for_the_change_it_replaced(replica: SharedReplica) -> None:
+    replica.queue("client name")
+    replica.queue("later client name")
+    replica.pull(_CHANGED)
+    upload = replica.store.next_upload(REPLICA, queued=QueueWindow(max_edits=1))
+    assert upload is not None
+    reply = {"success": True, "syncDirection": "upload", "appliedUpdates": 1}
+    replica.store.settle_upload(upload, parse_synchronize_replica(reply))
+
+    assert replica.push().success
+    assert replica.server.rows[1] == "later client name"
+
+
+def test_a_conflict_that_the_server_reports_takes_the_place_of_the_pulled_one(replica: SharedReplica) -> None:
+    replica.queue("client name")
+    replica.store.next_upload(REPLICA)
+    replica.pull(_CHANGED)
+    reported = {"layerId": 0, "objectId": 1, "conflictType": 0, "applied": True, "editIndex": 0}
+    replica.server.upload_reply = {"conflicts": [reported]}
+
+    replica.push("lastWriteWins")
+
+    assert [conflict.edit_index for conflict in replica.open_conflicts()] == [0]
+
+
+def test_an_add_that_an_earlier_release_stored_with_a_positive_id_is_no_edit_of_that_row(
+    replica: SharedReplica, tmp_path: Path
+) -> None:
+    replica.store.queue_edit(REPLICA, LocalEditDraft(0, "add", -1, {"attributes": {"name": "new"}}))
+    with sqlite3.connect(tmp_path / "replica.db") as earlier:
+        earlier.execute("UPDATE pending_edits SET object_id = 1")
+    earlier.close()
+
+    replica.pull(_CHANGED)
+
+    assert replica.open_conflicts() == ()
+    assert replica.push().success
+    assert replica.server.rows == {1: "server name", 2: "second", 101: "new"}
+
+
 @pytest.mark.parametrize("complete_copy", [False, True], ids=["page of changes", "complete copy"])
 def test_a_page_over_grpc_opens_the_conflict_too(replica: SharedReplica, *, complete_copy: bool) -> None:
     replica.queue("client name")
@@ -234,6 +241,7 @@ def test_a_file_of_an_earlier_release_gets_the_protection(tmp_path: Path) -> Non
         with sqlite3.connect(path) as earlier:
             earlier.execute("ALTER TABLE pending_edits DROP COLUMN overtaken")
             earlier.execute("ALTER TABLE replicas DROP COLUMN is_partial")
+            earlier.execute("ALTER TABLE replicas DROP COLUMN download_unfinished")
             earlier.execute("UPDATE pending_edits SET object_id = NULL, payload_json = ?", (_LEGACY_PAYLOAD,))
         earlier.close()
         with LocalReplicaStore(path) as store:

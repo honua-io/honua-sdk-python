@@ -22592,6 +22592,10 @@
               "kind": "method",
               "signature": "(self, result: 'SynchronizeReplicaResult') -> 'LocalReplicaState | None'"
             },
+            "begin_download": {
+              "kind": "method",
+              "signature": "(self, replica_id: 'str') -> 'None'"
+            },
             "build_pending_layer_edits": {
               "kind": "method",
               "signature": "(self, replica_id: 'str') -> 'tuple[ReplicaLayerEdits, ...]'"

@@ -228,6 +228,8 @@ class ReplicaSyncClient(_SyncProtocol):
         reply exceeds the transfer limit, use :meth:`pull_changes` to download the rest.
         """
         form = build_synchronize_form(options)
+        if store is not None and options.sync_direction != "upload":
+            store.begin_download(options.replica_id)
         payload = self._json(
             "POST",
             f"{self.path}/synchronizeReplica",
@@ -260,11 +262,13 @@ class ReplicaSyncClient(_SyncProtocol):
         states ``full_resync_required``. Queued edits stay.
 
         A change to a feature with a queued edit opens a conflict in ``store`` that holds both
-        sides: see ``store.list_conflicts()``.
+        sides: see ``store.list_conflicts()``. After a pull that did not finish, a push with
+        ``conflict_handling="manualReview"`` raises until another one does.
         """
         state = store.get_replica(replica_id) if store is not None else None
         if store is None or state is None:
             return self.synchronize(SynchronizeReplicaOptions(replica_id=replica_id), store=store)
+        store.begin_download(replica_id)
         windows = PullWindows(state)
         while windows.incomplete:
             window = self.synchronize(
@@ -466,6 +470,8 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
         reply exceeds the transfer limit, use :meth:`pull_changes` to download the rest.
         """
         form = build_synchronize_form(options)
+        if store is not None and options.sync_direction != "upload":
+            store.begin_download(options.replica_id)
         payload = await self._json(
             "POST",
             f"{self.path}/synchronizeReplica",
@@ -498,11 +504,13 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
         states ``full_resync_required``. Queued edits stay.
 
         A change to a feature with a queued edit opens a conflict in ``store`` that holds both
-        sides: see ``store.list_conflicts()``.
+        sides: see ``store.list_conflicts()``. After a pull that did not finish, a push with
+        ``conflict_handling="manualReview"`` raises until another one does.
         """
         state = store.get_replica(replica_id) if store is not None else None
         if store is None or state is None:
             return await self.synchronize(SynchronizeReplicaOptions(replica_id=replica_id), store=store)
+        store.begin_download(replica_id)
         windows = PullWindows(state)
         while windows.incomplete:
             window = await self.synchronize(

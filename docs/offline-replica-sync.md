@@ -145,6 +145,11 @@ does not send the edit until you choose. A push with `"lastWriteWins"` sends it,
 stays open with `applied=True`, so that you can see what the edit replaced. Edits that you pass to
 `push_edits(edits=...)` are not compared with earlier downloads.
 
+The server takes a change as delivered once it has sent it, also when the reply is lost. So after a
+pull that did not finish, a push with `"manualReview"` raises `HonuaReplicaSyncError` until a later
+pull finishes. The same goes for a push that repeats an upload whose reply was lost while a pull
+delivered other changes. New features, and a push with `"lastWriteWins"`, are sent anyway.
+
 - `conflict.client_edit` is the edit that you queued.
 - `conflict.server_feature` holds the `attributes` and `geometry` of the server's row. The next
   `pull_changes()` delivers it, if an earlier one has not. Until then `conflict.server_deleted` is `None`; afterwards it says
@@ -158,6 +163,8 @@ Then choose with `store.resolve_conflict()`:
 
 Later edits of the same feature wait in the queue until you choose, and go the same way. If you send
 the edit again with `requeue_edits()` instead, the conflict is resolved once the server applies it.
+An edit with an `outcome_unknown` takes part too: `keep_client` sends it again and `keep_server`
+discards it. If you requeue it yourself, a push with `"manualReview"` still waits for the choice.
 
 ### When the server does not apply an edit
 

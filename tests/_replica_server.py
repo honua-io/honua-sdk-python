@@ -3,11 +3,21 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs
 
 import httpx
+
+from honua_sdk import HonuaClient
+from honua_sdk.protocols.replica_sync import (
+    CreateReplicaOptions,
+    LocalEditDraft,
+    LocalReplicaStore,
+    ReplicaConflictRecord,
+)
 
 REPLICA = "rep-1"
 OBJECT_ID_FIELD = "station_id"
@@ -108,3 +118,47 @@ def download_window(server_gen: int | None, names: Mapping[int, str], **reply: A
         "edits": [{"id": 0, "updateFeatures": [feature(object_id, name) for object_id, name in names.items()]}],
         **reply,
     }
+
+
+class SharedReplica:
+    """A replica of two rows with one queued edit of row 1, which another user changes at the server."""
+
+    def __init__(self, server: ReplicaServer, client: HonuaClient, store: LocalReplicaStore) -> None:
+        self.server = server
+        self.sync = client.replica_sync("field")
+        self.store = store
+        self._generation = 10
+
+    def queue(self, name: str, object_id: int = 1) -> None:
+        payload = {"attributes": {"name": name}}
+        self.store.queue_edit(REPLICA, LocalEditDraft(0, "update", object_id=object_id, payload=payload))
+
+    def pull(self, *changes: dict[str, Any], **reply: Any) -> None:
+        for change in changes:
+            for row in change.get("updateFeatures", []):
+                self.server.rows[row["attributes"][OBJECT_ID_FIELD]] = row["attributes"]["name"]
+            for object_id in change.get("deleteIds", []):
+                self.server.rows.pop(object_id, None)
+        self._generation += 1
+        edits = [{"id": 0, **change} for change in changes]
+        self.server.windows.append(download_window(self._generation, {}, edits=edits, **reply))
+        self.sync.pull_changes(REPLICA, self.store)
+
+    def push(self, conflict_handling: Any = "manualReview") -> Any:
+        return self.sync.push_edits(REPLICA, store=self.store, conflict_handling=conflict_handling)
+
+    def open_conflicts(self) -> tuple[ReplicaConflictRecord, ...]:
+        return self.store.list_conflicts(REPLICA, status="open")
+
+
+@contextmanager
+def shared_replica(path: Path) -> Iterator[SharedReplica]:
+    """Yield a :class:`SharedReplica` whose store is the file *path*."""
+    server = ReplicaServer({1: "first", 2: "second"})
+    with (
+        HonuaClient("https://example.test", transport=httpx.MockTransport(server)) as client,
+        LocalReplicaStore(path) as store,
+    ):
+        shared = SharedReplica(server, client, store)
+        shared.sync.create_replica(CreateReplicaOptions("tablet", layers=[0]), store)
+        yield shared

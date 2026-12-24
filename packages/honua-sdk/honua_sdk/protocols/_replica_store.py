@@ -301,7 +301,8 @@ class LocalReplicaStore:
         """Group the edits that the next push sends into its requests, in the order they are sent.
 
         An edit that the push would keep back is not in them: see its ``rejection`` in
-        :meth:`list_pending_edits` after the push.
+        :meth:`list_pending_edits` after the push. A push with ``manualReview`` also keeps back
+        the edits of a feature that a download has changed, which are in the requests here.
         """
         in_flight, forgotten = self._edits_of_stored_uploads(replica_id)
         edits = [
@@ -386,6 +387,10 @@ class LocalReplicaStore:
 
         ``queued`` limits which edits a new request holds, and ``conflict_handling`` says what
         the server does with an edit to a feature that it has changed since the last download.
+
+        Raises:
+            HonuaReplicaSyncError: ``conflict_handling`` is ``manualReview`` and a download did not
+                finish, so the server may have changes that neither side has compared with the edits.
         """
         require_conflict_handling(conflict_handling)
         with self._conn:
@@ -409,6 +414,8 @@ class LocalReplicaStore:
             edits = next_upload_edits(waiting, queued.max_edits)
             if not edits:
                 return None
+            if conflict_handling == "manualReview" and any(edit.operation != "add" for edit in edits):
+                self._require_finished_download(replica_id)
             state = self.get_replica(replica_id)
             form = build_upload_form(
                 SynchronizeReplicaOptions(
@@ -447,7 +454,11 @@ class LocalReplicaStore:
             reasons = rejected_edits(edits, result)
             applied = [edit for edit in edits if edit.edit_id not in reasons]
             self._reject(reasons)
-            self._conflicts.mark_overwritten([edit.edit_id for edit in applied])
+            self._conflicts.insert(upload.replica_id, with_queued_edits(result.conflicts, edits))
+            came_last = not self._downloaded_since(upload)
+            self._conflicts.mark_overwritten([edit.edit_id for edit in applied], came_last=came_last)
+            if applied and not came_last:
+                self._set_download_unfinished(upload.replica_id, unfinished=True)
             self._conn.executemany(
                 "DELETE FROM pending_edits WHERE edit_id = ?",
                 [(edit.edit_id,) for edit in applied],
@@ -455,7 +466,6 @@ class LocalReplicaStore:
             new_ids = object_ids_of_adds(edits, result, reasons)
             self._apply_to_local_copy(upload, with_server_ids(applied, new_ids))
             self._conflicts.close_applied(upload.replica_id, {(edit.layer_id, edit.object_id) for edit in applied})
-            self._conflicts.insert(upload.replica_id, with_queued_edits(result.conflicts, edits))
             rejected_ids = {edit.object_id for edit in edits if edit.edit_id in reasons}
             created_ids = {
                 edit.object_id: new_ids[edit.edit_id]
@@ -485,6 +495,42 @@ class LocalReplicaStore:
         sent_at = upload.form.get("replicaServerGen")
         if applied and state is not None and sent_at is not None:
             self._conn.execute(UPSERT_REPLICA_SQL, _replica_params(state_at_most(state, int(sent_at))))
+
+    def _downloaded_since(self, upload: QueuedUpload) -> bool:
+        """Whether a download may have delivered changes after *upload* was built."""
+        state = self.get_replica(upload.replica_id)
+        if state is None:
+            return False
+        stated = upload.form.get("replicaServerGen")
+        sent_at = None if stated is None else int(stated)
+        return self._is_download_unfinished(upload.replica_id) or download_position(state) != sent_at
+
+    def begin_download(self, replica_id: str) -> None:
+        """Record that a download is requested, until :meth:`apply_sync_result` stores a complete one.
+
+        The server takes a change as delivered once it has sent it, also when the reply is lost, and
+        reports no conflict with it from then on.
+        """
+        with self._conn:
+            self._set_download_unfinished(replica_id, unfinished=True)
+
+    def _set_download_unfinished(self, replica_id: str, *, unfinished: bool) -> None:
+        self._conn.execute(
+            "UPDATE replicas SET download_unfinished = ? WHERE replica_id = ?", (int(unfinished), replica_id)
+        )
+
+    def _is_download_unfinished(self, replica_id: str) -> bool:
+        row = self._conn.execute(
+            "SELECT download_unfinished FROM replicas WHERE replica_id = ?", (replica_id,)
+        ).fetchone()
+        return row is not None and bool(row["download_unfinished"])
+
+    def _require_finished_download(self, replica_id: str) -> None:
+        if self._is_download_unfinished(replica_id):
+            raise HonuaReplicaSyncError(
+                "The last download of this replica did not finish, so a change of another user could be"
+                " overwritten unseen. Call pull_changes() before you push with 'manualReview'."
+            )
 
     def _uploaded_edits(self, upload: QueuedUpload) -> list[PendingLocalEdit]:
         rows = self._conn.execute(
@@ -541,7 +587,9 @@ class LocalReplicaStore:
         """Send rejected edits again with the next push.
 
         ``None`` requeues every rejected edit except those with an ``outcome_unknown``. The
-        server may have applied these, so name them once you know that it did not.
+        server may have applied these, so name them once you know that it did not. When a download
+        has changed the feature of such an edit, a push with ``manualReview`` still asks you to
+        choose a side first.
         """
         rejected = [edit for edit in self.list_pending_edits(replica_id) if edit.rejection is not None]
         if edit_ids is None:
@@ -550,7 +598,8 @@ class LocalReplicaStore:
             requeued = {edit.edit_id for edit in rejected}.intersection(int(edit_id) for edit_id in edit_ids)
         with self._conn:
             self._conn.executemany(
-                "UPDATE pending_edits SET rejection = NULL, outcome_unknown = 0, overtaken = 0 WHERE edit_id = ?",
+                "UPDATE pending_edits SET rejection = NULL, outcome_unknown = 0,"
+                " overtaken = overtaken AND outcome_unknown WHERE edit_id = ?",
                 [(edit_id,) for edit_id in requeued],
             )
         return len(requeued)
@@ -692,6 +741,8 @@ class LocalReplicaStore:
                 self._conflicts.queue_withheld_edits(result.replica_id, result.conflicts)
             self._record_server_side(result.replica_id, result)
             self._conn.execute(UPSERT_REPLICA_SQL, _replica_params(next_state))
+            if _moves_position(result):
+                self._set_download_unfinished(result.replica_id, unfinished=False)
         return self.get_replica(result.replica_id) or next_state
 
     def _record_server_side(self, replica_id: str, result: SynchronizeReplicaResult) -> None:

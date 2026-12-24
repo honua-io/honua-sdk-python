@@ -46,7 +46,7 @@ from ._errors import (
     HonuaGpConfigurationError,
     HonuaGpResolveError,
 )
-from ._layer_reads import dataset_srid, layer_alias, open_layer
+from ._layer_reads import dataset_srid, layer_alias
 from ._management_projectors import MANAGEMENT_PROJECTORS
 from ._output_artifact import OutputArtifact, read_output_artifact
 from ._overlay_projectors import ANALYSIS_OVERLAY_PROJECTORS
@@ -361,25 +361,27 @@ _SERVER_WHERE_LIMIT = 4000
 """The longest ``where`` input, in characters, that honua-server's processes accept."""
 
 
-def _input_filter(param: str, bound: Mapping[str, Any], *, session: HonuaSession) -> str | None:
-    """SQL filter that keeps a server process inside the layer's filter, selection and ``where_clause``."""
+def _input_filter(param: str, bound: Mapping[str, Any], *, session: HonuaSession) -> dict[str, str]:
+    """Process inputs that keep a server process inside the layer's filter, selection and ``where_clause``."""
 
-    value, where_clause = bound.get(param), bound.get("where_clause")
+    value = bound.get(param)
     alias = layer_alias(value, session=session)
-    selected = alias.visible_ids if alias is not None else None
-    if alias is None or selected is None:
-        where = combine_where(alias and alias.where, where_clause)
-        cause, remedy = "a filter", "Shorten it."
-    else:
-        where = combine_where(open_layer(value, session=session).as_where(), where_clause)
-        cause = f"{len(selected)} selected features, which this tool sends as a filter"
-        remedy = "Select fewer features, or make a layer with a where_clause instead."
+    where = combine_where(alias and alias.where, bound.get("where_clause"))
     if where and len(where) > _SERVER_WHERE_LIMIT:
         raise HonuaGpConfigurationError(
-            f"{param}={value!r} has {cause} of {len(where):,} characters, and the server accepts at most "
-            f"{_SERVER_WHERE_LIMIT:,}. {remedy}"
+            f"{param}={value!r} has a filter of {len(where):,} characters, and the server accepts at most "
+            f"{_SERVER_WHERE_LIMIT:,}. Shorten it."
         )
-    return where
+    inputs = {"where": where} if where else {}
+    selected = alias.visible_ids if alias is not None else None
+    if selected is None:
+        return inputs
+    if not selected:
+        raise HonuaGpConfigurationError(
+            f"{param}={value!r} has no selected features, and honua-server would run on every feature. "
+            "Select features, or clear the selection."
+        )
+    return {**inputs, "objectIds": ",".join(str(object_id) for object_id in sorted(selected))}
 
 
 def _reject_limited_input(label: str, value: Any, *, session: HonuaSession) -> None:
@@ -412,9 +414,7 @@ def _project_buffer(bound: Mapping[str, Any], *, session: HonuaSession, projecte
     group_fields = _csv_fields(bound.get("dissolve_field"))
     if group_fields:
         inputs["groupByFields"] = group_fields
-    where = _input_filter("in_features", bound, session=session)
-    if where:
-        inputs["where"] = where
+    inputs.update(_input_filter("in_features", bound, session=session))
     projected.inputs = inputs
     projected.origin = _layer_origin(bound.get("in_features"), session=session)
     _reserve_output(bound.get("out_feature_class"), session=session, projected=projected)
@@ -432,9 +432,7 @@ def _project_spatial_join(bound: Mapping[str, Any], *, session: HonuaSession, pr
     _reject_limited_input("analysis.SpatialJoin join_features", bound.get("join_features"), session=session)
     inputs["layerId"] = resolve_layer_id(bound.get("target_features"), session=session)
     inputs["joinLayerId"] = resolve_layer_id(bound.get("join_features"), session=session)
-    where = _input_filter("target_features", bound, session=session)
-    if where:
-        inputs["where"] = where
+    inputs.update(_input_filter("target_features", bound, session=session))
     projected.inputs = inputs
     projected.origin = _layer_origin(bound.get("target_features"), session=session)
     _reserve_output(bound.get("out_feature_class"), session=session, projected=projected)
@@ -565,9 +563,7 @@ def _project_dissolve(bound: Mapping[str, Any], *, session: HonuaSession, projec
     group_fields = _csv_fields(bound.get("dissolve_field"))
     if group_fields:
         inputs["groupByFields"] = group_fields
-    where = _input_filter("in_features", bound, session=session)
-    if where:
-        inputs["where"] = where
+    inputs.update(_input_filter("in_features", bound, session=session))
     projected.inputs = inputs
     projected.origin = _layer_origin(bound.get("in_features"), session=session)
     _reserve_output(bound.get("out_feature_class"), session=session, projected=projected)

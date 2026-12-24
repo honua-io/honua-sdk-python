@@ -2095,6 +2095,15 @@ in <code>"wkt"</code>, <code>"latlon"</code>, or <code>"none"</code> geometry mo
 <span class="nb">print</span><span class="p">(</span><span class="n">wkt_buffer</span><span class="o">.</span><span class="n">getvalue</span><span class="p">())</span>
 </code></pre></div>
 <h3 id="optional-flatgeobuf-read_flatgeobuf-write_flatgeobuf">Optional FlatGeobuf (<code>read_flatgeobuf</code> / <code>write_flatgeobuf</code>)<a class="headerlink" href="#optional-flatgeobuf-read_flatgeobuf-write_flatgeobuf" title="Permanent link">&para;</a></h3>
+<p>Every reader gives each feature the coordinate system that the file states, and every
+writer and conversion keeps it. <code>write_flatgeobuf</code> labels the file with that system. Set
+<code>FlatGeobufWriteOptions(crs=...)</code> only for features that state none, such as ones you built
+yourself. Without either, the file has no coordinate system. An integer, a boolean or a
+missing value is stored as it is, and a column whose values fit no single number type is
+written as text.</p>
+<p>A CSV file cannot state a coordinate system, except by the <code>SRID=</code> prefix of EWKT. Columns
+called latitude and longitude are read as EPSG:4326. For any other CSV file, pass
+<code>CsvReadOptions(crs=...)</code>.</p>
 <p>FlatGeobuf support uses <code>pyogrio</code> or <code>fiona</code> lazily (<code>pip install pyogrio</code> with
 <code>honua-sdk[geopandas]</code>, or <code>pip install fiona</code>). <code>FlatGeobufReadOptions</code> supports spatial
 bounding-box pushdown (<code>bbox</code>), column projection (<code>columns</code>), and <code>max_features</code>.
@@ -2111,7 +2120,7 @@ it such a column is read as floating-point numbers, which cannot hold every inte
 
 <span class="c1"># `result` holds the features read from CSV in the previous example.</span>
 <span class="n">fgb_path</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="s2">"stations.fgb"</span><span class="p">)</span>
-<span class="n">write_flatgeobuf</span><span class="p">(</span><span class="n">result</span><span class="p">,</span> <span class="n">fgb_path</span><span class="p">,</span> <span class="n">options</span><span class="o">=</span><span class="n">FlatGeobufWriteOptions</span><span class="p">(</span><span class="n">crs</span><span class="o">=</span><span class="s2">"EPSG:4326"</span><span class="p">,</span> <span class="n">spatial_index</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+<span class="n">write_flatgeobuf</span><span class="p">(</span><span class="n">result</span><span class="p">,</span> <span class="n">fgb_path</span><span class="p">,</span> <span class="n">options</span><span class="o">=</span><span class="n">FlatGeobufWriteOptions</span><span class="p">(</span><span class="n">spatial_index</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
 <span class="n">subset</span> <span class="o">=</span> <span class="n">read_flatgeobuf</span><span class="p">(</span>
     <span class="n">fgb_path</span><span class="p">,</span>
     <span class="n">options</span><span class="o">=</span><span class="n">FlatGeobufReadOptions</span><span class="p">(</span><span class="n">bbox</span><span class="o">=</span><span class="p">(</span><span class="o">-</span><span class="mf">158.0</span><span class="p">,</span> <span class="mf">21.2</span><span class="p">,</span> <span class="o">-</span><span class="mf">157.7</span><span class="p">,</span> <span class="mf">21.35</span><span class="p">),</span> <span class="n">columns</span><span class="o">=</span><span class="p">(</span><span class="s2">"name"</span><span class="p">,),</span> <span class="n">max_features</span><span class="o">=</span><span class="mi">100</span><span class="p">),</span>

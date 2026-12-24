@@ -2951,8 +2951,10 @@ reserved for protocol-specific extension fields.</p>
         <p>Convert this result's features to a GeoPandas <code>GeoDataFrame</code>.</p>
 <p>Feature attributes become columns and each feature's geometry
 (via its <code>__geo_interface__</code> bridge) becomes the geometry column. The
-CRS is the one the response states. A response that states none gets the
-GeoJSON default <code>EPSG:4326</code>, or no CRS when the query asked for one.</p>
+CRS is the one that the response or the local file states. GeoJSON that
+states none gets its default <code>EPSG:4326</code>, or no CRS when the query asked
+for one. The CRS of any other data without one is unknown, so the frame
+has none.</p>
 <p>Pass <code>source="arrow"</code> (or omit <code>source</code> when <code>raw["arrow_table"]</code>
 is attached) to convert through the Arrow/GeoArrow fast path in
 :mod:<code>honua_sdk.geopandas</code>.</p>
@@ -3094,6 +3096,20 @@ raw GeoServices <code>attributes</code>/<code>geometry</code> shape, see :class:
               </div>
             </td>
           </tr>
+          <tr class="doc-section-item">
+            <td><code><span title="honua_sdk.QueryFeature.spatial_reference">spatial_reference</span></code></td>
+            <td>
+                  <code><span title="collections.abc.Mapping">Mapping</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>] | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Coordinate system of the geometry, as the response or file states it.
+With a <code>wkid</code> or <code>wkt</code> the coordinates are x, y. With a <code>uri</code> they are in the
+axis order that the system defines. <code>{"state": "unknown"}</code> means that the system is
+not known, and <code>None</code> that nothing states it.</p>
+              </div>
+            </td>
+          </tr>
       </tbody>
     </table>
 
@@ -3219,7 +3235,8 @@ Raises :class:<code>ImportError</code> with an install hint when the optional
 and its async sibling) via :meth:<code>FeatureSet.features</code>. Uses the
 GeoServices <code>attributes</code>/<code>geometry</code> shape verbatim. For the
 protocol-neutral feature shape used by :meth:<code>Source.query</code>, see
-:class:<code>QueryFeature</code> instead.</p>
+:class:<code>QueryFeature</code> instead. <code>spatial_reference</code> is the one that the
+response states for its coordinates.</p>
 
 
 

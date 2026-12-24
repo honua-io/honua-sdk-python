@@ -422,6 +422,7 @@ def _project_project(bound: Mapping[str, Any], *, session: HonuaSession, project
     reject_limited_input("management.Project in_dataset", bound.get("in_dataset"), session=session)
     layer_id = resolve_layer_id(bound.get("in_dataset"), session=session)
     projected.inputs = {"layerId": layer_id, "targetSrid": target_srid}
+    projected.srid = target_srid
     projected.origin = _layer_origin(bound.get("in_dataset"), session=session)
     _reserve_output(bound.get("out_dataset"), session=session, projected=projected)
 

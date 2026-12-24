@@ -375,6 +375,12 @@ class UpdateCursor(_BaseCursor):
         self._updated = 0
         self._deleted = 0
 
+    def reset(self) -> None:
+        """Send the buffered edits and start again, so that the rows are read as the script left them."""
+
+        self.flush()
+        super().reset()
+
     def _reset(self) -> None:
         self._iterator = None
         self._current_feature = None

@@ -106,33 +106,42 @@ class SolverMessage:
 
 @dataclass(frozen=True, slots=True)
 class DirectionStep:
-    """One turn-by-turn navigation instruction."""
+    """One turn-by-turn navigation instruction.
+
+    A length, a time, a break or a rank that the server does not give is ``None``.
+    """
 
     text: str
-    length_meters: float
-    time_minutes: float
+    length_meters: float | None
+    time_minutes: float | None
     maneuver_type: str = ""
 
 
 @dataclass(frozen=True, slots=True)
 class RouteDirections:
-    """Turn-by-turn directions paired to one solved route."""
+    """Turn-by-turn directions paired to one solved route.
+
+    A length, a time, a break or a rank that the server does not give is ``None``.
+    """
 
     route_id: int
     route_name: str
-    total_length_meters: float
-    total_time_minutes: float
-    total_drive_time_minutes: float
+    total_length_meters: float | None
+    total_time_minutes: float | None
+    total_drive_time_minutes: float | None
     steps: tuple[DirectionStep, ...]
 
 
 @dataclass(frozen=True, slots=True)
 class SolvedRoute:
-    """One solved polyline route feature with total length and travel time."""
+    """One solved polyline route feature with total length and travel time.
+
+    A length, a time, a break or a rank that the server does not give is ``None``.
+    """
 
     name: str
-    total_length_meters: float
-    total_travel_time_minutes: float
+    total_length_meters: float | None
+    total_travel_time_minutes: float | None
     paths: tuple[tuple[tuple[float, ...], ...], ...]
     spatial_reference: Mapping[str, Any] | None = None
 
@@ -157,13 +166,16 @@ class RouteSolveResult:
 
 @dataclass(frozen=True, slots=True)
 class ServiceAreaPolygon:
-    """One isochrone / service-area coverage polygon feature."""
+    """One isochrone / service-area coverage polygon feature.
+
+    A length, a time, a break or a rank that the server does not give is ``None``.
+    """
 
     object_id: int
     facility_id: int
     name: str
-    from_break: float
-    to_break: float
+    from_break: float | None
+    to_break: float | None
     rings: tuple[tuple[tuple[float, ...], ...], ...]
     spatial_reference: Mapping[str, Any] | None = None
 
@@ -179,13 +191,16 @@ class ServiceAreaResult:
 
 @dataclass(frozen=True, slots=True)
 class OdCostMatrixEntry:
-    """One origin-destination cost cell from ``solveODCostMatrix``."""
+    """One origin-destination cost cell from ``solveODCostMatrix``.
+
+    A length, a time, a break or a rank that the server does not give is ``None``.
+    """
 
     origin_id: int
     destination_id: int
-    destination_rank: int
-    total_time_minutes: float
-    total_distance_meters: float
+    destination_rank: int | None
+    total_time_minutes: float | None
+    total_distance_meters: float | None
     paths: tuple[tuple[tuple[float, ...], ...], ...] = ()
 
 
@@ -200,14 +215,17 @@ class OdCostMatrixResult:
 
 @dataclass(frozen=True, slots=True)
 class ClosestFacilityRoute:
-    """One ranked incident-to-facility route from ``solveClosestFacility``."""
+    """One ranked incident-to-facility route from ``solveClosestFacility``.
+
+    A length, a time, a break or a rank that the server does not give is ``None``.
+    """
 
     name: str
     incident_id: int
     facility_id: int
-    facility_rank: int
-    total_length_meters: float
-    total_travel_time_minutes: float
+    facility_rank: int | None
+    total_length_meters: float | None
+    total_travel_time_minutes: float | None
     paths: tuple[tuple[tuple[float, ...], ...], ...]
     spatial_reference: Mapping[str, Any] | None = None
 

@@ -1870,7 +1870,9 @@ locking, conflict inspection, manual conflict resolution, and posting changes to
 <h2 id="managed-read-and-edit-sessions">Managed read and edit sessions<a class="headerlink" href="#managed-read-and-edit-sessions" title="Permanent link">&para;</a></h2>
 <p>Use the <code>read_session()</code> and <code>edit_session()</code> context managers so <code>stopReading</code> and
 <code>stopEditing</code> always run on exit. If an exception escapes an <code>edit_session()</code> block, the client
-automatically passes <code>save_edits=False</code> to discard uncommitted branch edits:</p>
+automatically passes <code>save_edits=False</code> to discard uncommitted branch edits. If the server does not
+start the session, or does not save the edits, the context manager raises
+<code>HonuaVersionManagementError</code>:</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaClient</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.protocols.version_management</span><span class="w"> </span><span class="kn">import</span> <span class="n">VersionManagementClient</span>
 

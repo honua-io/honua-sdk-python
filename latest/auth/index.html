@@ -1910,7 +1910,8 @@ or bearer tokens without reconstructing the SDK client:</p>
 </code></pre></div>
 <p>Auth headers are attached only to the configured base URL authority. When
 redirects are enabled, <code>Authorization</code> and <code>X-API-Key</code> are stripped from
-cross-host redirects.</p>
+cross-host redirects. The realtime client, over WebSockets and server-sent events,
+and <code>HonuaMcpClient</code> never follow a redirect, whatever HTTP client you supply.</p>
 <p>gRPC follows the same rule. Calls carry the credential to the host and port of
 the base URL only. When gRPC has an address of its own, name it when you create
 the client, with <code>grpc_target</code>. A layer, a <code>client.grpc(target=...)</code> call or a

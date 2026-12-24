@@ -1896,7 +1896,10 @@ returning typed <code>H3AggregationResult</code> / <code>H3Cell</code> objects (
 <p><code>AsyncHonuaClient.feature_stream()</code> creates an <code>AsyncFeatureStreamClient</code> bound to the
 client's base URL and auth settings. It supports capability discovery, snapshot-then-delta
 baselines, dynamic <code>subscribe()</code> / <code>unsubscribe()</code> control frames, heartbeats, and automatic
-exponential-backoff reconnection with resume cursors:</p>
+exponential-backoff reconnection with resume cursors. The client follows no redirect, so
+the address you configure must be the final one. A WebSocket handshake that is answered with one
+raises <code>WebSocketHandshakeError</code>, or with <code>transport="auto"</code> leads to server-sent events from the
+configured address:</p>
 <div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">asyncio</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncHonuaClient</span>
@@ -1941,6 +1944,24 @@ exponential-backoff reconnection with resume cursors:</p>
 
 <span class="n">asyncio</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">watch_incidents</span><span class="p">())</span>
 </code></pre></div>
+<p><code>max_attempts</code> counts the attempts in a row that led to nothing. The count starts again after a
+connection that delivered a change or a heartbeat, or stayed open for 30 seconds. When the attempts run out, the
+iteration raises <code>FeatureStreamError</code>. With <code>transport="auto"</code>, server-sent events take over when a
+WebSocket cannot be opened, but they carry only one subscription. With more than one, the client
+keeps trying the WebSocket.</p>
+<p>A <code>StreamResetEvent</code> says that the server cannot continue a subscription from its cursor. The
+server then sends that subscription a new baseline, and the cursor moves when the baseline is
+complete. If the connection is lost before that, the client asks for the baseline again. The other
+subscriptions keep their cursors and lose nothing.</p>
+<p>The server gives no baseline to a subscription without <code>layer_ids</code>, or with a <code>bbox</code>, <code>filter</code> or
+<code>datetime</code>. It also gives none when row-level security limits what the user sees, or when a layer is
+published from a source outside the server. It ends a baseline that is too large with <code>complete=False</code> on the <code>SnapshotEndEvent</code> or
+<code>SnapshotEvent</code>. The next connection then continues the subscription from <code>event.head</code>. It lacks the
+changes in between, so read the features again with a query. After any other error the subscription
+keeps its cursor, and each new connection asks for the baseline again.</p>
+<p>A subscription that you add with <code>subscribe()</code> and that can have no baseline gets no reset. Once its
+cursor is too old, the server answers each connection with a <code>StreamErrorEvent</code> whose <code>code</code> is
+<code>invalid-subscription</code>. Unsubscribe, read the features again and subscribe without a cursor.</p>
 <p>You can also construct <code>AsyncFeatureStreamClient(FeatureStreamConfig(...))</code> directly when you
 want to inject a custom <code>connection_factory</code> (for example, in deterministic tests or offline
 simulations).</p>

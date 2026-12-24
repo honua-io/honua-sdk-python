@@ -249,9 +249,9 @@ def _observe_values(run: ScenarioRun, rows: list[dict[str, Any]], matches: list[
 
 
 def _exported_edge_rows(client: HonuaClient, run: ScenarioRun) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    import pyarrow.compute as pc
-
     with run.loading_the_reader():
+        import pyarrow.compute as pc
+
         table = client.query_parquet(run.environment.service, run.environment.layer_id("edge"))
     table = table.rename_columns(["id" if name == "objectid" else name for name in table.column_names])
     table = table.select(["id", "big_value", "amount"])

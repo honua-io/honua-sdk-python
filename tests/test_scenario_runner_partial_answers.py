@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from collections.abc import Iterator, Mapping
 from contextlib import nullcontext
 from pathlib import Path
@@ -89,3 +91,10 @@ def test_only_a_2xx_answer_of_the_server_counts_as_accepted(monkeypatch: pytest.
     ]
     monkeypatch.setattr(ControlPort, "log", lambda _self: log)
     assert ControlPort("http://proxy").accepted("POST", r"/execution$") == 2
+
+
+def test_a_run_that_certifies_only_the_sdk_wheel_can_load_the_scenarios() -> None:
+    program = "import sys; sys.modules['honua_gp'] = None; import conformance.scenario_runner.catalog"
+    loaded = subprocess.run(  # noqa: S603 -- the interpreter of this test run with a fixed program
+        [sys.executable, "-c", program], cwd=Path(__file__).parent, capture_output=True, text=True, check=False)
+    assert loaded.returncode == 0, loaded.stderr

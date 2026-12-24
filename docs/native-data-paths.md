@@ -9,7 +9,6 @@ Build new Honua applications and finish customer migrations on the native path:
 **gRPC for authenticated, live and edited data**, plus **cloud-native files for
 public and read-heavy data**. The shared protobuf contract lives in
 [geospatial-grpc](https://github.com/honua-io/geospatial-grpc).
-This follows the founder direction recorded in [ADR-0087](https://github.com/honua-io/honua-server/pull/7555).
 
 ## Live feature queries in Python
 
@@ -180,7 +179,7 @@ bounded HTTP range reads; choose and configure a reader for that workload.
 ## Compatibility during coexistence
 
 OGC API and GeoServices REST clients remain supported for third-party tools and
-existing Esri clients that cannot yet migrate. Their examples demonstrate
+existing applications that cannot yet migrate. Their examples demonstrate
 **compatibility**, not the target architecture for a new Honua application.
 Keep them during coexistence, then move application data access to gRPC and
 cloud-native files. Control-plane administration and capabilities outside the

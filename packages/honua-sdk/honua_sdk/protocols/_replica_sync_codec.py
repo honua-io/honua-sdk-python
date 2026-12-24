@@ -18,6 +18,7 @@ from ._replica_sync_models import (
     ExtractChangesOptions,
     ExtractChangesResult,
     HonuaReplicaSyncError,
+    ReplicaConflictHandling,
     ReplicaConflictRecord,
     ReplicaInfo,
     ReplicaInfoLayer,
@@ -130,13 +131,19 @@ def build_extract_changes_form(options: ExtractChangesOptions) -> dict[str, str]
     return form
 
 
+def require_conflict_handling(conflict_handling: ReplicaConflictHandling) -> ReplicaConflictHandling:
+    """Validate and return a conflict handling."""
+    if conflict_handling not in _VALID_CONFLICT_HANDLING:
+        raise HonuaReplicaSyncError(f"Unsupported conflict_handling: {conflict_handling!r}.")
+    return conflict_handling
+
+
 def build_synchronize_form(options: SynchronizeReplicaOptions) -> dict[str, str]:
     """Build URL-encoded form parameters for ``POST /FeatureServer/synchronizeReplica``."""
     replica_id = require_replica_id(options.replica_id)
     if options.sync_direction not in _VALID_SYNC_DIRECTIONS:
         raise HonuaReplicaSyncError(f"Unsupported sync_direction: {options.sync_direction!r}.")
-    if options.conflict_handling not in _VALID_CONFLICT_HANDLING:
-        raise HonuaReplicaSyncError(f"Unsupported conflict_handling: {options.conflict_handling!r}.")
+    conflict_handling = require_conflict_handling(options.conflict_handling)
     if options.replica_server_gen is not None and options.replica_server_gen < 0:
         raise HonuaReplicaSyncError("replica_server_gen must be a non-negative integer.")
     form: dict[str, str] = {
@@ -145,7 +152,7 @@ def build_synchronize_form(options: SynchronizeReplicaOptions) -> dict[str, str]
         "syncDirection": options.sync_direction,
         "rollbackOnFailure": _bool_text(options.rollback_on_failure),
         "returnIdsForAdds": _bool_text(options.return_ids_for_adds),
-        "conflictHandling": options.conflict_handling,
+        "conflictHandling": conflict_handling,
     }
     if options.edits:
         form["edits"] = _serialize_layer_edits(options.edits)

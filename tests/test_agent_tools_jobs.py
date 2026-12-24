@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
 from collections.abc import Callable
 from typing import Any
@@ -158,6 +159,78 @@ def test_a_failed_job_is_an_error(
     result = invoke(*call)
     assert result.ok is False and result.error is not None
     assert result.error.message == "Bad ring."
+
+
+class _LostReplies:
+    """Takes every submission, keeps one job for each idempotency key, and loses the first reply."""
+
+    def __init__(self, lost: Callable[[httpx.Request], httpx.Response]) -> None:
+        self.lost: Callable[[httpx.Request], httpx.Response] | None = lost
+        self.keys: list[str | None] = []
+
+    def respond(self, request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json=_OUTPUTS)
+        self.keys.append(request.headers.get("Idempotency-Key"))
+        lost, self.lost = self.lost, None
+        if lost is not None:
+            return lost(request)
+        return httpx.Response(201, json={"jobID": f"job-{len(set(self.keys))}", "status": "successful"})
+
+
+def _time_out(request: httpx.Request) -> httpx.Response:
+    raise httpx.ReadTimeout("The read operation timed out", request=request)
+
+
+_LOST_REPLIES = {
+    "timeout": _time_out,
+    "request timeout": lambda _request: httpx.Response(408, json={"title": "Request Timeout"}),
+    "server error": lambda _request: httpx.Response(500, json={"title": "Failed"}),
+    "gateway timeout": lambda _request: httpx.Response(504, json={"title": "Gateway Timeout"}),
+    "no job id": lambda _request: httpx.Response(201, json={"status": "accepted"}),
+    "not json": lambda _request: httpx.Response(201, text="<html></html>"),
+}
+
+
+@pytest.mark.parametrize("case", list(itertools.product(_LOST_REPLIES, [None, "buffer-1"])), ids=str)
+def test_a_job_whose_id_never_arrived_is_found_by_the_advised_call(
+    invoke: Invoke, server: _JobServer, case: tuple[str, str | None]
+) -> None:
+    lost, chosen = _LOST_REPLIES[case[0]], case[1]
+    submissions = _LostReplies(lost)
+    server.respond = submissions.respond  # type: ignore[method-assign]
+    result = invoke(_EXECUTE, _BUFFER if chosen is None else {**_BUFFER, "idempotency_key": chosen})
+
+    assert result.ok is False and result.error is not None
+    key = submissions.keys[0]
+    assert key is not None and chosen in (None, key)
+    assert result.error.retryable is True
+    assert f"{_EXECUTE} again" in result.error.guidance and f"idempotency_key {key!r}" in result.error.guidance
+
+    found = invoke(_EXECUTE, {**_BUFFER, "idempotency_key": key})
+    assert found.ok is True and found.data["job_id"] == "job-1"
+
+
+def test_a_repeated_server_error_never_leads_to_a_second_job(invoke: Invoke, server: _JobServer) -> None:
+    server.respond = lambda _request: httpx.Response(500, json={"title": "Failed"})  # type: ignore[method-assign]
+    error = invoke(_EXECUTE, {**_BUFFER, "idempotency_key": "buffer-1"}).error
+
+    assert error is not None
+    assert "idempotency_key 'buffer-1'" in error.guidance
+    assert "ask a person before you leave idempotency_key out" in error.guidance
+
+
+def test_each_submission_without_a_key_is_a_new_job(invoke: Invoke, server: _JobServer) -> None:
+    submissions = _LostReplies(lambda _request: httpx.Response(201, json={"jobID": "job-1", "status": "successful"}))
+    server.respond = submissions.respond  # type: ignore[method-assign]
+    assert [invoke(_EXECUTE, _BUFFER).data["job_id"] for _ in range(2)] == ["job-1", "job-2"]
+
+
+def test_a_refused_submission_keeps_the_advice_for_its_error(invoke: Invoke, server: _JobServer) -> None:
+    server.respond = lambda _request: httpx.Response(400, json={"title": "Bad"})  # type: ignore[method-assign]
+    result = invoke(_EXECUTE, _BUFFER)
+    assert result.error is not None and result.error.retryable is False
+    assert "idempotency_key" not in result.error.guidance
 
 
 def test_a_job_is_checked_under_a_read_only_policy(server: _JobServer) -> None:

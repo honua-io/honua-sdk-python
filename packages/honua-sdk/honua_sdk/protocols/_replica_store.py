@@ -35,6 +35,7 @@ from ._replica_store_schema import (
     row_to_pending_edit,
     row_to_replica_state,
 )
+from ._replica_sync_codec import require_conflict_handling
 from ._replica_sync_models import (
     CreateReplicaResult,
     HonuaReplicaSyncError,
@@ -380,6 +381,7 @@ class LocalReplicaStore:
         ``queued`` limits which edits a new request holds, and ``conflict_handling`` says what
         the server does with an edit to a feature that it has changed since the last download.
         """
+        require_conflict_handling(conflict_handling)
         with self._conn:
             self._conn.execute("BEGIN IMMEDIATE")
             for row in self._conn.execute(

@@ -154,7 +154,13 @@ def redact_headers(headers: Mapping[str, str] | None) -> dict[str, str]:
 
 def text_leaf_masker(secrets: Sequence[str]) -> Callable[[Any], Any]:
     """Return a leaf masker for :func:`redact_document` that also masks caller-known *secrets*."""
-    return lambda value: redact_text(value, secrets) if isinstance(value, str) else value
+
+    def mask_leaf(value: Any) -> Any:
+        if isinstance(value, bytes):
+            return redact_text(value.decode(errors="surrogateescape"), secrets).encode(errors="surrogateescape")
+        return redact_text(value, secrets) if isinstance(value, str) else value
+
+    return mask_leaf
 
 
 _mask_text_leaf = text_leaf_masker(())
@@ -191,7 +197,7 @@ class _DocumentWalk:
         if isinstance(value, (list, tuple)):
             return [self.visit(item, f"{path}[]") for item in value]
         masked = self._mask_leaf(value)
-        if isinstance(value, str) and masked != value:
+        if isinstance(value, (str, bytes)) and masked != value:
             self.masked_fields[path] = None
         return masked
 

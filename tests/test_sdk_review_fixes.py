@@ -72,7 +72,7 @@ def test_scene_asset_path_allows_normalized_in_root_path() -> None:
 def test_grpc_rejects_cross_host_target_when_credentials_attached() -> None:
     pytest.importorskip("grpc")
     with HonuaClient("http://localhost:8080", api_key="secret-key") as client:
-        with pytest.raises(HonuaError, match="Refusing to send credentials to gRPC target"):
+        with pytest.raises(HonuaError, match="Refusing to send credentials or extra metadata to gRPC target"):
             client.grpc(target="remote.example.test:50051")
 
 
@@ -86,10 +86,10 @@ def test_grpc_rejects_plaintext_non_loopback_with_credentials_without_opt_in() -
 def test_grpc_checks_every_address_of_a_multi_address_target() -> None:
     pytest.importorskip("grpc")
     with HonuaClient("https://10.0.0.1", api_key="secret-key") as client:
-        with pytest.raises(HonuaError, match="Refusing to send credentials to gRPC target"):
+        with pytest.raises(HonuaError, match="Refusing to send credentials or extra metadata to gRPC target"):
             client.grpc(target="ipv4:10.0.0.1:443,203.0.113.5:443")
     with HonuaClient("http://127.0.0.1:8080", api_key="secret-key") as local_client:
-        with pytest.raises(HonuaError, match="Refusing to send credentials to gRPC target"):
+        with pytest.raises(HonuaError, match="Refusing to send credentials or extra metadata to gRPC target"):
             local_client.grpc(insecure=True, target="ipv4:127.0.0.1:50051,203.0.113.5:50051")
 
 
@@ -115,7 +115,7 @@ def test_grpc_allows_anonymous_cross_host_and_plaintext() -> None:
 async def test_async_grpc_enforces_host_binding_and_transport_security() -> None:
     pytest.importorskip("grpc")
     async with AsyncHonuaClient("https://api.example.test", api_key="secret-key") as client:
-        with pytest.raises(HonuaError, match="Refusing to send credentials to gRPC target"):
+        with pytest.raises(HonuaError, match="Refusing to send credentials or extra metadata to gRPC target"):
             client.grpc(target="other.example.test:50051")
         with pytest.raises(ValueError, match="allow_insecure_http=True"):
             client.grpc(insecure=True)

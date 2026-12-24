@@ -13,6 +13,7 @@ import httpx
 from ._async_retry import AsyncRetryTransport
 from ._grpc_address import grpc_target_for
 from ._http import _ensure_grpc_credential_target, _insecure_http_opted_in_by_env
+from ._redaction import contains_credential, is_credential_name
 from ._retry import RetryTransport
 
 if TYPE_CHECKING:
@@ -152,7 +153,7 @@ def resolve_client_grpc_config(
     target = overrides.get("target")
     insecure = overrides.get("insecure")
     credentials = overrides.get("credentials")
-    extra_metadata = overrides.get("extra_metadata")
+    extra_metadata = overrides.get("extra_metadata") or {}
     raw_options = overrides.get("options") or {}
     unexpected_options = sorted(set(raw_options) - {"interceptors", "transport"})
     if unexpected_options:
@@ -169,15 +170,16 @@ def resolve_client_grpc_config(
         bool(config.api_key)
         or bool(config.bearer_token)
         or config.auth_provider is not None
-        or any(key.lower() in {"authorization", "x-api-key"} for key in (extra_metadata or {}))
+        or any(_holds_credential(name, value) for name, value in extra_metadata.items())
     )
+    configured_target = config.grpc_target or grpc_target_from_base_url(config.base_url)
     use_insecure = insecure if insecure is not None else (config.base_url.scheme != "https")
-    if has_credentials:
+    if has_credentials or (extra_metadata and resolved_target != configured_target.strip()):
         allow_plaintext = config.allow_insecure_http or _insecure_http_opted_in_by_env()
         _ensure_grpc_credential_target(
             resolved_target,
-            configured_target=config.grpc_target or grpc_target_from_base_url(config.base_url),
-            refuse_plaintext=use_insecure and not allow_plaintext,
+            configured_target=configured_target,
+            refuse_plaintext=has_credentials and use_insecure and not allow_plaintext,
         )
     metadata = build_grpc_metadata(
         api_key=config.api_key,
@@ -192,6 +194,11 @@ def resolve_client_grpc_config(
             path_prefix="" if explicit_target else _encoded_path(config.base_url),
         ),
     )
+
+
+def _holds_credential(name: str, value: Any) -> bool:
+    text = value.decode(errors="replace") if isinstance(value, bytes) else str(value)
+    return is_credential_name(name) or contains_credential(text)
 
 
 def _encoded_path(base_url: httpx.URL) -> str:

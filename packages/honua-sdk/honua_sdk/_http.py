@@ -192,7 +192,7 @@ def _normalize_host(host: str) -> str:
 
 
 def _ensure_grpc_credential_target(target: str, *, configured_target: str, refuse_plaintext: bool) -> None:
-    """Refuse a gRPC target that the credential of the client is not meant for.
+    """Refuse a gRPC target that the credential or the extra metadata of the client is not meant for.
 
     Every address of *target* must be one of *configured_target*, by host and
     port, and with *refuse_plaintext* every address must be loopback.
@@ -201,8 +201,9 @@ def _ensure_grpc_credential_target(target: str, *, configured_target: str, refus
     for origin in grpc_addresses(target):
         if origin not in configured:
             raise HonuaError(
-                f"Refusing to send credentials to gRPC target {target!r}, because the client is configured for "
-                f"{configured_target!r}. Name another address with `grpc_target=` when you create the client."
+                f"Refusing to send credentials or extra metadata to gRPC target {target!r}, because the client "
+                f"is configured for {configured_target!r}. Name another address with "
+                "`grpc_target=` when you create the client."
             )
         if refuse_plaintext and not _is_loopback_host(origin.host):
             raise ValueError(

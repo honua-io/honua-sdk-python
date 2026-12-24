@@ -217,6 +217,9 @@ class SynchronizeReplicaResult:
 
     ``full_resync_required`` says that ``edits`` are a complete copy that replaces
     earlier downloads, because the changes asked for are gone from the server.
+
+    ``rejected_edits`` holds the queued edits that a push of the queue left unapplied, each
+    with its ``rejection``.
     """
 
     success: bool
@@ -232,6 +235,7 @@ class SynchronizeReplicaResult:
     conflicts: tuple[ReplicaConflictRecord, ...] = ()
     exceeded_transfer_limit: bool = False
     full_resync_required: bool = False
+    rejected_edits: tuple[PendingLocalEdit, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

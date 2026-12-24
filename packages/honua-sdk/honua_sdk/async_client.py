@@ -911,8 +911,9 @@ class AsyncHonuaClient(_HonuaClientState):
         ``credentials=`` (a :class:`grpc.ChannelCredentials`) or
         ``insecure=True``.
 
-        When credentials are attached, an explicit ``target`` must be the
-        client's configured host and port, and plaintext (``insecure=True``) channels to
+        When credentials or ``extra_metadata`` are attached, an explicit ``target``
+        must be the client's configured host and port. When credentials are attached,
+        also as an entry of ``extra_metadata``, plaintext (``insecure=True``) channels to
         non-loopback targets are refused unless the client was built with
         ``allow_insecure_http=True`` (or ``HONUA_ALLOW_INSECURE_HTTP=1`` is set).
 

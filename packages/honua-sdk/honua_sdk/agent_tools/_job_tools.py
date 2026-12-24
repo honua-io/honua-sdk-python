@@ -4,14 +4,21 @@ from __future__ import annotations
 
 from collections.abc import Generator, Mapping
 from dataclasses import replace
+from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 
-from honua_sdk.errors import HonuaError
-from honua_sdk.geoprocessing import GeoprocessingJob, GeoprocessingJobError, GeoprocessingTimeoutError, WaitOptions
+from honua_sdk.errors import HonuaError, HonuaHttpError
+from honua_sdk.geoprocessing import (
+    GeoprocessingJob,
+    GeoprocessingJobError,
+    GeoprocessingTimeoutError,
+    WaitOptions,
+)
 
 from ._serialization import (
     DEFAULT_JOB_WAIT_SECONDS,
     DispatchOutcome,
+    UnconfirmedSubmissionError,
     optional_positive_finite_float,
     parse_gp_execute_args,
     require_str,
@@ -30,10 +37,8 @@ def list_processes(ctx: CallContext, args: Mapping[str, Any]) -> ToolGenerator:
 
 
 def execute_process(ctx: CallContext, args: Mapping[str, Any]) -> ToolGenerator:
-    process_id, inputs, options, timeout = parse_gp_execute_args(args)
     gp = ctx.client.geoprocessing()
-    submitted = yield gp.submit_request(process_id, inputs, options)
-    job = submitted if submitted.process_id else replace(submitted, process_id=process_id)
+    job, timeout = yield from _submit(gp, args)
     try:
         job = yield from _wait_for_end(gp, job, WaitOptions(timeout=timeout))
         return (yield from _read_outputs(gp, job))
@@ -43,6 +48,27 @@ def execute_process(ctx: CallContext, args: Mapping[str, Any]) -> ToolGenerator:
         if not job.job_id:
             raise
         return _report_unfinished_job(job, error)
+
+
+def _submit(gp: Any, args: Mapping[str, Any]) -> Generator[Any, Any, tuple[GeoprocessingJob, float]]:
+    """Submit the job that *args* describe and return it with the seconds to wait for it."""
+    process_id, inputs, options, timeout = parse_gp_execute_args(args)
+    try:
+        submitted: GeoprocessingJob = yield gp.submit_request(process_id, inputs, options)
+    except (HonuaError, OSError) as error:
+        if _is_refusal(error):
+            raise
+        raise UnconfirmedSubmissionError(error, str(options.idempotency_key)) from error
+    return (submitted if submitted.process_id else replace(submitted, process_id=process_id)), timeout
+
+
+def _is_refusal(error: Exception) -> bool:
+    """Return whether the server answered that it did not take the request."""
+    return (
+        isinstance(error, HonuaHttpError)
+        and HTTPStatus.MULTIPLE_CHOICES <= error.status_code < HTTPStatus.INTERNAL_SERVER_ERROR
+        and error.status_code != HTTPStatus.REQUEST_TIMEOUT
+    )
 
 
 def check_job(ctx: CallContext, args: Mapping[str, Any]) -> ToolGenerator:

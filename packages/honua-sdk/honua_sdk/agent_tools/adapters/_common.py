@@ -5,7 +5,7 @@ from __future__ import annotations
 import inspect
 import json
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal
 
 import anyio
@@ -21,8 +21,9 @@ from honua_sdk.agent_tools._executor import (
     serialize_error,
 )
 from honua_sdk.agent_tools._mcp_models import McpCallToolResult
-from honua_sdk.agent_tools._safety import AgentSafetyPolicy, sanitize_data
+from honua_sdk.agent_tools._safety import LIMIT_ARGUMENTS, AgentSafetyPolicy, sanitize_data
 from honua_sdk.agent_tools._schemas import ToolRegistry, ToolSpec
+from honua_sdk.agent_tools._serialization import RowLimit
 from honua_sdk.async_client import AsyncHonuaClient
 from honua_sdk.client import HonuaClient
 from honua_sdk.errors import FailureKind
@@ -134,6 +135,19 @@ def _coerce_tool_result(
     )
 
 
+def _lowered_limit(sent: Mapping[str, Any], bounded: Mapping[str, Any]) -> int | None:
+    """Return the limit that the policy put in place of a higher one that was *sent*."""
+    limits = [RowLimit(sent[name], bounded[name]).when_lowered() for name in LIMIT_ARGUMENTS if name in bounded]
+    return min((limit for limit in limits if limit is not None), default=None)
+
+
+def _with_lowered_limit(result: ToolResult, limit: int | None) -> ToolResult:
+    """Say in *result* that the policy lowered a limit of the call, as a toolkit does."""
+    if not result.ok or limit is None:
+        return result
+    return replace(result, metadata={"applied_limit": limit, **result.metadata, "truncated": True})
+
+
 def _registry_executors(
     registry: ToolRegistry,
     policy: AgentSafetyPolicy,
@@ -153,12 +167,13 @@ def _registry_executors(
         try:
             spec = registry.get(tool_name)
             bounded = authorize_call(policy, spec, arguments)
+            limit = _lowered_limit(arguments, bounded)
             outcome = executor(tool_name, bounded)
             if inspect.isawaitable(outcome):
                 if inspect.iscoroutine(outcome):
                     outcome.close()
                 raise TypeError("Sync invocation received an awaitable executor; use the async entrypoint.")
-            return _coerce_tool_result(tool_name, outcome, policy)
+            return _with_lowered_limit(_coerce_tool_result(tool_name, outcome, policy), limit)
         except _CAUGHT_ERRORS as exc:
             return ToolResult(tool=tool_name, ok=False, error=serialize_error(exc))
 
@@ -171,13 +186,14 @@ def _registry_executors(
         try:
             spec = registry.get(tool_name)
             bounded = authorize_call(policy, spec, arguments)
+            limit = _lowered_limit(arguments, bounded)
             if is_coro_fn:
                 outcome = await executor(tool_name, bounded)
             else:
                 outcome = await anyio.to_thread.run_sync(executor, tool_name, bounded)
                 if inspect.isawaitable(outcome):
                     outcome = await outcome
-            return _coerce_tool_result(tool_name, outcome, policy)
+            return _with_lowered_limit(_coerce_tool_result(tool_name, outcome, policy), limit)
         except _CAUGHT_ERRORS as exc:
             return ToolResult(tool=tool_name, ok=False, error=serialize_error(exc))
 

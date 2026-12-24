@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import Any
 from urllib.parse import quote, urlencode
 
 import httpx
@@ -11,7 +9,7 @@ import httpx
 from ._http import MAX_QUERY_URL_LENGTH, build_response_error, to_http_error
 from ._json_pages import JsonObject, JsonPageRequest
 from ._responses import parse_json_response_body
-from ._retry_core import ReadBody
+from ._retry_core import ReadBody, batched_answer, is_batched_read
 
 _SERVICE_ROOT = "/odata/"
 _BATCH_ENDPOINT = "$batch"
@@ -36,24 +34,15 @@ def parse_read(response: httpx.Response) -> JsonObject:
         HonuaHttpError: The read was refused, also when the batch request around it succeeded.
     """
     payload = parse_json_response_body(response)
-    if not response.request.url.path.endswith(f"/{_BATCH_ENDPOINT}"):
+    if not is_batched_read(response.request):
         return payload
-    answer = _only_answer(response, payload)
-    headers = answer.get("headers") or {}
-    retry_after = {name: str(value) for name, value in headers.items() if name.lower() == "retry-after"}
-    read = httpx.Response(answer["status"], json=answer.get("body"), headers=retry_after, request=response.request)
+    read = batched_answer(response)
+    if read is None:
+        raise build_response_error(response, "The batch request holds one read, but its answer does not.")
+    read.request = response.request
     if not read.is_success:
         raise to_http_error(read)
     return parse_json_response_body(read)
-
-
-def _only_answer(response: httpx.Response, payload: Mapping[str, Any]) -> Mapping[str, Any]:
-    answers = payload.get("responses")
-    if isinstance(answers, list) and len(answers) == 1 and isinstance(answers[0], Mapping):
-        answer: Mapping[str, Any] = answers[0]
-        if isinstance(answer.get("status"), int):
-            return answer
-    raise build_response_error(response, "The batch request holds one read, but its answer does not.")
 
 
 __all__ = ["in_batch_if_long", "parse_read"]

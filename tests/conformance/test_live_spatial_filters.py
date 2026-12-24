@@ -69,6 +69,17 @@ _FILTERS = {
         },
         _TWO_PARTS,
     ),
+    "holes that go round like their parts": (
+        {
+            "spatial_filter": {
+                "geometry": {
+                    "rings": [_LEFT, _RIGHT, _HOLE_OF_LEFT[::-1], _HOLE_OF_RIGHT[::-1]],
+                    "spatialReference": _DEGREES,
+                }
+            }
+        },
+        _TWO_PARTS,
+    ),
     "GeoJSON of two parts": (
         {
             "spatial_filter": {
@@ -85,6 +96,7 @@ _SELECTED = {
     "box across the antimeridian": {"west of the antimeridian", "east of the antimeridian"},
     "envelope across the antimeridian": {"west of the antimeridian", "east of the antimeridian"},
     "rings of two parts, holes last": {"left", "right"},
+    "holes that go round like their parts": {"left", "right"},
     "GeoJSON of two parts": {"left", "right"},
 }
 

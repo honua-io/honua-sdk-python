@@ -302,7 +302,8 @@ def _boxes(envelope: Mapping[str, Any], wkid: int | None) -> list[tuple[float, f
     edge = _WEB_MERCATOR_EDGE if wkid in _WEB_MERCATOR_WKIDS else _LONGITUDE_EDGE
     if west > edge or east < -edge:
         raise ValueError(f"xmin {west} exceeds xmax {east}, and the envelope does not cross the antimeridian.")
-    return [(west, south, edge, north), (-edge, south, east, north)]
+    sides = [(west, south, edge, north), (-edge, south, east, north)]
+    return [side for side in sides if side[0] < side[2]] or sides[:1]
 
 
 def _clockwise_ring(box: tuple[float, float, float, float], spatial: Any) -> Any:

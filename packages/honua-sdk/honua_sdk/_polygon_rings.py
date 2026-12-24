@@ -6,6 +6,9 @@ from collections.abc import Sequence
 from typing import Any
 
 Ring = Sequence[Sequence[Any]]
+_Vertex = tuple[float, float]
+
+_MAX_BANDS = 1024
 
 
 def ring_signed_area(ring: Ring) -> float:
@@ -22,61 +25,80 @@ def ring_signed_area(ring: Ring) -> float:
 def polygon_parts(rings: Sequence[Ring]) -> list[list[Ring]]:
     """Return one list per polygon: its exterior ring, then its holes.
 
-    An exterior ring is clockwise and a hole counter-clockwise, in any order. A hole
-    belongs to the smallest exterior around it. A counter-clockwise ring that no
-    exterior contains is an exterior that the service wound the wrong way.
+    A ring inside an exterior is a hole of it, and a ring inside a hole is an exterior
+    again. The direction of the rings does not matter, because not every service and
+    caller keeps to clockwise exteriors. Empty rings are left out.
     """
     if len(rings) == 1:
         return [list(rings)]
-    areas = [ring_signed_area(ring) for ring in rings]
-    exteriors = {index for index, area in enumerate(areas) if area <= 0}
-    holes: dict[int, list[int]] = {}
-    for index in sorted(set(range(len(rings))) - exteriors, key=lambda index: -areas[index]):
-        around = [exterior for exterior in exteriors if _is_inside(rings[index], rings[exterior])]
-        if around:
-            holes.setdefault(min(around, key=lambda exterior: abs(areas[exterior])), []).append(index)
-        else:
-            exteriors.add(index)
-    return [
-        [rings[exterior], *(rings[hole] for hole in sorted(holes.get(exterior, ())))] for exterior in sorted(exteriors)
-    ]
+    outlines = [_Outline(ring) for ring in rings if len(ring) > 0]
+    around = _larger_rings_around(outlines)
+    exteriors = {index for index, larger in enumerate(around) if len(larger) % 2 == 0}
+    parts = {index: [outlines[index].ring] for index in sorted(exteriors)}
+    for index, larger in enumerate(around):
+        if index not in exteriors:
+            smallest = min(exteriors.intersection(larger), key=lambda exterior: outlines[exterior].area, default=index)
+            parts.setdefault(smallest, []).append(outlines[index].ring)
+    return list(parts.values())
 
 
-def _is_inside(inner: Ring, outer: Ring) -> bool:
-    if not _box_holds(outer, inner):
-        return False
-    for vertex in _vertices_and_midpoints(inner):
-        side = _side_of(vertex, outer)
-        if side is not None:
-            return side
-    return True
+def _larger_rings_around(outlines: Sequence[_Outline]) -> list[list[int]]:
+    """Return for each outline the indexes of the larger ones that it lies in."""
+    around: list[list[int]] = [[] for _ in outlines]
+    reachable: list[int] = []
+    for index in sorted(range(len(outlines)), key=lambda index: (outlines[index].west, -outlines[index].east)):
+        outline = outlines[index]
+        reachable = [other for other in reachable if outlines[other].east >= outline.west]
+        around[index] = [other for other in reachable if outlines[other].holds(outline)]
+        reachable.append(index)
+    return around
 
 
-def _box_holds(outer: Ring, inner: Ring) -> bool:
-    return all(
-        min(vertex[axis] for vertex in outer) <= min(vertex[axis] for vertex in inner)
-        and max(vertex[axis] for vertex in inner) <= max(vertex[axis] for vertex in outer)
-        for axis in (0, 1)
-    )
+class _Outline:
+    """A ring with its box, and with its edges by height once a point is looked up."""
 
+    def __init__(self, ring: Ring) -> None:
+        self.ring = ring
+        self.vertices = [(float(vertex[0]), float(vertex[1])) for vertex in ring]
+        self.area = abs(ring_signed_area(ring))
+        xs, ys = [x for x, _ in self.vertices], [y for _, y in self.vertices]
+        self.west, self.east, self.south, self.north = min(xs), max(xs), min(ys), max(ys)
+        self._bands: list[list[tuple[_Vertex, _Vertex]]] = []
 
-def _vertices_and_midpoints(ring: Ring) -> list[tuple[float, float]]:
-    vertices = [(float(vertex[0]), float(vertex[1])) for vertex in ring]
-    pairs = zip(vertices, vertices[1:] + vertices[:1], strict=True)
-    return vertices + [((x1 + x2) / 2, (y1 + y2) / 2) for (x1, y1), (x2, y2) in pairs]
+    def holds(self, inner: _Outline) -> bool:
+        """Whether *inner* is smaller and lies in this ring, where it may touch the ring."""
+        if self.area <= inner.area or self.east < inner.east or self.south > inner.south or self.north < inner.north:
+            return False
+        pairs = zip(inner.vertices, inner.vertices[1:] + inner.vertices[:1], strict=True)
+        midpoints = [((x1 + x2) / 2, (y1 + y2) / 2) for (x1, y1), (x2, y2) in pairs]
+        sides = (self._side_of(point) for point in inner.vertices + midpoints)
+        return next((side for side in sides if side is not None), True)
 
+    def _side_of(self, point: _Vertex) -> bool | None:
+        """Return whether *point* is inside the ring, or None when it lies on the ring itself."""
+        x, y = point
+        inside = False
+        for (x1, y1), (x2, y2) in self._edges_at(y):
+            cross = (x2 - x1) * (y - y1) - (x - x1) * (y2 - y1)
+            if cross == 0 and min(x1, x2) <= x <= max(x1, x2) and min(y1, y2) <= y <= max(y1, y2):
+                return None
+            if (y1 > y) != (y2 > y) and (cross > 0) == (y2 > y1):
+                inside = not inside
+        return inside
 
-def _side_of(point: tuple[float, float], ring: Ring) -> bool | None:
-    """Return whether *point* is inside *ring*, or None when it lies on the ring itself."""
-    x, y = point
-    inside = False
-    for (x1, y1, *_), (x2, y2, *_) in zip(ring, [*ring[1:], ring[0]], strict=True):
-        cross = (x2 - x1) * (y - y1) - (x - x1) * (y2 - y1)
-        if cross == 0 and min(x1, x2) <= x <= max(x1, x2) and min(y1, y2) <= y <= max(y1, y2):
-            return None
-        if (y1 > y) != (y2 > y) and (cross > 0) == (y2 > y1):
-            inside = not inside
-    return inside
+    def _edges_at(self, y: float) -> list[tuple[_Vertex, _Vertex]]:
+        if not self._bands:
+            self._bands = [[] for _ in range(min(_MAX_BANDS, len(self.vertices)))]
+            for start, end in zip(self.vertices, self.vertices[1:] + self.vertices[:1], strict=True):
+                first, last = sorted((self._band_of(start[1]), self._band_of(end[1])))
+                for band in self._bands[first : last + 1]:
+                    band.append((start, end))
+        return self._bands[self._band_of(y)]
+
+    def _band_of(self, y: float) -> int:
+        height = self.north - self.south
+        position = (y - self.south) / height if height > 0 else 0.0
+        return min(int(position * len(self._bands)), len(self._bands) - 1)
 
 
 __all__ = ["polygon_parts", "ring_signed_area"]

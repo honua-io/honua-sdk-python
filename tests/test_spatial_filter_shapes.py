@@ -95,6 +95,31 @@ def test_the_parts_of_a_polygon_filter_keep_their_own_holes(rings: list[Any]) ->
     assert _geoservices_geometry_to_shapely({"rings": rings}).equals(expected)
 
 
+@pytest.mark.parametrize("exterior_step", [1, -1])
+@pytest.mark.parametrize("hole_step", [1, -1])
+def test_a_hole_is_a_hole_whatever_the_direction_of_the_rings(exterior_step: int, hole_step: int) -> None:
+    rings = [_LEFT[::exterior_step], _HOLE_IN_LEFT[::hole_step], _RIGHT[::exterior_step], []]
+    expected = shapely.MultiPolygon([(_LEFT, [_HOLE_IN_LEFT]), (_RIGHT, [])])
+
+    _, area = _sent_area(spatial_filter={"geometry": {"rings": rings}})
+
+    assert area.is_valid
+    assert area.equals(expected)
+    assert shape(geometry_to_geo_interface({"rings": rings})).equals(expected)
+
+
+def test_two_equal_rings_do_not_cancel_each_other() -> None:
+    assert _sent_area(spatial_filter={"geometry": {"rings": [_LEFT, _LEFT]}})[1].geoms[0].area == 100
+
+
+@pytest.mark.parametrize(("west", "east", "box"), [(180, -170, (-180, -170)), (170, -180, (170, 180))])
+def test_a_box_that_ends_at_the_antimeridian_has_one_side(west: int, east: int, box: tuple[int, int]) -> None:
+    which, area = _sent_area(bbox=(west, -10, east, 10))
+
+    assert which == "polygon"
+    assert area.equals(shapely.box(box[0], -10, box[1], 10))
+
+
 def test_a_geojson_multipolygon_filter_is_sent_as_several_polygons() -> None:
     expected = shapely.MultiPolygon([(_LEFT, [_HOLE_IN_LEFT]), (_RIGHT, [])])
 

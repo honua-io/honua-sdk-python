@@ -17,7 +17,7 @@ from ._layer_inputs import input_filter, reject_limited_input
 from ._layer_reads import dataset_srid
 from ._output_artifact import OutputArtifact
 from ._projector_helpers import layer_endpoint, layer_fields, layer_origin, reject_if_set, reject_token, reserve_output
-from ._resolve import resolve_layer_id
+from ._resolve import process_layer_name
 from ._session import HonuaSession
 
 _TOOL = "analysis.SpatialJoin"
@@ -161,8 +161,8 @@ def project_spatial_join(bound: Mapping[str, Any], *, session: HonuaSession, pro
         if inputs["predicate"] == "dwithin":
             inputs["distance"] = _spatial_join_metres(bound, session=session)
     reject_limited_input(f"{_TOOL} join_features", bound.get("join_features"), session=session)
-    inputs["layerId"] = resolve_layer_id(bound.get("target_features"), session=session)
-    inputs["joinLayerId"] = resolve_layer_id(bound.get("join_features"), session=session)
+    inputs["layerId"] = process_layer_name(bound.get("target_features"), session=session)
+    inputs["joinLayerId"] = process_layer_name(bound.get("join_features"), session=session)
     where = input_filter("target_features", bound, session=session)
     if where:
         inputs["where"] = where

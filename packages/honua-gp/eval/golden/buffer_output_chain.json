@@ -10,7 +10,7 @@
       "inputs": {
         "dissolve": false,
         "distance": 25.0,
-        "layerId": 0,
+        "layerId": "test_service/0",
         "unit": "meters"
       },
       "process_id": "analytics.buffer-aggregate"
@@ -26,7 +26,7 @@
     {
       "function": "management.Dissolve",
       "inputs": {
-        "layerId": 0
+        "layerId": "test_service/0"
       },
       "process_id": "generalization.dissolve"
     }

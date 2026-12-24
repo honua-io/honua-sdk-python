@@ -7167,6 +7167,7 @@
         "GetCount",
         "GetCount_management",
         "HonuaGpConfigurationError",
+        "HonuaGpLayerNameError",
         "HonuaGpResolveError",
         "HonuaGpUnsupportedError",
         "HonuaSession",
@@ -7481,6 +7482,12 @@
           "module": "honua_gp._errors",
           "qualname": "HonuaGpConfigurationError",
           "signature": "(message: 'str') -> 'None'"
+        },
+        "HonuaGpLayerNameError": {
+          "kind": "class",
+          "module": "honua_gp._errors",
+          "qualname": "HonuaGpLayerNameError",
+          "signature": "(function: 'str', *, layers: 'str', compat_anchor: 'str | None') -> 'None'"
         },
         "HonuaGpResolveError": {
           "kind": "class",

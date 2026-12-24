@@ -8,7 +8,7 @@
     {
       "function": "management.Project",
       "inputs": {
-        "layerId": 0,
+        "layerId": "test_service/0",
         "targetSrid": 4326
       },
       "process_id": "conversion.feature-project"
@@ -18,7 +18,7 @@
       "inputs": {
         "dissolve": true,
         "distance": 1.0,
-        "layerId": 0,
+        "layerId": "test_service/0",
         "unit": "kilometers"
       },
       "process_id": "analytics.buffer-aggregate"

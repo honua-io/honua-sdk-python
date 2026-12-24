@@ -31,6 +31,7 @@ import contextlib
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
+from http import HTTPStatus
 from typing import Any
 
 from ._errors import ExecuteError
@@ -42,6 +43,8 @@ _TERMINAL = {_TERMINAL_OK, *_TERMINAL_ERROR}
 
 # HTTP statuses of a results fetch for a successful job whose results are gone.
 _RESULTS_GONE_STATUSES = frozenset({404, 410})
+
+_LAYER_ID_EXPECTED = "expected non-negative integer layer identifier"
 
 # Default polling envelope. These mirror a conservative scripting-API "wait for the GP
 # tool to finish" loop; callers can override per-tool when a process is known to
@@ -217,6 +220,12 @@ def _finalize(
     )
 
 
+def refuses_layer_names(error: Exception) -> bool:
+    """True for the answer of a server that takes only its own stored id for a layer input."""
+
+    return getattr(error, "status_code", None) == HTTPStatus.BAD_REQUEST and _LAYER_ID_EXPECTED in str(error)
+
+
 def _try_dismiss(processes: Any, job_id: str) -> None:
     dismiss = getattr(processes, "dismiss_job", None)
     if dismiss is None:
@@ -229,5 +238,6 @@ __all__ = [
     "DEFAULT_POLL_INTERVAL_SECONDS",
     "DEFAULT_TIMEOUT_SECONDS",
     "JobOutcome",
+    "refuses_layer_names",
     "submit_and_wait",
 ]

@@ -20,6 +20,7 @@ from _promoted_fakes import NumberedLayersClient
 
 import honua_gp
 from honua_gp._process_tools import Result
+from honua_sdk import HonuaHttpError
 
 
 class _FakeProcessesClient:
@@ -99,7 +100,7 @@ def _audit_lines(audit_root: Path) -> list[dict]:
 # analysis.Buffer -> analytics.buffer-aggregate
 
 
-def test_buffer_projects_layer_id_distance_unit_and_dissolve(_isolated_audit_dir: Path) -> None:
+def test_buffer_projects_layer_name_distance_unit_and_dissolve(_isolated_audit_dir: Path) -> None:
     proc = _FakeProcessesClient()
     _configure(proc)
 
@@ -117,7 +118,7 @@ def test_buffer_projects_layer_id_distance_unit_and_dissolve(_isolated_audit_dir
     assert process_id == "analytics.buffer-aggregate"
     assert payload == {
         "inputs": {
-            "layerId": 3,
+            "layerId": "transport/3",
             "distance": 25.0,
             "unit": "kilometers",
             "dissolve": True,
@@ -214,7 +215,7 @@ def test_buffer_rejects_unsupported_line_and_method_options(
 # analysis.SpatialJoin -> analytics.spatial-join
 
 
-def test_spatial_join_projects_layer_ids_and_predicate(_isolated_audit_dir: Path) -> None:
+def test_spatial_join_projects_layer_names_and_predicate(_isolated_audit_dir: Path) -> None:
     proc = _FakeProcessesClient()
     _configure(proc)
 
@@ -228,8 +229,8 @@ def test_spatial_join_projects_layer_ids_and_predicate(_isolated_audit_dir: Path
     process_id, payload = proc.calls[0]
     assert process_id == "analytics.spatial-join"
     assert payload["inputs"] == {
-        "layerId": 1,
-        "joinLayerId": 2,
+        "layerId": "addr/1",
+        "joinLayerId": "parcels/2",
         "predicate": "intersects",
     }
 
@@ -314,7 +315,7 @@ def test_dissolve_projects_group_by_fields(_isolated_audit_dir: Path) -> None:
 
     process_id, payload = proc.calls[0]
     assert process_id == "generalization.dissolve"
-    assert payload["inputs"] == {"layerId": 0, "groupByFields": "zoning,city"}
+    assert payload["inputs"] == {"layerId": "parcels/0", "groupByFields": "zoning,city"}
 
 
 @pytest.mark.parametrize(
@@ -375,7 +376,7 @@ def test_copy_features_alias_raises_unsupported(_isolated_audit_dir: Path) -> No
 # management.Project -> conversion.feature-project
 
 
-def test_project_projects_layer_id_and_target_srid(_isolated_audit_dir: Path) -> None:
+def test_project_projects_layer_name_and_target_srid(_isolated_audit_dir: Path) -> None:
     proc = _FakeProcessesClient()
     _configure(proc)
 
@@ -383,7 +384,7 @@ def test_project_projects_layer_id_and_target_srid(_isolated_audit_dir: Path) ->
 
     process_id, payload = proc.calls[0]
     assert process_id == "conversion.feature-project"
-    assert payload["inputs"] == {"layerId": 2, "targetSrid": 4326}
+    assert payload["inputs"] == {"layerId": "roads/2", "targetSrid": 4326}
 
 
 def test_project_numeric_string_srid(_isolated_audit_dir: Path) -> None:
@@ -634,3 +635,56 @@ def test_unapplied_environment_is_rejected_before_submission(
     if allowed is not None:
         calls[allowed]()
         assert len(proc.calls) == 1
+
+
+# A server that cannot be told which layer to read
+
+
+class _RefusingProcessesClient:
+    def __init__(self, detail: str, *, status_code: int = 400) -> None:
+        self._refusal = HonuaHttpError(
+            status_code, "Invalid analysis plan", body={"title": "Invalid analysis plan", "detail": detail}
+        )
+
+    def execute(self, process_id: str, payload: dict) -> dict:
+        raise self._refusal
+
+
+_ROADS = "honua://services/transport/3"
+_ONLY_STORED_IDS = (
+    "Plan failed catalog validation: INVALID_PARAMETER_VALUE — Step 'ogc' supplies invalid value for parameter "
+    "'layerId' of process 'p': expected non-negative integer layer identifier, got 'transport/3'."
+)
+
+
+@pytest.mark.parametrize(
+    ("run", "layers"),
+    [
+        (lambda: honua_gp.analysis.Buffer(_ROADS, "out", "5 Meters"), "(transport/3)"),
+        (lambda: honua_gp.management.Dissolve(_ROADS, "out"), "(transport/3)"),
+        (lambda: honua_gp.management.Project(_ROADS, "out", 4326), "(transport/3)"),
+        (lambda: honua_gp.analysis.SpatialJoin(_ROADS, "honua://services/parcels/2", "out"), "(transport/3, parcels/2)"),
+    ],
+)
+def test_a_server_that_takes_only_stored_ids_gets_a_typed_refusal(run: Any, layers: str) -> None:
+    _configure(_RefusingProcessesClient(_ONLY_STORED_IDS))
+
+    with pytest.raises(honua_gp.HonuaGpLayerNameError, match="issues/12131") as refused:
+        run()
+
+    assert layers in str(refused.value)
+    assert refused.value.error_kind == "layer_name"
+    assert isinstance(refused.value.__cause__, HonuaHttpError)
+
+
+@pytest.mark.parametrize(
+    ("detail", "status_code"),
+    [("'transport/3' names more than one layer.", 400), ("You do not have permission.", 403), (_ONLY_STORED_IDS, 500)],
+)
+def test_another_refusal_keeps_the_answer_of_the_server(detail: str, status_code: int) -> None:
+    _configure(_RefusingProcessesClient(detail, status_code=status_code))
+
+    with pytest.raises(honua_gp.ExecuteError, match="Buffer failed") as refused:
+        honua_gp.analysis.Buffer(_ROADS, "out", "5 Meters")
+
+    assert not isinstance(refused.value, honua_gp.HonuaGpLayerNameError)

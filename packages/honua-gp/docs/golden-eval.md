@@ -52,7 +52,7 @@ strongest:
     {
       "function": "analysis.Buffer",
       "process_id": "analytics.buffer-aggregate",
-      "inputs": { "layerId": 0, "distance": 25.0, "unit": "meters", "dissolve": true }
+      "inputs": { "layerId": "test_service/0", "distance": 25.0, "unit": "meters", "dissolve": true }
     }
   ],
   "response": { "output_keys": ["outputFeatureLayer"], "geometry_type": "Polygon", "feature_count": 1 }

@@ -154,7 +154,7 @@ COMPAT: dict[str, FunctionEntry] = {
     # explicit ``srid``; the ``analytics.*``, ``data-management.*`` and
     # ``conversion.feature-project`` processes take ``layerId`` references. The
     # process-backed entries below run through the projection adapter in
-    # ``honua_gp._process_tools``, which resolves workspace paths to layer ids.
+    # ``honua_gp._process_tools``, which resolves workspace paths to ``<service>/<layer number>``.
     "analysis.Buffer": FunctionEntry(
         backend="process",
         status="partial",

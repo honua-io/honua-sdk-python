@@ -25,8 +25,8 @@ gp.env.overwriteOutput = True
 
 import json
 
-input_count = int(gp.management.GetCount("roads"))
-result = gp.analysis.Buffer("roads", "roads_buffer", "25 Meters", dissolve_option="NONE")
+input_count = int(gp.management.GetCount("honua://services/test_service/0"))
+result = gp.analysis.Buffer("honua://services/test_service/0", "roads_buffer", "25 Meters", dissolve_option="NONE")
 buffer_count = int(gp.management.GetCount(result[0]))
 with gp.da.SearchCursor("roads_buffer", ["SHAPE@JSON"]) as cursor:
     geometry_types = sorted({json.loads(row[0])["type"] for row in cursor})
@@ -38,7 +38,7 @@ with gp.da.SearchCursor("roads_buffer_dissolved", ["SHAPE@JSON"]) as cursor:
     chained_shapes = [json.loads(row[0]) for row in cursor]
 chained_types = sorted({shape["type"] for shape in chained_shapes})
 chained_parts = sum(len(shape["coordinates"]) if shape["type"].startswith("Multi") else 1 for shape in chained_shapes)
-dissolved = gp.management.Dissolve("roads", "roads_dissolved")
+dissolved = gp.management.Dissolve("honua://services/test_service/0", "roads_dissolved")
 dissolve_count = int(gp.management.GetCount(dissolved[0]))
 print(
     f"buffer_output_chain ok input={input_count} buffer={buffer_count} chained={chained_count} "

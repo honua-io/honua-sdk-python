@@ -26,6 +26,7 @@ from ._errors import (
     ExecuteError,
     ExecuteWarning,
     HonuaGpConfigurationError,
+    HonuaGpLayerNameError,
     HonuaGpResolveError,
     HonuaGpUnsupportedError,
 )
@@ -163,6 +164,7 @@ __all__ = [
     "GetCount",
     "GetCount_management",
     "HonuaGpConfigurationError",
+    "HonuaGpLayerNameError",
     "HonuaGpResolveError",
     "HonuaGpUnsupportedError",
     "HonuaSession",

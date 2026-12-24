@@ -12,8 +12,8 @@ This module supplies the projection that re-promotes the **layer-aware**
 tools. Each adapter:
 
 1. Accepts the scripting-API-style positional/keyword parameters.
-2. Translates the input feature class / layer alias to a numeric ``layerId``
-   (via :func:`honua_gp._resolve.resolve_layer_id`) and maps the remaining
+2. Names the input feature class / layer alias as ``<service>/<layer number>``
+   (via :func:`honua_gp._resolve.process_layer_name`) and maps the remaining
    scripting-API parameters onto the process's typed input names.
 3. Submits the process as an async OGC API Processes job and polls it to a
    terminal state (:func:`honua_gp._process_jobs.submit_and_wait`).
@@ -46,6 +46,7 @@ from ._environment import check_vector_environment
 from ._errors import (
     ExecuteError,
     HonuaGpConfigurationError,
+    HonuaGpLayerNameError,
     HonuaGpResolveError,
 )
 from ._layer_inputs import input_filter, reject_limited_input
@@ -53,7 +54,7 @@ from ._layer_reads import dataset_srid
 from ._management_projectors import MANAGEMENT_PROJECTORS
 from ._output_artifact import OutputArtifact, read_output_artifact
 from ._overlay_projectors import ANALYSIS_OVERLAY_PROJECTORS
-from ._process_jobs import JobOutcome, submit_and_wait
+from ._process_jobs import JobOutcome, refuses_layer_names, submit_and_wait
 from ._projector_helpers import bind_named_args
 from ._projector_helpers import (
     layer_origin as _layer_origin,
@@ -73,7 +74,7 @@ from ._projector_helpers import (
 from ._projector_helpers import (
     reserve_output as _reserve_output,
 )
-from ._resolve import resolve_layer_id
+from ._resolve import process_layer_name
 from ._session import HonuaSession, LayerAlias, get_session
 from ._spatial_join import project_spatial_join
 
@@ -308,8 +309,8 @@ def _project_buffer(bound: Mapping[str, Any], *, session: HonuaSession, projecte
         bound.get("buffer_distance_or_field"),
         lambda: dataset_srid(bound.get("in_features"), session=session),
     ).for_server()
-    layer_id = resolve_layer_id(bound.get("in_features"), session=session)
-    inputs: dict[str, Any] = {"layerId": layer_id, "distance": distance, "unit": unit}
+    layer_name = process_layer_name(bound.get("in_features"), session=session)
+    inputs: dict[str, Any] = {"layerId": layer_name, "distance": distance, "unit": unit}
     # Always sent: the server dissolves by default, the scripting API does not.
     inputs["dissolve"] = str(bound.get("dissolve_option") or "NONE").strip().upper() != "NONE"
     group_fields = _csv_fields(bound.get("dissolve_field"))
@@ -407,8 +408,8 @@ def _project_dissolve(bound: Mapping[str, Any], *, session: HonuaSession, projec
     if alias is not None and alias.output is not None:
         _project_dissolve_output(bound, alias.output, session=session, projected=projected)
         return
-    layer_id = resolve_layer_id(bound.get("in_features"), session=session)
-    inputs: dict[str, Any] = {"layerId": layer_id}
+    layer_name = process_layer_name(bound.get("in_features"), session=session)
+    inputs: dict[str, Any] = {"layerId": layer_name}
     group_fields = _csv_fields(bound.get("dissolve_field"))
     if group_fields:
         inputs["groupByFields"] = group_fields
@@ -424,8 +425,8 @@ def _project_project(bound: Mapping[str, Any], *, session: HonuaSession, project
     _validate_project_options(bound)
     target_srid = _coerce_srid(bound.get("out_coor_system"))
     reject_limited_input("management.Project in_dataset", bound.get("in_dataset"), session=session)
-    layer_id = resolve_layer_id(bound.get("in_dataset"), session=session)
-    projected.inputs = {"layerId": layer_id, "targetSrid": target_srid}
+    layer_name = process_layer_name(bound.get("in_dataset"), session=session)
+    projected.inputs = {"layerId": layer_name, "targetSrid": target_srid}
     projected.origin = _layer_origin(bound.get("in_dataset"), session=session)
     _reserve_output(bound.get("out_dataset"), session=session, projected=projected)
 
@@ -509,6 +510,9 @@ def run_layer_process(qualified: str, *args: Any, **kwargs: Any) -> Result:
         except (ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError):
             raise
         except Exception as exc:  # honua_sdk transport errors -- wrap, keep cause.
+            if refuses_layer_names(exc):
+                named = [str(projected.inputs[key]) for key in ("layerId", "joinLayerId") if key in projected.inputs]
+                raise HonuaGpLayerNameError(qualified, layers=", ".join(named), compat_anchor=anchor) from exc
             raise ExecuteError(
                 f"{qualified} failed: {exc}",
                 function=qualified,

@@ -10,8 +10,8 @@
       "inputs": {
         "carryFields": "zone",
         "distance": 100.0,
-        "joinLayerId": 1,
-        "layerId": 0,
+        "joinLayerId": "test_service/1",
+        "layerId": "test_service/0",
         "predicate": "dwithin"
       },
       "process_id": "analytics.spatial-join"

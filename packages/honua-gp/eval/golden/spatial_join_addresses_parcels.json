@@ -9,8 +9,8 @@
       "function": "analysis.SpatialJoin",
       "inputs": {
         "carryFields": "zone",
-        "joinLayerId": 1,
-        "layerId": 0,
+        "joinLayerId": "test_service/1",
+        "layerId": "test_service/0",
         "predicate": "intersects"
       },
       "process_id": "analytics.spatial-join"

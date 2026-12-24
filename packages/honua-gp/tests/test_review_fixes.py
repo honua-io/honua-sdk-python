@@ -11,7 +11,7 @@ from _promoted_fakes import NumberedLayersClient
 
 import honua_gp
 from _promoted_fakes import NamedLayersClient
-from honua_gp._resolve import resolve_layer_id
+from honua_gp._resolve import process_layer_name
 from honua_gp._session import HonuaSession
 
 
@@ -298,11 +298,11 @@ def test_honua_session_repr_hides_credentials() -> None:
 # GP-P1-9: _resolve.py rejects unresolved bare layer names instead of layerId=0
 
 
-def test_resolve_layer_id_rejects_unresolved_bare_names() -> None:
+def test_process_layer_name_rejects_unresolved_bare_names() -> None:
     with pytest.raises(honua_gp.HonuaGpResolveError):
-        resolve_layer_id("roads")
+        process_layer_name("roads")
     with pytest.raises(honua_gp.HonuaGpResolveError):
-        resolve_layer_id("parcels")
+        process_layer_name("parcels")
 
 
 def test_spatial_join_rejects_bare_unresolved_layer_names(_isolated_audit_dir: Path) -> None:
@@ -314,17 +314,27 @@ def test_spatial_join_rejects_bare_unresolved_layer_names(_isolated_audit_dir: P
     assert proc.calls == []
 
 
-def test_resolve_layer_id_accepts_int_numeric_str_and_service_layer_path(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_a_layer_number_is_named_with_the_service_of_the_workspace() -> None:
     honua_gp.configure(client=NumberedLayersClient())
-    assert resolve_layer_id(4) == 4
-    assert resolve_layer_id("7") == 7
-    assert resolve_layer_id("transport/3") == 3
-    assert resolve_layer_id("honua://services/transport/5") == 5
-    monkeypatch.setenv("HONUA_GP_PATH_MAP", '{"roads": "honua://services/transport/2"}')
-    assert resolve_layer_id("roads") == 2
+    honua_gp.env.workspace = "honua://services/transport"
+    assert [process_layer_name(number) for number in (4, "7", " 7 ")] == ["transport/4", "transport/7", "transport/7"]
 
+
+@pytest.mark.parametrize("number", [0, 4, "7"])
+def test_a_layer_number_without_a_service_is_not_sent_to_a_process(number: int | str) -> None:
+    honua_gp.configure(client=NumberedLayersClient())
+    with pytest.raises(honua_gp.HonuaGpResolveError, match="No service is known"):
+        process_layer_name(number)
+
+
+def test_every_way_to_address_a_layer_names_its_service(monkeypatch: pytest.MonkeyPatch) -> None:
+    honua_gp.configure(client=NumberedLayersClient())
+    monkeypatch.setenv("HONUA_GP_PATH_MAP", '{"roads": "honua://services/transport/2"}')
+    honua_gp.management.MakeFeatureLayer("honua://services/transport/5", "rail")
+    addresses = ("transport/3", "honua://services/transport/5", "rest/services/transport/FeatureServer/4", "roads", "rail")
+    assert [process_layer_name(address) for address in addresses] == [
+        "transport/3", "transport/5", "transport/4", "transport/2", "transport/5",
+    ]
 
 def test_search_cursor_works_with_real_sdk_source_1_0_kwargs() -> None:
     import httpx

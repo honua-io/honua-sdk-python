@@ -94,10 +94,25 @@ class HonuaGpResolveError(ExecuteError):
         self.path = path
 
 
+class HonuaGpLayerNameError(ExecuteError):
+    """Raised when the server cannot take the name of a layer, so a process could not be told which layer to read."""
+
+    def __init__(self, function: str, *, layers: str, compat_anchor: str | None) -> None:
+        super().__init__(
+            f"{function} was not run: this honua-server does not accept the name of a layer ({layers}) as a process "
+            "input, and a client cannot see the id that it does accept. Upgrade the server. See "
+            "https://github.com/honua-io/honua-server/issues/12131.",
+            function=function,
+            error_kind="layer_name",
+            compat_anchor=compat_anchor,
+        )
+
+
 __all__ = [
     "ExecuteError",
     "ExecuteWarning",
     "HonuaGpConfigurationError",
+    "HonuaGpLayerNameError",
     "HonuaGpResolveError",
     "HonuaGpUnsupportedError",
 ]

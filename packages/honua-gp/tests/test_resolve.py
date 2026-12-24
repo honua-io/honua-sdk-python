@@ -6,7 +6,7 @@ import pytest
 from _promoted_fakes import NumberedLayersClient
 
 import honua_gp
-from honua_gp._resolve import descriptor_mapping, resolve, resolve_layer_id
+from honua_gp._resolve import descriptor_mapping, process_layer_name, resolve
 
 
 def test_alias_takes_precedence_over_other_classifications() -> None:
@@ -164,19 +164,14 @@ def test_descriptor_mapping_rejects_named_honua_uri_layer() -> None:
         descriptor_mapping(resolved)
 
 
-def test_resolve_layer_id_raises_typed_error_not_nameerror() -> None:
-    """A honua:// services URI with no layer segment has no locator.layerId
-    (descriptor_mapping leaves it unset), so resolve_layer_id must surface a
-    typed HonuaGpResolveError -- not crash with a NameError from a
-    misspelled exception class."""
-
+def test_a_service_without_a_layer_number_cannot_be_named_to_a_process() -> None:
     with pytest.raises(honua_gp.HonuaGpResolveError):
-        resolve_layer_id("honua://services/transport")
+        process_layer_name("honua://services/transport")
 
 
-def test_resolve_layer_id_returns_numeric_layer_id() -> None:
+def test_a_process_is_given_the_service_with_the_layer_number() -> None:
     honua_gp.configure(client=NumberedLayersClient())
-    assert resolve_layer_id("honua://services/transport/3") == 3
+    assert process_layer_name("honua://services/transport/3") == "transport/3"
 
 
 def test_descriptor_mapping_round_trips_through_honua_sdk() -> None:
@@ -218,18 +213,17 @@ def test_workspace_layer_names_resolve_through_the_service_layer_list() -> None:
     honua_gp.configure(client=client)
     honua_gp.get_session().workspace = "honua://services/cadastre"
 
-    assert resolve_layer_id("parcels") == 2
-    assert resolve_layer_id("owners") == 5
-    assert resolve_layer_id("3") == 3
-    assert resolve_layer_id("cadastre/5") == 5
+    assert process_layer_name("parcels") == "cadastre/2"
+    assert process_layer_name("owners") == "cadastre/5"
+    assert process_layer_name("cadastre/5") == "cadastre/5"
     assert descriptor_mapping(resolve("Parcels"))["locator"] == {"serviceId": "cadastre", "layerId": 2}
     assert client.calls == ["metadata"]
     with pytest.raises(honua_gp.HonuaGpResolveError, match="no layer or table with id 4"):
-        resolve_layer_id("cadastre/4")
+        process_layer_name("cadastre/4")
     with pytest.raises(honua_gp.HonuaGpResolveError):
-        resolve_layer_id("\u00b2")
+        process_layer_name("\u00b2")
     with pytest.raises(honua_gp.HonuaGpResolveError, match="no layer or table named 'rivers'"):
-        resolve_layer_id("rivers")
+        process_layer_name("rivers")
     with pytest.raises(honua_gp.HonuaGpResolveError, match="no layer or table named 'rivers'"):
         descriptor_mapping(resolve("rivers"))
 
@@ -243,4 +237,4 @@ def test_workspace_layer_name_without_a_readable_layer_list_is_refused_for_proce
     honua_gp.get_session().workspace = "honua://services/transport"
 
     with pytest.raises(honua_gp.HonuaGpResolveError, match="Could not read the layer list"):
-        resolve_layer_id("roads")
+        process_layer_name("roads")

@@ -257,7 +257,11 @@ class LayerLocator:
 
     @property
     def uri(self) -> str:
-        return f"{_WORKSPACE_URI_PREFIX}{self.service_id}/{self.layer_id}"
+        return f"{_WORKSPACE_URI_PREFIX}{self.process_name}"
+
+    @property
+    def process_name(self) -> str:
+        return f"{self.service_id}/{self.layer_id}"
 
 
 def _service_layers(name: str, service_id: str, *, session: HonuaSession) -> ServiceLayers:
@@ -388,36 +392,16 @@ def descriptor_mapping(resolved: ResolvedSource, *, session: HonuaSession | None
     }
 
 
-def is_layer_id(path: Any) -> bool:
-    """True for a bare layer id, which names no service."""
+def process_layer_name(path: Any, *, session: HonuaSession | None = None) -> str:
+    """The ``<service>/<layer number>`` by which a process input names the layer of a script.
 
-    if isinstance(path, str):
-        return _LAYER_ID_RE.fullmatch(path.strip()) is not None
-    return isinstance(path, int) and not isinstance(path, bool)
-
-
-def resolve_layer_id(path: Any, *, session: HonuaSession | None = None) -> int:
-    """Project a workspace path / layer alias onto a honua-server ``layerId``.
-
-    honua-server's layer-aware geoprocessing operations address their input by
-    a numeric ``layerId``. Accepts a non-negative integer, a numeric string, or
-    anything :func:`confirm_layer` accepts. A layer the server does not list
-    raises :class:`HonuaGpResolveError`.
+    A bare number in a process input is the server's own id of the stored layer, which a client cannot see and which
+    differs from the layer number in the service. So the service is always part of the name, and a layer number
+    without a service raises :class:`HonuaGpResolveError`, as does a layer that the server does not list.
     """
 
-    if isinstance(path, int) and not isinstance(path, bool):
-        if path < 0:
-            raise HonuaGpResolveError(
-                str(path),
-                hint="Layer-aware geoprocessing requires a non-negative integer layer id.",
-            )
-        return path
-
     session = session or get_session()
-    resolved = resolve(path, session=session)
-    if _LAYER_ID_RE.fullmatch(resolved.source.strip()):
-        return int(resolved.source)
-    return confirm_layer(resolved, session=session).layer_id
+    return confirm_layer(resolve(path, session=session), session=session).process_name
 
 
 __all__ = [
@@ -425,10 +409,9 @@ __all__ = [
     "ResolvedSource",
     "confirm_layer",
     "descriptor_mapping",
-    "is_layer_id",
     "locate_layer",
+    "process_layer_name",
     "require_configured_server",
     "resolve",
-    "resolve_layer_id",
     "resolve_or_register_output",
 ]

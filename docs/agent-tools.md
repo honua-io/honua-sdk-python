@@ -188,7 +188,13 @@ and actionable `guidance`.
 
 `ToolSpec.from_mcp()` turns a tool that `HonuaMcpClient` lists into a definition that a
 policy governs. A tool that does not declare itself read-only counts as mutating, so it is
-neither listed nor called until the policy allows mutations and the call is confirmed:
+neither listed nor called until the policy allows mutations and the call is confirmed.
+
+The other server writes these hints itself, and the SDK cannot check them. Register its tools only
+if you trust that server to describe them truthfully. Otherwise set `effect=ToolEffect.MUTATION`
+and `mutating=True` on each definition with `dataclasses.replace()`, or list the tools that you have
+checked in `AgentSafetyPolicy.allowed_tools`. A definition with the name of a built-in tool never
+makes the built-in tool less strict.
 
 ```python
 from honua_sdk.agent_tools import AgentSafetyPolicy, ToolRegistry, ToolSpec

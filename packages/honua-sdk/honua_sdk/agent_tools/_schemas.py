@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from ._safety import AgentSafetyPolicy, ToolEffect
@@ -77,6 +77,21 @@ class ToolSpec:
             destructive=is_destructive,
         )
 
+    @property
+    def _is_read_only(self) -> bool:
+        return not self.mutating and self.effect is ToolEffect.READ
+
+    def _at_least_as_strict_as(self, other: ToolSpec) -> ToolSpec:
+        """Return this tool with the stricter classification of the two."""
+        if other._is_read_only:
+            return self
+        return replace(
+            self,
+            effect=other.effect if self.effect is ToolEffect.READ else self.effect,
+            mutating=self.mutating or other.mutating,
+            destructive=other.destructive or (self.destructive and not self._is_read_only),
+        )
+
     def to_openai(self) -> dict[str, Any]:
         """Export this tool in OpenAI function-calling format."""
         return {
@@ -98,13 +113,15 @@ class ToolSpec:
 
     def to_mcp(self) -> dict[str, Any]:
         """Export this tool in Model Context Protocol (MCP) format."""
-        is_read_only = not self.mutating and self.effect is ToolEffect.READ
         return {
             "name": self.name,
             "title": self.title,
             "description": self.description,
             "inputSchema": dict(self.input_schema),
-            "annotations": {"readOnlyHint": is_read_only, "destructiveHint": not is_read_only and self.destructive},
+            "annotations": {
+                "readOnlyHint": self._is_read_only,
+                "destructiveHint": not self._is_read_only and self.destructive,
+            },
         }
 
 
@@ -265,6 +282,9 @@ CORE_TOOL_SPECS: tuple[ToolSpec, ...] = (
 )
 
 
+_CORE_TOOLS_BY_NAME: Mapping[str, ToolSpec] = {spec.name: spec for spec in CORE_TOOL_SPECS}
+
+
 class ToolRegistry:
     """Ordered registry of :class:`ToolSpec` definitions with provider exporters."""
 
@@ -273,9 +293,16 @@ class ToolRegistry:
         self.register_many(specs)
 
     def register(self, spec: ToolSpec) -> None:
-        """Register or replace a tool specification by name."""
+        """Register or replace a tool specification by name.
+
+        A replacement never turns a tool that changes something into a read-only one, and a
+        built-in tool keeps its classification even if it is not registered yet.
+        """
         if not spec.name or not spec.name.strip():
             raise ValueError("ToolSpec.name must be a non-empty string.")
+        for known in (_CORE_TOOLS_BY_NAME.get(spec.name), self._specs.get(spec.name)):
+            if known is not None:
+                spec = spec._at_least_as_strict_as(known)
         self._specs[spec.name] = spec
 
     def register_many(self, specs: Sequence[ToolSpec]) -> None:

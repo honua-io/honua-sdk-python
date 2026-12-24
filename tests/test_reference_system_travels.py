@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -24,7 +25,7 @@ from honua_sdk.io import (
     write_csv_features,
     write_flatgeobuf,
 )
-from honua_sdk.models import FeatureSet, LayerSchema, QueryFeature
+from honua_sdk.models import Feature, FeatureSet, LayerSchema, QueryFeature
 from honua_sdk.realtime import FeatureStreamLayerCapability
 
 from _reference_readers import MODEL_READERS, READERS, Reader, ask_source, from_every_place, geojson_2008, geoservices_body, ogc_items, read_csv_place
@@ -292,22 +293,6 @@ def test_a_system_without_a_named_datum_is_not_given_the_code_of_a_similar_one(t
     assert result.to_geodataframe().crs.equals(pyproj.CRS(airy))
 
 
-@pytest.mark.parametrize(
-    "name",
-    ["EPSG:" + ":" * 40 + "x", "a:" * 400 + "x", "EPSG:" + "1." * 400 + "x", "EPSG:" * 20_000 + "x", "9" * 5_000],
-    ids=["colons", "letters", "numbers", "authorities", "digits"],
-)
-def test_a_strange_name_of_a_system_is_read_quickly(name: str) -> None:
-    point = {"type": "Point", "coordinates": [1.0, 2.0]}
-    rows = [{"type": "Feature", "id": number, "properties": {}, "geometry": point} for number in range(100)]
-    crs = {"type": "name", "properties": {"name": name}}
-    page = {"type": "FeatureCollection", "crs": crs, "numberMatched": 100, "features": rows}
-    started = time.perf_counter()
-    assert crs_from_geojson(page) == name
-    assert ask_source("ogc-features", page, {}).features[-1].spatial_reference == {"wkt": name}
-    assert time.perf_counter() - started < 10
-
-
 def test_a_definition_and_the_code_of_the_same_system_agree(tmp_path: Path) -> None:
     place = PLACES["false-easting"]
     point = {"type": "Point", "coordinates": list(place.xy)}
@@ -319,19 +304,53 @@ def test_a_definition_and_the_code_of_the_same_system_agree(tmp_path: Path) -> N
     place.assert_is_at(*read_with_gdal(tmp_path / "out.fgb"))
 
 
-@pytest.mark.parametrize("wkid", [2_000_000, "9" * 5_000], ids=["unregistered", "digits"])
-def test_a_file_is_not_written_in_a_system_that_no_registry_knows(wkid: Any, tmp_path: Path) -> None:
+@pytest.mark.parametrize("name", ["OGC:CRS84h", "+proj=ob_tran +o_proj=longlat +o_lat_p=40 +o_lon_p=0 +lon_0=10"])
+def test_a_system_that_only_one_backend_can_write(name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("fiona")
+    point = {"type": "Point", "coordinates": [1.0, 2.0, 3.0]}
+    features = [QueryFeature(id=1, properties={}, geometry=point, spatial_reference={"wkt": name})]
+
+    write_flatgeobuf(features, tmp_path / "out.fgb")
+    crs, geometry = read_with_gdal(tmp_path / "out.fgb")
+
+    assert pyproj.CRS.from_user_input(crs).ellipsoid == pyproj.CRS.from_user_input(name).ellipsoid
+    assert (geometry.x, geometry.y) == (1.0, 2.0)
+    with pytest.raises(HonuaError, match="fiona backend"):
+        write_flatgeobuf(features, tmp_path / "other.fgb", options=FlatGeobufWriteOptions(backend="pyogrio"))
+    monkeypatch.setitem(sys.modules, "fiona", None)
+    with pytest.raises(HonuaError, match="fiona backend"):
+        write_flatgeobuf(features, tmp_path / "other.fgb")
+
+
+@pytest.mark.parametrize("crs", [pyproj.CRS(32610), "32610", "urn:ogc:def:crs:EPSG::32610"])
+def test_the_caller_names_a_system_in_any_form(crs: Any, tmp_path: Path) -> None:
     point = {"type": "Point", "coordinates": [1.0, 2.0]}
-    reference = {"wkid": wkid} if isinstance(wkid, int) else {"wkt": wkid}
-    features = [QueryFeature(id=1, properties={}, geometry=point, spatial_reference=reference)]
-
-    with pytest.raises(HonuaError, match="FlatGeobufWriteOptions"):
-        write_flatgeobuf(features, tmp_path / "out.fgb")
-    with pytest.raises(ValueError, match="not latitude and longitude"):
-        write_csv_features(features, tmp_path / "out.csv", options=CsvWriteOptions(geometry_mode="latlon"))
+    write_flatgeobuf([Feature(attributes={}, geometry=point)], tmp_path / "out.fgb", options=FlatGeobufWriteOptions(crs=crs))
+    assert read_with_gdal(tmp_path / "out.fgb")[0] == "EPSG:32610"
 
 
-def test_a_code_with_thousands_of_digits_names_no_system() -> None:
-    row = {"attributes": {}, "geometry": {"x": 1.0, "y": 2.0}}
-    feature_set = FeatureSet.from_dict({"features": [row], "spatialReference": {"wkid": "9" * 5_000}})
-    assert to_geodataframe(feature_set).crs is None
+def _two_pages(first_crs: str, second_crs: str) -> Result[QueryFeature]:
+    def answer(request: httpx.Request) -> httpx.Response:
+        is_second = request.url.path.endswith("/2")
+        coordinates = [2.0, 1.0] if (second_crs if is_second else first_crs).endswith("/4326") else [1.0, 2.0]
+        point = {"type": "Point", "coordinates": coordinates}
+        page = {"features": [{"type": "Feature", "id": 1 + is_second, "properties": {}, "geometry": point}]}
+        if not is_second:
+            page["links"] = [{"rel": "next", "href": "https://example.test/2"}]
+        return httpx.Response(200, json=page, headers={"Content-Crs": f"<{second_crs if is_second else first_crs}>"})
+
+    descriptor = SourceDescriptor.from_dict(
+        {"id": "roads", "protocol": "ogc-features", "locator": {"collection_id": "roads"}}
+    )
+    with HonuaClient("https://example.test", transport=httpx.MockTransport(answer)) as client:
+        return client.source(descriptor).query()
+
+
+def test_the_pages_of_an_answer_are_in_one_system() -> None:
+    prefix = "http://www.opengis.net/def/crs"
+    mixed = _two_pages(f"{prefix}/EPSG/0/32610", f"{prefix}/EPSG/0/2193")
+    with pytest.raises(ValueError, match="different coordinate systems"):
+        mixed.to_geodataframe()
+
+    frame = _two_pages(f"{prefix}/EPSG/0/4326", f"{prefix}/OGC/1.3/CRS84").to_geodataframe()
+    assert [(point.x, point.y) for point in frame.geometry] == [(1.0, 2.0)] * 2

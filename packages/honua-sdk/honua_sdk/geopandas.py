@@ -96,7 +96,7 @@ def _labelled(gdf: gpd.GeoDataFrame, crs: Any) -> gpd.GeoDataFrame:
         return gdf
     try:
         return gdf.set_crs(crs, allow_override=True)
-    except CRSError as error:
+    except (CRSError, UnicodeError) as error:
         raise HonuaError(
             f"pyproj does not know the coordinate system {str(crs)[:80]!r}. Name it with the crs argument of"
             " honua_sdk.geopandas.to_geodataframe(), or query with a crs that has an EPSG code."

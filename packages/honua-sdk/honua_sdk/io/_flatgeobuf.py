@@ -27,6 +27,7 @@ _FGB_INSTALL_HINT = (
 
 #: Every integer up to this one has a floating-point number of its own.
 _LARGEST_EXACT_FLOAT = 2**53
+_FLAT_POSITION_LENGTH = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -188,8 +189,26 @@ def _result(features: tuple[QueryFeature, ...], path: Path, raw: dict[str, Any])
 
 
 def _fiona_schema(features: Sequence[QueryFeature], columns: Mapping[str, Column]) -> dict[str, Any]:
-    types = (str(feature.geometry["type"]) for feature in features if feature.geometry and feature.geometry.get("type"))
-    return {"geometry": next(types, "Unknown"), "properties": {name: column.kind for name, column in columns.items()}}
+    properties = {name: column.kind for name, column in columns.items()}
+    return {"geometry": _fiona_geometry_type(features), "properties": properties}
+
+
+def _fiona_geometry_type(features: Sequence[QueryFeature]) -> str:
+    """Return the type of all geometries, or the unknown one when there are several."""
+    geometries = [feature.geometry for feature in features if feature.geometry]
+    types = {f"3D {geometry['type']}" if _has_heights(geometry) else str(geometry["type"]) for geometry in geometries}
+    if len(types) > 1 and any(name.startswith("3D ") for name in types):
+        raise ValueError("fiona writes geometries with heights to FlatGeobuf only when all have the same type.")
+    return types.pop() if len(types) == 1 else "Unknown"
+
+
+def _has_heights(geometry: Mapping[str, Any]) -> bool:
+    if "geometries" in geometry:
+        return any(map(_has_heights, geometry["geometries"]))
+    position = geometry.get("coordinates") or ()
+    while position and isinstance(position[0], list | tuple):
+        position = position[0]
+    return len(position) > _FLAT_POSITION_LENGTH
 
 
 def _write_fgb_fiona(source: XYFeatures, path: Path, opts: FlatGeobufWriteOptions) -> None:
@@ -201,6 +220,32 @@ def _write_fgb_fiona(source: XYFeatures, path: Path, opts: FlatGeobufWriteOption
         for position, feature in enumerate(source.features):
             properties = {name: column.values[position] for name, column in columns.items()}
             dst.write({"geometry": feature.geometry, "properties": properties})
+
+
+def _pyogrio_can_name(crs: str | None) -> bool:
+    """Whether *crs* has a form that pyogrio hands to GDAL: a code of EPSG, or WKT 1, which lacks newer systems."""
+    pyproj = _import_optional("pyproj")
+    if crs is None or pyproj is None:
+        return True
+    system = pyproj.CRS.from_user_input(crs)
+    try:
+        return bool(system.to_epsg() or system.to_wkt("WKT1_GDAL"))
+    except pyproj.exceptions.CRSError:
+        return False
+
+
+def _writing_backend(requested: Literal["auto", "pyogrio", "fiona"], crs: str | None) -> str:
+    """Return a backend that can label the file with *crs*."""
+    if crs is not None and not is_registered(crs):
+        raise HonuaError(
+            f"pyproj does not know the coordinate system {crs[:80]!r}. Name it with FlatGeobufWriteOptions(crs=...)."
+        )
+    name, _ = _select_fgb_backend(requested)
+    if name == "fiona" or _pyogrio_can_name(crs):
+        return name
+    if requested == "auto" and _import_optional("fiona") is not None:
+        return "fiona"
+    raise HonuaError(f"pyogrio cannot write the coordinate system {str(crs)[:80]!r}. Use the fiona backend.")
 
 
 def _typed_columns(features: Sequence[QueryFeature]) -> dict[str, Column]:
@@ -267,12 +312,7 @@ def write_flatgeobuf(
     """
     opts = options or FlatGeobufWriteOptions()
     source = xy_features(features, crs=opts.crs)
-    if source.crs is not None and not is_registered(source.crs):
-        raise HonuaError(
-            f"pyproj does not know the coordinate system {source.crs[:80]!r}."
-            " Name it with FlatGeobufWriteOptions(crs=...)."
-        )
-    backend_name, _ = _select_fgb_backend(opts.backend)
+    backend_name = _writing_backend(opts.backend, source.crs)
     write = _write_fgb_fiona if backend_name == "fiona" else _write_fgb_pyogrio
     write(source, Path(path), opts)
     return len(source.features)

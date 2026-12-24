@@ -146,3 +146,39 @@ def test_an_id_stays_when_large_integers_are_read_exactly(backend: str, tmp_path
         part = read_flatgeobuf(path, options=FlatGeobufReadOptions(backend=backend, bbox=box))  # type: ignore[arg-type]
         assert {f.properties["value"]: f.id for f in part.features}.items() <= expected.items()
         assert part.features
+
+
+def _geometry(kind: str, *height: float) -> dict[str, Any]:
+    ring = [[0.0, 0.0, *height], [1.0, 0.0, *height], [1.0, 1.0, *height], [0.0, 0.0, *height]]
+    coordinates = {"Point": [1.0, 2.0, *height], "Polygon": [ring], "MultiPolygon": [[ring]]}
+    return {"type": kind, "coordinates": coordinates[kind]}
+
+
+@backends
+@pytest.mark.parametrize(
+    "geometries",
+    [
+        [_geometry("Point"), _geometry("Polygon"), _geometry("MultiPolygon")],
+        [_geometry("Point", 3.0)],
+        [_geometry("MultiPolygon", 3.0)],
+    ],
+    ids=["several types", "point with height", "polygons with heights"],
+)
+def test_geometries_are_kept(backend: str, geometries: list[dict[str, Any]], tmp_path: Path) -> None:
+    rows = [QueryFeature(id=1, properties={"value": 1}, geometry=geometry) for geometry in geometries]
+    write_flatgeobuf(rows, tmp_path / "out.fgb", options=FlatGeobufWriteOptions(backend=backend))  # type: ignore[arg-type]
+    read = read_flatgeobuf(tmp_path / "out.fgb").features
+    assert sorted(str(row.geometry_shape) for row in read) == sorted(str(row.geometry_shape) for row in rows)
+
+
+@pytest.mark.parametrize("other", [_geometry("Point"), _geometry("Polygon", 3.0)], ids=["no height", "other type"])
+def test_fiona_refuses_heights_that_it_would_drop(other: dict[str, Any], tmp_path: Path) -> None:
+    rows = [QueryFeature(id=1, properties={}, geometry=shape) for shape in (_geometry("Point", 3.0), other)]
+    with pytest.raises(ValueError, match="same type"):
+        write_flatgeobuf(rows, tmp_path / "out.fgb", options=FlatGeobufWriteOptions(backend="fiona"))
+
+
+@backends
+def test_a_signaling_nan_is_a_missing_value(backend: str, tmp_path: Path) -> None:
+    write_flatgeobuf(_rows("value", [Decimal("sNaN"), 1]), tmp_path / "out.fgb", options=FlatGeobufWriteOptions(backend=backend))  # type: ignore[arg-type]
+    assert _column_from_gdal(tmp_path / "out.fgb") == [None, 1]

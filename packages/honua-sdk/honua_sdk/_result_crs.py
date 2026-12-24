@@ -14,7 +14,8 @@ _WKID_TO_EPSG: dict[int, str] = {
     3857: "EPSG:3857",
     4326: "EPSG:4326",
 }
-_GEOJSON_DEFAULT_CRS = "EPSG:4326"
+WGS84_WKID = 4326
+_GEOJSON_DEFAULT_CRS = f"EPSG:{WGS84_WKID}"
 _OGC_CRS84_URI = "http://www.opengis.net/def/crs/OGC/1.3/CRS84"
 _OGC_EPSG_URI_PREFIX = "http://www.opengis.net/def/crs/EPSG/0/"
 
@@ -38,6 +39,22 @@ def _crs_from_spatial_reference(
 
     uri = spatial_ref.get("uri")
     return _normalize_geojson_crs_identifier(uri) if isinstance(uri, str) else None
+
+
+def geojson_2008_reference(geometry: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """Return the WKID of the CRS that *geometry* names in its ``crs`` member, or WGS 84 when it has none.
+
+    ``None`` means that there is no geometry, or that the member names no EPSG code.
+    """
+    if geometry is None:
+        return None
+    crs = geometry.get("crs")
+    if crs is None:
+        return {"wkid": WGS84_WKID}
+    properties = crs.get("properties") if isinstance(crs, Mapping) else None
+    name = properties.get("name") if isinstance(properties, Mapping) else None
+    code = (_normalize_geojson_crs_identifier(name) or "").removeprefix("EPSG:") if isinstance(name, str) else ""
+    return {"wkid": int(code)} if code.isdigit() else None
 
 
 def _is_crs84(identifier: str) -> bool:

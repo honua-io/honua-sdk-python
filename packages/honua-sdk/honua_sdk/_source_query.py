@@ -237,7 +237,8 @@ def _crs_param(protocol: str, crs: int | str) -> dict[str, int | str]:
     raise HonuaCapabilityNotSupportedError(
         "query",
         protocol,
-        reason="an output crs is supported on GeoServices FeatureServer, OGC API Features and gRPC sources.",
+        reason="an output crs is supported on GeoServices FeatureServer, OGC API Features and gRPC sources, "
+        "and over OData when it is the one that the Layer is stored in.",
     )
 
 
@@ -250,7 +251,7 @@ def _extra_params_for_query(protocol: str, query: Query) -> dict[str, Any]:
             params.setdefault("$skip", query.offset)
         else:
             params.setdefault("offset", query.offset)
-    if query.crs is not None:
+    if query.crs is not None and protocol != "odata":
         params = {**_crs_param(protocol, query.crs), **params}
     if query.ids and protocol != "odata":
         if protocol != "geoservices-feature-service":

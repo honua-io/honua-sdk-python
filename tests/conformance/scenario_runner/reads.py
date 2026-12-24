@@ -153,10 +153,13 @@ SUM_OF_AMOUNT = {"statisticType": "sum", "onStatisticField": "amount", "outStati
 COUNT_OF_ROWS = {"statisticType": "count", "onStatisticField": "objectid", "outStatisticFieldName": "row_count"}
 
 
-def _aggregates_from_server(source: Any, options: Mapping[str, Any]) -> tuple[int, Any]:
-    count = source.query(Query(aggregation={"return_count_only": True}, **options)).total_count
+def _count_from_server(source: Any, options: Mapping[str, Any]) -> int:
+    return source.query(Query(aggregation={"return_count_only": True}, **options)).total_count
+
+
+def _sum_from_server(source: Any, options: Mapping[str, Any]) -> Any:
     rows = source.query(Query(aggregation={"out_statistics": [SUM_OF_AMOUNT]}, **options)).aggregate_rows
-    return count, rows[0]["amount_sum"]
+    return rows[0]["amount_sum"]
 
 
 def _groups_from_server(source: Any) -> list[dict[str, Any]]:
@@ -177,8 +180,11 @@ def count_and_aggregate(run: ScenarioRun) -> None:
     observed = run.observations
     with open_client(run) as client:
         source = open_layer(client, run, run.environment.layer_id("points_50k"))
-        observed["count"], observed["amountSum"] = _aggregates_from_server(source, {})
-        observed["filteredCount"], observed["filteredAmountSum"] = _aggregates_from_server(source, condition)
+        # The counts come first, so that a server that refuses statistics still answers them.
+        observed["count"] = _count_from_server(source, {})
+        observed["filteredCount"] = _count_from_server(source, condition)
+        observed["amountSum"] = _sum_from_server(source, {})
+        observed["filteredAmountSum"] = _sum_from_server(source, condition)
         observed["groups"] = _groups_from_server(source)
 
 

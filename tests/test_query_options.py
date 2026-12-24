@@ -196,7 +196,6 @@ def test_single_item_without_a_crs_header_states_none() -> None:
         ("stac", Query(order_by="datetime")),
         ("stac", Query(spatial_filter={"geometry": {"x": 1, "y": 2}})),
         ("odata", Query(include_geometry=False)),
-        ("odata", Query(crs=3857)),
         ("odata", Query(bbox=(0, 0, 1, 1))),
         ("odata", Query(cql_filter="a = 1")),
         ("geoservices-feature-service", Query(cql_filter="a = 1")),

@@ -28,6 +28,7 @@ from . import _source_columnar as _col
 from . import _source_grpc as _grpc
 from . import _source_grpc_edits as _grpc_edits
 from ._edit_features import EditFeatures
+from ._odata_crs import layer_with_requested_crs, require_stored_crs
 from ._selection_batches import SelectionBatches
 from ._source_columnar import QueryOptions
 from ._source_protocol import AsyncSourceClientProtocol, SourceClientProtocol
@@ -164,6 +165,7 @@ class Source:
         self._require("query")
         if self.descriptor.protocol == "grpc":
             return _grpc.grpc_query_sync(self, query_model, timeout=timeout)
+        self._require_answerable_crs(query_model, timeout, extra_headers)
         batches = SelectionBatches(query_model, self.descriptor.protocol)
         for batch in batches:
             feature_query = _feature_query_for_source(self.descriptor, batch)
@@ -172,6 +174,16 @@ class Source:
             )
             batches.add(_result_from_legacy(legacy_result, self.descriptor, batch))
         return batches.result()
+
+    def _require_answerable_crs(
+        self, query: Query, timeout: float | httpx.Timeout | None, extra_headers: Mapping[str, str] | None
+    ) -> None:
+        layer_id = layer_with_requested_crs(self.descriptor, query)
+        if layer_id is not None:
+            odata = self._client.odata()
+            path = f"{odata.root}/Layers({layer_id})"
+            layer = odata._read(path, None, timeout=timeout, extra_headers=extra_headers)
+            require_stored_crs(self.descriptor, query, layer)
 
     def query_all(
         self,
@@ -204,6 +216,7 @@ class Source:
         if self.descriptor.protocol == "grpc":
             yield from _grpc.grpc_stream_sync(self, query_model, timeout=timeout)
             return
+        self._require_answerable_crs(query_model, timeout, extra_headers)
         batches = SelectionBatches(query_model, self.descriptor.protocol)
         for batch in batches:
             feature_query = _feature_query_for_source(self.descriptor, batch)
@@ -455,6 +468,7 @@ class AsyncSource:
         self._require("query")
         if self.descriptor.protocol == "grpc":
             return await _grpc.grpc_query_async(self, query_model, timeout=timeout)
+        await self._require_answerable_crs(query_model, timeout, extra_headers)
         batches = SelectionBatches(query_model, self.descriptor.protocol)
         for batch in batches:
             feature_query = _feature_query_for_source(self.descriptor, batch)
@@ -463,6 +477,16 @@ class AsyncSource:
             )
             batches.add(_result_from_legacy(legacy_result, self.descriptor, batch))
         return batches.result()
+
+    async def _require_answerable_crs(
+        self, query: Query, timeout: float | httpx.Timeout | None, extra_headers: Mapping[str, str] | None
+    ) -> None:
+        layer_id = layer_with_requested_crs(self.descriptor, query)
+        if layer_id is not None:
+            odata = self._client.odata()
+            path = f"{odata.root}/Layers({layer_id})"
+            layer = await odata._read(path, None, timeout=timeout, extra_headers=extra_headers)
+            require_stored_crs(self.descriptor, query, layer)
 
     async def query_all(
         self,
@@ -497,6 +521,7 @@ class AsyncSource:
                 async for feature in stream:
                     yield feature
             return
+        await self._require_answerable_crs(query_model, timeout, extra_headers)
         batches = SelectionBatches(query_model, self.descriptor.protocol)
         for batch in batches:
             feature_query = _feature_query_for_source(self.descriptor, batch)

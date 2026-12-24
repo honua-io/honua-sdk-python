@@ -63,16 +63,25 @@ def geometry_reference(geometry: Any) -> Mapping[str, Any] | None:
     if isinstance(geometry.get("spatialReference"), Mapping) and geometry["spatialReference"]:
         reference: Mapping[str, Any] = geometry["spatialReference"]
         return reference
-    return geojson_2008_reference(geometry) if "crs" in geometry else None
+    return geojson_2008_reference(geometry) if geometry.get("crs") is not None else None
+
+
+def _with_axis_order_of(
+    stated: Mapping[str, Any] | None, reference: Mapping[str, Any] | None
+) -> Mapping[str, Any] | None:
+    """Return *reference*, or *stated* when that names the same system together with its axis order."""
+    is_same = _crs_from_spatial_reference(stated) == _crs_from_spatial_reference(reference)
+    return stated if is_same and axis_uri(stated) else reference
 
 
 def feature_reference(feature: Any) -> Mapping[str, Any] | None:
     """Return the reference of the coordinates of *feature*. ``None`` means that nothing states or implies one."""
     is_mapping = isinstance(feature, Mapping)
     geometry = feature.get("geometry") if is_mapping else getattr(feature, "geometry", None)
-    if own := geometry_reference(geometry):
-        return own
     stated = geojson_reference(feature) if is_mapping else getattr(feature, "spatial_reference", None)
+    if own := geometry_reference(geometry):
+        is_in_x_y = isinstance(geometry, Mapping) and "spatialReference" in geometry
+        return own if is_in_x_y else _with_axis_order_of(stated, own)
     protocol = "" if is_mapping else getattr(feature, "protocol", None)
     is_geojson = isinstance(geometry, Mapping) and "type" in geometry
     if is_geojson and protocol in _GEOSERVICES_PROTOCOLS:

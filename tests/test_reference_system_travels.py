@@ -356,18 +356,33 @@ def test_the_pages_of_an_answer_are_in_one_system() -> None:
     assert [(point.x, point.y) for point in frame.geometry] == [(1.0, 2.0)] * 2
 
 
-@pytest.mark.parametrize("member", ["crs", "honua:spatialReference"])
+_NAMED = {"type": "name", "properties": {"name": "EPSG:4326"}}
+
+
+@pytest.mark.parametrize(
+    "member",
+    [{"crs": _NAMED}, {"crs": None}, {"honua:spatialReference": {"wkid": 4326}}],
+    ids=["crs", "null crs", "wkid"],
+)
 @pytest.mark.parametrize("holder", ["feature", "geometry"])
-def test_a_feature_that_repeats_the_system_of_its_page_keeps_the_axis_order(member: str, holder: str) -> None:
-    named = {"crs": {"type": "name", "properties": {"name": "EPSG:4326"}}, "honua:spatialReference": {"wkid": 4326}}
+def test_a_feature_that_repeats_the_system_of_its_page_keeps_the_axis_order(member: dict[str, Any], holder: str) -> None:
     feature: dict[str, Any] = {"type": "Feature", "id": 1, "properties": {}}
     feature["geometry"] = {"type": "Point", "coordinates": [21.0, -157.0]}
-    (feature if holder == "feature" else feature["geometry"])[member] = named[member]
-    uri = "http://www.opengis.net/def/crs/EPSG/0/4326"
+    (feature if holder == "feature" else feature["geometry"]).update(member)
+    headers = {"Content-Crs": "<http://www.opengis.net/def/crs/EPSG/0/4326>"}
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, json={"features": [feature]}, headers=headers))
+    descriptor = SourceDescriptor.from_dict(
+        {"id": "roads", "protocol": "ogc-features", "locator": {"collection_id": "roads"}}
+    )
 
-    result = ask_source("ogc-features", {"features": [feature]}, {"Content-Crs": f"<{uri}>"})
-    (point,) = result.to_geodataframe().geometry
-    assert (point.x, point.y) == (-157.0, 21.0)
+    with HonuaClient("https://example.test", transport=transport) as client:
+        source = client.source(descriptor)
+        result = source.query()
+        read = [list(result.features), list(source.stream())]
+        page = client.ogc_features().collection("roads").items()
+    frames = [result.to_geodataframe(), *map(typed_features_to_geodataframe, read), ogc_features_to_geodataframe(page)]
+
+    assert [(point.x, point.y) for frame in frames for point in frame.geometry] == [(-157.0, 21.0)] * 4
 
 
 def test_a_geojson_file_whose_features_are_in_another_system_is_refused() -> None:

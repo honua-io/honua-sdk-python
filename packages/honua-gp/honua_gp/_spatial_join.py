@@ -81,6 +81,11 @@ def _joined_fields(bound: Mapping[str, Any], *, where: str | None, session: Honu
         )
     renamed = _names_beside(names, taken={field.name for field in target_fields})
     target_values = {}
+    if renamed and not target_id_field:
+        raise HonuaGpConfigurationError(
+            f"{_TOOL} target_features={target_layer!r} has no object id field, which is needed to keep its values of "
+            f"{', '.join(renamed)} beside those of the join layer. Rename the fields in one of the layers."
+        )
     if renamed:
         columns = (target_id_field, *renamed)
         rows = _target_rows(layer_endpoint(target_layer, session=session), columns, where)

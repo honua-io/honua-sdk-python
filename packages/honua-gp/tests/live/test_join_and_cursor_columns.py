@@ -54,8 +54,8 @@ def test_a_spatial_join_brings_the_columns_of_the_join_layer() -> None:
     assert set(expected.values()) > {None}
 
 
-def test_a_join_writes_the_values_of_the_target_as_the_layer_does() -> None:
-    """A field of both layers takes its target value from the layer, beside values that come from the job."""
+def test_a_job_writes_the_values_of_the_target_as_the_layer_does_in_geojson() -> None:
+    """The tool relies on this when it reads the target's own value of a field that both layers have."""
 
     honua_gp.env.overwriteOutput = True
     SpatialJoin(POINTS_URI, ZONES_URI, "joined")

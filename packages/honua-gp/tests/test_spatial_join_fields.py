@@ -92,6 +92,13 @@ def test_a_join_field_with_a_target_field_name_stands_beside_it() -> None:
     ]
 
 
+def test_a_target_without_an_object_id_field_does_not_mix_up_its_rows() -> None:
+    client = CityClient(_fields("name"), addresses=[{"name": "A"}, {"name": "B"}])
+    client._fields[0] = ({"name": "name", "type": "esriFieldTypeString"},)
+    with pytest.raises(honua_gp.HonuaGpConfigurationError, match="no object id field"):
+        _join(client, _joined_row(name=["Parcel 9"], JOIN_COUNT=1))
+
+
 def test_a_target_added_during_the_join_is_not_given_a_wrong_name() -> None:
     client = CityClient(_fields("name"), addresses=[{"objectid": 1, "name": "Elm Street 4"}])
     with pytest.raises(honua_gp.ExecuteError, match="target feature 2"):

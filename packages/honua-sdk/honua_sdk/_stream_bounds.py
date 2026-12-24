@@ -247,6 +247,16 @@ def _attach_request_body(kwargs: dict[str, Any], opts: Mapping[str, Any]) -> Non
         kwargs["json"] = opts["json_body"]
 
 
+def _with_default_params(client: Any, url: httpx.URL, params: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Return the ``url`` and ``params`` of a call, with the parameters that every request of *client* carries."""
+    defaults: Mapping[str, str] = getattr(client, "_default_params", {})
+    named = {str(name).lower() for name in (*url.params, *(params or {}))}
+    missing = {name: value for name, value in defaults.items() if name.lower() not in named}
+    if missing and not params and url.query:
+        return {"url": url.copy_merge_params(missing), "params": None}
+    return {"url": url, "params": {**missing, **(params or {})} if missing else params}
+
+
 def build_client_request_kwargs(
     client: Any,
     method_and_path: tuple[str, str],
@@ -256,8 +266,7 @@ def build_client_request_kwargs(
     method, path = method_and_path
     kwargs: dict[str, Any] = {
         "method": method,
-        "url": resolve_client_request_url(client._base_url, path),
-        "params": opts.get("params"),
+        **_with_default_params(client, resolve_client_request_url(client._base_url, path), opts.get("params")),
         "headers": opts.get("headers"),
     }
     _attach_request_body(kwargs, opts)

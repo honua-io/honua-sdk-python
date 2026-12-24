@@ -158,16 +158,25 @@ For persistent tokens, adapt a secure system to the `TokenStore` protocol:
 - a cloud secret manager
 - a workload identity cache owned by the deployment platform
 
+Save the whole `BearerToken`. Its `refresh_token` is the one that renews it, and
+many issuers replace it with each renewal and refuse the one before. A new
+provider with the same store continues from there.
+
 Do not store long-lived bearer tokens in source-controlled files, shell history,
 or unencrypted dotfiles. Prefer short-lived access tokens plus refresh or
 workload identity credentials.
 
 ## Failure Modes
 
-- Refresh callback failures propagate before the request is sent. Handle those
-  exceptions around SDK calls when the identity provider may be unavailable.
-- HTTP `401` or `403` responses are returned as `HonuaHttpError` and are not
-  retried by the SDK retry transport.
+- A token is renewed shortly before it expires. If that fails while the token is
+  still valid, the SDK keeps using it and tries again a few seconds later. Once
+  the token has expired, the failure propagates before the request is sent.
+- After an HTTP `401` the SDK renews the token once, for all the requests that
+  were refused, and sends the request again. If the renewal fails, you get the
+  server's own answer as `HonuaAuthError`.
+- An HTTP `403` response is raised as `HonuaAuthError` and is not retried.
+- While `poll_for_token` waits for a device sign-in, a lost connection, a `429` or
+  a server error slows the polling down and does not end it.
 - Retry remains limited to transient statuses such as `429`, `502`, and `503`.
 - If a token is revoked server-side, call `auth.revoke()` or
   `auth.refresh()` before retrying with new credentials.

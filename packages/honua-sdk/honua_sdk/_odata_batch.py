@@ -11,20 +11,25 @@ from ._json_pages import JsonObject, JsonPageRequest
 from ._responses import parse_json_response_body
 from ._retry_core import ReadBody, batched_answer, is_batched_read
 
-_SERVICE_ROOT = "/odata/"
 _BATCH_ENDPOINT = "$batch"
 _READ_ID = "1"
 
 
-def in_batch_if_long(request: JsonPageRequest, base_url: str) -> JsonPageRequest:
-    """Return *request*, or the batch request that carries it when its URL is too long to send."""
-    query = urlencode(request.params or {}, doseq=True, quote_via=quote)
-    host = "" if httpx.URL(request.url).is_absolute_url else base_url.rstrip("/")
-    if len(f"{host}{request.url}?{query}") <= MAX_QUERY_URL_LENGTH:
+def in_batch_if_long(service_root: str, request: JsonPageRequest, base_url: str) -> JsonPageRequest:
+    """Return *request*, or the batch request that carries it when its URL is too long to send.
+
+    ``service_root`` is the path of the OData service under ``base_url``.
+    """
+    query = urlencode(httpx.QueryParams(dict(request.params or {})).multi_items(), quote_via=quote)
+    server_url = base_url.rstrip("/")
+    is_absolute = httpx.URL(request.url).is_absolute_url
+    url = request.url if is_absolute else f"{server_url}{request.url}"
+    root_url = f"{server_url}{service_root.rstrip('/')}/"
+    if len(f"{url}?{query}") <= MAX_QUERY_URL_LENGTH or not url.startswith(root_url):
         return request
-    before_root, _, resource = request.url.rpartition(_SERVICE_ROOT)
-    read = {"id": _READ_ID, "method": request.method, "url": f"{resource}?{query}"}
-    return JsonPageRequest("POST", f"{before_root}{_SERVICE_ROOT}{_BATCH_ENDPOINT}", None, ReadBody(requests=[read]))
+    batch_url = f"{root_url if is_absolute else root_url.removeprefix(server_url)}{_BATCH_ENDPOINT}"
+    read = {"id": _READ_ID, "method": request.method, "url": f"{url.removeprefix(root_url)}?{query}"}
+    return JsonPageRequest("POST", batch_url, None, ReadBody(requests=[read]))
 
 
 def parse_read(response: httpx.Response) -> JsonObject:

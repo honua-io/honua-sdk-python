@@ -65,6 +65,8 @@ class PageReading(Generic[PageT]):
     ``ends_if_repeated`` marks a page that linked to other pages but to none
     after it: it was the last if the next offset returns it again.
     ``offset_after_links`` allows an offset request to follow a linked page.
+    ``keys_may_repeat`` says that rows are only known by their content, so that
+    the next page may look the same. ``total`` then tells whether rows remain.
     """
 
     page: PageT
@@ -75,6 +77,7 @@ class PageReading(Generic[PageT]):
     continuation: Continuation | None = None
     ends_if_repeated: bool = False
     offset_after_links: bool = False
+    keys_may_repeat: bool = False
 
 
 def row_key_set(keys: Iterable[Hashable | None]) -> frozenset[Hashable]:
@@ -166,6 +169,8 @@ class PageWalk:
         return False
 
     def _repeats_previous_page(self, reading: PageReading[Any]) -> bool:
+        if reading.keys_may_repeat and (reading.total is not None or reading.continuation is not None):
+            return False
         # A shorter page may legitimately end on rows that edits moved across the page boundary.
         repeated_page_size = min(self._requested().record_count, len(self._previous_row_keys))
         return (

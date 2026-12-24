@@ -34,6 +34,7 @@ from honua_sdk.http import (
     to_transport_error,
     validate_auth_configuration,
     validate_external_client_auth_configuration,
+    with_whole_body,
 )
 
 from . import _endpoints
@@ -362,7 +363,7 @@ class HonuaAdminClient(AdminSubclientsMixin, AdminTransferMixin):
             request_kwargs, timeout, (self._options_timeout, self._options_max_retries)
         )
         try:
-            response = self._client.request(**request_kwargs)
+            response = self._client.request(**with_whole_body(request_kwargs))
         except HTTP_LIBRARY_ERRORS as exc:
             raise to_transport_error(exc) from exc
         if not 200 <= response.status_code < 300:

@@ -71,6 +71,7 @@ from ._query_dispatch import (
 from ._query_routing import validate_query_routing, validate_row_stream_routing
 from ._responses import check_content, parse_json_or_text_response_body, parse_json_response_body, with_rows
 from ._retry import NonClosingTransport, RetryTransport
+from ._retry_core import with_whole_body
 from ._source_columnar import LayerSourceOptions
 from ._stream_bounds import (
     _read_bounded,
@@ -1631,7 +1632,7 @@ class HonuaClient(_HonuaClientState):
         }
         try:
             request_kwargs = build_client_request_kwargs(self, (method, path), req_opts)
-            response = self._client.request(**request_kwargs)
+            response = self._client.request(**with_whole_body(request_kwargs))
         except HTTP_LIBRARY_ERRORS as exc:
             raise to_transport_error(exc) from exc
         if not response.is_success:

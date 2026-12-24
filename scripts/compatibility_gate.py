@@ -109,9 +109,20 @@ def _collect_dataclass_fields(cls: type[Any]) -> list[dict[str, str]]:
     return collected
 
 
+def _declared_members(cls: type[Any]) -> dict[str, Any]:
+    """Return the members of *cls* and those it inherits from a base in a private module of the SDK."""
+    package = cls.__module__.partition(".")[0]
+    members: dict[str, Any] = {}
+    for base in reversed(cls.__mro__[1:]):
+        base_package, _, module = base.__module__.partition(".")
+        if base_package == package and any(part.startswith("_") for part in module.split(".")):
+            members.update(vars(base))
+    return {**members, **vars(cls)}
+
+
 def _collect_public_methods(cls: type[Any]) -> dict[str, dict[str, Any]]:
     methods: dict[str, dict[str, Any]] = {}
-    for name, raw_value in sorted(cls.__dict__.items()):
+    for name, raw_value in sorted(_declared_members(cls).items()):
         if name.startswith("_"):
             continue
         if isinstance(raw_value, (classmethod, staticmethod)):

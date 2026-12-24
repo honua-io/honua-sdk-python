@@ -46,6 +46,7 @@ HTTP helpers (no leading underscore):
   :func:`required_rows`, :func:`with_rows`, :func:`decode_model`,
   :func:`decode_model_list`          — decoders that raise :class:`HonuaResponseError`
   when a success response is not a usable answer
+* :func:`with_whole_body`           — ask for a new request when the body is lost on the way
 * :func:`parse_retry_after`         — accepts seconds-int or HTTP-date
 
 Paged reads:
@@ -112,6 +113,7 @@ from ._responses import (
     with_rows,
 )
 from ._retry import NonClosingTransport, RetryTransport
+from ._retry_core import with_whole_body
 from .auth import AuthProvider
 from .errors import (
     HonuaAuthError,
@@ -178,4 +180,5 @@ __all__ = [
     "walk_pages",
     "walk_pages_async",
     "with_rows",
+    "with_whole_body",
 ]

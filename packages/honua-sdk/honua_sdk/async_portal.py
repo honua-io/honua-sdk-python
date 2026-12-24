@@ -26,6 +26,7 @@ from ._http import (
 )
 from ._page_walk import PagePosition, PageReading, PageWindow
 from ._responses import parse_json_response_body, with_rows
+from ._retry_core import with_whole_body
 from .async_client import AsyncHonuaClient
 from .models import ServiceAddress
 
@@ -261,7 +262,7 @@ class AsyncHonuaPortalClient(_pu._PortalClientBase):
     async def _request_json(self, spec: _pu._PortalHttpRequest) -> dict[str, Any]:
         kwargs = self._build_request_kwargs(spec)
         try:
-            response = await self._client.request(**kwargs)
+            response = await self._client.request(**with_whole_body(kwargs))
         except HTTP_LIBRARY_ERRORS as exc:
             raise to_transport_error(exc) from exc
         if not response.is_success:

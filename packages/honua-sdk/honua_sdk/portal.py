@@ -28,6 +28,7 @@ from ._page_walk import PagePosition, PageReading, PageWindow
 from ._page_walker import walk_pages
 from ._responses import parse_json_response_body, with_rows
 from ._retry import NonClosingTransport, RetryTransport
+from ._retry_core import with_whole_body
 from .client import HonuaClient
 from .models import ServiceAddress
 
@@ -261,7 +262,7 @@ class HonuaPortalClient(_pu._PortalClientBase):
     def _request_json(self, spec: _pu._PortalHttpRequest) -> dict[str, Any]:
         kwargs = self._build_request_kwargs(spec)
         try:
-            response = self._client.request(**kwargs)
+            response = self._client.request(**with_whole_body(kwargs))
         except HTTP_LIBRARY_ERRORS as exc:
             raise to_transport_error(exc) from exc
         if not response.is_success:

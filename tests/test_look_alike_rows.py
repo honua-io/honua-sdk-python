@@ -1,0 +1,56 @@
+"""OData rows without an identity may look the same on two pages."""
+
+from __future__ import annotations
+
+import inspect
+from typing import Any
+
+import httpx
+import pytest
+
+from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaIncompleteResultError
+
+pytestmark = pytest.mark.anyio
+
+_ROW = {"@odata.id": None, "Status": "Active"}
+
+
+class _Server:
+    def __init__(self, rows: int, *, counts: bool) -> None:
+        self.rows, self.counts = rows, counts
+        self.requests: list[httpx.QueryParams] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        query = request.url.params
+        self.requests.append(query)
+        left = self.rows - int(query.get("$skip", 0)) if self.counts else self.rows
+        page: dict[str, Any] = {"value": [_ROW] * min(left, int(query["$top"]))}
+        if self.counts and query.get("$count") == "true":
+            page["@odata.count"] = self.rows
+        return httpx.Response(200, json=page)
+
+
+async def _read(client_type: Any, server: _Server, **options: Any) -> list[Any]:
+    client = client_type("https://data.example.test", transport=httpx.MockTransport(server))
+    rows = client.odata().features_all(select="Status", page_size=2, **options)
+    return await rows if inspect.isawaitable(rows) else rows
+
+
+@pytest.mark.parametrize("client_type", [HonuaClient, AsyncHonuaClient])
+@pytest.mark.parametrize("rows", [2, 5, 6])
+async def test_every_look_alike_row_is_read(client_type: Any, rows: int) -> None:
+    server = _Server(rows, counts=True)
+
+    assert len(await _read(client_type, server)) == rows
+    assert "$count" not in server.requests[0]
+
+
+@pytest.mark.parametrize("client_type", [HonuaClient, AsyncHonuaClient])
+async def test_a_limit_ends_the_read_of_look_alike_rows(client_type: Any) -> None:
+    assert len(await _read(client_type, _Server(9, counts=True), limit=5)) == 5
+
+
+@pytest.mark.parametrize("client_type", [HonuaClient, AsyncHonuaClient])
+async def test_a_server_that_repeats_a_page_and_does_not_count_is_still_refused(client_type: Any) -> None:
+    with pytest.raises(HonuaIncompleteResultError, match="previous page again"):
+        await _read(client_type, _Server(9, counts=False))

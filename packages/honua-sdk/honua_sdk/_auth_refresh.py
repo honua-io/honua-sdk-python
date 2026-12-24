@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import inspect
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from functools import partial
+from typing import Any
 
 import httpx
 from anyio import to_thread
@@ -30,17 +32,26 @@ def _replace_sensitive_auth_headers(request: httpx.Request, headers: Mapping[str
     return True
 
 
-def _invoke_provider_refresh(auth_provider: AuthProvider) -> bool:
-    refresh_fn = getattr(auth_provider, "refresh", None)
-    if not callable(refresh_fn):
+def _renewal_of(auth_provider: AuthProvider, rejected: str | None) -> Callable[[], Any] | None:
+    """Return the call that renews the credentials, once for all the requests that were *rejected*."""
+    replace_rejected = getattr(auth_provider, "replace_rejected", None)
+    if callable(replace_rejected):
+        return partial(replace_rejected, rejected)
+    refresh = getattr(auth_provider, "refresh", None)
+    return refresh if callable(refresh) else None
+
+
+def _invoke_provider_refresh(auth_provider: AuthProvider, rejected: str | None) -> bool:
+    refresh_fn = _renewal_of(auth_provider, rejected)
+    if refresh_fn is None:
         return False
     refresh_fn()
     return True
 
 
-async def _invoke_provider_refresh_async(auth_provider: AuthProvider) -> bool:
-    refresh_fn = getattr(auth_provider, "refresh", None)
-    if not callable(refresh_fn):
+async def _invoke_provider_refresh_async(auth_provider: AuthProvider, rejected: str | None) -> bool:
+    refresh_fn = _renewal_of(auth_provider, rejected)
+    if refresh_fn is None:
         return False
     if inspect.iscoroutinefunction(refresh_fn):
         await refresh_fn()
@@ -63,7 +74,7 @@ def refresh_auth_headers(
     request_authority = (request.url.scheme, request.url.host, request.url.port)
     if request_authority != trusted_authority:
         return False
-    if not _invoke_provider_refresh(auth_provider):
+    if not _invoke_provider_refresh(auth_provider, request.headers.get("Authorization")):
         return False
     return _replace_sensitive_auth_headers(request, _auth_provider_headers(auth_provider))
 
@@ -80,7 +91,7 @@ async def refresh_auth_headers_async(
     request_authority = (request.url.scheme, request.url.host, request.url.port)
     if request_authority != trusted_authority:
         return False
-    if not await _invoke_provider_refresh_async(auth_provider):
+    if not await _invoke_provider_refresh_async(auth_provider, request.headers.get("Authorization")):
         return False
     dynamic_headers = await _resolve_dynamic_auth_headers_async(auth_provider)
     return _replace_sensitive_auth_headers(request, dynamic_headers)

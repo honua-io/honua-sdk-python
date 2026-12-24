@@ -42,6 +42,7 @@ from ._http import (
 )
 from ._responses import parse_json_response_body, required_rows
 from ._retry import RetryTransport
+from ._retry_core import with_whole_body
 from .auth import AuthProvider
 
 __all__ = [
@@ -330,7 +331,7 @@ class HonuaGeocodingClient:
         )
         apply_sticky_options(kwargs, self, opts.timeout)
         try:
-            response = self._client.request(**kwargs)
+            response = self._client.request(**with_whole_body(kwargs))
         except HTTP_LIBRARY_ERRORS as exc:
             raise to_transport_error(exc) from exc
         return _geocoding_batch.parse_batch_response(expected, response, opts.spatial_reference_wkid)
@@ -394,7 +395,7 @@ class HonuaGeocodingClient:
         }
         apply_sticky_options(request_kwargs, self, timeout)
         try:
-            response = self._client.request(**request_kwargs)
+            response = self._client.request(**with_whole_body(request_kwargs))
         except HTTP_LIBRARY_ERRORS as exc:
             raise to_transport_error(exc) from exc
         if response.status_code >= 400:

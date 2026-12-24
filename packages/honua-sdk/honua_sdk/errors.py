@@ -353,6 +353,11 @@ def _number_from_string(value: str | None) -> float | None:
         return None
 
 
+def _restore_error(error_type: type[HonuaError], args: tuple[Any, ...]) -> HonuaError:
+    """Rebuild an error from its arguments and attributes, which its own constructor may not take."""
+    return error_type.__new__(error_type, *args)
+
+
 class HonuaError(Exception):
     """Base exception for SDK failures.
 
@@ -361,8 +366,12 @@ class HonuaError(Exception):
     failures originating in honua-sdk transport, protocol, or
     capability resolution. Subclasses surface protocol-specific
     diagnostics (status code, request id, retry-after, gRPC status,
-    etc.).
+    etc.). Every error can be copied and pickled, so that it also
+    reaches the caller from a worker process.
     """
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return _restore_error, (type(self), self.args), self.__dict__
 
 
 class HonuaInvalidFeatureError(HonuaError, ValueError):

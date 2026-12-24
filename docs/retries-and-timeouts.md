@@ -36,6 +36,10 @@ Only requests whose HTTP method is in `retry_methods` are retried. By
 default the set is the idempotent five (`GET`, `HEAD`, `PUT`, `DELETE`,
 `OPTIONS`) so mutations through `POST` are never silently duplicated.
 
+A connection that is lost before the answer or while its body arrives counts as a
+transient failure. A response that you read as a stream is not requested again once
+its body has started.
+
 Callers can opt `POST` in:
 
 ```python

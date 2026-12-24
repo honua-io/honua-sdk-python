@@ -141,6 +141,21 @@ def is_stream_bounded_request(request: httpx.Request) -> bool:
     return bool(request.extensions.get("honua_stream_bounded", False))
 
 
+#: Request extension that marks a call whose caller waits for the whole body.
+WHOLE_BODY_EXTENSION = "honua_whole_body"
+
+
+def with_whole_body(request_kwargs: dict[str, Any]) -> dict[str, Any]:
+    """Mark a call that waits for the whole body, so that a body lost on the way is requested again."""
+    extensions = {**(request_kwargs.get("extensions") or {}), WHOLE_BODY_EXTENSION: True}
+    return {**request_kwargs, "extensions": extensions}
+
+
+def reads_whole_body(request: httpx.Request) -> bool:
+    """Return whether the caller of *request* gets the response with its body already read."""
+    return bool(request.extensions.get(WHOLE_BODY_EXTENSION, False))
+
+
 def _exceeds_envelope_inspection_cap(response: httpx.Response) -> bool:
     raw_len = response.headers.get("content-length")
     if raw_len is None:
@@ -351,6 +366,7 @@ def normalize_retry_methods(methods: frozenset[str]) -> frozenset[str]:
 
 
 __all__ = [
+    "WHOLE_BODY_EXTENSION",
     "_DEFAULT_INITIAL_BACKOFF",
     "_DEFAULT_MAX_BACKOFF",
     "_DEFAULT_MAX_RETRIES",
@@ -372,8 +388,10 @@ __all__ = [
     "needs_envelope_inspection",
     "normalize_retry_methods",
     "parse_retryable_header",
+    "reads_whole_body",
     "retry_trigger_label",
     "should_retry_request",
     "should_retry_response",
     "should_retry_status",
+    "with_whole_body",
 ]

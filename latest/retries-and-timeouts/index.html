@@ -1276,6 +1276,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#reads-over-grpc" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reads over gRPC
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#edits-over-grpc" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1915,6 +1926,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#reads-over-grpc" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reads over gRPC
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#edits-over-grpc" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2168,6 +2190,9 @@ transports; both share the policy verbatim.</p>
 <p>Only requests whose HTTP method is in <code>retry_methods</code> are retried. By
 default the set is the idempotent five (<code>GET</code>, <code>HEAD</code>, <code>PUT</code>, <code>DELETE</code>,
 <code>OPTIONS</code>) so mutations through <code>POST</code> are never silently duplicated.</p>
+<p>A connection that is lost before the answer or while its body arrives counts as a
+transient failure. A response that you read as a stream is not requested again once
+its body has started.</p>
 <p>Callers can opt <code>POST</code> in:</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaClient</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.http</span><span class="w"> </span><span class="kn">import</span> <span class="n">RetryTransport</span>
@@ -2189,6 +2214,11 @@ after a restart, pass the same <code>idempotency_key</code> to both calls. The s
 remembers a key for 24 hours after it applied the write. Later than that, read the
 data first, because a repeat with the same key is a new write. Queued offline
 edits do this for you: see <a href="../offline-replica-sync/">Offline Replica Sync</a>.</p>
+<h3 id="reads-over-grpc">Reads over gRPC<a class="headerlink" href="#reads-over-grpc" title="Permanent link">&para;</a></h3>
+<p>The reads of a gRPC source, such as <code>query()</code>, <code>stream()</code> and <code>schema()</code>, are repeated
+up to <code>max_retries</code> times while the server is unavailable or too slow. A stream is
+opened again only when it fails before its first page, because your code may have used
+the rows of that page. A client from <code>client.grpc()</code> sends each call once.</p>
 <h3 id="edits-over-grpc">Edits over gRPC<a class="headerlink" href="#edits-over-grpc" title="Permanent link">&para;</a></h3>
 <p><code>Source.apply_edits</code> on a gRPC source repeats an edit whose reply is lost when you
 pass an <code>idempotency_key</code>. It sends the same key each time, up to <code>max_retries</code> more
@@ -2289,7 +2319,7 @@ configured ceiling. Both forms from RFC 7231 are supported (see
 </tr>
 <tr>
 <td><code>extra_headers</code></td>
-<td>Merged onto the request headers (lower precedence than <code>idempotency_key</code>).</td>
+<td>Merged onto the request headers (lower precedence than <code>idempotency_key</code>). Over gRPC they are call metadata, and they are refused for a source whose <code>grpc_target</code> is another server than the client's.</td>
 </tr>
 <tr>
 <td><code>idempotency_key</code></td>
@@ -2297,6 +2327,7 @@ configured ceiling. Both forms from RFC 7231 are supported (see
 </tr>
 </tbody>
 </table>
+<p>A gRPC source sends both kinds of header as call metadata, with lower-case names.</p>
 <div class="highlight"><pre><span></span><code><span class="n">result</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">list_services</span><span class="p">(</span><span class="n">timeout</span><span class="o">=</span><span class="mf">5.0</span><span class="p">,</span> <span class="n">extra_headers</span><span class="o">=</span><span class="p">{</span><span class="s2">"X-Trace"</span><span class="p">:</span> <span class="s2">"abc"</span><span class="p">})</span>
 </code></pre></div>
 <h3 id="timeouts-over-grpc">Timeouts over gRPC<a class="headerlink" href="#timeouts-over-grpc" title="Permanent link">&para;</a></h3>

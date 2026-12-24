@@ -1951,7 +1951,7 @@ Python code and expose no execution-backend selector.</p>
 </tr>
 <tr>
 <td>Result href</td>
-<td>Same-origin absolute and relative links use the bound client. Off-origin links are refused unless explicitly allowlisted via <code>with_approved_artifact_origins(...)</code>; allowlisted signed downloads never forward Honua credentials and refuse redirects.</td>
+<td>Same-origin absolute and relative links use the bound client. Off-origin links are refused unless explicitly allowlisted via <code>with_approved_artifact_origins(...)</code>; allowlisted signed downloads never forward Honua credentials and refuse redirects. They use the proxy and the certificates of an HTTP client that you supply.</td>
 </tr>
 <tr>
 <td>Spilled streams</td>

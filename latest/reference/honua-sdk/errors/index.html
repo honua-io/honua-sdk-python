@@ -2060,7 +2060,8 @@ builtin :class:<code>Exception</code>) to scope <code>try</code>/<code>except</c
 failures originating in honua-sdk transport, protocol, or
 capability resolution. Subclasses surface protocol-specific
 diagnostics (status code, request id, retry-after, gRPC status,
-etc.).</p>
+etc.). Every error can be copied and pickled, so that it also
+reaches the caller from a worker process.</p>
 
 
 
@@ -2069,6 +2070,23 @@ etc.).</p>
 
 
 
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
 
     </div>
 
@@ -3055,6 +3073,23 @@ fires before the server returns a response.</p>
 
 
 
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
 
     </div>
 

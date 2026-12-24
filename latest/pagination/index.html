@@ -2173,7 +2173,10 @@ instead, and <code>stream()</code> and <code>iter_arrow()</code> process it incr
 The stream starts at <code>offset</code>. The server chooses each page size. The SDK
 clips the final page to the remaining row <code>limit</code>. If the stream closes before
 its last page, the read raises <code>HonuaIncompleteResultError</code>.
-Omit <code>limit</code> to read all matching rows. Setting <code>limit=0</code> reads no rows.</p>
+Omit <code>limit</code> to read all matching rows. Setting <code>limit=0</code> reads no rows, and a
+negative <code>limit</code> raises <code>ValueError</code>, over every protocol.</p>
+<p>Every table of <code>iter_arrow()</code> has the columns that the layer declares, with the same
+types, also when a table has no value or no row. A JSON field is a text column there.</p>
 <p>Count-only and statistics queries use the unary RPC. A count of zero is
 a valid total. If the server provides no total on a feature response,
 <code>total_count</code> remains <code>None</code>.</p>
@@ -2210,6 +2213,11 @@ previous page again, repeats a link to the next page, or stops sending rows
 while it still reports more. The error holds <code>rows_read</code> and <code>resume_offset</code>,
 the offset of the first row that was not read. Rows already yielded by
 <code>stream()</code> or <code>iter_features()</code> stay valid.</p>
+<p>Rows without an ID are compared by their content, so a page of equal rows can look
+like the page before it. The read then relies on the match count or on the links that
+the server sends, for as long as it sends them. A server that sends neither cannot show that it honours the offset,
+and the read raises. A server that refuses to count is read without a count. Page through such a layer with a filter or field list that keeps
+an ID or another distinct value in each row.</p>
 <div class="highlight"><pre><span></span><code><span class="c1"># Fragment. Needs source: Source</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaIncompleteResultError</span>
 

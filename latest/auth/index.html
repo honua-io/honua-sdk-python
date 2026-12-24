@@ -1950,15 +1950,26 @@ to plaintext files and keeps process lifetime explicit.</p>
 <li>a cloud secret manager</li>
 <li>a workload identity cache owned by the deployment platform</li>
 </ul>
+<p>Save the whole <code>BearerToken</code>. Its <code>refresh_token</code> is the one that renews it, and
+many issuers replace it with each renewal and refuse the one before. A new
+provider with the same store continues from there, also when you configure another
+<code>initial_refresh_token</code>. Clear the store before you switch to a new sign-in.</p>
 <p>Do not store long-lived bearer tokens in source-controlled files, shell history,
 or unencrypted dotfiles. Prefer short-lived access tokens plus refresh or
 workload identity credentials.</p>
 <h2 id="failure-modes">Failure Modes<a class="headerlink" href="#failure-modes" title="Permanent link">&para;</a></h2>
 <ul>
-<li>Refresh callback failures propagate before the request is sent. Handle those
-  exceptions around SDK calls when the identity provider may be unavailable.</li>
-<li>HTTP <code>401</code> or <code>403</code> responses are returned as <code>HonuaHttpError</code> and are not
-  retried by the SDK retry transport.</li>
+<li>A token is renewed shortly before it expires. If that fails while the token is
+  still valid, the SDK keeps using it and tries again a few seconds later. Once
+  the token has expired, the failure propagates before the request is sent.</li>
+<li>After an HTTP <code>401</code> the SDK renews the token once, for all the requests that
+  were refused, and sends the request again. If the renewal fails, you get the
+  server's own answer as <code>HonuaAuthError</code>. A sign-in header that the call
+  states itself is never replaced: if it stands in for the header of the client, the call
+  is not sent again.</li>
+<li>An HTTP <code>403</code> response is raised as <code>HonuaAuthError</code> and is not retried.</li>
+<li>While <code>poll_for_token</code> waits for a device sign-in, a lost connection, a <code>429</code> or
+  a server error slows the polling down and does not end it.</li>
 <li>Retry remains limited to transient statuses such as <code>429</code>, <code>502</code>, and <code>503</code>.</li>
 <li>If a token is revoked server-side, call <code>auth.revoke()</code> or
   <code>auth.refresh()</code> before retrying with new credentials.</li>

@@ -31,6 +31,7 @@ have **no** layer-aware catalog counterpart, so they stay honest stubs; see
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
@@ -119,11 +120,11 @@ class Result:
 
 
 def _csv_fields(value: Any) -> str | None:
-    """Normalize a scripting-API field-list argument into a comma-separated string."""
+    """Write a list of fields, or text that separates them with ``;`` or ``,``, as the server reads it."""
 
     if value is None:
         return None
-    items = value if isinstance(value, (list, tuple)) else str(value).split(",")
+    items = value if isinstance(value, (list, tuple)) else re.split("[;,]", str(value))
     return ",".join(name for item in items if item is not None and (name := str(item).strip())) or None
 
 

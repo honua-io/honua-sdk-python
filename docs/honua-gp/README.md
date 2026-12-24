@@ -15,6 +15,7 @@ geoprocessing operations against a Honua deployment.
 ## Pointers
 
 - [Compatibility matrix](compatibility-matrix.md)
+- [Where each tool runs](../../packages/honua-gp/docs/where-each-tool-runs.md)
 - [Package README](../../packages/honua-gp/README.md)
 - [Import guide](../migration/gp-import.md)
 - [Example workflow](../../packages/honua-gp/examples/buffer_clip_roundtrip.py)

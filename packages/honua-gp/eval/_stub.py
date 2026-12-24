@@ -30,7 +30,8 @@ _REPOSITORY = str(Path(__file__).resolve().parents[3])
 if _REPOSITORY not in sys.path:
     sys.path.append(_REPOSITORY)
 
-from scripts.process_contract import ProcessRejectedError, check_execution  # noqa: E402
+from eval.process_rules import check_request  # noqa: E402
+from scripts.process_contract import ProcessRejectedError  # noqa: E402
 
 
 @dataclass
@@ -104,10 +105,10 @@ class _StubSource:
 
 
 def refuse_undeclared_inputs(process_id: str, inputs: Mapping[str, Any]) -> None:
-    """Answer a request the way the pinned server would when it does not match the process description."""
+    """Answer a request the way the pinned server would when it breaks the process description."""
 
     try:
-        check_execution(process_id, inputs)
+        check_request(process_id, inputs)
     except ProcessRejectedError as rejected:
         raise HonuaHttpError(int(rejected.status_code), rejected.title, body=rejected.problem) from rejected
 

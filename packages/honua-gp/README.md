@@ -31,12 +31,21 @@ server by its Service and number. A number on its own is a Layer of the Service
 in `gp.env.workspace`. A server that does not accept such a name gets no job:
 the tool raises `HonuaGpLayerNameError`.
 
+`Buffer`, `SpatialJoin` and `Dissolve` send the filter of a layer together with
+the `where_clause` of the call. The server applies comparisons joined by `AND`,
+such as `STATUS = 'OPEN' AND LANES > 2`, and also `IN`, `LIKE` and `IS NULL`. A
+filter with `OR`, `NOT (...)`, `BETWEEN` or a function raises
+`HonuaGpConfigurationError`. For such a filter, make a layer without it and
+select the features with `SelectLayerByAttribute`, which accepts all of them.
+
 Calling `gp.configure` with the address of another server starts a clean
 session: sign-in details, client options and layer names from the previous
 server are dropped, so pass the new server's sign-in details with it.
 
 The supported operations and their current limitations are listed in the
-[compatibility matrix](docs/compatibility-matrix.md). Unsupported operations
+[compatibility matrix](docs/compatibility-matrix.md). The page
+[Where each tool runs](docs/where-each-tool-runs.md) lists what the server
+computes, what the client computes, and what happens on a large layer. Unsupported operations
 raise a clear error. Every invocation writes a JSONL audit record under
 `${HONUA_GP_AUDIT_DIR:-./.honua-gp/audit}`; paths and credentials are
 redacted before the record is written.

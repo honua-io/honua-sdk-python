@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass, field
 from functools import cached_property
 from itertools import pairwise
 from math import hypot
@@ -42,10 +41,10 @@ def polygon_parts(rings: Sequence[Ring]) -> list[list[Ring]]:
     if len(rings) == 1:
         return [list(rings)]
     outlines = [_Outline(ring) for ring in rings if len(ring) > 0]
-    surroundings = _rings_around(outlines)
+    nesting = _Nesting(outlines)
     exterior_of: dict[int, int] = {}
     for index in sorted(range(len(outlines)), key=lambda index: outlines[index].area, reverse=True):
-        around = _directly_around(index, outlines, surroundings)
+        around = nesting.directly_around(index)
         if around is not None and exterior_of[around] == around:
             exterior_of[index] = around
         else:
@@ -57,47 +56,51 @@ def polygon_parts(rings: Sequence[Ring]) -> list[list[Ring]]:
     return list(parts.values())
 
 
-@dataclass(frozen=True, slots=True)
-class _Surroundings:
-    """The larger rings that a ring lies in, and those of the other direction that it lies in but crosses."""
+class _Nesting:
+    """Which of the *outlines* lies in which larger ones."""
 
-    whole: list[int] = field(default_factory=list)
-    crossed: list[int] = field(default_factory=list)
+    def __init__(self, outlines: Sequence[_Outline]) -> None:
+        self._outlines = outlines
+        self._around: list[list[int]] = [[] for _ in outlines]
+        self._crosses: dict[tuple[int, int], bool] = {}
+        reachable: list[int] = []
+        for index in sorted(range(len(outlines)), key=lambda index: outlines[index].west):
+            reachable = [other for other in reachable if outlines[other].east >= outlines[index].west]
+            for other in reachable:
+                smaller, larger = sorted((index, other), key=lambda each: outlines[each].area)
+                if outlines[larger].surrounds(outlines[smaller]) and (
+                    self._are_opposite(smaller, larger) or not self._leaves(smaller, larger)
+                ):
+                    self._around[smaller].append(larger)
+            reachable.append(index)
 
+    def directly_around(self, index: int) -> int | None:
+        """Return the ring that decides what the ring at *index* is, or ``None`` when it lies in no other."""
+        outwards = sorted(self._around[index], key=lambda other: self._outlines[other].area)
+        if all(self._lies_whole_in(inner, outer) for inner, outer in pairwise(outwards)):
+            return next(iter(outwards), None)
+        candidates = [other for other in outwards if self._are_opposite(index, other)] or outwards
+        further_out = {
+            outer for other in candidates for outer in self._around[other] if self._lies_whole_in(other, outer)
+        }
+        return min(
+            (other for other in candidates if other not in further_out),
+            key=lambda other: (
+                self._leaves(index, other),
+                index - other if other < index else len(self._outlines) + other,
+            ),
+        )
 
-def _rings_around(outlines: Sequence[_Outline]) -> list[_Surroundings]:
-    around = [_Surroundings() for _ in outlines]
-    reachable: list[int] = []
-    for index in sorted(range(len(outlines)), key=lambda index: outlines[index].west):
-        outline = outlines[index]
-        reachable = [other for other in reachable if outlines[other].east >= outline.west]
-        for other in reachable:
-            smaller, larger = sorted((index, other), key=lambda each: outlines[each].area)
-            if not outlines[larger].surrounds(outlines[smaller]):
-                continue
-            if not outlines[larger].is_left_by(outlines[smaller]):
-                around[smaller].whole.append(larger)
-            elif outlines[larger].is_clockwise != outlines[smaller].is_clockwise:
-                around[smaller].crossed.append(larger)
-        reachable.append(index)
-    return around
+    def _are_opposite(self, one: int, other: int) -> bool:
+        return self._outlines[one].is_clockwise != self._outlines[other].is_clockwise
 
+    def _lies_whole_in(self, inner: int, outer: int) -> bool:
+        return outer in self._around[inner] and not self._leaves(inner, outer)
 
-def _directly_around(
-    index: int, outlines: Sequence[_Outline], surroundings: Sequence[_Surroundings]
-) -> int | None:
-    """Return the ring that decides what the ring at *index* is, or ``None`` when it lies in no other."""
-    around = surroundings[index]
-    outwards = sorted((*around.whole, *around.crossed), key=lambda other: outlines[other].area)
-    if all(outer in surroundings[inner].whole for inner, outer in pairwise(outwards)):
-        return next(iter(outwards), None)
-    direction = outlines[index].is_clockwise
-    candidates = [other for other in outwards if outlines[other].is_clockwise != direction] or outwards
-    further_out = {outer for other in candidates for outer in surroundings[other].whole}
-    return min(
-        (other for other in candidates if other not in further_out),
-        key=lambda other: (other in around.crossed, index - other if other < index else len(outlines) + other),
-    )
+    def _leaves(self, inner: int, outer: int) -> bool:
+        if (inner, outer) not in self._crosses:
+            self._crosses[inner, outer] = self._outlines[outer].is_left_by(self._outlines[inner])
+        return self._crosses[inner, outer]
 
 
 def _pairs(values: Sequence[float]) -> Iterator[tuple[float, float]]:

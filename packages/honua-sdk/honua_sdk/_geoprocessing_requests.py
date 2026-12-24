@@ -12,6 +12,7 @@ from ._feature_crs import (
     collection_in_data_uri,
     declared_srid,
     is_unlabelled,
+    srid_of_crs_uri,
     with_srid,
 )
 from ._geoprocessing_models import (
@@ -56,6 +57,7 @@ _BOUNDARY_INPUT = "boundary"
 _BOUNDARY_SRID_INPUT = "boundarySrid"
 _GROUP_KEYS_INPUT = "groupKeys"
 _JSON_LIST_INPUTS = frozenset({_GEOMETRY_LIST_INPUT, _GROUP_KEYS_INPUT})
+_LAYER_SRID_INPUTS = ("fromSrid", "sourceCrs")
 _OUTPUT_SRID_INPUTS = ("toSrid", "targetSrid", "outSrid")
 
 
@@ -121,9 +123,11 @@ def _layer_inputs(process_id: str, layer: LayerReference, parameters: Mapping[st
         if twice:
             raise ValueError(f"Both the layer and the parameters set {', '.join(twice)}. Set it in one place.")
         inputs = {**selected, **given}
-        if "fromSrid" in inputs and layer.kind != "catalogLayer":
+        stated = [name for name in _LAYER_SRID_INPUTS if name in inputs]
+        if stated and layer.kind != "catalogLayer":
             features = collection_in_data_uri(layer.to_input_uri(process_id=process_id)) or {}
-            _refuse_two_srids(declared_srid(features), "fromSrid", inputs["fromSrid"])
+            for name in stated:
+                _refuse_two_srids(declared_srid(features), name, inputs[name])
         return inputs
     srid_name = "fromSrid" if process_id == "geometry.project" else "srid"
     shapes = {name: value for name, value in (parameters or {}).items() if _is_shape(name, value)}
@@ -163,7 +167,7 @@ def _geometry_inputs(process_id: str, layer: LayerReference) -> tuple[JsonObject
 
 
 def _refuse_two_srids(own_srid: int | None, srid_name: str, stated_srid: str) -> None:
-    if own_srid is not None and str(own_srid) != stated_srid:
+    if own_srid is not None and str(own_srid) != str(srid_of_crs_uri(stated_srid) or stated_srid):
         raise ValueError(f"The features are in EPSG:{own_srid}, but {srid_name} is {stated_srid}.")
 
 

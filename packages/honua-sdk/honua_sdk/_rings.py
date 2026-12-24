@@ -28,7 +28,7 @@ def group_rings(rings: Sequence[Ring]) -> list[list[Ring]]:
     An exterior runs clockwise and a hole counter-clockwise, and a hole may come before or after its exterior. A hole
     belongs to the smallest exterior around it. When the bounds of only one exterior are around it, that one is not
     checked further. A first ring that runs counter-clockwise and lies in no exterior is an exterior too, and so is any
-    later hole outside every exterior, because some servers write their rings the other way round.
+    later hole outside the bounds of every exterior, because some servers write their rings the other way round.
     """
     outlines = [_Outline(ring) for ring in rings]
     owners = _owners(outlines)

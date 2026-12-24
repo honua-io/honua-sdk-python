@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+from contextlib import nullcontext
 from typing import Any
 
 import pytest
@@ -145,6 +146,17 @@ def test_features_of_ogc_item_responses_keep_the_crs_they_agree_on(run: Run) -> 
     assert [feature["geometry"]["coordinates"] for feature in sent["features"]] == [[-157.8, 21.3]] * 2
     with pytest.raises(ValueError, match="in different coordinate systems"):
         run(server, lambda gp: gp.clip({"type": "FeatureCollection", "features": [item(4326), item(3857)]}, FEATURES))
+
+
+@pytest.mark.parametrize(("source_crs", "refused"), [("EPSG:4326", True), (WEB_MERCATOR, False)])
+def test_a_source_crs_must_be_the_one_of_the_features(run: Run, source_crs: Any, refused: bool) -> None:
+    server = GpServer()
+    layer = LayerReference.from_geojson(FEATURES, crs=WEB_MERCATOR)
+    parameters = {"distance": 1, "sourceCrs": source_crs}
+    refusal = pytest.raises(ValueError, match="EPSG:3857, but sourceCrs is EPSG:4326") if refused else nullcontext()
+    with refusal:
+        run(server, lambda gp: gp.execute("analytics.buffer-aggregate-managed", layer, parameters=parameters))
+    assert len(server.sent) == (0 if refused else 1)
 
 
 def test_features_in_an_unknown_crs_are_sent_as_unknown(run: Run) -> None:

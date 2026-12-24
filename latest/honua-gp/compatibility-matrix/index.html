@@ -1786,7 +1786,7 @@
 <td><a id="analysisspatialjoin"></a><code>analysis.SpatialJoin</code></td>
 <td>Partial</td>
 <td><code>process</code></td>
-<td>Projects analysis.SpatialJoin onto honua-server's analytics.spatial-join: target_features -&gt; layerId, join_features -&gt; joinLayerId, and match_option -&gt; predicate (INTERSECT/CONTAINS/WITHIN/WITHIN_A_DISTANCE+search_radius -&gt; intersects/contains/within/dwithin); search_radius is refused with any other match_option. Runs as an async job. Partial: the scripting API's join_operation (ONE_TO_ONE vs ONE_TO_MANY), join_type (KEEP_ALL/KEEP_COMMON), field_mapping, and distance_field_name are not modelled; the process emits the server's carry-field join shape. A nondefault value for any of those four raises HonuaGpConfigurationError before submission instead of being silently dropped. A filter or selection on join_features is rejected; one on target_features is sent as where. A distance is a number in the layer's own linear unit, or a number and a unit (Meters, Kilometers, Feet, SurveyFeet, Miles, Yards, NauticalMiles). A number without a unit is refused when the layer is in degrees or its unit is not known. Output: the named output is bound to the job's inline FeatureLayer result (outputFeatureLayer); GetCount, SearchCursor, MakeFeatureLayer, the inline GeoJSON tools (Clip, Intersect, Union, Erase, Near, Merge, Append, CalculateField) and management.Dissolve (via geometry.dissolve as WKB) all read that result, and SHAPE@JSON is GeoJSON. Where clauses, edits, Describe, ListFields or another layerId-only tool against it are rejected because nothing is persisted server-side. A missing or unreadable output raises ExecuteError; a failed or cancelled job keeps any prior alias and otherwise leaves the name unresolvable. A filter or selection on an input the process cannot filter, a filter or selection that would pass the server's 4,000-character limit, and env outputCoordinateSystem / extent / XYTolerance / XYResolution are rejected before submission.</td>
+<td>Projects analysis.SpatialJoin onto honua-server's analytics.spatial-join: target_features -&gt; layerId, join_features -&gt; joinLayerId, and match_option -&gt; predicate (INTERSECT/CONTAINS/WITHIN/WITHIN_A_DISTANCE+search_radius -&gt; intersects/contains/within/dwithin); search_radius is refused with any other match_option. Runs as an async job. Partial: the scripting API's join_operation (ONE_TO_ONE vs ONE_TO_MANY), join_type (KEEP_ALL/KEEP_COMMON), field_mapping, and distance_field_name are not modelled. Every attribute field of the join layer is copied onto the target features with the value of the first match the server returns, or null without a match; a field whose name the target layer also uses becomes <name>_1. Both layers must be named with their service, which lists their fields, and a join layer that shares its storage id with a raster layer is refused by the server. A nondefault value for any of those four raises HonuaGpConfigurationError before submission instead of being silently dropped. A filter or selection on join_features is rejected; one on target_features is sent as where. A distance is a number in the layer's own linear unit, or a number and a unit (Meters, Kilometers, Feet, SurveyFeet, Miles, Yards, NauticalMiles). A number without a unit is refused when the layer is in degrees or its unit is not known. Output: the named output is bound to the job's inline FeatureLayer result (outputFeatureLayer); GetCount, SearchCursor, MakeFeatureLayer, the inline GeoJSON tools (Clip, Intersect, Union, Erase, Near, Merge, Append, CalculateField) and management.Dissolve (via geometry.dissolve as WKB) all read that result, and SHAPE@JSON is GeoJSON. Where clauses, edits, Describe, ListFields or another layerId-only tool against it are rejected because nothing is persisted server-side. A missing or unreadable output raises ExecuteError; a failed or cancelled job keeps any prior alias and otherwise leaves the name unresolvable. A filter or selection on an input the process cannot filter, a filter or selection that would pass the server's 4,000-character limit, and env outputCoordinateSystem / extent / XYTolerance / XYResolution are rejected before submission.</td>
 </tr>
 <tr>
 <td><a id="analysissummarizewithin"></a><code>analysis.SummarizeWithin</code></td>
@@ -1986,7 +1986,7 @@
 <td><a id="dainsertcursor"></a><code>da.InsertCursor</code></td>
 <td>Supported</td>
 <td><code>source</code></td>
-<td>Buffered inserts; flush on <strong>exit</strong>. Deviates from the scripting API's per-row commit.</td>
+<td>Buffered inserts; flush on <strong>exit</strong>. Deviates from the scripting API's per-row commit. '*' stands for every field in the layer's order; the layer's shape field holds the coordinate pair, as SHAPE@XY.</td>
 </tr>
 <tr>
 <td><a id="danumpyarraytofeatureclass"></a><code>da.NumPyArrayToFeatureClass</code></td>
@@ -2004,7 +2004,7 @@
 <td><a id="dasearchcursor"></a><code>da.SearchCursor</code></td>
 <td>Partial</td>
 <td><code>source</code></td>
-<td>Read-only iteration over Source.iter_features; forwards where/out_fields/order_by/out_sr where possible and rejects unsupported sql_clause variants or explode_to_points.</td>
+<td>Read-only iteration over Source.iter_features; forwards where/out_fields/order_by/out_sr where possible and rejects unsupported sql_clause variants or explode_to_points. '*' stands for every field in the layer's order; the layer's shape field holds the coordinate pair, as SHAPE@XY.</td>
 </tr>
 <tr>
 <td><a id="databletonumpyarray"></a><code>da.TableToNumPyArray</code></td>
@@ -2016,7 +2016,7 @@
 <td><a id="daupdatecursor"></a><code>da.UpdateCursor</code></td>
 <td>Supported</td>
 <td><code>source</code></td>
-<td>Buffered updates; flush on <strong>exit</strong> or explicit cursor.flush(). Deviates from the scripting API's per-row commit.</td>
+<td>Buffered updates; flush on <strong>exit</strong> or explicit cursor.flush(). Deviates from the scripting API's per-row commit. A row whose shape the script did not change keeps its geometry. Setting a shape to None is refused, because the server keeps the geometry of an existing feature. '*' stands for every field in the layer's order; the layer's shape field holds the coordinate pair, as SHAPE@XY.</td>
 </tr>
 <tr>
 <td><a id="dawalk"></a><code>da.Walk</code></td>
@@ -2041,25 +2041,25 @@
 <td><a id="saaspect"></a><code>sa.Aspect</code></td>
 <td>Supported</td>
 <td><code>raster</code></td>
-<td>Projects sa.Aspect onto honua-server's surface.aspect GDAL-worker process (DEM 'source' in, compass-bearing aspect raster out). Returns a honua_gp.RasterResult handle.</td>
+<td>Projects sa.Aspect onto honua-server's surface.aspect GDAL-worker process (DEM 'source' in, compass-bearing aspect raster out). Returns a honua_gp.RasterResult handle. env.extent, env.mask, env.cellSize, env.snapRaster and env.outputCoordinateSystem are refused, except the one that the tool takes as an argument.</td>
 </tr>
 <tr>
 <td><a id="saclip"></a><code>sa.Clip</code></td>
 <td>Supported</td>
 <td><code>raster</code></td>
-<td>Projects the scripting API's raster Clip onto honua-server's raster.clip GDAL-worker process (gdalwarp -cutline). boundary (WKB, required) -&gt; boundary; boundary_srid -&gt; boundarySrid. Distinct from the vector analysis.Clip stub. Returns a clipped RasterResult handle.</td>
+<td>Projects the scripting API's raster Clip onto honua-server's raster.clip GDAL-worker process (gdalwarp -cutline). boundary (WKB, required) -&gt; boundary; boundary_srid -&gt; boundarySrid. Distinct from the vector analysis.Clip stub. Returns a clipped RasterResult handle. env.extent, env.mask, env.cellSize, env.snapRaster and env.outputCoordinateSystem are refused, except the one that the tool takes as an argument.</td>
 </tr>
 <tr>
 <td><a id="sacontour"></a><code>sa.Contour</code></td>
 <td>Supported</td>
 <td><code>raster</code></td>
-<td>Projects sa.Contour onto honua-server's surface.contour GDAL-worker process. interval (required) -&gt; interval, base -&gt; base. Unlike the other surface tools, the output is a FeatureLayer (GeoJSON contour lines with an ELEV attribute); the returned RasterResult exposes it via .to_geodataframe().</td>
+<td>Projects sa.Contour onto honua-server's surface.contour GDAL-worker process. interval (required) -&gt; interval, base -&gt; base. Unlike the other surface tools, the output is a FeatureLayer (GeoJSON contour lines with an ELEV attribute); the returned RasterResult exposes it via .to_geodataframe(). env.extent, env.mask, env.cellSize, env.snapRaster and env.outputCoordinateSystem are refused, except the one that the tool takes as an argument.</td>
 </tr>
 <tr>
 <td><a id="sahillshade"></a><code>sa.Hillshade</code></td>
 <td>Supported</td>
 <td><code>raster</code></td>
-<td>Projects sa.Hillshade onto honua-server's surface.hillshade GDAL-worker process. azimuth/altitude/z_factor -&gt; azimuth/altitude/zFactor. Returns a honua_gp.RasterResult handle.</td>
+<td>Projects sa.Hillshade onto honua-server's surface.hillshade GDAL-worker process. azimuth/altitude/z_factor -&gt; azimuth/altitude/zFactor. Returns a honua_gp.RasterResult handle. env.extent, env.mask, env.cellSize, env.snapRaster and env.outputCoordinateSystem are refused, except the one that the tool takes as an argument.</td>
 </tr>
 <tr>
 <td><a id="sahistogram"></a><code>sa.Histogram</code></td>
@@ -2071,7 +2071,7 @@
 <td><a id="saidw"></a><code>sa.Idw</code></td>
 <td>Partial</td>
 <td><code>raster</code></td>
-<td>Projects sa.Idw onto honua-server's raster.interpolate-idw GDAL-worker process (gdal_grid -a invdist). Takes a scattered point FeatureCollection (encoded to the base64 'points' input); z_field -&gt; zField, power -&gt; power, smoothing -&gt; smoothing, radius -&gt; radius. Matches the GPServer 'IDW' GeoServices task alias. Partial: the native worker sizes the output via width/height (passthrough) rather than a scripting-API cell_size, and the scripting API barrier/variable search options are not modelled. Returns a RasterResult handle.</td>
+<td>Projects sa.Idw onto honua-server's raster.interpolate-idw GDAL-worker process (gdal_grid -a invdist). Takes a scattered point FeatureCollection (encoded to the base64 'points' input); z_field -&gt; zField, power -&gt; power, smoothing -&gt; smoothing, radius -&gt; radius. Matches the GPServer 'IDW' GeoServices task alias. Partial: the native worker sizes the output via width/height (passthrough) rather than a scripting-API cell_size, and the scripting API barrier/variable search options are not modelled. Returns a RasterResult handle. env.extent, env.mask, env.cellSize, env.snapRaster and env.outputCoordinateSystem are refused, except the one that the tool takes as an argument.</td>
 </tr>
 <tr>
 <td><a id="sakriging"></a><code>sa.Kriging</code></td>
@@ -2089,7 +2089,7 @@
 <td><a id="saprojectraster"></a><code>sa.ProjectRaster</code></td>
 <td>Supported</td>
 <td><code>raster</code></td>
-<td>Projects management.ProjectRaster onto honua-server's raster.reproject GDAL-worker process (gdalwarp -t_srs). target_srid (required) -&gt; targetSrid; resampling -&gt; resampling (nearestneighbor/bilinear/cubic/lanczos). Matches the GPServer 'ProjectRaster' GeoServices task alias. Returns a RasterResult handle.</td>
+<td>Projects management.ProjectRaster onto honua-server's raster.reproject GDAL-worker process (gdalwarp -t_srs). target_srid (required) -&gt; targetSrid; resampling -&gt; resampling (nearestneighbor/bilinear/cubic/lanczos). Matches the GPServer 'ProjectRaster' GeoServices task alias. Returns a RasterResult handle. env.extent, env.mask, env.cellSize, env.snapRaster and env.outputCoordinateSystem are refused, except the one that the tool takes as an argument.</td>
 </tr>
 <tr>
 <td><a id="sarastercalculator"></a><code>sa.RasterCalculator</code></td>
@@ -2101,25 +2101,25 @@
 <td><a id="sareclassify"></a><code>sa.Reclassify</code></td>
 <td>Supported</td>
 <td><code>raster</code></td>
-<td>Projects sa.Reclassify onto honua-server's raster.reclassify GDAL-worker process. remap (required) -&gt; remap (';'-separated 'value:newValue' / 'lo..hi:newValue' entries); default_value/data_type/no_data -&gt; defaultValue/dataType/noData. Returns a RasterResult handle.</td>
+<td>Projects sa.Reclassify onto honua-server's raster.reclassify GDAL-worker process. remap (required) -&gt; remap (';'-separated 'value:newValue' / 'lo..hi:newValue' entries); default_value/data_type/no_data -&gt; defaultValue/dataType/noData. Returns a RasterResult handle. env.extent, env.mask, env.cellSize, env.snapRaster and env.outputCoordinateSystem are refused, except the one that the tool takes as an argument.</td>
 </tr>
 <tr>
 <td><a id="saresample"></a><code>sa.Resample</code></td>
 <td>Supported</td>
 <td><code>raster</code></td>
-<td>Projects management.Resample onto honua-server's raster.resample GDAL-worker process (gdalwarp -tr). cell_size (required) -&gt; cellSize; cell_size_y -&gt; cellSizeY; resampling -&gt; resampling. Matches the GPServer 'Resample' GeoServices task alias. Returns a RasterResult handle.</td>
+<td>Projects management.Resample onto honua-server's raster.resample GDAL-worker process (gdalwarp -tr). cell_size (required) -&gt; cellSize; cell_size_y -&gt; cellSizeY; resampling -&gt; resampling. Matches the GPServer 'Resample' GeoServices task alias. Returns a RasterResult handle. env.extent, env.mask, env.cellSize, env.snapRaster and env.outputCoordinateSystem are refused, except the one that the tool takes as an argument.</td>
 </tr>
 <tr>
 <td><a id="saroughness"></a><code>sa.Roughness</code></td>
 <td>Partial</td>
 <td><code>raster</code></td>
-<td>Projects the scripting API's Roughness onto honua-server's surface.roughness GDAL-worker process. Partial: the server's canonical implementation supports only a 3x3 neighborhood (windowRadius=1); larger neighborhoods are rejected at submit time, so window_radius is exposed but must currently be 1.</td>
+<td>Projects the scripting API's Roughness onto honua-server's surface.roughness GDAL-worker process. Partial: the server's canonical implementation supports only a 3x3 neighborhood (windowRadius=1); larger neighborhoods are rejected at submit time, so window_radius is exposed but must currently be 1. env.extent, env.mask, env.cellSize, env.snapRaster and env.outputCoordinateSystem are refused, except the one that the tool takes as an argument.</td>
 </tr>
 <tr>
 <td><a id="saslope"></a><code>sa.Slope</code></td>
 <td>Supported</td>
 <td><code>raster</code></td>
-<td>Projects sa.Slope onto honua-server's surface.slope GDAL-worker process (DEM 'source' in, slope raster out). units maps to the server units enum (degrees/percent; any other unit is refused) and z_factor -&gt; zFactor. Returns a honua_gp.RasterResult handle.</td>
+<td>Projects sa.Slope onto honua-server's surface.slope GDAL-worker process (DEM 'source' in, slope raster out). units maps to the server units enum (degrees/percent; any other unit is refused) and z_factor -&gt; zFactor. Returns a honua_gp.RasterResult handle. env.extent, env.mask, env.cellSize, env.snapRaster and env.outputCoordinateSystem are refused, except the one that the tool takes as an argument.</td>
 </tr>
 <tr>
 <td><a id="saspectralindex"></a><code>sa.SpectralIndex</code></td>
@@ -2131,25 +2131,25 @@
 <td><a id="satpi"></a><code>sa.TPI</code></td>
 <td>Partial</td>
 <td><code>raster</code></td>
-<td>Projects the scripting API's TPI (topographic position index) onto honua-server's surface.rugosity-tpi GDAL-worker process. Partial: the server supports only a 3x3 neighborhood (windowRadius=1), so window_radius is exposed but must currently be 1.</td>
+<td>Projects the scripting API's TPI (topographic position index) onto honua-server's surface.rugosity-tpi GDAL-worker process. Partial: the server supports only a 3x3 neighborhood (windowRadius=1), so window_radius is exposed but must currently be 1. env.extent, env.mask, env.cellSize, env.snapRaster and env.outputCoordinateSystem are refused, except the one that the tool takes as an argument.</td>
 </tr>
 <tr>
 <td><a id="satri"></a><code>sa.TRI</code></td>
 <td>Partial</td>
 <td><code>raster</code></td>
-<td>Projects the scripting API's TRI (terrain ruggedness index) onto honua-server's surface.rugosity-tri GDAL-worker process. Partial: the server supports only a 3x3 neighborhood (windowRadius=1), so window_radius is exposed but must currently be 1.</td>
+<td>Projects the scripting API's TRI (terrain ruggedness index) onto honua-server's surface.rugosity-tri GDAL-worker process. Partial: the server supports only a 3x3 neighborhood (windowRadius=1), so window_radius is exposed but must currently be 1. env.extent, env.mask, env.cellSize, env.snapRaster and env.outputCoordinateSystem are refused, except the one that the tool takes as an argument.</td>
 </tr>
 <tr>
 <td><a id="saviewshed"></a><code>sa.Viewshed</code></td>
 <td>Supported</td>
 <td><code>raster</code></td>
-<td>Projects sa.Viewshed onto honua-server's surface.viewshed GDAL-worker process. observer_x/observer_y (required) -&gt; observerX/observerY; observer_height/target_height/max_distance -&gt; observerHeight/targetHeight/maxDistance. Returns a binary-visibility RasterResult handle.</td>
+<td>Projects sa.Viewshed onto honua-server's surface.viewshed GDAL-worker process. observer_x/observer_y (required) -&gt; observerX/observerY; observer_height/target_height/max_distance -&gt; observerHeight/targetHeight/maxDistance. Returns a binary-visibility RasterResult handle. env.extent, env.mask, env.cellSize, env.snapRaster and env.outputCoordinateSystem are refused, except the one that the tool takes as an argument.</td>
 </tr>
 <tr>
 <td><a id="sazonalstatisticsastable"></a><code>sa.ZonalStatisticsAsTable</code></td>
 <td>Partial</td>
 <td><code>raster</code></td>
-<td>Projects sa.ZonalStatisticsAsTable onto honua-server's raster.zonal-statistics GDAL-worker process. Takes a value raster ('source') plus polygonal zones and returns the Table-kind JSON (a list of per-zone aggregate dicts) directly rather than a raster. band -&gt; band, statistics -&gt; statistics (count/sum/mean/min/max/stddev/variance). Matches the GPServer 'ZonalStatisticsAsTable' GeoServices task alias. Partial: only inline-GeoJSON zones are accepted (encoded to the base64 'zones' input); zonesLayerId-resolved zones are deferred server-side.</td>
+<td>Projects sa.ZonalStatisticsAsTable onto honua-server's raster.zonal-statistics GDAL-worker process. Takes a value raster ('source') plus polygonal zones and returns the Table-kind JSON (a list of per-zone aggregate dicts) directly rather than a raster. band -&gt; band, statistics -&gt; statistics (count/sum/mean/min/max/stddev/variance). Matches the GPServer 'ZonalStatisticsAsTable' GeoServices task alias. Partial: only inline-GeoJSON zones are accepted (encoded to the base64 'zones' input); zonesLayerId-resolved zones are deferred server-side. env.extent, env.mask, env.cellSize, env.snapRaster and env.outputCoordinateSystem are refused, except the one that the tool takes as an argument.</td>
 </tr>
 </tbody>
 </table>

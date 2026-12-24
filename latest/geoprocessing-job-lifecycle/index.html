@@ -2014,9 +2014,8 @@ with the typed models in <code>honua_sdk.geoprocessing</code>:</p>
   <code>ArtifactReference.from_results(results)</code> extract inline <code>data:</code> URIs,
   spilled <code>honua-feature-stream:</code> references, or inline GeoJSON outputs so one
   process's output feeds straight into the next (<code>Buffer -&gt; Clip -&gt; Dissolve</code>).
-  Pass <code>crs</code> for a <code>geometry.*</code> job that you submitted with <code>submit(...)</code>, because
-  some of these processes return features without their coordinate system. A
-  result that the server stored has its own, and refuses <code>crs</code>.</li>
+  A result names its own coordinate system. Pass <code>crs</code> only for features that do
+  not; a result that the server stored refuses it.</li>
 </ul>
 <h3 id="store-a-result-in-a-catalog-layer">Store a result in a catalog layer<a class="headerlink" href="#store-a-result-in-a-catalog-layer" title="Permanent link">&para;</a></h3>
 <p>Honua Server offers <code>sink.honua-layer</code>, the process that writes a catalog layer,

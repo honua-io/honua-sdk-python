@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from decimal import Decimal
 from typing import Any
 
 import httpx
@@ -418,7 +419,7 @@ async def test_reverse_geocode_states_the_system_of_a_projected_point() -> None:
         return httpx.Response(200, json={"address": {"Match_addr": "a"}, "location": {"x": 1.0, "y": 2.0}})
 
     async with _async_client_with_transport(handler) as client:
-        await client.reverse_geocode(2.5, 1.5, spatial_reference_wkid=3857)
+        await client.reverse_geocode(Decimal("2.5"), 1.5, spatial_reference_wkid=3857)  # type: ignore[arg-type]
     assert json.loads(seen[0]) == {"x": 1.5, "y": 2.5, "spatialReference": {"wkid": 3857}}
 
 

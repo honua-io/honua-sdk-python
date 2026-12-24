@@ -224,7 +224,7 @@ class AsyncHonuaGeocodingClient:
         params: dict[str, Any] = {
             "f": "json",
             "location": json.dumps(
-                {"x": longitude, "y": latitude, "spatialReference": {"wkid": spatial_reference_wkid}}
+                {"x": float(longitude), "y": float(latitude), "spatialReference": {"wkid": spatial_reference_wkid}}
             ),
             "outSR": spatial_reference_wkid,
         }

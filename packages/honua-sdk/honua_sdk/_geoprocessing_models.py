@@ -112,6 +112,10 @@ class CrsReference:
                 parsed = _validate_positive_srid(int(match.group(1)), "authority_code")
                 if self.srid is not None and self.srid != parsed:
                     raise ValueError(f"srid {self.srid} conflicts with authority_code {self.authority_code!r}.")
+                object.__setattr__(self, "srid", parsed)
+                object.__setattr__(self, "authority_code", f"EPSG:{parsed}")
+        elif self.srid is not None:
+            object.__setattr__(self, "authority_code", f"EPSG:{self.srid}")
 
     @classmethod
     def from_epsg(cls, code: int) -> "CrsReference":
@@ -122,14 +126,9 @@ class CrsReference:
     @classmethod
     def from_code(cls, code: str) -> "CrsReference":
         """Build a CRS reference from an authority code such as ``EPSG:3857``."""
-        stripped = code.strip()
-        if not stripped:
+        if not code.strip():
             raise ValueError("CRS code must not be blank.")
-        match = _EPSG_CODE_RE.match(stripped)
-        if match is not None:
-            srid = _validate_positive_srid(int(match.group(1)), "code")
-            return cls(srid=srid, authority_code=f"EPSG:{srid}")
-        return cls(srid=None, authority_code=stripped)
+        return cls(authority_code=code.strip())
 
     @property
     def code(self) -> str:

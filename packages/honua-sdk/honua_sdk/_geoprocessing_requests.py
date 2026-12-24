@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
 from ._feature_crs import (
@@ -235,21 +235,40 @@ def labelled_results(process_id: str, inputs: Mapping[str, Any], results: JsonOb
     if not process_id.startswith("geometry."):
         return results
     srid = requested_output_srid(inputs) or int(inputs.get("srid") or inputs.get("fromSrid") or WGS84_SRID)
+    return _labelled_members(results, lambda _collection: srid)
+
+
+def labelled_by_process(results: JsonObject) -> JsonObject:
+    """Name the coordinate system that a ``geometry.*`` process wrote into the properties of the features instead."""
+    return _labelled_members(results, _srid_in_properties)
+
+
+def _srid_in_properties(collection: Mapping[str, Any]) -> int | None:
+    notes = [feature.get("properties") or {} for feature in collection["features"]]
+    if not all(str(note.get("processId")).startswith("geometry.") for note in notes):
+        return None
+    srids = {note.get("toSrid") or note.get("inputSrid") for note in notes}
+    srid = srids.pop() if len(srids) == 1 else None
+    return srid if isinstance(srid, int) else None
+
+
+def _labelled_members(results: JsonObject, srid_of: Callable[[Mapping[str, Any]], int | None]) -> JsonObject:
     if as_feature_collection(results) is not None:
-        return {**results, **_labelled_output(results, srid)}
-    return {name: _labelled_output(member, srid) for name, member in results.items()}
+        return {**results, **_labelled_output(results, srid_of)}
+    return {name: _labelled_output(member, srid_of) for name, member in results.items()}
 
 
-def _labelled_output(output: Any, srid: int) -> Any:
+def _labelled_output(output: Any, srid_of: Callable[[Mapping[str, Any]], int | None]) -> Any:
     if isinstance(output, str):
         collection = collection_in_data_uri(output)
-        is_open = collection is not None and is_unlabelled(collection)
-        return encode_geojson_data_uri(with_srid(collection, srid)) if collection and is_open else output
-    if as_feature_collection(output) is not None:
-        return dict(with_srid(output, srid)) if is_unlabelled(output) else output
+        srid = srid_of(collection) if collection is not None and is_unlabelled(collection) else None
+        return output if collection is None or srid is None else encode_geojson_data_uri(with_srid(collection, srid))
+    collection = as_feature_collection(output)
+    if collection is not None:
+        return dict(with_srid(output, srid_of(collection))) if is_unlabelled(output) else output
     if not isinstance(output, Mapping):
         return output
-    return {**output, **{key: _labelled_output(output[key], srid) for key in ("value", "href") if key in output}}
+    return {**output, **{key: _labelled_output(output[key], srid_of) for key in ("value", "href") if key in output}}
 
 
 def _plan_inputs(plan: Mapping[str, Any]) -> JsonObject:

@@ -20,6 +20,7 @@ from ._cog_models import (
     CogTransferLedger,
     CogTransferLimits,
     evaluate_cog_tile_matrix_set,
+    range_request_options,
 )
 from ._http import encode_path_segment, ensure_secure_credential_transport, to_http_error
 from .auth import SENSITIVE_AUTH_HEADER_NAMES
@@ -360,6 +361,7 @@ class _CogSessionBase:
     _tracker: RangeLedgerTracker
     _metadata: CogMetadata | None
     _owns_http_client: bool
+    _request_options: dict[str, Any]
 
     def _init_session_state(
         self,
@@ -380,6 +382,7 @@ class _CogSessionBase:
         self._tracker = RangeLedgerTracker(cfg.limits)
         self._metadata = None
         self._owns_http_client = False
+        self._request_options = range_request_options(cfg)
         return cfg
 
     def transfer(self) -> CogTransferLedger:

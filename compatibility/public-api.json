@@ -12832,12 +12832,27 @@
               "annotation": "CogMask | None",
               "default": "None",
               "name": "mask"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "compression"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "predictor"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "photometric"
             }
           ],
           "kind": "class",
           "module": "honua_sdk._cog_models",
           "qualname": "CogOverviewLevel",
-          "signature": "(index: 'int', width: 'int', height: 'int', tile_width: 'int', tile_height: 'int', tile_offsets: 'tuple[int, ...]', tile_byte_counts: 'tuple[int, ...]', jpeg_tables: 'bytes' = b'', mask: 'CogMask | None' = None) -> None"
+          "signature": "(index: 'int', width: 'int', height: 'int', tile_width: 'int', tile_height: 'int', tile_offsets: 'tuple[int, ...]', tile_byte_counts: 'tuple[int, ...]', jpeg_tables: 'bytes' = b'', mask: 'CogMask | None' = None, compression: 'str | None' = None, predictor: 'int | None' = None, photometric: 'int | None' = None) -> None"
         },
         "CogRangeRecord": {
           "fields": [
@@ -12944,8 +12959,8 @@
               "name": "transport"
             },
             {
-              "annotation": "float",
-              "default": "30.0",
+              "annotation": "float | None",
+              "default": "None",
               "name": "timeout"
             },
             {
@@ -12967,7 +12982,7 @@
           "kind": "class",
           "module": "honua_sdk._cog_models",
           "qualname": "CogSessionOptions",
-          "signature": "(client: 'Any' = None, transport: 'Any' = None, timeout: 'float' = 30.0, headers: 'Mapping[str, str] | None' = None, limits: 'CogTransferLimits | None' = None, tile_matrix_set: 'str' = 'WebMercatorQuad') -> None"
+          "signature": "(client: 'Any' = None, transport: 'Any' = None, timeout: 'float | None' = None, headers: 'Mapping[str, str] | None' = None, limits: 'CogTransferLimits | None' = None, tile_matrix_set: 'str' = 'WebMercatorQuad') -> None"
         },
         "CogSupportDisposition": {
           "kind": "enum",

@@ -31,6 +31,7 @@ _JPEG_COLOR_PHOTOMETRICS = frozenset({2, 6})
 _WEB_MERCATOR_SRID = 3857
 _CHUNKY_PLANAR_CONFIG = 1
 _BITS_PER_BYTE = 8
+DEFAULT_TIMEOUT_SECONDS = 30.0
 _RGB_BAND_COUNT = 3
 
 _NUMPY_DTYPE_MAP: Mapping[str, str] = {
@@ -137,7 +138,11 @@ class CogMask:
 
 @dataclass(frozen=True, slots=True)
 class CogOverviewLevel:
-    """One IFD resolution level inside a Cloud-Optimized GeoTIFF."""
+    """One IFD resolution level inside a Cloud-Optimized GeoTIFF.
+
+    ``None`` for ``compression``, ``predictor`` or ``photometric`` means that the level stores its tiles
+    as the full-resolution image does.
+    """
 
     index: int
     width: int
@@ -148,6 +153,9 @@ class CogOverviewLevel:
     tile_byte_counts: tuple[int, ...]
     jpeg_tables: bytes = b""
     mask: CogMask | None = None
+    compression: str | None = None
+    predictor: int | None = None
+    photometric: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -190,14 +198,31 @@ class CogTileRequest:
 
 @dataclass(frozen=True, slots=True)
 class CogSessionOptions:
-    """Configuration options for opening a direct or server-backed COG session."""
+    """Configuration options for opening a direct or server-backed COG session.
+
+    ``headers`` and ``timeout`` count for every Range request, also with the ``client`` of the caller.
+    Without a ``timeout``, that client uses its own and the client of the session waits 30 seconds.
+    """
 
     client: Any = None
     transport: Any = None
-    timeout: float = 30.0
+    timeout: float | None = None
     headers: Mapping[str, str] | None = None
     limits: CogTransferLimits | None = None
     tile_matrix_set: str = "WebMercatorQuad"
+
+
+def range_request_options(options: CogSessionOptions) -> dict[str, Any]:
+    """Return what every Range request passes to the HTTP client, whoever owns that client."""
+    if options.client is not None and options.transport is not None:
+        raise ValueError("Pass either client or transport. The client brings its own transport.")
+    request_options: dict[str, Any] = {}
+    if options.timeout is not None:
+        request_options["timeout"] = options.timeout
+    if options.headers:
+        # A redirect could take the headers of the caller to another host.
+        request_options["follow_redirects"] = False
+    return request_options
 
 
 def _require_numpy(method: str) -> Any:
@@ -332,11 +357,15 @@ def _evaluate_container(metadata: CogMetadata) -> CogSupportEvaluation | None:
             CogSupportDisposition.UNSUPPORTED_CRS,
             "COG_UNSUPPORTED_CRS",
             (
-                f"Managed COG direct tile serving requires EPSG:3857 (found EPSG:{metadata.srid}). "
+                f"Managed COG direct tile serving requires EPSG:3857 (found {_srid_name(metadata.srid)}). "
                 "Reproject via durable GDAL geoprocessing."
             ),
         )
     return None
+
+
+def _srid_name(srid: int | None) -> str:
+    return "no EPSG code" if srid is None else f"EPSG:{srid}"
 
 
 def _evaluate_codec(metadata: CogMetadata) -> CogSupportEvaluation | None:

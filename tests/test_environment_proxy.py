@@ -17,7 +17,9 @@ import pytest
 
 from honua_admin import AsyncHonuaAdminClient, HonuaAdminClient
 from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaError, HonuaTransportError
+from honua_sdk._retry import RetryTransport
 from honua_sdk.async_geocoding import AsyncHonuaGeocodingClient
+from honua_sdk._async_retry import AsyncRetryTransport
 from honua_sdk._oauth_common import OAuthEndpointRequest, post_oauth_form, post_oauth_form_async
 from honua_sdk._portal_models import PortalClientConfig
 from honua_sdk.async_portal import AsyncHonuaPortalClient
@@ -345,6 +347,16 @@ _SECURE_SERVER = "https://gis.example.test"
         lambda chosen: AsyncHonuaClient(_SECURE_SERVER, transport=httpx.AsyncHTTPTransport(proxy=chosen)),
         lambda chosen: AsyncHonuaClient(
             _SECURE_SERVER, client=httpx.AsyncClient(base_url=_SECURE_SERVER, proxy=chosen)
+        ),
+        lambda chosen: HonuaClient(
+            _SECURE_SERVER,
+            client=httpx.Client(transport=RetryTransport(httpx.HTTPTransport()), proxy=chosen, base_url=_SECURE_SERVER),
+        ),
+        lambda chosen: AsyncHonuaClient(
+            _SECURE_SERVER,
+            client=httpx.AsyncClient(
+                transport=AsyncRetryTransport(httpx.AsyncHTTPTransport()), proxy=chosen, base_url=_SECURE_SERVER
+            ),
         ),
     ],
 )

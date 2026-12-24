@@ -400,36 +400,40 @@ def _schema_from_grpc_response(response: Any, descriptor: SourceDescriptor, laye
     )
 
 
-def grpc_schema_sync(client: Any, descriptor: SourceDescriptor, layer_id: int) -> LayerSchema:
-    """Fetch a typed :class:`LayerSchema` over gRPC via a zero-row metadata query."""
+def _schema_request(descriptor: SourceDescriptor, layer_id: int) -> Any:
     from .grpc import QueryFeaturesRequest  # noqa: PLC0415
 
-    req = QueryFeaturesRequest(
+    return QueryFeaturesRequest(
         service_id=descriptor.locator.service_id or descriptor.id,
         layer_id=layer_id,
         where="1=0",
         include_geometry=False,
         limit=0,
     )
-    with open_grpc_client(client, descriptor) as grpc_client:
-        response = grpc_client.query_features(req)
+
+
+def layer_schema_sync(grpc_client: Any, descriptor: SourceDescriptor, layer_id: int) -> LayerSchema:
+    """Read a typed :class:`LayerSchema` over an open gRPC client via a zero-row metadata query."""
+    response = grpc_client.query_features(_schema_request(descriptor, layer_id))
     return _schema_from_grpc_response(response, descriptor, layer_id)
+
+
+async def layer_schema_async(grpc_client: Any, descriptor: SourceDescriptor, layer_id: int) -> LayerSchema:
+    """Asynchronous form of :func:`layer_schema_sync`."""
+    response = await grpc_client.query_features(_schema_request(descriptor, layer_id))
+    return _schema_from_grpc_response(response, descriptor, layer_id)
+
+
+def grpc_schema_sync(client: Any, descriptor: SourceDescriptor, layer_id: int) -> LayerSchema:
+    """Fetch a typed :class:`LayerSchema` over gRPC."""
+    with open_grpc_client(client, descriptor) as grpc_client:
+        return layer_schema_sync(grpc_client, descriptor, layer_id)
 
 
 async def grpc_schema_async(client: Any, descriptor: SourceDescriptor, layer_id: int) -> LayerSchema:
     """Fetch a typed :class:`LayerSchema` asynchronously over gRPC."""
-    from .grpc import QueryFeaturesRequest  # noqa: PLC0415
-
-    req = QueryFeaturesRequest(
-        service_id=descriptor.locator.service_id or descriptor.id,
-        layer_id=layer_id,
-        where="1=0",
-        include_geometry=False,
-        limit=0,
-    )
     async with open_grpc_client(client, descriptor) as grpc_client:
-        response = await grpc_client.query_features(req)
-    return _schema_from_grpc_response(response, descriptor, layer_id)
+        return await layer_schema_async(grpc_client, descriptor, layer_id)
 
 
 def _page_to_arrow(page: Any, descriptor: SourceDescriptor, query: Query) -> Any:

@@ -1908,6 +1908,8 @@ request, byte, decompression, and validator-consistency guards.</p>
     <span class="k">if</span> <span class="n">tile</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
         <span class="nb">print</span><span class="p">(</span><span class="n">tile</span><span class="o">.</span><span class="n">content_type</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">tile</span><span class="o">.</span><span class="n">content</span><span class="p">),</span> <span class="n">tile</span><span class="o">.</span><span class="n">transfer</span><span class="o">.</span><span class="n">requests</span><span class="p">)</span>
 </code></pre></div>
+<p>A tile above 4 MiB needs a larger <code>max_range_bytes</code>, and an archive read of more than 16 MiB a larger
+<code>max_total_bytes</code>.</p>
 <h2 id="asynchronous-usage">Asynchronous usage<a class="headerlink" href="#asynchronous-usage" title="Permanent link">&para;</a></h2>
 <p>Every operation has an identical <code>async</code> counterpart on <code>AsyncHonuaClient</code>:</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">AsyncHonuaClient</span>

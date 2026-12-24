@@ -2174,12 +2174,20 @@ with <code>insert_rows()</code>. Anything else raises <code>HonuaInvalidFeatureE
 </thead>
 <tbody>
 <tr>
+<td><code>Feature</code> or <code>QueryFeature</code> from a query or a file</td>
+<td>The system that the feature was read in, its <code>spatial_reference</code>. The server projects them into the layer. A new GeoJSON geometry on a feature that was read over GeoServices REST in another system than EPSG:4326 must name its own, for example with <code>spatialReference</code>.</td>
+</tr>
+<tr>
 <td>GeoDataFrame with a CRS</td>
 <td>The CRS of the frame. The server projects them into the layer.</td>
 </tr>
 <tr>
 <td>GeoJSON geometry</td>
-<td>Longitude and latitude, EPSG:4326. The server projects them into the layer.</td>
+<td>The system that the feature or the geometry names, or else longitude and latitude, EPSG:4326. The server projects them into the layer.</td>
+</tr>
+<tr>
+<td>Any geometry without a stated system in <code>update_row()</code> of a cursor</td>
+<td>The system that the row was read in. GeoJSON is an exception when the row is not GeoJSON: it is EPSG:4326.</td>
 </tr>
 <tr>
 <td>GeoServices geometry with a <code>spatialReference</code></td>
@@ -2191,8 +2199,17 @@ with <code>insert_rows()</code>. Anything else raises <code>HonuaInvalidFeatureE
 </tr>
 </tbody>
 </table>
-<p>A feature object does not record the CRS that a query asked for. To write back rows that you read in
-another CRS, use the GeoDataFrame of the result, which does.</p>
+<p>So you can read rows in any CRS, change them and write them back. When a query asked for a CRS and the
+response does not say which one it used, the system is unknown, and a write raises
+<code>HonuaInvalidFeatureError</code>. Set <code>spatial_reference</code> on the feature, or the CRS on the frame, to name it.
+GeoJSON that you put on a feature in another system than EPSG:4326 has to name its own system in the geometry,
+as <code>spatialReference</code> or <code>crs</code>. Without that name, frames and files made from the feature have no CRS.
+A write also raises it for a system without an EPSG or ESRI code, because the server would take the
+coordinates for those of the layer. For a layer in such a system, send the update without its geometry.
+Raw mappings from <code>query_features()</code> do not keep the system of
+their response: add its <code>spatialReference</code> to each geometry.
+<code>replace_item()</code>, <code>create_item()</code> and <code>patch_item()</code> of OGC API Features send the system that the item
+was read in, and raise <code>ValueError</code> when it is unknown.</p>
 <p>An edit over gRPC carries no spatial reference. The SDK checks that stated references match the layer
 and raises <code>HonuaInvalidFeatureError</code> when they do not.</p>
 <p>The SDK adds columns such as <code>id</code> when it builds a GeoDataFrame from features. It does not send them

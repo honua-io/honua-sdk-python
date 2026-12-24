@@ -1772,6 +1772,8 @@
     <span class="n">ledger</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">transfer</span><span class="p">()</span>
     <span class="nb">print</span><span class="p">(</span><span class="n">meta</span><span class="o">.</span><span class="n">width</span><span class="p">,</span> <span class="n">meta</span><span class="o">.</span><span class="n">height</span><span class="p">,</span> <span class="n">support</span><span class="o">.</span><span class="n">code</span><span class="p">,</span> <span class="n">ledger</span><span class="o">.</span><span class="n">requests</span><span class="p">,</span> <span class="n">ledger</span><span class="o">.</span><span class="n">bytes_fetched</span><span class="p">)</span>
 </code></pre></div>
+<p><code>headers</code> and <code>timeout</code> of <code>CogSessionOptions</code> count for every request, also when you pass your own
+<code>client</code>. With <code>headers</code>, a redirect is an error, because it could take them to another host. A file whose coordinate system has no EPSG code gets <code>srid=None</code>, and its windows have no <code>crs</code>.</p>
 <p>With the <code>raster</code> extra installed, turn a window into a NumPy array or a georeferenced <code>xarray.DataArray</code>:</p>
 <div class="highlight"><pre><span></span><code><span class="n">array</span> <span class="o">=</span> <span class="n">window</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">()</span>        <span class="c1"># (bands, height, width)</span>
 <span class="n">pixels</span> <span class="o">=</span> <span class="n">window</span><span class="o">.</span><span class="n">to_rioxarray</span><span class="p">()</span>

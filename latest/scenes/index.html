@@ -1839,6 +1839,15 @@ session cleanup:</p>
 <p>For direct root tileset fetches without resolving endpoints, call
 <code>scenes.get_tileset_document(scene_id)</code> to get a typed <code>TilesetDocument</code>
 (with <code>.raw</code> for the full JSON dictionary and <code>_repr_html_()</code> for notebooks).</p>
+<p><code>open_scene()</code> opens the 3D Tiles endpoint when the scene has one, whatever the server lists first. Choose
+another with <code>OpenSceneOptions(endpoint_kind=...)</code> or <code>endpoint_format=...</code>. Asset requests have the timeout
+of the client, unless <code>SceneAccessFetchOptions(timeout=...)</code> sets one.</p>
+<p><code>scenes.build_offline_package(scene_id)</code> downloads the tileset, its nested tilesets and every tile. It raises
+<code>HonuaSceneError</code> instead of returning a package with gaps: when the scene has more than <code>max_tilesets</code> tilesets
+or <code>max_package_bytes</code> bytes, uses implicit tiling, has a malformed tileset, or has a <code>.gltf</code> tile with files of
+its own. The scene needs bounds, or a root tile with a bounding region that does not cross the antimeridian. The
+SDK does not look inside binary tiles: publish <code>.glb</code> and <code>.b3dm</code> tiles with their buffers and images embedded. A
+metadata schema that the tileset names with <code>schemaUri</code> is not in the package.</p>
 <h2 id="optional-i3s-sceneserver-layer-document">Optional I3S SceneServer layer document<a class="headerlink" href="#optional-i3s-sceneserver-layer-document" title="Permanent link">&para;</a></h2>
 <p>When a server enables I3S serving (<code>serve.i3s-scene</code>), <code>fetch_tile()</code> can read
 the layer descriptor at <code>SceneServer/layers/0</code>:</p>

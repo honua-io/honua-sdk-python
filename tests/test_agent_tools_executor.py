@@ -5,12 +5,14 @@ from __future__ import annotations
 import asyncio
 import json
 import warnings
+from dataclasses import replace
 from typing import Any
 
 import httpx
 import pytest
 from honua_admin.raw import AsyncRawAdminClient, AsyncRawClientOptions, RawAdminClient, RawClientOptions
 
+from _process_requests import AREA_INPUTS, BUFFER_INPUTS
 from honua_sdk import (
     AsyncHonuaClient,
     HonuaCapabilityNotSupportedError,
@@ -75,7 +77,7 @@ _MOCK_JSON_ROUTES: dict[str, tuple[int, dict[str, Any]]] = {
     "/ogc/processes/processes/geometry.buffer/execution": (201, {"jobID": "job-42", "status": "accepted"}),
     "/ogc/processes/jobs/job-42": (200, {"jobID": "job-42", "status": "successful"}),
     "/ogc/processes/jobs/job-42/results": (200, {"buffered": {"type": "FeatureCollection", "features": []}}),
-    "/ogc/processes/processes/geometry.fail/execution": (201, {"jobID": "job-fail", "status": "accepted"}),
+    "/ogc/processes/processes/geometry.area/execution": (201, {"jobID": "job-fail", "status": "accepted"}),
     "/ogc/processes/jobs/job-fail": (200, {"jobID": "job-fail", "status": "failed", "message": "Invalid distance"}),
     "/api/v1/admin/coordinate-systems": (200, {"items": [{"wkid": 4326}]}),
 }
@@ -145,7 +147,7 @@ def test_sync_toolkit_gp_execute_confirmation_and_job_failure_receipt() -> None:
         toolkit = HonuaAgentToolkit(client, ToolkitOptions(policy=policy))
         res = toolkit.invoke(
             "honua_gp_execute",
-            {"process_id": "geometry.buffer", "inputs": {"distance": 10}, "confirmation_token": "ok-token"},
+            {"process_id": "geometry.buffer", "inputs": BUFFER_INPUTS, "confirmation_token": "ok-token"},
         )
         assert res.ok is True
         assert res.data["job_id"] == "job-42"
@@ -153,7 +155,7 @@ def test_sync_toolkit_gp_execute_confirmation_and_job_failure_receipt() -> None:
 
         failed = toolkit.invoke(
             "honua_gp_execute",
-            {"process_id": "geometry.fail", "inputs": {}, "confirmation_token": "ok-token"},
+            {"process_id": "geometry.area", "inputs": AREA_INPUTS, "confirmation_token": "ok-token"},
         )
         assert failed.ok is False
         assert failed.error is not None
@@ -204,7 +206,7 @@ async def test_async_toolkit_executes_core_gp_and_admin_tools() -> None:
         assert (await toolkit.ainvoke("honua_gp_list_processes")).ok is True
         gp_res = await toolkit.ainvoke(
             "honua_gp_execute",
-            {"process_id": "geometry.buffer", "inputs": {}, "confirmation_token": "async-ok"},
+            {"process_id": "geometry.buffer", "inputs": BUFFER_INPUTS, "confirmation_token": "async-ok"},
         )
         assert gp_res.ok is True
         admin_res = await toolkit.ainvoke("honua_admin_search_coordinate_systems_v1", {})
@@ -215,6 +217,30 @@ async def test_async_toolkit_executes_core_gp_and_admin_tools() -> None:
         assert wrong_mode.ok is False
         assert wrong_mode.error is not None
         assert wrong_mode.error.code == "invalid_arguments"
+
+
+@pytest.mark.parametrize(
+    ("operation_id", "advice"), [("SearchCoordinateSystemsV1", None), ("createAlertZone", "Do not repeat the call")]
+)
+def test_an_admin_change_is_reported_when_its_reply_is_over_the_size_limit(
+    operation_id: str, advice: str | None
+) -> None:
+    transport = httpx.MockTransport(lambda _request: httpx.Response(200, json={"rows": "x" * 2000}))
+    options = ToolkitOptions(
+        policy=AgentSafetyPolicy(
+            allow_mutations=True, require_confirmation_for_mutations=False, max_response_bytes=1000
+        ),
+        admin_filter=AdminToolFilter(operation_ids=frozenset({operation_id}), include_mutating=True),
+    )
+    admin_options = RawClientOptions(transport=transport)
+    with HonuaClient(BASE_URL, transport=transport) as client, RawAdminClient(BASE_URL, options=admin_options) as admin:
+        toolkit = HonuaAgentToolkit(client, replace(options, admin_client=admin))
+        (tool,) = [tool.name for tool in toolkit.list_tools() if tool.name.startswith("honua_admin_")]
+        result = toolkit.invoke(tool, {"body": {}} if advice else {})
+    assert result.ok is (advice is not None)
+    if advice is not None:
+        assert result.metadata["result_omitted"] is True
+        assert advice in result.data["next_step"]
 
 
 def test_error_receipt_serialization_and_safety_refusals() -> None:
@@ -342,7 +368,7 @@ def test_explicit_none_and_numeric_bounds_validation() -> None:
         assert toolkit.invoke("honua_portal_search", {"query": "maui", "start": None, "num": None}).ok is True
         assert toolkit.invoke(
             "honua_gp_execute",
-            {"process_id": "geometry.buffer", "inputs": {}, "timeout_seconds": None, "confirmation_token": "tok"},
+            {"process_id": "geometry.buffer", "inputs": BUFFER_INPUTS, "timeout_seconds": None, "confirmation_token": "tok"},
         ).ok is True
 
         for bad_start in (0, -2, True):
@@ -353,7 +379,7 @@ def test_explicit_none_and_numeric_bounds_validation() -> None:
         for bad_timeout in (True, 0, -1.5, float("nan"), float("inf")):
             res = toolkit.invoke(
                 "honua_gp_execute",
-                {"process_id": "geometry.buffer", "inputs": {}, "timeout_seconds": bad_timeout, "confirmation_token": "tok"},
+                {"process_id": "geometry.buffer", "inputs": BUFFER_INPUTS, "timeout_seconds": bad_timeout, "confirmation_token": "tok"},
             )
             assert res.ok is False and res.error is not None
             assert res.error.code == "invalid_arguments"

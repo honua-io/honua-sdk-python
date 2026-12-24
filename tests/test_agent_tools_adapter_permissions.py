@@ -9,6 +9,7 @@ from typing import Any
 import httpx
 import pytest
 
+from _process_requests import BUFFER_INPUTS
 from honua_admin.raw import RawAdminClient, RawClientOptions
 from honua_sdk import HonuaClient
 from honua_sdk.agent_tools import (
@@ -242,7 +243,7 @@ def test_mutation_needs_every_confirmation(
     with HonuaClient(_BASE_URL, transport=transport) as client:
         toolkit = HonuaAgentToolkit(client, ToolkitOptions(policy=operator))
         result = resolve_tool_source(toolkit, policy=adapter).invoke_sync(
-            "honua_gp_execute", {"process_id": "geometry.buffer", "inputs": {}, "confirmation_token": token}
+            "honua_gp_execute", {"process_id": "geometry.buffer", "inputs": BUFFER_INPUTS, "confirmation_token": token}
         )
     assert (result.error.kind if result.error else None) == expected_error
 

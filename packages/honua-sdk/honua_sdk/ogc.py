@@ -133,8 +133,12 @@ def _json_with_crs(response: httpx.Response) -> JsonObject:
 
 
 def _page_with_crs(response: httpx.Response) -> JsonObject:
-    """Return a JSON page of features that keeps the CRS of its coordinates."""
-    return with_rows(_json_with_crs(response), "features")
+    """Return a JSON page of features, each of which keeps the CRS of its coordinates, as :meth:`item` returns them."""
+    page = with_rows(_json_with_crs(response), "features")
+    if page.get("coordRefSys"):
+        for feature in _features_from_collection(page):
+            feature.setdefault("coordRefSys", page["coordRefSys"])
+    return page
 
 
 _ITEM_PAGES = PageLayout(

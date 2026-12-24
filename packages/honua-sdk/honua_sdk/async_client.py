@@ -54,6 +54,7 @@ from ._query import (
     query_feature_from_geojson,
     query_feature_from_mapping,
     resolve_feature_query,
+    with_known_reference,
 )
 from ._query_dispatch import (
     QueryPages,
@@ -1153,11 +1154,8 @@ class AsyncHonuaClient(_HonuaClientState):
                     query, timeout=timeout, extra_headers=extra_headers
                 ),
             ):
-                yield query_feature_from_feature_server(
-                    feature,
-                    source=query.source,
-                    protocol=normalized_protocol,
-                )
+                item = query_feature_from_feature_server(feature, source=query.source, protocol=normalized_protocol)
+                yield with_known_reference(item, query)
             return
 
         if normalized_protocol == "ogc-features":
@@ -1166,11 +1164,8 @@ class AsyncHonuaClient(_HonuaClientState):
                     query, timeout=timeout, extra_headers=extra_headers
                 ),
             ):
-                yield query_feature_from_geojson(
-                    ogc_item,
-                    source=query.source,
-                    protocol=normalized_protocol,
-                )
+                item = query_feature_from_geojson(ogc_item, source=query.source, protocol=normalized_protocol)
+                yield with_known_reference(item, query)
             return
 
         if normalized_protocol == "stac":

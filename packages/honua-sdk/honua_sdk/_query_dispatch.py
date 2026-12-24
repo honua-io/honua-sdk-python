@@ -25,9 +25,9 @@ from ._query import (
     query_feature_from_mapping,
     query_filter,
     query_page_size,
+    with_known_reference,
 )
 from ._query_routing import COUNTED_PAGE_PROTOCOLS, computes_statistics
-from ._result_crs import geojson_2008_reference
 from ._row_statistics import RowStatistics
 from .errors import HonuaCapabilityNotSupportedError
 from .models import DegradedReason, FeatureQuery, FeatureQueryResult, QueryFeature
@@ -283,7 +283,7 @@ class QueryPages:
                 self.total_count = total
             self.exceeded = linked or (self.total_count is not None and self.total_count > rows_before)
             items = [query_feature_from_mapping(item, source=source, protocol=self.protocol) for item in rows]
-            stated = (geojson_2008_reference(item.geometry) for item in items)
+            stated = (item.spatial_reference for item in items)
             self.spatial_reference = self.spatial_reference or next(filter(None, stated), None)
             return items
         if self.protocol == "ogc-features" and isinstance(page.get("coordRefSys"), str):
@@ -297,7 +297,7 @@ class QueryPages:
     def add(self, page: Any) -> bool:
         """Append one response and signal when the query limit has been reached."""
         self.pages_seen += 1
-        items = self._read_page(page)
+        items = [with_known_reference(item, self.query) for item in self._read_page(page)]
         if self._counts_from_page():
             return self._take_count()
         if self._statistics is not None:

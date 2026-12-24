@@ -21,8 +21,8 @@ from ._source_grpc_pages import (
     StreamWindow,
     UnaryPageRequests,
     _grpc_extent_dict,
-    _grpc_feature_to_query_feature,
     _result_from_grpc_response,
+    features_of_page,
     join_unary_pages,
     read_unary_page,
     requested_stream_limit,
@@ -272,9 +272,9 @@ def grpc_stream_sync(
     for batch in batches:
         with closing(_grpc_pages_sync(source_obj, batch, timeout)) as pages:
             for page in pages:
-                for feat in page.features:
+                for feature in features_of_page(page, source_obj.descriptor, batch):
                     batches.count_rows(1)
-                    yield _grpc_feature_to_query_feature(feat, source_obj.descriptor)
+                    yield feature
 
 
 def grpc_collect_sync(source_obj: Any, query: Query, timeout: Any) -> Result[QueryFeature]:
@@ -333,9 +333,9 @@ async def grpc_stream_async(
     for batch in batches:
         async with aclosing(_grpc_pages_async(source_obj, batch, timeout)) as pages:
             async for page in pages:
-                for feat in page.features:
+                for feature in features_of_page(page, source_obj.descriptor, batch):
                     batches.count_rows(1)
-                    yield _grpc_feature_to_query_feature(feat, source_obj.descriptor)
+                    yield feature
 
 
 async def grpc_collect_async(source_obj: Any, query: Query, timeout: Any) -> Result[QueryFeature]:

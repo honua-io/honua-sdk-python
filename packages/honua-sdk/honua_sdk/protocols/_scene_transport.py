@@ -1,4 +1,4 @@
-"""Shared transport unwrapping, response sanitization, and public endpoint fetch helpers."""
+"""Response sanitization and public endpoint fetch helpers."""
 
 from __future__ import annotations
 
@@ -9,11 +9,10 @@ from urllib.parse import urljoin
 
 import httpx
 
-from honua_sdk._async_retry import AsyncNonClosingTransport
 from honua_sdk._client_protocol import SupportsAsyncStream, SupportsSyncStream
+from honua_sdk._default_transport import anonymous_async_transport, anonymous_transport
 from honua_sdk._http import HTTP_LIBRARY_ERRORS, sticky_timeout, to_http_error, to_transport_error
 from honua_sdk._redaction import redact_document, redact_text, text_leaf_masker
-from honua_sdk._retry import NonClosingTransport
 from honua_sdk._stream_bounds import (
     _read_bounded,
     _read_bounded_async,
@@ -46,30 +45,6 @@ HTTP_SUCCESS_MAX = 300
 HTTP_SEE_OTHER = 303
 
 
-def _unwrap_sync_transport(host_client: Any) -> httpx.BaseTransport:
-    init_transport = getattr(host_client, "_init_transport", None)
-    if isinstance(init_transport, httpx.BaseTransport):
-        return NonClosingTransport(init_transport)
-    raw_client = getattr(host_client, "_client", None)
-    raw_transport = getattr(raw_client, "_transport", None)
-    if isinstance(raw_transport, httpx.BaseTransport):
-        wrapped = getattr(raw_transport, "_wrapped", raw_transport)
-        return NonClosingTransport(wrapped if isinstance(wrapped, httpx.BaseTransport) else raw_transport)
-    return httpx.HTTPTransport()
-
-
-def _unwrap_async_transport(host_client: Any) -> httpx.AsyncBaseTransport:
-    init_transport = getattr(host_client, "_init_transport", None)
-    if isinstance(init_transport, httpx.AsyncBaseTransport):
-        return AsyncNonClosingTransport(init_transport)
-    raw_client = getattr(host_client, "_client", None)
-    raw_transport = getattr(raw_client, "_transport", None)
-    if isinstance(raw_transport, httpx.AsyncBaseTransport):
-        wrapped = getattr(raw_transport, "_wrapped", raw_transport)
-        return AsyncNonClosingTransport(wrapped if isinstance(wrapped, httpx.AsyncBaseTransport) else raw_transport)
-    return httpx.AsyncHTTPTransport()
-
-
 def _client_timeout(host_client: Any) -> Any:
     """Return the timeout of *host_client*: its ``with_options`` override, or else that of the HTTP client it uses."""
     http_client = getattr(host_client, "_client", None)
@@ -82,7 +57,7 @@ def _client_timeout(host_client: Any) -> Any:
 def scene_asset_client(host_client: Any) -> httpx.Client:
     """Return a client for scene assets with the timeout of *host_client* and none of its credentials."""
     return httpx.Client(
-        transport=_unwrap_sync_transport(host_client),
+        transport=anonymous_transport(host_client),
         timeout=_client_timeout(host_client),
         follow_redirects=False,
     )
@@ -91,7 +66,7 @@ def scene_asset_client(host_client: Any) -> httpx.Client:
 def async_scene_asset_client(host_client: Any) -> httpx.AsyncClient:
     """Return a client for scene assets with the timeout of *host_client* and none of its credentials."""
     return httpx.AsyncClient(
-        transport=_unwrap_async_transport(host_client),
+        transport=anonymous_async_transport(host_client),
         timeout=_client_timeout(host_client),
         follow_redirects=False,
     )

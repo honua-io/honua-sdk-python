@@ -13,6 +13,7 @@ import httpx
 from . import _portal_models as _pm
 from . import _portal_urls as _pu
 from ._auth_refresh import build_auth_refresh_hook
+from ._default_transport import DefaultTransport
 from ._http import (
     HTTP_LIBRARY_ERRORS,
     apply_sensitive_auth_headers,
@@ -113,7 +114,7 @@ class HonuaPortalClient(_pu._PortalClientBase):
             )
 
         retry_transport = RetryTransport(
-            self._transport or httpx.HTTPTransport(),
+            self._transport or DefaultTransport(),
             max_retries=self._config.max_retries,
         )
         retry_transport.set_auth_refresh(build_auth_refresh_hook(trusted_authority, auth_provider))

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO
 import httpx
 from honua_sdk.http import (
     HTTP_LIBRARY_ERRORS,
+    AsyncDefaultTransport,
     AsyncNonClosingTransport,
     AsyncRetryTransport,
     AuthProvider,
@@ -238,7 +239,7 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
             )
 
         effective_transport = transport
-        inner = effective_transport or httpx.AsyncHTTPTransport()
+        inner = effective_transport or AsyncDefaultTransport()
         retry_transport = AsyncRetryTransport(inner, max_retries=max_retries)
         retry_transport.set_auth_refresh(build_auth_refresh_hook_async(trusted_authority, auth_provider))
         effective_transport = retry_transport

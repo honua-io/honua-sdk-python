@@ -32,6 +32,7 @@ class GrpcHostConfig:
     auth_provider: Any
     allow_insecure_http: bool
     grpc_target: str | None = None
+    web_transport: Any = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -192,6 +193,7 @@ def resolve_client_grpc_config(
         _ChannelOptions(
             credentials=credentials, insecure=use_insecure, interceptors=interceptors, transport=transport,
             path_prefix="" if explicit_target else _encoded_path(config.base_url),
+            web_transport=config.web_transport,
         ),
     )
 
@@ -203,6 +205,15 @@ def _holds_credential(name: str, value: Any) -> bool:
 
 def _encoded_path(base_url: httpx.URL) -> str:
     return base_url.raw_path.partition(b"?")[0].decode("ascii").rstrip("/")
+
+
+def grpc_call_seconds(client: Any, timeout: float | httpx.Timeout | None) -> float | None:
+    """Return how long a call may wait for the server: *timeout*, or else the timeout of *client*."""
+    if timeout is None:
+        timeout = client._options_timeout
+    if timeout is None:
+        timeout = client._client.timeout
+    return timeout.read if isinstance(timeout, httpx.Timeout) else timeout
 
 
 def _is_sdk_managed_http_client(http_client: Any) -> bool:

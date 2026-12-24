@@ -24,6 +24,9 @@ from honua_sdk.grpc._models import (
 # Construction
 
 
+_WITHOUT_PROXY = (("grpc.enable_http_proxy", 0),)
+
+
 class TestClientConstruction:
     """Tests for HonuaGrpcClient construction."""
 
@@ -46,7 +49,7 @@ class TestClientConstruction:
 
         mock_ssl_creds.assert_called_once_with()
         mock_secure.assert_called_once_with(
-            "grpc.example.com:443", creds, compression=grpc.Compression.Gzip
+            "grpc.example.com:443", creds, options=_WITHOUT_PROXY, compression=grpc.Compression.Gzip
         )
         assert ("x-api-key", "k-1") in client._metadata
         mock_stub_cls.assert_called_once()
@@ -63,7 +66,7 @@ class TestClientConstruction:
         client = HonuaGrpcClient("localhost:50051", insecure=True)
 
         mock_insecure.assert_called_once_with(
-            "localhost:50051", compression=grpc.Compression.Gzip
+            "localhost:50051", options=_WITHOUT_PROXY, compression=grpc.Compression.Gzip
         )
         mock_stub_cls.assert_called_once()
         assert client._owns_channel is True
@@ -85,6 +88,7 @@ class TestClientConstruction:
         mock_secure.assert_called_once_with(
             "localhost:50051",
             credentials,
+            options=_WITHOUT_PROXY,
             compression=grpc.Compression.Gzip,
         )
         assert client._channel is mock_channel
@@ -321,14 +325,13 @@ class TestQueryFeaturesStream:
         assert exc_info.value.code == grpc.StatusCode.INTERNAL
         client.close()
 
-    def test_applies_timeout_deadline(self) -> None:
+    def test_sets_no_deadline_for_the_whole_stream(self) -> None:
         client, mock_stub = self._make_client(timeout=12.0)
         mock_stub.QueryFeaturesStream.return_value = _PageStream([])
 
         list(client.query_features_stream(QueryFeaturesRequest(service_id="svc", layer_id=0)))
 
-        call_kwargs = mock_stub.QueryFeaturesStream.call_args[1]
-        assert call_kwargs["timeout"] == pytest.approx(12.0)
+        assert "timeout" not in mock_stub.QueryFeaturesStream.call_args[1]
         client.close()
 
 
@@ -399,7 +402,7 @@ class TestAsyncClient:
 
         mock_ssl_creds.assert_called_once_with()
         mock_secure.assert_called_once_with(
-            "grpc.example.com:443", creds, compression=grpc.Compression.Gzip
+            "grpc.example.com:443", creds, options=_WITHOUT_PROXY, compression=grpc.Compression.Gzip
         )
         assert ("authorization", "Bearer tok-1") in client._metadata
         mock_stub_cls.assert_called_once()
@@ -417,7 +420,7 @@ class TestAsyncClient:
         client = HonuaGrpcAsyncClient("localhost:50051", insecure=True)
 
         mock_insecure.assert_called_once_with(
-            "localhost:50051", compression=grpc.Compression.Gzip
+            "localhost:50051", options=_WITHOUT_PROXY, compression=grpc.Compression.Gzip
         )
         assert client._channel is mock_channel
 
@@ -491,7 +494,7 @@ class TestAsyncClient:
         feature_ids = asyncio.run(_run())
         assert feature_ids == [1, 2]
 
-    def test_query_features_stream_passes_timeout_deadline(self) -> None:
+    def test_query_features_stream_sets_no_deadline_for_the_whole_stream(self) -> None:
         channel = MagicMock()
         with patch(
             "honua_sdk.grpc._generated.geospatial.v1.feature_service_pb2_grpc.FeatureServiceStub"
@@ -509,8 +512,7 @@ class TestAsyncClient:
                 pass
 
         asyncio.run(_run())
-        call_kwargs = mock_stub.QueryFeaturesStream.call_args[1]
-        assert call_kwargs["timeout"] == pytest.approx(4.0)
+        assert "timeout" not in mock_stub.QueryFeaturesStream.call_args[1]
 
 
 # Per-call auth metadata resolution

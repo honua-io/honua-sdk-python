@@ -14,6 +14,7 @@ from . import _cog_tiff as _ct
 from . import _cog_transport as _ctr
 from . import _cog_window as _cw
 from ._client_protocol import SupportsAsyncRequest
+from ._default_transport import AsyncDefaultTransport
 from ._http import HTTP_LIBRARY_ERRORS, to_transport_error
 from ._stream_bounds import _read_error_body_async
 from .errors import HonuaCogError
@@ -46,7 +47,9 @@ class AsyncCogSession(_ctr._CogSessionBase):
         if transport is not None and not isinstance(transport, httpx.AsyncBaseTransport):
             raise TypeError("AsyncCogSession requires an httpx.AsyncBaseTransport.")
         self._http_client = httpx.AsyncClient(
-            timeout=_cm.DEFAULT_TIMEOUT_SECONDS, follow_redirects=False, transport=transport
+            timeout=_cm.DEFAULT_TIMEOUT_SECONDS,
+            follow_redirects=False,
+            transport=transport or AsyncDefaultTransport(),
         )
         self._owns_http_client = True
 

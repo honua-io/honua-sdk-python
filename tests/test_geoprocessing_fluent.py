@@ -67,6 +67,8 @@ class _MockFluentGpServer:
     fail_process: str | None = None
     calls: list[tuple[str, dict[str, Any], str | None]] = field(default_factory=list)
     jobs: dict[str, tuple[str, dict[str, Any]]] = field(default_factory=dict)
+    layer_srid: int = 3857
+    """The coordinate system of the layers, in which a result is too unless the call asks for another."""
 
     def _handle_execute(self, request: httpx.Request) -> httpx.Response:
         pid = request.url.path.split("/")[-2]
@@ -89,7 +91,8 @@ class _MockFluentGpServer:
         elif pid == "statistics.calculate":
             result = {"outputTable": {"value": [{"mean": 42.5}]}}
         else:
-            result = {"outputFeatureLayer": {"kind": "FeatureLayer", "href": _data_uri(labelled(SAMPLE_FC, 3857))}}
+            answer = labelled(SAMPLE_FC, int(inputs.get("toSrid") or self.layer_srid))
+            result = {"outputFeatureLayer": {"kind": "FeatureLayer", "href": _data_uri(answer)}}
         self.jobs[job_id] = (pid, result)
         return httpx.Response(201, json={"jobID": job_id, "status": "accepted", "processID": pid})
 

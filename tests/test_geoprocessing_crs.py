@@ -174,7 +174,7 @@ def test_a_source_crs_other_than_the_one_of_the_features_is_refused(run: Run) ->
 def test_the_source_crs_of_the_features_is_sent(run: Run, source_crs: Any) -> None:
     server = GpServer()
     run(server, _buffer_with_source_crs(source_crs))
-    assert len(server.sent) == 1
+    assert server.sent[0][1]["sourceCrs"] in ("EPSG:3857", "3857")
 
 
 def test_a_crs_name_is_sent_as_the_code_that_the_server_reads(run: Run) -> None:
@@ -191,6 +191,27 @@ def test_a_chain_refuses_a_crs_without_a_code_before_it_runs_anything(run: Run) 
     with pytest.raises(ValueError, match="needs a CRS with an EPSG code"):
         run(server, lambda gp: gp.chain(3, options).buffer(5).run())
     assert server.sent == []
+
+
+@pytest.mark.parametrize(("note", "srid"), [({"inputSrid": 3857}, 3857), ({"fromSrid": 3857, "toSrid": 2263}, 2263)])
+def test_a_geometry_result_read_by_job_id_names_its_crs(run: Run, note: dict[str, int], srid: int) -> None:
+    noted = {**POINT, "properties": {"processId": "geometry.simplify", **note}}
+    answer = layer_output({"value": {"type": "FeatureCollection", "features": [noted]}})
+    server = GpServer(answers={"overlay.clip": answer})
+    results = run(server, lambda gp: gp.clip(FEATURES, FEATURES))
+    run(server, lambda gp: gp.buffer(results, 1))
+    assert srid_of(server.sent[1][1]["input"]) == srid
+
+
+def test_a_column_of_the_caller_is_not_read_as_a_crs(run: Run) -> None:
+    noted = {**POINT, "properties": {"inputSrid": 3857}}
+    server = GpServer(answers={"overlay.clip": layer_output({"value": {**FEATURES, "features": [noted]}})})
+    results = run(server, lambda gp: gp.clip(FEATURES, FEATURES))
+    assert "honua:spatialReference" not in results["outputFeatureLayer"]["value"]
+
+
+def test_every_way_to_name_an_epsg_code_is_the_same_reference() -> None:
+    assert CrsReference(srid=3857) == CrsReference(authority_code="epsg:3857") == CrsReference.from_epsg(3857)
 
 
 def test_features_in_an_unknown_crs_are_sent_as_unknown(run: Run) -> None:

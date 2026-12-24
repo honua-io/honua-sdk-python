@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from types import SimpleNamespace
 from typing import Any
 
 import honua_gp
@@ -49,7 +50,8 @@ class FakeFeatureServer:
         return {"layers": [{"id": layer_id, "name": f"layer-{layer_id}"} for layer_id in range(4)]}
 
     def schema(self, layer_id: int) -> Any:
-        return type("_Schema", (), {"srid": self._layer_srids.get(layer_id, self._srid), "layer_id": layer_id})()
+        srid = self._layer_srids.get(layer_id, self._srid)
+        return SimpleNamespace(srid=srid, layer_id=layer_id, fields=ID_AND_SHAPE_FIELDS)
 
 
 class FakeClient:
@@ -75,13 +77,23 @@ class FakeClient:
         return FakeFeatureServer(self._srid, self._layer_srids)
 
 
+ID_AND_SHAPE_FIELDS = (
+    {"name": "objectid", "type": "esriFieldTypeOID"},
+    {"name": "shape", "type": "esriFieldTypeGeometry"},
+)
+"""The fields of a layer without attributes, which a spatial join has nothing to copy from."""
+
+
 class NamedLayersClient:
-    """Client base whose every service lists the layers these tests name."""
+    """Client base whose every service lists the layers these tests name, each without attributes."""
 
     layer_names = ("roads", "parcels", "shapes")
 
     def feature_server(self, service_id: str) -> NamedLayersClient:
         return self
+
+    def schema(self, layer_id: int) -> Any:
+        return SimpleNamespace(srid=None, layer_id=layer_id, fields=ID_AND_SHAPE_FIELDS)
 
     def metadata(self) -> dict[str, Any]:
         return {"layers": [{"id": layer_id, "name": name} for layer_id, name in enumerate(self.layer_names)]}

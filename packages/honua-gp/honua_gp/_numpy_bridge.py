@@ -19,7 +19,7 @@ from honua_sdk.errors import HonuaError
 from ._audit import _shape_of, record_call
 from ._compat import anchor_for
 from ._dispatch import raise_unsupported
-from ._errors import ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError, HonuaGpUnsupportedError
+from ._errors import ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError
 from ._layer_reads import attrs_for_feature, open_layer
 from ._projector_helpers import bind_named_args
 from ._session import get_session
@@ -122,27 +122,6 @@ def _bind_export_args(qualified: str, args: Sequence[Any], kwargs: Mapping[str, 
     )
 
 
-def _schema_field_types(source: Any) -> tuple[list[str], dict[str, str]]:
-    schema_fn = getattr(source, "schema", None)
-    if not callable(schema_fn):
-        return [], {}
-    try:
-        schema = schema_fn()
-    except (HonuaError, HonuaGpUnsupportedError, NotImplementedError):
-        return [], {}
-    names: list[str] = []
-    types: dict[str, str] = {}
-    for entry in getattr(schema, "fields", ()) or ():
-        name = entry.get("name") if isinstance(entry, Mapping) else getattr(entry, "name", None)
-        ftype = entry.get("type") if isinstance(entry, Mapping) else getattr(entry, "type", None)
-        if isinstance(name, str) and name:
-            if isinstance(ftype, str):
-                types[name] = ftype
-            if ftype not in ("esriFieldTypeGeometry", "geometry"):
-                names.append(name)
-    return names, types
-
-
 def _resolve_wildcard_fields(
     requested: tuple[str, ...], schema_names: list[str], features: Sequence[Any]
 ) -> tuple[str, ...]:
@@ -171,7 +150,7 @@ def _null_replacement(field: str, null_value: Any) -> tuple[bool, Any]:
 def _prepare_rows(
     features: Sequence[Any], spec: _ExportSpec, context: tuple[tuple[str, ...], str]
 ) -> list[list[Any]]:
-    from .da import _values_for_row
+    from .da._columns import _values_for_row
 
     fields, oid_field = context
     rows: list[list[Any]] = []
@@ -261,7 +240,8 @@ def _build_structured_array(
 def _fetch_features(spec: _ExportSpec) -> tuple[list[Any], tuple[str, ...], str, dict[str, str]]:
     layer = open_layer(spec.in_table)
     oid_field = layer.oid_field
-    schema_names, schema_types = _schema_field_types(layer.source)
+    schema_names = [field.name for field in layer.fields if not field.is_geometry]
+    schema_types = {field.name: field.type for field in layer.fields if field.type is not None}
     query_kwargs: dict[str, Any] = {}
     if "*" not in spec.field_names:
         out_fields = [

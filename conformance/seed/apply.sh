@@ -38,7 +38,7 @@ admin_post() {
   printf '%s' "${body}"
 }
 
-for script in geocoder.sql routing.sql temporal.sql large-layer.sql; do
+for script in geocoder.sql routing.sql temporal.sql large-layer.sql join-layer-fields.sql; do
   echo "Applying ${script}"
   "${compose[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d honua_compat < "${seed_dir}/${script}"
 done

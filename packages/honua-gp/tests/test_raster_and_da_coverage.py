@@ -11,6 +11,7 @@ import pytest
 import honua_gp
 from _promoted_fakes import NamedLayersClient
 from honua_gp import _layer_reads, _raster_tools, da
+from honua_gp.da import _columns
 from honua_gp._errors import (
     ExecuteError,
     HonuaGpConfigurationError,
@@ -121,9 +122,9 @@ def test_da_helpers_oid_edits_shape_payload_and_sql() -> None:
 
     assert _layer_reads._extract_oid_from_mapping({"objectIdField": "fid"}) == "fid"
     assert _layer_reads._extract_oid_from_mapping({}) is None
-    assert _layer_reads._extract_oid_from_fields("not-a-seq") is None
-    assert _layer_reads._extract_oid_from_fields([{"type": "oid", "name": "gid"}]) == "gid"
-    assert _layer_reads._extract_oid_from_fields([SimpleNamespace(type="string", name="n")]) is None
+    assert _layer_reads.object_id_field({"fields": "not-a-seq"}) == "OBJECTID"
+    assert _layer_reads.object_id_field({"fields": [{"type": "oid", "name": "gid"}]}) == "gid"
+    assert _layer_reads.object_id_field({"fields": [SimpleNamespace(type="string", name="n")]}) == "OBJECTID"
 
     class _ErrSchema:
         def schema(self) -> Any:
@@ -155,9 +156,9 @@ def test_da_helpers_oid_edits_shape_payload_and_sql() -> None:
     assert _layer_reads._oid_from_attrs({"name": "a"}) is None
     assert _layer_reads.attrs_for_feature(12345) == {}
 
-    assert da._shape_value({"bad": object()}, "SHAPE@JSON") is None
-    assert da._shape_value({"x": 1, "y": 2}, "SHAPE@") == {"x": 1, "y": 2}
-    assert da._shape_value({"unknown": True}, "SHAPE@X") is None
+    assert _columns._shape_value({"bad": object()}, "SHAPE@JSON") is None
+    assert _columns._shape_value({"x": 1, "y": 2}, "SHAPE@") == {"x": 1, "y": 2}
+    assert _columns._shape_value({"unknown": True}, "SHAPE@X") is None
 
     assert da._payload_for_row(['{"x":1,"y":2}'], ["SHAPE@JSON"])["geometry"] == {"x": 1, "y": 2}
     with pytest.raises(HonuaGpConfigurationError, match="valid JSON"):

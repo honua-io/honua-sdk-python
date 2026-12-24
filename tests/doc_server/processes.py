@@ -19,6 +19,7 @@ _RASTER_PROCESS = "surface.slope"
 #: The process through which the SDK runs every raster process.
 _PLAN_PROCESS = "honua-geoprocessing"
 _EARLIER_JOB = "job-id"
+_VECTOR_PROCESSES = ("analytics.buffer-aggregate", "overlay.clip", "analytics.buffer-aggregate-managed")
 
 
 class ProcessServer(_MockFluentGpServer):
@@ -31,6 +32,8 @@ class ProcessServer(_MockFluentGpServer):
         path = request.url.path
         if not path.startswith("/ogc/processes/"):
             return httpx.Response(404)
+        if path == "/ogc/processes/processes":
+            return httpx.Response(200, json={"processes": [{"id": name, "title": name} for name in _VECTOR_PROCESSES]})
         if path == "/ogc/processes/jobs":
             jobs = [{"jobID": job_id, "status": "successful", "processID": process} for job_id, (process, _) in self.jobs.items()]
             return httpx.Response(200, json={"jobs": jobs, "links": []})

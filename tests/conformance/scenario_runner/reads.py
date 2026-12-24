@@ -93,12 +93,14 @@ def _slow_stream(run: ScenarioRun, page: dict[str, int], received: list[int]) ->
     pause = SLOW_MESSAGE_MILLISECONDS if run.transport == GRPC else SLOW_PAGE_MILLISECONDS[run.parameters["pageSize"]]
     run.environment.proxy.arm("delay", times="until-cleared", milliseconds=pause)
     started = time.monotonic()
-    with open_client(run, timeout=SHORT_TIMEOUT_SECONDS) as client:
-        source = open_layer(client, run, run.environment.layer_id("points_100k"))
-        for row in source.stream(**page):
-            received.append(row_id(row))
-    took_longer = time.monotonic() - started > SHORT_TIMEOUT_SECONDS
-    run.observations["outlastedTimeout"] = took_longer and run.environment.proxy.fired("delay") > 0
+    try:
+        with open_client(run, timeout=SHORT_TIMEOUT_SECONDS) as client:
+            source = open_layer(client, run, run.environment.layer_id("points_100k"))
+            for row in source.stream(**page):
+                received.append(row_id(row))
+    finally:
+        took_longer = time.monotonic() - started > SHORT_TIMEOUT_SECONDS
+        run.observations["outlastedTimeout"] = took_longer and run.environment.proxy.fired("delay") > 0
     return False
 
 

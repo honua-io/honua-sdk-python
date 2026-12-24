@@ -57,6 +57,15 @@ def _accepts(step: dict[str, Any], **values: str) -> bool:
     return result.returncode == 0
 
 
+def test_the_required_check_reads_the_verdict_of_each_live_job() -> None:
+    grpc, scenarios, called = _package_steps()
+    for step, job in ((grpc, "grpc-interop"), (scenarios, "scenarios")):
+        assert step["env"]["VERDICT"] == f"${{{{ needs.{job}.result }}}} ${{{{ needs.{job}.outputs.verdict }}}}"
+    for job in ("conformance", "honua-gp-eval"):
+        assert f"needs.{job}.result" in called["env"]["RESULTS"]
+        assert f"needs.{job}.outputs." in called["env"]["VERDICTS"]
+
+
 @pytest.mark.parametrize("result", ["failure", "cancelled", "skipped"])
 def test_the_required_check_fails_with_any_live_job(result: str) -> None:
     grpc, scenarios, called = _package_steps()

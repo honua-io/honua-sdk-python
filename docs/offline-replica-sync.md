@@ -176,9 +176,16 @@ Later edits of the same feature wait in the queue until you choose, and go the s
 the edit again with `requeue_edits()` instead, the conflict is resolved once the server applies it.
 When a pull changes a feature of an upload whose reply was lost, a push with `"manualReview"` does not
 repeat that upload, and neither does any push after you have chosen a side. Its updates of other
-features go out again, and its other edits get an `outcome_unknown`. An edit with an `outcome_unknown` takes part in the choice: `keep_client` sends
-it again and `keep_server` discards it. If you requeue it yourself, a push with `"manualReview"`
-still waits for the choice.
+features go out again. Its other edits get an `outcome_unknown`, because the server may have applied
+them: requeueing such an add creates the feature a second time, and discarding it leaves the feature
+out of your copy.
+
+An edit with an `outcome_unknown` takes part in the choice. `keep_client` sends it again.
+`keep_server` discards it if a pull has delivered the feature since the edit was sent. Otherwise it
+raises `HonuaReplicaSyncError`, because downloads leave out what your own replica changed, so your
+copy would never show an edit that the server did apply. Choose `keep_client`, or compare the feature
+with the layer and discard the edit with `clear_pending_edits()` first. If you requeue the edit
+yourself, a push with `"manualReview"` still waits for the choice.
 
 ### When the server does not apply an edit
 

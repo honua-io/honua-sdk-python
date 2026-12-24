@@ -173,6 +173,10 @@ The server gives no baseline to a subscription without `layer_ids`, or with a `b
 changes in between, so read the features again with a query. After any other error the subscription
 keeps its cursor, and each new connection asks for the baseline again.
 
+A subscription that you add with `subscribe()` and that can have no baseline gets no reset. Once its
+cursor is too old, the server answers each connection with a `StreamErrorEvent` whose `code` is
+`invalid-subscription`. Unsubscribe, read the features again and subscribe without a cursor.
+
 You can also construct `AsyncFeatureStreamClient(FeatureStreamConfig(...))` directly when you
 want to inject a custom `connection_factory` (for example, in deterministic tests or offline
 simulations).

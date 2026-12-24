@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from ._replica_applied_edits import feature_after, state_at_most, with_server_ids
-from ._replica_conflicts import ConflictTable, with_queued_edits
+from ._replica_conflicts import ConflictTable
 from ._replica_downloads import DownloadMarks, download_position, is_complete_copy, moves_position, state_after
 from ._replica_edit_rules import (
     DEPENDS_ON_REJECTED_EDIT,
@@ -23,6 +23,7 @@ from ._replica_edit_rules import (
     payload_object_id,
     rejected_edits,
     unsendable_edits,
+    with_queued_edits,
 )
 from ._replica_reference import located_features, located_geometry, located_payload, replica_reference, unlocated_edits
 from ._replica_store_schema import (
@@ -632,10 +633,9 @@ class LocalReplicaStore:
         A conflict is resolved without a choice when the server applies a requeued edit.
 
         Raises:
-            HonuaReplicaSyncError: The resolution is neither of these, ``keep_client`` is
-                chosen before a download has delivered the server's side of the conflict or
-                after the edit was discarded, or ``keep_server`` is chosen while an upload that
-                follows the last download has an unknown outcome.
+            HonuaReplicaSyncError: The resolution is neither of these, ``keep_client`` is chosen before
+                a download has delivered the server's side or after the edit was discarded, or
+                ``keep_server`` while the server may have applied an edit since that download.
         """
         with self._conn:
             for row in self._conflicts.overtaken_uploads((replica_id, resolution.layer_id, resolution.object_id)):

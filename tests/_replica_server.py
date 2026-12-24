@@ -159,11 +159,11 @@ class SharedReplica:
     def push(self, conflict_handling: Any = "manualReview") -> Any:
         return self.sync.push_edits(REPLICA, store=self.store, conflict_handling=conflict_handling)
 
-    def push_and_lose_the_reply(self) -> None:
+    def push_and_lose_the_reply(self, conflict_handling: Any = "manualReview") -> None:
         """Push so that the server applies the edits, but the reply is lost."""
         self.server.loses_replies = True
         with pytest.raises(HonuaHttpError):
-            self.push()
+            self.push(conflict_handling)
         self.server.loses_replies = False
 
     def open_conflicts(self) -> tuple[ReplicaConflictRecord, ...]:

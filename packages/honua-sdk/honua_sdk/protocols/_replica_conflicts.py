@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import replace
 from typing import Any, get_args
 
-from ._replica_edit_rules import DEPENDS_ON_REJECTED_EDIT, conflicting_edit
+from ._replica_edit_rules import DEPENDS_ON_REJECTED_EDIT
 from ._replica_store_schema import (
     INSERT_CONFLICT_SQL,
     INSERT_PENDING_EDIT_SQL,
@@ -23,9 +22,7 @@ from ._replica_sync_models import (
     LocalConflictResolution,
     LocalConflictStatus,
     LocalEditDraft,
-    PendingLocalEdit,
     ReplicaConflictRecord,
-    ReplicaLayerEdits,
 )
 
 _WITHHELD_BY_SERVER = "The server kept its own version of the feature."
@@ -97,39 +94,6 @@ _CONFLICT_TYPES = {("update", False): 0, ("delete", False): 2, ("update", True):
 
 Feature = tuple[int, int]
 StoredRow = tuple[dict[str, Any], dict[str, Any] | None]
-
-
-def with_queued_edits(
-    conflicts: Sequence[ReplicaConflictRecord], edits: Sequence[PendingLocalEdit]
-) -> tuple[ReplicaConflictRecord, ...]:
-    """Return *conflicts* with the edit of the queue that each of them is about."""
-    return tuple(_with_client_edit(conflict, conflicting_edit(edits, conflict)) for conflict in conflicts)
-
-
-def _with_client_edit(conflict: ReplicaConflictRecord, edit: PendingLocalEdit | None) -> ReplicaConflictRecord:
-    if edit is None:
-        return conflict
-    return replace(conflict, client_edit=LocalEditDraft(edit.layer_id, edit.operation, edit.object_id, edit.payload))
-
-
-def with_sent_edits(
-    conflicts: Sequence[ReplicaConflictRecord], layers: Sequence[ReplicaLayerEdits]
-) -> tuple[ReplicaConflictRecord, ...]:
-    """Return *conflicts* with the edit of the request that each of them is about, which its ``edit_index`` names."""
-    edits_of_layer = {layer.layer_id: layer for layer in layers}
-    return tuple(_with_sent_edit(conflict, edits_of_layer.get(conflict.layer_id)) for conflict in conflicts)
-
-
-def _with_sent_edit(conflict: ReplicaConflictRecord, layer: ReplicaLayerEdits | None) -> ReplicaConflictRecord:
-    if layer is None:
-        return conflict
-    drafts = [
-        *(LocalEditDraft(layer.layer_id, "add", None, feature) for feature in layer.adds),
-        *(LocalEditDraft(layer.layer_id, "update", conflict.object_id, feature) for feature in layer.updates),
-        *(LocalEditDraft(layer.layer_id, "delete", object_id) for object_id in layer.delete_ids),
-    ]
-    named = drafts[conflict.edit_index : conflict.edit_index + 1] if conflict.edit_index >= 0 else []
-    return replace(conflict, client_edit=named[0]) if named else conflict
 
 
 class ConflictTable:
@@ -213,10 +177,17 @@ class ConflictTable:
             )
 
     def _discard(self, feature: tuple[str, int, int]) -> None:
-        if any(edit["upload_key"] is not None for edit in self._queued_edits(feature)):
+        edits = self._queued_edits(feature)
+        if any(edit["upload_key"] is not None for edit in edits):
             raise HonuaReplicaSyncError(
                 "The outcome of an upload that holds an edit of this feature is unknown."
                 " Push again before you keep the server's version."
+            )
+        if any(edit["outcome_unknown"] and edit["sent"] for edit in edits):
+            raise HonuaReplicaSyncError(
+                "The server may have applied your edit of this feature, and it leaves your own edits out of"
+                " downloads. Choose 'keep_client', or compare the feature with the layer and discard the edit"
+                " with clear_pending_edits() first."
             )
         self._conn.execute(_DISCARD_EDITS_SQL, feature)
 

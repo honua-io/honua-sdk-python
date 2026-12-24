@@ -219,6 +219,39 @@ def conflicting_edit(edits: Sequence[PendingLocalEdit], conflict: ReplicaConflic
     return next(iter(in_server_order[conflict.edit_index : conflict.edit_index + 1]), None)
 
 
+def with_queued_edits(
+    conflicts: Sequence[ReplicaConflictRecord], edits: Sequence[PendingLocalEdit]
+) -> tuple[ReplicaConflictRecord, ...]:
+    """Return *conflicts* with the edit of the queue that each of them is about."""
+    return tuple(_with_client_edit(conflict, conflicting_edit(edits, conflict)) for conflict in conflicts)
+
+
+def _with_client_edit(conflict: ReplicaConflictRecord, edit: PendingLocalEdit | None) -> ReplicaConflictRecord:
+    if edit is None:
+        return conflict
+    return replace(conflict, client_edit=LocalEditDraft(edit.layer_id, edit.operation, edit.object_id, edit.payload))
+
+
+def with_sent_edits(
+    conflicts: Sequence[ReplicaConflictRecord], layers: Sequence[ReplicaLayerEdits]
+) -> tuple[ReplicaConflictRecord, ...]:
+    """Return *conflicts* with the edit of the request that each of them is about, which its ``edit_index`` names."""
+    edits_of_layer = {layer.layer_id: layer for layer in layers}
+    return tuple(_with_sent_edit(conflict, edits_of_layer.get(conflict.layer_id)) for conflict in conflicts)
+
+
+def _with_sent_edit(conflict: ReplicaConflictRecord, layer: ReplicaLayerEdits | None) -> ReplicaConflictRecord:
+    if layer is None:
+        return conflict
+    drafts = [
+        *(LocalEditDraft(layer.layer_id, "add", None, feature) for feature in layer.adds),
+        *(LocalEditDraft(layer.layer_id, "update", conflict.object_id, feature) for feature in layer.updates),
+        *(LocalEditDraft(layer.layer_id, "delete", object_id) for object_id in layer.delete_ids),
+    ]
+    named = drafts[conflict.edit_index : conflict.edit_index + 1] if conflict.edit_index >= 0 else []
+    return replace(conflict, client_edit=named[0]) if named else conflict
+
+
 def rejected_edits(edits: Sequence[PendingLocalEdit], result: SynchronizeReplicaResult) -> dict[int, str]:
     """Return a reason for each of the uploaded *edits* that *result* does not confirm, keyed by edit ID."""
     reasons: dict[int, str] = {}

@@ -122,6 +122,34 @@ def test_an_edit_that_was_sent_again_is_still_compared_with_the_next_pull(replic
     assert replica.server.rows == {1: "server name", 2: "second"}
 
 
+@pytest.mark.parametrize("cause", ["changed neighbour", "review", "expired key"])
+def test_an_edit_that_may_be_applied_is_not_discarded_unseen(
+    replica: SharedReplica, monkeypatch: pytest.MonkeyPatch, cause: str
+) -> None:
+    replica.queue("client name")
+    replica.queue("other client name", 2)
+    replica.pull(_CHANGED)
+    replica.push_and_lose_the_reply("lastWriteWins")
+    if cause == "expired key":
+        monkeypatch.setattr(_replica_store, "may_repeat_upload", lambda *_: False)
+        replica.push()
+    else:
+        replica.pull({"updateFeatures": [feature(2, "second")]})
+    if cause == "changed neighbour":
+        replica.store.resolve_conflict(REPLICA, LocalConflictResolution(0, 2, "keep_server"))
+    if cause == "review":
+        replica.push()
+
+    with pytest.raises(HonuaReplicaSyncError, match="may have applied your edit"):
+        replica.store.resolve_conflict(REPLICA, LocalConflictResolution(0, 1, "keep_server"))
+    replica.store.resolve_conflict(REPLICA, LocalConflictResolution(0, 1, "keep_client"))
+    replica.push()
+
+    stored = replica.store.get_feature(REPLICA, 0, 1)
+    assert stored is not None
+    assert stored.attributes["name"] == replica.server.rows[1] == "client name"
+
+
 def test_a_store_of_an_earlier_release_needs_a_pull_first(tmp_path: Path) -> None:
     path = tmp_path / "replica.db"
     with shared_replica(path):

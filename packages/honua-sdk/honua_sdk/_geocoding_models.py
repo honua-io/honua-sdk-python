@@ -29,9 +29,11 @@ class GeocodeResult:
 
 @dataclass
 class ReverseGeocodeResult:
+    """An address near a point. ``latitude`` and ``longitude`` are ``None`` when the server gives no location for it."""
+
     address: str
-    latitude: float
-    longitude: float
+    latitude: float | None
+    longitude: float | None
     attributes: dict[str, str | None]
 
 

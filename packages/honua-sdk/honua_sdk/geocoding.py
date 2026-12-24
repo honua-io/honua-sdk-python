@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -203,16 +204,16 @@ class HonuaGeocodingClient:
         """Reverse-geocode a coordinate pair into a postal address.
 
         Args:
-            latitude: Latitude of the input coordinate.
-            longitude: Longitude of the input coordinate.
-            spatial_reference_wkid: WKID for both the input coordinate
-                interpretation and the response location; defaults to
-                ``4326`` (WGS84).
+            latitude: Latitude, or the y coordinate in another system.
+            longitude: Longitude, or the x coordinate in another system.
+            spatial_reference_wkid: WKID of both the input coordinates
+                and the response location; defaults to ``4326`` (WGS84).
 
         Returns:
             A :class:`ReverseGeocodeResult` when the server returned
             either an address or a location; ``None`` when neither field
-            was present in the response.
+            was present in the response. An address without a location has
+            ``None`` as its coordinates.
 
         Per-request options (``timeout`` / ``extra_headers``) are forwarded
         to :meth:`_request`.
@@ -224,7 +225,9 @@ class HonuaGeocodingClient:
         locator_segment = encode_path_segment(self._locator_name)
         params: dict[str, Any] = {
             "f": "json",
-            "location": f"{longitude},{latitude}",
+            "location": json.dumps(
+                {"x": longitude, "y": latitude, "spatialReference": {"wkid": spatial_reference_wkid}}
+            ),
             "outSR": spatial_reference_wkid,
         }
 
@@ -246,11 +249,11 @@ class HonuaGeocodingClient:
         if coords is None and not match_addr:
             return None
 
-        longitude, latitude = coords if coords is not None else (0.0, 0.0)
+        match_longitude, match_latitude = coords if coords is not None else (None, None)
         return ReverseGeocodeResult(
             address=match_addr,
-            longitude=longitude,
-            latitude=latitude,
+            longitude=match_longitude,
+            latitude=match_latitude,
             attributes=attributes,
         )
 

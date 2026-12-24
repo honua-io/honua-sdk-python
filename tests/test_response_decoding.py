@@ -12,7 +12,7 @@ import pytest
 from honua_admin import AsyncHonuaAdminClient, HonuaAdminClient, TransferRequestOptions
 from honua_admin.webhooks import AlertChannelType
 from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaError, HonuaHttpError, HonuaResponseError
-from honua_sdk._responses import check_content
+from honua_sdk._responses import check_content, decode_json
 from honua_sdk.protocols import (AsyncZarrClient, CoverageRequest, StaticMapCenter, StaticMapRequest, VectorTileCoord, ZarrClient, ZarrTileRequest)
 
 _BASE_URL = "https://gis.example.test"
@@ -382,3 +382,10 @@ def test_the_error_is_an_http_error_with_masked_content() -> None:
     error = HonuaResponseError(200, "Rejected token=abcdefgh12345678", body={"token": "abcdefgh12345678"})
     assert isinstance(error, HonuaHttpError)
     assert "abcdefgh12345678" not in f"{error} {error.body}"
+
+
+def test_json_that_is_nested_too_deeply_is_a_response_error() -> None:
+    deep = b"[" * 100_000 + b"]" * 100_000
+    response = httpx.Response(200, content=deep, request=httpx.Request("GET", "http://example.test/items"))
+    with pytest.raises(HonuaResponseError, match="not JSON"):
+        decode_json(response)

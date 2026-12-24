@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Hashable, Mapping, Sequence
+from collections.abc import Hashable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from ._page_walk import PagePosition, PageReading, PageWindow, row_key_set
+from ._result_crs import UNKNOWN_REFERENCE
 from ._source_grpc_filters import extract_grpc_aggregation
 from .errors import HonuaGrpcError, HonuaIncompleteResultError
 from .models import Query, QueryFeature, Result, SourceDescriptor
@@ -125,10 +126,27 @@ class StreamWindow:
 
 def _response_metadata(response: Any) -> dict[str, Any]:
     raw = {"object_id_field_name": response.object_id_field_name}
-    reference = response.spatial_reference
-    if reference is not None and reference.wkid:
-        raw["spatialReference"] = {"wkid": reference.wkid}
+    if reference := _stated_reference(response):
+        raw["spatialReference"] = reference
     return raw
+
+
+def _stated_reference(message: Any) -> dict[str, Any] | None:
+    """Return the spatial reference of a response, page or extent, with each of its members that is set."""
+    reference = message.spatial_reference
+    if reference is None:
+        return None
+    members = {"wkid": reference.wkid, "latestWkid": reference.latest_wkid, "wkt": reference.wkt}
+    return {name: value for name, value in members.items() if value} or None
+
+
+def features_of_page(
+    page: QueryFeaturesResponse | FeaturePage, descriptor: SourceDescriptor, query: Query
+) -> Iterator[QueryFeature]:
+    """Yield the rows of *page*, each with the reference that the page states for its coordinates."""
+    reference = _stated_reference(page) or (UNKNOWN_REFERENCE if query.crs is not None else None)
+    for feature in page.features:
+        yield replace(_grpc_feature_to_query_feature(feature, descriptor), spatial_reference=reference)
 
 
 def _grpc_feature_to_query_feature(feature: Any, descriptor: SourceDescriptor) -> QueryFeature:
@@ -153,8 +171,8 @@ def _grpc_extent_dict(extent: Any) -> dict[str, Any] | None:
         "xmax": extent.xmax,
         "ymax": extent.ymax,
     }
-    if extent.spatial_reference is not None and extent.spatial_reference.wkid:
-        payload["spatialReference"] = {"wkid": extent.spatial_reference.wkid}
+    if reference := _stated_reference(extent):
+        payload["spatialReference"] = reference
     return payload
 
 
@@ -176,7 +194,7 @@ def _result_from_grpc_response(
     query: Query,
 ) -> Result[QueryFeature]:
     agg = extract_grpc_aggregation(query.aggregation)
-    features = tuple(_grpc_feature_to_query_feature(feat, descriptor) for feat in response.features)
+    features = tuple(features_of_page(response, descriptor, query))
     aggregate_rows = tuple(dict(feat.properties) for feat in features) if agg.get("out_statistics") else ()
     if agg.get("return_count_only"):
         total_count: int | None = int(response.count)
@@ -211,7 +229,7 @@ class CollectedRows:
         if self._first is None:
             self._first = page
         self._more = not page.is_last_page
-        self._features.extend(_grpc_feature_to_query_feature(item, self.descriptor) for item in page.features)
+        self._features.extend(features_of_page(page, self.descriptor, self.query))
 
     def result(self) -> Result[QueryFeature]:
         first = self._first

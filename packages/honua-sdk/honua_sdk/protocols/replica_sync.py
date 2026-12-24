@@ -191,7 +191,8 @@ class ReplicaSyncClient(_SyncProtocol):
         """Create and register a replica; optionally persist its initial snapshot to ``store``."""
         form = build_create_replica_form(options)
         object_id_fields = self._object_id_fields(requested_layer_ids(options)) if store is not None else {}
-        result = parse_create_replica(self._json("POST", f"{self.path}/createReplica", data=form))
+        reply = parse_create_replica(self._json("POST", f"{self.path}/createReplica", data=form))
+        result = replace(reply, replica_sr=options.replica_sr)
         if store is not None:
             unread = [layer.layer_id for layer in result.layers if layer.layer_id not in object_id_fields]
             object_id_fields.update(self._object_id_fields(unread))
@@ -437,7 +438,8 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
         """Create and register a replica; optionally persist its initial snapshot to ``store``."""
         form = build_create_replica_form(options)
         object_id_fields = await self._object_id_fields(requested_layer_ids(options)) if store is not None else {}
-        result = parse_create_replica(await self._json("POST", f"{self.path}/createReplica", data=form))
+        reply = parse_create_replica(await self._json("POST", f"{self.path}/createReplica", data=form))
+        result = replace(reply, replica_sr=options.replica_sr)
         if store is not None:
             unread = [layer.layer_id for layer in result.layers if layer.layer_id not in object_id_fields]
             object_id_fields.update(await self._object_id_fields(unread))

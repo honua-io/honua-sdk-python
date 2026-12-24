@@ -26,12 +26,12 @@ from shapely.geometry import (
 )
 
 from honua_sdk import geopandas as honua_gp
+from honua_sdk._geojson_crs import crs_from_geojson
+from honua_sdk._result_crs import _normalize_geojson_crs_identifier
 from honua_sdk.geopandas import (
-    _crs_from_geojson,
     _crs_from_spatial_reference,
     _geoservices_geometry_to_shapely,
     _json_safe_value,
-    _normalize_geojson_crs_identifier,
     _shapely_to_geoservices_geometry,
     features_to_geodataframe,
     geodataframe_to_features,
@@ -56,7 +56,7 @@ class TestCrsParsing:
 
     def test_crs_from_geojson_string_value(self) -> None:
         assert (
-            _crs_from_geojson(
+            crs_from_geojson(
                 {"crs": "http://www.opengis.net/def/crs/EPSG/0/4326", "features": []}
             )
             == "EPSG:4326"
@@ -64,20 +64,20 @@ class TestCrsParsing:
 
     def test_crs_from_geojson_coord_ref_sys_alias(self) -> None:
         assert (
-            _crs_from_geojson({"coordRefSys": "EPSG:3857", "features": []})
+            crs_from_geojson({"coordRefSys": "EPSG:3857", "features": []})
             == "EPSG:3857"
         )
 
     def test_crs_from_geojson_object_with_top_level_name(self) -> None:
         # raw_crs has no properties dict but has a top-level name
         assert (
-            _crs_from_geojson({"crs": {"name": "EPSG:3857"}, "features": []})
+            crs_from_geojson({"crs": {"name": "EPSG:3857"}, "features": []})
             == "EPSG:3857"
         )
 
     def test_crs_from_geojson_object_with_href(self) -> None:
         assert (
-            _crs_from_geojson(
+            crs_from_geojson(
                 {
                     "crs": {"properties": {"href": "https://example/EPSG/4326"}},
                     "features": [],
@@ -88,7 +88,7 @@ class TestCrsParsing:
 
     def test_crs_from_geojson_object_with_code_property(self) -> None:
         assert (
-            _crs_from_geojson(
+            crs_from_geojson(
                 {"crs": {"properties": {"code": "EPSG:3857"}}, "features": []}
             )
             == "EPSG:3857"
@@ -97,17 +97,17 @@ class TestCrsParsing:
     def test_crs_from_geojson_object_top_level_code(self) -> None:
         # properties is not a mapping; should fall through to top-level lookups
         assert (
-            _crs_from_geojson({"crs": {"properties": None, "code": "EPSG:3857"}})
+            crs_from_geojson({"crs": {"properties": None, "code": "EPSG:3857"}})
             == "EPSG:3857"
         )
 
     def test_crs_from_geojson_unhandled_mapping_returns_none(self) -> None:
         # Mapping with no recognized keys at all
-        assert _crs_from_geojson({"crs": {"unrelated": 7}}) is None
+        assert crs_from_geojson({"crs": {"unrelated": 7}}) is None
 
     def test_crs_from_geojson_other_type(self) -> None:
         # raw_crs is neither str nor mapping -> returns None
-        assert _crs_from_geojson({"crs": 12345}) is None
+        assert crs_from_geojson({"crs": 12345}) is None
 
     def test_normalize_crs_identifier_empty(self) -> None:
         assert _normalize_geojson_crs_identifier("") is None

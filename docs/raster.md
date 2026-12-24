@@ -28,6 +28,9 @@ with CogSession.open("https://cdn.example/imagery.tif", options=CogSessionOption
     print(meta.width, meta.height, support.code, ledger.requests, ledger.bytes_fetched)
 ```
 
+`headers` and `timeout` of `CogSessionOptions` count for every request, also when you pass your own
+`client`. With `headers`, a redirect is an error, because it could take them to another host. A file whose coordinate system has no EPSG code gets `srid=None`, and its windows have no `crs`.
+
 With the `raster` extra installed, turn a window into a NumPy array or a georeferenced `xarray.DataArray`:
 
 ```python

@@ -25,11 +25,13 @@ import httpx
 
 from ._bbox import format_bbox
 from ._edit_features import EditFeatures, encode_adds, encode_updates
+from ._feature_reference import UNKNOWN_REFERENCE
 from ._http import (
     MAX_QUERY_URL_LENGTH,
     build_idempotency_headers,
     encode_path_segment,
 )
+from ._query import asks_for_another_crs
 from ._responses import decode_model, required_rows
 from ._retry_core import ReadForm, RepeatableWrite
 from .models import (
@@ -250,8 +252,13 @@ def check_feature_query_answer(payload: dict[str, Any]) -> dict[str, Any]:
     return payload
 
 
-def parse_feature_set(payload: dict[str, Any]) -> FeatureSet:
-    return decode_model(FeatureSet.from_dict, check_feature_query_answer(payload))
+def parse_feature_set(payload: dict[str, Any], params: Mapping[str, Any] | None = None) -> FeatureSet:
+    """Return the feature set in *payload*, the reply to a query with *params*."""
+    feature_set = decode_model(FeatureSet.from_dict, check_feature_query_answer(payload))
+    if feature_set.spatial_reference or not asks_for_another_crs(params or {}):
+        return feature_set
+    unlocated = (replace(feature, spatial_reference=UNKNOWN_REFERENCE) for feature in feature_set.features)
+    return replace(feature_set, features=tuple(unlocated))
 
 
 # FeatureServer applyEdits

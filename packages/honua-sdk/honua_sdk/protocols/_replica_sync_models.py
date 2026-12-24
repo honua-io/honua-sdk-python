@@ -45,6 +45,7 @@ class ReplicaLayerInfo:
     layer_id: int
     server_gen: int
     features: tuple[Mapping[str, Any], ...] = ()
+    spatial_reference: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,6 +112,7 @@ class CreateReplicaResult:
     layers: tuple[ReplicaLayerInfo, ...] = ()
     layer_server_gens: tuple[ReplicaLayerServerGen, ...] = ()
     exceeded_transfer_limit: bool = False
+    replica_sr: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -275,12 +277,18 @@ class ReplicaPageResponse:
         return self.next_page_token is None
 
 
+#: The ``replica_sr`` of a replica from a database file that did not record which one was asked for.
+UNRECORDED_REPLICA_SR = 0
+
+
 @dataclass(frozen=True, slots=True)
 class LocalReplicaState:
     """Persisted metadata and resumable sync tokens for an offline replica.
 
     ``is_partial`` says that the server cut the first copy short. The first
     ``pull_changes()`` that completes delivers the features that are missing.
+    ``replica_sr`` is ``None`` when the geometries are in the system of each layer, and ``0`` when
+    the database file is from a release that did not record it.
     """
 
     replica_id: str
@@ -293,6 +301,7 @@ class LocalReplicaState:
     layer_server_gens: Mapping[int, int] = field(default_factory=dict)
     updated_at: int = 0
     is_partial: bool = False
+    replica_sr: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -336,6 +345,10 @@ class LocalEditDraft:
     ``payload`` holds ``attributes``, ``geometry`` or both. ``object_id`` names the feature
     of an update or delete. An add may carry a negative ``object_id``, which later edits
     use to name the new feature until the server has given it an object ID.
+
+    A geometry that states no ``spatialReference`` is in the one of the stored feature that
+    the edit changes, or else in the ``replica_sr`` of the replica. A replica without one is
+    in the coordinates of the layer.
     """
 
     layer_id: int

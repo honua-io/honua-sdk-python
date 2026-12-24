@@ -52,8 +52,8 @@ def feature_page_params(extra_params: Params, position: PagePosition) -> dict[st
     return {**filters, "resultOffset": position.offset, "resultRecordCount": position.record_count}
 
 
-def read_feature_page(payload: JsonObject) -> PageReading[FeatureSet]:
-    page = _endpoints.parse_feature_set(payload)
+def read_feature_page(payload: JsonObject, params: Params) -> PageReading[FeatureSet]:
+    page = _endpoints.parse_feature_set(payload, params)
     return PageReading(
         page=page,
         row_count=len(page.features),

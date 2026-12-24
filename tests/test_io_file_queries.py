@@ -265,7 +265,7 @@ def test_geoparquet_states_the_reference_system_of_its_box(geo: str, crs: Any) -
     sink = pa.BufferOutputStream()
     pq.write_table(table.replace_schema_metadata({"geo": metadata}), sink)
 
-    assert read_geoparquet(sink.getvalue().to_pybytes()).raw == {"format": "geoparquet", "crs": crs}
+    assert read_geoparquet(sink.getvalue().to_pybytes()).raw["crs"] == crs
 
 
 @pytest.mark.parametrize("backend", ["fiona", "pyogrio"])

@@ -24,6 +24,7 @@ from ._replica_edit_rules import (
     rejected_edits,
     unsendable_edits,
 )
+from ._replica_reference import located_features, located_geometry, located_payload, replica_reference, unlocated_edits
 from ._replica_store_schema import (
     INSERT_PENDING_EDIT_SQL,
     UPSERT_FEATURE_SQL,
@@ -33,6 +34,7 @@ from ._replica_store_schema import (
     extract_feature_parts,
     now_ms,
     prepare_schema,
+    replica_params,
     row_to_feature,
     row_to_pending_edit,
     row_to_replica_state,
@@ -63,23 +65,6 @@ from ._replica_uploads import (
     may_repeat_upload,
     next_upload_edits,
 )
-
-
-def _replica_params(state: LocalReplicaState) -> tuple[Any, ...]:
-    updated_at = state.updated_at or now_ms()
-    gens_json = json.dumps({str(k): int(v) for k, v in state.layer_server_gens.items()}, separators=(",", ":"))
-    return (
-        state.replica_id,
-        state.service_id,
-        state.replica_name,
-        state.sync_model,
-        state.server_gen,
-        state.checkpoint,
-        state.page_token,
-        gens_json,
-        updated_at,
-        int(state.is_partial),
-    )
 
 
 def _feature_rows(
@@ -130,7 +115,7 @@ class LocalReplicaStore:
     def save_replica(self, state: LocalReplicaState) -> LocalReplicaState:
         """Insert or update a replica metadata and token record."""
         with self._conn:
-            self._conn.execute(UPSERT_REPLICA_SQL, _replica_params(state))
+            self._conn.execute(UPSERT_REPLICA_SQL, replica_params(state))
         return self.get_replica(state.replica_id) or state
 
     def get_replica(self, replica_id: str) -> LocalReplicaState | None:
@@ -230,7 +215,7 @@ class LocalReplicaStore:
             lambda local_id: self._is_queued_add(replica_id, edit.layer_id, local_id),
             self.object_id_field(replica_id, edit.layer_id),
         )
-        payload = dict(draft.payload) if draft.payload is not None else None
+        payload = self._payload_to_send(replica_id, draft)
         created_at = now_ms()
         with self._conn:
             waits = draft.object_id is not None and self._conflicts.is_undecided(
@@ -259,6 +244,14 @@ class LocalReplicaStore:
             created_at=created_at,
             rejection=rejection,
         )
+
+    def _payload_to_send(self, replica_id: str, draft: LocalEditDraft) -> dict[str, Any] | None:
+        if draft.payload is None:
+            return None
+        stored = (
+            self.get_feature(replica_id, draft.layer_id, draft.object_id) if draft.object_id is not None else None
+        )
+        return located_payload(draft.payload, stored, replica_reference(self.get_replica(replica_id)))
 
     def _is_queued_add(self, replica_id: str, layer_id: int, local_id: int) -> bool:
         found = self._conn.execute(
@@ -294,7 +287,7 @@ class LocalReplicaStore:
         ]
         kept_back = edits_behind_unknown_outcomes(edits)
         waiting = [edit for edit in edits if edit.rejection is None and edit.edit_id not in kept_back]
-        unsendable = unsendable_edits(waiting)
+        unsendable = self._unsendable_edits(replica_id, waiting)
         repeated = [edit for edit in waiting if edit.edit_id in in_flight]
         requests = [self._layer_edits(replica_id, repeated)] if repeated else []
         remaining = [edit for edit in waiting if edit.edit_id not in in_flight and edit.edit_id not in unsendable]
@@ -303,6 +296,10 @@ class LocalReplicaStore:
             sent = {edit.edit_id for edit in batch}
             remaining = [edit for edit in remaining if edit.edit_id not in sent]
         return tuple(requests)
+
+    def _unsendable_edits(self, replica_id: str, waiting: Sequence[PendingLocalEdit]) -> dict[int, str]:
+        reference = replica_reference(self.get_replica(replica_id))
+        return unsendable_edits(waiting, unlocated_edits(waiting, reference))
 
     def _layer_edits(self, replica_id: str, edits: Sequence[PendingLocalEdit]) -> ReplicaLayerEdits:
         return build_layer_edits(edits, self._require_object_id_field(replica_id, edits[0].layer_id))
@@ -395,7 +392,7 @@ class LocalReplicaStore:
                 self._conflicts.hold_overtaken_edits(replica_id)
             edits_in_queue = self.list_pending_edits(replica_id)
             self._leave_undecided(edits_behind_unknown_outcomes(edits_in_queue))
-            self._reject(unsendable_edits(self._waiting_edits(replica_id)))
+            self._reject(self._unsendable_edits(replica_id, self._waiting_edits(replica_id)))
             waiting = self._waiting_edits(replica_id)
             if queued.last_edit_id is not None:
                 waiting = [edit for edit in waiting if edit.edit_id <= queued.last_edit_id]
@@ -489,7 +486,7 @@ class LocalReplicaStore:
         state = self.get_replica(upload.replica_id)
         sent_at = upload.form.get("replicaServerGen")
         if applied and state is not None and sent_at is not None:
-            self._conn.execute(UPSERT_REPLICA_SQL, _replica_params(state_at_most(state, int(sent_at))))
+            self._conn.execute(UPSERT_REPLICA_SQL, replica_params(state_at_most(state, int(sent_at))))
 
     def _downloaded_since(self, upload: QueuedUpload) -> bool:
         """Whether a download may have delivered changes after *upload* was built."""
@@ -640,10 +637,8 @@ class LocalReplicaStore:
                 after the edit was discarded, or ``keep_server`` is chosen while an upload that
                 follows the last download has an unknown outcome.
         """
-        feature = (replica_id, resolution.layer_id, resolution.object_id)
         with self._conn:
-            for upload_key in self._conflicts.overtaken_uploads(feature):
-                row = self._conn.execute("SELECT * FROM pending_uploads WHERE upload_key = ?", (upload_key,)).fetchone()
+            for row in self._conflicts.overtaken_uploads((replica_id, resolution.layer_id, resolution.object_id)):
                 self._withdraw_upload(self._stored_upload(row))
             return self._conflicts.resolve(replica_id, resolution)
 
@@ -666,6 +661,7 @@ class LocalReplicaStore:
             server_gen=result.server_gen,
             layer_server_gens=layer_gens,
             is_partial=result.exceeded_transfer_limit,
+            replica_sr=result.replica_sr,
         )
         without_field = [layer.layer_id for layer in result.layers if layer.layer_id not in object_id_fields]
         if without_field:
@@ -673,10 +669,14 @@ class LocalReplicaStore:
         all_rows = [
             row
             for layer in result.layers
-            for row in _feature_rows((replica_id, layer.layer_id), layer.features, object_id_fields[layer.layer_id])
+            for row in _feature_rows(
+                (replica_id, layer.layer_id),
+                located_features(layer.features, layer.spatial_reference or replica_reference(state)),
+                object_id_fields[layer.layer_id],
+            )
         ]
         with self._conn:
-            self._conn.execute(UPSERT_REPLICA_SQL, _replica_params(state))
+            self._conn.execute(UPSERT_REPLICA_SQL, replica_params(state))
             self._write_object_id_fields(replica_id, object_id_fields)
             if all_rows:
                 self._conn.executemany(UPSERT_FEATURE_SQL, all_rows)
@@ -711,7 +711,10 @@ class LocalReplicaStore:
             if is_complete_copy(result):
                 self._conn.execute("DELETE FROM features WHERE replica_id = ?", (result.replica_id,))
             for change in result.edits:
-                features = (*change.add_features, *change.update_features)
+                features = located_features(
+                    (*change.add_features, *change.update_features),
+                    change.spatial_reference or replica_reference(existing),
+                )
                 if features:
                     field_name = self._require_object_id_field(result.replica_id, change.layer_id)
                     self._conn.executemany(
@@ -726,7 +729,7 @@ class LocalReplicaStore:
             if result.conflicts:
                 self._conflicts.queue_withheld_edits(result.replica_id, result.conflicts)
             self._conflicts.record_server_rows(result.replica_id, None if moves_position(result) else downloaded)
-            self._conn.execute(UPSERT_REPLICA_SQL, _replica_params(next_state))
+            self._conn.execute(UPSERT_REPLICA_SQL, replica_params(next_state))
             if moves_position(result):
                 self._downloads.finish(result.replica_id)
         return self.get_replica(result.replica_id) or next_state
@@ -770,6 +773,7 @@ class LocalReplicaStore:
         return existing
 
     def _write_replica_page(self, replica: LocalReplicaState, layer_id: int, page: ReplicaPageResponse) -> None:
+        reference = page.spatial_reference or replica_reference(replica)
         self._conn.executemany(
             UPSERT_FEATURE_SQL,
             [
@@ -779,9 +783,10 @@ class LocalReplicaStore:
                     feat.object_id,
                     feat.global_id,
                     dumps_json(feat.attributes),
-                    dumps_json(feat.geometry) if feat.geometry is not None else None,
+                    dumps_json(geometry) if geometry is not None else None,
                 )
                 for feat in page.upserts
+                for geometry in (located_geometry(feat.geometry, reference),)
             ],
         )
         self._conn.executemany(

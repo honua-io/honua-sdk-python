@@ -11,6 +11,7 @@ from typing import Any
 
 from ._replica_edit_rules import payload_object_id
 from ._replica_sync_models import (
+    UNRECORDED_REPLICA_SR,
     HonuaReplicaSyncError,
     LocalConflictStatus,
     LocalEditDraft,
@@ -32,7 +33,8 @@ CREATE TABLE IF NOT EXISTS replicas (
     layer_server_gens_json TEXT NOT NULL,
     updated_at INTEGER NOT NULL,
     is_partial INTEGER NOT NULL DEFAULT 0,
-    download_unfinished INTEGER NOT NULL DEFAULT 0
+    download_unfinished INTEGER NOT NULL DEFAULT 0,
+    replica_sr INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS replica_layers (
@@ -101,6 +103,7 @@ _ADDED_COLUMNS = {
         "is_partial": "INTEGER NOT NULL DEFAULT 0",
         # An earlier release did not record whether its last download finished.
         "download_unfinished": "INTEGER NOT NULL DEFAULT 1",
+        "replica_sr": f"INTEGER DEFAULT {UNRECORDED_REPLICA_SR}",
     },
     "pending_edits": {
         "upload_key": "TEXT",
@@ -122,8 +125,9 @@ _ADDED_COLUMNS = {
 UPSERT_REPLICA_SQL = """
 INSERT INTO replicas (
     replica_id, service_id, replica_name, sync_model,
-    server_gen, checkpoint, page_token, layer_server_gens_json, updated_at, is_partial, download_unfinished
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+    server_gen, checkpoint, page_token, layer_server_gens_json, updated_at, is_partial, replica_sr,
+    download_unfinished
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
 ON CONFLICT(replica_id) DO UPDATE SET
     service_id=excluded.service_id,
     replica_name=excluded.replica_name,
@@ -133,7 +137,8 @@ ON CONFLICT(replica_id) DO UPDATE SET
     page_token=excluded.page_token,
     layer_server_gens_json=excluded.layer_server_gens_json,
     updated_at=excluded.updated_at,
-    is_partial=excluded.is_partial
+    is_partial=excluded.is_partial,
+    replica_sr=excluded.replica_sr
 """
 
 UPSERT_FEATURE_SQL = """
@@ -176,6 +181,25 @@ def prepare_schema(connection: sqlite3.Connection) -> None:
             if name not in present:
                 connection.execute(f"ALTER TABLE {table} ADD COLUMN {name} {declaration}")
     connection.commit()
+
+
+def replica_params(state: LocalReplicaState) -> tuple[Any, ...]:
+    """Return the values of *state* for ``UPSERT_REPLICA_SQL``."""
+    updated_at = state.updated_at or now_ms()
+    gens_json = json.dumps({str(k): int(v) for k, v in state.layer_server_gens.items()}, separators=(",", ":"))
+    return (
+        state.replica_id,
+        state.service_id,
+        state.replica_name,
+        state.sync_model,
+        state.server_gen,
+        state.checkpoint,
+        state.page_token,
+        gens_json,
+        updated_at,
+        int(state.is_partial),
+        state.replica_sr,
+    )
 
 
 def now_ms() -> int:
@@ -243,6 +267,7 @@ def row_to_replica_state(row: sqlite3.Row) -> LocalReplicaState:
         layer_server_gens=layer_gens,
         updated_at=int(row["updated_at"]),
         is_partial=bool(row["is_partial"]),
+        replica_sr=row["replica_sr"],
     )
 
 

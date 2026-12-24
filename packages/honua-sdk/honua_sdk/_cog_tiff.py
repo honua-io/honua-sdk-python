@@ -6,6 +6,7 @@ import struct
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
+from ._cog_georeference import georeference, int_tuple
 from ._cog_models import CogMask, CogMetadata, CogOverviewLevel
 from .errors import HonuaCogError
 
@@ -29,23 +30,10 @@ _TAG_TILE_OFFSETS = 324
 _TAG_TILE_BYTE_COUNTS = 325
 _TAG_SAMPLE_FORMAT = 339
 _TAG_JPEG_TABLES = 347
-_TAG_MODEL_PIXEL_SCALE = 33550
-_TAG_MODEL_TIEPOINT = 33922
-_TAG_MODEL_TRANSFORMATION = 34264
-_TAG_GEO_KEY_DIRECTORY = 34735
 _TAG_GDAL_NODATA = 42113
 
-_GEOKEY_RASTER_TYPE = 1025
-_GEOKEY_GEOGRAPHIC_TYPE = 2048
-_GEOKEY_PROJECTED_CS_TYPE = 3072
-_USER_DEFINED_EPSG = 32767
-_RASTER_PIXEL_IS_POINT = 2
 _MASK_SUBFILE_BIT = 4
 _BITS_PER_BYTE = 8
-_MIN_GEOKEY_ENTRIES = 4
-_TRANSFORMATION_MATRIX_SIZE = 16
-_PIXEL_SCALE_MIN_VALUES = 2
-_TIEPOINT_MIN_VALUES = 6
 
 _TYPE_INFO: Mapping[int, tuple[int, str]] = {
     1: (1, "B"),
@@ -216,76 +204,6 @@ def _first_int(tags: Mapping[int, tuple[object, ...]], tag: int, default: int = 
     return int(first) if isinstance(first, (int, float)) else default
 
 
-def _int_tuple(tags: Mapping[int, tuple[object, ...]], tag: int) -> tuple[int, ...]:
-    values = tags.get(tag)
-    if not values:
-        return ()
-    return tuple(int(v) for v in values if isinstance(v, (int, float)))
-
-
-def _inline_geo_keys(tags: Mapping[int, tuple[object, ...]]) -> dict[int, int]:
-    """Return the GeoKeys whose value is stored in the key directory itself."""
-    keys = _int_tuple(tags, _TAG_GEO_KEY_DIRECTORY)
-    if len(keys) < _MIN_GEOKEY_ENTRIES:
-        return {}
-    inline: dict[int, int] = {}
-    for idx in range(keys[3]):
-        base = _MIN_GEOKEY_ENTRIES + idx * _MIN_GEOKEY_ENTRIES
-        if base + 3 >= len(keys):
-            break
-        key_id, tag_loc, _, val_offset = keys[base : base + 4]
-        if tag_loc == 0 and val_offset != _USER_DEFINED_EPSG:
-            inline[key_id] = val_offset
-    return inline
-
-
-def _parse_geo_transform(
-    tags: Mapping[int, tuple[object, ...]], geo_keys: Mapping[int, int]
-) -> tuple[float, float, float, float, float, float] | None:
-    """Return the transform from the top left corner of a pixel, also for a file that states it from the centre."""
-    stated = _stated_geo_transform(tags)
-    if stated is None or geo_keys.get(_GEOKEY_RASTER_TYPE) != _RASTER_PIXEL_IS_POINT:
-        return stated
-    ox, px, rot_x, oy, rot_y, py = stated
-    return (ox - (px + rot_x) / 2, px, rot_x, oy - (rot_y + py) / 2, rot_y, py)
-
-
-def _stated_geo_transform(
-    tags: Mapping[int, tuple[object, ...]],
-) -> tuple[float, float, float, float, float, float] | None:
-    matrix = tags.get(_TAG_MODEL_TRANSFORMATION)
-    if matrix and len(matrix) >= _TRANSFORMATION_MATRIX_SIZE:
-        nums = [float(v) for v in matrix[:_TRANSFORMATION_MATRIX_SIZE] if isinstance(v, (int, float))]
-        if len(nums) == _TRANSFORMATION_MATRIX_SIZE:
-            return (nums[3], nums[0], nums[1], nums[7], nums[4], nums[5])
-    scale = tags.get(_TAG_MODEL_PIXEL_SCALE)
-    tie = tags.get(_TAG_MODEL_TIEPOINT)
-    if scale and tie and len(scale) >= _PIXEL_SCALE_MIN_VALUES and len(tie) >= _TIEPOINT_MIN_VALUES:
-        sx = float(scale[0]) if isinstance(scale[0], (int, float)) else 0.0
-        sy = float(scale[1]) if isinstance(scale[1], (int, float)) else 0.0
-        px = float(tie[0]) if isinstance(tie[0], (int, float)) else 0.0
-        py = float(tie[1]) if isinstance(tie[1], (int, float)) else 0.0
-        gx = float(tie[3]) if isinstance(tie[3], (int, float)) else 0.0
-        gy = float(tie[4]) if isinstance(tie[4], (int, float)) else 0.0
-        if sx > 0 and sy > 0:
-            return (gx - px * sx, sx, 0.0, gy + py * sy, 0.0, -sy)
-    return None
-
-
-def _compute_bounds(
-    geo_transform: tuple[float, float, float, float, float, float] | None,
-    width: int,
-    height: int,
-) -> tuple[float, float, float, float] | None:
-    if geo_transform is None or width <= 0 or height <= 0:
-        return None
-    ox, px, rot_x, oy, rot_y, py = geo_transform
-    corners = [(col, row) for col in (0, width) for row in (0, height)]
-    xs = [ox + px * col + rot_x * row for col, row in corners]
-    ys = [oy + rot_y * col + py * row for col, row in corners]
-    return (min(xs), min(ys), max(xs), max(ys))
-
-
 def _build_overviews(ifds: list[dict[int, tuple[object, ...]]]) -> tuple[CogOverviewLevel, ...]:
     levels: list[CogOverviewLevel] = []
     masks: dict[tuple[int, int], CogMask] = {}
@@ -295,7 +213,7 @@ def _build_overviews(ifds: list[dict[int, tuple[object, ...]]]) -> tuple[CogOver
             continue
         lvl_tw = _first_int(tags, _TAG_TILE_WIDTH)
         lvl_th = _first_int(tags, _TAG_TILE_LENGTH)
-        if lvl_tw <= 0 or lvl_th <= 0:
+        if lvl_tw <= 0 or lvl_th <= 0 or _sample_layout(tags) != _sample_layout(ifds[0]):
             continue
         levels.append(
             CogOverviewLevel(
@@ -304,20 +222,32 @@ def _build_overviews(ifds: list[dict[int, tuple[object, ...]]]) -> tuple[CogOver
                 height=_first_int(tags, _TAG_IMAGE_LENGTH),
                 tile_width=lvl_tw,
                 tile_height=lvl_th,
-                tile_offsets=_int_tuple(tags, _TAG_TILE_OFFSETS),
-                tile_byte_counts=_int_tuple(tags, _TAG_TILE_BYTE_COUNTS),
-                jpeg_tables=bytes(_int_tuple(tags, _TAG_JPEG_TABLES)),
+                tile_offsets=int_tuple(tags, _TAG_TILE_OFFSETS),
+                tile_byte_counts=int_tuple(tags, _TAG_TILE_BYTE_COUNTS),
+                jpeg_tables=bytes(int_tuple(tags, _TAG_JPEG_TABLES)),
+                compression=_compression_name(tags),
+                predictor=_first_int(tags, _TAG_PREDICTOR, 1),
+                photometric=_first_int(tags, _TAG_PHOTOMETRIC, 1),
             )
         )
     return tuple(replace(level, mask=masks.get((level.width, level.height))) for level in levels)
+
+
+def _sample_layout(tags: Mapping[int, tuple[object, ...]]) -> tuple[int, ...]:
+    return (
+        _first_int(tags, _TAG_BITS_PER_SAMPLE, _BITS_PER_BYTE),
+        _first_int(tags, _TAG_SAMPLE_FORMAT, 1),
+        _first_int(tags, _TAG_SAMPLES_PER_PIXEL, 1),
+        _first_int(tags, _TAG_PLANAR_CONFIGURATION, 1),
+    )
 
 
 def _build_mask(tags: Mapping[int, tuple[object, ...]]) -> CogMask:
     return CogMask(
         tile_width=_first_int(tags, _TAG_TILE_WIDTH),
         tile_height=_first_int(tags, _TAG_TILE_LENGTH),
-        tile_offsets=_int_tuple(tags, _TAG_TILE_OFFSETS),
-        tile_byte_counts=_int_tuple(tags, _TAG_TILE_BYTE_COUNTS),
+        tile_offsets=int_tuple(tags, _TAG_TILE_OFFSETS),
+        tile_byte_counts=int_tuple(tags, _TAG_TILE_BYTE_COUNTS),
         compression=_compression_name(tags),
         bits_per_sample=_first_int(tags, _TAG_BITS_PER_SAMPLE, 1),
     )
@@ -371,8 +301,7 @@ def parse_ifd_chain(buf: bytes, *, size_bytes: int | None = None, etag: str | No
     if width <= 0 or height <= 0 or tile_width <= 0 or tile_height <= 0:
         raise HonuaCogError("unsupported-format", "Source GeoTIFF is not internally tiled (missing tile dimensions).")
     bits, sample_format, pixel_type = _resolve_pixel_type(header, primary)
-    geo_keys = _inline_geo_keys(primary)
-    geo_transform = _parse_geo_transform(primary, geo_keys)
+    place = georeference(primary, (width, height))
     nodata_vals = primary.get(_TAG_GDAL_NODATA)
     return CogMetadata(
         width=width,
@@ -387,9 +316,9 @@ def parse_ifd_chain(buf: bytes, *, size_bytes: int | None = None, etag: str | No
         predictor=_first_int(primary, _TAG_PREDICTOR, 1),
         photometric=_first_int(primary, _TAG_PHOTOMETRIC, 1),
         planar_configuration=_first_int(primary, _TAG_PLANAR_CONFIGURATION, 1),
-        srid=geo_keys.get(_GEOKEY_PROJECTED_CS_TYPE) or geo_keys.get(_GEOKEY_GEOGRAPHIC_TYPE),
-        geo_transform=geo_transform,
-        bounds=_compute_bounds(geo_transform, width, height),
+        srid=place.srid,
+        geo_transform=place.geo_transform,
+        bounds=place.bounds,
         nodata=str(nodata_vals[0]) if nodata_vals else None,
         overviews=_build_overviews(ifds),
         etag=etag,

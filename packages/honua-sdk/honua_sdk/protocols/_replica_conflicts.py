@@ -53,8 +53,10 @@ _FEATURES_OF_SENT_EDITS_SQL = """
 SELECT DISTINCT layer_id, object_id FROM pending_edits WHERE replica_id = ? AND sent = 1
 """
 _OVERTAKEN_UPLOADS_SQL = """
-SELECT DISTINCT upload_key FROM pending_edits
-WHERE replica_id = ? AND layer_id = ? AND object_id = ? AND upload_key IS NOT NULL AND sent = 0
+SELECT * FROM pending_uploads WHERE upload_key IN (
+    SELECT upload_key FROM pending_edits
+    WHERE replica_id = ? AND layer_id = ? AND object_id = ? AND upload_key IS NOT NULL AND sent = 0
+)
 """
 _MARK_OVERTAKEN_SQL = """
 UPDATE pending_edits SET overtaken = 1, sent = 0
@@ -328,9 +330,9 @@ class ConflictTable:
         )
         return found.fetchone() is not None
 
-    def overtaken_uploads(self, feature: tuple[str, int, int]) -> list[str]:
-        """Return the keys of the uploads with an edit of *feature*, which a download has changed since."""
-        return [str(row["upload_key"]) for row in self._conn.execute(_OVERTAKEN_UPLOADS_SQL, feature)]
+    def overtaken_uploads(self, feature: tuple[str, int, int]) -> list[sqlite3.Row]:
+        """Return the stored uploads with an edit of *feature*, which a download has changed since."""
+        return self._conn.execute(_OVERTAKEN_UPLOADS_SQL, feature).fetchall()
 
     def send_updates_again(self, edit_ids: Collection[int]) -> None:
         """Queue the updates among *edit_ids* again, which changes nothing if the server has applied them.

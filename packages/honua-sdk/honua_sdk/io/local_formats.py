@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, TextIO
 
+from honua_sdk._result_crs import _crs_for_typed, is_registered
+from honua_sdk.geometry import _require_pyproj
 from honua_sdk.models import FeatureSet, QueryFeature, Result
 
 from ._flatgeobuf import (
@@ -17,17 +19,25 @@ from ._flatgeobuf import (
     read_flatgeobuf,
     write_flatgeobuf,
 )
-from ._wkt import compute_extent, geojson_to_wkt, normalize_input_features, wkt_to_geojson
+from ._located import XYFeatures, file_reference, with_reference, xy_features
+from ._wkt import compute_extent, ewkt_srid, geojson_to_wkt, wkt_to_geojson
 
-_LAT_CANDIDATES = ("lat", "latitude", "y")
-_LON_CANDIDATES = ("lon", "lng", "longitude", "x")
+_LATITUDE_NAMES = ("lat", "latitude")
+_LONGITUDE_NAMES = ("lon", "lng", "longitude")
+_LAT_CANDIDATES = (*_LATITUDE_NAMES, "y")
+_LON_CANDIDATES = (*_LONGITUDE_NAMES, "x")
 _WKT_CANDIDATES = ("wkt", "geom", "geometry", "the_geom")
 _MIN_POINT_COORDS = 2
 
 
 @dataclass(frozen=True, slots=True)
 class CsvReadOptions:
-    """Options controlling geospatial CSV parsing."""
+    """Options controlling geospatial CSV parsing.
+
+    ``crs`` names the coordinate system of the file. Without it, the ``SRID=`` prefix of an
+    EWKT column counts, and columns called latitude and longitude are EPSG:4326. The system
+    of any other column is unknown.
+    """
 
     lat_column: str | None = None
     lon_column: str | None = None
@@ -35,7 +45,7 @@ class CsvReadOptions:
     id_column: str | None = None
     delimiter: str = ","
     encoding: str = "utf-8-sig"
-    crs: str = "EPSG:4326"
+    crs: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,6 +69,14 @@ class _CsvGeomColumns:
     @property
     def names(self) -> set[str]:
         return {col for col in (self.wkt_col, self.lat_col, self.lon_col) if col is not None}
+
+    @property
+    def name_latitude_and_longitude(self) -> bool:
+        return _is_named(self.lat_col, _LATITUDE_NAMES) and _is_named(self.lon_col, _LONGITUDE_NAMES)
+
+
+def _is_named(column: str | None, names: tuple[str, ...]) -> bool:
+    return column is not None and column.strip().lower() in names
 
 
 def _match_column(headers: Sequence[str], explicit: str | None, candidates: tuple[str, ...]) -> str | None:
@@ -103,6 +121,17 @@ def _parse_csv_row_geometry(row: Mapping[str, str | None], cols: _CsvGeomColumns
     return None
 
 
+def _csv_crs(columns: _CsvGeomColumns, srids: set[int | None], opts: CsvReadOptions) -> str | None:
+    if opts.crs is not None:
+        return opts.crs
+    if len(srids) > 1:
+        raise ValueError(f"The rows of the CSV file state different SRIDs: {sorted(srid or 0 for srid in srids)}.")
+    srid = next(iter(srids), None)
+    if srid is not None:
+        return _crs_for_typed(srid)
+    return "EPSG:4326" if columns.name_latitude_and_longitude else None
+
+
 def _read_csv_stream(stream: TextIO, source_id: str, opts: CsvReadOptions) -> Result[QueryFeature]:
     reader = csv.DictReader(stream, delimiter=opts.delimiter)
     headers = list(reader.fieldnames or ())
@@ -111,8 +140,11 @@ def _read_csv_stream(stream: TextIO, source_id: str, opts: CsvReadOptions) -> Re
     excluded = geom_cols.names
 
     features: list[QueryFeature] = []
+    srids: set[int | None] = set()
     for index, row in enumerate(reader, start=1):
         geom = _parse_csv_row_geometry(row, geom_cols)
+        if geom is not None and geom_cols.wkt_col is not None:
+            srids.add(ewkt_srid(row[geom_cols.wkt_col] or ""))
         props = {key: val for key, val in row.items() if key is not None and key not in excluded}
         feat_id: str | int = row[id_col] if id_col is not None and row.get(id_col) not in (None, "") else index
         features.append(
@@ -127,14 +159,16 @@ def _read_csv_stream(stream: TextIO, source_id: str, opts: CsvReadOptions) -> Re
 
     fields = tuple({"name": col, "type": "string"} for col in headers if col not in excluded)
     extent = compute_extent(feat.geometry for feat in features)
+    crs = _csv_crs(geom_cols, srids, opts)
+    reference = file_reference(crs)
     return Result(
-        features=tuple(features),
+        features=with_reference(features, reference),
         total_count=len(features),
         fields=fields,
         extent=extent,
         protocol="local-csv",
         source_id=source_id,
-        raw={"format": "csv", "crs": opts.crs},
+        raw={"format": "csv", "crs": crs, "spatialReference": reference},
     )
 
 
@@ -194,15 +228,37 @@ def _write_csv_stream(features: Sequence[QueryFeature], stream: TextIO, opts: Cs
     return len(features)
 
 
+def _require_truthful_column_names(source: XYFeatures, opts: CsvWriteOptions) -> None:
+    columns = _CsvGeomColumns(lat_col=opts.lat_column, lon_col=opts.lon_column)
+    if opts.geometry_mode != "latlon" or not columns.name_latitude_and_longitude:
+        return
+    if source.crs == "EPSG:4326" or not any(feature.geometry for feature in source.features):
+        return
+    system = _require_pyproj().CRS.from_user_input(source.crs) if source.crs and is_registered(source.crs) else None
+    if system is None or not system.is_geographic:
+        raise ValueError(
+            f"The features are in {(source.crs or 'an unknown system')[:80]}, which is not latitude and longitude."
+            " Reproject them, or name the columns for what they hold, such as"
+            " CsvWriteOptions(lat_column='y', lon_column='x')."
+        )
+
+
 def write_csv_features(
     features: Result[Any] | FeatureSet | Sequence[Any] | Mapping[str, Any],
     target: str | Path | TextIO,
     *,
     options: CsvWriteOptions | None = None,
 ) -> int:
-    """Write Honua features or a GeoJSON ``FeatureCollection`` to a CSV file or text stream."""
+    """Write Honua features or a GeoJSON ``FeatureCollection`` to a CSV file or text stream.
+
+    A CSV file cannot state a coordinate system. The coordinates are x, y in the system of
+    the features. Projected coordinates in columns called latitude and longitude raise
+    :class:`ValueError`.
+    """
     opts = options or CsvWriteOptions()
-    normalized = normalize_input_features(features)
+    source = xy_features(features)
+    _require_truthful_column_names(source, opts)
+    normalized = source.features
     # Validate column collisions before opening or truncating the target path.
     _csv_output_columns(_collect_property_columns(normalized), opts)
     if isinstance(target, str | Path):

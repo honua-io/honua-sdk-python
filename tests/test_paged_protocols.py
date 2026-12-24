@@ -297,6 +297,7 @@ class Scenario:
 SCENARIOS = (
     Scenario("short pages with a match count", tuple(p for p in EVERY_PROTOCOL if p is not PORTAL), "none", True, 3, True),
     Scenario("full pages with no links and no count", BY_OFFSET, "none", False, 5, True),
+    Scenario("short pages with no links and no count", (ODATA_FEATURES, ODATA_LAYERS), "none", False, 3, True),
     Scenario("a link on every page", (*LINKED, PORTAL), "every page", False, 3, True),
     Scenario("a missing link below the match count", (*LINKED[:5], PORTAL), "first page only", True, 3, False),
     Scenario("a repeated link", (*LINKED, PORTAL), "same link", False, 3, False),

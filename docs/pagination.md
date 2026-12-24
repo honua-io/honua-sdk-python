@@ -67,7 +67,7 @@ Use `len(result.features)` for the number of returned features; a result with a
 | OGC API Features | `next` link relation | `numberMatched` | `next` link URL (server-rendered) |
 | STAC | `next` link relation | `numberMatched` | `next` link URL |
 | Native gRPC | unary `exceeded_transfer_limit` | count-only request | unary `offset` advanced by the rows received, or stream until `is_last_page` |
-| OData | `@odata.nextLink` | `@odata.count` | `@odata.nextLink` URL |
+| OData | `@odata.nextLink`, or rows below `@odata.count`; with neither, a read goes on until a page is empty | `@odata.count` | `@odata.nextLink` URL, or `$skip` advanced by the rows received |
 
 The Source facade normalizes these onto `Result.exceeded_transfer_limit`
 and `Result.total_count`; the protocol-specific raw response remains

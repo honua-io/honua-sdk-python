@@ -34,7 +34,8 @@ def _answer(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"features": [{"attributes": {"zone": "R1", "total": 5}}]})
     rows = [{"zone": "R1", "acres": 2}, {"zone": "R1", "acres": 3}]
     if "odata" in request.url.path.lower():
-        return httpx.Response(200, json={"value": [{"ObjectId": number, **row} for number, row in enumerate(rows, 1)]})
+        entities = [{"ObjectId": number, **row} for number, row in enumerate(rows, 1)]
+        return httpx.Response(200, json={"value": entities[int(request.url.params.get("$skip", 0)) :]})
     features = [
         {"type": "Feature", "id": number, "geometry": None, "properties": row} for number, row in enumerate(rows, 1)
     ]

@@ -35,8 +35,10 @@ class PageLayout:
 
     ``ends_without_link`` says that a page with links but no next link is the
     last one. ``count_spans_links`` says that the requested row count covers a
-    whole chain of next links, not one page. A chain that goes past that count
-    was not bounded by it, so its last page is the last one. ``parse_page`` is
+    whole chain of next links, not one page. A chain that ends on another count
+    was not bounded by it, so its last page is the last one. A page with fewer
+    rows than requested that no link led to may be one that the server cut
+    short, so only an empty page is the last one. ``parse_page`` is
     for a protocol whose responses say more about a page than their body does.
     ``send_as`` turns a request, given the base URL, into the one that is sent.
     ``total_params`` ask the server for the match count.
@@ -111,8 +113,10 @@ class JsonPageSource:
         self._total_was_sent = False
         self._total_is_refused = False
         self._offset_was_sent = True
+        self._follows_link = False
 
     def request_at(self, position: PagePosition) -> JsonPageRequest:
+        self._follows_link = position.continuation is not None
         if position.continuation is not None:
             request: JsonPageRequest = position.continuation.target
             self._offset_was_sent = self._offset_of(request) == str(position.offset)
@@ -154,7 +158,8 @@ class JsonPageSource:
         has_links = isinstance(page.get("links"), list)
         more: bool | None = None
         if self.layout.count_spans_links and self._rows_received <= self._rows_requested:
-            more = self._rows_received == self._rows_requested
+            is_cut_short = bool(rows) and not self._follows_link
+            more = is_cut_short or self._rows_received == self._rows_requested
         elif has_links and self.layout.ends_without_link:
             more = False
         total = _coerce_total_count(page.get(self.layout.total_key))

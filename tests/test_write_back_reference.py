@@ -96,6 +96,22 @@ def test_a_frame_of_an_unstated_system_is_refused_until_it_is_named() -> None:
     assert server.references == [{"wkid": 2227}, None]
 
 
+def test_a_merged_frame_of_an_unstated_system_is_refused_too() -> None:
+    pd = pytest.importorskip("pandas")
+    pytest.importorskip("geopandas")
+    server = _Server(None)
+    with _client(server) as client:
+        layer = client.layer("parcels", 0)
+        frame = layer.query(crs=3857).to_geodataframe()
+        notes = pd.DataFrame({"OBJECTID": frame["OBJECTID"], "note": "checked"})
+        for merged in (frame.merge(notes, on="OBJECTID"), frame.join(notes[["note"]]), frame.set_geometry(frame.translate(1))):
+            with pytest.raises(HonuaInvalidFeatureError, match="set_crs"):
+                layer.apply_edits(updates=merged)
+        layer.apply_edits(updates=frame.merge(notes, on="OBJECTID").set_crs(2227))
+        layer.apply_edits(updates=layer.query().to_geodataframe().merge(notes, on="OBJECTID"))
+    assert server.references == [{"wkid": 2227}, None]
+
+
 def test_features_of_local_files_and_ogc_are_written_as_x_y_in_their_system() -> None:
     pytest.importorskip("pyproj")
     north_first = QueryFeature(id=7, properties={}, geometry=POINT, spatial_reference={"uri": f"{EPSG}2193"})

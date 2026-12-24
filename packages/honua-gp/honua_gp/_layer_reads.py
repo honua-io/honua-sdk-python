@@ -208,7 +208,8 @@ class LayerReader:
     def features(self, where: str | None = None, **options: Any) -> Iterator[Any]:
         options = self._query_options(where, options)
         if self.object_ids is None:
-            return iter(self.source.iter_features(**options))
+            features: Iterator[Any] = iter(self.source.iter_features(**options))
+            return features
         return self._selected(self.source.iter_features, options)
 
     def editable_features(self, where: str | None = None, **options: Any) -> Iterator[Any]:

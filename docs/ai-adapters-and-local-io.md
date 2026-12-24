@@ -173,8 +173,10 @@ Every reader gives each feature the coordinate system that the file states, and 
 writer and conversion keeps it. `write_flatgeobuf` labels the file with that system. Set
 `FlatGeobufWriteOptions(crs=...)` only for features that state none, such as ones you built
 yourself. Without either, the file has no coordinate system. An integer, a boolean or a
-missing value is stored as it is, and a column whose values fit no single number type is
-written as text.
+missing value is stored as it is, and so are bytes, for which `pyogrio` also needs
+`honua-sdk[arrow]`. A column whose values fit no single type is written as text, and so are
+times with parts of a millisecond. A FlatGeobuf file with a missing or empty geometry has no
+spatial index. Geometries with heights must all have one type.
 
 A CSV file cannot state a coordinate system, except by the `SRID=` prefix of EWKT. Columns
 called latitude and longitude are read as EPSG:4326. For any other CSV file, pass

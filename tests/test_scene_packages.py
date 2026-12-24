@@ -261,6 +261,23 @@ async def test_the_byte_limit_stops_within_one_large_tile() -> None:
         client.scenes().build_offline_package("campus", max_package_bytes=3000)
 
 
+async def test_the_byte_limit_stops_within_the_root_tileset() -> None:
+    bodies: list[_LargeTile] = []
+    scene = _scene({}, [])
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/scenes/campus":
+            return scene(request)
+        bodies.append(_LargeTile())
+        return httpx.Response(200, stream=bodies[-1])
+
+    for error in await _with_both_clients(
+        answer, lambda c: c.scenes().build_offline_package("campus", max_package_bytes=3000)
+    ):
+        assert "max_package_bytes=3000" in str(error)
+    assert [body.sent <= 3000 for body in bodies] == [True, True]
+
+
 async def test_a_region_up_to_the_antimeridian_is_a_valid_extent() -> None:
     region = [-3.14159265359, -1.570796326795, 3.14159265359, 1.570796326795, 0, 10**2]
     files = {"tileset.json": _tileset(boundingVolume={"region": region})}

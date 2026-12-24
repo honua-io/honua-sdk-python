@@ -19,13 +19,13 @@ answering from a different dataset.
 from __future__ import annotations
 
 import base64
-import binascii
 import json
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from honua_sdk._feature_crs import declared_srid
+from honua_sdk._json_parse_errors import JSON_PARSE_ERRORS
 
 from ._errors import ExecuteError
 
@@ -85,7 +85,7 @@ def _decode_data_uri(href: str) -> Any:
         return None
     try:
         return json.loads(base64.b64decode(href.split(_BASE64_MARKER, 1)[1], validate=True))
-    except (binascii.Error, ValueError):
+    except JSON_PARSE_ERRORS:
         return None
 
 

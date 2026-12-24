@@ -21,7 +21,7 @@ package manifests parse identically across SDKs.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import unquote, urlsplit
@@ -365,27 +365,31 @@ def _resolve_package_context(
     )
 
 
-@dataclass(frozen=True)
+@dataclass
 class _PackageBuild:
-    """An offline package while its tiles are fetched."""
+    """An offline package while its tilesets and tiles are fetched."""
 
     context: _PackageBuildContext
     scene: HonuaSceneMetadata
     scene_document: bytes
-    tileset_document: bytes
     walk: _sw.PackageWalk
-    tile_assets: list[HonuaScenePackageBuildAsset]
+    tileset_document: bytes = b""
+    tile_assets: list[HonuaScenePackageBuildAsset] = field(default_factory=list)
+
+    def add_root(self, tileset: bytes) -> None:
+        self.walk.add_root(tileset)
+        self.tileset_document = tileset
+        self.scene = replace(self.scene, bounds=_sw.package_bounds(self.scene, self.walk.root))
 
     def add(self, content: HonuaTilesetContent, payload: bytes) -> None:
         self.tile_assets.append(_tile_build_asset(self.walk.add(content, payload), payload))
 
 
-def _start_package(context: _PackageBuildContext, scene: HonuaSceneMetadata, tileset: bytes) -> _PackageBuild:
+def _start_package(context: _PackageBuildContext, scene: HonuaSceneMetadata) -> _PackageBuild:
     scene_document = _scene_metadata_bytes(scene)
     walk = _sw.PackageWalk(_sw.PackageLimits(context.max_tilesets, context.max_package_bytes))
-    walk.add_root(scene_document, tileset)
-    located = replace(scene, bounds=_sw.package_bounds(scene, walk.root))
-    return _PackageBuild(context, located, scene_document, tileset, walk, [])
+    walk.add_scene(scene_document)
+    return _PackageBuild(context, scene, scene_document, walk)
 
 
 def _assemble_scene_package(build: _PackageBuild) -> HonuaScenePackageBuildResult:
@@ -629,8 +633,10 @@ class SceneClient(_SyncProtocol):
         )
 
         scene = self.get_scene(resolved, timeout=timeout, extra_headers=extra_headers)
-        tileset = self.fetch_tile(resolved, "tileset.json", timeout=timeout, extra_headers=extra_headers)
-        package = _start_package(context, scene, tileset.content)
+        package = _start_package(context, scene)
+        root_path = _tileset_path(resolved)
+        root = _st.read_asset_sync(self.client, root_path, package.walk, timeout=timeout, extra_headers=extra_headers)
+        package.add_root(root)
         for content in package.walk.pending():
             path = _scene_asset_path(resolved, content.resolved_path)
             tile = _st.read_asset_sync(self.client, path, package.walk, timeout=timeout, extra_headers=extra_headers)
@@ -831,8 +837,10 @@ class AsyncSceneClient(_AsyncProtocol):
         )
 
         scene = await self.get_scene(resolved, timeout=timeout, extra_headers=extra_headers)
-        tileset = await self.fetch_tile(resolved, "tileset.json", timeout=timeout, extra_headers=extra_headers)
-        package = _start_package(context, scene, tileset.content)
+        package = _start_package(context, scene)
+        root_path = _tileset_path(resolved)
+        root = await _st.read_asset_async(self.client, root_path, package.walk, timeout=timeout, extra_headers=extra_headers)
+        package.add_root(root)
         for content in package.walk.pending():
             path = _scene_asset_path(resolved, content.resolved_path)
             tile = await _st.read_asset_async(self.client, path, package.walk, timeout=timeout, extra_headers=extra_headers)

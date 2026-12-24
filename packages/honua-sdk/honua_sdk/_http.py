@@ -24,6 +24,7 @@ from ._auth_core import (
 )
 from ._foreign_redirects import note_what_must_stay, withhold_credentials
 from ._grpc_address import grpc_addresses
+from ._json_parse_errors import JSON_PARSE_ERRORS
 from ._raster_errors import HttpErrorContext, build_specialized_raster_error
 from ._redaction import redact_headers, redact_url
 from .errors import (
@@ -579,7 +580,7 @@ def to_http_error(response: httpx.Response) -> HonuaHttpError:
     if response.content:
         try:
             body = response.json()
-        except ValueError:
+        except JSON_PARSE_ERRORS:
             body = response.text
     if isinstance(body, Mapping):
         message = describe_failure(body) or message

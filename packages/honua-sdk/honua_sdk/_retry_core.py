@@ -30,6 +30,7 @@ from typing import Any, TypeAlias
 import httpx
 
 from ._http import parse_retry_after
+from ._json_parse_errors import JSON_PARSE_ERRORS
 
 AuthRefreshHook: TypeAlias = Callable[[httpx.Request], bool]
 AsyncAuthRefreshHook: TypeAlias = Callable[[httpx.Request], Awaitable[bool]]
@@ -188,7 +189,7 @@ def _read_buffered_json_mapping(response: httpx.Response) -> Mapping[str, Any] |
         return None
     try:
         payload = response.json()
-    except ValueError:
+    except JSON_PARSE_ERRORS:
         return None
     return payload if isinstance(payload, Mapping) else None
 

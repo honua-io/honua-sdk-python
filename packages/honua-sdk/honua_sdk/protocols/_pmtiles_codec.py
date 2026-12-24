@@ -10,6 +10,8 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+from honua_sdk._json_parse_errors import JSON_PARSE_ERRORS
+
 from ._base import JsonObject
 from ._pmtiles_models import (
     PMTILES_HEADER_SIZE,
@@ -228,7 +230,7 @@ def parse_metadata_json(raw_bytes: bytes) -> JsonObject:
         return {}
     try:
         parsed = json.loads(raw_bytes.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except JSON_PARSE_ERRORS as exc:
         raise HonuaPmtilesError("invalid-metadata", "PMTiles archive metadata is not valid JSON.") from exc
     if not isinstance(parsed, dict):
         raise HonuaPmtilesError("invalid-metadata", "PMTiles archive metadata must be a JSON object.")

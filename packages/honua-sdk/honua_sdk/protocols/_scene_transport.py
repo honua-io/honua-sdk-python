@@ -13,6 +13,7 @@ from honua_sdk._client_protocol import SupportsAsyncStream, SupportsSyncStream
 from honua_sdk._default_transport import anonymous_async_transport, anonymous_transport
 from honua_sdk._followed_addresses import FollowedAddresses
 from honua_sdk._http import HTTP_LIBRARY_ERRORS, sticky_timeout, to_http_error, to_transport_error
+from honua_sdk._json_parse_errors import JSON_PARSE_ERRORS
 from honua_sdk._redaction import redact_document, redact_text, text_leaf_masker
 from honua_sdk._stream_bounds import (
     _read_bounded,
@@ -229,7 +230,7 @@ def _next_redirect_step(
 def _parse_json_document(content: bytes, error_cls: type[HonuaError]) -> JsonObject:
     try:
         parsed = json.loads(content.decode("utf-8"))
-    except (ValueError, UnicodeDecodeError) as exc:
+    except JSON_PARSE_ERRORS as exc:
         raise error_cls("Scene JSON document was malformed.") from exc
     if not isinstance(parsed, dict):
         raise error_cls("Scene JSON document did not contain an object.")

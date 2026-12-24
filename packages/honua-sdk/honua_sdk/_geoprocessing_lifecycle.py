@@ -28,6 +28,7 @@ from ._http import (
     to_http_error,
     to_transport_error,
 )
+from ._json_parse_errors import JSON_PARSE_ERRORS
 from ._masked_printing import print_without_credentials
 from ._stream_bounds import (
     _read_bounded,
@@ -78,7 +79,7 @@ def decode_json_payload(data: bytes | str, context: str) -> Any:
     try:
         text = data.decode("utf-8") if isinstance(data, bytes) else data
         return json.loads(text)
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except JSON_PARSE_ERRORS as exc:
         raise HonuaError(f"Geoprocessing {context} payload is not valid JSON: {exc}") from exc
 
 

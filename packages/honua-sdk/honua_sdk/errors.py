@@ -37,6 +37,7 @@ from enum import StrEnum
 from typing import Any, TypeAlias
 
 from ._error_text import error_details, explained_message
+from ._json_parse_errors import JSON_PARSE_ERRORS
 from ._masked_printing import print_without_credentials
 from ._redaction import (
     is_credential_name,
@@ -330,7 +331,7 @@ def _grpc_failure_receipt(
     details = _first(trailing, "honua-error-details") or _first(initial, "honua-error-details")
     try:
         errors: object = json.loads(details) if details else None
-    except json.JSONDecodeError:
+    except JSON_PARSE_ERRORS:
         errors = None
     return TerminalFailureReceipt(
         transport_status=None,

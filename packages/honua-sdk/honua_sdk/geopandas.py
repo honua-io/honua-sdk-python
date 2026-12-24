@@ -42,6 +42,7 @@ __all__ = [
 try:
     import geopandas as gpd
     import pandas as pd
+    import shapely
     from pyproj.exceptions import CRSError
     from shapely.geometry import (
         MultiLineString,
@@ -64,6 +65,20 @@ _ADDED_COLUMNS_ATTR = "honua_sdk_added_columns"
 _OBJECT_ID_FIELD_ATTR = "honua_sdk_object_id_field"
 #: Set on a frame of features that were asked for in a CRS, or read from a file, and do not state their system.
 _UNKNOWN_CRS_ATTR = "honua_sdk_unknown_crs"
+#: The same mark on each shape. A merge drops the one on the frame, and some changes of a shape drop this one.
+_UNKNOWN_CRS_SRID = -2
+
+
+def _marked_unknown(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+    shapes = shapely.set_srid(gdf.geometry.to_numpy(), _UNKNOWN_CRS_SRID)
+    marked = gdf.set_geometry(gpd.GeoSeries(shapes, index=gdf.index, name=gdf.geometry.name))
+    marked.attrs[_UNKNOWN_CRS_ATTR] = True
+    return marked
+
+
+def _is_unknown(gdf: gpd.GeoDataFrame) -> bool:
+    has_marked_shape = (shapely.get_srid(gdf.geometry.to_numpy()) == _UNKNOWN_CRS_SRID).any()
+    return gdf.crs is None and bool(gdf.attrs.get(_UNKNOWN_CRS_ATTR) or has_marked_shape)
 
 
 def sdk_added_columns(gdf: gpd.GeoDataFrame) -> list[str]:
@@ -339,7 +354,7 @@ def _typed_features_frame(features: Any, system: CoordinateSystem) -> gpd.GeoDat
     frame = pd.DataFrame(rows, dtype=object)
     gdf = _labelled(_with_geometry(frame, geometries), _as_crs(system.crs))
     if system.crs is None and any(map(states_reference, features)):
-        gdf.attrs[_UNKNOWN_CRS_ATTR] = True
+        gdf = _marked_unknown(gdf)
     if not has_id_field and "id" in gdf.columns:
         gdf.attrs[_ADDED_COLUMNS_ATTR] = ["id"]
     if object_id_field is not None:
@@ -613,7 +628,7 @@ def geodataframe_to_features(
     """
     _ensure_deps()
 
-    if gdf.crs is None and gdf.attrs.get(_UNKNOWN_CRS_ATTR):
+    if _is_unknown(gdf):
         raise ValueError("The coordinate system of its features is unknown. Name it with set_crs().")
     spatial_reference = geoservices_spatial_reference(gdf.crs) or reference_from_crs(gdf.crs)
     left_out = {gdf.geometry.name, *sdk_added_columns(gdf)}

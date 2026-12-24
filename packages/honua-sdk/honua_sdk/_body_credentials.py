@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from ._foreign_redirects import is_position_in_list
+from ._json_parse_errors import JSON_PARSE_ERRORS
 from ._redaction import is_credential_name
 
 #: Names such as ``secretReference`` and ``credentialMode``, which say where a credential is kept or what kind it is.
@@ -61,7 +62,7 @@ def _parsed(content: Any) -> Any:
         return None
     try:
         return json.loads(content)
-    except (ValueError, RecursionError):
+    except JSON_PARSE_ERRORS:
         return None
 
 

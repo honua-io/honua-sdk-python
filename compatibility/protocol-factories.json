@@ -37,9 +37,9 @@
         "signature": "(self) -> \"'AsyncGeoServicesGeometryServerClient'\""
       },
       "grpc": {
-        "parameters": "(self, *, target: 'str | None' = None, insecure: 'bool | None' = None, credentials: 'Any' = None, timeout: 'float | None' = 30.0, extra_metadata: 'Mapping[str, str] | None' = None, **options: 'Unpack[ClientGrpcOptions]')",
+        "parameters": "(self, *, target: 'str | None' = None, insecure: 'bool | None' = None, credentials: 'Any' = None, timeout: 'float | httpx.Timeout | None' = None, extra_metadata: 'Mapping[str, str] | None' = None, **options: 'Unpack[ClientGrpcOptions]')",
         "returns": "HonuaGrpcAsyncClient",
-        "signature": "(self, *, target: 'str | None' = None, insecure: 'bool | None' = None, credentials: 'Any' = None, timeout: 'float | None' = 30.0, extra_metadata: 'Mapping[str, str] | None' = None, **options: 'Unpack[ClientGrpcOptions]') -> \"'HonuaGrpcAsyncClient'\""
+        "signature": "(self, *, target: 'str | None' = None, insecure: 'bool | None' = None, credentials: 'Any' = None, timeout: 'float | httpx.Timeout | None' = None, extra_metadata: 'Mapping[str, str] | None' = None, **options: 'Unpack[ClientGrpcOptions]') -> \"'HonuaGrpcAsyncClient'\""
       },
       "image_server": {
         "parameters": "(self, service_id: 'str | ServiceAddress | None' = None)",
@@ -204,9 +204,9 @@
         "signature": "(self) -> \"'GeoServicesGeometryServerClient'\""
       },
       "grpc": {
-        "parameters": "(self, *, target: 'str | None' = None, insecure: 'bool | None' = None, credentials: 'Any' = None, timeout: 'float | None' = 30.0, extra_metadata: 'Mapping[str, str] | None' = None, **options: 'Unpack[ClientGrpcOptions]')",
+        "parameters": "(self, *, target: 'str | None' = None, insecure: 'bool | None' = None, credentials: 'Any' = None, timeout: 'float | httpx.Timeout | None' = None, extra_metadata: 'Mapping[str, str] | None' = None, **options: 'Unpack[ClientGrpcOptions]')",
         "returns": "HonuaGrpcClient",
-        "signature": "(self, *, target: 'str | None' = None, insecure: 'bool | None' = None, credentials: 'Any' = None, timeout: 'float | None' = 30.0, extra_metadata: 'Mapping[str, str] | None' = None, **options: 'Unpack[ClientGrpcOptions]') -> \"'HonuaGrpcClient'\""
+        "signature": "(self, *, target: 'str | None' = None, insecure: 'bool | None' = None, credentials: 'Any' = None, timeout: 'float | httpx.Timeout | None' = None, extra_metadata: 'Mapping[str, str] | None' = None, **options: 'Unpack[ClientGrpcOptions]') -> \"'HonuaGrpcClient'\""
       },
       "image_server": {
         "parameters": "(self, service_id: 'str | ServiceAddress | None' = None)",

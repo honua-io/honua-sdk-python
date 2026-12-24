@@ -10,8 +10,12 @@ import httpx
 import pytest
 
 from honua_admin import AsyncHonuaAdminClient, HonuaAdminClient
-from honua_sdk import AsyncHonuaClient, HonuaClient
+from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaError
+from honua_sdk._async_retry import AsyncRetryTransport
+from honua_sdk._retry import RetryTransport
 from honua_sdk._geoprocessing_lifecycle import _fetch_approved_artifact_async, _fetch_approved_artifact_sync
+from honua_sdk.protocols import SceneAccessFetchOptions
+from honua_sdk.protocols._scene_transport import _fetch_public_endpoint_async, _fetch_public_endpoint_sync
 
 _BASE_URL = "https://gis.example.test"
 _CANDIDATES = {"candidates": [{"address": "1 Main St", "location": {"x": 1, "y": 2}, "score": 100}]}
@@ -149,3 +153,83 @@ async def test_exports_from_another_origin_use_the_sticky_timeout(client_type: A
     await _finish(clone.download_export("https://files.example.test/export.zip", request_options=options))
 
     assert server.requests[0].extensions["timeout"]["read"] == 3
+
+
+async def _read_scene_asset(client: Any, url: str) -> None:
+    fetch: Any = _fetch_public_endpoint_sync if isinstance(client, HonuaClient) else _fetch_public_endpoint_async
+    await _finish(fetch(client, url, {"error_cls": HonuaError, "fetch_options": SceneAccessFetchOptions()}))
+
+
+async def _read_artifact(client: Any, url: str) -> None:
+    fetch: Any = _fetch_approved_artifact_sync if isinstance(client, HonuaClient) else _fetch_approved_artifact_async
+    await _finish(fetch(client, url))
+
+
+async def _download_export(client: Any, url: str) -> None:
+    from honua_admin import TransferRequestOptions
+
+    options = TransferRequestOptions(approved_download_origins=("https://files.example.test",))
+    await _finish(client.download_export(url, request_options=options))
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("client_type", "http_type", "read"),
+    [
+        (HonuaClient, httpx.Client, _read_scene_asset),
+        (AsyncHonuaClient, httpx.AsyncClient, _read_scene_asset),
+        (HonuaClient, httpx.Client, _read_artifact),
+        (AsyncHonuaClient, httpx.AsyncClient, _read_artifact),
+        (HonuaAdminClient, httpx.Client, _download_export),
+        (AsyncHonuaAdminClient, httpx.AsyncClient, _download_export),
+    ],
+)
+async def test_other_origins_are_reached_over_the_routes_of_the_supplied_client_without_its_key(
+    client_type: Any, http_type: Any, read: Any
+) -> None:
+    configured, files = _Server(), _Server()
+    supplied = http_type(
+        base_url=_BASE_URL,
+        headers={"X-API-Key": "caller-key"},
+        transport=httpx.MockTransport(configured),
+        mounts={"all://files.example.test": httpx.MockTransport(files)},
+    )
+
+    await read(client_type(_BASE_URL, client=supplied), "https://files.example.test/file.zip")
+
+    (request,) = files.requests
+    assert configured.requests == []
+    assert "x-api-key" not in request.headers
+    assert not supplied.is_closed
+
+
+class _RecoveringServer(_Server):
+    """Loses one connection and refuses one request before it answers."""
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        answer = super().__call__(request)
+        if len(self.requests) == 1:
+            raise httpx.ConnectError("reset")
+        return httpx.Response(503, headers={"Retry-After": "0"}) if len(self.requests) == 2 else answer
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("client_type", [HonuaAdminClient, AsyncHonuaAdminClient])
+@pytest.mark.parametrize("supplies_client", [True, False])
+async def test_an_export_of_another_origin_is_retried_without_the_key(
+    client_type: Any, supplies_client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("honua_sdk._retry_core.random.uniform", lambda *_: 0.0)
+    files = _RecoveringServer()
+    is_async = client_type is AsyncHonuaAdminClient
+    if supplies_client:
+        retries = (AsyncRetryTransport if is_async else RetryTransport)(httpx.MockTransport(files))
+        http_type = httpx.AsyncClient if is_async else httpx.Client
+        client = client_type(_BASE_URL, client=http_type(headers={"X-API-Key": "k"}, transport=retries, base_url=_BASE_URL))
+    else:
+        client = client_type(_BASE_URL, api_key="k", transport=httpx.MockTransport(files))
+
+    await _download_export(client, "https://files.example.test/file.zip")
+
+    assert len(files.requests) == 3
+    assert not any("x-api-key" in request.headers for request in files.requests)

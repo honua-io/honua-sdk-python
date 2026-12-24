@@ -257,6 +257,7 @@ _COMMON_RULES: tuple[Rule, ...] = (
     _rule(r"\basync_geocoding\b", "geocoding"),
     _rule(r"\basync_portal\b", "portal"),
     _rule(r"\bSupportsAsync", "SupportsSync"),
+    _rule(r"\banonymous_async_transport\b", "anonymous_transport"),
     # The gRPC client class embeds ``Async`` mid-identifier
     # (``HonuaGrpcAsyncClient``), so the generic ``\bAsync`` strip below — which
     # requires a word boundary immediately before ``Async`` — never fires on it.

@@ -14,6 +14,7 @@ import argparse
 import base64
 import binascii
 import json
+import math
 import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -34,6 +35,7 @@ _GEOJSON_GEOMETRY_TYPES = frozenset({
     "Point", "MultiPoint", "LineString", "MultiLineString", "Polygon", "MultiPolygon", "GeometryCollection",
     "Feature", "FeatureCollection",
 })
+_JSON_ARRAY_INPUTS = frozenset({"groupKeys"})
 _JSON_TEXT_INPUTS = frozenset({"outStatistics", "geometry"})
 
 
@@ -117,6 +119,8 @@ def _invalid_plan(detail: str) -> ProcessRejectedError:
 
 def _check_plan(plan: Any) -> None:
     steps = plan.get("steps") if isinstance(plan, Mapping) else None
+    if isinstance(plan, Mapping) and not isinstance(plan.get("planId"), str):
+        raise ProcessRejectedError("The analysis plan must contain a string 'planId' property.")
     if not isinstance(steps, list) or not steps:
         raise _invalid_plan("a plan needs steps.")
     if len(steps) > 1:
@@ -145,12 +149,13 @@ def _is_base64_wkb(value: Any) -> bool:
     return encoded[:1] in (b"\x00", b"\x01")
 
 
-def _is_number(_name: str, value: Any) -> bool:
+def _is_number(name: str, value: Any) -> bool:
     try:
-        float(value)
+        number = float(value)
     except (TypeError, ValueError):
         return False
-    return not isinstance(value, bool)
+    is_allowed = math.isfinite(number) and not (name == "distance" and number < 0)
+    return is_allowed and not isinstance(value, bool)
 
 
 def _is_integer(name: str, value: Any) -> bool:
@@ -162,16 +167,23 @@ def _is_boolean(_name: str, value: Any) -> bool:
 
 
 def _is_text(name: str, value: Any) -> bool:
+    if name in _JSON_ARRAY_INPUTS:
+        return _json_list(value) is not None
     # The server reads a list or an object sent as text by its JSON spelling, which only these inputs understand.
     return name in _JSON_TEXT_INPUTS or not isinstance(value, (list, Mapping))
 
 
 def _is_wkb_array(_name: str, value: Any) -> bool:
+    items = _json_list(value)
+    return bool(items) and all(_is_base64_wkb(item) for item in items or ())
+
+
+def _json_list(value: Any) -> list[Any] | None:
     try:
         items = json.loads(value) if isinstance(value, str) else value
     except json.JSONDecodeError:
-        return False
-    return isinstance(items, list) and bool(items) and all(_is_base64_wkb(item) for item in items)
+        return None
+    return items if isinstance(items, list) else None
 
 
 def _is_object(_name: str, value: Any) -> bool:

@@ -36,9 +36,12 @@ TOUCHING = _hole(0, 0, 4)
         ([FIRST, SECOND, TOUCHING], [[FIRST, TOUCHING], [SECOND]]),
         ([FIRST, OUTSIDE], [[FIRST], [OUTSIDE]]),
         ([HOLE_IN_FIRST], [[HOLE_IN_FIRST]]),
+        ([HOLE_IN_FIRST, FIRST], [[FIRST, HOLE_IN_FIRST]]),
+        ([], []),
     ],
     ids=[
-        "in-order", "after-both-parts", "before-its-part", "island", "island-first", "touching", "in-no-part", "reversed"
+        "in-order", "after-both-parts", "before-its-part", "island", "island-first", "touching", "in-no-part", "reversed",
+        "hole-first", "no-rings",
     ],
 )
 def test_a_hole_belongs_to_the_smallest_part_around_it(rings: list[Ring], parts: list[list[Ring]]) -> None:

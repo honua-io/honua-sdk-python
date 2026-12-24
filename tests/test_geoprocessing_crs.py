@@ -71,6 +71,15 @@ def test_a_chain_keeps_a_result_that_needs_no_reprojection(run: Run, crs: CrsRef
     assert srid_of(server.sent[1][1]["input"]) == 3857
 
 
+def test_a_chain_knows_the_crs_that_its_first_step_asked_for(run: Run) -> None:
+    server = GpServer(answers={"conversion.feature-project": layer_output({"href": STREAM})})
+    options = ChainOptions(crs=WEB_MERCATOR, wait=AT_ONCE)
+    projected = {"targetSrid": 2263}
+    run(server, lambda gp: gp.chain(1, options).step("conversion.feature-project", projected).clip(in_crs(3857)).run())
+    assert server.sent[1][0] == "transform.reproject"
+    assert (server.sent[1][1]["fromSrid"], server.sent[1][1]["toSrid"]) == ("2263", "3857")
+
+
 def test_a_chain_does_not_guess_the_crs_of_a_result(run: Run) -> None:
     server = GpServer(answers={"analytics.buffer-aggregate": layer_output({"value": FEATURES})})
     with pytest.raises(HonuaError, match="did not say which coordinate system"):
@@ -88,6 +97,15 @@ def test_both_inputs_of_an_overlay_keep_their_crs(run: Run, operation: str) -> N
     run(server, lambda gp: getattr(gp, operation)(first, second))
     srids = {srid_of(value) for value in server.sent[0][1].values()}
     assert srids == {3857, 32604}
+
+
+@pytest.mark.parametrize("wrap", [lambda fc: fc, lambda fc: {"value": fc}, lambda fc: {"out": {"value": fc}}])
+def test_a_crs_member_counts_wherever_the_collection_stands(run: Run, wrap: Any) -> None:
+    server = GpServer()
+    parcels = {**FEATURES, "crs": {"type": "name", "properties": {"name": "EPSG:3857"}}}
+    run(server, lambda gp: gp.clip(wrap(parcels), wrap(parcels)))
+    sent = server.sent[0][1]
+    assert srid_of(sent["input"]) == srid_of(sent["clip"]) == 3857
 
 
 def test_zones_keep_their_crs(run: Run) -> None:

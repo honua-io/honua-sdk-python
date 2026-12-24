@@ -6,7 +6,7 @@ import uuid
 from collections.abc import Mapping
 from typing import Any
 
-from ._feature_crs import WGS84_SRID, collection_in_data_uri, declared_srid
+from ._feature_crs import WGS84_SRID, collection_in_data_uri, declared_srid, is_unlabelled
 from ._geoprocessing_models import LayerReference
 from ._geoprocessing_raster_analytics import encode_zones_base64
 from ._geoprocessing_results import RasterReference
@@ -39,6 +39,9 @@ _GEOMETRY_INPUTS = {
     "geometry.union": "wkbs",
 }
 _GEOMETRY_LIST_INPUT = "wkbs"
+_GROUP_KEYS_INPUT = "groupKeys"
+_JSON_LIST_INPUTS = frozenset({_GEOMETRY_LIST_INPUT, _GROUP_KEYS_INPUT})
+_OUTPUT_SRID_INPUTS = ("toSrid", "targetSrid", "outSrid")
 
 
 def takes_one_geometry(process_id: str) -> bool:
@@ -49,14 +52,14 @@ def takes_one_geometry(process_id: str) -> bool:
 def _parameter_value(name: str, value: Any) -> Any:
     """Write one process parameter the way the server reads it.
 
-    The server takes a list of names or ids as comma-separated text. It reads a list of geometries, and anything
-    with an object in it, as JSON.
+    The server takes a list of names or ids as comma-separated text. It reads a list of geometries or of their group
+    keys, and anything with an object in it, as JSON.
     """
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, (list, tuple)):
         is_flat = not any(isinstance(item, (Mapping, list, tuple)) for item in value)
-        return ",".join(str(item) for item in value) if is_flat and name != _GEOMETRY_LIST_INPUT else list(value)
+        return ",".join(str(item) for item in value) if is_flat and name not in _JSON_LIST_INPUTS else list(value)
     return value if isinstance(value, Mapping) else str(value)
 
 
@@ -68,8 +71,16 @@ def _parameter_inputs(parameters: Mapping[str, Any] | None) -> JsonObject:
 
 def _layer_inputs(process_id: str, layer: LayerReference, parameters: Mapping[str, Any] | None) -> JsonObject:
     """Build the inputs of a process that runs on the features of *layer*."""
-    features = _geometry_inputs(process_id, layer) if process_id.startswith("geometry.") else layer.to_inputs()
-    return {**features, **_parameter_inputs(parameters)}
+    if not process_id.startswith("geometry."):
+        return {**layer.to_inputs(), **_parameter_inputs(parameters)}
+    inputs = {**_geometry_inputs(process_id, layer), **_parameter_inputs(parameters)}
+    keys, geometries = inputs.get(_GROUP_KEYS_INPUT), inputs.get(_GEOMETRY_LIST_INPUT, ())
+    if isinstance(keys, list) and len(keys) != len(geometries):
+        raise ValueError(
+            f"{process_id} needs one group key for each geometry, but got {len(keys)} keys for {len(geometries)} "
+            "geometries. Leave out the features without a geometry, and their keys."
+        )
+    return inputs
 
 
 def _geometry_inputs(process_id: str, layer: LayerReference) -> JsonObject:
@@ -80,7 +91,10 @@ def _geometry_inputs(process_id: str, layer: LayerReference) -> JsonObject:
     geometries = [feature["geometry"] for feature in collection["features"] if feature.get("geometry") is not None]
     name = _GEOMETRY_INPUTS.get(process_id, "wkb")
     srid_name = "fromSrid" if process_id == "geometry.project" else "srid"
-    srid = {srid_name: str(declared_srid(collection) or WGS84_SRID)}
+    declared = declared_srid(collection)
+    if declared is None and not is_unlabelled(collection):
+        raise ValueError(f"The features say that their coordinate system is unknown, so {process_id} cannot use them.")
+    srid = {srid_name: str(declared or WGS84_SRID)}
     if name == _GEOMETRY_LIST_INPUT:
         return {name: [geojson_to_base64_wkb(geometry) for geometry in geometries], **srid}
     if len(geometries) != 1:
@@ -91,9 +105,14 @@ def _geometry_inputs(process_id: str, layer: LayerReference) -> JsonObject:
     return {name: geojson_to_base64_wkb(geometries[0]), **srid}
 
 
+def requested_output_srid(inputs: Mapping[str, Any]) -> int | None:
+    """The coordinate system that *inputs* ask a process to answer in, when they name one."""
+    return next((int(inputs[name]) for name in _OUTPUT_SRID_INPUTS if inputs.get(name)), None)
+
+
 def geometry_output_srid(inputs: Mapping[str, Any]) -> int:
     """The coordinate system in which a ``geometry.*`` process answers a request with *inputs*."""
-    return int(inputs.get("toSrid") or inputs.get("srid") or inputs.get("fromSrid") or WGS84_SRID)
+    return requested_output_srid(inputs) or int(inputs.get("srid") or inputs.get("fromSrid") or WGS84_SRID)
 
 
 def _plan_inputs(plan: Mapping[str, Any]) -> JsonObject:

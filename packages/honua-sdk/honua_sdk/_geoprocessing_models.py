@@ -42,12 +42,12 @@ def is_feature_stream_uri(uri: str) -> bool:
 
 
 def encode_geojson_data_uri(feature_collection: Mapping[str, Any]) -> str:
-    """Encode a GeoJSON FeatureCollection as a base64 ``data:`` URI."""
+    """Encode a GeoJSON FeatureCollection, with the coordinate system it names, as a base64 ``data:`` URI."""
     if feature_collection.get("type") != "FeatureCollection" or not isinstance(
         feature_collection.get("features"), list
     ):
         raise ValueError("Expected a GeoJSON FeatureCollection mapping with a features list.")
-    raw = json.dumps(feature_collection, separators=(",", ":")).encode("utf-8")
+    raw = json.dumps(with_srid(feature_collection), separators=(",", ":")).encode("utf-8")
     return f"data:application/geo+json;base64,{base64.b64encode(raw).decode('ascii')}"
 
 

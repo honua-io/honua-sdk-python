@@ -16,7 +16,7 @@ from ._geoprocessing_inputs import (
 )
 from ._geoprocessing_lifecycle import CommittedSinkReceipt, ExecutionOptions, WaitOptions
 from ._geoprocessing_models import CrsReference, JsonObject, LayerReference
-from ._geoprocessing_requests import _layer_inputs, geometry_output_srid
+from ._geoprocessing_requests import _layer_inputs, geometry_output_srid, requested_output_srid
 from ._geoprocessing_results import (
     LayerDestination,
     _feature_collection_from_output,
@@ -286,7 +286,7 @@ class _ChainRunner:
         if target is None or layer_id is None:
             return None
         if _fetchable_output_href(first.result.results) is not None:
-            source = yield self.gp._layer_srid(layer_id)
+            source = requested_output_srid(first.inputs) or (yield self.gp._layer_srid(layer_id))
         else:
             source = _returned_srid(first.result.results)
         if source is None or source == target.srid:

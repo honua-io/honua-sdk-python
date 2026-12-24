@@ -43,12 +43,16 @@ class GpServer:
     failing: str | None = None
     status_error: int | None = None
     storage_srid: int = 32604
+    is_slow: bool = False
+    """Whether the server gives up on a synchronous execution, as it does after 30 seconds."""
     sent: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         parts = request.url.path.strip("/").split("/")
         if request.method == "POST":
             self.sent.append((parts[-2], json.loads(request.content)["inputs"]))
+            if self.is_slow and "respond-async" not in request.headers.get("Prefer", ""):
+                return httpx.Response(408, json={"title": "Synchronous execution did not complete", "status": 408})
             is_done_at_once = self.failing is None and self.status_error is None
             return httpx.Response(201, json=self._status("successful" if is_done_at_once else "accepted"))
         if parts[:3] == ["ogc", "features", "collections"]:

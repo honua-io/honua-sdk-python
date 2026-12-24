@@ -10,6 +10,7 @@ import pytest
 
 from _gp_server import FEATURES, POINT, STREAM, UTM_4N, WEB_MERCATOR, GpServer, Run, in_crs, layer_output, runner
 from honua_sdk.geoprocessing import LayerReference, LayerSelection, SpatialJoinOptions
+from scripts.process_contract import ProcessRejectedError, check_execution
 
 
 @pytest.fixture(params=["sync", "async"])
@@ -147,7 +148,82 @@ def test_a_geodataframe_comes_back_in_the_requested_crs(run: Run, case: tuple[st
     assert (result.geometry.iloc[0].x, result.geometry.iloc[0].y) == (1.0, 2.0)
 
 
+def test_a_geodataframe_needs_a_crs_with_an_epsg_code(run: Run) -> None:
+    geopandas = pytest.importorskip("geopandas")
+    from shapely.geometry import Point
+
+    albers = "+proj=aea +lat_1=20 +lat_2=23 +lat_0=3 +lon_0=-157 +x_0=0 +y_0=0 +datum=WGS84 +units=m"
+    frame = geopandas.GeoDataFrame(geometry=[Point(1, 2)], crs=albers)
+    server = GpServer()
+    with pytest.raises(ValueError, match=r"no EPSG code.*to_crs"):
+        run(server, lambda gp: gp.execute_dataframe("geometry.simplify", frame, parameters={"tolerance": 10}))
+    assert server.sent == []
+
+
+@pytest.mark.parametrize("rows", ["none", "empty-answer"])
+def test_a_geodataframe_without_result_geometries_has_the_requested_crs(run: Run, rows: str) -> None:
+    geopandas = pytest.importorskip("geopandas")
+    from shapely.geometry import Point
+
+    points = [Point(-157.8, 21.3)] if rows == "empty-answer" else []
+    frame = geopandas.GeoDataFrame({"name": ["a"] * len(points)}, geometry=points, crs="EPSG:4326")
+    empty = {"type": "FeatureCollection", "features": []}
+    server = GpServer(answers={"geometry.project": layer_output({"value": empty})})
+    result = run(server, lambda gp: gp.execute_dataframe("geometry.project", frame, parameters={"toSrid": 3857}))
+    assert result.crs.to_epsg() == 3857
+    assert result.geometry.isna().tolist() == [True] * len(points)
+
+
+@pytest.mark.parametrize(("timeout", "requests"), [(60.0, 2), (5.0, 1), (None, 2)])
+def test_a_long_row_becomes_a_job_that_the_timeout_applies_to(run: Run, timeout: float | None, requests: int) -> None:
+    geopandas = pytest.importorskip("geopandas")
+    from shapely.geometry import Point
+
+    frame = geopandas.GeoDataFrame(geometry=[Point(1, 2)], crs="EPSG:32604")
+    server = GpServer(answers={"geometry.centroid": layer_output({"value": POINT})}, is_slow=True)
+    result = run(server, lambda gp: gp.execute_dataframe("geometry.centroid", frame, timeout=timeout))
+    assert result.geometry.iloc[0].equals(Point(1, 2))
+    assert len(server.sent) == requests
+
+
+def test_features_in_an_unknown_crs_do_not_fit_a_geometry_process(run: Run) -> None:
+    unknown = {**FEATURES, "honua:spatialReference": {"schemaVersion": "honua.feature-crs/v1", "state": "unknown"}}
+    server = GpServer()
+    with pytest.raises(ValueError, match="coordinate system is unknown"):
+        run(server, lambda gp: gp.execute("geometry.centroid", LayerReference.from_geojson(unknown)))
+    assert server.sent == []
+
+
 # Parameters
+
+
+def test_group_keys_are_sent_as_a_json_list(run: Run) -> None:
+    server = GpServer()
+    pair = LayerReference.from_geojson({"type": "FeatureCollection", "features": [POINT, POINT]})
+    run(server, lambda gp: gp.execute("geometry.dissolve", pair, parameters={"groupKeys": ["x", "y"]}))
+    assert server.sent[0][1]["groupKeys"] == ["x", "y"]
+
+
+def test_group_keys_for_a_feature_without_a_geometry_are_refused(run: Run) -> None:
+    bare = {**POINT, "geometry": None}
+    pair = LayerReference.from_geojson({"type": "FeatureCollection", "features": [POINT, bare]})
+    with pytest.raises(ValueError, match="2 keys for 1 geometries"):
+        run(GpServer(), lambda gp: gp.execute("geometry.dissolve", pair, parameters={"groupKeys": ["x", "y"]}))
+
+
+@pytest.mark.parametrize(
+    ("process", "inputs"),
+    [
+        ("geometry.buffer", {"wkb": "AQ==", "srid": "4326", "distance": "NaN"}),
+        ("geometry.buffer", {"wkb": "AQ==", "srid": "4326", "distance": -1}),
+        ("geometry.dissolve", {"wkbs": ["AQ=="], "srid": "4326", "groupKeys": "x,y"}),
+        ("honua-geoprocessing", {"plan": {"steps": [{"processId": "surface.slope", "inputs": {"layerId": "1"}}]}}),
+    ],
+    ids=["not-a-number", "negative-distance", "group-keys-text", "plan-without-id"],
+)
+def test_the_offline_contract_refuses_what_the_server_refuses(process: str, inputs: dict[str, Any]) -> None:
+    with pytest.raises(ProcessRejectedError):
+        check_execution(process, inputs)
 
 
 def test_parameters_are_written_as_the_server_reads_them(run: Run) -> None:

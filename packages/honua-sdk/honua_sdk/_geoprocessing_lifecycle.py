@@ -32,7 +32,7 @@ from ._stream_bounds import (
     _read_error_body,
     _read_error_body_async,
 )
-from .errors import HonuaError, TerminalFailureReceipt, _http_failure_receipt
+from .errors import HonuaError, HonuaHttpError, HonuaTimeoutError, TerminalFailureReceipt, _http_failure_receipt
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .geoprocessing import GeoprocessingJob
@@ -345,6 +345,17 @@ class SubmissionOptions:
         validate_idempotency_key(self.idempotency_key)
 
 
+SYNC_EXECUTION_WINDOW = 30.0
+"""Seconds after which the server gives up a synchronous execution, whatever the client allows."""
+
+
+def is_unanswered_execution(error: HonuaError) -> bool:
+    """Whether a synchronous execution ended without a result because it took too long, not because it is wrong."""
+    return isinstance(error, HonuaTimeoutError) or (
+        isinstance(error, HonuaHttpError) and error.status_code == HTTPStatus.REQUEST_TIMEOUT
+    )
+
+
 @dataclass(frozen=True)
 class WaitOptions:
     """Bounded polling options for waiting on a geoprocessing job.
@@ -408,7 +419,7 @@ class GeoprocessingTimeoutError(HonuaError, TimeoutError):
         self.cancellation_requested = resolved.dismiss_on_timeout or dismiss_outcome is not None
         detail = (
             f"Geoprocessing job {job.job_id!r} did not reach a terminal status within {resolved.timeout}s "
-            f"(last status: {job.status!r})."
+            f"(last status: {job.status!r}{f', {job.message}' if job.message else ''})."
         )
         super().__init__(detail)
 

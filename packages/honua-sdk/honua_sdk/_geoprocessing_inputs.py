@@ -7,7 +7,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from ._feature_crs import with_srid
 from ._geoprocessing_lifecycle import ExecutionOptions
 from ._geoprocessing_models import ArtifactReference, CrsReference, LayerReference, encode_geojson_data_uri
 
@@ -93,7 +92,7 @@ def coerce_overlay_input(overlay: OverlayInput) -> str:
         return overlay.to_input_uri(process_id="Overlay LayerReference")
     if isinstance(overlay, Mapping):
         if overlay.get("type") == "FeatureCollection":
-            return encode_geojson_data_uri(with_srid(overlay))
+            return encode_geojson_data_uri(overlay)
         return ArtifactReference.from_results(overlay).to_input_value()
     raise TypeError(
         "Overlay input must be a FeatureCollection, LayerReference, ArtifactReference, results dict, or URI."

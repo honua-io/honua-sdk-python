@@ -361,7 +361,10 @@ class WaitOptions:
 
 @dataclass(frozen=True)
 class ExecutionOptions:
-    """Combined submission and polling options for end-to-end GP calls."""
+    """Combined submission and polling options for end-to-end GP calls.
+
+    Without ``raise_on_failure``, a call whose job fails returns the status document of the job instead of outputs.
+    """
 
     submission: SubmissionOptions = field(default_factory=SubmissionOptions)
     wait: WaitOptions = field(default_factory=WaitOptions)
@@ -408,6 +411,19 @@ class GeoprocessingTimeoutError(HonuaError, TimeoutError):
             f"(last status: {job.status!r})."
         )
         super().__init__(detail)
+
+
+class GeoprocessingPollError(HonuaError):
+    """The status of a submitted job could not be read, so nothing is known about its end.
+
+    The job may still be running or done. Continue with ``job_id`` instead of submitting it again; ``__cause__`` says
+    why the status request failed.
+    """
+
+    def __init__(self, job: "GeoprocessingJob", cause: Exception) -> None:
+        self.job = job
+        self.job_id = job.job_id
+        super().__init__(f"The status of geoprocessing job {job.job_id!r} could not be read: {cause}")
 
 
 def parse_dismiss_response(

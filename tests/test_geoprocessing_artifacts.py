@@ -115,6 +115,7 @@ async def test_async_approved_signed_artifact_and_spilled_stream_refusal() -> No
             await gp.result_feature_collection(spilled)
 
 
+@pytest.mark.usefixtures("catalog_sink_offered")
 def test_zero_feature_expired_missing_corrupt_and_forbidden_results() -> None:
     empty_fc = {"type": "FeatureCollection", "features": []}
     empty_results = {"out": {"kind": "FeatureLayer", "href": encode_geojson_data_uri(empty_fc)}}
@@ -174,6 +175,7 @@ def test_zero_feature_expired_missing_corrupt_and_forbidden_results() -> None:
 
 
 @pytest.mark.anyio
+@pytest.mark.usefixtures("catalog_sink_offered")
 async def test_sink_receipt_remote_fetch_and_sync_failed_sink() -> None:
     receipt_payload = {"processId": "sink.honua-layer", "committed": True, "featuresWritten": 1}
 

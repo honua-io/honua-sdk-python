@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 import pytest
 
+from _process_requests import AREA_INPUTS
 from honua_sdk import AsyncHonuaClient, HonuaClient
 from honua_sdk.protocols import BinaryResponse, ODataQuery
 
@@ -601,7 +602,7 @@ async def test_async_ogc_processes_lifecycle() -> None:
         assert (await processes.conformance())["ok"] is True
         assert (await processes.processes())["ok"] is True
         assert (await processes.process("buffer"))["ok"] is True
-        assert (await processes.execute("buffer", {"inputs": {}}))["ok"] is True
+        assert (await processes.execute("geometry.area", {"inputs": AREA_INPUTS}))["ok"] is True
         assert (await processes.jobs())["ok"] is True
         assert (await processes.job("job-1"))["ok"] is True
         assert (await processes.job_results("job-1"))["ok"] is True

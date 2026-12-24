@@ -728,10 +728,13 @@ def geodataframe_to_geojson(
         when the frame carries a non-WGS84 CRS.
     """
     _ensure_deps()
+    return features_in_frame_crs(_reproject_to_wgs84(gdf))
 
+
+def features_in_frame_crs(gdf: gpd.GeoDataFrame) -> dict[str, Any]:
+    """Convert a GeoDataFrame to a GeoJSON ``FeatureCollection`` whose coordinates stay in the CRS of the frame."""
     from shapely.geometry import mapping as _mapping
 
-    gdf = _reproject_to_wgs84(gdf)
     attr_columns = [col for col in gdf.columns if col != gdf.geometry.name]
     # Columnar record extraction + a single geometry pass, avoiding a boxed
     # pandas Series per row (see ``geodataframe_to_features``).

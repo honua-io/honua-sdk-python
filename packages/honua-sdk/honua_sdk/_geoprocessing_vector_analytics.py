@@ -227,9 +227,7 @@ def _and_operand(clause: str) -> str:
 
 
 def _build_catalog_spatial_join(
-    target: LayerReference,
-    join_layer: LayerInput | OverlayInput,
-    opts: SpatialJoinOptions,
+    target: LayerReference, join_layer: LayerInput | OverlayInput, opts: SpatialJoinOptions
 ) -> tuple[str, JsonObject]:
     if opts.statistics is not None:
         raise ValueError("Use out_statistics (not statistics) for catalog analytics.spatial-join.")

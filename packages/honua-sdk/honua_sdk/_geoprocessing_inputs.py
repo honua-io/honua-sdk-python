@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from ._feature_crs import with_srid
 from ._geoprocessing_lifecycle import ExecutionOptions
 from ._geoprocessing_models import ArtifactReference, CrsReference, LayerReference, encode_geojson_data_uri
 
@@ -63,7 +64,10 @@ def format_fields(fields: Sequence[str] | str | None) -> str | None:
 
 
 def coerce_layer_input(layer: LayerInput, crs: CrsReference | None = None) -> LayerReference:
-    """Coerce a catalog layer id, GeoJSON mapping, GP results dict, or handle to :class:`LayerReference`."""
+    """Coerce a catalog layer id, GeoJSON mapping, GP results dict, or handle to :class:`LayerReference`.
+
+    ``crs`` is the coordinate system the features are in, or the one a catalog layer's results are wanted in.
+    """
     if isinstance(layer, LayerReference):
         return layer
     if isinstance(layer, int) and not isinstance(layer, bool):
@@ -89,7 +93,7 @@ def coerce_overlay_input(overlay: OverlayInput) -> str:
         return overlay.to_input_uri(process_id="Overlay LayerReference")
     if isinstance(overlay, Mapping):
         if overlay.get("type") == "FeatureCollection":
-            return encode_geojson_data_uri(overlay)
+            return encode_geojson_data_uri(with_srid(overlay))
         return ArtifactReference.from_results(overlay).to_input_value()
     raise TypeError(
         "Overlay input must be a FeatureCollection, LayerReference, ArtifactReference, results dict, or URI."

@@ -15,8 +15,8 @@ Two process shapes are addressable:
 * **Namespaced catalog processes** (``geometry.*``, ``conversion.*``,
   ``analytics.*``, ``generalization.*``, ...): each declares its own ``inputs``
   bag. Feature-collection-in / feature-collection-out vector processes take an
-  inline GeoJSON ``FeatureCollection`` plus process parameters; single-geometry
-  primitives take a base64/WKT geometry plus a ``srid``. Reach the layer-scope
+  inline GeoJSON ``FeatureCollection`` or a catalog layer id plus process
+  parameters; the ``geometry.*`` processes take base64 WKB plus a ``srid``. Reach the layer-scope
   path with :meth:`HonuaGeoprocessing.execute` (submit + poll-to-terminal +
   fetch results) or :meth:`HonuaGeoprocessing.submit` (async submit returning a
   pollable :class:`GeoprocessingJob`).
@@ -28,10 +28,10 @@ Two process shapes are addressable:
 .. note::
 
    Vector catalog layers (``layerId`` with typed selection/filter and output CRS
-   handles), inline GeoJSON FeatureCollections, query-result ids, and upstream
-   artifact/stream references are all modelled by :class:`LayerReference`.
-   Governed catalog persistence uses :class:`LayerDestination` with
-   ``sink.honua-layer``. For a durable, authored multi-node workflow see
+   handles), inline GeoJSON FeatureCollections, and upstream artifact/stream
+   references are all modelled by :class:`LayerReference`. Governed catalog
+   persistence uses :class:`LayerDestination` with ``sink.honua-layer``, on a
+   server that offers that process to clients. For a durable, authored multi-node workflow see
    :mod:`honua_sdk.workflow`.
 
 Both the synchronous (:class:`HonuaGeoprocessing`) and asynchronous
@@ -44,7 +44,8 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
@@ -53,6 +54,8 @@ from urllib.parse import unquote, urlsplit
 import httpx
 
 from ._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
+from ._feature_crs import as_feature_collection, data_uri_bytes, srid_of_crs_uri
+from ._geoprocessing_dataframe import DataframeRequest
 from ._geoprocessing_fluent import (
     AsyncGeoprocessingChain,
     BufferOptions,
@@ -74,6 +77,7 @@ from ._geoprocessing_lifecycle import (
     DismissOutcome,
     DismissState,
     ExecutionOptions,
+    GeoprocessingPollError,
     GeoprocessingTimeoutError,
     SubmissionOptions,
     WaitOptions,
@@ -127,11 +131,8 @@ from ._geoprocessing_results import (
     LayerDestination,
     RasterReference,
     RasterReferenceKind,
-    _as_feature_collection,
-    _data_uri_bytes,
     _decode_fetched_feature_layer,
     _feature_collection_from_output,
-    _feature_collection_from_results,
     _fetchable_output_href,
     _has_legacy_feature_collection,
     _inline_committed_sink_receipt,
@@ -142,6 +143,7 @@ from ._geoprocessing_results import (
     _primary_output_member,
     _sniff_output_member,
     build_sink_inputs,
+    catalog_sink_unavailable,
     results_kind,
 )
 from ._geoprocessing_vector_analytics import (
@@ -156,7 +158,7 @@ from ._geoprocessing_vector_analytics import (
     SummarizeOptions,
 )
 from ._responses import parse_json_response_body
-from .errors import HonuaError, TerminalFailureReceipt
+from .errors import HonuaError, HonuaHttpError, TerminalFailureReceipt
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     import geopandas as gpd
@@ -194,6 +196,7 @@ __all__ = [
     "GeoprocessingChain",
     "GeoprocessingJob",
     "GeoprocessingJobError",
+    "GeoprocessingPollError",
     "GeoprocessingTimeoutError",
     "HonuaGeoprocessing",
     "HotspotOptions",
@@ -242,10 +245,8 @@ TERMINAL_JOB_STATUSES: frozenset[str] = frozenset({"successful", "failed", "dism
 _LOGGER = logging.getLogger("honua_sdk.geoprocessing")
 _MAX_POLL_INTERVAL = 10.0
 
-#: Namespaced catalog process ids that execute at *layer scope* (feature
-#: collection in / out) and are projected through OGC API Processes today.
-#: Mirrors the reconciled server's
-#: ``ProcessMigrationEvidenceClassifier.FirstSliceAutomatedVectorProcessIds``.
+#: Vector process ids that :meth:`~HonuaGeoprocessing.execute` runs on the
+#: features of a layer.
 LAYER_SCOPE_PROCESS_IDS: frozenset[str] = frozenset(
     {
         "geometry.buffer",
@@ -264,24 +265,16 @@ LAYER_SCOPE_PROCESS_IDS: frozenset[str] = frozenset(
         "geometry.convex-hull",
         "analytics.buffer-aggregate",
         "analytics.spatial-join",
-        "analytics.density",
-        "analytics.cluster",
         "conversion.feature-project",
         "generalization.simplify-layer",
         "generalization.dissolve",
     }
 )
 
-#: Raster / surface process ids handled by the GDAL worker. Unlike the vector
-#: ids above, **none** of these are allow-listed for direct
-#: ``POST .../processes/{processId}/execution`` on the reconciled server
-#: (``ProcessMigrationEvidenceClassifier.FirstSliceAutomatedVectorProcessIds``
-#: only lists vector/geometry ids) — a direct call 404s with ``no-such-process``.
-#: The only way to invoke one is wrapped as a single ``geoprocess`` step inside
-#: the canonical ``honua-geoprocessing`` ``plan`` input; the
-#: :meth:`~HonuaGeoprocessing.submit_raster_process` /
-#: :meth:`~HonuaGeoprocessing.execute_raster_process` helpers do that wrapping
-#: transparently.
+#: Raster and surface process ids handled by the raster worker. The
+#: :meth:`~HonuaGeoprocessing.submit_raster_process` and
+#: :meth:`~HonuaGeoprocessing.execute_raster_process` helpers submit them as a
+#: single-step ``plan`` of the canonical ``honua-geoprocessing`` process.
 RASTER_SCOPE_PROCESS_IDS: frozenset[str] = frozenset(
     {
         "surface.slope",
@@ -439,6 +432,38 @@ def _job_from_response(response: Any) -> GeoprocessingJob:
     return job
 
 
+@contextmanager
+def _polled(last_seen: GeoprocessingJob) -> Iterator[None]:
+    """Keep the id of the job in the error when its status cannot be read."""
+    try:
+        yield
+    except HonuaError as exc:
+        raise GeoprocessingPollError(last_seen, exc) from exc
+
+
+@contextmanager
+def _catalog_sink() -> Iterator[None]:
+    """Say what is missing when the server does not offer ``sink.honua-layer`` to clients."""
+    try:
+        yield
+    except HonuaHttpError as exc:
+        if exc.status_code == HTTPStatus.NOT_FOUND:
+            raise catalog_sink_unavailable() from exc
+        raise
+
+
+def _storage_srid(collection: Mapping[str, Any]) -> int:
+    srid = srid_of_crs_uri(collection.get("storageCrs"))
+    if srid is None:
+        raise HonuaError(f"Collection {collection.get('id')!r} does not say which coordinate system it is stored in.")
+    return srid
+
+
+def _owned_wait(poll_interval: float, timeout: float | None) -> WaitOptions:
+    """The wait of a call that owns its job, and so cancels it when it stops waiting for it."""
+    return WaitOptions(poll_interval=poll_interval, timeout=timeout, dismiss_on_timeout=True)
+
+
 def _initial_poll_delay(poll_interval: float) -> float:
     return min(max(0.0, poll_interval), _MAX_POLL_INTERVAL)
 
@@ -447,38 +472,6 @@ def _next_poll_delay(current: float) -> float:
     if current <= 0.0:
         return 0.0
     return min(current * 2.0, _MAX_POLL_INTERVAL)
-
-
-_OUTPUT_CRS_PARAM_KEYS = frozenset({
-    "targetsrid",
-    "tosrid",
-    "outsr",
-    "out_sr",
-    "outputcrs",
-    "crs",
-})
-
-
-def _results_to_dataframe(
-    result: Mapping[str, Any],
-    *,
-    source_crs: Any,
-    parameters: Mapping[str, Any] | None,
-) -> "gpd.GeoDataFrame":
-    """Build the GeoDataFrame for a geoprocessing result with the right output CRS."""
-    from .geopandas import ogc_features_to_geodataframe
-
-    collection = _feature_collection_from_results(result) or _feature_collection_from_output(result)
-    if collection is None:
-        raise _missing_feature_collection_error(result)
-    out = ogc_features_to_geodataframe(collection)
-    has_param_crs = bool(
-        parameters
-        and any(str(key).lower() in _OUTPUT_CRS_PARAM_KEYS and value is not None for key, value in parameters.items())
-    )
-    if not has_param_crs and source_crs is not None and out.crs is not None:
-        return out.to_crs(source_crs)
-    return out
 
 
 class HonuaGeoprocessing(_SyncFluentGeoprocessingMixin):
@@ -490,6 +483,11 @@ class HonuaGeoprocessing(_SyncFluentGeoprocessingMixin):
         if opts.raise_on_failure and not terminal.succeeded:
             raise GeoprocessingJobError(terminal)
         return terminal
+
+    def _finish(self, job: GeoprocessingJob, options: ExecutionOptions) -> JsonObject:
+        """Wait for *job* and return its outputs, or its status document when a failure must not raise."""
+        terminal = self._ensure_succeeded(self.wait_for_job(job, options.wait), options)
+        return self.results(terminal) if terminal.succeeded else dict(terminal.raw)
 
     def __init__(
         self,
@@ -612,10 +610,8 @@ class HonuaGeoprocessing(_SyncFluentGeoprocessingMixin):
     ) -> JsonObject:
         """Run a single-geometry primitive to completion and return results."""
         job = self.submit_geometry(process_id, inputs)
-        terminal = self.wait(job, poll_interval=poll_interval, timeout=timeout)
-        if raise_on_failure and not terminal.succeeded:
-            raise GeoprocessingJobError(terminal)
-        return self.results(terminal)
+        wait = _owned_wait(poll_interval, timeout)
+        return self._finish(job, ExecutionOptions(wait=wait, raise_on_failure=raise_on_failure))
 
     # -- layer-ref-in -> layer-out ----------------------------------------
 
@@ -629,12 +625,14 @@ class HonuaGeoprocessing(_SyncFluentGeoprocessingMixin):
     ) -> GeoprocessingJob:
         """Submit a vector layer-scope process and return the (pending) job.
 
-        ``layer`` is a :class:`LayerReference` (inline GeoJSON FeatureCollection
-        or query result); ``parameters`` carries the process-specific options
-        (for example ``{"distance": 100}`` for ``geometry.buffer`` or
-        ``{"targetSrid": 3857}`` for ``conversion.feature-project``).
+        ``layer`` is a :class:`LayerReference`; a ``geometry.*`` process gets the
+        geometry of its one inline feature. ``parameters`` carries the
+        process-specific options (for example ``{"distance": 100}`` for
+        ``geometry.buffer`` or ``{"targetSrid": 3857}`` for
+        ``conversion.feature-project``). A list of names is sent as
+        comma-separated text, and a parameter that is ``None`` is left out.
         """
-        inputs = _layer_inputs(layer, parameters)
+        inputs = _layer_inputs(process_id, layer, parameters)
         return self.submit_inputs(process_id, inputs, respond_async=respond_async)
 
     def execute(
@@ -651,13 +649,12 @@ class HonuaGeoprocessing(_SyncFluentGeoprocessingMixin):
 
         Submits the process (async job-style), polls to a terminal state, and
         returns the ``/results`` document. Raises :class:`GeoprocessingJobError`
-        when the job fails, unless ``raise_on_failure`` is ``False``.
+        when the job fails. With ``raise_on_failure=False`` it returns the
+        job's status document instead.
         """
         job = self.submit(process_id, layer, parameters=parameters)
-        terminal = self.wait(job, poll_interval=poll_interval, timeout=timeout)
-        if raise_on_failure and not terminal.succeeded:
-            raise GeoprocessingJobError(terminal)
-        return self.results(terminal)
+        wait = _owned_wait(poll_interval, timeout)
+        return self._finish(job, ExecutionOptions(wait=wait, raise_on_failure=raise_on_failure))
 
     def execute_dataframe(
         self,
@@ -670,23 +667,19 @@ class HonuaGeoprocessing(_SyncFluentGeoprocessingMixin):
     ) -> "gpd.GeoDataFrame":
         """Run a vector process over a GeoDataFrame and return a GeoDataFrame.
 
-        Convenience wrapper that converts ``gdf`` to an inline GeoJSON
-        FeatureCollection, runs :meth:`execute`, and parses the output
-        FeatureCollection back to a GeoDataFrame. Requires the ``geopandas``
-        extra.
-        """
-        from .geopandas import geodataframe_to_geojson
+        The features are sent in the frame's own coordinate system. The result is in the one the process answers in,
+        which is the same one unless a parameter asks for another.
 
-        source_crs = gdf.crs
-        layer = LayerReference.from_geojson(geodataframe_to_geojson(gdf))
-        result = self.execute(
-            process_id,
-            layer,
-            parameters=parameters,
-            poll_interval=poll_interval,
-            timeout=timeout,
-        )
-        return _results_to_dataframe(result, source_crs=source_crs, parameters=parameters)
+        A ``geometry.*`` process that works on one geometry runs once for each row, and the result keeps the index and
+        the other columns of the frame. ``timeout`` applies to each run. Requires the ``geopandas`` extra.
+        """
+        request = DataframeRequest(process_id, gdf, parameters)
+        options = ExecutionOptions(wait=_owned_wait(poll_interval, timeout))
+        results = []
+        for inputs in request.inputs:
+            job = self.submit_request(process_id, inputs, request.submission)
+            results.append(self._finish(job, options))
+        return request.frame_from(results)
 
     # -- raster result interop --------------------------------------------
 
@@ -708,7 +701,7 @@ class HonuaGeoprocessing(_SyncFluentGeoprocessingMixin):
             return inline
         href = raster_href(member)
         if href:
-            data_uri = _data_uri_bytes(href)
+            data_uri = data_uri_bytes(href)
             if data_uri is not None:
                 return data_uri
             return fetch_result_href_sync(self.client, href, self._approved_artifact_origins)
@@ -735,7 +728,7 @@ class HonuaGeoprocessing(_SyncFluentGeoprocessingMixin):
     def execute_raster(
         self,
         process_id: str,
-        layer: LayerReference,
+        layer: LayerReference | RasterReference,
         *,
         parameters: Mapping[str, Any] | None = None,
         poll_interval: float = 0.5,
@@ -743,9 +736,13 @@ class HonuaGeoprocessing(_SyncFluentGeoprocessingMixin):
     ) -> "xarray.DataArray":
         """Run a raster-producing process and return the output as an xarray array.
 
-        Convenience wrapper that runs :meth:`execute` and converts the raster
-        output via :meth:`result_to_xarray`. Requires the ``raster`` extra.
+        *layer* is a :class:`RasterReference` for a process that reads a raster. Requires the ``raster`` extra.
         """
+        if isinstance(layer, RasterReference):
+            raster = self.execute_raster_process(
+                process_id, layer, parameters=parameters, poll_interval=poll_interval, timeout=timeout
+            )
+            return self.result_to_xarray(raster)
         result = self.execute(
             process_id,
             layer,
@@ -775,10 +772,8 @@ class HonuaGeoprocessing(_SyncFluentGeoprocessingMixin):
         ``raster.zonal-statistics``; ``parameters`` carries process options (for
         example ``{"units": "degrees"}`` for ``surface.slope``).
 
-        Because every raster/surface process id 404s on direct execution, the
-        call is transparently auto-wrapped as a single ``geoprocess`` step inside
-        the canonical ``honua-geoprocessing`` ``plan`` and submitted through the
-        existing plan machinery. Pass ``plan_id`` to override the generated id.
+        The call is submitted as a single ``geoprocess`` step inside the
+        ``plan`` of the canonical ``honua-geoprocessing`` process. Pass ``plan_id`` to override the generated id.
         """
         inputs = _raster_process_inputs(raster, zones, parameters)
         plan = _raster_plan(process_id, inputs, plan_id or _default_plan_id(process_id))
@@ -847,7 +842,7 @@ class HonuaGeoprocessing(_SyncFluentGeoprocessingMixin):
         href = _fetchable_output_href(results)
         if href is not None:
             raw = fetch_result_href_sync(self.client, href, self._approved_artifact_origins)
-            collection = _as_feature_collection(decode_json_payload(raw, "feature collection"))
+            collection = as_feature_collection(decode_json_payload(raw, "feature collection"))
             if collection is not None:
                 return collection
         raise HonuaError(
@@ -951,11 +946,18 @@ class HonuaGeoprocessing(_SyncFluentGeoprocessingMixin):
         options: SubmissionOptions | None = None,
     ) -> GeoprocessingJob:
         """Submit ``sink.honua-layer`` to persist *source* into *destination*."""
-        return self.submit_request(
-            SINK_HONUA_LAYER_PROCESS_ID,
-            build_sink_inputs(source, destination),
-            options,
-        )
+        inputs = build_sink_inputs(source, destination)
+        with _catalog_sink():
+            return self.submit_request(SINK_HONUA_LAYER_PROCESS_ID, inputs, options)
+
+    def _require_catalog_sink(self) -> None:
+        with _catalog_sink():
+            self.describe(SINK_HONUA_LAYER_PROCESS_ID)
+
+    def _layer_srid(self, layer_id: int) -> int:
+        """Read the coordinate system in which the server stores a catalog layer."""
+        path = f"/ogc/features/collections/{layer_id}"
+        return _storage_srid(self.client._request_json("GET", path))
 
     def persist_layer(
         self,
@@ -963,11 +965,16 @@ class HonuaGeoprocessing(_SyncFluentGeoprocessingMixin):
         destination: LayerDestination,
         options: ExecutionOptions | None = None,
     ) -> CommittedSinkReceipt:
-        """Persist *source* into *destination* and return its :class:`CommittedSinkReceipt`."""
+        """Persist *source* into *destination* and return its :class:`CommittedSinkReceipt`.
+
+        Raises :class:`~honua_sdk.errors.HonuaCapabilityNotSupportedError` when the server does not offer
+        ``sink.honua-layer`` to clients, and :class:`GeoprocessingJobError` whenever the job fails, because a failed
+        job has no receipt to return.
+        """
         opts = options or ExecutionOptions()
         job = self.submit_persist_layer(source, destination, opts.submission)
         terminal = self.wait_for_job(job, opts.wait)
-        if opts.raise_on_failure and not terminal.succeeded:
+        if not terminal.succeeded:
             raise GeoprocessingJobError(terminal)
         return self.result_committed_sink(self.results(terminal))
 
@@ -981,10 +988,8 @@ class HonuaGeoprocessing(_SyncFluentGeoprocessingMixin):
     ) -> JsonObject:
         """Submit a multi-step plan to completion and return the results."""
         job = self.submit_plan(plan)
-        terminal = self.wait(job, poll_interval=poll_interval, timeout=timeout)
-        if raise_on_failure and not terminal.succeeded:
-            raise GeoprocessingJobError(terminal)
-        return self.results(terminal)
+        wait = _owned_wait(poll_interval, timeout)
+        return self._finish(job, ExecutionOptions(wait=wait, raise_on_failure=raise_on_failure))
 
     # -- job lifecycle -----------------------------------------------------
 
@@ -1060,7 +1065,8 @@ class HonuaGeoprocessing(_SyncFluentGeoprocessingMixin):
                     raise GeoprocessingTimeoutError(current, opts, outcome)
                 sleep_delay = min(sleep_delay, remaining)
             time.sleep(sleep_delay)
-            current = self.job(job_id)
+            with _polled(current):
+                current = self.job(job_id)
             poll_delay = _next_poll_delay(poll_delay)
         return current
 
@@ -1093,6 +1099,11 @@ class AsyncHonuaGeoprocessing(_AsyncFluentGeoprocessingMixin):
         if opts.raise_on_failure and not terminal.succeeded:
             raise GeoprocessingJobError(terminal)
         return terminal
+
+    async def _finish(self, job: GeoprocessingJob, options: ExecutionOptions) -> JsonObject:
+        """Wait for *job* and return its outputs, or its status document when a failure must not raise."""
+        terminal = self._ensure_succeeded(await self.wait_for_job(job, options.wait), options)
+        return await self.results(terminal) if terminal.succeeded else dict(terminal.raw)
 
     def __init__(
         self,
@@ -1199,10 +1210,8 @@ class AsyncHonuaGeoprocessing(_AsyncFluentGeoprocessingMixin):
     ) -> JsonObject:
         """Run a single-geometry primitive to completion and return results."""
         job = await self.submit_geometry(process_id, inputs)
-        terminal = await self.wait(job, poll_interval=poll_interval, timeout=timeout)
-        if raise_on_failure and not terminal.succeeded:
-            raise GeoprocessingJobError(terminal)
-        return await self.results(terminal)
+        wait = _owned_wait(poll_interval, timeout)
+        return await self._finish(job, ExecutionOptions(wait=wait, raise_on_failure=raise_on_failure))
 
     # -- layer-ref-in -> layer-out ----------------------------------------
 
@@ -1215,7 +1224,7 @@ class AsyncHonuaGeoprocessing(_AsyncFluentGeoprocessingMixin):
         respond_async: bool = True,
     ) -> GeoprocessingJob:
         """Submit a vector layer-scope process and return the (pending) job."""
-        inputs = _layer_inputs(layer, parameters)
+        inputs = _layer_inputs(process_id, layer, parameters)
         return await self.submit_inputs(process_id, inputs, respond_async=respond_async)
 
     async def execute(
@@ -1230,10 +1239,8 @@ class AsyncHonuaGeoprocessing(_AsyncFluentGeoprocessingMixin):
     ) -> JsonObject:
         """Run a vector layer-scope process to completion and return the output."""
         job = await self.submit(process_id, layer, parameters=parameters)
-        terminal = await self.wait(job, poll_interval=poll_interval, timeout=timeout)
-        if raise_on_failure and not terminal.succeeded:
-            raise GeoprocessingJobError(terminal)
-        return await self.results(terminal)
+        wait = _owned_wait(poll_interval, timeout)
+        return await self._finish(job, ExecutionOptions(wait=wait, raise_on_failure=raise_on_failure))
 
     async def execute_dataframe(
         self,
@@ -1245,18 +1252,13 @@ class AsyncHonuaGeoprocessing(_AsyncFluentGeoprocessingMixin):
         timeout: float | None = 120.0,
     ) -> "gpd.GeoDataFrame":
         """Run a vector process over a GeoDataFrame and return a GeoDataFrame."""
-        from .geopandas import geodataframe_to_geojson
-
-        source_crs = gdf.crs
-        layer = LayerReference.from_geojson(geodataframe_to_geojson(gdf))
-        result = await self.execute(
-            process_id,
-            layer,
-            parameters=parameters,
-            poll_interval=poll_interval,
-            timeout=timeout,
-        )
-        return _results_to_dataframe(result, source_crs=source_crs, parameters=parameters)
+        request = DataframeRequest(process_id, gdf, parameters)
+        options = ExecutionOptions(wait=_owned_wait(poll_interval, timeout))
+        results = []
+        for inputs in request.inputs:
+            job = await self.submit_request(process_id, inputs, request.submission)
+            results.append(await self._finish(job, options))
+        return request.frame_from(results)
 
     # -- raster result interop --------------------------------------------
 
@@ -1270,7 +1272,7 @@ class AsyncHonuaGeoprocessing(_AsyncFluentGeoprocessingMixin):
             return inline
         href = raster_href(member)
         if href:
-            data_uri = _data_uri_bytes(href)
+            data_uri = data_uri_bytes(href)
             if data_uri is not None:
                 return data_uri
             return await fetch_result_href_async(self.client, href, self._approved_artifact_origins)
@@ -1297,7 +1299,7 @@ class AsyncHonuaGeoprocessing(_AsyncFluentGeoprocessingMixin):
     async def execute_raster(
         self,
         process_id: str,
-        layer: LayerReference,
+        layer: LayerReference | RasterReference,
         *,
         parameters: Mapping[str, Any] | None = None,
         poll_interval: float = 0.5,
@@ -1305,9 +1307,13 @@ class AsyncHonuaGeoprocessing(_AsyncFluentGeoprocessingMixin):
     ) -> "xarray.DataArray":
         """Run a raster-producing process and return the output as an xarray array.
 
-        Convenience wrapper that runs :meth:`execute` and converts the raster
-        output via :meth:`result_to_xarray`. Requires the ``raster`` extra.
+        *layer* is a :class:`RasterReference` for a process that reads a raster. Requires the ``raster`` extra.
         """
+        if isinstance(layer, RasterReference):
+            raster = await self.execute_raster_process(
+                process_id, layer, parameters=parameters, poll_interval=poll_interval, timeout=timeout
+            )
+            return await self.result_to_xarray(raster)
         result = await self.execute(
             process_id,
             layer,
@@ -1332,9 +1338,8 @@ class AsyncHonuaGeoprocessing(_AsyncFluentGeoprocessingMixin):
         """Submit a raster/surface process and return the (pending) job.
 
         Async twin of :meth:`HonuaGeoprocessing.submit_raster_process`; the call
-        is transparently auto-wrapped as a single ``geoprocess`` step inside the
-        canonical ``honua-geoprocessing`` ``plan`` (raster ids 404 on direct
-        execution).
+        is submitted as a single ``geoprocess`` step inside the ``plan`` of the
+        canonical ``honua-geoprocessing`` process.
         """
         inputs = _raster_process_inputs(raster, zones, parameters)
         plan = _raster_plan(process_id, inputs, plan_id or _default_plan_id(process_id))
@@ -1398,7 +1403,7 @@ class AsyncHonuaGeoprocessing(_AsyncFluentGeoprocessingMixin):
         href = _fetchable_output_href(results)
         if href is not None:
             raw = await fetch_result_href_async(self.client, href, self._approved_artifact_origins)
-            collection = _as_feature_collection(decode_json_payload(raw, "feature collection"))
+            collection = as_feature_collection(decode_json_payload(raw, "feature collection"))
             if collection is not None:
                 return collection
         raise HonuaError(
@@ -1500,11 +1505,18 @@ class AsyncHonuaGeoprocessing(_AsyncFluentGeoprocessingMixin):
         options: SubmissionOptions | None = None,
     ) -> GeoprocessingJob:
         """Submit ``sink.honua-layer`` to persist *source* into *destination*."""
-        return await self.submit_request(
-            SINK_HONUA_LAYER_PROCESS_ID,
-            build_sink_inputs(source, destination),
-            options,
-        )
+        inputs = build_sink_inputs(source, destination)
+        with _catalog_sink():
+            return await self.submit_request(SINK_HONUA_LAYER_PROCESS_ID, inputs, options)
+
+    async def _require_catalog_sink(self) -> None:
+        with _catalog_sink():
+            await self.describe(SINK_HONUA_LAYER_PROCESS_ID)
+
+    async def _layer_srid(self, layer_id: int) -> int:
+        """Read the coordinate system in which the server stores a catalog layer."""
+        path = f"/ogc/features/collections/{layer_id}"
+        return _storage_srid(await self.client._request_json("GET", path))
 
     async def persist_layer(
         self,
@@ -1512,11 +1524,16 @@ class AsyncHonuaGeoprocessing(_AsyncFluentGeoprocessingMixin):
         destination: LayerDestination,
         options: ExecutionOptions | None = None,
     ) -> CommittedSinkReceipt:
-        """Persist *source* into *destination* and return its :class:`CommittedSinkReceipt`."""
+        """Persist *source* into *destination* and return its :class:`CommittedSinkReceipt`.
+
+        Raises :class:`~honua_sdk.errors.HonuaCapabilityNotSupportedError` when the server does not offer
+        ``sink.honua-layer`` to clients, and :class:`GeoprocessingJobError` whenever the job fails, because a failed
+        job has no receipt to return.
+        """
         opts = options or ExecutionOptions()
         job = await self.submit_persist_layer(source, destination, opts.submission)
         terminal = await self.wait_for_job(job, opts.wait)
-        if opts.raise_on_failure and not terminal.succeeded:
+        if not terminal.succeeded:
             raise GeoprocessingJobError(terminal)
         return await self.result_committed_sink(await self.results(terminal))
 
@@ -1530,10 +1547,8 @@ class AsyncHonuaGeoprocessing(_AsyncFluentGeoprocessingMixin):
     ) -> JsonObject:
         """Submit a multi-step plan to completion and return the results."""
         job = await self.submit_plan(plan)
-        terminal = await self.wait(job, poll_interval=poll_interval, timeout=timeout)
-        if raise_on_failure and not terminal.succeeded:
-            raise GeoprocessingJobError(terminal)
-        return await self.results(terminal)
+        wait = _owned_wait(poll_interval, timeout)
+        return await self._finish(job, ExecutionOptions(wait=wait, raise_on_failure=raise_on_failure))
 
     # -- job lifecycle -----------------------------------------------------
 
@@ -1610,7 +1625,8 @@ class AsyncHonuaGeoprocessing(_AsyncFluentGeoprocessingMixin):
                         raise GeoprocessingTimeoutError(current, opts, outcome)
                     sleep_delay = min(sleep_delay, remaining)
                 await asyncio.sleep(sleep_delay)
-                current = await self.job(job_id)
+                with _polled(current):
+                    current = await self.job(job_id)
                 poll_delay = _next_poll_delay(poll_delay)
         except asyncio.CancelledError:
             if opts.dismiss_on_cancel:

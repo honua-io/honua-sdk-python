@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import base64
-import binascii
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal, TypeGuard
-from urllib.parse import unquote
 
+from ._feature_crs import as_feature_collection, data_uri_bytes
 from ._geoprocessing_lifecycle import (
     CommittedSinkReceipt,
     decode_json_payload,
@@ -21,9 +20,8 @@ from ._geoprocessing_models import (
     LayerReference,
     LoadMode,
     _validate_positive_srid,
-    encode_geojson_data_uri,
 )
-from .errors import HonuaError
+from .errors import HonuaCapabilityNotSupportedError, HonuaError
 
 RasterReferenceKind = Literal["source", "layerId", "rasterId"]
 
@@ -80,21 +78,25 @@ class LayerDestination:
         return inputs
 
 
+def catalog_sink_unavailable() -> HonuaCapabilityNotSupportedError:
+    """The error for a server that does not let a client write a catalog layer through a process."""
+    return HonuaCapabilityNotSupportedError(
+        "persist",
+        "ogc-api-processes",
+        reason=(
+            "this server offers sink.honua-layer only inside its workflows, not to process requests. Read the results "
+            "with result_feature_collection() and write them to an existing layer with apply_edits()."
+        ),
+    )
+
+
 def build_sink_inputs(
     source: LayerReference | ArtifactReference,
     destination: LayerDestination,
 ) -> JsonObject:
     """Build ``sink.honua-layer`` inputs from a source handle and destination."""
-    if isinstance(source, ArtifactReference):
-        input_uri = source.to_input_value()
-    elif source.kind == "artifactRef" and source.artifact_ref is not None:
-        input_uri = source.artifact_ref.to_input_value()
-    elif source.kind == "inlineGeoJson" and source.inline_geojson is not None:
-        input_uri = encode_geojson_data_uri(source.inline_geojson)
-    else:
-        raise ValueError(
-            "sink.honua-layer requires an inlineGeoJson, artifactRef, or ArtifactReference source."
-        )
+    reference = LayerReference.from_artifact(source) if isinstance(source, ArtifactReference) else source
+    input_uri = reference.to_input_uri(process_id="sink.honua-layer")
     return {"input": input_uri, **destination.to_inputs()}
 
 
@@ -157,30 +159,17 @@ class RasterReference:
         raise ValueError(f"Unknown raster reference kind: {self.kind!r}")  # pragma: no cover
 
 
-def _data_uri_bytes(uri: str) -> bytes | None:
-    """Decode a ``data:`` URI to bytes, or ``None`` when ``uri`` is not a data URI."""
-    if not uri.startswith("data:"):
-        return None
-    header, _, data = uri.partition(",")
-    if ";base64" in header:
-        try:
-            return base64.b64decode(data, validate=True)
-        except (binascii.Error, ValueError) as exc:
-            raise HonuaError(f"Output data URI is not valid base64: {exc}") from exc
-    return unquote(data).encode("utf-8")
-
-
 def _output_json_bytes(member: Mapping[str, Any]) -> bytes | None:
     """Return the JSON payload bytes carried inline by an output ``member``."""
     value = member.get("value")
     if isinstance(value, str):
-        decoded = _data_uri_bytes(value)
+        decoded = data_uri_bytes(value)
         if decoded is not None:
             return decoded
         return value.encode("utf-8") if value.strip()[:1] in ("{", "[") else None
     href = member.get("href")
     if isinstance(href, str) and href:
-        return _data_uri_bytes(href)
+        return data_uri_bytes(href)
     return None
 
 
@@ -237,15 +226,6 @@ def _is_single_feature(value: Any) -> TypeGuard[Mapping[str, Any]]:
     return isinstance(value, Mapping) and value.get("type") == "Feature" and "geometry" in value
 
 
-def _as_feature_collection(value: Any) -> JsonObject | None:
-    if _is_feature_collection(value):
-        return dict(value)
-    if not _is_single_feature(value):
-        return None
-    collection = {key: value[key] for key in ("crs", "coordRefSys", "honua:spatialReference") if key in value}
-    return {**collection, "type": "FeatureCollection", "features": [dict(value)]}
-
-
 def _feature_collection_from_results(results: Mapping[str, Any]) -> JsonObject | None:
     """Select the FeatureCollection output from an OGC Processes results document."""
     if _is_feature_collection(results):
@@ -293,9 +273,9 @@ def _feature_from_named_outputs(results: Mapping[str, Any], primary: Any) -> Jso
     if _fetchable_output_href(results) is not None:
         return None
     single_feature = (
-        _as_feature_collection(primary)
-        or _as_feature_collection(primary_member)
-        or _as_feature_collection(primary_member.get("value"))
+        as_feature_collection(primary)
+        or as_feature_collection(primary_member)
+        or as_feature_collection(primary_member.get("value"))
     )
     seen: set[int] = set()
     for member in (results, *results.values(), *_output_members(results)):
@@ -313,9 +293,9 @@ def _feature_from_named_outputs(results: Mapping[str, Any], primary: Any) -> Jso
             return dict(value)
         if single_feature is None:
             single_feature = (
-                _as_feature_collection(member)
-                or _as_feature_collection(value)
-                or _as_feature_collection(payload)
+                as_feature_collection(member)
+                or as_feature_collection(value)
+                or as_feature_collection(payload)
             )
     return single_feature
 
@@ -377,7 +357,7 @@ def _decode_fetched_feature_layer(raw: bytes, results: Mapping[str, Any]) -> Com
     parsed = decode_json_payload(raw, "feature layer output")
     if is_committed_sink_payload(parsed):
         return CommittedSinkReceipt.from_payload(parsed)
-    collection = _as_feature_collection(parsed)
+    collection = as_feature_collection(parsed)
     if collection is not None:
         return collection
     raise _missing_feature_collection_error(results)

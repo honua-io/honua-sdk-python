@@ -182,8 +182,9 @@ with HonuaClient(SERVER) as client:
     processes = client.ogc_processes()
 
     available = processes.processes()               # dict JSON
-    description = processes.process("buffer")       # dict JSON
-    execution = processes.execute("buffer", {"inputs": {"distance": 10}})
+    description = processes.process("geometry.buffer")  # dict JSON
+    point = {"type": "Point", "coordinates": [-157.8583, 21.3069]}
+    execution = processes.execute("geometry.buffer", {"inputs": {"wkb": point, "srid": 4326, "distance": 10}})
     jobs = processes.jobs()                         # dict JSON
     job = processes.job("job-id")                   # dict JSON
     results = processes.job_results("job-id")       # dict JSON
@@ -206,19 +207,19 @@ extras:
 
 ```python
 from honua_sdk import HonuaClient
-from honua_sdk.geoprocessing import LayerReference
+from honua_sdk.geoprocessing import RasterReference
 
 with HonuaClient(SERVER) as client:
     gp = client.geoprocessing()
 
     # Vector: GeoDataFrame in -> server process -> GeoDataFrame out.
     #   (requires: pip install honua-sdk[geopandas])
+    #   geometry.* processes run once for each row; the result keeps the frame's columns and CRS.
     out_gdf = gp.execute_dataframe("geometry.buffer", gdf, parameters={"distance": 100})
 
     # Raster: server raster output -> xarray / rasterio.
     #   (requires: pip install honua-sdk[raster])
-    layer = LayerReference.from_query_result("layer-123")
-    data_array = gp.execute_raster("analytics.kernel-density", layer)   # xarray.DataArray
+    data_array = gp.execute_raster("surface.slope", RasterReference.from_layer_id("elevation"))  # xarray.DataArray
 
     # Or convert an already-fetched results document:
     results = gp.results("job-id")

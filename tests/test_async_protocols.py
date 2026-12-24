@@ -5,6 +5,7 @@ from typing import Any
 import httpx
 import pytest
 
+from _process_requests import AREA_INPUTS
 from honua_sdk import AsyncHonuaClient, HonuaClient
 from honua_sdk.errors import HonuaError
 from honua_sdk.protocols import BinaryResponse, ODataQuery
@@ -105,7 +106,7 @@ async def test_async_ogc_maps_tiles_coverages_and_processes_build_expected_paths
         assert await client.ogc_tiles().tile("WebMercatorQuad", "0", 0, 0, collection_id="admin/bounds") == b"bytes"
         assert await client.ogc_coverages().coverage("elevation", response_format="tiff") == b"bytes"
         assert (await client.ogc_processes().processes())["ok"] is True
-        assert (await client.ogc_processes().execute("honua-geoprocessing", {"inputs": {}}))["ok"] is True
+        assert (await client.ogc_processes().execute("geometry.area", {"inputs": AREA_INPUTS}))["ok"] is True
 
     assert [(entry["method"], entry["raw_path"]) for entry in seen] == [
         ("GET", "/ogc/maps"),
@@ -114,7 +115,7 @@ async def test_async_ogc_maps_tiles_coverages_and_processes_build_expected_paths
         ("GET", "/ogc/tiles/collections/admin%2Fbounds/tiles/WebMercatorQuad/0/0/0"),
         ("GET", "/ogc/coverages/collections/elevation/coverage"),
         ("GET", "/ogc/processes/processes"),
-        ("POST", "/ogc/processes/processes/honua-geoprocessing/execution"),
+        ("POST", "/ogc/processes/processes/geometry.area/execution"),
     ]
     assert seen[1]["query"] == {"f": "png", "bbox": "-180,-90,180,90"}
     assert seen[4]["query"] == {"f": "tiff"}

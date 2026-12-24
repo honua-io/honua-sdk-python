@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-import base64
-import json
 import uuid
 from collections.abc import Mapping
 from typing import Any
 
+from ._feature_crs import WGS84_SRID, collection_in_data_uri, declared_srid
 from ._geoprocessing_models import LayerReference
+from ._geoprocessing_raster_analytics import encode_zones_base64
 from ._geoprocessing_results import RasterReference
 from ._http import encode_path_segment
+from ._wkb import geojson_to_base64_wkb
 
 JsonObject = dict[str, Any]
 
@@ -29,46 +30,75 @@ def _execute_payload(
     return payload
 
 
-def _stringify(value: Any) -> str:
+#: The geometry input of each ``geometry.*`` process that does not call it ``wkb``.
+_GEOMETRY_INPUTS = {
+    "geometry.clip": "targetWkb",
+    "geometry.difference": "targetWkb",
+    "geometry.dissolve": "wkbs",
+    "geometry.intersect": "targetWkb",
+    "geometry.union": "wkbs",
+}
+_GEOMETRY_LIST_INPUT = "wkbs"
+
+
+def takes_one_geometry(process_id: str) -> bool:
+    """Whether *process_id* is a ``geometry.*`` process that works on a single geometry."""
+    return process_id.startswith("geometry.") and _GEOMETRY_INPUTS.get(process_id) != _GEOMETRY_LIST_INPUT
+
+
+def _parameter_value(name: str, value: Any) -> Any:
+    """Write one process parameter the way the server reads it.
+
+    The server takes a list of names or ids as comma-separated text. It reads a list of geometries, and anything
+    with an object in it, as JSON.
+    """
     if isinstance(value, bool):
         return "true" if value else "false"
-    return str(value)
+    if isinstance(value, (list, tuple)):
+        is_flat = not any(isinstance(item, (Mapping, list, tuple)) for item in value)
+        return ",".join(str(item) for item in value) if is_flat and name != _GEOMETRY_LIST_INPUT else list(value)
+    return value if isinstance(value, Mapping) else str(value)
 
 
-def _layer_inputs(reference: LayerReference, parameters: Mapping[str, Any] | None) -> JsonObject:
-    inputs = reference.to_inputs()
-    if parameters:
-        for key, value in parameters.items():
-            # The server canonicalizes non-string inputs to strings; pass
-            # booleans/numbers through as JSON-friendly strings for clarity.
-            inputs[key] = value if isinstance(value, str) else _stringify(value)
-    return inputs
+def _parameter_inputs(parameters: Mapping[str, Any] | None) -> JsonObject:
+    """Write the parameters that have a value; the server refuses an input that is null."""
+    given = (parameters or {}).items()
+    return {name: _parameter_value(name, value) for name, value in given if value is not None}
+
+
+def _layer_inputs(process_id: str, layer: LayerReference, parameters: Mapping[str, Any] | None) -> JsonObject:
+    """Build the inputs of a process that runs on the features of *layer*."""
+    features = _geometry_inputs(process_id, layer) if process_id.startswith("geometry.") else layer.to_inputs()
+    return {**features, **_parameter_inputs(parameters)}
+
+
+def _geometry_inputs(process_id: str, layer: LayerReference) -> JsonObject:
+    """Send the geometries of an inline layer to a ``geometry.*`` process, which takes no layer."""
+    collection = collection_in_data_uri(layer.to_input_uri(process_id=process_id))
+    if collection is None:
+        raise ValueError(f"{process_id} takes geometries, so it needs inline features rather than a stored artifact.")
+    geometries = [feature["geometry"] for feature in collection["features"] if feature.get("geometry") is not None]
+    name = _GEOMETRY_INPUTS.get(process_id, "wkb")
+    srid_name = "fromSrid" if process_id == "geometry.project" else "srid"
+    srid = {srid_name: str(declared_srid(collection) or WGS84_SRID)}
+    if name == _GEOMETRY_LIST_INPUT:
+        return {name: [geojson_to_base64_wkb(geometry) for geometry in geometries], **srid}
+    if len(geometries) != 1:
+        raise ValueError(
+            f"{process_id} works on one geometry, but the layer has {len(geometries)}. Run it once for each feature, "
+            "or use execute_dataframe(), which does that for each row."
+        )
+    return {name: geojson_to_base64_wkb(geometries[0]), **srid}
+
+
+def geometry_output_srid(inputs: Mapping[str, Any]) -> int:
+    """The coordinate system in which a ``geometry.*`` process answers a request with *inputs*."""
+    return int(inputs.get("toSrid") or inputs.get("srid") or inputs.get("fromSrid") or WGS84_SRID)
 
 
 def _plan_inputs(plan: Mapping[str, Any]) -> JsonObject:
     """Wrap an analysis plan into the canonical process ``inputs`` bag."""
     return {"plan": dict(plan)}
-
-
-def _zone_inputs(zones: LayerReference) -> JsonObject:
-    """Project a zone-polygon layer onto the ``zones`` raster-process input.
-
-    ``raster.zonal-statistics`` reads its zone polygons as a **base64-encoded
-    GeoJSON ``FeatureCollection``** under the flat ``zones`` parameter (confirmed
-    via ``GdalRasterZonalStatisticsJobExecutor`` ->
-    ``GdalJobInputReader.TryGetBase64Input(parameters, "zones", ...)``). This is
-    a *different* wire shape from a vector process's ``inputGeoJson`` (raw JSON
-    string), so zones are encoded here rather than via ``LayerReference.to_inputs``.
-    Layer-resolved zones (``zonesLayerId``) are deferred server-side, so only an
-    inline-GeoJSON :class:`LayerReference` is accepted.
-    """
-    if zones.kind != "inlineGeoJson" or zones.inline_geojson is None:
-        raise ValueError(
-            "zones must be an inline-GeoJSON LayerReference "
-            "(LayerReference.from_geojson(...)); layer-resolved zones are deferred server-side."
-        )
-    payload = json.dumps(zones.inline_geojson, separators=(",", ":")).encode("utf-8")
-    return {"zones": base64.b64encode(payload).decode("ascii")}
 
 
 def _raster_process_inputs(
@@ -79,20 +109,15 @@ def _raster_process_inputs(
     """Build the flat raster-process ``inputs`` bag (raster + zones + parameters)."""
     inputs: JsonObject = dict(raster.to_inputs())
     if zones is not None:
-        inputs.update(_zone_inputs(zones))
-    if parameters:
-        for key, value in parameters.items():
-            inputs[key] = value if isinstance(value, str) else _stringify(value)
-    return inputs
+        inputs["zones"] = encode_zones_base64(zones)
+    return {**inputs, **_parameter_inputs(parameters)}
 
 
 def _raster_plan(process_id: str, inputs: Mapping[str, Any], plan_id: str) -> JsonObject:
     """Wrap a raster-process invocation as a single-step canonical plan.
 
-    Raster/surface process ids 404 on direct execution, so they are submitted as
-    one ``geoprocess`` step inside the ``honua-geoprocessing`` process's ``plan``
-    input (shape confirmed against
-    ``OgcProcessesExecutionSubmissionTests``).
+    The raster processes are submitted as one ``geoprocess`` step inside the ``plan`` input of the
+    ``honua-geoprocessing`` process.
     """
     return {
         "planId": plan_id,

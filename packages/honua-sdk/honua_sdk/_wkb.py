@@ -1,4 +1,4 @@
-"""Encode GeoJSON geometries as ISO WKB for honua-server's ``geometry.*`` processes.
+"""Encode GeoJSON geometries as ISO WKB for the server's ``geometry.*`` processes.
 
 The ``geometry.*`` processes take base64-encoded WKB (``wkb`` / ``wkbs``) plus a
 separate ``srid``, so the WKB carries no embedded SRID. Coordinates are written

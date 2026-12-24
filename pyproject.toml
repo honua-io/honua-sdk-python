@@ -66,6 +66,7 @@ ignore = []
 # (400/404/429) are inherently magic numbers tied to the protocol, not constants.
 # Per-file ignores have been narrowed so each file only excludes the rules it
 # actually triggers — new rule families surface immediately in CI.
+"packages/honua-sdk/honua_sdk/_geoprocessing_dataframe.py" = ["PLC0415"]
 "packages/honua-sdk/honua_sdk/client.py" = ["PLC0415", "PLR0913", "PLR2004"]
 "packages/honua-sdk/honua_sdk/async_client.py" = ["PLC0415", "PLR0913", "PLR2004"]
 "packages/honua-sdk/honua_sdk/ogc.py" = ["PLR0913"]

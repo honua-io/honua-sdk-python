@@ -219,9 +219,9 @@ SDK_CONFORMANCE_ENVIRONMENT=/path/to/environment.json \
 
 | Workflow | Tier | Server | Package |
 |---|---|---|---|
-| `conformance-scenarios.yml` | `pr` | The pinned image | The wheel of the commit |
-| `conformance-nightly.yml` | `nightly` | The pinned image | The wheel of the trunk commit |
-| `conformance-candidate.yml` | `candidate` | The image named in the dispatch | The published wheel named in the dispatch |
+| `conformance-scenarios.yml` | `pr` | The pinned image | The wheels of the commit |
+| `conformance-nightly.yml` | `nightly` | The pinned image | The wheels of the trunk commit |
+| `conformance-candidate.yml` | `candidate` | The image named in the dispatch | The published `honua-sdk` and `honua-gp` wheels named in the dispatch |
 
 The job `nightly` of a pull request is red while the last nightly run on trunk is
 red, older than three days or missing. To repair it, dispatch

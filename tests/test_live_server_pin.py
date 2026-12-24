@@ -70,13 +70,15 @@ def test_the_later_tiers_run_the_same_scenario_job(name: str, event: str, tier: 
     assert (job["uses"], job["with"]["tier"]) == (f"./.github/workflows/{SCENARIOS}", tier)
 
 
-def test_a_candidate_names_its_server_image_and_its_published_wheel() -> None:
+def test_a_candidate_names_its_server_image_and_its_published_wheels() -> None:
     inputs = _workflow("conformance-candidate.yml")[True]["workflow_dispatch"]["inputs"]
     assert {name for name, value in inputs.items() if value["required"]} == {
-        "server_image", "sdk_package_version", "sdk_package_digest"
+        "server_image", "sdk_package_version", "sdk_package_digest", "gp_package_version", "gp_package_digest"
     }
     passed = _workflow("conformance-candidate.yml")["jobs"]["scenarios"]["with"]
-    assert passed.keys() - {"tier"} == {"server-image", "sdk-package-version", "sdk-package-digest"}
+    assert passed.keys() - {"tier"} == {
+        "server-image", "sdk-package-version", "sdk-package-digest", "gp-package-version", "gp-package-digest"
+    }
 
 
 def test_a_pull_request_reads_the_result_of_the_nightly_workflow() -> None:
@@ -84,18 +86,21 @@ def test_a_pull_request_reads_the_result_of_the_nightly_workflow() -> None:
     assert (WORKFLOWS / step["with"]["workflow"]).is_file()
 
 
+@pytest.mark.parametrize("package", ["SDK", "GP"])
 @pytest.mark.parametrize(
     ("version", "digest"),
     [("", "sha256:" + "0" * 64), ("0.6.1 --index-url=x", "sha256:" + "0" * 64), ("0.6.1", ""), ("0.6.1", "sha256:0")],
 )
-def test_a_published_wheel_needs_an_exact_version_and_digest(tmp_path: Path, version: str, digest: str) -> None:
+def test_a_published_wheel_needs_an_exact_version_and_digest(tmp_path: Path, package: str, version: str, digest: str) -> None:
     bash = shutil.which("bash")
     assert bash is not None
+    exact = {f"{name}_PACKAGE_{part}": value for name in ("SDK", "GP") for part, value in (("VERSION", "0.6.1"), ("DIGEST", "sha256:" + "0" * 64))}
+    refused = {f"{package}_PACKAGE_VERSION": version, f"{package}_PACKAGE_DIGEST": digest}
     result = subprocess.run(  # noqa: S603 -- maintained script that stops before it installs anything
         [bash, str(ROOT / "conformance" / "install-published-wheel.sh"), str(tmp_path / "environment")],
-        env={**os.environ, "SDK_PACKAGE_VERSION": version, "SDK_PACKAGE_DIGEST": digest}, capture_output=True, text=True, check=False)
+        env={**os.environ, **exact, **refused}, capture_output=True, text=True, check=False)
     assert result.returncode == 1
-    assert "::error::" in result.stdout
+    assert "::error::" in result.stdout and f"{package}_PACKAGE_" in result.stdout
     assert not (tmp_path / "environment").exists()
 
 

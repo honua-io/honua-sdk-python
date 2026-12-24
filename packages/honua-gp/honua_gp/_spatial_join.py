@@ -123,7 +123,7 @@ def _validate_spatial_join_options(bound: Mapping[str, Any]) -> None:
         "analysis.SpatialJoin join_operation", bound.get("join_operation"),
         spec=(
             ("JOIN_ONE_TO_ONE",),
-            "honua-server's analytics.spatial-join always emits one output row per join match; "
+            "honua-server's analytics.spatial-join always emits one output row per target feature; "
             "JOIN_ONE_TO_MANY cardinality is not modelled.",
         ),
     )

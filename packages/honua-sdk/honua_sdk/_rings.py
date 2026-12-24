@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from functools import cached_property
 from itertools import pairwise
-from math import hypot
+from math import hypot, isclose
 from typing import Any
 
 Ring = Sequence[Sequence[Any]]
@@ -16,6 +16,8 @@ _MAX_BANDS = 1024
 _SCANLINE_SHARES = (0.19, 0.37, 0.53, 0.71, 0.89)
 #: How far outside a ring a vertex may lie because of rounding or reprojection, as a share of the size of the ring.
 _ROUNDING_SHARE = 1e-4
+#: How much the areas of an island and of the hole that it fills may differ because of rounding, as a share of them.
+_SAME_AREA_SHARE = 1e-9
 
 
 def signed_area(ring: Ring) -> float:
@@ -95,17 +97,19 @@ class _Nesting:
         """Return the rings that run like the one *around* them and that hold or fill a ring of the other direction."""
         nested = {index: outer for index, outer in enumerate(around) if outer is not None}
         holes = {index: outer for index, outer in nested.items() if self.are_opposite(index, outer)}
-        with_a_hole, places_of_holes = set(holes.values()), {self._place(index) for index in holes}
+        with_a_hole = set(holes.values())
+        areas_of_holes: dict[tuple[float, ...], list[float]] = {}
+        for index in holes:
+            areas_of_holes.setdefault(self._outlines[index].box, []).append(self._outlines[index].area)
         return {
             index
             for index in nested.keys() - holes.keys()
-            if (index in with_a_hole or self._place(index) in places_of_holes)
+            if index in with_a_hole
+            or any(
+                isclose(self._outlines[index].area, area, rel_tol=_SAME_AREA_SHARE)
+                for area in areas_of_holes.get(self._outlines[index].box, ())
+            )
         }
-
-    def _place(self, index: int) -> tuple[float, ...]:
-        """What a ring shares with the same ring drawn in the other direction."""
-        ring = self._outlines[index]
-        return ring.west, ring.south, ring.east, ring.north, float(f"{ring.area:.9g}")
 
     def are_opposite(self, one: int, other: int) -> bool:
         return self._outlines[one].is_clockwise != self._outlines[other].is_clockwise
@@ -140,6 +144,7 @@ class _Outline:
         self.area, self.is_clockwise = abs(area), area < 0
         xs, ys = [x for x, _ in self.vertices], [y for _, y in self.vertices]
         self.west, self.east, self.south, self.north = min(xs), max(xs), min(ys), max(ys)
+        self.box = (self.west, self.south, self.east, self.north)
         self._bands: list[list[_Edge]] = []
 
     def surrounds(self, inner: _Outline) -> bool:
@@ -147,7 +152,7 @@ class _Outline:
 
         A rounded vertex of *inner* may lie just outside, so a point well inside it decides.
         """
-        if self.area <= inner.area or self.south > inner.north or self.north < inner.south:
+        if self.area <= inner.area * (1 + _SAME_AREA_SHARE) or self.south > inner.north or self.north < inner.south:
             return False
         x, y = inner.point_within
         return self.south <= y <= self.north and self._covers(x, y)

@@ -85,6 +85,19 @@ def test_an_island_that_fills_a_hole_does_not_own_it() -> None:
     assert group_rings([OUTER, island, lake]) == [[OUTER, lake], [island]]
 
 
+@pytest.mark.parametrize("start", range(4))
+@pytest.mark.parametrize("has_yard", [True, False])
+def test_an_island_that_fills_a_hole_may_start_at_another_vertex(start: int, *, has_yard: bool) -> None:
+    land = [[-157.82, 21.28], [-157.82, 21.32], [-157.78, 21.32], [-157.78, 21.28], [-157.82, 21.28]]
+    corners = [[-157.7925969, 21.3], [-157.8, 21.3093662], [-157.8084863, 21.3], [-157.8, 21.2922348]]
+    lake = [*corners, corners[0]]
+    turned = [*corners[start:], *corners[:start]][::-1]
+    island = [*turned, turned[0]]
+    yard = [[[-157.801, 21.299], [-157.799, 21.299], [-157.799, 21.301], [-157.801, 21.299]]] if has_yard else []
+
+    assert group_rings([land, lake, island, *yard]) == [[land, lake], [island, *yard]]
+
+
 def test_every_shapely_conversion_keeps_a_hole_in_its_part() -> None:
     pytest.importorskip("shapely")
     shape = geometry_to_shapely({"rings": [FIRST, SECOND, HOLE_IN_FIRST]})

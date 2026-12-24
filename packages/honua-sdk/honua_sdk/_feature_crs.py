@@ -15,6 +15,7 @@ from collections.abc import Mapping
 from typing import Any
 from urllib.parse import unquote
 
+from ._axis_order import x_first
 from .errors import HonuaError
 
 SPATIAL_REFERENCE_KEY = "honua:spatialReference"
@@ -31,7 +32,11 @@ def declared_srid(collection: Mapping[str, Any]) -> int | None:
     if isinstance(reference, Mapping):
         srid = reference.get("srid")
         return srid if type(srid) is int and srid > 0 else None
-    return _srid_of_crs_member(collection.get("crs"))
+    if (reference := collection.get("coordRefSys")) is not None:
+        return _named_srid(reference, reference)
+    crs = collection.get("crs")
+    properties = crs.get("properties") if isinstance(crs, Mapping) else None
+    return _named_srid(properties.get("name") if isinstance(properties, Mapping) else None, crs)
 
 
 def is_unlabelled(collection: Mapping[str, Any]) -> bool:
@@ -40,24 +45,37 @@ def is_unlabelled(collection: Mapping[str, Any]) -> bool:
 
 
 def with_srid(collection: Mapping[str, Any], srid: int | None = None) -> Mapping[str, Any]:
-    """Label *collection* with the coordinate system it names itself or, when it names none, with *srid*."""
+    """Label *collection* with the coordinate system it names itself or, when it names none, with *srid*.
+
+    A ``coordRefSys`` member, which OGC API Features writes, also sets the order of the axes. The server reads every
+    collection as x, y, so such a collection is put in that order.
+    """
     declared = declared_srid(collection)
     if srid is not None and declared is not None and srid != declared:
         raise ValueError(f"The features are labelled EPSG:{declared}, but the call says they are in EPSG:{srid}.")
     known = srid if srid is not None else declared
     if known is None:
         return collection
-    label = {"schemaVersion": _SCHEMA_VERSION, "state": "known", "srid": known}
-    return {**collection, SPATIAL_REFERENCE_KEY: label}
+    in_order = collection if SPATIAL_REFERENCE_KEY in collection else _in_xy_order(collection)
+    return {**in_order, SPATIAL_REFERENCE_KEY: {"schemaVersion": _SCHEMA_VERSION, "state": "known", "srid": known}}
 
 
-def _srid_of_crs_member(crs: Any) -> int | None:
-    if crs is None:
-        return None
-    properties = crs.get("properties") if isinstance(crs, Mapping) else None
-    srid = srid_of_crs_uri(properties.get("name")) if isinstance(properties, Mapping) else None
-    if srid is None:
-        raise ValueError(f"The feature collection names a coordinate system without an EPSG code: {crs!r}.")
+def _in_xy_order(collection: Mapping[str, Any]) -> dict[str, Any]:
+    ordered = dict(collection)
+    reference = ordered.pop("coordRefSys", None)
+    if reference is not None:
+        ordered["features"] = [
+            {**feature, "geometry": x_first(feature["geometry"], reference)} if feature.get("geometry") else feature
+            for feature in ordered["features"]
+        ]
+    return ordered
+
+
+def _named_srid(name: Any, member: Any) -> int | None:
+    """The EPSG code of *name*, or ``None`` when the collection has no such *member*."""
+    srid = srid_of_crs_uri(name)
+    if srid is None and member is not None:
+        raise ValueError(f"The feature collection names a coordinate system without an EPSG code: {member!r}.")
     return srid
 
 

@@ -665,8 +665,9 @@ class HonuaGeoprocessing(_SyncFluentGeoprocessingMixin):
     ) -> "gpd.GeoDataFrame":
         """Run a vector process over a GeoDataFrame and return a GeoDataFrame.
 
-        The features are sent in the frame's own coordinate system, which needs an EPSG code. The result is in the one
-        the process answers in, which is the same one unless a parameter asks for another.
+        The features are sent in the frame's own coordinate system, which needs an EPSG code. A second geometry that
+        names no coordinate system is read in the same one. The result is in the one the process answers in, which is
+        the same one unless a parameter asks for another.
 
         A ``geometry.*`` process that works on one geometry runs once for each row, and the result keeps the index and
         the other columns of the frame. ``timeout`` applies to the job of each run. The server does not finish a run
@@ -988,7 +989,7 @@ class HonuaGeoprocessing(_SyncFluentGeoprocessingMixin):
         terminal = self.wait_for_job(job, opts.wait)
         if not terminal.succeeded:
             raise GeoprocessingJobError(terminal)
-        return self.result_committed_sink(self.results(terminal))
+        return self.result_committed_sink(self._results_of(terminal))
 
     def execute_plan(
         self,
@@ -1563,7 +1564,7 @@ class AsyncHonuaGeoprocessing(_AsyncFluentGeoprocessingMixin):
         terminal = await self.wait_for_job(job, opts.wait)
         if not terminal.succeeded:
             raise GeoprocessingJobError(terminal)
-        return await self.result_committed_sink(await self.results(terminal))
+        return await self.result_committed_sink(await self._results_of(terminal))
 
     async def execute_plan(
         self,

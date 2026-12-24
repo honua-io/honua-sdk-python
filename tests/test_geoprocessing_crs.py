@@ -19,6 +19,8 @@ from _gp_server import (
     runner,
     srid_of,
 )
+from honua_sdk._feature_crs import collection_in_data_uri
+from honua_sdk._wkb import geojson_to_base64_wkb
 from honua_sdk.errors import HonuaError
 from honua_sdk.geoprocessing import (
     ChainOptions,
@@ -106,6 +108,57 @@ def test_a_crs_member_counts_wherever_the_collection_stands(run: Run, wrap: Any)
     run(server, lambda gp: gp.clip(wrap(parcels), wrap(parcels)))
     sent = server.sent[0][1]
     assert srid_of(sent["input"]) == srid_of(sent["clip"]) == 3857
+
+
+def test_features_of_an_ogc_response_keep_their_crs_and_become_x_first(run: Run) -> None:
+    uri = "http://www.opengis.net/def/crs/EPSG/0/"
+    point = {"type": "Feature", "properties": {}, "geometry": {"type": "Point", "coordinates": [21.3, -157.8]}}
+    server = GpServer()
+    run(server, lambda gp: gp.clip({**FEATURES, "coordRefSys": uri + "3857"}, FEATURES))
+    layer = LayerReference.from_geojson({"type": "FeatureCollection", "features": [point], "coordRefSys": uri + "4326"})
+    run(server, lambda gp: gp.execute("overlay.clip", layer, parameters={"clip": FEATURES}))
+    projected, latitude_first = (inputs["input"] for _process, inputs in server.sent)
+    assert (srid_of(projected), srid_of(latitude_first)) == (3857, 4326)
+    sent = collection_in_data_uri(latitude_first)
+    assert sent is not None and "coordRefSys" not in sent
+    assert sent["features"][0]["geometry"]["coordinates"] == [-157.8, 21.3]
+
+
+def test_a_second_geometry_in_another_crs_is_refused(run: Run) -> None:
+    server = GpServer()
+    shape = {"type": "Polygon", "coordinates": [[[0, 0], [0, 1], [1, 1], [0, 0]]]}
+    feature = {"type": "Feature", "properties": {}, "geometry": shape}
+    target = LayerReference.from_geojson({**in_crs(3857), "features": [feature]})
+
+    def intersect(other: Any) -> Any:
+        return run(server, lambda gp: gp.execute("geometry.intersect", target, parameters={"intersectorWkb": other}))
+
+    lon_lat = {**feature, "crs": {"type": "name", "properties": {"name": "EPSG:4326"}}}
+    with pytest.raises(ValueError, match=r"EPSG:4326.*EPSG:3857"):
+        intersect(lon_lat)
+    assert server.sent == []
+    for same in (shape, feature, target):
+        intersect(same)
+    wkb = geojson_to_base64_wkb(shape)
+    assert [inputs["intersectorWkb"] for _process, inputs in server.sent] == [wkb] * 3
+
+
+def test_a_raster_boundary_keeps_its_crs(run: Run) -> None:
+    server = GpServer()
+    shape = {"type": "Polygon", "coordinates": [[[0, 0], [0, 1], [1, 1], [0, 0]]]}
+    boundary = {**in_crs(3857), "features": [{"type": "Feature", "properties": {}, "geometry": shape}]}
+    raster = RasterReference.from_layer_id(7)
+    run(server, lambda gp: gp.submit_raster_process("raster.clip", raster, parameters={"boundary": boundary}))
+    (step,) = server.sent[0][1]["plan"]["steps"]
+    assert step["inputs"]["boundarySrid"] == "3857"
+
+
+def test_a_chain_without_matches_still_works_in_its_crs(run: Run) -> None:
+    unknown = {"schemaVersion": "honua.feature-crs/v1", "state": "unknown"}
+    empty = {"type": "FeatureCollection", "features": [], "honua:spatialReference": unknown}
+    server = GpServer(answers={"analytics.buffer-aggregate": layer_output({"value": empty})})
+    run(server, _chain)
+    assert srid_of(server.sent[-1][1]["input"]) == 3857
 
 
 def test_a_layer_given_as_a_parameter_keeps_its_crs(run: Run) -> None:

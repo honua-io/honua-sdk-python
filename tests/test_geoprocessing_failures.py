@@ -89,6 +89,13 @@ def test_results_that_cannot_be_read_keep_the_job_id(run: Run, call: Any) -> Non
     assert unread.value.job_id == "job-1" and unread.value.job.succeeded
 
 
+@pytest.mark.usefixtures("catalog_sink_offered")
+def test_a_persist_whose_receipt_cannot_be_read_keeps_the_job_id(run: Run) -> None:
+    with pytest.raises(GeoprocessingPollError, match="job-1") as unread:
+        run(GpServer(results_error=503), lambda gp: gp.persist_layer(LayerReference.from_geojson(FEATURES), _OUT))
+    assert unread.value.job_id == "job-1"
+
+
 def test_a_chain_out_of_time_names_the_jobs_that_finished(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
     clock = iter([0.0, 1.0, 1.0])
     monkeypatch.setattr("honua_sdk._geoprocessing_chain_run.time.monotonic", lambda: next(clock, 100.0))

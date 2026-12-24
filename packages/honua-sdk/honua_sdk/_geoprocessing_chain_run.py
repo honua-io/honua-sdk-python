@@ -34,7 +34,7 @@ REPROJECT_PROCESS_ID = "transform.reproject"
 class ChainOptions:
     """Default CRS, wait, execution, and idempotency settings for a GP chain.
 
-    ``crs`` is the coordinate system that inline or stored features are in. For a catalog layer it is the one the
+    ``crs`` is the coordinate system that inline features are in. For a catalog layer it is the one the
     chain works in: the chain reprojects the first result to it when the layer uses another one.
     """
 
@@ -177,12 +177,15 @@ def resolve_step_execution(step: PlannedStep, chain_opts: ChainOptions, step_ind
     return replace(base, submission=submission)
 
 
-def result_layer(process_id: str, inputs: Mapping[str, Any], results: JsonObject) -> LayerReference:
-    """The features of a finished step, as the input of the next one."""
+def result_layer(outcome: _StepOutcome, chain_crs: CrsReference | None) -> LayerReference:
+    """The features of a finished step, as the input of the next one, which an empty layer in *chain_crs* also is."""
+    process_id, results = outcome.result.process_id, outcome.result.results
     collection = _feature_collection_from_output(results)
+    if collection is not None and not collection["features"] and declared_srid(collection) is None:
+        return LayerReference.from_geojson(collection, crs=chain_crs)
     if collection is None or not process_id.startswith("geometry.") or not is_unlabelled(collection):
         return LayerReference.from_result(results)
-    return LayerReference.from_geojson(collection, crs=CrsReference.from_epsg(geometry_output_srid(inputs)))
+    return LayerReference.from_geojson(collection, crs=CrsReference.from_epsg(geometry_output_srid(outcome.inputs)))
 
 
 def _returned_srid(results: JsonObject) -> int | None:
@@ -220,9 +223,6 @@ class _StepOutcome:
     inputs: Mapping[str, Any]
     receipt: CommittedSinkReceipt | None = None
 
-    def next_layer(self) -> LayerReference:
-        return result_layer(self.result.process_id, self.inputs, self.result.results)
-
 
 #: The calls that a chain makes on its client, each answered with what the call returned.
 ChainProgram = Generator[Any, Any, ChainRunResult]
@@ -246,7 +246,7 @@ class _ChainRunner:
         outcomes: list[_StepOutcome] = []
         for index, step in enumerate(self.state.steps, start=1):
             if outcomes:
-                layer = outcomes[-1].next_layer()
+                layer = result_layer(outcomes[-1], self.state.crs)
             self.config.require_time_for(step.process_id, outcomes)
             outcomes.append((yield from self._run_step(layer, step, index)))
             if not outcomes[-1].result.job.succeeded:
@@ -254,7 +254,8 @@ class _ChainRunner:
             reprojection = (yield from self._reprojection(outcomes[-1])) if index == 1 else None
             if reprojection is not None:
                 self.config.require_time_for(reprojection.process_id, outcomes)
-                outcomes.append((yield from self._run_step(outcomes[-1].next_layer(), reprojection, index)))
+                layer = result_layer(outcomes[-1], self.state.crs)
+                outcomes.append((yield from self._run_step(layer, reprojection, index)))
                 if not outcomes[-1].result.job.succeeded:
                     break
         last = outcomes[-1]

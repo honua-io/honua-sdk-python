@@ -14,6 +14,7 @@
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 markers = [
     "integration: tests that exercise a real Honua deployment",
     "staging: tests intended for the staging smoke lane",

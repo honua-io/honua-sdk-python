@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import math
+import time
+
 import pytest
 
 from honua_sdk._rings import Ring, group_rings, signed_area
@@ -62,6 +65,18 @@ def test_a_hole_that_touches_a_sloping_edge_stays_a_hole() -> None:
         exterior = exterior if signed_area(exterior) < 0 else exterior[::-1]
         hole = hole if signed_area(hole) > 0 else hole[::-1]
         assert group_rings([exterior, hole]) == [[exterior, hole]]
+
+
+def test_a_polygon_with_many_rings_is_grouped_quickly() -> None:
+    angles = [2 * math.pi * step / 50_000 for step in range(50_000)]
+    coast = [[-50 * math.cos(angle), 50 * math.sin(angle)] for angle in angles]
+    lakes = [_hole(column - 25, row - 20, 0.5) for row in range(40) for column in range(50)]
+    blocks = [_square(200 + 2 * number, 1) for number in range(2_000)]
+    yards = [_hole(200.2 + 2 * number, 0.2, 0.5) for number in range(2_000)]
+    start = time.process_time()
+    parts = group_rings([coast, *lakes, *blocks, *yards])
+    assert time.process_time() - start < 5
+    assert parts == [[coast, *lakes], *([block, yard] for block, yard in zip(blocks, yards, strict=True))]
 
 
 def test_an_island_that_fills_a_hole_does_not_own_it() -> None:

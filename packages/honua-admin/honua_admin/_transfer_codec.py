@@ -12,10 +12,10 @@ from urllib.parse import urlsplit
 
 import httpx
 from honua_sdk._bbox import FLAT_RULE, format_coordinate, parse_bbox
-from honua_sdk._http import _is_loopback_host, under_base_path
+from honua_sdk._http import _is_loopback_host
 from honua_sdk._stream_bounds import _validate_content_length_bound
 from honua_sdk.errors import HonuaError, HonuaResponseError, HonuaTimeoutError
-from honua_sdk.http import decode_model, encode_path_segment, extract_trusted_authority
+from honua_sdk.http import decode_model, encode_path_segment, extract_trusted_authority, under_base_path
 
 from ._export_models import (
     LayerExportRequest,

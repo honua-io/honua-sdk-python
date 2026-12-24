@@ -100,6 +100,7 @@ from ._http import (
     supplied_client_base_url_error,
     to_http_error,
     to_transport_error,
+    under_base_path,
     validate_auth_configuration,
     validate_external_client_auth_configuration,
 )
@@ -177,6 +178,7 @@ __all__ = [
     "supplied_client_base_url_error",
     "to_http_error",
     "to_transport_error",
+    "under_base_path",
     "validate_auth_configuration",
     "validate_external_client_auth_configuration",
     "walk_pages",

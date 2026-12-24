@@ -38,9 +38,9 @@ def _sql(statement: str) -> str:
     ).stdout
 
 
-def _admin(target: ConformanceTarget, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+def _admin(target: ConformanceTarget, path: str, body: dict[str, Any] | None = None) -> Any:
     response = httpx.request(
-        method,
+        "GET" if body is None else "POST",
         f"{target.base_url.rstrip('/')}/api/v1/admin/connections/{path}",
         json=body,
         headers={"X-API-Key": target.api_key or ""},
@@ -59,10 +59,9 @@ def exact_layer(conformance_target: ConformanceTarget) -> Iterator[LiveLayer]:
         f"INSERT INTO {table} VALUES {_ROWS};"
         f"UPDATE {table} SET geom = ST_SetSRID(ST_Point(objectid, 1), 4326);"
     )
-    (connection, *_) = _admin(conformance_target, "GET", "")
+    (connection, *_) = _admin(conformance_target, "")
     layer = _admin(
         conformance_target,
-        "POST",
         f"{connection['connectionId']}/layers",
         {
             "schema": "public", "table": table, "layerName": table, "serviceName": table, "geometryColumn": "geom",

@@ -123,10 +123,9 @@ A credential goes over plain HTTP only to `localhost` and loopback addresses. Th
 covers the arguments of the client, a header, a query or form parameter or a user name
 in the URL, and the token of a protected scene. Any other plain HTTP address raises `ValueError` before the request, unless you pass `allow_insecure_http=True` or set `HONUA_ALLOW_INSECURE_HTTP=1`. For `HonuaGrpcClient` the argument is `insecure=True`.
 
-In a request of the data clients, a parameter called just `token` counts under a
-GeoServices REST path only, because elsewhere it marks a page of a list. It always
-counts in the address of a connection from `connect_source()`, of a raster, a coverage,
-a PMTiles archive or a result file, and of an MCP server.
+A parameter called just `token` counts everywhere except in a request for a STAC or OGC API
+list, whose path ends in `search`, `items` or `collections`: there it marks a page. The
+`token` in the address that `connect_source()` gets counts for those lists too.
 
 A printed configuration, request or description shows `[REDACTED]` in place of a credential. The rows of a layer are printed as they are.
 

@@ -6,7 +6,7 @@ from typing import Any
 
 import httpx
 
-from honua_sdk._call_options import apply_download_options
+from honua_sdk._call_options import apply_call_options
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from honua_sdk._http import (
     HTTP_LIBRARY_ERRORS,
@@ -108,7 +108,7 @@ def _stream_request_kwargs(client: Any, path: str, byte_range: PmtilesByteRange)
         "follow_redirects": False,
         "extensions": {"honua_stream_bounded": True},
     }
-    apply_download_options(kwargs, client)
+    apply_call_options(kwargs, client, None)
     return kwargs
 
 

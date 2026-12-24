@@ -30,6 +30,7 @@ _HEADERS_FOR_ANY_ORIGIN = frozenset(
         "user-agent",
     }
 )
+_LISTS_PAGED_BY_TOKEN = frozenset({"collections", "items", "search"})
 _MIN_CREDENTIAL_LENGTH_INSIDE_TEXT = 8
 #: Holds the credentials in the address of a request.
 ADDRESS_CREDENTIALS_EXTENSION = "honua_address_credentials"
@@ -40,12 +41,11 @@ _FIRST_METHOD_EXTENSION = "honua_first_method"
 def is_credential_parameter(name: str, path: str) -> bool:
     """Whether the query or form parameter *name* authorizes a request to *path*.
 
-    A parameter called just ``token`` does so under a GeoServices REST path. Elsewhere it
-    holds a position in a list, unless :func:`noted_credentials` has noted its value.
+    A parameter called just ``token`` holds a position in a list of a STAC or OGC API service,
+    unless :func:`noted_credentials` has noted its value. Anywhere else it is a credential.
     """
-    if name == "token" and "/rest/" not in f"{path}/":
-        return False
-    return authorizes_a_request(name)
+    is_list = path.rstrip("/").rpartition("/")[2] in _LISTS_PAGED_BY_TOKEN and "/rest/" not in path
+    return authorizes_a_request(name) and not (name == "token" and is_list)
 
 
 def noted_credentials(parameters: Iterable[tuple[str, str]]) -> frozenset[str]:

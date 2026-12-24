@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import inspect
+from collections.abc import Callable
 from typing import Any
 
 import httpx
 import pytest
 
+from honua_admin import AsyncHonuaAdminClient, HonuaAdminClient
 from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaError
 from honua_sdk.connect import (
     _normalize_connect_url,
@@ -297,11 +299,38 @@ async def test_a_token_in_the_address_of_a_connection_goes_to_no_other_origin(co
 
 
 @pytest.mark.parametrize("client_type", [HonuaClient, AsyncHonuaClient])
+@pytest.mark.parametrize("path", ["/stac/search", "/stac/collections", "/ogc/features/collections/parcels/items"])
 @pytest.mark.anyio
-async def test_a_token_marks_a_page_of_a_list_but_opens_an_archive(client_type: Any) -> None:
+async def test_a_token_marks_a_page_of_a_list(client_type: Any, path: str) -> None:
     server = httpx.MockTransport(lambda _request: httpx.Response(200, json={"features": []}))
     client = client_type("http://data.example.com", transport=server)
 
-    await _finish(client._request("GET", "/stac/search", params={"token": "next:2"}))
-    with pytest.raises(ValueError, match="allow_insecure_http"):
-        await _finish(client.pmtiles().header("http://data.example.com/a.pmtiles?token=long-secret"))
+    assert (await _finish(client._request("GET", path, params={"token": "next:2"}))).status_code == 200
+
+
+@pytest.mark.parametrize("client_type", [HonuaClient, AsyncHonuaClient, HonuaAdminClient, AsyncHonuaAdminClient])
+@pytest.mark.anyio
+async def test_a_token_in_the_address_of_a_file_needs_https(client_type: Any) -> None:
+    asked: list[httpx.URL] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url)
+        return httpx.Response(200)
+
+    client = client_type("http://data.example.com", transport=httpx.MockTransport(answer))
+    address = "http://data.example.com/files/a?token=long-secret"
+    downloads: list[Callable[[], Any]] = (
+        [lambda: client.download_export(address)]
+        if "Admin" in client_type.__name__
+        else [
+            lambda: client.pmtiles().header(address),
+            lambda: client.pmtiles().head(address),
+            lambda: client.printing().download_result(address),
+            lambda: client._request("GET", "/files/a", params={"token": "long-secret"}),
+        ]
+    )
+    for download in downloads:
+        with pytest.raises(ValueError, match="allow_insecure_http"):
+            await _finish(download())
+
+    assert asked == []

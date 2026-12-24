@@ -79,12 +79,16 @@ _READS = {
     "stac": lambda client: client.stac().items_all("c", page_size=2),
     "odata": lambda client: client.odata().features_all(select="Name", page_size=2),
 }
+_SELF_LINK = [{"rel": "self", "href": "https://data.example.test/"}]
 
 
 @pytest.mark.parametrize("client_type", [HonuaClient, AsyncHonuaClient])
-@pytest.mark.parametrize("protocol", _READS)
+@pytest.mark.parametrize(
+    ("protocol", "links"),
+    [*((protocol, []) for protocol in _READS), *((protocol, _SELF_LINK) for protocol in ("records", "stac", "odata"))],
+)
 async def test_a_server_that_ignores_the_offset_ends_the_read_of_rows_without_an_id(
-    client_type: Any, protocol: str
+    client_type: Any, protocol: str, links: list[dict[str, str]]
 ) -> None:
     requests: list[httpx.Request] = []
 
@@ -93,7 +97,7 @@ async def test_a_server_that_ignores_the_offset_ends_the_read_of_rows_without_an
         assert len(requests) < 9, "the read does not end"
         rows = [{"Name": "a"}, {"Name": "b"}]
         page = {"value": rows} if protocol == "odata" else {"features": rows}
-        return httpx.Response(200, json=page)
+        return httpx.Response(200, json={**page, "links": links} if links else page)
 
     client = client_type("https://data.example.test", transport=httpx.MockTransport(server))
 

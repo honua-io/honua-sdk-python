@@ -135,7 +135,7 @@ class PageWalk:
                     reading.checkable_by_offset and reading.continuation is None and not self._offset_is_honoured
                 )
                 return True
-            if self._ends_if_repeated:
+            if self._ends_if_repeated and not reading.keys_may_repeat:
                 self._position = None
                 return False
             raise self._incomplete("the server returned the previous page again")

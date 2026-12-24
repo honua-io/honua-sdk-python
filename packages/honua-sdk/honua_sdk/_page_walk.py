@@ -200,12 +200,6 @@ class PageWalk(Generic[PageT]):
         return self._window.start_offset + self._rows_read
 
     def _has_more(self, reading: PageReading[Any], requested: PagePosition) -> bool:
-        if reading.continuation is not None or reading.more:
-            return True
-        if reading.total is not None:
-            return self._next_offset() < reading.total
-        if reading.more is None and requested.continuation is None:
-            return reading.row_count >= requested.record_count
         return False
 
     def _repeats_previous_page(self, reading: PageReading[Any]) -> bool:

@@ -11,6 +11,7 @@ import httpx
 
 from honua_sdk._client_protocol import SupportsAsyncStream, SupportsSyncStream
 from honua_sdk._default_transport import anonymous_async_transport, anonymous_transport
+from honua_sdk._followed_addresses import FollowedAddresses
 from honua_sdk._http import HTTP_LIBRARY_ERRORS, sticky_timeout, to_http_error, to_transport_error
 from honua_sdk._redaction import redact_document, redact_text, text_leaf_masker
 from honua_sdk._stream_bounds import (
@@ -279,8 +280,10 @@ def _fetch_public_endpoint_sync(host_client: Any, url: str, config: Mapping[str,
     error_cls: type[HonuaError] = config["error_cls"]
     opts = config["fetch_options"]
     method, current_url, safe_headers, max_hops = _prepare_public_fetch(url, config)
+    followed = FollowedAddresses(getattr(host_client, "_init_allow_insecure_http", False))
     with scene_asset_client(host_client) as http_client:
         for _ in range(max_hops):
+            followed.check(current_url)
             try:
                 request = http_client.build_request(
                     method, current_url, headers=safe_headers, timeout=request_timeout(opts.timeout)
@@ -301,8 +304,10 @@ async def _fetch_public_endpoint_async(host_client: Any, url: str, config: Mappi
     error_cls: type[HonuaError] = config["error_cls"]
     opts = config["fetch_options"]
     method, current_url, safe_headers, max_hops = _prepare_public_fetch(url, config)
+    followed = FollowedAddresses(getattr(host_client, "_init_allow_insecure_http", False))
     async with async_scene_asset_client(host_client) as http_client:
         for _ in range(max_hops):
+            followed.check(current_url)
             try:
                 request = http_client.build_request(
                     method, current_url, headers=safe_headers, timeout=request_timeout(opts.timeout)

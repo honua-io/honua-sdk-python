@@ -10,6 +10,7 @@ from urllib.parse import parse_qsl, quote, urlsplit, urlunsplit
 
 import httpx
 
+from honua_sdk._followed_addresses import FollowedAddresses
 from honua_sdk._http import HTTP_LIBRARY_ERRORS, ensure_secure_credential_transport
 from honua_sdk._redaction import REDACTED
 from honua_sdk.errors import HonuaError
@@ -331,13 +332,15 @@ class SceneAccessSession(_BaseSceneAccessSession):
     def fetch(self, url: str, options: SceneAccessFetchOptions | None = None) -> BinaryResponse:
         opts = options or SceneAccessFetchOptions()
         method, current_url, safe_headers, can_authorize = self._prepare_initial_request(url, opts)
+        followed = FollowedAddresses(self._allow_insecure_http)
         for _ in range(max(0, opts.max_redirects) + 1):
+            followed.check(current_url)
             request = self._http_client.build_request(
                 method, current_url, headers=safe_headers, timeout=request_timeout(opts.timeout)
             )
-            if can_authorize:
-                self.apply_to_request(request)
-            else:
+            if can_authorize and self.apply_to_request(request):
+                followed.remember(current_url, frozenset({self._secret_token}))
+            elif not can_authorize:
                 self._strip_request_credentials(request)
             try:
                 response = _send_session_request_sync(
@@ -388,13 +391,15 @@ class AsyncSceneAccessSession(_BaseSceneAccessSession):
     async def fetch(self, url: str, options: SceneAccessFetchOptions | None = None) -> BinaryResponse:
         opts = options or SceneAccessFetchOptions()
         method, current_url, safe_headers, can_authorize = self._prepare_initial_request(url, opts)
+        followed = FollowedAddresses(self._allow_insecure_http)
         for _ in range(max(0, opts.max_redirects) + 1):
+            followed.check(current_url)
             request = self._http_client.build_request(
                 method, current_url, headers=safe_headers, timeout=request_timeout(opts.timeout)
             )
-            if can_authorize:
-                self.apply_to_request(request)
-            else:
+            if can_authorize and self.apply_to_request(request):
+                followed.remember(current_url, frozenset({self._secret_token}))
+            elif not can_authorize:
                 self._strip_request_credentials(request)
             try:
                 response = await _send_session_request_async(

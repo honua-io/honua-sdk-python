@@ -52,9 +52,10 @@ def _keep_credentials_at_their_origin(
     kwargs: dict[str, Any], client: Any, http_client: httpx.Client | httpx.AsyncClient
 ) -> None:
     url = httpx.URL(kwargs["url"])
-    has_credentials = _has_credentials(kwargs, http_client)
+    address = url if url.is_absolute_url else client._base_url
+    has_credentials = bool(httpx.URL(address).userinfo) or _has_credentials(kwargs, http_client)
     ensure_secure_credential_transport(
-        url if url.is_absolute_url else client._base_url,
+        address,
         has_credentials=has_credentials,
         allow_insecure_http=getattr(client, "_init_allow_insecure_http", False),
     )

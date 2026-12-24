@@ -76,22 +76,23 @@ def withhold_credentials(request: httpx.Request) -> None:
             "because its body may hold a credential or change something. "
             "Configure the client for the address that answers it."
         )
-    if _repeats_a_credential(request):
-        raise HonuaError(
-            f"Refusing a redirect to {request.url.scheme}://{request.url.host}, because its address repeats a "
-            "credential of the first request. Send the credential in a header, or configure the client for that host."
-        )
+    refuse_repeated_credential(request.url, request.extensions.get(ADDRESS_CREDENTIALS_EXTENSION, frozenset()))
     for name in [name for name in request.headers if name.lower() not in _HEADERS_FOR_ANY_ORIGIN]:
         del request.headers[name]
 
 
-def _repeats_a_credential(request: httpx.Request) -> bool:
-    address = _fully_decoded(str(request.url))
-    values = {_fully_decoded(value) for value in request.url.params.values()}
-    return any(
+def refuse_repeated_credential(url: httpx.URL, credentials: frozenset[str]) -> None:
+    """Refuse to go to *url* when it repeats one of the *credentials* of another origin."""
+    address = _fully_decoded(str(url))
+    values = {_fully_decoded(value) for value in url.params.values()}
+    if any(
         secret in values or (len(secret) >= _MIN_CREDENTIAL_LENGTH_INSIDE_TEXT and secret in address)
-        for secret in request.extensions.get(ADDRESS_CREDENTIALS_EXTENSION, ())
-    )
+        for secret in credentials
+    ):
+        raise HonuaError(
+            f"Refusing a redirect to {url.scheme}://{url.host}, because its address repeats a "
+            "credential of the first request. Send the credential in a header, or configure the client for that host."
+        )
 
 
 def _fully_decoded(text: str) -> str:

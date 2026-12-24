@@ -44,8 +44,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
@@ -146,7 +145,7 @@ from ._geoprocessing_results import (
     _primary_output_member,
     _sniff_output_member,
     build_sink_inputs,
-    catalog_sink_unavailable,
+    requiring_catalog_sink,
     results_kind,
 )
 from ._geoprocessing_vector_analytics import (
@@ -161,7 +160,7 @@ from ._geoprocessing_vector_analytics import (
     SummarizeOptions,
 )
 from ._responses import parse_json_response_body
-from .errors import HonuaError, HonuaHttpError, TerminalFailureReceipt
+from .errors import HonuaError, TerminalFailureReceipt
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     import geopandas as gpd
@@ -433,17 +432,6 @@ def _job_from_response(response: Any) -> GeoprocessingJob:
     if not job.job_id:
         raise HonuaError("Asynchronous execution response contains no job id or Location.")
     return job
-
-
-@contextmanager
-def _catalog_sink() -> Iterator[None]:
-    """Say what is missing when the server does not offer ``sink.honua-layer`` to clients."""
-    try:
-        yield
-    except HonuaHttpError as exc:
-        if exc.status_code == HTTPStatus.NOT_FOUND:
-            raise catalog_sink_unavailable() from exc
-        raise
 
 
 def _storage_srid(collection: Mapping[str, Any]) -> int:
@@ -964,11 +952,11 @@ class HonuaGeoprocessing(_SyncFluentGeoprocessingMixin):
     ) -> GeoprocessingJob:
         """Submit ``sink.honua-layer`` to persist *source* into *destination*."""
         inputs = build_sink_inputs(source, destination)
-        with _catalog_sink():
+        with requiring_catalog_sink():
             return self.submit_request(SINK_HONUA_LAYER_PROCESS_ID, inputs, options)
 
     def _require_catalog_sink(self) -> None:
-        with _catalog_sink():
+        with requiring_catalog_sink():
             self.describe(SINK_HONUA_LAYER_PROCESS_ID)
 
     def _layer_srid(self, layer_id: int) -> int:
@@ -1543,11 +1531,11 @@ class AsyncHonuaGeoprocessing(_AsyncFluentGeoprocessingMixin):
     ) -> GeoprocessingJob:
         """Submit ``sink.honua-layer`` to persist *source* into *destination*."""
         inputs = build_sink_inputs(source, destination)
-        with _catalog_sink():
+        with requiring_catalog_sink():
             return await self.submit_request(SINK_HONUA_LAYER_PROCESS_ID, inputs, options)
 
     async def _require_catalog_sink(self) -> None:
-        with _catalog_sink():
+        with requiring_catalog_sink():
             await self.describe(SINK_HONUA_LAYER_PROCESS_ID)
 
     async def _layer_srid(self, layer_id: int) -> int:

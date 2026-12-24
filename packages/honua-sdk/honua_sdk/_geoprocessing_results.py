@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import base64
 import re
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
+from http import HTTPStatus
 from typing import Any, Literal, TypeGuard
 
 from ._feature_crs import as_feature_collection, data_uri_bytes
@@ -21,7 +23,7 @@ from ._geoprocessing_models import (
     LoadMode,
     _validate_positive_srid,
 )
-from .errors import HonuaCapabilityNotSupportedError, HonuaError
+from .errors import HonuaCapabilityNotSupportedError, HonuaError, HonuaHttpError
 
 RasterReferenceKind = Literal["source", "layerId", "rasterId"]
 
@@ -88,6 +90,17 @@ def catalog_sink_unavailable() -> HonuaCapabilityNotSupportedError:
             "with result_feature_collection() and write them to an existing layer with apply_edits()."
         ),
     )
+
+
+@contextmanager
+def requiring_catalog_sink() -> Iterator[None]:
+    """Say what is missing when the server does not offer ``sink.honua-layer`` to clients."""
+    try:
+        yield
+    except HonuaHttpError as exc:
+        if exc.status_code == HTTPStatus.NOT_FOUND:
+            raise catalog_sink_unavailable() from exc
+        raise
 
 
 def build_sink_inputs(

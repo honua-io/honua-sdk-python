@@ -20,8 +20,8 @@ from ._scene_scope import resolve_nested_scene_url
 from ._scene_transport import (
     _fetch_public_endpoint_async,
     _fetch_public_endpoint_sync,
-    _unwrap_async_transport,
-    _unwrap_sync_transport,
+    async_scene_asset_client,
+    scene_asset_client,
 )
 
 
@@ -54,7 +54,7 @@ def _acquire_sync_session_for_protocol(protocol: Any, target: Any, config: Mappi
     payload = protocol._json(affordance.method.upper(), affordance.href, timeout=opts.timeout)
     envelope = parse_access_envelope_payload(payload, error_cls)
     selected = _select_transport(envelope.transports, opts.transport_kind, error_cls)
-    http_client = httpx.Client(transport=_unwrap_sync_transport(protocol.client), follow_redirects=False)
+    http_client = scene_asset_client(protocol.client)
     return SceneAccessSession(
         _SessionInitState(
             envelope=envelope,
@@ -80,7 +80,7 @@ async def _acquire_async_session_for_protocol(
     payload = await protocol._json(affordance.method.upper(), affordance.href, timeout=opts.timeout)
     envelope = parse_access_envelope_payload(payload, error_cls)
     selected = _select_transport(envelope.transports, opts.transport_kind, error_cls)
-    http_client = httpx.AsyncClient(transport=_unwrap_async_transport(protocol.client), follow_redirects=False)
+    http_client = async_scene_asset_client(protocol.client)
 
     async def _refresh(aff: Any, timeout: float | httpx.Timeout | None) -> JsonObject:
         return dict(await protocol._json(aff.method.upper(), aff.href, timeout=timeout))

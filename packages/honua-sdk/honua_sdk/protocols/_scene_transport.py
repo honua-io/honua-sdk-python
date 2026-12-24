@@ -10,7 +10,7 @@ from urllib.parse import urljoin
 import httpx
 
 from honua_sdk._async_retry import AsyncNonClosingTransport
-from honua_sdk._http import HTTP_LIBRARY_ERRORS, to_http_error, to_transport_error
+from honua_sdk._http import HTTP_LIBRARY_ERRORS, sticky_timeout, to_http_error, to_transport_error
 from honua_sdk._redaction import redact_document, redact_text, text_leaf_masker
 from honua_sdk._retry import NonClosingTransport
 from honua_sdk._stream_bounds import (
@@ -66,6 +66,29 @@ def _unwrap_async_transport(host_client: Any) -> httpx.AsyncBaseTransport:
         wrapped = getattr(raw_transport, "_wrapped", raw_transport)
         return AsyncNonClosingTransport(wrapped if isinstance(wrapped, httpx.AsyncBaseTransport) else raw_transport)
     return httpx.AsyncHTTPTransport()
+
+
+def scene_asset_client(host_client: Any) -> httpx.Client:
+    """Return a client for scene assets with the timeout of *host_client* and none of its credentials."""
+    return httpx.Client(
+        transport=_unwrap_sync_transport(host_client),
+        timeout=sticky_timeout(host_client),
+        follow_redirects=False,
+    )
+
+
+def async_scene_asset_client(host_client: Any) -> httpx.AsyncClient:
+    """Return a client for scene assets with the timeout of *host_client* and none of its credentials."""
+    return httpx.AsyncClient(
+        transport=_unwrap_async_transport(host_client),
+        timeout=sticky_timeout(host_client),
+        follow_redirects=False,
+    )
+
+
+def request_timeout(timeout: float | httpx.Timeout | None) -> Any:
+    """Return the *timeout* of one request, where ``None`` stands for the one of the HTTP client."""
+    return httpx.USE_CLIENT_DEFAULT if timeout is None else timeout
 
 
 def _send_session_request_sync(
@@ -239,10 +262,12 @@ def _fetch_public_endpoint_sync(host_client: Any, url: str, config: Mapping[str,
     error_cls: type[HonuaError] = config["error_cls"]
     opts = config["fetch_options"]
     method, current_url, safe_headers, max_hops = _prepare_public_fetch(url, config)
-    with httpx.Client(transport=_unwrap_sync_transport(host_client), follow_redirects=False) as http_client:
+    with scene_asset_client(host_client) as http_client:
         for _ in range(max_hops):
             try:
-                request = http_client.build_request(method, current_url, headers=safe_headers, timeout=opts.timeout)
+                request = http_client.build_request(
+                    method, current_url, headers=safe_headers, timeout=request_timeout(opts.timeout)
+                )
                 response = _send_session_request_sync(http_client, request, max_bytes=opts.max_response_bytes)
             except HTTP_LIBRARY_ERRORS as exc:
                 raise to_transport_error(exc) from exc
@@ -259,13 +284,12 @@ async def _fetch_public_endpoint_async(host_client: Any, url: str, config: Mappi
     error_cls: type[HonuaError] = config["error_cls"]
     opts = config["fetch_options"]
     method, current_url, safe_headers, max_hops = _prepare_public_fetch(url, config)
-    async with httpx.AsyncClient(
-        transport=_unwrap_async_transport(host_client),
-        follow_redirects=False,
-    ) as http_client:
+    async with async_scene_asset_client(host_client) as http_client:
         for _ in range(max_hops):
             try:
-                request = http_client.build_request(method, current_url, headers=safe_headers, timeout=opts.timeout)
+                request = http_client.build_request(
+                    method, current_url, headers=safe_headers, timeout=request_timeout(opts.timeout)
+                )
                 response = await _send_session_request_async(http_client, request, max_bytes=opts.max_response_bytes)
             except HTTP_LIBRARY_ERRORS as exc:
                 raise to_transport_error(exc) from exc

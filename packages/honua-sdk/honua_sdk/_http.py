@@ -39,6 +39,9 @@ from .errors import (
 #: Longest query URL sent as a GET. Servers and proxies refuse longer ones, from about 2,000 characters up.
 MAX_QUERY_URL_LENGTH = 2_000
 
+#: Marks a request whose credentials come from the call and not from the client.
+CALL_CREDENTIALS_EXTENSION = "honua_call_credentials"
+
 
 def normalize_base_url(base_url: str) -> str:
     return base_url.rstrip("/") + "/"
@@ -382,15 +385,21 @@ def apply_sensitive_auth_headers(
 
     request_authority = (request.url.scheme, request.url.host, request.url.port)
     if request_authority == trusted_authority:
-        dynamic_headers = _auth_provider_headers(auth_provider)
-        for name, value in auth_headers.items():
-            request.headers.setdefault(name, value)
-        for name, value in dynamic_headers.items():
-            request.headers.setdefault(name, value)
+        _attach_credentials(request, {**_auth_provider_headers(auth_provider), **auth_headers})
         return
 
     for name in SENSITIVE_AUTH_HEADER_NAMES:
         request.headers.pop(name, None)
+
+
+def _attach_credentials(request: httpx.Request, configured: Mapping[str, str]) -> None:
+    """Attach the *configured* headers, except where the call states its own."""
+    own = httpx.Headers(configured)
+    stated = {name: request.headers[name] for name in SENSITIVE_AUTH_HEADER_NAMES if name in request.headers}
+    if any(value != own.get(name) for name, value in stated.items()):
+        request.extensions = {**request.extensions, CALL_CREDENTIALS_EXTENSION: True}
+    for name, value in configured.items():
+        request.headers.setdefault(name, value)
 
 
 def _auth_provider_headers(auth_provider: AuthProvider | None) -> dict[str, str]:
@@ -438,11 +447,7 @@ async def apply_sensitive_auth_headers_async(
 
     request_authority = (request.url.scheme, request.url.host, request.url.port)
     if request_authority == trusted_authority:
-        dynamic_headers = await _resolve_dynamic_auth_headers_async(auth_provider)
-        for name, value in auth_headers.items():
-            request.headers.setdefault(name, value)
-        for name, value in dynamic_headers.items():
-            request.headers.setdefault(name, value)
+        _attach_credentials(request, {**await _resolve_dynamic_auth_headers_async(auth_provider), **auth_headers})
         return
 
     for name in SENSITIVE_AUTH_HEADER_NAMES:

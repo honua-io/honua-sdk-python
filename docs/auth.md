@@ -174,7 +174,8 @@ workload identity credentials.
   the token has expired, the failure propagates before the request is sent.
 - After an HTTP `401` the SDK renews the token once, for all the requests that
   were refused, and sends the request again. If the renewal fails, you get the
-  server's own answer as `HonuaAuthError`.
+  server's own answer as `HonuaAuthError`. A call that states its own sign-in header
+  is not sent again with the credentials of the client.
 - An HTTP `403` response is raised as `HonuaAuthError` and is not retried.
 - While `poll_for_token` waits for a device sign-in, a lost connection, a `429` or
   a server error slows the polling down and does not end it.

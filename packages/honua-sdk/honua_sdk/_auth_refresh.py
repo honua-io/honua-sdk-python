@@ -10,7 +10,7 @@ from typing import Any
 import httpx
 from anyio import to_thread
 
-from ._http import _auth_provider_headers, _resolve_dynamic_auth_headers_async
+from ._http import CALL_CREDENTIALS_EXTENSION, _auth_provider_headers, _resolve_dynamic_auth_headers_async
 from ._retry_core import AsyncAuthRefreshHook, AuthRefreshHook
 from ._token_cache import AsyncTokenCache, TokenCache
 from .auth import SENSITIVE_AUTH_HEADER_NAMES, AuthProvider
@@ -76,7 +76,7 @@ def refresh_auth_headers(
     if trusted_authority is None or auth_provider is None:
         return False
     request_authority = (request.url.scheme, request.url.host, request.url.port)
-    if request_authority != trusted_authority:
+    if request_authority != trusted_authority or request.extensions.get(CALL_CREDENTIALS_EXTENSION):
         return False
     if not _invoke_provider_refresh(auth_provider, request.headers.get("Authorization")):
         return False
@@ -93,7 +93,7 @@ async def refresh_auth_headers_async(
     if trusted_authority is None or auth_provider is None:
         return False
     request_authority = (request.url.scheme, request.url.host, request.url.port)
-    if request_authority != trusted_authority:
+    if request_authority != trusted_authority or request.extensions.get(CALL_CREDENTIALS_EXTENSION):
         return False
     if not await _invoke_provider_refresh_async(auth_provider, request.headers.get("Authorization")):
         return False

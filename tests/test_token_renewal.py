@@ -274,3 +274,21 @@ async def test_a_fault_does_not_end_the_wait_for_a_device_sign_in(form: int, fau
 
     assert token.access_token == "access-3"
     assert waits == [5, 10]
+
+
+@pytest.mark.parametrize("client_type", [HonuaClient, AsyncHonuaClient])
+@pytest.mark.parametrize("header", ["Authorization", "X-API-Key"])
+async def test_a_refused_credential_of_the_call_is_not_replaced(client_type: Any, header: str) -> None:
+    sent: list[str | None] = []
+
+    def server(request: httpx.Request) -> httpx.Response:
+        sent.append(request.headers.get(header))
+        return httpx.Response(401)
+
+    provider = RefreshableBearerTokenProvider(lambda: "configured", initial_token="configured")
+    client = client_type("https://data.example.test", auth_provider=provider, transport=httpx.MockTransport(server))
+
+    with pytest.raises(HonuaAuthError):
+        await _finish(client.list_services(extra_headers={header: "Bearer call"}))
+
+    assert sent == ["Bearer call"]

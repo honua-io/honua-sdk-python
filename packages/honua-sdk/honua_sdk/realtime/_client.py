@@ -425,6 +425,8 @@ class AsyncFeatureStreamClient:
         return params
 
     def _record_event_progress(self, event: FeatureStreamEvent) -> None:
+        if isinstance(event, SnapshotEndEvent):
+            self._open_baselines.discard(event.subscription_id)
         if isinstance(event, StreamStatusEvent):
             self._session_id = event.session_id or self._session_id
             if event.status == "error" and event.subscription_id not in self._open_baselines:
@@ -439,7 +441,6 @@ class AsyncFeatureStreamClient:
             self._skip_to_reset_head(event.subscription_id)
         elif isinstance(event, SnapshotEndEvent) and not event.complete:
             self._last_sequence = event.sequence
-            self._open_baselines.discard(event.subscription_id)
             self._skip_to_reset_head(event.subscription_id)
         elif isinstance(event, FeatureChangeEvent | SnapshotEndEvent | SnapshotEvent):
             before = (self._current_cursors(), self._last_sequence)

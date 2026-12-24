@@ -183,6 +183,15 @@ async def test_a_baseline_that_failed_is_asked_for_again() -> None:
     assert resumed == ["features:1", "features:2", "features:50"]
 
 
+async def test_a_baseline_that_is_refused_after_an_earlier_one_ended_starts_at_the_head() -> None:
+    end = {**_baseline("end", "a"), "resumeCursor": "features:90"}
+    frames = [_reset(), _baseline("begin", "a"), end, _reset(), _failure("a")]
+
+    resumed = await _resumed_cursors(*frames, cursors=("features:2", "features:50"))
+
+    assert resumed == ["features:1", "features:100", "features:50"]
+
+
 async def test_a_later_error_does_not_move_a_cursor_back() -> None:
     changes = [_change("features:500"), _change("features:600", "a")]
     errors = [{"type": "error", "code": "invalid-message", "message": ""}, _failure("a"), _failure("default")]

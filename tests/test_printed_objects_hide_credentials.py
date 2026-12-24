@@ -6,6 +6,7 @@ import dataclasses
 import importlib
 import pkgutil
 import re
+import time
 from collections.abc import Iterator
 from typing import Any
 
@@ -117,3 +118,43 @@ def test_the_notebook_card_of_a_scene_hides_the_credential_of_its_address() -> N
     card = _opened_scene_html(_OpenedState(resolution, endpoint, HonuaError, None), None)
 
     assert (_SECRET in card, "[REDACTED]" in card) == (False, True)
+
+
+@print_without_credentials
+@dataclasses.dataclass
+class _Answer:
+    body: Any
+    status: int = 200
+
+
+_ROW = {"password": _SECRET, "name": "x" * 20}
+
+
+@pytest.mark.parametrize(
+    ("body", "summary"),
+    [
+        (b"\x00\xff" * 4_000_000, "<8,000,000 bytes>"),
+        (f"password={_SECRET} " * 400_000, "<9,600,000 characters>"),
+        ([_ROW] * 200_000, "more>]"),
+        ({f"row {number}": _ROW for number in range(200_000)}, "more>}"),
+        ([("x-api-key", _SECRET)] * 200_000, "more>]"),
+        ([_Answer(_ROW)] * 200_000, "more>]"),
+        ({"answer": _Answer([[_ROW] * 1000] * 1000)}, "more>]"),
+    ],
+    ids=["bytes", "text", "rows", "named rows", "headers", "objects", "nested objects"],
+)
+def test_megabytes_are_printed_as_their_size(body: Any, summary: str) -> None:
+    started = time.process_time()
+    printed = repr(_Answer(body))
+    seconds = time.process_time() - started
+
+    assert summary in printed and "status=200" in printed
+    assert _SECRET not in printed
+    assert len(printed) < 150_000 and seconds < 1
+
+
+def test_an_ordinary_answer_is_printed_whole() -> None:
+    rows = [{"name": f"park {number}", "area": number / 7} for number in range(100)]
+
+    assert repr(_Answer(rows)) == f"_Answer(body={rows!r}, status=200)"
+    assert repr(_Answer(b"a" * 40_000)) == f"_Answer(body={b'a' * 40_000!r}, status=200)"

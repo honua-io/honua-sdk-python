@@ -7898,9 +7898,9 @@
               "name": "inline_geojson"
             },
             {
-              "annotation": "int | None",
+              "annotation": "StorageLayerId | None",
               "default": "None",
-              "name": "layer_id"
+              "name": "storage_layer_id"
             },
             {
               "annotation": "LayerSelection | None",
@@ -7936,7 +7936,7 @@
             },
             "from_catalog_layer": {
               "kind": "classmethod",
-              "signature": "(cls, layer_id: 'int', *, selection: 'LayerSelection | None' = None, output_crs: 'CrsReference | None' = None) -> \"'LayerReference'\""
+              "signature": "(cls, storage_layer_id: 'StorageLayerId', *, selection: 'LayerSelection | None' = None, output_crs: 'CrsReference | None' = None) -> \"'LayerReference'\""
             },
             "from_geojson": {
               "kind": "classmethod",
@@ -7961,7 +7961,7 @@
           },
           "module": "honua_sdk._geoprocessing_models",
           "qualname": "LayerReference",
-          "signature": "(kind: 'LayerReferenceKind', inline_geojson: 'Mapping[str, Any] | None' = None, layer_id: 'int | None' = None, selection: 'LayerSelection | None' = None, crs: 'CrsReference | None' = None, output_crs: 'CrsReference | None' = None, artifact_ref: 'ArtifactReference | None' = None, input_key: 'str' = 'input') -> None"
+          "signature": "(kind: 'LayerReferenceKind', inline_geojson: 'Mapping[str, Any] | None' = None, storage_layer_id: 'StorageLayerId | None' = None, selection: 'LayerSelection | None' = None, crs: 'CrsReference | None' = None, output_crs: 'CrsReference | None' = None, artifact_ref: 'ArtifactReference | None' = None, input_key: 'str' = 'input') -> None"
         },
         "ListFields": {
           "kind": "function",
@@ -10342,6 +10342,7 @@
             "BOOLEAN": "boolean",
             "DATE": "date",
             "DATE_ONLY": "date_only",
+            "DECIMAL": "decimal",
             "DOUBLE": "double",
             "GEOMETRY": "geometry",
             "GLOBAL_ID": "global_id",
@@ -14842,6 +14843,7 @@
         "SpatialJoinPredicate",
         "SpectralIndexOptions",
         "SpectralIndexPreset",
+        "StorageLayerId",
         "SubmissionOptions",
         "SummarizeOptions",
         "TERMINAL_JOB_STATUSES",
@@ -16071,7 +16073,7 @@
         "LayerInput": {
           "kind": "constant",
           "type": "UnionType",
-          "value": "honua_sdk._geoprocessing_models.LayerReference | int | collections.abc.Mapping[str, typing.Any]"
+          "value": "honua_sdk._geoprocessing_models.LayerReference | honua_sdk._geoprocessing_models.StorageLayerId | collections.abc.Mapping[str, typing.Any]"
         },
         "LayerReference": {
           "fields": [
@@ -16085,9 +16087,9 @@
               "name": "inline_geojson"
             },
             {
-              "annotation": "int | None",
+              "annotation": "StorageLayerId | None",
               "default": "None",
-              "name": "layer_id"
+              "name": "storage_layer_id"
             },
             {
               "annotation": "LayerSelection | None",
@@ -16123,7 +16125,7 @@
             },
             "from_catalog_layer": {
               "kind": "classmethod",
-              "signature": "(cls, layer_id: 'int', *, selection: 'LayerSelection | None' = None, output_crs: 'CrsReference | None' = None) -> \"'LayerReference'\""
+              "signature": "(cls, storage_layer_id: 'StorageLayerId', *, selection: 'LayerSelection | None' = None, output_crs: 'CrsReference | None' = None) -> \"'LayerReference'\""
             },
             "from_geojson": {
               "kind": "classmethod",
@@ -16148,7 +16150,7 @@
           },
           "module": "honua_sdk._geoprocessing_models",
           "qualname": "LayerReference",
-          "signature": "(kind: 'LayerReferenceKind', inline_geojson: 'Mapping[str, Any] | None' = None, layer_id: 'int | None' = None, selection: 'LayerSelection | None' = None, crs: 'CrsReference | None' = None, output_crs: 'CrsReference | None' = None, artifact_ref: 'ArtifactReference | None' = None, input_key: 'str' = 'input') -> None"
+          "signature": "(kind: 'LayerReferenceKind', inline_geojson: 'Mapping[str, Any] | None' = None, storage_layer_id: 'StorageLayerId | None' = None, selection: 'LayerSelection | None' = None, crs: 'CrsReference | None' = None, output_crs: 'CrsReference | None' = None, artifact_ref: 'ArtifactReference | None' = None, input_key: 'str' = 'input') -> None"
         },
         "LayerReferenceKind": {
           "kind": "constant",
@@ -16590,6 +16592,18 @@
           "kind": "constant",
           "type": "_LiteralGenericAlias",
           "value": "typing.Literal['NDVI', 'NDWI', 'NDBI', 'SAVI', 'EVI']"
+        },
+        "StorageLayerId": {
+          "fields": [
+            {
+              "annotation": "int",
+              "name": "value"
+            }
+          ],
+          "kind": "class",
+          "module": "honua_sdk._geoprocessing_models",
+          "qualname": "StorageLayerId",
+          "signature": "(value: 'int') -> None"
         },
         "SubmissionOptions": {
           "fields": [
@@ -17138,6 +17152,7 @@
             "BOOLEAN": 6,
             "DATE": 8,
             "DATE_TIME": 7,
+            "DECIMAL": 15,
             "DOUBLE": 4,
             "FLOAT": 5,
             "GEOMETRY": 10,
@@ -17145,6 +17160,7 @@
             "JSON": 11,
             "STRING": 1,
             "TIME": 9,
+            "TIMESTAMP_OFFSET": 14,
             "UNSPECIFIED": 0,
             "UUID": 13
           },

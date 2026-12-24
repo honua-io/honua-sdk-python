@@ -46,8 +46,10 @@ class PackageWalk:
     _seen_paths: set[str] = field(default_factory=set)
     _pending: deque[HonuaTilesetContent] = field(default_factory=deque)
 
-    def add_root(self, scene_document: bytes, tileset: bytes) -> None:
+    def add_scene(self, scene_document: bytes) -> None:
         self._count_bytes(scene_document)
+
+    def add_root(self, tileset: bytes) -> None:
         self._seen_paths.add("tileset.json")
         self.root = self._add_tileset(tileset, "tileset.json")
 

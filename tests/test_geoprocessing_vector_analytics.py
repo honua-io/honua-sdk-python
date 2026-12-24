@@ -15,6 +15,7 @@ from honua_sdk.geoprocessing import (
     NearOptions,
     SpatialJoinOptions,
     SummarizeOptions,
+    StorageLayerId,
 )
 from honua_sdk._geoprocessing_vector_analytics import (
     MANAGED_SPATIAL_JOIN_PROCESS_ID,
@@ -46,8 +47,8 @@ FC_B: dict[str, Any] = {
 
 def test_vector_analytics_input_builders() -> None:
     pid, inputs = resolve_spatial_join_call(
-        1,
-        2,
+        StorageLayerId(1),
+        StorageLayerId(2),
         SpatialJoinOptions(
             predicate="dwithin",
             distance=50.0,
@@ -91,19 +92,21 @@ def test_spatial_join_validation_errors() -> None:
     with pytest.raises(ValueError, match="must be > 0"):
         SpatialJoinOptions(predicate="dwithin", distance=0)
     with pytest.raises(ValueError, match="out_statistics"):
-        resolve_spatial_join_call(1, 2, SpatialJoinOptions(statistics="pop:sum"))
+        resolve_spatial_join_call(StorageLayerId(1), StorageLayerId(2), SpatialJoinOptions(statistics="pop:sum"))
     with pytest.raises(ValueError, match="self-join"):
-        resolve_spatial_join_call(1, LayerReference.from_catalog_layer(1))
-    with pytest.raises(ValueError, match="catalog layer"):
-        resolve_spatial_join_call(1, FC_B)
+        resolve_spatial_join_call(StorageLayerId(1), LayerReference.from_catalog_layer(StorageLayerId(1)))
+    with pytest.raises(ValueError, match="catalogLayer"):
+        resolve_spatial_join_call(StorageLayerId(1), FC_B)
     with pytest.raises(ValueError, match="only supports predicates"):
         resolve_spatial_join_call(FC_A, FC_B, SpatialJoinOptions(predicate="dwithin", distance=10))
     with pytest.raises(ValueError, match="apply only to catalog"):
         resolve_spatial_join_call(FC_A, FC_B, SpatialJoinOptions(join_where="x = 1"))
     with pytest.raises(ValueError, match="FeatureCollection"):
-        resolve_spatial_join_call(FC_A, 2)
-    assert resolve_spatial_join_call(1, 2, SpatialJoinOptions(out_statistics="  "))[1].get("outStatistics") is None
-    assert resolve_spatial_join_call(1, 2, SpatialJoinOptions(out_statistics="[]"))[1]["outStatistics"] == "[]"
+        resolve_spatial_join_call(FC_A, StorageLayerId(2))
+    for given, sent in (("  ", None), ("[]", "[]")):
+        options = SpatialJoinOptions(out_statistics=given)
+        inputs = resolve_spatial_join_call(StorageLayerId(1), StorageLayerId(2), options)[1]
+        assert inputs.get("outStatistics") == sent
 
 
 def test_summarize_cluster_density_hotspot_validation_errors() -> None:

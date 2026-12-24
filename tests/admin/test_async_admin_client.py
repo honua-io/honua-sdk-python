@@ -51,7 +51,7 @@ pytestmark = pytest.mark.anyio
 
 def _async_admin_client(handler: Any) -> AsyncHonuaAdminClient:
     transport = httpx.MockTransport(handler)
-    return AsyncHonuaAdminClient("http://test.honua.io", transport=transport)
+    return AsyncHonuaAdminClient("https://test.honua.io", transport=transport)
 
 
 async def test_async_list_services_returns_typed_summaries() -> None:
@@ -185,7 +185,7 @@ async def test_async_close_releases_owned_client() -> None:
         return httpx.Response(200, json=make_api_response(service_page([])))
 
     transport = httpx.MockTransport(handler)
-    client = AsyncHonuaAdminClient("http://test.honua.io", transport=transport)
+    client = AsyncHonuaAdminClient("https://test.honua.io", transport=transport)
     await client.list_services()
     await client.close()
     # Calling close twice is safe.
@@ -194,8 +194,8 @@ async def test_async_close_releases_owned_client() -> None:
 
 async def test_async_close_is_noop_for_external_client() -> None:
     transport = httpx.MockTransport(lambda request: httpx.Response(200))
-    external = httpx.AsyncClient(base_url="http://test.honua.io/", transport=transport)
-    client = AsyncHonuaAdminClient("http://test.honua.io", client=external)
+    external = httpx.AsyncClient(base_url="https://test.honua.io/", transport=transport)
+    client = AsyncHonuaAdminClient("https://test.honua.io", client=external)
     try:
         await client.close()
         # External client must still be usable.
@@ -213,7 +213,7 @@ async def test_async_with_options_overrides_timeout_and_retries() -> None:
         return httpx.Response(200, json=make_api_response(service_page([])))
 
     transport = httpx.MockTransport(handler)
-    client = AsyncHonuaAdminClient("http://test.honua.io", transport=transport, timeout=1.0)
+    client = AsyncHonuaAdminClient("https://test.honua.io", transport=transport, timeout=1.0)
     try:
         clone = client.with_options(timeout=2.0, max_retries=0)
         assert clone is not client
@@ -234,7 +234,7 @@ async def test_async_with_options_overrides_base_url() -> None:
         return httpx.Response(200, json=make_api_response([]))
 
     transport = httpx.MockTransport(handler)
-    client = AsyncHonuaAdminClient("http://test.honua.io", transport=transport)
+    client = AsyncHonuaAdminClient("https://test.honua.io", transport=transport)
     try:
         clone = client.with_options(base_url="http://other.honua.io")
         assert clone._base_url == "http://other.honua.io/"
@@ -254,11 +254,11 @@ async def test_async_with_options_overrides_base_url() -> None:
 
 async def test_async_init_rejects_client_and_transport_together() -> None:
     transport = httpx.MockTransport(lambda request: httpx.Response(200))
-    external = httpx.AsyncClient(base_url="http://test.honua.io", transport=transport)
+    external = httpx.AsyncClient(base_url="https://test.honua.io", transport=transport)
     try:
         with pytest.raises(ValueError, match="either `client` or `transport`"):
             AsyncHonuaAdminClient(
-                "http://test.honua.io",
+                "https://test.honua.io",
                 client=external,
                 transport=transport,
             )
@@ -268,11 +268,11 @@ async def test_async_init_rejects_client_and_transport_together() -> None:
 
 async def test_async_init_rejects_sdk_auth_options_with_external_client() -> None:
     transport = httpx.MockTransport(lambda request: httpx.Response(200))
-    external = httpx.AsyncClient(base_url="http://test.honua.io", transport=transport)
+    external = httpx.AsyncClient(base_url="https://test.honua.io", transport=transport)
     try:
         with pytest.raises(ValueError, match="supplied `client`"):
             AsyncHonuaAdminClient(
-                "http://test.honua.io",
+                "https://test.honua.io",
                 client=external,
                 api_key="nope",
             )
@@ -445,7 +445,7 @@ async def test_async_admin_request_preserves_base_path_and_encodes_non_ascii_ser
         )
 
     transport = httpx.MockTransport(handler)
-    async with AsyncHonuaAdminClient("http://test.honua.io/honua", transport=transport) as client:
+    async with AsyncHonuaAdminClient("https://test.honua.io/honua", transport=transport) as client:
         result = await client.get_service_settings("café")
 
     assert seen["raw_path"] == "/honua/api/v1/admin/services/caf%C3%A9/settings"

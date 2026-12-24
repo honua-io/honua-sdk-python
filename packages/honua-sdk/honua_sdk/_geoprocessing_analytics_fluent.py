@@ -33,6 +33,7 @@ from ._geoprocessing_raster_analytics import (
     build_viewshed_inputs,
     build_zonal_statistics_inputs,
 )
+from ._geoprocessing_requests import labelled_results
 from ._geoprocessing_vector_analytics import (
     CLUSTER_PROCESS_ID,
     DENSITY_PROCESS_ID,
@@ -76,12 +77,14 @@ class _FluentCall:
 
 def _run_fluent_sync(gp: _SyncGpRunner, call: _FluentCall) -> JsonObject:
     opts = call.execution or ExecutionOptions()
-    return gp._finish(gp.submit_request(call.process_id, call.inputs, opts.submission), opts)
+    results = gp._finish(gp.submit_request(call.process_id, call.inputs, opts.submission), opts)
+    return labelled_results(call.process_id, call.inputs, results)
 
 
 async def _run_fluent_async(gp: _AsyncGpRunner, call: _FluentCall) -> JsonObject:
     opts = call.execution or ExecutionOptions()
-    return await gp._finish(await gp.submit_request(call.process_id, call.inputs, opts.submission), opts)
+    results = await gp._finish(await gp.submit_request(call.process_id, call.inputs, opts.submission), opts)
+    return labelled_results(call.process_id, call.inputs, results)
 
 
 _MANAGED_ANALYTICS_STEP_KINDS = frozenset({"summarize", "near", "cluster", "density", "hotspot"})

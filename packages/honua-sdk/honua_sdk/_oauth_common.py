@@ -21,6 +21,7 @@ from ._http import (
     _insecure_http_opted_in_by_env,
     _is_loopback_host,
 )
+from ._json_parse_errors import JSON_PARSE_ERRORS
 from ._masked_printing import print_without_credentials
 from ._redaction import redact_text
 from .errors import HonuaError
@@ -177,7 +178,7 @@ def decode_json_response(response: httpx.Response, context_label: str) -> Mappin
         raise OAuthError("response_too_large", f"OAuth {context_label} response exceeded size limit.")
     try:
         parsed = response.json()
-    except ValueError as exc:
+    except JSON_PARSE_ERRORS as exc:
         raise OAuthError(
             "invalid_response",
             f"OAuth {context_label} returned invalid JSON.",
@@ -197,7 +198,7 @@ def _try_parse_json(response: httpx.Response) -> Mapping[str, Any]:
         return {}
     try:
         data = response.json()
-    except ValueError:
+    except JSON_PARSE_ERRORS:
         return {}
     return data if isinstance(data, Mapping) else {}
 

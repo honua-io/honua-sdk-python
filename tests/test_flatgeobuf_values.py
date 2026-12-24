@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import struct
+import sys
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
@@ -57,6 +58,10 @@ def _column_from_gdal(path: Path) -> list[Any]:
         ([None, None], [None, None]),
         ([np.datetime64("2020-01-02T03:04:05", "ns"), np.datetime64("NaT")], [datetime(2020, 1, 2, 3, 4, 5), None]),
         ([np.timedelta64(90, "s").astype("m8[ns]"), None], ["0:01:30", None]),
+        ([datetime(2020, 1, 2, 3, 4, 5, 123000), None], [datetime(2020, 1, 2, 3, 4, 5, 123000), None]),
+        ([datetime(2020, 1, 2, 3, 4, 5, 123456), None], ["2020-01-02T03:04:05.123456", None]),
+        ([np.datetime64("2020-01-02T03:04:05.123456789", "ns")], ["2020-01-02T03:04:05.123456789"]),
+        ([b"\x00\xff", None, bytearray(b"a")], [b"\x00\xff", None, b"a"]),
     ],
 )
 def test_a_column_is_stored_without_a_change(
@@ -172,12 +177,13 @@ def test_geometries_are_kept(backend: str, geometries: list[dict[str, Any]], tmp
     assert sorted(str(row.geometry_shape) for row in read) == sorted(str(row.geometry_shape) for row in rows)
 
 
+@backends
 @pytest.mark.parametrize("other", [_geometry("Point"), _geometry("Polygon", 3.0)], ids=["no height", "other type"])
-def test_fiona_refuses_heights_that_it_would_drop(other: dict[str, Any], tmp_path: Path) -> None:
-    pytest.importorskip("fiona")
+def test_heights_that_the_file_would_drop_are_refused(backend: str, other: dict[str, Any], tmp_path: Path) -> None:
+    pytest.importorskip(backend)
     rows = [QueryFeature(id=1, properties={}, geometry=shape) for shape in (_geometry("Point", 3.0), other)]
     with pytest.raises(ValueError, match="same type"):
-        write_flatgeobuf(rows, tmp_path / "out.fgb", options=FlatGeobufWriteOptions(backend="fiona"))
+        write_flatgeobuf(rows, tmp_path / "out.fgb", options=FlatGeobufWriteOptions(backend=backend))  # type: ignore[arg-type]
 
 
 @backends
@@ -185,3 +191,48 @@ def test_a_signaling_nan_is_a_missing_value(backend: str, tmp_path: Path) -> Non
     pytest.importorskip(backend)
     write_flatgeobuf(_rows("value", [Decimal("sNaN"), 1]), tmp_path / "out.fgb", options=FlatGeobufWriteOptions(backend=backend))  # type: ignore[arg-type]
     assert _column_from_gdal(tmp_path / "out.fgb") == [None, 1]
+
+
+@pytest.mark.parametrize(
+    "options",
+    [{"backend": name, "spatial_index": is_indexed} for name in ("pyogrio", "fiona") for is_indexed in (True, False)],
+    ids=["pyogrio, index", "pyogrio", "fiona, index", "fiona"],
+)
+@pytest.mark.parametrize("missing", [None, {"type": "Polygon", "coordinates": []}], ids=["none", "empty"])
+def test_a_feature_without_a_shape_is_kept(
+    options: dict[str, Any], missing: dict[str, Any] | None, tmp_path: Path
+) -> None:
+    pytest.importorskip("fiona")
+    shapes = [_geometry("Polygon"), missing]
+    rows = [QueryFeature(id=n, properties={"value": None if n else LARGE}, geometry=shape) for n, shape in enumerate(shapes)]
+
+    write_flatgeobuf(rows, tmp_path / "out.fgb", options=FlatGeobufWriteOptions(**options))
+
+    for reader in ("pyogrio", "fiona"):
+        read = read_flatgeobuf(tmp_path / "out.fgb", options=FlatGeobufReadOptions(backend=reader)).features  # type: ignore[arg-type]
+        assert [(row.properties["value"], row.geometry is None) for row in read] == [(LARGE, False), (None, True)]
+
+
+@backends
+def test_a_property_called_geometry_is_read(backend: str, tmp_path: Path) -> None:
+    pytest.importorskip(backend)
+    path = tmp_path / "out.fgb"
+    shapes = [{"type": "Point", "coordinates": [x, 0.0]} for x in (0.0, 1.0, 2.0)]
+    rows = [QueryFeature(id=1, properties={"geometry": LARGE + x, "name": "a"}, geometry=shape) for x, shape in enumerate(shapes)]
+    rows.append(QueryFeature(id=1, properties={"geometry": None, "name": "b"}, geometry=None))
+    write_flatgeobuf(rows, path)
+
+    def read(**options: Any) -> list[tuple[dict[str, Any], float | None]]:
+        found = read_flatgeobuf(path, options=FlatGeobufReadOptions(backend=backend, **options)).features  # type: ignore[arg-type]
+        return [(dict(row.properties), row.geometry and row.geometry["coordinates"][0]) for row in found]
+
+    assert [(row["geometry"], x) for row, x in read()] == [(LARGE, 0.0), (LARGE + 1, 1.0), (LARGE + 2, 2.0), (None, None)]
+    assert read(bbox=(1.5, -1, 9, 1)) == [({"geometry": LARGE + 2, "name": "a"}, 2.0)]
+    assert read(bbox=(1.5, -1, 9, 1), columns=("name",)) == [({"name": "a"}, 2.0)]
+    assert read(bbox=(50, 50, 51, 51)) == []
+
+
+def test_bytes_need_pyarrow_with_pyogrio(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setitem(sys.modules, "pyarrow", None)
+    with pytest.raises(ImportError, match="honua-sdk\\[arrow\\]"):
+        write_flatgeobuf(_rows("value", [b"a"]), tmp_path / "out.fgb", options=FlatGeobufWriteOptions(backend="pyogrio"))

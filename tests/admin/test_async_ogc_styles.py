@@ -27,7 +27,7 @@ pytestmark = pytest.mark.anyio
 
 def _async_admin_client(handler: Any) -> AsyncHonuaAdminClient:
     transport = httpx.MockTransport(handler)
-    return AsyncHonuaAdminClient("http://test.honua.io", transport=transport)
+    return AsyncHonuaAdminClient("https://test.honua.io", transport=transport)
 
 
 _MAPBOX_STYLE = {"version": 8, "layers": []}

@@ -12,6 +12,7 @@ import httpx
 
 from honua_sdk._default_transport import AsyncDefaultTransport
 from honua_sdk._http import HTTP_LIBRARY_ERRORS
+from honua_sdk._json_parse_errors import JSON_PARSE_ERRORS
 from honua_sdk._masked_printing import print_without_credentials
 from honua_sdk._redaction import redact_text
 
@@ -56,7 +57,7 @@ def _inject_event_metadata(data: str, *, event_type: str | None, event_id: str |
         return data
     try:
         parsed = json.loads(data)
-    except ValueError:
+    except JSON_PARSE_ERRORS:
         return data
     if not isinstance(parsed, dict):
         return data

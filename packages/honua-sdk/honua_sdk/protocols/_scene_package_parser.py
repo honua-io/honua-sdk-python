@@ -6,6 +6,8 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from honua_sdk._json_parse_errors import JSON_PARSE_ERRORS
+
 from ._scene_models import HonuaSceneBounds, HonuaScenePackageError
 from ._scene_package_models import (
     HonuaScenePackageAsset,
@@ -41,7 +43,7 @@ def _parse_manifest_document(data: str | bytes | Mapping[str, Any]) -> Mapping[s
             raise HonuaScenePackageError("Offline scene package manifest JSON is required.")
         try:
             document = json.loads(text)
-        except ValueError as exc:
+        except JSON_PARSE_ERRORS as exc:
             raise HonuaScenePackageError("Offline scene package manifest JSON was malformed.") from exc
     if not isinstance(document, Mapping):
         raise HonuaScenePackageError("Offline scene package manifest JSON did not contain an object.")

@@ -28,6 +28,7 @@ from honua_sdk.geoprocessing import (
     ViewshedOptions,
     WaitOptions,
     ZonalStatisticsOptions,
+    StorageLayerId,
 )
 from honua_sdk._geoprocessing_raster_analytics import (
     CONTOUR_PROCESS_ID,
@@ -168,7 +169,7 @@ def test_raster_analytics_validation_errors() -> None:
     with pytest.raises(TypeError, match="GeoTIFF bytes"):
         coerce_raster_band_base64(123, "red")  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="inline GeoJSON"):
-        build_zonal_statistics_inputs(FAKE_TIF, LayerReference.from_catalog_layer(1))
+        build_zonal_statistics_inputs(FAKE_TIF, LayerReference.from_catalog_layer(StorageLayerId(1)))
     with pytest.raises(TypeError, match="FeatureCollection"):
         build_zonal_statistics_inputs(FAKE_TIF, {"type": "Point"})
     with pytest.raises(ValueError, match="band"):
@@ -262,7 +263,7 @@ async def test_async_all_twelve_fluent_wrappers_and_chain() -> None:
     server = _MockGpServer()
     async with AsyncHonuaClient("http://example.test", transport=httpx.MockTransport(server.handler)) as client:
         gp = client.geoprocessing()
-        await gp.spatial_join(1, 2)
+        await gp.spatial_join(StorageLayerId(1), StorageLayerId(2))
         await gp.summarize(FC_A)
         await gp.near(FC_A, FC_B)
         await gp.cluster(FC_A, ClusterOptions(algorithm="kmeans", k=2))

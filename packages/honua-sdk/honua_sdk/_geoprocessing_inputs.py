@@ -12,12 +12,14 @@ from ._geoprocessing_models import (
     ArtifactReference,
     CrsReference,
     LayerReference,
+    StorageLayerId,
     encode_geojson_data_uri,
     labelled_data_uri,
+    plain_number_refusal,
 )
 
 JsonObject = dict[str, Any]
-LayerInput = LayerReference | int | Mapping[str, Any]
+LayerInput = LayerReference | StorageLayerId | Mapping[str, Any]
 OverlayInput = LayerReference | ArtifactReference | Mapping[str, Any] | str
 
 BUFFER_PROCESS_ID = "analytics.buffer-aggregate"
@@ -69,20 +71,22 @@ def format_fields(fields: Sequence[str] | str | None) -> str | None:
 
 
 def coerce_layer_input(layer: LayerInput, crs: CrsReference | None = None) -> LayerReference:
-    """Coerce a catalog layer id, GeoJSON mapping, GP results dict, or handle to :class:`LayerReference`.
+    """Coerce a storage layer ID, GeoJSON mapping, GP results dict, or handle to :class:`LayerReference`.
 
     ``crs`` is the coordinate system the features are in, or the one a catalog layer's results are wanted in.
     """
     if isinstance(layer, LayerReference):
         return layer
-    if isinstance(layer, int) and not isinstance(layer, bool):
+    if isinstance(layer, StorageLayerId):
         return LayerReference.from_catalog_layer(layer, output_crs=crs)
     if isinstance(layer, Mapping):
         if layer.get("type") == "FeatureCollection":
             return LayerReference.from_geojson(layer, crs=crs)
         return LayerReference.from_result(layer, crs=crs)
+    if isinstance(layer, int):
+        raise TypeError(plain_number_refusal(layer))
     raise TypeError(
-        "input_layer must be a LayerReference, catalog layer int, GeoJSON FeatureCollection, or GP results mapping."
+        "input_layer must be a LayerReference, StorageLayerId, GeoJSON FeatureCollection, or GP results mapping."
     )
 
 

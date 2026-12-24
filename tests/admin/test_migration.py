@@ -176,7 +176,7 @@ def test_scan_migration_source_sends_body_and_parses_raw_artifact() -> None:
         include_style_content=True,
     )
 
-    with HonuaAdminClient("http://test.honua.io", transport=transport) as client:
+    with HonuaAdminClient("https://test.honua.io", transport=transport) as client:
         result = client.scan_migration_source(request)
 
     assert seen["method"] == "POST"
@@ -215,7 +215,7 @@ def test_scan_migration_source_export_json_sets_query() -> None:
         source_url="https://example.com/arcgis/rest/services/Parcels/FeatureServer",
     )
 
-    with HonuaAdminClient("http://test.honua.io", transport=transport) as client:
+    with HonuaAdminClient("https://test.honua.io", transport=transport) as client:
         result = client.scan_migration_source(request, export_json=True)
 
     assert seen["export"] == "json"
@@ -236,7 +236,7 @@ def test_scan_migration_source_accepts_per_call_options() -> None:
         source_url="https://example.com/arcgis/rest/services/Parcels/FeatureServer",
     )
 
-    with HonuaAdminClient("http://test.honua.io", transport=transport) as client:
+    with HonuaAdminClient("https://test.honua.io", transport=transport) as client:
         result = client.scan_migration_source(
             request,
             timeout=1.25,
@@ -265,7 +265,7 @@ async def test_async_scan_migration_source() -> None:
         source_url="https://example.com/arcgis/rest/services/Parcels/FeatureServer",
     )
 
-    async with AsyncHonuaAdminClient("http://test.honua.io", transport=transport) as client:
+    async with AsyncHonuaAdminClient("https://test.honua.io", transport=transport) as client:
         result = await client.scan_migration_source(request)
 
     assert seen["path"] == "/api/v1/admin/import/scan"
@@ -291,7 +291,7 @@ async def test_async_scan_migration_source_accepts_per_call_options() -> None:
         source_url="https://example.com/arcgis/rest/services/Parcels/FeatureServer",
     )
 
-    async with AsyncHonuaAdminClient("http://test.honua.io", transport=transport) as client:
+    async with AsyncHonuaAdminClient("https://test.honua.io", transport=transport) as client:
         result = await client.scan_migration_source(
             request,
             timeout=1.25,

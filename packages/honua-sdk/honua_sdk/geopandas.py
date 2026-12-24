@@ -11,6 +11,7 @@ import math
 from collections.abc import Mapping
 from copy import deepcopy
 from datetime import date
+from decimal import Decimal
 from typing import Any
 
 from ._feature_reference import CoordinateSystem, common_system, coordinate_system, stated_axis_uri, states_reference
@@ -41,6 +42,7 @@ __all__ = [
 try:
     import geopandas as gpd
     import pandas as pd
+    import shapely
     from pyproj.exceptions import CRSError
     from shapely.geometry import (
         MultiLineString,
@@ -63,6 +65,20 @@ _ADDED_COLUMNS_ATTR = "honua_sdk_added_columns"
 _OBJECT_ID_FIELD_ATTR = "honua_sdk_object_id_field"
 #: Set on a frame of features that were asked for in a CRS, or read from a file, and do not state their system.
 _UNKNOWN_CRS_ATTR = "honua_sdk_unknown_crs"
+#: The same mark on each shape. A merge drops the one on the frame, and some changes of a shape drop this one.
+_UNKNOWN_CRS_SRID = -2
+
+
+def _marked_unknown(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+    shapes = shapely.set_srid(gdf.geometry.to_numpy(), _UNKNOWN_CRS_SRID)
+    marked = gdf.set_geometry(gpd.GeoSeries(shapes, index=gdf.index, name=gdf.geometry.name))
+    marked.attrs[_UNKNOWN_CRS_ATTR] = True
+    return marked
+
+
+def _is_unknown(gdf: gpd.GeoDataFrame) -> bool:
+    has_marked_shape = (shapely.get_srid(gdf.geometry.to_numpy()) == _UNKNOWN_CRS_SRID).any()
+    return gdf.crs is None and bool(gdf.attrs.get(_UNKNOWN_CRS_ATTR) or has_marked_shape)
 
 
 def sdk_added_columns(gdf: gpd.GeoDataFrame) -> list[str]:
@@ -338,7 +354,7 @@ def _typed_features_frame(features: Any, system: CoordinateSystem) -> gpd.GeoDat
     frame = pd.DataFrame(rows, dtype=object)
     gdf = _labelled(_with_geometry(frame, geometries), _as_crs(system.crs))
     if system.crs is None and any(map(states_reference, features)):
-        gdf.attrs[_UNKNOWN_CRS_ATTR] = True
+        gdf = _marked_unknown(gdf)
     if not has_id_field and "id" in gdf.columns:
         gdf.attrs[_ADDED_COLUMNS_ATTR] = ["id"]
     if object_id_field is not None:
@@ -612,7 +628,7 @@ def geodataframe_to_features(
     """
     _ensure_deps()
 
-    if gdf.crs is None and gdf.attrs.get(_UNKNOWN_CRS_ATTR):
+    if _is_unknown(gdf):
         raise ValueError("The coordinate system of its features is unknown. Name it with set_crs().")
     spatial_reference = geoservices_spatial_reference(gdf.crs) or reference_from_crs(gdf.crs)
     left_out = {gdf.geometry.name, *sdk_added_columns(gdf)}
@@ -663,7 +679,8 @@ def geodataframe_to_geojson(
         A GeoJSON ``FeatureCollection`` mapping with a ``features`` list.
         Geometries are reprojected to ``EPSG:4326`` (the GeoJSON default CRS)
         when the frame carries a non-WGS84 CRS. For a frame without a CRS, the
-        mapping says that the system of the coordinates is unknown.
+        mapping says that the system of the coordinates is unknown. A decimal
+        becomes the nearest floating-point number.
     """
     _ensure_deps()
     return features_in_frame_crs(_reproject_to_wgs84(gdf))
@@ -683,7 +700,7 @@ def features_in_frame_crs(gdf: gpd.GeoDataFrame) -> dict[str, Any]:
 
     features: list[dict[str, Any]] = []
     for raw_attrs, geom_obj in zip(attr_records, geometries, strict=True):
-        properties = {col: _json_safe_value(raw_attrs[col]) for col in attr_columns}
+        properties = {col: _geojson_value(raw_attrs[col]) for col in attr_columns}
         feature: dict[str, Any] = {
             "type": "Feature",
             "properties": properties,
@@ -693,6 +710,15 @@ def features_in_frame_crs(gdf: gpd.GeoDataFrame) -> dict[str, Any]:
 
     stated = {} if gdf.crs is not None else deepcopy(UNKNOWN_CRS_MEMBER)
     return {"type": "FeatureCollection", **stated, "features": features}
+
+
+def _geojson_value(value: Any) -> Any:
+    value = _json_safe_value(value)
+    if not isinstance(value, Decimal):
+        return value
+    if not value.is_finite():
+        raise ValueError(f"GeoJSON cannot hold the decimal {value}.")
+    return int(value) if value == value.to_integral_value() else float(value)
 
 
 def _json_safe_value(value: Any) -> Any:  # noqa: PLR0911 -- value type dispatch

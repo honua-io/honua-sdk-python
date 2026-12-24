@@ -42,7 +42,7 @@ def anyio_backend() -> str:
 @pytest.mark.parametrize("namespace", [None, "", "workspace"])
 async def test_list_folders_preserves_metadata_namespace_and_snapshot_etag(asynchronous: bool, namespace: str | None) -> None:
     client_type = AsyncHonuaAdminClient if asynchronous else HonuaAdminClient
-    client = client_type("http://test.honua.io", transport=httpx.MockTransport(lambda request: _folder_response(request, namespace)))
+    client = client_type("https://test.honua.io", transport=httpx.MockTransport(lambda request: _folder_response(request, namespace)))
     try:
         result = client.list_folders(namespace=namespace)
         if inspect.isawaitable(result):
@@ -89,7 +89,7 @@ async def test_folder_mutations_send_preconditions_and_preserve_returned_etag(as
         return httpx.Response(204, headers={"ETag": '"catalog-18"'})
 
     client_type = AsyncHonuaAdminClient if asynchronous else HonuaAdminClient
-    client = client_type("http://test.honua.io", transport=httpx.MockTransport(handler))
+    client = client_type("https://test.honua.io", transport=httpx.MockTransport(handler))
     options = {"if_match": '"catalog-17"', "namespace": "workspace"}
     try:
         if operation == "create":
@@ -180,7 +180,7 @@ async def test_publish_layer_preserves_omitted_root_and_folder_choices(asynchron
     selection = {} if folder_id is Ellipsis else {"folder_id": folder_id}
     publication = PublishLayerRequest(table="parcels", service_name="logical-parcels", public_name="Parcels", **selection)
     client_type = AsyncHonuaAdminClient if asynchronous else HonuaAdminClient
-    client = client_type("http://test.honua.io", transport=httpx.MockTransport(handler))
+    client = client_type("https://test.honua.io", transport=httpx.MockTransport(handler))
     try:
         result = client.publish_layer("conn-1", publication)
         if inspect.isawaitable(result):
@@ -206,7 +206,7 @@ async def test_folder_mutations_encode_each_logical_path_segment(asynchronous: b
         return httpx.Response(200, json=make_api_response({"metadata": {"id": "f/1", "name": "Survey"}}))
 
     client_type = AsyncHonuaAdminClient if asynchronous else HonuaAdminClient
-    client = client_type("http://test.honua.io", transport=httpx.MockTransport(handler))
+    client = client_type("https://test.honua.io", transport=httpx.MockTransport(handler))
     try:
         if operation == "move":
             result = client.move_service("a/b c", "f/1", if_match='"catalog-17"')

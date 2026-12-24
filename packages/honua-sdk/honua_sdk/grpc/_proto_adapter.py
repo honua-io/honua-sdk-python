@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Mapping, Sequence
+from decimal import Decimal
 from typing import TYPE_CHECKING, Any, cast
 
 from honua_sdk._geoservices_query import coerce_geometry
@@ -183,9 +184,21 @@ def _convert_feature(f: Any) -> models.Feature:
     return models.Feature(id=f.id, attributes=attributes, geometry=geometry)
 
 
-# Oneof cases whose Python value is the field itself; datetime_value is UTC milliseconds since epoch.
+# Oneof cases whose Python value is the field itself. datetime_value is UTC milliseconds since epoch. The other dates
+# and times are RFC 3339 text, which keeps the offset and every fractional digit.
 _SCALAR_ATTRIBUTE_CASES = frozenset(
-    {"string_value", "int32_value", "int64_value", "double_value", "float_value", "bool_value", "datetime_value"}
+    {
+        "string_value",
+        "int32_value",
+        "int64_value",
+        "double_value",
+        "float_value",
+        "bool_value",
+        "datetime_value",
+        "date_value",
+        "time_value",
+        "timestamp_offset_value",
+    }
 )
 
 
@@ -194,6 +207,8 @@ def _convert_attribute(attr: Any) -> Any:
     which = attr.WhichOneof("value")
     if which in _SCALAR_ATTRIBUTE_CASES:
         return getattr(attr, which)
+    if which == "decimal_value":
+        return Decimal(attr.decimal_value)
     if which == "bytes_value":
         return bytes(attr.bytes_value)
     if which == "json_value":

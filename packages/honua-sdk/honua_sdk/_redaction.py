@@ -194,7 +194,10 @@ def redact_document_around_features(document: Any) -> RedactedDocument:
 
 
 def _walk_document(document: Any, walk: _DocumentWalk) -> RedactedDocument:
-    return RedactedDocument(walk.visit(document, ""), tuple(walk.masked_fields))
+    try:
+        return RedactedDocument(walk.visit(document, ""), tuple(walk.masked_fields))
+    except RecursionError:
+        return RedactedDocument("[nested too deeply to show]", tuple(walk.masked_fields))
 
 
 class _DocumentWalk:

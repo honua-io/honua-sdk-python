@@ -274,7 +274,7 @@ def test_a_result_with_rows_in_different_systems_is_refused(tmp_path: Path) -> N
         {"ObjectId": index, "Geometry": {"type": "Point", "coordinates": [1.0, 2.0], "crs": crs}}
         for index, crs in enumerate(names, start=1)
     ]
-    result = ask_source("odata", {"value": rows}, {})
+    result = ask_source("odata", {"value": rows, "@odata.count": len(rows)}, {})
 
     with pytest.raises(ValueError, match="different coordinate systems"):
         write_flatgeobuf(result, tmp_path / "out.fgb")

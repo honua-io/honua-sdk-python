@@ -241,6 +241,14 @@ class ArtifactReference:
         return labelled_data_uri(self.uri)
 
 
+def plain_number_refusal(value: object) -> str:
+    """Why *value* is not accepted as a catalog layer."""
+    return (
+        f"A catalog layer is named by its storage ID, but got {value!r}, which may as well be the number of a layer in "
+        "its service. Pass StorageLayerId(...) with the storage_layer_id that the admin client lists."
+    )
+
+
 def _select_result_member(results: Mapping[str, Any], *, output_id: str | None) -> Mapping[str, Any]:
     if output_id is not None:
         selected = results.get(output_id)
@@ -295,6 +303,25 @@ def _artifact_from_inline_value(member: Mapping[str, Any], media_type: object) -
 
 
 @dataclass(frozen=True)
+class StorageLayerId:
+    """The number under which the server stores a layer, which a process needs to read a catalog layer.
+
+    It is not the number of the layer in its service, the last part of ``.../FeatureServer/0``: every service counts
+    its layers from zero, while no two layers of a server share a storage ID. The admin client lists it as
+    ``storage_layer_id``, and it is the ID of the layer's OGC API Features collection.
+    """
+
+    value: int
+
+    def __post_init__(self) -> None:
+        if not _is_strict_int(self.value) or self.value < 0:
+            raise ValueError(f"A storage layer ID is a non-negative integer; got {self.value!r}.")
+
+    def __str__(self) -> str:
+        return str(self.value)
+
+
+@dataclass(frozen=True)
 class LayerReference:
     """A reference to the input feature collection a vector GP process runs on.
 
@@ -304,7 +331,7 @@ class LayerReference:
 
     kind: LayerReferenceKind
     inline_geojson: Mapping[str, Any] | None = None
-    layer_id: int | None = None
+    storage_layer_id: StorageLayerId | None = None
     selection: LayerSelection | None = None
     crs: CrsReference | None = None
     output_crs: CrsReference | None = None
@@ -312,6 +339,8 @@ class LayerReference:
     input_key: str = "input"
 
     def __post_init__(self) -> None:
+        if self.kind == "catalogLayer" and not isinstance(self.storage_layer_id, StorageLayerId):
+            raise TypeError(plain_number_refusal(self.storage_layer_id))
         if self.kind == "catalogLayer" and self.crs is not None:
             raise ValueError("The server knows the coordinate system of a catalog layer; crs applies to other inputs.")
         if self.kind != "catalogLayer" and (self.selection is not None or self.output_crs is not None):
@@ -330,15 +359,18 @@ class LayerReference:
     @classmethod
     def from_catalog_layer(
         cls,
-        layer_id: int,
+        storage_layer_id: StorageLayerId,
         *,
         selection: LayerSelection | None = None,
         output_crs: CrsReference | None = None,
     ) -> "LayerReference":
-        """Build a reference to a catalog layer id with optional filters and output CRS."""
-        if not _is_strict_int(layer_id) or layer_id < 0:
-            raise ValueError(f"catalogLayer layer_id must be a non-negative integer; got {layer_id!r}.")
-        return cls(kind="catalogLayer", layer_id=layer_id, selection=selection, output_crs=output_crs)
+        """Build a reference to the layer that the server stores as *storage_layer_id*, with optional filters and CRS.
+
+        The number of the layer in its service is another number; see :class:`StorageLayerId`.
+        """
+        return cls(
+            kind="catalogLayer", storage_layer_id=storage_layer_id, selection=selection, output_crs=output_crs
+        )
 
     @classmethod
     def from_artifact(
@@ -372,15 +404,13 @@ class LayerReference:
         return {self.input_key: self.to_input_uri()}
 
     def _catalog_inputs(self) -> JsonObject:
-        if self.layer_id is None or not _is_strict_int(self.layer_id) or self.layer_id < 0:
-            raise ValueError("catalogLayer layer reference requires a non-negative layer_id.")
         if self.output_crs is not None:
             raise ValueError(
                 f"A single process returns a catalog layer's features in the layer's own coordinate system, not in "
                 f"{self.output_crs.code}. Run it as gp.chain(layer), which reprojects its results."
             )
         selected = self.selection.to_inputs() if self.selection is not None else {}
-        return {"layerId": str(self.layer_id), **selected}
+        return {"layerId": str(self.storage_layer_id), **selected}
 
     def to_input_uri(self, *, process_id: str | None = None) -> str:
         """Encode an ``inlineGeoJson`` or ``artifactRef`` handle as a data/artifact URI."""

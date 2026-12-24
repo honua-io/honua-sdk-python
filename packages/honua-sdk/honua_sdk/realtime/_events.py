@@ -7,6 +7,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from honua_sdk._json_parse_errors import JSON_PARSE_ERRORS
 from honua_sdk.errors import HonuaError
 
 DEFAULT_MAX_MESSAGE_BYTES = 4 * 1024 * 1024
@@ -219,7 +220,7 @@ def parse_stream_frame(
         )
     try:
         payload = json.loads(encoded.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError) as exc:
+    except JSON_PARSE_ERRORS as exc:
         raise FeatureStreamError("invalid-json", "Received malformed JSON WebSocket frame.") from exc
     if not isinstance(payload, Mapping):
         raise FeatureStreamError("invalid-frame", "FeatureStream frame must be a JSON object.")

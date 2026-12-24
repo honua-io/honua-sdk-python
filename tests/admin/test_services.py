@@ -170,7 +170,7 @@ def test_admin_request_preserves_base_path_and_encodes_non_ascii_service() -> No
         )
 
     transport = httpx.MockTransport(handler)
-    with HonuaAdminClient("http://test.honua.io/honua", transport=transport) as client:
+    with HonuaAdminClient("https://test.honua.io/honua", transport=transport) as client:
         result = client.get_service_settings("café")
 
     assert seen["raw_path"] == "/honua/api/v1/admin/services/caf%C3%A9/settings"
@@ -364,7 +364,7 @@ def test_admin_client_auth_provider_headers_are_resolved_per_request() -> None:
 
 def test_custom_http_client_rejects_sdk_auth_options() -> None:
     client = httpx.Client(
-        base_url="http://test.honua.io",
+        base_url="https://test.honua.io",
         transport=httpx.MockTransport(lambda request: httpx.Response(200)),
     )
     try:
@@ -379,11 +379,11 @@ def test_transport_errors_are_normalized_to_honua_transport_error() -> None:
         raise httpx.ConnectError("dial failed", request=request)
 
     transport = httpx.MockTransport(handler)
-    with HonuaAdminClient("http://test.honua.io", transport=transport) as client:
+    with HonuaAdminClient("https://test.honua.io", transport=transport) as client:
         with pytest.raises(HonuaTransportError) as exc_info:
             client.list_services()
 
     err = exc_info.value
     assert "Transport error: dial failed" in str(err)
     assert err.cause_type == "ConnectError"
-    assert err.url == "http://test.honua.io/api/v1/admin/services/?page=1&pageSize=100"
+    assert err.url == "https://test.honua.io/api/v1/admin/services/?page=1&pageSize=100"

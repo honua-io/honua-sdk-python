@@ -23,6 +23,7 @@ from ._http import (
     describe_failure,
     raise_for_error_envelope,
 )
+from ._json_parse_errors import JSON_PARSE_ERRORS
 from ._raster_errors import parse_ows_exception
 from .errors import HonuaResponseError
 
@@ -36,7 +37,6 @@ _SNIFFED_BYTES = 1024
 _FORMAT_PARAMETERS = frozenset({"f", "format", "infoformat", "info_format", "outputformat"})
 _WEB_PAGE_MESSAGE = "The server returned a web page instead of the requested content."
 _NO_CONTENT_STATUSES = frozenset({204, 205})
-_JSON_PARSE_ERRORS = (ValueError, RecursionError)
 _MODEL_PARSE_ERRORS = (TypeError, KeyError, ValueError, AttributeError)
 
 
@@ -60,7 +60,7 @@ def decode_json(response: httpx.Response) -> Any:
         raise build_response_error(response, _WEB_PAGE_MESSAGE)
     try:
         payload = response.json()
-    except _JSON_PARSE_ERRORS as error:
+    except JSON_PARSE_ERRORS as error:
         raise build_response_error(response, "The server returned a response that is not JSON.") from error
     if isinstance(payload, Mapping):
         raise_for_error_envelope(response, payload)
@@ -93,7 +93,7 @@ def check_content(response: httpx.Response, content: bytes | None = None) -> Non
     if "json" in _media_type(response) or body.lstrip()[:1] == b"{":
         try:
             payload = json.loads(body)
-        except _JSON_PARSE_ERRORS:
+        except JSON_PARSE_ERRORS:
             return
         if isinstance(payload, Mapping):
             raise_for_error_envelope(response, payload)

@@ -99,6 +99,7 @@ from ._geoprocessing_models import (
     LayerReferenceKind,
     LayerSelection,
     LoadMode,
+    StorageLayerId,
     encode_geojson_data_uri,
 )
 from ._geoprocessing_raster_analytics import (
@@ -228,6 +229,7 @@ __all__ = [
     "SpatialJoinPredicate",
     "SpectralIndexOptions",
     "SpectralIndexPreset",
+    "StorageLayerId",
     "SubmissionOptions",
     "SummarizeOptions",
     "ViewshedOptions",
@@ -964,9 +966,9 @@ class HonuaGeoprocessing(_SyncFluentGeoprocessingMixin):
         with requiring_catalog_sink():
             self.describe(SINK_HONUA_LAYER_PROCESS_ID)
 
-    def _layer_srid(self, layer_id: int) -> int:
+    def _layer_srid(self, layer: StorageLayerId) -> int:
         """Read the coordinate system in which the server stores a catalog layer."""
-        path = f"/ogc/features/collections/{layer_id}"
+        path = f"/ogc/features/collections/{layer}"
         return _storage_srid(self.client._request_json("GET", path))
 
     def persist_layer(
@@ -1544,9 +1546,9 @@ class AsyncHonuaGeoprocessing(_AsyncFluentGeoprocessingMixin):
         with requiring_catalog_sink():
             await self.describe(SINK_HONUA_LAYER_PROCESS_ID)
 
-    async def _layer_srid(self, layer_id: int) -> int:
+    async def _layer_srid(self, layer: StorageLayerId) -> int:
         """Read the coordinate system in which the server stores a catalog layer."""
-        path = f"/ogc/features/collections/{layer_id}"
+        path = f"/ogc/features/collections/{layer}"
         return _storage_srid(await self.client._request_json("GET", path))
 
     async def persist_layer(

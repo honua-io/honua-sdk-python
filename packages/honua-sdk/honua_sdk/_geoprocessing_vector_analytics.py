@@ -8,6 +8,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from ._geoprocessing_filter import join_filter
 from ._geoprocessing_inputs import (
     JsonObject,
     LayerInput,
@@ -17,9 +18,8 @@ from ._geoprocessing_inputs import (
     format_fields,
     format_number,
 )
-from ._geoprocessing_join_filter import join_filter
 from ._geoprocessing_lifecycle import ExecutionOptions
-from ._geoprocessing_models import LayerReference
+from ._geoprocessing_models import LayerReference, StorageLayerId, plain_number_refusal
 
 SPATIAL_JOIN_PROCESS_ID = "analytics.spatial-join"
 MANAGED_SPATIAL_JOIN_PROCESS_ID = "analytics.spatial-join-managed"
@@ -195,12 +195,14 @@ class HotspotOptions:
 
 
 def _catalog_join_layer(join_layer: LayerInput | OverlayInput) -> LayerReference:
-    if isinstance(join_layer, int) and not isinstance(join_layer, bool) and join_layer >= 0:
+    if isinstance(join_layer, int):
+        raise TypeError(plain_number_refusal(join_layer))
+    if isinstance(join_layer, StorageLayerId):
         return LayerReference.from_catalog_layer(join_layer)
-    if isinstance(join_layer, LayerReference) and join_layer.kind == "catalogLayer" and join_layer.layer_id is not None:
+    if isinstance(join_layer, LayerReference) and join_layer.kind == "catalogLayer":
         return join_layer
     raise ValueError(
-        "analytics.spatial-join requires join_layer to be a catalog layer int or catalogLayer LayerReference."
+        "analytics.spatial-join requires join_layer to be a StorageLayerId or a catalogLayer LayerReference."
     )
 
 
@@ -210,10 +212,10 @@ def _build_catalog_spatial_join(
     if opts.statistics is not None:
         raise ValueError("Use out_statistics (not statistics) for catalog analytics.spatial-join.")
     join = _catalog_join_layer(join_layer)
-    if target.layer_id == join.layer_id:
+    if target.storage_layer_id == join.storage_layer_id:
         raise ValueError("join_layer must differ from the target catalog layer (self-join is not supported).")
     inputs = target.to_inputs()
-    inputs["joinLayerId"] = str(join.layer_id)
+    inputs["joinLayerId"] = str(join.storage_layer_id)
     inputs["predicate"] = opts.predicate
     if opts.distance is not None:
         inputs["distance"] = _require_positive_finite(opts.distance, "distance")
@@ -242,7 +244,7 @@ def _build_managed_spatial_join(
         raise ValueError(
             "distance, join_where, carry_fields, and out_statistics apply only to catalog analytics.spatial-join."
         )
-    if isinstance(join_layer, int):
+    if isinstance(join_layer, int | StorageLayerId):
         raise ValueError(
             "analytics.spatial-join-managed requires join_layer to be a FeatureCollection, artifact, or URI."
         )

@@ -122,7 +122,7 @@ def test_validate_toolbox_translation_posts_the_manifest_and_parses_the_report()
         return httpx.Response(200, json=_REPORT)
 
     transport = httpx.MockTransport(handler)
-    with HonuaAdminClient("http://test.honua.io", transport=transport) as client:
+    with HonuaAdminClient("https://test.honua.io", transport=transport) as client:
         report = client.validate_toolbox_translation(_manifest())
 
     assert seen["method"] == "POST"
@@ -166,7 +166,7 @@ def test_validate_toolbox_translation_accepts_per_call_options() -> None:
         return httpx.Response(200, json=_REPORT)
 
     transport = httpx.MockTransport(handler)
-    with HonuaAdminClient("http://test.honua.io", transport=transport) as client:
+    with HonuaAdminClient("https://test.honua.io", transport=transport) as client:
         client.validate_toolbox_translation(
             _manifest(),
             timeout=2.5,
@@ -186,7 +186,7 @@ def test_validate_toolbox_translation_raises_on_a_rejected_manifest() -> None:
         return httpx.Response(400, json={"error": "sourceFormat must be one of: pyt, tbx, atbx."})
 
     transport = httpx.MockTransport(handler)
-    with HonuaAdminClient("http://test.honua.io", transport=transport) as client, pytest.raises(HonuaHttpError):
+    with HonuaAdminClient("https://test.honua.io", transport=transport) as client, pytest.raises(HonuaHttpError):
         client.validate_toolbox_translation(
             ToolboxTranslationManifest(toolbox_name="T", source_format="docx", tools=[])
         )
@@ -243,7 +243,7 @@ async def test_async_validate_toolbox_translation() -> None:
         return httpx.Response(200, json=_REPORT)
 
     transport = httpx.MockTransport(handler)
-    async with AsyncHonuaAdminClient("http://test.honua.io", transport=transport) as client:
+    async with AsyncHonuaAdminClient("https://test.honua.io", transport=transport) as client:
         report = await client.validate_toolbox_translation(_manifest())
 
     assert seen["path"] == "/api/v1/admin/import/toolbox/translation/validate"

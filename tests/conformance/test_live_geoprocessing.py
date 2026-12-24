@@ -24,6 +24,7 @@ from honua_sdk.geoprocessing import (
     LayerReference,
     LayerSelection,
     SpatialJoinOptions,
+    StorageLayerId,
 )
 from live_layers import SCRATCH_LAYER, LiveLayer, ask_server, client_options, server_count, with_both_clients
 from scripts._conformance import ConformanceTarget
@@ -129,7 +130,7 @@ def test_the_documented_buffer_example(conformance_target: ConformanceTarget) ->
 
 
 def test_the_documented_chain_example(conformance_target: ConformanceTarget) -> None:
-    example = _example("geoprocessing-job-lifecycle.md", "gp.chain(1")
+    example = _example("geoprocessing-job-lifecycle.md", "gp.chain(StorageLayerId(1)")
     names = _run(conformance_target, example, {"study_area_geojson": _study_area()})
     assert names["zones"]["honua:spatialReference"]["srid"] == 3857
     _assert_same_zones(names["zones"]["features"], _expected_zones(conformance_target, _to_web_mercator))
@@ -140,7 +141,7 @@ def test_the_vector_chain_script(conformance_target: ConformanceTarget, mode: st
     config = VectorChainConfig(
         base_url=conformance_target.base_url,
         api_key=conformance_target.api_key,
-        source_layer_id=_ZONES.number,
+        storage_layer_id=StorageLayerId(_ZONES.number),
         clip_aoi=_study_area(),
         buffer_distance=_BUFFER_METERS,
     )
@@ -150,7 +151,7 @@ def test_the_vector_chain_script(conformance_target: ConformanceTarget, mode: st
 
 
 def test_a_box_selects_the_same_rows_as_a_query(conformance_target: ConformanceTarget) -> None:
-    layer = LayerReference.from_catalog_layer(SCRATCH_LAYER.number, selection=LayerSelection(bbox=_STUDY_AREA))
+    layer = LayerReference.from_catalog_layer(StorageLayerId(SCRATCH_LAYER.number), selection=LayerSelection(bbox=_STUDY_AREA))
     box_filter = {"geometry": ",".join(map(str, _STUDY_AREA)), "geometryType": "esriGeometryEnvelope", "inSR": 4326}
     rows = ask_server(conformance_target, SCRATCH_LAYER, {**box_filter, "returnIdsOnly": "true"})["objectIds"]
     assert 0 < len(rows) < server_count(conformance_target, SCRATCH_LAYER)
@@ -162,7 +163,7 @@ def test_a_spatial_join_uses_only_the_selected_rows_of_the_join_layer(conformanc
     from pyproj import Geod
 
     reach = 5000.0
-    selected = LayerReference.from_catalog_layer(_ZONES.number, selection=LayerSelection(where="zone = 'zone-a'"))
+    selected = LayerReference.from_catalog_layer(StorageLayerId(_ZONES.number), selection=LayerSelection(where="zone = 'zone-a'"))
     options = SpatialJoinOptions(predicate="dwithin", distance=reach)
     (zone,) = ask_server(conformance_target, _ZONES, {"where": "zone = 'zone-a'", "outSR": 4326})["features"]
     geod = Geod(ellps="WGS84")
@@ -177,10 +178,28 @@ def test_a_spatial_join_uses_only_the_selected_rows_of_the_join_layer(conformanc
     assert set(expected.values()) == {0, 1}
 
     def join(client: Any) -> Any:
-        return client.geoprocessing().spatial_join(SCRATCH_LAYER.number, selected, options)
+        return client.geoprocessing().spatial_join(StorageLayerId(SCRATCH_LAYER.number), selected, options)
 
     for results in with_both_clients(conformance_target, join):
         assert {row["objectid"]: row["JOIN_COUNT"] for row in _attributes(results)} == expected
+
+
+def test_two_filters_of_a_join_layer_are_applied_together(conformance_target: ConformanceTarget) -> None:
+    zones = StorageLayerId(_ZONES.number)
+    one_zone = LayerReference.from_catalog_layer(zones, selection=LayerSelection(where="(zone >= 'zone-a')"))
+    options = SpatialJoinOptions(join_where="((zone < 'zone-b') AND (zone <> 'x'))")
+    alone = LayerReference.from_catalog_layer(zones, selection=LayerSelection(where="zone = 'zone-a'"))
+    target = StorageLayerId(SCRATCH_LAYER.number)
+
+    def join(client: Any) -> Any:
+        gp = client.geoprocessing()
+        return gp.spatial_join(target, one_zone, options)
+
+    expected, _ = with_both_clients(conformance_target, lambda client: client.geoprocessing().spatial_join(target, alone))
+    counts = {row["objectid"]: row["JOIN_COUNT"] for row in _attributes(expected)}
+    assert set(counts.values()) == {0, 1}
+    for results in with_both_clients(conformance_target, join):
+        assert {row["objectid"]: row["JOIN_COUNT"] for row in _attributes(results)} == counts
 
 
 def test_storing_a_result_says_that_the_server_offers_no_sink(conformance_target: ConformanceTarget) -> None:
@@ -189,6 +208,6 @@ def test_storing_a_result_says_that_the_server_offers_no_sink(conformance_target
     with honua_sdk.HonuaClient(conformance_target.base_url, **client_options(conformance_target)) as client:
         gp = client.geoprocessing()
         with pytest.raises(HonuaCapabilityNotSupportedError):
-            gp.chain(_ZONES.number).buffer(_BUFFER_METERS).persist(destination).run()
+            gp.chain(StorageLayerId(_ZONES.number)).buffer(_BUFFER_METERS).persist(destination).run()
         with pytest.raises(HonuaCapabilityNotSupportedError):
             gp.persist_layer(LayerReference.from_geojson(_study_area()), destination)

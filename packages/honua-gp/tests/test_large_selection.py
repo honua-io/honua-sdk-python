@@ -113,11 +113,11 @@ def test_the_longest_filter_the_server_accepts_is_sent(server: LayerServer) -> N
     processes.execute.side_effect = lambda _process, payload: submitted.append(payload["inputs"]["where"])
     honua_gp.configure(processes_client=processes)
     MakeFeatureLayer(LAYER_URI, "pipes_lyr", "kind = 'pipe'")
-    longest = "OBJECTID<>0".ljust(_WHERE_LIMIT - len("(kind = 'pipe') AND ()"))
+    longest = "OBJECTID<>" + "0".rjust(_WHERE_LIMIT - len("kind = 'pipe' AND OBJECTID<>"))
 
     with pytest.raises(honua_gp.ExecuteError):
         honua_gp.analysis.Buffer("pipes_lyr", "out", "5 Meters", where_clause=longest)
     with pytest.raises(honua_gp.HonuaGpConfigurationError, match="accepts at most"):
-        honua_gp.analysis.Buffer("pipes_lyr", "out", "5 Meters", where_clause=longest + " ")
+        honua_gp.analysis.Buffer("pipes_lyr", "out", "5 Meters", where_clause=longest + "0")
 
     assert [len(where) for where in submitted] == [_WHERE_LIMIT]

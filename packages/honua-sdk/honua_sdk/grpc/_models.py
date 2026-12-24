@@ -47,6 +47,8 @@ class FieldType(IntEnum):
     JSON = 11
     BINARY = 12
     UUID = 13
+    TIMESTAMP_OFFSET = 14
+    DECIMAL = 15
 
 
 class GeometryType(IntEnum):

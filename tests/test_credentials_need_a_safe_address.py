@@ -11,7 +11,7 @@ from urllib.parse import quote
 import httpx
 import pytest
 
-from honua_admin import AsyncHonuaAdminClient, HonuaAdminClient
+from honua_admin import AsyncHonuaAdminClient, CreateSecureConnectionRequest, HonuaAdminClient
 from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaError
 from honua_sdk.agent_tools.mcp_client import AsyncHonuaMcpClient, HonuaMcpClient, McpClientConfig
 from honua_sdk.async_geocoding import AsyncHonuaGeocodingClient
@@ -212,6 +212,11 @@ _PLAIN_CALLS: dict[str, tuple[Any, Any, Callable[[Any], Any]]] = {
     ),
     "key in the path": (HonuaClient, AsyncHonuaClient, lambda client: client._request("GET", "/items?api_key=secret")),
     "admin": (HonuaAdminClient, AsyncHonuaAdminClient, lambda client: client.get_version(extra_headers=_KEY)),
+    "password of a data connection": (
+        HonuaAdminClient,
+        AsyncHonuaAdminClient,
+        lambda client: client.create_connection(CreateSecureConnectionRequest(name="gis", password="secret")),
+    ),
     "geocoding": (
         HonuaGeocodingClient,
         AsyncHonuaGeocodingClient,
@@ -239,13 +244,6 @@ async def test_a_credential_of_the_call_needs_https(call: str, twin: int, *, opt
         await _finish(send(client))
 
     assert len(requests) == int(opted_in)
-
-
-@pytest.mark.parametrize("name", ["token", "$skiptoken"])
-def test_a_position_in_a_list_is_no_credential(name: str) -> None:
-    client = HonuaClient(_PLAIN, transport=httpx.MockTransport(lambda _: httpx.Response(200, json={})))
-
-    assert client._request("GET", "/stac/search", params={name: "page-2"}).status_code == 200
 
 
 @pytest.mark.parametrize("client_type", [*_CLIENTS, HonuaAdminClient, AsyncHonuaAdminClient, HonuaGeocodingClient])

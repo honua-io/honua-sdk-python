@@ -17,6 +17,7 @@ from honua_sdk.geoprocessing import (
     LayerReference,
     WaitOptions,
     encode_geojson_data_uri,
+    StorageLayerId,
 )
 
 
@@ -209,7 +210,7 @@ async def test_sink_receipt_remote_fetch_and_sync_failed_sink() -> None:
                 {"out": {"kind": "Table", "href": "https://api.example.test/artifacts/list.json"}}
             )
         with pytest.raises(ValueError, match="requires an inlineGeoJson"):
-            gp.submit_persist_layer(LayerReference.from_catalog_layer(5), dest)
+            gp.submit_persist_layer(LayerReference.from_catalog_layer(StorageLayerId(5)), dest)
         with pytest.raises(GeoprocessingJobError):
             gp.persist_layer(
                 LayerReference.from_geojson({"type": "FeatureCollection", "features": []}),

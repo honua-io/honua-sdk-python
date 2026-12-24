@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, cast
 
 import httpx
+from honua_sdk._json_parse_errors import JSON_PARSE_ERRORS
 from honua_sdk.gp_diagnostics import (
     DEFAULT_EVENT_LIMIT,
     MAX_EVENT_LIMIT,
@@ -41,7 +42,7 @@ def _decode_diagnostics_object(response: httpx.Response) -> dict[str, Any]:
         raise GpDiagnosticsContractError("job diagnostics document must be an object")
     try:
         payload = response.json()
-    except ValueError as exc:
+    except JSON_PARSE_ERRORS as exc:
         raise GpDiagnosticsContractError("job diagnostics document must be valid JSON") from exc
     if not isinstance(payload, dict):
         raise GpDiagnosticsContractError("job diagnostics document must be an object")

@@ -584,7 +584,7 @@ def test_input_layer_selection_is_forwarded_as_where(_isolated_audit_dir: Path) 
     honua_gp.analysis.SpatialJoin("lyr", "honua://services/t/1", "joined")
 
     wheres = [payload["inputs"].get("where") for _, payload in proc.calls]
-    assert wheres == ["(name = 'a') AND (OBJECTID > 0)", "name = 'a'", "name = 'a'"]
+    assert wheres == ["name = 'a' AND OBJECTID > 0", "name = 'a'", "name = 'a'"]
 
 
 @pytest.mark.parametrize(

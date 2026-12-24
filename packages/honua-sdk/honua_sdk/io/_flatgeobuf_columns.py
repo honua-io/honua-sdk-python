@@ -1,7 +1,4 @@
-"""Choose the type of each FlatGeobuf column, so that every value is stored as it is.
-
-GDAL keeps times to the millisecond.
-"""
+"""Choose the type of each FlatGeobuf column, so that every value is stored as it is."""
 
 from __future__ import annotations
 
@@ -14,8 +11,9 @@ from decimal import Decimal
 from numbers import Integral, Real
 from typing import Any, Literal
 
-ColumnKind = Literal["bool", "int", "float", "datetime", "str"]
+ColumnKind = Literal["bool", "int", "float", "datetime", "bytes", "str"]
 _INT64_LIMIT = 2**63
+_MICROSECONDS_IN_A_MILLISECOND = 1000
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,8 +29,15 @@ def native_value(value: Any) -> Any:
     if hasattr(value, "item") and not getattr(value, "shape", None):
         # numpy returns a time in nanoseconds as a plain integer, and one in microseconds as a datetime.
         is_time = getattr(getattr(value, "dtype", None), "kind", "") in ("M", "m")
-        value = (value.astype(f"{value.dtype.kind}8[us]") if is_time else value).item()
+        value = _native_time(value) if is_time else value.item()
     return None if _is_missing(value) else value
+
+
+def _native_time(value: Any) -> Any:
+    """Return *value* as Python stores times, to the microsecond, or as text when that would cut it."""
+    in_microseconds = value.astype(f"{value.dtype.kind}8[us]")
+    is_whole = in_microseconds == value or in_microseconds != in_microseconds  # noqa: PLR0124 - NaT differs from itself
+    return in_microseconds.item() if is_whole else str(value)
 
 
 def _is_missing(value: Any) -> bool:
@@ -70,7 +75,16 @@ def _is_exact_float(value: Any) -> bool:
 
 
 def _is_datetime(value: Any) -> bool:
-    return isinstance(value, datetime)
+    """Whether *value* is a time that GDAL keeps, which it does to the millisecond."""
+    return (
+        isinstance(value, datetime)
+        and value.microsecond % _MICROSECONDS_IN_A_MILLISECOND == 0
+        and not getattr(value, "nanosecond", 0)
+    )
+
+
+def _is_bytes(value: Any) -> bool:
+    return isinstance(value, bytes | bytearray | memoryview)
 
 
 def _keep(value: Any) -> Any:
@@ -82,6 +96,7 @@ _TYPED_STORAGE: tuple[tuple[ColumnKind, Callable[[Any], bool], Callable[[Any], A
     ("int", _is_int64, int),
     ("float", _is_exact_float, float),
     ("datetime", _is_datetime, _keep),
+    ("bytes", _is_bytes, bytes),
 )
 
 

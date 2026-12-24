@@ -36,13 +36,13 @@ strings manually:
 ```python
 # Fragment. Needs study_area_geojson: dict[str, Any]
 from honua_sdk import HonuaClient
-from honua_sdk.geoprocessing import ChainOptions, CrsReference
+from honua_sdk.geoprocessing import ChainOptions, CrsReference, StorageLayerId
 
 with HonuaClient("https://demo.honua.io", api_key="...") as client:
     gp = client.geoprocessing()
     processes = gp.list_processes()  # list[ProcessSummary]
     result = (
-        gp.chain(1, ChainOptions(crs=CrsReference.from_epsg(3857)))
+        gp.chain(StorageLayerId(1), ChainOptions(crs=CrsReference.from_epsg(3857)))
         .buffer(100.0, unit="meters")
         .clip(study_area_geojson)
         .dissolve(fields=["zone"])
@@ -59,7 +59,7 @@ differ. For inline features, `crs` says which coordinate system they are in;
 without it they are taken as longitude and latitude.
 
 Single-step typed helpers (`gp.buffer(...)`, `gp.clip(...)`, `gp.dissolve(...)`,
-`gp.intersect(...)`, `gp.union(...)`, `gp.erase(...)`) accept catalog layer IDs,
+`gp.intersect(...)`, `gp.union(...)`, `gp.erase(...)`) accept a `StorageLayerId`,
 `LayerReference` handles, inline GeoJSON `FeatureCollection` mappings, or prior
 `/results` documents and encode wire parameters automatically. For typed
 process discovery, call `gp.list_processes()` (`list[ProcessSummary]`) and
@@ -75,7 +75,13 @@ prefer `HonuaAdminClient.job_diagnostics()` in `honua-admin` (or
 Construct catalog-layer inputs, selections, CRS handles, and result references
 with the typed models in `honua_sdk.geoprocessing`:
 
-- `LayerReference.from_catalog_layer(layer_id, selection=..., output_crs=...)`
+- `StorageLayerId(12)` names a catalog layer by the number under which the server
+  stores it. This is not the number of the layer in its service, the `0` in
+  `.../rest/services/parks/FeatureServer/0`. Every service counts its layers from
+  zero, so a plain number raises `TypeError`. The admin client lists the storage
+  ID as `storage_layer_id`, and it is the ID of the layer's OGC API Features
+  collection.
+- `LayerReference.from_catalog_layer(StorageLayerId(12), selection=..., output_crs=...)`
   targets a catalog layer with `LayerSelection` (`where`, `object_ids`, `bbox`
   or `geometry`/`geometry_type`, with `in_sr`/`spatial_rel`, and
   `time`/`time_relation`). A `bbox` is in longitude and latitude unless `in_sr`
@@ -119,13 +125,13 @@ run `examples/geoprocessing_vector_chain.py` in sync or async mode:
 
 ```bash
 python examples/geoprocessing_vector_chain.py \
-  --source-layer-id 1 \
+  --storage-layer-id 1 \
   --group-by-field zone \
   --clip-aoi-json '{"type":"FeatureCollection","features":[]}'
 
 python examples/geoprocessing_vector_chain.py \
   --async-mode \
-  --source-layer-id 1 \
+  --storage-layer-id 1 \
   --group-by-field zone \
   --clip-aoi-json '{"type":"FeatureCollection","features":[]}'
 ```

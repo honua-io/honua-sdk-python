@@ -34,6 +34,7 @@ from honua_sdk.geoprocessing import (
     LayerSelection,
     RasterReference,
     ZonalStatisticsOptions,
+    StorageLayerId,
 )
 
 
@@ -51,7 +52,7 @@ def run(request: pytest.FixtureRequest) -> Run:
 
 def _chain(gp: Any, crs: CrsReference | None = WEB_MERCATOR) -> Any:
     options = ChainOptions(crs=crs, wait=AT_ONCE, idempotency_prefix="parcels")
-    return gp.chain(1, options).buffer(100.0).clip(in_crs(3857)).run()
+    return gp.chain(StorageLayerId(1), options).buffer(100.0).clip(in_crs(3857)).run()
 
 
 @pytest.mark.parametrize("first_result", [{"value": in_crs(32604)}, {"href": STREAM}], ids=["inline", "stored"])
@@ -85,7 +86,7 @@ def test_a_chain_knows_the_crs_that_its_first_step_asked_for(run: Run) -> None:
     server = GpServer(answers={"conversion.feature-project": layer_output({"href": STREAM})})
     options = ChainOptions(crs=WEB_MERCATOR, wait=AT_ONCE)
     projected = {"targetSrid": 2263}
-    run(server, lambda gp: gp.chain(1, options).step("conversion.feature-project", projected).clip(in_crs(3857)).run())
+    run(server, lambda gp: gp.chain(StorageLayerId(1), options).step("conversion.feature-project", projected).clip(in_crs(3857)).run())
     assert server.sent[1][0] == "transform.reproject"
     assert (server.sent[1][1]["fromSrid"], server.sent[1][1]["toSrid"]) == ("2263", "3857")
 
@@ -189,7 +190,7 @@ def test_a_chain_refuses_a_crs_without_a_code_before_it_runs_anything(run: Run) 
     server = GpServer()
     options = ChainOptions(crs=CrsReference.from_code("ESRI:102003"))
     with pytest.raises(ValueError, match="needs a CRS with an EPSG code"):
-        run(server, lambda gp: gp.chain(3, options).buffer(5).run())
+        run(server, lambda gp: gp.chain(StorageLayerId(3), options).buffer(5).run())
     assert server.sent == []
 
 

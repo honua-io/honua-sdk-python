@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import time
 import uuid
@@ -58,8 +59,8 @@ _NON_RETRYABLE_CLOSE_CODES = frozenset({WS_CLOSE_NORMAL, WS_CLOSE_POLICY_VIOLATI
 _AUTH_ERROR_STATUSES = frozenset({401, 403})
 #: A connection that stays open this long has recovered, also when nothing changes at the server.
 _STABLE_CONNECTION_SECONDS = 30.0
-# How the server starts the reason why a subscription can have no baseline.
-_REFUSED_BASELINE_MESSAGE = "snapshot subscriptions "
+# How the server starts the reason why a subscription can have no baseline, or got only a part of it.
+_NO_BASELINE_MESSAGES = ("snapshot subscriptions ", "the baseline snapshot was incomplete")
 ActiveStreamTransport = Literal["websocket", "sse"]
 
 
@@ -88,6 +89,7 @@ class AsyncFeatureStreamClient:
         self._follows_reset = False
         self._dynamic_subscriptions: dict[str, SubscriptionFilter] = {}
         self._subscription_cursors: dict[str, str] = {}
+        self._moved_to_head: set[str] = set()
 
     def __repr__(self) -> str:
         return f"AsyncFeatureStreamClient(url={self._endpoints.websocket_base_url!r})"
@@ -136,6 +138,7 @@ class AsyncFeatureStreamClient:
             return
         self._reset_head = None
         self._follows_reset = False
+        self._moved_to_head.clear()
         await self._open_connection()
         self._connected_at = time.monotonic()
         self._was_useful = False
@@ -228,6 +231,7 @@ class AsyncFeatureStreamClient:
             raise ValueError("subscription_id must be non-empty when provided.")
         frame = subscription.to_subscribe_frame(subscription_id=resolved_id)
         await self._send_control(frame)
+        self._moved_to_head.discard(resolved_id)
         self._dynamic_subscriptions[resolved_id] = subscription
         if subscription.cursor:
             self._subscription_cursors[resolved_id] = subscription.cursor
@@ -240,6 +244,7 @@ class AsyncFeatureStreamClient:
             raise ValueError("subscription_id must be non-empty.")
         self._dynamic_subscriptions.pop(resolved_id, None)
         self._subscription_cursors.pop(resolved_id, None)
+        self._moved_to_head.discard(resolved_id)
         await self._send_control({"type": "unsubscribe", "subscriptionId": resolved_id})
 
     async def get_capabilities(self) -> FeatureStreamCapabilities:
@@ -278,6 +283,7 @@ class AsyncFeatureStreamClient:
                 raw_frame = await self._recv_with_heartbeat()
                 event = parse_stream_frame(raw_frame, max_message_bytes=self._config.max_message_bytes)
                 self._record_event_progress(event)
+                await self._restore_dropped_subscription(event)
                 yield event
             except WebSocketClosedError as exc:
                 if self._closed or exc.code in _NON_RETRYABLE_CLOSE_CODES:
@@ -363,13 +369,30 @@ class AsyncFeatureStreamClient:
                 return
 
     async def _replay_dynamic_subscriptions(self) -> None:
-        for subscription_id, sub_filter in self._dynamic_subscriptions.items():
-            resume = self._subscription_cursors.get(subscription_id)
-            frame = sub_filter.to_subscribe_frame(
-                subscription_id=subscription_id,
-                cursor_override=resume,
-            )
-            await self._send_control(frame)
+        for subscription_id in self._dynamic_subscriptions:
+            await self._replay_subscription(subscription_id)
+
+    async def _replay_subscription(self, subscription_id: str) -> None:
+        frame = self._dynamic_subscriptions[subscription_id].to_subscribe_frame(
+            subscription_id=subscription_id,
+            cursor_override=self._subscription_cursors.get(subscription_id),
+        )
+        await self._send_control(frame)
+
+    async def _restore_dropped_subscription(self, event: FeatureStreamEvent) -> None:
+        """Ask again for a subscription that the server dropped after a part of its baseline, now from the head.
+
+        The server drops it before it sends the error, and keeps the connection open. If the connection is lost
+        meanwhile, the next one asks for the subscription.
+        """
+        if not isinstance(event, StreamStatusEvent) or event.status != "error":
+            return
+        subscription_id = event.subscription_id
+        if subscription_id not in self._moved_to_head or self._active_transport != "websocket":
+            return
+        self._moved_to_head.discard(subscription_id)
+        with contextlib.suppress(WebSocketClosedError, OSError):
+            await self._replay_subscription(subscription_id)
 
     async def _send_control(self, frame: Mapping[str, Any]) -> None:
         connection = self._require_connection()
@@ -470,7 +493,7 @@ class AsyncFeatureStreamClient:
         wanted = self._config.subscription if own_id is None else self._dynamic_subscriptions[own_id]
         if wanted is None or not wanted.layer_ids or wanted.bbox or wanted.filter or wanted.datetime:
             return True
-        return refusal.message.casefold().startswith(_REFUSED_BASELINE_MESSAGE)
+        return refusal.message.casefold().startswith(_NO_BASELINE_MESSAGES)
 
     def _skip_to_reset_head(self, subscription_id: str | None) -> None:
         """Continue a subscription at the head of the last reset, once the server cannot give it a baseline.
@@ -481,6 +504,8 @@ class AsyncFeatureStreamClient:
         cursor = self._current_cursors().get(own_id)
         if self._reset_head and cursor and cursor == self._cursors_at_reset.get(own_id):
             self._update_cursor_state(self._reset_head, None, subscription_id)
+            if own_id is not None:
+                self._moved_to_head.add(own_id)
 
     def _replace_plain_number_cursors(self, head: str) -> None:
         """Start at *head* where the server cannot resume, because the cursor is a number without a family.

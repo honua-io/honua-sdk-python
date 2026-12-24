@@ -74,6 +74,6 @@ def make_client():
 
     def _factory(handler):
         transport = httpx.MockTransport(handler)
-        return HonuaAdminClient("http://test.honua.io", transport=transport)
+        return HonuaAdminClient("https://test.honua.io", transport=transport)
 
     return _factory

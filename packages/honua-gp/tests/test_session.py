@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import honua_gp
-from honua_gp._session import get_session
+from honua_gp._session import HonuaSession, LayerAlias, get_session
 
 
 def test_client_bootstraps_from_environment(monkeypatch) -> None:
@@ -362,3 +362,23 @@ def test_session_close_and_context_manager(monkeypatch) -> None:
     global_client = get_session().client()
     honua_gp.close()
     assert global_client.closed == 1
+
+
+def test_a_printed_session_shows_no_credential() -> None:
+    secret = "hunter2hunter2"
+    address = f"https://user:{secret}@gis.example.test/rest?token={secret}"
+    session = HonuaSession(
+        base_url=address,
+        api_key=secret,
+        bearer_token=secret,
+        workspace=f"{address}/services/parks",
+        scratch_workspace=address,
+        extra_client_options={"headers": {"X-API-Key": secret}, "auth": ("user", secret), "timeout": 5},
+        extra_env_options={"portalPassword": secret, "extent": "0 0 1 1"},
+    )
+    session._layers["parks"] = LayerAlias(name="parks", source=address, server_url=address)
+
+    for printed in (repr(session), str(session), f"{session._layers}"):
+        assert secret not in printed
+        assert "gis.example.test" in printed
+    assert "'timeout': 5" in repr(session) and "'extent': '0 0 1 1'" in repr(session)

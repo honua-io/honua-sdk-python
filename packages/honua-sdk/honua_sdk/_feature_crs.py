@@ -16,6 +16,7 @@ from urllib.parse import unquote
 
 from ._feature_reference import CoordinateSystem, coordinate_system, geojson_reference, states_reference
 from ._geojson_crs import CRS_MEMBERS, UNKNOWN_CRS_MEMBER
+from ._json_parse_errors import JSON_PARSE_ERRORS
 from ._result_crs import _normalize_geojson_crs_identifier
 from .errors import HonuaError
 
@@ -122,6 +123,6 @@ def collection_in_data_uri(uri: str) -> Mapping[str, Any] | None:
         return None
     try:
         document = json.loads(raw)
-    except ValueError:
+    except JSON_PARSE_ERRORS:
         return None
     return as_feature_collection(document)

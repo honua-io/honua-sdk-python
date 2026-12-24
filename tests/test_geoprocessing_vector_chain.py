@@ -24,6 +24,7 @@ from examples.geoprocessing_vector_chain import (
 )
 from honua_sdk.geoprocessing import (
     LayerSelection,
+    StorageLayerId,
     encode_geojson_data_uri,
 )
 
@@ -220,7 +221,7 @@ def _seed_chain_config() -> tuple[list[dict[str, Any]], VectorChainConfig]:
     aoi = _in_web_mercator([{"type": "Feature", "properties": {"aoi": "study"}, "geometry": mapping(study_area)}])
     config = VectorChainConfig(
         base_url="https://gp.example.test",
-        source_layer_id=10,
+        storage_layer_id=StorageLayerId(10),
         clip_aoi=aoi,
         api_key="secret-gp-key",
         selection=LayerSelection(where="active = 1", object_ids=[1, 2, 3, 4, 5]),
@@ -290,7 +291,7 @@ async def test_vector_chain_spilled_streams_and_distinct_idempotency_prefixes() 
     assert config_a.idempotency_prefix != config_b.idempotency_prefix
     parsed = _build_parser().parse_args(
         [
-            "--source-layer-id",
+            "--storage-layer-id",
             "10",
             "--clip-aoi-json",
             json.dumps({"type": "FeatureCollection", "features": []}),

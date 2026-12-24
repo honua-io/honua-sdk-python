@@ -7,14 +7,17 @@ from typing import Any
 import pytest
 
 from _gp_server import FEATURES, UTM_4N, GpServer, Run, in_crs, layer_output, runner
+from honua_sdk import HonuaError
 from honua_sdk.geoprocessing import (
+    ClusterOptions,
     GeoprocessingJob,
     GeoprocessingTimeoutError,
     LayerReference,
     SpatialJoinOptions,
+    StorageLayerId,
 )
 
-ROADS = LayerReference.from_catalog_layer(7)
+ROADS = LayerReference.from_catalog_layer(StorageLayerId(7))
 
 
 @pytest.fixture(params=["sync", "async"])
@@ -26,7 +29,7 @@ def run(request: pytest.FixtureRequest) -> Run:
 def test_a_join_filter_with_an_unpaired_bracket_or_quotation_mark_is_refused(run: Run, join_where: str) -> None:
     server = GpServer()
     with pytest.raises(ValueError, match="without its pair"):
-        run(server, lambda gp: gp.spatial_join(1, 2, SpatialJoinOptions(join_where=join_where)))
+        run(server, lambda gp: gp.spatial_join(StorageLayerId(1), StorageLayerId(2), SpatialJoinOptions(join_where=join_where)))
     assert server.sent == []
 
 
@@ -38,11 +41,15 @@ def test_a_join_filter_with_an_unpaired_bracket_or_quotation_mark_is_refused(run
         ("kind IN ('a', 'b')", "kind IN ('a', 'b')"),
         ("name = 'Hill (north'", "name = 'Hill (north'"),
         ('"OR" = 1', '"OR" = 1'),
+        ("(acres > 5) AND (kind = 'park')", "acres > 5 AND kind = 'park'"),
+        ("acres > 5 AND(kind = 'a (AND')", "acres > 5 AND kind = 'a (AND'"),
+        ("NOT (acres > 5 AND acres < 9)", "NOT (acres > 5 AND acres < 9)"),
+        ("UPPER(kind) IN (('A'), ('B'))", "UPPER(kind) IN (('A'), ('B'))"),
     ],
 )
 def test_a_join_filter_is_sent_without_the_brackets_around_it(run: Run, join_where: str, sent: str) -> None:
     server = GpServer()
-    run(server, lambda gp: gp.spatial_join(1, 2, SpatialJoinOptions(join_where=join_where)))
+    run(server, lambda gp: gp.spatial_join(StorageLayerId(1), StorageLayerId(2), SpatialJoinOptions(join_where=join_where)))
     assert server.sent[0][1]["joinWhere"] == sent
 
 
@@ -50,7 +57,7 @@ def test_a_join_filter_is_sent_without_the_brackets_around_it(run: Run, join_whe
 def test_a_join_filter_with_or_is_refused_wherever_the_or_is(run: Run, join_where: str) -> None:
     server = GpServer()
     with pytest.raises(ValueError, match="joined by AND only"):
-        run(server, lambda gp: gp.spatial_join(1, 2, SpatialJoinOptions(join_where=join_where)))
+        run(server, lambda gp: gp.spatial_join(StorageLayerId(1), StorageLayerId(2), SpatialJoinOptions(join_where=join_where)))
     assert server.sent == []
 
 
@@ -83,6 +90,58 @@ def test_an_answer_that_names_its_system_keeps_it(run: Run) -> None:
     server = GpServer(answers={"conversion.feature-project": layer_output({"value": in_crs(2263)})})
     result = run(server, lambda gp: gp.execute("conversion.feature-project", ROADS, parameters={"targetSrid": 3857}))
     assert result["outputFeatureLayer"]["value"]["honua:spatialReference"]["srid"] == 2263
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda gp: gp.execute("generalization.simplify-layer", ROADS, parameters={"tolerance": 1}),
+        lambda gp: gp.buffer(StorageLayerId(7), 5),
+        lambda gp: gp.spatial_join(StorageLayerId(7), StorageLayerId(8)),
+        lambda gp: gp.chain(StorageLayerId(7)).buffer(5).run(),
+    ],
+    ids=["execute", "buffer", "join", "chain"],
+)
+def test_the_answer_of_a_catalog_layer_without_a_label_is_refused(run: Run, call: Any) -> None:
+    unlabelled = layer_output({"value": FEATURES})
+    processes = ("generalization.simplify-layer", "analytics.buffer-aggregate", "analytics.spatial-join")
+    with pytest.raises(HonuaError, match="did not say which coordinate system"):
+        run(GpServer(answers=dict.fromkeys(processes, unlabelled)), call)
+
+
+def test_rows_of_a_catalog_layer_without_geometry_need_no_label(run: Run) -> None:
+    rows = {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"n": 1}, "geometry": None}]}
+    server = GpServer(answers={"generalization.dissolve": layer_output({"value": rows})})
+
+    assert run(server, lambda gp: gp.dissolve(StorageLayerId(7))) == layer_output({"value": rows})
+
+
+# The number of a layer in its service
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda gp: gp.buffer(0, 5),
+        lambda gp: gp.chain(0),
+        lambda gp: gp.cluster(0, ClusterOptions(algorithm="dbscan", eps=1, min_points=2)),
+        lambda gp: gp.spatial_join(StorageLayerId(7), 0),
+        lambda gp: LayerReference.from_catalog_layer(0),
+        lambda gp: LayerReference(kind="catalogLayer", storage_layer_id=0),
+    ],
+    ids=["buffer", "chain", "cluster", "join layer", "reference", "constructor"],
+)
+def test_a_plain_number_does_not_name_a_catalog_layer(run: Run, call: Any) -> None:
+    server = GpServer()
+    with pytest.raises(TypeError, match="storage ID.*its service.*StorageLayerId"):
+        run(server, call)
+    assert server.sent == []
+
+
+@pytest.mark.parametrize("value", [-1, True, "7", 1.0, None])
+def test_a_storage_layer_id_is_a_non_negative_integer(value: Any) -> None:
+    with pytest.raises(ValueError, match="non-negative integer"):
+        StorageLayerId(value)
 
 
 # A job the server does not start

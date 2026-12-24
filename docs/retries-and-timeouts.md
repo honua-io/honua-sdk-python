@@ -88,12 +88,11 @@ errors are also a `HonuaTransportError`, as for an edit over HTTP.
 A client that you create without `client=` or `transport=` reads the usual
 environment variables, as `httpx` does: `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`
 and `NO_PROXY`, in upper or lower case. This holds for `HonuaClient`,
-`HonuaAdminClient`, the portal and geocoding clients, their async forms, and the
-gRPC clients that they open. The variables are read before the first request to
+`HonuaAdminClient`, the portal and geocoding clients, their async forms, the
+gRPC clients that they open, and `honua doctor` with the diagnostics functions. The variables are read before the first request to
 a host that is not loopback. Native gRPC supports only an `http://`
 proxy: with any other kind it logs an error and connects directly. Its own
-`grpc_proxy` variable comes first. `honua doctor` and the diagnostics functions
-always connect directly.
+`grpc_proxy` variable comes first.
 
 - Credentials still go only to the host and port of `base_url`. For an `https://`
   server the proxy forwards an encrypted tunnel and does not see them. For an `http://`

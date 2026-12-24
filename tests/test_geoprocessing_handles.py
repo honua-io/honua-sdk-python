@@ -19,6 +19,7 @@ from honua_sdk.geoprocessing import (
     LayerReference,
     LayerSelection,
     encode_geojson_data_uri,
+    StorageLayerId,
 )
 
 
@@ -125,7 +126,7 @@ def test_layer_selection_validation_errors() -> None:
 
 def test_layer_reference_catalog_artifact_and_result_handles() -> None:
     catalog_ref = LayerReference.from_catalog_layer(
-        7,
+        StorageLayerId(7),
         selection=LayerSelection(where="active = 1", object_ids=[1, 2]),
     )
     assert catalog_ref.to_inputs() == {
@@ -135,7 +136,7 @@ def test_layer_reference_catalog_artifact_and_result_handles() -> None:
     }
 
     with pytest.raises(ValueError, match=r"Run it as gp\.chain"):
-        LayerReference.from_catalog_layer(7, output_crs=CrsReference.from_epsg(3857)).to_inputs()
+        LayerReference.from_catalog_layer(StorageLayerId(7), output_crs=CrsReference.from_epsg(3857)).to_inputs()
 
     geojson_with_crs = LayerReference.from_geojson(
         {"type": "FeatureCollection", "features": []},
@@ -176,11 +177,11 @@ def test_layer_reference_and_artifact_validation_errors() -> None:
     with pytest.raises(ValueError, match="FeatureCollection"):
         encode_geojson_data_uri({"type": "Point"})
     with pytest.raises(ValueError, match="non-negative integer"):
-        LayerReference.from_catalog_layer(-1)
+        LayerReference.from_catalog_layer(StorageLayerId(-1))
     with pytest.raises(ValueError, match="non-empty"):
         LayerReference.from_artifact("data:application/geo+json;base64,e30=", input_key="  ")
-    with pytest.raises(ValueError, match="non-negative layer_id"):
-        LayerReference(kind="catalogLayer").to_inputs()
+    with pytest.raises(TypeError, match="storage ID"):
+        LayerReference(kind="catalogLayer")
     with pytest.raises(ValueError, match="ArtifactReference"):
         LayerReference(kind="artifactRef").to_inputs()
     with pytest.raises(ValueError, match="non-empty uri"):

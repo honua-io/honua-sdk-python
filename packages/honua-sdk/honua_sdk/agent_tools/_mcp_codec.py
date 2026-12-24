@@ -17,6 +17,7 @@ from honua_sdk._http import (
     build_sensitive_auth_headers,
     to_http_error,
 )
+from honua_sdk._json_parse_errors import JSON_PARSE_ERRORS
 from honua_sdk._stream_bounds import _read_bounded, _read_bounded_async, _validate_content_length_bound
 from honua_sdk.auth import AuthProvider
 from honua_sdk.errors import HonuaError, TerminalFailureReceipt
@@ -95,7 +96,7 @@ class _SseRpcCollector:
             return None
         try:
             parsed = json.loads(stripped)
-        except ValueError:
+        except JSON_PARSE_ERRORS:
             return None
         if not isinstance(parsed, Mapping) or ("result" not in parsed and "error" not in parsed):
             return None
@@ -286,7 +287,7 @@ def _raise_for_http_error(response: httpx.Response, payload_text: str) -> None:
     _attach_response_bytes(response, payload_text)
     try:
         rpc = json.loads(payload_text)
-    except ValueError:
+    except JSON_PARSE_ERRORS:
         rpc = None
     if isinstance(rpc, Mapping) and isinstance(rpc.get("error"), Mapping):
         _raise_rpc_error(rpc["error"], response=response, fallback_label="MCP request failed with JSON-RPC error")
@@ -304,7 +305,7 @@ def _raise_for_http_error(response: httpx.Response, payload_text: str) -> None:
 def _decode_rpc_result(response: httpx.Response, json_payload: str, *, method: str) -> Mapping[str, Any]:
     try:
         envelope = json.loads(json_payload)
-    except ValueError as exc:
+    except JSON_PARSE_ERRORS as exc:
         raise HonuaMcpError(
             f"MCP server returned malformed JSON-RPC payload for '{method}'.",
             details={"status_code": response.status_code},

@@ -35,6 +35,7 @@ class FieldType(StrEnum):
     SMALL_INTEGER = "small_integer"
     BIG_INTEGER = "big_integer"
     DOUBLE = "double"
+    DECIMAL = "decimal"
     SINGLE = "single"
     BOOLEAN = "boolean"
     DATE = "date"
@@ -66,6 +67,7 @@ _FIELD_TYPE_ALIASES: dict[str, FieldType] = {
     "esrifieldtypedouble": FieldType.DOUBLE,
     "double": FieldType.DOUBLE,
     "number": FieldType.DOUBLE,
+    "decimal": FieldType.DECIMAL,
     "esrifieldtypesingle": FieldType.SINGLE,
     "single": FieldType.SINGLE,
     "float": FieldType.SINGLE,

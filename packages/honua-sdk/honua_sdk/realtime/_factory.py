@@ -46,8 +46,9 @@ def _resolve_external_http_auth(
         )
     ext_key = http_client.headers.get("x-api-key")
     ext_auth = http_client.headers.get("authorization")
-    resolved_provider = _StaticAuthHeadersProvider({"Authorization": ext_auth}) if ext_auth else None
-    return ext_key, resolved_provider
+    if ext_key and ext_auth:
+        return None, _StaticAuthHeadersProvider({"X-API-Key": ext_key, "Authorization": ext_auth})
+    return ext_key, _StaticAuthHeadersProvider({"Authorization": ext_auth}) if ext_auth else None
 
 
 def build_feature_stream_config(

@@ -13,7 +13,7 @@ from honua_sdk._http import ensure_secure_credential_transport, validate_auth_co
 from honua_sdk._masked_printing import print_without_credentials
 from honua_sdk._redaction import authorizes_a_request, redact_document, redact_text
 from honua_sdk.auth import AsyncAuthProvider, AuthProvider
-from honua_sdk.errors import HonuaError, TerminalFailureReceipt
+from honua_sdk.errors import HonuaError, HonuaInvalidArgumentError, TerminalFailureReceipt
 
 MCP_SESSION_HEADER = "Mcp-Session-Id"
 MCP_PROTOCOL_VERSION_HEADER = "MCP-Protocol-Version"
@@ -298,8 +298,11 @@ class McpClientConfig:
             raise ValueError("endpoint_url must not embed credentials.")
         if isinstance(self.max_response_bytes, bool) or self.max_response_bytes <= 0:
             raise ValueError("max_response_bytes must be a positive integer.")
-        if isinstance(self.timeout, bool) or self.timeout <= 0:
-            raise ValueError("timeout must be a positive number.")
+        if isinstance(self.timeout, bool) or not isinstance(self.timeout, int | float) or self.timeout <= 0:
+            raise HonuaInvalidArgumentError("timeout must be a positive number.")
+        validate_auth_configuration(
+            api_key=self.api_key, bearer_token=self.bearer_token, auth_provider=self.auth_provider
+        )
         has_creds = (
             bool(self.api_key or self.bearer_token or self.auth_provider is not None)
             or carry_credential(self.extra_headers)

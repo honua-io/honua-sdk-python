@@ -246,7 +246,7 @@ class HonuaClient(_HonuaClientState):
 
         self._client = httpx.Client(
             base_url=self._base_url,
-            timeout=timeout,
+            timeout=self._init_timeout,
             follow_redirects=follow_redirects,
             transport=effective_transport,
             event_hooks=merge_event_hooks(_request_hook, self._init_event_hooks),

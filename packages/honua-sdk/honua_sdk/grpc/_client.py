@@ -8,6 +8,7 @@ from typing import Any, Literal, TypedDict, Unpack
 
 import grpc
 
+from honua_sdk._arguments import read_limit
 from honua_sdk._http import (
     _resolve_dynamic_auth_headers_async,
     build_sensitive_auth_headers,
@@ -85,7 +86,7 @@ def build_grpc_metadata(
     but no synchronous ``auth_headers``) cannot be resolved here and raises a
     clear ``ValueError`` rather than an opaque ``AttributeError``.
     """
-    validate_auth_configuration(bearer_token=bearer_token, auth_provider=auth_provider)
+    validate_auth_configuration(api_key=api_key, bearer_token=bearer_token, auth_provider=auth_provider)
     headers = build_sensitive_auth_headers(api_key=api_key, bearer_token=bearer_token)
     if auth_provider is not None:
         for name, value in _provider_auth_headers_sync(auth_provider).items():
@@ -162,7 +163,7 @@ def _resolve_initial_metadata(
     base = list(metadata or ())
     if api_key is None and bearer_token is None:
         return base
-    validate_auth_configuration(bearer_token=bearer_token, auth_provider=auth_provider)
+    validate_auth_configuration(api_key=api_key, bearer_token=bearer_token, auth_provider=auth_provider)
     auth_meta = build_grpc_metadata(api_key=api_key, bearer_token=bearer_token)
     present = {name for name, _ in base}
     for name, value in auth_meta:
@@ -196,7 +197,7 @@ class _BaseGrpcClient:
             config["metadata"], config["auth_provider"], config["auth_options"]
         )
         self._auth_provider = config["auth_provider"]
-        self._timeout = config["timeout"]
+        self._timeout = read_limit(config["timeout"])
         channel = config["channel"]
         interceptors = tuple(config["auth_options"].get("interceptors") or ())
         self._owns_channel = channel is None

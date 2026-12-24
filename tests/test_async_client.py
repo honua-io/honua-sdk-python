@@ -7,6 +7,7 @@ import httpx
 import pytest
 
 from honua_sdk import CallableAuthProvider, FeatureQuery, Pagination, Query, SourceDescriptor, SourceLocator
+from honua_sdk.auth import StaticAuthProvider
 from honua_sdk.async_client import AsyncHonuaClient
 from honua_sdk.errors import HonuaHttpError, HonuaIncompleteResultError, HonuaTransportError
 
@@ -470,8 +471,7 @@ async def test_auth_headers_are_attached() -> None:
     async with AsyncHonuaClient(
         "https://example.test",
         transport=transport,
-        api_key="test-key",
-        bearer_token="test-token",
+        auth_provider=StaticAuthProvider({"X-API-Key": "test-key", "Authorization": "Bearer test-token"}),
     ) as client:
         response = await client.readiness()
 

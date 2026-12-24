@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import httpx
 
+from ._arguments import read_limit
 from ._async_retry import AsyncRetryTransport
 from ._credential_headers import carry_credential
 from ._grpc_address import grpc_target_for
@@ -222,7 +223,7 @@ def grpc_call_seconds(client: Any, timeout: float | httpx.Timeout | None) -> flo
         timeout = client._options_timeout
     if timeout is None:
         timeout = client._client.timeout
-    return timeout.read if isinstance(timeout, httpx.Timeout) else timeout
+    return read_limit(timeout)
 
 
 def _is_sdk_managed_http_client(http_client: Any) -> bool:

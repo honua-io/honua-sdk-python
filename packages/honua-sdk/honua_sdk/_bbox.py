@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from numbers import Integral
 
+from .errors import HonuaInvalidArgumentError
+
 _AXES_BY_SIZE = {4: 2, 6: 3}
 _SIZE_DESCRIPTIONS = {
     4: "4 values (minx, miny, maxx, maxy)",
@@ -46,20 +48,20 @@ def parse_bbox(
     """
     label = rule.label
     if isinstance(bbox, str) and not bbox.strip():
-        raise ValueError(f"{label} must not be empty.")
-    if isinstance(bbox, (bytes, bytearray, memoryview)):
-        raise ValueError(f"{label} must be text or a sequence of numbers.")
+        raise HonuaInvalidArgumentError(f"{label} must not be empty.")
+    if isinstance(bbox, (bytes, bytearray, memoryview)) or not isinstance(bbox, Iterable):
+        raise HonuaInvalidArgumentError(f"{label} must be text or a sequence of numbers.")
     parts: Iterable[object] = bbox.split(",") if isinstance(bbox, str) else bbox
     coordinates = tuple(_finite_coordinate(part, label) for part in parts)
     if len(coordinates) not in rule.sizes:
         expected = " or ".join(_SIZE_DESCRIPTIONS[size] for size in rule.sizes)
-        raise ValueError(f"{label} must contain {expected}; got {len(coordinates)}.")
+        raise HonuaInvalidArgumentError(f"{label} must contain {expected}; got {len(coordinates)}.")
     axes = _AXES_BY_SIZE[len(coordinates)]
     lower, upper = coordinates[:axes], coordinates[axes:]
     for axis, (low, high) in enumerate(zip(lower, upper, strict=True)):
         crosses_antimeridian = axis == rule.longitude_axis and low > 0 > high
         if low > high and not crosses_antimeridian:
-            raise ValueError(f"{label} lower bounds must not exceed upper bounds.")
+            raise HonuaInvalidArgumentError(f"{label} lower bounds must not exceed upper bounds.")
     return coordinates
 
 
@@ -79,7 +81,7 @@ def _finite_coordinate(value: object, label: str) -> Decimal:
             return coordinate
     except (TypeError, ValueError, OverflowError, InvalidOperation):
         pass
-    raise ValueError(f"{label} coordinates must be finite numbers; got {value!r}.")
+    raise HonuaInvalidArgumentError(f"{label} coordinates must be finite numbers; got {value!r}.")
 
 
 def _exact_decimal(value: object) -> Decimal:

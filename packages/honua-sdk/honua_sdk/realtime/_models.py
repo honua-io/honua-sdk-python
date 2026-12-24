@@ -252,6 +252,7 @@ class FeatureStreamConfig:
             and self.heartbeat_timeout_seconds < self.heartbeat_interval_seconds
         ):
             raise ValueError("heartbeat_timeout_seconds must be >= heartbeat_interval_seconds.")
+        validate_auth_configuration(api_key=self.api_key, bearer_token=None, auth_provider=self.auth_provider)
         resolve_stream_endpoints(
             self.base_url,
             credential_mode=self.credential_mode,

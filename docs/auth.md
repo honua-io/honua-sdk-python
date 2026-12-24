@@ -58,10 +58,10 @@ The same `auth_provider` argument is accepted by:
 - `HonuaAdminClient`
 - `AsyncHonuaAdminClient`
 
-Do not pass both `bearer_token` and `auth_provider`; the SDK rejects that
-combination so the source of the `Authorization` header stays unambiguous. A
-static `api_key` can be combined with a bearer-token provider only when the
-server expects both headers.
+Pass one of `api_key`, `bearer_token` and `auth_provider`. The SDK refuses two
+of them together with `HonuaInvalidArgumentError`, because the server would
+decide which one counts. If a gateway needs an API key and a bearer token on
+every request, use an `auth_provider` that returns both headers.
 
 ## Plain HTTP
 

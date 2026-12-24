@@ -16,6 +16,7 @@ from typing import Any
 
 import httpx
 
+from ._arguments import finite_number
 from ._masked_printing import print_without_credentials
 from ._responses import required_rows
 
@@ -139,7 +140,8 @@ def _extract_location_xy(location: Any) -> tuple[float, float] | None:
 
 
 def _reverse_geocode_params(latitude: float, longitude: float, wkid: int) -> dict[str, Any]:
-    location = {"x": float(longitude), "y": float(latitude), "spatialReference": {"wkid": wkid}}
+    x, y = finite_number("longitude", longitude), finite_number("latitude", latitude)
+    location = {"x": x, "y": y, "spatialReference": {"wkid": wkid}}
     return {"f": "json", "location": json.dumps(location), "outSR": wkid}
 
 

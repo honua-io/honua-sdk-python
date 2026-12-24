@@ -8,6 +8,7 @@ from typing import Any
 import httpx
 
 from . import _geocoding_batch
+from ._arguments import time_limit
 from ._async_retry import AsyncRetryTransport
 from ._auth_refresh import build_auth_refresh_hook_async
 from ._call_options import apply_call_options
@@ -76,7 +77,7 @@ class AsyncHonuaGeocodingClient:
     ) -> None:
         if client is not None and transport is not None:
             raise ValueError("Provide either `client` or `transport`, not both.")
-        validate_auth_configuration(bearer_token=bearer_token, auth_provider=auth_provider)
+        validate_auth_configuration(api_key=api_key, bearer_token=bearer_token, auth_provider=auth_provider)
         validate_external_client_auth_configuration(
             client=client,
             api_key=api_key,
@@ -89,6 +90,7 @@ class AsyncHonuaGeocodingClient:
             allow_insecure_http=allow_insecure_http,
         )
 
+        timeout = time_limit(timeout)
         self._locator_name = locator_name
         self._owns_client = client is None
         self._init_allow_insecure_http = allow_insecure_http

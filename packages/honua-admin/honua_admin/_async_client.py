@@ -29,6 +29,7 @@ from honua_sdk.http import (
     normalize_base_url,
     supplied_client_base_url,
     supplied_client_base_url_error,
+    time_limit,
     to_http_error,
     to_transport_error,
     validate_auth_configuration,
@@ -187,7 +188,7 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         """
         if client is not None and transport is not None:
             raise ValueError("Provide either `client` or `transport`, not both.")
-        validate_auth_configuration(bearer_token=bearer_token, auth_provider=auth_provider)
+        validate_auth_configuration(api_key=api_key, bearer_token=bearer_token, auth_provider=auth_provider)
         validate_external_client_auth_configuration(
             client=client,
             api_key=api_key,
@@ -202,7 +203,7 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
 
         # Stash constructor inputs so ``with_options`` can build an
         # independent clone without re-deriving these from ``self``.
-        self._init_timeout = timeout
+        self._init_timeout = time_limit(timeout)
         self._init_api_key = api_key
         self._init_bearer_token = bearer_token
         self._init_auth_provider = auth_provider
@@ -247,7 +248,7 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
 
         self._client = httpx.AsyncClient(
             base_url=self._base_url,
-            timeout=timeout,
+            timeout=self._init_timeout,
             follow_redirects=follow_redirects,
             transport=effective_transport,
             event_hooks={"request": [_request_hook]},
@@ -328,7 +329,7 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
                 max_retries=self._init_max_retries,
                 allow_insecure_http=self._init_allow_insecure_http,
             )
-        clone._options_timeout = timeout if timeout is not None else self._options_timeout
+        clone._options_timeout = time_limit(timeout) if timeout is not None else self._options_timeout
         clone._options_max_retries = max_retries if max_retries is not None else self._options_max_retries
         return clone
 

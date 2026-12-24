@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Generic, TypeVar, cast
 
+from honua_sdk._arguments import field_names, whole_numbers
 from honua_sdk._masked_printing import print_without_credentials
 
 from ._helpers import _first_present, _mapping_value, _optional_int, _optional_str
@@ -51,21 +52,7 @@ def _feature_ids(ids: Any) -> tuple[int, ...] | None:
     """Return the ids to select, or ``None`` for no id filter. An unreadable selection raises."""
     if ids is None:
         return None
-    if isinstance(ids, (bytes, bytearray, memoryview, Mapping)):
-        raise ValueError(f"ids must be whole numbers or comma-separated text; got {type(ids).__name__}.")
-    if isinstance(ids, str):
-        ids = ids.split(",")
-    return tuple(_feature_id(item) for item in (ids if isinstance(ids, Iterable) else (ids,)))
-
-
-def _feature_id(value: Any) -> int:
-    try:
-        feature_id = int(value)
-    except (TypeError, ValueError, OverflowError) as exc:
-        raise ValueError(f"ids must be whole numbers; got {value!r}.") from exc
-    if isinstance(value, bool) or (not isinstance(value, str) and feature_id != value):
-        raise ValueError(f"ids must be whole numbers; got {value!r}.")
-    return feature_id
+    return whole_numbers("ids", ids)
 
 
 @print_without_credentials
@@ -137,6 +124,8 @@ class Query:
             pagination = Pagination.from_dict(pagination)
         object.__setattr__(self, "pagination", pagination)
         object.__setattr__(self, "ids", _feature_ids(self.ids))
+        object.__setattr__(self, "fields", field_names("fields", self.fields))
+        object.__setattr__(self, "order_by", field_names("order_by", self.order_by))
         object.__setattr__(self, "spatial_filter", dict(self.spatial_filter) if self.spatial_filter else None)
         object.__setattr__(self, "aggregation", dict(self.aggregation) if self.aggregation else None)
         object.__setattr__(self, "extra_params", dict(self.extra_params))

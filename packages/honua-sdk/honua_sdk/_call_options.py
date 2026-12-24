@@ -7,6 +7,7 @@ from typing import Any
 
 import httpx
 
+from ._arguments import time_limit
 from ._body_credentials import body_holds_credential
 from ._credential_headers import carry_credential
 from ._foreign_redirects import (
@@ -31,6 +32,7 @@ def apply_call_options(kwargs: dict[str, Any], client: object, timeout: float | 
     """
     if timeout is None:
         timeout = getattr(client, "_options_timeout", None)
+    timeout = time_limit(timeout)
     if timeout is not None:
         kwargs["timeout"] = timeout if isinstance(timeout, httpx.Timeout) else httpx.Timeout(timeout)
     max_retries = getattr(client, "_options_max_retries", None)

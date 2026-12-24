@@ -10,6 +10,7 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import httpx
 
+from ._arguments import time_limit
 from ._call_options import apply_call_options
 from ._http import (
     _ensure_same_origin_continuation,
@@ -22,6 +23,7 @@ from ._http import (
     normalize_base_url,
     sticky_timeout,
     under_base_path,
+    validate_auth_configuration,
     validate_external_client_auth_configuration,
 )
 from ._masked_printing import print_without_credentials
@@ -200,6 +202,8 @@ class _PortalClientBase:
         cfg = config or PortalClientConfig()
         if cfg.client is not None and cfg.transport is not None:
             raise ValueError("Provide either `client` or `transport`, not both.")
+        validate_auth_configuration(api_key=cfg.api_key, bearer_token=token, auth_provider=cfg.auth_provider)
+        cfg = replace(cfg, timeout=time_limit(cfg.timeout))
         validate_external_client_auth_configuration(
             client=cfg.client, api_key=cfg.api_key, bearer_token=None, auth_provider=cfg.auth_provider
         )

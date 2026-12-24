@@ -17,6 +17,7 @@ from honua_sdk import (
     SourceDescriptor,
     SourceLocator,
 )
+from honua_sdk.auth import StaticAuthProvider
 from honua_sdk.errors import HonuaIncompleteResultError, HonuaTransportError
 
 
@@ -674,8 +675,7 @@ def test_auth_headers_are_attached() -> None:
     with HonuaClient(
         "https://example.test",
         transport=transport,
-        api_key="test-key",
-        bearer_token="test-token",
+        auth_provider=StaticAuthProvider({"X-API-Key": "test-key", "Authorization": "Bearer test-token"}),
     ) as client:
         response = client.readiness()
 
@@ -799,8 +799,7 @@ def test_follow_redirects_does_not_forward_sensitive_headers_to_different_host()
     with HonuaClient(
         "https://example.test",
         transport=transport,
-        api_key="test-key",
-        bearer_token="test-token",
+        auth_provider=StaticAuthProvider({"X-API-Key": "test-key", "Authorization": "Bearer test-token"}),
         follow_redirects=True,
     ) as client:
         response = client.readiness()
@@ -877,8 +876,7 @@ def test_follow_redirects_does_not_forward_sensitive_headers_on_scheme_downgrade
     with HonuaClient(
         "https://api.example",
         transport=transport,
-        api_key="test-key",
-        bearer_token="test-token",
+        auth_provider=StaticAuthProvider({"X-API-Key": "test-key", "Authorization": "Bearer test-token"}),
         follow_redirects=True,
     ) as client:
         response = client.readiness()

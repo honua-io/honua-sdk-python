@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 import httpx
 
+from ._arguments import retry_count, time_limit
 from ._grpc_address import grpc_addresses
 from ._http import (
     ensure_secure_credential_transport,
@@ -124,7 +125,9 @@ def apply_client_init(
     if spec.external_client is not None and spec.transport is not None:
         raise ValueError("Provide either `client` or `transport`, not both.")
     event_hooks = extract_event_hooks(options, external_client=spec.external_client)
-    validate_auth_configuration(bearer_token=spec.bearer_token, auth_provider=spec.auth_provider)
+    validate_auth_configuration(
+        api_key=spec.api_key, bearer_token=spec.bearer_token, auth_provider=spec.auth_provider
+    )
     validate_external_client_auth_configuration(
         client=spec.external_client,
         api_key=spec.api_key,
@@ -141,7 +144,7 @@ def apply_client_init(
     if grpc_target is not None and has_credentials:
         grpc_addresses(grpc_target)
 
-    target._init_timeout = spec.timeout
+    target._init_timeout = time_limit(spec.timeout)
     target._init_api_key = spec.api_key
     target._init_bearer_token = spec.bearer_token
     target._init_auth_provider = spec.auth_provider
@@ -165,12 +168,15 @@ def clone_client_with_options(
     wrap_transport: Callable[[Any], Any],
 ) -> _ClientT:
     """Return a clone that shares the HTTP client, or owns a new one when ``base_url`` changes."""
+    timeout = time_limit(overrides.timeout)
+    if overrides.max_retries is not None:
+        retry_count(overrides.max_retries)
     if overrides.base_url is None:
         clone = copy.copy(source)
         clone._owns_client = False
     else:
         clone = _clone_for_base_url(source, overrides.base_url, wrap_transport)
-    clone._options_timeout = overrides.timeout if overrides.timeout is not None else source._options_timeout
+    clone._options_timeout = timeout if timeout is not None else source._options_timeout
     clone._options_max_retries = (
         overrides.max_retries if overrides.max_retries is not None else source._options_max_retries
     )

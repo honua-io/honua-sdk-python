@@ -17,6 +17,7 @@ from urllib.parse import quote
 import httpx
 from anyio import to_thread
 
+from ._arguments import address, header_text, header_texts
 from ._auth_core import (
     SENSITIVE_AUTH_HEADER_NAMES,
     AsyncAuthProvider,
@@ -32,6 +33,7 @@ from .errors import (
     HonuaAuthError,
     HonuaError,
     HonuaHttpError,
+    HonuaInvalidArgumentError,
     HonuaRateLimitError,
     HonuaResponseError,
     HonuaTimeoutError,
@@ -47,7 +49,8 @@ CALL_CREDENTIALS_EXTENSION = "honua_call_credentials"
 
 
 def normalize_base_url(base_url: str) -> str:
-    return base_url.rstrip("/") + "/"
+    address("base_url", base_url)
+    return str(base_url).rstrip("/") + "/"
 
 
 def _has_control_character(value: str) -> bool:
@@ -55,12 +58,12 @@ def _has_control_character(value: str) -> bool:
 
 
 def encode_path_segment(value: str) -> str:
-    if not value or not value.strip():
-        raise ValueError("Path segment must be a non-empty string.")
+    if not isinstance(value, str) or not value.strip():
+        raise HonuaInvalidArgumentError("Path segment must be a non-empty string.")
     if value in {".", ".."}:
-        raise ValueError("Path segment must not be '.' or '..'.")
+        raise HonuaInvalidArgumentError("Path segment must not be '.' or '..'.")
     if _has_control_character(value):
-        raise ValueError("Path segment must not contain control characters.")
+        raise HonuaInvalidArgumentError("Path segment must not contain control characters.")
     return quote(value, safe="")
 
 
@@ -127,7 +130,7 @@ def build_idempotency_headers(
     if extra:
         headers.update(extra)
     if idempotency_key and idempotency_key.strip():
-        headers["Idempotency-Key"] = idempotency_key
+        headers["Idempotency-Key"] = header_text("idempotency_key", idempotency_key)
     elif "POST" in retry_methods:
         headers["Idempotency-Key"] = uuid.uuid4().hex
     return headers or None
@@ -148,6 +151,10 @@ def merge_request_headers(
     if headers is None and extra_headers is None and idempotency_key is None:
         return None
     key_header = {} if idempotency_key is None else {"Idempotency-Key": idempotency_key}
+    header_texts("headers", headers or {})
+    header_texts("extra_headers", extra_headers or {})
+    if idempotency_key is not None:
+        header_text("idempotency_key", idempotency_key)
     merged: dict[str, tuple[str, str]] = {}
     for source in (extra_headers or {}, headers or {}, key_header):
         merged.update({name.lower(): (name, value) for name, value in source.items()})
@@ -170,10 +177,21 @@ def build_sensitive_auth_headers(
 def validate_auth_configuration(
     *,
     bearer_token: str | None,
-    auth_provider: AuthProvider | None,
+    auth_provider: AuthProvider | AsyncAuthProvider | None,
+    api_key: str | None = None,
 ) -> None:
-    if bearer_token is not None and auth_provider is not None:
-        raise ValueError("Provide either `bearer_token` or `auth_provider`, not both.")
+    """Refuse more than one way to sign in, because a server would decide which of them counts.
+
+    Raises:
+        HonuaInvalidArgumentError: More than one of the arguments is given.
+    """
+    given = {"api_key": api_key, "bearer_token": bearer_token, "auth_provider": auth_provider}
+    names = [f"`{name}`" for name, value in given.items() if value not in (None, "")]
+    if len(names) > 1:
+        raise HonuaInvalidArgumentError(f"Provide only one way to sign in, not {' and '.join(names)} together.")
+    for name in ("api_key", "bearer_token"):
+        if given[name] is not None:
+            header_text(name, given[name])
 
 
 INSECURE_HTTP_OPT_IN_ENV = "HONUA_ALLOW_INSECURE_HTTP"
@@ -241,7 +259,7 @@ def ensure_secure_credential_transport(
         ValueError: credentials are configured for a non-loopback ``http://``
             base URL and the caller has not opted in.
     """
-    url = base_url if isinstance(base_url, httpx.URL) else httpx.URL(base_url)
+    url = address("base_url", base_url)
     if allow_insecure_http or not (has_credentials or url.userinfo):
         return
     if url.scheme != "http" or _is_loopback_host(url.host):
@@ -478,7 +496,7 @@ def parse_retry_after(value: str | None) -> float | None:
         return max(0.0, seconds)
     try:
         target = parsedate_to_datetime(text)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     if target is None:
         return None

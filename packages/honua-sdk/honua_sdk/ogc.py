@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
 from copy import deepcopy
 from typing import Any
@@ -98,6 +99,10 @@ def _item_params(
     return params
 
 
+#: A URI, or an authority and a code.
+_CRS_IDENTIFIER = re.compile(r"[^\s<>\"\[\]:]+:[^\s<>\"\[\]]+")
+
+
 def _stated_crs(feature: Mapping[str, Any]) -> str | None:
     """Return the CRS that *feature* names other than by ``coordRefSys``. ``None`` means longitude, latitude."""
     reference = geometry_reference(feature.get("geometry")) or geojson_reference(feature)
@@ -129,7 +134,7 @@ def _content_crs(
     if stated is None:
         return {}
     identifier = crs_uri(stated).strip() if isinstance(stated, str) else ""
-    if not identifier:
+    if not _CRS_IDENTIFIER.fullmatch(identifier):
         raise ValueError(f"Name the coordinate system of the geometry with crs. This is not an identifier: {stated!r}.")
     return {"Content-Crs": f"<{identifier}>"}
 

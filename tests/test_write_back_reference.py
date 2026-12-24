@@ -55,7 +55,7 @@ def _client(server: Callable[[httpx.Request], httpx.Response]) -> HonuaClient:
     return HonuaClient("https://example.test", transport=httpx.MockTransport(server))
 
 
-@pytest.mark.parametrize("stated", [WEB_MERCATOR, {"wkid": 2227}, {"wkt": 'PROJCS["Custom"]'}])
+@pytest.mark.parametrize("stated", [WEB_MERCATOR, {"wkid": 2227}])
 async def test_every_form_of_a_read_feature_is_written_in_its_system(stated: dict[str, Any]) -> None:
     server = _Server(stated)
     with _client(server) as client:
@@ -151,7 +151,55 @@ def test_a_feature_is_a_spatial_filter_in_its_system() -> None:
         layer.query(spatial_filter={"geometry": feature})
         with pytest.raises(ValueError, match="unknown"):
             layer.query(spatial_filter={"geometry": unknown})
-    assert asked[-1]["inSR"] in ("3857", "102100")
+        with pytest.raises(ValueError, match="in_sr"):
+            layer.query(spatial_filter={"geometry": {**POINT, "crs": {"type": "name", "properties": {"name": "?"}}}})
+        layer.query(spatial_filter={"geometry": unknown, "in_sr": 2227})
+    assert [params["inSR"] for params in asked[1:]] == ["102100", "2227"]
+    assert json.loads(asked[-1]["geometry"]) == {"x": 1.0, "y": 2.0}
+
+
+@pytest.mark.parametrize("stated", [WEB_MERCATOR, {"wkid": 4326}, None])
+def test_geojson_in_place_of_a_geoservices_geometry_names_its_system_or_is_refused(stated: dict[str, Any] | None) -> None:
+    server = _Server(stated)
+    with _client(server) as client:
+        layer = client.layer("parcels", 0)
+        for feature in (layer.query().features[0], client.query_feature_set("parcels", 0).features[0]):
+            changed = replace(feature, geometry=POINT)
+            if stated is WEB_MERCATOR:
+                with pytest.raises(HonuaInvalidFeatureError, match="spatialReference of the geometry"):
+                    layer.apply_edits(updates=[changed])
+                changed = replace(feature, geometry={**POINT, "spatialReference": {"wkid": 4326}})
+            layer.apply_edits(updates=[changed])
+    assert server.references == [{"wkid": 4326}] * 2
+
+
+@pytest.mark.parametrize(
+    ("reference", "label"),
+    [
+        ({"wkt": "+proj=utm +zone=10 +datum=WGS84 +units=m +type=crs"}, {"wkid": 32610}),
+        ({"wkt": "+proj=tmerc +lon_0=-122.5 +datum=WGS84 +units=m +type=crs"}, None),
+        ({"uri": "https://example.com/my/crs"}, None),
+        ({"wkid": 0}, None),
+        ({"wkid": {"a": 1}}, None),
+    ],
+    ids=["definition with a code", "definition without a code", "private uri", "zero", "mapping"],
+)
+def test_a_label_is_a_code_because_a_server_ignores_other_ones(
+    reference: dict[str, Any], label: dict[str, Any] | None
+) -> None:
+    pytest.importorskip("pyproj")
+    server = _Server(None)
+    shape = {"x": 1.0, "y": 2.0}
+    feature = QueryFeature(id=7, properties={}, geometry=shape, spatial_reference=reference)
+    raw = {"attributes": {"OBJECTID": 7}, "geometry": {**shape, "spatialReference": reference}}
+    with _client(server) as client:
+        for edit in (feature, raw):
+            if label is None:
+                with pytest.raises(HonuaInvalidFeatureError, match="EPSG or ESRI code"):
+                    client.apply_edits("parcels", 0, updates=[edit])
+            else:
+                client.apply_edits("parcels", 0, updates=[edit])
+    assert [sent["wkid"] for sent in server.references] == ([] if label is None else [label["wkid"]] * 2)
 
 
 class _OgcServer:
@@ -227,3 +275,11 @@ def test_an_item_that_names_its_system_in_a_crs_member(name: str, sent: str | No
         else:
             collection.create_item(item)
             assert server.content_crs == [sent]
+
+
+@pytest.mark.parametrize("crs", ["2193", "garbage", "EPSG:2193\r\nX: 1", 'PROJCRS["Mine",ID["EPSG",1]]'])
+def test_text_that_is_no_identifier_is_not_sent_as_the_system_of_an_item(crs: str) -> None:
+    server = _OgcServer(None)
+    with _client(server) as client, pytest.raises(ValueError, match="not an identifier"):
+        client.ogc_features().collection("parcels").replace_item(7, {"type": "Feature", "geometry": POINT}, crs=crs)
+    assert server.content_crs == []

@@ -20,12 +20,15 @@ from ._result_crs import (
     _crs_from_spatial_reference,
     geojson_2008_reference,
     reference_from_crs,
+    whole_wkid,
 )
 
 _WGS84_REFERENCE: Mapping[str, Any] = {"wkid": WGS84_WKID}
 _WGS84 = f"EPSG:{WGS84_WKID}"
 #: Protocols whose GeoJSON is longitude, latitude unless it states something else. ``""`` is a feature the caller made.
 _GEOJSON_PROTOCOLS = frozenset({"", "ogc-features", "stac", "odata"})
+#: Protocols whose features never hold GeoJSON, so the caller has put it there. ``None`` is a typed ``Feature``.
+_GEOSERVICES_PROTOCOLS = frozenset({None, "geoservices-feature-service", "geoservices-map-service"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,14 +70,24 @@ def feature_reference(feature: Any) -> Mapping[str, Any] | None:
     """Return the reference of the coordinates of *feature*. ``None`` means that nothing states or implies one."""
     is_mapping = isinstance(feature, Mapping)
     geometry = feature.get("geometry") if is_mapping else getattr(feature, "geometry", None)
-    stated = geometry_reference(geometry) or (
-        geojson_reference(feature) if is_mapping else getattr(feature, "spatial_reference", None)
-    )
-    if stated:
-        return stated
+    if own := geometry_reference(geometry):
+        return own
+    stated = geojson_reference(feature) if is_mapping else getattr(feature, "spatial_reference", None)
     protocol = "" if is_mapping else getattr(feature, "protocol", None)
-    is_geojson = isinstance(geometry, Mapping) and "type" in geometry and protocol in _GEOJSON_PROTOCOLS
-    return _WGS84_REFERENCE if is_geojson else None
+    is_geojson = isinstance(geometry, Mapping) and "type" in geometry
+    if is_geojson and protocol in _GEOSERVICES_PROTOCOLS:
+        return _reference_of_replacement(stated)
+    return stated or (_WGS84_REFERENCE if is_geojson and protocol in _GEOJSON_PROTOCOLS else None)
+
+
+def _reference_of_replacement(stated: Mapping[str, Any] | None) -> Mapping[str, Any]:
+    """Return the reference of GeoJSON that took the place of a geometry in the *stated* system.
+
+    It is longitude, latitude by its own rules and in the *stated* system by those of the
+    feature. When these differ, nothing tells which one the caller means.
+    """
+    is_longitude_latitude = not stated or _crs_from_spatial_reference(stated) == _WGS84
+    return _WGS84_REFERENCE if is_longitude_latitude else UNKNOWN_REFERENCE
 
 
 def _check_same_system(system: CoordinateSystem, features: Iterable[Any]) -> None:
@@ -157,9 +170,13 @@ def _stated_references(result: Any) -> Iterator[Mapping[str, Any]]:
 
 
 def geoservices_label(reference: Mapping[str, Any]) -> dict[str, Any] | None:
-    """Return the ``spatialReference`` of x, y coordinates in *reference*. ``None`` means that it names no system."""
-    label = {key: reference[key] for key in ("wkid", "latestWkid", "wkt") if reference.get(key) is not None}
-    return label or reference_from_crs(_crs_from_spatial_reference(reference))
+    """Return the ``spatialReference`` of x, y coordinates in *reference*. ``None`` means that it has no code.
+
+    A server takes coordinates with only a definition for those of the layer.
+    """
+    codes = {key: code for key in ("wkid", "latestWkid") if (code := whole_wkid(reference.get(key))) is not None}
+    described = None if codes else reference_from_crs(_crs_from_spatial_reference(reference))
+    return described if described and "wkid" in described else codes or None
 
 
 def axis_uri(reference: Mapping[str, Any] | None) -> str | None:

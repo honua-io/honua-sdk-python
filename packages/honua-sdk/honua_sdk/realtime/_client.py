@@ -58,6 +58,8 @@ _NON_RETRYABLE_CLOSE_CODES = frozenset({WS_CLOSE_NORMAL, WS_CLOSE_POLICY_VIOLATI
 _AUTH_ERROR_STATUSES = frozenset({401, 403})
 #: A connection that stays open this long has recovered, also when nothing changes at the server.
 _STABLE_CONNECTION_SECONDS = 30.0
+# How the server starts the reason why a subscription can have no baseline.
+_REFUSED_BASELINE_MESSAGE = "snapshot subscriptions "
 ActiveStreamTransport = Literal["websocket", "sse"]
 
 
@@ -427,7 +429,7 @@ class AsyncFeatureStreamClient:
         follows_reset, self._follows_reset = self._follows_reset, isinstance(event, StreamResetEvent)
         if isinstance(event, StreamStatusEvent):
             self._session_id = event.session_id or self._session_id
-            if event.status == "error" and follows_reset and not self._can_have_baseline(event.subscription_id):
+            if event.status == "error" and follows_reset and self._is_without_baseline(event):
                 self._skip_to_reset_head(event.subscription_id)
         elif isinstance(event, HeartbeatEvent):
             self._was_useful = True
@@ -458,11 +460,17 @@ class AsyncFeatureStreamClient:
             return next(iter(self._dynamic_subscriptions))
         return subscription_id if subscription_id in self._dynamic_subscriptions else None
 
-    def _can_have_baseline(self, subscription_id: str | None) -> bool:
-        """Whether the server gives a baseline to a subscription like this one: to named layers without a filter."""
-        own_id = self._own_id(subscription_id)
+    def _is_without_baseline(self, refusal: StreamStatusEvent) -> bool:
+        """Whether the server never gives a baseline to the subscription that *refusal* names.
+
+        It gives one only to named layers without a filter. The rules for the user's rows and the
+        source of a layer can rule it out too, and only the message of the server says so.
+        """
+        own_id = self._own_id(refusal.subscription_id)
         wanted = self._config.subscription if own_id is None else self._dynamic_subscriptions[own_id]
-        return wanted is not None and bool(wanted.layer_ids) and not (wanted.bbox or wanted.filter or wanted.datetime)
+        if wanted is None or not wanted.layer_ids or wanted.bbox or wanted.filter or wanted.datetime:
+            return True
+        return refusal.message.casefold().startswith(_REFUSED_BASELINE_MESSAGE)
 
     def _skip_to_reset_head(self, subscription_id: str | None) -> None:
         """Continue a subscription at the head of the last reset, once the server cannot give it a baseline.

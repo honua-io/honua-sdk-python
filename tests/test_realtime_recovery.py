@@ -153,8 +153,13 @@ async def test_the_end_of_the_baseline_moves_only_its_subscription() -> None:
     assert resumed == ["features:1", "features:90", "features:50"]
 
 
-def _failure(subscription_id: str) -> dict[str, Any]:
-    return {**_STATUS, "status": "error", "message": "no baseline", "subscriptionId": subscription_id}
+_FAILED = "The baseline snapshot could not be completed. Reconnect to take a fresh snapshot."
+_ROWS_LIMITED = "snapshot subscriptions cannot be combined with row-level security, bbox, attribute, or temporal filters."
+_OUTSIDE_SOURCE = "snapshot subscriptions cannot be served for layer 1: it is published from a source outside the server."
+
+
+def _failure(subscription_id: str, message: str = _FAILED) -> dict[str, Any]:
+    return {**_STATUS, "status": "error", "message": message, "subscriptionId": subscription_id}
 
 
 def _cut_short(subscription_id: str) -> list[dict[str, Any]]:
@@ -218,14 +223,20 @@ async def test_an_unrelated_error_does_not_move_a_cursor() -> None:
 
 @pytest.mark.parametrize("transport", ["websocket", "sse"])
 @pytest.mark.parametrize(
-    ("wanted", "baseline"),
-    [({}, []), ({"layer_ids": (1,), "filter": "a = 1"}, []), ({"layer_ids": (1,)}, _cut_short("default"))],
-    ids=["no layers", "filter", "cut short"],
+    ("wanted", "answer"),
+    [
+        ({}, [_failure("default")]),
+        ({"layer_ids": (1,), "filter": "a = 1"}, [_failure("default")]),
+        ({"layer_ids": (1,)}, [_failure("default", _ROWS_LIMITED)]),
+        ({"layer_ids": (1,)}, [_failure("default", _OUTSIDE_SOURCE)]),
+        ({"layer_ids": (1,)}, [*_cut_short("default"), _failure("default")]),
+    ],
+    ids=["no layers", "filter", "limited rows", "outside source", "cut short"],
 )
 async def test_a_subscription_without_a_baseline_is_not_asked_for_twice(
-    transport: Any, wanted: dict[str, Any], baseline: list[dict[str, Any]]
+    transport: Any, wanted: dict[str, Any], answer: list[dict[str, Any]]
 ) -> None:
-    frames = [_STATUS, _reset(), *baseline, _failure("default")]
+    frames = [_STATUS, _reset(), *answer]
     asked: list[str | None] = []
     body = "".join(f"event: {frame['type']}\ndata: {json.dumps(frame)}\n\n" for frame in frames).encode()
     server = _Server(_Socket(frames), _Socket([], close_code=1000))

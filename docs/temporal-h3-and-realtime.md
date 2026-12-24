@@ -168,7 +168,8 @@ complete. If the connection is lost before that, the client asks for the baselin
 subscriptions keep their cursors and lose nothing.
 
 The server gives no baseline to a subscription without `layer_ids`, or with a `bbox`, `filter` or
-`datetime`, and ends one that is too large with `complete=False` on the `SnapshotEndEvent` or
+`datetime`. It also gives none when row-level security limits what the user sees, or when a layer is
+published from a source outside the server. It ends a baseline that is too large with `complete=False` on the `SnapshotEndEvent` or
 `SnapshotEvent`. The next connection then continues the subscription from `event.head`. It lacks the
 changes in between, so read the features again with a query. After any other error the subscription
 keeps its cursor, and each new connection asks for the baseline again.

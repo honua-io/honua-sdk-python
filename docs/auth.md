@@ -122,7 +122,7 @@ with a word such as token, secret or session, or one that ends in `-Key`, apart 
 
 A credential goes over plain HTTP only to `localhost` and loopback addresses. This
 covers the arguments of the client, a header, a query or form parameter, a field such as
-`password` in a JSON body, a user name in the URL, the signature in the address of a scene asset, and the token of a protected scene. Any other plain HTTP address raises `ValueError` before the request, unless you pass `allow_insecure_http=True` or set `HONUA_ALLOW_INSECURE_HTTP=1`. For `HonuaGrpcClient` the argument is `insecure=True`.
+`password` in a JSON body, a web address in one that holds a user name or a signature, a user name in the URL, the signature in the address of a scene asset, and the token of a protected scene. Any other plain HTTP address raises `ValueError` before the request, unless you pass `allow_insecure_http=True` or set `HONUA_ALLOW_INSECURE_HTTP=1`. For `HonuaGrpcClient` the argument is `insecure=True`. The attributes of the features that you write are your data and never count as credentials.
 
 A parameter called just `token` counts everywhere except in a request for a STAC or OGC API
 list, whose path ends in `search`, `items` or `collections`: there it marks a page. The

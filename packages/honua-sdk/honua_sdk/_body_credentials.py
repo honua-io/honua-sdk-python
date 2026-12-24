@@ -6,10 +6,11 @@ import json
 import re
 from collections.abc import Mapping
 from typing import Any
+from urllib.parse import parse_qsl, urlsplit
 
-from ._foreign_redirects import is_position_in_list
+from ._foreign_redirects import is_position_in_list, takes_feature_data
 from ._json_parse_errors import JSON_PARSE_ERRORS
-from ._redaction import is_credential_name
+from ._redaction import authorizes_a_request, is_credential_name
 
 #: Names such as ``secretReference`` and ``credentialMode``, which say where a credential is kept or what kind it is.
 _DESCRIBES_A_CREDENTIAL = re.compile(
@@ -21,9 +22,12 @@ _FEATURE_DATA = frozenset({"attributes", "properties"})
 def body_holds_credential(request: Mapping[str, Any], path: str) -> bool:
     """Return whether the JSON document in *request*, the arguments of an HTTP call to *path*, holds a credential.
 
-    The attributes of a feature are the caller's data, whatever their names. The ``token``
-    in a search is the position at which its next page starts.
+    A credential is a field with the name of one, or a web address that carries one. The
+    attributes of a feature are the caller's data, whatever their names. The ``token`` in a
+    search is the position at which its next page starts.
     """
+    if takes_feature_data(path):
+        return False
     pending = [_without_position(request.get("json"), path), _without_position(_parsed(request.get("content")), path)]
     while pending:
         value = pending.pop()
@@ -37,7 +41,19 @@ def body_holds_credential(request: Mapping[str, Any], path: str) -> bool:
                 pending.append(member)
         elif isinstance(value, list | tuple):
             pending.extend(value)
+        elif isinstance(value, str) and _is_address_with_credential(value):
+            return True
     return False
+
+
+def _is_address_with_credential(text: str) -> bool:
+    if not text.lower().startswith(("https://", "http://")):
+        return False
+    try:
+        address = urlsplit(text)
+    except ValueError:
+        return False
+    return "@" in address.netloc or any(authorizes_a_request(name) for name, _ in parse_qsl(address.query))
 
 
 def _without_position(document: Any, path: str) -> Any:

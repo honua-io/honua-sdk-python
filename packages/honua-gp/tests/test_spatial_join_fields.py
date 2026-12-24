@@ -10,6 +10,7 @@ import pytest
 from _promoted_fakes import NumberedLayersClient, ScriptedProcesses, fc_result
 
 import honua_gp
+from honua_sdk import Feature
 
 ADDRESSES = "honua://services/city/0"
 PARCELS = "honua://services/city/1"
@@ -31,14 +32,9 @@ class CityClient(NumberedLayersClient):
     def schema(self, layer_id: int) -> Any:
         return SimpleNamespace(srid=4326, fields=self._fields[layer_id])
 
-    def source(self, descriptor: Any) -> Any:
-        return SimpleNamespace(
-            schema=lambda: SimpleNamespace(fields=self._fields[0]), iter_features=self._iter_features
-        )
-
-    def _iter_features(self, **query: Any) -> Iterator[dict[str, Any]]:
-        self.queries.append(query)
-        return iter([{"attributes": dict(address)} for address in self._addresses])
+    def query_items(self, layer_id: int, **query: Any) -> Iterator[Feature]:
+        self.queries.append({"layer": layer_id, **query})
+        return iter([Feature(attributes={}, raw={"type": "Feature", "properties": dict(address)}) for address in self._addresses])
 
 
 def _joined_row(**properties: Any) -> dict[str, Any]:
@@ -89,7 +85,10 @@ def test_a_join_field_with_a_target_field_name_stands_beside_it() -> None:
         }
     ]
     assert client.queries == [
-        {"where": "status = 'open'", "fields": ("objectid", "name"), "include_geometry": False}
+        {
+            "layer": 0, "where": "status = 'open'", "out_fields": ("objectid", "name"), "return_geometry": False,
+            "extra_params": {"f": "geojson"},
+        }
     ]
 
 

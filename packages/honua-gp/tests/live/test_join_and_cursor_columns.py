@@ -15,6 +15,7 @@ import honua_gp
 from honua_gp import HonuaGpUnsupportedError
 from honua_gp.analysis import Near, SpatialJoin
 from honua_gp.management import MakeFeatureLayer
+from honua_sdk import HonuaClient
 
 POINTS_URI = "honua://services/test_service/0"
 ZONES_URI = "honua://services/test_service/1"
@@ -51,6 +52,19 @@ def test_a_spatial_join_brings_the_columns_of_the_join_layer() -> None:
     with honua_gp.da.SearchCursor("joined", ["objectid", "zone"]) as cursor:
         assert dict(cursor) == expected
     assert set(expected.values()) > {None}
+
+
+def test_a_join_writes_the_values_of_the_target_as_the_layer_does() -> None:
+    """A field of both layers takes its target value from the layer, beside values that come from the job."""
+
+    honua_gp.env.overwriteOutput = True
+    SpatialJoin(POINTS_URI, ZONES_URI, "joined")
+    with HonuaClient(os.environ["HONUA_BASE_URL"], api_key=os.environ["HONUA_API_KEY"]) as client:
+        rows = client.feature_server("test_service").query_items(0, extra_params={"f": "geojson"})
+        written = {row.raw["properties"]["objectid"]: row.raw["properties"] for row in rows}
+    with honua_gp.da.SearchCursor("joined", "*") as cursor:
+        joined = [dict(zip(cursor.fields, values, strict=True)) for values in cursor]
+    assert {row["objectid"]: {name: row[name] for name in written[row["objectid"]]} for row in joined} == written
 
 
 def test_near_measures_in_the_coordinate_system_of_the_layer() -> None:

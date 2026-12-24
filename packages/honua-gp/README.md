@@ -70,7 +70,8 @@ with gp.da.SearchCursor(dissolved[0], ["SHAPE@JSON"]) as cursor:
 
 `SpatialJoin` copies every attribute field of the join layer onto the target
 features, with the value of the first match. A field whose name the target
-layer also uses is named `<name>_1`.
+layer also uses is named `<name>_1`. A bare layer id needs `env.workspace` to
+name its service.
 
 The tools under `gp.sa` refuse `env.extent`, `env.mask`, `env.cellSize`,
 `env.snapRaster` and `env.outputCoordinateSystem`, because the server's raster

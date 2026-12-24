@@ -7,16 +7,16 @@ value of the first match, and puts a field whose name is taken under ``<name>_1`
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
 from ._distance import METRES, is_blank, parse_distance
 from ._errors import ExecuteError, HonuaGpConfigurationError
 from ._layer_inputs import input_filter, reject_limited_input
-from ._layer_reads import attrs_for_feature, dataset_srid, open_layer
+from ._layer_reads import dataset_srid
 from ._output_artifact import OutputArtifact
-from ._projector_helpers import layer_fields, layer_origin, reject_if_set, reject_token, reserve_output
+from ._projector_helpers import layer_endpoint, layer_fields, layer_origin, reject_if_set, reject_token, reserve_output
 from ._resolve import resolve_layer_id
 from ._session import HonuaSession
 
@@ -64,7 +64,7 @@ def _first_match(values: Any) -> Any:
     return next(iter(values), None) if isinstance(values, list) else values
 
 
-def _joined_fields(bound: Mapping[str, Any], *, session: HonuaSession) -> _JoinedFields:
+def _joined_fields(bound: Mapping[str, Any], *, where: str | None, session: HonuaSession) -> _JoinedFields:
     join_layer, target_layer = bound.get("join_features"), bound.get("target_features")
     names = [
         field.name
@@ -80,12 +80,22 @@ def _joined_fields(bound: Mapping[str, Any], *, session: HonuaSession) -> _Joine
             "target feature's id or its number of matches. Rename the field in the join layer."
         )
     renamed = _names_beside(names, taken={field.name for field in target_fields})
-    return _JoinedFields(
-        names=tuple(names),
-        renamed=renamed,
-        target_values=_target_values(bound, renamed, session=session) if renamed else {},
-        target_id_field=target_id_field,
+    target_values = {}
+    if renamed:
+        columns = (target_id_field, *renamed)
+        rows = _target_rows(layer_endpoint(target_layer, session=session), columns, where)
+        target_values = {row.get(target_id_field): {name: row.get(name) for name in renamed} for row in rows}
+    return _JoinedFields(tuple(names), renamed, target_values, target_id_field)
+
+
+def _target_rows(endpoint: tuple[Any, int], columns: Sequence[str], where: str | None) -> Iterator[Mapping[str, Any]]:
+    """The *columns* of each target feature, as GeoJSON, which writes dates and booleans as a job result does."""
+
+    service, layer_id = endpoint
+    rows = service.query_items(
+        layer_id, where=where or "1=1", out_fields=columns, return_geometry=False, extra_params={"f": "geojson"}
     )
+    return (row.raw["properties"] for row in rows)
 
 
 def _names_beside(names: Iterable[str], *, taken: set[str]) -> dict[str, str]:
@@ -101,15 +111,6 @@ def _names_beside(names: Iterable[str], *, taken: set[str]) -> dict[str, str]:
             renamed[name] = f"{name}_{suffix}"
             used.add(renamed[name])
     return renamed
-
-
-def _target_values(
-    bound: Mapping[str, Any], fields: Iterable[str], *, session: HonuaSession
-) -> dict[Any, dict[str, Any]]:
-    layer = open_layer(bound.get("target_features"), session=session)
-    rows = layer.features(bound.get("where_clause"), fields=(layer.oid_field, *fields), include_geometry=False)
-    values = (attrs_for_feature(row) for row in rows)
-    return {row.get(layer.oid_field): {name: row.get(name) for name in fields} for row in values}
 
 
 def _validate_spatial_join_options(bound: Mapping[str, Any]) -> None:
@@ -160,7 +161,7 @@ def project_spatial_join(bound: Mapping[str, Any], *, session: HonuaSession, pro
     where = input_filter("target_features", bound, session=session)
     if where:
         inputs["where"] = where
-    joined = _joined_fields(bound, session=session)
+    joined = _joined_fields(bound, where=where, session=session)
     if joined.names:
         inputs["carryFields"] = ",".join(joined.names)
         projected.complete_output = joined.complete

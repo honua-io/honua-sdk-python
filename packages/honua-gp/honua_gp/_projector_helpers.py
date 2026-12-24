@@ -52,6 +52,15 @@ def layer_fields(value: Any, *, session: HonuaSession) -> tuple[LayerField, ...]
     return fields
 
 
+def layer_endpoint(value: Any, *, session: HonuaSession) -> tuple[Any, int]:
+    """The feature service client and the index in it of the server layer a tool input names."""
+
+    match = HONUA_LAYER_URI_RE.match(layer_origin(value, session=session) or "")
+    if match is None:
+        raise HonuaGpConfigurationError(f"The server does not say in which service {value!r} is.")
+    return session.client().feature_server(match["service"]), int(match["layer"])
+
+
 def combine_where(*clauses: Any) -> str | None:
     """Combine non-empty SQL WHERE clauses with ``AND``."""
 

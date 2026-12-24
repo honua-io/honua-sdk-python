@@ -29,12 +29,11 @@ def _point(value: Any) -> dict[str, float]:
 def _changed_geometry(tokens: Mapping[str, Any], current: Mapping[str, Any]) -> Any:
     """The geometry to write over *current*, or ``None`` when the row keeps the one it was read with."""
 
-    changed = {token: value for token, value in tokens.items() if value != current.get(token)}
-    if not changed:
-        return None
+    changed = {token: value for token, value in tokens.items() if _comparable(token, value) != current.get(token)}
     if changed.keys() <= _COORDINATE_TOKENS:
-        changed = {token: tokens[token] for token in _COORDINATE_TOKENS & tokens.keys()}
-    if all(value is None for value in changed.values()):
+        changed = {token: tokens[token] for token in _COORDINATE_TOKENS & tokens.keys()} if changed else {}
+    geometry = _geometry_for_write(changed)
+    if geometry is None and any(current.get(token) is not None for token in changed):
         raise HonuaGpUnsupportedError(
             "da.UpdateCursor",
             compat_anchor=anchor_for("da.UpdateCursor"),
@@ -43,7 +42,13 @@ def _changed_geometry(tokens: Mapping[str, Any], current: Mapping[str, Any]) -> 
                 "Delete the row and insert it again without a geometry."
             ),
         )
-    return _geometry_for_write(changed)
+    return geometry
+
+
+def _comparable(column: str, value: Any) -> Any:
+    """The value as a cursor reads it, which gives a coordinate pair as a tuple."""
+
+    return tuple(value) if column == "SHAPE@XY" and isinstance(value, list) else value
 
 
 def _geometry_for_write(tokens: Mapping[str, Any]) -> Any:

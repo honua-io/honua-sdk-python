@@ -151,6 +151,17 @@ def test_a_shape_changed_in_place_is_written(roads: RoadSource) -> None:
     assert roads.edits[0]["updates"][0]["geometry"] == {"x": 7, "y": 2}
 
 
+def test_a_coordinate_pair_given_back_as_a_list_is_not_a_change(roads: RoadSource) -> None:
+    _update_first(["name", "SHAPE@XY"], lambda row: ["renamed", list(row[1])])
+    assert "geometry" not in roads.edits[0]["updates"][0]
+
+
+def test_removing_a_shape_as_json_text_is_refused(roads: RoadSource) -> None:
+    with pytest.raises(honua_gp.HonuaGpUnsupportedError, match="cannot remove the geometry"):
+        _update_first(["SHAPE@JSON"], lambda _row: ["null"])
+    assert roads.edits == []
+
+
 @pytest.mark.parametrize("columns", [["SHAPE@"], ["SHAPE@JSON"], ["SHAPE@XY"], ["SHAPE@X", "SHAPE@Y"], ["Shape"]])
 def test_removing_a_shape_is_refused_because_the_server_keeps_it(roads: RoadSource, columns: list[str]) -> None:
     with pytest.raises(honua_gp.HonuaGpUnsupportedError, match="cannot remove the geometry"):

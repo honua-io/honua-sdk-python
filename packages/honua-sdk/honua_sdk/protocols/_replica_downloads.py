@@ -6,12 +6,35 @@ import sqlite3
 from collections.abc import Iterable
 from dataclasses import replace
 
-from ._replica_sync_models import HonuaReplicaSyncError, LocalReplicaState, SynchronizeReplicaResult
+from ._replica_sync_models import (
+    HonuaReplicaSyncError,
+    LocalReplicaState,
+    PendingLocalEdit,
+    SynchronizeReplicaOptions,
+    SynchronizeReplicaResult,
+)
 
 
 def download_position(state: LocalReplicaState) -> int | None:
     """Return the generation that the stored copy has reached in every layer."""
     return _position(state.server_gen, state.layer_server_gens.values())
+
+
+def continuing_download(
+    options: SynchronizeReplicaOptions, state: LocalReplicaState | None
+) -> SynchronizeReplicaOptions:
+    """Return *options* for a download that joins the stored copy without a gap.
+
+    Raises :class:`HonuaReplicaSyncError` when they ask for a later start than the stored position.
+    """
+    stored = download_position(state) if state is not None else None
+    if stored is None or options.sync_direction == "upload":
+        return options
+    if options.replica_server_gen is not None and options.replica_server_gen > stored:
+        raise HonuaReplicaSyncError(
+            f"A download from {options.replica_server_gen} skips changes, because the store holds those up to {stored}."
+        )
+    return options if options.replica_server_gen is not None else replace(options, replica_server_gen=stored)
 
 
 def _position(server_gen: int | None, layer_server_gens: Iterable[int]) -> int | None:
@@ -93,9 +116,9 @@ class DownloadMarks:
         ).fetchone()
         return row is not None and bool(row["download_unfinished"])
 
-    def require_finished(self, replica_id: str) -> None:
-        """Raise when the server may have sent changes that no queued edit was compared with."""
-        if self.is_unfinished(replica_id):
+    def require_finished(self, replica_id: str, edits: Iterable[PendingLocalEdit]) -> None:
+        """Raise when *edits* change features and the server may have sent changes that they were not compared with."""
+        if self.is_unfinished(replica_id) and any(edit.operation != "add" for edit in edits):
             raise HonuaReplicaSyncError(
                 "The last download of this replica did not finish, so a change of another user could be"
                 " overwritten unseen. Call pull_changes() before you push with 'manualReview'."

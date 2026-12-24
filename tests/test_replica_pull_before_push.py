@@ -10,18 +10,15 @@ from typing import Any
 import httpx
 import pytest
 
-from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaHttpError
-from honua_sdk.protocols import _replica_store
+from honua_sdk import AsyncHonuaClient, HonuaClient
 from honua_sdk.protocols._replica_sync_codec import parse_synchronize_replica
 from honua_sdk.protocols._replica_uploads import QueueWindow
 from honua_sdk.protocols.replica_sync import (
     AsyncReplicaSyncClient,
     CreateReplicaOptions,
-    HonuaReplicaSyncError,
     LocalConflictResolution,
     LocalEditDraft,
     LocalReplicaStore,
-    ReplicaConflictRecord,
     ReplicaPageFeature,
     ReplicaPageResponse,
 )

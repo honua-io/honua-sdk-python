@@ -98,7 +98,8 @@ CREATE TABLE IF NOT EXISTS conflicts (
 _ADDED_COLUMNS = {
     "replicas": {
         "is_partial": "INTEGER NOT NULL DEFAULT 0",
-        "download_unfinished": "INTEGER NOT NULL DEFAULT 0",
+        # An earlier release did not record whether its last download finished.
+        "download_unfinished": "INTEGER NOT NULL DEFAULT 1",
     },
     "pending_edits": {
         "upload_key": "TEXT",
@@ -118,8 +119,8 @@ _ADDED_COLUMNS = {
 UPSERT_REPLICA_SQL = """
 INSERT INTO replicas (
     replica_id, service_id, replica_name, sync_model,
-    server_gen, checkpoint, page_token, layer_server_gens_json, updated_at, is_partial
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    server_gen, checkpoint, page_token, layer_server_gens_json, updated_at, is_partial, download_unfinished
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
 ON CONFLICT(replica_id) DO UPDATE SET
     service_id=excluded.service_id,
     replica_name=excluded.replica_name,

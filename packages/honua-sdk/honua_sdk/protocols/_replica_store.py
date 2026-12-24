@@ -395,11 +395,12 @@ class LocalReplicaStore:
         require_conflict_handling(conflict_handling)
         with self._conn:
             self._conn.execute("BEGIN IMMEDIATE")
-            for row in self._conn.execute(
-                "SELECT * FROM pending_uploads WHERE replica_id = ? ORDER BY rowid", (replica_id,)
-            ).fetchall():
+            uploads = "SELECT * FROM pending_uploads WHERE replica_id = ? ORDER BY rowid"
+            for row in self._conn.execute(uploads, (replica_id,)).fetchall():
                 upload = self._stored_upload(row)
                 if may_repeat_upload(int(row["created_at"]), now_ms()):
+                    if conflict_handling == "manualReview":
+                        self._downloads.require_finished(replica_id, self._uploaded_edits(upload))
                     return upload
                 self._give_up_upload(upload)
             self._write_missing_object_ids(replica_id)
@@ -414,8 +415,8 @@ class LocalReplicaStore:
             edits = next_upload_edits(waiting, queued.max_edits)
             if not edits:
                 return None
-            if conflict_handling == "manualReview" and any(edit.operation != "add" for edit in edits):
-                self._downloads.require_finished(replica_id)
+            if conflict_handling == "manualReview":
+                self._downloads.require_finished(replica_id, edits)
             return self._store_upload(edits, conflict_handling)
 
     def _store_upload(

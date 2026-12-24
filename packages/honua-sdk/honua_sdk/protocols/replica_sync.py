@@ -15,7 +15,7 @@ from honua_sdk.models import ServiceAddress
 
 from ._base import _AsyncProtocol, _SyncProtocol
 from ._replica_conflicts import with_sent_edits
-from ._replica_downloads import PullWindows, download_position
+from ._replica_downloads import PullWindows, continuing_download, download_position
 from ._replica_edit_rules import with_success_only_if_all_applied
 from ._replica_grpc_codec import (
     grpc_call_kwargs,
@@ -226,7 +226,11 @@ class ReplicaSyncClient(_SyncProtocol):
 
         The download position in ``store`` moves only when the reply is complete. When the
         reply exceeds the transfer limit, use :meth:`pull_changes` to download the rest.
+        Without a ``replica_server_gen`` the download starts at the stored position, and one
+        that starts later raises, because the store would miss the changes in between.
         """
+        if store is not None:
+            options = continuing_download(options, store.get_replica(options.replica_id))
         form = build_synchronize_form(options)
         if store is not None and options.sync_direction != "upload":
             store.begin_download(options.replica_id)
@@ -468,7 +472,11 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
 
         The download position in ``store`` moves only when the reply is complete. When the
         reply exceeds the transfer limit, use :meth:`pull_changes` to download the rest.
+        Without a ``replica_server_gen`` the download starts at the stored position, and one
+        that starts later raises, because the store would miss the changes in between.
         """
+        if store is not None:
+            options = continuing_download(options, store.get_replica(options.replica_id))
         form = build_synchronize_form(options)
         if store is not None and options.sync_direction != "upload":
             store.begin_download(options.replica_id)

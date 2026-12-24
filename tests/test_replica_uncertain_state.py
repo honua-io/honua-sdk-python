@@ -10,23 +10,17 @@ from typing import Any
 import httpx
 import pytest
 
-from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaHttpError
+from honua_sdk import HonuaHttpError
 from honua_sdk.protocols import _replica_store
-from honua_sdk.protocols._replica_sync_codec import parse_synchronize_replica
-from honua_sdk.protocols._replica_uploads import QueueWindow
 from honua_sdk.protocols.replica_sync import (
-    AsyncReplicaSyncClient,
-    CreateReplicaOptions,
     HonuaReplicaSyncError,
     LocalConflictResolution,
     LocalEditDraft,
     LocalReplicaStore,
-    ReplicaConflictRecord,
-    ReplicaPageFeature,
-    ReplicaPageResponse,
+    SynchronizeReplicaOptions,
 )
 
-from _replica_server import OBJECT_ID_FIELD, REPLICA, ReplicaServer, SharedReplica, download_window, feature, shared_replica
+from _replica_server import REPLICA, SharedReplica, download_window, feature, shared_replica
 
 _CHANGED = {"updateFeatures": [feature(1, "server name")]}
 
@@ -53,6 +47,59 @@ def test_a_pull_that_does_not_finish_blocks_the_push_until_one_does(replica: Sha
 
     assert replica.server.rows[1] == "server name"
     assert len(replica.open_conflicts()) == 1
+
+
+def _lose_the_reply_to_a_pull(replica: SharedReplica) -> None:
+    replica.server.rows[1] = "server name"
+    replica.server.windows.append(httpx.Response(504))
+    with pytest.raises(HonuaHttpError):
+        replica.sync.pull_changes(REPLICA, replica.store)
+
+
+def test_a_repeated_upload_waits_for_the_unfinished_pull(replica: SharedReplica) -> None:
+    replica.queue("client name")
+    replica.store.next_upload(REPLICA, conflict_handling="manualReview")
+    _lose_the_reply_to_a_pull(replica)
+
+    with pytest.raises(HonuaReplicaSyncError, match="pull_changes"):
+        replica.push()
+    assert replica.server.uploads == []
+
+    replica.pull(_CHANGED)
+    assert len(replica.open_conflicts()) == 1
+
+
+def test_a_store_of_an_earlier_release_needs_a_pull_first(tmp_path: Path) -> None:
+    path = tmp_path / "replica.db"
+    with shared_replica(path):
+        pass
+    with sqlite3.connect(path) as earlier:
+        earlier.execute("ALTER TABLE replicas DROP COLUMN download_unfinished")
+    earlier.close()
+
+    with LocalReplicaStore(path) as store:
+        store.queue_edit(REPLICA, LocalEditDraft(0, "update", object_id=1, payload={"attributes": {"name": "mine"}}))
+        with pytest.raises(HonuaReplicaSyncError, match="pull_changes"):
+            store.next_upload(REPLICA, conflict_handling="manualReview")
+
+
+def test_a_download_into_the_store_starts_at_the_stored_position(replica: SharedReplica) -> None:
+    replica.queue("client name")
+    _lose_the_reply_to_a_pull(replica)
+    replica.server.windows.append(download_window(11, {1: "server name"}))
+
+    replica.sync.synchronize(SynchronizeReplicaOptions(REPLICA), replica.store)
+
+    assert replica.server.downloads[-1]["replicaServerGen"] == "10"
+    replica.push()
+    assert replica.server.rows[1] == "server name"
+
+
+def test_a_download_that_would_skip_changes_is_refused(replica: SharedReplica) -> None:
+    with pytest.raises(HonuaReplicaSyncError, match="skips changes"):
+        replica.sync.synchronize(SynchronizeReplicaOptions(REPLICA, replica_server_gen=11), replica.store)
+
+    assert replica.server.downloads == []
 
 
 @pytest.mark.parametrize("full_copy", [False, True])

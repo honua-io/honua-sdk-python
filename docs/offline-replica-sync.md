@@ -146,9 +146,10 @@ stays open with `applied=True`, so that you can see what the edit replaced. Edit
 `push_edits(edits=...)` are not compared with earlier downloads.
 
 The server takes a change as delivered once it has sent it, also when the reply is lost. So after a
-pull that did not finish, a push with `"manualReview"` raises `HonuaReplicaSyncError` until a later
-pull finishes. The same goes for a push that repeats an upload whose reply was lost while a pull
-delivered other changes. New features, and a push with `"lastWriteWins"`, are sent anyway.
+pull that did not finish, a push of the queue with `"manualReview"` raises `HonuaReplicaSyncError` until a
+later pull finishes, also when it repeats an upload whose reply was lost. The same goes for the push
+after a repeated upload, if a pull delivered other changes in between, and for the first push from
+a store file of an earlier release. New features, and a push with `"lastWriteWins"`, are sent anyway.
 
 - `conflict.client_edit` is the edit that you queued.
 - `conflict.server_feature` holds the `attributes` and `geometry` of the server's row. The next
@@ -240,6 +241,8 @@ yourself, name the fields with `store.set_object_id_fields(replica_id, {0: "OBJE
 
 For full control over bidirectional sync, conflict policy (`"lastWriteWins"` or
 `"manualReview"`), or idempotency keys, call `sync.synchronize(SynchronizeReplicaOptions(...), store=store)`.
+With a `store`, it downloads from the stored position. A later `replica_server_gen` raises, because the
+store would miss the changes in between.
 Use `sync.extract_changes(ExtractChangesOptions(...))` to inspect deltas without mutating a
 local store.
 

@@ -110,6 +110,21 @@ def test_a_row_without_a_shape_is_editable_and_a_shape_is_not_cleared_silently(m
                 cursor.updateRow([None])
 
 
+def test_a_shape_put_back_after_a_reset_is_the_one_the_server_keeps(marker: str) -> None:
+    original, moved = (-122.45, 37.75), (-122.4, 37.7)
+    with honua_gp.da.InsertCursor(POINTS_URI, ["name", "SHAPE@XY"]) as cursor:
+        cursor.insertRow([marker, original])
+    MakeFeatureLayer(POINTS_URI, "scratch", f"name = '{marker}'")
+    with honua_gp.da.UpdateCursor("scratch", ["SHAPE@XY"]) as cursor:
+        next(cursor)
+        cursor.updateRow([moved])
+        cursor.reset()
+        assert next(cursor) == [pytest.approx(moved)]
+        cursor.updateRow([original])
+    with honua_gp.da.SearchCursor("scratch", ["SHAPE@XY"]) as cursor:
+        assert list(cursor) == [(pytest.approx(original),)]
+
+
 def test_a_spatial_join_of_a_selection_gives_only_the_selected_features() -> None:
     honua_gp.env.overwriteOutput = True
     names = {row["objectid"]: row["name"] for row in _attributes("test_service", "1=1")}

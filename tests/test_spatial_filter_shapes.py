@@ -141,6 +141,29 @@ def test_a_part_that_touches_the_edge_of_a_notch_stays_a_part(island: list[Any])
     assert polygon_parts([notched, island]) == [[notched], [island]]
 
 
+_OVERLAPPING = {
+    "crossing": (shapely.box(0, 0, 10, 10), shapely.box(4, 2, 12, 8)),
+    "sharing two lines": (shapely.box(0, 0, 10, 10), shapely.box(5, 0, 14, 10)),
+    "sharing a corner": (shapely.box(0, 0, 10, 10), shapely.box(4, 4, 11, 10)),
+    "all vertices outside": (shapely.box(0, 0, 10, 10), shapely.box(-2, 4, 12, 6)),
+    "all vertices inside": (shapely.box(0, 0, 20, 10) - shapely.box(8, 2, 9, 10), shapely.box(2, 4, 18, 6)),
+    "circles": (shapely.Point(0, 0).buffer(1), shapely.Point(0.8, 0).buffer(0.95)),
+}
+
+
+@pytest.mark.parametrize("parts", _OVERLAPPING.values(), ids=_OVERLAPPING)
+@pytest.mark.parametrize("step", [1, -1])
+def test_parts_that_overlap_stay_two_parts(parts: tuple[Any, Any], step: int) -> None:
+    rings = [[list(vertex) for vertex in part.normalize().exterior.coords][::step] for part in parts]
+
+    which, area = _sent_area(spatial_filter={"geometry": shapely.MultiPolygon(parts)})
+
+    assert polygon_parts(rings) == [[rings[0]], [rings[1]]]
+    assert polygon_parts(rings[::-1]) == [[rings[1]], [rings[0]]]
+    assert which == "multi_polygon"
+    assert sum(part.area for part in area.geoms) == pytest.approx(sum(part.area for part in parts))
+
+
 @pytest.mark.parametrize("over", [0.0000001, -0.0000001])
 @pytest.mark.parametrize("hole_first", [True, False])
 def test_a_hole_with_a_rounded_vertex_at_the_edge_stays_a_hole(over: float, *, hole_first: bool) -> None:

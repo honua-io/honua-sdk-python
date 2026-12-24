@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
 
@@ -9,11 +11,11 @@ import pytest
 from _layer_server import LAYER_URI, LayerServer, connect, mark_rows, read_ids
 
 import honua_gp
-from scripts.process_contract import contract
 from honua_gp.management import GetCount, MakeFeatureLayer, SelectLayerByAttribute, SelectLayerByLocation
 
 _PIPES = "kind = 'pipe'"
 _PIPE_IDS = {1, 2, 3, 4}
+_PROCESS_CONTRACT = Path(__file__).resolve().parents[3] / "conformance" / "process-contract.json"
 
 
 @pytest.fixture
@@ -136,8 +138,9 @@ def test_tools_receive_the_filter_and_the_selection_in_the_inputs_the_server_dec
     assert [process for process, _ in layer_processes] == [
         "analytics.buffer-aggregate", "generalization.dissolve", "analytics.spatial-join",
     ]
+    contract = json.loads(_PROCESS_CONTRACT.read_text(encoding="utf-8"))
     for process, _ in layer_processes:
-        assert {"where", "objectIds"} <= contract()[process]["inputs"].keys()
+        assert {"where", "objectIds"} <= contract[process]["inputs"].keys()
     assert [(inputs.get("where"), inputs.get("objectIds")) for _, inputs in layer_processes] == [
         (f"({_PIPES}) AND (OBJECTID <> 3)", "3,4"), (_PIPES, "3,4"), (_PIPES, "3,4"),
     ]

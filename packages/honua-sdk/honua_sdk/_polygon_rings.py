@@ -48,7 +48,7 @@ def _larger_rings_around(outlines: Sequence[_Outline]) -> list[list[int]]:
     """Return for each outline the indexes of the larger ones that it lies in."""
     around: list[list[int]] = [[] for _ in outlines]
     reachable: list[int] = []
-    for index in sorted(range(len(outlines)), key=lambda index: (outlines[index].west, -outlines[index].east)):
+    for index in sorted(range(len(outlines)), key=lambda index: outlines[index].widest_and_largest_first):
         outline = outlines[index]
         reachable = [other for other in reachable if outlines[other].east >= outline.west]
         around[index] = [other for other in reachable if outlines[other].holds(outline)]
@@ -70,6 +70,11 @@ class _Outline:
         xs, ys = [x for x, _ in self.vertices], [y for _, y in self.vertices]
         self.west, self.east, self.south, self.north = min(xs), max(xs), min(ys), max(ys)
         self._bands: list[list[tuple[_Vertex, _Vertex]]] = []
+
+    @property
+    def widest_and_largest_first(self) -> tuple[float, float, float]:
+        """A sort key that puts every ring after the rings that it can lie in."""
+        return self.west, -self.east, -self.area
 
     def holds(self, inner: _Outline) -> bool:
         """Whether *inner* is smaller and lies in this ring, where it may touch the ring."""

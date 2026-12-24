@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 from typing import Any
 
 import pytest
@@ -127,6 +128,16 @@ def test_a_part_that_touches_the_edge_of_a_notch_stays_a_part(island: list[Any])
     notched = [[0, 0], [1, 9], [4, 0.9999999], [6, 0.9999999], [9, 9], [10, 0], [0, 0]]
 
     assert polygon_parts([notched, island]) == [[notched], [island]]
+
+
+@pytest.mark.parametrize("rings", itertools.permutations(range(3)))
+def test_an_island_as_wide_as_its_hole_is_a_part_whatever_the_order(rings: tuple[int, ...]) -> None:
+    hole, island = _square(2, 2, 6)[::-1], [[2, 5], [5, 8], [8, 5], [5, 2], [2, 5]]
+    ordered = [(_LEFT, hole, island)[index] for index in rings]
+
+    parts = polygon_parts(ordered)
+
+    assert sorted(parts, key=len) == [[island], [_LEFT, hole]]
 
 
 def test_two_equal_rings_do_not_cancel_each_other() -> None:

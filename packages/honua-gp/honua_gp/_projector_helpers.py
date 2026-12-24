@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from ._errors import HonuaGpConfigurationError, HonuaGpResolveError
+from ._layer_fields import LayerField, fields_of_schema
 from ._resolve import locate_layer, resolve
 from ._session import HonuaSession
 
@@ -22,18 +23,33 @@ def layer_origin(value: Any, *, session: HonuaSession) -> str | None:
         return None
 
 
-def layer_srid(origin: str | None, *, session: HonuaSession) -> int | None:
-    """Read the spatial reference of a server layer from its FeatureServer metadata."""
-
+def _layer_schema(origin: str | None, *, session: HonuaSession) -> Any:
     match = HONUA_LAYER_URI_RE.match(origin or "")
     if match is None:
         return None
     client = session.client()
     if not hasattr(client, "feature_server"):
         return None
-    schema = client.feature_server(match["service"]).schema(int(match["layer"]))
-    srid = getattr(schema, "srid", None)
+    return client.feature_server(match["service"]).schema(int(match["layer"]))
+
+
+def layer_srid(origin: str | None, *, session: HonuaSession) -> int | None:
+    """Read the spatial reference of a server layer from its FeatureServer metadata."""
+
+    srid = getattr(_layer_schema(origin, session=session), "srid", None)
     return srid if isinstance(srid, int) and not isinstance(srid, bool) and srid > 0 else None
+
+
+def layer_fields(value: Any, *, session: HonuaSession) -> tuple[LayerField, ...]:
+    """The fields of the server layer a tool input names, refusing a layer whose fields are not known."""
+
+    fields = fields_of_schema(_layer_schema(layer_origin(value, session=session), session=session))
+    if not fields:
+        raise HonuaGpConfigurationError(
+            f"The server does not list the fields of {value!r}. Name the layer with its service, such as "
+            "'honua://services/<service>/<layer>'."
+        )
+    return fields
 
 
 def combine_where(*clauses: Any) -> str | None:
@@ -124,6 +140,7 @@ __all__ = [
     "HONUA_LAYER_URI_RE",
     "bind_named_args",
     "combine_where",
+    "layer_fields",
     "layer_origin",
     "layer_srid",
     "reject_flag",

@@ -70,6 +70,7 @@ class _Proxy(BaseHTTPRequestHandler):
     def log_message(self, *_: Any) -> None:
         return
 
+_SECURE_SERVER = "https://gis.example.test"
 
 @pytest.fixture
 def http_server() -> Iterator[tuple[type[_Proxy], str]]:
@@ -324,6 +325,21 @@ async def test_an_unusable_proxy_variable_does_not_disturb_a_loopback_server(
     assert len(handler.seen) == 1
 
 
+@pytest.mark.parametrize("client_type", [HonuaClient, AsyncHonuaClient])
+@pytest.mark.parametrize("variable", [("NO_PROXY", "[fd00::"), ("ALL_PROXY", "unknown://proxy.example.test:1")])
+async def test_an_unusable_proxy_variable_is_reported_as_a_transport_error(
+    client_type: Any, variable: tuple[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(*variable)
+    client = client_type(_SECURE_SERVER)
+
+    with pytest.raises(HonuaTransportError):
+        await _finish(client.list_services())
+    if variable[0] == "NO_PROXY":
+        with pytest.raises(HonuaTransportError):
+            await _query_over_grpc(client, "grpc")
+
+
 async def test_a_web_socket_to_a_loopback_server_never_reaches_the_proxy(proxy: type[_Proxy]) -> None:
     pytest.importorskip("websockets")
     request = WebSocketConnectRequest(
@@ -334,9 +350,6 @@ async def test_a_web_socket_to_a_loopback_server_never_reaches_the_proxy(proxy: 
         await default_websocket_connect(request)
 
     assert proxy.seen == []
-
-
-_SECURE_SERVER = "https://gis.example.test"
 
 
 @pytest.mark.parametrize(

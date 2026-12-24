@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import threading
-from typing import Any
+from typing import Any, TypeVar
 
 import httpx
 
@@ -14,11 +14,24 @@ from ._retry import NonClosingTransport, RetryTransport
 __all__ = [
     "AsyncClientRoutes",
     "AsyncDefaultTransport",
+    "AsyncRetryingClientRoutes",
     "ClientRoutes",
     "DefaultTransport",
+    "RetryingClientRoutes",
     "anonymous_async_transport",
     "anonymous_transport",
 ]
+
+
+_ClientT = TypeVar("_ClientT", httpx.Client, httpx.AsyncClient)
+
+
+def _environment_client(client_type: type[_ClientT]) -> _ClientT:
+    """Return a client that has read the proxy variables."""
+    try:
+        return client_type()
+    except (ImportError, ValueError, httpx.InvalidURL) as exc:
+        raise httpx.UnsupportedProtocol(f"A proxy variable of the environment cannot be used: {exc}") from exc
 
 
 class DefaultTransport(httpx.BaseTransport):
@@ -53,7 +66,7 @@ class DefaultTransport(httpx.BaseTransport):
     def _routes(self) -> httpx.Client:
         with self._lock:
             if self._environment is None:
-                self._environment = httpx.Client()
+                self._environment = _environment_client(httpx.Client)
             return self._environment
 
 
@@ -76,7 +89,7 @@ class AsyncDefaultTransport(httpx.AsyncBaseTransport):
 
     def _routes(self) -> httpx.AsyncClient:
         if self._environment is None:
-            self._environment = httpx.AsyncClient()
+            self._environment = _environment_client(httpx.AsyncClient)
         return self._environment
 
 
@@ -91,8 +104,19 @@ class ClientRoutes(httpx.BaseTransport):
         self._client = client
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
-        route = self._client._transport_for_url(request.url)
-        return (route._wrapped if isinstance(route, RetryTransport) else route).handle_request(request)
+        return self._route(request.url).handle_request(request)
+
+    def _route(self, url: httpx.URL) -> httpx.BaseTransport:
+        route = self._client._transport_for_url(url)
+        return route._wrapped if isinstance(route, RetryTransport) else route
+
+
+class RetryingClientRoutes(ClientRoutes):
+    """:class:`ClientRoutes` with the retries of the client, but without its renewal of credentials."""
+
+    def _route(self, url: httpx.URL) -> httpx.BaseTransport:
+        route = self._client._transport_for_url(url)
+        return route.without_auth_refresh() if isinstance(route, RetryTransport) else route
 
 
 class AsyncClientRoutes(httpx.AsyncBaseTransport):
@@ -102,8 +126,19 @@ class AsyncClientRoutes(httpx.AsyncBaseTransport):
         self._client = client
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        route = self._client._transport_for_url(request.url)
-        return await (route._wrapped if isinstance(route, AsyncRetryTransport) else route).handle_async_request(request)
+        return await self._route(request.url).handle_async_request(request)
+
+    def _route(self, url: httpx.URL) -> httpx.AsyncBaseTransport:
+        route = self._client._transport_for_url(url)
+        return route._wrapped if isinstance(route, AsyncRetryTransport) else route
+
+
+class AsyncRetryingClientRoutes(AsyncClientRoutes):
+    """Asynchronous form of :class:`RetryingClientRoutes`."""
+
+    def _route(self, url: httpx.URL) -> httpx.AsyncBaseTransport:
+        route = self._client._transport_for_url(url)
+        return route.without_auth_refresh() if isinstance(route, AsyncRetryTransport) else route
 
 
 def anonymous_transport(sdk_client: Any) -> httpx.BaseTransport:

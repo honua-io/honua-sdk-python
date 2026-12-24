@@ -10,6 +10,7 @@ from httpx._utils import URLPattern, get_environment_proxies
 
 from honua_sdk._grpc_address import grpc_addresses
 from honua_sdk._http import _is_loopback_host
+from honua_sdk.errors import HonuaTransportError
 
 _ChannelArguments = tuple[tuple[str, str | int], ...]
 _DIRECT: _ChannelArguments = (("grpc.enable_http_proxy", 0),)
@@ -37,5 +38,8 @@ def proxy_channel_options(target: str, *, plaintext: bool) -> _ChannelArguments:
 
 def _environment_proxy(url: httpx.URL) -> str | None:
     """Return the proxy that ``httpx`` uses for *url*, or None for a direct connection."""
-    routes = [(URLPattern(pattern), proxy) for pattern, proxy in get_environment_proxies().items()]
+    try:
+        routes = [(URLPattern(pattern), proxy) for pattern, proxy in get_environment_proxies().items()]
+    except (ValueError, httpx.InvalidURL) as exc:
+        raise HonuaTransportError(f"A proxy variable of the environment cannot be used: {exc}") from exc
     return next((proxy for pattern, proxy in sorted(routes, key=itemgetter(0)) if pattern.matches(url)), None)

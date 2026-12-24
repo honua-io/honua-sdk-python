@@ -11,6 +11,8 @@ import pytest
 
 from honua_admin import AsyncHonuaAdminClient, HonuaAdminClient
 from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaError
+from honua_sdk._async_retry import AsyncRetryTransport
+from honua_sdk._retry import RetryTransport
 from honua_sdk._geoprocessing_lifecycle import _fetch_approved_artifact_async, _fetch_approved_artifact_sync
 from honua_sdk.protocols import SceneAccessFetchOptions
 from honua_sdk.protocols._scene_transport import _fetch_public_endpoint_async, _fetch_public_endpoint_sync
@@ -199,3 +201,35 @@ async def test_other_origins_are_reached_over_the_routes_of_the_supplied_client_
     assert configured.requests == []
     assert "x-api-key" not in request.headers
     assert not supplied.is_closed
+
+
+class _RecoveringServer(_Server):
+    """Loses one connection and refuses one request before it answers."""
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        answer = super().__call__(request)
+        if len(self.requests) == 1:
+            raise httpx.ConnectError("reset")
+        return httpx.Response(503, headers={"Retry-After": "0"}) if len(self.requests) == 2 else answer
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("client_type", [HonuaAdminClient, AsyncHonuaAdminClient])
+@pytest.mark.parametrize("supplies_client", [True, False])
+async def test_an_export_of_another_origin_is_retried_without_the_key(
+    client_type: Any, supplies_client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("honua_sdk._retry_core.random.uniform", lambda *_: 0.0)
+    files = _RecoveringServer()
+    is_async = client_type is AsyncHonuaAdminClient
+    if supplies_client:
+        retries = (AsyncRetryTransport if is_async else RetryTransport)(httpx.MockTransport(files))
+        http_type = httpx.AsyncClient if is_async else httpx.Client
+        client = client_type(_BASE_URL, client=http_type(headers={"X-API-Key": "k"}, transport=retries, base_url=_BASE_URL))
+    else:
+        client = client_type(_BASE_URL, api_key="k", transport=httpx.MockTransport(files))
+
+    await _download_export(client, "https://files.example.test/file.zip")
+
+    assert len(files.requests) == 3
+    assert not any("x-api-key" in request.headers for request in files.requests)

@@ -67,7 +67,14 @@ from ._auth_refresh import (
     refresh_auth_headers,
     refresh_auth_headers_async,
 )
-from ._default_transport import AsyncClientRoutes, AsyncDefaultTransport, ClientRoutes, DefaultTransport
+from ._default_transport import (
+    AsyncClientRoutes,
+    AsyncDefaultTransport,
+    AsyncRetryingClientRoutes,
+    ClientRoutes,
+    DefaultTransport,
+    RetryingClientRoutes,
+)
 from ._http import (
     HTTP_LIBRARY_ERRORS,
     INSECURE_HTTP_OPT_IN_ENV,
@@ -119,6 +126,7 @@ __all__ = [
     "AsyncDefaultTransport",
     "AsyncNonClosingTransport",
     "AsyncRetryTransport",
+    "AsyncRetryingClientRoutes",
     "AuthProvider",
     "ClientRoutes",
     "DefaultTransport",
@@ -133,6 +141,7 @@ __all__ = [
     "PageReading",
     "PageWindow",
     "RetryTransport",
+    "RetryingClientRoutes",
     "apply_sensitive_auth_headers",
     "apply_sensitive_auth_headers_async",
     "build_auth_refresh_hook",

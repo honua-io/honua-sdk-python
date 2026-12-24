@@ -153,7 +153,7 @@ the offset of the first row that was not read. Rows already yielded by
 Rows without an ID are compared by their content, so a page of equal rows can look
 like the page before it. The read then relies on the match count or on the links that
 the server sends, for as long as it sends them. A server that sends neither cannot show that it honours the offset,
-and the read raises. Page through such a layer with a filter or field list that keeps
+and the read raises. A server that refuses to count is read without a count. Page through such a layer with a filter or field list that keeps
 an ID or another distinct value in each row.
 
 ```python

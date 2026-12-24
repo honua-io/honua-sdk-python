@@ -56,6 +56,32 @@ async def test_a_server_that_repeats_a_page_and_does_not_count_is_still_refused(
         await _read(client_type, _Server(9, counts=False))
 
 
+class _ServerWithoutCount(_Server):
+    """Has rows with a key of its own, and refuses the option to count them."""
+
+    def __init__(self, rows: int, status: int) -> None:
+        super().__init__(rows, counts=False)
+        self.status = status
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        query = request.url.params
+        self.requests.append(query)
+        if "$count" in query:
+            return httpx.Response(self.status, text="$count is not supported")
+        first = int(query["$skip"])
+        rows = [{"ProductID": number} for number in range(first, min(self.rows, first + int(query["$top"])))]
+        return httpx.Response(200, json={"value": rows})
+
+
+@pytest.mark.parametrize("client_type", [HonuaClient, AsyncHonuaClient])
+@pytest.mark.parametrize("status", [400, 501])
+async def test_a_server_that_refuses_to_count_is_read_without_a_count(client_type: Any, status: int) -> None:
+    server = _ServerWithoutCount(7, status)
+
+    assert await _read(client_type, server) == [{"ProductID": number} for number in range(7)]
+    assert sum("$count" in query for query in server.requests) == 1
+
+
 class _ServerWithoutOffset(_Server):
     """Counts the rows but answers every request with the first of them."""
 

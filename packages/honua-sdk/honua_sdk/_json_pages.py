@@ -13,11 +13,13 @@ import httpx
 from ._page_walk import Continuation, PagePosition, PageReading, PageWindow, row_key_set
 from ._query import _coerce_total_count
 from ._responses import required_rows
+from .errors import HonuaHttpError
 
 JsonObject = dict[str, Any]
 QueryParams = dict[str, str | list[str]]
 
 _DEFAULT_PAGE_SIZE = 100
+_UNSUPPORTED_OPTION_STATUSES = frozenset({400, 403, 404, 405, 422, 501})
 _NEXT_LINK_KEYS = ("@odata.nextLink", "nextLink", "next")
 
 
@@ -103,6 +105,8 @@ class JsonPageSource:
         self._rows_requested = 0
         self._rows_received = 0
         self._rows_may_repeat = False
+        self._total_was_sent = False
+        self._total_is_refused = False
         self._offset_was_sent = True
 
     def request_at(self, position: PagePosition) -> JsonPageRequest:
@@ -117,13 +121,26 @@ class JsonPageSource:
             self.layout.count_param: position.record_count,
             self.layout.offset_param: position.offset,
         }
-        if self._rows_may_repeat:
+        if self._asks_for_total():
             window.update(self.layout.total_params)
         if self._first.json_body is not None:
             return JsonPageRequest(
                 self._first.method, self._first.url, self._first.params, {**self._first.json_body, **window}
             )
         return JsonPageRequest(self._first.method, self._first.url, {**(self._first.params or {}), **window})
+
+    def _asks_for_total(self) -> bool:
+        return self._rows_may_repeat and bool(self.layout.total_params) and not self._total_is_refused
+
+    def goes_on_without_total(self, error: HonuaHttpError) -> bool:
+        """Whether to repeat the request that failed with *error*, now without asking for the total.
+
+        A server need not support that, and answers an unsupported option with a refusal.
+        """
+        if self._total_was_sent or not self._asks_for_total():
+            return False
+        self._total_is_refused = error.status_code in _UNSUPPORTED_OPTION_STATUSES
+        return self._total_is_refused
 
     def read(self, page: JsonObject, response_url: str) -> PageReading[JsonObject]:
         rows = self.layout.rows_of(page)
@@ -138,6 +155,7 @@ class JsonPageSource:
         elif has_links and self.layout.ends_without_link:
             more = False
         total = _coerce_total_count(page.get(self.layout.total_key))
+        self._total_was_sent = self._total_was_sent or total is not None
         return PageReading(
             page=page,
             row_count=len(rows),

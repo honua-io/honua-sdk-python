@@ -65,7 +65,7 @@ async def walk_json_pages_async(
 
     parse_page = source.layout.parse_page or parse_json_response_body
 
-    async def fetch(position: PagePosition) -> PageReading[JsonObject]:
+    async def request_page(position: PagePosition) -> PageReading[JsonObject]:
         request = source.request_at(position)
         if source.layout.send_as is not None:
             request = source.layout.send_as(request, str(client._base_url))
@@ -78,6 +78,14 @@ async def walk_json_pages_async(
             extra_headers=extra_headers,
         )
         return source.read(parse_page(response), str(response.url))
+
+    async def fetch(position: PagePosition) -> PageReading[JsonObject]:
+        try:
+            return await request_page(position)
+        except HonuaHttpError as error:
+            if not source.goes_on_without_total(error):
+                raise
+        return await request_page(position)
 
     async for page in walk_pages_async(fetch, source.window):
         yield page

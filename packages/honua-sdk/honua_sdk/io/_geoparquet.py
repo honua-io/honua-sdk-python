@@ -13,6 +13,7 @@ from honua_sdk.models import QueryFeature, Result
 
 from ._file_query import FileQueryOptions, multi_polygon, select_rows
 from ._flatgeobuf import _import_optional
+from ._located import file_reference, with_reference
 from ._wkt import compute_extent
 
 _PROTOCOL = "local-geoparquet"
@@ -65,14 +66,16 @@ def read_geoparquet(
     name = "geoparquet" if isinstance(source, bytes) else str(source)
     data = source if isinstance(source, bytes) else Path(source).read_bytes()
     table = decode_parquet(data)
-    features = select_rows(_rows(table, name, opts), opts)
+    crs = geoparquet_crs(table)
+    reference = file_reference(crs)
+    features = with_reference(select_rows(_rows(table, name, opts), opts), reference)
     return Result(
         features=features,
         total_count=len(features),
         extent=compute_extent(feature.geometry for feature in features),
         protocol=_PROTOCOL,
         source_id=name,
-        raw={"format": "geoparquet", "crs": geoparquet_crs(table)},
+        raw={"format": "geoparquet", "crs": crs, "spatialReference": reference},
     )
 
 

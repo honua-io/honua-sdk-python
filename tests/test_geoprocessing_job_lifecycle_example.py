@@ -79,7 +79,7 @@ def test_focused_example_submits_polls_and_fetches_results() -> None:
         ({"wkid": " +102100 "}, 3857),
         ({}, 4326),
         ({"wkid": []}, 4326),
-        ({"wkt": "invalid WKT"}, 4326),
+        ({"wkt": "invalid WKT"}, None),
         (None, 4326),
     ],
 )

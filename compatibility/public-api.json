@@ -9684,6 +9684,11 @@
               "annotation": "bool",
               "default": "False",
               "name": "has_m"
+            },
+            {
+              "annotation": "Mapping[str, Any] | None",
+              "default": "None",
+              "name": "spatial_reference"
             }
           ],
           "kind": "class",
@@ -9705,7 +9710,7 @@
           },
           "module": "honua_sdk.models",
           "qualname": "Feature",
-          "signature": "(attributes: 'Mapping[str, Any]', geometry: 'Mapping[str, Any] | None' = None, raw: 'Mapping[str, Any]' = <factory>, object_id_field: 'str | None' = None, has_z: 'bool' = False, has_m: 'bool' = False) -> None"
+          "signature": "(attributes: 'Mapping[str, Any]', geometry: 'Mapping[str, Any] | None' = None, raw: 'Mapping[str, Any]' = <factory>, object_id_field: 'str | None' = None, has_z: 'bool' = False, has_m: 'bool' = False, spatial_reference: 'Mapping[str, Any] | None' = None) -> None"
         },
         "FeatureQuery": {
           "fields": [
@@ -11090,6 +11095,11 @@
               "annotation": "Mapping[str, Any]",
               "defaultFactory": "dict",
               "name": "raw"
+            },
+            {
+              "annotation": "Mapping[str, Any] | None",
+              "default": "None",
+              "name": "spatial_reference"
             }
           ],
           "kind": "class",
@@ -11104,7 +11114,7 @@
           },
           "module": "honua_sdk.models",
           "qualname": "QueryFeature",
-          "signature": "(id: 'str | int | None', properties: 'Mapping[str, Any]', geometry: 'Mapping[str, Any] | None' = None, protocol: 'str' = '', source: 'str' = '', raw: 'Mapping[str, Any]' = <factory>) -> None"
+          "signature": "(id: 'str | int | None', properties: 'Mapping[str, Any]', geometry: 'Mapping[str, Any] | None' = None, protocol: 'str' = '', source: 'str' = '', raw: 'Mapping[str, Any]' = <factory>, spatial_reference: 'Mapping[str, Any] | None' = None) -> None"
         },
         "QueryProtocol": {
           "kind": "constant",
@@ -14411,7 +14421,7 @@
           "kind": "function",
           "module": "honua_sdk.geopandas",
           "qualname": "features_to_geodataframe",
-          "signature": "(response: 'dict[str, Any]') -> 'gpd.GeoDataFrame'"
+          "signature": "(response: 'dict[str, Any]', *, crs: 'Any' = None) -> 'gpd.GeoDataFrame'"
         },
         "geodataframe_to_features": {
           "kind": "function",
@@ -14429,7 +14439,7 @@
           "kind": "function",
           "module": "honua_sdk.geopandas",
           "qualname": "ogc_features_to_geodataframe",
-          "signature": "(response: 'dict[str, Any]') -> 'gpd.GeoDataFrame'"
+          "signature": "(response: 'dict[str, Any]', *, crs: 'Any' = None) -> 'gpd.GeoDataFrame'"
         },
         "parquet_to_geodataframe": {
           "kind": "function",
@@ -14441,7 +14451,7 @@
           "kind": "function",
           "module": "honua_sdk.geopandas",
           "qualname": "result_to_geodataframe",
-          "signature": "(result: 'Any') -> 'gpd.GeoDataFrame'"
+          "signature": "(result: 'Any', *, crs: 'Any' = None) -> 'gpd.GeoDataFrame'"
         },
         "stac_items_to_geodataframe": {
           "kind": "function",
@@ -16972,15 +16982,15 @@
               "name": "encoding"
             },
             {
-              "annotation": "str",
-              "default": "'EPSG:4326'",
+              "annotation": "str | None",
+              "default": "None",
               "name": "crs"
             }
           ],
           "kind": "class",
           "module": "honua_sdk.io.local_formats",
           "qualname": "CsvReadOptions",
-          "signature": "(lat_column: 'str | None' = None, lon_column: 'str | None' = None, wkt_column: 'str | None' = None, id_column: 'str | None' = None, delimiter: 'str' = ',', encoding: 'str' = 'utf-8-sig', crs: 'str' = 'EPSG:4326') -> None"
+          "signature": "(lat_column: 'str | None' = None, lon_column: 'str | None' = None, wkt_column: 'str | None' = None, id_column: 'str | None' = None, delimiter: 'str' = ',', encoding: 'str' = 'utf-8-sig', crs: 'str | None' = None) -> None"
         },
         "CsvWriteOptions": {
           "fields": [
@@ -17071,8 +17081,8 @@
         "FlatGeobufWriteOptions": {
           "fields": [
             {
-              "annotation": "str",
-              "default": "'EPSG:4326'",
+              "annotation": "str | None",
+              "default": "None",
               "name": "crs"
             },
             {
@@ -17089,7 +17099,7 @@
           "kind": "class",
           "module": "honua_sdk.io._flatgeobuf",
           "qualname": "FlatGeobufWriteOptions",
-          "signature": "(crs: 'str' = 'EPSG:4326', spatial_index: 'bool' = True, backend: \"Literal['auto', 'pyogrio', 'fiona']\" = 'auto') -> None"
+          "signature": "(crs: 'str | None' = None, spatial_index: 'bool' = True, backend: \"Literal['auto', 'pyogrio', 'fiona']\" = 'auto') -> None"
         },
         "GeoParquetReadOptions": {
           "fields": [
@@ -30075,7 +30085,7 @@
               "name": "temporal_fields"
             },
             {
-              "annotation": "str",
+              "annotation": "str | None",
               "name": "crs"
             }
           ],
@@ -30088,7 +30098,7 @@
           },
           "module": "honua_sdk.realtime._models",
           "qualname": "FeatureStreamLayerCapability",
-          "signature": "(layer_id: 'int', name: 'str', can_subscribe: 'bool', can_complete_baseline: 'bool | None', supports_spatial_filters: 'bool', supports_temporal_filters: 'bool', temporal_fields: 'tuple[str, ...]', crs: 'str') -> None"
+          "signature": "(layer_id: 'int', name: 'str', can_subscribe: 'bool', can_complete_baseline: 'bool | None', supports_spatial_filters: 'bool', supports_temporal_filters: 'bool', temporal_fields: 'tuple[str, ...]', crs: 'str | None') -> None"
         },
         "FilterLanguage": {
           "kind": "constant",

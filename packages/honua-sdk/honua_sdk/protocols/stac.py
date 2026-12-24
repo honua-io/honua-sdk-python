@@ -10,11 +10,12 @@ from typing import Any
 import httpx
 
 from honua_sdk._async_page_walker import walk_json_pages_async, walk_rows_async
+from honua_sdk._geojson_crs import with_page_crs_on_features
 from honua_sdk._http import encode_path_segment
 from honua_sdk._json_pages import JsonPageRequest, JsonPageSource, PageLayout, json_page_window
 from honua_sdk._page_walker import walk_json_pages, walk_rows
 from honua_sdk._query import stac_items_refusal
-from honua_sdk._responses import with_rows
+from honua_sdk._responses import parse_json_response_body, with_rows
 
 from ._base import (
     FeatureId,
@@ -31,7 +32,13 @@ def _item_key(item: Mapping[str, Any]) -> tuple[Any, Any] | None:
     return None if item_id is None else (item.get("collection"), item_id)
 
 
-_ITEM_PAGES = PageLayout(_features_from_page, _item_key)
+def _item_page(payload: JsonObject) -> JsonObject:
+    return with_page_crs_on_features(with_rows(payload, "features"))
+
+
+_ITEM_PAGES = PageLayout(
+    _features_from_page, _item_key, parse_page=lambda response: _item_page(parse_json_response_body(response))
+)
 
 
 #: The query parameters that the server lists for ``/collections/{id}/items``. It refuses any other.
@@ -96,7 +103,7 @@ class StacClient(_SyncProtocol):
             timeout=timeout,
             extra_headers=extra_headers,
         )
-        return with_rows(payload, "features")
+        return _item_page(payload)
 
     def item_pages(
         self,
@@ -179,7 +186,7 @@ class StacClient(_SyncProtocol):
                 timeout=timeout,
                 extra_headers=extra_headers,
             )
-            return with_rows(payload, "features")
+            return _item_page(payload)
         payload = self._json(
             "GET",
             f"{self.root}/search",
@@ -187,7 +194,7 @@ class StacClient(_SyncProtocol):
             timeout=timeout,
             extra_headers=extra_headers,
         )
-        return with_rows(payload, "features")
+        return _item_page(payload)
 
     def search_pages(
         self,
@@ -274,7 +281,7 @@ class AsyncStacClient(_AsyncProtocol):
             timeout=timeout,
             extra_headers=extra_headers,
         )
-        return with_rows(payload, "features")
+        return _item_page(payload)
 
     async def item_pages(
         self,
@@ -360,7 +367,7 @@ class AsyncStacClient(_AsyncProtocol):
                 timeout=timeout,
                 extra_headers=extra_headers,
             )
-            return with_rows(payload, "features")
+            return _item_page(payload)
         payload = await self._json(
             "GET",
             f"{self.root}/search",
@@ -368,7 +375,7 @@ class AsyncStacClient(_AsyncProtocol):
             timeout=timeout,
             extra_headers=extra_headers,
         )
-        return with_rows(payload, "features")
+        return _item_page(payload)
 
     async def search_pages(
         self,

@@ -27,6 +27,7 @@ from ._query import (
     query_page_size,
 )
 from ._query_routing import COUNTED_PAGE_PROTOCOLS, computes_statistics
+from ._result_crs import geojson_2008_reference
 from ._row_statistics import RowStatistics
 from .errors import HonuaCapabilityNotSupportedError
 from .models import DegradedReason, FeatureQuery, FeatureQueryResult, QueryFeature
@@ -281,7 +282,10 @@ class QueryPages:
             if total is not None:
                 self.total_count = total
             self.exceeded = linked or (self.total_count is not None and self.total_count > rows_before)
-            return [query_feature_from_mapping(item, source=source, protocol=self.protocol) for item in rows]
+            items = [query_feature_from_mapping(item, source=source, protocol=self.protocol) for item in rows]
+            stated = (geojson_2008_reference(item.geometry) for item in items)
+            self.spatial_reference = self.spatial_reference or next(filter(None, stated), None)
+            return items
         if self.protocol == "ogc-features" and isinstance(page.get("coordRefSys"), str):
             self.spatial_reference = self.spatial_reference or {"uri": page["coordRefSys"]}
         self.total_count, self.exceeded = ogc_pagination_signals(page)

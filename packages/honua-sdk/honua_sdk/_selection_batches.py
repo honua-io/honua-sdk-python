@@ -65,6 +65,7 @@ class SelectionBatches:
             total_count=sum(totals) if len(totals) == len(self._results) and not self._stopped_early else None,
             exceeded_transfer_limit=self._stopped_early or any(part.exceeded_transfer_limit for part in self._results),
             extent=None,
+            raw=next((result.raw for result in self._results if result.raw), first.raw),
             raw_legacy=None,
             query=self._query,
         )

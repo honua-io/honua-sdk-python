@@ -17,21 +17,24 @@ protocol pagination wrappers it delegates to.
 
 ## Canonical signals on `Result`
 
-`source.query(...)` returns a [`Result[QueryFeature]`][honua_sdk.Result]
-whose `exceeded_transfer_limit` and `total_count` fields come from protocol
-paging signals. The collector also keeps the first coordinate reference system
-that the server states: `spatialReference` for GeoServices and gRPC responses,
-and the `Content-Crs` header for OGC API Features. It is available as
-`result.raw["spatialReference"]`, and Arrow and GeoPandas label coordinates with
-it. A requested `crs` is never used as the label. If you ask for a `crs` and the
-response states none, the result has no CRS label.
+`source.query(...)` returns a [`Result[QueryFeature]`][honua_sdk.Result] whose
+`exceeded_transfer_limit` and `total_count` fields come from protocol paging
+signals. The collector also keeps the first coordinate reference system that the
+server states: `spatialReference` for GeoServices and gRPC responses, the
+`Content-Crs` header for OGC API Features, and the `crs` member of the geometry
+for OData. It is available as `result.raw["spatialReference"]`, and Arrow and
+GeoPandas label coordinates with it. A requested `crs` is never used as the label.
+If you ask for a `crs` and the response states none, the result has no CRS label.
 
-`crs` works on GeoServices, OGC API Features and gRPC sources. STAC and OData
-raise `HonuaCapabilityNotSupportedError`, as does any other option that a
-protocol cannot carry, such as `include_geometry=False` outside GeoServices and
-gRPC. A STAC source filters by `bbox`, and by `datetime` in `extra_params`. Its
-items endpoint has no other filter, field list or sort order, so `where`,
-`cql_filter`, `fields` and `order_by` raise the same error.
+`crs` works on GeoServices, OGC API Features and gRPC sources. OData returns
+coordinates only in the CRS that the Layer is stored in, so an OData source
+accepts that `crs` and no other. The SDK reads the Layer once to compare the two.
+Any other `crs` over OData, and every `crs` on a STAC source, raises
+`HonuaCapabilityNotSupportedError`, as does any other option that a protocol
+cannot carry, such as `include_geometry=False` outside GeoServices and gRPC. A
+STAC source filters by `bbox`, and by `datetime` in `extra_params`. Its items
+endpoint has no other filter, field list or sort order, so `where`, `cql_filter`,
+`fields` and `order_by` raise the same error.
 
 OGC API Features returns coordinates in the axis order that the CRS defines, and
 `result.features` keeps them that way. WGS 84 is requested as CRS84, so longitude

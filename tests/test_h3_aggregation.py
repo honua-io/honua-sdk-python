@@ -214,16 +214,23 @@ async def test_featureserver_query_h3_async_get_and_post() -> None:
 
 
 @pytest.mark.parametrize(
-    ("signal", "is_cut_short"),
+    "signal",
     [
-        ({"truncated": True}, True),
-        ({"numberMatched": 5}, True),
-        ({"links": [{"rel": "next", "href": "https://example.test/next"}]}, True),
-        ({"numberMatched": 1}, False),
-        ({}, False),
+        {"truncated": True},
+        {"numberMatched": 5},
+        {"links": [{"rel": "next", "href": "https://example.test/next"}]},
     ],
 )
-def test_an_ogc_response_that_lacks_cells_says_so(signal: dict[str, Any], is_cut_short: bool) -> None:
+def test_an_ogc_response_that_lacks_cells_says_so(signal: dict[str, Any]) -> None:
+    assert _ogc_result(signal).exceeded_transfer_limit is True
+
+
+@pytest.mark.parametrize("signal", [{"numberMatched": 1}, {}])
+def test_an_ogc_response_with_every_cell_is_complete(signal: dict[str, Any]) -> None:
+    assert _ogc_result(signal).exceeded_transfer_limit is False
+
+
+def _ogc_result(signal: dict[str, Any]) -> H3AggregationResult:
     feature = {"type": "Feature", "geometry": None, "properties": {"h3Index": "8a1", "count": 3}}
     payload = {"type": "FeatureCollection", "numberReturned": 1, "features": [feature], **signal}
-    assert H3AggregationResult.from_ogc_response(payload, resolution=5).exceeded_transfer_limit is is_cut_short
+    return H3AggregationResult.from_ogc_response(payload, resolution=5)

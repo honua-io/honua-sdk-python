@@ -11,6 +11,7 @@ from typing import Any
 import httpx
 import pytest
 
+from honua_sdk.protocols.scenes import HonuaScenePackageBuildResult
 from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaHttpError
 from honua_sdk.protocols import HonuaSceneEndpoint, HonuaSceneError, OpenSceneOptions, SceneAccessFetchOptions
 from honua_sdk.protocols.scenes import SceneEndpointFetchOptions
@@ -177,16 +178,16 @@ async def test_a_nested_tileset_that_is_not_json_is_named() -> None:
     ],
     ids=str,
 )
-@pytest.mark.parametrize("is_nested", [False, True], ids=["root", "nested"])
-async def test_a_tileset_whose_tiles_cannot_be_told_gives_no_package(document: dict[str, Any], is_nested: bool) -> None:
-    broken = json.dumps(document).encode()
-    files = {"tileset.json": _tileset("sub.json"), "sub.json": broken} if is_nested else {"tileset.json": broken}
+@pytest.mark.parametrize("name", ["tileset.json", "sub.json"])
+async def test_a_tileset_whose_tiles_cannot_be_told_gives_no_package(document: dict[str, Any], name: str) -> None:
+    files = {"tileset.json": _tileset("sub.json"), name: json.dumps(document).encode()}
     for error in await _with_both_clients(_scene(files, []), lambda c: c.scenes().build_offline_package("campus")):
         assert isinstance(error, HonuaSceneError)
 
 
-async def test_a_tileset_nested_too_deeply_is_refused() -> None:
-    deep = b'{"root":' + b'{"children":[' * 1_200 + b"{}" + b"]}" * 1_200 + b"}"
+@pytest.mark.parametrize("levels", [1_200, 100_000])
+async def test_a_tileset_nested_too_deeply_is_refused(levels: int) -> None:
+    deep = b'{"root":' + b'{"children":[' * levels + b"{}" + b"]}" * levels + b"}"
     answer = _scene({"tileset.json": deep}, [])
     for error in await _with_both_clients(answer, lambda c: c.scenes().build_offline_package("campus")):
         assert "too deeply" in str(error)
@@ -200,20 +201,21 @@ async def test_a_nested_tileset_is_known_by_its_content() -> None:
 
 
 @pytest.mark.parametrize(
-    ("tile", "is_complete"),
+    ("tile", "outcome"),
     [
-        (b'{"buffers": [{"uri": "data:application/octet-stream;base64,AAAA"}]}', True),
-        (b'{"buffers": 5}', True),
-        (b'{"buffers": [{"uri": "m.bin"}]}', False),
-        (b'\xef\xbb\xbf{"images": [{"uri": "m.png"}]}', False),
-        (b'{"buffers": {"body": {"uri": "m.bin"}}}', False),
+        (b'{"buffers": [{"uri": "data:application/octet-stream;base64,AAAA"}]}', HonuaScenePackageBuildResult),
+        (b'{"buffers": 5}', HonuaScenePackageBuildResult),
+        (b'{"buffers": [{"uri": "m.bin"}]}', HonuaSceneError),
+        (b'\xef\xbb\xbf{"images": [{"uri": "m.png"}]}', HonuaSceneError),
+        (b'{"buffers": {"body": {"uri": "m.bin"}}}', HonuaSceneError),
+        (b'{"shaders": {"v": {"uri": "v.glsl"}}}', HonuaSceneError),
     ],
-    ids=["embedded", "malformed", "buffer", "image after a byte order mark", "glTF 1.0"],
+    ids=["embedded", "malformed", "buffer", "image after a byte order mark", "glTF 1.0 buffer", "glTF 1.0 shader"],
 )
-async def test_a_tile_that_names_other_files_gives_no_package(tile: bytes, is_complete: bool) -> None:
+async def test_a_tile_that_names_other_files_gives_no_package(tile: bytes, outcome: type) -> None:
     files = {"tileset.json": _tileset("m.gltf"), "m.gltf": tile}
     for result in await _with_both_clients(_scene(files, []), lambda c: c.scenes().build_offline_package("campus")):
-        assert isinstance(result, HonuaSceneError) != is_complete
+        assert isinstance(result, outcome)
 
 
 async def test_a_root_that_names_itself_counts_once() -> None:

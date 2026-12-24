@@ -347,7 +347,8 @@ response does not say which one it used, the system is unknown, and a write rais
 GeoJSON that you put on a feature in another system than EPSG:4326 has to name its own system in the geometry,
 as `spatialReference` or `crs`. Without that name, frames and files made from the feature have no CRS.
 A write also raises it for a system without an EPSG or ESRI code, because the server would take the
-coordinates for those of the layer. Raw mappings from `query_features()` do not keep the system of
+coordinates for those of the layer. For a layer in such a system, send the update without its geometry.
+Raw mappings from `query_features()` do not keep the system of
 their response: add its `spatialReference` to each geometry.
 `replace_item()`, `create_item()` and `patch_item()` of OGC API Features send the system that the item
 was read in, and raise `ValueError` when it is unknown.

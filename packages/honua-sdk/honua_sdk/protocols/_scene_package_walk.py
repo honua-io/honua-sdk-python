@@ -160,7 +160,7 @@ def _json_object(payload: bytes) -> Mapping[str, Any]:
 
 
 def _named_files(gltf: Mapping[str, Any]) -> Iterator[Any]:
-    for member in ("buffers", "images"):
+    for member in ("buffers", "images", "shaders"):
         entries = gltf.get(member)
         if isinstance(entries, Mapping):  # glTF 1.0
             entries = list(entries.values())

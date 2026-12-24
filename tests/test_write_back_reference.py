@@ -97,6 +97,7 @@ def test_a_frame_of_an_unstated_system_is_refused_until_it_is_named() -> None:
 
 
 def test_features_of_local_files_and_ogc_are_written_as_x_y_in_their_system() -> None:
+    pytest.importorskip("pyproj")
     north_first = QueryFeature(id=7, properties={}, geometry=POINT, spatial_reference={"uri": f"{EPSG}2193"})
     projected = QueryFeature(
         id=7, properties={}, geometry=POINT, protocol="local-flatgeobuf", spatial_reference={"wkid": 32610}
@@ -269,6 +270,8 @@ def test_an_ogc_item_in_an_unstated_system_is_refused() -> None:
 
 @pytest.mark.parametrize(("name", "sent"), [("EPSG:3857", f"<{EPSG}3857>"), ("EPSG:4326", None), ("EPSG:2193", "")])
 def test_an_item_that_names_its_system_in_a_crs_member(name: str, sent: str | None) -> None:
+    if name == "EPSG:2193":
+        pytest.importorskip("pyproj")
     item = {
         "type": "Feature",
         "properties": {},

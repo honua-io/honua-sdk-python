@@ -64,6 +64,8 @@ _MIN_CREDENTIAL_LENGTH_INSIDE_TEXT = 8
 #: Holds the names of the sign-in headers that the call states itself.
 CALL_CREDENTIALS_EXTENSION = "honua_call_credentials"
 _ADDRESS_CREDENTIALS_EXTENSION = "honua_address_credentials"
+#: Holds the method of a request that may have a body. A redirect can turn it into a GET.
+_FIRST_METHOD_EXTENSION = "honua_first_method"
 
 
 def normalize_base_url(base_url: str) -> str:
@@ -248,7 +250,7 @@ def is_credential_parameter(name: str, path: str) -> bool:
     A parameter called just ``token`` does so under a GeoServices REST path. Elsewhere it
     holds a position in a list.
     """
-    if name == "token" and "/rest/" not in path:
+    if name == "token" and "/rest/" not in f"{path}/":
         return False
     return authorizes_a_request(name)
 
@@ -415,9 +417,10 @@ def apply_sensitive_auth_headers(
 
 def _withhold_credentials(request: httpx.Request) -> None:
     """Prepare *request* for another origin than the configured one."""
-    if request.method not in REQUESTS_WITHOUT_A_BODY:
+    method = request.extensions.get(_FIRST_METHOD_EXTENSION, request.method)
+    if method not in REQUESTS_WITHOUT_A_BODY:
         raise HonuaError(
-            f"Refusing to repeat a {request.method} request at {request.url.scheme}://{request.url.host}, "
+            f"Refusing to follow the redirect of a {method} request to {request.url.scheme}://{request.url.host}, "
             "because its body may hold a credential or change something. "
             "Configure the client for the address that answers it."
         )
@@ -449,6 +452,8 @@ def _fully_decoded(text: str) -> str:
 
 def _attach_credentials(request: httpx.Request, configured: Mapping[str, str]) -> None:
     """Attach the *configured* headers, except where the call states its own."""
+    if request.method not in REQUESTS_WITHOUT_A_BODY:
+        request.extensions = {**request.extensions, _FIRST_METHOD_EXTENSION: request.method}
     in_address = {
         _fully_decoded(value)
         for name, value in request.url.params.multi_items()

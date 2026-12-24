@@ -34,7 +34,7 @@ _ROWS = {"ApplyEditsResult", "EditOperationResult", "Feature", "FeatureSet", "H3
     "_CursorEdit",
 }
 _CREDENTIALS = re.compile(r"^(?:api_key|bearer_token|confirmation_token|password|secret|auth_provider)$")
-_ADDRESSES = re.compile(r"(?<!crs)(?:^|_)(?:url|href)$|^(?:target_)?uri$|^(?:tiles|result_artifacts|destination|channels|last_error|diff)$")
+_ADDRESSES = re.compile(r"(?<!crs)(?:^|_)(?:url|href)$|^(?:target_)?uri$|^(?:tiles|result_artifacts|destination|channels|last_error|diff|raw_xml)$")
 
 
 def _modules() -> Iterator[Any]:

@@ -106,8 +106,9 @@ with HonuaClient("https://honua.example", auth_provider=CallableAuthProvider(cur
 
 Auth headers are attached only to the configured base URL authority. When
 redirects are enabled, a redirect to another origin gets only standard headers that hold
-no credential, such as `Accept`, `Range` and `User-Agent`. A request that may have a body, such as a sign-in form
-or an edit, is not repeated there at all and raises `HonuaError`. The same error stops a
+no credential, such as `Accept`, `Range` and `User-Agent`. A request that may have a body,
+such as a sign-in form or an edit, never follows such a redirect, whatever its status, and
+raises `HonuaError`. The same error stops a
 redirect whose address repeats a credential from the query of the request. If you supply
 your own HTTP client, a request with a credential or a body follows no redirect. A header,
 a parameter, basic authentication or a cookie without a domain of that client counts as
@@ -119,7 +120,8 @@ with a word such as token, secret or session, or one that ends in `-Key`, apart 
 
 A credential goes over plain HTTP only to `localhost` and loopback addresses. This
 covers the arguments of the client, a header, a query or form parameter or a user name
-in the URL, and the token of a protected scene. Any other plain HTTP address raises
+in the URL, and the token of a protected scene. A parameter called just `token` counts
+under a GeoServices REST path only, because elsewhere it marks a page of a list. Any other plain HTTP address raises
 `ValueError` before the request, unless you pass `allow_insecure_http=True` or set
 `HONUA_ALLOW_INSECURE_HTTP=1`.
 

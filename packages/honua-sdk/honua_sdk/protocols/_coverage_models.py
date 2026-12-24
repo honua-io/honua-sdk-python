@@ -133,6 +133,7 @@ class WcsCapabilitiesRequest:
     extra_params: Params = None
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class WcsCapabilities:
     """Parsed WCS 2.0.1 ``GetCapabilities`` document."""
@@ -146,6 +147,7 @@ class WcsCapabilities:
     raw_xml: str
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class WcsCoverageDescription:
     """Parsed WCS 2.0.1 ``CoverageDescription`` block."""

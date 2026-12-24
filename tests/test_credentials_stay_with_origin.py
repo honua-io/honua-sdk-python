@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -10,7 +11,8 @@ from typing import Any
 import httpx
 import pytest
 
-from honua_sdk import AsyncHonuaClient, HonuaHttpError
+from honua_admin import AsyncHonuaAdminClient, HonuaAdminClient
+from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaError, HonuaHttpError
 from honua_sdk.agent_tools.mcp_client import (
     MCP_SESSION_HEADER,
     AsyncHonuaMcpClient,
@@ -150,3 +152,35 @@ async def test_an_mcp_client_does_not_follow_redirects_of_a_supplied_http_client
         await _finish(getattr(client, operation)())
 
     assert asked == [_ENDPOINT] * (accepted + 1)
+
+
+@pytest.mark.parametrize("client_type", [HonuaClient, AsyncHonuaClient, HonuaAdminClient, AsyncHonuaAdminClient])
+@pytest.mark.parametrize("status", _REDIRECTS)
+@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
+async def test_no_redirect_takes_a_change_to_another_origin(client_type: Any, status: int, method: str) -> None:
+    hosts: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        hosts.append(request.url.host)
+        return httpx.Response(status, headers={"Location": f"{_ELSEWHERE}?password=long-password"})
+
+    client = client_type(_SERVER, transport=httpx.MockTransport(answer), follow_redirects=True)
+
+    with pytest.raises(HonuaError, match=f"redirect of a {method} request"):
+        outcome = client._request(method, "/items", data={"password": "long-password"})
+        await outcome if inspect.isawaitable(outcome) else outcome
+
+    assert set(hosts) == {"gis.example.test"}
+
+
+@pytest.mark.parametrize("status", _REDIRECTS)
+async def test_a_password_goes_to_no_other_origin_and_its_answer_is_not_a_token(status: int) -> None:
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "gis.example.test":
+            return httpx.Response(status, headers={"Location": _ELSEWHERE})
+        return httpx.Response(200, json={"token": "from elsewhere", "expires": 1})
+
+    client = AsyncHonuaClient(_SERVER, transport=httpx.MockTransport(answer), follow_redirects=True)
+
+    with pytest.raises(HonuaError, match="redirect of a POST request"):
+        await client.portal().generate_token("user", "password")

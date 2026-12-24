@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -21,8 +20,9 @@ from ._geocoding_models import (
     GeocodeResult,
     GeocodeSuggestion,
     ReverseGeocodeResult,
-    _extract_location_xy,
     _parse_forward_candidates,
+    _parse_reverse_match,
+    _reverse_geocode_params,
 )
 from ._http import (
     HTTP_LIBRARY_ERRORS,
@@ -223,39 +223,14 @@ class HonuaGeocodingClient:
             HonuaTransportError: The request failed at the transport layer.
         """
         locator_segment = encode_path_segment(self._locator_name)
-        params: dict[str, Any] = {
-            "f": "json",
-            "location": json.dumps(
-                {"x": float(longitude), "y": float(latitude), "spatialReference": {"wkid": spatial_reference_wkid}}
-            ),
-            "outSR": spatial_reference_wkid,
-        }
-
         data = self._request_json(
             "GET",
             f"/rest/services/{locator_segment}/GeocodeServer/reverseGeocode",
-            params=params,
+            params=_reverse_geocode_params(latitude, longitude, spatial_reference_wkid),
             timeout=timeout,
             extra_headers=extra_headers,
         )
-
-        addr_info = data.get("address", {})
-        match_addr = addr_info.get("Match_addr", "") if isinstance(addr_info, Mapping) else ""
-        attributes = dict(addr_info) if isinstance(addr_info, Mapping) else {}
-        coords = _extract_location_xy(data.get("location"))
-
-        # No usable location and no address text means the server returned no
-        # match — surface that as ``None`` rather than a (0, 0) "null island".
-        if coords is None and not match_addr:
-            return None
-
-        match_longitude, match_latitude = coords if coords is not None else (None, None)
-        return ReverseGeocodeResult(
-            address=match_addr,
-            longitude=match_longitude,
-            latitude=match_latitude,
-            attributes=attributes,
-        )
+        return _parse_reverse_match(data)
 
     def suggest(
         self,

@@ -9,6 +9,7 @@ not differ between the two transports.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -133,6 +134,23 @@ def _extract_location_xy(location: Any) -> tuple[float, float] | None:
         return float(raw_x), float(raw_y)
     except (TypeError, ValueError):
         return None
+
+
+def _reverse_geocode_params(latitude: float, longitude: float, wkid: int) -> dict[str, Any]:
+    location = {"x": float(longitude), "y": float(latitude), "spatialReference": {"wkid": wkid}}
+    return {"f": "json", "location": json.dumps(location), "outSR": wkid}
+
+
+def _parse_reverse_match(data: Mapping[str, Any]) -> ReverseGeocodeResult | None:
+    """The address and its location, or ``None`` when the server gave neither."""
+    address = data.get("address", {})
+    attributes = dict(address) if isinstance(address, Mapping) else {}
+    match_address = attributes.get("Match_addr", "")
+    location = _extract_location_xy(data.get("location"))
+    if location is None and not match_address:
+        return None
+    longitude, latitude = location or (None, None)
+    return ReverseGeocodeResult(address=match_address, longitude=longitude, latitude=latitude, attributes=attributes)
 
 
 def _parse_forward_candidates(data: Mapping[str, Any]) -> list[GeocodeResult]:

@@ -16,6 +16,8 @@ Transports / auth / error helpers:
   ``client=`` or ``transport=``: direct, or through the proxy that the environment names
 * :class:`AsyncClientRoutes`, :class:`ClientRoutes` — the connections of an existing ``httpx``
   client, with its proxies and certificates, without its credentials
+* :class:`AsyncRetryingClientRoutes`, :class:`RetryingClientRoutes` — the same with the retries of
+  the client, without its renewal of credentials
 * :class:`AuthProvider`
 
 HTTP helpers (no leading underscore):

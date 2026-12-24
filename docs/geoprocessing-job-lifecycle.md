@@ -24,7 +24,7 @@ Python code and expose no execution-backend selector.
 | Results | `GET /ogc/processes/jobs/{jobId}/results` |
 | Cancel | `DELETE /ogc/processes/jobs/{jobId}` (`200 OK` confirmed terminal `dismissed`; `202 Accepted` requested non-terminal; `409 Conflict` terminal/unsupported) |
 | Auth | `HonuaClient` / `AsyncHonuaClient` API key, bearer token, or refreshable auth provider |
-| Result href | Same-origin absolute and relative links use the bound client. Off-origin links are refused unless explicitly allowlisted via `with_approved_artifact_origins(...)`; allowlisted signed downloads never forward Honua credentials and refuse redirects. |
+| Result href | Same-origin absolute and relative links use the bound client. Off-origin links are refused unless explicitly allowlisted via `with_approved_artifact_origins(...)`; allowlisted signed downloads never forward Honua credentials and refuse redirects. They use the proxy and the certificates of an HTTP client that you supply. |
 | Spilled streams | `honua-feature-stream:` URIs stay server-side; pass them into downstream processes via `LayerReference.from_result(...)` or `ArtifactReference.from_results(...)`. |
 
 ## Fluent vector helpers and chain builder

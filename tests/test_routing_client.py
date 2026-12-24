@@ -22,6 +22,7 @@ from honua_sdk.protocols import (
     RoutingClient,
     ServiceAreaOptions,
 )
+from honua_sdk.protocols._routing_codec import parse_od_cost_matrix
 
 _SERVICE_INFO_BODY = {
     "serviceDescription": "Honua Network Routing",
@@ -206,3 +207,44 @@ def test_routing_validation_errors() -> None:
             routing.od_cost_matrix([(-157.858, 21.307)], [(-157.826, 21.279)], OdCostMatrixOptions(cutoff=0.0))
         with pytest.raises(HonuaRoutingError, match="target_destination_count"):
             routing.od_cost_matrix([(-157.858, 21.307)], [(-157.826, 21.279)], OdCostMatrixOptions(target_destination_count=0))
+
+
+@pytest.mark.parametrize("missing", [{}, None])
+def test_a_cost_the_server_does_not_give_is_not_zero(missing: dict[str, Any] | None) -> None:
+    def feature(**given: Any) -> dict[str, Any]:
+        names = ("Total_Length", "Total_TravelTime", "Total_Time", "Total_Distance", "FromBreak", "ToBreak")
+        nulls = dict.fromkeys((*names, "DestinationRank", "FacilityRank")) if missing is None else {}
+        return {"features": [{"attributes": {**nulls, **given}}]}
+
+    answers: dict[str, Any] = {
+        "solve": {"routes": feature(), "directions": [{"summary": {}, "features": [{"attributes": {"text": "go"}}]}]},
+        "solveServiceArea": {"saPolygons": feature()},
+        "solveODCostMatrix": {"odLines": feature()},
+        "solveClosestFacility": {"routes": feature()},
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=answers[request.url.path.rsplit("/", 1)[-1]])
+
+    here, there = [(-157.858, 21.307)], [(-157.826, 21.279)]
+    with HonuaClient("https://example.test", transport=httpx.MockTransport(handler)) as client:
+        routing = client.routing()
+        solved = routing.solve([*here, *there])
+        area = routing.service_area(here, [5.0]).polygons[0]
+        entry = routing.od_cost_matrix(here, there).entries[0]
+        facility = routing.closest_facility(here, there).routes[0]
+    guide = solved.directions[0]
+    costs = (
+        solved.total_length_meters, solved.total_travel_time_minutes, guide.total_length_meters,
+        guide.total_time_minutes, guide.total_drive_time_minutes, guide.steps[0].length_meters,
+        guide.steps[0].time_minutes, area.from_break, area.to_break, entry.total_time_minutes,
+        entry.total_distance_meters, entry.destination_rank, facility.total_length_meters,
+        facility.total_travel_time_minutes, facility.facility_rank,
+    )
+    assert set(costs) == {None}
+
+
+def test_a_cost_of_zero_stays_zero() -> None:
+    attributes = {"DestinationRank": 1, "Total_Time": 0, "Total_Distance": 0.0}
+    entry = parse_od_cost_matrix({"odLines": {"features": [{"attributes": attributes}]}}).entries[0]
+    assert (entry.total_time_minutes, entry.total_distance_meters, entry.destination_rank) == (0.0, 0.0, 1)

@@ -11542,11 +11542,11 @@
               "name": "address"
             },
             {
-              "annotation": "float",
+              "annotation": "float | None",
               "name": "latitude"
             },
             {
-              "annotation": "float",
+              "annotation": "float | None",
               "name": "longitude"
             },
             {
@@ -11557,7 +11557,7 @@
           "kind": "class",
           "module": "honua_sdk._geocoding_models",
           "qualname": "ReverseGeocodeResult",
-          "signature": "(address: 'str', latitude: 'float', longitude: 'float', attributes: 'dict[str, str | None]') -> None"
+          "signature": "(address: 'str', latitude: 'float | None', longitude: 'float | None', attributes: 'dict[str, str | None]') -> None"
         },
         "ServiceAddress": {
           "fields": [
@@ -20564,15 +20564,15 @@
               "name": "facility_id"
             },
             {
-              "annotation": "int",
+              "annotation": "int | None",
               "name": "facility_rank"
             },
             {
-              "annotation": "float",
+              "annotation": "float | None",
               "name": "total_length_meters"
             },
             {
-              "annotation": "float",
+              "annotation": "float | None",
               "name": "total_travel_time_minutes"
             },
             {
@@ -20588,7 +20588,7 @@
           "kind": "class",
           "module": "honua_sdk.protocols._routing_models",
           "qualname": "ClosestFacilityRoute",
-          "signature": "(name: 'str', incident_id: 'int', facility_id: 'int', facility_rank: 'int', total_length_meters: 'float', total_travel_time_minutes: 'float', paths: 'tuple[tuple[tuple[float, ...], ...], ...]', spatial_reference: 'Mapping[str, Any] | None' = None) -> None"
+          "signature": "(name: 'str', incident_id: 'int', facility_id: 'int', facility_rank: 'int | None', total_length_meters: 'float | None', total_travel_time_minutes: 'float | None', paths: 'tuple[tuple[tuple[float, ...], ...], ...]', spatial_reference: 'Mapping[str, Any] | None' = None) -> None"
         },
         "CoverageAxis": {
           "fields": [
@@ -21161,11 +21161,11 @@
               "name": "text"
             },
             {
-              "annotation": "float",
+              "annotation": "float | None",
               "name": "length_meters"
             },
             {
-              "annotation": "float",
+              "annotation": "float | None",
               "name": "time_minutes"
             },
             {
@@ -21177,7 +21177,7 @@
           "kind": "class",
           "module": "honua_sdk.protocols._routing_models",
           "qualname": "DirectionStep",
-          "signature": "(text: 'str', length_meters: 'float', time_minutes: 'float', maneuver_type: 'str' = '') -> None"
+          "signature": "(text: 'str', length_meters: 'float | None', time_minutes: 'float | None', maneuver_type: 'str' = '') -> None"
         },
         "ElevationClient": {
           "kind": "class",
@@ -23628,15 +23628,15 @@
               "name": "destination_id"
             },
             {
-              "annotation": "int",
+              "annotation": "int | None",
               "name": "destination_rank"
             },
             {
-              "annotation": "float",
+              "annotation": "float | None",
               "name": "total_time_minutes"
             },
             {
-              "annotation": "float",
+              "annotation": "float | None",
               "name": "total_distance_meters"
             },
             {
@@ -23648,7 +23648,7 @@
           "kind": "class",
           "module": "honua_sdk.protocols._routing_models",
           "qualname": "OdCostMatrixEntry",
-          "signature": "(origin_id: 'int', destination_id: 'int', destination_rank: 'int', total_time_minutes: 'float', total_distance_meters: 'float', paths: 'tuple[tuple[tuple[float, ...], ...], ...]' = ()) -> None"
+          "signature": "(origin_id: 'int', destination_id: 'int', destination_rank: 'int | None', total_time_minutes: 'float | None', total_distance_meters: 'float | None', paths: 'tuple[tuple[tuple[float, ...], ...], ...]' = ()) -> None"
         },
         "OdCostMatrixOptions": {
           "fields": [
@@ -26718,15 +26718,15 @@
               "name": "route_name"
             },
             {
-              "annotation": "float",
+              "annotation": "float | None",
               "name": "total_length_meters"
             },
             {
-              "annotation": "float",
+              "annotation": "float | None",
               "name": "total_time_minutes"
             },
             {
-              "annotation": "float",
+              "annotation": "float | None",
               "name": "total_drive_time_minutes"
             },
             {
@@ -26737,7 +26737,7 @@
           "kind": "class",
           "module": "honua_sdk.protocols._routing_models",
           "qualname": "RouteDirections",
-          "signature": "(route_id: 'int', route_name: 'str', total_length_meters: 'float', total_time_minutes: 'float', total_drive_time_minutes: 'float', steps: 'tuple[DirectionStep, ...]') -> None"
+          "signature": "(route_id: 'int', route_name: 'str', total_length_meters: 'float | None', total_time_minutes: 'float | None', total_drive_time_minutes: 'float | None', steps: 'tuple[DirectionStep, ...]') -> None"
         },
         "RouteSolveOptions": {
           "fields": [
@@ -27172,11 +27172,11 @@
               "name": "name"
             },
             {
-              "annotation": "float",
+              "annotation": "float | None",
               "name": "from_break"
             },
             {
-              "annotation": "float",
+              "annotation": "float | None",
               "name": "to_break"
             },
             {
@@ -27192,7 +27192,7 @@
           "kind": "class",
           "module": "honua_sdk.protocols._routing_models",
           "qualname": "ServiceAreaPolygon",
-          "signature": "(object_id: 'int', facility_id: 'int', name: 'str', from_break: 'float', to_break: 'float', rings: 'tuple[tuple[tuple[float, ...], ...], ...]', spatial_reference: 'Mapping[str, Any] | None' = None) -> None"
+          "signature": "(object_id: 'int', facility_id: 'int', name: 'str', from_break: 'float | None', to_break: 'float | None', rings: 'tuple[tuple[tuple[float, ...], ...], ...]', spatial_reference: 'Mapping[str, Any] | None' = None) -> None"
         },
         "ServiceAreaResult": {
           "fields": [
@@ -27221,11 +27221,11 @@
               "name": "name"
             },
             {
-              "annotation": "float",
+              "annotation": "float | None",
               "name": "total_length_meters"
             },
             {
-              "annotation": "float",
+              "annotation": "float | None",
               "name": "total_travel_time_minutes"
             },
             {
@@ -27241,7 +27241,7 @@
           "kind": "class",
           "module": "honua_sdk.protocols._routing_models",
           "qualname": "SolvedRoute",
-          "signature": "(name: 'str', total_length_meters: 'float', total_travel_time_minutes: 'float', paths: 'tuple[tuple[tuple[float, ...], ...], ...]', spatial_reference: 'Mapping[str, Any] | None' = None) -> None"
+          "signature": "(name: 'str', total_length_meters: 'float | None', total_travel_time_minutes: 'float | None', paths: 'tuple[tuple[tuple[float, ...], ...], ...]', spatial_reference: 'Mapping[str, Any] | None' = None) -> None"
         },
         "SolverMessage": {
           "fields": [

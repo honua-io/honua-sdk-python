@@ -69,13 +69,17 @@ def _extract_oid_from_mapping(mapping: Mapping[str, Any]) -> str | None:
 def read_schema(source: Any) -> Any:
     """The source's schema, or ``None`` when it does not give one."""
 
+    return _schema_and_error(source)[0]
+
+
+def _schema_and_error(source: Any) -> tuple[Any, Exception | None]:
     schema_fn = getattr(source, "schema", None)
     if not callable(schema_fn):
-        return None
+        return None, None
     try:
-        return schema_fn()
-    except (HonuaError, HonuaGpUnsupportedError, NotImplementedError):
-        return None
+        return schema_fn(), None
+    except (HonuaError, HonuaGpUnsupportedError, NotImplementedError) as error:
+        return None, error
 
 
 def resolve_oid_field(source: Any) -> str:
@@ -158,8 +162,18 @@ class LayerReader:
     alias: LayerAlias | None = None
 
     @cached_property
+    def _schema_read(self) -> tuple[Any, Exception | None]:
+        return _schema_and_error(self.source)
+
+    @property
     def _schema(self) -> Any:
-        return read_schema(self.source)
+        return self._schema_read[0]
+
+    @property
+    def schema_error(self) -> Exception | None:
+        """Why the source gives no schema, when reading it failed."""
+
+        return self._schema_read[1]
 
     @cached_property
     def oid_field(self) -> str:

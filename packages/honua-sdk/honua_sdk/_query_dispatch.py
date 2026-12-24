@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
 import httpx
 
 from ._bbox import format_bbox
+from ._feature_reference import geojson_reference
 from ._http import merge_request_headers
 from ._query import (
     feature_server_extra_params,
@@ -25,9 +26,9 @@ from ._query import (
     query_feature_from_mapping,
     query_filter,
     query_page_size,
+    with_known_reference,
 )
 from ._query_routing import COUNTED_PAGE_PROTOCOLS, computes_statistics
-from ._result_crs import geojson_2008_reference
 from ._row_statistics import RowStatistics
 from .errors import HonuaCapabilityNotSupportedError
 from .models import DegradedReason, FeatureQuery, FeatureQueryResult, QueryFeature
@@ -207,6 +208,12 @@ def odata_items_kwargs(
     return odata_pages_kwargs(query, timeout=timeout, extra_headers=extra_headers)
 
 
+def _shared_reference(features: Sequence[QueryFeature]) -> Mapping[str, Any] | None:
+    """Return the reference that every feature states, if they all state the same one."""
+    stated = [feature.spatial_reference for feature in features if feature.spatial_reference]
+    return stated[0] if stated and all(reference == stated[0] for reference in stated) else None
+
+
 @dataclass
 class QueryPages:
     """Share protocol dispatch and response metadata across sync and async walks."""
@@ -282,12 +289,8 @@ class QueryPages:
             if total is not None:
                 self.total_count = total
             self.exceeded = linked or (self.total_count is not None and self.total_count > rows_before)
-            items = [query_feature_from_mapping(item, source=source, protocol=self.protocol) for item in rows]
-            stated = (geojson_2008_reference(item.geometry) for item in items)
-            self.spatial_reference = self.spatial_reference or next(filter(None, stated), None)
-            return items
-        if self.protocol == "ogc-features" and isinstance(page.get("coordRefSys"), str):
-            self.spatial_reference = self.spatial_reference or {"uri": page["coordRefSys"]}
+            return [query_feature_from_mapping(item, source=source, protocol=self.protocol) for item in rows]
+        self.spatial_reference = self.spatial_reference or geojson_reference(page)
         self.total_count, self.exceeded = ogc_pagination_signals(page)
         return [
             query_feature_from_geojson(item, source=source, protocol=self.protocol)
@@ -297,7 +300,7 @@ class QueryPages:
     def add(self, page: Any) -> bool:
         """Append one response and signal when the query limit has been reached."""
         self.pages_seen += 1
-        items = self._read_page(page)
+        items = [with_known_reference(item, self.query) for item in self._read_page(page)]
         if self._counts_from_page():
             return self._take_count()
         if self._statistics is not None:
@@ -328,7 +331,7 @@ class QueryPages:
             exceeded_transfer_limit=self.exceeded,
             total_count=self.total_count,
             pages_seen=self.pages_seen,
-            spatial_reference=self.spatial_reference,
+            spatial_reference=self.spatial_reference or _shared_reference(self.features),
         )
         return rows if self._statistics is None else self._grouped(rows, self._statistics)
 

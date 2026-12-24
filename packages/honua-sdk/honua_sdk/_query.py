@@ -8,12 +8,16 @@ from dataclasses import replace
 from typing import Any
 
 from ._bbox import parse_bbox
+from ._feature_reference import UNKNOWN_REFERENCE, geojson_reference
 from ._geoservices_query import spatial_filter_params, statistics_params
 from ._responses import required_rows
+from ._result_crs import geojson_2008_reference
 from .errors import HonuaCapabilityNotSupportedError
 from .models import Feature, FeatureQuery, QueryFeature, QueryProtocol, ServiceAddress, normalize_protocol
 from .models._features import _GeoServicesAttributes
 from .models._sources import _service_reference
+
+_CRS_PARAMS = ("outSR", "crs")
 
 
 def resolve_feature_query(
@@ -204,6 +208,14 @@ def query_page_size(query: FeatureQuery, default: int) -> int:
     return default if query.page_size is None else query.page_size
 
 
+def with_known_reference(feature: QueryFeature, query: FeatureQuery) -> QueryFeature:
+    """Mark the system of *feature* as unknown when *query* asks for a CRS and the response states none."""
+    asks_for_crs = any(query.extra_params.get(name) for name in _CRS_PARAMS)
+    if feature.spatial_reference or not asks_for_crs:
+        return feature
+    return replace(feature, spatial_reference=UNKNOWN_REFERENCE)
+
+
 def query_feature_from_feature_server(feature: Feature, *, source: str, protocol: str) -> QueryFeature:
     geometry: dict[str, Any] | None = None
     if feature.geometry is not None:
@@ -221,6 +233,7 @@ def query_feature_from_feature_server(feature: Feature, *, source: str, protocol
         protocol=protocol,
         source=source,
         raw=dict(feature.raw),
+        spatial_reference=feature.spatial_reference,
     )
 
 
@@ -234,6 +247,7 @@ def query_feature_from_geojson(feature: Mapping[str, Any], *, source: str, proto
         protocol=protocol,
         source=source,
         raw=dict(feature),
+        spatial_reference=geojson_reference(feature),
     )
 
 
@@ -249,6 +263,7 @@ def query_feature_from_mapping(feature: Mapping[str, Any], *, source: str, proto
         protocol=protocol,
         source=source,
         raw=dict(feature),
+        spatial_reference=geojson_2008_reference(geometry) if isinstance(geometry, Mapping) else None,
     )
 
 

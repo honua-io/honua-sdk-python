@@ -273,7 +273,7 @@ class FeatureStreamLayerCapability:
     supports_spatial_filters: bool
     supports_temporal_filters: bool
     temporal_fields: tuple[str, ...]
-    crs: str
+    crs: str | None
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> FeatureStreamLayerCapability:
@@ -286,7 +286,7 @@ class FeatureStreamLayerCapability:
             supports_spatial_filters=bool(data.get("supportsSpatialFilters", False)),
             supports_temporal_filters=bool(data.get("supportsTemporalFilters", False)),
             temporal_fields=_str_tuple(data.get("temporalFields")),
-            crs=str(data.get("crs", "EPSG:4326")),
+            crs=str(data["crs"]) if data.get("crs") else None,
         )
 
 

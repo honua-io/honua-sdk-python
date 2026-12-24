@@ -22,7 +22,6 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterator, Sequence
 from contextlib import AbstractContextManager
-from copy import deepcopy
 from types import TracebackType
 from typing import Any, Self
 
@@ -41,12 +40,12 @@ from honua_gp._output_artifact import OUTPUT_READ_ONLY_REASON, OutputArtifactSou
 from honua_gp._session import get_session
 
 from ._columns import (
-    _SHAPE_TOKENS,
     _named_columns,
     _out_fields_for_cursor,
     _payload_for_row,
     _payload_for_update,
     _return_geometry_for_cursor,
+    _shape_of_row,
     _value_tokens,
     _values_for_row,
 )
@@ -414,13 +413,7 @@ class UpdateCursor(_BaseCursor):
         self._current_feature = feature
         self._count += 1
         row = _values_for_row(feature, self._columns, oid_field=self._oid_field)
-        shape = {
-            column.upper(): value
-            for column, value in zip(self._columns, row, strict=True)
-            if column.upper() in _SHAPE_TOKENS
-        }
-        # The script may change a shape in place, so the comparison in updateRow needs its own copy.
-        self._current_shape = deepcopy(shape)
+        self._current_shape = _shape_of_row(row, self._columns)
         return list(row)
 
     def updateRow(self, row: Sequence[Any]) -> None:
@@ -433,6 +426,7 @@ class UpdateCursor(_BaseCursor):
             raise HonuaGpConfigurationError("updateRow requires an OID-bearing row; include OID@ in field_names.")
         payload.setdefault("attributes", {})[self._oid_field] = oid
         self._updates.append(payload)
+        self._current_shape = _shape_of_row(row, self._columns)
         self._updated += 1
 
     def deleteRow(self) -> None:

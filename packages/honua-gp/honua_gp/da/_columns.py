@@ -98,6 +98,13 @@ def _payload_for_update(row: Sequence[Any], fields: Sequence[str], current_shape
     return _feature_payload(attributes, _changed_geometry(tokens, current_shape))
 
 
+def _shape_of_row(row: Sequence[Any], fields: Sequence[str]) -> dict[str, Any]:
+    """A copy of the shape columns of *row*, which stays as it is when the script changes a shape in place."""
+
+    columns = zip((field.upper() for field in fields), row, strict=True)
+    return deepcopy({column: _as_read(column, value) for column, value in columns if column in _SHAPE_TOKENS})
+
+
 def _feature_payload(attributes: Mapping[str, Any], geometry: Any) -> dict[str, Any]:
     return deepcopy({"attributes": attributes, **({} if geometry is None else {"geometry": geometry})})
 

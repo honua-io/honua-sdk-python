@@ -176,6 +176,23 @@ def test_two_columns_that_give_the_shape_differently_are_refused(roads: RoadSour
     assert roads.edits == []
 
 
+def test_a_shape_put_back_by_a_second_update_of_the_row_is_written(roads: RoadSource) -> None:
+    with da.UpdateCursor(ROADS, ["SHAPE@XY"]) as cursor:
+        next(cursor)
+        cursor.updateRow([(8, 9)])
+        cursor.updateRow([(1, 2)])
+    assert [update["geometry"] for update in roads.edits[0]["updates"]] == [{"x": 8, "y": 9}, {"x": 1, "y": 2}]
+
+
+def test_removing_a_shape_that_an_earlier_update_of_the_row_gave_is_refused(roads: RoadSource) -> None:
+    with da.UpdateCursor(ROADS, ["SHAPE@XY"], "name = 'road 2'") as cursor:
+        next(cursor)
+        next(cursor)
+        cursor.updateRow([(8, 9)])
+        with pytest.raises(honua_gp.HonuaGpUnsupportedError, match="cannot remove the geometry"):
+            cursor.updateRow([None])
+
+
 def test_removing_a_shape_as_json_text_is_refused(roads: RoadSource) -> None:
     with pytest.raises(honua_gp.HonuaGpUnsupportedError, match="cannot remove the geometry"):
         _update_first(["SHAPE@JSON"], lambda _row: ["null"])

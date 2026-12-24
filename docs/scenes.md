@@ -77,6 +77,14 @@ For direct root tileset fetches without resolving endpoints, call
 `scenes.get_tileset_document(scene_id)` to get a typed `TilesetDocument`
 (with `.raw` for the full JSON dictionary and `_repr_html_()` for notebooks).
 
+`open_scene()` opens the 3D Tiles endpoint when the scene has one, whatever the server lists first. Choose
+another with `OpenSceneOptions(endpoint_kind=...)` or `endpoint_format=...`. Asset requests have the timeout
+of the client, unless `SceneAccessFetchOptions(timeout=...)` sets one.
+
+`scenes.build_offline_package(scene_id)` downloads the tileset, its nested tilesets and every tile. It raises
+`HonuaSceneError` instead of returning a package with gaps: when the scene has more than `max_tilesets` tilesets
+or `max_package_bytes` bytes, uses implicit tiling, or has no bounds.
+
 ## Optional I3S SceneServer layer document
 
 When a server enables I3S serving (`serve.i3s-scene`), `fetch_tile()` can read

@@ -211,3 +211,19 @@ async def test_featureserver_query_h3_async_get_and_post() -> None:
     assert methods == ["GET", "POST"]
     assert res_get.resolution == 4
     assert res_post.cells[0].cell_index == "85283473fffffff"
+
+
+@pytest.mark.parametrize(
+    ("signal", "is_cut_short"),
+    [
+        ({"truncated": True}, True),
+        ({"numberMatched": 5}, True),
+        ({"links": [{"rel": "next", "href": "https://example.test/next"}]}, True),
+        ({"numberMatched": 1}, False),
+        ({}, False),
+    ],
+)
+def test_an_ogc_response_that_lacks_cells_says_so(signal: dict[str, Any], is_cut_short: bool) -> None:
+    feature = {"type": "Feature", "geometry": None, "properties": {"h3Index": "8a1", "count": 3}}
+    payload = {"type": "FeatureCollection", "numberReturned": 1, "features": [feature], **signal}
+    assert H3AggregationResult.from_ogc_response(payload, resolution=5).exceeded_transfer_limit is is_cut_short

@@ -11,7 +11,12 @@ import httpx
 
 from ._base import BinaryResponse, JsonObject
 from ._scene_access import AsyncSceneAccessSession, SceneAccessSession
-from ._scene_contracts import SceneAccessFetchOptions, SceneAccessSessionOptions, SceneEndpointFetchOptions
+from ._scene_contracts import (
+    HonuaSceneServingFormats,
+    SceneAccessFetchOptions,
+    SceneAccessSessionOptions,
+    SceneEndpointFetchOptions,
+)
 from ._typed_responses import TilesetDocument
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -36,6 +41,14 @@ class OpenSceneOptions:
     extra_headers: Mapping[str, str] | None = None
 
 
+def _format_of(endpoint: "HonuaSceneEndpoint") -> str:
+    return (endpoint.endpoint_format or endpoint.format or endpoint.kind).strip().lower()
+
+
+def _serves_3d_tiles(endpoint: "HonuaSceneEndpoint") -> bool:
+    return _format_of(endpoint) == HonuaSceneServingFormats.THREE_D_TILES
+
+
 def _select_open_endpoint(
     resolution: "HonuaSceneResolution",
     options: OpenSceneOptions,
@@ -43,16 +56,17 @@ def _select_open_endpoint(
 ) -> "HonuaSceneEndpoint | None":
     endpoint_cls: type[HonuaSceneEndpoint] = config["endpoint_cls"]
     error_cls: type[Exception] = config["error_cls"]
-    selected = resolution.select_endpoint(kind=options.endpoint_kind, endpoint_format=options.endpoint_format)
-    if selected is not None:
-        return selected
     if options.endpoint_kind is not None or options.endpoint_format is not None:
+        selected = resolution.select_endpoint(kind=options.endpoint_kind, endpoint_format=options.endpoint_format)
+        if selected is not None:
+            return selected
         raise error_cls(
             f"Scene {resolution.scene_id!r} has no endpoint matching "
             f"kind={options.endpoint_kind!r}, format={options.endpoint_format!r}."
         )
     if resolution.endpoints:
-        return resolution.endpoints[0]
+        tilesets = (endpoint for endpoint in resolution.endpoints if _serves_3d_tiles(endpoint))
+        return next(tilesets, resolution.endpoints[0])
     if resolution.tileset_url:
         return endpoint_cls(
             kind="tileset",
@@ -134,6 +148,17 @@ class _BaseOpenedScene:
             raise self._state.error_cls(f"Scene {self.scene_id!r} resolved without a fetchable endpoint.")
         return self._state.endpoint
 
+    def _require_tileset_endpoint(self) -> None:
+        """Refuse an endpoint of terrain or another format, whose document would read as a tileset without tiles."""
+        endpoint = self._state.endpoint
+        if endpoint is None or _serves_3d_tiles(endpoint):
+            return
+        if HonuaSceneServingFormats.is_supported(_format_of(endpoint)) or _format_of(endpoint) == "terrain":
+            raise self._state.error_cls(
+                f"Scene {self.scene_id!r} is open on its {_format_of(endpoint)} endpoint, which has no tileset."
+                " Open it with endpoint_format='3d-tiles'."
+            )
+
     def _to_tileset_document(self, payload: Mapping[str, Any]) -> TilesetDocument:
         return TilesetDocument.from_dict(payload, contents=self._state.enumerate_contents(payload))
 
@@ -201,6 +226,7 @@ class OpenedScene(_BaseOpenedScene):
 
     def fetch_tileset(self, fetch_options: SceneAccessFetchOptions | None = None) -> TilesetDocument:
         """Fetch and parse the scene's 3D Tiles root as a typed :class:`TilesetDocument`."""
+        self._require_tileset_endpoint()
         payload = (
             self.fetch_endpoint_json(fetch_options=fetch_options)
             if self._state.endpoint is not None
@@ -269,6 +295,7 @@ class AsyncOpenedScene(_BaseOpenedScene):
 
     async def fetch_tileset(self, fetch_options: SceneAccessFetchOptions | None = None) -> TilesetDocument:
         """Fetch and parse the scene's 3D Tiles root as a typed :class:`TilesetDocument`."""
+        self._require_tileset_endpoint()
         payload = (
             await self.fetch_endpoint_json(fetch_options=fetch_options)
             if self._state.endpoint is not None

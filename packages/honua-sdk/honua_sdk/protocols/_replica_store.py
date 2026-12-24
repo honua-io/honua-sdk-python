@@ -387,12 +387,12 @@ class LocalReplicaStore:
                     if self._conflicts.is_overtaken(upload.upload_key):
                         self._withdraw_upload(upload)
                         continue
+                self._conflicts.mark_sent_again(upload.upload_key)
                 return upload
             self._write_missing_object_ids(replica_id)
             if conflict_handling == "manualReview":
                 self._conflicts.hold_overtaken_edits(replica_id)
-            edits_in_queue = self.list_pending_edits(replica_id)
-            self._leave_undecided(edits_behind_unknown_outcomes(edits_in_queue))
+            self._leave_undecided(edits_behind_unknown_outcomes(self.list_pending_edits(replica_id)))
             self._reject(self._unsendable_edits(replica_id, self._waiting_edits(replica_id)))
             waiting = self._waiting_edits(replica_id)
             if queued.last_edit_id is not None:

@@ -122,6 +122,24 @@ def test_an_edit_that_was_sent_again_is_still_compared_with_the_next_pull(replic
     assert replica.server.rows == {1: "server name", 2: "second"}
 
 
+def test_an_upload_that_was_repeated_over_a_change_is_not_discarded_unseen(replica: SharedReplica) -> None:
+    replica.queue("client name")
+    replica.store.next_upload(REPLICA)
+    replica.pull(_CHANGED)
+    replica.push_and_lose_the_reply("lastWriteWins")
+    replica.pull({"updateFeatures": [feature(2, "second")]})
+    assert replica.server.rows[1] == "client name"
+
+    with pytest.raises(HonuaReplicaSyncError, match="may have applied your edit"):
+        replica.store.resolve_conflict(REPLICA, LocalConflictResolution(0, 1, "keep_server"))
+
+    replica.store.resolve_conflict(REPLICA, LocalConflictResolution(0, 1, "keep_client"))
+    assert replica.push().success
+    stored = replica.store.get_feature(REPLICA, 0, 1)
+    assert stored is not None
+    assert stored.attributes["name"] == replica.server.rows[1] == "client name"
+
+
 @pytest.mark.parametrize("cause", ["changed neighbour", "review", "expired key"])
 def test_an_edit_that_may_be_applied_is_not_discarded_unseen(
     replica: SharedReplica, monkeypatch: pytest.MonkeyPatch, cause: str

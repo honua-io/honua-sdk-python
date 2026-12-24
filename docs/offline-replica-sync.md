@@ -159,7 +159,8 @@ pull that did not finish, a push of the queue with `"manualReview"` raises `Honu
 later pull finishes, also when it repeats an upload whose reply was lost. The same goes for the push
 after a repeated upload, if a pull delivered other changes in between, and for the first push from
 a store file of an earlier release. Edits that were queued before that release's last pull are not
-compared with it. New features, and a push with `"lastWriteWins"`, are sent anyway.
+compared with it. A push that holds only new features, and one with
+`"lastWriteWins"`, is sent anyway.
 
 - `conflict.client_edit` is the edit that you queued.
 - `conflict.server_feature` holds the `attributes` and `geometry` of the server's row. The next

@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS pending_edits (
     rejection TEXT,
     outcome_unknown INTEGER NOT NULL DEFAULT 0,
     overtaken INTEGER NOT NULL DEFAULT 0,
+    -- 0: not since a download changed the feature. 1: sent. 2: sent again after such a download.
     sent INTEGER NOT NULL DEFAULT 0
 );
 

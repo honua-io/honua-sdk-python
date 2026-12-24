@@ -47,12 +47,12 @@ WHERE replica_id = ? AND object_id >= 0
 GROUP BY layer_id, object_id HAVING SUM(operation = 'add') = 0
 """
 _FEATURES_OF_SENT_EDITS_SQL = """
-SELECT DISTINCT layer_id, object_id FROM pending_edits WHERE replica_id = ? AND sent = 1
+SELECT DISTINCT layer_id, object_id FROM pending_edits WHERE replica_id = ? AND sent > 0
 """
 _OVERTAKEN_UPLOADS_SQL = """
 SELECT * FROM pending_uploads WHERE upload_key IN (
     SELECT upload_key FROM pending_edits
-    WHERE replica_id = ? AND layer_id = ? AND object_id = ? AND upload_key IS NOT NULL AND sent = 0
+    WHERE replica_id = ? AND layer_id = ? AND object_id = ? AND upload_key IS NOT NULL AND sent <> 1
 )
 """
 _MARK_OVERTAKEN_SQL = """
@@ -292,10 +292,14 @@ class ConflictTable:
         self._open_conflicts(replica_id, features, self.rows_of_queued_edits(replica_id))
         self._conn.execute(_HOLD_OVERTAKEN_EDITS_SQL, (_OVERTAKEN, DEPENDS_ON_REJECTED_EDIT, replica_id, replica_id))
 
+    def mark_sent_again(self, upload_key: str) -> None:
+        """Record that the server may apply the edits of a repeated upload over a change that a download brought."""
+        self._conn.execute("UPDATE pending_edits SET sent = 2 WHERE upload_key = ? AND sent = 0", (upload_key,))
+
     def is_overtaken(self, upload_key: str) -> bool:
-        """Whether an upload holds an edit of a feature that a download has changed since it was sent."""
+        """Whether an upload holds an edit of a feature that a download has changed since it was first sent."""
         found = self._conn.execute(
-            "SELECT 1 FROM pending_edits WHERE upload_key = ? AND sent = 0 LIMIT 1", (upload_key,)
+            "SELECT 1 FROM pending_edits WHERE upload_key = ? AND sent <> 1 LIMIT 1", (upload_key,)
         )
         return found.fetchone() is not None
 

@@ -39,7 +39,7 @@ class CoordinateSystem:
 
     def x_first(self, feature: Any, geometry: Mapping[str, Any]) -> Mapping[str, Any]:
         """Return the GeoJSON *geometry* of *feature* with its coordinates in x, y order."""
-        return x_first(geometry, self.uri or _axis_uri(feature_reference(feature)))
+        return x_first(geometry, _axis_uri(feature_reference(feature)) if states_reference(feature) else self.uri)
 
 
 def geojson_reference(geojson: Mapping[str, Any]) -> Mapping[str, Any] | None:
@@ -70,6 +70,18 @@ def feature_reference(feature: Any) -> Mapping[str, Any] | None:
     return _WGS84_REFERENCE if is_geojson else None
 
 
+def _check_same_system(system: CoordinateSystem, features: Iterable[Any]) -> None:
+    """Refuse *features* that state another system than their collection, as pages of one answer can."""
+    stated = common_system(filter(states_reference, features))
+    if stated is not None and stated.crs != system.crs:
+        raise _different_systems({stated.crs, system.crs})
+
+
+def _different_systems(systems: Iterable[str | None]) -> ValueError:
+    names = sorted(name or "an unknown system" for name in systems)
+    return ValueError(f"The features are in different coordinate systems: {', '.join(names)}. Reproject them.")
+
+
 def common_system(features: Iterable[Any]) -> CoordinateSystem | None:
     """Return the one system of all *features* that have a geometry or state a system. ``None`` means that none does."""
     references = {
@@ -79,10 +91,7 @@ def common_system(features: Iterable[Any]) -> CoordinateSystem | None:
     }
     systems = {_crs_from_spatial_reference(reference) for reference in references.values()}
     if len(systems) > 1:
-        names = sorted(name or "an unknown system" for name in systems)
-        raise ValueError(
-            f"The features are in different coordinate systems: {', '.join(names)}. Reproject them."
-        )
+        raise _different_systems(systems)
     return CoordinateSystem(systems.pop()) if systems else None
 
 
@@ -96,7 +105,9 @@ def coordinate_system(collection: Any) -> CoordinateSystem:
     stated = list(_stated_references(collection))
     reference = next((item for item in stated if _crs_from_spatial_reference(item)), stated[0] if stated else None)
     if reference is not None:
-        return CoordinateSystem(_crs_from_spatial_reference(reference), _axis_uri(reference))
+        system = CoordinateSystem(_crs_from_spatial_reference(reference), _axis_uri(reference))
+        _check_same_system(system, features)
+        return system
     is_answer_in_another_crs = getattr(getattr(collection, "query", None), "crs", None) is not None
     if is_answer_in_another_crs and not any(map(states_reference, features)):
         return CoordinateSystem(None)

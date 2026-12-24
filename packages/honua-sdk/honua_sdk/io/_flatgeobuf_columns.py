@@ -6,6 +6,7 @@ GDAL keeps times to the millisecond.
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -37,7 +38,7 @@ def native_value(value: Any) -> Any:
 def _is_missing(value: Any) -> bool:
     if value is None or type(value).__name__ in ("NAType", "NaTType"):
         return True
-    return isinstance(value, float | Decimal) and value != value  # noqa: PLR0124 -- only NaN differs from itself
+    return value.is_nan() if isinstance(value, Decimal) else isinstance(value, float) and math.isnan(value)
 
 
 def typed_column(raw_values: Iterable[Any]) -> Column:

@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from honua_sdk._feature_reference import UNKNOWN_REFERENCE, CoordinateSystem, coordinate_system, stated_axis_uri
-from honua_sdk._result_crs import _crs_for_typed, reference_from_crs
+from honua_sdk._result_crs import _crs_from_spatial_reference, reference_from_crs
 from honua_sdk.models import FeatureSet, QueryFeature, Result
 
 from ._wkt import normalize_input_features
@@ -38,7 +38,7 @@ def xy_features(
     if crs is None:
         system = coordinate_system(features)
     else:
-        system = CoordinateSystem(_crs_for_typed(crs), stated_axis_uri(features))
+        system = CoordinateSystem(_crs_from_spatial_reference(reference_from_crs(crs)), stated_axis_uri(features))
     return XYFeatures([_with_x_first(feature, system) for feature in normalized], system.crs)
 
 

@@ -52,10 +52,14 @@ def _is_code(text: str) -> bool:
     return len(text) <= MAX_WKID_DIGITS and text.isdecimal()
 
 
-def _whole_wkid(value: Any) -> int | None:
-    if isinstance(value, str) and _is_code(value.strip()):
-        value = int(value)
-    return value if type(value) is int and value > 0 else None
+def whole_wkid(code: Any) -> int | None:
+    """Return *code* as a WKID. JSON writers also send one as text or as a floating-point number."""
+    if isinstance(code, str):
+        digits = code.strip().removeprefix("+").lstrip("0")
+        code = int(digits) if _is_code(digits) else None
+    if type(code) is float and code.is_integer():
+        code = int(code)
+    return code if type(code) is int and code > 0 else None
 
 
 def _crs_from_spatial_reference(spatial_ref: Mapping[str, Any] | None) -> str | None:
@@ -65,7 +69,7 @@ def _crs_from_spatial_reference(spatial_ref: Mapping[str, Any] | None) -> str | 
     """
     if not spatial_ref:
         return None
-    wkids = [wkid for key in ("latestWkid", "wkid") if (wkid := _whole_wkid(spatial_ref.get(key))) is not None]
+    wkids = [wkid for key in ("latestWkid", "wkid") if (wkid := whole_wkid(spatial_ref.get(key))) is not None]
     uri, wkt = spatial_ref.get("uri"), spatial_ref.get("wkt")
     named = [_crs_for_wkid(wkid) for wkid in wkids]
     if isinstance(uri, str) and (identifier := _normalize_geojson_crs_identifier(uri)):
@@ -84,7 +88,7 @@ def is_registered(identifier: str) -> bool:
         return True
     try:
         pyproj.CRS.from_user_input(identifier)
-    except pyproj.exceptions.CRSError:
+    except (pyproj.exceptions.CRSError, UnicodeError):
         return False
     return True
 
@@ -130,7 +134,7 @@ def _described_system(definition: str) -> str | None:
     """Return the EPSG or ESRI code, or else the WKT, of the system that *definition* describes, if pyproj reads it."""
     try:
         return _identifier_or_wkt(import_module("pyproj").CRS.from_user_input(definition))
-    except (ImportError, RuntimeError):
+    except (ImportError, RuntimeError, UnicodeError):
         return None
 
 
@@ -156,13 +160,11 @@ def _is_crs84(identifier: str) -> bool:
 
 def _normalize_geojson_crs_identifier(identifier: str) -> str | None:
     value = identifier.strip()
-    if not value:
-        return None
-
+    if not value or len(value) > _LONGEST_IDENTIFIER:
+        return value or None
     if _is_crs84(value):
         return _GEOJSON_DEFAULT_CRS
-
-    code = _AUTHORITY_IDENTIFIER.fullmatch(value) if len(value) <= _LONGEST_IDENTIFIER else None
+    code = _AUTHORITY_IDENTIFIER.fullmatch(value)
     return f"{code[1].upper()}:{code[2]}" if code else value
 
 

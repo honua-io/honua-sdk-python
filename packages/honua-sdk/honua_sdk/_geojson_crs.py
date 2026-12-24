@@ -7,11 +7,11 @@ from typing import Any
 
 from ._result_crs import (
     _GEOJSON_DEFAULT_CRS,
-    MAX_WKID_DIGITS,
     _crs_for_wkid,
     _described_system,
     _normalize_geojson_crs_identifier,
     is_registered,
+    whole_wkid,
 )
 
 #: The members of a GeoJSON object that state a coordinate system.
@@ -59,23 +59,13 @@ def _geojson_fallback_crs(geojson: Mapping[str, Any]) -> str | None:
 
 
 def _crs_from_legacy_feature_artifact(reference: Mapping[str, Any]) -> str | None:
-    codes = [code for key in ("latestWkid", "wkid") if (code := _artifact_code(reference.get(key))) is not None]
+    codes = [code for key in ("latestWkid", "wkid") if (code := whole_wkid(reference.get(key))) is not None]
     if (known := next(filter(None, map(_registered_crs, codes)), None)) is not None:
         return known
     wkt = reference.get("wkt")
     if isinstance(wkt, str) and wkt.strip():
         return _described_system(wkt)
     return None if codes else _GEOJSON_DEFAULT_CRS
-
-
-def _artifact_code(code: Any) -> int | None:
-    if isinstance(code, str):
-        code = code.strip().removeprefix("+").lstrip("0")
-        if len(code) <= MAX_WKID_DIGITS and code.isdecimal():
-            code = int(code)
-    if type(code) is float and code.is_integer():
-        code = int(code)
-    return code if type(code) is int and code > 0 else None
 
 
 def _crs_from_feature_artifact(reference: Mapping[str, Any]) -> str | None:

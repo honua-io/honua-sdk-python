@@ -2120,9 +2120,9 @@ Use <code>len(result.features)</code> for the number of returned features; a res
 </tr>
 <tr>
 <td>OData</td>
-<td><code>@odata.nextLink</code></td>
+<td><code>@odata.nextLink</code>, or rows below <code>@odata.count</code>; with neither, a read goes on until a page is empty</td>
 <td><code>@odata.count</code></td>
-<td><code>@odata.nextLink</code> URL</td>
+<td><code>@odata.nextLink</code> URL, or <code>$skip</code> advanced by the rows received</td>
 </tr>
 </tbody>
 </table>

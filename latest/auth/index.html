@@ -1915,7 +1915,8 @@ network, opt in explicitly:</p>
 <p>or set <code>HONUA_ALLOW_INSECURE_HTTP=1</code> in the environment. Both are accepted by
 the clients listed above and by <code>honua_gp.configure(...)</code>, which applies the
 same rule to <code>HONUA_BASE_URL</code> / <code>HONUA_API_KEY</code> / <code>HONUA_BEARER_TOKEN</code> and
-raises <code>HonuaGpConfigurationError</code>. Anonymous clients are not affected.</p>
+raises <code>HonuaGpConfigurationError</code>. Without the opt-in, an anonymous client sends no request
+whose body holds a credential either, such as a data connection with a password.</p>
 <h2 id="rotation">Rotation<a class="headerlink" href="#rotation" title="Permanent link">&para;</a></h2>
 <p><code>auth_provider</code> is resolved per request. This lets applications rotate API keys
 or bearer tokens without reconstructing the SDK client:</p>
@@ -1944,8 +1945,8 @@ a credential. A cookie with a domain goes to that domain only.</p>
 with a word such as token, secret or session, or one that ends in <code>-Key</code>, apart from
 <code>Idempotency-Key</code> and the keys of caches.</p>
 <p>A credential goes over plain HTTP only to <code>localhost</code> and loopback addresses. This
-covers the arguments of the client, a header, a query or form parameter or a user name
-in the URL, the signature in the address of a scene asset, and the token of a protected scene. Any other plain HTTP address raises <code>ValueError</code> before the request, unless you pass <code>allow_insecure_http=True</code> or set <code>HONUA_ALLOW_INSECURE_HTTP=1</code>. For <code>HonuaGrpcClient</code> the argument is <code>insecure=True</code>.</p>
+covers the arguments of the client, a header, a query or form parameter, a field such as
+<code>password</code> in a JSON body, a web address in one that holds a user name or a signature, a user name in the URL, the signature in the address of a scene asset, and the token of a protected scene. Any other plain HTTP address raises <code>ValueError</code> before the request, unless you pass <code>allow_insecure_http=True</code> or set <code>HONUA_ALLOW_INSECURE_HTTP=1</code>. For <code>HonuaGrpcClient</code> the argument is <code>insecure=True</code>. The attributes of the features that you write are your data and never count as credentials.</p>
 <p>A parameter called just <code>token</code> counts everywhere except in a request for a STAC or OGC API
 list, whose path ends in <code>search</code>, <code>items</code> or <code>collections</code>: there it marks a page. The
 <code>token</code> in the address that <code>connect_source()</code> gets counts for those lists too.</p>

@@ -1965,13 +1965,13 @@ Python code and expose no execution-backend selector.</p>
 strings manually:</p>
 <div class="highlight"><pre><span></span><code><span class="c1"># Fragment. Needs study_area_geojson: dict[str, Any]</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaClient</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.geoprocessing</span><span class="w"> </span><span class="kn">import</span> <span class="n">ChainOptions</span><span class="p">,</span> <span class="n">CrsReference</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.geoprocessing</span><span class="w"> </span><span class="kn">import</span> <span class="n">ChainOptions</span><span class="p">,</span> <span class="n">CrsReference</span><span class="p">,</span> <span class="n">StorageLayerId</span>
 
 <span class="k">with</span> <span class="n">HonuaClient</span><span class="p">(</span><span class="s2">"https://demo.honua.io"</span><span class="p">,</span> <span class="n">api_key</span><span class="o">=</span><span class="s2">"..."</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
     <span class="n">gp</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">geoprocessing</span><span class="p">()</span>
     <span class="n">processes</span> <span class="o">=</span> <span class="n">gp</span><span class="o">.</span><span class="n">list_processes</span><span class="p">()</span>  <span class="c1"># list[ProcessSummary]</span>
     <span class="n">result</span> <span class="o">=</span> <span class="p">(</span>
-        <span class="n">gp</span><span class="o">.</span><span class="n">chain</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">ChainOptions</span><span class="p">(</span><span class="n">crs</span><span class="o">=</span><span class="n">CrsReference</span><span class="o">.</span><span class="n">from_epsg</span><span class="p">(</span><span class="mi">3857</span><span class="p">)))</span>
+        <span class="n">gp</span><span class="o">.</span><span class="n">chain</span><span class="p">(</span><span class="n">StorageLayerId</span><span class="p">(</span><span class="mi">1</span><span class="p">),</span> <span class="n">ChainOptions</span><span class="p">(</span><span class="n">crs</span><span class="o">=</span><span class="n">CrsReference</span><span class="o">.</span><span class="n">from_epsg</span><span class="p">(</span><span class="mi">3857</span><span class="p">)))</span>
         <span class="o">.</span><span class="n">buffer</span><span class="p">(</span><span class="mf">100.0</span><span class="p">,</span> <span class="n">unit</span><span class="o">=</span><span class="s2">"meters"</span><span class="p">)</span>
         <span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">study_area_geojson</span><span class="p">)</span>
         <span class="o">.</span><span class="n">dissolve</span><span class="p">(</span><span class="n">fields</span><span class="o">=</span><span class="p">[</span><span class="s2">"zone"</span><span class="p">])</span>
@@ -1986,7 +1986,7 @@ the chain adds a <code>transform.reproject</code> step after the first one when 
 differ. For inline features, <code>crs</code> says which coordinate system they are in;
 without it they are taken as longitude and latitude.</p>
 <p>Single-step typed helpers (<code>gp.buffer(...)</code>, <code>gp.clip(...)</code>, <code>gp.dissolve(...)</code>,
-<code>gp.intersect(...)</code>, <code>gp.union(...)</code>, <code>gp.erase(...)</code>) accept catalog layer IDs,
+<code>gp.intersect(...)</code>, <code>gp.union(...)</code>, <code>gp.erase(...)</code>) accept a <code>StorageLayerId</code>,
 <code>LayerReference</code> handles, inline GeoJSON <code>FeatureCollection</code> mappings, or prior
 <code>/results</code> documents and encode wire parameters automatically. For typed
 process discovery, call <code>gp.list_processes()</code> (<code>list[ProcessSummary]</code>) and
@@ -1999,7 +1999,13 @@ prefer <code>HonuaAdminClient.job_diagnostics()</code> in <code>honua-admin</cod
 <p>Construct catalog-layer inputs, selections, CRS handles, and result references
 with the typed models in <code>honua_sdk.geoprocessing</code>:</p>
 <ul>
-<li><code>LayerReference.from_catalog_layer(layer_id, selection=..., output_crs=...)</code>
+<li><code>StorageLayerId(12)</code> names a catalog layer by the number under which the server
+  stores it. This is not the number of the layer in its service, the <code>0</code> in
+  <code>.../rest/services/parks/FeatureServer/0</code>. Every service counts its layers from
+  zero, so a plain number raises <code>TypeError</code>. The admin client lists the storage
+  ID as <code>storage_layer_id</code>, and it is the ID of the layer's OGC API Features
+  collection.</li>
+<li><code>LayerReference.from_catalog_layer(StorageLayerId(12), selection=..., output_crs=...)</code>
   targets a catalog layer with <code>LayerSelection</code> (<code>where</code>, <code>object_ids</code>, <code>bbox</code>
   or <code>geometry</code>/<code>geometry_type</code>, with <code>in_sr</code>/<code>spatial_rel</code>, and
   <code>time</code>/<code>time_relation</code>). A <code>bbox</code> is in longitude and latitude unless <code>in_sr</code>
@@ -2035,13 +2041,13 @@ with <code>Idempotency-Key</code>, bounded poll and reconnect by <code>job_id</c
 <code>analytics.buffer-aggregate -&gt; overlay.clip -&gt; analytics.buffer-aggregate-managed</code>),
 run <code>examples/geoprocessing_vector_chain.py</code> in sync or async mode:</p>
 <div class="highlight"><pre><span></span><code>python<span class="w"> </span>examples/geoprocessing_vector_chain.py<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--source-layer-id<span class="w"> </span><span class="m">1</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--storage-layer-id<span class="w"> </span><span class="m">1</span><span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--group-by-field<span class="w"> </span>zone<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--clip-aoi-json<span class="w"> </span><span class="s1">'{"type":"FeatureCollection","features":[]}'</span>
 
 python<span class="w"> </span>examples/geoprocessing_vector_chain.py<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--async-mode<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--source-layer-id<span class="w"> </span><span class="m">1</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--storage-layer-id<span class="w"> </span><span class="m">1</span><span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--group-by-field<span class="w"> </span>zone<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--clip-aoi-json<span class="w"> </span><span class="s1">'{"type":"FeatureCollection","features":[]}'</span>
 </code></pre></div>

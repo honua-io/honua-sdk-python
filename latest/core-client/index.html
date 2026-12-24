@@ -2204,6 +2204,8 @@ with <code>insert_rows()</code>. Anything else raises <code>HonuaInvalidFeatureE
 <p>So you can read rows in any CRS, change them and write them back. When a query asked for a CRS and the
 response does not say which one it used, the system is unknown, and a write raises
 <code>HonuaInvalidFeatureError</code>. Set <code>spatial_reference</code> on the feature, or the CRS on the frame, to name it.
+The shapes of such a frame carry the SRID -2 as a mark, which <code>to_wkb(include_srid=True)</code>
+writes too, also after <code>set_crs()</code>.
 GeoJSON that you put on a feature in another system than EPSG:4326 has to name its own system in the geometry,
 as <code>spatialReference</code> or <code>crs</code>. Without that name, frames and files made from the feature have no CRS.
 A write also raises it for a system without an EPSG or ESRI code, because the server would take the

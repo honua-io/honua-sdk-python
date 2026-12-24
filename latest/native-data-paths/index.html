@@ -504,6 +504,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Live feature queries in Python">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#values-that-keep-every-digit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Values that keep every digit
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1756,6 +1773,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Live feature queries in Python">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#values-that-keep-every-digit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Values that keep every digit
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1856,6 +1890,40 @@ development, not a remote authenticated deployment.</p>
 <code>HonuaGrpcAsyncClient</code> (also exported as <code>AsyncHonuaGrpcClient</code>) provides async
 queries and streaming. For long-running sessions pass a refreshable
 <code>auth_provider</code> to the client; <code>bearer_token=</code> is a static token snapshot.</p>
+<h3 id="values-that-keep-every-digit">Values that keep every digit<a class="headerlink" href="#values-that-keep-every-digit" title="Permanent link">&para;</a></h3>
+<p>A layer published with exact types sends decimals and timestamps without
+rounding them, and gRPC is the protocol that carries them in full:</p>
+<table>
+<thead>
+<tr>
+<th>Field type</th>
+<th>Python value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>DECIMAL</code></td>
+<td><code>decimal.Decimal</code></td>
+</tr>
+<tr>
+<td><code>TIMESTAMP_OFFSET</code></td>
+<td><code>str</code>, RFC 3339 text with its offset, such as <code>2024-02-29T18:29:59.123456+00:00</code></td>
+</tr>
+<tr>
+<td><code>DATE</code>, <code>TIME</code></td>
+<td><code>str</code>, such as <code>2024-02-29</code> and <code>23:59:59.5</code></td>
+</tr>
+<tr>
+<td><code>DATE_TIME</code></td>
+<td><code>int</code>, UTC milliseconds since 1970</td>
+</tr>
+</tbody>
+</table>
+<p>A layer published without exact types, which is the default, declares <code>DOUBLE</code>
+and <code>DATE_TIME</code> for the same columns. An edit over gRPC writes a <code>Decimal</code> as an
+exact value, from a feature or a GeoDataFrame. An edit over HTTP sends a JSON number, and
+raises <code>HonuaInvalidFeatureError</code> for a <code>Decimal</code> with too many digits for one. No edit can
+write a timestamp with an offset yet.</p>
 <h2 id="native-edits">Native edits<a class="headerlink" href="#native-edits" title="Permanent link">&para;</a></h2>
 <p>Use the same TLS client for adds, updates and deletes through the versioned
 native <code>ApplyEdits</code> RPC:</p>

@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import replace
 from typing import Any
 
+from honua_sdk._feature_reference import feature_reference
 from honua_sdk.models import Feature, FeatureSet, QueryFeature, Result
 from honua_sdk.models._geometry import geometry_to_geo_interface
 
-_EWKT_PREFIX_RE = re.compile(r"^\s*SRID\s*=\s*\d+\s*;\s*", re.IGNORECASE)
+_EWKT_PREFIX_RE = re.compile(r"^\s*SRID\s*=\s*(\d+)\s*;\s*", re.IGNORECASE)
 _GEOM_HEADER_RE = re.compile(
     r"^\s*(POINT|LINESTRING|POLYGON|MULTIPOINT|MULTILINESTRING|MULTIPOLYGON|GEOMETRYCOLLECTION)"
     r"(?:\s+(ZM|Z|M))?\s*(EMPTY|\(.*\))\s*$",
@@ -113,6 +115,12 @@ def _parse_body(geom_type: str, inner: str, max_ordinates: int) -> dict[str, Any
     parser = _WKT_BODY_PARSERS[geom_type]
     result: dict[str, Any] = parser(inner, max_ordinates)
     return result
+
+
+def ewkt_srid(wkt: str) -> int | None:
+    """Return the SRID that an EWKT string states for its coordinates. PostGIS writes 0 for an unknown one."""
+    prefix = _EWKT_PREFIX_RE.match(wkt)
+    return int(prefix[1]) or None if prefix else None
 
 
 def wkt_to_geojson(wkt: str) -> dict[str, Any] | None:
@@ -237,13 +245,12 @@ def normalize_input_features(
 
 def _normalize_one(item: Any) -> QueryFeature:
     if isinstance(item, QueryFeature):
-        return QueryFeature(
-            id=item.id,
+        return replace(
+            item,
             properties=dict(item.properties),
             geometry=geometry_to_geo_interface(item.geometry),
-            protocol=item.protocol,
-            source=item.source,
             raw=dict(item.raw),
+            spatial_reference=feature_reference(item),
         )
     if isinstance(item, Feature):
         return QueryFeature(
@@ -251,6 +258,7 @@ def _normalize_one(item: Any) -> QueryFeature:
             properties=dict(item.attributes),
             geometry=item.__geo_interface__,
             raw=dict(item.raw),
+            spatial_reference=feature_reference(item),
         )
     if isinstance(item, Mapping):
         props = item.get("properties") if "properties" in item else item.get("attributes")
@@ -260,12 +268,14 @@ def _normalize_one(item: Any) -> QueryFeature:
             properties=dict(props) if isinstance(props, Mapping) else {},
             geometry=geometry_to_geo_interface(geom) if isinstance(geom, Mapping) else None,
             raw=dict(item),
+            spatial_reference=feature_reference(item),
         )
     raise TypeError(f"Unsupported feature element type: {type(item).__name__}")
 
 
 __all__ = [
     "compute_extent",
+    "ewkt_srid",
     "geojson_to_wkt",
     "normalize_input_features",
     "wkt_to_geojson",

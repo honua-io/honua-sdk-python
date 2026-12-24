@@ -9,10 +9,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
+from honua_sdk._geopandas_arrow import _available_geometry_column
 from honua_sdk.models import FeatureSet, QueryFeature, Result
 
 from ._file_query import FileQueryOptions, multi_polygon, select_rows
-from ._wkt import compute_extent, normalize_input_features
+from ._flatgeobuf_columns import Column, ColumnKind, native_value, typed_column
+from ._located import XYFeatures, file_reference, with_reference, xy_features
+from ._wkt import compute_extent
 
 _FGB_INSTALL_HINT = (
     "FlatGeobuf I/O requires 'pyogrio' or 'fiona'. "
@@ -33,9 +36,13 @@ class FlatGeobufReadOptions(FileQueryOptions):
 
 @dataclass(frozen=True, slots=True)
 class FlatGeobufWriteOptions:
-    """Options controlling local FlatGeobuf writes."""
+    """Options controlling local FlatGeobuf writes.
 
-    crs: str = "EPSG:4326"
+    ``crs`` names the coordinate system of the features. Without it, the file gets the
+    one that the features state, and none when that is unknown.
+    """
+
+    crs: str | None = None
     spatial_index: bool = True
     backend: Literal["auto", "pyogrio", "fiona"] = "auto"
 
@@ -82,7 +89,7 @@ def _read_fgb_fiona(fiona_mod: Any, path: Path, opts: FlatGeobufReadOptions) -> 
         records = src.filter(**_area_filter(opts)) if opts.boxes else src
         time_fields = [name for name, kind in src.schema["properties"].items() if kind == "datetime"]
         features = select_rows((_feature_from_record(record, path, time_fields) for record in records), opts)
-        crs = getattr(src, "crs_wkt", None) or getattr(src, "crs", None)
+        crs = getattr(src, "crs_wkt", None) or None
     return _result(features, path, {"format": "flatgeobuf", "backend": "fiona", "crs": crs})
 
 
@@ -94,7 +101,7 @@ def _feature_from_record(record: Any, path: Path, time_fields: Sequence[str]) ->
     raw_geometry = record.get("geometry")
     raw_geometry = getattr(raw_geometry, "__geo_interface__", raw_geometry)
     return QueryFeature(
-        id=record.get("id"),
+        id=int(record["id"]),
         properties=properties,
         geometry=dict(raw_geometry) if isinstance(raw_geometry, Mapping) else None,
         protocol="local-flatgeobuf",
@@ -103,7 +110,7 @@ def _feature_from_record(record: Any, path: Path, time_fields: Sequence[str]) ->
 
 
 def _read_fgb_pyogrio(pyogrio_mod: Any, path: Path, opts: FlatGeobufReadOptions) -> Result[QueryFeature]:
-    kwargs = _area_filter(opts) if opts.boxes else {}
+    kwargs = {"fid_as_index": True, **(_area_filter(opts) if opts.boxes else {})}
     if "mask" in kwargs:
         kwargs["mask"] = importlib.import_module("shapely.geometry").shape(kwargs["mask"])
     if opts.columns is not None and not opts.needs_every_row:
@@ -111,89 +118,101 @@ def _read_fgb_pyogrio(pyogrio_mod: Any, path: Path, opts: FlatGeobufReadOptions)
     if opts.max_features is not None and not opts.needs_every_row:
         kwargs["max_features"] = opts.max_features
     dataframe = pyogrio_mod.read_dataframe(str(path), **kwargs)
-    if _import_optional("pyarrow") is not None and _has_rounded_integers(pyogrio_mod, path, dataframe):
+    kinds = _column_kinds(pyogrio_mod, path)
+    if _import_optional("pyarrow") is not None and _has_rounded_integers(dataframe, kinds):
         dataframe = pyogrio_mod.read_dataframe(
             str(path), use_arrow=True, arrow_to_pandas_kwargs={"integer_object_nulls": True}, **kwargs
         )
-    features = select_rows(_features_from_dataframe(dataframe, path), opts)
-    crs = str(getattr(dataframe, "crs", "")) or None
-    return _result(features, path, {"format": "flatgeobuf", "backend": "pyogrio", "crs": crs})
+    features = select_rows(_features_from_dataframe(dataframe, path, kinds), opts)
+    crs = getattr(dataframe, "crs", None)
+    raw = {"format": "flatgeobuf", "backend": "pyogrio", "crs": None if crs is None else str(crs)}
+    return _result(features, path, raw)
 
 
-def _has_rounded_integers(pyogrio_mod: Any, path: Path, dataframe: Any) -> bool:
+def _column_kinds(pyogrio_mod: Any, path: Path) -> dict[str, str]:
+    """Return the type that the file gives each column, which pandas changes when a value is missing."""
+    info = pyogrio_mod.read_info(str(path))
+    return {name: str(kind) for name, kind in zip(info["fields"], info["dtypes"], strict=True)}
+
+
+def _has_rounded_integers(dataframe: Any, kinds: Mapping[str, str]) -> bool:
     """Whether an integer column of the file, which holds a null, was read as floats that lost digits.
 
     Arrow keeps the digits. It is not the first choice because it cannot read an empty selection of an indexed file.
     """
-    large = {
-        str(name)
-        for name, kind in getattr(dataframe, "dtypes", {}).items()
-        if kind == "float64" and (dataframe[name].abs() >= _LARGEST_EXACT_FLOAT).any()
+    return any(
+        kinds.get(name, "").startswith("int")
+        and any(isinstance(value, float) and abs(value) >= _LARGEST_EXACT_FLOAT for value in column)
+        for name, column in dataframe.items()
+    )
+
+
+def _features_from_dataframe(dataframe: Any, path: Path, kinds: Mapping[str, str]) -> Iterator[QueryFeature]:
+    geometry_column = getattr(dataframe, "_geometry_column_name", None)
+    columns = {
+        str(name): [_stored_value(value, kinds.get(name, "")) for value in column]
+        for name, column in dataframe.items()
+        if name != geometry_column
     }
-    if not large:
-        return False
-    info = pyogrio_mod.read_info(str(path))
-    kinds = dict(zip(info["fields"], info["dtypes"], strict=True))
-    return any(str(kinds.get(name, "")).startswith("int") for name in large)
-
-
-def _features_from_dataframe(dataframe: Any, path: Path) -> Iterator[QueryFeature]:
-    geometry_column = getattr(dataframe, "_geometry_column_name", "geometry")
-    for index, row in dataframe.iterrows():
-        geometry = getattr(row.get(geometry_column, None), "__geo_interface__", None)
+    shapes = dataframe[geometry_column] if geometry_column else [None] * len(dataframe.index)
+    for position, (feature_id, shape) in enumerate(zip(dataframe.index, shapes, strict=True)):
+        geometry = getattr(shape, "__geo_interface__", None)
         yield QueryFeature(
-            id=index,
-            properties={str(name): value for name, value in row.items() if name != geometry_column},
+            id=int(feature_id),
+            properties={name: values[position] for name, values in columns.items()},
             geometry=dict(geometry) if isinstance(geometry, Mapping) else None,
             protocol="local-flatgeobuf",
             source=str(path),
         )
 
 
+def _stored_value(value: Any, kind: str) -> Any:
+    value = native_value(value)
+    if isinstance(value, float) and kind.startswith(("int", "bool")):
+        return bool(value) if kind == "bool" else int(value)
+    return value
+
+
 def _result(features: tuple[QueryFeature, ...], path: Path, raw: dict[str, Any]) -> Result[QueryFeature]:
+    reference = file_reference(raw["crs"])
     return Result(
-        features=features,
+        features=with_reference(features, reference),
         total_count=len(features),
         extent=compute_extent(feature.geometry for feature in features),
         protocol="local-flatgeobuf",
         source_id=str(path),
-        raw=raw,
+        raw={**raw, "spatialReference": reference},
     )
 
 
-def _infer_fiona_schema(features: Sequence[QueryFeature]) -> dict[str, Any]:
-    geom_type = "Unknown"
-    for feat in features:
-        if feat.geometry and feat.geometry.get("type"):
-            geom_type = str(feat.geometry["type"])
-            break
-    prop_types: dict[str, str] = {}
-    for col in _collect_property_columns(features):
-        sample = next((feat.properties.get(col) for feat in features if feat.properties.get(col) is not None), None)
-        if isinstance(sample, bool):
-            prop_types[col] = "bool"
-        elif isinstance(sample, int):
-            prop_types[col] = "int"
-        elif isinstance(sample, float):
-            prop_types[col] = "float"
-        elif isinstance(sample, datetime):
-            prop_types[col] = "datetime"
-        else:
-            prop_types[col] = "str"
-    return {"geometry": geom_type, "properties": prop_types}
+def _fiona_schema(features: Sequence[QueryFeature], columns: Mapping[str, Column]) -> dict[str, Any]:
+    types = (str(feature.geometry["type"]) for feature in features if feature.geometry and feature.geometry.get("type"))
+    return {"geometry": next(types, "Unknown"), "properties": {name: column.kind for name, column in columns.items()}}
 
 
-def _write_fgb_fiona(features: Sequence[QueryFeature], path: Path, opts: FlatGeobufWriteOptions) -> int:
+def _write_fgb_fiona(source: XYFeatures, path: Path, opts: FlatGeobufWriteOptions) -> None:
     _, fiona_mod = _select_fgb_backend("fiona")
-    schema = _infer_fiona_schema(features)
+    columns = _typed_columns(source.features)
+    schema = _fiona_schema(source.features, columns)
     layer_opts = {"SPATIAL_INDEX": "YES" if opts.spatial_index else "NO"}
-    with fiona_mod.open(str(path), "w", driver="FlatGeobuf", crs=opts.crs, schema=schema, **layer_opts) as dst:
-        for feat in features:
-            dst.write({"geometry": feat.geometry, "properties": dict(feat.properties)})
-    return len(features)
+    with fiona_mod.open(str(path), "w", driver="FlatGeobuf", crs=source.crs, schema=schema, **layer_opts) as dst:
+        for position, feature in enumerate(source.features):
+            properties = {name: column.values[position] for name, column in columns.items()}
+            dst.write({"geometry": feature.geometry, "properties": properties})
 
 
-def _write_fgb_pyogrio(features: Sequence[QueryFeature], path: Path, opts: FlatGeobufWriteOptions) -> int:
+def _typed_columns(features: Sequence[QueryFeature]) -> dict[str, Column]:
+    return {
+        name: typed_column(feature.properties.get(name) for feature in features)
+        for name in _collect_property_columns(features)
+    }
+
+
+#: The pandas types that hold a missing value without changing the others.
+_NULLABLE_DTYPES: Mapping[ColumnKind, str] = {"bool": "boolean", "int": "Int64", "float": "Float64"}
+
+
+def _write_fgb_pyogrio(source: XYFeatures, path: Path, opts: FlatGeobufWriteOptions) -> None:
     _, pyogrio_mod = _select_fgb_backend("pyogrio")
     geopandas = _import_optional("geopandas")
     if geopandas is None:
@@ -201,18 +220,21 @@ def _write_fgb_pyogrio(features: Sequence[QueryFeature], path: Path, opts: FlatG
             "Writing FlatGeobuf via pyogrio requires 'geopandas' (or install 'fiona'). "
             "Install with:  pip install honua-sdk[geopandas] pyogrio"
         )
-    fc_features = [
-        {"type": "Feature", "id": feat.id, "properties": dict(feat.properties), "geometry": feat.geometry}
-        for feat in features
-    ]
-    gdf = geopandas.GeoDataFrame.from_features(fc_features, crs=opts.crs)
+    pandas = importlib.import_module("pandas")
+    columns = _typed_columns(source.features)
+    frame = pandas.DataFrame({
+        name: pandas.Series(column.values, dtype=_NULLABLE_DTYPES.get(column.kind))
+        for name, column in columns.items()
+    }, index=range(len(source.features)))
+    shape = importlib.import_module("shapely.geometry").shape
+    geometry_name = _available_geometry_column(frame.columns)
+    frame[geometry_name] = [shape(feature.geometry) if feature.geometry else None for feature in source.features]
     pyogrio_mod.write_dataframe(
-        gdf,
+        geopandas.GeoDataFrame(frame, geometry=geometry_name, crs=source.crs),
         str(path),
         driver="FlatGeobuf",
         layer_options={"SPATIAL_INDEX": "YES" if opts.spatial_index else "NO"},
     )
-    return len(features)
 
 
 def read_flatgeobuf(
@@ -235,14 +257,18 @@ def write_flatgeobuf(
     *,
     options: FlatGeobufWriteOptions | None = None,
 ) -> int:
-    """Write Honua features or a GeoJSON ``FeatureCollection`` to a local FlatGeobuf file."""
+    """Write Honua features or a GeoJSON ``FeatureCollection`` to a local FlatGeobuf file.
+
+    The file gets the coordinate system that the features state. Features in different
+    systems raise :class:`ValueError`. A column whose values fit no single number type
+    without a change is written as text.
+    """
     opts = options or FlatGeobufWriteOptions()
-    normalized = normalize_input_features(features)
-    resolved = Path(path)
+    source = xy_features(features, crs=opts.crs)
     backend_name, _ = _select_fgb_backend(opts.backend)
-    if backend_name == "fiona":
-        return _write_fgb_fiona(normalized, resolved, opts)
-    return _write_fgb_pyogrio(normalized, resolved, opts)
+    write = _write_fgb_fiona if backend_name == "fiona" else _write_fgb_pyogrio
+    write(source, Path(path), opts)
+    return len(source.features)
 
 
 __all__ = [

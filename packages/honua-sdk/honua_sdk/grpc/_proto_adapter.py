@@ -88,8 +88,9 @@ def to_proto_request(request: models.QueryFeaturesRequest) -> pb2.QueryFeaturesR
             msg.spatial_filter.spatial_reference.latest_wkid = sf.spatial_reference.latest_wkid
             msg.spatial_filter.spatial_reference.wkt = sf.spatial_reference.wkt
         if sf.geometry is not None and not (isinstance(sf.geometry, Mapping) and not sf.geometry):
+            stated = sf.spatial_reference
             proto_geometry, geometry_spatial_reference = _to_proto_geometry(
-                sf.geometry, sf.spatial_reference.wkid if sf.spatial_reference else None
+                sf.geometry, (stated.latest_wkid or stated.wkid or None) if stated else None
             )
             msg.spatial_filter.geometry.CopyFrom(proto_geometry)
         if not sf.spatial_reference and geometry_spatial_reference:

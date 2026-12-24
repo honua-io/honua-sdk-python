@@ -9,6 +9,7 @@ import pytest
 from honua_sdk._polygon_rings import polygon_parts
 from honua_sdk._source_grpc import _build_grpc_request
 from honua_sdk.grpc._proto_adapter import _convert_geometry, to_proto_request
+from honua_sdk.grpc._models import QueryFeaturesRequest, SpatialFilter, SpatialReference
 from honua_sdk.models import Query, SourceDescriptor
 from honua_sdk.models._geometry import geometry_to_geo_interface
 
@@ -45,6 +46,16 @@ def test_a_box_across_the_antimeridian_is_sent_as_the_box_on_each_side() -> None
 
     assert which == "multi_polygon"
     assert area.equals(shapely.union(shapely.box(170, -20, 180, 10), shapely.box(-180, -20, -170, 10)))
+
+
+def test_the_latest_wkid_of_a_filter_says_where_its_box_crosses_the_antimeridian() -> None:
+    envelope = {"xmin": 19_000_000, "ymin": 0, "xmax": -19_000_000, "ymax": 10}
+    spatial_filter = SpatialFilter(geometry=envelope, spatial_reference=SpatialReference(latest_wkid=3857))
+
+    message = to_proto_request(QueryFeaturesRequest(service_id="s", layer_id=0, spatial_filter=spatial_filter))
+
+    polygons = message.spatial_filter.geometry.multi_polygon.polygons
+    assert [max(vertex.x for vertex in polygon.rings[0].coords) for polygon in polygons] == [_WEB_MERCATOR_EDGE, -19_000_000]
 
 
 def test_a_plain_box_is_sent_as_one_clockwise_ring() -> None:

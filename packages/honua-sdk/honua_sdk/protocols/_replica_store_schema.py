@@ -32,6 +32,8 @@ CREATE TABLE IF NOT EXISTS replicas (
     page_token TEXT,
     layer_server_gens_json TEXT NOT NULL,
     updated_at INTEGER NOT NULL,
+    is_partial INTEGER NOT NULL DEFAULT 0,
+    download_unfinished INTEGER NOT NULL DEFAULT 0,
     replica_sr INTEGER
 );
 
@@ -62,7 +64,10 @@ CREATE TABLE IF NOT EXISTS pending_edits (
     created_at INTEGER NOT NULL,
     upload_key TEXT,
     rejection TEXT,
-    outcome_unknown INTEGER NOT NULL DEFAULT 0
+    outcome_unknown INTEGER NOT NULL DEFAULT 0,
+    overtaken INTEGER NOT NULL DEFAULT 0,
+    -- 0: not since a download changed the feature. 1: sent. 2: sent again after such a download.
+    sent INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS pending_edits_by_feature ON pending_edits (replica_id, layer_id, object_id);
@@ -95,11 +100,19 @@ CREATE TABLE IF NOT EXISTS conflicts (
 """
 
 _ADDED_COLUMNS = {
-    "replicas": {"replica_sr": f"INTEGER DEFAULT {UNRECORDED_REPLICA_SR}"},
+    "replicas": {
+        "is_partial": "INTEGER NOT NULL DEFAULT 0",
+        # An earlier release did not record whether its last download finished.
+        "download_unfinished": "INTEGER NOT NULL DEFAULT 1",
+        "replica_sr": f"INTEGER DEFAULT {UNRECORDED_REPLICA_SR}",
+    },
     "pending_edits": {
         "upload_key": "TEXT",
         "rejection": "TEXT",
         "outcome_unknown": "INTEGER NOT NULL DEFAULT 0",
+        "overtaken": "INTEGER NOT NULL DEFAULT 0",
+        # An earlier release did not record whether it has sent an edit.
+        "sent": "INTEGER NOT NULL DEFAULT 1",
     },
     "conflicts": {
         "client_operation": "TEXT",
@@ -113,8 +126,9 @@ _ADDED_COLUMNS = {
 UPSERT_REPLICA_SQL = """
 INSERT INTO replicas (
     replica_id, service_id, replica_name, sync_model,
-    server_gen, checkpoint, page_token, layer_server_gens_json, updated_at, replica_sr
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    server_gen, checkpoint, page_token, layer_server_gens_json, updated_at, is_partial, replica_sr,
+    download_unfinished
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
 ON CONFLICT(replica_id) DO UPDATE SET
     service_id=excluded.service_id,
     replica_name=excluded.replica_name,
@@ -124,6 +138,7 @@ ON CONFLICT(replica_id) DO UPDATE SET
     page_token=excluded.page_token,
     layer_server_gens_json=excluded.layer_server_gens_json,
     updated_at=excluded.updated_at,
+    is_partial=excluded.is_partial,
     replica_sr=excluded.replica_sr
 """
 
@@ -150,8 +165,8 @@ INSERT INTO conflicts (
 """
 
 INSERT_PENDING_EDIT_SQL = """
-INSERT INTO pending_edits (replica_id, layer_id, operation, object_id, payload_json, created_at, rejection)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO pending_edits (replica_id, layer_id, operation, object_id, payload_json, created_at, rejection, sent)
+VALUES (?, ?, ?, ?, ?, ?, ?, 0)
 """
 
 _GLOBAL_ID_KEYS = ("globalid", "GlobalID", "GLOBALID")
@@ -167,6 +182,25 @@ def prepare_schema(connection: sqlite3.Connection) -> None:
             if name not in present:
                 connection.execute(f"ALTER TABLE {table} ADD COLUMN {name} {declaration}")
     connection.commit()
+
+
+def replica_params(state: LocalReplicaState) -> tuple[Any, ...]:
+    """Return the values of *state* for ``UPSERT_REPLICA_SQL``."""
+    updated_at = state.updated_at or now_ms()
+    gens_json = json.dumps({str(k): int(v) for k, v in state.layer_server_gens.items()}, separators=(",", ":"))
+    return (
+        state.replica_id,
+        state.service_id,
+        state.replica_name,
+        state.sync_model,
+        state.server_gen,
+        state.checkpoint,
+        state.page_token,
+        gens_json,
+        updated_at,
+        int(state.is_partial),
+        state.replica_sr,
+    )
 
 
 def now_ms() -> int:
@@ -233,6 +267,7 @@ def row_to_replica_state(row: sqlite3.Row) -> LocalReplicaState:
         page_token=row["page_token"],
         layer_server_gens=layer_gens,
         updated_at=int(row["updated_at"]),
+        is_partial=bool(row["is_partial"]),
         replica_sr=row["replica_sr"],
     )
 

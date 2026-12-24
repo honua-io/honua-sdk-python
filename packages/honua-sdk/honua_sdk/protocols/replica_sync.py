@@ -14,9 +14,8 @@ from honua_sdk.errors import HonuaHttpError
 from honua_sdk.models import ServiceAddress
 
 from ._base import _AsyncProtocol, _SyncProtocol
-from ._replica_conflicts import with_sent_edits
-from ._replica_downloads import PullWindows
-from ._replica_edit_rules import with_success_only_if_all_applied
+from ._replica_downloads import PullWindows, continuing_download, download_position
+from ._replica_edit_rules import with_sent_edits, with_success_only_if_all_applied
 from ._replica_grpc_codec import (
     grpc_call_kwargs,
     lost_position,
@@ -138,7 +137,7 @@ def _explicit_push_options(
         replica_id=replica_id,
         sync_direction="upload",
         edits=edits,
-        replica_server_gen=state.server_gen if state is not None else None,
+        replica_server_gen=download_position(state) if state is not None else None,
     )
 
 
@@ -227,8 +226,14 @@ class ReplicaSyncClient(_SyncProtocol):
 
         The download position in ``store`` moves only when the reply is complete. When the
         reply exceeds the transfer limit, use :meth:`pull_changes` to download the rest.
+        Without a ``replica_server_gen`` the download starts at the stored position, and one
+        that starts later raises, because the store would miss the changes in between.
         """
+        if store is not None:
+            options = continuing_download(options, store.get_replica(options.replica_id))
         form = build_synchronize_form(options)
+        if store is not None and options.sync_direction != "upload":
+            store.begin_download(options.replica_id)
         payload = self._json(
             "POST",
             f"{self.path}/synchronizeReplica",
@@ -259,10 +264,15 @@ class ReplicaSyncClient(_SyncProtocol):
         When the changes since that position are gone from the server, it sends a complete
         copy. This replaces the stored features once all of it has arrived, and the result
         states ``full_resync_required``. Queued edits stay.
+
+        A change to a feature with a queued edit opens a conflict in ``store`` that holds both
+        sides: see ``store.list_conflicts()``. After a pull that did not finish, a push with
+        ``conflict_handling="manualReview"`` raises until another one does.
         """
         state = store.get_replica(replica_id) if store is not None else None
         if store is None or state is None:
             return self.synchronize(SynchronizeReplicaOptions(replica_id=replica_id), store=store)
+        store.begin_download(replica_id)
         windows = PullWindows(state)
         while windows.incomplete:
             window = self.synchronize(
@@ -295,7 +305,8 @@ class ReplicaSyncClient(_SyncProtocol):
 
         A long queue goes out in several requests that fit the server's edit limit, with the
         edits of one feature in order. With ``conflict_handling="manualReview"`` the server
-        does not apply an edit to a feature that it changed since the last download. The edit
+        does not apply an edit to a feature that it changed since the last download, and an edit
+        is not sent when a download delivered such a change after it was queued. The edit
         and the conflict stay in ``store`` until ``store.resolve_conflict()``. Explicit
         ``edits`` are one request as you built it, and the result is a ``success`` only when
         the server applied them all. To repeat them yourself, call
@@ -462,8 +473,14 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
 
         The download position in ``store`` moves only when the reply is complete. When the
         reply exceeds the transfer limit, use :meth:`pull_changes` to download the rest.
+        Without a ``replica_server_gen`` the download starts at the stored position, and one
+        that starts later raises, because the store would miss the changes in between.
         """
+        if store is not None:
+            options = continuing_download(options, store.get_replica(options.replica_id))
         form = build_synchronize_form(options)
+        if store is not None and options.sync_direction != "upload":
+            store.begin_download(options.replica_id)
         payload = await self._json(
             "POST",
             f"{self.path}/synchronizeReplica",
@@ -494,10 +511,15 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
         When the changes since that position are gone from the server, it sends a complete
         copy. This replaces the stored features once all of it has arrived, and the result
         states ``full_resync_required``. Queued edits stay.
+
+        A change to a feature with a queued edit opens a conflict in ``store`` that holds both
+        sides: see ``store.list_conflicts()``. After a pull that did not finish, a push with
+        ``conflict_handling="manualReview"`` raises until another one does.
         """
         state = store.get_replica(replica_id) if store is not None else None
         if store is None or state is None:
             return await self.synchronize(SynchronizeReplicaOptions(replica_id=replica_id), store=store)
+        store.begin_download(replica_id)
         windows = PullWindows(state)
         while windows.incomplete:
             window = await self.synchronize(
@@ -530,7 +552,8 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
 
         A long queue goes out in several requests that fit the server's edit limit, with the
         edits of one feature in order. With ``conflict_handling="manualReview"`` the server
-        does not apply an edit to a feature that it changed since the last download. The edit
+        does not apply an edit to a feature that it changed since the last download, and an edit
+        is not sent when a download delivered such a change after it was queued. The edit
         and the conflict stay in ``store`` until ``store.resolve_conflict()``. Explicit
         ``edits`` are one request as you built it, and the result is a ``success`` only when
         the server applied them all. To repeat them yourself, call

@@ -106,7 +106,8 @@ with HonuaClient("https://honua.example", auth_provider=CallableAuthProvider(cur
 
 Auth headers are attached only to the configured base URL authority. When
 redirects are enabled, `Authorization` and `X-API-Key` are stripped from
-cross-host redirects.
+cross-host redirects. The realtime client, over WebSockets and server-sent events,
+and `HonuaMcpClient` never follow a redirect, whatever HTTP client you supply.
 
 gRPC follows the same rule. Calls carry the credential to the host and port of
 the base URL only. When gRPC has an address of its own, name it when you create

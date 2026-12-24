@@ -246,10 +246,28 @@ def _import_websockets_modules() -> tuple[Any, type[BaseException], tuple[type[B
     return client_mod, closed_exc, handshake_types
 
 
+def _without_redirects(connect: Any) -> Any:
+    """Return *connect* so that it reports a redirected handshake instead of sending the headers on."""
+    if not isinstance(connect, type):
+        return connect
+
+    class _DirectConnect(connect):  # type: ignore[misc]
+        def process_redirect(self, exc: Exception) -> Exception:
+            return exc
+
+        def handle_redirect(self, uri: str) -> None:
+            raise WebSocketHandshakeError("WebSocket handshake failed (redirected).")
+
+    return _DirectConnect
+
+
 async def default_websocket_connect(request: WebSocketConnectRequest) -> WebSocketConnection:
-    """Open a WebSocket using the optional ``websockets`` package (imported lazily)."""
+    """Open a WebSocket using the optional ``websockets`` package (imported lazily).
+
+    A redirected handshake raises :class:`WebSocketHandshakeError`; the headers go only to ``request.url``.
+    """
     client_mod, closed_exc, handshake_types = _import_websockets_modules()
-    connect_fn = client_mod.connect
+    connect_fn = _without_redirects(client_mod.connect)
     headers = dict(request.headers)
     kwargs: dict[str, Any] = {
         "max_size": request.max_message_bytes,

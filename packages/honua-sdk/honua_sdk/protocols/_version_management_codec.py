@@ -324,3 +324,10 @@ def parse_post_response(payload: Mapping[str, Any]) -> PostResult | VersionJobSt
         server_generation=req_int(payload, "serverGeneration", err),
         blocked_by_conflicts=bool_default_false(payload, "blockedByConflicts", err),
     )
+
+
+def require_success(reply: VersionMoment, action: str) -> VersionMoment:
+    """Return *reply*, or raise when it states that the server did not carry out *action*."""
+    if not reply.success:
+        raise HonuaVersionManagementError(f"The server did not {action} of the version.")
+    return reply

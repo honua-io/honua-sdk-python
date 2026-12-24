@@ -196,6 +196,7 @@ _COMMON_RULES: tuple[Rule, ...] = (
     _rule(r"\bAsyncIterable\b", "Iterable"),
     _rule(r"\bAsyncGenerator\b", "Generator"),
     _rule(r"\bAsyncContextManager\b", "ContextManager"),
+    _rule(r"\bAbstractAsyncContextManager\b", "AbstractContextManager"),
     _rule(r"\basynccontextmanager\b", "contextmanager"),
     _rule(r"\bpush_async_callback\b", "callback"),
     # ``Awaitable[T]`` → ``T`` (unwrap the awaitable). Handles a single level

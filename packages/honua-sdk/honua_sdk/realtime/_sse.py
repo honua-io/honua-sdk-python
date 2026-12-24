@@ -218,6 +218,7 @@ class _HttpxSseConnection:
                 pos = nl + 1
 
     async def _read_next_event(self) -> str | None:
+        """Return the next event that ended with an empty line. The rest of a stream that was cut off is no event."""
         if self._ready_events:
             return self._ready_events.popleft()
         if not self._chunks_done:
@@ -226,12 +227,7 @@ class _HttpxSseConnection:
                 if self._ready_events:
                     return self._ready_events.popleft()
             self._chunks_done = True
-            if self._line_buf:
-                self._complete_line()
-                if self._ready_events:
-                    return self._ready_events.popleft()
-        trailing = self._buf.flush()
-        return self._consume_flushed(trailing) if trailing is not None else None
+        return None
 
     async def recv(self) -> str | bytes:
         if self._closed or self._exhausted:
@@ -298,7 +294,7 @@ async def open_sse_stream_connection(
         headers.setdefault("Last-Event-ID", request.last_event_id)
 
     client, owned_client = _create_sse_client(request, http_client)
-    stream_cm = client.stream("GET", request.url, headers=headers)
+    stream_cm = client.stream("GET", request.url, headers=headers, follow_redirects=False)
     try:
         response = await stream_cm.__aenter__()
     except httpx.TimeoutException as exc:

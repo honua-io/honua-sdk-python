@@ -17,7 +17,7 @@ from honua_sdk.protocols.replica_sync import (
     ReplicaSyncClient,
 )
 
-from _replica_server import OBJECT_ID_FIELD, REPLICA, ReplicaServer, download_window
+from _replica_server import OBJECT_ID_FIELD, REPLICA, ReplicaServer, download_window, feature
 
 POINT = {"x": 1.0, "y": 2.0}
 
@@ -60,6 +60,30 @@ def test_applied_edits_change_the_local_copy(
     assert updated.attributes == {"id": 900, "fid": 901, OBJECT_ID_FIELD: 1, "name": "renamed"}
     assert added.attributes == {"name": "added", OBJECT_ID_FIELD: 101}
     assert (updated.geometry, added.geometry) == (POINT, POINT)
+
+
+def test_a_removed_geometry_leaves_the_local_copy_too(
+    server: ReplicaServer, store: LocalReplicaStore, sync: ReplicaSyncClient
+) -> None:
+    store.upsert_features(REPLICA, 0, [{**feature(row, "with shape"), "geometry": POINT} for row in (1, 2)])
+    store.queue_edit(REPLICA, LocalEditDraft(0, "update", 1, {"geometry": None}))
+    store.queue_edit(REPLICA, LocalEditDraft(0, "update", 2, {"attributes": {"name": "renamed"}, "geometry": None}))
+
+    sync.push_edits(REPLICA, store=store)
+
+    assert [update["geometry"] for update in server.uploads[0]["features"]["updates"]] == [None, None]
+    assert [row.geometry for row in store.list_features(REPLICA, 0)] == [None, None]
+
+
+def test_an_edit_of_the_attributes_keeps_the_local_geometry(
+    store: LocalReplicaStore, sync: ReplicaSyncClient
+) -> None:
+    store.upsert_features(REPLICA, 0, [{**feature(1, "first"), "geometry": POINT}])
+    store.queue_edit(REPLICA, LocalEditDraft(0, "update", 1, {"attributes": {"name": "renamed"}}))
+
+    sync.push_edits(REPLICA, store=store)
+
+    assert store.list_features(REPLICA, 0)[0].geometry == POINT
 
 
 def test_an_edit_that_the_server_refused_does_not_change_the_local_copy(

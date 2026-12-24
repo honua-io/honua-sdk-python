@@ -20,6 +20,7 @@ from __future__ import annotations
 import base64
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -543,3 +544,9 @@ def test_raster_result_to_xarray_roundtrip(_isolated_audit_dir: Path) -> None:
     result = honua_gp.sa.Slope(RasterReference.from_layer_id("dem"))
     array = result.to_xarray()
     assert array.shape[-2:] == (3, 3)
+
+
+@pytest.mark.parametrize("value", [{"a": 1}, [], [None]])
+def test_a_raster_parameter_the_server_cannot_read_is_a_configuration_error(value: Any) -> None:
+    with pytest.raises(honua_gp.HonuaGpConfigurationError, match="width"):
+        honua_gp.sa.Idw(_POINTS_FC, power=2, parameters={"width": value})

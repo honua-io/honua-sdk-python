@@ -132,3 +132,10 @@ def test_submit_and_wait_missing_job_id_raises() -> None:
     with pytest.raises(ExecuteError) as info:
         submit_and_wait(transport, "p.test", {}, function="test.tool", sleep=_no_sleep)
     assert info.value.error_kind == "protocol"
+
+
+def test_a_timeout_reports_the_state_of_a_job_that_the_server_did_not_start() -> None:
+    transport = _Transport(["accepted"])
+    transport.execute = lambda _process, _payload: {"jobID": "j-1", "status": "accepted", "message": "Requeued: busy"}  # type: ignore[method-assign]
+    with pytest.raises(ExecuteError, match="accepted, Requeued: busy.*did not start it"):
+        submit_and_wait(transport, "p.test", {}, function="test.tool", timeout=0.0, sleep=_no_sleep)

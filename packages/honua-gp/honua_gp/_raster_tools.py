@@ -196,7 +196,10 @@ def merge_parameters(inputs: dict[str, Any], parameters: Mapping[str, Any] | Non
     for key, value in parameters.items():
         if value is None:
             continue
-        written = _parameter_value(key, value)
+        try:
+            written = _parameter_value(key, value)
+        except ValueError as error:
+            raise HonuaGpConfigurationError(str(error)) from error
         _validate_choice(key, str(written))
         inputs[key] = written
 

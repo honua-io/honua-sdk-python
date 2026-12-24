@@ -58,3 +58,12 @@ def test_raster_zones_keep_the_coordinate_system_they_name() -> None:
     honua_gp.sa.ZonalStatisticsAsTable(raster, zones)
     sent = processes.calls[0][1]["inputs"]["plan"]["steps"][0]["inputs"]["zones"]
     assert _srid(json.loads(base64.b64decode(sent))) == 26910
+
+
+def test_a_projected_result_without_a_label_is_in_the_requested_system() -> None:
+    point = {"type": "Feature", "geometry": {"type": "Point", "coordinates": [1, 2]}, "properties": {}}
+    setup_session(SAMPLE_LAYERS, fc_result([point]))
+    honua_gp.management.Project(ROADS_URI, "projected", 3857)
+    alias = honua_gp.get_session().get_layer("projected")
+    assert alias is not None and alias.output is not None
+    assert alias.output.srid == 3857

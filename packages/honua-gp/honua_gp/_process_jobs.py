@@ -33,6 +33,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from honua_sdk._geoprocessing_lifecycle import NOT_STARTED_HINT
+
 from ._errors import ExecuteError
 
 # Terminal OGC job states. ``successful`` is the only non-error terminal state.
@@ -150,7 +152,7 @@ def submit_and_wait(
             _try_dismiss(processes, job_id)
             raise ExecuteError(
                 f"{function} timed out after {timeout:g}s waiting for process "
-                f"{process_id} job {job_id} (last status: {status or 'unknown'}).",
+                f"{process_id} job {job_id} {_unfinished_state(status, status_info)}",
                 function=function,
                 error_kind="timeout",
                 compat_anchor=compat_anchor,
@@ -168,6 +170,12 @@ def submit_and_wait(
         status = _status(polled)
         if status in _TERMINAL:
             return _finalize(processes, process_id, job_id, status, status_info, function, compat_anchor)
+
+
+def _unfinished_state(status: str, status_info: Mapping[str, Any]) -> str:
+    message = status_info.get("message")
+    state = f"(last status: {status or 'unknown'}{f', {message}' if message else ''})."
+    return f"{state} {NOT_STARTED_HINT}" if status == "accepted" else state
 
 
 def _finalize(

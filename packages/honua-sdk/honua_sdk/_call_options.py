@@ -54,11 +54,12 @@ def _keep_credentials_at_their_origin(
 ) -> None:
     url = httpx.URL(kwargs["url"])
     address = httpx.URL(url if url.is_absolute_url else client._base_url)
+    path_in_service = url.path.removeprefix(getattr(client, "_base_url", url).path.rstrip("/"))
     is_readable_on_the_way = address.scheme == "http" and not _is_loopback_host(address.host)
     has_credentials = (
         bool(address.userinfo)
         or _has_credentials(kwargs, http_client)
-        or (is_readable_on_the_way and body_holds_credential(kwargs, address.path))
+        or (is_readable_on_the_way and body_holds_credential(kwargs, path_in_service))
     )
     ensure_secure_credential_transport(
         address,

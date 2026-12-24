@@ -20,11 +20,12 @@ _FEATURE_DATA = frozenset({"attributes", "properties"})
 
 
 def body_holds_credential(request: Mapping[str, Any], path: str) -> bool:
-    """Return whether the JSON document in *request*, the arguments of an HTTP call to *path*, holds a credential.
+    """Return whether the JSON document in *request*, the arguments of an HTTP call, holds a credential.
 
-    A credential is a field with the name of one, or a web address that carries one. The
-    attributes of a feature are the caller's data, whatever their names. The ``token`` in a
-    search is the position at which its next page starts.
+    *path* is the path of the call below the base URL of the client. A credential is a field
+    with the name of one, or a web address that carries one. The attributes of a feature are
+    the caller's data, whatever their names. The ``token`` in a search is the position at
+    which its next page starts.
     """
     if takes_feature_data(path):
         return False

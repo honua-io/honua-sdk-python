@@ -86,6 +86,14 @@ def test_the_attributes_of_a_feature_are_no_credentials(write: Callable[[HonuaCl
     assert b"token_no" in sent[0].content
 
 
+@pytest.mark.parametrize("base", ["/odata/", "/rest/services/parcels/FeatureServer/"])
+def test_the_base_address_does_not_turn_a_body_into_feature_data(base: str) -> None:
+    client = HonuaClient(_PLAIN + base, transport=httpx.MockTransport(lambda _: httpx.Response(200, json={})))
+
+    with pytest.raises(ValueError, match="plain HTTP"):
+        client._request("POST", "/items", json_body={"password": "secret"})
+
+
 def test_a_password_in_a_body_goes_to_a_loopback_address() -> None:
     client = HonuaClient("http://127.0.0.1:8080", transport=httpx.MockTransport(lambda _: httpx.Response(200, json={})))
 

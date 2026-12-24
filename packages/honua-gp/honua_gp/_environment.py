@@ -15,8 +15,8 @@ _DEFAULT_KEYWORDS: Mapping[str, str] = {"extent": "DEFAULT", "cellSize": "MAXOF"
 
 _VECTOR_REASON = "the server returns the output in the input layer's spatial reference and extent"
 _RASTER_REASON = (
-    "the server keeps the input raster's area, cells and coordinate system. Use sa.Clip, sa.Resample or "
-    "sa.ProjectRaster on the input or the result instead"
+    "the server chooses the area, cells and coordinate system of the output from the input. Use sa.Clip, sa.Resample "
+    "or sa.ProjectRaster on the input or the result instead"
 )
 
 

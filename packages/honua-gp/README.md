@@ -76,7 +76,9 @@ name its service.
 The tools under `gp.sa` refuse `env.extent`, `env.mask`, `env.cellSize`,
 `env.snapRaster` and `env.outputCoordinateSystem`, because the server's raster
 processes cannot apply them. Pass the value to `gp.sa.Clip`, `gp.sa.Resample`
-or `gp.sa.ProjectRaster` instead.
+or `gp.sa.ProjectRaster` instead. `Resample` ignores `env.cellSize` and
+`ProjectRaster` ignores `env.outputCoordinateSystem`, because their own argument
+wins.
 
 ## Editing rows with cursors
 

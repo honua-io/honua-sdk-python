@@ -11,7 +11,7 @@ from honua_sdk._async_page_walker import walk_json_pages_async, walk_rows_async
 from honua_sdk._bbox import format_bbox
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from honua_sdk._http import encode_path_segment
-from honua_sdk._json_pages import JsonPageRequest, JsonPageSource, PageLayout, json_page_window
+from honua_sdk._json_pages import JsonPageRequest, JsonPageSource, PageLayout, query_page_window
 from honua_sdk._page_walk import PageWindow
 from honua_sdk._page_walker import walk_json_pages, walk_rows
 from honua_sdk._responses import with_rows
@@ -149,7 +149,7 @@ class OgcTilesClient(_SyncProtocol):
         return self._json("GET", _ogc_collection_path(self.root, collection_id), params=_params({"f": response_format}, extra_params))
 
     def tile_matrix_sets(self) -> JsonObject:
-        return self._json("GET", f"{self.root}/tileMatrixSets")
+        return with_rows(self._json("GET", f"{self.root}/tileMatrixSets"), "tileMatrixSets")
 
     def tile_matrix_set(self, tile_matrix_set_id: str) -> JsonObject:
         return self._json("GET", f"{self.root}/tileMatrixSets/{encode_path_segment(tile_matrix_set_id)}")
@@ -271,7 +271,7 @@ class OgcProcessesClient(_SyncProtocol):
         return self._json("GET", f"{self.root}/conformance", params=_params({"f": response_format}, extra_params))
 
     def processes(self) -> JsonObject:
-        return self._json("GET", f"{self.root}/processes")
+        return with_rows(self._json("GET", f"{self.root}/processes"), "processes")
 
     def process(self, process_id: str) -> JsonObject:
         return self._json("GET", f"{self.root}/processes/{encode_path_segment(process_id)}")
@@ -280,13 +280,17 @@ class OgcProcessesClient(_SyncProtocol):
         return self._json("POST", f"{self.root}/processes/{encode_path_segment(process_id)}/execution", json_body=payload)
 
     def jobs(self) -> JsonObject:
-        return self._json("GET", f"{self.root}/jobs")
+        return with_rows(self._json("GET", f"{self.root}/jobs"), "jobs")
 
     def job(self, job_id: str) -> JsonObject:
         return self._json("GET", f"{self.root}/jobs/{encode_path_segment(job_id)}")
 
     def job_results(self, job_id: str) -> JsonObject:
         return self._json("GET", f"{self.root}/jobs/{encode_path_segment(job_id)}/results")
+
+    def job_result_bytes(self, job_id: str) -> bytes:
+        """Return the results of a job as the server sent them, for an output that is not JSON."""
+        return self._bytes(f"{self.root}/jobs/{encode_path_segment(job_id)}/results")
 
     def dismiss_job(self, job_id: str) -> None:
         self._json("DELETE", f"{self.root}/jobs/{encode_path_segment(job_id)}")
@@ -351,7 +355,7 @@ class AsyncOgcTilesClient(_AsyncProtocol):
         return await self._json("GET", _ogc_collection_path(self.root, collection_id), params=_params({"f": response_format}, extra_params))
 
     async def tile_matrix_sets(self) -> JsonObject:
-        return await self._json("GET", f"{self.root}/tileMatrixSets")
+        return with_rows(await self._json("GET", f"{self.root}/tileMatrixSets"), "tileMatrixSets")
 
     async def tile_matrix_set(self, tile_matrix_set_id: str) -> JsonObject:
         return await self._json("GET", f"{self.root}/tileMatrixSets/{encode_path_segment(tile_matrix_set_id)}")
@@ -469,7 +473,7 @@ class AsyncOgcProcessesClient(_AsyncProtocol):
         return await self._json("GET", f"{self.root}/conformance", params=_params({"f": response_format}, extra_params))
 
     async def processes(self) -> JsonObject:
-        return await self._json("GET", f"{self.root}/processes")
+        return with_rows(await self._json("GET", f"{self.root}/processes"), "processes")
 
     async def process(self, process_id: str) -> JsonObject:
         return await self._json("GET", f"{self.root}/processes/{encode_path_segment(process_id)}")
@@ -478,13 +482,17 @@ class AsyncOgcProcessesClient(_AsyncProtocol):
         return await self._json("POST", f"{self.root}/processes/{encode_path_segment(process_id)}/execution", json_body=payload)
 
     async def jobs(self) -> JsonObject:
-        return await self._json("GET", f"{self.root}/jobs")
+        return with_rows(await self._json("GET", f"{self.root}/jobs"), "jobs")
 
     async def job(self, job_id: str) -> JsonObject:
         return await self._json("GET", f"{self.root}/jobs/{encode_path_segment(job_id)}")
 
     async def job_results(self, job_id: str) -> JsonObject:
         return await self._json("GET", f"{self.root}/jobs/{encode_path_segment(job_id)}/results")
+
+    async def job_result_bytes(self, job_id: str) -> bytes:
+        """Return the results of a job as the server sent them, for an output that is not JSON."""
+        return await self._bytes(f"{self.root}/jobs/{encode_path_segment(job_id)}/results")
 
     async def dismiss_job(self, job_id: str) -> None:
         await self._json("DELETE", f"{self.root}/jobs/{encode_path_segment(job_id)}")
@@ -749,7 +757,7 @@ class OgcRecordsCollectionClient:
             sortby=sortby,
             type=type,
         )
-        source = _record_pages(self.collection_id, params, json_page_window(page_size, limit, offset))
+        source = _record_pages(self.collection_id, params, query_page_window(params, (page_size, limit, offset)))
         yield from walk_json_pages(self.client, source)
 
     def records_all(self, **kwargs: Any) -> list[JsonObject]:
@@ -1017,7 +1025,7 @@ class AsyncOgcRecordsCollectionClient:
             sortby=sortby,
             type=type,
         )
-        source = _record_pages(self.collection_id, params, json_page_window(page_size, limit, offset))
+        source = _record_pages(self.collection_id, params, query_page_window(params, (page_size, limit, offset)))
         async for page in walk_json_pages_async(self.client, source):
             yield page
 

@@ -101,7 +101,7 @@ def _update_spec(
     return RawEndpoint(
         "PUT",
         f"/ogc/styles/{encode_path_segment(style_id)}",
-        lambda _response: None,
+        check_content,
         json_body=dict(style),
         headers=_update_style_headers(options),
         timeout=options.get("timeout"),

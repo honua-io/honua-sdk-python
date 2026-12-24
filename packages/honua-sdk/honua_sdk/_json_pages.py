@@ -75,6 +75,21 @@ def json_page_window(page_size: int | None, limit: int | None, offset: int | str
     )
 
 
+def query_page_window(
+    query: Mapping[str, Any] | None, arguments: tuple[int | None, int | None, int | None]
+) -> PageWindow:
+    """Return the rows to read for the page size, limit and offset in *arguments*.
+
+    A ``limit`` or ``offset`` in the *query* itself is the page size or the first
+    row, unless the arguments state another.
+    """
+    page_size, limit, offset = arguments
+    stated = query or {}
+    if page_size is None and stated.get("limit") is not None:
+        page_size = int(stated["limit"])
+    return json_page_window(page_size, limit, stated.get("offset") if offset is None else offset)
+
+
 class JsonPageSource:
     """The pages of one read of a list resource.
 
@@ -199,5 +214,6 @@ __all__ = [
     "dict_rows",
     "json_page_window",
     "next_link",
+    "query_page_window",
     "resolve_continuation_href",
 ]

@@ -11,7 +11,7 @@ import httpx
 
 from honua_sdk._async_page_walker import walk_json_pages_async, walk_rows_async
 from honua_sdk._http import encode_path_segment
-from honua_sdk._json_pages import JsonPageRequest, JsonPageSource, PageLayout, json_page_window
+from honua_sdk._json_pages import JsonPageRequest, JsonPageSource, PageLayout, query_page_window
 from honua_sdk._page_walker import walk_json_pages, walk_rows
 from honua_sdk._query import stac_items_refusal
 from honua_sdk._responses import with_rows
@@ -54,8 +54,7 @@ def _search_request(root: str, params: Params, json_body: Mapping[str, Any] | No
 
 def _item_pages(first: JsonPageRequest, page_size: int | None, limit: int | None) -> JsonPageSource:
     query = first.params if first.json_body is None else first.json_body
-    offset = (query or {}).get(_ITEM_PAGES.offset_param)
-    return JsonPageSource(_ITEM_PAGES, first, json_page_window(page_size, limit, offset))
+    return JsonPageSource(_ITEM_PAGES, first, query_page_window(query, (page_size, limit, None)))
 
 
 class StacClient(_SyncProtocol):

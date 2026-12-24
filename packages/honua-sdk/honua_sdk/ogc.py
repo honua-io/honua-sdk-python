@@ -11,7 +11,7 @@ from ._async_page_walker import walk_json_pages_async, walk_rows_async
 from ._bbox import format_bbox
 from ._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from ._http import encode_path_segment
-from ._json_pages import JsonPageRequest, JsonPageSource, PageLayout, dict_rows, json_page_window
+from ._json_pages import JsonPageRequest, JsonPageSource, PageLayout, dict_rows, query_page_window
 from ._page_walk import PageWindow
 from ._page_walker import walk_json_pages, walk_rows
 from ._responses import parse_json_response_body, with_rows
@@ -645,7 +645,7 @@ class HonuaOgcFeatureCollection(_SyncOgcCollectionH3Mixin):
         )
         yield from walk_json_pages(
             self.client,
-            _item_pages(self.collection_id, params, json_page_window(page_size, limit, offset)),
+            _item_pages(self.collection_id, params, query_page_window(params, (page_size, limit, offset))),
             timeout=timeout,
             extra_headers=extra_headers,
         )
@@ -1268,7 +1268,7 @@ class AsyncHonuaOgcFeatureCollection(_AsyncOgcCollectionH3Mixin):
         )
         async for page in walk_json_pages_async(
             self.client,
-            _item_pages(self.collection_id, params, json_page_window(page_size, limit, offset)),
+            _item_pages(self.collection_id, params, query_page_window(params, (page_size, limit, offset))),
             timeout=timeout,
             extra_headers=extra_headers,
         ):

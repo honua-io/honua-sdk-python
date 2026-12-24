@@ -21,7 +21,7 @@ from honua_sdk.protocols import BinaryResponse, ODataQuery
 
 
 # An answer that satisfies every list call of these path tests.
-_EVERY_LIST: dict[str, Any] = {"ok": True, "collections": [], "features": [], "value": []}
+_EVERY_LIST: dict[str, Any] = {"processes": [], "jobs": [], "tileMatrixSets": [], "ok": True, "collections": [], "features": [], "value": []}
 
 
 def test_ogc_maps_openapi_styled_and_tilesets_paths() -> None:
@@ -61,7 +61,7 @@ def test_ogc_tiles_landing_conformance_collection_matrix_and_dataset_paths() -> 
         seen.append(request.url.raw_path.decode("ascii").split("?")[0])
         if "/tiles/" in request.url.path and request.url.path.split("/")[-2].isdigit():
             return httpx.Response(200, content=b"tile-bytes")
-        return httpx.Response(200, json={"ok": True})
+        return httpx.Response(200, json=_EVERY_LIST)
 
     transport = httpx.MockTransport(handler)
     with HonuaClient("http://example.test", transport=transport) as client:
@@ -118,7 +118,7 @@ def test_ogc_processes_lifecycle_endpoints() -> None:
         seen.append((request.method, request.url.raw_path.decode("ascii").split("?")[0]))
         if request.method == "DELETE":
             return httpx.Response(204)
-        return httpx.Response(200, json={"ok": True})
+        return httpx.Response(200, json=_EVERY_LIST)
 
     transport = httpx.MockTransport(handler)
     with HonuaClient("http://example.test", transport=transport) as client:
@@ -592,7 +592,7 @@ async def test_async_ogc_processes_lifecycle() -> None:
         methods.append((request.method, request.url.path))
         if request.method == "DELETE":
             return httpx.Response(204)
-        return httpx.Response(200, json={"ok": True})
+        return httpx.Response(200, json=_EVERY_LIST)
 
     transport = httpx.MockTransport(handler)
     async with AsyncHonuaClient("http://example.test", transport=transport) as client:

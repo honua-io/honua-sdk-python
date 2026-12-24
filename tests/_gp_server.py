@@ -55,6 +55,8 @@ class GpServer:
             self.sent.append((parts[-2], json.loads(request.content)["inputs"]))
             if self.is_slow and "respond-async" not in request.headers.get("Prefer", ""):
                 return httpx.Response(408, json={"title": "Synchronous execution did not complete", "status": 408})
+            if self.failing == parts[-2] and "respond-async" not in request.headers.get("Prefer", ""):
+                return self._refused(500)
             is_done_at_once = self.failing is None and self.status_error is None
             return httpx.Response(201, json=self._status("successful" if is_done_at_once else "accepted"))
         if parts[:3] == ["ogc", "features", "collections"]:

@@ -348,9 +348,10 @@ SYNC_EXECUTION_WINDOW = 30.0
 
 
 def is_unanswered_execution(error: HonuaError) -> bool:
-    """Whether a synchronous execution ended without a result because it took too long, not because it is wrong."""
+    """Whether a synchronous execution took too long or failed on the server, so that a job can say what happened."""
     return isinstance(error, HonuaTimeoutError) or (
-        isinstance(error, HonuaHttpError) and error.status_code == HTTPStatus.REQUEST_TIMEOUT
+        isinstance(error, HonuaHttpError)
+        and (error.status_code == HTTPStatus.REQUEST_TIMEOUT or error.status_code >= HTTPStatus.INTERNAL_SERVER_ERROR)
     )
 
 

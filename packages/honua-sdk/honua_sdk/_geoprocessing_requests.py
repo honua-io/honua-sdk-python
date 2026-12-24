@@ -72,15 +72,21 @@ def _parameter_value(name: str, value: Any) -> Any:
     """
     if isinstance(value, Mapping):
         return with_srid(value) if value.get("type") == "FeatureCollection" else value
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, (list, tuple)):
-        is_flat = not any(isinstance(item, (Mapping, list, tuple)) for item in value)
-        return ",".join(str(item) for item in value) if is_flat and name not in _JSON_LIST_INPUTS else list(value)
-    return _parameter_text(name, value)
+    if hasattr(value, "tolist"):
+        value = value.tolist()
+    if not isinstance(value, (list, tuple, set, frozenset)):
+        return _parameter_text(name, value)
+    is_flat = not any(isinstance(item, (Mapping, list, tuple)) for item in value)
+    if not is_flat or name in _JSON_LIST_INPUTS:
+        return list(value)
+    if None in value:
+        raise ValueError(f"The list for {name} has an item that is None.")
+    return ",".join(_parameter_text(name, item) for item in value)
 
 
 def _parameter_text(name: str, value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
     if isinstance(value, LayerReference):
         return value.to_input_uri(process_id=name)
     if isinstance(value, ArtifactReference):
@@ -99,18 +105,22 @@ def _parameter_inputs(parameters: Mapping[str, Any] | None) -> JsonObject:
 def _boundary_inputs(boundary: Any, stated_srid: str | None) -> JsonObject:
     """Send the shape that cuts a raster together with the coordinate system it names."""
     if not isinstance(boundary, (Mapping, LayerReference)):
-        return {_BOUNDARY_INPUT: str(boundary)}
+        return {_BOUNDARY_INPUT: _parameter_text(_BOUNDARY_INPUT, boundary)}
     geometry, srid = _shape_and_srid(_BOUNDARY_INPUT, boundary)
     if None not in (srid, stated_srid) and srid != stated_srid:
         raise ValueError(f"The boundary is in EPSG:{srid}, but {_BOUNDARY_SRID_INPUT} is {stated_srid}.")
-    known = srid or stated_srid
+    known = srid or stated_srid or _assumed_srid(boundary)
     return {_BOUNDARY_INPUT: geometry, **({_BOUNDARY_SRID_INPUT: known} if known else {})}
 
 
 def _layer_inputs(process_id: str, layer: LayerReference, parameters: Mapping[str, Any] | None) -> JsonObject:
     """Build the inputs of a process that runs on the features of *layer*."""
     if not process_id.startswith("geometry."):
-        inputs = {**layer.to_inputs(), **_parameter_inputs(parameters)}
+        selected, given = layer.to_inputs(), _parameter_inputs(parameters)
+        twice = sorted(name for name in set(selected) & set(given) if selected[name] != given[name])
+        if twice:
+            raise ValueError(f"Both the layer and the parameters set {', '.join(twice)}. Set it in one place.")
+        inputs = {**selected, **given}
         if "fromSrid" in inputs and layer.kind != "catalogLayer":
             features = collection_in_data_uri(layer.to_input_uri(process_id=process_id)) or {}
             _refuse_two_srids(declared_srid(features), "fromSrid", inputs["fromSrid"])
@@ -163,12 +173,19 @@ def _is_shape(name: str, value: Any) -> bool:
 
 def _shape_wkb(name: str, shape: Mapping[str, Any] | LayerReference, srid: str) -> str:
     """Encode the second geometry of a ``geometry.*`` process, which works in the one coordinate system *srid*."""
-    geometry, own_srid = _shape_and_srid(name, shape)
+    geometry, named_srid = _shape_and_srid(name, shape)
+    own_srid = named_srid or _assumed_srid(shape)
     if own_srid not in (None, srid):
         raise ValueError(
             f"{name} is in EPSG:{own_srid}, but the features it is used on are in EPSG:{srid}. Reproject one first."
         )
     return geometry
+
+
+def _assumed_srid(shape: Mapping[str, Any] | LayerReference) -> str | None:
+    """Features without a named coordinate system are longitude and latitude. A bare geometry follows its target."""
+    is_bare = isinstance(shape, Mapping) and shape.get("type") not in ("Feature", "FeatureCollection")
+    return None if is_bare else str(WGS84_SRID)
 
 
 def _shape_and_srid(name: str, shape: Mapping[str, Any] | LayerReference) -> tuple[str, str | None]:

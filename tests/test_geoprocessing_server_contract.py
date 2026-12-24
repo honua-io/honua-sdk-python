@@ -9,8 +9,18 @@ from typing import Any
 import pytest
 
 from _gp_server import FEATURES, POINT, STREAM, UTM_4N, WEB_MERCATOR, GpServer, Run, in_crs, layer_output, runner, srid_of
-from honua_sdk.geoprocessing import LayerReference, LayerSelection, SpatialJoinOptions
+from honua_sdk.geoprocessing import GeoprocessingJobError, LayerReference, LayerSelection, SpatialJoinOptions
 from scripts.process_contract import ProcessRejectedError, check_execution
+
+
+class _Array:
+    """Stands for a NumPy array."""
+
+    def __init__(self, items: list[Any]) -> None:
+        self._items = items
+
+    def tolist(self) -> list[Any]:
+        return self._items
 
 
 @pytest.fixture(params=["sync", "async"])
@@ -218,6 +228,16 @@ def test_a_long_row_becomes_a_job_that_the_timeout_applies_to(run: Run, timeout:
     assert len(server.sent) == requests
 
 
+def test_a_failing_row_raises_the_error_of_its_job(run: Run) -> None:
+    geopandas = pytest.importorskip("geopandas")
+    from shapely.geometry import Point
+
+    frame = geopandas.GeoDataFrame(geometry=[Point(1, 2)], crs="EPSG:32604")
+    server = GpServer(failing="geometry.centroid")
+    with pytest.raises(GeoprocessingJobError, match=r"Bad ring\."):
+        run(server, lambda gp: gp.execute_dataframe("geometry.centroid", frame))
+
+
 def test_features_in_an_unknown_crs_do_not_fit_a_geometry_process(run: Run) -> None:
     unknown = {**FEATURES, "honua:spatialReference": {"schemaVersion": "honua.feature-crs/v1", "state": "unknown"}}
     server = GpServer()
@@ -274,6 +294,35 @@ def test_parameters_are_written_as_the_server_reads_them(run: Run) -> None:
         "dissolve": "true",
         "groupByFields": "zone,county",
     }
+
+
+@pytest.mark.parametrize(
+    ("value", "sent"),
+    [([True, False], "true,false"), ({"zone"}, "zone"), ([WEB_MERCATOR], "3857"), (_Array(["a", "b"]), "a,b")],
+    ids=["booleans", "set", "crs", "array"],
+)
+def test_every_kind_of_list_is_written_as_text(run: Run, value: Any, sent: str) -> None:
+    server = GpServer()
+    parameters = {"distance": 5, "groupByFields": value}
+    layer = LayerReference.from_catalog_layer(3)
+    run(server, lambda gp: gp.execute("analytics.buffer-aggregate", layer, parameters=parameters))
+    assert server.sent[0][1]["groupByFields"] == sent
+
+
+def test_a_list_with_a_missing_item_is_refused(run: Run) -> None:
+    parameters = {"distance": 5, "groupByFields": ["zone", None]}
+    layer = LayerReference.from_catalog_layer(3)
+    with pytest.raises(ValueError, match="groupByFields has an item that is None"):
+        run(GpServer(), lambda gp: gp.execute("analytics.buffer-aggregate", layer, parameters=parameters))
+
+
+def test_a_parameter_does_not_replace_the_selection_of_the_layer(run: Run) -> None:
+    server = GpServer()
+    layer = LayerReference.from_catalog_layer(3, selection=LayerSelection(where="zone = 1"))
+    parameters = {"distance": 5, "where": "objectid > 0"}
+    with pytest.raises(ValueError, match="the layer and the parameters set where"):
+        run(server, lambda gp: gp.execute("analytics.buffer-aggregate", layer, parameters=parameters))
+    assert server.sent == []
 
 
 def test_statistic_definitions_stay_objects(run: Run) -> None:

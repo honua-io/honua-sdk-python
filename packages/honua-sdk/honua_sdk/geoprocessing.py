@@ -659,9 +659,9 @@ class HonuaGeoprocessing(_SyncFluentGeoprocessingMixin):
     ) -> "gpd.GeoDataFrame":
         """Run a vector process over a GeoDataFrame and return a GeoDataFrame.
 
-        The features are sent in the frame's own coordinate system, which needs an EPSG code. A second geometry that
-        names no coordinate system is read in the same one. The result is in the one the process answers in, which is
-        the same one unless a parameter asks for another.
+        The features are sent in the frame's own coordinate system, which needs an EPSG code. Other features that
+        name no coordinate system are longitude and latitude. The result is in the system the process answers in,
+        which is the frame's own unless a parameter asks for another.
 
         A ``geometry.*`` process that works on one geometry runs once for each row, and the result keeps the index and
         the other columns of the frame. ``timeout`` applies to the job of each run. The server does not finish a run
@@ -677,7 +677,7 @@ class HonuaGeoprocessing(_SyncFluentGeoprocessingMixin):
         return self._finish(self.submit_request(process_id, inputs), ExecutionOptions(wait=wait))
 
     def _run_row(self, process_id: str, inputs: Mapping[str, Any], wait: WaitOptions) -> JsonObject:
-        """Run a short process in one request, which is several times faster than a job, or as a job if it is long."""
+        """Run a short process in one request, which is several times faster than a job, or as a job if that fails."""
         if wait.timeout is not None and wait.timeout < SYNC_EXECUTION_WINDOW:
             return self._run_job(process_id, inputs, wait)
         try:
@@ -1277,7 +1277,7 @@ class AsyncHonuaGeoprocessing(_AsyncFluentGeoprocessingMixin):
         return await self._finish(await self.submit_request(process_id, inputs), ExecutionOptions(wait=wait))
 
     async def _run_row(self, process_id: str, inputs: Mapping[str, Any], wait: WaitOptions) -> JsonObject:
-        """Run a short process in one request, which is several times faster than a job, or as a job if it is long."""
+        """Run a short process in one request, which is several times faster than a job, or as a job if that fails."""
         if wait.timeout is not None and wait.timeout < SYNC_EXECUTION_WINDOW:
             return await self._run_job(process_id, inputs, wait)
         try:

@@ -21,7 +21,7 @@ from .errors import HonuaError
 SPATIAL_REFERENCE_KEY = "honua:spatialReference"
 WGS84_SRID = 4326
 
-_REFERENCE_KEYS = ("coordRefSys", "crs")
+_REFERENCE_KEYS = (SPATIAL_REFERENCE_KEY, "coordRefSys", "crs")
 _SCHEMA_VERSION = "honua.feature-crs/v1"
 _EPSG_NAME_RE = re.compile(r"(?:^|[:/])EPSG(?::[^:]*:|:|/[^/]*/)(\d+)$", re.IGNORECASE)
 _LONGITUDE_FIRST_RE = re.compile(r"CRS:?84$", re.IGNORECASE)
@@ -29,11 +29,10 @@ _LONGITUDE_FIRST_RE = re.compile(r"CRS:?84$", re.IGNORECASE)
 
 def declared_srid(collection: Mapping[str, Any]) -> int | None:
     """The coordinate system *collection* names, or ``None`` when it names none."""
-    reference = collection.get(SPATIAL_REFERENCE_KEY)
-    if isinstance(reference, Mapping):
-        srid = reference.get("srid")
-        return srid if type(srid) is int and srid > 0 else None
     stated = _stated_references(collection)
+    if (label := stated.get(SPATIAL_REFERENCE_KEY)) is not None:
+        srid = label.get("srid") if isinstance(label, Mapping) else None
+        return srid if type(srid) is int and srid > 0 else None
     if (reference := stated.get("coordRefSys")) is not None:
         return _named_srid(reference, reference)
     crs = stated.get("crs")
@@ -43,7 +42,7 @@ def declared_srid(collection: Mapping[str, Any]) -> int | None:
 
 def is_unlabelled(collection: Mapping[str, Any]) -> bool:
     """Whether *collection* says nothing at all about its coordinate system, not even that it is unknown."""
-    return SPATIAL_REFERENCE_KEY not in collection and declared_srid(collection) is None
+    return not _stated_references(collection)
 
 
 def with_srid(collection: Mapping[str, Any], srid: int | None = None) -> Mapping[str, Any]:
@@ -58,12 +57,12 @@ def with_srid(collection: Mapping[str, Any], srid: int | None = None) -> Mapping
     known = srid if srid is not None else declared
     if known is None:
         return collection
-    in_order = collection if SPATIAL_REFERENCE_KEY in collection else _in_xy_order(collection)
-    return {**in_order, SPATIAL_REFERENCE_KEY: {"schemaVersion": _SCHEMA_VERSION, "state": "known", "srid": known}}
+    label = {"schemaVersion": _SCHEMA_VERSION, "state": "known", "srid": known}
+    return {**_in_xy_order(collection), SPATIAL_REFERENCE_KEY: label}
 
 
 def _stated_references(collection: Mapping[str, Any]) -> dict[str, Any]:
-    """The ``coordRefSys`` and ``crs`` members of *collection* or, when it has none, those its features agree on."""
+    """The members of *collection* that name its coordinate system or, when it has none, those its features agree on."""
     own = _references(collection)
     if own:
         return own
@@ -82,8 +81,9 @@ def _references(member: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _in_xy_order(collection: Mapping[str, Any]) -> dict[str, Any]:
-    reference = _stated_references(collection).get("coordRefSys")
-    if reference is None:
+    stated = _stated_references(collection)
+    reference = stated.get("coordRefSys")
+    if reference is None or SPATIAL_REFERENCE_KEY in stated:
         return dict(collection)
     ordered = _without_reference(collection)
     ordered["features"] = [_without_reference(feature) for feature in collection["features"]]
@@ -123,7 +123,7 @@ def as_feature_collection(value: Any) -> dict[str, Any] | None:
         return dict(value)
     if value.get("type") != "Feature" or "geometry" not in value:
         return None
-    reference = {key: value[key] for key in (*_REFERENCE_KEYS, SPATIAL_REFERENCE_KEY) if key in value}
+    reference = {key: value[key] for key in _REFERENCE_KEYS if key in value}
     return {**reference, "type": "FeatureCollection", "features": [dict(value)]}
 
 

@@ -147,6 +147,16 @@ def test_features_of_ogc_item_responses_keep_the_crs_they_agree_on(run: Run) -> 
         run(server, lambda gp: gp.clip({"type": "FeatureCollection", "features": [item(4326), item(3857)]}, FEATURES))
 
 
+def test_features_collected_from_several_results_keep_their_crs(run: Run) -> None:
+    label = in_crs(3857)["honua:spatialReference"]
+    labelled = {**POINT, "honua:spatialReference": label}
+    server = GpServer()
+    run(server, lambda gp: gp.buffer({"type": "FeatureCollection", "features": [labelled, labelled]}, 1))
+    assert srid_of(server.sent[0][1]["input"]) == 3857
+    with pytest.raises(ValueError, match="not all in the same coordinate system"):
+        run(server, lambda gp: gp.buffer({"type": "FeatureCollection", "features": [labelled, POINT]}, 1))
+
+
 def test_a_srid_that_contradicts_the_features_is_refused(run: Run) -> None:
     server = GpServer()
     parameters = {"distance": 1, "srid": 32604}
@@ -204,10 +214,13 @@ def test_a_second_geometry_in_another_crs_is_refused(run: Run) -> None:
     with pytest.raises(ValueError, match=r"EPSG:4326.*EPSG:3857"):
         intersect(lon_lat)
     assert server.sent == []
-    for same in (shape, feature, target):
+    with pytest.raises(ValueError, match=r"EPSG:4326.*EPSG:3857"):
+        intersect(feature)
+    assert server.sent == []
+    for same in (shape, target):
         intersect(same)
     wkb = geojson_to_base64_wkb(shape)
-    assert [inputs["intersectorWkb"] for _process, inputs in server.sent] == [wkb] * 3
+    assert [inputs["intersectorWkb"] for _process, inputs in server.sent] == [wkb] * 2
 
 
 def test_a_raster_boundary_keeps_its_crs(run: Run) -> None:
@@ -216,8 +229,10 @@ def test_a_raster_boundary_keeps_its_crs(run: Run) -> None:
     boundary = {**in_crs(3857), "features": [{"type": "Feature", "properties": {}, "geometry": shape}]}
     raster = RasterReference.from_layer_id(7)
     run(server, lambda gp: gp.submit_raster_process("raster.clip", raster, parameters={"boundary": boundary}))
-    (step,) = server.sent[0][1]["plan"]["steps"]
-    assert step["inputs"]["boundarySrid"] == "3857"
+    for unnamed in (boundary["features"][0], shape):
+        run(server, lambda gp, cut=unnamed: gp.submit_raster_process("raster.clip", raster, parameters={"boundary": cut}))
+    sent = [inputs["plan"]["steps"][0]["inputs"].get("boundarySrid") for _process, inputs in server.sent]
+    assert sent == ["3857", "4326", None]
 
 
 def test_a_chain_without_matches_still_works_in_its_crs(run: Run) -> None:

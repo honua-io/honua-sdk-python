@@ -112,7 +112,8 @@ class ChainRunOptions(TypedDict, total=False):
     """Optional execution controls accepted by :meth:`GeoprocessingChain.run`.
 
     ``timeout`` bounds the whole run. ``dismiss_on_cancel`` says whether an interrupted run also cancels the job it
-    was waiting for; without it, the wait options of each step decide.
+    was waiting for. Without it, the wait options of each step decide on the async client, and the sync client leaves
+    the job running.
     """
 
     timeout: float | None

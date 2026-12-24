@@ -8,7 +8,7 @@ from typing import Any
 import httpx
 import pytest
 
-from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaIncompleteResultError
+from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaHttpError, HonuaIncompleteResultError
 
 pytestmark = pytest.mark.anyio
 
@@ -185,3 +185,42 @@ async def test_look_alike_features_are_counted_from_the_first_row(client_type: A
     outcome = features.query_all(0, page_size=2, extra_params={"resultOffset": 3})
 
     assert len(await outcome if inspect.isawaitable(outcome) else outcome) == 6
+
+
+@pytest.mark.parametrize("client_type", [HonuaClient, AsyncHonuaClient])
+@pytest.mark.parametrize("protocol", [*_READS, "geoservices"])
+@pytest.mark.parametrize("status", [400, 503])
+async def test_a_server_with_a_highest_offset_still_answers_a_limited_read(
+    client_type: Any, protocol: str, status: int
+) -> None:
+    def server(request: httpx.Request) -> httpx.Response:
+        query = request.url.params
+        offset = int(query.get("offset") or query.get("$skip") or query.get("resultOffset") or 0)
+        if query.get("returnCountOnly") == "true":
+            return httpx.Response(200, json={"count": 20})
+        if offset > 10:
+            return httpx.Response(status, json={"error": {"code": status, "message": "The offset is too high."}})
+        page = {
+            "odata": {"value": [{"Name": "a"}] * 2, "@odata.count": 20},
+            "geoservices": {"features": [{"attributes": {"Name": "a"}}] * 2, "exceededTransferLimit": True},
+        }
+        return httpx.Response(200, json=page.get(protocol, {"features": [{"Name": "a"}] * 2, "numberMatched": 20}))
+
+    client = client_type("https://data.example.test", transport=httpx.MockTransport(server), max_retries=0)
+    reads = {
+        "features": lambda: client.ogc_features().items_all("c", page_size=2, limit=6),
+        "records": lambda: client.ogc_records().records_all("c", page_size=2, limit=6),
+        "stac": lambda: client.stac().items_all("c", page_size=2, limit=6),
+        "odata": lambda: client.odata().features_all(select="Name", page_size=2, limit=6),
+        "geoservices": lambda: client.feature_server("s").query_all(0, page_size=2, limit=6),
+    }
+
+    async def read() -> list[Any]:
+        rows = reads[protocol]()
+        return await rows if inspect.isawaitable(rows) else rows
+
+    if status == 400:
+        assert len(await read()) == 6
+    else:
+        with pytest.raises(HonuaHttpError):
+            await read()

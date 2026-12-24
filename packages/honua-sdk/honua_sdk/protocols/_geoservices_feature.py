@@ -10,10 +10,10 @@ from anyio import to_thread
 
 from honua_sdk import _endpoints
 from honua_sdk._geoservices_query import requests_statistics, statistics_order
-from honua_sdk._page_walk import PagePosition, PageReading, PageWindow, row_key_set
+from honua_sdk._page_walk import PagePosition, PageReading, PageWindow, refuses_offset, row_key_set
 from honua_sdk._responses import decode_model, required_rows
 from honua_sdk._retry_core import ReadForm
-from honua_sdk.errors import HonuaIncompleteResultError
+from honua_sdk.errors import HonuaHttpError, HonuaIncompleteResultError
 from honua_sdk.models import Feature, FeatureSet
 
 from ._base import CsvValue, JsonObject, Params, _csv, _params
@@ -106,6 +106,12 @@ class RepeatedPageCheck:
     def require_none(self, past_the_end: JsonObject) -> None:
         if past_the_end.get("features"):
             raise self._repeated()
+        self._offset_honoured = True
+
+    def accept_refusal(self, error: HonuaHttpError) -> None:
+        """Go on when the server refuses an offset as high as the match count, and raise any other *error*."""
+        if not refuses_offset(error):
+            raise error
         self._offset_honoured = True
 
     def _repeated(self) -> HonuaIncompleteResultError:

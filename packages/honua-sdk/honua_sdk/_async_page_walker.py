@@ -11,6 +11,7 @@ from ._client_protocol import SupportsAsyncRequest
 from ._json_pages import JsonObject, JsonPageSource
 from ._page_walk import PagePosition, PageReading, PageWalk, PageWindow
 from ._responses import parse_json_response_body
+from .errors import HonuaHttpError
 
 PageT = TypeVar("PageT")
 RowT = TypeVar("RowT")
@@ -28,7 +29,11 @@ async def walk_pages_async(
     """
     walk = PageWalk(window)
     while (position := walk.position) is not None:
-        reading = await fetch(position)
+        try:
+            reading = await fetch(position)
+        except HonuaHttpError as error:
+            walk.accept_refusal(error)
+            continue
         if walk.accept(reading):
             yield reading.page
             walk.advance(reading)

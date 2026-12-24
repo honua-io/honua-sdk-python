@@ -11,7 +11,7 @@ from collections.abc import Hashable, Iterable
 from dataclasses import dataclass
 from typing import Any, Generic, TypeVar
 
-from .errors import HonuaIncompleteResultError
+from .errors import HonuaHttpError, HonuaIncompleteResultError
 
 PageT = TypeVar("PageT")
 
@@ -85,6 +85,14 @@ class PageReading(Generic[PageT]):
     checkable_by_offset: bool = False
 
 
+_REFUSED_PARAMETER_STATUSES = frozenset({400, 416, 422})
+
+
+def refuses_offset(error: HonuaHttpError) -> bool:
+    """Whether the server turned down the request for one row past the end, so that it does read the offset."""
+    return error.status_code in _REFUSED_PARAMETER_STATUSES
+
+
 def row_key_set(keys: Iterable[Hashable | None]) -> frozenset[Hashable]:
     """Return one key for each row, or an empty set when any row has none.
 
@@ -125,9 +133,7 @@ class PageWalk:
         if self._checks_past_the_end:
             if reading.row_count > 0:
                 raise self._incomplete("the server returned the previous page again")
-            self._offset_is_honoured = True
-            self._checks_past_the_end = False
-            self._position = self._position_after_check
+            self._leave_the_check()
             return False
         if self._repeats_previous_page(reading):
             if reading.keys_may_repeat and self._may_look_alike(reading):
@@ -141,6 +147,17 @@ class PageWalk:
             raise self._incomplete("the server returned the previous page again")
         self._previous_row_keys = reading.row_keys
         return True
+
+    def accept_refusal(self, error: HonuaHttpError) -> None:
+        """Go on after a refused check for a row past the end, and raise any other *error*."""
+        if not self._checks_past_the_end or not refuses_offset(error):
+            raise error
+        self._leave_the_check()
+
+    def _leave_the_check(self) -> None:
+        self._offset_is_honoured = True
+        self._checks_past_the_end = False
+        self._position = self._position_after_check
 
     def advance(self, reading: PageReading[Any]) -> None:
         """Move past an accepted page."""
@@ -219,5 +236,6 @@ __all__ = [
     "PageReading",
     "PageWalk",
     "PageWindow",
+    "refuses_offset",
     "row_key_set",
 ]

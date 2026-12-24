@@ -13,6 +13,7 @@ from ._client_protocol import SupportsSyncRequest
 from ._json_pages import JsonObject, JsonPageSource
 from ._page_walk import PagePosition, PageReading, PageWalk, PageWindow
 from ._responses import parse_json_response_body
+from .errors import HonuaHttpError
 
 PageT = TypeVar("PageT")
 RowT = TypeVar("RowT")
@@ -30,7 +31,11 @@ def walk_pages(
     """
     walk = PageWalk(window)
     while (position := walk.position) is not None:
-        reading = fetch(position)
+        try:
+            reading = fetch(position)
+        except HonuaHttpError as error:
+            walk.accept_refusal(error)
+            continue
         if walk.accept(reading):
             yield reading.page
             walk.advance(reading)

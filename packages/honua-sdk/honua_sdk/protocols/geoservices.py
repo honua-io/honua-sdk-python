@@ -24,6 +24,7 @@ from honua_sdk._edit_features import EditFeatures
 from honua_sdk._http import encode_path_segment
 from honua_sdk._page_walk import PagePosition, PageReading
 from honua_sdk._page_walker import walk_pages, walk_rows
+from honua_sdk.errors import HonuaHttpError
 from honua_sdk.models import Feature, FeatureSet, LayerSchema, ServiceAddress
 
 from . import _geoservices_feature as _feature
@@ -165,8 +166,11 @@ class GeoServicesFeatureServerClient(_SyncProtocol):
         def fetch(position: PagePosition) -> PageReading[FeatureSet]:
             reading = _feature.read_feature_page(send(params_at(position)), extra_params)
             if check.looks_repeated(reading):
-                counted = send(check.count_params())
-                check.require_none(send(check.past_the_end_params(counted)))
+                past_the_end = check.past_the_end_params(send(check.count_params()))
+                try:
+                    check.require_none(send(past_the_end))
+                except HonuaHttpError as error:
+                    check.accept_refusal(error)
             return reading
 
         return walk_pages(fetch, _feature.feature_page_window(page_size, limit, extra_params))
@@ -718,8 +722,11 @@ class AsyncGeoServicesFeatureServerClient(_AsyncProtocol):
         async def fetch(position: PagePosition) -> PageReading[FeatureSet]:
             reading = _feature.read_feature_page(await send(params_at(position)), extra_params)
             if check.looks_repeated(reading):
-                counted = await send(check.count_params())
-                check.require_none(await send(check.past_the_end_params(counted)))
+                past_the_end = check.past_the_end_params(await send(check.count_params()))
+                try:
+                    check.require_none(await send(past_the_end))
+                except HonuaHttpError as error:
+                    check.accept_refusal(error)
             return reading
 
         window = _feature.feature_page_window(page_size, limit, extra_params)

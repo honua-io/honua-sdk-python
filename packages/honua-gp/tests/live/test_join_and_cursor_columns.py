@@ -14,7 +14,7 @@ import pytest
 import honua_gp
 from honua_gp import HonuaGpUnsupportedError
 from honua_gp.analysis import Near, SpatialJoin
-from honua_gp.management import MakeFeatureLayer
+from honua_gp.management import MakeFeatureLayer, SelectLayerByAttribute
 from honua_sdk import HonuaClient
 
 POINTS_URI = "honua://services/test_service/0"
@@ -108,3 +108,14 @@ def test_a_row_without_a_shape_is_editable_and_a_shape_is_not_cleared_silently(m
         for _ in cursor:
             with pytest.raises(HonuaGpUnsupportedError, match="cannot remove the geometry"):
                 cursor.updateRow([None])
+
+
+def test_a_spatial_join_of_a_selection_gives_only_the_selected_features() -> None:
+    honua_gp.env.overwriteOutput = True
+    names = {row["objectid"]: row["name"] for row in _attributes("test_service", "1=1")}
+    selected = sorted(names)[::2]
+    MakeFeatureLayer(POINTS_URI, "some_points")
+    SelectLayerByAttribute("some_points", "NEW_SELECTION", f"objectid IN ({', '.join(map(str, selected))})")
+    SpatialJoin("some_points", ZONES_URI, "joined")
+    with honua_gp.da.SearchCursor("joined", ["objectid", "name"]) as cursor:
+        assert dict(cursor) == {object_id: names[object_id] for object_id in selected}

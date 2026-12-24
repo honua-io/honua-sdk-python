@@ -50,6 +50,29 @@ jobs:
       packages: read
     uses: ./.github/workflows/conformance.yml
 
+  scenarios:
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/conformance-scenarios.yml
+    with:
+      tier: pr
+
+  # Not in "package" yet: add it there once a nightly run is green.
+  nightly:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Require a green nightly run
+        uses: honua-io/honua-server/.github/actions/sdk-conformance/nightly-gate@803cdabc892a1dd9d72e10a1905b0348ec11d91a
+        with:
+          workflow: conformance-nightly.yml
+
   honua-gp-eval:
     if: github.event_name == 'pull_request'
     permissions:
@@ -496,7 +519,7 @@ jobs:
   # Trunk requires the exact check name "package". It also stands for the live jobs, which are not required
   # by name: a live job that failed, was skipped or ran no test leaves its verdict empty and fails this one.
   package:
-    needs: [package-matrix, all-extras, agent-frameworks, docs, grpc-interop, conformance, honua-gp-eval]
+    needs: [package-matrix, all-extras, agent-frameworks, docs, grpc-interop, conformance, scenarios, honua-gp-eval]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -511,6 +534,12 @@ jobs:
       - name: Require the live gRPC tests to pass
         env:
           VERDICT: ${{ needs.grpc-interop.result }} ${{ needs.grpc-interop.outputs.verdict }}
+        run: test "$VERDICT" = "success passed"
+
+      - name: Require the live conformance scenarios to pass
+        if: github.event_name == 'pull_request'
+        env:
+          VERDICT: ${{ needs.scenarios.result }} ${{ needs.scenarios.outputs.verdict }}
         run: test "$VERDICT" = "success passed"
 
       - name: Require the live conformance and geoprocessing jobs to pass

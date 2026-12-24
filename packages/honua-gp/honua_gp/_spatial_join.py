@@ -14,7 +14,7 @@ from typing import Any
 from ._distance import METRES, is_blank, parse_distance
 from ._errors import ExecuteError, HonuaGpConfigurationError
 from ._layer_inputs import input_filter, reject_limited_input
-from ._layer_reads import dataset_srid
+from ._layer_reads import ID_BATCH_SIZE, dataset_srid
 from ._output_artifact import OutputArtifact
 from ._projector_helpers import layer_endpoint, layer_fields, layer_origin, reject_if_set, reject_token, reserve_output
 from ._resolve import resolve_layer_id
@@ -64,7 +64,9 @@ def _first_match(values: Any) -> Any:
     return next(iter(values), None) if isinstance(values, list) else values
 
 
-def _joined_fields(bound: Mapping[str, Any], *, where: str | None, session: HonuaSession) -> _JoinedFields:
+def _joined_fields(
+    bound: Mapping[str, Any], *, target_filter: Mapping[str, str], session: HonuaSession
+) -> _JoinedFields:
     join_layer, target_layer = bound.get("join_features"), bound.get("target_features")
     names = [
         field.name
@@ -88,19 +90,34 @@ def _joined_fields(bound: Mapping[str, Any], *, where: str | None, session: Honu
         )
     if renamed:
         columns = (target_id_field, *renamed)
-        rows = _target_rows(layer_endpoint(target_layer, session=session), columns, where)
+        rows = _target_rows(layer_endpoint(target_layer, session=session), columns, target_filter)
         target_values = {row.get(target_id_field): {name: row.get(name) for name in renamed} for row in rows}
     return _JoinedFields(tuple(names), renamed, target_values, target_id_field)
 
 
-def _target_rows(endpoint: tuple[Any, int], columns: Sequence[str], where: str | None) -> Iterator[Mapping[str, Any]]:
+def _target_rows(
+    endpoint: tuple[Any, int], columns: Sequence[str], target_filter: Mapping[str, str]
+) -> Iterator[Mapping[str, Any]]:
     """The *columns* of each target feature, as GeoJSON, which writes dates and booleans as a job result does."""
 
     service, layer_id = endpoint
-    rows = service.query_items(
-        layer_id, where=where or "1=1", out_fields=columns, return_geometry=False, extra_params={"f": "geojson"}
-    )
-    return (row.raw["properties"] for row in rows)
+    for selected in _id_batches(target_filter.get("objectIds")):
+        rows = service.query_items(
+            layer_id, where=target_filter.get("where", "1=1"), out_fields=columns, return_geometry=False,
+            extra_params={"f": "geojson", **selected},
+        )
+        yield from (row.raw["properties"] for row in rows)
+
+
+def _id_batches(object_ids: str | None) -> Iterator[dict[str, str]]:
+    """Query parameters that read the selected features in short requests, or every feature without a selection."""
+
+    if object_ids is None:
+        yield {}
+        return
+    selected = object_ids.split(",")
+    for start in range(0, len(selected), ID_BATCH_SIZE):
+        yield {"objectIds": ",".join(selected[start : start + ID_BATCH_SIZE])}
 
 
 def _names_beside(names: Iterable[str], *, taken: set[str]) -> dict[str, str]:
@@ -163,10 +180,9 @@ def project_spatial_join(bound: Mapping[str, Any], *, session: HonuaSession, pro
     reject_limited_input(f"{_TOOL} join_features", bound.get("join_features"), session=session)
     inputs["layerId"] = resolve_layer_id(bound.get("target_features"), session=session)
     inputs["joinLayerId"] = resolve_layer_id(bound.get("join_features"), session=session)
-    where = input_filter("target_features", bound, session=session)
-    if where:
-        inputs["where"] = where
-    joined = _joined_fields(bound, where=where, session=session)
+    target_filter = input_filter("target_features", bound, session=session)
+    inputs.update(target_filter)
+    joined = _joined_fields(bound, target_filter=target_filter, session=session)
     if joined.names:
         inputs["carryFields"] = ",".join(joined.names)
         projected.complete_output = joined.complete

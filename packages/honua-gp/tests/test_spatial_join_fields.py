@@ -10,6 +10,7 @@ import pytest
 from _promoted_fakes import NumberedLayersClient, ScriptedProcesses, fc_result
 
 import honua_gp
+from honua_gp._session import LayerAlias
 from honua_sdk import Feature
 
 ADDRESSES = "honua://services/city/0"
@@ -41,10 +42,12 @@ def _joined_row(**properties: Any) -> dict[str, Any]:
     return {"type": "Feature", "geometry": {"type": "Point", "coordinates": [0, 0]}, "properties": properties}
 
 
-def _join(client: CityClient, *rows: dict[str, Any], **options: Any) -> tuple[Mapping[str, Any], list[dict[str, Any]]]:
+def _join(
+    client: CityClient, *rows: dict[str, Any], target: str = ADDRESSES, **options: Any
+) -> tuple[Mapping[str, Any], list[dict[str, Any]]]:
     processes = ScriptedProcesses(fc_result(list(rows)))
     honua_gp.configure(client=client, processes_client=processes)
-    honua_gp.analysis.SpatialJoin(ADDRESSES, PARCELS, "joined", **options)
+    honua_gp.analysis.SpatialJoin(target, PARCELS, "joined", **options)
     alias = honua_gp._session.get_session().get_layer("joined")
     return processes.calls[0][1]["inputs"], [dict(row["properties"]) for row in alias.output.features]
 
@@ -89,6 +92,18 @@ def test_a_join_field_with_a_target_field_name_stands_beside_it() -> None:
             "layer": 0, "where": "status = 'open'", "out_fields": ("objectid", "name"), "return_geometry": False,
             "extra_params": {"f": "geojson"},
         }
+    ]
+
+
+def test_the_values_of_a_selected_target_are_read_by_object_id() -> None:
+    client = CityClient(_fields("name"), addresses=[{"objectid": 1, "name": "Elm Street 4"}])
+    honua_gp.configure(client=client)
+    selected = frozenset(range(1, 251))
+    honua_gp._session.get_session().register_layer(LayerAlias("picked", ADDRESSES, "name <> 'x'", selection=selected))
+    inputs, _ = _join(client, _joined_row(objectid=1, name=["Parcel 9"], JOIN_COUNT=1), target="picked")
+    assert (inputs["where"], inputs["objectIds"]) == ("name <> 'x'", ",".join(map(str, range(1, 251))))
+    assert [(query["where"], query["extra_params"]["objectIds"]) for query in client.queries] == [
+        ("name <> 'x'", ",".join(map(str, range(1, 201)))), ("name <> 'x'", ",".join(map(str, range(201, 251)))),
     ]
 
 

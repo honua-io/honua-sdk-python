@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 
-from . import failures, files, live, load, reads, replica, writes
+from . import failures, files, live, load, processes, reads, replica, writes
 from .environment import ScenarioRun
 
 SCENARIO_STEPS: Mapping[str, Callable[[ScenarioRun], None]] = {
@@ -25,6 +25,9 @@ SCENARIO_STEPS: Mapping[str, Callable[[ScenarioRun], None]] = {
     "R15": files.file_sources_honour_query,
     "R16": load.shared_client_under_load,
     "R17": files.agent_tools_keep_columns,
+    "R18": reads.read_through_a_row_cap,
+    "R19": processes.filtered_layer_in_a_process,
+    "R20": processes.process_without_a_known_layer,
     "W01": writes.edit_receipts,
     "W02": writes.lost_response,
     "W03": writes.retry_keeps_order,

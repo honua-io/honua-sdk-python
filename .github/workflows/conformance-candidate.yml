@@ -1,6 +1,7 @@
 name: Python SDK Candidate Conformance
 
-# Runs every conformance scenario with a published honua-sdk wheel on the image of a server release candidate.
+# Runs every conformance scenario with the published honua-sdk and honua-gp wheels on the image of a server
+# release candidate.
 
 on:
   workflow_dispatch:
@@ -13,6 +14,12 @@ on:
         required: true
       sdk_package_digest:
         description: "sha256:<64 hex> of the universal wheel file."
+        required: true
+      gp_package_version:
+        description: "Exact published honua-gp version."
+        required: true
+      gp_package_digest:
+        description: "sha256:<64 hex> of the honua-gp wheel file."
         required: true
 
 permissions:
@@ -28,3 +35,5 @@ jobs:
       server-image: ${{ inputs.server_image }}
       sdk-package-version: ${{ inputs.sdk_package_version }}
       sdk-package-digest: ${{ inputs.sdk_package_digest }}
+      gp-package-version: ${{ inputs.gp_package_version }}
+      gp-package-digest: ${{ inputs.gp_package_digest }}

@@ -10,7 +10,8 @@ import re
 import subprocess
 import sys
 import urllib.request
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -37,6 +38,14 @@ class ControlPort:
     def arm(self, kind: str, *, times: int | str = 1, match: Mapping[str, str] | None = None, **options: Any) -> None:
         self._send("POST", "/faults", {"id": kind, "kind": kind, "times": times, "match": dict(match or {}), **options})
 
+    def armed(self, kind: str) -> list[dict[str, Any]]:
+        """Return the faults of one kind that the proxy lists."""
+        return [fault for fault in self._send("GET", "/faults") if fault["kind"] == kind]
+
+    def fired(self, kind: str) -> int:
+        """Return how often the armed faults of one kind acted."""
+        return sum(fault["fired"] for fault in self.armed(kind))
+
     def clear_faults(self) -> None:
         self._send("DELETE", "/faults")
 
@@ -56,6 +65,16 @@ class ControlPort:
             and method in (None, entry["method"])
             and re.search(path, entry["path"], re.IGNORECASE)
         ]
+
+    def accepted(self, method: str, path: str) -> int:
+        """Return how many requests the server itself answered with a 2xx status."""
+        return sum(
+            entry["event"] == "response"
+            and entry["method"] == method
+            and re.search(path, entry["path"]) is not None
+            and entry["upstreamStatus"] in range(200, 300)
+            for entry in self.log()
+        )
 
 
 @dataclass(frozen=True)
@@ -159,6 +178,16 @@ class ScenarioRun:
         for part in key.split("."):
             value = value[int(part)] if isinstance(value, list) else value[part]
         return value
+
+    @contextmanager
+    def loading_the_reader(self) -> Iterator[None]:
+        """Record whether the reader of an exported file loads. An error other than a failed import decides nothing."""
+        try:
+            yield
+        except ImportError:
+            self.observations["readerLoaded"] = False
+            raise
+        self.observations["readerLoaded"] = True
 
 
 def sha256_of(values: Iterable[Any]) -> str:

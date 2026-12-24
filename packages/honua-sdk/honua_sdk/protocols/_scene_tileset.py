@@ -11,7 +11,7 @@ from typing import Any
 from urllib.parse import unquote, urlsplit
 
 from . import _scene_contracts as _sc
-from ._scene_models import HonuaSceneError, HonuaSceneMetadata, HonuaScenePackageAssetTypes
+from ._scene_models import HonuaSceneMetadata, HonuaScenePackageAssetTypes
 from ._scene_package_models import HonuaTilesetContent
 from ._scene_parse_helpers import _get_str, _get_value
 
@@ -152,16 +152,6 @@ def _scene_metadata_bytes(scene: HonuaSceneMetadata) -> bytes:
         else {"id": scene.id, "name": scene.name}
     )
     return json.dumps(document, separators=(",", ":"), sort_keys=True).encode("utf-8")
-
-
-def _initial_tileset_queue(tileset_bytes: bytes) -> list[HonuaTilesetContent]:
-    try:
-        document = json.loads(tileset_bytes.decode("utf-8"))
-    except (ValueError, UnicodeDecodeError) as exc:
-        raise HonuaSceneError("Scene tileset.json was malformed.") from exc
-    if not isinstance(document, Mapping):
-        raise HonuaSceneError("Scene tileset.json did not contain an object.")
-    return list(enumerate_tileset_contents(document, base_path="tileset.json"))
 
 
 def _tile_asset_type(content: HonuaTilesetContent) -> str:

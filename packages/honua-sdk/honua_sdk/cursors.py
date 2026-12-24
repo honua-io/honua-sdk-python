@@ -261,7 +261,11 @@ class UpdateCursor(_SyncWriteCursor):
         attributes: Mapping[str, Any] | None = None,
         geometry: "Mapping[str, Any] | BaseGeometry | None" = None,
     ) -> None:
-        """Queue only the supplied attributes and geometry for *row*."""
+        """Queue only the supplied attributes and geometry for *row*.
+
+        A Shapely *geometry*, or one that states no ``spatialReference``, is in the
+        coordinate system that *row* was read in.
+        """
         self._queue(_update_feature(row.feature, attributes, geometry))
 
 
@@ -396,7 +400,11 @@ class AsyncUpdateCursor(_AsyncWriteCursor):
         attributes: Mapping[str, Any] | None = None,
         geometry: "Mapping[str, Any] | BaseGeometry | None" = None,
     ) -> None:
-        """Queue only the supplied attributes and geometry for *row*."""
+        """Queue only the supplied attributes and geometry for *row*.
+
+        A Shapely *geometry*, or one that states no ``spatialReference``, is in the
+        coordinate system that *row* was read in.
+        """
         self._pending.append(_update_feature(row.feature, attributes, geometry))
 
 

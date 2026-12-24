@@ -20,6 +20,9 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from ._axis_order import x_first
+from ._feature_reference import UNKNOWN_REFERENCE, axis_uri, feature_reference, geometry_reference, geoservices_label
+from ._result_crs import WGS84_WKID
 from .models._geometry import geojson_to_geoservices_geometry
 
 # Spatial relationships
@@ -120,7 +123,7 @@ def coerce_geometry(geometry: Any, *, default_type: str | None = None) -> tuple[
         raise ValueError("spatial_filter requires a geometry.")
     # shapely / GeoJSON-like objects expose __geo_interface__.
     if not isinstance(geometry, Mapping) and hasattr(geometry, "__geo_interface__"):
-        geometry = geometry.__geo_interface__
+        geometry = _with_reference_of(geometry)
     if not isinstance(geometry, Mapping):
         raise TypeError(
             "spatial_filter geometry must be a GeoServices JSON mapping, a GeoJSON "
@@ -129,14 +132,28 @@ def coerce_geometry(geometry: Any, *, default_type: str | None = None) -> tuple[
 
     # GeoJSON geometry: has a "type" + "coordinates".
     if "type" in geometry and "coordinates" in geometry:
-        return _geojson_geometry_to_geoservices(geometry), _GEOJSON_TO_GEOSERVICES_TYPE.get(
-            str(geometry.get("type")), "esriGeometryPolygon"
-        )
+        converted = _geojson_geometry_to_geoservices(geometry)
+        reference = geometry_reference(geometry) or (UNKNOWN_REFERENCE if geometry.get("crs", "") is None else None)
+        located = converted if reference is None else {**converted, "spatialReference": _label_or_unknown(reference)}
+        return located, _GEOJSON_TO_GEOSERVICES_TYPE.get(str(geometry.get("type")), "esriGeometryPolygon")
 
     plain = _thaw_json_value(geometry)
     if default_type is not None:
         return plain, default_type
     return plain, _geoservices_geometry_type(plain)
+
+
+def _with_reference_of(shape: Any) -> Any:
+    """Return the GeoJSON of *shape* in x, y order. That of a feature states the system that the feature was read in."""
+    interface = shape.__geo_interface__
+    reference = feature_reference(shape)
+    if reference is None or not isinstance(interface, Mapping):
+        return interface
+    return {**x_first(interface, axis_uri(reference)), "spatialReference": _label_or_unknown(reference)}
+
+
+def _label_or_unknown(reference: Mapping[str, Any]) -> dict[str, Any]:
+    return geoservices_label(reference) or dict(UNKNOWN_REFERENCE)
 
 
 def _geoservices_geometry_type(geometry: Mapping[str, Any]) -> str:
@@ -206,6 +223,13 @@ def spatial_filter_params(spatial_filter: Mapping[str, Any]) -> dict[str, Any]:
     explicit_type = _first(spatial_filter, "geometry_type", "geometryType")
     geoservices_geometry, inferred_type = coerce_geometry(geometry_value, default_type=explicit_type)
     geometry_type = explicit_type or inferred_type
+    in_sr = _sr_wkid(
+        _first(spatial_filter, "in_sr", "inSR", "sr", "spatial_reference", "spatialReference")
+    )
+    if in_sr is None:
+        in_sr = _stated_wkid(geoservices_geometry)
+    elif geoservices_geometry.get("spatialReference") == UNKNOWN_REFERENCE:
+        del geoservices_geometry["spatialReference"]
 
     relationship = (
         _first(spatial_filter, "relationship", "spatial_relationship", "spatialRelationship", "relation")
@@ -217,19 +241,8 @@ def spatial_filter_params(spatial_filter: Mapping[str, Any]) -> dict[str, Any]:
         "geometry": json.dumps(geoservices_geometry, separators=(",", ":")),
         "geometryType": geometry_type,
         "spatialRel": spatial_rel,
+        "inSR": in_sr,
     }
-
-    in_sr = _sr_wkid(
-        _first(spatial_filter, "in_sr", "inSR", "sr", "spatial_reference", "spatialReference")
-    )
-    if in_sr is None:
-        in_sr = (
-            _sr_wkid(geoservices_geometry.get("spatialReference"))
-            if isinstance(geoservices_geometry, Mapping) else None
-        )
-    if in_sr is None:
-        in_sr = 4326
-    params["inSR"] = in_sr
 
     distance = _first(spatial_filter, "distance")
     units = _first(spatial_filter, "units", "distance_unit", "distanceUnit")
@@ -241,6 +254,18 @@ def spatial_filter_params(spatial_filter: Mapping[str, Any]) -> dict[str, Any]:
             params["units"] = _distance_units(units)
 
     return params
+
+
+def _stated_wkid(geometry: Mapping[str, Any]) -> int | str:
+    stated = geometry.get("spatialReference")
+    if not stated:
+        return WGS84_WKID
+    wkid = _sr_wkid(stated)
+    if wkid is None:
+        raise ValueError(
+            "The coordinate system of the geometry in spatial_filter is unknown or has no code. Name it with in_sr."
+        )
+    return wkid
 
 
 _DISTANCE_UNITS = {

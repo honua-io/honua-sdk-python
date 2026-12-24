@@ -160,7 +160,8 @@ For persistent tokens, adapt a secure system to the `TokenStore` protocol:
 
 Save the whole `BearerToken`. Its `refresh_token` is the one that renews it, and
 many issuers replace it with each renewal and refuse the one before. A new
-provider with the same store continues from there.
+provider with the same store continues from there, also when you configure another
+`initial_refresh_token`. Clear the store before you switch to a new sign-in.
 
 Do not store long-lived bearer tokens in source-controlled files, shell history,
 or unencrypted dotfiles. Prefer short-lived access tokens plus refresh or

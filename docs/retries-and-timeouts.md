@@ -182,7 +182,7 @@ Every public client method accepts three per-call overrides:
 | Option | Effect |
 |--------|--------|
 | `timeout` | Forwarded to the underlying `httpx` request as a per-request timeout. For gRPC, see [below](#timeouts-over-grpc). |
-| `extra_headers` | Merged onto the request headers (lower precedence than `idempotency_key`). |
+| `extra_headers` | Merged onto the request headers (lower precedence than `idempotency_key`). Over gRPC they are call metadata, and they are refused for a source whose `grpc_target` is another server than the client's. |
 | `idempotency_key` | Sets the `Idempotency-Key` request header. |
 
 A gRPC source sends both kinds of header as call metadata, with lower-case names.

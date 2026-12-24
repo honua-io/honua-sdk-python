@@ -61,7 +61,9 @@ def _poison(field: dataclasses.Field[Any]) -> Any:
         return [("x-api-key", _SECRET), ("x-functions-key", _SECRET)]
     if _MAPPINGS.search(field.name):
         gateway = {"Ocp-Apim-Subscription-Key": _SECRET} if field.name.endswith("headers") else {}
-        return {"X-API-Key": _SECRET, "token": _SECRET, **gateway}
+        signed = {"X-Goog-Signature": _SECRET, "sig": _SECRET, "nested": [{"X-Amz-Signature": _SECRET}]}
+        form = {"code": _SECRET, "code_verifier": _SECRET, "device_code": _SECRET} if field.name == "form_fields" else {}
+        return {"X-API-Key": _SECRET, "token": _SECRET, **gateway, **signed, **form}
     if _CREDENTIALS.search(field.name):
         return _SECRET
     return _ADDRESS if _ADDRESSES.search(field.name) else None

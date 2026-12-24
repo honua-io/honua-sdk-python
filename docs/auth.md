@@ -108,7 +108,8 @@ Auth headers are attached only to the configured base URL authority. When
 redirects are enabled, a redirect to another origin gets only standard headers that hold
 no credential, such as `Accept`, `Range` and `User-Agent`. A request that may have a body,
 such as a sign-in form or an edit, never follows such a redirect, whatever its status, and
-raises `HonuaError`. The same error stops a
+raises `HonuaError`. This includes a redirect from `http` to `https` on the same host, so configure
+the client with the `https` address. The same error stops a
 redirect whose address repeats a credential from the query of the request. If you supply
 your own HTTP client, a request with a credential or a body follows no redirect. A header,
 a parameter, basic authentication or a cookie without a domain of that client counts as

@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from typing import Any
-from urllib.parse import quote, unquote_plus
+from urllib.parse import quote
 
 import httpx
 from anyio import to_thread
@@ -22,9 +22,10 @@ from ._auth_core import (
     AuthProvider,
     normalize_auth_headers,
 )
+from ._foreign_redirects import note_what_must_stay, withhold_credentials
 from ._grpc_address import grpc_addresses
 from ._raster_errors import HttpErrorContext, build_specialized_raster_error
-from ._redaction import authorizes_a_request, redact_headers, redact_url
+from ._redaction import redact_headers, redact_url
 from .errors import (
     HonuaAuthError,
     HonuaError,
@@ -39,33 +40,9 @@ from .errors import (
 #: Longest query URL sent as a GET. Servers and proxies refuse longer ones, from about 2,000 characters up.
 MAX_QUERY_URL_LENGTH = 2_000
 
-REQUESTS_WITHOUT_A_BODY = frozenset({"GET", "HEAD", "OPTIONS"})
-_HEADERS_FOR_ANY_ORIGIN = frozenset(
-    {
-        "accept",
-        "accept-encoding",
-        "accept-language",
-        "cache-control",
-        "connection",
-        "host",
-        "if-match",
-        "if-modified-since",
-        "if-none-match",
-        "if-range",
-        "if-unmodified-since",
-        "range",
-        "traceparent",
-        "tracestate",
-        "user-agent",
-    }
-)
-_MIN_CREDENTIAL_LENGTH_INSIDE_TEXT = 8
-
 #: Holds the names of the sign-in headers that the call states itself.
 CALL_CREDENTIALS_EXTENSION = "honua_call_credentials"
-_ADDRESS_CREDENTIALS_EXTENSION = "honua_address_credentials"
-#: Holds the method of a request that may have a body. A redirect can turn it into a GET.
-_FIRST_METHOD_EXTENSION = "honua_first_method"
+
 
 
 def normalize_base_url(base_url: str) -> str:
@@ -244,17 +221,6 @@ def _insecure_http_opted_in_by_env() -> bool:
     return os.environ.get(INSECURE_HTTP_OPT_IN_ENV, "").strip().lower() in _TRUTHY_ENV_VALUES
 
 
-def is_credential_parameter(name: str, path: str) -> bool:
-    """Whether the query or form parameter *name* authorizes a request to *path*.
-
-    A parameter called just ``token`` does so under a GeoServices REST path. Elsewhere it
-    holds a position in a list.
-    """
-    if name == "token" and "/rest/" not in f"{path}/":
-        return False
-    return authorizes_a_request(name)
-
-
 def ensure_secure_credential_transport(
     base_url: str | httpx.URL,
     *,
@@ -412,56 +378,12 @@ def apply_sensitive_auth_headers(
         _attach_credentials(request, {**_auth_provider_headers(auth_provider), **auth_headers})
         return
 
-    _withhold_credentials(request)
-
-
-def _withhold_credentials(request: httpx.Request) -> None:
-    """Prepare *request* for another origin than the configured one."""
-    method = request.extensions.get(_FIRST_METHOD_EXTENSION, request.method)
-    if method not in REQUESTS_WITHOUT_A_BODY:
-        raise HonuaError(
-            f"Refusing to follow the redirect of a {method} request to {request.url.scheme}://{request.url.host}, "
-            "because its body may hold a credential or change something. "
-            "Configure the client for the address that answers it."
-        )
-    if _repeats_a_credential(request):
-        raise HonuaError(
-            f"Refusing a redirect to {request.url.scheme}://{request.url.host}, because its address repeats a "
-            "credential of the first request. Send the credential in a header, or configure the client for that host."
-        )
-    for name in [name for name in request.headers if name.lower() not in _HEADERS_FOR_ANY_ORIGIN]:
-        del request.headers[name]
-
-
-def _repeats_a_credential(request: httpx.Request) -> bool:
-    address = _fully_decoded(str(request.url))
-    values = {_fully_decoded(value) for value in request.url.params.values()}
-    return any(
-        secret in values or (len(secret) >= _MIN_CREDENTIAL_LENGTH_INSIDE_TEXT and secret in address)
-        for secret in request.extensions.get(_ADDRESS_CREDENTIALS_EXTENSION, ())
-    )
-
-
-def _fully_decoded(text: str) -> str:
-    """Decode *text* as often as an address inside a parameter of another address needs it.
-
-    A plus sign becomes a space, because it can stand for one.
-    """
-    return unquote_plus(unquote_plus(text)).replace("+", " ")
+    withhold_credentials(request)
 
 
 def _attach_credentials(request: httpx.Request, configured: Mapping[str, str]) -> None:
     """Attach the *configured* headers, except where the call states its own."""
-    if request.method not in REQUESTS_WITHOUT_A_BODY:
-        request.extensions = {**request.extensions, _FIRST_METHOD_EXTENSION: request.method}
-    in_address = {
-        _fully_decoded(value)
-        for name, value in request.url.params.multi_items()
-        if value and is_credential_parameter(name, request.url.path)
-    }
-    if in_address:
-        known = request.extensions.get(_ADDRESS_CREDENTIALS_EXTENSION, frozenset())
-        request.extensions = {**request.extensions, _ADDRESS_CREDENTIALS_EXTENSION: known | in_address}
+    note_what_must_stay(request)
     own = httpx.Headers(configured)
     stated = [name for name in SENSITIVE_AUTH_HEADER_NAMES if request.headers.get(name) not in (None, own.get(name))]
     if stated:
@@ -518,7 +440,7 @@ async def apply_sensitive_auth_headers_async(
         _attach_credentials(request, {**await _resolve_dynamic_auth_headers_async(auth_provider), **auth_headers})
         return
 
-    _withhold_credentials(request)
+    withhold_credentials(request)
 
 
 def parse_retry_after(value: str | None) -> float | None:

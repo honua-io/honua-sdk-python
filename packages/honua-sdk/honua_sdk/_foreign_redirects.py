@@ -1,0 +1,95 @@
+"""What a redirect may take from the configured origin to another one."""
+
+from __future__ import annotations
+
+from urllib.parse import unquote_plus
+
+import httpx
+
+from ._redaction import authorizes_a_request
+from .errors import HonuaError
+
+REQUESTS_WITHOUT_A_BODY = frozenset({"GET", "HEAD", "OPTIONS"})
+_HEADERS_FOR_ANY_ORIGIN = frozenset(
+    {
+        "accept",
+        "accept-encoding",
+        "accept-language",
+        "cache-control",
+        "connection",
+        "host",
+        "if-match",
+        "if-modified-since",
+        "if-none-match",
+        "if-range",
+        "if-unmodified-since",
+        "range",
+        "traceparent",
+        "tracestate",
+        "user-agent",
+    }
+)
+_MIN_CREDENTIAL_LENGTH_INSIDE_TEXT = 8
+_ADDRESS_CREDENTIALS_EXTENSION = "honua_address_credentials"
+#: Holds the method of a request that may have a body. A redirect can turn it into a GET.
+_FIRST_METHOD_EXTENSION = "honua_first_method"
+
+
+def is_credential_parameter(name: str, path: str) -> bool:
+    """Whether the query or form parameter *name* authorizes a request to *path*.
+
+    A parameter called just ``token`` does so under a GeoServices REST path. Elsewhere it
+    holds a position in a list.
+    """
+    if name == "token" and "/rest/" not in f"{path}/":
+        return False
+    return authorizes_a_request(name)
+
+
+def note_what_must_stay(request: httpx.Request) -> None:
+    """Note on *request*, which goes to the configured origin, what no redirect may take elsewhere."""
+    if request.method not in REQUESTS_WITHOUT_A_BODY:
+        request.extensions = {**request.extensions, _FIRST_METHOD_EXTENSION: request.method}
+    in_address = {
+        _fully_decoded(value)
+        for name, value in request.url.params.multi_items()
+        if value and is_credential_parameter(name, request.url.path)
+    }
+    if in_address:
+        known = request.extensions.get(_ADDRESS_CREDENTIALS_EXTENSION, frozenset())
+        request.extensions = {**request.extensions, _ADDRESS_CREDENTIALS_EXTENSION: known | in_address}
+
+
+def withhold_credentials(request: httpx.Request) -> None:
+    """Prepare *request* for another origin than the configured one."""
+    method = request.extensions.get(_FIRST_METHOD_EXTENSION, request.method)
+    if method not in REQUESTS_WITHOUT_A_BODY:
+        raise HonuaError(
+            f"Refusing to follow the redirect of a {method} request to {request.url.scheme}://{request.url.host}, "
+            "because its body may hold a credential or change something. "
+            "Configure the client for the address that answers it."
+        )
+    if _repeats_a_credential(request):
+        raise HonuaError(
+            f"Refusing a redirect to {request.url.scheme}://{request.url.host}, because its address repeats a "
+            "credential of the first request. Send the credential in a header, or configure the client for that host."
+        )
+    for name in [name for name in request.headers if name.lower() not in _HEADERS_FOR_ANY_ORIGIN]:
+        del request.headers[name]
+
+
+def _repeats_a_credential(request: httpx.Request) -> bool:
+    address = _fully_decoded(str(request.url))
+    values = {_fully_decoded(value) for value in request.url.params.values()}
+    return any(
+        secret in values or (len(secret) >= _MIN_CREDENTIAL_LENGTH_INSIDE_TEXT and secret in address)
+        for secret in request.extensions.get(_ADDRESS_CREDENTIALS_EXTENSION, ())
+    )
+
+
+def _fully_decoded(text: str) -> str:
+    """Decode *text* as often as an address inside a parameter of another address needs it.
+
+    A plus sign becomes a space, because it can stand for one.
+    """
+    return unquote_plus(unquote_plus(text)).replace("+", " ")

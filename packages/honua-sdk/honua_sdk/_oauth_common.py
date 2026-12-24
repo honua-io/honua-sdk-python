@@ -94,7 +94,7 @@ class OAuthEndpointRequest:
     """Internal bundle describing a form POST to an OAuth2 endpoint."""
 
     endpoint: str
-    form_fields: Mapping[str, str]
+    form_fields: Mapping[str, str] = field(repr=False)
     timeout_seconds: float = DEFAULT_OAUTH_TIMEOUT_SECONDS
     insecure_http_policy: InsecureHttpPolicy = "forbid"
 

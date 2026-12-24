@@ -7,7 +7,8 @@ from typing import Any
 
 import httpx
 
-from ._http import REQUESTS_WITHOUT_A_BODY, ensure_secure_credential_transport, is_credential_parameter
+from ._foreign_redirects import REQUESTS_WITHOUT_A_BODY, is_credential_parameter
+from ._http import ensure_secure_credential_transport
 from ._redaction import authorizes_a_request, is_credential_header
 
 

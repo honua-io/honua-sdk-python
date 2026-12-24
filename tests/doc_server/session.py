@@ -23,6 +23,7 @@ from examples import (
     terrain_and_vector_tiles,
 )
 from honua_sdk import HonuaClient, Source, SourceDescriptor, SourceLocator
+from honua_sdk.auth import OAuth2PkceAuthProvider, OAuth2PkceConfig
 from honua_sdk.realtime import _client as realtime_client
 from tests.test_routing_client import _routing_handler
 
@@ -65,7 +66,21 @@ def _new_parcels() -> geopandas.GeoDataFrame:
 
 
 _SQUARE = {"type": "Polygon", "coordinates": [[[-157.9, 21.2], [-157.8, 21.2], [-157.8, 21.3], [-157.9, 21.2]]]}
+_CALLBACK = {"code": "sample-code", "state": "sample-state"}
+_CDN = "https://cdn.example"
+_ASSET = {"href": f"{_CDN}/imagery.tif", "type": "image/tiff; application=geotiff; profile=cloud-optimized"}
 _STUDY_AREA = {"type": "Feature", "geometry": _SQUARE, "properties": {}}
+
+
+def _sign_in() -> OAuth2PkceConfig:
+    return OAuth2PkceConfig(
+        authorization_endpoint="https://login.example/authorize",
+        token_endpoint="https://login.example/oauth/token",
+        client_id="sample-client",
+        redirect_uri="https://app.example/callback",
+    )
+
+
 reader_names: dict[str, Callable[[], Any]] = {
     "client": _client,
     "source": _source,
@@ -80,6 +95,10 @@ reader_names: dict[str, Callable[[], Any]] = {
     "current_key_from_secret_manager": lambda: lambda: ENVIRONMENT["HONUA_API_KEY"],
     "revoke_with_identity_provider": lambda: lambda _access_token: None,
     "study_area_geojson": lambda: {"type": "FeatureCollection", "features": [_STUDY_AREA]},
+    "pending": lambda: _sign_in().build_authorization_request(state=_CALLBACK["state"]),
+    "provider": lambda: OAuth2PkceAuthProvider(_sign_in()),
+    "query": lambda: _CALLBACK,
+    "asset": lambda: _ASSET,
     "inputs": lambda: {"geometry": _SQUARE},
     "my_tracer": mock.MagicMock,
     "my_meter": mock.MagicMock,

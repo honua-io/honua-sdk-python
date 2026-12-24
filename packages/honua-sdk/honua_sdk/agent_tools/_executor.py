@@ -28,6 +28,7 @@ from ._safety import (
     AgentSafetyViolation,
     SafetyViolationCode,
     SafetyViolationInfo,
+    ToolEffect,
 )
 from ._schemas import ToolRegistry, ToolSpec, default_tool_registry
 from ._serialization import (
@@ -189,6 +190,12 @@ _NEEDED_CAPABILITIES: Mapping[str, tuple[str, ...]] = {
 }
 
 
+_APPLIED_CHANGE: Mapping[str, Any] = {
+    "detail": "The change was applied. The server's reply is over the size limit of this tool, so it is left out.",
+    "next_step": "Do not repeat the call. Read the changed resource to see its new state.",
+}
+
+
 @dataclass(frozen=True, slots=True)
 class ToolkitOptions:
     """Configuration options for :class:`HonuaAgentToolkit`."""
@@ -332,8 +339,14 @@ class HonuaAgentToolkit:
 
     def _finalize_success(self, tool_name: str, outcome: DispatchOutcome) -> ToolResult:
         sanitized, masked_fields = redact_document_around_features(outcome.data)
-        byte_count = self._policy.enforce_response_budget(tool_name, sanitized)
-        metadata: dict[str, Any] = {"response_bytes": byte_count}
+        try:
+            byte_count = self._policy.enforce_response_budget(tool_name, sanitized)
+        except AgentSafetyViolation as violation:
+            if outcome.without_result is None:
+                raise
+            metadata = {"result_omitted": True, **violation.details}
+            return ToolResult(tool=tool_name, ok=True, data=dict(outcome.without_result), metadata=metadata)
+        metadata = {"response_bytes": byte_count}
         if outcome.shortened_to is not None:
             metadata["truncated"] = True
             metadata["applied_limit"] = outcome.shortened_to
@@ -341,12 +354,17 @@ class HonuaAgentToolkit:
             metadata["redacted_fields"] = list(masked_fields)
         return ToolResult(tool=tool_name, ok=True, data=sanitized, metadata=metadata)
 
+    def _admin_outcome(self, tool_name: str, data: Any) -> DispatchOutcome:
+        spec = self._registry.get(tool_name)
+        has_taken_effect = spec.mutating or spec.effect is not ToolEffect.READ
+        return DispatchOutcome(data=data, without_result=_APPLIED_CHANGE if has_taken_effect else None)
+
     def _dispatch_sync(self, call: _PreparedCall) -> DispatchOutcome:
         if call.tool_name in self._admin_ops:
             if self._admin_client is None:
                 raise ValueError("Admin tool requires ToolkitOptions(admin_client=...) to execute.")
             data = invoke_admin_operation_sync(self._admin_client, self._admin_ops[call.tool_name], call.arguments)
-            return DispatchOutcome(data=data)
+            return self._admin_outcome(call.tool_name, data)
         if not isinstance(self._client, HonuaClient):
             raise TypeError("invoke() requires a synchronous HonuaClient; use ainvoke() for AsyncHonuaClient.")
         handler = _CORE_HANDLERS.get(call.tool_name)
@@ -362,7 +380,7 @@ class HonuaAgentToolkit:
             data = await invoke_admin_operation_async(
                 self._admin_client, self._admin_ops[call.tool_name], call.arguments
             )
-            return DispatchOutcome(data=data)
+            return self._admin_outcome(call.tool_name, data)
         if not isinstance(self._client, AsyncHonuaClient):
             raise TypeError("ainvoke() requires an AsyncHonuaClient; use invoke() for HonuaClient.")
         handler = _CORE_HANDLERS.get(call.tool_name)

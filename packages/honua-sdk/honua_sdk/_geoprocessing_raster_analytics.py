@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -84,19 +83,15 @@ def coerce_raster_band_base64(band: RasterBandInput, label: str) -> str:
     raise TypeError(f"{label} must be GeoTIFF bytes, base64 str, or RasterReference.from_geotiff_bytes(...).")
 
 
-def _encode_zones_base64(zones: ZonesInput) -> str:
-    if isinstance(zones, LayerReference):
-        if zones.kind != "inlineGeoJson" or zones.inline_geojson is None:
-            raise ValueError(
-                "zones must be an inline GeoJSON FeatureCollection or LayerReference.from_geojson(...)."
-            )
-        fc: Mapping[str, Any] = zones.inline_geojson
-    elif isinstance(zones, Mapping) and zones.get("type") == "FeatureCollection":
-        fc = zones
-    else:
+def encode_zones_base64(zones: ZonesInput) -> str:
+    """Encode zone polygons as the base64 GeoJSON text ``raster.zonal-statistics`` reads."""
+    is_collection = isinstance(zones, Mapping) and zones.get("type") == "FeatureCollection"
+    reference = LayerReference.from_geojson(zones) if isinstance(zones, Mapping) and is_collection else zones
+    if not isinstance(reference, LayerReference):
         raise TypeError("zones must be a GeoJSON FeatureCollection mapping or inline-GeoJSON LayerReference.")
-    raw = json.dumps(fc, separators=(",", ":")).encode("utf-8")
-    return base64.b64encode(raw).decode("ascii")
+    if reference.kind != "inlineGeoJson":
+        raise ValueError("zones must be an inline GeoJSON FeatureCollection or LayerReference.from_geojson(...).")
+    return reference.to_input_uri().partition(",")[2]
 
 
 def _format_zonal_stats(statistics: Sequence[ZonalStatisticName] | str | None) -> str | None:
@@ -222,7 +217,7 @@ def build_zonal_statistics_inputs(
     """Build wire inputs for ``raster.zonal-statistics``."""
     opts = options or ZonalStatisticsOptions()
     inputs: JsonObject = dict(coerce_raster_input(raster).to_inputs())
-    inputs["zones"] = _encode_zones_base64(zones)
+    inputs["zones"] = encode_zones_base64(zones)
     inputs["band"] = str(opts.band)
     stats = _format_zonal_stats(opts.statistics)
     if stats is not None:

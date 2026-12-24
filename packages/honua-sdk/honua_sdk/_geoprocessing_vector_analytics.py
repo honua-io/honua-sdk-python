@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -191,33 +192,55 @@ class HotspotOptions:
             raise ValueError(f"distance_band must be a finite positive number; got {self.distance_band!r}.")
 
 
-def _catalog_join_layer_id(join_layer: LayerInput | OverlayInput) -> int:
+_SQL_TEXT_RE = re.compile(r"'(?:[^']|'')*'")
+_OR_RE = re.compile(r"\bOR\b", re.IGNORECASE)
+
+
+def _catalog_join_layer(join_layer: LayerInput | OverlayInput) -> LayerReference:
     if isinstance(join_layer, int) and not isinstance(join_layer, bool) and join_layer >= 0:
-        return join_layer
+        return LayerReference.from_catalog_layer(join_layer)
     if isinstance(join_layer, LayerReference) and join_layer.kind == "catalogLayer" and join_layer.layer_id is not None:
-        return join_layer.layer_id
+        return join_layer
     raise ValueError(
         "analytics.spatial-join requires join_layer to be a catalog layer int or catalogLayer LayerReference."
     )
 
 
+def _join_filter(join_layer: LayerReference, join_where: str | None) -> str | None:
+    """The one SQL filter the server applies to the join layer."""
+    selected = join_layer.to_inputs()
+    unsupported = sorted(set(selected) - {"layerId", "where"})
+    if unsupported:
+        raise ValueError(
+            f"The server filters the join layer of a spatial join by SQL only, so it cannot apply {unsupported!r} "
+            "from its selection. Use LayerSelection(where=...)."
+        )
+    clauses = [clause.strip() for clause in (selected.get("where"), join_where) if clause and clause.strip()]
+    for clause in clauses:
+        if _OR_RE.search(_SQL_TEXT_RE.sub("", clause)):
+            raise ValueError(
+                f"The server filters the join layer of a spatial join by comparisons joined by AND only, so it cannot "
+                f"apply {clause!r}."
+            )
+    return " AND ".join(clauses) or None
+
+
 def _build_catalog_spatial_join(
-    target: LayerReference,
-    join_layer: LayerInput | OverlayInput,
-    opts: SpatialJoinOptions,
+    target: LayerReference, join_layer: LayerInput | OverlayInput, opts: SpatialJoinOptions
 ) -> tuple[str, JsonObject]:
     if opts.statistics is not None:
         raise ValueError("Use out_statistics (not statistics) for catalog analytics.spatial-join.")
-    join_id = _catalog_join_layer_id(join_layer)
-    if target.layer_id == join_id:
+    join = _catalog_join_layer(join_layer)
+    if target.layer_id == join.layer_id:
         raise ValueError("join_layer must differ from the target catalog layer (self-join is not supported).")
     inputs = target.to_inputs()
-    inputs["joinLayerId"] = str(join_id)
+    inputs["joinLayerId"] = str(join.layer_id)
     inputs["predicate"] = opts.predicate
     if opts.distance is not None:
         inputs["distance"] = _require_positive_finite(opts.distance, "distance")
-    if opts.join_where and opts.join_where.strip():
-        inputs["joinWhere"] = opts.join_where.strip()
+    join_filter = _join_filter(join, opts.join_where)
+    if join_filter is not None:
+        inputs["joinWhere"] = join_filter
     carry = format_fields(opts.carry_fields)
     if carry is not None:
         inputs["carryFields"] = carry

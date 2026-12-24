@@ -72,7 +72,6 @@ def test_layer_selection_to_inputs_and_validation() -> None:
         spatial_rel="esriSpatialRelIntersects",
         time="2026-01-01T00:00:00Z/2026-12-31T23:59:59Z",
         time_relation="esriTimeRelationOverlaps",
-        out_fields=["objectid", "zone", "notes"],
     )
     inputs = sel.to_inputs()
     assert inputs["where"] == "status = 'active'"
@@ -83,14 +82,29 @@ def test_layer_selection_to_inputs_and_validation() -> None:
     assert inputs["spatialRel"] == "esriSpatialRelIntersects"
     assert inputs["time"] == "2026-01-01T00:00:00Z/2026-12-31T23:59:59Z"
     assert inputs["timeRelation"] == "esriTimeRelationOverlaps"
-    assert inputs["outFields"] == "objectid,zone,notes"
 
-    bbox_sel = LayerSelection(bbox=[0.0, 0.0, 1000.0, 1000.0], object_ids="10, 20", out_fields="zone")
-    assert bbox_sel.to_inputs() == {"objectIds": "10,20", "bbox": "0.0,0.0,1000.0,1000.0", "outFields": "zone"}
-    assert LayerSelection(bbox="0,0,10,10").to_inputs() == {"bbox": "0,0,10,10"}
+    bbox_sel = LayerSelection(bbox=[0, 0, 1000, 1000], in_sr=3857, spatial_rel="esriSpatialRelContains")
+    assert bbox_sel.to_inputs() == {
+        "geometry": "0,0,1000,1000",
+        "geometryType": "esriGeometryEnvelope",
+        "inSR": "3857",
+        "spatialRel": "esriSpatialRelContains",
+    }
+    assert LayerSelection(bbox="0,0,10,10", object_ids="10, 20").to_inputs() == {
+        "objectIds": "10,20",
+        "geometry": "0,0,10,10",
+        "geometryType": "esriGeometryEnvelope",
+        "inSR": "4326",
+    }
 
 
 def test_layer_selection_validation_errors() -> None:
+    with pytest.raises(ValueError, match="in_sr and spatial_rel apply only with"):
+        LayerSelection(where="1=1", in_sr=3857)
+    with pytest.raises(ValueError, match="geometry_type applies only with"):
+        LayerSelection(bbox=[0, 0, 1, 1], geometry_type="esriGeometryPolygon")
+    with pytest.raises(ValueError, match="time_relation applies only with"):
+        LayerSelection(time_relation="esriTimeRelationOverlaps")
     with pytest.raises(ValueError, match="not both"):
         LayerSelection(bbox=[0, 0, 1, 1], geometry="{}")
     with pytest.raises(ValueError, match="integers"):
@@ -113,29 +127,40 @@ def test_layer_reference_catalog_artifact_and_result_handles() -> None:
     catalog_ref = LayerReference.from_catalog_layer(
         7,
         selection=LayerSelection(where="active = 1", object_ids=[1, 2]),
-        output_crs=CrsReference.from_epsg(3857),
     )
     assert catalog_ref.to_inputs() == {
         "layerId": "7",
         "where": "active = 1",
         "objectIds": "1,2",
-        "outSrid": "3857",
     }
+
+    with pytest.raises(ValueError, match=r"Run it as gp\.chain"):
+        LayerReference.from_catalog_layer(7, output_crs=CrsReference.from_epsg(3857)).to_inputs()
 
     geojson_with_crs = LayerReference.from_geojson(
         {"type": "FeatureCollection", "features": []},
         crs=CrsReference.from_epsg(3857),
     )
-    assert geojson_with_crs.to_inputs()["sourceCrs"] == "EPSG:3857"
+    assert _decode_data_uri_json(geojson_with_crs.to_inputs()["input"]) == {
+        "type": "FeatureCollection",
+        "features": [],
+        "honua:spatialReference": {"schemaVersion": "honua.feature-crs/v1", "state": "known", "srid": 3857},
+    }
 
     stream_uri = "honua-feature-stream:v1;ndjson;path=/var/lib/honua/s1.ndjson;count=500;bytes=2048000"
     stream_ref = LayerReference.from_result(
-        {"outputFeatureLayer": {"id": "a1", "kind": "FeatureLayer", "href": stream_uri}},
-        crs=CrsReference.from_epsg(3857),
+        {"outputFeatureLayer": {"id": "a1", "kind": "FeatureLayer", "href": stream_uri}}
     )
     assert stream_ref.artifact_ref is not None
     assert stream_ref.artifact_ref.is_feature_stream is True
-    assert stream_ref.to_inputs() == {"input": stream_uri, "sourceCrs": "EPSG:3857"}
+    assert stream_ref.to_inputs() == {"input": stream_uri}
+    stream_with_crs = LayerReference.from_artifact(stream_uri, crs=CrsReference.from_epsg(3857))
+    with pytest.raises(ValueError, match="leave crs out"):
+        stream_with_crs.to_inputs()
+    assert stream_with_crs.to_managed_inputs(process_id="analytics.buffer-aggregate-managed") == {
+        "input": stream_uri,
+        "sourceCrs": "EPSG:3857",
+    }
 
     inline_results = {"outputFeatureLayer": {"value": {"type": "FeatureCollection", "features": []}}}
     inline_ref = LayerReference.from_result(inline_results, output_id="outputFeatureLayer")

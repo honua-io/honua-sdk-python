@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from honua_gp._wkb import WkbEncodingError, geojson_to_base64_wkb, geojson_to_wkb, position_count
+from honua_sdk._wkb import WkbEncodingError, geojson_to_base64_wkb, geojson_to_wkb, position_count
 
 ZERO = "0000000000000000"
 ONE = "000000000000f03f"

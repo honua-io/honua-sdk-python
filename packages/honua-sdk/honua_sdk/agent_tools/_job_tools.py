@@ -11,6 +11,7 @@ from honua_sdk.errors import HonuaError, HonuaHttpError
 from honua_sdk.geoprocessing import (
     GeoprocessingJob,
     GeoprocessingJobError,
+    GeoprocessingPollError,
     GeoprocessingTimeoutError,
     WaitOptions,
 )
@@ -22,7 +23,7 @@ from ._serialization import (
     optional_positive_finite_float,
     parse_gp_execute_args,
     require_str,
-    serialize_job,
+    serialize_finished_job,
     serialize_unfinished_job,
 )
 
@@ -77,7 +78,7 @@ def check_job(ctx: CallContext, args: Mapping[str, Any]) -> ToolGenerator:
     job = yield gp.job(require_str(args, "job_id"))
     try:
         job = yield from _wait_for_end(gp, job, WaitOptions(timeout=timeout, dismiss_on_cancel=False))
-    except GeoprocessingTimeoutError as error:
+    except (GeoprocessingTimeoutError, GeoprocessingPollError) as error:
         return _report_unfinished_job(job, error)
     return (yield from _read_outputs(gp, job))
 
@@ -93,9 +94,9 @@ def _wait_for_end(
 
 def _read_outputs(gp: Any, job: GeoprocessingJob) -> ToolGenerator:
     results = yield gp.results(job)
-    return DispatchOutcome(data={**serialize_job(job), "results": results})
+    return serialize_finished_job(job, results)
 
 
 def _report_unfinished_job(job: GeoprocessingJob, error: Exception) -> DispatchOutcome:
-    last_seen = error.job if isinstance(error, GeoprocessingTimeoutError) else job
+    last_seen = error.job if isinstance(error, (GeoprocessingTimeoutError, GeoprocessingPollError)) else job
     return serialize_unfinished_job(replace(job, status=last_seen.status), str(error))

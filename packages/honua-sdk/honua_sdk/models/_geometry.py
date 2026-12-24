@@ -25,6 +25,8 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
+from honua_sdk._rings import group_rings, signed_area
+
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from shapely.geometry.base import BaseGeometry
 
@@ -116,39 +118,13 @@ def _geoservices_to_geo_interface(  # noqa: PLR0911 - geometry dispatch
     return None
 
 
-def _ring_signed_area(ring: Sequence[Sequence[Any]]) -> float:
-    """Shoelace signed area in the X/Y plane (positive == counter-clockwise)."""
-    area = 0.0
-    count = len(ring)
-    for idx in range(count):
-        x1, y1 = float(ring[idx][0]), float(ring[idx][1])
-        x2, y2 = float(ring[(idx + 1) % count][0]), float(ring[(idx + 1) % count][1])
-        area += x1 * y2 - x2 * y1
-    return area / 2.0
-
-
 def _geoservices_rings_to_geo_interface(
     rings: Sequence[Sequence[Sequence[Any]]],
     *,
     has_z: bool,
 ) -> dict[str, Any]:
-    """Group flat GeoServices REST rings into Polygon/MultiPolygon GeoJSON coordinates.
-
-    GeoServices REST encodes every ring of every polygon part in one flat list. By
-    convention an exterior ring is clockwise (signed area < 0) and a hole is
-    counter-clockwise (signed area > 0). The first ring is always treated as an
-    exterior; each subsequent clockwise ring opens a new polygon part, and each
-    counter-clockwise ring is attached as a hole of the most recent exterior.
-    """
-    polygons: list[list[list[list[float]]]] = []
-    for idx, ring in enumerate(rings):
-        coords = [list(_coords(v, has_z=has_z)) for v in ring]
-        is_hole = idx != 0 and _ring_signed_area(ring) > 0
-        if is_hole and polygons:
-            polygons[-1].append(coords)
-        else:
-            polygons.append([coords])
-
+    """Group flat GeoServices REST rings into Polygon/MultiPolygon GeoJSON coordinates."""
+    polygons = [[[list(_coords(v, has_z=has_z)) for v in ring] for ring in part] for part in group_rings(rings)]
     if len(polygons) == 1:
         return {"type": "Polygon", "coordinates": polygons[0]}
     return {"type": "MultiPolygon", "coordinates": polygons}
@@ -241,12 +217,12 @@ def _coords_have_z(value: Any) -> bool:
 
 def _orient_ring_cw(ring: Sequence[Any]) -> list[Any]:
     pts = _plain_coords(ring)
-    return list(reversed(pts)) if _ring_signed_area(pts) > 0.0 else pts
+    return list(reversed(pts)) if signed_area(pts) > 0.0 else pts
 
 
 def _orient_ring_ccw(ring: Sequence[Any]) -> list[Any]:
     pts = _plain_coords(ring)
-    return list(reversed(pts)) if _ring_signed_area(pts) < 0.0 else pts
+    return list(reversed(pts)) if signed_area(pts) < 0.0 else pts
 
 
 def _orient_polygon_rings_geoservices(polygon_rings: Sequence[Any]) -> list[list[Any]]:

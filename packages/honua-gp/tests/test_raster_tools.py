@@ -228,15 +228,18 @@ def test_rugosity_window_radius(func, process_id, _isolated_audit_dir: Path) -> 
 # Raster tools -- single 'source'
 
 
+_BOUNDARY_WKB = "AQMAAAABAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADwPwAAAAAAAAAAAAAAAAAA8D8AAAAAAADwPwAAAAAAAAAAAAAAAAAAAAA="
+
+
 def test_clip_boundary_wkb(_isolated_audit_dir: Path) -> None:
     client = _FakeRasterClient()
     _configure(client)
 
-    honua_gp.sa.Clip(RasterReference.from_layer_id("img"), boundary="0101000000...", boundary_srid=4326)
+    honua_gp.sa.Clip(RasterReference.from_layer_id("img"), boundary=_BOUNDARY_WKB, boundary_srid=4326)
 
     step = _plan_step(client)
     assert step["processId"] == "raster.clip"
-    assert step["inputs"] == {"layerId": "img", "boundary": "0101000000...", "boundarySrid": "4326"}
+    assert step["inputs"] == {"layerId": "img", "boundary": _BOUNDARY_WKB, "boundarySrid": "4326"}
 
 
 def test_reclassify_remap(_isolated_audit_dir: Path) -> None:

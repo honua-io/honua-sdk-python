@@ -11,6 +11,7 @@ from typing import Any
 import httpx
 import pytest
 
+from _process_requests import BUFFER_INPUTS
 from honua_sdk import AsyncHonuaClient, HonuaClient
 from honua_sdk.agent_tools import AgentSafetyPolicy, HonuaAgentToolkit, ToolkitOptions, ToolResult, serialize_error
 from honua_sdk.geoprocessing import GeoprocessingJob, GeoprocessingTimeoutError, WaitOptions
@@ -19,8 +20,8 @@ _URL = "https://gis.example.com"
 _EXECUTE = "honua_gp_execute"
 _CHECK = "honua_gp_get_job"
 _BRIEFLY = {"timeout_seconds": 0.1}
-_BUFFER = {"process_id": "geometry.buffer", "inputs": {"distance": 10}, **_BRIEFLY}
-_OUTPUTS = {"buffered": {"type": "Polygon"}}
+_BUFFER = {"process_id": "geometry.buffer", "inputs": BUFFER_INPUTS, **_BRIEFLY}
+_OUTPUTS: dict[str, Any] = {"buffered": {"type": "Polygon"}}
 
 Invoke = Callable[[str, dict[str, Any]], ToolResult]
 
@@ -91,6 +92,18 @@ def test_following_the_advice_for_a_long_job_creates_no_second_job(invoke: Invok
         "job_id": "job-7", "status": "successful", "process_id": "geometry.buffer", "results": _OUTPUTS
     }
     assert server.submissions == 1
+
+
+def test_a_result_over_the_size_limit_still_reports_the_finished_job(
+    invoke: Invoke, server: _JobServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server.status = "successful"
+    monkeypatch.setitem(_OUTPUTS, "rows", "x" * AgentSafetyPolicy().max_response_bytes)
+    for tool, arguments in ((_EXECUTE, _BUFFER), (_CHECK, {"job_id": "job-7", **_BRIEFLY})):
+        finished = invoke(tool, arguments)
+        assert finished.ok is True and finished.metadata["result_omitted"] is True
+        assert (finished.data["job_id"], finished.data["status"]) == ("job-7", "successful")
+        assert "Do not submit the job again" in finished.data["next_step"]
 
 
 def test_the_wait_ends_without_stopping_the_job(invoke: Invoke, server: _JobServer) -> None:

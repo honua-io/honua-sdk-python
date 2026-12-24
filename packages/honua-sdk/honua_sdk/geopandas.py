@@ -22,6 +22,7 @@ from ._geopandas_arrow import (
     to_geodataframe,
 )
 from ._result_crs import _GEOJSON_DEFAULT_CRS, _crs_for_typed, _crs_from_spatial_reference, reference_from_crs
+from ._rings import group_rings
 from .errors import HonuaError
 
 __all__ = [
@@ -42,9 +43,9 @@ try:
     import pandas as pd
     from pyproj.exceptions import CRSError
     from shapely.geometry import (
-        LinearRing,
         MultiLineString,
         MultiPoint,
+        MultiPolygon,
         Point,
         Polygon,
     )
@@ -143,7 +144,7 @@ def _normalize_geoservices_coord(
     return (x, y, float(z))
 
 
-def _geoservices_geometry_to_shapely(  # noqa: PLR0911, PLR0912 -- geometry type dispatch
+def _geoservices_geometry_to_shapely(  # noqa: PLR0911 -- geometry type dispatch
     geom: dict[str, Any] | None,
     *,
     default_has_z: bool = False,
@@ -191,42 +192,12 @@ def _geoservices_geometry_to_shapely(  # noqa: PLR0911, PLR0912 -- geometry type
         rings = geom["rings"]
         if not rings:
             return None
-        # GeoServices JSON encodes polygons as a flat list of rings.  By spec,
-        # exterior rings are clockwise (not CCW) and holes are CCW, but
-        # many real-world services emit rings with inconsistent winding.
-        # We use a robust heuristic: a ring whose absolute area is large
-        # is exterior; a ring that is CCW (opposite of GeoServices REST's exterior
-        # convention) AND follows an exterior ring is a hole.  The first
-        # ring is always treated as an exterior.
-        exteriors: list[list[tuple[float, ...]]] = []
-        holes_for: list[list[list[tuple[float, ...]]]] = []
-
-        for idx, ring_coords in enumerate(rings):
-            coords = [_normalize_geoservices_coord(c, has_z=has_z, has_m=has_m) for c in ring_coords]
-            lr = LinearRing(coords)
-            # First ring is always exterior.  Subsequent rings:
-            # if CCW it's a hole (GeoServices convention), otherwise exterior.
-            if idx == 0 or not lr.is_ccw:
-                exteriors.append(coords)
-                holes_for.append([])
-            # Hole - attach to most recent exterior
-            elif holes_for:
-                holes_for[-1].append(coords)
-
-        if not exteriors:
-            return None
-
-        if len(exteriors) == 1:
-            return Polygon(exteriors[0], holes_for[0])
-
-        from shapely.geometry import MultiPolygon
-
-        return MultiPolygon(
-            [
-                (ext, holes)
-                for ext, holes in zip(exteriors, holes_for, strict=True)
-            ]
-        )
+        parts = [
+            [[_normalize_geoservices_coord(c, has_z=has_z, has_m=has_m) for c in ring] for ring in part]
+            for part in group_rings(rings)
+        ]
+        polygons = [Polygon(exterior, holes) for exterior, *holes in parts]
+        return polygons[0] if len(polygons) == 1 else MultiPolygon(polygons)
 
     return None
 
@@ -680,10 +651,13 @@ def geodataframe_to_geojson(
         mapping says that the system of the coordinates is unknown.
     """
     _ensure_deps()
+    return features_in_frame_crs(_reproject_to_wgs84(gdf))
 
+
+def features_in_frame_crs(gdf: gpd.GeoDataFrame) -> dict[str, Any]:
+    """Convert a GeoDataFrame to a GeoJSON ``FeatureCollection`` whose coordinates stay in the CRS of the frame."""
     from shapely.geometry import mapping as _mapping
 
-    gdf = _reproject_to_wgs84(gdf)
     attr_columns = [col for col in gdf.columns if col != gdf.geometry.name]
     # Columnar record extraction + a single geometry pass, avoiding a boxed
     # pandas Series per row (see ``geodataframe_to_features``).

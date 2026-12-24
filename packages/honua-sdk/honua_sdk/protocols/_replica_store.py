@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 import sqlite3
 import uuid
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -359,7 +360,9 @@ class LocalReplicaStore:
             [
                 (self._with_object_id(edit).object_id, edit.edit_id)
                 for edit in self.list_pending_edits(replica_id)
-                if edit.operation == "update" and edit.object_id is None
+                if edit.operation == "update"
+                and edit.object_id is None
+                and self.object_id_field(replica_id, edit.layer_id) is not None
             ],
         )
 
@@ -392,6 +395,8 @@ class LocalReplicaStore:
                     return upload
                 self._give_up_upload(upload)
             self._write_missing_object_ids(replica_id)
+            if conflict_handling == "manualReview":
+                self._conflicts.hold_overtaken_edits(replica_id)
             edits_in_queue = self.list_pending_edits(replica_id)
             self._leave_undecided(edits_behind_unknown_outcomes(edits_in_queue))
             self._reject(unsendable_edits(self._waiting_edits(replica_id)))
@@ -439,6 +444,7 @@ class LocalReplicaStore:
             reasons = rejected_edits(edits, result)
             applied = [edit for edit in edits if edit.edit_id not in reasons]
             self._reject(reasons)
+            self._conflicts.mark_overwritten([edit.edit_id for edit in applied])
             self._conn.executemany(
                 "DELETE FROM pending_edits WHERE edit_id = ?",
                 [(edit.edit_id,) for edit in applied],
@@ -541,7 +547,7 @@ class LocalReplicaStore:
             requeued = {edit.edit_id for edit in rejected}.intersection(int(edit_id) for edit_id in edit_ids)
         with self._conn:
             self._conn.executemany(
-                "UPDATE pending_edits SET rejection = NULL, outcome_unknown = 0 WHERE edit_id = ?",
+                "UPDATE pending_edits SET rejection = NULL, outcome_unknown = 0, overtaken = 0 WHERE edit_id = ?",
                 [(edit_id,) for edit_id in requeued],
             )
         return len(requeued)
@@ -638,6 +644,15 @@ class LocalReplicaStore:
                 self._conn.executemany(UPSERT_FEATURE_SQL, all_rows)
         return self.get_replica(replica_id) or state
 
+    @contextmanager
+    def _download(self, replica_id: str) -> Iterator[None]:
+        """Store a download in one transaction, with a conflict for each queued edit whose feature it changes."""
+        with self._conn:
+            self._write_missing_object_ids(replica_id)
+            rows_before = self._conflicts.rows_of_queued_edits(replica_id)
+            yield
+            self._conflicts.record_overtaken_edits(replica_id, rows_before)
+
     def apply_sync_result(self, result: SynchronizeReplicaResult) -> LocalReplicaState | None:
         """Atomically apply downloaded edits, conflicts, and download generation cursors.
 
@@ -645,6 +660,7 @@ class LocalReplicaStore:
         A failed sync changes nothing. A partial one stores its rows and keeps the cursors,
         so the next download starts from the same position. A complete one that states
         ``full_resync_required`` replaces every stored feature of the replica. Queued edits stay.
+        A downloaded change to a feature with a queued edit is recorded as a conflict.
         """
         if not result.replica_id:
             return None
@@ -652,7 +668,7 @@ class LocalReplicaStore:
         if not result.success:
             return existing
         next_state = replace(_state_after(existing, result), updated_at=now_ms())
-        with self._conn:
+        with self._download(result.replica_id):
             if _is_complete_copy(result):
                 self._conn.execute("DELETE FROM features WHERE replica_id = ?", (result.replica_id,))
             for change in result.edits:
@@ -669,7 +685,6 @@ class LocalReplicaStore:
                     )
             self._conflicts.insert(result.replica_id, result.conflicts)
             if result.conflicts:
-                self._write_missing_object_ids(result.replica_id)
                 self._conflicts.queue_withheld_edits(result.replica_id, result.conflicts)
             self._record_server_side(result.replica_id, result)
             self._conn.execute(UPSERT_REPLICA_SQL, _replica_params(next_state))
@@ -691,7 +706,7 @@ class LocalReplicaStore:
     def apply_replica_page(self, replica_id: str, layer_id: int, page: ReplicaPageResponse) -> LocalReplicaState:
         """Atomically persist a gRPC ``DownloadReplicaPageResponse`` and advance its resumable token."""
         existing = self._require_replica(replica_id)
-        with self._conn:
+        with self._download(replica_id):
             self._write_replica_page(existing, layer_id, page)
         return self.get_replica(replica_id) or existing
 
@@ -700,7 +715,7 @@ class LocalReplicaStore:
     ) -> LocalReplicaState:
         """Atomically replace the stored features of a layer with the complete copy in *pages*. Queued edits stay."""
         existing = self._require_replica(replica_id)
-        with self._conn:
+        with self._download(replica_id):
             self._conn.execute("DELETE FROM features WHERE replica_id = ? AND layer_id = ?", (replica_id, layer_id))
             self._conn.execute(
                 "UPDATE replicas SET checkpoint = NULL, page_token = NULL WHERE replica_id = ?", (replica_id,)

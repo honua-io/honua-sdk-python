@@ -134,9 +134,15 @@ By default (`conflict_handling="lastWriteWins"`) the server applies your edit ov
 With `conflict_handling="manualReview"` it does not apply your edit: the edit stays in the queue
 and the store records a conflict that carries both sides.
 
+`pull_changes()` also finds such changes. When it downloads a change to a feature that has an edit
+in the queue, it opens the conflict at once, with both sides. A later push with `"manualReview"`
+does not send the edit until you choose. A push with `"lastWriteWins"` sends it, and the conflict
+stays open with `applied=True`, so that you can see what the edit replaced. Edits that you pass to
+`push_edits(edits=...)` are not compared with earlier downloads.
+
 - `conflict.client_edit` is the edit that you queued.
 - `conflict.server_feature` holds the `attributes` and `geometry` of the server's row. The next
-  `pull_changes()` delivers it. Until then `conflict.server_deleted` is `None`; afterwards it says
+  `pull_changes()` delivers it, if an earlier one has not. Until then `conflict.server_deleted` is `None`; afterwards it says
   whether the server has deleted the feature.
 
 Then choose with `store.resolve_conflict()`:

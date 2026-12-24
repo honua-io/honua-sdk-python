@@ -60,7 +60,8 @@ CREATE TABLE IF NOT EXISTS pending_edits (
     created_at INTEGER NOT NULL,
     upload_key TEXT,
     rejection TEXT,
-    outcome_unknown INTEGER NOT NULL DEFAULT 0
+    outcome_unknown INTEGER NOT NULL DEFAULT 0,
+    overtaken INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS pending_edits_by_feature ON pending_edits (replica_id, layer_id, object_id);
@@ -97,6 +98,7 @@ _ADDED_COLUMNS = {
         "upload_key": "TEXT",
         "rejection": "TEXT",
         "outcome_unknown": "INTEGER NOT NULL DEFAULT 0",
+        "overtaken": "INTEGER NOT NULL DEFAULT 0",
     },
     "conflicts": {
         "client_operation": "TEXT",

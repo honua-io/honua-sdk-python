@@ -258,6 +258,9 @@ class ReplicaSyncClient(_SyncProtocol):
         When the changes since that position are gone from the server, it sends a complete
         copy. This replaces the stored features once all of it has arrived, and the result
         states ``full_resync_required``. Queued edits stay.
+
+        A change to a feature with a queued edit opens a conflict in ``store`` that holds both
+        sides: see ``store.list_conflicts()``.
         """
         state = store.get_replica(replica_id) if store is not None else None
         if store is None or state is None:
@@ -294,7 +297,8 @@ class ReplicaSyncClient(_SyncProtocol):
 
         A long queue goes out in several requests that fit the server's edit limit, with the
         edits of one feature in order. With ``conflict_handling="manualReview"`` the server
-        does not apply an edit to a feature that it changed since the last download. The edit
+        does not apply an edit to a feature that it changed since the last download, and an edit
+        is not sent when a download delivered such a change after it was queued. The edit
         and the conflict stay in ``store`` until ``store.resolve_conflict()``. Explicit
         ``edits`` are one request as you built it, and the result is a ``success`` only when
         the server applied them all. To repeat them yourself, call
@@ -492,6 +496,9 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
         When the changes since that position are gone from the server, it sends a complete
         copy. This replaces the stored features once all of it has arrived, and the result
         states ``full_resync_required``. Queued edits stay.
+
+        A change to a feature with a queued edit opens a conflict in ``store`` that holds both
+        sides: see ``store.list_conflicts()``.
         """
         state = store.get_replica(replica_id) if store is not None else None
         if store is None or state is None:
@@ -528,7 +535,8 @@ class AsyncReplicaSyncClient(_AsyncProtocol):
 
         A long queue goes out in several requests that fit the server's edit limit, with the
         edits of one feature in order. With ``conflict_handling="manualReview"`` the server
-        does not apply an edit to a feature that it changed since the last download. The edit
+        does not apply an edit to a feature that it changed since the last download, and an edit
+        is not sent when a download delivered such a change after it was queued. The edit
         and the conflict stay in ``store`` until ``store.resolve_conflict()``. Explicit
         ``edits`` are one request as you built it, and the result is a ``success`` only when
         the server applied them all. To repeat them yourself, call

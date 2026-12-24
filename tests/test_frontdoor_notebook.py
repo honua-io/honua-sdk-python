@@ -5,7 +5,7 @@ from __future__ import annotations
 import builtins
 import sys
 import types
-from typing import Any
+from typing import Any, ClassVar
 
 import httpx
 import pytest
@@ -77,8 +77,18 @@ def test_result_repr_html_escapes_xss_and_renders_truncation() -> None:
     assert "No features returned." in Result()._repr_html_()
 
 
+class _FrameWithoutColumns:
+    dtypes: ClassVar[dict[str, Any]] = {}
+
+    def copy(self, *, deep: bool) -> _FrameWithoutColumns:
+        return self
+
+    def rename(self, *, columns: dict[str, str]) -> _FrameWithoutColumns:
+        return self
+
+
 def test_explore_uses_lonboard_or_geopandas_renderer(monkeypatch: pytest.MonkeyPatch) -> None:
-    class _FakeGdf:
+    class _FakeGdf(_FrameWithoutColumns):
         def explore(self, **kwargs: Any) -> dict[str, Any]:
             return {"renderer": "geopandas", "kwargs": kwargs}
 
@@ -106,7 +116,7 @@ def test_explore_uses_lonboard_or_geopandas_renderer(monkeypatch: pytest.MonkeyP
 
 
 def test_explore_falls_back_and_names_viz_extra(monkeypatch: pytest.MonkeyPatch) -> None:
-    class _FakeGdf:
+    class _FakeGdf(_FrameWithoutColumns):
         def explore(self, **kwargs: Any) -> dict[str, Any]:
             return {"renderer": "geopandas", "kwargs": kwargs}
 

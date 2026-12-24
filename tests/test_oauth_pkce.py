@@ -58,7 +58,7 @@ def test_pkce_authorization_url_and_callback_validation() -> None:
     with pytest.raises(OAuthError, match="state_mismatch"):
         provider.exchange_code("abc", auth_req, received_state="wrong")
     with pytest.raises(ValueError, match="non-empty"):
-        provider.exchange_code("   ", auth_req)
+        provider.exchange_code("   ", auth_req, received_state=auth_req.state)
     with pytest.raises(OAuthError, match="access_denied"):
         provider.exchange_callback_url("http://127.0.0.1:8765/callback?error=access_denied&error_description=No", auth_req)
     with pytest.raises(OAuthError, match="missing_code"):

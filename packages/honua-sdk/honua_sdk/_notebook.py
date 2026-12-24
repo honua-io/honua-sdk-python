@@ -177,9 +177,47 @@ def _explore_with_lonboard(gdf: Any, viz_kwargs: Mapping[str, Any]) -> Any:
     return lonboard.viz(gdf, **viz_kwargs)
 
 
+#: The preview options that repeat names or values of the data.
+_OPTIONS_THAT_NAME_DATA = ("column", "tooltip", "popup", "categories")
+
+
+def _as_text(value: Any) -> Any:
+    """Return *value* with every string in it escaped, so that a web page shows it as it is."""
+    if isinstance(value, str):
+        return html.escape(value)
+    if isinstance(value, Mapping):
+        return {_as_text(name): _as_text(member) for name, member in value.items()}
+    if isinstance(value, list | tuple):
+        return [_as_text(member) for member in value]
+    if getattr(getattr(value, "dtype", None), "kind", "") in ("O", "U"):
+        return _texts_as_text(value)
+    return value
+
+
+def _texts_as_text(values: Any) -> Any:
+    """Return an array or series of strings with each one escaped, and with the same index."""
+    import pandas  # noqa: PLC0415
+
+    escaped = pandas.Series(values).map(_as_text)
+    return escaped if isinstance(values, pandas.Series) else escaped.to_numpy()
+
+
+def _with_attributes_as_text(gdf: Any) -> Any:
+    """Return a copy of *gdf* for a renderer that would otherwise put its attributes into a page as markup."""
+    attributes = [name for name, dtype in gdf.dtypes.items() if dtype.name != "geometry"]
+    shown = gdf.copy(deep=False)
+    for name in attributes:
+        if gdf.dtypes[name].kind not in "biufcmM":
+            shown[name] = _as_text(gdf[name])
+    return shown.rename(columns={name: _as_text(name) for name in attributes})
+
+
 def _explore_with_geopandas(gdf: Any, viz_kwargs: Mapping[str, Any]) -> Any:
+    options = {
+        name: _as_text(value) if name in _OPTIONS_THAT_NAME_DATA else value for name, value in viz_kwargs.items()
+    }
     try:
-        return gdf.explore(**viz_kwargs)
+        return _with_attributes_as_text(gdf).explore(**options)
     except ImportError as exc:
         raise ImportError(_VIZ_INSTALL_MESSAGE) from exc
 

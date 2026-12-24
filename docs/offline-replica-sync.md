@@ -14,6 +14,11 @@ tags: [offline-sync, replica-sync, sqlite, grpc, protocols]
 (`LocalReplicaStore`, using WAL mode for on-disk databases) that tracks replica generation
 cursors, cached features, queued offline edits, and unresolved sync conflicts.
 
+A new store file, with its `-wal` and `-shm` companions, is readable only by the user who creates
+it. On Windows it takes the permissions of its folder, and a file that already exists keeps its
+own. The file is not encrypted: anyone who can read it, a backup of it or the disk sees the
+features and the queued edits. Keep replicas of sensitive data on an encrypted disk.
+
 ## Create a replica and persist locally
 
 Pass a `LocalReplicaStore` into `create_replica()`, `pull_changes()`, `push_edits()`, and

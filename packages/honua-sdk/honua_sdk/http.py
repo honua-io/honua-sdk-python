@@ -12,6 +12,10 @@ Transports / auth / error helpers:
 
 * :class:`AsyncRetryTransport`
 * :class:`RetryTransport`
+* :class:`AsyncDefaultTransport`, :class:`DefaultTransport` — the route of a client without
+  ``client=`` or ``transport=``: direct, or through the proxy that the environment names
+* :class:`AsyncClientRoutes`, :class:`ClientRoutes` — the connections of an existing ``httpx``
+  client, with its proxies and certificates, without its credentials
 * :class:`AuthProvider`
 
 HTTP helpers (no leading underscore):
@@ -63,6 +67,14 @@ from ._auth_refresh import (
     refresh_auth_headers,
     refresh_auth_headers_async,
 )
+from ._default_transport import (
+    AsyncClientRoutes,
+    AsyncDefaultTransport,
+    AsyncRetryingClientRoutes,
+    ClientRoutes,
+    DefaultTransport,
+    RetryingClientRoutes,
+)
 from ._http import (
     HTTP_LIBRARY_ERRORS,
     INSECURE_HTTP_OPT_IN_ENV,
@@ -110,9 +122,14 @@ from .errors import (
 __all__ = [
     "HTTP_LIBRARY_ERRORS",
     "INSECURE_HTTP_OPT_IN_ENV",
+    "AsyncClientRoutes",
+    "AsyncDefaultTransport",
     "AsyncNonClosingTransport",
     "AsyncRetryTransport",
+    "AsyncRetryingClientRoutes",
     "AuthProvider",
+    "ClientRoutes",
+    "DefaultTransport",
     "HonuaAuthError",
     "HonuaHttpError",
     "HonuaRateLimitError",
@@ -124,6 +141,7 @@ __all__ = [
     "PageReading",
     "PageWindow",
     "RetryTransport",
+    "RetryingClientRoutes",
     "apply_sensitive_auth_headers",
     "apply_sensitive_auth_headers_async",
     "build_auth_refresh_hook",

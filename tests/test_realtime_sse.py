@@ -118,7 +118,7 @@ async def test_sse_reconnect_last_event_id_and_owned_client_cleanup(monkeypatch:
 
     class _TrackingAsyncClient(httpx.AsyncClient):
         def __init__(self, **kwargs: object) -> None:
-            super().__init__(transport=httpx.MockTransport(handler), **kwargs)  # type: ignore[arg-type]
+            super().__init__(**{**kwargs, "transport": httpx.MockTransport(handler)})  # type: ignore[arg-type]
 
         async def aclose(self) -> None:
             closed_owned.append(True)

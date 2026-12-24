@@ -12,7 +12,7 @@ from honua_sdk._stream_bounds import _read_bounded_async, _read_error_body_async
 from honua_sdk.errors import HonuaError
 from honua_sdk.http import (
     HTTP_LIBRARY_ERRORS,
-    AsyncNonClosingTransport,
+    AsyncRetryingClientRoutes,
     check_content,
     decode_model,
     encode_request_path,
@@ -304,8 +304,9 @@ class AsyncAdminTransferMixin:
         target: StreamTarget,
         options: TransferRequestOptions | None,
     ) -> LayerExportResult:
-        raw_transport = self._init_transport or getattr(self._client, "_transport", None)
-        transport = AsyncNonClosingTransport(raw_transport) if raw_transport is not None else None
+        transport = AsyncRetryingClientRoutes(self._client)
+        retries = self._options_max_retries
+        extensions = None if retries is None else {"honua_max_retries": retries}
         timeout = (
             options.timeout
             if options is not None and options.timeout is not None
@@ -314,7 +315,7 @@ class AsyncAdminTransferMixin:
         try:
             async with (
                 httpx.AsyncClient(transport=transport, timeout=timeout, follow_redirects=False) as anon,
-                anon.stream("GET", str(url)) as response,
+                anon.stream("GET", str(url), extensions=extensions) as response,
             ):
                 return await self._consume_export_response(response, target)
         except HTTP_LIBRARY_ERRORS as exc:

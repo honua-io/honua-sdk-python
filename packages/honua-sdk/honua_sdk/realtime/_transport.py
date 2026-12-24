@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import importlib
+import inspect
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 import httpx
 
@@ -258,6 +259,9 @@ async def default_websocket_connect(request: WebSocketConnectRequest) -> WebSock
         kwargs["additional_headers"] = headers
     else:
         kwargs["extra_headers"] = headers
+    reads_proxy_variables = "proxy" in inspect.signature(connect_fn).parameters
+    if reads_proxy_variables and _is_loopback_host(urlsplit(request.url).hostname or ""):
+        kwargs["proxy"] = None
     try:
         socket = await connect_fn(request.url, **kwargs)
     except closed_exc as exc:

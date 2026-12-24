@@ -10,8 +10,9 @@ from typing import Any
 
 import httpx
 
+from honua_sdk._call_options import has_own_credentials
 from honua_sdk._default_transport import AsyncDefaultTransport
-from honua_sdk._http import HTTP_LIBRARY_ERRORS, to_transport_error
+from honua_sdk._http import HTTP_LIBRARY_ERRORS, ensure_secure_credential_transport, to_transport_error
 
 from ._mcp_codec import (
     _base_mcp_headers,
@@ -84,6 +85,12 @@ class AsyncHonuaMcpClient:
         http_client: httpx.AsyncClient | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
+        if http_client is not None:
+            ensure_secure_credential_transport(
+                config.endpoint_url,
+                has_credentials=has_own_credentials(http_client),
+                allow_insecure_http=config.allow_insecure_http,
+            )
         self._config = config
         self._owns_client = http_client is None
         self._http = http_client or httpx.AsyncClient(

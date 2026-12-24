@@ -15,6 +15,8 @@ from typing import Any, Literal
 
 from honua_sdk.models._geometry import geojson_to_geoservices_geometry, geometry_to_geo_interface
 
+from ._masked_printing import print_without_credentials
+
 __all__ = [
     "BufferOptions",
     "CapStyle",
@@ -63,6 +65,7 @@ _JOIN_STYLES = frozenset({"round", "mitre", "bevel"})
 _SIMPLIFY_MODES = frozenset({"preserve", "fast"})
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class BufferOptions:
     """Configuration options for :func:`buffer`."""

@@ -16,6 +16,7 @@ from ._http import (
     validate_auth_configuration,
     validate_external_client_auth_configuration,
 )
+from ._masked_printing import print_without_credentials
 
 if TYPE_CHECKING:
     from .auth import AuthProvider
@@ -24,6 +25,7 @@ if TYPE_CHECKING:
 _ClientT = TypeVar("_ClientT", bound="_HonuaClientState")
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class ClientInitSpec:
     """Validated constructor inputs shared between sync and async clients."""
@@ -40,6 +42,7 @@ class ClientInitSpec:
     external_client: Any = None
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class ClientCloneOverrides:
     """Option overrides passed to ``with_options``."""

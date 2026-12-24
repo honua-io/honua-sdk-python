@@ -16,6 +16,7 @@ from honua_sdk._bbox import format_bbox
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from honua_sdk._http import encode_path_segment
 from honua_sdk._json_pages import dict_rows
+from honua_sdk._masked_printing import print_without_credentials
 from honua_sdk._responses import check_content
 from honua_sdk.models import ServiceAddress
 
@@ -32,6 +33,7 @@ WmtsVersion: TypeAlias = Literal["1.0.0"] | str
 ODataOrderBy: TypeAlias = str | Sequence[str]
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class BinaryResponse:
     """Binary protocol response plus selected HTTP metadata."""

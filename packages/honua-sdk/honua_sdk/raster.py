@@ -131,6 +131,14 @@ def raster_href(member: Mapping[str, Any]) -> str | None:
     return href if isinstance(href, str) else None
 
 
+_TIFF_SIGNATURES = (b"II*\0", b"MM\0*", b"II+\0", b"MM\0+")
+
+
+def _require_geotiff(data: bytes) -> None:
+    if not bytes(data[:4]).startswith(_TIFF_SIGNATURES):
+        raise HonuaError("The raster data is not a GeoTIFF, which is the only format that this function reads.")
+
+
 # Conversions (require the ``raster`` extra).
 def open_geotiff(data: bytes) -> rasterio.io.DatasetReader:
     """Open in-memory GeoTIFF ``data`` as a :mod:`rasterio` dataset.
@@ -138,10 +146,13 @@ def open_geotiff(data: bytes) -> rasterio.io.DatasetReader:
     The returned dataset reads from an in-memory ``MemoryFile``; the backing
     file is kept alive for the dataset's lifetime, so close the dataset (or use
     it as a context manager) when done. Requires the ``raster`` extra.
+
+    Raises :class:`~honua_sdk.errors.HonuaError` for data in any other format.
     """
     _ensure_deps()
+    _require_geotiff(data)
     memfile = rasterio.io.MemoryFile(data)
-    dataset = memfile.open()
+    dataset = memfile.open(driver="GTiff")
     # Pin the MemoryFile to the dataset so it is not garbage-collected (which
     # would drop the underlying VSIMEM file) before the caller is finished.
     dataset._honua_memfile = memfile
@@ -154,9 +165,12 @@ def geotiff_to_xarray(data: bytes) -> xarray.DataArray:
     The array (with CRS/affine transform attached by :mod:`rioxarray`) is read
     fully into memory and is self-contained -- no open file handle is retained.
     Requires the ``raster`` extra.
+
+    Raises :class:`~honua_sdk.errors.HonuaError` for data in any other format.
     """
     _ensure_deps()
-    with rasterio.io.MemoryFile(data) as memfile, memfile.open() as dataset:
+    _require_geotiff(data)
+    with rasterio.io.MemoryFile(data) as memfile, memfile.open(driver="GTiff") as dataset:
         array = rioxarray.open_rasterio(dataset)
         return array.load()
 

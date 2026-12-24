@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Any
 from uuid import uuid4
 
+from honua_sdk._masked_printing import print_without_credentials
 from honua_sdk._redaction import redact_text
 from honua_sdk.errors import (
     FailureKind,
@@ -55,6 +56,7 @@ class UnconfirmedSubmissionError(HonuaError):
         )
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class DispatchOutcome:
     """Internal result returned by a single tool handler before response budgeting.
@@ -83,6 +85,7 @@ class RowLimit:
         return self.applied if self.requested is None or returned < self.requested else None
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class ToolErrorDetail:
     """Machine-readable error envelope returned inside :class:`ToolResult`."""
@@ -117,6 +120,7 @@ class ToolErrorDetail:
         return payload
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class ToolResult:
     """Deterministic JSON-serializable envelope returned by every toolkit invocation."""

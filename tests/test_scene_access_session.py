@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -10,6 +11,7 @@ from typing import Any
 import httpx
 import pytest
 
+from honua_sdk.protocols._scene_scope import sanitize_scene_headers
 from honua_sdk import AsyncHonuaClient, HonuaAuthError, HonuaClient, HonuaHttpError, HonuaTransportError
 from honua_sdk.protocols import (
     SCENE_ACCESS_ENVELOPE_CONTRACT_VERSION,
@@ -328,3 +330,49 @@ def test_scene_fetch_options_enforces_max_response_bytes() -> None:
         head_opts = SceneEndpointFetchOptions(fetch_options=SceneAccessFetchOptions(method="HEAD", max_response_bytes=32))
         resp = client.scenes().fetch_endpoint_asset(ep, head_opts)
         assert resp.status_code == 200 and resp.content == b""
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("client_type", [HonuaClient, AsyncHonuaClient])
+@pytest.mark.parametrize("opted_in", [True, False])
+async def test_a_scene_token_goes_over_plain_http_only_when_the_caller_opts_in(
+    client_type: Any, *, opted_in: bool
+) -> None:
+    scope = {"scheme": "http", "host": "maps.example.test", "port": 80, "pathPrefix": "/scenes/protected-campus/"}
+    answers = {
+        "/api/scenes/protected-campus/resolve": _load_contract("scene-resolve-protected.v1.json"),
+        "/scenes/protected-campus/access-envelope": _envelope(overrides={"assetScopes": [scope]}),
+    }
+    tiles: list[httpx.Request] = []
+
+    def server(request: httpx.Request) -> httpx.Response:
+        if request.url.path in answers:
+            return httpx.Response(200, json=answers[request.url.path])
+        tiles.append(request)
+        return httpx.Response(200, content=b"tile")
+
+    scenes = client_type(
+        "https://maps.example.test", transport=httpx.MockTransport(server), allow_insecure_http=opted_in
+    ).scenes()
+
+    async def finish(outcome: Any) -> Any:
+        return await outcome if inspect.isawaitable(outcome) else outcome
+
+    resolution = await finish(scenes.resolve_scene("protected-campus"))
+    options = SceneAccessSessionOptions(clock=lambda: _FIXTURE_CLOCK)
+    session = await finish(scenes.acquire_access_session(resolution, options))
+    address = "http://maps.example.test/scenes/protected-campus/tiles/0.b3dm"
+
+    if opted_in:
+        await finish(session.fetch(address))
+    else:
+        with pytest.raises(ValueError, match="plain HTTP"):
+            await finish(session.fetch(address))
+
+    assert [request.headers.get("X-Honua-Token") for request in tiles] == [_SECRET_TOKEN] * opted_in
+
+
+def test_a_scene_asset_gets_no_gateway_key_of_the_caller() -> None:
+    headers = {"Ocp-Apim-Subscription-Key": "key", "X-Session-Id": "1", "Accept": "*/*"}
+
+    assert sanitize_scene_headers(headers) == {"Accept": "*/*"}

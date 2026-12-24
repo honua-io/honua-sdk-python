@@ -11,6 +11,7 @@ from typing import Any, Literal, TypedDict
 import httpx
 
 from honua_sdk._http import encode_path_segment
+from honua_sdk._masked_printing import print_without_credentials
 
 from ._base import JsonObject
 
@@ -55,6 +56,7 @@ class OgcStyleEncoding(StrEnum):
         return MAPBOX_STYLE_MEDIA_TYPE
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class OgcStyleLink:
     """Hypermedia link inside OGC API - Styles responses."""
@@ -82,6 +84,7 @@ def _parse_links(raw: Any) -> tuple[OgcStyleLink, ...]:
     return tuple(OgcStyleLink.from_dict(item) for item in raw if isinstance(item, Mapping))
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class OgcStyleEntry:
     """One style summary in ``GET /ogc/styles``."""
@@ -100,6 +103,7 @@ class OgcStyleEntry:
         )
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class OgcStylesList:
     """Typed response from ``GET /ogc/styles``."""
@@ -124,6 +128,7 @@ class OgcStylesList:
         )
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class OgcStyleMetadata:
     """Typed response from ``GET /ogc/styles/{styleId}/metadata``."""

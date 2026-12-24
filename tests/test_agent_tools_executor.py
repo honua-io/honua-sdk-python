@@ -349,13 +349,15 @@ def test_admin_client_origin_validation_and_header_injection_blocks() -> None:
             {"Cookie": "session=evil"},
             {"Proxy-Authorization": "Basic evil"},
             {"Host": "internal.service"},
-            {"X-Trace": "line1\r\nInjected: 1"},
+            {"X-HTTP-Method-Override": "DELETE"},
+            {"X-Forwarded-Proto": "https"},
+            {"Accept": "line1\r\nInjected: 1"},
         ):
             res = toolkit.invoke("honua_admin_search_coordinate_systems_v1", {"headers": bad_headers})
             assert res.ok is False and res.error is not None
             assert res.error.code == SafetyViolationCode.INVALID_ARGUMENT.value
 
-        ok_res = toolkit.invoke("honua_admin_search_coordinate_systems_v1", {"headers": {"X-Custom-Tag": "ok"}})
+        ok_res = toolkit.invoke("honua_admin_search_coordinate_systems_v1", {"headers": {"accept-language": "haw", "If-Match": "1"}})
         assert ok_res.ok is True
 
 

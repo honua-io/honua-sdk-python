@@ -8,10 +8,10 @@ from pathlib import Path
 from typing import Any, BinaryIO
 
 import httpx
+from honua_sdk._masked_printing import print_without_credentials
 from honua_sdk.errors import HonuaResponseError
-from honua_sdk.http import merge_request_headers
+from honua_sdk.http import apply_call_options, merge_request_headers
 
-from . import _endpoints
 from ._models import _snake_keys
 from ._transfer_models import (
     DEFAULT_MAX_EXPORT_BYTES,
@@ -26,6 +26,7 @@ from ._transfer_models import (
 )
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class LayerExportRequest:
     """Parameters for ``GET /api/v1/admin/services/{serviceName}/layers/{layerIndex}/export``."""
@@ -51,6 +52,7 @@ class LayerExportRequest:
             raise ValueError("max_bytes must be a positive integer.")
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class ExportAcceptedResponse:
     """HTTP 202 payload returned when a large layer export is queued asynchronously."""
@@ -72,6 +74,7 @@ class ExportAcceptedResponse:
         )
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class ExportJobStatus:
     """Status snapshot returned by ``GET /api/v1/admin/operations/{operationId}`` for exports."""
@@ -127,6 +130,7 @@ class ExportJobStatus:
         )
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class LayerExportResult:
     """Unified typed result for synchronous streamed or asynchronous layer exports."""
@@ -154,6 +158,7 @@ class LayerExportResult:
         return self.status == "completed"
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class StreamTarget:
     """Destination, byte ceiling, and async metadata for a streamed export."""
@@ -185,10 +190,10 @@ def require_json_object(payload: Any, label: str) -> Mapping[str, Any]:
 def build_same_origin_stream_kwargs(
     url: httpx.URL,
     params: Mapping[str, str] | None,
-    config: tuple[TransferRequestOptions | None, tuple[float | None, int | None]],
+    config: tuple[TransferRequestOptions | None, object],
 ) -> dict[str, Any]:
-    """Assemble ``httpx`` stream kwargs with client-level and per-call overrides."""
-    options, defaults = config
+    """Assemble ``httpx`` stream kwargs from the options of the call and of the client in *config*."""
+    options, client = config
     extra_headers = options.extra_headers if options is not None else None
     timeout = options.timeout if options is not None else None
     kwargs: dict[str, Any] = {
@@ -198,5 +203,5 @@ def build_same_origin_stream_kwargs(
         "headers": merge_request_headers(None, extra_headers, None),
         "follow_redirects": False,
     }
-    _endpoints.apply_request_overrides(kwargs, timeout, defaults)
+    apply_call_options(kwargs, client, timeout)
     return kwargs

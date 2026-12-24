@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 import httpx
 
+from honua_sdk._masked_printing import print_without_credentials
 from honua_sdk._redaction import REDACTED, is_credential_name
 from honua_sdk.errors import HonuaError
 
@@ -68,6 +69,7 @@ class HonuaSceneContentKinds:
         return value is not None and value.strip().lower() in cls._SUPPORTED
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class HonuaSceneAccessSessionAffordance:
     """Credential-free acquisition affordance returned by protected scene resolution."""
@@ -105,6 +107,7 @@ class SceneAccessSessionOptions:
     clock: Callable[[], datetime] | None = None
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class SceneAccessFetchOptions:
     """Per-request options for scoped scene asset fetches."""
@@ -120,6 +123,7 @@ class SceneAccessFetchOptions:
             raise ValueError("max_response_bytes must be a positive integer.")
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class SceneEndpointFetchOptions:
     """Options for fetching a resolved scene endpoint or nested asset."""

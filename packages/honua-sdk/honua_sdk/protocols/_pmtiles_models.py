@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, fields
 from typing import Any, Literal
 
+from honua_sdk._masked_printing import print_without_credentials
 from honua_sdk.errors import HonuaError
 
 from ._base import JsonObject
@@ -68,6 +69,7 @@ class PmtilesTileCoords:
     y: int
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class PmtilesHeadInfo:
     """Metadata reported by an HTTP ``HEAD`` probe against a PMTiles archive."""
@@ -151,6 +153,7 @@ class PmtilesVectorLayerInfo:
     fields: Mapping[str, str] = field(default_factory=dict)
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class PmtilesArchiveMetadata:
     """Combined PMTiles v3 header, parsed metadata JSON, and transfer ledger."""
@@ -182,6 +185,7 @@ class PmtilesTileResult:
     transfer: PmtilesTransferLedger
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class TileJsonDocument:
     """Parsed TileJSON 3.0.0 discovery document from ``/tiles/{layerId}/tile.json``."""

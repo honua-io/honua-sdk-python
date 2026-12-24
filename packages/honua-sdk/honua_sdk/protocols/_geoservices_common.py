@@ -7,6 +7,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import IO, Any, Self
 
+from honua_sdk._masked_printing import print_without_credentials
+
 from ._base import BinaryResponse, CsvValue, JsonObject, _csv
 
 #: A file argument for :meth:`add_attachment` / :meth:`update_attachment`:
@@ -14,6 +16,7 @@ from ._base import BinaryResponse, CsvValue, JsonObject, _csv
 AttachmentFile = str | os.PathLike[str] | bytes | IO[bytes]
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class AttachmentInfo:
     """One attachment's metadata, as returned by the FeatureServer.
@@ -48,6 +51,7 @@ class AttachmentInfo:
         )
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class AttachmentQueryResult:
     """Parsed ``queryAttachments`` response.
@@ -87,6 +91,7 @@ class AttachmentQueryResult:
         return cls(infos=tuple(infos), groups=groups, raw=dict(payload))
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class AttachmentOperationResult:
     """Common parsed result shape for attachment add/update operations."""

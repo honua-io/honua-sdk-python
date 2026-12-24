@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import MISSING, fields
 from typing import Any
 
@@ -118,3 +119,14 @@ def _parse_version_components(version: str | None) -> tuple[int, int, int] | Non
         return None
     return (parts[0], parts[1], parts[2])
 
+
+def _as_dict(value: Any) -> dict[str, Any]:
+    return dict(value) if isinstance(value, Mapping) else {}
+
+
+def _as_str_tuple(value: Any) -> tuple[str, ...]:
+    return tuple(str(item) for item in value) if isinstance(value, list | tuple) else ()
+
+
+def _as_int_tuple(value: Any) -> tuple[int, ...]:
+    return tuple(int(item) for item in value) if isinstance(value, list | tuple) else ()

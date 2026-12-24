@@ -30,22 +30,7 @@ except ImportError:  # pragma: no cover - optional sibling package
 _PATH_PARAM_RE = re.compile(r"\{([^{}]+)\}")
 _CAMEL_BOUNDARY_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 _MIN_PRINTABLE_ORD = 0x20
-_FORBIDDEN_ADMIN_HEADERS = frozenset(
-    {
-        "authorization",
-        "proxy-authorization",
-        "x-api-key",
-        "x-honua-token",
-        "cookie",
-        "set-cookie",
-        "host",
-        "x-forwarded-host",
-        "x-forwarded-for",
-        "forwarded",
-        "content-length",
-        "transfer-encoding",
-    }
-)
+_ACCEPTED_ADMIN_HEADERS = ("Accept", "Accept-Language", "If-Match", "If-None-Match")
 DEFAULT_ADMIN_TOOL_PREFIX = "honua_admin_"
 
 
@@ -121,7 +106,7 @@ def _build_operation_schema(descriptor: Any) -> dict[str, Any]:
     }
     properties["headers"] = {
         "type": "object",
-        "description": "Optional request headers.",
+        "description": f"Optional request headers: {', '.join(_ACCEPTED_ADMIN_HEADERS)}.",
         "additionalProperties": {"type": "string"},
     }
     if descriptor.request_content_types or descriptor.mutating:
@@ -196,17 +181,18 @@ def _validate_admin_headers(raw_headers: Any, operation_id: str) -> dict[str, st
         return None
     if not isinstance(raw_headers, Mapping):
         raise ValueError("Argument 'headers' must be a mapping of strings.")
+    accepted_names = {name.lower() for name in _ACCEPTED_ADMIN_HEADERS}
     cleaned: dict[str, str] = {}
     for raw_key, raw_val in raw_headers.items():
         key = str(raw_key)
         val = str(raw_val)
-        if key.strip().lower() in _FORBIDDEN_ADMIN_HEADERS or any(ord(ch) < _MIN_PRINTABLE_ORD for ch in key + val):
+        if key.lower() not in accepted_names or any(ord(ch) < _MIN_PRINTABLE_ORD for ch in val):
             raise AgentSafetyViolation(
                 SafetyViolationInfo(
                     code=SafetyViolationCode.INVALID_ARGUMENT,
                     tool_name=operation_id,
-                    message=f"Header {key!r} cannot be overridden by agent tool arguments.",
-                    guidance="Configure credentials and host routing on RawAdminClient rather than tool headers.",
+                    message=f"Header {key!r} cannot be set by agent tool arguments.",
+                    guidance=f"Send only {', '.join(_ACCEPTED_ADMIN_HEADERS)}; configure the rest on RawAdminClient.",
                 )
             )
         cleaned[key] = val

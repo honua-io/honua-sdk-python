@@ -47,6 +47,9 @@ def _search(request: httpx.Request, _match: re.Match[str]) -> httpx.Response:
     )
 
 
+_BEARER_TOKEN = {"access_token": "sample-token", "token_type": "Bearer", "expires_in": 3600}
+
+
 def _token(request: httpx.Request, _match: re.Match[str]) -> httpx.Response:
     form = {name: values[0] for name, values in parse_qs(request.content.decode()).items()}
     if not (form.get("username") and form.get("password")):
@@ -62,6 +65,7 @@ portal = Routes(
     {
         "GET /sharing/rest/info": fixed({"authInfo": {"isTokenBasedSecurity": True}}),
         "POST /sharing/rest/generateToken": _token,
+        "POST /oauth/token": lambda _request, _match: httpx.Response(200, json=_BEARER_TOKEN),
         "GET /sharing/rest/portals/self": fixed({"id": "p-1", "name": "Honua", "isPortal": True, "user": {"username": "alice"}}),
         "GET /sharing/rest/search": _search,
         "GET /sharing/rest/content/items/[^/]+": lambda request, _match: httpx.Response(200, json=_item(request)),

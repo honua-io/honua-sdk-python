@@ -45,6 +45,7 @@ from ._oauth_pkce import (
     OAuth2PkceAuthProvider,
     OAuth2PkceConfig,
     PkceAuthorizationRequest,
+    StateCheck,
 )
 from ._token_cache import AsyncTokenCache, TokenCache
 
@@ -91,12 +92,14 @@ class RefreshableBearerTokenProvider(TokenCache):
         self._revoke = revoke
 
     def revoke(self) -> None:
-        """Call the optional revocation hook and clear the cached token."""
+        """Clear the cached token, also when the optional revocation hook raises."""
         with self._lock:
-            token = self._store.get()
-            if token is not None and self._revoke is not None:
-                self._revoke(token)
-            self._store.clear()
+            try:
+                token = self._store.get()
+                if token is not None and self._revoke is not None:
+                    self._revoke(token)
+            finally:
+                self._store.clear()
 
     def _refresh_locked(self) -> BearerToken:
         token = _coerce_token(self._refresh())
@@ -133,12 +136,14 @@ class AsyncRefreshableBearerTokenProvider(AsyncTokenCache):
         self._revoke = revoke
 
     async def revoke(self) -> None:
-        """Call the optional revocation hook and clear the cached token."""
+        """Clear the cached token, also when the optional revocation hook raises."""
         async with self._lock:
-            token = self._store.get()
-            if token is not None and self._revoke is not None:
-                await self._revoke(token)
-            self._store.clear()
+            try:
+                token = self._store.get()
+                if token is not None and self._revoke is not None:
+                    await self._revoke(token)
+            finally:
+                self._store.clear()
 
     async def _refresh_locked(self) -> BearerToken:
         token = _coerce_token(await self._refresh())
@@ -172,6 +177,7 @@ __all__ = [
     "PkceAuthorizationRequest",
     "PkceChallenge",
     "RefreshableBearerTokenProvider",
+    "StateCheck",
     "StaticAuthProvider",
     "TokenStore",
     "_coerce_token",

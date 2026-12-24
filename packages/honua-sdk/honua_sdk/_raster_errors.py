@@ -9,6 +9,7 @@ from html import unescape
 from typing import Any
 from urllib.parse import unquote
 
+from ._masked_printing import print_without_credentials
 from .errors import (
     CogUnsupportedDetails,
     HonuaCogUnsupportedError,
@@ -51,6 +52,7 @@ _BREACH_DETAIL_RE = re.compile(r"dimension=([^;\s]+);\s*requested=(\d+);\s*limit
 _PROMOTION_URL_RE = re.compile(r"/ogc/processes/(?:processes/)?([^/?#]+)/execution")
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class HttpErrorContext:
     """Shared HTTP error context passed into raster/protocol error builders."""

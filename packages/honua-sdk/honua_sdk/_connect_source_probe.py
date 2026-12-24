@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import parse_qsl, unquote, urljoin, urlsplit, urlunsplit
 
+from ._masked_printing import print_without_credentials
+
 if TYPE_CHECKING:
     import httpx
 
@@ -56,6 +58,7 @@ _STATIC_EXT_PROTOCOLS: tuple[tuple[tuple[str, ...], ConnectedSourceProtocol], ..
 )
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class SourceInspection:
     """Metadata discovered when probing a standalone geospatial URL via :func:`connect_source`."""
@@ -73,6 +76,7 @@ class SourceInspection:
     raw: Mapping[str, Any] = field(default_factory=dict, repr=False)
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class _ParsedSourceUrl:
     raw: str

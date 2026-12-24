@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from honua_sdk._masked_printing import print_without_credentials
 from honua_sdk.errors import HonuaError
 
 from . import _scene_contracts as _sc
@@ -163,6 +164,7 @@ class HonuaSceneAccessEnvelope:
         return self.refresh_after is not None and utc_now >= self.refresh_after
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class HonuaSceneEndpoint:
     """URL and format metadata for a scene resource such as a 3D Tiles root or terrain provider."""
@@ -178,6 +180,7 @@ class HonuaSceneEndpoint:
     access_session: HonuaSceneAccessSessionAffordance | None = None
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class HonuaSceneLink:
     """Related link advertised by scene metadata."""
@@ -188,6 +191,7 @@ class HonuaSceneLink:
     title: str | None = None
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class HonuaSceneSummary:
     """Summary metadata for a scene in a catalog list response."""
@@ -205,6 +209,7 @@ class HonuaSceneSummary:
     content_kind: str | None = None
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class HonuaSceneMetadata:
     """Detailed metadata for a single scene."""
@@ -226,6 +231,7 @@ class HonuaSceneMetadata:
     content_kind: str | None = None
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class HonuaSceneResolution:
     """Render-ready scene URLs resolved by the server for a specific client request."""
@@ -251,6 +257,7 @@ class HonuaSceneResolution:
         return _sc._select_resolution_endpoint(self.endpoints, kind=kind, endpoint_format=endpoint_format)
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class ElevationSourceMetadata:
     """Source metadata returned with an elevation value or profile response."""
@@ -268,6 +275,7 @@ class ElevationSourceMetadata:
     raw_response: JsonObject = field(default_factory=dict)
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class ElevationValue:
     """Result of sampling elevation at a single coordinate."""
@@ -294,6 +302,7 @@ class ElevationProfileSample:
     no_data: bool
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class ElevationProfile:
     """Result of sampling elevation along a line geometry."""

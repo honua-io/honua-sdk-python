@@ -12,6 +12,7 @@ import httpx
 
 from honua_sdk._default_transport import AsyncDefaultTransport
 from honua_sdk._http import HTTP_LIBRARY_ERRORS
+from honua_sdk._masked_printing import print_without_credentials
 from honua_sdk._redaction import redact_text
 
 from ._events import DEFAULT_MAX_MESSAGE_BYTES, FeatureStreamError
@@ -29,6 +30,7 @@ _SSE_ACCEPT = "text/event-stream"
 _MAX_CONTROL_LINE_BYTES = 4096
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class SseConnectRequest:
     """Parameters handed to an SSE FeatureStream connection factory."""

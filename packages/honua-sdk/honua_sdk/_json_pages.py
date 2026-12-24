@@ -10,6 +10,7 @@ from urllib.parse import parse_qsl, urljoin, urlsplit, urlunsplit
 
 import httpx
 
+from ._masked_printing import print_without_credentials
 from ._page_walk import Continuation, PagePosition, PageReading, PageWindow, row_key_set
 from ._query import _coerce_total_count
 from ._responses import required_rows
@@ -27,6 +28,7 @@ class RowContent(str):
     """The key of a row that is only known by its content, which other rows may share."""
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class PageLayout:
     """Where one protocol puts its rows, its match count and its paging parameters.
@@ -52,6 +54,7 @@ class PageLayout:
     send_as: Callable[[JsonPageRequest, str], JsonPageRequest] | None = None
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class JsonPageRequest:
     """One HTTP request for a page."""

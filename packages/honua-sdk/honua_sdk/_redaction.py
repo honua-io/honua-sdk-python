@@ -22,8 +22,8 @@ _CREDENTIAL_PHRASE = re.compile(
 )
 _CREDENTIAL_WORD = re.compile(r"^dsn|dsn$|pwd$")
 _ORDINARY_TOKEN_USE = re.compile(
-    r"(?:^tokens|tokens?counts?|(?:max|min|total|prompt|completion|input|output)tokens"
-    r"|(?:continuation|next|page|resume|sync)tokens?)$"
+    r"(?:^tokens|tokenendpoint|tokens?counts?|(?:max|min|total|prompt|completion|input|output)tokens"
+    r"|(?:change|continuation|cursor|delta|next|page|resume|resumption|skip|start|sync)tokens?)$"
 )
 _SIGN_IN_WORD = re.compile(r"auth(?!or(?!i[sz]))")
 _SIGN_IN_DESCRIPTION = re.compile(
@@ -84,8 +84,8 @@ def is_credential_name(name: str) -> bool:
 
     A credential term counts wherever it stands in the name, so ``api_key``, ``dbPassword`` and
     ``authorization_header_value`` match. ``ROADSNAME`` and ``SECRETARY`` only share letters with
-    a term. A name that ends as ``token_count``, ``nextPageToken`` or ``auth_type`` does holds a
-    quantity, a position in a list or a way to sign in.
+    a term. A name that ends as ``token_count``, ``nextPageToken``, ``token_endpoint`` or
+    ``auth_type`` does holds a quantity, a position in a list, an address or a way to sign in.
     """
     words = [word.lower() for word in _NAME_WORD.findall(name)]
     joined = "".join(words)
@@ -94,6 +94,17 @@ def is_credential_name(name: str) -> bool:
     if any(_CREDENTIAL_WORD.search(word) for word in words):
         return True
     return _SIGN_IN_DESCRIPTION.search(joined) is None and any(_SIGN_IN_WORD.search(word) for word in words)
+
+
+def is_credential_header(name: str) -> bool:
+    """Return whether a header called *name* holds a credential.
+
+    Gateways take keys under many names, so every header that ends in ``-Key`` or names a
+    session counts, apart from ``Idempotency-Key`` and the keys of caches.
+    """
+    lowered = name.lower()
+    is_key = lowered.endswith("-key") and lowered not in {"idempotency-key", "surrogate-key", "x-cache-key"}
+    return is_key or "session" in lowered or is_credential_name(name)
 
 
 def is_signature_parameter(name: str) -> bool:
@@ -149,7 +160,7 @@ def contains_credential(text: str) -> bool:
 
 def redact_headers(headers: Mapping[str, str] | None) -> dict[str, str]:
     """Return *headers* without the ones that hold credentials, with the remaining values masked."""
-    return {name: redact_text(value) for name, value in (headers or {}).items() if not is_credential_name(name)}
+    return {name: redact_text(value) for name, value in (headers or {}).items() if not is_credential_header(name)}
 
 
 def text_leaf_masker(secrets: Sequence[str]) -> Callable[[Any], Any]:
@@ -242,15 +253,16 @@ def _mask(value: str) -> str:
 
 def _mask_parameter(match: re.Match[str]) -> str:
     separator, name, value = match.groups()
-    return f"{separator}{name}={_mask(value)}" if _authorizes_a_request(name) else match.group(0)
+    return f"{separator}{name}={_mask(value)}" if authorizes_a_request(name) else match.group(0)
 
 
 def _mask_whole_parameter(match: re.Match[str]) -> str:
     separator, name, _ = match.groups()
-    return f"{separator}{name}={REDACTED}" if _authorizes_a_request(name) else match.group(0)
+    return f"{separator}{name}={REDACTED}" if authorizes_a_request(name) else match.group(0)
 
 
-def _authorizes_a_request(encoded_name: str) -> bool:
+def authorizes_a_request(encoded_name: str) -> bool:
+    """Return whether the query parameter *encoded_name* holds a credential or the signature of a pre-signed URL."""
     name = unquote(encoded_name)
     return is_credential_name(name) or is_signature_parameter(name)
 

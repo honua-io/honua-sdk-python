@@ -8,6 +8,8 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
+from honua_sdk._masked_printing import print_without_credentials
+
 from ._base import JsonObject
 from ._scene_models import HonuaSceneBounds
 
@@ -46,6 +48,7 @@ class HonuaScenePackageAsset:
     required: bool = False
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class HonuaScenePackageManifest:
     """Offline 3D scene package manifest shared by server packaging and runtimes."""
@@ -162,6 +165,7 @@ class HonuaScenePackageValidationResult:
         )
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class HonuaTilesetContent:
     """A single 3D Tiles content reference discovered while walking a tileset.

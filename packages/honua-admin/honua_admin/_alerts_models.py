@@ -6,21 +6,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from ._models._base import _extract_fields, _model_list, _snake_keys
+from honua_sdk._masked_printing import print_without_credentials
+
+from ._models._base import _as_dict, _as_int_tuple, _as_str_tuple, _extract_fields, _model_list, _snake_keys
 
 
-def _as_dict(value: Any) -> dict[str, Any]:
-    return dict(value) if isinstance(value, Mapping) else {}
-
-
-def _as_str_tuple(value: Any) -> tuple[str, ...]:
-    return tuple(str(item) for item in value) if isinstance(value, list | tuple) else ()
-
-
-def _as_int_tuple(value: Any) -> tuple[int, ...]:
-    return tuple(int(item) for item in value) if isinstance(value, list | tuple) else ()
-
-
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class AlertZoneRequest:
     """Payload for creating or updating an alert geofence zone."""
@@ -47,6 +38,7 @@ class AlertZoneRequest:
         return payload
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class AlertZone:
     """Persisted alert geofence zone returned by the admin API."""
@@ -66,6 +58,7 @@ class AlertZone:
         return cls(**_extract_fields(cls, snaked))
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class AlertRuleRequest:
     """Payload for creating, updating, or testing an alert rule."""
@@ -100,6 +93,7 @@ class AlertRuleRequest:
         return payload
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class AlertRule:
     """Persisted alert rule returned by the admin API."""
@@ -138,6 +132,7 @@ class AlertRuleTestRequest:
         return payload
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class AlertChannelValidation:
     """Per-channel readiness check returned by rule validation."""
@@ -172,6 +167,7 @@ class AlertRuleTestResult:
         return cls(**_extract_fields(cls, snaked))
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class AlertRuleDeliveryHealth:
     """Delivery queue health counters for one channel attached to a rule."""
@@ -340,6 +336,7 @@ class AlertEvent:
         return cls(**_extract_fields(cls, _snake_keys(dict(data))))
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class AlertEventPage:
     """Cursor-paginated page of observability alert events."""

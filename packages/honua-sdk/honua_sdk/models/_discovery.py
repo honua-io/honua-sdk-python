@@ -6,6 +6,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from honua_sdk._masked_printing import print_without_credentials
+
 from ._helpers import _first_present, _optional_str
 from ._protocols import (
     _capability_flags,
@@ -15,6 +17,7 @@ from ._protocols import (
 )
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class ServiceSummary:
     """GeoServices catalog service summary."""
@@ -42,6 +45,7 @@ def _server_version(report: Mapping[str, Any]) -> str | None:
     return next((str(version) for version in (*stated, report.get("version")) if version), None)
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class DataPlaneCapabilities:
     """Data-plane capability discovery result."""

@@ -22,6 +22,7 @@ from ._auth_core import (
     AuthProvider,
     normalize_auth_headers,
 )
+from ._foreign_redirects import note_what_must_stay, withhold_credentials
 from ._grpc_address import grpc_addresses
 from ._raster_errors import HttpErrorContext, build_specialized_raster_error
 from ._redaction import redact_headers, redact_url
@@ -230,16 +231,17 @@ def ensure_secure_credential_transport(
     Mirrors the .NET SDK: an ``http://`` base URL is accepted with an API key,
     bearer token or auth provider only when the host is ``localhost`` or a
     loopback address (127.0.0.0/8, ``::1``). Any other host requires
-    ``allow_insecure_http=True`` or ``HONUA_ALLOW_INSECURE_HTTP=1``. Anonymous
-    clients and ``https://`` base URLs are never affected.
+    ``allow_insecure_http=True`` or ``HONUA_ALLOW_INSECURE_HTTP=1``. A user name or
+    password in the URL counts as a credential. Anonymous clients and ``https://``
+    base URLs are never affected.
 
     Raises:
         ValueError: credentials are configured for a non-loopback ``http://``
             base URL and the caller has not opted in.
     """
-    if not has_credentials or allow_insecure_http:
-        return
     url = base_url if isinstance(base_url, httpx.URL) else httpx.URL(base_url)
+    if allow_insecure_http or not (has_credentials or url.userinfo):
+        return
     if url.scheme != "http" or _is_loopback_host(url.host):
         return
     if _insecure_http_opted_in_by_env():
@@ -308,23 +310,6 @@ def supplied_client_base_url_error() -> ValueError:
     )
 
 
-def apply_sticky_options(kwargs: dict[str, Any], client: object, timeout: float | httpx.Timeout | None) -> None:
-    """Add the per-call timeout to request *kwargs*, or else the overrides *client* got from ``with_options``."""
-    if timeout is None:
-        timeout = getattr(client, "_options_timeout", None)
-    if timeout is not None:
-        kwargs["timeout"] = timeout if isinstance(timeout, httpx.Timeout) else httpx.Timeout(timeout)
-    max_retries = getattr(client, "_options_max_retries", None)
-    if max_retries is not None:
-        kwargs["extensions"] = {**(kwargs.get("extensions") or {}), "honua_max_retries": max_retries}
-
-
-def copy_sticky_options(source: Any, target: Any) -> None:
-    """Give *target* the overrides that *source* got from ``with_options``."""
-    target._options_timeout = source._options_timeout
-    target._options_max_retries = source._options_max_retries
-
-
 def sticky_timeout(client: object, default: float = 30.0) -> float:
     """Return the timeout of *client*: the ``with_options`` override, or else the constructor value."""
     override: float | None = getattr(client, "_options_timeout", None)
@@ -379,6 +364,10 @@ def apply_sensitive_auth_headers(
     Headers are only attached when the request's ``(scheme, host, port)``
     matches *trusted_authority* exactly; otherwise they are stripped to prevent
     credential leakage on redirects (including ``https`` → ``http`` downgrades).
+
+    Raises:
+        HonuaError: A request that may hold a credential in its body is redirected
+            to another origin, or the redirect repeats a credential of the address.
     """
     if trusted_authority is None:
         return
@@ -388,12 +377,12 @@ def apply_sensitive_auth_headers(
         _attach_credentials(request, {**_auth_provider_headers(auth_provider), **auth_headers})
         return
 
-    for name in SENSITIVE_AUTH_HEADER_NAMES:
-        request.headers.pop(name, None)
+    withhold_credentials(request)
 
 
 def _attach_credentials(request: httpx.Request, configured: Mapping[str, str]) -> None:
     """Attach the *configured* headers, except where the call states its own."""
+    note_what_must_stay(request)
     own = httpx.Headers(configured)
     stated = [name for name in SENSITIVE_AUTH_HEADER_NAMES if request.headers.get(name) not in (None, own.get(name))]
     if stated:
@@ -450,8 +439,7 @@ async def apply_sensitive_auth_headers_async(
         _attach_credentials(request, {**await _resolve_dynamic_auth_headers_async(auth_provider), **auth_headers})
         return
 
-    for name in SENSITIVE_AUTH_HEADER_NAMES:
-        request.headers.pop(name, None)
+    withhold_credentials(request)
 
 
 def parse_retry_after(value: str | None) -> float | None:

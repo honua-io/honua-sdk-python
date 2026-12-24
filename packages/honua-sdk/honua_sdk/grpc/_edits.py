@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
+from honua_sdk._masked_printing import print_without_credentials
+
 from ._models import Feature
 from ._proto_adapter import _to_proto_geometry
 
@@ -37,6 +39,7 @@ class ApplyEditsRequest:
     idempotency_key: str = ""
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class EditError:
     """Server error detail, including rollback and remediation information."""

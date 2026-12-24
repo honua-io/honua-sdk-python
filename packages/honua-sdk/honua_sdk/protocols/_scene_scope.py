@@ -8,7 +8,7 @@ from urllib.parse import parse_qsl, quote, unquote, urljoin, urlsplit, urlunspli
 
 import httpx
 
-from honua_sdk._redaction import is_credential_name, is_signature_parameter
+from honua_sdk._redaction import is_credential_header, is_credential_name, is_signature_parameter
 
 _HTTP_DEFAULT_PORT = 80
 _HTTPS_DEFAULT_PORT = 443
@@ -153,7 +153,7 @@ def sanitize_scene_headers(
     return {
         str(name): str(value)
         for name, value in headers.items()
-        if str(name).lower() not in blocked and not is_credential_name(str(name))
+        if str(name).lower() not in blocked and not is_credential_header(str(name))
     }
 
 

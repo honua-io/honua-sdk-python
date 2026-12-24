@@ -8982,7 +8982,7 @@
             "exchange_code": {
               "async": true,
               "kind": "method",
-              "signature": "(self, code: 'str', auth_request: 'PkceAuthorizationRequest', *, received_state: 'str | None' = None) -> 'BearerToken'"
+              "signature": "(self, code: 'str', auth_request: 'PkceAuthorizationRequest', *, received_state: 'str | StateCheck | None' = None) -> 'BearerToken'"
             },
             "get_token": {
               "async": true,
@@ -10871,7 +10871,7 @@
             },
             "exchange_code": {
               "kind": "method",
-              "signature": "(self, code: 'str', auth_request: 'PkceAuthorizationRequest', *, received_state: 'str | None' = None) -> 'BearerToken'"
+              "signature": "(self, code: 'str', auth_request: 'PkceAuthorizationRequest', *, received_state: 'str | StateCheck | None' = None) -> 'BearerToken'"
             },
             "get_token": {
               "kind": "method",
@@ -13246,12 +13246,27 @@
               "annotation": "str",
               "default": "'WebMercatorQuad'",
               "name": "tile_matrix_set"
+            },
+            {
+              "annotation": "Sequence[str]",
+              "default": "()",
+              "name": "approved_origins"
+            },
+            {
+              "annotation": "bool",
+              "default": "False",
+              "name": "allow_insecure_http"
             }
           ],
           "kind": "class",
+          "methods": {
+            "holds_credentials": {
+              "kind": "property"
+            }
+          },
           "module": "honua_sdk._cog_models",
           "qualname": "CogSessionOptions",
-          "signature": "(client: 'Any' = None, transport: 'Any' = None, timeout: 'float | None' = None, headers: 'Mapping[str, str] | None' = None, limits: 'CogTransferLimits | None' = None, tile_matrix_set: 'str' = 'WebMercatorQuad') -> None"
+          "signature": "(client: 'Any' = None, transport: 'Any' = None, timeout: 'float | None' = None, headers: 'Mapping[str, str] | None' = None, limits: 'CogTransferLimits | None' = None, tile_matrix_set: 'str' = 'WebMercatorQuad', approved_origins: 'Sequence[str]' = (), allow_insecure_http: 'bool' = False) -> None"
         },
         "CogSupportDisposition": {
           "kind": "enum",

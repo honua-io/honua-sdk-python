@@ -16,6 +16,7 @@ from typing import Any
 
 import httpx
 
+from ._masked_printing import print_without_credentials
 from ._responses import required_rows
 
 
@@ -58,6 +59,7 @@ class BatchGeocodeRecord:
     country_code: str | None = None
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class BatchGeocodeOptions:
     """Optional parameters for ``GeocodeServer/geocodeAddresses``."""

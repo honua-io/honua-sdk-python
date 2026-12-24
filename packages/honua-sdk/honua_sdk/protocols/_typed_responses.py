@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from honua_sdk._masked_printing import print_without_credentials
 from honua_sdk._responses import decode_model, required_rows
 from honua_sdk.errors import HonuaError
 
@@ -62,6 +63,7 @@ def _extract_srid(spatial_reference: Any) -> int | None:
     return None
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class ProcessSummary:
     """Typed summary of one OGC API Process from ``GET /ogc/processes/processes``."""
@@ -90,6 +92,7 @@ class ProcessSummary:
         )
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class ProcessDescription:
     """Typed description of one OGC API Process from ``GET /ogc/processes/processes/{id}``."""
@@ -141,6 +144,7 @@ def parse_process_list(payload: Mapping[str, Any]) -> list[ProcessSummary]:
     ]
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class TilesetDocument:
     """Typed 3D Tiles ``tileset.json`` root document with ``.raw`` escape hatch."""
@@ -199,6 +203,7 @@ class TilesetDocument:
         return f"<div><strong>TilesetDocument</strong><table><tbody>{body}</tbody></table></div>"
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class FeatureServerLayerRef:
     """Typed summary of one layer entry in GeoServices FeatureServer root metadata."""
@@ -227,6 +232,7 @@ class FeatureServerLayerRef:
         )
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class FeatureServerTableRef:
     """Typed summary of one table entry in GeoServices FeatureServer root metadata."""
@@ -245,6 +251,7 @@ class FeatureServerTableRef:
         )
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class FeatureServerMetadata:
     """Typed GeoServices FeatureServer root metadata with ``.raw`` escape hatch."""

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ._http import parse_retry_after
+from ._masked_printing import print_without_credentials
 from ._retry_core import _read_buffered_json_mapping, extract_geoservices_error
 from ._telemetry_protocol import (
     _NOOP_SPAN,
@@ -173,6 +174,7 @@ class _RequestObservation(_BaseObservation):
         self.error_description = str(exc) or type(exc).__name__
 
 
+@print_without_credentials
 @dataclass
 class _GrpcObservation(_BaseObservation):
     """Mutable state carried inside a :meth:`HonuaTelemetry.observe_grpc_call` block."""

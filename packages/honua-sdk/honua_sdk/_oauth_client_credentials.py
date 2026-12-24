@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 import httpx
 
 from ._auth_core import BearerToken, TokenStore
+from ._masked_printing import print_without_credentials
 from ._oauth_common import (
     DEFAULT_OAUTH_TIMEOUT_SECONDS,
     DEFAULT_REFRESH_WINDOW_SECONDS,
@@ -27,6 +28,7 @@ from ._oauth_refresh_base import build_revocation_request
 from ._token_cache import AsyncTokenCache, TokenCache
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class ClientCredentialsConfig:
     """Configuration for OAuth2 ``client_credentials`` token acquisition."""
@@ -111,14 +113,16 @@ class ClientCredentialsAuthProvider(TokenCache):
         )
 
     def revoke(self) -> None:
-        """Revoke the cached token when a revocation endpoint is configured and clear the cache."""
+        """Clear the cached token, also when the revocation endpoint, if configured, reports a failure."""
         with self._lock:
-            token = self._store.get()
-            if token is not None:
-                revocation = self._config.build_revocation_request(token.access_token)
-                if revocation is not None:
-                    post_revocation_form(revocation, client=self._client)
-            self._store.clear()
+            try:
+                token = self._store.get()
+                if token is not None:
+                    revocation = self._config.build_revocation_request(token.access_token)
+                    if revocation is not None:
+                        post_revocation_form(revocation, client=self._client)
+            finally:
+                self._store.clear()
 
     def _refresh_locked(self) -> BearerToken:
         payload = post_oauth_form(self._config.build_token_request(), client=self._client)
@@ -148,14 +152,16 @@ class AsyncClientCredentialsAuthProvider(AsyncTokenCache):
         )
 
     async def revoke(self) -> None:
-        """Revoke the cached token when a revocation endpoint is configured and clear the cache."""
+        """Clear the cached token, also when the revocation endpoint, if configured, reports a failure."""
         async with self._lock:
-            token = self._store.get()
-            if token is not None:
-                revocation = self._config.build_revocation_request(token.access_token)
-                if revocation is not None:
-                    await post_revocation_form_async(revocation, client=self._client)
-            self._store.clear()
+            try:
+                token = self._store.get()
+                if token is not None:
+                    revocation = self._config.build_revocation_request(token.access_token)
+                    if revocation is not None:
+                        await post_revocation_form_async(revocation, client=self._client)
+            finally:
+                self._store.clear()
 
     async def _refresh_locked(self) -> BearerToken:
         payload = await post_oauth_form_async(self._config.build_token_request(), client=self._client)

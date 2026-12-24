@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
+from honua_sdk._masked_printing import print_without_credentials
+
 from ._helpers import _first_present, _optional_int, _optional_str, _sequence_value
 from ._protocols import (
     Capability,
@@ -18,6 +20,7 @@ from ._protocols import (
 )
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class ServiceAddress:
     """An explicit service-level protocol URL returned by discovery.
@@ -52,6 +55,7 @@ def _service_reference(service_id: str, service_url: str | None, protocol: Proto
     return ServiceAddress(service_url)
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class SourceLocator:
     """Protocol-specific source address using Pythonic field names.
@@ -84,6 +88,7 @@ class SourceLocator:
         )
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class SourceDescriptor:
     """Cross-SDK source description used by the source facade.

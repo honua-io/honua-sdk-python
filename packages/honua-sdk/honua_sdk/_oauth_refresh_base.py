@@ -147,15 +147,17 @@ class RefreshTokenProviderBase(_TokenStorageMixin, TokenCache):
         )
 
     def revoke(self) -> None:
-        """Revoke stored tokens when a revocation endpoint is configured and clear cache."""
+        """Clear the stored tokens, also when the revocation endpoint, if configured, reports a failure."""
         with self._lock:
-            token_to_revoke = self._token_for_revocation()
-            if token_to_revoke is not None:
-                revocation = self._base_config.build_revocation_request(token_to_revoke)
-                if revocation is not None:
-                    post_revocation_form(revocation, client=self._client)
-            self._refresh_token = None
-            self._store.clear()
+            try:
+                token_to_revoke = self._token_for_revocation()
+                if token_to_revoke is not None:
+                    revocation = self._base_config.build_revocation_request(token_to_revoke)
+                    if revocation is not None:
+                        post_revocation_form(revocation, client=self._client)
+            finally:
+                self._refresh_token = None
+                self._store.clear()
 
     def _refresh_locked(self) -> BearerToken:
         refresh_token = self._current_refresh_token()
@@ -189,15 +191,17 @@ class AsyncRefreshTokenProviderBase(_TokenStorageMixin, AsyncTokenCache):
         )
 
     async def revoke(self) -> None:
-        """Revoke stored tokens when a revocation endpoint is configured and clear cache."""
+        """Clear the stored tokens, also when the revocation endpoint, if configured, reports a failure."""
         async with self._lock:
-            token_to_revoke = self._token_for_revocation()
-            if token_to_revoke is not None:
-                revocation = self._base_config.build_revocation_request(token_to_revoke)
-                if revocation is not None:
-                    await post_revocation_form_async(revocation, client=self._client)
-            self._refresh_token = None
-            self._store.clear()
+            try:
+                token_to_revoke = self._token_for_revocation()
+                if token_to_revoke is not None:
+                    revocation = self._base_config.build_revocation_request(token_to_revoke)
+                    if revocation is not None:
+                        await post_revocation_form_async(revocation, client=self._client)
+            finally:
+                self._refresh_token = None
+                self._store.clear()
 
     async def _refresh_locked(self) -> BearerToken:
         refresh_token = self._current_refresh_token()

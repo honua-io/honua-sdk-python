@@ -9,6 +9,7 @@ from typing import Any
 
 import httpx
 
+from ._masked_printing import print_without_credentials
 from ._page_walk import Continuation, PageReading, row_key_set
 from .auth import AuthProvider, BearerToken
 from .errors import HonuaError
@@ -50,6 +51,7 @@ def _parse_extent(value: Any) -> tuple[tuple[float, float], tuple[float, float]]
     return ((float(low[0]), float(low[1])), (float(high[0]), float(high[1])))
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class PortalAuthInfo:
     """Authentication metadata block returned by ``/sharing/rest/info``."""
@@ -67,6 +69,7 @@ class PortalAuthInfo:
         )
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class PortalInfo:
     """Parsed ``GET /sharing/rest/info`` discovery document."""
@@ -86,6 +89,7 @@ class PortalInfo:
         )
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class PortalUser:
     """Authenticated user block returned by ``/sharing/rest/portals/self``."""
@@ -106,6 +110,7 @@ class PortalUser:
         )
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class PortalSelf:
     """Parsed ``GET /sharing/rest/portals/self`` response."""
@@ -177,6 +182,7 @@ class PortalTokenCredential:
         )
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class PortalItem:
     """Single item returned by ``/sharing/rest/search`` or ``/sharing/rest/content/items/{id}``."""
@@ -232,6 +238,7 @@ class PortalItem:
         )
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class PortalSearchResult:
     """Single page returned by ``GET /sharing/rest/search``."""
@@ -280,6 +287,7 @@ def search_page_reading(page: PortalSearchResult) -> PageReading[PortalSearchRes
     )
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class PortalFeatureServiceRef:
     """Parsed GeoServices FeatureServer target resolved from a Portal item URL."""
@@ -291,6 +299,7 @@ class PortalFeatureServiceRef:
     layer_id: "int | None" = None
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class PortalRequestOptions:
     """Per-call overrides for Portal facade requests."""
@@ -300,6 +309,7 @@ class PortalRequestOptions:
     extra_headers: "Mapping[str, str] | None" = None
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class PortalTokenOptions:
     """Optional parameters for ``generate_token``."""
@@ -311,6 +321,7 @@ class PortalTokenOptions:
     extra_headers: "Mapping[str, str] | None" = None
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class PortalSearchOptions:
     """Structured query and paging options for ``search`` / ``search_pages`` / ``search_all``."""
@@ -325,6 +336,7 @@ class PortalSearchOptions:
     extra_headers: "Mapping[str, str] | None" = None
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class PortalClientConfig:
     """Optional HTTP transport, retry, and fallback auth configuration for Portal clients."""

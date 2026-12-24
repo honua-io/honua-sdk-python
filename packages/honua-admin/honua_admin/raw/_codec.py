@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 import httpx
+from honua_sdk._masked_printing import print_without_credentials
 from honua_sdk.http import check_content, decode_json, encode_path_segment
 
 from .generated import ADMIN_OPERATIONS, AdminOperationDescriptor, AdminOperationId
@@ -17,6 +18,7 @@ _HTTP_NO_CONTENT = 204
 _MULTIPART = "multipart/form-data"
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class RawRequest:
     """Parameters and body for one raw Admin REST operation call."""
@@ -32,6 +34,7 @@ class RawRequest:
     idempotency_key: str | None = None
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class RawResponse:
     """Decoded response payload and underlying HTTP response for one raw call."""

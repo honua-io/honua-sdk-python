@@ -10,12 +10,14 @@ from typing import Any, TypeVar
 
 import httpx
 
+from ._masked_printing import print_without_credentials
 from ._retry_core import _DEFAULT_INITIAL_BACKOFF, _DEFAULT_MAX_BACKOFF, compute_backoff
 from .errors import HonuaGrpcTransportError
 
 ReplyT = TypeVar("ReplyT")
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class GrpcCallOptions:
     """The time limit and the headers that a caller gave for one read or edit."""

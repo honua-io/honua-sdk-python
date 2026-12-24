@@ -11,6 +11,7 @@ from typing import Any
 
 import httpx
 
+from honua_sdk._call_options import apply_call_options
 from honua_sdk._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from honua_sdk._http import (
     HTTP_LIBRARY_ERRORS,
@@ -21,6 +22,7 @@ from honua_sdk._http import (
     to_http_error,
     to_transport_error,
 )
+from honua_sdk._masked_printing import print_without_credentials
 from honua_sdk._raster_errors import parse_ows_exception, parse_xml_attributes, strip_xml_tags
 from honua_sdk._responses import check_content
 from honua_sdk.errors import HonuaError, HonuaWcsExceptionError, WcsExceptionDetails
@@ -49,6 +51,7 @@ _WCS_CAP_VERSION_RE = re.compile(r"""<(?:[\w.-]+:)?Capabilities\b[^>]*\bversion=
 _WCS_ENVELOPE_RE = re.compile(r"<(?:[\w.-]+:)?Envelope\b([^>]*)>", re.IGNORECASE)
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class CoverageFetchSpec:
     """Validated query, media type, and byte cap for a bounded coverage download."""
@@ -329,12 +332,7 @@ def _build_stream_kwargs(client: Any, path: str, spec: CoverageFetchSpec) -> dic
     else:
         url = client._base_url.copy_with(raw_path=encode_request_path(join_base_path(client._base_url, path)))
     kwargs: dict[str, Any] = {"url": url, "params": spec.params, "headers": {"Accept": spec.accept}}
-    options_timeout = getattr(client, "_options_timeout", None)
-    if options_timeout is not None:
-        kwargs["timeout"] = httpx.Timeout(options_timeout)
-    options_retries = getattr(client, "_options_max_retries", None)
-    if options_retries is not None:
-        kwargs["extensions"] = {"honua_max_retries": options_retries}
+    apply_call_options(kwargs, client, None)
     return kwargs
 
 

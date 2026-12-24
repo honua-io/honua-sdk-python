@@ -153,7 +153,7 @@ class OidcDiscovery:
         headers = {"Accept": "application/json"}
         try:
             if client is not None:
-                response = client.get(url, headers=headers)
+                response = client.get(url, headers=headers, follow_redirects=False)
             else:
                 with httpx.Client(
                     transport=DefaultTransport(), timeout=resolved.timeout_seconds, follow_redirects=False
@@ -179,7 +179,7 @@ class OidcDiscovery:
         headers = {"Accept": "application/json"}
         try:
             if client is not None:
-                response = await client.get(url, headers=headers)
+                response = await client.get(url, headers=headers, follow_redirects=False)
             else:
                 async with httpx.AsyncClient(
                     transport=AsyncDefaultTransport(), timeout=resolved.timeout_seconds, follow_redirects=False

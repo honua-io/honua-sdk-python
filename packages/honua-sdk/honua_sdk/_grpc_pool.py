@@ -13,7 +13,8 @@ import httpx
 from ._async_retry import AsyncRetryTransport
 from ._grpc_address import grpc_target_for
 from ._http import _ensure_grpc_credential_target, _insecure_http_opted_in_by_env
-from ._redaction import contains_credential, is_credential_name
+from ._masked_printing import print_without_credentials
+from ._redaction import contains_credential, is_credential_header
 from ._retry import RetryTransport
 
 if TYPE_CHECKING:
@@ -22,6 +23,7 @@ if TYPE_CHECKING:
 _POOLS_BY_SCOPE: weakref.WeakKeyDictionary[Any, "GrpcChannelPool"] = weakref.WeakKeyDictionary()
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class GrpcHostConfig:
     """Explicit host client configuration snapshot used to build a gRPC channel."""
@@ -200,7 +202,7 @@ def resolve_client_grpc_config(
 
 def _holds_credential(name: str, value: Any) -> bool:
     text = value.decode(errors="replace") if isinstance(value, bytes) else str(value)
-    return is_credential_name(name) or contains_credential(text)
+    return is_credential_header(name) or contains_credential(text)
 
 
 def _encoded_path(base_url: httpx.URL) -> str:

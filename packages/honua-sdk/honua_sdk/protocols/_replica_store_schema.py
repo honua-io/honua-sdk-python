@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import sqlite3
 import time
 from collections.abc import Mapping
@@ -173,7 +174,29 @@ _GLOBAL_ID_KEYS = ("globalid", "GlobalID", "GLOBALID")
 _BYTES_TAG = "__honua_bytes_b64__"
 
 
-def prepare_schema(connection: sqlite3.Connection) -> None:
+def open_database(path: str) -> sqlite3.Connection:
+    """Open the database at *path*, where a new file is readable only by the user who creates it."""
+    if path not in ("", ":memory:"):
+        _create_private_file(path)
+    connection = sqlite3.connect(path)
+    connection.row_factory = sqlite3.Row
+    if path != ":memory:":
+        connection.execute("PRAGMA journal_mode=WAL")
+    _prepare_schema(connection)
+    return connection
+
+
+def _create_private_file(path: str) -> None:
+    """Create *path* before the database does, which gives its companion files the same permissions."""
+    try:
+        os.close(os.open(os.path.realpath(path), os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600))
+    except FileExistsError:
+        return
+    except OSError as error:
+        raise sqlite3.OperationalError(f"unable to create the database file: {error}") from error
+
+
+def _prepare_schema(connection: sqlite3.Connection) -> None:
     """Create the tables, and add the columns that a database file from an earlier release lacks."""
     connection.executescript(SCHEMA_SQL)
     for table, columns in _ADDED_COLUMNS.items():

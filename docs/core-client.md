@@ -88,7 +88,9 @@ with connect("https://honua.example") as client:
 
 In notebooks, `Source`, `Result`, and `LayerSchema` implement `_repr_html_()`,
 and `Source.explore()` / `Result.explore()` delegate to `lonboard.viz` or
-`GeoDataFrame.explore()` when `honua-sdk[viz]` is installed.
+`GeoDataFrame.explore()` when `honua-sdk[viz]` is installed. A preview shows attribute values
+as text. For a tooltip in `lonboard`, pass `map_kwargs={"show_tooltip": True}` to `explore()`. If you
+turn the tooltip on later, on the map that you got, `lonboard` reads the values as HTML.
 
 ## Shared Source Queries
 

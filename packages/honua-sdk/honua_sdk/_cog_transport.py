@@ -23,7 +23,7 @@ from ._cog_models import (
     range_request_options,
 )
 from ._http import encode_path_segment, ensure_secure_credential_transport, to_http_error
-from .auth import SENSITIVE_AUTH_HEADER_NAMES
+from ._redaction import authorizes_a_request
 from .errors import HonuaCogError
 
 _CONTENT_RANGE_RE = re.compile(r"^bytes\s+(\d+)-(\d+)/(\d+|\*)$", re.IGNORECASE)
@@ -73,14 +73,6 @@ def validate_cog_url(url: str) -> str:
     if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc or not parsed.hostname:
         raise HonuaCogError("unsafe-asset-url", "COG URL must be an absolute http(s) URL with a non-empty host.")
     return candidate
-
-
-def validate_cog_header_transport(url: str, headers: Mapping[str, str] | None) -> None:
-    """Refuse sending sensitive auth headers over cleartext HTTP to a non-loopback host."""
-    if not headers:
-        return
-    has_credentials = any(key.lower() in SENSITIVE_AUTH_HEADER_NAMES for key in headers)
-    ensure_secure_credential_transport(url, has_credentials=has_credentials)
 
 
 def extract_stac_cog_url(asset: Mapping[str, Any]) -> str:
@@ -374,8 +366,12 @@ class _CogSessionBase:
         if url is None and cloud_raster_id is None:
             raise ValueError("Provide either `url` or `cloud_raster_id` to open a COG session.")
         validated_url = validate_cog_url(url) if url is not None else None
+        holds_credentials = cfg.holds_credentials
         if validated_url is not None:
-            validate_cog_header_transport(validated_url, cfg.headers)
+            holds_credentials |= any(authorizes_a_request(name) for name in httpx.URL(validated_url).params)
+            ensure_secure_credential_transport(
+                validated_url, has_credentials=holds_credentials, allow_insecure_http=cfg.allow_insecure_http
+            )
         self._url = validated_url
         self._cloud_raster_id = cloud_raster_id
         self._options = cfg
@@ -383,6 +379,9 @@ class _CogSessionBase:
         self._metadata = None
         self._owns_http_client = False
         self._request_options = range_request_options(cfg)
+        if holds_credentials:
+            # A redirect could take a credential of the caller to another host.
+            self._request_options["follow_redirects"] = False
         return cfg
 
     def transfer(self) -> CogTransferLedger:

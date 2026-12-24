@@ -29,7 +29,7 @@ with CogSession.open("https://cdn.example/imagery.tif", options=CogSessionOption
 ```
 
 `headers` and `timeout` of `CogSessionOptions` count for every request, also when you pass your own
-`client`. With `headers`, a redirect is an error, because it could take them to another host. A file whose coordinate system has no EPSG code gets `srid=None`, and its windows have no `crs`.
+`client`. With `headers`, or with a credential in the `client` or in the address, a redirect is an error, because it could take them to another host. A file whose coordinate system has no EPSG code gets `srid=None`, and its windows have no `crs`.
 
 With the `raster` extra installed, turn a window into a NumPy array or a georeferenced `xarray.DataArray`:
 
@@ -63,7 +63,16 @@ print(edge.nodata, edge.valid_mask.count(0))
 - `meta.bounds` covers all four corners of a rotated image. `read_window(...)` reads images whose rows run east and west only. It refuses a rotated or sheared image with code `unsupported-extent`. Warp the file to a north-up grid first, for example with `gdalwarp -of COG rotated.tif north-up.tif`.
 - JPEG tiles that share their tables are decoded with the tables and the colour space that the file states.
 
-You can also open a direct session from a STAC GeoTIFF asset mapping with `CogSession.from_stac_asset(asset)`.
+You can also open a direct session from a STAC GeoTIFF asset mapping with `CogSession.from_stac_asset(asset)`. The asset names the host. A credential, in the `headers` or the `client` of `CogSessionOptions`, goes only to an origin that you approve; any other raises `HonuaCogError` with code `unapproved-origin`:
+
+```python
+# Fragment. Needs asset: dict[str, Any]
+from honua_sdk.cog import CogSessionOptions
+
+options = CogSessionOptions(headers={"Authorization": "Bearer ..."}, approved_origins=["https://cdn.example"])
+with CogSession.from_stac_asset(asset, options=options) as session:
+    print(session.inspect().bounds)
+```
 
 ## Managed Honua COG tiles (`client.cog()`)
 

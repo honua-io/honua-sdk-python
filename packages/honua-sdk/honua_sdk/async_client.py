@@ -14,6 +14,7 @@ from . import _endpoints
 from ._arrow_pager import ArrowPageOptions
 from ._async_retry import AsyncNonClosingTransport, AsyncRetryTransport
 from ._auth_refresh import build_auth_refresh_hook_async
+from ._call_options import copy_call_options
 from ._client_init import (
     ClientCloneOverrides,
     ClientInitSpec,
@@ -43,7 +44,6 @@ from ._http import (
     HTTP_LIBRARY_ERRORS,
     apply_sensitive_auth_headers_async,
     build_sensitive_auth_headers,
-    copy_sticky_options,
     extract_trusted_authority,
     normalize_base_url,
     supplied_client_base_url,
@@ -552,9 +552,14 @@ class AsyncHonuaClient(_HonuaClientState):
         from .async_geocoding import AsyncHonuaGeocodingClient
 
         bound_url = str(self._client.base_url) or str(self._base_url)
-        geocoder = AsyncHonuaGeocodingClient(bound_url, locator_name=locator, client=self._client)
+        geocoder = AsyncHonuaGeocodingClient(
+            bound_url,
+            locator_name=locator,
+            client=self._client,
+            allow_insecure_http=self._init_allow_insecure_http,
+        )
         geocoder._base_url = self._base_url
-        copy_sticky_options(self, geocoder)
+        copy_call_options(self, geocoder)
         return geocoder
 
     def portal(self, *, token: str | None = None) -> "AsyncHonuaPortalClient":

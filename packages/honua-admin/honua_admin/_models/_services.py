@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from honua_sdk._masked_printing import print_without_credentials
+
 from ._base import _extract_fields, _snake_keys
 
 
@@ -33,6 +35,7 @@ class AdminServiceSummary:
         return cls(**_extract_fields(cls, d))
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class ImportResult:
     """Completed file import, including logical and physical table identities.
@@ -66,6 +69,7 @@ class ImportResult:
         return cls(**_extract_fields(cls, _snake_keys(data)))
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class BackgroundImportResponse:
     """Accepted import job. Status and cancel URLs are returned by the server."""
@@ -203,6 +207,7 @@ class SecureConnectionDetail:
         return cls(**_extract_fields(cls, d))
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class ConnectionTestResult:
     connection_id: str | None

@@ -6,6 +6,7 @@ import html
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from ._redaction import redact_url
 from ._result_crs import _crs_for_typed
 
 _MAX_PREVIEW_ROWS = 5
@@ -65,7 +66,7 @@ def render_source_html(source: Any) -> str:
     if locator.entity_set is not None:
         rows.append(("Entity Set", locator.entity_set))
     if locator.url is not None:
-        rows.append(("URL", locator.url))
+        rows.append(("URL", redact_url(locator.url)))
     caps = ", ".join(sorted(descriptor.capabilities))
     if caps:
         rows.append(("Capabilities", caps))
@@ -174,12 +175,61 @@ def _explore_with_lonboard(gdf: Any, viz_kwargs: Mapping[str, Any]) -> Any:
         import lonboard  # noqa: PLC0415
     except ImportError as exc:
         raise ImportError(_VIZ_INSTALL_MESSAGE) from exc
-    return lonboard.viz(gdf, **viz_kwargs)
+    # The tooltip puts a value into the page as markup. The side panel shows it as text by itself.
+    has_tooltip = (viz_kwargs.get("map_kwargs") or {}).get("show_tooltip")
+    return lonboard.viz(_with_attributes_as_text(gdf) if has_tooltip else gdf, **viz_kwargs)
+
+
+#: The preview options that repeat names or values of the data.
+_OPTIONS_THAT_NAME_DATA = ("column", "tooltip", "popup", "categories")
+
+
+def _as_text(value: Any) -> Any:
+    """Return *value* with every string in it escaped, so that a web page shows it as it is."""
+    if isinstance(value, str):
+        return html.escape(value)
+    if isinstance(value, Mapping):
+        return {_as_text(name): _as_text(member) for name, member in value.items()}
+    if isinstance(value, list | tuple):
+        return [_as_text(member) for member in value]
+    if getattr(getattr(value, "dtype", None), "kind", "") in ("O", "U"):
+        return _texts_as_text(value)
+    return value
+
+
+def _texts_as_text(values: Any) -> Any:
+    """Return an array or series of strings with each one escaped, and with the same index."""
+    import pandas  # noqa: PLC0415
+
+    escaped = pandas.Series(values).map(_as_text)
+    return escaped if isinstance(values, pandas.Series) else escaped.to_numpy()
+
+
+def _with_attributes_as_text(gdf: Any) -> Any:
+    """Return a copy of *gdf* for a renderer that would otherwise put its attributes into a page as markup."""
+    attributes = [name for name, dtype in gdf.dtypes.items() if dtype.name != "geometry"]
+    shown = gdf.copy(deep=False)
+    for name in attributes:
+        if gdf.dtypes[name].kind not in "biufcmM":
+            shown[name] = _as_text(gdf[name])
+    shown.index = _index_as_text(gdf.index)
+    return shown.rename(columns={name: _as_text(name) for name in attributes})
+
+
+def _index_as_text(index: Any) -> Any:
+    if index.nlevels > 1:
+        shown = index.set_levels([level.map(_as_text) for level in index.levels])
+    else:
+        shown = index.map(_as_text)
+    return shown.set_names([_as_text(name) for name in index.names])
 
 
 def _explore_with_geopandas(gdf: Any, viz_kwargs: Mapping[str, Any]) -> Any:
+    options = {
+        name: _as_text(value) if name in _OPTIONS_THAT_NAME_DATA else value for name, value in viz_kwargs.items()
+    }
     try:
-        return gdf.explore(**viz_kwargs)
+        return _with_attributes_as_text(gdf).explore(**options)
     except ImportError as exc:
         raise ImportError(_VIZ_INSTALL_MESSAGE) from exc
 
@@ -199,10 +249,10 @@ def explore_geodataframe(
         return _explore_with_geopandas(gdf, kwargs)
     if mode == "auto":
         try:
-            import lonboard  # noqa: PLC0415
+            import lonboard  # noqa: F401, PLC0415
         except ImportError:
             return _explore_with_geopandas(gdf, kwargs)
-        return lonboard.viz(gdf, **kwargs)
+        return _explore_with_lonboard(gdf, kwargs)
     raise ValueError(f"Unsupported explore renderer {renderer!r}. Expected one of: 'auto', 'lonboard', 'geopandas'.")
 
 

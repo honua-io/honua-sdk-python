@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from honua_sdk._masked_printing import print_without_credentials
 from honua_sdk.errors import HonuaError
 
 MAX_TILEMAP_DIMENSION = 32
@@ -63,6 +64,7 @@ class VectorTileExtent:
     spatial_reference: VectorTileSpatialReference
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class VectorTileServerMetadata:
     """Service descriptor returned by ``GET /rest/services/{serviceId}/VectorTileServer``."""

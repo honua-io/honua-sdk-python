@@ -65,6 +65,7 @@ def _acquire_sync_session_for_protocol(protocol: Any, target: Any, config: Mappi
             owns_http_client=True,
             refresh_callback=lambda aff, to: protocol._json(aff.method.upper(), aff.href, timeout=to),
             clock=opts.clock,
+            allow_insecure_http=getattr(protocol.client, "_init_allow_insecure_http", False),
         )
     )
 
@@ -95,6 +96,7 @@ async def _acquire_async_session_for_protocol(
             owns_http_client=True,
             refresh_callback=_refresh,
             clock=opts.clock,
+            allow_insecure_http=getattr(protocol.client, "_init_allow_insecure_http", False),
         )
     )
 

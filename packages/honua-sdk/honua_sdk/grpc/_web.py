@@ -14,9 +14,12 @@ import grpc
 import grpc.aio
 import httpx
 
+from honua_sdk._call_options import has_own_credentials
 from honua_sdk._default_transport import AsyncDefaultTransport, DefaultTransport
 from honua_sdk._grpc_address import grpc_addresses
-from honua_sdk._http import HTTP_LIBRARY_ERRORS
+from honua_sdk._http import HTTP_LIBRARY_ERRORS, ensure_secure_credential_transport
+from honua_sdk._masked_printing import print_without_credentials
+from honua_sdk._redaction import is_credential_header
 
 from ._web_status import GrpcWebRpcError, GrpcWebStatus, aio_error
 
@@ -66,11 +69,8 @@ _PROTOCOL_HEADERS = frozenset({"content-type", "accept", "x-grpc-web", "grpc-tim
 
 
 def _request_headers(metadata: Metadata | None, deadline: float | None) -> list[tuple[str, str]]:
-    headers = [
-        (name.lower(), _metadata_value(name.lower(), value))
-        for name, value in metadata or ()
-        if name.lower() not in _PROTOCOL_HEADERS
-    ]
+    stated = [(name.lower(), value) for name, value in metadata or ()]
+    headers = [(name, _metadata_value(name, value)) for name, value in stated if name not in _PROTOCOL_HEADERS]
     headers += [("content-type", _CONTENT_TYPE), ("accept", _CONTENT_TYPE), ("x-grpc-web", "1")]
     if deadline is not None:
         headers.append(("grpc-timeout", _grpc_timeout(deadline)))
@@ -176,6 +176,7 @@ class _Method:
     deserializer: Deserializer
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class _Call:
     method: _Method
@@ -241,8 +242,21 @@ class GrpcWebStreamCall:
         return True
 
 
+def _request_options(channel: GrpcWebChannel | AsyncGrpcWebChannel, call: _Call) -> dict[str, Any]:
+    headers = _request_headers(call.metadata, call.deadline)
+    ensure_secure_credential_transport(
+        channel._base_url,
+        has_credentials=has_own_credentials(channel._http) or any(is_credential_header(name) for name, _ in headers),
+        allow_insecure_http=channel.allow_insecure_http,
+    )
+    content = _frame(call.method.serializer(call.request))
+    return {"content": content, "headers": headers, "timeout": call.read_limit, "follow_redirects": False}
+
+
 class GrpcWebChannel:
-    """Synchronous gRPC-Web channel compatible with generated ``*Stub`` classes."""
+    """Synchronous gRPC-Web channel for generated stubs. A credential needs https or ``allow_insecure_http``."""
+
+    allow_insecure_http = False
 
     def __init__(
         self,
@@ -266,15 +280,10 @@ class GrpcWebChannel:
         return _UnaryStream(self, _Method(method, request_serializer, response_deserializer))
 
     def stream(self, call: _Call) -> Iterator[Any]:
+        request = _request_options(self, call)
         with (
             _transport_errors(),
-            self._http.stream(
-                "POST",
-                self._base_url + call.method.path,
-                content=_frame(call.method.serializer(call.request)),
-                headers=_request_headers(call.metadata, call.deadline),
-                timeout=call.read_limit,
-            ) as response,
+            self._http.stream("POST", self._base_url + call.method.path, **request) as response,
         ):
             decoder = _CallDecoder(response, call.method.deserializer)
             for chunk in response.iter_bytes():
@@ -341,7 +350,9 @@ class AsyncGrpcWebStreamCall:
 
 
 class AsyncGrpcWebChannel:
-    """Async gRPC-Web channel compatible with generated ``*Stub`` classes."""
+    """Async gRPC-Web channel for generated stubs. A credential needs https or ``allow_insecure_http``."""
+
+    allow_insecure_http = False
 
     def __init__(
         self,
@@ -365,15 +376,10 @@ class AsyncGrpcWebChannel:
         return _AsyncUnaryStream(self, _Method(method, request_serializer, response_deserializer))
 
     async def stream(self, call: _Call) -> AsyncGenerator[Any, None]:
+        request = _request_options(self, call)
         try:
             with _transport_errors():
-                async with self._http.stream(
-                    "POST",
-                    self._base_url + call.method.path,
-                    content=_frame(call.method.serializer(call.request)),
-                    headers=_request_headers(call.metadata, call.deadline),
-                    timeout=call.read_limit,
-                ) as response:
+                async with self._http.stream("POST", self._base_url + call.method.path, **request) as response:
                     decoder = _CallDecoder(response, call.method.deserializer)
                     async for chunk in response.aiter_bytes():
                         for message in decoder.feed(chunk):

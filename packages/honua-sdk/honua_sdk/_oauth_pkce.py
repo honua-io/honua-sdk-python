@@ -6,11 +6,13 @@ import hmac
 import secrets
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from enum import Enum
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
 import httpx
 
 from ._auth_core import BearerToken, TokenStore
+from ._masked_printing import print_without_credentials
 from ._oauth_common import (
     DEFAULT_OAUTH_TIMEOUT_SECONDS,
     DEFAULT_REFRESH_WINDOW_SECONDS,
@@ -45,6 +47,7 @@ class PkceAuthorizationRequest:
     code_challenge_method: str = "S256"
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class OAuth2PkceConfig:
     """Configuration for OAuth2 Authorization Code + S256 PKCE providers."""
@@ -166,6 +169,21 @@ class OAuth2PkceConfig:
         return build_revocation_request(self, token)
 
 
+class StateCheck(Enum):
+    """What to pass instead of the returned state."""
+
+    DONE_BY_CALLER = "done-by-caller"
+
+
+def _require_matching_state(received: str | StateCheck | None, auth_request: PkceAuthorizationRequest) -> None:
+    if isinstance(received, StateCheck):
+        return
+    if received is None:
+        raise OAuthError("missing_state", "Pass the state that was returned with the authorization code.")
+    if not hmac.compare_digest(received.encode(), auth_request.state.encode()):
+        raise OAuthError("state_mismatch", "OAuth2 state did not match the pending authorization request.")
+
+
 def extract_callback_code(callback_url: str, auth_request: PkceAuthorizationRequest) -> str:
     """Validate callback ``state`` (constant-time) and return the authorization ``code``."""
     query = parse_qs(urlsplit(callback_url).query, keep_blank_values=False)
@@ -174,7 +192,7 @@ def extract_callback_code(callback_url: str, auth_request: PkceAuthorizationRequ
         desc_values = query.get("error_description")
         raise OAuthError(error_values[0], desc_values[0] if desc_values else None)
     state_values = query.get("state")
-    if not state_values or not hmac.compare_digest(state_values[0], auth_request.state):
+    if not state_values or not hmac.compare_digest(state_values[0].encode(), auth_request.state.encode()):
         raise OAuthError("state_mismatch", "OAuth2 callback state did not match the pending authorization request.")
     code_values = query.get("code")
     if not code_values or not code_values[0].strip():
@@ -210,18 +228,23 @@ class OAuth2PkceAuthProvider(RefreshTokenProviderBase):
         code: str,
         auth_request: PkceAuthorizationRequest,
         *,
-        received_state: str | None = None,
+        received_state: str | StateCheck | None = None,
     ) -> BearerToken:
-        """Exchange an authorization code and PKCE verifier for a bearer token."""
-        if received_state is not None and not hmac.compare_digest(received_state, auth_request.state):
-            raise OAuthError("state_mismatch", "OAuth2 state did not match the pending authorization request.")
+        """Exchange an authorization code and PKCE verifier for a bearer token.
+
+        Pass the ``state`` that came back with the code as *received_state*. Without it the
+        exchange is refused. Pass :attr:`StateCheck.DONE_BY_CALLER` if you compared it yourself.
+        """
+        _require_matching_state(received_state, auth_request)
         request = self._config.build_code_exchange_request(code, auth_request)
         with self._lock:
             return self._store_token_payload(post_oauth_form(request, client=self._client))
 
     def exchange_callback_url(self, callback_url: str, auth_request: PkceAuthorizationRequest) -> BearerToken:
         """Validate a redirect callback URL and exchange its authorization code."""
-        return self.exchange_code(extract_callback_code(callback_url, auth_request), auth_request)
+        return self.exchange_code(
+            extract_callback_code(callback_url, auth_request), auth_request, received_state=StateCheck.DONE_BY_CALLER
+        )
 
 
 class AsyncOAuth2PkceAuthProvider(AsyncRefreshTokenProviderBase):
@@ -252,11 +275,14 @@ class AsyncOAuth2PkceAuthProvider(AsyncRefreshTokenProviderBase):
         code: str,
         auth_request: PkceAuthorizationRequest,
         *,
-        received_state: str | None = None,
+        received_state: str | StateCheck | None = None,
     ) -> BearerToken:
-        """Exchange an authorization code and PKCE verifier for a bearer token."""
-        if received_state is not None and not hmac.compare_digest(received_state, auth_request.state):
-            raise OAuthError("state_mismatch", "OAuth2 state did not match the pending authorization request.")
+        """Exchange an authorization code and PKCE verifier for a bearer token.
+
+        Pass the ``state`` that came back with the code as *received_state*. Without it the
+        exchange is refused. Pass :attr:`StateCheck.DONE_BY_CALLER` if you compared it yourself.
+        """
+        _require_matching_state(received_state, auth_request)
         request = self._config.build_code_exchange_request(code, auth_request)
         async with self._lock:
             payload = await post_oauth_form_async(request, client=self._client)
@@ -264,4 +290,6 @@ class AsyncOAuth2PkceAuthProvider(AsyncRefreshTokenProviderBase):
 
     async def exchange_callback_url(self, callback_url: str, auth_request: PkceAuthorizationRequest) -> BearerToken:
         """Validate a redirect callback URL and exchange its authorization code."""
-        return await self.exchange_code(extract_callback_code(callback_url, auth_request), auth_request)
+        return await self.exchange_code(
+            extract_callback_code(callback_url, auth_request), auth_request, received_state=StateCheck.DONE_BY_CALLER
+        )

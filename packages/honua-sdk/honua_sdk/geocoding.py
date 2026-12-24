@@ -11,6 +11,7 @@ import httpx
 
 from . import _geocoding_batch
 from ._auth_refresh import build_auth_refresh_hook
+from ._call_options import apply_call_options
 from ._default_transport import DefaultTransport
 from ._geocoding_models import (
     BatchGeocodeLocation,
@@ -27,13 +28,13 @@ from ._geocoding_models import (
 from ._http import (
     HTTP_LIBRARY_ERRORS,
     apply_sensitive_auth_headers,
-    apply_sticky_options,
     build_sensitive_auth_headers,
     encode_path_segment,
     encode_request_path,
     ensure_secure_credential_transport,
     extract_trusted_authority,
     join_base_path,
+    merge_request_headers,
     normalize_base_url,
     supplied_client_base_url,
     to_http_error,
@@ -92,6 +93,7 @@ class HonuaGeocodingClient:
 
         self._locator_name = locator_name
         self._owns_client = client is None
+        self._init_allow_insecure_http = allow_insecure_http
         self._options_timeout: float | None = None
         self._options_max_retries: int | None = None
         if client is not None:
@@ -304,7 +306,7 @@ class HonuaGeocodingClient:
         if not addresses:
             return _geocoding_batch.empty_batch_result(opts)
         kwargs, expected = _geocoding_batch.prepare_batch_call((self._base_url, self._locator_name), addresses, opts)
-        apply_sticky_options(kwargs, self, opts.timeout)
+        apply_call_options(kwargs, self, opts.timeout)
         try:
             response = self._client.request(**with_whole_body(kwargs))
         except HTTP_LIBRARY_ERRORS as exc:
@@ -347,13 +349,6 @@ class HonuaGeocodingClient:
         extra_headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
     ) -> httpx.Response:
-        headers: dict[str, str] | None = None
-        if extra_headers is not None or idempotency_key is not None:
-            headers = {}
-            if extra_headers:
-                headers.update(extra_headers)
-            if idempotency_key is not None:
-                headers["Idempotency-Key"] = idempotency_key
         # Build a full URL the same way the core client does: prepend any
         # base-URL path prefix (so sub-path hosting resolves) and override the
         # raw path so httpx does not percent-decode already-encoded segments
@@ -366,9 +361,9 @@ class HonuaGeocodingClient:
             "url": url,
             "params": params,
             "json": json_body,
-            "headers": headers,
+            "headers": merge_request_headers(None, extra_headers, idempotency_key),
         }
-        apply_sticky_options(request_kwargs, self, timeout)
+        apply_call_options(request_kwargs, self, timeout)
         try:
             response = self._client.request(**with_whole_body(request_kwargs))
         except HTTP_LIBRARY_ERRORS as exc:

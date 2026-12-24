@@ -25,6 +25,12 @@ adapter options can only narrow them: a tool, origin, or mutation must be permit
 policies, the smaller row and byte limits apply, and every confirmation either policy requires
 is asked for. Converting never changes the toolkit or its registry.
 
+A policy can require confirmation without a `confirmation_token` or `confirmation_callback` to ask
+for it. If that is the adapter's policy, the confirmation of the toolkit's policy counts for both.
+If the toolkit's policy requires no confirmation or cannot ask for it either, every tool that
+changes something is refused. A toolkit whose own policy cannot ask refuses them too, even if the
+adapter's policy can ask.
+
 ### LangChain (`to_langchain_tools`)
 
 Requires `pip install langchain-core` (or pass a duck-typed `tool_cls` in `LangChainAdapterOptions`):

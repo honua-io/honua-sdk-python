@@ -7,7 +7,10 @@ from dataclasses import dataclass
 import grpc
 import grpc.aio
 
+from honua_sdk._masked_printing import print_without_credentials
 
+
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class GrpcWebStatus:
     """Final status and metadata of one gRPC-Web call."""

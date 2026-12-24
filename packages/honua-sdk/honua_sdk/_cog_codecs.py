@@ -15,6 +15,7 @@ from ._cog_models import (
     LOCAL_PURE_PYTHON_COMPRESSIONS,
     CogMetadata,
 )
+from ._masked_printing import print_without_credentials
 from .errors import HonuaCogError
 
 _FLOAT_BYTE_WIDTHS: Mapping[str, int] = {"float32": 4, "float64": 8}
@@ -54,6 +55,7 @@ _RGB_BAND_COUNT = 3
 _MIN_SEG_LEN = 2
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class TileDecodeSpec:
     """Bounded decoding parameters for a single COG tile."""
@@ -311,7 +313,7 @@ def _decode_via_rasterio(compressed: bytes, comp: str, spec: TileDecodeSpec) -> 
         return None
     tiff_bytes = _build_single_strip_tiff(compressed, comp, spec)
     try:
-        with rasterio_io.MemoryFile(tiff_bytes) as mem, mem.open() as ds:
+        with rasterio_io.MemoryFile(tiff_bytes) as mem, mem.open(driver="GTiff") as ds:
             if ds.width != spec.tile_width or ds.height != spec.tile_height or ds.count != spec.metadata.band_count:
                 raise HonuaCogError(
                     "byte-limit-exceeded",

@@ -34,7 +34,7 @@ from ._replica_store_schema import (
     dumps_json,
     extract_feature_parts,
     now_ms,
-    prepare_schema,
+    open_database,
     replica_params,
     row_to_feature,
     row_to_pending_edit,
@@ -95,11 +95,7 @@ class LocalReplicaStore:
 
     def __init__(self, path: str | Path = ":memory:") -> None:
         self._path = str(path)
-        self._conn = sqlite3.connect(self._path)
-        self._conn.row_factory = sqlite3.Row
-        if self._path != ":memory:":
-            self._conn.execute("PRAGMA journal_mode=WAL")
-        prepare_schema(self._conn)
+        self._conn = open_database(self._path)
         self._conflicts = ConflictTable(self._conn)
         self._downloads = DownloadMarks(self._conn)
 

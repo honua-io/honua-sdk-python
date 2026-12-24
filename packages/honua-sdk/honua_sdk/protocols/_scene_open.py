@@ -9,6 +9,9 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from honua_sdk._masked_printing import print_without_credentials
+from honua_sdk._redaction import redact_url
+
 from ._base import BinaryResponse, JsonObject
 from ._scene_access import AsyncSceneAccessSession, SceneAccessSession
 from ._scene_contracts import (
@@ -28,6 +31,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     )
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class OpenSceneOptions:
     """Configuration for :meth:`SceneClient.open_scene` and :meth:`AsyncSceneClient.open_scene`."""
@@ -96,7 +100,7 @@ def _opened_scene_html(state: _OpenedState, session: object | None) -> str:
             if endpoint
             else (state.resolution.serving_format or "unknown"),
         ),
-        ("Endpoint", endpoint.url if endpoint else "none"),
+        ("Endpoint", redact_url(endpoint.url) if endpoint else "none"),
         ("Access", "protected (scoped session)" if protected else "public"),
     )
     body = "".join(

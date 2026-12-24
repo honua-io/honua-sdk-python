@@ -14,6 +14,7 @@ from honua_sdk.http import (
     AsyncNonClosingTransport,
     AsyncRetryTransport,
     AuthProvider,
+    apply_call_options,
     apply_sensitive_auth_headers_async,
     build_auth_refresh_hook_async,
     build_idempotency_headers,
@@ -357,9 +358,7 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         request_kwargs: dict[str, Any],
         timeout: float | httpx.Timeout | None = None,
     ) -> httpx.Response:
-        _endpoints.apply_request_overrides(
-            request_kwargs, timeout, (self._options_timeout, self._options_max_retries)
-        )
+        apply_call_options(request_kwargs, self, timeout)
         try:
             response = await self._client.request(**with_whole_body(request_kwargs))
         except HTTP_LIBRARY_ERRORS as exc:

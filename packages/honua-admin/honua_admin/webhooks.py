@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Unpack
 
+from honua_sdk._masked_printing import print_without_credentials
 from honua_sdk.http import decode_model, decode_model_list, encode_path_segment
 
 from ._alerts_models import (
@@ -37,6 +38,7 @@ class AlertChannelType(StrEnum):
     AZURE_EVENTHUB = "azure_eventhub"
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class AlertChannelState:
     """Pause/resume delivery state for an alert notification channel."""
@@ -49,6 +51,7 @@ class AlertChannelState:
         return cls(**_extract_fields(cls, _snake_keys(dict(data))))
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class WebhookDestinationConfig:
     """Typed helper for building webhook destination configuration dictionaries."""

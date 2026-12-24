@@ -14,6 +14,7 @@ import anyio
 import httpx
 
 from ._auth_core import BearerToken, TokenStore
+from ._masked_printing import print_without_credentials
 from ._oauth_common import (
     DEFAULT_OAUTH_TIMEOUT_SECONDS,
     DEFAULT_REFRESH_WINDOW_SECONDS,
@@ -42,6 +43,7 @@ RFC8628_SLOW_DOWN_INCREMENT_SECONDS = 5.0
 _SERVER_ERROR_MIN = 500
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class DeviceAuthorization:
     """RFC 8628 §3.2 device authorization response with secret ``device_code`` redacted."""
@@ -55,6 +57,7 @@ class DeviceAuthorization:
     verification_uri_complete: str | None = None
 
 
+@print_without_credentials
 @dataclass(frozen=True)
 class DeviceCodeConfig:
     """Configuration for RFC 8628 OAuth2 Device Authorization Grant providers."""

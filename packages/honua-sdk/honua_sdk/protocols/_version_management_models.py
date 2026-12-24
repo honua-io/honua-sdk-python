@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
+from honua_sdk._masked_printing import print_without_credentials
 from honua_sdk.errors import HonuaError
 
 DEFAULT_VERSION_GUID = "{BD3F4817-9A00-41AC-B0CC-58F78DBAE0A1}"
@@ -214,6 +215,7 @@ class PostResult:
     blocked_by_conflicts: bool
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class VersionJobStatus:
     """Status snapshot for an asynchronous reconcile or post job."""

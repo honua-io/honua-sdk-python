@@ -1951,6 +1951,10 @@ private/loopback/link-local SSRF targets, and masks credentials before returning
 results to an LLM. A masked value reads <code>[REDACTED]</code>, and
 <code>result.metadata["redacted_fields"]</code> lists the fields that were masked. Feature
 attributes and geometry are your data and are returned unchanged.</p>
+<p>A call that has already taken effect, such as a finished geoprocessing job or an
+admin change, stays successful when its answer is over the byte budget. The
+answer is left out, <code>result.metadata["result_omitted"]</code> is <code>True</code>, and
+<code>result.data["next_step"]</code> tells the agent not to repeat the call.</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaClient</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.agent_tools</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaAgentToolkit</span>
 

@@ -17211,10 +17211,12 @@ pass the primitive inputs (for example a base64-WKB geometry plus
     <div class="doc doc-contents ">
 
         <p>Submit a vector layer-scope process and return the (pending) job.</p>
-<p><code>layer</code> is a :class:<code>LayerReference</code> (inline GeoJSON FeatureCollection
-or query result); <code>parameters</code> carries the process-specific options
-(for example <code>{"distance": 100}</code> for <code>geometry.buffer</code> or
-<code>{"targetSrid": 3857}</code> for <code>conversion.feature-project</code>).</p>
+<p><code>layer</code> is a :class:<code>LayerReference</code>; a <code>geometry.*</code> process gets the
+geometry of its one inline feature. <code>parameters</code> carries the
+process-specific options (for example <code>{"distance": 100}</code> for
+<code>geometry.buffer</code> or <code>{"targetSrid": 3857}</code> for
+<code>conversion.feature-project</code>). A list of names is sent as
+comma-separated text, and a parameter that is <code>None</code> is left out.</p>
 
 
     </div>
@@ -17235,7 +17237,8 @@ or query result); <code>parameters</code> carries the process-specific options
         <p>Run a vector layer-scope process to completion and return the output.</p>
 <p>Submits the process (async job-style), polls to a terminal state, and
 returns the <code>/results</code> document. Raises :class:<code>GeoprocessingJobError</code>
-when the job fails, unless <code>raise_on_failure</code> is <code>False</code>.</p>
+when the job fails. With <code>raise_on_failure=False</code> it returns the
+job's status document instead.</p>
 
 
     </div>
@@ -17254,10 +17257,13 @@ when the job fails, unless <code>raise_on_failure</code> is <code>False</code>.<
     <div class="doc doc-contents ">
 
         <p>Run a vector process over a GeoDataFrame and return a GeoDataFrame.</p>
-<p>Convenience wrapper that converts <code>gdf</code> to an inline GeoJSON
-FeatureCollection, runs :meth:<code>execute</code>, and parses the output
-FeatureCollection back to a GeoDataFrame. Requires the <code>geopandas</code>
-extra.</p>
+<p>The features are sent in the frame's own coordinate system, which needs an EPSG code. Other features that
+name no coordinate system are longitude and latitude. The result is in the system the process answers in,
+which is the frame's own unless a parameter asks for another.</p>
+<p>A <code>geometry.*</code> process that works on one geometry runs once for each row, and the result keeps the index and
+the other columns of the frame. <code>timeout</code> applies to the job of each run. The server does not finish a run
+whose geometry would be empty, such as a clip of a row outside the clip shape, so the call ends with
+:class:<code>GeoprocessingTimeoutError</code>; leave such rows out or use :meth:<code>clip</code>. Requires the <code>geopandas</code> extra.</p>
 
 
     </div>
@@ -17338,8 +17344,7 @@ present.</p>
     <div class="doc doc-contents ">
 
         <p>Run a raster-producing process and return the output as an xarray array.</p>
-<p>Convenience wrapper that runs :meth:<code>execute</code> and converts the raster
-output via :meth:<code>result_to_xarray</code>. Requires the <code>raster</code> extra.</p>
+<p><em>layer</em> is a :class:<code>RasterReference</code> for a process that reads a raster. Requires the <code>raster</code> extra.</p>
 
 
     </div>
@@ -17363,10 +17368,8 @@ server-resolved <code>layerId</code> / <code>rasterId</code>); <code>zones</code
 inline-GeoJSON :class:<code>LayerReference</code> of zone polygons for
 <code>raster.zonal-statistics</code>; <code>parameters</code> carries process options (for
 example <code>{"units": "degrees"}</code> for <code>surface.slope</code>).</p>
-<p>Because every raster/surface process id 404s on direct execution, the
-call is transparently auto-wrapped as a single <code>geoprocess</code> step inside
-the canonical <code>honua-geoprocessing</code> <code>plan</code> and submitted through the
-existing plan machinery. Pass <code>plan_id</code> to override the generated id.</p>
+<p>The call is submitted as a single <code>geoprocess</code> step inside the
+<code>plan</code> of the canonical <code>honua-geoprocessing</code> process. Pass <code>plan_id</code> to override the generated id.</p>
 
 
     </div>
@@ -17509,6 +17512,9 @@ knowing the kind in advance.</p>
     <div class="doc doc-contents ">
 
         <p>Persist <em>source</em> into <em>destination</em> and return its :class:<code>CommittedSinkReceipt</code>.</p>
+<p>Raises :class:<code>~honua_sdk.errors.HonuaCapabilityNotSupportedError</code> when the server does not offer
+<code>sink.honua-layer</code> to clients, and :class:<code>GeoprocessingJobError</code> whenever the job fails, because a failed
+job has no receipt to return.</p>
 
 
     </div>
@@ -18041,8 +18047,7 @@ HTTP redirects.</p>
     <div class="doc doc-contents ">
 
         <p>Run a raster-producing process and return the output as an xarray array.</p>
-<p>Convenience wrapper that runs :meth:<code>execute</code> and converts the raster
-output via :meth:<code>result_to_xarray</code>. Requires the <code>raster</code> extra.</p>
+<p><em>layer</em> is a :class:<code>RasterReference</code> for a process that reads a raster. Requires the <code>raster</code> extra.</p>
 
 
     </div>
@@ -18066,9 +18071,8 @@ output via :meth:<code>result_to_xarray</code>. Requires the <code>raster</code>
 
         <p>Submit a raster/surface process and return the (pending) job.</p>
 <p>Async twin of :meth:<code>HonuaGeoprocessing.submit_raster_process</code>; the call
-is transparently auto-wrapped as a single <code>geoprocess</code> step inside the
-canonical <code>honua-geoprocessing</code> <code>plan</code> (raster ids 404 on direct
-execution).</p>
+is submitted as a single <code>geoprocess</code> step inside the <code>plan</code> of the
+canonical <code>honua-geoprocessing</code> process.</p>
 
 
     </div>
@@ -18230,6 +18234,9 @@ sniffed.</p>
     <div class="doc doc-contents ">
 
         <p>Persist <em>source</em> into <em>destination</em> and return its :class:<code>CommittedSinkReceipt</code>.</p>
+<p>Raises :class:<code>~honua_sdk.errors.HonuaCapabilityNotSupportedError</code> when the server does not offer
+<code>sink.honua-layer</code> to clients, and :class:<code>GeoprocessingJobError</code> whenever the job fails, because a failed
+job has no receipt to return.</p>
 
 
     </div>

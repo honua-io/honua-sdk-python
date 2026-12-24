@@ -2287,8 +2287,9 @@ dictionaries. <code>dismiss_job()</code> sends the delete request and returns <c
     <span class="n">processes</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">ogc_processes</span><span class="p">()</span>
 
     <span class="n">available</span> <span class="o">=</span> <span class="n">processes</span><span class="o">.</span><span class="n">processes</span><span class="p">()</span>               <span class="c1"># dict JSON</span>
-    <span class="n">description</span> <span class="o">=</span> <span class="n">processes</span><span class="o">.</span><span class="n">process</span><span class="p">(</span><span class="s2">"buffer"</span><span class="p">)</span>       <span class="c1"># dict JSON</span>
-    <span class="n">execution</span> <span class="o">=</span> <span class="n">processes</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="s2">"buffer"</span><span class="p">,</span> <span class="p">{</span><span class="s2">"inputs"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"distance"</span><span class="p">:</span> <span class="mi">10</span><span class="p">}})</span>
+    <span class="n">description</span> <span class="o">=</span> <span class="n">processes</span><span class="o">.</span><span class="n">process</span><span class="p">(</span><span class="s2">"geometry.buffer"</span><span class="p">)</span>  <span class="c1"># dict JSON</span>
+    <span class="n">point</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"type"</span><span class="p">:</span> <span class="s2">"Point"</span><span class="p">,</span> <span class="s2">"coordinates"</span><span class="p">:</span> <span class="p">[</span><span class="o">-</span><span class="mf">157.8583</span><span class="p">,</span> <span class="mf">21.3069</span><span class="p">]}</span>
+    <span class="n">execution</span> <span class="o">=</span> <span class="n">processes</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="s2">"geometry.buffer"</span><span class="p">,</span> <span class="p">{</span><span class="s2">"inputs"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"wkb"</span><span class="p">:</span> <span class="n">point</span><span class="p">,</span> <span class="s2">"srid"</span><span class="p">:</span> <span class="mi">4326</span><span class="p">,</span> <span class="s2">"distance"</span><span class="p">:</span> <span class="mi">10</span><span class="p">}})</span>
     <span class="n">jobs</span> <span class="o">=</span> <span class="n">processes</span><span class="o">.</span><span class="n">jobs</span><span class="p">()</span>                         <span class="c1"># dict JSON</span>
     <span class="n">job</span> <span class="o">=</span> <span class="n">processes</span><span class="o">.</span><span class="n">job</span><span class="p">(</span><span class="s2">"job-id"</span><span class="p">)</span>                   <span class="c1"># dict JSON</span>
     <span class="n">results</span> <span class="o">=</span> <span class="n">processes</span><span class="o">.</span><span class="n">job_results</span><span class="p">(</span><span class="s2">"job-id"</span><span class="p">)</span>       <span class="c1"># dict JSON</span>
@@ -2305,20 +2306,22 @@ when you need canonical, repeatable analysis.</p>
 <p>The richer <code>client.geoprocessing()</code> client (submit / poll-to-terminal /
 fetch-results, plus multi-step plans) exposes interop helpers behind optional
 extras:</p>
+<p>A GeoDataFrame goes to a server process and comes back as one (requires
+<code>pip install honua-sdk[geopandas]</code>). A <code>geometry.*</code> process runs once for each
+row. The result keeps the columns, the index, and the coordinate system of the
+frame:</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaClient</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.geoprocessing</span><span class="w"> </span><span class="kn">import</span> <span class="n">LayerReference</span>
+
+<span class="k">with</span> <span class="n">HonuaClient</span><span class="p">(</span><span class="n">SERVER</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
+    <span class="n">out_gdf</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">geoprocessing</span><span class="p">()</span><span class="o">.</span><span class="n">execute_dataframe</span><span class="p">(</span><span class="s2">"geometry.buffer"</span><span class="p">,</span> <span class="n">gdf</span><span class="p">,</span> <span class="n">parameters</span><span class="o">=</span><span class="p">{</span><span class="s2">"distance"</span><span class="p">:</span> <span class="mi">100</span><span class="p">})</span>
+</code></pre></div>
+<p>A raster that a process returns opens as an xarray array or a rasterio dataset
+(requires <code>pip install honua-sdk[raster]</code>):</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.geoprocessing</span><span class="w"> </span><span class="kn">import</span> <span class="n">RasterReference</span>
 
 <span class="k">with</span> <span class="n">HonuaClient</span><span class="p">(</span><span class="n">SERVER</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
     <span class="n">gp</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">geoprocessing</span><span class="p">()</span>
-
-    <span class="c1"># Vector: GeoDataFrame in -&gt; server process -&gt; GeoDataFrame out.</span>
-    <span class="c1">#   (requires: pip install honua-sdk[geopandas])</span>
-    <span class="n">out_gdf</span> <span class="o">=</span> <span class="n">gp</span><span class="o">.</span><span class="n">execute_dataframe</span><span class="p">(</span><span class="s2">"geometry.buffer"</span><span class="p">,</span> <span class="n">gdf</span><span class="p">,</span> <span class="n">parameters</span><span class="o">=</span><span class="p">{</span><span class="s2">"distance"</span><span class="p">:</span> <span class="mi">100</span><span class="p">})</span>
-
-    <span class="c1"># Raster: server raster output -&gt; xarray / rasterio.</span>
-    <span class="c1">#   (requires: pip install honua-sdk[raster])</span>
-    <span class="n">layer</span> <span class="o">=</span> <span class="n">LayerReference</span><span class="o">.</span><span class="n">from_query_result</span><span class="p">(</span><span class="s2">"layer-123"</span><span class="p">)</span>
-    <span class="n">data_array</span> <span class="o">=</span> <span class="n">gp</span><span class="o">.</span><span class="n">execute_raster</span><span class="p">(</span><span class="s2">"analytics.kernel-density"</span><span class="p">,</span> <span class="n">layer</span><span class="p">)</span>   <span class="c1"># xarray.DataArray</span>
+    <span class="n">data_array</span> <span class="o">=</span> <span class="n">gp</span><span class="o">.</span><span class="n">execute_raster</span><span class="p">(</span><span class="s2">"surface.slope"</span><span class="p">,</span> <span class="n">RasterReference</span><span class="o">.</span><span class="n">from_layer_id</span><span class="p">(</span><span class="s2">"elevation"</span><span class="p">))</span>  <span class="c1"># xarray.DataArray</span>
 
     <span class="c1"># Or convert an already-fetched results document:</span>
     <span class="n">results</span> <span class="o">=</span> <span class="n">gp</span><span class="o">.</span><span class="n">results</span><span class="p">(</span><span class="s2">"job-id"</span><span class="p">)</span>

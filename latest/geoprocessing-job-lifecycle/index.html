@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="The server contract a job follows from submission through polling, output chaining, governed persistence, and truthful cancellation.">
+        <meta name="description" content="The server contract a job follows from submission through polling, output chaining, and truthful cancellation.">
       
       
       
@@ -1029,6 +1029,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Typed handles and vector chaining">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#store-a-result-in-a-catalog-layer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Store a result in a catalog layer
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1805,6 +1822,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Typed handles and vector chaining">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#store-a-result-in-a-catalog-layer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Store a result in a catalog layer
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1931,21 +1965,26 @@ Python code and expose no execution-backend selector.</p>
 strings manually:</p>
 <div class="highlight"><pre><span></span><code><span class="c1"># Fragment. Needs study_area_geojson: dict[str, Any]</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaClient</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.geoprocessing</span><span class="w"> </span><span class="kn">import</span> <span class="n">ChainOptions</span><span class="p">,</span> <span class="n">CrsReference</span><span class="p">,</span> <span class="n">LayerDestination</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.geoprocessing</span><span class="w"> </span><span class="kn">import</span> <span class="n">ChainOptions</span><span class="p">,</span> <span class="n">CrsReference</span>
 
 <span class="k">with</span> <span class="n">HonuaClient</span><span class="p">(</span><span class="s2">"https://demo.honua.io"</span><span class="p">,</span> <span class="n">api_key</span><span class="o">=</span><span class="s2">"..."</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
     <span class="n">gp</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">geoprocessing</span><span class="p">()</span>
     <span class="n">processes</span> <span class="o">=</span> <span class="n">gp</span><span class="o">.</span><span class="n">list_processes</span><span class="p">()</span>  <span class="c1"># list[ProcessSummary]</span>
     <span class="n">result</span> <span class="o">=</span> <span class="p">(</span>
-        <span class="n">gp</span><span class="o">.</span><span class="n">chain</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">ChainOptions</span><span class="p">(</span><span class="n">crs</span><span class="o">=</span><span class="n">CrsReference</span><span class="o">.</span><span class="n">from_epsg</span><span class="p">(</span><span class="mi">3857</span><span class="p">),</span> <span class="n">idempotency_prefix</span><span class="o">=</span><span class="s2">"parcels"</span><span class="p">))</span>
+        <span class="n">gp</span><span class="o">.</span><span class="n">chain</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">ChainOptions</span><span class="p">(</span><span class="n">crs</span><span class="o">=</span><span class="n">CrsReference</span><span class="o">.</span><span class="n">from_epsg</span><span class="p">(</span><span class="mi">3857</span><span class="p">)))</span>
         <span class="o">.</span><span class="n">buffer</span><span class="p">(</span><span class="mf">100.0</span><span class="p">,</span> <span class="n">unit</span><span class="o">=</span><span class="s2">"meters"</span><span class="p">)</span>
         <span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">study_area_geojson</span><span class="p">)</span>
         <span class="o">.</span><span class="n">dissolve</span><span class="p">(</span><span class="n">fields</span><span class="o">=</span><span class="p">[</span><span class="s2">"zone"</span><span class="p">])</span>
-        <span class="o">.</span><span class="n">persist</span><span class="p">(</span><span class="n">LayerDestination</span><span class="p">(</span><span class="n">layer</span><span class="o">=</span><span class="s2">"parcels_out"</span><span class="p">,</span> <span class="n">target_srid</span><span class="o">=</span><span class="mi">3857</span><span class="p">,</span> <span class="n">load_mode</span><span class="o">=</span><span class="s2">"replace"</span><span class="p">))</span>
         <span class="o">.</span><span class="n">run</span><span class="p">()</span>
     <span class="p">)</span>
-    <span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">sink_receipt</span><span class="p">)</span>
+    <span class="n">zones</span> <span class="o">=</span> <span class="n">gp</span><span class="o">.</span><span class="n">result_feature_collection</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">results</span><span class="p">)</span>  <span class="c1"># in EPSG:3857</span>
+    <span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">zones</span><span class="p">[</span><span class="s2">"features"</span><span class="p">]))</span>
 </code></pre></div>
+<p><code>ChainOptions(crs=...)</code> on a catalog layer is the coordinate system the chain
+works in. A catalog process answers in the coordinate system of the layer, so
+the chain adds a <code>transform.reproject</code> step after the first one when they
+differ. For inline features, <code>crs</code> says which coordinate system they are in;
+without it they are taken as longitude and latitude.</p>
 <p>Single-step typed helpers (<code>gp.buffer(...)</code>, <code>gp.clip(...)</code>, <code>gp.dissolve(...)</code>,
 <code>gp.intersect(...)</code>, <code>gp.union(...)</code>, <code>gp.erase(...)</code>) accept catalog layer IDs,
 <code>LayerReference</code> handles, inline GeoJSON <code>FeatureCollection</code> mappings, or prior
@@ -1957,44 +1996,55 @@ wire metadata).</p>
 prefer <code>HonuaAdminClient.job_diagnostics()</code> in <code>honua-admin</code> (or
 <code>client.job_diagnostics()</code> on <code>HonuaClient</code>).</p>
 <h2 id="typed-handles-and-vector-chaining">Typed handles and vector chaining<a class="headerlink" href="#typed-handles-and-vector-chaining" title="Permanent link">&para;</a></h2>
-<p>Construct catalog-layer inputs, selections, CRS handles, result references, and
-governed destinations with the typed models in <code>honua_sdk.geoprocessing</code>:</p>
+<p>Construct catalog-layer inputs, selections, CRS handles, and result references
+with the typed models in <code>honua_sdk.geoprocessing</code>:</p>
 <ul>
 <li><code>LayerReference.from_catalog_layer(layer_id, selection=..., output_crs=...)</code>
   targets a catalog layer with <code>LayerSelection</code> (<code>where</code>, <code>object_ids</code>, <code>bbox</code>
-  or <code>geometry</code>/<code>geometry_type</code>/<code>in_sr</code>/<code>spatial_rel</code>, <code>time</code>/<code>time_relation</code>,
-  <code>out_fields</code>) and <code>CrsReference</code> (<code>outSrid</code>).</li>
+  or <code>geometry</code>/<code>geometry_type</code>, with <code>in_sr</code>/<code>spatial_rel</code>, and
+  <code>time</code>/<code>time_relation</code>). A <code>bbox</code> is in longitude and latitude unless <code>in_sr</code>
+  names another coordinate system; a <code>geometry</code> needs <code>in_sr</code> or its own
+  <code>spatialReference</code>. Only <code>gp.chain(...)</code> honours <code>output_crs</code>; a
+  single process raises <code>ValueError</code> for it. A server without its native worker
+  reprojects between EPSG:4326 and EPSG:3857 only.</li>
+<li><code>LayerReference.from_geojson(features, crs=...)</code> says which coordinate system
+  inline features are in. It reaches the server with the features, so an overlay
+  of two inputs in different systems is computed correctly or refused.</li>
 <li><code>LayerReference.from_result(results, crs=...)</code> and
   <code>ArtifactReference.from_results(results)</code> extract inline <code>data:</code> URIs,
   spilled <code>honua-feature-stream:</code> references, or inline GeoJSON outputs so one
-  process's output feeds straight into the next (<code>Buffer -&gt; Clip -&gt; Dissolve</code>).</li>
-<li><code>LayerDestination(layer=..., target_srid=..., load_mode=...)</code> targets
-  governed persistence via <code>sink.honua-layer</code> (<code>submit_persist_layer</code> /
-  <code>persist_layer</code>) and decodes its durable <code>CommittedSinkReceipt</code>.</li>
+  process's output feeds straight into the next (<code>Buffer -&gt; Clip -&gt; Dissolve</code>).
+  Pass <code>crs</code> for a <code>geometry.*</code> job that you submitted with <code>submit(...)</code>, because
+  some of these processes return features without their coordinate system. A
+  result that the server stored has its own, and refuses <code>crs</code>.</li>
 </ul>
+<h3 id="store-a-result-in-a-catalog-layer">Store a result in a catalog layer<a class="headerlink" href="#store-a-result-in-a-catalog-layer" title="Permanent link">&para;</a></h3>
+<p>Honua Server offers <code>sink.honua-layer</code>, the process that writes a catalog layer,
+only inside its own workflows. On such a server <code>persist_layer(...)</code>,
+<code>submit_persist_layer(...)</code>, and a chain that ends with <code>.persist(...)</code> raise
+<code>HonuaCapabilityNotSupportedError</code>; the chain raises it before it submits any
+job. Read the features with <code>result_feature_collection(...)</code> and write them to
+an existing layer with <a href="../protocol-examples/"><code>apply_edits(...)</code></a>.</p>
 <h2 id="sync-and-async-examples">Sync and async examples<a class="headerlink" href="#sync-and-async-examples" title="Permanent link">&para;</a></h2>
 <p>For a single registered process, run the focused lifecycle script:</p>
 <div class="highlight"><pre><span></span><code>python<span class="w"> </span>examples/geoprocessing_job_lifecycle.py<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--process-id<span class="w"> </span>geometry.buffer<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--inputs-json<span class="w"> </span><span class="s1">'{"inputGeoJson":"{}","distance":100}'</span>
+<span class="w">  </span>--inputs-json<span class="w"> </span><span class="s1">'{"wkb":{"type":"Point","coordinates":[-157.8583,21.3069]},"srid":4326,"distance":100}'</span>
 </code></pre></div>
 <p>For the full vector chain (discover/describe processes, authenticated submit
-with <code>Idempotency-Key</code>, bounded poll and reconnect by <code>job_id</code>,
-<code>analytics.buffer-aggregate -&gt; overlay.clip -&gt; analytics.buffer-aggregate-managed</code>,
-governed persistence via <code>sink.honua-layer</code>, and <code>Source</code> query read-back), run
-<code>examples/geoprocessing_vector_chain.py</code> in sync or async mode:</p>
+with <code>Idempotency-Key</code>, bounded poll and reconnect by <code>job_id</code>, and
+<code>analytics.buffer-aggregate -&gt; overlay.clip -&gt; analytics.buffer-aggregate-managed</code>),
+run <code>examples/geoprocessing_vector_chain.py</code> in sync or async mode:</p>
 <div class="highlight"><pre><span></span><code>python<span class="w"> </span>examples/geoprocessing_vector_chain.py<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--source-layer-id<span class="w"> </span><span class="m">1</span><span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--clip-aoi-json<span class="w"> </span><span class="s1">'{"type":"FeatureCollection","features":[]}'</span><span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--destination-layer<span class="w"> </span>buffered_output<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--reopen-service-id<span class="w"> </span>buffered_output
+<span class="w">  </span>--group-by-field<span class="w"> </span>zone<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--clip-aoi-json<span class="w"> </span><span class="s1">'{"type":"FeatureCollection","features":[]}'</span>
 
 python<span class="w"> </span>examples/geoprocessing_vector_chain.py<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--async-mode<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--source-layer-id<span class="w"> </span><span class="m">1</span><span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--clip-aoi-json<span class="w"> </span><span class="s1">'{"type":"FeatureCollection","features":[]}'</span><span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--destination-layer<span class="w"> </span>buffered_output<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--reopen-service-id<span class="w"> </span>buffered_output
+<span class="w">  </span>--group-by-field<span class="w"> </span>zone<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--clip-aoi-json<span class="w"> </span><span class="s1">'{"type":"FeatureCollection","features":[]}'</span>
 </code></pre></div>
 <p>These commands belong to the example scripts. The product <code>honua</code> CLI currently
 has no process submission subcommands (<code>honua gp inspect</code> and <code>honua gp logs</code>
@@ -2018,6 +2068,12 @@ read job diagnostics only).</p>
   non-terminal status) and <code>state="confirmed"</code> only when the server confirms
   terminal <code>dismissed</code> status on HTTP <code>200 OK</code>. Continue polling <code>gp.job(job_id)</code>
   until a terminal state is confirmed.</li>
+<li><strong>Failed jobs</strong>: a failed job raises <code>GeoprocessingJobError</code>. With
+  <code>raise_on_failure=False</code> the call returns the status document of the job
+  instead of outputs, with its <code>jobID</code>, <code>status</code>, and <code>message</code>.</li>
+<li><strong>Unreadable status or results</strong>: when a request for the status or the results
+  of a job keeps failing, <code>GeoprocessingPollError</code> carries <code>job_id</code>, so that you
+  can continue with the job instead of submitting it again.</li>
 <li><strong>Committed writes</strong>: When cancellation races after a sink commit, the server
   preserves <code>status="successful"</code> and emits a <code>CommittedSinkReceipt</code>
   (<code>committed=True</code>, <code>features_written</code>, <code>batch_id</code>) rather than claiming a

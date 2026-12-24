@@ -95,6 +95,7 @@ WHERE replica_id = ? AND layer_id = ? AND object_id = ? AND edit_index = ? AND s
 #: The conflict types of the server, by the operation of the edit and whether the server deleted the feature.
 _CONFLICT_TYPES = {("update", False): 0, ("delete", False): 2, ("update", True): 3, ("delete", True): 7}
 
+Feature = tuple[int, int]
 StoredRow = tuple[dict[str, Any], dict[str, Any] | None]
 
 
@@ -263,10 +264,7 @@ class ConflictTable:
         }
 
     def record_overtaken_edits(
-        self,
-        replica_id: str,
-        rows_before: Mapping[tuple[int, int], StoredRow | None],
-        downloaded: Collection[tuple[int, int]],
+        self, replica_id: str, rows_before: Mapping[Feature, StoredRow | None], downloaded: Collection[Feature]
     ) -> None:
         """Open a conflict for each queued edit whose feature differs from *rows_before*.
 
@@ -287,7 +285,7 @@ class ConflictTable:
         self.record_server_rows(replica_id, changed)
 
     def _open_conflicts(
-        self, replica_id: str, features: Sequence[tuple[int, int]], rows: Mapping[tuple[int, int], StoredRow | None]
+        self, replica_id: str, features: Sequence[tuple[int, int]], rows: Mapping[Feature, StoredRow | None]
     ) -> None:
         """Open a conflict for each of *features* that has no undecided one."""
         undecided = {

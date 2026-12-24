@@ -77,28 +77,30 @@ def test_a_large_selection_is_read_in_the_requested_order(server: LayerServer) -
     assert read_ids("assets_lyr", sql_clause=(None, "ORDER BY OBJECTID DESC")) == list(range(_SELECTED, 0, -1))
 
 
-_FILTER_ONLY_TOOLS: dict[str, Callable[[], Any]] = {
+_LAYER_TOOLS: dict[str, Callable[[], Any]] = {
     "Buffer": lambda: honua_gp.analysis.Buffer("assets_lyr", "out", "5 Meters"),
     "SpatialJoin": lambda: honua_gp.analysis.SpatialJoin("assets_lyr", "honua://services/assets/0", "out"),
     "Dissolve": lambda: honua_gp.management.Dissolve("assets_lyr", "out"),
 }
 
 
-@pytest.mark.parametrize("call", _FILTER_ONLY_TOOLS.values(), ids=_FILTER_ONLY_TOOLS)
-def test_a_filter_only_tool_refuses_a_selection_over_the_server_limit(
-    server: LayerServer, call: Callable[[], Any]
-) -> None:
+@pytest.mark.parametrize("call", _LAYER_TOOLS.values(), ids=_LAYER_TOOLS)
+def test_a_process_receives_every_id_of_a_large_selection(server: LayerServer, call: Callable[[], Any]) -> None:
+    submitted: list[dict[str, Any]] = []
     processes = Mock()
+    processes.execute.side_effect = lambda _process, payload: submitted.append(payload["inputs"])
     honua_gp.configure(processes_client=processes)
     _select_5000()
 
-    with pytest.raises(honua_gp.HonuaGpConfigurationError, match="5000 selected features.*accepts at most 4,000"):
+    with pytest.raises(honua_gp.ExecuteError):
         call()
 
-    processes.execute.assert_not_called()
+    (inputs,) = submitted
+    assert inputs["objectIds"] == ",".join(str(oid) for oid in range(1, _SELECTED + 1))
+    assert "where" not in inputs
 
 
-def test_a_filter_only_tool_refuses_a_layer_filter_over_the_server_limit(server: LayerServer) -> None:
+def test_a_process_tool_refuses_a_layer_filter_over_the_server_limit(server: LayerServer) -> None:
     MakeFeatureLayer(LAYER_URI, "long_lyr", "OBJECTID <> 0".ljust(_WHERE_LIMIT + 1, " ") + "AND 1 = 1")
 
     with pytest.raises(honua_gp.HonuaGpConfigurationError, match="a filter of 4,010 characters.*at most 4,000"):
@@ -110,13 +112,12 @@ def test_the_longest_filter_the_server_accepts_is_sent(server: LayerServer) -> N
     processes = Mock()
     processes.execute.side_effect = lambda _process, payload: submitted.append(payload["inputs"]["where"])
     honua_gp.configure(processes_client=processes)
-    SelectLayerByAttribute("assets_lyr", "NEW_SELECTION", "OBJECTID <= 100")
-    unpadded = "(OBJECTID IN ()) AND ()" + ", ".join(str(oid) for oid in range(1, 101))
-    longest = "OBJECTID<>0".ljust(_WHERE_LIMIT - len(unpadded))
+    MakeFeatureLayer(LAYER_URI, "pipes_lyr", "kind = 'pipe'")
+    longest = "OBJECTID<>0".ljust(_WHERE_LIMIT - len("(kind = 'pipe') AND ()"))
 
     with pytest.raises(honua_gp.ExecuteError):
-        honua_gp.analysis.Buffer("assets_lyr", "out", "5 Meters", where_clause=longest)
+        honua_gp.analysis.Buffer("pipes_lyr", "out", "5 Meters", where_clause=longest)
     with pytest.raises(honua_gp.HonuaGpConfigurationError, match="accepts at most"):
-        honua_gp.analysis.Buffer("assets_lyr", "out", "5 Meters", where_clause=longest + " ")
+        honua_gp.analysis.Buffer("pipes_lyr", "out", "5 Meters", where_clause=longest + " ")
 
     assert [len(where) for where in submitted] == [_WHERE_LIMIT]

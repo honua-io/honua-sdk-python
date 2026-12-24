@@ -47,6 +47,7 @@ from ._http import (
     copy_sticky_options,
     extract_trusted_authority,
     normalize_base_url,
+    supplied_client_base_url,
     to_http_error,
     to_transport_error,
 )
@@ -71,6 +72,7 @@ from ._query_dispatch import (
 from ._query_routing import validate_query_routing, validate_row_stream_routing
 from ._responses import check_content, parse_json_or_text_response_body, parse_json_response_body, with_rows
 from ._retry import NonClosingTransport, RetryTransport
+from ._retry_core import with_whole_body
 from ._source_columnar import LayerSourceOptions
 from ._stream_bounds import (
     _read_bounded,
@@ -213,7 +215,7 @@ class HonuaClient(_HonuaClientState):
         self._init_transport: httpx.BaseTransport | None = transport
         if client is not None:
             self._client = client
-            self._base_url = httpx.URL(client.base_url)
+            self._base_url = supplied_client_base_url(base_url, client)
             return
 
         normalized_base_url = normalize_base_url(base_url)
@@ -546,7 +548,9 @@ class HonuaClient(_HonuaClientState):
         """
         from .geocoding import HonuaGeocodingClient
 
-        geocoder = HonuaGeocodingClient(str(self._base_url), locator_name=locator, client=self._client)
+        bound_url = str(self._client.base_url) or str(self._base_url)
+        geocoder = HonuaGeocodingClient(bound_url, locator_name=locator, client=self._client)
+        geocoder._base_url = self._base_url
         copy_sticky_options(self, geocoder)
         return geocoder
 
@@ -1626,7 +1630,7 @@ class HonuaClient(_HonuaClientState):
         }
         try:
             request_kwargs = build_client_request_kwargs(self, (method, path), req_opts)
-            response = self._client.request(**request_kwargs)
+            response = self._client.request(**with_whole_body(request_kwargs))
         except HTTP_LIBRARY_ERRORS as exc:
             raise to_transport_error(exc) from exc
         if not response.is_success:

@@ -1,4 +1,4 @@
-"""Read scenarios R01 to R10: completeness, windows, values, shapes, coordinates and filters."""
+"""Read scenarios R01 to R10 and R18: completeness, windows, values, shapes, coordinates and filters."""
 
 from __future__ import annotations
 
@@ -36,6 +36,7 @@ from .sources import (
 
 NORTH_FIRST_SRID = 3851
 SHORT_TIMEOUT_SECONDS = 3.0
+CAPPED_ROWS = 1000
 SLOW_PAGE_MILLISECONDS = {"default": 200, 100: 10}
 #: A gRPC stream has no page size: the server fills its messages as it likes.
 SLOW_MESSAGE_MILLISECONDS = 200
@@ -78,6 +79,28 @@ def read_everything(run: ScenarioRun) -> None:
         raise RuntimeError("the asynchronous client read other rows than the synchronous one")
 
 
+def read_through_a_row_cap(run: ScenarioRun) -> None:
+    method, ids_of = READ_PATHS[run.parameters["readPath"]]
+    proxy = run.environment.proxy
+    proxy.arm("cap", times="until-cleared", match={"path": "/query$"}, rows=CAPPED_ROWS)
+    ids: list[int] = []
+    refused = False
+    with open_client(run) as client:
+        try:
+            ids = ids_of(getattr(open_layer(client, run, run.environment.layer_id("points_50k")), method)())
+        except HonuaError as error:
+            refused = True
+            run.notes.append(f"{type(error).__name__}: {error}")
+    run.observations.update(
+        faultWasArmed=bool(proxy.armed("cap")),
+        cappedReplyCount=proxy.fired("cap"),
+        typedError=refused,
+        rowCount=len(ids),
+        distinctIdCount=len(set(ids)),
+        idsSha256=id_hash(ids),
+    )
+
+
 def read_with_page_size(run: ScenarioRun) -> None:
     page_size = run.parameters["pageSize"]
     if run.parameters["path"] == "offline-download":
@@ -93,12 +116,14 @@ def _slow_stream(run: ScenarioRun, page: dict[str, int], received: list[int]) ->
     pause = SLOW_MESSAGE_MILLISECONDS if run.transport == GRPC else SLOW_PAGE_MILLISECONDS[run.parameters["pageSize"]]
     run.environment.proxy.arm("delay", times="until-cleared", milliseconds=pause)
     started = time.monotonic()
-    with open_client(run, timeout=SHORT_TIMEOUT_SECONDS) as client:
-        source = open_layer(client, run, run.environment.layer_id("points_100k"))
-        for row in source.stream(**page):
-            received.append(row_id(row))
-    if time.monotonic() - started <= SHORT_TIMEOUT_SECONDS:
-        raise RuntimeError("the proxy did not slow the stream beyond the request timeout")
+    try:
+        with open_client(run, timeout=SHORT_TIMEOUT_SECONDS) as client:
+            source = open_layer(client, run, run.environment.layer_id("points_100k"))
+            for row in source.stream(**page):
+                received.append(row_id(row))
+    finally:
+        took_longer = time.monotonic() - started > SHORT_TIMEOUT_SECONDS
+        run.observations["outlastedTimeout"] = took_longer and run.environment.proxy.fired("delay") > 0
     return False
 
 
@@ -125,6 +150,7 @@ def read_past_one_hundred_pages(run: ScenarioRun) -> None:
     finished: list[int] = []
     partial = False
     error_kind = "none"
+    run.observations["outlastedTimeout"] = False
     try:
         partial = _read_past_one_hundred_pages(run, received)
         finished = received
@@ -223,9 +249,10 @@ def _observe_values(run: ScenarioRun, rows: list[dict[str, Any]], matches: list[
 
 
 def _exported_edge_rows(client: HonuaClient, run: ScenarioRun) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    import pyarrow.compute as pc
+    with run.loading_the_reader():
+        import pyarrow.compute as pc
 
-    table = client.query_parquet(run.environment.service, run.environment.layer_id("edge"))
+        table = client.query_parquet(run.environment.service, run.environment.layer_id("edge"))
     table = table.rename_columns(["id" if name == "objectid" else name for name in table.column_names])
     table = table.select(["id", "big_value", "amount"])
     matching = table.filter(pc.equal(table["big_value"], int(run.answer("layers.edge.maxInt64"))))

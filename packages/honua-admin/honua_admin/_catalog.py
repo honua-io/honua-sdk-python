@@ -9,9 +9,11 @@ from ._models import AdminServiceSummary, PublishedLayerSummary, _snake_keys
 
 
 def _page_int(value: Any, default: int) -> int:
-    if value is None:
-        return default
-    return int(value)
+    return default if value is None else int(value)
+
+
+def _count(value: Any) -> int | None:
+    return None if value is None else int(value)
 
 
 def _require_page(data: Any, kind: str) -> dict[str, Any]:
@@ -26,11 +28,11 @@ def _page_items(raw: Any, parse: Any, kind: str) -> list[Any]:
     return [parse(item) for item in raw]
 
 
-def _page_counts(parsed: dict[str, Any]) -> tuple[int, int, int]:
+def _page_counts(parsed: dict[str, Any]) -> tuple[int, int, int | None]:
     return (
         _page_int(parsed.get("page"), 1),
         _page_int(parsed.get("page_size"), 100),
-        _page_int(parsed.get("total"), 0),
+        _count(parsed.get("total")),
     )
 
 
@@ -46,13 +48,13 @@ class ServiceListQuery:
 
 @dataclass(frozen=True, slots=True)
 class ServiceListPage:
-    """One page of admin services and the count of every match."""
+    """One page of admin services and the count of every match, if the server gave one."""
 
     items: list[AdminServiceSummary]
     page: int
     page_size: int
-    total: int
-    layer_total: int
+    total: int | None
+    layer_total: int | None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ServiceListPage:
@@ -63,7 +65,7 @@ class ServiceListPage:
             page=page,
             page_size=page_size,
             total=total,
-            layer_total=_page_int(parsed.get("layer_total"), 0),
+            layer_total=_count(parsed.get("layer_total")),
         )
 
 
@@ -79,12 +81,12 @@ class LayerListQuery:
 
 @dataclass(frozen=True, slots=True)
 class PublishedLayerPage:
-    """One page of published layers and the count of every match."""
+    """One page of published layers and the count of every match, if the server gave one."""
 
     items: list[PublishedLayerSummary]
     page: int
     page_size: int
-    total: int
+    total: int | None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> PublishedLayerPage:

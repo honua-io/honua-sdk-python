@@ -125,7 +125,7 @@ _OUTPUT_BINDING_NOTE = (
     "nothing is persisted server-side. A missing or unreadable output raises "
     "ExecuteError; a failed or cancelled job keeps any prior alias and otherwise "
     "leaves the name unresolvable. A filter or selection on an input the process cannot "
-    "filter, a filter or selection that would pass the server's 4,000-character "
+    "filter, a filter over the server's 4,000-character "
     "limit, and env outputCoordinateSystem / extent / XYTolerance / XYResolution "
     "are rejected before submission."
 )
@@ -173,6 +173,8 @@ COMPAT: dict[str, FunctionEntry] = {
             "HonuaGpConfigurationError otherwise -- never silently ignored. "
             + _DISTANCE_NOTE
             + "SurveyFeet are sent as feet, a difference of 2 parts per million. "
+            "The filter of in_features is sent as where and its selected ids as objectIds, and an "
+            "empty selection is refused. "
             + _OUTPUT_BINDING_NOTE
         ),
         param_map={
@@ -223,7 +225,8 @@ COMPAT: dict[str, FunctionEntry] = {
             "A nondefault value for any of "
             "those four raises HonuaGpConfigurationError before submission "
             "instead of being silently dropped. A filter or selection on "
-            "join_features is rejected; one on target_features is sent as where. "
+            "join_features is rejected; on target_features the filter is sent as where and the "
+            "selected ids as objectIds, and an empty selection is refused. "
             + _DISTANCE_NOTE
             + _OUTPUT_BINDING_NOTE
         ),
@@ -439,7 +442,8 @@ COMPAT: dict[str, FunctionEntry] = {
             "shape only when configured server-side. A nondefault "
             "statistics_fields / multi_part / unsplit_lines raises "
             "HonuaGpConfigurationError before submission instead of being "
-            "silently dropped. A filter or selection on in_features is sent as where. "
+            "silently dropped. The filter of in_features is sent as where and its "
+            "selected ids as objectIds, and an empty selection is refused. "
             "When in_features is the bound output of an earlier GP tool, its "
             "geometries are sent to the synchronous geometry.dissolve process as "
             "base64 WKB (wkbs, srid, groupKeys from dissolve_field) and the "

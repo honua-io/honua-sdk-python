@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from functools import cached_property
 from typing import Any
@@ -150,14 +150,6 @@ def oid_from_feature(feature: Any, attrs: Mapping[str, Any], *, oid_field: str =
     return _oid_from_attrs(attrs, oid_field=oid_field)
 
 
-def object_id_clause(oid_field: str, object_ids: Collection[int]) -> str:
-    """SQL filter for exactly these object ids."""
-
-    if not object_ids:
-        return "1 = 0"
-    return f"{oid_field} IN ({', '.join(str(object_id) for object_id in sorted(object_ids))})"
-
-
 @dataclass(frozen=True)
 class LayerReader:
     """Reads that stay inside a layer's filter and its selected features."""
@@ -227,13 +219,6 @@ class LayerReader:
         rows = self.features(where, fields=(self.oid_field,), include_geometry=False, **options)
         return frozenset(self._object_id(row) for row in rows)
 
-    def as_where(self) -> str | None:
-        """The filter and selected features as one SQL filter."""
-
-        if self.object_ids is None:
-            return self.filter
-        return combine_where(self.filter, object_id_clause(self.oid_field, self.object_ids))
-
     def _query_options(self, where: str | None, options: dict[str, Any]) -> dict[str, Any]:
         combined = combine_where(self.filter, where)
         return {"where": combined, **options} if combined else options
@@ -279,7 +264,6 @@ __all__ = [
     "attrs_for_feature",
     "dataset_srid",
     "layer_alias",
-    "object_id_clause",
     "oid_from_feature",
     "open_layer",
     "open_layer_source",

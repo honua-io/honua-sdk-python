@@ -220,6 +220,11 @@ class TestQueryFeatures:
             ("tenant", "alpha"),
         ]
 
+    def test_a_header_of_the_call_takes_the_place_of_the_configured_one(self) -> None:
+        assert build_grpc_metadata(api_key="configured", extra_metadata={"X-Api-Key": "of the call"}) == [
+            ("x-api-key", "of the call")
+        ]
+
     def test_build_grpc_metadata_rejects_conflicting_auth(self) -> None:
         provider = CallableAuthProvider(lambda: {"Authorization": "Bearer dynamic"})
 

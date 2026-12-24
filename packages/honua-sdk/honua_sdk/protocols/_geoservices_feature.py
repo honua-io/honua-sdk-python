@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from functools import partial
 from typing import Any, TypedDict, Unpack
 
@@ -10,9 +10,10 @@ from anyio import to_thread
 
 from honua_sdk import _endpoints
 from honua_sdk._geoservices_query import requests_statistics, statistics_order
-from honua_sdk._page_walk import PagePosition, PageReading, PageWindow, row_key_set
+from honua_sdk._page_walk import PagePosition, PageReading, PageWindow, refuses_offset, row_key_set
 from honua_sdk._responses import decode_model, required_rows
 from honua_sdk._retry_core import ReadForm
+from honua_sdk.errors import HonuaHttpError, HonuaIncompleteResultError
 from honua_sdk.models import Feature, FeatureSet
 
 from ._base import CsvValue, JsonObject, Params, _csv, _params
@@ -60,6 +61,66 @@ def read_feature_page(payload: JsonObject, params: Params) -> PageReading[Featur
         row_keys=row_key_set(feature.object_id for feature in page.features),
         more=page.exceeded_transfer_limit,
     )
+
+
+_ORDER_AND_WINDOW = frozenset({"orderByFields", "resultOffset", "resultRecordCount"})
+
+
+class RepeatedPageCheck:
+    """Tells a page that only looks like the one before it from a page that the server sent twice.
+
+    Rows without an object ID can be equal on two pages of a correct read. Only
+    a server that ignores the offset returns a row past the last one.
+    """
+
+    def __init__(self, extra_params: Params, position_params: Callable[[PagePosition], dict[str, Any]]) -> None:
+        self._filters = dict(extra_params or {})
+        self._params_at = position_params
+        self._previous: list[Any] = []
+        self._offset_honoured = False
+        self._first_row = feature_page_window(1, None, extra_params).start_offset
+        self._rows_read = 0
+
+    def looks_repeated(self, reading: PageReading[FeatureSet]) -> bool:
+        if reading.row_keys or self._offset_honoured or reading.row_count == 0:
+            return False
+        rows = [feature.raw for feature in reading.page.features]
+        if rows == self._previous[: len(rows)]:
+            return True
+        self._previous = rows
+        self._rows_read += reading.row_count
+        return False
+
+    def count_params(self) -> dict[str, Any]:
+        """Return the parameters of a query for the number of matching rows."""
+        if requests_statistics(self._filters) or str(self._filters.get("returnDistinctValues")).casefold() == "true":
+            raise self._repeated()
+        filters = {name: value for name, value in self._filters.items() if name not in _ORDER_AND_WINDOW}
+        return {**filters, "returnCountOnly": "true"}
+
+    def past_the_end_params(self, counted: JsonObject) -> dict[str, Any]:
+        """Return the parameters of a query for the row after the last one."""
+        if not isinstance(counted.get("count"), int):
+            raise self._repeated()
+        return self._params_at(PagePosition(counted["count"], 1))
+
+    def require_none(self, past_the_end: JsonObject) -> None:
+        if past_the_end.get("features"):
+            raise self._repeated()
+        self._offset_honoured = True
+
+    def accept_refusal(self, error: HonuaHttpError) -> None:
+        """Go on when the server refuses an offset as high as the match count, and raise any other *error*."""
+        if not refuses_offset(error):
+            raise error
+        self._offset_honoured = True
+
+    def _repeated(self) -> HonuaIncompleteResultError:
+        return HonuaIncompleteResultError(
+            "the server returned the previous page again",
+            rows_read=self._rows_read,
+            resume_offset=self._first_row + self._rows_read,
+        )
 
 
 def features_of(page: FeatureSet) -> tuple[Feature, ...]:

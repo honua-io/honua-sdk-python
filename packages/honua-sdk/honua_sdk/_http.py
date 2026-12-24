@@ -39,6 +39,9 @@ from .errors import (
 #: Longest query URL sent as a GET. Servers and proxies refuse longer ones, from about 2,000 characters up.
 MAX_QUERY_URL_LENGTH = 2_000
 
+#: Holds the names of the sign-in headers that the call states itself.
+CALL_CREDENTIALS_EXTENSION = "honua_call_credentials"
+
 
 def normalize_base_url(base_url: str) -> str:
     return base_url.rstrip("/") + "/"
@@ -267,6 +270,36 @@ def validate_external_client_auth_configuration(
     )
 
 
+def supplied_client_base_url(base_url: str, client: httpx.Client | httpx.AsyncClient) -> httpx.URL:
+    """Return the base URL for the requests over *client*, which may leave its own unset.
+
+    Raises :class:`ValueError` when *client* is bound to another address than *base_url*.
+    """
+    wanted = httpx.URL(normalize_base_url(base_url))
+    if client.base_url == httpx.URL(""):
+        return wanted
+    bound = httpx.URL(normalize_base_url(str(client.base_url)))
+    if wanted != bound:
+        raise ValueError(
+            f"`base_url` names {_shown(wanted)}, but the supplied `client` is bound to {_shown(bound)}. "
+            "Use the same address for both, or leave `base_url` of the client unset."
+        )
+    return wanted
+
+
+def _shown(url: httpx.URL) -> str:
+    return str(url.copy_with(username=None, password=None, query=None, fragment=None))
+
+
+def under_base_path(reference: str, base_url: httpx.URL) -> str:
+    """Put a root-relative *reference* under the path of *base_url*, unless it already is there."""
+    prefix = base_url.path.rstrip("/")
+    path = reference.partition("?")[0].partition("#")[0]
+    if not path.startswith("/") or path == prefix or path.startswith(f"{prefix}/"):
+        return reference
+    return join_base_path(base_url, reference)
+
+
 def supplied_client_base_url_error() -> ValueError:
     """Build the error for a new base URL on a client whose HTTP client the caller supplied."""
     return ValueError(
@@ -352,15 +385,21 @@ def apply_sensitive_auth_headers(
 
     request_authority = (request.url.scheme, request.url.host, request.url.port)
     if request_authority == trusted_authority:
-        dynamic_headers = _auth_provider_headers(auth_provider)
-        for name, value in auth_headers.items():
-            request.headers.setdefault(name, value)
-        for name, value in dynamic_headers.items():
-            request.headers.setdefault(name, value)
+        _attach_credentials(request, {**_auth_provider_headers(auth_provider), **auth_headers})
         return
 
     for name in SENSITIVE_AUTH_HEADER_NAMES:
         request.headers.pop(name, None)
+
+
+def _attach_credentials(request: httpx.Request, configured: Mapping[str, str]) -> None:
+    """Attach the *configured* headers, except where the call states its own."""
+    own = httpx.Headers(configured)
+    stated = [name for name in SENSITIVE_AUTH_HEADER_NAMES if request.headers.get(name) not in (None, own.get(name))]
+    if stated:
+        request.extensions = {**request.extensions, CALL_CREDENTIALS_EXTENSION: tuple(stated)}
+    for name, value in configured.items():
+        request.headers.setdefault(name, value)
 
 
 def _auth_provider_headers(auth_provider: AuthProvider | None) -> dict[str, str]:
@@ -408,11 +447,7 @@ async def apply_sensitive_auth_headers_async(
 
     request_authority = (request.url.scheme, request.url.host, request.url.port)
     if request_authority == trusted_authority:
-        dynamic_headers = await _resolve_dynamic_auth_headers_async(auth_provider)
-        for name, value in auth_headers.items():
-            request.headers.setdefault(name, value)
-        for name, value in dynamic_headers.items():
-            request.headers.setdefault(name, value)
+        _attach_credentials(request, {**await _resolve_dynamic_auth_headers_async(auth_provider), **auth_headers})
         return
 
     for name in SENSITIVE_AUTH_HEADER_NAMES:

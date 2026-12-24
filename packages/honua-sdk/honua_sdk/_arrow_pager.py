@@ -9,9 +9,10 @@ from ._arrow_join import join_pages, join_statistics_pages
 from ._async_page_walker import walk_pages_async
 from ._endpoints import ColumnarQueryOptions
 from ._geoservices_query import requests_statistics, statistics_order
-from ._page_walk import PagePosition, PageReading, PageWindow, row_key_set
+from ._page_walk import PagePosition, PageReading, PageWindow, refuses_offset, row_key_set
 from ._page_walker import walk_pages
 from ._query import _coerce_total_count
+from .errors import HonuaHttpError
 from .models import ServiceAddress
 
 if TYPE_CHECKING:
@@ -121,8 +122,17 @@ class _ArrowRead:
 
     def record_offset_check(self, past_the_end: "pa.Table") -> None:
         if past_the_end.num_rows == 0:
-            self._offset_honoured = True
-            self._row_keys = frozenset()
+            self._trust_the_offset()
+
+    def accept_refusal(self, error: HonuaHttpError) -> None:
+        """Go on when the server refuses an offset as high as the match count, and raise any other *error*."""
+        if not refuses_offset(error):
+            raise error
+        self._trust_the_offset()
+
+    def _trust_the_offset(self) -> None:
+        self._offset_honoured = True
+        self._row_keys = frozenset()
 
     def read(self, table: "pa.Table") -> PageReading["pa.Table"]:
         return PageReading(
@@ -197,7 +207,10 @@ class ArrowPager:
                 payload = self._client.query_features(*self._layer, where=where, **read.row_count_options())
                 read.record_row_count(payload)
             if (check := read.offset_check_options(position)) is not None:
-                read.record_offset_check(self._query(*self._layer, where=where, **check))
+                try:
+                    read.record_offset_check(self._query(*self._layer, where=where, **check))
+                except HonuaHttpError as error:
+                    read.accept_refusal(error)
             return read.read(table)
 
         for page in walk_pages(fetch, read.window):
@@ -243,7 +256,10 @@ class AsyncArrowPager:
                 payload = await self._client.query_features(*self._layer, where=where, **read.row_count_options())
                 read.record_row_count(payload)
             if (check := read.offset_check_options(position)) is not None:
-                read.record_offset_check(await self._query(*self._layer, where=where, **check))
+                try:
+                    read.record_offset_check(await self._query(*self._layer, where=where, **check))
+                except HonuaHttpError as error:
+                    read.accept_refusal(error)
             return read.read(table)
 
         async for page in walk_pages_async(fetch, read.window):

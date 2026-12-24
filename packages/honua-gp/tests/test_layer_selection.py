@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 from _layer_server import LAYER_URI, LayerServer, connect, mark_rows, read_ids
@@ -12,6 +15,7 @@ from honua_gp.management import GetCount, MakeFeatureLayer, SelectLayerByAttribu
 
 _PIPES = "kind = 'pipe'"
 _PIPE_IDS = {1, 2, 3, 4}
+_PROCESS_CONTRACT = Path(__file__).resolve().parents[3] / "conformance" / "process-contract.json"
 
 
 @pytest.fixture
@@ -106,15 +110,13 @@ def test_a_cursor_filter_narrows_the_selection(server: LayerServer) -> None:
     assert read_ids("pipes", where_clause="OBJECTID <> 3", sql_clause=(None, "ORDER BY OBJECTID DESC")) == [4, 2]
 
 
-def test_tools_receive_the_filter_and_the_selection(
-    server: LayerServer, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    submitted: list[dict[str, Any]] = []
+def test_tools_receive_the_filter_and_the_selection_in_the_inputs_the_server_declares(server: LayerServer) -> None:
+    submitted: list[tuple[str, dict[str, Any]]] = []
     empty = {"outputFeatureLayer": {"value": {"type": "FeatureCollection", "featureCount": 0, "features": []}}}
 
     class _Processes:
-        def execute(self, _process_id: str, payload: dict[str, Any]) -> dict[str, Any]:
-            submitted.append(payload["inputs"])
+        def execute(self, process_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+            submitted.append((process_id, payload["inputs"]))
             return {"jobID": "job-1", "status": "successful"}
 
         def job(self, _job_id: str) -> dict[str, Any]:
@@ -132,12 +134,38 @@ def test_tools_receive_the_filter_and_the_selection(
     honua_gp.analysis.SpatialJoin("pipes", LAYER_URI, "joined")
     honua_gp.management.Merge(["pipes", LAYER_URI], "merged")
 
-    limited = "(kind = 'pipe') AND (OBJECTID IN (3, 4))"
-    assert [inputs.get("where") for inputs in submitted[:3]] == [
-        f"({limited}) AND (OBJECTID <> 3)", limited, limited,
+    layer_processes = submitted[:3]
+    assert [process for process, _ in layer_processes] == [
+        "analytics.buffer-aggregate", "generalization.dissolve", "analytics.spatial-join",
     ]
-    merged = [feature["properties"]["OBJECTID"] for feature in submitted[3]["input"]["features"]]
+    contract = json.loads(_PROCESS_CONTRACT.read_text(encoding="utf-8"))
+    for process, _ in layer_processes:
+        assert {"where", "objectIds"} <= contract[process]["inputs"].keys()
+    assert [(inputs.get("where"), inputs.get("objectIds")) for _, inputs in layer_processes] == [
+        (f"({_PIPES}) AND (OBJECTID <> 3)", "3,4"), (_PIPES, "3,4"), (_PIPES, "3,4"),
+    ]
+    merged = [feature["properties"]["OBJECTID"] for feature in submitted[3][1]["input"]["features"]]
     assert merged == [3, 4]
+
+
+_LAYER_TOOLS = [
+    pytest.param(lambda: honua_gp.analysis.Buffer("pipes", "out", "5 Meters"), id="buffer"),
+    pytest.param(lambda: honua_gp.management.Dissolve("pipes", "out"), id="dissolve"),
+    pytest.param(lambda: honua_gp.analysis.SpatialJoin("pipes", LAYER_URI, "out"), id="spatial-join"),
+]
+
+
+@pytest.mark.parametrize("call", _LAYER_TOOLS)
+def test_an_empty_selection_never_runs_on_every_feature(server: LayerServer, call: Any) -> None:
+    processes = Mock()
+    honua_gp.configure(processes_client=processes)
+    MakeFeatureLayer(LAYER_URI, "pipes", _PIPES)
+    SelectLayerByAttribute("pipes", "NEW_SELECTION", "OBJECTID > 99")
+
+    with pytest.raises(honua_gp.HonuaGpConfigurationError, match="no selected features"):
+        call()
+
+    processes.execute.assert_not_called()
 
 
 @pytest.mark.parametrize(

@@ -12,7 +12,7 @@ from honua_sdk.protocols import BinaryResponse, ODataQuery
 
 
 # An answer that satisfies every list call of these path tests.
-_EVERY_LIST: dict[str, Any] = {"ok": True, "collections": [], "features": [], "value": []}
+_EVERY_LIST: dict[str, Any] = {"processes": [], "jobs": [], "tileMatrixSets": [], "ok": True, "collections": [], "features": [], "value": []}
 
 
 @pytest.fixture

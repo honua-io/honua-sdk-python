@@ -271,6 +271,15 @@ def test_a_grpc_channel_uses_the_proxy_of_its_scheme(proxy: type[_Proxy], monkey
     assert _native_options("gis.example.test:80", plaintext=True) == {"grpc.http_proxy": os.environ["HTTP_PROXY"]}
 
 
+@pytest.mark.parametrize("address", ["http://proxy.example.test", "http://user:word@proxy.example.test", "http://[::2]"])
+def test_a_proxy_without_a_port_has_the_port_of_the_http_clients(
+    address: str, proxy: type[_Proxy], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HTTPS_PROXY", address)
+
+    assert _native_options("gis.example.test:443") == {"grpc.http_proxy": f"{address}:80"}
+
+
 @pytest.mark.parametrize("scheme", ["http", "https"])
 def test_a_grpc_channel_never_uses_the_proxy_of_the_other_scheme(
     scheme: str, proxy: type[_Proxy], monkeypatch: pytest.MonkeyPatch

@@ -21,6 +21,7 @@ from enum import StrEnum
 from typing import Any
 
 from ._helpers import _optional_int, _optional_str
+from ._json_schema import field_facts, geometry_type
 
 
 class FieldType(StrEnum):
@@ -75,6 +76,7 @@ _FIELD_TYPE_ALIASES: dict[str, FieldType] = {
     "date": FieldType.DATE,
     "esrifieldtypedateonly": FieldType.DATE_ONLY,
     "date_only": FieldType.DATE_ONLY,
+    "date-only": FieldType.DATE_ONLY,
     "dateonly": FieldType.DATE_ONLY,
     "esrifieldtypetimeonly": FieldType.TIME_ONLY,
     "time_only": FieldType.TIME_ONLY,
@@ -294,7 +296,7 @@ class LayerSchema:
         return cls(
             name=_optional_str(payload.get("name")) or "",
             layer_id=_optional_int(payload.get("id")),
-            geometry_type=_normalize_geometry_type(payload.get("geometryType")),
+            geometry_type=_normalize_geometry_type(payload.get("geometryType")) or _described_geometry_type(raw_fields),
             fields=fields,
             srid=srid,
             extent=extent,
@@ -302,6 +304,10 @@ class LayerSchema:
             spatial_reference=spatial_reference,
             raw=dict(payload),
         )
+
+
+def _described_geometry_type(raw_fields: Any) -> str | None:
+    return geometry_type(raw_fields) if isinstance(raw_fields, Mapping) else None
 
 
 def _parse_fields(raw_fields: Any) -> tuple[Field, ...]:
@@ -313,8 +319,7 @@ def _parse_fields(raw_fields: Any) -> tuple[Field, ...]:
         parsed: list[Field] = []
         for name, spec in raw_fields.items():
             if isinstance(spec, Mapping):
-                merged = {"name": name, **spec}
-                parsed.append(Field.from_dict(merged))
+                parsed.append(Field.from_dict({**field_facts(spec), "name": name}))
             else:
                 raw_spec = str(spec)
                 parsed.append(Field(name=str(name), type=normalize_field_type(raw_spec), raw_type=raw_spec))

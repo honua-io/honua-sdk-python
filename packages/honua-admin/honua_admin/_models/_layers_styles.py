@@ -39,7 +39,7 @@ class TableInfo:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> TableInfo:
         d = _snake_keys(data)
-        raw_cols = d.get("columns", [])
+        raw_cols = d.get("columns") or []
         d["columns"] = [ColumnInfo.from_dict(c) for c in raw_cols]
         return cls(**_extract_fields(cls, d))
 
@@ -51,7 +51,7 @@ class TableDiscoveryResponse:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> TableDiscoveryResponse:
         d = _snake_keys(data)
-        raw_tables = d.get("tables", [])
+        raw_tables = d.get("tables") or []
         d["tables"] = [TableInfo.from_dict(t) for t in raw_tables]
         return cls(**_extract_fields(cls, d))
 

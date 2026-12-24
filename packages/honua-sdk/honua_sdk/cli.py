@@ -74,7 +74,7 @@ import re
 import shutil
 import sys
 import tempfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -761,6 +761,21 @@ def _route_outside_parser(forwarded: Sequence[str], parser: argparse.ArgumentPar
     return None
 
 
+def _run(command: Callable[[argparse.Namespace, Any], int], args: argparse.Namespace) -> int:
+    """Run a parsed command; refusals exit ``1`` and unusable arguments exit ``2``."""
+    try:
+        return int(command(args, sys.stdout))
+    except (DiagnosticError, _DoctorCliError):
+        sys.stderr.write("error: doctor refused unsafe or invalid diagnostic input\n")
+        return 1
+    except (HonuaError, OSError) as exc:
+        sys.stderr.write(f"error: {exc}\n")
+        return 1
+    except ValueError as exc:
+        sys.stderr.write(f"error: {exc}\n")
+        return 2
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Entry point for the ``honua`` console script.
 
@@ -780,17 +795,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if func is None:
         parser.print_help()
         return 2
-    try:
-        result = func(args, sys.stdout)
-    except SystemExit:
-        raise
-    except HonuaError as exc:
-        sys.stderr.write(f"error: {exc}\n")
-        return 1
-    except (DiagnosticError, _DoctorCliError):
-        sys.stderr.write("error: doctor refused unsafe or invalid diagnostic input\n")
-        return 1
-    return int(result)
+    return _run(func, args)
 
 
 __all__ = [

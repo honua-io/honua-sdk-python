@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from threading import RLock
 from typing import Protocol
 
-import anyio
 import httpx
 
-from ._auth_core import BearerToken, InMemoryTokenStore, TokenStore
+from ._auth_core import BearerToken, TokenStore
 from ._oauth_common import (
     InsecureHttpPolicy,
     OAuthEndpointRequest,
@@ -21,6 +19,7 @@ from ._oauth_common import (
     post_revocation_form_async,
     validate_refresh_window,
 )
+from ._token_cache import AsyncTokenCache, TokenCache
 
 
 class OAuthRevocationConfig(Protocol):
@@ -104,19 +103,27 @@ class _TokenStorageMixin:
     _refresh_token: str | None
 
     def _store_token_payload(self, payload: Mapping[str, object]) -> BearerToken:
-        parsed = parse_token_response(payload)
-        if parsed.refresh_token:
-            self._refresh_token = parsed.refresh_token
-        bearer = parsed.to_bearer_token()
-        self._store.set(bearer)
-        return bearer
+        """Store the token of a new sign-in in place of the one before it."""
+        token = parse_token_response(payload).to_bearer_token()
+        self._refresh_token = token.refresh_token
+        self._store.set(token)
+        return token
+
+    def _store_renewed_payload(self, payload: Mapping[str, object], refresh_token: str) -> BearerToken:
+        """Store the token that *refresh_token* was exchanged for, which stays valid when the reply names no other."""
+        return self._store_token_payload({**payload, "refresh_token": payload.get("refresh_token") or refresh_token})
+
+    def _current_refresh_token(self) -> str | None:
+        """Return the refresh token of the stored token, which is newer than the configured one."""
+        cached = self._store.get()
+        return (cached.refresh_token if cached is not None else None) or self._refresh_token
 
     def _token_for_revocation(self) -> str | None:
         cached = self._store.get()
-        return self._refresh_token or (cached.access_token if cached is not None else None)
+        return self._current_refresh_token() or (cached.access_token if cached is not None else None)
 
 
-class RefreshTokenProviderBase(_TokenStorageMixin):
+class RefreshTokenProviderBase(_TokenStorageMixin, TokenCache):
     """Shared sync cache, refresh, and revocation lifecycle for refresh-token OAuth providers."""
 
     _interaction_hint: str = "Complete OAuth2 authorization to obtain a token."
@@ -128,33 +135,16 @@ class RefreshTokenProviderBase(_TokenStorageMixin):
         token_store: TokenStore | None = None,
         client: httpx.Client | None = None,
     ) -> None:
+        super().__init__(token_store, validate_refresh_window(config.refresh_window_seconds))
         self._base_config = config
-        self._store = token_store or InMemoryTokenStore()
         self._client = client
-        self._refresh_window = validate_refresh_window(config.refresh_window_seconds)
         self._refresh_token: str | None = config.initial_refresh_token
-        self._lock = RLock()
 
     def __repr__(self) -> str:
         return (
             f"{type(self).__name__}(token_endpoint={self._base_config.token_endpoint!r}, "
             f"client_id={self._base_config.client_id!r})"
         )
-
-    def auth_headers(self) -> Mapping[str, str]:
-        return {"Authorization": self.get_token().authorization_value}
-
-    def get_token(self) -> BearerToken:
-        with self._lock:
-            token = self._store.get()
-            if token is not None and not token.expires_within(self._refresh_window):
-                return token
-            return self._refresh_locked()
-
-    def refresh(self) -> BearerToken:
-        """Refresh the access token using the stored refresh token."""
-        with self._lock:
-            return self._refresh_locked()
 
     def revoke(self) -> None:
         """Revoke stored tokens when a revocation endpoint is configured and clear cache."""
@@ -168,13 +158,14 @@ class RefreshTokenProviderBase(_TokenStorageMixin):
             self._store.clear()
 
     def _refresh_locked(self) -> BearerToken:
-        if not self._refresh_token:
+        refresh_token = self._current_refresh_token()
+        if not refresh_token:
             raise OAuthError("interaction_required", self._interaction_hint)
-        request = self._base_config.build_refresh_request(self._refresh_token)
-        return self._store_token_payload(post_oauth_form(request, client=self._client))
+        request = self._base_config.build_refresh_request(refresh_token)
+        return self._store_renewed_payload(post_oauth_form(request, client=self._client), refresh_token)
 
 
-class AsyncRefreshTokenProviderBase(_TokenStorageMixin):
+class AsyncRefreshTokenProviderBase(_TokenStorageMixin, AsyncTokenCache):
     """Shared async cache, refresh, and revocation lifecycle with ``anyio.Lock``."""
 
     _interaction_hint: str = "Complete OAuth2 authorization to obtain a token."
@@ -186,34 +177,16 @@ class AsyncRefreshTokenProviderBase(_TokenStorageMixin):
         token_store: TokenStore | None = None,
         client: httpx.AsyncClient | None = None,
     ) -> None:
+        super().__init__(token_store, validate_refresh_window(config.refresh_window_seconds))
         self._base_config = config
-        self._store = token_store or InMemoryTokenStore()
         self._client = client
-        self._refresh_window = validate_refresh_window(config.refresh_window_seconds)
         self._refresh_token: str | None = config.initial_refresh_token
-        self._lock = anyio.Lock()
 
     def __repr__(self) -> str:
         return (
             f"{type(self).__name__}(token_endpoint={self._base_config.token_endpoint!r}, "
             f"client_id={self._base_config.client_id!r})"
         )
-
-    async def auth_headers_async(self) -> Mapping[str, str]:
-        token = await self.get_token()
-        return {"Authorization": token.authorization_value}
-
-    async def get_token(self) -> BearerToken:
-        async with self._lock:
-            token = self._store.get()
-            if token is not None and not token.expires_within(self._refresh_window):
-                return token
-            return await self._refresh_locked()
-
-    async def refresh(self) -> BearerToken:
-        """Refresh the access token using the stored refresh token."""
-        async with self._lock:
-            return await self._refresh_locked()
 
     async def revoke(self) -> None:
         """Revoke stored tokens when a revocation endpoint is configured and clear cache."""
@@ -227,8 +200,9 @@ class AsyncRefreshTokenProviderBase(_TokenStorageMixin):
             self._store.clear()
 
     async def _refresh_locked(self) -> BearerToken:
-        if not self._refresh_token:
+        refresh_token = self._current_refresh_token()
+        if not refresh_token:
             raise OAuthError("interaction_required", self._interaction_hint)
-        request = self._base_config.build_refresh_request(self._refresh_token)
+        request = self._base_config.build_refresh_request(refresh_token)
         payload = await post_oauth_form_async(request, client=self._client)
-        return self._store_token_payload(payload)
+        return self._store_renewed_payload(payload, refresh_token)

@@ -33,12 +33,14 @@ from ._http import (
     extract_trusted_authority,
     join_base_path,
     normalize_base_url,
+    supplied_client_base_url,
     to_http_error,
     to_transport_error,
     validate_auth_configuration,
     validate_external_client_auth_configuration,
 )
 from ._responses import parse_json_response_body, required_rows
+from ._retry_core import with_whole_body
 from .auth import AuthProvider
 
 __all__ = [
@@ -91,10 +93,11 @@ class AsyncHonuaGeocodingClient:
         self._options_max_retries: int | None = None
         if client is not None:
             self._client = client
+            self._base_url = supplied_client_base_url(base_url, client)
             return
 
-        normalized_base_url = normalize_base_url(base_url)
-        trusted_authority = extract_trusted_authority(httpx.URL(normalized_base_url))
+        self._base_url = httpx.URL(normalize_base_url(base_url))
+        trusted_authority = extract_trusted_authority(self._base_url)
         auth_headers = build_sensitive_auth_headers(api_key=api_key, bearer_token=bearer_token)
 
         async def _request_hook(request: httpx.Request) -> None:
@@ -113,7 +116,7 @@ class AsyncHonuaGeocodingClient:
         effective_transport: httpx.AsyncBaseTransport = retry_transport
 
         self._client = httpx.AsyncClient(
-            base_url=normalized_base_url,
+            base_url=self._base_url,
             timeout=timeout,
             transport=effective_transport,
             event_hooks={"request": [_request_hook]},
@@ -320,12 +323,10 @@ class AsyncHonuaGeocodingClient:
         opts = options or BatchGeocodeOptions()
         if not addresses:
             return _geocoding_batch.empty_batch_result(opts)
-        kwargs, expected = _geocoding_batch.prepare_batch_call(
-            (self._client.base_url, self._locator_name), addresses, opts
-        )
+        kwargs, expected = _geocoding_batch.prepare_batch_call((self._base_url, self._locator_name), addresses, opts)
         apply_sticky_options(kwargs, self, opts.timeout)
         try:
-            response = await self._client.request(**kwargs)
+            response = await self._client.request(**with_whole_body(kwargs))
         except HTTP_LIBRARY_ERRORS as exc:
             raise to_transport_error(exc) from exc
         return _geocoding_batch.parse_batch_response(expected, response, opts.spatial_reference_wkid)
@@ -377,7 +378,7 @@ class AsyncHonuaGeocodingClient:
         # base-URL path prefix (so sub-path hosting resolves) and override the
         # raw path so httpx does not percent-decode already-encoded segments
         # (e.g. a locator name containing a space or "/").
-        base_url = self._client.base_url
+        base_url = self._base_url
         raw_path = join_base_path(base_url, path)
         url = base_url.copy_with(raw_path=encode_request_path(raw_path))
         request_kwargs: dict[str, Any] = {
@@ -389,7 +390,7 @@ class AsyncHonuaGeocodingClient:
         }
         apply_sticky_options(request_kwargs, self, timeout)
         try:
-            response = await self._client.request(**request_kwargs)
+            response = await self._client.request(**with_whole_body(request_kwargs))
         except HTTP_LIBRARY_ERRORS as exc:
             raise to_transport_error(exc) from exc
         if response.status_code >= 400:

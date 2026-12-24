@@ -202,7 +202,8 @@ def test_sync_raw_request_body_variants() -> None:
     assert "application/merge-patch+json" in seen[0][0]
     assert seen[1] == ("application/octet-stream", b"\x00\x01")
     assert seen[2] == ("application/xml", b"<xml/>")
-    assert seen[3][1] == b"TableName=t1"
+    assert "multipart/form-data" in seen[3][0]
+    assert b'name="TableName"\r\n\r\nt1\r\n' in seen[3][1]
     assert "multipart/form-data" in seen[4][0]
 
 

@@ -14,6 +14,7 @@ from .generated import ADMIN_OPERATIONS, AdminOperationDescriptor, AdminOperatio
 
 _PATH_PARAM_RE = re.compile(r"\{([^}]+)\}")
 _HTTP_NO_CONTENT = 204
+_MULTIPART = "multipart/form-data"
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,22 +118,40 @@ def _has_header(headers: Mapping[str, str], target: str) -> bool:
     return any(key.lower() == lowered for key in headers)
 
 
+def _multipart_fields(fields: Mapping[str, Any]) -> list[tuple[str, Any]]:
+    """Return one part for each value. Bytes, open files and ``httpx`` file tuples become file parts."""
+    parts: list[tuple[str, Any]] = []
+    for name, field in fields.items():
+        for value in field if isinstance(field, list) else [field]:
+            if isinstance(value, tuple):
+                parts.append((name, value))
+            elif isinstance(value, (bytes, bytearray)):
+                parts.append((name, (name, bytes(value))))
+            elif hasattr(value, "read"):
+                parts.append((name, value))
+            elif value is not None:
+                parts.append((name, (None, _format_query_scalar(value))))
+    return parts
+
+
 def _encode_body(
     descriptor: AdminOperationDescriptor,
     request: RawRequest,
     headers: dict[str, str],
 ) -> dict[str, Any]:
+    selected = request.content_type or _default_content_type(descriptor.request_content_types)
     if request.files is not None or request.data is not None:
         if request.body is not None:
             raise ValueError("Provide either `body` or `files`/`data`, not both.")
-        return {"files": request.files, "data": request.data}
+        if request.files or selected != _MULTIPART:
+            return {"files": request.files, "data": request.data}
+        return {"files": _multipart_fields(request.data or {})}
     if request.body is None:
         return {}
-    selected = request.content_type or _default_content_type(descriptor.request_content_types)
-    if selected == "multipart/form-data":
+    if selected == _MULTIPART:
         if not isinstance(request.body, Mapping):
             raise ValueError("multipart/form-data body must be a mapping or passed via `files`/`data`.")
-        return {"data": {key: _format_query_scalar(val) for key, val in request.body.items() if val is not None}}
+        return {"files": _multipart_fields(request.body)}
     lowered_selected = selected.lower()
     if "json" in lowered_selected and "ndjson" not in lowered_selected:
         if request.content_type is not None and not _has_header(headers, "Content-Type"):
@@ -140,10 +159,8 @@ def _encode_body(
         return {"json_body": request.body}
     if not _has_header(headers, "Content-Type"):
         headers["Content-Type"] = selected
-    if isinstance(request.body, (bytes, bytearray)):
-        return {"content": bytes(request.body)}
-    raw_text = request.body if isinstance(request.body, str) else str(request.body)
-    return {"content": raw_text.encode("utf-8")}
+    is_binary = isinstance(request.body, (bytes, bytearray))
+    return {"content": bytes(request.body) if is_binary else str(request.body).encode("utf-8")}
 
 
 def build_request_options(descriptor: AdminOperationDescriptor, request: RawRequest) -> dict[str, Any]:

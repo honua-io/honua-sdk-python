@@ -90,9 +90,9 @@ def build_grpc_metadata(
     if auth_provider is not None:
         for name, value in _provider_auth_headers_sync(auth_provider).items():
             headers.setdefault(name, value)
-    if extra_metadata:
-        headers.update(extra_metadata)
-    return [(name.lower(), value) for name, value in headers.items()]
+    metadata = {name.lower(): value for name, value in headers.items()}
+    metadata.update({name.lower(): value for name, value in (extra_metadata or {}).items()})
+    return list(metadata.items())
 
 
 def _provider_auth_headers_sync(auth_provider: AuthProvider) -> dict[str, str]:

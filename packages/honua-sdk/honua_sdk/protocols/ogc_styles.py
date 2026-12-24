@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, Unpack
 
+from honua_sdk._responses import check_content, with_rows
+
 from ._base import JsonObject, _AsyncProtocol, _per_call_kwargs, _SyncProtocol
 from ._ogc_styles_models import (
     MAPBOX_STYLE_MEDIA_TYPE,
@@ -65,7 +67,7 @@ class OgcStylesClient(_SyncProtocol):
             timeout=options.get("timeout"),
             extra_headers=options.get("extra_headers"),
         )
-        return OgcStylesList.from_dict(payload)
+        return OgcStylesList.from_dict(with_rows(payload, "styles"))
 
     def conformance(self, **options: Unpack[StyleCallOptions]) -> JsonObject:
         """Fetch OGC API - Styles conformance classes via ``GET /ogc/styles/conformance``."""
@@ -96,6 +98,7 @@ class OgcStylesClient(_SyncProtocol):
                 extra_headers=options.get("extra_headers"),
             ),
         )
+        check_content(response)
         return OgcStylesheet(
             style_id=cleaned_id,
             encoding=encoding,
@@ -139,6 +142,7 @@ class OgcStylesClient(_SyncProtocol):
                 idempotency_key=options.get("idempotency_key"),
             ),
         )
+        check_content(response)
         location = response.headers.get("location")
         return str(location) if isinstance(location, str) else None
 
@@ -151,7 +155,7 @@ class OgcStylesClient(_SyncProtocol):
         """Update an existing style via ``PUT /ogc/styles/{styleId}``."""
         body = _serialize_style_payload(style)
         params, headers = _prepare_style_write(options)
-        self.client._request(
+        response = self.client._request(
             "PUT",
             _style_path(self.root, style_id),
             params=params,
@@ -163,6 +167,7 @@ class OgcStylesClient(_SyncProtocol):
                 idempotency_key=options.get("idempotency_key"),
             ),
         )
+        check_content(response)
 
     def delete_style(
         self,
@@ -170,7 +175,7 @@ class OgcStylesClient(_SyncProtocol):
         **options: Unpack[StyleWriteOptions],
     ) -> None:
         """Delete a standalone style via ``DELETE /ogc/styles/{styleId}``."""
-        self.client._request(
+        response = self.client._request(
             "DELETE",
             _style_path(self.root, style_id),
             **_per_call_kwargs(
@@ -179,6 +184,7 @@ class OgcStylesClient(_SyncProtocol):
                 idempotency_key=options.get("idempotency_key"),
             ),
         )
+        check_content(response)
 # gen_sync: end OgcStylesClient
 
 
@@ -197,7 +203,7 @@ class AsyncOgcStylesClient(_AsyncProtocol):
             timeout=options.get("timeout"),
             extra_headers=options.get("extra_headers"),
         )
-        return OgcStylesList.from_dict(payload)
+        return OgcStylesList.from_dict(with_rows(payload, "styles"))
 
     async def conformance(self, **options: Unpack[StyleCallOptions]) -> JsonObject:
         """Fetch OGC API - Styles conformance classes via ``GET /ogc/styles/conformance``."""
@@ -228,6 +234,7 @@ class AsyncOgcStylesClient(_AsyncProtocol):
                 extra_headers=options.get("extra_headers"),
             ),
         )
+        check_content(response)
         return OgcStylesheet(
             style_id=cleaned_id,
             encoding=encoding,
@@ -271,6 +278,7 @@ class AsyncOgcStylesClient(_AsyncProtocol):
                 idempotency_key=options.get("idempotency_key"),
             ),
         )
+        check_content(response)
         location = response.headers.get("location")
         return str(location) if isinstance(location, str) else None
 
@@ -283,7 +291,7 @@ class AsyncOgcStylesClient(_AsyncProtocol):
         """Update an existing style via ``PUT /ogc/styles/{styleId}``."""
         body = _serialize_style_payload(style)
         params, headers = _prepare_style_write(options)
-        await self.client._request(
+        response = await self.client._request(
             "PUT",
             _style_path(self.root, style_id),
             params=params,
@@ -295,6 +303,7 @@ class AsyncOgcStylesClient(_AsyncProtocol):
                 idempotency_key=options.get("idempotency_key"),
             ),
         )
+        check_content(response)
 
     async def delete_style(
         self,
@@ -302,7 +311,7 @@ class AsyncOgcStylesClient(_AsyncProtocol):
         **options: Unpack[StyleWriteOptions],
     ) -> None:
         """Delete a standalone style via ``DELETE /ogc/styles/{styleId}``."""
-        await self.client._request(
+        response = await self.client._request(
             "DELETE",
             _style_path(self.root, style_id),
             **_per_call_kwargs(
@@ -311,3 +320,4 @@ class AsyncOgcStylesClient(_AsyncProtocol):
                 idempotency_key=options.get("idempotency_key"),
             ),
         )
+        check_content(response)

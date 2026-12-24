@@ -128,7 +128,11 @@ def build_query_features_request(  # noqa: PLR0913 - mirrors the public client s
     if extra_params:
         params.update(extra_params)
 
-    path = f"{_service_path(service_id, 'FeatureServer', base_url)}/{layer_id}/query"
+    return read_request(f"{_service_path(service_id, 'FeatureServer', base_url)}/{layer_id}/query", params, base_url)
+
+
+def read_request(path: str, params: Mapping[str, Any], base_url: str | None) -> PreparedRequest:
+    """Build a GeoServices read: a GET, or a form POST when the URL would be too long."""
     host = base_url if base_url and path.startswith("/") else ""
     query_url = f"{host}{path}?{httpx.QueryParams(params)}"
     if len(query_url) > MAX_QUERY_URL_LENGTH:

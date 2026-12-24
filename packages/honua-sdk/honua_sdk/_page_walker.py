@@ -13,6 +13,7 @@ from ._client_protocol import SupportsSyncRequest
 from ._json_pages import JsonObject, JsonPageSource
 from ._page_walk import PagePosition, PageReading, PageWalk, PageWindow
 from ._responses import parse_json_response_body
+from .errors import HonuaHttpError
 
 PageT = TypeVar("PageT")
 RowT = TypeVar("RowT")
@@ -28,12 +29,17 @@ def walk_pages(
         HonuaIncompleteResultError: The server stopped advancing before the
             last row.
     """
-    walk = PageWalk(window)
+    walk: PageWalk[PageT] = PageWalk(window)
     while (position := walk.position) is not None:
-        reading = fetch(position)
-        if walk.accept(reading):
-            yield reading.page
-            walk.advance(reading)
+        try:
+            reading = fetch(position)
+        except HonuaHttpError as error:
+            accepted: PageReading[PageT] | None = walk.accept_refusal(error)
+        else:
+            accepted = walk.accept(reading)
+        if accepted is not None:
+            yield accepted.page
+            walk.advance(accepted)
 
 
 def walk_rows(
@@ -62,7 +68,7 @@ def walk_json_pages(
 
     parse_page = source.layout.parse_page or parse_json_response_body
 
-    def fetch(position: PagePosition) -> PageReading[JsonObject]:
+    def request_page(position: PagePosition) -> PageReading[JsonObject]:
         request = source.request_at(position)
         if source.layout.send_as is not None:
             request = source.layout.send_as(request, str(client._base_url))
@@ -75,6 +81,14 @@ def walk_json_pages(
             extra_headers=extra_headers,
         )
         return source.read(parse_page(response), str(response.url))
+
+    def fetch(position: PagePosition) -> PageReading[JsonObject]:
+        try:
+            return request_page(position)
+        except HonuaHttpError as error:
+            if not source.goes_on_without_total(error):
+                raise
+        return request_page(position)
 
     yield from walk_pages(fetch, source.window)
 

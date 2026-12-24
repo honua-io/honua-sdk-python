@@ -22,6 +22,7 @@ from ._http import (
     encode_request_path,
     extract_trusted_authority,
     join_base_path,
+    raise_for_error_envelope,
     sticky_timeout,
     to_http_error,
     to_transport_error,
@@ -454,6 +455,7 @@ def parse_dismiss_response(
     body: Any = decode_json_payload(response.content, "dismiss response") if response.content else {}
     if not isinstance(body, Mapping):
         raise HonuaError("Dismiss response must be a JSON object.")
+    raise_for_error_envelope(response, body)
     job = parse_job(body)
     if not job.job_id:
         job = replace(job, job_id=job_id)

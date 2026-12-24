@@ -8,7 +8,9 @@ from ._geoprocessing_models import LayerReference
 
 _SQL_QUOTED_RE = re.compile(r"'(?:[^']|'')*'" r'|"(?:[^"]|"")*"')
 _OR_RE = re.compile(r"\bOR\b", re.IGNORECASE)
-_FOLLOWS_AND_RE = re.compile(r"(?:^|\(|\bAND)\s*$", re.IGNORECASE)
+_ENDS_IN_AND_RE = re.compile(r"\bAND$", re.IGNORECASE)
+#: The letters of ``AND`` and the one before it, which tells it from the end of a longer word.
+_WORD_BEFORE_AND = 4
 _PRECEDES_AND_RE = re.compile(r"\s*(?:$|\)|AND\b)", re.IGNORECASE)
 
 
@@ -42,14 +44,19 @@ def _comparisons(clause: str) -> str:
     grouping = {
         position
         for opened, closed in closing.items()
-        if _FOLLOWS_AND_RE.search(masked[:opened])
-        and _PRECEDES_AND_RE.match(masked[closed + 1 :])
+        if _follows_and(masked[:opened].rstrip())
+        and _PRECEDES_AND_RE.match(masked, closed + 1)
         and masked[opened + 1 : closed].strip()
         for position in (opened, closed)
     }
     return "".join(
         text if position not in grouping else _space_between(clause, position) for position, text in enumerate(clause)
     ).strip()
+
+
+def _follows_and(before: str) -> bool:
+    """Whether what comes after *before* is a whole condition: the first one, or one joined by ``AND``."""
+    return before[-1:] in ("", "(") or _ENDS_IN_AND_RE.search(before[-_WORD_BEFORE_AND:]) is not None
 
 
 def _space_between(clause: str, position: int) -> str:

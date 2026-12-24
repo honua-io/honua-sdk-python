@@ -145,6 +145,6 @@ class DownloadMarks:
         """Raise when *edits* change features and the server may have sent changes that they were not compared with."""
         if self.is_unfinished(replica_id) and any(edit.operation != "add" for edit in edits):
             raise HonuaReplicaSyncError(
-                "The last download of this replica did not finish, so a change of another user could be"
-                " overwritten unseen. Call pull_changes() before you push with 'manualReview'."
+                "The server may hold changes that this replica has not downloaded, and a push could overwrite"
+                " them unseen. Call pull_changes() before you push with 'manualReview'."
             )

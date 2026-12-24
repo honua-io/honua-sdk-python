@@ -25,7 +25,7 @@ class ProcessServer(_MockFluentGpServer):
     """Runs every process at once, and remembers one job from before the example started."""
 
     def __init__(self) -> None:
-        super().__init__(jobs={_EARLIER_JOB: (_RASTER_PROCESS, _RASTER)})
+        super().__init__(jobs={_EARLIER_JOB: (_RASTER_PROCESS, _RASTER)}, layer_srid=4326)
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from functools import cached_property
 from typing import Any
@@ -11,6 +11,7 @@ from honua_sdk import Source
 from honua_sdk.errors import HonuaError
 
 from ._errors import ExecuteError, HonuaGpConfigurationError, HonuaGpUnsupportedError
+from ._layer_fields import LayerField, fields_of_schema
 from ._output_artifact import output_source_for
 from ._projector_helpers import combine_where, layer_srid
 from ._resolve import confirm_layer, descriptor_mapping, is_layer_id, resolve
@@ -68,32 +69,29 @@ def _extract_oid_from_mapping(mapping: Mapping[str, Any]) -> str | None:
     return None
 
 
-def _extract_oid_from_fields(fields: Any) -> str | None:
-    if not isinstance(fields, Sequence) or isinstance(fields, (str, bytes)):
-        return None
-    for entry in fields:
-        field_type = entry.get("type") if isinstance(entry, Mapping) else getattr(entry, "type", None)
-        field_name = entry.get("name") if isinstance(entry, Mapping) else getattr(entry, "name", None)
-        if field_type in ("esriFieldTypeOID", "oid") and isinstance(field_name, str) and field_name.strip():
-            return field_name.strip()
-    return None
-
-
-def resolve_oid_field(source: Any) -> str:
-    """Resolve the layer's actual ``objectIdFieldName`` from layer metadata.
-
-    Falls back to ``"OBJECTID"`` only when the source does not expose schema
-    metadata or the schema does not advertise an OID field name.
-    """
+def read_schema(source: Any) -> Any:
+    """The source's schema, or ``None`` when it does not give one."""
 
     schema_fn = getattr(source, "schema", None)
     if not callable(schema_fn):
-        return DEFAULT_OID_FIELD
+        return None
     try:
-        schema = schema_fn()
+        return schema_fn()
     except (HonuaError, HonuaGpUnsupportedError, NotImplementedError):
-        # Metadata unavailable or unsupported for this source: keep the default.
-        return DEFAULT_OID_FIELD
+        return None
+
+
+def resolve_oid_field(source: Any) -> str:
+    return object_id_field(read_schema(source))
+
+
+def object_id_field(schema: Any) -> str:
+    """Resolve the layer's actual ``objectIdFieldName`` from layer metadata.
+
+    Falls back to ``"OBJECTID"`` only when there is no schema or the schema
+    does not advertise an OID field name.
+    """
+
     if schema is None:
         return DEFAULT_OID_FIELD
 
@@ -101,17 +99,13 @@ def resolve_oid_field(source: Any) -> str:
     if isinstance(direct, str) and direct.strip():
         return direct.strip()
 
-    raw = getattr(schema, "raw", None)
-    for mapping in (raw, schema):
+    for mapping in (getattr(schema, "raw", None), schema):
         if isinstance(mapping, Mapping):
             found = _extract_oid_from_mapping(mapping)
             if found is not None:
                 return found
 
-    fields = getattr(schema, "fields", None)
-    if fields is None and isinstance(schema, Mapping):
-        fields = schema.get("fields")
-    return _extract_oid_from_fields(fields) or DEFAULT_OID_FIELD
+    return next((field.name for field in fields_of_schema(schema) if field.is_object_id), DEFAULT_OID_FIELD)
 
 
 def _oid_from_attrs(attrs: Mapping[str, Any], *, oid_field: str = DEFAULT_OID_FIELD) -> Any:
@@ -175,8 +169,18 @@ class LayerReader:
     alias: LayerAlias | None = None
 
     @cached_property
+    def _schema(self) -> Any:
+        return read_schema(self.source)
+
+    @cached_property
     def oid_field(self) -> str:
-        return resolve_oid_field(self.source)
+        return object_id_field(self._schema)
+
+    @cached_property
+    def fields(self) -> tuple[LayerField, ...]:
+        """The fields of the layer, in its order; empty when the source does not list them."""
+
+        return fields_of_schema(self._schema)
 
     @property
     def filter(self) -> str | None:

@@ -128,6 +128,7 @@ from ._geoprocessing_requests import (
     _processes_path,
     _raster_plan,
     _raster_process_inputs,
+    labelled_by_process,
     labelled_results,
 )
 from ._geoprocessing_results import (
@@ -1011,11 +1012,11 @@ class HonuaGeoprocessing(_SyncFluentGeoprocessingMixin):
         """Fetch durable outputs or return a synchronous execution's inline outputs."""
         if isinstance(job_id, GeoprocessingJob):
             if job_id.inline_results is not None:
-                return dict(job_id.inline_results)
+                return labelled_by_process(dict(job_id.inline_results))
             job_id = job_id.job_id
         if not job_id:
             raise ValueError("A durable job id or a GeoprocessingJob with inline results is required.")
-        return self.client._request_json("GET", _job_results_path(self.root, job_id))
+        return labelled_by_process(self.client._request_json("GET", _job_results_path(self.root, job_id)))
 
     def jobs(self) -> JsonObject:
         """List submitted jobs."""
@@ -1591,11 +1592,11 @@ class AsyncHonuaGeoprocessing(_AsyncFluentGeoprocessingMixin):
         """Fetch durable outputs or return a synchronous execution's inline outputs."""
         if isinstance(job_id, GeoprocessingJob):
             if job_id.inline_results is not None:
-                return dict(job_id.inline_results)
+                return labelled_by_process(dict(job_id.inline_results))
             job_id = job_id.job_id
         if not job_id:
             raise ValueError("A durable job id or a GeoprocessingJob with inline results is required.")
-        return await self.client._request_json("GET", _job_results_path(self.root, job_id))
+        return labelled_by_process(await self.client._request_json("GET", _job_results_path(self.root, job_id)))
 
     async def jobs(self) -> JsonObject:
         """List submitted jobs."""

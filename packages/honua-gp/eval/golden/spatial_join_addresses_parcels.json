@@ -8,6 +8,7 @@
     {
       "function": "analysis.SpatialJoin",
       "inputs": {
+        "carryFields": "zone",
         "joinLayerId": 1,
         "layerId": 0,
         "predicate": "intersects"

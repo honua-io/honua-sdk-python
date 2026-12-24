@@ -39,15 +39,17 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from honua_sdk._geoprocessing_raster_analytics import encode_zones_base64
+from honua_sdk._geoprocessing_requests import _parameter_value
 from honua_sdk.geoprocessing import (
     CANONICAL_PROCESS_ID,
-    LayerReference,
     RasterReference,
     results_kind,
 )
 
 from ._audit import _shape_of, record_call
 from ._compat import anchor_for, entry_for
+from ._environment import check_raster_environment
 from ._errors import (
     ExecuteError,
     HonuaGpConfigurationError,
@@ -84,41 +86,18 @@ def as_raster_reference(value: Any) -> RasterReference:
     )
 
 
-def _feature_collection_of(value: Any) -> Mapping[str, Any]:
-    """Return an inline GeoJSON ``FeatureCollection`` from ``value``.
-
-    Accepts a GeoJSON ``FeatureCollection`` mapping or an inline-GeoJSON
-    :class:`honua_sdk.geoprocessing.LayerReference`
-    (``LayerReference.from_geojson(...)``). Query-result / layer-id references
-    are rejected: the raster worker reads inline zone/point geometry today.
-    """
-    if isinstance(value, LayerReference):
-        if value.kind != "inlineGeoJson" or value.inline_geojson is None:
-            raise HonuaGpConfigurationError(
-                "Only inline-GeoJSON LayerReference "
-                "(LayerReference.from_geojson(...)) is accepted here; layer-resolved "
-                "references are deferred server-side."
-            )
-        return value.inline_geojson
-    if isinstance(value, Mapping) and value.get("type") == "FeatureCollection":
-        return value
-    raise HonuaGpConfigurationError(
-        "Expected a GeoJSON FeatureCollection mapping or an inline-GeoJSON "
-        f"LayerReference; got {type(value).__name__}."
-    )
-
-
 def encode_feature_collection(value: Any) -> str:
-    """Base64-encode a GeoJSON ``FeatureCollection`` (the ``zones`` / ``points`` wire shape).
+    """Encode zones or points as the server reads them: a GeoJSON ``FeatureCollection`` or an inline ``LayerReference``.
 
-    honua-server's raster worker reads zone polygons and interpolation points as
-    a base64-encoded compact GeoJSON ``FeatureCollection`` (confirmed via
-    ``GdalJobInputReader.TryGetBase64Input``); this mirrors ``honua_sdk``'s
-    ``_zone_inputs`` encoding.
+    The encoded collection names its spatial reference when *value* does.
     """
-    collection = _feature_collection_of(value)
-    payload = json.dumps(collection, separators=(",", ":")).encode("utf-8")
-    return base64.b64encode(payload).decode("ascii")
+    try:
+        return encode_zones_base64(value)
+    except (TypeError, ValueError) as error:
+        raise HonuaGpConfigurationError(
+            "Expected a GeoJSON FeatureCollection mapping or an inline-GeoJSON "
+            f"LayerReference (LayerReference.from_geojson(...)); got {type(value).__name__}. {error}"
+        ) from error
 
 
 def encode_source_list(values: Sequence[Any], *, min_sources: int = 2) -> str:
@@ -151,13 +130,6 @@ def encode_source_list(values: Sequence[Any], *, min_sources: int = 2) -> str:
             )
         encoded.append(reference.source_base64)
     return "|".join(encoded)
-
-
-def _stringify(value: Any) -> str:
-    """Coerce a scalar parameter to its canonical string form (mirrors honua_sdk)."""
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    return str(value)
 
 
 def raster_inputs(
@@ -217,18 +189,16 @@ def add_generic_parameters(named: dict[str, Any], parameters: Mapping[str, Any] 
 def merge_parameters(inputs: dict[str, Any], parameters: Mapping[str, Any] | None) -> None:
     """Check, string-canonicalize and merge ``parameters`` into a process ``inputs`` bag.
 
-    ``None`` values are dropped so unset optional kwargs never reach the server;
-    non-string scalars are canonicalized (``bool`` -> ``"true"``/``"false"``,
-    else ``str``). Mutates ``inputs`` in place.
+    ``None`` values are dropped so unset optional kwargs never reach the server. Mutates ``inputs`` in place.
     """
     if not parameters:
         return
     for key, value in parameters.items():
         if value is None:
             continue
-        text = value if isinstance(value, str) else _stringify(value)
-        _validate_choice(key, text)
-        inputs[key] = text
+        written = _parameter_value(key, value)
+        _validate_choice(key, str(written))
+        inputs[key] = written
 
 
 def named_parameters(param_map: Mapping[str, str], **kwargs: Any) -> dict[str, Any]:
@@ -362,6 +332,7 @@ def run_raster_process(
         record["process_id"] = process_id
         record["plan_id"] = effective_plan_id
         record["process_input_keys"] = sorted(str(key) for key in inputs)
+        check_raster_environment(qualified, session=session)
         try:
             processes = session.processes_client()
             outcome: JobOutcome = submit_and_wait(

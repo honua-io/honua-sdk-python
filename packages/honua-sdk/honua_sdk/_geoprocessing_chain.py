@@ -208,8 +208,9 @@ class GeoprocessingChain(_BaseGeoprocessingChain):
     def run(self, **options: Unpack[ChainRunOptions]) -> ChainRunResult:
         """Execute every queued step in order and return a :class:`ChainRunResult`.
 
-        A run that reaches its ``timeout`` starts no further step. It raises :class:`TimeoutError`, which names the
-        jobs that finished, unless the last step finished; then the result is returned.
+        A run that reaches its ``timeout`` raises :class:`TimeoutError`, unless the last step finished; then the
+        result is returned. The error names the jobs that finished, or it is a :class:`GeoprocessingTimeoutError` with
+        the id of the job that was running.
         """
         return drive_sync(self._program(options))
 
@@ -222,7 +223,8 @@ class AsyncGeoprocessingChain(_BaseGeoprocessingChain):
     async def run(self, **options: Unpack[ChainRunOptions]) -> ChainRunResult:
         """Execute every queued step in order asynchronously and return :class:`ChainRunResult`.
 
-        A run that reaches its ``timeout`` starts no further step. It raises :class:`TimeoutError`, which names the
-        jobs that finished, unless the last step finished; then the result is returned.
+        A run that reaches its ``timeout`` raises :class:`TimeoutError`, unless the last step finished; then the
+        result is returned. The error names the jobs that finished, or it is a :class:`GeoprocessingTimeoutError` with
+        the id of the job that was running.
         """
         return await drive_async(self._program(options))

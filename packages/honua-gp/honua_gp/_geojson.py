@@ -12,10 +12,11 @@ through :class:`honua_sdk.HonuaClient.source` and a bound GP job
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from honua_sdk._feature_crs import with_srid
 from honua_sdk._rings import group_rings
 
 from ._errors import HonuaGpConfigurationError
@@ -31,7 +32,7 @@ _DIMENSIONS_3D = 3
 class MaterializedLayer:
     """An input feature class materialized as an inline GeoJSON FeatureCollection."""
 
-    collection: dict[str, Any]
+    collection: Mapping[str, Any]
     origin: str | None = None
     srid: int | None = None
     where: str | None = None
@@ -159,6 +160,12 @@ def _srid_from_rows(rows: Sequence[Any]) -> int | None:
     return None
 
 
+def _labelled_collection(rows: Iterable[Any], srid: int | None) -> Mapping[str, Any]:
+    """The rows as a collection that names its spatial reference, which the server otherwise takes as lon/lat."""
+
+    return with_srid({"type": "FeatureCollection", "features": [feature_to_geojson(row) for row in rows]}, srid)
+
+
 def ensure_compatible_crs(
     first: MaterializedLayer, second: MaterializedLayer, *, tool: str
 ) -> int | None:
@@ -188,19 +195,16 @@ def materialize_feature_collection(
                 f"Cannot apply SQL filter {effective_where!r} to {value!r}: "
                 "honua_gp does not evaluate SQL against a GP job result."
             )
-        features = [feature_to_geojson(item) for item in alias.output.features]
+        srid = dataset_srid(value, session=session)
         return MaterializedLayer(
-            collection={"type": "FeatureCollection", "features": features},
-            origin=alias.output.origin,
-            srid=dataset_srid(value, session=session),
+            collection=_labelled_collection(alias.output.features, srid), origin=alias.output.origin, srid=srid
         )
 
     layer = open_layer(value, session=session)
     rows = list(layer.features(where))
     srid = dataset_srid(value, session=session) or _srid_from_rows(rows)
-    features = [feature_to_geojson(row) for row in rows]
     return MaterializedLayer(
-        collection={"type": "FeatureCollection", "features": features},
+        collection=_labelled_collection(rows, srid),
         origin=layer_origin(value, session=session),
         srid=srid,
         where=combine_where(layer.filter, where),

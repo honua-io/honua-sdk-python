@@ -68,6 +68,18 @@ with gp.da.SearchCursor(dissolved[0], ["SHAPE@JSON"]) as cursor:
         print(shape_json)
 ```
 
+`SpatialJoin` copies every attribute field of the join layer onto the target
+features, with the value of the first match. A field whose name the target
+layer also uses is named `<name>_1`. A bare layer id needs `env.workspace` to
+name its service.
+
+The tools under `gp.sa` refuse `env.extent`, `env.mask`, `env.cellSize`,
+`env.snapRaster` and `env.outputCoordinateSystem`, because the server's raster
+processes cannot apply them. Pass the value to `gp.sa.Clip`, `gp.sa.Resample`
+or `gp.sa.ProjectRaster` instead. `Resample` ignores `env.cellSize` and
+`ProjectRaster` ignores `env.outputCoordinateSystem`, because their own argument
+wins.
+
 ## Editing rows with cursors
 
 Each `with` block starts a fresh `SearchCursor` query. Before yielding rows,
@@ -80,6 +92,13 @@ only provide `iter_features`, the cursor buffers the selected rows in memory.
 with gp.da.InsertCursor("honua://services/transport/0", ["name", "SHAPE@XY"]) as cursor:
     cursor.insertRow(["Start", (10, 11)])
 ```
+
+`"*"` stands for every field in the layer's order, and `cursor.fields` lists
+them. The layer's own shape field holds the same coordinate pair as `SHAPE@XY`.
+
+An update writes a shape only when the script changed it. The server cannot
+remove the geometry of an existing feature, so an update that sets a shape to
+`None` raises `HonuaGpUnsupportedError`; delete the row and insert it again.
 
 Point coordinates use the layer's coordinate system. Use `SHAPE@XY` or
 both `SHAPE@X` and `SHAPE@Y`. Use `SHAPE@` or `SHAPE@JSON` for a complete

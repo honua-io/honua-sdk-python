@@ -163,6 +163,17 @@ print(wkt_buffer.getvalue())
 
 ### Optional FlatGeobuf (`read_flatgeobuf` / `write_flatgeobuf`)
 
+Every reader gives each feature the coordinate system that the file states, and every
+writer and conversion keeps it. `write_flatgeobuf` labels the file with that system. Set
+`FlatGeobufWriteOptions(crs=...)` only for features that state none, such as ones you built
+yourself. Without either, the file has no coordinate system. An integer, a boolean or a
+missing value is stored as it is, and a column whose values fit no single number type is
+written as text.
+
+A CSV file cannot state a coordinate system, except by the `SRID=` prefix of EWKT. Columns
+called latitude and longitude are read as EPSG:4326. For any other CSV file, pass
+`CsvReadOptions(crs=...)`.
+
 FlatGeobuf support uses `pyogrio` or `fiona` lazily (`pip install pyogrio` with
 `honua-sdk[geopandas]`, or `pip install fiona`). `FlatGeobufReadOptions` supports spatial
 bounding-box pushdown (`bbox`), column projection (`columns`), and `max_features`.
@@ -181,7 +192,7 @@ from honua_sdk.io import (
 
 # `result` holds the features read from CSV in the previous example.
 fgb_path = Path("stations.fgb")
-write_flatgeobuf(result, fgb_path, options=FlatGeobufWriteOptions(crs="EPSG:4326", spatial_index=True))
+write_flatgeobuf(result, fgb_path, options=FlatGeobufWriteOptions(spatial_index=True))
 subset = read_flatgeobuf(
     fgb_path,
     options=FlatGeobufReadOptions(bbox=(-158.0, 21.2, -157.7, 21.35), columns=("name",), max_features=100),

@@ -139,11 +139,9 @@ def _validate_dates(
     return invalid, expired, stale
 
 
-def _validate_extent(extent: HonuaSceneBounds | None, sink: _IssueSink) -> bool:
-    if extent is None:
-        sink.error(_C.INVALID_EXTENT, "Scene package manifest is missing extent.")
-        return True
-    invalid = (
+def is_valid_extent(extent: HonuaSceneBounds) -> bool:
+    """Whether a package can state *extent*, which must not cross the antimeridian."""
+    return not (
         not (-_MAX_LON <= extent.min_longitude <= _MAX_LON)
         or not (-_MAX_LON <= extent.max_longitude <= _MAX_LON)
         or not (-_MAX_LAT <= extent.min_latitude <= _MAX_LAT)
@@ -152,6 +150,13 @@ def _validate_extent(extent: HonuaSceneBounds | None, sink: _IssueSink) -> bool:
         or extent.min_latitude > extent.max_latitude
         or (extent.min_height is not None and extent.max_height is not None and extent.min_height > extent.max_height)
     )
+
+
+def _validate_extent(extent: HonuaSceneBounds | None, sink: _IssueSink) -> bool:
+    if extent is None:
+        sink.error(_C.INVALID_EXTENT, "Scene package manifest is missing extent.")
+        return True
+    invalid = not is_valid_extent(extent)
     if invalid:
         sink.error(_C.INVALID_EXTENT, "Scene package extent must be a valid WGS84 bounding box.")
     return invalid

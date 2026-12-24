@@ -28,12 +28,14 @@ from ._client_protocol import (
     ClientInitOptions,
     StreamRequestOptions,
 )
+from ._default_transport import DefaultTransport, anonymous_transport
 from ._edit_features import EditFeatures
 from ._endpoints import ColumnarQueryOptions, ParquetQueryOptions
 from ._grpc_pool import (
     GrpcHostConfig,
     GrpcPoolBinding,
     get_or_create_grpc_pool,
+    grpc_call_seconds,
     grpc_target_from_base_url,
     pop_owned_grpc_pool,
     resolve_client_grpc_config,
@@ -55,6 +57,7 @@ from ._query import (
     query_feature_from_geojson,
     query_feature_from_mapping,
     resolve_feature_query,
+    with_known_reference,
 )
 from ._query_dispatch import (
     QueryPages,
@@ -233,7 +236,7 @@ class HonuaClient(_HonuaClientState):
         # ``with_options(max_retries=…)``. Installing it unconditionally is what
         # lets a client built with ``max_retries=0`` later opt into retries via
         # ``with_options(max_retries=N)`` instead of silently no-op'ing.
-        inner = transport or httpx.HTTPTransport()
+        inner = transport or DefaultTransport()
         retry_transport = RetryTransport(inner, max_retries=max_retries)
         retry_transport.set_auth_refresh(build_auth_refresh_hook(trusted_authority, auth_provider))
         effective_transport: httpx.BaseTransport = retry_transport
@@ -861,7 +864,7 @@ class HonuaClient(_HonuaClientState):
         target: str | None = None,
         insecure: bool | None = None,
         credentials: Any = None,
-        timeout: float | None = 30.0,
+        timeout: float | httpx.Timeout | None = None,
         extra_metadata: Mapping[str, str] | None = None,
         **options: Unpack[ClientGrpcOptions],
     ) -> "HonuaGrpcClient":
@@ -895,7 +898,9 @@ class HonuaClient(_HonuaClientState):
                 non-``https`` base URL, ``False`` otherwise.
             credentials: Explicit channel credentials. Defaults to
                 :func:`grpc.ssl_channel_credentials` for a secure channel.
-            timeout: Per-call gRPC timeout in seconds.
+            timeout: Seconds that a unary call may take, and that a stream may
+                take for each message. A :class:`httpx.Timeout` counts by its
+                read limit. Defaults to the timeout of this client.
             extra_metadata: Additional metadata entries merged onto the
                 auth-derived metadata.
 
@@ -919,6 +924,7 @@ class HonuaClient(_HonuaClientState):
         host = GrpcHostConfig(
             self._base_url, self._init_api_key, self._init_bearer_token,
             self._init_auth_provider, self._init_allow_insecure_http, self._configured_grpc_target,
+            anonymous_transport(self),
         )
         resolved_target, metadata, channel_options = resolve_client_grpc_config(host, overrides)
         channel = get_or_create_grpc_pool(GrpcPoolBinding(self, self._client, self._owns_client)).acquire(
@@ -929,7 +935,7 @@ class HonuaClient(_HonuaClientState):
             channel=channel,
             metadata=metadata,
             auth_provider=self._init_auth_provider,
-            timeout=timeout,
+            timeout=grpc_call_seconds(self, timeout),
         )
 
     def query(
@@ -1124,11 +1130,8 @@ class HonuaClient(_HonuaClientState):
                     query, timeout=timeout, extra_headers=extra_headers
                 ),
             ):
-                yield query_feature_from_feature_server(
-                    feature,
-                    source=query.source,
-                    protocol=normalized_protocol,
-                )
+                item = query_feature_from_feature_server(feature, source=query.source, protocol=normalized_protocol)
+                yield with_known_reference(item, query)
             return
 
         if normalized_protocol == "ogc-features":
@@ -1137,11 +1140,8 @@ class HonuaClient(_HonuaClientState):
                     query, timeout=timeout, extra_headers=extra_headers
                 ),
             ):
-                yield query_feature_from_geojson(
-                    ogc_item,
-                    source=query.source,
-                    protocol=normalized_protocol,
-                )
+                item = query_feature_from_geojson(ogc_item, source=query.source, protocol=normalized_protocol)
+                yield with_known_reference(item, query)
             return
 
         if normalized_protocol == "stac":
@@ -1266,7 +1266,8 @@ class HonuaClient(_HonuaClientState):
                 extra_params=extra_params,
                 timeout=timeout,
                 extra_headers=extra_headers,
-            )
+            ),
+            extra_params,
         )
 
     def query_features_all(

@@ -6,6 +6,8 @@ import html
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from ._result_crs import _crs_for_typed
+
 _MAX_PREVIEW_ROWS = 5
 _MAX_PREVIEW_COLS = 8
 _MAX_CELL_CHARS = 48
@@ -141,7 +143,7 @@ def render_layer_schema_html(schema: Any) -> str:
     if schema.geometry_type:
         badges.append(f'<span style="{_BADGE_STYLE}">{_esc(schema.geometry_type)}</span>')
     if schema.srid is not None:
-        badges.append(f'<span style="{_BADGE_STYLE}">EPSG:{_esc(schema.srid)}</span>')
+        badges.append(f'<span style="{_BADGE_STYLE}">{_esc(_crs_for_typed(schema.srid))}</span>')
     header = f"<div><strong>LayerSchema</strong> <code>{_esc(schema.name)}</code>{''.join(badges)}</div>"
     meta_rows: list[tuple[str, str]] = []
     if schema.object_id_field:

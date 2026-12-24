@@ -153,5 +153,6 @@ with HonuaClient(os.environ["HONUA_BASE_URL"], api_key=os.environ.get("HONUA_API
 ## Failure Interpretation
 
 - `HonuaHttpError` with a non-zero `status_code` means the request reached Honua and the server rejected it. Inspect `message` and `body` first.
+- A name or connection error on a network with a mandatory proxy means that the client does not know the proxy. Set `HTTPS_PROXY`, or pass a transport: see [Proxies](retries-and-timeouts.md#proxies).
 - `HonuaHttpError` with `status_code == 0` means the failure happened before an HTTP response was received. Typical causes are DNS, TLS, timeout, or connectivity failures.
 - A missing service, missing seeded fields, or an empty seeded layer usually means the staging contract drifted from the server seed expected by this repo.

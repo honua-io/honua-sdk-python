@@ -8568,7 +8568,7 @@
             },
             "grpc": {
               "kind": "method",
-              "signature": "(self, *, target: 'str | None' = None, insecure: 'bool | None' = None, credentials: 'Any' = None, timeout: 'float | None' = 30.0, extra_metadata: 'Mapping[str, str] | None' = None, **options: 'Unpack[ClientGrpcOptions]') -> \"'HonuaGrpcAsyncClient'\""
+              "signature": "(self, *, target: 'str | None' = None, insecure: 'bool | None' = None, credentials: 'Any' = None, timeout: 'float | httpx.Timeout | None' = None, extra_metadata: 'Mapping[str, str] | None' = None, **options: 'Unpack[ClientGrpcOptions]') -> \"'HonuaGrpcAsyncClient'\""
             },
             "image_server": {
               "kind": "method",
@@ -9684,6 +9684,11 @@
               "annotation": "bool",
               "default": "False",
               "name": "has_m"
+            },
+            {
+              "annotation": "Mapping[str, Any] | None",
+              "default": "None",
+              "name": "spatial_reference"
             }
           ],
           "kind": "class",
@@ -9705,7 +9710,7 @@
           },
           "module": "honua_sdk.models",
           "qualname": "Feature",
-          "signature": "(attributes: 'Mapping[str, Any]', geometry: 'Mapping[str, Any] | None' = None, raw: 'Mapping[str, Any]' = <factory>, object_id_field: 'str | None' = None, has_z: 'bool' = False, has_m: 'bool' = False) -> None"
+          "signature": "(attributes: 'Mapping[str, Any]', geometry: 'Mapping[str, Any] | None' = None, raw: 'Mapping[str, Any]' = <factory>, object_id_field: 'str | None' = None, has_z: 'bool' = False, has_m: 'bool' = False, spatial_reference: 'Mapping[str, Any] | None' = None) -> None"
         },
         "FeatureQuery": {
           "fields": [
@@ -10250,7 +10255,7 @@
             },
             "grpc": {
               "kind": "method",
-              "signature": "(self, *, target: 'str | None' = None, insecure: 'bool | None' = None, credentials: 'Any' = None, timeout: 'float | None' = 30.0, extra_metadata: 'Mapping[str, str] | None' = None, **options: 'Unpack[ClientGrpcOptions]') -> \"'HonuaGrpcClient'\""
+              "signature": "(self, *, target: 'str | None' = None, insecure: 'bool | None' = None, credentials: 'Any' = None, timeout: 'float | httpx.Timeout | None' = None, extra_metadata: 'Mapping[str, str] | None' = None, **options: 'Unpack[ClientGrpcOptions]') -> \"'HonuaGrpcClient'\""
             },
             "image_server": {
               "kind": "method",
@@ -11090,6 +11095,11 @@
               "annotation": "Mapping[str, Any]",
               "defaultFactory": "dict",
               "name": "raw"
+            },
+            {
+              "annotation": "Mapping[str, Any] | None",
+              "default": "None",
+              "name": "spatial_reference"
             }
           ],
           "kind": "class",
@@ -11104,7 +11114,7 @@
           },
           "module": "honua_sdk.models",
           "qualname": "QueryFeature",
-          "signature": "(id: 'str | int | None', properties: 'Mapping[str, Any]', geometry: 'Mapping[str, Any] | None' = None, protocol: 'str' = '', source: 'str' = '', raw: 'Mapping[str, Any]' = <factory>) -> None"
+          "signature": "(id: 'str | int | None', properties: 'Mapping[str, Any]', geometry: 'Mapping[str, Any] | None' = None, protocol: 'str' = '', source: 'str' = '', raw: 'Mapping[str, Any]' = <factory>, spatial_reference: 'Mapping[str, Any] | None' = None) -> None"
         },
         "QueryProtocol": {
           "kind": "constant",
@@ -12832,12 +12842,27 @@
               "annotation": "CogMask | None",
               "default": "None",
               "name": "mask"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "compression"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "predictor"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "photometric"
             }
           ],
           "kind": "class",
           "module": "honua_sdk._cog_models",
           "qualname": "CogOverviewLevel",
-          "signature": "(index: 'int', width: 'int', height: 'int', tile_width: 'int', tile_height: 'int', tile_offsets: 'tuple[int, ...]', tile_byte_counts: 'tuple[int, ...]', jpeg_tables: 'bytes' = b'', mask: 'CogMask | None' = None) -> None"
+          "signature": "(index: 'int', width: 'int', height: 'int', tile_width: 'int', tile_height: 'int', tile_offsets: 'tuple[int, ...]', tile_byte_counts: 'tuple[int, ...]', jpeg_tables: 'bytes' = b'', mask: 'CogMask | None' = None, compression: 'str | None' = None, predictor: 'int | None' = None, photometric: 'int | None' = None) -> None"
         },
         "CogRangeRecord": {
           "fields": [
@@ -12944,8 +12969,8 @@
               "name": "transport"
             },
             {
-              "annotation": "float",
-              "default": "30.0",
+              "annotation": "float | None",
+              "default": "None",
               "name": "timeout"
             },
             {
@@ -12967,7 +12992,7 @@
           "kind": "class",
           "module": "honua_sdk._cog_models",
           "qualname": "CogSessionOptions",
-          "signature": "(client: 'Any' = None, transport: 'Any' = None, timeout: 'float' = 30.0, headers: 'Mapping[str, str] | None' = None, limits: 'CogTransferLimits | None' = None, tile_matrix_set: 'str' = 'WebMercatorQuad') -> None"
+          "signature": "(client: 'Any' = None, transport: 'Any' = None, timeout: 'float | None' = None, headers: 'Mapping[str, str] | None' = None, limits: 'CogTransferLimits | None' = None, tile_matrix_set: 'str' = 'WebMercatorQuad') -> None"
         },
         "CogSupportDisposition": {
           "kind": "enum",
@@ -14411,7 +14436,7 @@
           "kind": "function",
           "module": "honua_sdk.geopandas",
           "qualname": "features_to_geodataframe",
-          "signature": "(response: 'dict[str, Any]') -> 'gpd.GeoDataFrame'"
+          "signature": "(response: 'dict[str, Any]', *, crs: 'Any' = None) -> 'gpd.GeoDataFrame'"
         },
         "geodataframe_to_features": {
           "kind": "function",
@@ -14429,7 +14454,7 @@
           "kind": "function",
           "module": "honua_sdk.geopandas",
           "qualname": "ogc_features_to_geodataframe",
-          "signature": "(response: 'dict[str, Any]') -> 'gpd.GeoDataFrame'"
+          "signature": "(response: 'dict[str, Any]', *, crs: 'Any' = None) -> 'gpd.GeoDataFrame'"
         },
         "parquet_to_geodataframe": {
           "kind": "function",
@@ -14441,7 +14466,7 @@
           "kind": "function",
           "module": "honua_sdk.geopandas",
           "qualname": "result_to_geodataframe",
-          "signature": "(result: 'Any') -> 'gpd.GeoDataFrame'"
+          "signature": "(result: 'Any', *, crs: 'Any' = None) -> 'gpd.GeoDataFrame'"
         },
         "stac_items_to_geodataframe": {
           "kind": "function",
@@ -16275,7 +16300,7 @@
           },
           "module": "honua_sdk.grpc._web",
           "qualname": "AsyncGrpcWebChannel",
-          "signature": "(base_url: 'str', *, http_client: 'httpx.AsyncClient | None' = None) -> 'None'"
+          "signature": "(base_url: 'str', *, http_client: 'httpx.AsyncClient | None' = None, transport: 'httpx.AsyncBaseTransport | None' = None) -> 'None'"
         },
         "AsyncHonuaGrpcClient": {
           "kind": "class",
@@ -16578,7 +16603,7 @@
           },
           "module": "honua_sdk.grpc._web",
           "qualname": "GrpcWebChannel",
-          "signature": "(base_url: 'str', *, http_client: 'httpx.Client | None' = None) -> 'None'"
+          "signature": "(base_url: 'str', *, http_client: 'httpx.Client | None' = None, transport: 'httpx.BaseTransport | None' = None) -> 'None'"
         },
         "HonuaGrpcAsyncClient": {
           "kind": "class",
@@ -16972,15 +16997,15 @@
               "name": "encoding"
             },
             {
-              "annotation": "str",
-              "default": "'EPSG:4326'",
+              "annotation": "str | None",
+              "default": "None",
               "name": "crs"
             }
           ],
           "kind": "class",
           "module": "honua_sdk.io.local_formats",
           "qualname": "CsvReadOptions",
-          "signature": "(lat_column: 'str | None' = None, lon_column: 'str | None' = None, wkt_column: 'str | None' = None, id_column: 'str | None' = None, delimiter: 'str' = ',', encoding: 'str' = 'utf-8-sig', crs: 'str' = 'EPSG:4326') -> None"
+          "signature": "(lat_column: 'str | None' = None, lon_column: 'str | None' = None, wkt_column: 'str | None' = None, id_column: 'str | None' = None, delimiter: 'str' = ',', encoding: 'str' = 'utf-8-sig', crs: 'str | None' = None) -> None"
         },
         "CsvWriteOptions": {
           "fields": [
@@ -17071,8 +17096,8 @@
         "FlatGeobufWriteOptions": {
           "fields": [
             {
-              "annotation": "str",
-              "default": "'EPSG:4326'",
+              "annotation": "str | None",
+              "default": "None",
               "name": "crs"
             },
             {
@@ -17089,7 +17114,7 @@
           "kind": "class",
           "module": "honua_sdk.io._flatgeobuf",
           "qualname": "FlatGeobufWriteOptions",
-          "signature": "(crs: 'str' = 'EPSG:4326', spatial_index: 'bool' = True, backend: \"Literal['auto', 'pyogrio', 'fiona']\" = 'auto') -> None"
+          "signature": "(crs: 'str | None' = None, spatial_index: 'bool' = True, backend: \"Literal['auto', 'pyogrio', 'fiona']\" = 'auto') -> None"
         },
         "GeoParquetReadOptions": {
           "fields": [
@@ -20274,12 +20299,17 @@
               "annotation": "bool",
               "default": "False",
               "name": "exceeded_transfer_limit"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "replica_sr"
             }
           ],
           "kind": "class",
           "module": "honua_sdk.protocols._replica_sync_models",
           "qualname": "CreateReplicaResult",
-          "signature": "(replica_id: 'str | None', replica_name: 'str', sync_model: 'str', server_gen: 'int | None' = None, creation_date: 'int' = 0, transport_type: 'str | None' = None, response_type: 'str | None' = None, layers: 'tuple[ReplicaLayerInfo, ...]' = (), layer_server_gens: 'tuple[ReplicaLayerServerGen, ...]' = (), exceeded_transfer_limit: 'bool' = False) -> None"
+          "signature": "(replica_id: 'str | None', replica_name: 'str', sync_model: 'str', server_gen: 'int | None' = None, creation_date: 'int' = 0, transport_type: 'str | None' = None, response_type: 'str | None' = None, layers: 'tuple[ReplicaLayerInfo, ...]' = (), layer_server_gens: 'tuple[ReplicaLayerServerGen, ...]' = (), exceeded_transfer_limit: 'bool' = False, replica_sr: 'int | None' = None) -> None"
         },
         "CreateVersionOptions": {
           "fields": [
@@ -22565,12 +22595,17 @@
               "annotation": "int",
               "default": "0",
               "name": "updated_at"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "replica_sr"
             }
           ],
           "kind": "class",
           "module": "honua_sdk.protocols._replica_sync_models",
           "qualname": "LocalReplicaState",
-          "signature": "(replica_id: 'str', service_id: 'str', replica_name: 'str', sync_model: 'str' = 'perReplica', server_gen: 'int | None' = None, checkpoint: 'str | None' = None, page_token: 'str | None' = None, layer_server_gens: 'Mapping[int, int]' = <factory>, updated_at: 'int' = 0) -> None"
+          "signature": "(replica_id: 'str', service_id: 'str', replica_name: 'str', sync_model: 'str' = 'perReplica', server_gen: 'int | None' = None, checkpoint: 'str | None' = None, page_token: 'str | None' = None, layer_server_gens: 'Mapping[int, int]' = <factory>, updated_at: 'int' = 0, replica_sr: 'int | None' = None) -> None"
         },
         "LocalReplicaStore": {
           "kind": "class",
@@ -25608,12 +25643,17 @@
               "annotation": "tuple[Mapping[str, Any], ...]",
               "default": "()",
               "name": "features"
+            },
+            {
+              "annotation": "Mapping[str, Any] | None",
+              "default": "None",
+              "name": "spatial_reference"
             }
           ],
           "kind": "class",
           "module": "honua_sdk.protocols._replica_sync_models",
           "qualname": "ReplicaLayerInfo",
-          "signature": "(layer_id: 'int', server_gen: 'int', features: 'tuple[Mapping[str, Any], ...]' = ()) -> None"
+          "signature": "(layer_id: 'int', server_gen: 'int', features: 'tuple[Mapping[str, Any], ...]' = (), spatial_reference: 'Mapping[str, Any] | None' = None) -> None"
         },
         "ReplicaLayerServerGen": {
           "fields": [
@@ -30075,7 +30115,7 @@
               "name": "temporal_fields"
             },
             {
-              "annotation": "str",
+              "annotation": "str | None",
               "name": "crs"
             }
           ],
@@ -30088,7 +30128,7 @@
           },
           "module": "honua_sdk.realtime._models",
           "qualname": "FeatureStreamLayerCapability",
-          "signature": "(layer_id: 'int', name: 'str', can_subscribe: 'bool', can_complete_baseline: 'bool | None', supports_spatial_filters: 'bool', supports_temporal_filters: 'bool', temporal_fields: 'tuple[str, ...]', crs: 'str') -> None"
+          "signature": "(layer_id: 'int', name: 'str', can_subscribe: 'bool', can_complete_baseline: 'bool | None', supports_spatial_filters: 'bool', supports_temporal_filters: 'bool', temporal_fields: 'tuple[str, ...]', crs: 'str | None') -> None"
         },
         "FilterLanguage": {
           "kind": "constant",

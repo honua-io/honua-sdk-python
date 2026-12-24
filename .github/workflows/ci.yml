@@ -160,7 +160,8 @@ jobs:
 
   test:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    # Windows runs the whole suite twice in 14 to 16 minutes.
+    timeout-minutes: 30
     # Use bash on every OS (incl. Windows) so the multi-line ``run`` blocks with
     # ``\`` continuations parse consistently instead of hitting PowerShell.
     defaults:

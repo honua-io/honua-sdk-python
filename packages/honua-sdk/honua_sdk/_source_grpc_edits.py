@@ -10,7 +10,7 @@ from typing import Any
 
 from ._edit_features import encode_with_ids
 from ._retry_core import _DEFAULT_INITIAL_BACKOFF, _DEFAULT_MAX_BACKOFF, compute_backoff
-from ._source_grpc import _grpc_layer_id, grpc_schema_async, grpc_schema_sync, open_grpc_client
+from ._source_grpc import _grpc_layer_id, layer_schema_async, layer_schema_sync, open_grpc_client
 from .errors import HonuaGrpcTransportError, HonuaInvalidFeatureError
 from .models import ApplyEditsResult, EditOperationResult, SourceDescriptor
 
@@ -183,7 +183,8 @@ def grpc_apply_edits_sync(
     """Apply edits synchronously over gRPC and return a normalized :class:`ApplyEditsResult`."""
     edits = _EncodedEdits.from_kwargs(edit_kwargs)
     if _stated_spatial_references(edits):
-        schema = grpc_schema_sync(client, descriptor, _grpc_layer_id(descriptor))
+        with open_grpc_client(client, descriptor, timeout=edit_kwargs.get("timeout")) as grpc_client:
+            schema = layer_schema_sync(grpc_client, descriptor, _grpc_layer_id(descriptor))
         edits = edits.in_layer_coordinates(schema.srid)
     request = _build_grpc_edits_request(descriptor, edits, edit_kwargs)
     if not (request.adds or request.updates or request.deletes):
@@ -201,7 +202,8 @@ async def grpc_apply_edits_async(
     """Apply edits asynchronously over gRPC and return a normalized :class:`ApplyEditsResult`."""
     edits = _EncodedEdits.from_kwargs(edit_kwargs)
     if _stated_spatial_references(edits):
-        schema = await grpc_schema_async(client, descriptor, _grpc_layer_id(descriptor))
+        async with open_grpc_client(client, descriptor, timeout=edit_kwargs.get("timeout")) as grpc_client:
+            schema = await layer_schema_async(grpc_client, descriptor, _grpc_layer_id(descriptor))
         edits = edits.in_layer_coordinates(schema.srid)
     request = _build_grpc_edits_request(descriptor, edits, edit_kwargs)
     if not (request.adds or request.updates or request.deletes):

@@ -10,6 +10,13 @@ from honua_sdk.grpc._generated.geospatial.v1 import feature_service_pb2 as pb2
 from honua_sdk.grpc._generated.geospatial.v1 import spatial_types_pb2 as spatial
 
 
+@pytest.fixture(autouse=True)
+def _no_proxy_variables(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("grpc_proxy", "http_proxy", "https_proxy", "all_proxy"):
+        monkeypatch.delenv(name, raising=False)
+        monkeypatch.delenv(name.upper(), raising=False)
+
+
 @pytest.fixture
 def proto_spatial_reference() -> common.SpatialReference:
     """Create a proto SpatialReference with common WGS-84 values."""

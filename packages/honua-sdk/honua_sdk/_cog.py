@@ -16,6 +16,7 @@ from . import _cog_tiff as _ct
 from . import _cog_transport as _ctr
 from . import _cog_window as _cw
 from ._client_protocol import SupportsSyncRequest
+from ._default_transport import DefaultTransport
 from ._http import HTTP_LIBRARY_ERRORS, to_transport_error
 from ._stream_bounds import _read_error_body
 from .errors import HonuaCogError
@@ -48,10 +49,9 @@ class CogSession(_ctr._CogSessionBase):
         if transport is not None and not isinstance(transport, httpx.BaseTransport):
             raise TypeError("CogSession requires an httpx.BaseTransport.")
         self._http_client = httpx.Client(
-            timeout=cfg.timeout,
+            timeout=_cm.DEFAULT_TIMEOUT_SECONDS,
             follow_redirects=False,
-            headers=dict(cfg.headers) if cfg.headers else None,
-            transport=transport,
+            transport=transport or DefaultTransport(),
         )
         self._owns_http_client = True
 
@@ -102,8 +102,9 @@ class CogSession(_ctr._CogSessionBase):
             with self._http_client.stream(
                 "GET",
                 self._url,
-                headers=headers,
+                headers=_cm.range_request_headers(self._options, headers),
                 extensions={"honua_stream_bounded": True},
+                **self._request_options,
             ) as response:
                 if _ctr.is_http_error_status(response.status_code):
                     _read_error_body(response)

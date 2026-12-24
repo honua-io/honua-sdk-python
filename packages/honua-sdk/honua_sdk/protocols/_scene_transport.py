@@ -1,4 +1,4 @@
-"""Shared transport unwrapping, response sanitization, and public endpoint fetch helpers."""
+"""Response sanitization and public endpoint fetch helpers."""
 
 from __future__ import annotations
 
@@ -9,10 +9,10 @@ from urllib.parse import urljoin
 
 import httpx
 
-from honua_sdk._async_retry import AsyncNonClosingTransport
-from honua_sdk._http import HTTP_LIBRARY_ERRORS, to_http_error, to_transport_error
+from honua_sdk._client_protocol import SupportsAsyncStream, SupportsSyncStream
+from honua_sdk._default_transport import anonymous_async_transport, anonymous_transport
+from honua_sdk._http import HTTP_LIBRARY_ERRORS, sticky_timeout, to_http_error, to_transport_error
 from honua_sdk._redaction import redact_document, redact_text, text_leaf_masker
-from honua_sdk._retry import NonClosingTransport
 from honua_sdk._stream_bounds import (
     _read_bounded,
     _read_bounded_async,
@@ -28,8 +28,9 @@ from honua_sdk.errors import (
     HonuaTransportError,
 )
 
-from ._base import BinaryResponse, JsonObject
+from ._base import BinaryResponse, JsonObject, _per_call_kwargs
 from ._scene_contracts import DEFAULT_MAX_SCENE_ASSET_BYTES
+from ._scene_package_walk import PackageWalk
 from ._scene_scope import (
     canonicalize_scene_request_url,
     canonicalize_scene_url,
@@ -44,28 +45,67 @@ HTTP_SUCCESS_MAX = 300
 HTTP_SEE_OTHER = 303
 
 
-def _unwrap_sync_transport(host_client: Any) -> httpx.BaseTransport:
-    init_transport = getattr(host_client, "_init_transport", None)
-    if isinstance(init_transport, httpx.BaseTransport):
-        return NonClosingTransport(init_transport)
-    raw_client = getattr(host_client, "_client", None)
-    raw_transport = getattr(raw_client, "_transport", None)
-    if isinstance(raw_transport, httpx.BaseTransport):
-        wrapped = getattr(raw_transport, "_wrapped", raw_transport)
-        return NonClosingTransport(wrapped if isinstance(wrapped, httpx.BaseTransport) else raw_transport)
-    return httpx.HTTPTransport()
+def _client_timeout(host_client: Any) -> Any:
+    """Return the timeout of *host_client*: its ``with_options`` override, or else that of the HTTP client it uses."""
+    http_client = getattr(host_client, "_client", None)
+    is_overridden = getattr(host_client, "_options_timeout", None) is not None
+    if is_overridden or not isinstance(http_client, httpx.Client | httpx.AsyncClient):
+        return sticky_timeout(host_client)
+    return http_client.timeout
 
 
-def _unwrap_async_transport(host_client: Any) -> httpx.AsyncBaseTransport:
-    init_transport = getattr(host_client, "_init_transport", None)
-    if isinstance(init_transport, httpx.AsyncBaseTransport):
-        return AsyncNonClosingTransport(init_transport)
-    raw_client = getattr(host_client, "_client", None)
-    raw_transport = getattr(raw_client, "_transport", None)
-    if isinstance(raw_transport, httpx.AsyncBaseTransport):
-        wrapped = getattr(raw_transport, "_wrapped", raw_transport)
-        return AsyncNonClosingTransport(wrapped if isinstance(wrapped, httpx.AsyncBaseTransport) else raw_transport)
-    return httpx.AsyncHTTPTransport()
+def scene_asset_client(host_client: Any) -> httpx.Client:
+    """Return a client for scene assets with the timeout of *host_client* and none of its credentials."""
+    return httpx.Client(
+        transport=anonymous_transport(host_client),
+        timeout=_client_timeout(host_client),
+        follow_redirects=False,
+    )
+
+
+def async_scene_asset_client(host_client: Any) -> httpx.AsyncClient:
+    """Return a client for scene assets with the timeout of *host_client* and none of its credentials."""
+    return httpx.AsyncClient(
+        transport=anonymous_async_transport(host_client),
+        timeout=_client_timeout(host_client),
+        follow_redirects=False,
+    )
+
+
+def request_timeout(timeout: float | httpx.Timeout | None) -> Any:
+    """Return the *timeout* of one request, where ``None`` stands for the one of the HTTP client."""
+    return httpx.USE_CLIENT_DEFAULT if timeout is None else timeout
+
+
+def read_asset_sync(client: Any, path: str, walk: PackageWalk, **per_call: Any) -> bytes:
+    """Read one asset of a package, and stop when it is larger than what *walk* still allows."""
+    call_kwargs = _per_call_kwargs(**per_call)
+    if walk.remaining_bytes is None or not isinstance(client, SupportsSyncStream):
+        return bytes(client._request("GET", path, **call_kwargs).content)
+    with client.stream_request("GET", path, extensions={"honua_stream_bounded": True}, **call_kwargs) as response:
+        if not response.is_success:
+            _read_error_body(response)
+            raise to_http_error(response)
+        try:
+            return _read_bounded(response, walk.remaining_bytes)
+        except HonuaError as error:
+            raise walk.too_large() from error
+
+
+async def read_asset_async(client: Any, path: str, walk: PackageWalk, **per_call: Any) -> bytes:
+    """Async twin of :func:`read_asset_sync`."""
+    call_kwargs = _per_call_kwargs(**per_call)
+    if walk.remaining_bytes is None or not isinstance(client, SupportsAsyncStream):
+        return bytes((await client._request("GET", path, **call_kwargs)).content)
+    stream = client.stream_request("GET", path, extensions={"honua_stream_bounded": True}, **call_kwargs)
+    async with stream as response:
+        if not response.is_success:
+            await _read_error_body_async(response)
+            raise to_http_error(response)
+        try:
+            return await _read_bounded_async(response, walk.remaining_bytes)
+        except HonuaError as error:
+            raise walk.too_large() from error
 
 
 def _send_session_request_sync(
@@ -239,10 +279,12 @@ def _fetch_public_endpoint_sync(host_client: Any, url: str, config: Mapping[str,
     error_cls: type[HonuaError] = config["error_cls"]
     opts = config["fetch_options"]
     method, current_url, safe_headers, max_hops = _prepare_public_fetch(url, config)
-    with httpx.Client(transport=_unwrap_sync_transport(host_client), follow_redirects=False) as http_client:
+    with scene_asset_client(host_client) as http_client:
         for _ in range(max_hops):
             try:
-                request = http_client.build_request(method, current_url, headers=safe_headers, timeout=opts.timeout)
+                request = http_client.build_request(
+                    method, current_url, headers=safe_headers, timeout=request_timeout(opts.timeout)
+                )
                 response = _send_session_request_sync(http_client, request, max_bytes=opts.max_response_bytes)
             except HTTP_LIBRARY_ERRORS as exc:
                 raise to_transport_error(exc) from exc
@@ -259,13 +301,12 @@ async def _fetch_public_endpoint_async(host_client: Any, url: str, config: Mappi
     error_cls: type[HonuaError] = config["error_cls"]
     opts = config["fetch_options"]
     method, current_url, safe_headers, max_hops = _prepare_public_fetch(url, config)
-    async with httpx.AsyncClient(
-        transport=_unwrap_async_transport(host_client),
-        follow_redirects=False,
-    ) as http_client:
+    async with async_scene_asset_client(host_client) as http_client:
         for _ in range(max_hops):
             try:
-                request = http_client.build_request(method, current_url, headers=safe_headers, timeout=opts.timeout)
+                request = http_client.build_request(
+                    method, current_url, headers=safe_headers, timeout=request_timeout(opts.timeout)
+                )
                 response = await _send_session_request_async(http_client, request, max_bytes=opts.max_response_bytes)
             except HTTP_LIBRARY_ERRORS as exc:
                 raise to_transport_error(exc) from exc

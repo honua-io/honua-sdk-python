@@ -122,6 +122,9 @@ with HonuaClient("https://demo.honua.io") as client:
         print(tile.content_type, len(tile.content), tile.transfer.requests)
 ```
 
+A tile above 4 MiB needs a larger `max_range_bytes`, and an archive read of more than 16 MiB a larger
+`max_total_bytes`.
+
 ## Asynchronous usage
 
 Every operation has an identical `async` counterpart on `AsyncHonuaClient`:

@@ -379,7 +379,7 @@ def _input_filter(param: str, bound: Mapping[str, Any], *, session: HonuaSession
     if not selected:
         raise HonuaGpConfigurationError(
             f"{param}={value!r} has no selected features, and honua-server would run on every feature. "
-            "Select features, or clear the selection."
+            "Select at least one feature, or pass the whole layer."
         )
     return {**inputs, "objectIds": ",".join(str(object_id) for object_id in sorted(selected))}
 

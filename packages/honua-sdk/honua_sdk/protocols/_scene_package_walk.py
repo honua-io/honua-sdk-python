@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+from codecs import BOM_UTF8
 from collections import deque
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field, replace
@@ -136,7 +137,7 @@ def _bounding_region(tileset: Mapping[str, Any]) -> list[float] | None:
 
 def _tileset_document(payload: bytes, path: str) -> Mapping[str, Any]:
     try:
-        document = json.loads(payload.decode("utf-8"))
+        document = json.loads(payload.decode("utf-8-sig"))
     except ValueError as error:
         raise HonuaSceneError(f"Scene {path} was malformed.") from error
     if not isinstance(document, Mapping):
@@ -146,19 +147,25 @@ def _tileset_document(payload: bytes, path: str) -> Mapping[str, Any]:
 
 def _json_object(payload: bytes) -> Mapping[str, Any]:
     """Return the JSON object that *payload* holds, or an empty one for a binary tile."""
-    if not payload.lstrip().startswith(b"{"):
+    text = payload.removeprefix(BOM_UTF8)
+    if not text.lstrip().startswith(b"{"):
         return {}
     try:
-        document = json.loads(payload)
-    except (ValueError, RecursionError):
+        document = json.loads(text)
+    except ValueError:
         return {}
+    except RecursionError as error:
+        raise HonuaSceneError("A JSON tile of the scene is nested too deeply.") from error
     return document if isinstance(document, Mapping) else {}
 
 
 def _named_files(gltf: Mapping[str, Any]) -> Iterator[Any]:
     for member in ("buffers", "images"):
         entries = gltf.get(member)
-        yield from (entry.get("uri") for entry in entries or () if isinstance(entry, Mapping))
+        if isinstance(entries, Mapping):  # glTF 1.0
+            entries = list(entries.values())
+        if isinstance(entries, list):
+            yield from (entry.get("uri") for entry in entries if isinstance(entry, Mapping))
 
 
 def _is_external(uri: Any) -> bool:

@@ -85,7 +85,8 @@ of the client, unless `SceneAccessFetchOptions(timeout=...)` sets one.
 `HonuaSceneError` instead of returning a package with gaps: when the scene has more than `max_tilesets` tilesets
 or `max_package_bytes` bytes, uses implicit tiling, has a malformed tileset, or has a `.gltf` tile with files of
 its own. The scene needs bounds, or a root tile with a bounding region that does not cross the antimeridian. The
-SDK does not look inside binary tiles: publish `.glb` and `.b3dm` tiles with their buffers and images embedded.
+SDK does not look inside binary tiles: publish `.glb` and `.b3dm` tiles with their buffers and images embedded. A
+metadata schema that the tileset names with `schemaUri` is not in the package.
 
 ## Optional I3S SceneServer layer document
 

@@ -199,11 +199,21 @@ async def test_a_nested_tileset_is_known_by_its_content() -> None:
         assert result.manifest.assets[2].type == result.manifest.assets[1].type
 
 
-@pytest.mark.parametrize("uri", ["m.bin", "data:application/octet-stream;base64,AAAA"])
-async def test_a_tile_that_names_other_files_gives_no_package(uri: str) -> None:
-    files = {"tileset.json": _tileset("m.gltf"), "m.gltf": json.dumps({"buffers": [{"uri": uri}]}).encode()}
+@pytest.mark.parametrize(
+    ("tile", "is_complete"),
+    [
+        (b'{"buffers": [{"uri": "data:application/octet-stream;base64,AAAA"}]}', True),
+        (b'{"buffers": 5}', True),
+        (b'{"buffers": [{"uri": "m.bin"}]}', False),
+        (b'\xef\xbb\xbf{"images": [{"uri": "m.png"}]}', False),
+        (b'{"buffers": {"body": {"uri": "m.bin"}}}', False),
+    ],
+    ids=["embedded", "malformed", "buffer", "image after a byte order mark", "glTF 1.0"],
+)
+async def test_a_tile_that_names_other_files_gives_no_package(tile: bytes, is_complete: bool) -> None:
+    files = {"tileset.json": _tileset("m.gltf"), "m.gltf": tile}
     for result in await _with_both_clients(_scene(files, []), lambda c: c.scenes().build_offline_package("campus")):
-        assert isinstance(result, HonuaSceneError) == (uri == "m.bin")
+        assert isinstance(result, HonuaSceneError) != is_complete
 
 
 async def test_a_root_that_names_itself_counts_once() -> None:

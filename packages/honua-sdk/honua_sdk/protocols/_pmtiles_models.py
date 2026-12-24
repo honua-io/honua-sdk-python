@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from typing import Any, Literal
 
 from honua_sdk.errors import HonuaError
@@ -43,7 +43,7 @@ class HonuaPmtilesError(HonuaError):
 
 @dataclass(frozen=True, slots=True)
 class PmtilesLimits:
-    """Hard transfer ceilings for bounded PMTiles HTTP range reads."""
+    """Transfer ceilings for bounded PMTiles HTTP range reads. Raise one to read an archive with larger tiles."""
 
     max_requests: int = DEFAULT_PMTILES_MAX_REQUESTS
     max_range_bytes: int = DEFAULT_PMTILES_MAX_RANGE_BYTES
@@ -214,27 +214,20 @@ def tile_content_type(tile_kind: PmtilesTileKind) -> str:
     return _TILE_CONTENT_TYPE.get(tile_kind, "application/octet-stream")
 
 
-def normalize_limits(limits: PmtilesLimits | None) -> PmtilesLimits:
-    src = limits or PmtilesLimits()
-    specs = (
-        ("max_requests", src.max_requests, DEFAULT_PMTILES_MAX_REQUESTS),
-        ("max_range_bytes", src.max_range_bytes, DEFAULT_PMTILES_MAX_RANGE_BYTES),
-        ("max_total_bytes", src.max_total_bytes, DEFAULT_PMTILES_MAX_TOTAL_BYTES),
-        ("max_decompressed_bytes", src.max_decompressed_bytes, DEFAULT_PMTILES_MAX_DECOMPRESSED_BYTES),
-    )
-    resolved: dict[str, int] = {}
-    for name, val, cap in specs:
-        if isinstance(val, bool) or not isinstance(val, int) or val <= 0:
-            raise HonuaPmtilesError("invalid-request", f"{name} must be a positive integer.")
-        resolved[name] = min(val, cap)
-    return PmtilesLimits(**resolved)
+def checked_limits(limits: PmtilesLimits | None) -> PmtilesLimits:
+    checked = limits or PmtilesLimits()
+    for limit in fields(checked):
+        value = getattr(checked, limit.name)
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            raise HonuaPmtilesError("invalid-request", f"{limit.name} must be a positive integer.")
+    return checked
 
 
 class TransferBudget:
     """Tracks cumulative request, byte, and validator invariants across range reads."""
 
     def __init__(self, limits: PmtilesLimits) -> None:
-        self.limits = normalize_limits(limits)
+        self.limits = checked_limits(limits)
         self.requests = 0
         self.bytes_fetched = 0
         self.decompressed_bytes = 0

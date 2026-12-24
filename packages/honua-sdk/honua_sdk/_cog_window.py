@@ -246,10 +246,16 @@ def decode_tile_bytes(
 
 
 def decode_level_tile(compressed: bytes, metadata: CogMetadata, level: CogOverviewLevel) -> bytes:
-    """Decode one tile of *level*, with the JPEG tables that its tiles share."""
-    if metadata.compression.upper() == "JPEG":
-        compressed = complete_jpeg_tile(compressed, level.jpeg_tables, metadata)
-    return decode_tile_bytes(compressed, metadata, (level.tile_width, level.tile_height))
+    """Decode one tile of *level*, as that level stores it and with the JPEG tables that its tiles share."""
+    storage = replace(
+        metadata,
+        compression=metadata.compression if level.compression is None else level.compression,
+        predictor=metadata.predictor if level.predictor is None else level.predictor,
+        photometric=metadata.photometric if level.photometric is None else level.photometric,
+    )
+    if storage.compression.upper() == "JPEG":
+        compressed = complete_jpeg_tile(compressed, level.jpeg_tables, storage)
+    return decode_tile_bytes(compressed, storage, (level.tile_width, level.tile_height))
 
 
 def decode_mask_tile(compressed: bytes, metadata: CogMetadata, mask: CogMask) -> bytes:

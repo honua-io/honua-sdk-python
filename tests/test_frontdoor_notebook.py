@@ -77,8 +77,20 @@ def test_result_repr_html_escapes_xss_and_renders_truncation() -> None:
     assert "No features returned." in Result()._repr_html_()
 
 
+class _IndexWithoutName:
+    nlevels = 1
+    names = (None,)
+
+    def map(self, _convert: Any) -> _IndexWithoutName:
+        return self
+
+    def set_names(self, _names: list[Any]) -> _IndexWithoutName:
+        return self
+
+
 class _FrameWithoutColumns:
     dtypes: ClassVar[dict[str, Any]] = {}
+    index = _IndexWithoutName()
 
     def copy(self, *, deep: bool) -> _FrameWithoutColumns:
         return self

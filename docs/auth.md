@@ -121,8 +121,9 @@ with a word such as token, secret or session, or one that ends in `-Key`, apart 
 
 A credential goes over plain HTTP only to `localhost` and loopback addresses. This
 covers the arguments of the client, a header, a query or form parameter or a user name
-in the URL, and the token of a protected scene. A parameter called just `token` counts
-under a GeoServices REST path only, because elsewhere it marks a page of a list. Any other plain HTTP address raises
+in the URL, and the token of a protected scene. In a request of the data
+clients, a parameter called just `token` counts under a GeoServices REST path only, because
+elsewhere it marks a page of a list. In the address of a raster or an MCP server it always counts. Any other plain HTTP address raises
 `ValueError` before the request, unless you pass `allow_insecure_http=True` or set
 `HONUA_ALLOW_INSECURE_HTTP=1`.
 

@@ -222,7 +222,7 @@ class AsyncCogClient:
 
     def open_url(self, url: str, *, options: _cm.CogSessionOptions | None = None) -> AsyncCogSession:
         """Open a direct HTTP Range session against an HTTP(S) COG URL."""
-        return AsyncCogSession.open(url, options=options)
+        return AsyncCogSession.open(url, options=options or _cm.options_like(self.client))
 
     def open_stac_asset(
         self,
@@ -231,7 +231,7 @@ class AsyncCogClient:
         options: _cm.CogSessionOptions | None = None,
     ) -> AsyncCogSession:
         """Open a direct HTTP Range session from a STAC GeoTIFF/COG asset mapping."""
-        return AsyncCogSession.from_stac_asset(asset, options=options)
+        return AsyncCogSession.from_stac_asset(asset, options=options or _cm.options_like(self.client))
 
     def check_support(self, metadata: _cm.CogMetadata, output_format: str = "png") -> _cm.CogSupportEvaluation:
         """Evaluate parsed COG metadata against Honua's managed direct-serve support matrix."""

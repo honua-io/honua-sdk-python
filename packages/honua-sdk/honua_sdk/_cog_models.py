@@ -213,6 +213,7 @@ class CogSessionOptions:
     ``from_stac_asset`` takes the address from the asset. It sends a credential, in ``headers`` or
     in the ``client``, only to one of the ``approved_origins``, such as ``https://cdn.example``.
     ``allow_insecure_http`` lets a credential go over plain HTTP to a host that is not loopback.
+    A session that ``client.cog()`` opens without options takes this from the client.
     """
 
     client: Any = None
@@ -230,6 +231,11 @@ class CogSessionOptions:
         if any(is_credential_header(name) for name in self.headers or ()):
             return True
         return isinstance(self.client, httpx.Client | httpx.AsyncClient) and has_own_credentials(self.client)
+
+
+def options_like(client: object) -> CogSessionOptions:
+    """Return the options of a session that is opened through *client* without any of its own."""
+    return CogSessionOptions(allow_insecure_http=getattr(client, "_init_allow_insecure_http", False))
 
 
 def range_request_options(options: CogSessionOptions) -> dict[str, Any]:

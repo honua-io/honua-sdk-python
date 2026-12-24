@@ -192,10 +192,34 @@ def test_offline_files_are_readable_only_by_the_user_who_creates_them(tmp_path: 
         assert store.get_replica("r") is not None
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows files take the permissions of their folder")
+def test_an_offline_file_behind_a_link_is_private_too(tmp_path: Path) -> None:
+    (tmp_path / "link.sqlite").symlink_to(tmp_path / "field.sqlite")
+    with LocalReplicaStore(tmp_path / "link.sqlite"):
+        assert stat.S_IMODE((tmp_path / "field.sqlite").stat().st_mode) == 0o600
+
+
 def test_the_guide_says_that_offline_files_are_not_encrypted() -> None:
     guide = (Path(__file__).parents[1] / "docs" / "offline-replica-sync.md").read_text(encoding="utf-8")
 
     assert "is not encrypted" in " ".join(guide.split())
+
+
+@pytest.mark.parametrize("levels", [1, 2])
+def test_a_map_preview_shows_a_named_index_as_text(monkeypatch: pytest.MonkeyPatch, levels: int) -> None:
+    geopandas = pytest.importorskip("geopandas")
+    pandas = pytest.importorskip("pandas")
+    markup, text = "<img src=x>", "&lt;img src=x&gt;"
+    index = pandas.MultiIndex.from_arrays([[markup, "b"], [1, 2]][:levels], names=[markup, "number"][:levels])
+    frame = geopandas.GeoDataFrame({"a": [1, 2]}, geometry=geopandas.points_from_xy([0, 1], [0, 1]))
+    frame.index = index if levels > 1 else index.get_level_values(0)
+    monkeypatch.setattr(geopandas.GeoDataFrame, "explore", lambda self, **options: self)
+
+    shown = explore_geodataframe(frame, renderer="geopandas")
+
+    assert (shown.index.names[0], frame.index.names[0]) == (text, markup)
+    assert shown.index.get_level_values(0).tolist() == [text, "b"]
+    assert shown.index.get_level_values(levels - 1).tolist() == ([1, 2] if levels > 1 else [text, "b"])
 
 
 def test_a_map_preview_shows_attributes_as_text(monkeypatch: pytest.MonkeyPatch) -> None:

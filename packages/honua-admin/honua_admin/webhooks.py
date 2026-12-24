@@ -38,6 +38,7 @@ class AlertChannelType(StrEnum):
     AZURE_EVENTHUB = "azure_eventhub"
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class AlertChannelState:
     """Pause/resume delivery state for an alert notification channel."""

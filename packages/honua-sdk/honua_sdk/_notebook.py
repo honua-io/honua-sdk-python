@@ -6,6 +6,7 @@ import html
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from ._redaction import redact_url
 from ._result_crs import _crs_for_typed
 
 _MAX_PREVIEW_ROWS = 5
@@ -65,7 +66,7 @@ def render_source_html(source: Any) -> str:
     if locator.entity_set is not None:
         rows.append(("Entity Set", locator.entity_set))
     if locator.url is not None:
-        rows.append(("URL", locator.url))
+        rows.append(("URL", redact_url(locator.url)))
     caps = ", ".join(sorted(descriptor.capabilities))
     if caps:
         rows.append(("Capabilities", caps))
@@ -209,7 +210,16 @@ def _with_attributes_as_text(gdf: Any) -> Any:
     for name in attributes:
         if gdf.dtypes[name].kind not in "biufcmM":
             shown[name] = _as_text(gdf[name])
+    shown.index = _index_as_text(gdf.index)
     return shown.rename(columns={name: _as_text(name) for name in attributes})
+
+
+def _index_as_text(index: Any) -> Any:
+    if index.nlevels > 1:
+        shown = index.set_levels([level.map(_as_text) for level in index.levels])
+    else:
+        shown = index.map(_as_text)
+    return shown.set_names([_as_text(name) for name in index.names])
 
 
 def _explore_with_geopandas(gdf: Any, viz_kwargs: Mapping[str, Any]) -> Any:

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import inspect
+from typing import Any
+
 import httpx
 import pytest
 
@@ -234,3 +237,17 @@ async def test_folder_featureserver_and_signed_query_params_preserved() -> None:
     ) as asconn:
         assert (await asconn.stac().catalog())["id"] == "secure-cat"
     assert all("sig=abc" in u for u in signed_urls) and len(signed_urls) == 4
+
+
+@pytest.mark.parametrize("connect", [connect_source, async_connect_source])
+@pytest.mark.anyio
+async def test_a_raster_opens_over_plain_http_when_its_connection_opted_in(connect: Any) -> None:
+    address = "http://data.example.com/dem.tif?sig=abc"
+    for opted_in in (True, False):
+        connection = connect(address, allow_insecure_http=opted_in)
+        connection = await connection if inspect.isawaitable(connection) else connection
+        if opted_in:
+            assert connection.open_cog() is not None
+        else:
+            with pytest.raises(ValueError, match="allow_insecure_http"):
+                connection.open_cog()

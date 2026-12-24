@@ -189,7 +189,7 @@ def open_database(path: str) -> sqlite3.Connection:
 def _create_private_file(path: str) -> None:
     """Create *path* before the database does, which gives its companion files the same permissions."""
     try:
-        os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600))
+        os.close(os.open(os.path.realpath(path), os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600))
     except FileExistsError:
         return
     except OSError as error:

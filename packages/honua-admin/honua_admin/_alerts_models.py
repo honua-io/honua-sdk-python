@@ -144,6 +144,7 @@ class AlertRuleTestRequest:
         return payload
 
 
+@print_without_credentials
 @dataclass(frozen=True, slots=True)
 class AlertChannelValidation:
     """Per-channel readiness check returned by rule validation."""

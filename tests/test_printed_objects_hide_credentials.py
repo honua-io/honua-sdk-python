@@ -14,9 +14,12 @@ import pytest
 
 import honua_admin
 import honua_sdk
+from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaError, SourceDescriptor, SourceLocator
 from honua_sdk._cog_window import WindowPlan
 from honua_sdk._masked_printing import print_without_credentials
 from honua_sdk._feature_reference import CoordinateSystem
+from honua_sdk.protocols._scene_models import HonuaSceneEndpoint, HonuaSceneResolution
+from honua_sdk.protocols._scene_open import _opened_scene_html, _OpenedState
 
 _SECRET = "hunter2hunter2"
 _ADDRESS = f"https://user:{_SECRET}@data.example.test/tiles?token={_SECRET}&f=json"
@@ -34,7 +37,7 @@ _ROWS = {"ApplyEditsResult", "EditOperationResult", "Feature", "FeatureSet", "H3
     "_CursorEdit",
 }
 _CREDENTIALS = re.compile(r"^(?:api_key|bearer_token|confirmation_token|password|secret|auth_provider)$")
-_ADDRESSES = re.compile(r"(?<!crs)(?:^|_)(?:url|href)$|^(?:target_)?uri$|^(?:tiles|result_artifacts|destination|channels|last_error|diff|raw_xml)$")
+_ADDRESSES = re.compile(r"(?<!crs)(?:^|_)(?:url|href)$|^(?:target_)?uri$|^(?:tiles|result_artifacts|destination|channels?|last_error|diff|raw_xml)$")
 
 
 def _modules() -> Iterator[Any]:
@@ -98,3 +101,19 @@ def test_an_address_object_is_printed_without_its_credential() -> None:
         base_url: httpx.URL
 
     assert _SECRET not in repr(Target(httpx.URL(_ADDRESS)))
+
+
+@pytest.mark.parametrize("client_type", [HonuaClient, AsyncHonuaClient])
+def test_the_notebook_card_of_a_source_hides_the_credential_of_its_address(client_type: Any) -> None:
+    descriptor = SourceDescriptor("parcels", "wfs", SourceLocator(url=_ADDRESS))
+    card = client_type("https://data.example.test").source(descriptor)._repr_html_()
+
+    assert (_SECRET in card, "[REDACTED]" in card) == (False, True)
+
+
+def test_the_notebook_card_of_a_scene_hides_the_credential_of_its_address() -> None:
+    endpoint = HonuaSceneEndpoint(kind="tileset", url=_ADDRESS, format="3d-tiles")
+    resolution = HonuaSceneResolution(scene_id="campus", endpoints=(endpoint,))
+    card = _opened_scene_html(_OpenedState(resolution, endpoint, HonuaError, None), None)
+
+    assert (_SECRET in card, "[REDACTED]" in card) == (False, True)

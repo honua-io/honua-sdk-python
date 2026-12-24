@@ -334,13 +334,18 @@ Where the coordinates are:
 
 | Geometry | Coordinates |
 |---|---|
+| `Feature` or `QueryFeature` from a query or a file | The system that the feature was read in, its `spatial_reference`. The server projects them into the layer. |
 | GeoDataFrame with a CRS | The CRS of the frame. The server projects them into the layer. |
-| GeoJSON geometry | Longitude and latitude, EPSG:4326. The server projects them into the layer. |
+| GeoJSON geometry | The system that the feature or the geometry names, or else longitude and latitude, EPSG:4326. The server projects them into the layer. |
+| Any geometry without a stated system in `update_row()` of a cursor | The system that the row was read in. GeoJSON is an exception when the row is not GeoJSON: it is EPSG:4326. |
 | GeoServices geometry with a `spatialReference` | As stated. The server projects them into the layer. |
 | Shapely geometry, a GeoServices geometry without a `spatialReference`, or a GeoDataFrame without a CRS | The coordinates of the layer. |
 
-A feature object does not record the CRS that a query asked for. To write back rows that you read in
-another CRS, use the GeoDataFrame of the result, which does.
+So you can read rows in any CRS, change them and write them back. When a query asked for a CRS and the
+response does not say which one it used, the system is unknown, and a write raises
+`HonuaInvalidFeatureError`. Set `spatial_reference` on the feature, or the CRS on the frame, to name it.
+`replace_item()`, `create_item()` and `patch_item()` of OGC API Features send the system that the item
+was read in, and raise `ValueError` when it is unknown.
 
 An edit over gRPC carries no spatial reference. The SDK checks that stated references match the layer
 and raises `HonuaInvalidFeatureError` when they do not.

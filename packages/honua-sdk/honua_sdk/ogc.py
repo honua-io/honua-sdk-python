@@ -3,20 +3,23 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
+from copy import deepcopy
 from typing import Any
 
 import httpx
 
 from ._async_page_walker import walk_json_pages_async, walk_rows_async
+from ._axis_order import _puts_north_first
 from ._bbox import format_bbox
 from ._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
-from ._geojson_crs import with_page_crs_on_features
+from ._feature_reference import geojson_reference, geometry_reference
+from ._geojson_crs import UNKNOWN_CRS_MEMBER, with_page_crs_on_features
 from ._http import encode_path_segment
 from ._json_pages import JsonPageRequest, JsonPageSource, PageLayout, dict_rows, json_page_window
 from ._page_walk import PageWindow
 from ._page_walker import walk_json_pages, walk_rows
 from ._responses import parse_json_response_body, with_rows
-from ._result_crs import crs_uri
+from ._result_crs import _GEOJSON_DEFAULT_CRS, _crs_from_spatial_reference, _is_crs84, crs_uri
 from .protocols._h3 import (
     _AsyncOgcCollectionH3Mixin,
     _AsyncOgcH3Mixin,
@@ -95,15 +98,34 @@ def _item_params(
     return params
 
 
+def _stated_crs(feature: Mapping[str, Any]) -> str | None:
+    """Return the CRS that *feature* names other than by ``coordRefSys``. ``None`` means longitude, latitude."""
+    reference = geometry_reference(feature.get("geometry")) or geojson_reference(feature)
+    if not feature.get("geometry") or reference is None:
+        return None
+    crs = _crs_from_spatial_reference(reference)
+    if crs == _GEOJSON_DEFAULT_CRS:
+        return None
+    if crs is None or _puts_north_first(crs):
+        raise ValueError(
+            f"The geometry is in {crs or 'an unknown system'} by the statement of the feature, which does not say in"
+            " which axis order. Name the coordinate system of the geometry with crs."
+        )
+    return crs
+
+
 def _content_crs(
     feature: Mapping[str, Any], crs: str | None, extra_headers: Mapping[str, str] | None
 ) -> dict[str, str]:
     """Return the header that names the CRS of the coordinates in *feature*, when the caller stated it.
 
-    ``crs`` comes before a ``Content-Crs`` of the caller's own, which comes before the ``coordRefSys`` of the feature.
+    ``crs`` comes before a ``Content-Crs`` of the caller's own, which comes before what the feature states.
+    A geometry in a system that is unknown, or that only fixes x, y order for a north-first system, is refused.
     """
     own_header = {name.lower(): value for name, value in (extra_headers or {}).items()}.get("content-crs")
     stated = next((item for item in (crs, own_header, feature.get("coordRefSys")) if item is not None), None)
+    if stated is None:
+        stated = _stated_crs(feature)
     if stated is None:
         return {}
     identifier = crs_uri(stated).strip() if isinstance(stated, str) else ""
@@ -124,12 +146,23 @@ def _features_from_collection(response: Mapping[str, Any]) -> list[JsonObject]:
     return dict_rows(response, "features")
 
 
+def _asks_for_another_crs(request: httpx.Request) -> bool:
+    """Whether *request* asks for other coordinates than the longitude, latitude of GeoJSON."""
+    asked_for = request.url.params.get("crs")
+    return bool(asked_for) and not _is_crs84(asked_for)
+
+
 def _json_with_crs(response: httpx.Response) -> JsonObject:
-    """Return a JSON body that keeps the ``Content-Crs`` header, as ``coordRefSys``, with its coordinates."""
+    """Return a JSON body that states the CRS of its coordinates, from the ``Content-Crs`` header.
+
+    When the request named a CRS and the response names none, the body states that it is unknown.
+    """
     body = parse_json_response_body(response)
     content_crs = response.headers.get("Content-Crs", "").strip().strip("<>")
     if content_crs:
         body.setdefault("coordRefSys", content_crs)
+    elif _asks_for_another_crs(response.request) and geojson_reference(body) is None:
+        body.update(deepcopy(UNKNOWN_CRS_MEMBER))
     return body
 
 

@@ -20,6 +20,8 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from ._axis_order import x_first
+from ._feature_reference import axis_uri, feature_reference, geometry_reference, geoservices_label
 from .models._geometry import geojson_to_geoservices_geometry
 
 # Spatial relationships
@@ -120,7 +122,7 @@ def coerce_geometry(geometry: Any, *, default_type: str | None = None) -> tuple[
         raise ValueError("spatial_filter requires a geometry.")
     # shapely / GeoJSON-like objects expose __geo_interface__.
     if not isinstance(geometry, Mapping) and hasattr(geometry, "__geo_interface__"):
-        geometry = geometry.__geo_interface__
+        geometry = _with_reference_of(geometry)
     if not isinstance(geometry, Mapping):
         raise TypeError(
             "spatial_filter geometry must be a GeoServices JSON mapping, a GeoJSON "
@@ -129,14 +131,29 @@ def coerce_geometry(geometry: Any, *, default_type: str | None = None) -> tuple[
 
     # GeoJSON geometry: has a "type" + "coordinates".
     if "type" in geometry and "coordinates" in geometry:
-        return _geojson_geometry_to_geoservices(geometry), _GEOJSON_TO_GEOSERVICES_TYPE.get(
-            str(geometry.get("type")), "esriGeometryPolygon"
-        )
+        converted = _geojson_geometry_to_geoservices(geometry)
+        stated = geoservices_label(geometry_reference(geometry) or {})
+        located = converted if stated is None else {**converted, "spatialReference": stated}
+        return located, _GEOJSON_TO_GEOSERVICES_TYPE.get(str(geometry.get("type")), "esriGeometryPolygon")
 
     plain = _thaw_json_value(geometry)
     if default_type is not None:
         return plain, default_type
     return plain, _geoservices_geometry_type(plain)
+
+
+def _with_reference_of(shape: Any) -> Any:
+    """Return the GeoJSON of *shape* in x, y order. That of a feature states the system that the feature was read in."""
+    interface = shape.__geo_interface__
+    reference = feature_reference(shape)
+    if reference is None or not isinstance(interface, Mapping):
+        return interface
+    label = geoservices_label(reference)
+    if label is None:
+        raise ValueError(
+            "The coordinate system of the feature in spatial_filter is unknown. Pass its geometry, with in_sr."
+        )
+    return {**x_first(interface, axis_uri(reference)), "spatialReference": label}
 
 
 def _geoservices_geometry_type(geometry: Mapping[str, Any]) -> str:

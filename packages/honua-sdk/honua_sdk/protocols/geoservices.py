@@ -156,7 +156,7 @@ class GeoServicesFeatureServerClient(_SyncProtocol):
                 timeout=timeout,
                 extra_headers=extra_headers,
             )
-            return _feature.read_feature_page(payload)
+            return _feature.read_feature_page(payload, extra_params)
 
         return walk_pages(fetch, _feature.feature_page_window(page_size, limit, extra_params))
 
@@ -694,7 +694,7 @@ class AsyncGeoServicesFeatureServerClient(_AsyncProtocol):
                 timeout=timeout,
                 extra_headers=extra_headers,
             )
-            return _feature.read_feature_page(payload)
+            return _feature.read_feature_page(payload, extra_params)
 
         window = _feature.feature_page_window(page_size, limit, extra_params)
         async for page in walk_pages_async(fetch, window):

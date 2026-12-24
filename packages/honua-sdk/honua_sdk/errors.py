@@ -377,7 +377,11 @@ class HonuaError(Exception):
         return _restore_error, (type(self), self.args), self.__dict__
 
 
-class HonuaInvalidFeatureError(HonuaError, ValueError):
+class HonuaInvalidArgumentError(HonuaError, ValueError):
+    """Raised before any request when an argument has a value that the SDK cannot use. The message names it."""
+
+
+class HonuaInvalidFeatureError(HonuaInvalidArgumentError):
     """Raised before any request when a value passed as an edit is not a feature the server can store."""
 
 

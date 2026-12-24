@@ -27,7 +27,10 @@ been applied all the same. A paged read that cannot reach its last row raises
 [`HonuaIncompleteResultError`][honua_sdk.errors.HonuaIncompleteResultError].
 An edit with a value that is not a feature raises
 [`HonuaInvalidFeatureError`][honua_sdk.errors.HonuaInvalidFeatureError] before a
-request is sent.
+request is sent. It is a
+[`HonuaInvalidArgumentError`][honua_sdk.errors.HonuaInvalidArgumentError], which
+names any other argument that the SDK cannot use, such as a bounding box of three
+numbers, and is a ``ValueError`` too.
 
 The text of an HTTP error includes what the server explained, such as the name
 of an unknown field; ``error.details`` holds the same explanations as a tuple.
@@ -67,4 +70,5 @@ for retry recipes, and [Clients](clients.md) for how `timeout=` and
 ::: honua_sdk.errors.HonuaGrpcTransportError
 ::: honua_sdk.errors.HonuaGrpcTimeoutError
 ::: honua_sdk.errors.HonuaIncompleteResultError
+::: honua_sdk.errors.HonuaInvalidArgumentError
 ::: honua_sdk.errors.HonuaInvalidFeatureError

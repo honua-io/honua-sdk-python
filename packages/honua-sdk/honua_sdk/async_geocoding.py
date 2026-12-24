@@ -299,7 +299,11 @@ class AsyncHonuaGeocodingClient:
         addresses: Sequence[str | BatchGeocodeRecord],
         options: BatchGeocodeOptions | None = None,
     ) -> BatchGeocodeResult:
-        """Batch-geocode addresses via ``GeocodeServer/geocodeAddresses``."""
+        """Batch-geocode addresses via ``GeocodeServer/geocodeAddresses``.
+
+        Each result is matched to its input by the id that was sent for it. A server that
+        numbers its results by position does not use those ids, and the call raises instead of guessing.
+        """
         opts = options or BatchGeocodeOptions()
         if not addresses:
             return _geocoding_batch.empty_batch_result(opts)

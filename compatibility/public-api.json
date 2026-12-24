@@ -8342,6 +8342,7 @@
         "HonuaGrpcTransportError",
         "HonuaHttpError",
         "HonuaIncompleteResultError",
+        "HonuaInvalidArgumentError",
         "HonuaInvalidFeatureError",
         "HonuaRasterBudgetError",
         "HonuaRasterConcurrencyError",
@@ -10728,6 +10729,11 @@
           "module": "honua_sdk.errors",
           "qualname": "HonuaIncompleteResultError",
           "signature": "(reason: 'str', *, rows_read: 'int', resume_offset: 'int') -> 'None'"
+        },
+        "HonuaInvalidArgumentError": {
+          "kind": "class",
+          "module": "honua_sdk.errors",
+          "qualname": "HonuaInvalidArgumentError"
         },
         "HonuaInvalidFeatureError": {
           "kind": "class",

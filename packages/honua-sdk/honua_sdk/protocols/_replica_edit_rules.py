@@ -71,7 +71,9 @@ def _check_payload(edit: LocalEditDraft, object_id_field: str | None) -> None:
     for key in _FEATURE_KEYS:
         if payload.get(key) is not None and not isinstance(payload[key], Mapping):
             raise HonuaReplicaSyncError(f"The {key} of an offline {edit.operation} must be a mapping.")
-    if not _attributes_without_object_id(payload, object_id_field) and payload.get("geometry") is None:
+    removes_geometry = edit.operation == "update" and "geometry" in payload
+    has_geometry = payload.get("geometry") is not None or removes_geometry
+    if not has_geometry and not _attributes_without_object_id(payload, object_id_field):
         raise HonuaReplicaSyncError(f"An offline {edit.operation} needs at least one attribute or a geometry.")
     try:
         json.dumps(payload, allow_nan=False)
@@ -215,6 +217,39 @@ def conflicting_edit(edits: Sequence[PendingLocalEdit], conflict: ReplicaConflic
         return named
     in_server_order = [edit for operation in _OPERATIONS_IN_SERVER_ORDER for edit in _of_operation(edits, operation)]
     return next(iter(in_server_order[conflict.edit_index : conflict.edit_index + 1]), None)
+
+
+def with_queued_edits(
+    conflicts: Sequence[ReplicaConflictRecord], edits: Sequence[PendingLocalEdit]
+) -> tuple[ReplicaConflictRecord, ...]:
+    """Return *conflicts* with the edit of the queue that each of them is about."""
+    return tuple(_with_client_edit(conflict, conflicting_edit(edits, conflict)) for conflict in conflicts)
+
+
+def _with_client_edit(conflict: ReplicaConflictRecord, edit: PendingLocalEdit | None) -> ReplicaConflictRecord:
+    if edit is None:
+        return conflict
+    return replace(conflict, client_edit=LocalEditDraft(edit.layer_id, edit.operation, edit.object_id, edit.payload))
+
+
+def with_sent_edits(
+    conflicts: Sequence[ReplicaConflictRecord], layers: Sequence[ReplicaLayerEdits]
+) -> tuple[ReplicaConflictRecord, ...]:
+    """Return *conflicts* with the edit of the request that each of them is about, which its ``edit_index`` names."""
+    edits_of_layer = {layer.layer_id: layer for layer in layers}
+    return tuple(_with_sent_edit(conflict, edits_of_layer.get(conflict.layer_id)) for conflict in conflicts)
+
+
+def _with_sent_edit(conflict: ReplicaConflictRecord, layer: ReplicaLayerEdits | None) -> ReplicaConflictRecord:
+    if layer is None:
+        return conflict
+    drafts = [
+        *(LocalEditDraft(layer.layer_id, "add", None, feature) for feature in layer.adds),
+        *(LocalEditDraft(layer.layer_id, "update", conflict.object_id, feature) for feature in layer.updates),
+        *(LocalEditDraft(layer.layer_id, "delete", object_id) for object_id in layer.delete_ids),
+    ]
+    named = drafts[conflict.edit_index : conflict.edit_index + 1] if conflict.edit_index >= 0 else []
+    return replace(conflict, client_edit=named[0]) if named else conflict
 
 
 def rejected_edits(edits: Sequence[PendingLocalEdit], result: SynchronizeReplicaResult) -> dict[int, str]:

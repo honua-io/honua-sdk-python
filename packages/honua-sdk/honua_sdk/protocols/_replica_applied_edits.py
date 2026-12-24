@@ -20,7 +20,8 @@ def feature_after(edit: PendingLocalEdit, stored: LocalFeatureRecord | None, obj
     for name, value in (payload.get("attributes") or {}).items():
         attributes[names.get(name.casefold(), name)] = value
     attributes[object_id_field] = edit.object_id
-    return {"attributes": attributes, "geometry": payload.get("geometry") or (stored.geometry if stored else None)}
+    unchanged = stored.geometry if stored is not None else None
+    return {"attributes": attributes, "geometry": payload.get("geometry", unchanged)}
 
 
 def with_server_ids(

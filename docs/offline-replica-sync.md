@@ -51,6 +51,10 @@ with (
     print(f"Cached {len(cached)} features at serverGen={created.server_gen}")
 ```
 
+A server can cut the first copy of a large layer short. `created.exceeded_transfer_limit` is then
+`True`, and `store.get_replica(created.replica_id).is_partial` stays `True` until a `pull_changes()`
+has delivered the features that are missing.
+
 ## Queue offline edits, push, and handle conflicts
 
 While disconnected, enqueue adds, updates, and deletes in FIFO order with `store.queue_edit()`.
@@ -107,7 +111,8 @@ with (
 ```
 
 `queue_edit()` refuses an edit that the server could never apply: an update or delete without an
-object ID, or an add or update without attributes or a geometry. To change a feature that you
+object ID, or an add or update without attributes or a geometry. An update with `"geometry": None`
+removes the geometry; without the key, the geometry stays as it is. To change a feature that you
 added offline, give the add a negative `object_id` and use the same number in the later edits. The
 SDK replaces it with the server's object ID after the add. Edits of one feature reach the server in
 the order you queued them.
@@ -141,9 +146,25 @@ By default (`conflict_handling="lastWriteWins"`) the server applies your edit ov
 With `conflict_handling="manualReview"` it does not apply your edit: the edit stays in the queue
 and the store records a conflict that carries both sides.
 
+`pull_changes()` also finds such changes. When it downloads a change to a feature that has an edit
+in the queue, it opens the conflict at once, with both sides. A later push with `"manualReview"`
+does not send the edit until you choose. A push with `"lastWriteWins"` sends it, and the conflict
+stays open with `applied=True`, so that you can see what the edit replaced. If that push repeated an
+upload whose reply was lost, the change may have come after the edit instead: the next
+`pull_changes()` delivers the row that the server holds. Edits that you pass to
+`push_edits(edits=...)` are not compared with earlier downloads.
+
+The server takes a change as delivered once it has sent it, also when the reply is lost. So after a
+pull that did not finish, a push of the queue with `"manualReview"` raises `HonuaReplicaSyncError` until a
+later pull finishes, also when it repeats an upload whose reply was lost. The same goes for the push
+after a repeated upload, if a pull delivered other changes in between, and for the first push from
+a store file of an earlier release. Edits that were queued before that release's last pull are not
+compared with it. A push that holds only new features, and one with
+`"lastWriteWins"`, is sent anyway.
+
 - `conflict.client_edit` is the edit that you queued.
 - `conflict.server_feature` holds the `attributes` and `geometry` of the server's row. The next
-  `pull_changes()` delivers it. Until then `conflict.server_deleted` is `None`; afterwards it says
+  `pull_changes()` delivers it, if an earlier one has not. Until then `conflict.server_deleted` is `None`; afterwards it says
   whether the server has deleted the feature.
 
 Then choose with `store.resolve_conflict()`:
@@ -154,6 +175,18 @@ Then choose with `store.resolve_conflict()`:
 
 Later edits of the same feature wait in the queue until you choose, and go the same way. If you send
 the edit again with `requeue_edits()` instead, the conflict is resolved once the server applies it.
+When a pull changes a feature of an upload whose reply was lost, a push with `"manualReview"` does not
+repeat that upload, and neither does any push after you have chosen a side. Its updates of other
+features go out again. Its other edits get an `outcome_unknown`, because the server may have applied
+them: requeueing such an add creates the feature a second time, and discarding it leaves the feature
+out of your copy.
+
+An edit with an `outcome_unknown` takes part in the choice. `keep_client` sends it again.
+`keep_server` discards it if a pull has delivered the feature since the edit was sent. Otherwise it
+raises `HonuaReplicaSyncError`, because downloads leave out what your own replica changed, so your
+copy would never show an edit that the server did apply. Choose `keep_client`, or compare the feature
+with the layer and discard the edit with `clear_pending_edits()` first. If you requeue the edit
+yourself, a push with `"manualReview"` still waits for the choice.
 
 ### When the server does not apply an edit
 
@@ -229,6 +262,8 @@ yourself, name the fields with `store.set_object_id_fields(replica_id, {0: "OBJE
 
 For full control over bidirectional sync, conflict policy (`"lastWriteWins"` or
 `"manualReview"`), or idempotency keys, call `sync.synchronize(SynchronizeReplicaOptions(...), store=store)`.
+With a `store`, it downloads from the stored position. A later `replica_server_gen` raises, because the
+store would miss the changes in between.
 Use `sync.extract_changes(ExtractChangesOptions(...))` to inspect deltas without mutating a
 local store.
 

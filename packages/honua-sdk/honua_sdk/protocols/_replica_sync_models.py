@@ -285,6 +285,8 @@ UNRECORDED_REPLICA_SR = 0
 class LocalReplicaState:
     """Persisted metadata and resumable sync tokens for an offline replica.
 
+    ``is_partial`` says that the server cut the first copy short. The first
+    ``pull_changes()`` that completes delivers the features that are missing.
     ``replica_sr`` is ``None`` when the geometries are in the system of each layer, and ``0`` when
     the database file is from a release that did not record it.
     """
@@ -299,6 +301,7 @@ class LocalReplicaState:
     layer_server_gens: Mapping[int, int] = field(default_factory=dict)
     updated_at: int = 0
     replica_sr: int | None = None
+    is_partial: bool = False
 
 
 @dataclass(frozen=True, slots=True)

@@ -4,16 +4,17 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import replace
-from typing import get_args
+from typing import Any, get_args
 
-from ._replica_edit_rules import DEPENDS_ON_REJECTED_EDIT, conflicting_edit
+from ._replica_edit_rules import DEPENDS_ON_REJECTED_EDIT
 from ._replica_store_schema import (
     INSERT_CONFLICT_SQL,
     INSERT_PENDING_EDIT_SQL,
     dumps_json,
+    loads_json,
     now_ms,
     row_to_conflict,
+    row_to_pending_edit,
 )
 from ._replica_sync_models import (
     HonuaReplicaSyncError,
@@ -21,57 +22,78 @@ from ._replica_sync_models import (
     LocalConflictResolution,
     LocalConflictStatus,
     LocalEditDraft,
-    PendingLocalEdit,
     ReplicaConflictRecord,
-    ReplicaLayerEdits,
 )
 
 _WITHHELD_BY_SERVER = "The server kept its own version of the feature."
 _DISCARD_EDITS_SQL = """
 DELETE FROM pending_edits
-WHERE replica_id = ? AND layer_id = ? AND object_id = ? AND outcome_unknown = 0
+WHERE replica_id = ? AND layer_id = ? AND object_id = ?
 """
 _HOLD_QUEUED_EDITS_SQL = """
 UPDATE pending_edits SET rejection = ?
 WHERE replica_id = ? AND layer_id = ? AND object_id = ? AND rejection IS NULL AND upload_key IS NULL
 """
 _REQUEUE_REJECTED_EDITS_SQL = """
-UPDATE pending_edits SET rejection = NULL
-WHERE replica_id = ? AND layer_id = ? AND object_id = ? AND rejection IS NOT NULL AND outcome_unknown = 0
+UPDATE pending_edits SET rejection = NULL, outcome_unknown = 0, overtaken = 0,
+    sent = CASE WHEN upload_key IS NULL THEN 0 ELSE sent END
+WHERE replica_id = ? AND layer_id = ? AND object_id = ?
 """
+_OVERTAKEN = "The server changed the feature after this edit was queued."
+_ROWS_OF_QUEUED_EDITS_SQL = """
+SELECT layer_id, object_id, attributes_json, geometry_json
+FROM pending_edits LEFT JOIN features USING (replica_id, layer_id, object_id)
+WHERE replica_id = ? AND object_id >= 0
+GROUP BY layer_id, object_id HAVING SUM(operation = 'add') = 0
+"""
+_FEATURES_OF_SENT_EDITS_SQL = """
+SELECT DISTINCT layer_id, object_id FROM pending_edits WHERE replica_id = ? AND sent > 0
+"""
+_OVERTAKEN_UPLOADS_SQL = """
+SELECT * FROM pending_uploads WHERE upload_key IN (
+    SELECT upload_key FROM pending_edits
+    WHERE replica_id = ? AND layer_id = ? AND object_id = ? AND upload_key IS NOT NULL AND sent <> 1
+)
+"""
+_MARK_OVERTAKEN_SQL = """
+UPDATE pending_edits SET overtaken = 1, sent = 0
+WHERE replica_id = ? AND layer_id = ? AND object_id = ?
+"""
+_HOLD_OVERTAKEN_EDITS_SQL = """
+UPDATE pending_edits SET rejection = CASE overtaken WHEN 1 THEN ? ELSE ? END
+WHERE replica_id = ? AND rejection IS NULL AND upload_key IS NULL AND (layer_id, object_id) IN (
+    SELECT layer_id, object_id FROM pending_edits WHERE replica_id = ? AND overtaken = 1 AND rejection IS NULL
+)
+"""
+_OVERTAKEN_FEATURES_IN_QUEUE_SQL = """
+SELECT DISTINCT layer_id, object_id FROM pending_edits
+WHERE replica_id = ? AND overtaken = 1 AND rejection IS NULL AND upload_key IS NULL
+"""
+_CLEAR_OVERTAKEN_SQL = """
+UPDATE pending_edits SET overtaken = 0 WHERE (replica_id, layer_id, object_id) IN (
+    SELECT replica_id, layer_id, object_id FROM pending_edits WHERE edit_id = ?
+)
+"""
+_MARK_OVERWRITTEN_SQL = """
+UPDATE conflicts SET applied = 1
+WHERE status = 'open' AND applied = 0 AND (replica_id, layer_id, object_id) IN (
+    SELECT replica_id, layer_id, object_id FROM pending_edits WHERE edit_id = ? AND overtaken = 1
+)
+"""
+_SEND_UPDATES_AGAIN_SQL = """
+UPDATE pending_edits SET rejection = NULL, outcome_unknown = 0
+WHERE edit_id = ? AND operation = 'update' AND overtaken = 0
+"""
+_FOUND_BY_DOWNLOAD = -1
+_REPLACE_FOUND_BY_DOWNLOAD_SQL = """
+DELETE FROM conflicts
+WHERE replica_id = ? AND layer_id = ? AND object_id = ? AND edit_index = ? AND status = 'open' AND applied = 0
+"""
+#: The conflict types of the server, by the operation of the edit and whether the server deleted the feature.
+_CONFLICT_TYPES = {("update", False): 0, ("delete", False): 2, ("update", True): 3, ("delete", True): 7}
 
-
-def with_queued_edits(
-    conflicts: Sequence[ReplicaConflictRecord], edits: Sequence[PendingLocalEdit]
-) -> tuple[ReplicaConflictRecord, ...]:
-    """Return *conflicts* with the edit of the queue that each of them is about."""
-    return tuple(_with_client_edit(conflict, conflicting_edit(edits, conflict)) for conflict in conflicts)
-
-
-def _with_client_edit(conflict: ReplicaConflictRecord, edit: PendingLocalEdit | None) -> ReplicaConflictRecord:
-    if edit is None:
-        return conflict
-    return replace(conflict, client_edit=LocalEditDraft(edit.layer_id, edit.operation, edit.object_id, edit.payload))
-
-
-def with_sent_edits(
-    conflicts: Sequence[ReplicaConflictRecord], layers: Sequence[ReplicaLayerEdits]
-) -> tuple[ReplicaConflictRecord, ...]:
-    """Return *conflicts* with the edit of the request that each of them is about, which its ``edit_index`` names."""
-    edits_of_layer = {layer.layer_id: layer for layer in layers}
-    return tuple(_with_sent_edit(conflict, edits_of_layer.get(conflict.layer_id)) for conflict in conflicts)
-
-
-def _with_sent_edit(conflict: ReplicaConflictRecord, layer: ReplicaLayerEdits | None) -> ReplicaConflictRecord:
-    if layer is None:
-        return conflict
-    drafts = [
-        *(LocalEditDraft(layer.layer_id, "add", None, feature) for feature in layer.adds),
-        *(LocalEditDraft(layer.layer_id, "update", conflict.object_id, feature) for feature in layer.updates),
-        *(LocalEditDraft(layer.layer_id, "delete", object_id) for object_id in layer.delete_ids),
-    ]
-    named = drafts[conflict.edit_index : conflict.edit_index + 1] if conflict.edit_index >= 0 else []
-    return replace(conflict, client_edit=named[0]) if named else conflict
+Feature = tuple[int, int]
+StoredRow = tuple[dict[str, Any], dict[str, Any] | None]
 
 
 class ConflictTable:
@@ -81,7 +103,14 @@ class ConflictTable:
         self._conn = connection
 
     def insert(self, replica_id: str, conflicts: Sequence[ReplicaConflictRecord]) -> int:
-        """Add conflict records and return how many there were."""
+        """Add conflict records and return how many there were.
+
+        One that the server reports takes the place of the one that a download opened for the same edit.
+        """
+        self._conn.executemany(
+            _REPLACE_FOUND_BY_DOWNLOAD_SQL,
+            [(replica_id, conflict.layer_id, conflict.object_id, _FOUND_BY_DOWNLOAD) for conflict in conflicts],
+        )
         self._conn.executemany(INSERT_CONFLICT_SQL, [_conflict_row(replica_id, conflict) for conflict in conflicts])
         return len(conflicts)
 
@@ -148,16 +177,24 @@ class ConflictTable:
             )
 
     def _discard(self, feature: tuple[str, int, int]) -> None:
-        if any(edit["upload_key"] is not None for edit in self._queued_edits(feature)):
+        edits = self._queued_edits(feature)
+        if any(edit["upload_key"] is not None for edit in edits):
             raise HonuaReplicaSyncError(
                 "The outcome of an upload that holds an edit of this feature is unknown."
                 " Push again before you keep the server's version."
+            )
+        if any(edit["outcome_unknown"] and edit["sent"] for edit in edits):
+            raise HonuaReplicaSyncError(
+                "The server may have applied your edit of this feature, and it leaves your own edits out of"
+                " downloads. Choose 'keep_client', or compare the feature with the layer and discard the edit"
+                " with clear_pending_edits() first."
             )
         self._conn.execute(_DISCARD_EDITS_SQL, feature)
 
     def _queued_edits(self, feature: tuple[str, int, int]) -> list[sqlite3.Row]:
         return self._conn.execute(
-            "SELECT * FROM pending_edits WHERE replica_id = ? AND layer_id = ? AND object_id = ?", feature
+            "SELECT * FROM pending_edits WHERE replica_id = ? AND layer_id = ? AND object_id = ? ORDER BY edit_id",
+            feature,
         ).fetchall()
 
     def queue_withheld_edits(self, replica_id: str, conflicts: Sequence[ReplicaConflictRecord]) -> None:
@@ -190,6 +227,101 @@ class ConflictTable:
             ],
         )
 
+    def rows_of_queued_edits(self, replica_id: str) -> dict[tuple[int, int], StoredRow | None]:
+        """Return the stored attributes and geometry of each ``(layer_id, object_id)`` that a queued edit changes."""
+        return {
+            (int(row["layer_id"]), int(row["object_id"])): _stored_row(row)
+            for row in self._conn.execute(_ROWS_OF_QUEUED_EDITS_SQL, (replica_id,)).fetchall()
+        }
+
+    def record_overtaken_edits(
+        self, replica_id: str, rows_before: Mapping[Feature, StoredRow | None], downloaded: Collection[Feature]
+    ) -> None:
+        """Open a conflict for each queued edit whose feature differs from *rows_before*.
+
+        The server does not find this conflict in a later upload, because it counts only the
+        changes that it has not delivered yet. A *downloaded* feature with an edit that was sent
+        counts as changed even if its row is the same: the server may have applied the edit, and
+        another user may have undone it.
+        """
+        rows = self.rows_of_queued_edits(replica_id)
+        sent = {tuple(row) for row in self._conn.execute(_FEATURES_OF_SENT_EDITS_SQL, (replica_id,))}
+        changed = [
+            feature
+            for feature, row in rows_before.items()
+            if rows.get(feature) != row or (feature in sent and feature in downloaded)
+        ]
+        self._conn.executemany(_MARK_OVERTAKEN_SQL, [(replica_id, *feature) for feature in changed])
+        self._open_conflicts(replica_id, changed, rows)
+        self.record_server_rows(replica_id, changed)
+
+    def _open_conflicts(
+        self, replica_id: str, features: Sequence[tuple[int, int]], rows: Mapping[Feature, StoredRow | None]
+    ) -> None:
+        """Open a conflict for each of *features* that has no undecided one."""
+        undecided = {
+            (conflict.layer_id, conflict.object_id)
+            for conflict in self.records(replica_id, "open")
+            if not conflict.applied
+        }
+        conflicts = [
+            self._overtaking_conflict((replica_id, *feature), rows.get(feature))
+            for feature in features
+            if feature not in undecided
+        ]
+        self.insert(replica_id, conflicts)
+
+    def _overtaking_conflict(self, feature: tuple[str, int, int], row: StoredRow | None) -> ReplicaConflictRecord:
+        edit = row_to_pending_edit(self._queued_edits(feature)[0])
+        return ReplicaConflictRecord(
+            layer_id=edit.layer_id,
+            object_id=feature[2],
+            conflict_type=_CONFLICT_TYPES[edit.operation, row is None],
+            edit_index=_FOUND_BY_DOWNLOAD,
+            client_edit=LocalEditDraft(edit.layer_id, edit.operation, edit.object_id, edit.payload),
+        )
+
+    def hold_overtaken_edits(self, replica_id: str) -> None:
+        """Keep each edit of a feature that a download changed in the queue until one side is chosen.
+
+        A feature whose conflict is decided already gets a new one, because its edit could not leave
+        the queue without a choice. The next download delivers the server's side of it.
+        """
+        found = self._conn.execute(_OVERTAKEN_FEATURES_IN_QUEUE_SQL, (replica_id,)).fetchall()
+        features = [(int(row["layer_id"]), int(row["object_id"])) for row in found]
+        self._open_conflicts(replica_id, features, self.rows_of_queued_edits(replica_id))
+        self._conn.execute(_HOLD_OVERTAKEN_EDITS_SQL, (_OVERTAKEN, DEPENDS_ON_REJECTED_EDIT, replica_id, replica_id))
+
+    def mark_sent_again(self, upload_key: str) -> None:
+        """Record that the server may apply the edits of a repeated upload over a change that a download brought."""
+        self._conn.execute("UPDATE pending_edits SET sent = 2 WHERE upload_key = ? AND sent = 0", (upload_key,))
+
+    def is_overtaken(self, upload_key: str) -> bool:
+        """Whether an upload holds an edit of a feature that a download has changed since it was first sent."""
+        found = self._conn.execute(
+            "SELECT 1 FROM pending_edits WHERE upload_key = ? AND sent <> 1 LIMIT 1", (upload_key,)
+        )
+        return found.fetchone() is not None
+
+    def overtaken_uploads(self, feature: tuple[str, int, int]) -> list[sqlite3.Row]:
+        """Return the stored uploads with an edit of *feature*, which a download has changed since."""
+        return self._conn.execute(_OVERTAKEN_UPLOADS_SQL, feature).fetchall()
+
+    def send_updates_again(self, edit_ids: Collection[int]) -> None:
+        """Queue the updates among *edit_ids* again, which changes nothing if the server has applied them.
+
+        Those of a feature that a download has changed keep waiting for a choice.
+        """
+        self._conn.executemany(_SEND_UPDATES_AGAIN_SQL, [(edit_id,) for edit_id in edit_ids])
+
+    def mark_overwritten(self, edit_ids: Collection[int]) -> None:
+        """Record that the server applied these edits over the change that a download had delivered."""
+        self._conn.executemany(_MARK_OVERWRITTEN_SQL, [(edit_id,) for edit_id in edit_ids])
+
+    def release_later_edits(self, edit_ids: Collection[int]) -> None:
+        """Let the later edits of the same features go out, because these edits replaced the change of the server."""
+        self._conn.executemany(_CLEAR_OVERTAKEN_SQL, [(edit_id,) for edit_id in edit_ids])
+
     def is_undecided(self, feature: tuple[str, int, int]) -> bool:
         """Whether an edit of the feature waits in the queue until one side of a conflict is chosen."""
         conflict = self._conn.execute(
@@ -208,6 +340,13 @@ class ConflictTable:
             " WHERE replica_id = ? AND layer_id = ? AND object_id = ? AND status = 'open' AND applied = 0",
             [(replica_id, *feature) for feature in features],
         )
+
+
+def _stored_row(row: sqlite3.Row) -> StoredRow | None:
+    if row["attributes_json"] is None:
+        return None
+    geometry = row["geometry_json"]
+    return loads_json(row["attributes_json"]), None if geometry is None else loads_json(geometry)
 
 
 def _optional_json(value: object) -> str | None:

@@ -106,7 +106,10 @@ Both `ogc_features().h3(collection_id, resolution)` and `ogc_features().query_h3
 `AsyncHonuaClient.feature_stream()` creates an `AsyncFeatureStreamClient` bound to the
 client's base URL and auth settings. It supports capability discovery, snapshot-then-delta
 baselines, dynamic `subscribe()` / `unsubscribe()` control frames, heartbeats, and automatic
-exponential-backoff reconnection with resume cursors:
+exponential-backoff reconnection with resume cursors. The client follows no redirect, so
+the address you configure must be the final one. A WebSocket handshake that is answered with one
+raises `WebSocketHandshakeError`, or with `transport="auto"` leads to server-sent events from the
+configured address:
 
 ```python
 import asyncio
@@ -153,6 +156,28 @@ async def watch_incidents() -> None:
 
 asyncio.run(watch_incidents())
 ```
+
+`max_attempts` counts the attempts in a row that led to nothing. The count starts again after a
+connection that delivered a change or a heartbeat, or stayed open for 30 seconds. When the attempts run out, the
+iteration raises `FeatureStreamError`. With `transport="auto"`, server-sent events take over when a
+WebSocket cannot be opened, but they carry only one subscription. With more than one, the client
+keeps trying the WebSocket.
+
+A `StreamResetEvent` says that the server cannot continue a subscription from its cursor. The
+server then sends that subscription a new baseline, and the cursor moves when the baseline is
+complete. If the connection is lost before that, the client asks for the baseline again. The other
+subscriptions keep their cursors and lose nothing.
+
+The server gives no baseline to a subscription without `layer_ids`, or with a `bbox`, `filter` or
+`datetime`. It also gives none when row-level security limits what the user sees, or when a layer is
+published from a source outside the server. It ends a baseline that is too large with `complete=False` on the `SnapshotEndEvent` or
+`SnapshotEvent`. The next connection then continues the subscription from `event.head`. It lacks the
+changes in between, so read the features again with a query. After any other error the subscription
+keeps its cursor, and each new connection asks for the baseline again.
+
+A subscription that you add with `subscribe()` and that can have no baseline gets no reset. Once its
+cursor is too old, the server answers each connection with a `StreamErrorEvent` whose `code` is
+`invalid-subscription`. Unsubscribe, read the features again and subscribe without a cursor.
 
 You can also construct `AsyncFeatureStreamClient(FeatureStreamConfig(...))` directly when you
 want to inject a custom `connection_factory` (for example, in deterministic tests or offline

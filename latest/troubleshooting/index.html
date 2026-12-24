@@ -1992,6 +1992,7 @@ exercise the surfaces it supports without masking required FeatureServer regress
 <h2 id="failure-interpretation">Failure Interpretation<a class="headerlink" href="#failure-interpretation" title="Permanent link">&para;</a></h2>
 <ul>
 <li><code>HonuaHttpError</code> with a non-zero <code>status_code</code> means the request reached Honua and the server rejected it. Inspect <code>message</code> and <code>body</code> first.</li>
+<li>A name or connection error on a network with a mandatory proxy means that the client does not know the proxy. Set <code>HTTPS_PROXY</code>, or pass a transport: see <a href="../retries-and-timeouts/#proxies">Proxies</a>.</li>
 <li><code>HonuaHttpError</code> with <code>status_code == 0</code> means the failure happened before an HTTP response was received. Typical causes are DNS, TLS, timeout, or connectivity failures.</li>
 <li>A missing service, missing seeded fields, or an empty seeded layer usually means the staging contract drifted from the server seed expected by this repo.</li>
 </ul>

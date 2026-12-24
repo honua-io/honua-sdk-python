@@ -8675,7 +8675,7 @@ control-plane administration of <code>/api/v1/admin/jobs/{jobId}/diagnostics</co
 
 
 <h3 id="honua_sdk.HonuaClient.grpc" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">grpc</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">insecure</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">credentials</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="mf">30.0</span><span class="p">,</span> <span class="n">extra_metadata</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">grpc</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">insecure</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">credentials</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">extra_metadata</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">)</span></code>
 
 <a href="#honua_sdk.HonuaClient.grpc" class="headerlink" title="Permanent link">&para;</a></h3>
 
@@ -8770,15 +8770,17 @@ non-<code>https</code> base URL, <code>False</code> otherwise.</p>
                 <code>timeout</code>
             </td>
             <td>
-                  <code><span title="float">float</span> | None</code>
+                  <code><span title="float">float</span> | <span title="httpx.Timeout">Timeout</span> | None</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Per-call gRPC timeout in seconds.</p>
+                <p>Seconds that a unary call may take, and that a stream may
+take for each message. A :class:<code>httpx.Timeout</code> counts by its
+read limit. Defaults to the timeout of this client.</p>
               </div>
             </td>
             <td>
-                  <code>30.0</code>
+                  <code>None</code>
             </td>
           </tr>
           <tr class="doc-section-item">
@@ -13450,7 +13452,7 @@ control-plane administration of <code>/api/v1/admin/jobs/{jobId}/diagnostics</co
 
 
 <h3 id="honua_sdk.AsyncHonuaClient.grpc" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">grpc</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">insecure</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">credentials</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="mf">30.0</span><span class="p">,</span> <span class="n">extra_metadata</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">grpc</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">insecure</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">credentials</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">extra_metadata</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">options</span><span class="p">)</span></code>
 
 <a href="#honua_sdk.AsyncHonuaClient.grpc" class="headerlink" title="Permanent link">&para;</a></h3>
 
@@ -13545,15 +13547,17 @@ non-<code>https</code> base URL, <code>False</code> otherwise.</p>
                 <code>timeout</code>
             </td>
             <td>
-                  <code><span title="float">float</span> | None</code>
+                  <code><span title="float">float</span> | <span title="httpx.Timeout">Timeout</span> | None</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Per-call gRPC timeout in seconds.</p>
+                <p>Seconds that a unary call may take, and that a stream may
+take for each message. An :class:<code>httpx.Timeout</code> counts by its
+read limit. Defaults to the timeout of this client.</p>
               </div>
             </td>
             <td>
-                  <code>30.0</code>
+                  <code>None</code>
             </td>
           </tr>
           <tr class="doc-section-item">

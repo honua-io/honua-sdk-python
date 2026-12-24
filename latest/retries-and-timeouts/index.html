@@ -1292,6 +1292,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#proxies" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Proxies
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#transport-exception-retries" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1332,6 +1343,23 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Per-call options">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#timeouts-over-grpc" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Timeouts over gRPC
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -1903,6 +1931,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#proxies" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Proxies
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#transport-exception-retries" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1943,6 +1982,23 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Per-call options">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#timeouts-over-grpc" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Timeouts over gRPC
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -2141,6 +2197,40 @@ times. Without a key it sends the edit once. When no reply arrives, the call rai
 <a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaGrpcTimeoutError" href="../reference/honua-sdk/errors/#honua_sdk.errors.HonuaGrpcTimeoutError"><code>HonuaGrpcTimeoutError</code></a> when the time limit
 passed. The edit may have been applied, so read the data before you repeat it. Both
 errors are also a <code>HonuaTransportError</code>, as for an edit over HTTP.</p>
+<h2 id="proxies">Proxies<a class="headerlink" href="#proxies" title="Permanent link">&para;</a></h2>
+<p>A client that you create without <code>client=</code> or <code>transport=</code> reads the usual
+environment variables, as <code>httpx</code> does: <code>HTTP_PROXY</code>, <code>HTTPS_PROXY</code>, <code>ALL_PROXY</code>
+and <code>NO_PROXY</code>, in upper or lower case. This holds for <code>HonuaClient</code>,
+<code>HonuaAdminClient</code>, the portal and geocoding clients, their async forms, and the
+gRPC clients that they open. The variables are read before the first request to
+a host that is not loopback. Native gRPC supports only an <code>http://</code>
+proxy: with any other kind it logs an error and connects directly. Its own
+<code>grpc_proxy</code> variable comes first. <code>honua doctor</code> and the diagnostics functions
+always connect directly.</p>
+<ul>
+<li>Credentials still go only to the host and port of <code>base_url</code>. For an <code>https://</code>
+  server the proxy forwards an encrypted tunnel and does not see them. For an <code>http://</code>
+  server, which needs <code>allow_insecure_http=True</code>, the proxy can read them.</li>
+<li>Requests to <code>localhost</code> and loopback addresses never use the proxy.</li>
+<li>A SOCKS proxy needs <code>pip install "httpx[socks]"</code>.</li>
+</ul>
+<p>To name the proxy in code, or to give it a private certificate authority, pass a
+transport. The SDK keeps its retries and its sign-in handling, and it does not
+read the environment variables:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">httpx</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaClient</span>
+
+<span class="n">client</span> <span class="o">=</span> <span class="n">HonuaClient</span><span class="p">(</span>
+    <span class="s2">"https://honua.example"</span><span class="p">,</span>
+    <span class="n">api_key</span><span class="o">=</span><span class="s2">"honua-api-key"</span><span class="p">,</span>
+    <span class="n">transport</span><span class="o">=</span><span class="n">httpx</span><span class="o">.</span><span class="n">HTTPTransport</span><span class="p">(</span><span class="n">proxy</span><span class="o">=</span><span class="s2">"http://proxy.example:3128"</span><span class="p">),</span>
+<span class="p">)</span>
+</code></pre></div>
+<p>Use <code>httpx.AsyncHTTPTransport(proxy=...)</code> for an async client. gRPC-Web, the default
+for an <code>https://</code> server, uses the same transport, or the connections of <code>client=</code>.
+Native gRPC cannot use either: name its proxy in the <code>grpc_proxy</code> variable.</p>
+<p>The realtime client opens WebSockets with the <code>websockets</code> package, which reads the
+proxy variables from version 15 on. It also connects to loopback addresses directly.</p>
 <h2 id="transport-exception-retries">Transport-exception retries<a class="headerlink" href="#transport-exception-retries" title="Permanent link">&para;</a></h2>
 <p>In addition to retriable status codes, the transport retries the
 following <code>httpx</code> exception classes (defined in
@@ -2195,7 +2285,7 @@ configured ceiling. Both forms from RFC 7231 are supported (see
 <tbody>
 <tr>
 <td><code>timeout</code></td>
-<td>Forwarded to the underlying <code>httpx</code> request as a per-request timeout.</td>
+<td>Forwarded to the underlying <code>httpx</code> request as a per-request timeout. For gRPC, see <a href="#timeouts-over-grpc">below</a>.</td>
 </tr>
 <tr>
 <td><code>extra_headers</code></td>
@@ -2209,6 +2299,15 @@ configured ceiling. Both forms from RFC 7231 are supported (see
 </table>
 <div class="highlight"><pre><span></span><code><span class="n">result</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">list_services</span><span class="p">(</span><span class="n">timeout</span><span class="o">=</span><span class="mf">5.0</span><span class="p">,</span> <span class="n">extra_headers</span><span class="o">=</span><span class="p">{</span><span class="s2">"X-Trace"</span><span class="p">:</span> <span class="s2">"abc"</span><span class="p">})</span>
 </code></pre></div>
+<h3 id="timeouts-over-grpc">Timeouts over gRPC<a class="headerlink" href="#timeouts-over-grpc" title="Permanent link">&para;</a></h3>
+<p>A gRPC source and <code>client.grpc()</code> use the timeout of the client, or the one that
+you pass to the call. Each request for a page, and each edit, must finish within
+it. A stream (<code>stream()</code>, <code>query_all()</code>, <code>iter_arrow()</code>) may last as long as it
+needs: the timeout limits the wait for each message, and the time that your own code
+spends between rows does not count. Over gRPC-Web, the default for an <code>https://</code>
+server, it limits the time that the connection is silent. An <code>httpx.Timeout</code> counts
+by its <code>read</code> limit, and
+<code>httpx.Timeout(None)</code> sets no limit.</p>
 <h2 id="with_options-sticky-overrides"><code>with_options()</code> — sticky overrides<a class="headerlink" href="#with_options-sticky-overrides" title="Permanent link">&para;</a></h2>
 <p>Use <a class="autorefs autorefs-internal" title="with_options(*, timeout=None, max_retries=None, base_url=None)" href="../reference/honua-sdk/clients/#honua_sdk.HonuaClient.with_options"><code>HonuaClient.with_options</code></a> when
 you want a clone that applies the same overrides across many requests:</p>

@@ -48,10 +48,14 @@ def _larger_rings_around(outlines: Sequence[_Outline]) -> list[list[int]]:
     """Return for each outline the indexes of the larger ones that it lies in."""
     around: list[list[int]] = [[] for _ in outlines]
     reachable: list[int] = []
-    for index in sorted(range(len(outlines)), key=lambda index: outlines[index].widest_and_largest_first):
+    for index in sorted(range(len(outlines)), key=lambda index: outlines[index].west):
         outline = outlines[index]
         reachable = [other for other in reachable if outlines[other].east >= outline.west]
-        around[index] = [other for other in reachable if outlines[other].holds(outline)]
+        for other in reachable:
+            if outlines[other].holds(outline):
+                around[index].append(other)
+            elif outline.holds(outlines[other]):
+                around[other].append(index)
         reachable.append(index)
     return around
 
@@ -71,16 +75,16 @@ class _Outline:
         self.west, self.east, self.south, self.north = min(xs), max(xs), min(ys), max(ys)
         self._bands: list[list[tuple[_Vertex, _Vertex]]] = []
 
-    @property
-    def widest_and_largest_first(self) -> tuple[float, float, float]:
-        """A sort key that puts every ring after the rings that it can lie in."""
-        return self.west, -self.east, -self.area
-
     def holds(self, inner: _Outline) -> bool:
-        """Whether *inner* is smaller and lies in this ring, where it may touch the ring."""
-        if self.area <= inner.area or self.east < inner.east or self.south > inner.south or self.north < inner.north:
+        """Whether *inner* is smaller and lies in this ring, where it may touch the ring.
+
+        A rounded vertex of *inner* may lie just outside, so a point well inside it decides.
+        """
+        if self.area <= inner.area or self.south > inner.north or self.north < inner.south:
             return False
         x, y = inner.point_within
+        if not self.south <= y <= self.north:
+            return False
         return sum(crossing < x for crossing in self._crossings_at(y)) % 2 == 1
 
     @cached_property

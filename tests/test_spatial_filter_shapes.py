@@ -141,7 +141,18 @@ def test_a_part_that_touches_the_edge_of_a_notch_stays_a_part(island: list[Any])
     assert polygon_parts([notched, island]) == [[notched], [island]]
 
 
-@pytest.mark.parametrize("rings", itertools.permutations(range(3)))
+@pytest.mark.parametrize("over", [0.0000001, -0.0000001])
+@pytest.mark.parametrize("hole_first", [True, False])
+def test_a_hole_with_a_rounded_vertex_at_the_edge_stays_a_hole(over: float, *, hole_first: bool) -> None:
+    north = [[5, 10 + over], [4, 3], [6, 3], [5, 10 + over]]
+    west = [[-over, 5], [3, 6], [3, 4], [-over, 5]]
+    for hole in (north, west):
+        rings = [hole, _LEFT] if hole_first else [_LEFT, hole]
+
+        assert polygon_parts(rings) == [[_LEFT, hole]]
+
+
+@pytest.mark.parametrize("rings", list(itertools.permutations(range(3))))
 def test_an_island_as_wide_as_its_hole_is_a_part_whatever_the_order(rings: tuple[int, ...]) -> None:
     hole, island = _square(2, 2, 6)[::-1], [[2, 5], [5, 8], [8, 5], [5, 2], [2, 5]]
     ordered = [(_LEFT, hole, island)[index] for index in rings]

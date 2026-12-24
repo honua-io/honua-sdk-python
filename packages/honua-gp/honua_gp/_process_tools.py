@@ -315,9 +315,7 @@ def _project_buffer(bound: Mapping[str, Any], *, session: HonuaSession, projecte
     group_fields = _csv_fields(bound.get("dissolve_field"))
     if group_fields:
         inputs["groupByFields"] = group_fields
-    where = input_filter("in_features", bound, session=session)
-    if where:
-        inputs["where"] = where
+    inputs.update(input_filter("in_features", bound, session=session))
     projected.inputs = inputs
     projected.origin = _layer_origin(bound.get("in_features"), session=session)
     _reserve_output(bound.get("out_feature_class"), session=session, projected=projected)
@@ -412,9 +410,7 @@ def _project_dissolve(bound: Mapping[str, Any], *, session: HonuaSession, projec
     group_fields = _csv_fields(bound.get("dissolve_field"))
     if group_fields:
         inputs["groupByFields"] = group_fields
-    where = input_filter("in_features", bound, session=session)
-    if where:
-        inputs["where"] = where
+    inputs.update(input_filter("in_features", bound, session=session))
     projected.inputs = inputs
     projected.origin = _layer_origin(bound.get("in_features"), session=session)
     _reserve_output(bound.get("out_feature_class"), session=session, projected=projected)

@@ -75,7 +75,7 @@ def test_required_package_check_gates_every_python_version() -> None:
     assert "strategy" not in gate
     assert gate["if"] == "always()"
     built = ["package-matrix", "all-extras", "agent-frameworks", "docs"]
-    assert gate["needs"] == [*built, "grpc-interop", "conformance", "honua-gp-eval"]
+    assert gate["needs"] == [*built, "grpc-interop", "conformance", "scenarios", "honua-gp-eval"]
     matrix = jobs["package-matrix"]
     assert matrix["strategy"]["matrix"]["python"] == ["3.11", "3.12", "3.13"]
     assert not matrix.get("continue-on-error")

@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from ._errors import HonuaGpConfigurationError
-from ._layer_reads import layer_alias, open_layer
+from ._layer_reads import layer_alias
 from ._projector_helpers import combine_where
 from ._session import HonuaSession
 
@@ -14,25 +14,27 @@ _SERVER_WHERE_LIMIT = 4000
 """The longest ``where`` input, in characters, that honua-server's processes accept."""
 
 
-def input_filter(param: str, bound: Mapping[str, Any], *, session: HonuaSession) -> str | None:
-    """SQL filter that keeps a server process inside the layer's filter, selection and ``where_clause``."""
+def input_filter(param: str, bound: Mapping[str, Any], *, session: HonuaSession) -> dict[str, str]:
+    """Process inputs that keep a server process inside the layer's filter, selection and ``where_clause``."""
 
-    value, where_clause = bound.get(param), bound.get("where_clause")
+    value = bound.get(param)
     alias = layer_alias(value, session=session)
-    selected = alias.visible_ids if alias is not None else None
-    if alias is None or selected is None:
-        where = combine_where(alias and alias.where, where_clause)
-        cause, remedy = "a filter", "Shorten it."
-    else:
-        where = combine_where(open_layer(value, session=session).as_where(), where_clause)
-        cause = f"{len(selected)} selected features, which this tool sends as a filter"
-        remedy = "Select fewer features, or make a layer with a where_clause instead."
+    where = combine_where(alias and alias.where, bound.get("where_clause"))
     if where and len(where) > _SERVER_WHERE_LIMIT:
         raise HonuaGpConfigurationError(
-            f"{param}={value!r} has {cause} of {len(where):,} characters, and the server accepts at most "
-            f"{_SERVER_WHERE_LIMIT:,}. {remedy}"
+            f"{param}={value!r} has a filter of {len(where):,} characters, and the server accepts at most "
+            f"{_SERVER_WHERE_LIMIT:,}. Shorten it."
         )
-    return where
+    inputs = {"where": where} if where else {}
+    selected = alias.visible_ids if alias is not None else None
+    if selected is None:
+        return inputs
+    if not selected:
+        raise HonuaGpConfigurationError(
+            f"{param}={value!r} has no selected features, and honua-server would run on every feature. "
+            "Select at least one feature, or pass the whole layer."
+        )
+    return {**inputs, "objectIds": ",".join(str(object_id) for object_id in sorted(selected))}
 
 
 def reject_limited_input(label: str, value: Any, *, session: HonuaSession) -> None:

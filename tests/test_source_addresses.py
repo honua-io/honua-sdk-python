@@ -80,6 +80,8 @@ async def test_the_collection_of_a_stac_address_is_the_source(connect: Any, root
         ("/V4/OData/OData.svc", "$metadata"),
         ("/V4/OData/OData.svc", f"{_ORIGIN}/V4/OData/OData.svc/$metadata"),
         ("/V4/OData/OData.svc/Products", f"{_ORIGIN}/V4/OData/OData.svc/$metadata#Products"),
+        ("/V4/OData/OData.svc/Products", "$metadata#Products"),
+        ("/V4/OData/OData.svc/Products", "../OData.svc/$metadata#Products"),
     ],
 )
 async def test_the_odata_service_says_where_its_root_is(connect: Any, address: str, context: str) -> None:

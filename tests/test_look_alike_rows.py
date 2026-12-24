@@ -224,3 +224,15 @@ async def test_a_server_with_a_highest_offset_still_answers_a_limited_read(
     else:
         with pytest.raises(HonuaHttpError):
             await read()
+
+
+@pytest.mark.parametrize("client_type", [HonuaClient, AsyncHonuaClient])
+async def test_the_place_to_resume_counts_from_the_first_row_of_the_layer(client_type: Any) -> None:
+    page = {"features": [{"attributes": {"Name": "a"}}] * 2, "exceededTransferLimit": True}
+    client = client_type("https://data.example.test", transport=httpx.MockTransport(lambda _: httpx.Response(200, json=page)))
+
+    with pytest.raises(HonuaIncompleteResultError) as caught:
+        rows = client.feature_server("s").query_all(0, page_size=2, extra_params={"resultOffset": 100})
+        await rows if inspect.isawaitable(rows) else rows
+
+    assert (caught.value.rows_read, caught.value.resume_offset) == (2, 102)

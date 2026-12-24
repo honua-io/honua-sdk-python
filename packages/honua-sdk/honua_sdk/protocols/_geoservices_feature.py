@@ -78,6 +78,7 @@ class RepeatedPageCheck:
         self._params_at = position_params
         self._previous: list[Any] = []
         self._offset_honoured = False
+        self._first_row = feature_page_window(1, None, extra_params).start_offset
         self._rows_read = 0
 
     def looks_repeated(self, reading: PageReading[FeatureSet]) -> bool:
@@ -116,7 +117,9 @@ class RepeatedPageCheck:
 
     def _repeated(self) -> HonuaIncompleteResultError:
         return HonuaIncompleteResultError(
-            "the server returned the previous page again", rows_read=self._rows_read, resume_offset=self._rows_read
+            "the server returned the previous page again",
+            rows_read=self._rows_read,
+            resume_offset=self._first_row + self._rows_read,
         )
 
 

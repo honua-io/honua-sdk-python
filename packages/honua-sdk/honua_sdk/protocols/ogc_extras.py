@@ -280,7 +280,10 @@ class OgcProcessesClient(_SyncProtocol):
         return self._json("POST", f"{self.root}/processes/{encode_path_segment(process_id)}/execution", json_body=payload)
 
     def execute_bytes(self, process_id: str, payload: Mapping[str, Any]) -> bytes:
-        """Run a process and return its answer as the server sent it, for an output that is not JSON."""
+        """Run a process and return its answer as the server sent it, for an output that is not JSON.
+
+        An HTML output needs a ``Content-Disposition`` header, because a web page without one is an error.
+        """
         path = f"{self.root}/processes/{encode_path_segment(process_id)}/execution"
         response = self.client._request("POST", path, json_body=payload)
         check_content(response)
@@ -296,7 +299,10 @@ class OgcProcessesClient(_SyncProtocol):
         return self._json("GET", f"{self.root}/jobs/{encode_path_segment(job_id)}/results")
 
     def job_result_bytes(self, job_id: str) -> bytes:
-        """Return the results of a job as the server sent them, for an output that is not JSON."""
+        """Return the results of a job as the server sent them, for an output that is not JSON.
+
+        An HTML output needs a ``Content-Disposition`` header, because a web page without one is an error.
+        """
         return self._bytes(f"{self.root}/jobs/{encode_path_segment(job_id)}/results")
 
     def dismiss_job(self, job_id: str) -> None:
@@ -489,7 +495,10 @@ class AsyncOgcProcessesClient(_AsyncProtocol):
         return await self._json("POST", f"{self.root}/processes/{encode_path_segment(process_id)}/execution", json_body=payload)
 
     async def execute_bytes(self, process_id: str, payload: Mapping[str, Any]) -> bytes:
-        """Run a process and return its answer as the server sent it, for an output that is not JSON."""
+        """Run a process and return its answer as the server sent it, for an output that is not JSON.
+
+        An HTML output needs a ``Content-Disposition`` header, because a web page without one is an error.
+        """
         path = f"{self.root}/processes/{encode_path_segment(process_id)}/execution"
         response = await self.client._request("POST", path, json_body=payload)
         check_content(response)
@@ -505,7 +514,10 @@ class AsyncOgcProcessesClient(_AsyncProtocol):
         return await self._json("GET", f"{self.root}/jobs/{encode_path_segment(job_id)}/results")
 
     async def job_result_bytes(self, job_id: str) -> bytes:
-        """Return the results of a job as the server sent them, for an output that is not JSON."""
+        """Return the results of a job as the server sent them, for an output that is not JSON.
+
+        An HTML output needs a ``Content-Disposition`` header, because a web page without one is an error.
+        """
         return await self._bytes(f"{self.root}/jobs/{encode_path_segment(job_id)}/results")
 
     async def dismiss_job(self, job_id: str) -> None:

@@ -132,7 +132,8 @@ def _rooted_inspection(
 
 def _odata_root(parsed: _ParsedSourceUrl, context: str) -> str:
     """Return the path of the service whose metadata the *context* of an answer names."""
-    metadata_url = urljoin(f"{parsed.base_url}/", context)
+    names_entity_set = "#" in context
+    metadata_url = urljoin(parsed.base_url if names_entity_set else f"{parsed.base_url}/", context)
     root, found, _ = metadata_url.partition("/$metadata")
     same_origin = root == parsed.origin or root.startswith(f"{parsed.origin}/")
     return urlsplit(root).path if found and same_origin else parsed.path.rstrip("/")

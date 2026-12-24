@@ -6,6 +6,7 @@ import json
 from collections.abc import AsyncIterator, Callable, Sequence
 from itertools import repeat
 from typing import Any
+from unittest.mock import AsyncMock
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -17,6 +18,7 @@ from honua_sdk.realtime import (
     FeatureStreamConfig,
     FeatureStreamError,
     ReconnectPolicy,
+    SnapshotEndEvent,
     SubscriptionFilter,
     WebSocketClosedError,
     WebSocketConnectRequest,
@@ -186,6 +188,54 @@ async def test_a_baseline_that_was_cut_short_starts_at_the_head(
 
     expected = {"default": "features:1", "a": "features:2", "b": "features:50", subscription_id: "features:100"}
     assert resumed == list(expected.values())
+
+
+_INCOMPLETE = "The baseline snapshot was incomplete: byte budget. Re-subscribe to take a fresh snapshot."
+
+
+@pytest.mark.parametrize("begun", [_cut_short("a"), []], ids=["after a part", "before the first frame"])
+async def test_a_subscription_dropped_after_a_part_of_its_baseline_goes_on_at_once(begun: list[dict[str, Any]]) -> None:
+    dropped = [_reset(), *begun, _failure("a", _INCOMPLETE)]
+    socket = _Socket([*dropped, _change("features:101", "a"), _failure("a")], close_code=1000)
+
+    async with _Server(socket).stream() as stream:
+        await stream.subscribe(SubscriptionFilter(layer_ids=(1,), cursor="features:2"), subscription_id="a")
+        await stream.subscribe(SubscriptionFilter(layer_ids=(2,), cursor="features:50"), subscription_id="b")
+
+        assert await _cursors(stream) == ["features:101"]
+
+    assert [(frame["subscriptionId"], frame["cursor"]) for frame in socket.sent] == [
+        ("a", "features:2"),
+        ("b", "features:50"),
+        ("a", "features:100"),
+    ]
+
+
+async def test_a_subscription_that_the_caller_gave_up_is_not_asked_for_again() -> None:
+    socket = _Socket([_reset(), *_cut_short("a"), _failure("a", _INCOMPLETE)], close_code=1000)
+
+    async with _Server(socket).stream() as stream:
+        await stream.subscribe(SubscriptionFilter(layer_ids=(1,), cursor="features:2"), subscription_id="a")
+        async for event in stream:
+            if isinstance(event, SnapshotEndEvent):
+                await stream.unsubscribe("a")
+
+    assert [frame["type"] for frame in socket.sent] == ["subscribe", "unsubscribe"]
+
+
+async def test_the_refusal_is_delivered_when_the_connection_is_lost_with_it() -> None:
+    lost = _Socket([_reset(), *_cut_short("a"), _failure("a", _INCOMPLETE)])
+    second = _Socket([], close_code=1000)
+    received: list[str] = []
+
+    async with _Server(lost, second).stream() as stream:
+        await stream.subscribe(SubscriptionFilter(layer_ids=(1,), cursor="features:2"), subscription_id="a")
+        lost.send = AsyncMock(side_effect=WebSocketClosedError(1006))  # type: ignore[method-assign]
+        async for event in stream:
+            received.append(event.type)
+
+    assert received == ["reset", "snapshot-begin", "snapshot-end", "status"]
+    assert [frame["cursor"] for frame in second.sent] == ["features:100"]
 
 
 @pytest.mark.parametrize("begun", [[], [_baseline("begin", "a")]], ids=["before the first frame", "in the baseline"])

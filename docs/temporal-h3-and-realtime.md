@@ -171,9 +171,14 @@ subscriptions keep their cursors and lose nothing.
 The server gives no baseline to a subscription without `layer_ids`, or with a `bbox`, `filter` or
 `datetime`. It also gives none when row-level security limits what the user sees, or when a layer is
 published from a source outside the server. It ends a baseline that is too large with `complete=False` on the `SnapshotEndEvent` or
-`SnapshotEvent`. The next connection then continues the subscription from `event.head`. It lacks the
+`SnapshotEvent`. The client then continues the subscription from `event.head`: at once when you added it
+with `subscribe()`, and on the next connection when it is the one the stream was opened with. It lacks the
 changes in between, so read the features again with a query. After any other error the subscription
 keeps its cursor, and each new connection asks for the baseline again.
+
+A subscription without a cursor starts with a baseline too when its `mode` asks for one. If that one is
+too large there is no reset and no `event.head` to continue from, and the subscription stays ended.
+Subscribe to fewer layers, or read the features with a query and subscribe without a baseline.
 
 A subscription that you add with `subscribe()` and that can have no baseline gets no reset. Once its
 cursor is too old, the server answers each connection with a `StreamErrorEvent` whose `code` is

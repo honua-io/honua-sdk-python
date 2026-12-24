@@ -8,7 +8,13 @@ from dataclasses import dataclass
 from typing import Any
 
 from ._geoprocessing_lifecycle import ExecutionOptions
-from ._geoprocessing_models import ArtifactReference, CrsReference, LayerReference, encode_geojson_data_uri
+from ._geoprocessing_models import (
+    ArtifactReference,
+    CrsReference,
+    LayerReference,
+    encode_geojson_data_uri,
+    labelled_data_uri,
+)
 
 JsonObject = dict[str, Any]
 LayerInput = LayerReference | int | Mapping[str, Any]
@@ -85,7 +91,7 @@ def coerce_overlay_input(overlay: OverlayInput) -> str:
     if isinstance(overlay, str):
         if not overlay.strip():
             raise ValueError("Overlay input string must not be blank.")
-        return overlay
+        return labelled_data_uri(overlay)
     if isinstance(overlay, ArtifactReference):
         return overlay.to_input_value()
     if isinstance(overlay, LayerReference):

@@ -10,7 +10,14 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from ._bbox import format_coordinate, parse_bbox
-from ._feature_crs import WGS84_SRID, as_feature_collection, collection_in_data_uri, with_srid
+from ._feature_crs import (
+    SPATIAL_REFERENCE_KEY,
+    WGS84_SRID,
+    as_feature_collection,
+    collection_in_data_uri,
+    is_unlabelled,
+    with_srid,
+)
 from .errors import HonuaError
 
 JsonObject = dict[str, Any]
@@ -49,6 +56,14 @@ def encode_geojson_data_uri(feature_collection: Mapping[str, Any]) -> str:
         raise ValueError("Expected a GeoJSON FeatureCollection mapping with a features list.")
     raw = json.dumps(with_srid(feature_collection), separators=(",", ":")).encode("utf-8")
     return f"data:application/geo+json;base64,{base64.b64encode(raw).decode('ascii')}"
+
+
+def labelled_data_uri(uri: str) -> str:
+    """Repeat the coordinate system that the collection in a ``data:`` URI names in the member the server reads."""
+    collection = collection_in_data_uri(uri)
+    if collection is None or SPATIAL_REFERENCE_KEY in collection or is_unlabelled(collection):
+        return uri
+    return encode_geojson_data_uri(collection)
 
 
 def _format_object_ids(value: Sequence[int] | str) -> str:
@@ -133,7 +148,7 @@ class LayerSelection:
     """Typed attribute, identifier, spatial, and temporal selection for catalog layers.
 
     ``bbox`` selects by its ground extent and is in longitude and latitude unless ``in_sr`` names another
-    coordinate system. Without ``in_sr``, the server reads ``geometry`` in the coordinate system of the layer.
+    coordinate system. A ``geometry`` needs ``in_sr`` or its own ``spatialReference``.
     """
 
     where: str | None = None
@@ -181,6 +196,8 @@ class LayerSelection:
             geometry, geometry_type = _format_envelope(self.bbox), "esriGeometryEnvelope"
             srid = WGS84_SRID if srid is None else srid
         elif self.geometry is not None:
+            if srid is None and "spatialReference" not in self.geometry:
+                raise ValueError("geometry needs in_sr, or a spatialReference of its own.")
             is_text = isinstance(self.geometry, str)
             geometry = str(self.geometry) if is_text else json.dumps(self.geometry, separators=(",", ":"))
         else:
@@ -219,8 +236,8 @@ class ArtifactReference:
         return _artifact_from_member(_select_result_member(results, output_id=output_id))
 
     def to_input_value(self) -> str:
-        """Return the opaque artifact URI accepted by downstream processes."""
-        return self.uri
+        """Return the artifact URI accepted by downstream processes."""
+        return labelled_data_uri(self.uri)
 
 
 def _select_result_member(results: Mapping[str, Any], *, output_id: str | None) -> Mapping[str, Any]:

@@ -132,6 +132,7 @@ def test_a_geodataframe_goes_through_a_geometry_process_row_by_row(run: Run) -> 
     "case",
     [
         ("geometry.project", {"toSrid": 3857}, POINT),
+        ("geometry.project", {"toSrid": WEB_MERCATOR}, POINT),
         ("transform.reproject", {"fromSrid": 4326, "toSrid": 3857}, in_crs(3857)),
     ],
 )

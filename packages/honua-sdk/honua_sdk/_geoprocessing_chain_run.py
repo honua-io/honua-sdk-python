@@ -7,7 +7,7 @@ from collections.abc import Generator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, TypedDict, cast
 
-from ._feature_crs import declared_srid, is_unlabelled
+from ._feature_crs import declared_srid
 from ._geoprocessing_analytics_fluent import resolve_analytics_chain_step
 from ._geoprocessing_inputs import (
     build_overlay_primary_inputs,
@@ -16,7 +16,7 @@ from ._geoprocessing_inputs import (
 )
 from ._geoprocessing_lifecycle import CommittedSinkReceipt, ExecutionOptions, WaitOptions
 from ._geoprocessing_models import CrsReference, JsonObject, LayerReference
-from ._geoprocessing_requests import _layer_inputs, geometry_output_srid, requested_output_srid
+from ._geoprocessing_requests import _layer_inputs, labelled_results, requested_output_srid
 from ._geoprocessing_results import (
     LayerDestination,
     _feature_collection_from_output,
@@ -35,7 +35,8 @@ class ChainOptions:
     """Default CRS, wait, execution, and idempotency settings for a GP chain.
 
     ``crs`` is the coordinate system that inline features are in. For a catalog layer it is the one the
-    chain works in: the chain reprojects the first result to it when the layer uses another one.
+    chain works in: the chain reprojects the first result to it when the layer uses another one. A server without its
+    native worker reprojects between EPSG:4326 and EPSG:3857 only, and keeps any other reprojection queued.
     """
 
     crs: CrsReference | None = None
@@ -179,13 +180,11 @@ def resolve_step_execution(step: PlannedStep, chain_opts: ChainOptions, step_ind
 
 def result_layer(outcome: _StepOutcome, chain_crs: CrsReference | None) -> LayerReference:
     """The features of a finished step, as the input of the next one, which an empty layer in *chain_crs* also is."""
-    process_id, results = outcome.result.process_id, outcome.result.results
+    results = outcome.result.results
     collection = _feature_collection_from_output(results)
     if collection is not None and not collection["features"] and declared_srid(collection) is None:
         return LayerReference.from_geojson(collection, crs=chain_crs)
-    if collection is None or not process_id.startswith("geometry.") or not is_unlabelled(collection):
-        return LayerReference.from_result(results)
-    return LayerReference.from_geojson(collection, crs=CrsReference.from_epsg(geometry_output_srid(outcome.inputs)))
+    return LayerReference.from_result(results)
 
 
 def _returned_srid(results: JsonObject) -> int | None:
@@ -274,7 +273,8 @@ class _ChainRunner:
         results = (yield self.gp._results_of(terminal)) if terminal.succeeded else {}
         is_committed = terminal.succeeded and step.destination is not None
         receipt = (yield self.gp._receipt_of(terminal, results)) if is_committed else None
-        return _StepOutcome(ChainStepResult(process_id, terminal, results), inputs, receipt)
+        answer = labelled_results(process_id, inputs, results)
+        return _StepOutcome(ChainStepResult(process_id, terminal, answer), inputs, receipt)
 
     def _wait(self, job: GeoprocessingJob, execution: ExecutionOptions) -> Generator[Any, Any, GeoprocessingJob]:
         try:

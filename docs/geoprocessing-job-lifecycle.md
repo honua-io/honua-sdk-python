@@ -79,8 +79,10 @@ with the typed models in `honua_sdk.geoprocessing`:
   targets a catalog layer with `LayerSelection` (`where`, `object_ids`, `bbox`
   or `geometry`/`geometry_type`, with `in_sr`/`spatial_rel`, and
   `time`/`time_relation`). A `bbox` is in longitude and latitude unless `in_sr`
-  names another coordinate system. Only `gp.chain(...)` honours `output_crs`; a
-  single process raises `ValueError` for it.
+  names another coordinate system; a `geometry` needs `in_sr` or its own
+  `spatialReference`. Only `gp.chain(...)` honours `output_crs`; a
+  single process raises `ValueError` for it. A server without its native worker
+  reprojects between EPSG:4326 and EPSG:3857 only.
 - `LayerReference.from_geojson(features, crs=...)` says which coordinate system
   inline features are in. It reaches the server with the features, so an overlay
   of two inputs in different systems is computed correctly or refused.
@@ -88,6 +90,8 @@ with the typed models in `honua_sdk.geoprocessing`:
   `ArtifactReference.from_results(results)` extract inline `data:` URIs,
   spilled `honua-feature-stream:` references, or inline GeoJSON outputs so one
   process's output feeds straight into the next (`Buffer -> Clip -> Dissolve`).
+  Pass `crs` for a `geometry.*` job that you submitted with `submit(...)`, because
+  some of these processes return features without their coordinate system.
 
 ### Store a result in a catalog layer
 

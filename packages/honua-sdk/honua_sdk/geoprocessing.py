@@ -128,6 +128,7 @@ from ._geoprocessing_requests import (
     _processes_path,
     _raster_plan,
     _raster_process_inputs,
+    labelled_results,
 )
 from ._geoprocessing_results import (
     LayerDestination,
@@ -600,8 +601,8 @@ class HonuaGeoprocessing(_SyncFluentGeoprocessingMixin):
     ) -> JsonObject:
         """Run a single-geometry primitive to completion and return results."""
         job = self.submit_geometry(process_id, inputs)
-        wait = _owned_wait(poll_interval, timeout)
-        return self._finish(job, ExecutionOptions(wait=wait, raise_on_failure=raise_on_failure))
+        options = ExecutionOptions(wait=_owned_wait(poll_interval, timeout), raise_on_failure=raise_on_failure)
+        return labelled_results(process_id, inputs, self._finish(job, options))
 
     # -- layer-ref-in -> layer-out ----------------------------------------
 
@@ -642,9 +643,10 @@ class HonuaGeoprocessing(_SyncFluentGeoprocessingMixin):
         when the job fails. With ``raise_on_failure=False`` it returns the
         job's status document instead.
         """
-        job = self.submit(process_id, layer, parameters=parameters)
-        wait = _owned_wait(poll_interval, timeout)
-        return self._finish(job, ExecutionOptions(wait=wait, raise_on_failure=raise_on_failure))
+        inputs = _layer_inputs(process_id, layer, parameters)
+        job = self.submit_inputs(process_id, inputs)
+        options = ExecutionOptions(wait=_owned_wait(poll_interval, timeout), raise_on_failure=raise_on_failure)
+        return labelled_results(process_id, inputs, self._finish(job, options))
 
     def execute_dataframe(
         self,
@@ -1223,8 +1225,8 @@ class AsyncHonuaGeoprocessing(_AsyncFluentGeoprocessingMixin):
     ) -> JsonObject:
         """Run a single-geometry primitive to completion and return results."""
         job = await self.submit_geometry(process_id, inputs)
-        wait = _owned_wait(poll_interval, timeout)
-        return await self._finish(job, ExecutionOptions(wait=wait, raise_on_failure=raise_on_failure))
+        options = ExecutionOptions(wait=_owned_wait(poll_interval, timeout), raise_on_failure=raise_on_failure)
+        return labelled_results(process_id, inputs, await self._finish(job, options))
 
     # -- layer-ref-in -> layer-out ----------------------------------------
 
@@ -1251,9 +1253,10 @@ class AsyncHonuaGeoprocessing(_AsyncFluentGeoprocessingMixin):
         raise_on_failure: bool = True,
     ) -> JsonObject:
         """Run a vector layer-scope process to completion and return the output."""
-        job = await self.submit(process_id, layer, parameters=parameters)
-        wait = _owned_wait(poll_interval, timeout)
-        return await self._finish(job, ExecutionOptions(wait=wait, raise_on_failure=raise_on_failure))
+        inputs = _layer_inputs(process_id, layer, parameters)
+        job = await self.submit_inputs(process_id, inputs)
+        options = ExecutionOptions(wait=_owned_wait(poll_interval, timeout), raise_on_failure=raise_on_failure)
+        return labelled_results(process_id, inputs, await self._finish(job, options))
 
     async def execute_dataframe(
         self,

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import json
 from typing import Any
 
 import pytest
@@ -29,9 +31,14 @@ from honua_sdk.geoprocessing import (
     CrsReference,
     LayerDestination,
     LayerReference,
+    LayerSelection,
     RasterReference,
     ZonalStatisticsOptions,
 )
+
+
+def uri_of(collection: dict[str, Any]) -> str:
+    return f"data:application/geo+json;base64,{base64.b64encode(json.dumps(collection).encode()).decode()}"
 
 
 @pytest.fixture(params=["sync", "async"])
@@ -152,6 +159,36 @@ def test_a_srid_that_contradicts_the_features_is_refused(run: Run) -> None:
         run(server, lambda gp: gp.execute("transform.reproject", labelled, parameters=systems))
     run(server, lambda gp: gp.execute("geometry.buffer", LayerReference.from_geojson(point), parameters=parameters))
     assert [inputs["srid"] for _process, inputs in server.sent] == ["32604"]
+
+
+@pytest.mark.parametrize("wrap", [lambda fc: {"out": {"value": fc}}, lambda fc: {"out": {"value": uri_of(fc)}}, dict])
+def test_the_result_of_a_geometry_process_keeps_its_crs(run: Run, wrap: Any) -> None:
+    server = GpServer(answers={name: wrap(FEATURES) for name in ("geometry.simplify", "geometry.project")})
+    parcel = LayerReference.from_geojson({**in_crs(3857), "features": [POINT]})
+    simplified = run(server, lambda gp: gp.execute("geometry.simplify", parcel, parameters={"tolerance": 1}))
+    projected = run(server, lambda gp: gp.execute("geometry.project", parcel, parameters={"toSrid": 32604}))
+    raw = {"wkb": "AQ==", "srid": 3857, "tolerance": 1}
+    primitive = run(server, lambda gp: gp.execute_geometry("geometry.simplify", raw))
+    for result in (simplified, projected, primitive):
+        run(server, lambda gp, result=result: gp.buffer(result, 10))
+    assert [srid_of(inputs["input"]) for _process, inputs in server.sent[3:]] == [3857, 32604, 3857]
+
+
+def test_a_data_uri_with_a_crs_member_keeps_its_crs(run: Run) -> None:
+    server = GpServer()
+    uri = uri_of({**FEATURES, "crs": {"type": "name", "properties": {"name": "EPSG:3857"}}})
+    layer = LayerReference.from_artifact(uri)
+    run(server, lambda gp: gp.clip(layer, uri))
+    run(server, lambda gp: gp.execute("overlay.clip", layer, parameters={"clip": uri}))
+    assert [srid_of(inputs[name]) for _process, inputs in server.sent for name in ("input", "clip")] == [3857] * 4
+
+
+def test_a_selection_by_geometry_needs_a_crs() -> None:
+    envelope = {"xmin": 0, "ymin": 0, "xmax": 1, "ymax": 1}
+    with pytest.raises(ValueError, match="needs in_sr"):
+        LayerSelection(geometry=envelope).to_inputs()
+    own = {**envelope, "spatialReference": {"wkid": 3857}}
+    assert "inSR" not in LayerSelection(geometry=own).to_inputs()
 
 
 def test_a_second_geometry_in_another_crs_is_refused(run: Run) -> None:

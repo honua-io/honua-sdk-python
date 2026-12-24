@@ -14,7 +14,13 @@ from ._feature_crs import (
     is_unlabelled,
     with_srid,
 )
-from ._geoprocessing_models import ArtifactReference, CrsReference, LayerReference
+from ._geoprocessing_models import (
+    ArtifactReference,
+    CrsReference,
+    LayerReference,
+    encode_geojson_data_uri,
+    labelled_data_uri,
+)
 from ._geoprocessing_raster_analytics import encode_zones_base64
 from ._geoprocessing_results import RasterReference
 from ._http import encode_path_segment
@@ -79,7 +85,7 @@ def _parameter_text(name: str, value: Any) -> str:
         return value.to_input_uri(process_id=name)
     if isinstance(value, ArtifactReference):
         return value.to_input_value()
-    return value.to_srid_str() if isinstance(value, CrsReference) else str(value)
+    return value.to_srid_str() if isinstance(value, CrsReference) else labelled_data_uri(str(value))
 
 
 def _parameter_inputs(parameters: Mapping[str, Any] | None) -> JsonObject:
@@ -182,14 +188,32 @@ def _shape_and_srid(name: str, shape: Mapping[str, Any] | LayerReference) -> tup
     return geojson_to_base64_wkb(geometry), None if srid is None else str(srid)
 
 
-def requested_output_srid(inputs: Mapping[str, Any]) -> int | None:
-    """The coordinate system that *inputs* ask a process to answer in, when they name one."""
-    return next((int(inputs[name]) for name in _OUTPUT_SRID_INPUTS if inputs.get(name)), None)
+def requested_output_srid(parameters: Mapping[str, Any] | None) -> int | None:
+    """The coordinate system that *parameters* ask a process to answer in, when they name one."""
+    inputs = _parameter_inputs({name: (parameters or {}).get(name) for name in _OUTPUT_SRID_INPUTS})
+    return next((int(srid) for srid in inputs.values()), None)
 
 
-def geometry_output_srid(inputs: Mapping[str, Any]) -> int:
-    """The coordinate system in which a ``geometry.*`` process answers a request with *inputs*."""
-    return requested_output_srid(inputs) or int(inputs.get("srid") or inputs.get("fromSrid") or WGS84_SRID)
+def labelled_results(process_id: str, inputs: Mapping[str, Any], results: JsonObject) -> JsonObject:
+    """Name the coordinate system of the features that a ``geometry.*`` process returned without one."""
+    if not process_id.startswith("geometry."):
+        return results
+    srid = requested_output_srid(inputs) or int(inputs.get("srid") or inputs.get("fromSrid") or WGS84_SRID)
+    if as_feature_collection(results) is not None:
+        return {**results, **_labelled_output(results, srid)}
+    return {name: _labelled_output(member, srid) for name, member in results.items()}
+
+
+def _labelled_output(output: Any, srid: int) -> Any:
+    if isinstance(output, str):
+        collection = collection_in_data_uri(output)
+        is_open = collection is not None and is_unlabelled(collection)
+        return encode_geojson_data_uri(with_srid(collection, srid)) if collection and is_open else output
+    if as_feature_collection(output) is not None:
+        return dict(with_srid(output, srid)) if is_unlabelled(output) else output
+    if not isinstance(output, Mapping):
+        return output
+    return {**output, **{key: _labelled_output(output[key], srid) for key in ("value", "href") if key in output}}
 
 
 def _plan_inputs(plan: Mapping[str, Any]) -> JsonObject:

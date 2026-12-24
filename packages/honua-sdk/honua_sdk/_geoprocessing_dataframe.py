@@ -5,11 +5,11 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from ._feature_crs import WGS84_SRID, declared_srid, is_unlabelled, with_srid
+from ._feature_crs import WGS84_SRID, declared_srid, with_srid
 from ._geoprocessing_models import CrsReference, JsonObject, LayerReference
 from ._geoprocessing_requests import (
     _layer_inputs,
-    geometry_output_srid,
+    labelled_results,
     requested_output_srid,
     takes_one_geometry,
 )
@@ -46,7 +46,7 @@ class DataframeRequest:
         self.is_per_row = takes_one_geometry(process_id)
         self._frame = gdf
         self._srid = _frame_srid(gdf)
-        self._requested_srid = requested_output_srid(parameters or {})
+        self._requested_srid = requested_output_srid(parameters)
         self._features = features_in_frame_crs(gdf)["features"]
         batches = [[item] for item in self._features if item["geometry"]] if self.is_per_row else [self._features]
         self.inputs = tuple(self._inputs_of(batch) for batch in batches)
@@ -58,21 +58,21 @@ class DataframeRequest:
 
     def frame_from(self, results: Sequence[JsonObject]) -> gpd.GeoDataFrame:
         """Build the resulting frame from the results of every execution, in order."""
-        frames = [self._result_frame(inputs, result) for inputs, result in zip(self.inputs, results, strict=True)]
+        frames = [
+            self._result_frame(labelled_results(self._process_id, inputs, result))
+            for inputs, result in zip(self.inputs, results, strict=True)
+        ]
         frame = self._rows_with_new_geometries(frames) if self.is_per_row else frames[0]
         if self._frame.crs is None or frame.crs is None or self._requested_srid is not None:
             return frame
         return frame.to_crs(self._frame.crs)
 
-    def _result_frame(self, inputs: JsonObject, result: JsonObject) -> gpd.GeoDataFrame:
+    def _result_frame(self, result: JsonObject) -> gpd.GeoDataFrame:
         from .geopandas import ogc_features_to_geodataframe
 
         collection = _feature_collection_from_output(result)
         if collection is None:
             raise _missing_feature_collection_error(result)
-        is_geometry_process = self._process_id.startswith("geometry.")
-        if is_geometry_process and is_unlabelled(collection):
-            collection = dict(with_srid(collection, geometry_output_srid(inputs)))
         if not collection["features"] and declared_srid(collection) is None:
             collection = dict(with_srid(collection, self._requested_srid or self._srid))
         return ogc_features_to_geodataframe(collection)

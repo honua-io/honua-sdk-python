@@ -57,7 +57,7 @@ from ._pmtiles_models import (
     PmtilesVectorLayerInfo,
     TileJsonDocument,
     TransferBudget,
-    normalize_limits,
+    checked_limits,
 )
 
 __all__ = [
@@ -147,7 +147,7 @@ class PmtilesClient(_SyncProtocol):
 
     def __init__(self, client: SupportsSyncRequest, limits: PmtilesLimits | None = None) -> None:
         super().__init__(client)
-        self.limits = normalize_limits(limits)
+        self.limits = checked_limits(limits)
 
     def artifact_url(self, artifact_id: str) -> str:
         """Resolve a PMTiles artifact id or path against the client base URL."""
@@ -248,7 +248,7 @@ class AsyncPmtilesClient(_AsyncProtocol):
 
     def __init__(self, client: SupportsAsyncRequest, limits: PmtilesLimits | None = None) -> None:
         super().__init__(client)
-        self.limits = normalize_limits(limits)
+        self.limits = checked_limits(limits)
 
     def artifact_url(self, artifact_id: str) -> str:
         """Resolve a PMTiles artifact id or path against the client base URL."""

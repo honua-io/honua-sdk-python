@@ -130,12 +130,25 @@ def feature_to_upload(edit: PendingLocalEdit, object_id_field: str) -> dict[str,
     return {**payload, "attributes": attributes}
 
 
-def unsendable_edits(pending: Sequence[PendingLocalEdit]) -> dict[int, str]:
-    """Return a reason for each edit in *pending* that cannot be sent, keyed by edit ID."""
-    reasons: dict[int, str] = {}
+def unsendable_edits(pending: Sequence[PendingLocalEdit], refused: Mapping[int, str]) -> dict[int, str]:
+    """Return a reason for each edit in *pending* that cannot be sent, keyed by edit ID.
+
+    These are the *refused* ones, the later edits of the same features, and edits that name no feature.
+    """
+    reasons = dict(refused)
+    refused_features: dict[tuple[int, int | None], int] = {
+        (edit.layer_id, edit.object_id): edit.edit_id  # The first refused edit of a feature is written last.
+        for edit in reversed(pending)
+        if edit.edit_id in refused and edit.object_id is not None
+    }
     created: set[tuple[int, int]] = set()
     for edit in pending:
-        if edit.operation != "delete" and edit.payload is None:
+        if edit.edit_id in refused:
+            continue
+        first_refused = refused_features.get((edit.layer_id, edit.object_id), edit.edit_id)
+        if first_refused < edit.edit_id:
+            reasons[edit.edit_id] = DEPENDS_ON_REJECTED_EDIT
+        elif edit.operation != "delete" and edit.payload is None:
             reasons[edit.edit_id] = "The edit has no attributes or geometry."
         elif edit.operation == "add":
             if edit.object_id is not None:

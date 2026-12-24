@@ -8,6 +8,8 @@ from copy import deepcopy
 from numbers import Integral
 from typing import TYPE_CHECKING, Any, TypeAlias
 
+from ._axis_order import x_first
+from ._feature_reference import axis_uri, feature_reference, geometry_reference, geoservices_label
 from ._query import query_feature_from_geojson
 from .errors import HonuaInvalidFeatureError
 from .models import Feature, QueryFeature
@@ -56,25 +58,49 @@ def encode_updates(features: EditFeatures) -> list[dict[str, Any]]:
     return [_with_object_id(feature, identity) for feature, identity in _encoded(features)]
 
 
-def encode_geometry(geometry: Any) -> dict[str, Any] | None:
-    """Encode one edit geometry.
+def encode_geometry(geometry: Any, row_reference: Mapping[str, Any] | None = None) -> dict[str, Any] | None:
+    """Encode one edit geometry, labelled with the system that it states, so that the server projects it.
 
-    A GeoJSON mapping states longitude and latitude, so it is labelled EPSG:4326 and the
-    server projects it into the layer. A Shapely geometry or a GeoServices mapping without
-    a ``spatialReference`` is in the coordinates of the layer.
+    A GeoJSON mapping that states none is longitude, latitude. A Shapely geometry or a
+    GeoServices mapping that states none is in *row_reference*, the system of the row it
+    changes, or else in the coordinates of the layer.
     """
+    is_geojson = isinstance(geometry, Mapping) and "type" in geometry
+    default = _GEOJSON_SPATIAL_REFERENCE if is_geojson else row_reference
+    return _encode_located(geometry, geometry_reference(geometry) or default)
+
+
+def _encode_located(geometry: Any, reference: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """Encode *geometry*, whose coordinates are in *reference*, or in those of the layer without one."""
     if geometry is None:
         return None
-    if isinstance(geometry, Mapping):
-        if "type" in geometry:
-            return {**_from_geojson(geometry), "spatialReference": dict(_GEOJSON_SPATIAL_REFERENCE)}
+    if isinstance(geometry, Mapping) and "type" not in geometry:
         if _WIRE_GEOMETRY_KEYS.isdisjoint(geometry):
             raise HonuaInvalidFeatureError(f"Not a point, multipoint, polyline or polygon: {_shown(geometry)}.")
-        return _with_checked_reference(geometry)
-    interface = getattr(geometry, "__geo_interface__", None)
+        encoded = _with_checked_reference(geometry)
+        return encoded if "spatialReference" in encoded else _labelled(encoded, reference)
+    interface = geometry if isinstance(geometry, Mapping) else getattr(geometry, "__geo_interface__", None)
     if not isinstance(interface, Mapping):
         raise HonuaInvalidFeatureError(f"Not a geometry: {_shown(geometry)}.")
-    return None if getattr(geometry, "is_empty", False) else _from_geojson(interface)
+    if getattr(geometry, "is_empty", False):
+        return None
+    try:
+        in_xy_order = x_first(interface, axis_uri(reference))
+    except (KeyError, TypeError, ValueError) as error:
+        raise HonuaInvalidFeatureError(f"Not a usable GeoJSON geometry: {_shown(geometry)}. {error}") from error
+    return _labelled(_from_geojson(in_xy_order), reference)
+
+
+def _labelled(geometry: dict[str, Any], reference: Mapping[str, Any] | None) -> dict[str, Any]:
+    if reference is None:
+        return geometry
+    label = geoservices_label(reference)
+    if label is None:
+        raise HonuaInvalidFeatureError(
+            "The coordinate system of the geometry is unknown or has no EPSG or ESRI code, so the server could store"
+            " it in the wrong place. Name the system in the spatialReference of the geometry, or reproject it."
+        )
+    return {**geometry, "spatialReference": label}
 
 
 def _with_checked_reference(geometry: Mapping[str, Any]) -> dict[str, Any]:
@@ -83,13 +109,11 @@ def _with_checked_reference(geometry: Mapping[str, Any]) -> dict[str, Any]:
     if reference is None or reference == {}:
         encoded.pop("spatialReference", None)
         return encoded
-    wkids = [reference.get(key) for key in ("wkid", "latestWkid")] if isinstance(reference, Mapping) else []
-    stated = [wkid for wkid in wkids if wkid is not None]
-    wkt = reference.get("wkt") if isinstance(reference, Mapping) else None
-    is_named = bool(stated) or (isinstance(wkt, str) and bool(wkt.strip()))
-    if not is_named or any(isinstance(wkid, bool) or not isinstance(wkid, int) for wkid in stated):
-        raise HonuaInvalidFeatureError(f"Not a spatial reference: {_shown(reference)}.")
-    return encoded
+    codes = [reference.get(key) for key in ("wkid", "latestWkid")] if isinstance(reference, Mapping) else [""]
+    label = geoservices_label(reference) if all(code is None or type(code) is int for code in codes) else None
+    if label is None:
+        raise HonuaInvalidFeatureError(f"Not a spatial reference with an EPSG or ESRI code: {_shown(reference)}.")
+    return {**encoded, "spatialReference": {**reference, **label}}
 
 
 def _shown(value: Any) -> str:
@@ -170,7 +194,7 @@ def _wire(attributes: Mapping[str, Any], geometry: Mapping[str, Any] | None) -> 
 
 
 def _encode_feature(feature: Feature) -> dict[str, Any]:
-    geometry = encode_geometry(feature.geometry)
+    geometry = _encode_located(feature.geometry, feature_reference(feature))
     if geometry is not None:
         if feature.has_z:
             geometry.setdefault("hasZ", True)
@@ -180,11 +204,7 @@ def _encode_feature(feature: Feature) -> dict[str, Any]:
 
 
 def _encode_query_feature(feature: QueryFeature) -> dict[str, Any]:
-    geometry = encode_geometry(feature.geometry)
-    if geometry is not None and feature.protocol == "grpc" and "type" in (feature.geometry or {}):
-        # A gRPC read returns GeoJSON shapes in the coordinates of the layer.
-        geometry.pop("spatialReference", None)
-    return _wire(feature.properties, geometry)
+    return _wire(feature.properties, _encode_located(feature.geometry, feature_reference(feature)))
 
 
 def _encode_geojson_feature(feature: Mapping[str, Any]) -> tuple[dict[str, Any], _Identity]:

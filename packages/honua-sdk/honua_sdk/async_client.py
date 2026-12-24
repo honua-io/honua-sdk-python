@@ -1295,7 +1295,8 @@ class AsyncHonuaClient(_HonuaClientState):
                 extra_params=extra_params,
                 timeout=timeout,
                 extra_headers=extra_headers,
-            )
+            ),
+            extra_params,
         )
 
     async def query_features_all(

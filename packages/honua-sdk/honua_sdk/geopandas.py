@@ -21,7 +21,7 @@ from ._geopandas_arrow import (
     parquet_to_geodataframe,
     to_geodataframe,
 )
-from ._result_crs import _GEOJSON_DEFAULT_CRS, _crs_for_typed, _crs_from_spatial_reference
+from ._result_crs import _GEOJSON_DEFAULT_CRS, _crs_for_typed, _crs_from_spatial_reference, reference_from_crs
 from .errors import HonuaError
 
 __all__ = [
@@ -60,6 +60,8 @@ except ImportError:
 #: Keys of ``GeoDataFrame.attrs`` that tell a write which columns are not fields of the layer.
 _ADDED_COLUMNS_ATTR = "honua_sdk_added_columns"
 _OBJECT_ID_FIELD_ATTR = "honua_sdk_object_id_field"
+#: Set on a frame of features that were asked for in a CRS, or read from a file, and do not state their system.
+_UNKNOWN_CRS_ATTR = "honua_sdk_unknown_crs"
 
 
 def sdk_added_columns(gdf: gpd.GeoDataFrame) -> list[str]:
@@ -366,6 +368,8 @@ def _typed_features_frame(features: Any, system: CoordinateSystem) -> gpd.GeoDat
     geometry_name = _available_geometry_column(frame.columns)
     frame[geometry_name] = geometries
     gdf = _labelled(gpd.GeoDataFrame(frame, geometry=geometry_name), _as_crs(system.crs))
+    if system.crs is None and any(map(states_reference, features)):
+        gdf.attrs[_UNKNOWN_CRS_ATTR] = True
     if not has_id_field and "id" in gdf.columns:
         gdf.attrs[_ADDED_COLUMNS_ATTR] = ["id"]
     if object_id_field is not None:
@@ -614,10 +618,17 @@ def geodataframe_to_features(
         ``apply_edits``. The frame's CRS is preserved by stamping an explicit
         GeoServices REST ``spatialReference`` onto each emitted geometry, so a non-WGS84
         frame is never mislabelled as ``EPSG:4326``.
+
+    Raises
+    ------
+    ValueError
+        The frame has no CRS, and holds features that do not state the one they were read in.
     """
     _ensure_deps()
 
-    spatial_reference = geoservices_spatial_reference(gdf.crs)
+    if gdf.crs is None and gdf.attrs.get(_UNKNOWN_CRS_ATTR):
+        raise ValueError("The coordinate system of its features is unknown. Name it with set_crs().")
+    spatial_reference = geoservices_spatial_reference(gdf.crs) or reference_from_crs(gdf.crs)
     left_out = {gdf.geometry.name, *sdk_added_columns(gdf)}
     attr_columns = [col for col in gdf.columns if col not in left_out]
     # Build attribute records columnar (one dict per row) instead of boxing a

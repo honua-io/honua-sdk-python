@@ -370,3 +370,14 @@ def test_pmtiles_stream_disables_redirects_bounds_errors_and_rejects_truncated_g
     with pytest.raises(HonuaPmtilesError) as trunc_err:
         decompress_internal(truncated, "gzip", TransferBudget(PmtilesLimits()))
     assert trunc_err.value.code == "invalid-archive"
+
+
+def test_a_raised_limit_reads_a_larger_tile() -> None:
+    tile = bytes(5 * 1024 * 1024)
+    transport = httpx.MockTransport(_pmtiles_handler({"/large.pmtiles": _build_pmtiles_v3({(0, 0, 0): tile}, {})}))
+    raised = PmtilesLimits(max_range_bytes=8 * 1024 * 1024)
+    with HonuaClient("https://example.test", transport=transport) as client:
+        with pytest.raises(HonuaPmtilesError, match="max_range_bytes"):
+            client.pmtiles().tile("/large.pmtiles", PmtilesTileCoords(0, 0, 0))
+        read = client.pmtiles().tile("/large.pmtiles", PmtilesTileCoords(0, 0, 0), raised)
+    assert read.content == tile

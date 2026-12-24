@@ -11,8 +11,8 @@ from urllib.parse import parse_qsl, urlsplit
 
 import httpx
 
-from ._async_retry import AsyncNonClosingTransport
 from ._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
+from ._default_transport import anonymous_async_transport, anonymous_transport
 from ._geoprocessing_models import _is_strict_int, is_feature_stream_uri
 from ._http import (
     HTTP_LIBRARY_ERRORS,
@@ -25,7 +25,6 @@ from ._http import (
     to_http_error,
     to_transport_error,
 )
-from ._retry import NonClosingTransport
 from ._stream_bounds import (
     _read_bounded,
     _read_bounded_async,
@@ -171,12 +170,10 @@ def _fetch_approved_artifact_sync(
     *,
     max_bytes: int = DEFAULT_MAX_ARTIFACT_BYTES,
 ) -> bytes:
-    raw_transport = getattr(client, "_init_transport", None)
-    transport = NonClosingTransport(raw_transport) if raw_transport is not None else None
     timeout = sticky_timeout(client)
     try:
         with (
-            httpx.Client(transport=transport, timeout=timeout, follow_redirects=False) as anon,
+            httpx.Client(transport=anonymous_transport(client), timeout=timeout, follow_redirects=False) as anon,
             anon.stream("GET", href, extensions={"honua_stream_bounded": True}) as response,
         ):
             return _check_artifact_head_sync(response, max_bytes)
@@ -190,12 +187,12 @@ async def _fetch_approved_artifact_async(
     *,
     max_bytes: int = DEFAULT_MAX_ARTIFACT_BYTES,
 ) -> bytes:
-    raw_transport = getattr(client, "_init_transport", None)
-    transport = AsyncNonClosingTransport(raw_transport) if raw_transport is not None else None
     timeout = sticky_timeout(client)
     try:
         async with (
-            httpx.AsyncClient(transport=transport, timeout=timeout, follow_redirects=False) as anon,
+            httpx.AsyncClient(
+                transport=anonymous_async_transport(client), timeout=timeout, follow_redirects=False
+            ) as anon,
             anon.stream("GET", href, extensions={"honua_stream_bounded": True}) as response,
         ):
             return await _check_artifact_head_async(response, max_bytes)

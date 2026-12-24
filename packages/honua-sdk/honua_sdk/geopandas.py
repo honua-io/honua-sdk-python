@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from copy import deepcopy
-from datetime import date, datetime
+from datetime import date
 from typing import Any
 
 from ._feature_reference import CoordinateSystem, common_system, coordinate_system, stated_axis_uri, states_reference
@@ -702,15 +702,13 @@ def _json_safe_value(value: Any) -> Any:  # noqa: PLR0911 -- value type dispatch
         return {str(key): _json_safe_value(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
         return [_json_safe_value(item) for item in value]
-    if isinstance(value, datetime):
-        return value.isoformat()
-    if isinstance(value, date):
-        return value.isoformat()
     try:
         if pd.isna(value):
             return None
     except (TypeError, ValueError):
         pass
+    if isinstance(value, date):
+        return value.isoformat()
     if hasattr(value, "item"):
         try:
             return value.item()

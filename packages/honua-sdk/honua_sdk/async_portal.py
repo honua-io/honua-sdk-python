@@ -13,6 +13,7 @@ from . import _portal_urls as _pu
 from ._async_page_walker import walk_pages_async
 from ._async_retry import AsyncNonClosingTransport, AsyncRetryTransport
 from ._auth_refresh import build_auth_refresh_hook_async
+from ._default_transport import AsyncDefaultTransport
 from ._http import (
     HTTP_LIBRARY_ERRORS,
     apply_sensitive_auth_headers_async,
@@ -111,7 +112,7 @@ class AsyncHonuaPortalClient(_pu._PortalClientBase):
             )
 
         retry_transport = AsyncRetryTransport(
-            self._transport or httpx.AsyncHTTPTransport(),
+            self._transport or AsyncDefaultTransport(),
             max_retries=self._config.max_retries,
         )
         retry_transport.set_auth_refresh(build_auth_refresh_hook_async(trusted_authority, auth_provider))

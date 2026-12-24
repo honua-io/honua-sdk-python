@@ -11,6 +11,7 @@ from typing import Any, Literal
 import anyio
 import httpx
 
+from honua_sdk._default_transport import AsyncDefaultTransport
 from honua_sdk._http import (
     HTTP_LIBRARY_ERRORS,
     _resolve_dynamic_auth_headers_async,
@@ -228,6 +229,7 @@ class AsyncFeatureStreamClient:
                 response = await self._config.http_client.get(url, headers=headers)
             else:
                 async with httpx.AsyncClient(
+                    transport=AsyncDefaultTransport(),
                     timeout=self._config.open_timeout_seconds,
                     follow_redirects=False,
                 ) as owned:

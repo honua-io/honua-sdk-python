@@ -68,7 +68,7 @@ class GrpcClientOptions(TypedDict, total=False):
     target: str | None
     insecure: bool | None
     credentials: Any
-    timeout: float | None
+    timeout: float | httpx.Timeout | None
     extra_metadata: Mapping[str, str] | None
 
 

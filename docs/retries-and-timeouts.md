@@ -72,6 +72,46 @@ times. Without a key it sends the edit once. When no reply arrives, the call rai
 passed. The edit may have been applied, so read the data before you repeat it. Both
 errors are also a `HonuaTransportError`, as for an edit over HTTP.
 
+## Proxies
+
+A client that you create without `client=` or `transport=` reads the usual
+environment variables, as `httpx` does: `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`
+and `NO_PROXY`, in upper or lower case. This holds for `HonuaClient`,
+`HonuaAdminClient`, the portal and geocoding clients, their async forms, and the
+gRPC clients that they open. The variables are read before the first request to
+a host that is not loopback. Native gRPC supports only an `http://`
+proxy: with any other kind it logs an error and connects directly. Its own
+`grpc_proxy` variable comes first. `honua doctor` and the diagnostics functions
+always connect directly.
+
+- Credentials still go only to the host and port of `base_url`. For an `https://`
+  server the proxy forwards an encrypted tunnel and does not see them. For an `http://`
+  server, which needs `allow_insecure_http=True`, the proxy can read them.
+- Requests to `localhost` and loopback addresses never use the proxy.
+- A SOCKS proxy needs `pip install "httpx[socks]"`.
+
+To name the proxy in code, or to give it a private certificate authority, pass a
+transport. The SDK keeps its retries and its sign-in handling, and it does not
+read the environment variables:
+
+```python
+import httpx
+from honua_sdk import HonuaClient
+
+client = HonuaClient(
+    "https://honua.example",
+    api_key="honua-api-key",
+    transport=httpx.HTTPTransport(proxy="http://proxy.example:3128"),
+)
+```
+
+Use `httpx.AsyncHTTPTransport(proxy=...)` for an async client. gRPC-Web, the default
+for an `https://` server, uses the same transport, or the connections of `client=`.
+Native gRPC cannot use either: name its proxy in the `grpc_proxy` variable.
+
+The realtime client opens WebSockets with the `websockets` package, which reads the
+proxy variables from version 15 on. It also connects to loopback addresses directly.
+
 ## Transport-exception retries
 
 In addition to retriable status codes, the transport retries the
@@ -130,13 +170,24 @@ Every public client method accepts three per-call overrides:
 
 | Option | Effect |
 |--------|--------|
-| `timeout` | Forwarded to the underlying `httpx` request as a per-request timeout. |
+| `timeout` | Forwarded to the underlying `httpx` request as a per-request timeout. For gRPC, see [below](#timeouts-over-grpc). |
 | `extra_headers` | Merged onto the request headers (lower precedence than `idempotency_key`). |
 | `idempotency_key` | Sets the `Idempotency-Key` request header. |
 
 ```python
 result = client.list_services(timeout=5.0, extra_headers={"X-Trace": "abc"})
 ```
+
+### Timeouts over gRPC
+
+A gRPC source and `client.grpc()` use the timeout of the client, or the one that
+you pass to the call. Each request for a page, and each edit, must finish within
+it. A stream (`stream()`, `query_all()`, `iter_arrow()`) may last as long as it
+needs: the timeout limits the wait for each message, and the time that your own code
+spends between rows does not count. Over gRPC-Web, the default for an `https://`
+server, it limits the time that the connection is silent. An `httpx.Timeout` counts
+by its `read` limit, and
+`httpx.Timeout(None)` sets no limit.
 
 ## `with_options()` — sticky overrides
 

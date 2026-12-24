@@ -6,8 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, TypedDict
 
-import httpx
-
+from honua_sdk._arguments import address, time_limit
 from honua_sdk._credential_headers import carry_credential
 from honua_sdk._http import ensure_secure_credential_transport, validate_auth_configuration
 from honua_sdk._masked_printing import print_without_credentials
@@ -288,18 +287,15 @@ class McpClientConfig:
     extra_headers: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        cleaned = self.endpoint_url.strip()
-        if not cleaned:
-            raise ValueError("endpoint_url must be a non-empty HTTP or HTTPS URL.")
-        parsed = httpx.URL(cleaned)
-        if parsed.scheme.lower() not in {"http", "https"} or not parsed.host:
-            raise ValueError("endpoint_url must use http:// or https:// with a valid host.")
+        parsed = address("endpoint_url", self.endpoint_url)
         if parsed.username or parsed.password:
             raise ValueError("endpoint_url must not embed credentials.")
         if isinstance(self.max_response_bytes, bool) or self.max_response_bytes <= 0:
             raise ValueError("max_response_bytes must be a positive integer.")
-        if isinstance(self.timeout, bool) or not isinstance(self.timeout, int | float) or self.timeout <= 0:
+        seconds = time_limit(self.timeout)
+        if not isinstance(seconds, float) or seconds <= 0:
             raise HonuaInvalidArgumentError("timeout must be a positive number.")
+        object.__setattr__(self, "timeout", seconds)
         validate_auth_configuration(
             api_key=self.api_key, bearer_token=self.bearer_token, auth_provider=self.auth_provider
         )

@@ -37,6 +37,7 @@ from ._portal_models import (
     PortalTokenOptions,
 )
 from .auth import AuthProvider, StaticAuthProvider
+from .errors import HonuaInvalidArgumentError
 from .models import ServiceAddress
 
 _SHARING_REST_SUFFIX = "/sharing/rest"
@@ -59,20 +60,22 @@ class _PortalHttpRequest:
 
 def _split_portal_urls(portal_url: str) -> tuple[str, str]:
     """Validate and split a Honua root or ``/sharing/rest`` URL into ``(root_url, sharing_rest_url)``."""
+    if not isinstance(portal_url, str):
+        raise HonuaInvalidArgumentError("Portal URL must be text.")
     candidate = portal_url.strip()
     if not candidate or _has_control_character(candidate):
-        raise ValueError("Portal URL must be a non-empty URL without control characters.")
+        raise HonuaInvalidArgumentError("Portal URL must be a non-empty URL without control characters.")
     parts = urlsplit(candidate)
     if parts.scheme.lower() not in {"http", "https"} or not parts.hostname:
-        raise ValueError("Portal URL must be an absolute http:// or https:// URL.")
+        raise HonuaInvalidArgumentError("Portal URL must be an absolute http:// or https:// URL.")
     if parts.username is not None or parts.password is not None or parts.query or parts.fragment:
-        raise ValueError("Portal URL must not include credentials, query parameters, or a fragment.")
+        raise HonuaInvalidArgumentError("Portal URL must not include credentials, query parameters, or a fragment.")
     try:
         port = parts.port
-    except ValueError as exc:
-        raise ValueError("Portal URL contains an invalid port.") from exc
+    except ValueError:
+        raise HonuaInvalidArgumentError("Portal URL contains an invalid port.") from None
     if port is not None and port <= 0:
-        raise ValueError("Portal URL requires a valid port.")
+        raise HonuaInvalidArgumentError("Portal URL requires a valid port.")
 
     path = parts.path.rstrip("/")
     root_path = path[: -len(_SHARING_REST_SUFFIX)] if path.casefold().endswith(_SHARING_REST_SUFFIX) else path

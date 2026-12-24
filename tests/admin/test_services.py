@@ -9,6 +9,7 @@ import httpx
 import pytest
 
 from honua_sdk import CallableAuthProvider, HonuaHttpError
+from honua_sdk.auth import StaticAuthProvider
 from honua_sdk.errors import HonuaTransportError
 from honua_admin import (
     HonuaAdminClient,
@@ -332,8 +333,7 @@ def test_follow_redirects_does_not_forward_sensitive_headers_to_different_host()
     with HonuaAdminClient(
         "https://test.honua.io",
         transport=transport,
-        api_key="test-key",
-        bearer_token="test-token",
+        auth_provider=StaticAuthProvider({"X-API-Key": "test-key", "Authorization": "Bearer test-token"}),
         follow_redirects=True,
     ) as client:
         result = client.list_services()

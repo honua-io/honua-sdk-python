@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from decimal import Decimal
 from numbers import Integral, Real
 from typing import Any
@@ -16,14 +16,15 @@ from .errors import HonuaInvalidArgumentError
 _TIMEOUT_TUPLE_SIZES = (2, 3, 4)
 
 
-def address(name: str, value: Any) -> httpx.URL:
-    """Return *value* as an HTTP address. The error does not repeat it, because it may hold a password."""
+def address(name: str, value: Any, schemes: Collection[str] = ("http", "https")) -> httpx.URL:
+    """Return *value* as an address. The error does not repeat it, because it may hold a password."""
     try:
-        url = httpx.URL(value)
+        url = httpx.URL(value.strip() if isinstance(value, str) else value)
     except (TypeError, httpx.InvalidURL):
         url = httpx.URL()
-    if url.scheme not in ("http", "https") or not url.host:
-        raise HonuaInvalidArgumentError(f"`{name}` must be an address such as https://example.com.")
+    if url.scheme not in schemes or not url.host:
+        starts = " or ".join(f"{scheme}://" for scheme in schemes)
+        raise HonuaInvalidArgumentError(f"`{name}` must be a non-empty address with a host, and start with {starts}.")
     return url
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import inspect
 import threading
 import traceback
@@ -134,10 +135,15 @@ async def test_a_request_is_sent_with_every_kind_of_number_as_its_timeout(
     await _finish(client.close())
 
 
+def numpy_mask() -> Any:
+    return pytest.importorskip("numpy").array([False, True, True])
+
+
 def test_numbers_of_an_array_library_are_accepted() -> None:
     numpy = pytest.importorskip("numpy")
 
     client = HonuaClient(_URL, timeout=numpy.float32(5), max_retries=numpy.int64(2))
+    assert McpClientConfig(_URL, timeout=numpy.float32(5)).timeout == 5
     assert Query(ids=numpy.array([7, 8])).ids == (7, 8)
     assert Query(ids=numpy.array(7)).ids == (7,)
     client.close()
@@ -153,6 +159,29 @@ async def test_a_row_mask_is_not_a_list_of_ids(client_type: Any) -> None:
         await _finish(client.apply_edits("parcels", 0, deletes=mask))
     with pytest.raises(HonuaInvalidArgumentError, match="ids"):
         Query(ids=mask)
+
+
+@pytest.mark.parametrize("deletes", [numpy_mask, [1.9], b"12"], ids=["row mask", "fraction", "bytes"])
+@pytest.mark.parametrize("client_type", _CLIENTS)
+async def test_ids_to_delete_over_grpc_are_whole_numbers(
+    client_type: Any, deletes: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    grpc_client = importlib.import_module("tests.test_grpc_edit_features")
+    double = grpc_client._SyncGrpc(4326) if client_type is HonuaClient else grpc_client._AsyncGrpc(4326)
+    monkeypatch.setattr(client_type, "grpc", lambda _self, **_options: double)
+    source = client_type(_URL).layer("parcels", 0, protocol="grpc")
+
+    with pytest.raises(HonuaInvalidArgumentError, match="deletes"):
+        await _finish(source.apply_edits(deletes=deletes() if callable(deletes) else deletes))
+
+
+@pytest.mark.parametrize("config_type", [McpClientConfig, FeatureStreamConfig, HonuaPortalClient])
+@pytest.mark.parametrize("address", [None, "", "https://user:s3cret/x@data.example.test"], ids=["none", "empty", "port"])
+def test_an_unreadable_address_of_a_configuration_is_refused(config_type: Any, address: Any) -> None:
+    with pytest.raises(ValueError, match="(?i)url") as refused:
+        config_type(address)
+
+    assert "s3cret" not in "".join(traceback.format_exception(refused.value, limit=0))
 
 
 _CALLS: dict[str, Callable[[Any], Any]] = {

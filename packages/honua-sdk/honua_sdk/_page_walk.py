@@ -68,8 +68,9 @@ class PageReading(Generic[PageT]):
     after it: it was the last if the next offset returns it again.
     ``offset_after_links`` allows an offset request to follow a linked page.
     ``keys_may_repeat`` says that rows are only known by their content, so that
-    the next page may look the same. With a ``total``, one row past the end is
-    then requested: only a server that ignores the offset returns it.
+    the next page may look the same. ``checkable_by_offset`` says that a request
+    for one row past the ``total`` then tells whether the server sent the same
+    page twice: only a server that ignores the offset returns a row.
     """
 
     page: PageT
@@ -81,6 +82,7 @@ class PageReading(Generic[PageT]):
     ends_if_repeated: bool = False
     offset_after_links: bool = False
     keys_may_repeat: bool = False
+    checkable_by_offset: bool = False
 
 
 def row_key_set(keys: Iterable[Hashable | None]) -> frozenset[Hashable]:
@@ -128,8 +130,10 @@ class PageWalk:
             self._position = self._position_after_check
             return False
         if self._repeats_previous_page(reading):
-            if reading.keys_may_repeat and (reading.total is not None or reading.continuation is not None):
-                self._checks_past_the_end = reading.continuation is None and not self._offset_is_honoured
+            if reading.keys_may_repeat and self._may_look_alike(reading):
+                self._checks_past_the_end = (
+                    reading.checkable_by_offset and reading.continuation is None and not self._offset_is_honoured
+                )
                 return True
             if self._ends_if_repeated:
                 self._position = None
@@ -198,6 +202,12 @@ class PageWalk:
             and reading.row_count >= repeated_page_size
             and reading.row_keys <= self._previous_row_keys
         )
+
+    def _may_look_alike(self, reading: PageReading[Any]) -> bool:
+        """Whether the server's count or its links account for a page of rows like the ones before it."""
+        if reading.total is not None:
+            return self._next_offset() + reading.row_count <= reading.total
+        return reading.continuation is not None or self._requested().continuation is not None
 
     def _incomplete(self, reason: str) -> HonuaIncompleteResultError:
         return HonuaIncompleteResultError(reason, rows_read=self._rows_read, resume_offset=self._next_offset())

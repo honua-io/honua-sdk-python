@@ -63,6 +63,9 @@ def read_feature_page(payload: JsonObject) -> PageReading[FeatureSet]:
     )
 
 
+_ORDER_AND_WINDOW = frozenset({"orderByFields", "resultOffset", "resultRecordCount"})
+
+
 class RepeatedPageCheck:
     """Tells a page that only looks like the one before it from a page that the server sent twice.
 
@@ -91,7 +94,7 @@ class RepeatedPageCheck:
         """Return the parameters of a query for the number of matching rows."""
         if requests_statistics(self._filters) or str(self._filters.get("returnDistinctValues")).casefold() == "true":
             raise self._repeated()
-        filters = {name: value for name, value in self._filters.items() if name != "orderByFields"}
+        filters = {name: value for name, value in self._filters.items() if name not in _ORDER_AND_WINDOW}
         return {**filters, "returnCountOnly": "true"}
 
     def past_the_end_params(self, counted: JsonObject) -> dict[str, Any]:

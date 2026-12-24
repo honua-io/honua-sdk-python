@@ -103,11 +103,14 @@ class JsonPageSource:
         self._rows_requested = 0
         self._rows_received = 0
         self._rows_may_repeat = False
+        self._offset_was_sent = True
 
     def request_at(self, position: PagePosition) -> JsonPageRequest:
         if position.continuation is not None:
             request: JsonPageRequest = position.continuation.target
+            self._offset_was_sent = self._offset_of(request) == str(position.offset)
             return request
+        self._offset_was_sent = True
         self._rows_requested = position.record_count
         self._rows_received = 0
         window: dict[str, Any] = {
@@ -145,7 +148,11 @@ class JsonPageSource:
             ends_if_repeated=has_links,
             offset_after_links=self.layout.count_spans_links,
             keys_may_repeat=self._rows_may_repeat,
+            checkable_by_offset=total is not None and self._offset_was_sent,
         )
+
+    def _offset_of(self, request: JsonPageRequest) -> str:
+        return str({**(request.params or {}), **(request.json_body or {})}.get(self.layout.offset_param))
 
     def _key_of(self, row: Any) -> Hashable:
         key = self.layout.row_key(row)

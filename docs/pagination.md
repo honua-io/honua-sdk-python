@@ -150,6 +150,12 @@ while it still reports more. The error holds `rows_read` and `resume_offset`,
 the offset of the first row that was not read. Rows already yielded by
 `stream()` or `iter_features()` stay valid.
 
+Rows without an ID are compared by their content, so a page of equal rows can look
+like the page before it. The read then relies on the match count or on the links that
+the server sends. A server that sends neither cannot show that it honours the offset,
+and the read raises. Page through such a layer with a filter or field list that keeps
+an ID or another distinct value in each row.
+
 ```python
 # Fragment. Needs source: Source
 from honua_sdk import HonuaIncompleteResultError

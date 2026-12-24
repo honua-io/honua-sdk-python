@@ -109,3 +109,75 @@ async def test_the_offset_is_checked_once() -> None:
     await _read(HonuaClient, server)
 
     assert [query["$skip"] for query in server.requests].count("9") == 1
+
+
+class _LinkingServer:
+    """Sends look-alike rows in pages that link to the next one by a token."""
+
+    def __init__(self, protocol: str, rows: int, total: int | None) -> None:
+        self.rows_key, self.link_key, self.total_key = (
+            ("value", "@odata.nextLink", "@odata.count") if protocol == "odata" else ("features", "", "numberMatched")
+        )
+        self.rows, self.total = rows, total
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        start = int(request.url.params.get("token", 0))
+        page: dict[str, Any] = {self.rows_key: [{"Name": "a"}] * min(2, self.rows - start)}
+        if self.total is not None:
+            page[self.total_key] = self.total
+        if start + 2 < self.rows:
+            href = str(request.url.copy_set_param("token", start + 2))
+            page.update({self.link_key: href} if self.link_key else {"links": [{"rel": "next", "href": href}]})
+        return httpx.Response(200, json=page)
+
+
+@pytest.mark.parametrize("client_type", [HonuaClient, AsyncHonuaClient])
+@pytest.mark.parametrize("protocol", _READS)
+@pytest.mark.parametrize("server_rows", [(4, None), (5, None), (6, None), (4, 4), (5, 5), (6, 6)])
+async def test_the_last_linked_page_may_look_like_the_one_before(
+    client_type: Any, protocol: str, server_rows: tuple[int, int | None]
+) -> None:
+    rows, total = server_rows
+    server = _LinkingServer(protocol, rows, total)
+    client = client_type("https://data.example.test", transport=httpx.MockTransport(server))
+
+    outcome = _READS[protocol](client)
+
+    assert len(await outcome if inspect.isawaitable(outcome) else outcome) == rows
+
+
+@pytest.mark.parametrize("client_type", [HonuaClient, AsyncHonuaClient])
+async def test_links_that_never_end_stop_at_the_match_count(client_type: Any) -> None:
+    requests: list[httpx.Request] = []
+
+    def server(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        assert len(requests) < 9, "the read does not end"
+        link = {"rel": "next", "href": f"?limit=2&offset={2 * len(requests)}"}
+        return httpx.Response(200, json={"features": [{"Name": "a"}] * 2, "numberMatched": 5, "links": [link]})
+
+    client = client_type("https://data.example.test", transport=httpx.MockTransport(server))
+
+    with pytest.raises(HonuaIncompleteResultError, match="previous page again"):
+        outcome = _READS["features"](client)
+        if inspect.isawaitable(outcome):
+            await outcome
+
+
+@pytest.mark.parametrize("client_type", [HonuaClient, AsyncHonuaClient])
+async def test_look_alike_features_are_counted_from_the_first_row(client_type: Any) -> None:
+    def server(request: httpx.Request) -> httpx.Response:
+        query = httpx.QueryParams(request.content.decode()) if request.method == "POST" else request.url.params
+        left = max(0, 9 - int(query.get("resultOffset", 0)))
+        if query.get("returnCountOnly") == "true":
+            return httpx.Response(200, json={"count": left})
+        rows = [{"attributes": {"Status": "Active"}}] * min(left, int(query["resultRecordCount"]))
+        more = left > len(rows)
+        return httpx.Response(200, json={"features": rows, "exceededTransferLimit": more})
+
+    client = client_type("https://data.example.test", transport=httpx.MockTransport(server))
+    features = client.feature_server("roads")
+
+    outcome = features.query_all(0, page_size=2, extra_params={"resultOffset": 3})
+
+    assert len(await outcome if inspect.isawaitable(outcome) else outcome) == 6

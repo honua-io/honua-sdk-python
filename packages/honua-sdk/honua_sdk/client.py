@@ -547,7 +547,9 @@ class HonuaClient(_HonuaClientState):
         """
         from .geocoding import HonuaGeocodingClient
 
-        geocoder = HonuaGeocodingClient(str(self._base_url), locator_name=locator, client=self._client)
+        bound_url = str(self._client.base_url) or str(self._base_url)
+        geocoder = HonuaGeocodingClient(bound_url, locator_name=locator, client=self._client)
+        geocoder._base_url = self._base_url
         copy_sticky_options(self, geocoder)
         return geocoder
 

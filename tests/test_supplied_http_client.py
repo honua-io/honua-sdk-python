@@ -310,3 +310,21 @@ async def test_a_portal_of_a_client_reads_a_service_over_its_supplied_client(cli
     (request,) = server.requests
     assert unused.requests == []
     assert request.headers["authorization"] == "Bearer portal-token"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("portal_type", "http_type"), [(HonuaPortalClient, httpx.Client), (AsyncHonuaPortalClient, httpx.AsyncClient)]
+)
+async def test_the_geocoder_of_an_opened_service_uses_the_address_of_the_service(portal_type: Any, http_type: Any) -> None:
+    server = _Server()
+    supplied = http_type(base_url=_BASE_URL, transport=httpx.MockTransport(server))
+    portal = portal_type(f"{_BASE_URL}/portal", config=PortalClientConfig(client=supplied))
+    item = PortalItem.from_dict(
+        {"id": "a1", "type": "Feature Service", "url": f"{_BASE_URL}/portal/rest/services/parcels/FeatureServer"}
+    )
+
+    opened = await _finish(portal.open_feature_service(item))
+    await _finish(opened.client.geocoder().forward_geocode("1 Main St"))
+
+    assert server.requests[-1].url.path.startswith("/portal/rest/services/")

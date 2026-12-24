@@ -96,9 +96,8 @@ class AsyncHonuaGeocodingClient:
             self._base_url = supplied_client_base_url(base_url, client)
             return
 
-        normalized_base_url = normalize_base_url(base_url)
-        self._base_url = httpx.URL(normalized_base_url)
-        trusted_authority = extract_trusted_authority(httpx.URL(normalized_base_url))
+        self._base_url = httpx.URL(normalize_base_url(base_url))
+        trusted_authority = extract_trusted_authority(self._base_url)
         auth_headers = build_sensitive_auth_headers(api_key=api_key, bearer_token=bearer_token)
 
         async def _request_hook(request: httpx.Request) -> None:
@@ -117,7 +116,7 @@ class AsyncHonuaGeocodingClient:
         effective_transport: httpx.AsyncBaseTransport = retry_transport
 
         self._client = httpx.AsyncClient(
-            base_url=normalized_base_url,
+            base_url=self._base_url,
             timeout=timeout,
             transport=effective_transport,
             event_hooks={"request": [_request_hook]},
@@ -324,9 +323,7 @@ class AsyncHonuaGeocodingClient:
         opts = options or BatchGeocodeOptions()
         if not addresses:
             return _geocoding_batch.empty_batch_result(opts)
-        kwargs, expected = _geocoding_batch.prepare_batch_call(
-            (self._base_url, self._locator_name), addresses, opts
-        )
+        kwargs, expected = _geocoding_batch.prepare_batch_call((self._base_url, self._locator_name), addresses, opts)
         apply_sticky_options(kwargs, self, opts.timeout)
         try:
             response = await self._client.request(**with_whole_body(kwargs))

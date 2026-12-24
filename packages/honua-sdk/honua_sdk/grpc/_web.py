@@ -14,6 +14,7 @@ import grpc
 import grpc.aio
 import httpx
 
+from honua_sdk._default_transport import AsyncDefaultTransport, DefaultTransport
 from honua_sdk._grpc_address import grpc_addresses
 from honua_sdk._http import HTTP_LIBRARY_ERRORS
 
@@ -246,7 +247,7 @@ class GrpcWebChannel:
     def __init__(self, base_url: str, *, http_client: httpx.Client | None = None) -> None:
         self._base_url = base_url.rstrip("/")
         self._owns_client = http_client is None
-        self._http = http_client if http_client is not None else httpx.Client(http2=False)
+        self._http = http_client if http_client is not None else httpx.Client(transport=DefaultTransport())
 
     def unary_unary(
         self, method: str, request_serializer: Serializer, response_deserializer: Deserializer, **_: Any
@@ -348,7 +349,7 @@ class AsyncGrpcWebChannel:
     def __init__(self, base_url: str, *, http_client: httpx.AsyncClient | None = None) -> None:
         self._base_url = base_url.rstrip("/")
         self._owns_client = http_client is None
-        self._http = http_client if http_client is not None else httpx.AsyncClient(http2=False)
+        self._http = http_client if http_client is not None else httpx.AsyncClient(transport=AsyncDefaultTransport())
 
     def unary_unary(
         self, method: str, request_serializer: Serializer, response_deserializer: Deserializer, **_: Any

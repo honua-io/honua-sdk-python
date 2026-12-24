@@ -10,6 +10,7 @@ from typing import Any
 
 import httpx
 
+from honua_sdk._default_transport import AsyncDefaultTransport
 from honua_sdk._http import HTTP_LIBRARY_ERRORS
 from honua_sdk._redaction import redact_text
 
@@ -272,6 +273,7 @@ def _create_sse_client(
     if http_client is not None:
         return http_client, None
     owned = httpx.AsyncClient(
+        transport=AsyncDefaultTransport(),
         timeout=httpx.Timeout(
             connect=request.open_timeout_seconds,
             read=None,

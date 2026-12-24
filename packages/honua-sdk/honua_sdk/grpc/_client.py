@@ -21,6 +21,7 @@ from . import _models as models
 from . import _proto_adapter as adapter
 from ._edits import ApplyEditsRequest, ApplyEditsResponse, from_proto_edits, to_proto_edits
 from ._message_limit import messages_within, messages_within_async
+from ._proxy import proxy_channel_options
 from ._web import AsyncGrpcWebChannel, GrpcWebChannel, grpc_web_base_url
 
 _GRPC_FEATURE_SERVICE = "geospatial.v1.FeatureService"
@@ -248,10 +249,11 @@ class HonuaGrpcClient(_BaseGrpcClient):
         if options.transport == "grpc-web":
             return GrpcWebChannel(_grpc_web_base_url(target, options))
         creds = _resolve_channel_credentials(options)
+        proxy = proxy_channel_options(target, plaintext=creds is None)
         raw_channel = (
-            grpc.insecure_channel(target, compression=options.compression)
+            grpc.insecure_channel(target, options=proxy, compression=options.compression)
             if creds is None
-            else grpc.secure_channel(target, creds, compression=options.compression)
+            else grpc.secure_channel(target, creds, options=proxy, compression=options.compression)
         )
         if options.interceptors:
             return grpc.intercept_channel(raw_channel, *options.interceptors)
@@ -380,7 +382,7 @@ class HonuaGrpcAsyncClient(_BaseGrpcClient):
         if options.transport == "grpc-web":
             return AsyncGrpcWebChannel(_grpc_web_base_url(target, options))
         creds = _resolve_channel_credentials(options)
-        extra_kwargs: dict[str, Any] = {}
+        extra_kwargs: dict[str, Any] = {"options": proxy_channel_options(target, plaintext=creds is None)}
         if options.interceptors:
             extra_kwargs["interceptors"] = list(options.interceptors)
         if creds is None:

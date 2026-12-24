@@ -77,11 +77,14 @@ errors are also a `HonuaTransportError`, as for an edit over HTTP.
 A client that you create without `client=` or `transport=` reads the usual
 environment variables, as `httpx` does: `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`
 and `NO_PROXY`, in upper or lower case. This holds for `HonuaClient`,
-`HonuaAdminClient`, the portal and geocoding clients, and their async forms. The
-variables are read when you create the client.
+`HonuaAdminClient`, the portal and geocoding clients, their async forms, and the
+gRPC clients that they open. The variables are read when you create the client, or
+for gRPC when it opens its first connection. Native gRPC accepts only an `http://`
+proxy, and its own `grpc_proxy` variable comes first.
 
 - Credentials still go only to the host and port of `base_url`. For an `https://`
-  server the proxy forwards an encrypted tunnel and does not see them.
+  server the proxy forwards an encrypted tunnel and does not see them. For an `http://`
+  server, which needs `allow_insecure_http=True`, the proxy can read them.
 - Requests to `localhost` and loopback addresses never use the proxy.
 - A SOCKS proxy needs `pip install "httpx[socks]"`.
 
@@ -174,7 +177,8 @@ A gRPC source and `client.grpc()` use the timeout of the client, or the one that
 you pass to the call. A single query or edit must finish within it. A stream
 (`stream()`, `query_all()`, `iter_arrow()`) may last as long as it needs: the
 timeout limits the wait for each message, and the time that your own code spends
-between rows does not count. An `httpx.Timeout` counts by its `read` limit, and
+between rows does not count. Over gRPC-Web, the default for an `https://` server, it
+limits the time that the connection is silent. An `httpx.Timeout` counts by its `read` limit, and
 `httpx.Timeout(None)` sets no limit.
 
 ## `with_options()` — sticky overrides

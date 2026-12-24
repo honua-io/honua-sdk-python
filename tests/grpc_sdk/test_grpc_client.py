@@ -24,6 +24,9 @@ from honua_sdk.grpc._models import (
 # Construction
 
 
+_WITHOUT_PROXY = (("grpc.enable_http_proxy", 0),)
+
+
 class TestClientConstruction:
     """Tests for HonuaGrpcClient construction."""
 
@@ -46,7 +49,7 @@ class TestClientConstruction:
 
         mock_ssl_creds.assert_called_once_with()
         mock_secure.assert_called_once_with(
-            "grpc.example.com:443", creds, compression=grpc.Compression.Gzip
+            "grpc.example.com:443", creds, options=(), compression=grpc.Compression.Gzip
         )
         assert ("x-api-key", "k-1") in client._metadata
         mock_stub_cls.assert_called_once()
@@ -63,7 +66,7 @@ class TestClientConstruction:
         client = HonuaGrpcClient("localhost:50051", insecure=True)
 
         mock_insecure.assert_called_once_with(
-            "localhost:50051", compression=grpc.Compression.Gzip
+            "localhost:50051", options=_WITHOUT_PROXY, compression=grpc.Compression.Gzip
         )
         mock_stub_cls.assert_called_once()
         assert client._owns_channel is True
@@ -85,6 +88,7 @@ class TestClientConstruction:
         mock_secure.assert_called_once_with(
             "localhost:50051",
             credentials,
+            options=_WITHOUT_PROXY,
             compression=grpc.Compression.Gzip,
         )
         assert client._channel is mock_channel
@@ -398,7 +402,7 @@ class TestAsyncClient:
 
         mock_ssl_creds.assert_called_once_with()
         mock_secure.assert_called_once_with(
-            "grpc.example.com:443", creds, compression=grpc.Compression.Gzip
+            "grpc.example.com:443", creds, options=(), compression=grpc.Compression.Gzip
         )
         assert ("authorization", "Bearer tok-1") in client._metadata
         mock_stub_cls.assert_called_once()
@@ -416,7 +420,7 @@ class TestAsyncClient:
         client = HonuaGrpcAsyncClient("localhost:50051", insecure=True)
 
         mock_insecure.assert_called_once_with(
-            "localhost:50051", compression=grpc.Compression.Gzip
+            "localhost:50051", options=_WITHOUT_PROXY, compression=grpc.Compression.Gzip
         )
         assert client._channel is mock_channel
 

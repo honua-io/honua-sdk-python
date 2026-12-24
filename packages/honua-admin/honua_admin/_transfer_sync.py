@@ -14,6 +14,7 @@ from honua_sdk._stream_bounds import _read_bounded, _read_error_body
 from honua_sdk.errors import HonuaError
 from honua_sdk.http import (
     HTTP_LIBRARY_ERRORS,
+    ClientRoutes,
     NonClosingTransport,
     check_content,
     decode_model,
@@ -306,8 +307,9 @@ class AdminTransferMixin:
         target: StreamTarget,
         options: TransferRequestOptions | None,
     ) -> LayerExportResult:
-        raw_transport = self._init_transport or getattr(self._client, "_transport", None)
-        transport = NonClosingTransport(raw_transport) if raw_transport is not None else None
+        transport = (
+            NonClosingTransport(self._init_transport) if self._init_transport else ClientRoutes(self._client)
+        )
         timeout = (
             options.timeout
             if options is not None and options.timeout is not None

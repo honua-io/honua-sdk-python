@@ -1,12 +1,23 @@
-"""The transport of an HTTP client whose caller supplied neither ``client=`` nor ``transport=``."""
+"""The routes that requests take when the caller supplied no ``transport=``."""
 
 from __future__ import annotations
 
+from typing import Any
+
 import httpx
 
+from ._async_retry import AsyncNonClosingTransport, AsyncRetryTransport
 from ._http import _is_loopback_host
+from ._retry import NonClosingTransport, RetryTransport
 
-__all__ = ["AsyncDefaultTransport", "DefaultTransport"]
+__all__ = [
+    "AsyncClientRoutes",
+    "AsyncDefaultTransport",
+    "ClientRoutes",
+    "DefaultTransport",
+    "anonymous_async_transport",
+    "anonymous_transport",
+]
 
 
 class DefaultTransport(httpx.BaseTransport):
@@ -47,3 +58,53 @@ class AsyncDefaultTransport(httpx.AsyncBaseTransport):
 
     async def aclose(self) -> None:
         await self._routes.aclose()
+
+
+class ClientRoutes(httpx.BaseTransport):
+    """Sends requests over the connections of *client*, with its proxies and certificates.
+
+    The headers, cookies, authentication and event hooks of the client do not apply.
+    Closing leaves the client open.
+    """
+
+    def __init__(self, client: httpx.Client) -> None:
+        self._client = client
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        return self._client._transport_for_url(request.url).handle_request(request)
+
+
+class AsyncClientRoutes(httpx.AsyncBaseTransport):
+    """Asynchronous form of :class:`ClientRoutes`."""
+
+    def __init__(self, client: httpx.AsyncClient) -> None:
+        self._client = client
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        return await self._client._transport_for_url(request.url).handle_async_request(request)
+
+
+def anonymous_transport(sdk_client: Any) -> httpx.BaseTransport:
+    """Return the connections of *sdk_client* without its credentials and retries."""
+    supplied = getattr(sdk_client, "_init_transport", None)
+    if isinstance(supplied, httpx.BaseTransport):
+        return NonClosingTransport(supplied)
+    client = getattr(sdk_client, "_client", None)
+    if not isinstance(client, httpx.Client):
+        return DefaultTransport()
+    if isinstance(client._transport, RetryTransport):
+        return NonClosingTransport(client._transport._wrapped)
+    return ClientRoutes(client)
+
+
+def anonymous_async_transport(sdk_client: Any) -> httpx.AsyncBaseTransport:
+    """Asynchronous form of :func:`anonymous_transport`."""
+    supplied = getattr(sdk_client, "_init_transport", None)
+    if isinstance(supplied, httpx.AsyncBaseTransport):
+        return AsyncNonClosingTransport(supplied)
+    client = getattr(sdk_client, "_client", None)
+    if not isinstance(client, httpx.AsyncClient):
+        return AsyncDefaultTransport()
+    if isinstance(client._transport, AsyncRetryTransport):
+        return AsyncNonClosingTransport(client._transport._wrapped)
+    return AsyncClientRoutes(client)

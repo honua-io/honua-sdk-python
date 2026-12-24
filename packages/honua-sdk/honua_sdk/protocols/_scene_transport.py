@@ -1,4 +1,4 @@
-"""Shared transport unwrapping, response sanitization, and public endpoint fetch helpers."""
+"""Response sanitization, and public endpoint fetch helpers."""
 
 from __future__ import annotations
 
@@ -9,11 +9,9 @@ from urllib.parse import urljoin
 
 import httpx
 
-from honua_sdk._async_retry import AsyncNonClosingTransport
-from honua_sdk._default_transport import AsyncDefaultTransport, DefaultTransport
+from honua_sdk._default_transport import anonymous_async_transport, anonymous_transport
 from honua_sdk._http import HTTP_LIBRARY_ERRORS, to_http_error, to_transport_error
 from honua_sdk._redaction import redact_document, redact_text, text_leaf_masker
-from honua_sdk._retry import NonClosingTransport
 from honua_sdk._stream_bounds import (
     _read_bounded,
     _read_bounded_async,
@@ -43,30 +41,6 @@ REDIRECT_STATUS_CODES = frozenset({301, 302, 303, 307, 308})
 HTTP_SUCCESS_MIN = 200
 HTTP_SUCCESS_MAX = 300
 HTTP_SEE_OTHER = 303
-
-
-def _unwrap_sync_transport(host_client: Any) -> httpx.BaseTransport:
-    init_transport = getattr(host_client, "_init_transport", None)
-    if isinstance(init_transport, httpx.BaseTransport):
-        return NonClosingTransport(init_transport)
-    raw_client = getattr(host_client, "_client", None)
-    raw_transport = getattr(raw_client, "_transport", None)
-    if isinstance(raw_transport, httpx.BaseTransport):
-        wrapped = getattr(raw_transport, "_wrapped", raw_transport)
-        return NonClosingTransport(wrapped if isinstance(wrapped, httpx.BaseTransport) else raw_transport)
-    return DefaultTransport()
-
-
-def _unwrap_async_transport(host_client: Any) -> httpx.AsyncBaseTransport:
-    init_transport = getattr(host_client, "_init_transport", None)
-    if isinstance(init_transport, httpx.AsyncBaseTransport):
-        return AsyncNonClosingTransport(init_transport)
-    raw_client = getattr(host_client, "_client", None)
-    raw_transport = getattr(raw_client, "_transport", None)
-    if isinstance(raw_transport, httpx.AsyncBaseTransport):
-        wrapped = getattr(raw_transport, "_wrapped", raw_transport)
-        return AsyncNonClosingTransport(wrapped if isinstance(wrapped, httpx.AsyncBaseTransport) else raw_transport)
-    return AsyncDefaultTransport()
 
 
 def _send_session_request_sync(
@@ -240,7 +214,7 @@ def _fetch_public_endpoint_sync(host_client: Any, url: str, config: Mapping[str,
     error_cls: type[HonuaError] = config["error_cls"]
     opts = config["fetch_options"]
     method, current_url, safe_headers, max_hops = _prepare_public_fetch(url, config)
-    with httpx.Client(transport=_unwrap_sync_transport(host_client), follow_redirects=False) as http_client:
+    with httpx.Client(transport=anonymous_transport(host_client), follow_redirects=False) as http_client:
         for _ in range(max_hops):
             try:
                 request = http_client.build_request(method, current_url, headers=safe_headers, timeout=opts.timeout)
@@ -261,7 +235,7 @@ async def _fetch_public_endpoint_async(host_client: Any, url: str, config: Mappi
     opts = config["fetch_options"]
     method, current_url, safe_headers, max_hops = _prepare_public_fetch(url, config)
     async with httpx.AsyncClient(
-        transport=_unwrap_async_transport(host_client),
+        transport=anonymous_async_transport(host_client),
         follow_redirects=False,
     ) as http_client:
         for _ in range(max_hops):

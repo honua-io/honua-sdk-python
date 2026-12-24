@@ -42,7 +42,7 @@ with HonuaClient("https://demo.honua.io", api_key="...") as client:
     gp = client.geoprocessing()
     processes = gp.list_processes()  # list[ProcessSummary]
     result = (
-        gp.chain(1, ChainOptions(crs=CrsReference.from_epsg(3857), idempotency_prefix="parcels"))
+        gp.chain(1, ChainOptions(crs=CrsReference.from_epsg(3857)))
         .buffer(100.0, unit="meters")
         .clip(study_area_geojson)
         .dissolve(fields=["zone"])

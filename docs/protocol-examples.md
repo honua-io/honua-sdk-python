@@ -205,20 +205,26 @@ The richer `client.geoprocessing()` client (submit / poll-to-terminal /
 fetch-results, plus multi-step plans) exposes interop helpers behind optional
 extras:
 
+A GeoDataFrame goes to a server process and comes back as one (requires
+`pip install honua-sdk[geopandas]`). A `geometry.*` process runs once for each
+row. The result keeps the columns, the index, and the coordinate system of the
+frame:
+
 ```python
 from honua_sdk import HonuaClient
+
+with HonuaClient(SERVER) as client:
+    out_gdf = client.geoprocessing().execute_dataframe("geometry.buffer", gdf, parameters={"distance": 100})
+```
+
+A raster that a process returns opens as an xarray array or a rasterio dataset
+(requires `pip install honua-sdk[raster]`):
+
+```python
 from honua_sdk.geoprocessing import RasterReference
 
 with HonuaClient(SERVER) as client:
     gp = client.geoprocessing()
-
-    # Vector: GeoDataFrame in -> server process -> GeoDataFrame out.
-    #   (requires: pip install honua-sdk[geopandas])
-    #   geometry.* processes run once for each row; the result keeps the frame's columns and CRS.
-    out_gdf = gp.execute_dataframe("geometry.buffer", gdf, parameters={"distance": 100})
-
-    # Raster: server raster output -> xarray / rasterio.
-    #   (requires: pip install honua-sdk[raster])
     data_array = gp.execute_raster("surface.slope", RasterReference.from_layer_id("elevation"))  # xarray.DataArray
 
     # Or convert an already-fetched results document:

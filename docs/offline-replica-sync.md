@@ -142,7 +142,9 @@ and the store records a conflict that carries both sides.
 `pull_changes()` also finds such changes. When it downloads a change to a feature that has an edit
 in the queue, it opens the conflict at once, with both sides. A later push with `"manualReview"`
 does not send the edit until you choose. A push with `"lastWriteWins"` sends it, and the conflict
-stays open with `applied=True`, so that you can see what the edit replaced. Edits that you pass to
+stays open with `applied=True`, so that you can see what the edit replaced. If that push repeated an
+upload whose reply was lost, the change may have come after the edit instead: the next
+`pull_changes()` delivers the row that the server holds. Edits that you pass to
 `push_edits(edits=...)` are not compared with earlier downloads.
 
 The server takes a change as delivered once it has sent it, also when the reply is lost. So after a
@@ -166,8 +168,8 @@ Then choose with `store.resolve_conflict()`:
 Later edits of the same feature wait in the queue until you choose, and go the same way. If you send
 the edit again with `requeue_edits()` instead, the conflict is resolved once the server applies it.
 When a pull changes a feature of an upload whose reply was lost, a push with `"manualReview"` does not
-repeat that upload. Its updates of other features go out again, and its other edits get an
-`outcome_unknown`. An edit with an `outcome_unknown` takes part in the choice: `keep_client` sends
+repeat that upload, and neither does any push after you have chosen a side. Its updates of other
+features go out again, and its other edits get an `outcome_unknown`. An edit with an `outcome_unknown` takes part in the choice: `keep_client` sends
 it again and `keep_server` discards it. If you requeue it yourself, a push with `"manualReview"`
 still waits for the choice.
 

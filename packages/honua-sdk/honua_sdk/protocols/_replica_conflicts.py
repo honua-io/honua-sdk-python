@@ -38,7 +38,8 @@ UPDATE pending_edits SET rejection = ?
 WHERE replica_id = ? AND layer_id = ? AND object_id = ? AND rejection IS NULL AND upload_key IS NULL
 """
 _REQUEUE_REJECTED_EDITS_SQL = """
-UPDATE pending_edits SET rejection = NULL, outcome_unknown = 0, overtaken = 0
+UPDATE pending_edits SET rejection = NULL, outcome_unknown = 0, overtaken = 0,
+    sent = CASE WHEN upload_key IS NULL THEN 0 ELSE sent END
 WHERE replica_id = ? AND layer_id = ? AND object_id = ?
 """
 _OVERTAKEN = "The server changed the feature after this edit was queued."
@@ -48,8 +49,15 @@ FROM pending_edits LEFT JOIN features USING (replica_id, layer_id, object_id)
 WHERE replica_id = ? AND object_id >= 0
 GROUP BY layer_id, object_id HAVING SUM(operation = 'add') = 0
 """
+_FEATURES_OF_SENT_EDITS_SQL = """
+SELECT DISTINCT layer_id, object_id FROM pending_edits WHERE replica_id = ? AND sent = 1
+"""
+_OVERTAKEN_UPLOADS_SQL = """
+SELECT DISTINCT upload_key FROM pending_edits
+WHERE replica_id = ? AND layer_id = ? AND object_id = ? AND upload_key IS NOT NULL AND sent = 0
+"""
 _MARK_OVERTAKEN_SQL = """
-UPDATE pending_edits SET overtaken = 1
+UPDATE pending_edits SET overtaken = 1, sent = 0
 WHERE replica_id = ? AND layer_id = ? AND object_id = ?
 """
 _HOLD_OVERTAKEN_EDITS_SQL = """
@@ -253,15 +261,25 @@ class ConflictTable:
         }
 
     def record_overtaken_edits(
-        self, replica_id: str, rows_before: Mapping[tuple[int, int], StoredRow | None]
+        self,
+        replica_id: str,
+        rows_before: Mapping[tuple[int, int], StoredRow | None],
+        downloaded: Collection[tuple[int, int]],
     ) -> None:
         """Open a conflict for each queued edit whose feature differs from *rows_before*.
 
         The server does not find this conflict in a later upload, because it counts only the
-        changes that it has not delivered yet.
+        changes that it has not delivered yet. A *downloaded* feature with an edit that was sent
+        counts as changed even if its row is the same: the server may have applied the edit, and
+        another user may have undone it.
         """
         rows = self.rows_of_queued_edits(replica_id)
-        changed = [feature for feature, row in rows_before.items() if rows.get(feature) != row]
+        sent = {tuple(row) for row in self._conn.execute(_FEATURES_OF_SENT_EDITS_SQL, (replica_id,))}
+        changed = [
+            feature
+            for feature, row in rows_before.items()
+            if rows.get(feature) != row or (feature in sent and feature in downloaded)
+        ]
         self._conn.executemany(_MARK_OVERTAKEN_SQL, [(replica_id, *feature) for feature in changed])
         self._open_conflicts(replica_id, changed, rows)
         self.record_server_rows(replica_id, changed)
@@ -304,11 +322,15 @@ class ConflictTable:
         self._conn.execute(_HOLD_OVERTAKEN_EDITS_SQL, (_OVERTAKEN, DEPENDS_ON_REJECTED_EDIT, replica_id, replica_id))
 
     def is_overtaken(self, upload_key: str) -> bool:
-        """Whether an upload holds an edit of a feature that a download has changed since."""
+        """Whether an upload holds an edit of a feature that a download has changed since it was sent."""
         found = self._conn.execute(
-            "SELECT 1 FROM pending_edits WHERE upload_key = ? AND overtaken = 1 LIMIT 1", (upload_key,)
+            "SELECT 1 FROM pending_edits WHERE upload_key = ? AND sent = 0 LIMIT 1", (upload_key,)
         )
         return found.fetchone() is not None
+
+    def overtaken_uploads(self, feature: tuple[str, int, int]) -> list[str]:
+        """Return the keys of the uploads with an edit of *feature*, which a download has changed since."""
+        return [str(row["upload_key"]) for row in self._conn.execute(_OVERTAKEN_UPLOADS_SQL, feature)]
 
     def send_updates_again(self, edit_ids: Collection[int]) -> None:
         """Queue the updates among *edit_ids* again, which changes nothing if the server has applied them.

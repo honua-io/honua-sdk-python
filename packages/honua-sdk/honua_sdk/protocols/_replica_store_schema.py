@@ -63,7 +63,8 @@ CREATE TABLE IF NOT EXISTS pending_edits (
     upload_key TEXT,
     rejection TEXT,
     outcome_unknown INTEGER NOT NULL DEFAULT 0,
-    overtaken INTEGER NOT NULL DEFAULT 0
+    overtaken INTEGER NOT NULL DEFAULT 0,
+    sent INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS pending_edits_by_feature ON pending_edits (replica_id, layer_id, object_id);
@@ -106,6 +107,8 @@ _ADDED_COLUMNS = {
         "rejection": "TEXT",
         "outcome_unknown": "INTEGER NOT NULL DEFAULT 0",
         "overtaken": "INTEGER NOT NULL DEFAULT 0",
+        # An earlier release did not record whether it has sent an edit.
+        "sent": "INTEGER NOT NULL DEFAULT 1",
     },
     "conflicts": {
         "client_operation": "TEXT",
@@ -156,8 +159,8 @@ INSERT INTO conflicts (
 """
 
 INSERT_PENDING_EDIT_SQL = """
-INSERT INTO pending_edits (replica_id, layer_id, operation, object_id, payload_json, created_at, rejection)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO pending_edits (replica_id, layer_id, operation, object_id, payload_json, created_at, rejection, sent)
+VALUES (?, ?, ?, ?, ?, ?, ?, 0)
 """
 
 _GLOBAL_ID_KEYS = ("globalid", "GlobalID", "GLOBALID")

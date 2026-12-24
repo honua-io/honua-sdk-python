@@ -82,6 +82,46 @@ def test_a_withdrawn_upload_still_updates_the_other_features(replica: SharedRepl
     assert [(edit.operation, edit.outcome_unknown) for edit in result.rejected_edits] == [("update", True), ("add", True)]
 
 
+@pytest.mark.parametrize(("choice", "name"), [("keep_client", "client name"), ("keep_server", "server name")])
+def test_a_choice_after_a_lost_reply_reaches_the_server(replica: SharedReplica, choice: Any, name: str) -> None:
+    replica.queue("client name")
+    replica.push_and_lose_the_reply()
+    replica.pull(_CHANGED)
+
+    replica.store.resolve_conflict(REPLICA, LocalConflictResolution(0, 1, choice))
+
+    assert replica.push().success
+    assert replica.server.rows[1] == name
+    stored = replica.store.get_feature(REPLICA, 0, 1)
+    assert stored is not None
+    assert stored.attributes["name"] == name
+
+
+def test_an_applied_edit_that_another_user_undid_is_not_sent_again(replica: SharedReplica) -> None:
+    replica.queue("client name")
+    replica.queue("other client name", 2)
+    replica.push_and_lose_the_reply()
+    replica.pull({"updateFeatures": [feature(1, "server name"), feature(2, "second")]})
+
+    assert not replica.push().success
+
+    assert replica.server.rows == {1: "server name", 2: "second"}
+    assert [conflict.object_id for conflict in replica.open_conflicts()] == [1, 2]
+
+
+def test_an_edit_that_was_sent_again_is_still_compared_with_the_next_pull(replica: SharedReplica) -> None:
+    replica.queue("client name")
+    replica.queue("other client name", 2)
+    replica.push_and_lose_the_reply()
+    replica.pull(_CHANGED)
+    replica.store.resolve_conflict(REPLICA, LocalConflictResolution(0, 1, "keep_server"))
+    replica.pull({"updateFeatures": [feature(2, "second")]})
+
+    replica.push()
+
+    assert replica.server.rows == {1: "server name", 2: "second"}
+
+
 def test_a_store_of_an_earlier_release_needs_a_pull_first(tmp_path: Path) -> None:
     path = tmp_path / "replica.db"
     with shared_replica(path):

@@ -10,8 +10,9 @@ from typing import Any
 from urllib.parse import parse_qs
 
 import httpx
+import pytest
 
-from honua_sdk import HonuaClient
+from honua_sdk import HonuaClient, HonuaHttpError
 from honua_sdk.protocols.replica_sync import (
     CreateReplicaOptions,
     LocalEditDraft,
@@ -39,6 +40,8 @@ class ReplicaServer:
         self.kept_by_server: set[int] = set()
         self.refused_names: set[str] = set()
         self.upload_reply: dict[str, Any] = {}
+        self.loses_replies = False
+        self._replies: dict[str, dict[str, Any]] = {}
         self.generation = 10
         self._next_id = 100
 
@@ -50,10 +53,19 @@ class ReplicaServer:
         if operation == "createReplica":
             return httpx.Response(200, json=self._create(form))
         if form["syncDirection"] == "upload":
-            return httpx.Response(200, json=self._upload(json.loads(form["edits"])))
+            return self._answer_once(request.headers.get("Idempotency-Key"), json.loads(form["edits"]))
         self.downloads.append(form)
         window = self.windows.pop(0)
         return window if isinstance(window, httpx.Response) else httpx.Response(200, json=window)
+
+    def _answer_once(self, key: str | None, entries: Sequence[dict[str, Any]]) -> httpx.Response:
+        """Apply an upload, or repeat the reply to one that was applied under the same key."""
+        reply = self._replies.get(key) if key is not None else None
+        if reply is None:
+            reply = self._upload(entries)
+            if key is not None:
+                self._replies[key] = reply
+        return httpx.Response(504) if self.loses_replies else httpx.Response(200, json=reply)
 
     def _create(self, form: Mapping[str, str]) -> dict[str, Any]:
         snapshot = [feature(object_id, name) for object_id, name in self.rows.items()]
@@ -147,6 +159,13 @@ class SharedReplica:
     def push(self, conflict_handling: Any = "manualReview") -> Any:
         return self.sync.push_edits(REPLICA, store=self.store, conflict_handling=conflict_handling)
 
+    def push_and_lose_the_reply(self) -> None:
+        """Push so that the server applies the edits, but the reply is lost."""
+        self.server.loses_replies = True
+        with pytest.raises(HonuaHttpError):
+            self.push()
+        self.server.loses_replies = False
+
     def open_conflicts(self) -> tuple[ReplicaConflictRecord, ...]:
         return self.store.list_conflicts(REPLICA, status="open")
 
@@ -156,7 +175,7 @@ def shared_replica(path: Path) -> Iterator[SharedReplica]:
     """Yield a :class:`SharedReplica` whose store is the file *path*."""
     server = ReplicaServer({1: "first", 2: "second"})
     with (
-        HonuaClient("https://example.test", transport=httpx.MockTransport(server)) as client,
+        HonuaClient("https://example.test", transport=httpx.MockTransport(server), max_retries=0) as client,
         LocalReplicaStore(path) as store,
     ):
         shared = SharedReplica(server, client, store)

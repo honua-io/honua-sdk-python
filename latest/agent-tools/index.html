@@ -2046,12 +2046,18 @@ and call <code>await toolkit.ainvoke(tool_name, arguments)</code>.</p>
 with the <code>job_id</code>, the last known <code>status</code>, and a <code>next_step</code> that says to check the same
 job with <code>honua_gp_get_job</code>, so an agent has no reason to submit it a second time. A policy
 that lists <code>honua_gp_execute</code> in <code>allowed_tools</code> should list <code>honua_gp_get_job</code> too.</p>
+<p>Every submission carries an idempotency key; the SDK makes one when the agent sends none.
+When the reply to a submission is lost, the result has <code>ok: false</code>, and its <code>guidance</code> gives
+the key. The same call with that <code>idempotency_key</code> returns the job and starts no second one.
+If that call keeps failing, a person has to check the jobs on the server before the agent
+submits without the key, because that is a new job.</p>
 <p>A tool is listed only when it can run. Admin tools need an <code>admin_client</code>. When the client
 came from <code>honua_sdk.connect()</code>, a tool is left out if the server reports that the
 capability behind it, such as <code>scene.catalog</code>, is not available.</p>
 <h2 id="shortened-results">Shortened results<a class="headerlink" href="#shortened-results" title="Permanent link">&para;</a></h2>
 <p><code>result.metadata</code> has <code>truncated: true</code> and the <code>applied_limit</code> when a call returned fewer
 rows than it asked for, because the policy's <code>max_features</code> is lower or more rows exist.
+A registry with a host <code>executor</code> reports a limit that the policy lowered in the same way.
 A call that got exactly the number of rows it asked for is not marked. For
 <code>honua_query_features</code>, <code>data.exceededTransferLimit</code> says whether more rows exist.</p>
 <h2 id="argument-checks">Argument checks<a class="headerlink" href="#argument-checks" title="Permanent link">&para;</a></h2>

@@ -8696,8 +8696,9 @@ as gRPC call metadata derived from the client's <code>api_key</code> /
 to TLS for an <code>https</code> base URL and plaintext otherwise; override with
 <code>credentials=</code> (a :class:<code>grpc.ChannelCredentials</code>) or
 <code>insecure=True</code>.</p>
-<p>When credentials are attached, an explicit <code>target</code> must be the
-client's configured host and port, and plaintext (<code>insecure=True</code>) channels to
+<p>When credentials or <code>extra_metadata</code> are attached, an explicit <code>target</code>
+must be the client's configured host and port. When credentials are attached,
+also as an entry of <code>extra_metadata</code>, plaintext (<code>insecure=True</code>) channels to
 non-loopback targets are refused unless the client was built with
 <code>allow_insecure_http=True</code> (or <code>HONUA_ALLOW_INSECURE_HTTP=1</code> is set).</p>
 
@@ -13470,8 +13471,9 @@ as gRPC call metadata derived from the client's <code>api_key</code> /
 to TLS for an <code>https</code> base URL and plaintext otherwise; override with
 <code>credentials=</code> (a :class:<code>grpc.ChannelCredentials</code>) or
 <code>insecure=True</code>.</p>
-<p>When credentials are attached, an explicit <code>target</code> must be the
-client's configured host and port, and plaintext (<code>insecure=True</code>) channels to
+<p>When credentials or <code>extra_metadata</code> are attached, an explicit <code>target</code>
+must be the client's configured host and port. When credentials are attached,
+also as an entry of <code>extra_metadata</code>, plaintext (<code>insecure=True</code>) channels to
 non-loopback targets are refused unless the client was built with
 <code>allow_insecure_http=True</code> (or <code>HONUA_ALLOW_INSECURE_HTTP=1</code> is set).</p>
 

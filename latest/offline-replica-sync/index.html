@@ -2001,11 +2001,10 @@ edits that the server applied from the queue:</p>
 
     <span class="n">upload</span> <span class="o">=</span> <span class="n">sync</span><span class="o">.</span><span class="n">push_edits</span><span class="p">(</span><span class="n">replica_id</span><span class="p">,</span> <span class="n">store</span><span class="o">=</span><span class="n">store</span><span class="p">,</span> <span class="n">conflict_handling</span><span class="o">=</span><span class="s2">"manualReview"</span><span class="p">)</span>
     <span class="nb">print</span><span class="p">(</span><span class="s2">"Applied updates:"</span><span class="p">,</span> <span class="n">upload</span><span class="o">.</span><span class="n">applied_updates</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">edit</span> <span class="ow">in</span> <span class="n">upload</span><span class="o">.</span><span class="n">rejected_edits</span><span class="p">:</span>
+        <span class="nb">print</span><span class="p">(</span><span class="s2">"Not applied:"</span><span class="p">,</span> <span class="n">edit</span><span class="o">.</span><span class="n">operation</span><span class="p">,</span> <span class="n">edit</span><span class="o">.</span><span class="n">object_id</span><span class="p">,</span> <span class="n">edit</span><span class="o">.</span><span class="n">payload</span><span class="p">,</span> <span class="n">edit</span><span class="o">.</span><span class="n">rejection</span><span class="p">)</span>
     <span class="n">download</span> <span class="o">=</span> <span class="n">sync</span><span class="o">.</span><span class="n">pull_changes</span><span class="p">(</span><span class="n">replica_id</span><span class="p">,</span> <span class="n">store</span><span class="o">=</span><span class="n">store</span><span class="p">)</span>
     <span class="nb">print</span><span class="p">(</span><span class="s2">"Downloaded deltas at serverGen:"</span><span class="p">,</span> <span class="n">download</span><span class="o">.</span><span class="n">server_gen</span><span class="p">)</span>
-
-    <span class="k">for</span> <span class="n">edit</span> <span class="ow">in</span> <span class="n">store</span><span class="o">.</span><span class="n">list_pending_edits</span><span class="p">(</span><span class="n">replica_id</span><span class="p">):</span>
-        <span class="nb">print</span><span class="p">(</span><span class="s2">"Not applied:"</span><span class="p">,</span> <span class="n">edit</span><span class="o">.</span><span class="n">operation</span><span class="p">,</span> <span class="n">edit</span><span class="o">.</span><span class="n">object_id</span><span class="p">,</span> <span class="n">edit</span><span class="o">.</span><span class="n">payload</span><span class="p">,</span> <span class="n">edit</span><span class="o">.</span><span class="n">rejection</span><span class="p">)</span>
 
     <span class="k">for</span> <span class="n">conflict</span> <span class="ow">in</span> <span class="n">store</span><span class="o">.</span><span class="n">list_conflicts</span><span class="p">(</span><span class="n">replica_id</span><span class="p">,</span> <span class="n">status</span><span class="o">=</span><span class="s2">"open"</span><span class="p">):</span>
         <span class="nb">print</span><span class="p">(</span><span class="s2">"This replica:"</span><span class="p">,</span> <span class="n">conflict</span><span class="o">.</span><span class="n">client_edit</span><span class="p">)</span>
@@ -2057,8 +2056,10 @@ and the store records a conflict that carries both sides.</p>
 the edit again with <code>requeue_edits()</code> instead, the conflict is resolved once the server applies it.</p>
 <h3 id="when-the-server-does-not-apply-an-edit">When the server does not apply an edit<a class="headerlink" href="#when-the-server-does-not-apply-an-edit" title="Permanent link">&para;</a></h3>
 <p>The edit stays in the queue, with its attributes, and <code>rejection</code> says why. Later queued edits of
-the same feature are kept back with it. The next push does not send them. Decide what to do with
-each one:</p>
+the same feature are kept back with it. The next push does not send them. As long as such edits are
+in the queue, each push lists them in <code>rejected_edits</code> and has <code>success=False</code>, also when it applied
+every other edit. The same goes for an edit that waits for the choice in a conflict. Decide what to
+do with each one:</p>
 <ul>
 <li><code>store.requeue_edits(replica_id, [edit.edit_id])</code> sends it again with the next push. After a
   conflict, call <code>pull_changes()</code> first so that the edit is based on the server's current row.</li>

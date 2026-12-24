@@ -1919,6 +1919,9 @@ is made. A target that is not a host with an optional port raises <code>ValueErr
 <div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">HonuaClient</span><span class="p">(</span><span class="s2">"https://honua.example"</span><span class="p">,</span> <span class="n">api_key</span><span class="o">=</span><span class="s2">"..."</span><span class="p">,</span> <span class="n">grpc_target</span><span class="o">=</span><span class="s2">"honua.example:8081"</span><span class="p">)</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
     <span class="n">client</span><span class="o">.</span><span class="n">layer</span><span class="p">(</span><span class="s2">"parcels"</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="n">protocol</span><span class="o">=</span><span class="s2">"grpc"</span><span class="p">)</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">limit</span><span class="o">=</span><span class="mi">10</span><span class="p">)</span>
 </code></pre></div>
+<p>Entries that you pass to <code>client.grpc(extra_metadata=...)</code> go to that address only as well, also from
+a client without a credential. An entry that holds a credential, such as a cookie, needs TLS, a
+loopback address or <code>allow_insecure_http=True</code>, as the credential of the client does.</p>
 <p>When the base URL has a path, such as <code>https://honua.example/gis</code>, gRPC calls go
 under that path too. An address in <code>grpc_target</code> has no path.</p>
 <h2 id="revocation">Revocation<a class="headerlink" href="#revocation" title="Permanent link">&para;</a></h2>

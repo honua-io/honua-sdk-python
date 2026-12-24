@@ -37,6 +37,7 @@ from honua_sdk.geoprocessing import (
     _feature_collection_from_output,
     _output_json_bytes,
     results_kind,
+    StorageLayerId,
 )
 
 
@@ -234,7 +235,7 @@ def test_execute_raster_process_with_zones_base64_geojson() -> None:
 def test_zones_must_be_inline_geojson() -> None:
     _, transport = _capture_execution()
     raster = RasterReference.from_layer_id("dem-1")
-    zones = LayerReference.from_catalog_layer(7)
+    zones = LayerReference.from_catalog_layer(StorageLayerId(7))
 
     with HonuaClient("http://example.test", transport=transport) as client:
         with pytest.raises(ValueError, match="inline GeoJSON"):

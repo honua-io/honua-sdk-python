@@ -19,12 +19,12 @@ from honua_gp._errors import (
 )
 from honua_gp._process_jobs import JobOutcome
 from honua_sdk.errors import HonuaError
-from honua_sdk.geoprocessing import LayerReference
+from honua_sdk.geoprocessing import LayerReference, StorageLayerId
 
 
 def test_raster_tools_inputs_and_result_handle(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(HonuaGpConfigurationError, match="inline-GeoJSON"):
-        _raster_tools.encode_feature_collection(LayerReference(kind="layerId", layer_id=0))
+        _raster_tools.encode_feature_collection(LayerReference.from_catalog_layer(StorageLayerId(0)))
     with pytest.raises(HonuaGpConfigurationError, match="Expected a GeoJSON FeatureCollection"):
         _raster_tools.encode_feature_collection("not-a-fc")
 

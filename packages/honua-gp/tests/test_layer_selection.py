@@ -142,7 +142,7 @@ def test_tools_receive_the_filter_and_the_selection_in_the_inputs_the_server_dec
     for process, _ in layer_processes:
         assert {"where", "objectIds"} <= contract[process]["inputs"].keys()
     assert [(inputs.get("where"), inputs.get("objectIds")) for _, inputs in layer_processes] == [
-        (f"({_PIPES}) AND (OBJECTID <> 3)", "3,4"), (_PIPES, "3,4"), (_PIPES, "3,4"),
+        (f"{_PIPES} AND OBJECTID <> 3", "3,4"), (_PIPES, "3,4"), (_PIPES, "3,4"),
     ]
     merged = [feature["properties"]["OBJECTID"] for feature in submitted[3][1]["input"]["features"]]
     assert merged == [3, 4]

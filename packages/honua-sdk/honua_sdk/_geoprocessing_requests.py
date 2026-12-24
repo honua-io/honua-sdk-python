@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable, Collection, Mapping
+from functools import partial
 from typing import Any
 
 from ._feature_crs import (
@@ -26,6 +27,7 @@ from ._geoprocessing_raster_analytics import encode_zones_base64
 from ._geoprocessing_results import RasterReference
 from ._http import encode_path_segment
 from ._wkb import geojson_to_base64_wkb
+from .errors import HonuaError
 
 JsonObject = dict[str, Any]
 
@@ -237,7 +239,18 @@ def labelled_results(process_id: str, inputs: Mapping[str, Any], results: JsonOb
         srid = int(inputs.get("srid") or inputs.get("fromSrid") or WGS84_SRID)
     elif srid is None:
         srid = _inline_input_srid(inputs)
+    if srid is None and "layerId" in inputs:
+        return _labelled_members(results, partial(_refuse_unlabelled, process_id))
     return results if srid is None else _labelled_members(results, lambda _collection: srid)
+
+
+def _refuse_unlabelled(process_id: str, collection: Mapping[str, Any]) -> None:
+    """A catalog layer may be stored in any coordinate system, so nothing says what these coordinates mean."""
+    if any(feature.get("geometry") for feature in collection["features"]):
+        raise HonuaError(
+            f"The server did not say which coordinate system the results of {process_id} are in, and the request names "
+            "none. Read them as they are with submit() and results()."
+        )
 
 
 def _inline_input_srid(inputs: Mapping[str, Any]) -> int | None:

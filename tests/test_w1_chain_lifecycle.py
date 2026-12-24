@@ -10,7 +10,7 @@ import httpx
 import pytest
 
 from honua_sdk import AsyncHonuaClient, HonuaClient
-from honua_sdk.geoprocessing import GeoprocessingJob, GeoprocessingTimeoutError
+from honua_sdk.geoprocessing import GeoprocessingJob, GeoprocessingTimeoutError, StorageLayerId
 
 _BASE_URL = "https://gp.example.test"
 
@@ -58,7 +58,7 @@ async def _cancel_a_waiting_chain(server: _JobServer, **run_options: bool) -> No
 
     server.status = status
     async with AsyncHonuaClient(_BASE_URL, transport=httpx.MockTransport(server)) as client:
-        run = asyncio.create_task(client.geoprocessing().chain(42).buffer(10).run(**run_options))
+        run = asyncio.create_task(client.geoprocessing().chain(StorageLayerId(42)).buffer(10).run(**run_options))
         await is_waiting.wait()
         run.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -67,21 +67,21 @@ async def _cancel_a_waiting_chain(server: _JobServer, **run_options: bool) -> No
 
 def test_the_timeout_must_be_positive() -> None:
     with _client(_JobServer()) as client, pytest.raises(ValueError, match="positive"):
-        client.geoprocessing().chain(42).buffer(10).run(timeout=0)
+        client.geoprocessing().chain(StorageLayerId(42)).buffer(10).run(timeout=0)
 
 
 @pytest.mark.parametrize("dismiss_status", [200, 500])
 def test_an_interrupted_chain_cancels_its_job_when_asked(dismiss_status: int) -> None:
     server = _JobServer(status=_interrupted, dismiss_status=dismiss_status)
     with _client(server) as client, pytest.raises(KeyboardInterrupt):
-        client.geoprocessing().chain(42).buffer(10).run(dismiss_on_cancel=True)
+        client.geoprocessing().chain(StorageLayerId(42)).buffer(10).run(dismiss_on_cancel=True)
     assert set(server.dismissed) == {"job-1"}
 
 
 def test_an_interrupted_chain_leaves_its_job_alone_by_default() -> None:
     server = _JobServer(status=_interrupted)
     with _client(server) as client, pytest.raises(KeyboardInterrupt):
-        client.geoprocessing().chain(42).buffer(10).run()
+        client.geoprocessing().chain(StorageLayerId(42)).buffer(10).run()
     assert server.dismissed == []
 
 
@@ -103,7 +103,7 @@ async def test_a_cancelled_async_chain_leaves_its_job_alone_when_told_to() -> No
 def test_a_chain_that_times_out_cancels_its_job_once_when_asked() -> None:
     server = _JobServer()
     with _client(server) as client, pytest.raises(GeoprocessingTimeoutError) as timed_out:
-        client.geoprocessing().chain(42).buffer(10).run(timeout=0.05, dismiss_on_cancel=True)
+        client.geoprocessing().chain(StorageLayerId(42)).buffer(10).run(timeout=0.05, dismiss_on_cancel=True)
     assert timed_out.value.job_id == "job-1"
     assert server.dismissed == ["job-1"]
 
@@ -124,7 +124,7 @@ def _run_with_submission_of(seconds: float, monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr("honua_sdk._geoprocessing_chain_run.time", _ClockAfterSubmission(seconds))
     statuses = iter(["running", "successful"])
     with _client(_JobServer(status=lambda: next(statuses))) as client:
-        return client.geoprocessing().chain(42).buffer(10).run(timeout=10.0).last_job
+        return client.geoprocessing().chain(StorageLayerId(42)).buffer(10).run(timeout=10.0).last_job
 
 
 def test_a_quick_submission_leaves_time_to_wait(monkeypatch: pytest.MonkeyPatch) -> None:

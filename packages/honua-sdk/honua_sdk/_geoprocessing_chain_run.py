@@ -299,11 +299,11 @@ class _ChainRunner:
 
     def _reprojection(self, first: _StepOutcome) -> Generator[Any, Any, PlannedStep | None]:
         """The step that brings the first result of a catalog layer into the coordinate system of the chain."""
-        target, layer_id = self.state.crs, self.state.initial.layer_id
-        if target is None or layer_id is None:
+        target, stored = self.state.crs, self.state.initial.storage_layer_id
+        if target is None or stored is None:
             return None
         if _fetchable_output_href(first.result.results) is not None:
-            source = requested_output_srid(first.inputs) or (yield self.gp._layer_srid(layer_id))
+            source = requested_output_srid(first.inputs) or (yield self.gp._layer_srid(stored))
         else:
             source = _returned_srid(first.result)
         if source is None or source == target.srid:

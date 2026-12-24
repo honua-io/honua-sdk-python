@@ -37,6 +37,7 @@ from honua_sdk.geoprocessing import (
     LayerReference,
     LayerSelection,
     ProcessSummary,
+    StorageLayerId,
     SubmissionOptions,
     WaitOptions,
 )
@@ -57,7 +58,7 @@ class VectorChainConfig:
     """Configuration for a Buffer -> Clip -> Dissolve workflow."""
 
     base_url: str
-    source_layer_id: int
+    storage_layer_id: StorageLayerId
     clip_aoi: Mapping[str, Any]
     api_key: str | None = None
     selection: LayerSelection | None = None
@@ -105,7 +106,7 @@ def _initial_wait(config: VectorChainConfig) -> WaitOptions:
 
 
 def _source_layer(config: VectorChainConfig) -> LayerReference:
-    return LayerReference.from_catalog_layer(config.source_layer_id, selection=config.selection)
+    return LayerReference.from_catalog_layer(config.storage_layer_id, selection=config.selection)
 
 
 def _chain_options(config: VectorChainConfig) -> ChainOptions:
@@ -275,7 +276,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Run a Buffer -> Clip -> Dissolve GP workflow.")
     parser.add_argument("--base-url", default=os.environ.get("HONUA_BASE_URL", "http://127.0.0.1:8080"))
     parser.add_argument("--api-key", default=os.environ.get("HONUA_API_KEY"))
-    parser.add_argument("--source-layer-id", type=int, required=True)
+    parser.add_argument("--storage-layer-id", type=int, required=True, help="the storage_layer_id that the admin client lists")
     parser.add_argument("--clip-aoi-json", type=_feature_collection_json, required=True)
     parser.add_argument("--group-by-field", default="zone")
     parser.add_argument("--distance", type=float, default=100.0)
@@ -288,7 +289,7 @@ def main() -> int:
     args = _build_parser().parse_args()
     config = VectorChainConfig(
         base_url=args.base_url,
-        source_layer_id=args.source_layer_id,
+        storage_layer_id=StorageLayerId(args.storage_layer_id),
         clip_aoi=args.clip_aoi_json,
         api_key=args.api_key,
         group_by_fields=(args.group_by_field,),

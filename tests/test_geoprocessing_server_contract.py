@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from _gp_server import FEATURES, POINT, STREAM, UTM_4N, WEB_MERCATOR, GpServer, Run, in_crs, layer_output, runner, srid_of
-from honua_sdk.geoprocessing import GeoprocessingJobError, LayerReference, LayerSelection, SpatialJoinOptions
+from honua_sdk.geoprocessing import GeoprocessingJobError, LayerReference, LayerSelection, SpatialJoinOptions, StorageLayerId
 from scripts.process_contract import ProcessRejectedError, check_execution
 
 
@@ -47,18 +47,18 @@ def test_a_spatial_join_filters_its_join_layer(run: Run, case: tuple[str | None,
     selected, join_where, sent = case
     server = GpServer()
     selection = LayerSelection(where=selected) if selected else None
-    parks = LayerReference.from_catalog_layer(2, selection=selection)
-    run(server, lambda gp: gp.spatial_join(1, parks, SpatialJoinOptions(join_where=join_where)))
-    run(server, lambda gp: gp.chain(1).spatial_join(parks, SpatialJoinOptions(join_where=join_where)).run())
+    parks = LayerReference.from_catalog_layer(StorageLayerId(2), selection=selection)
+    run(server, lambda gp: gp.spatial_join(StorageLayerId(1), parks, SpatialJoinOptions(join_where=join_where)))
+    run(server, lambda gp: gp.chain(StorageLayerId(1)).spatial_join(parks, SpatialJoinOptions(join_where=join_where)).run())
     assert [inputs["joinWhere"] for _process, inputs in server.sent] == [sent, sent]
 
 
 @pytest.mark.parametrize("selection", [LayerSelection(object_ids=[1, 2]), LayerSelection(bbox=[0, 0, 1, 1])])
 def test_a_join_layer_selection_the_server_cannot_apply_is_refused(run: Run, selection: LayerSelection) -> None:
     server = GpServer()
-    parks = LayerReference.from_catalog_layer(2, selection=selection)
+    parks = LayerReference.from_catalog_layer(StorageLayerId(2), selection=selection)
     with pytest.raises(ValueError, match="filters the join layer of a spatial join by SQL only"):
-        run(server, lambda gp: gp.spatial_join(1, parks))
+        run(server, lambda gp: gp.spatial_join(StorageLayerId(1), parks))
     assert server.sent == []
 
 
@@ -66,7 +66,7 @@ def test_a_join_layer_selection_the_server_cannot_apply_is_refused(run: Run, sel
 
 
 _SELECTED = LayerReference.from_catalog_layer(
-    7, selection=LayerSelection(bbox=[-158, 21, -157, 22], spatial_rel="esriSpatialRelContains")
+    StorageLayerId(7), selection=LayerSelection(bbox=[-158, 21, -157, 22], spatial_rel="esriSpatialRelContains")
 )
 
 
@@ -75,7 +75,7 @@ _SELECTED = LayerReference.from_catalog_layer(
     [
         lambda gp: gp.buffer(_SELECTED, 10),
         lambda gp: gp.dissolve(_SELECTED, fields=["zone"]),
-        lambda gp: gp.spatial_join(_SELECTED, 2),
+        lambda gp: gp.spatial_join(_SELECTED, StorageLayerId(2)),
         lambda gp: gp.chain(_SELECTED).buffer(10).run(),
         lambda gp: gp.execute("analytics.buffer-aggregate", _SELECTED, parameters={"distance": 10}),
     ],
@@ -96,7 +96,7 @@ def test_a_box_reaches_the_server_with_its_crs_and_relation(run: Run, call: Call
 
 def test_a_single_process_refuses_to_return_a_layer_in_another_crs(run: Run) -> None:
     server = GpServer()
-    layer = LayerReference.from_catalog_layer(7, output_crs=WEB_MERCATOR)
+    layer = LayerReference.from_catalog_layer(StorageLayerId(7), output_crs=WEB_MERCATOR)
     with pytest.raises(ValueError, match=r"Run it as gp\.chain"):
         run(server, lambda gp: gp.buffer(layer, 10))
     assert server.sent == []
@@ -163,9 +163,9 @@ def test_a_geodataframe_comes_back_in_the_requested_crs(run: Run, case: tuple[st
 
 def test_a_spatial_join_refuses_a_join_filter_with_or(run: Run) -> None:
     server = GpServer()
-    parks = LayerReference.from_catalog_layer(2, selection=LayerSelection(where="kind = 'park' OR kind = 'lake'"))
+    parks = LayerReference.from_catalog_layer(StorageLayerId(2), selection=LayerSelection(where="kind = 'park' OR kind = 'lake'"))
     with pytest.raises(ValueError, match="joined by AND only"):
-        run(server, lambda gp: gp.spatial_join(1, parks, SpatialJoinOptions(join_where="acres > 5")))
+        run(server, lambda gp: gp.spatial_join(StorageLayerId(1), parks, SpatialJoinOptions(join_where="acres > 5")))
     assert server.sent == []
 
 
@@ -299,7 +299,7 @@ def test_parameters_are_written_as_the_server_reads_them(run: Run) -> None:
         "groupByFields": ["zone", "county"],
         "unit": None,
     }
-    layer = LayerReference.from_catalog_layer(3)
+    layer = LayerReference.from_catalog_layer(StorageLayerId(3))
     run(server, lambda gp: gp.execute("analytics.buffer-aggregate", layer, parameters=parameters))
     assert server.sent[0][1] == {
         "layerId": "3",
@@ -317,7 +317,7 @@ def test_parameters_are_written_as_the_server_reads_them(run: Run) -> None:
 def test_every_kind_of_list_is_written_as_text(run: Run, value: Any, sent: str) -> None:
     server = GpServer()
     parameters = {"distance": 5, "groupByFields": value}
-    layer = LayerReference.from_catalog_layer(3)
+    layer = LayerReference.from_catalog_layer(StorageLayerId(3))
     run(server, lambda gp: gp.execute("analytics.buffer-aggregate", layer, parameters=parameters))
     assert server.sent[0][1]["groupByFields"] == sent
 
@@ -325,7 +325,7 @@ def test_every_kind_of_list_is_written_as_text(run: Run, value: Any, sent: str) 
 @pytest.mark.parametrize("value", [[], (), set(), _Array([])], ids=["list", "tuple", "set", "array"])
 def test_an_empty_list_does_not_become_a_missing_filter(run: Run, value: Any) -> None:
     server = GpServer()
-    layer = LayerReference.from_catalog_layer(3)
+    layer = LayerReference.from_catalog_layer(StorageLayerId(3))
     with pytest.raises(ValueError, match="objectIds is empty"):
         run(server, lambda gp: gp.execute("generalization.simplify-layer", layer, parameters={"objectIds": value}))
     assert server.sent == []
@@ -355,14 +355,14 @@ def test_an_object_for_a_text_parameter_is_refused(run: Run, value: Any) -> None
 
 def test_a_list_with_a_missing_item_is_refused(run: Run) -> None:
     parameters = {"distance": 5, "groupByFields": ["zone", None]}
-    layer = LayerReference.from_catalog_layer(3)
+    layer = LayerReference.from_catalog_layer(StorageLayerId(3))
     with pytest.raises(ValueError, match="groupByFields has an item that is None"):
         run(GpServer(), lambda gp: gp.execute("analytics.buffer-aggregate", layer, parameters=parameters))
 
 
 def test_a_parameter_does_not_replace_the_selection_of_the_layer(run: Run) -> None:
     server = GpServer()
-    layer = LayerReference.from_catalog_layer(3, selection=LayerSelection(where="zone = 1"))
+    layer = LayerReference.from_catalog_layer(StorageLayerId(3), selection=LayerSelection(where="zone = 1"))
     parameters = {"distance": 5, "where": "objectid > 0"}
     with pytest.raises(ValueError, match="the layer and the parameters set where"):
         run(server, lambda gp: gp.execute("analytics.buffer-aggregate", layer, parameters=parameters))
@@ -372,7 +372,7 @@ def test_a_parameter_does_not_replace_the_selection_of_the_layer(run: Run) -> No
 def test_statistic_definitions_stay_objects(run: Run) -> None:
     server = GpServer()
     definitions = [{"statisticType": "sum", "onStatisticField": "acres", "outStatisticFieldName": "total"}]
-    layer = LayerReference.from_catalog_layer(3)
+    layer = LayerReference.from_catalog_layer(StorageLayerId(3))
     parameters = {"joinLayerId": 4, "outStatistics": definitions}
     run(server, lambda gp: gp.execute("analytics.spatial-join", layer, parameters=parameters))
     assert server.sent[0][1]["outStatistics"] == definitions

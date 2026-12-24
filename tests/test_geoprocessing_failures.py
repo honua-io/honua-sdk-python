@@ -18,6 +18,7 @@ from honua_sdk.geoprocessing import (
     GeoprocessingPollError,
     LayerDestination,
     LayerReference,
+    StorageLayerId,
 )
 
 
@@ -34,7 +35,7 @@ def run(request: pytest.FixtureRequest) -> Run:
     [
         lambda gp: gp.persist_layer(LayerReference.from_geojson(FEATURES), _OUT),
         lambda gp: gp.submit_persist_layer(LayerReference.from_geojson(FEATURES), _OUT),
-        lambda gp: gp.chain(1).buffer(5).persist(_OUT).run(),
+        lambda gp: gp.chain(StorageLayerId(1)).buffer(5).persist(_OUT).run(),
     ],
     ids=["persist_layer", "submit_persist_layer", "chain"],
 )
@@ -63,7 +64,7 @@ def test_a_failure_that_may_not_raise_returns_the_status_of_the_job(run: Run) ->
 def test_a_chain_that_may_not_raise_ends_with_the_failed_job(run: Run) -> None:
     server = GpServer(failing="overlay.clip")
     options = ChainOptions(execution=_KEEP_GOING)
-    outcome = run(server, lambda gp: gp.chain(1, options).buffer(5).clip(FEATURES).dissolve().run())
+    outcome = run(server, lambda gp: gp.chain(StorageLayerId(1), options).buffer(5).clip(FEATURES).dissolve().run())
     assert outcome.job_ids == ("job-1", "job-2")
     assert outcome.last_job.is_failed and outcome.results == {} and outcome.sink_receipt is None
 
@@ -78,11 +79,11 @@ def test_a_failed_persist_always_raises(run: Run) -> None:
 def test_a_status_that_cannot_be_read_keeps_the_job_id(run: Run) -> None:
     server = GpServer(status_error=503)
     with pytest.raises(GeoprocessingPollError, match="job-1") as unread:
-        run(server, lambda gp: gp.buffer(1, 10))
+        run(server, lambda gp: gp.buffer(StorageLayerId(1), 10))
     assert unread.value.job_id == "job-1" and unread.value.job.status == "accepted"
 
 
-@pytest.mark.parametrize("call", [lambda gp: gp.buffer(1, 10), lambda gp: gp.chain(1).buffer(10).run()])
+@pytest.mark.parametrize("call", [lambda gp: gp.buffer(StorageLayerId(1), 10), lambda gp: gp.chain(StorageLayerId(1)).buffer(10).run()])
 def test_results_that_cannot_be_read_keep_the_job_id(run: Run, call: Any) -> None:
     with pytest.raises(GeoprocessingPollError, match="job-1") as unread:
         run(GpServer(results_error=503), call)
@@ -116,7 +117,7 @@ def test_a_chain_out_of_time_names_the_jobs_that_finished(run: Run, monkeypatch:
     clock = iter([0.0, 1.0, 1.0])
     monkeypatch.setattr("honua_sdk._geoprocessing_chain_run.time.monotonic", lambda: next(clock, 100.0))
     with pytest.raises(TimeoutError, match=r"before it submitted overlay\.clip\. Finished jobs: job-1\."):
-        run(GpServer(), lambda gp: gp.chain(1).buffer(5).clip(FEATURES).run(timeout=10.0))
+        run(GpServer(), lambda gp: gp.chain(StorageLayerId(1)).buffer(5).clip(FEATURES).run(timeout=10.0))
 
 
 @pytest.mark.usefixtures("catalog_sink_offered")
@@ -137,5 +138,5 @@ def test_a_committed_write_is_reported_after_the_deadline(run: Run, monkeypatch:
 
     server = _PersistThatOutlastsTheDeadline(offers_sink=True, answers={"sink.honua-layer": {"receipt": {"value": receipt}}})
     monkeypatch.setattr("honua_sdk._geoprocessing_chain_run.time", server)
-    outcome = run(server, lambda gp: gp.chain(1).buffer(5).persist(_OUT).run(timeout=10.0))
+    outcome = run(server, lambda gp: gp.chain(StorageLayerId(1)).buffer(5).persist(_OUT).run(timeout=10.0))
     assert outcome.sink_receipt.committed

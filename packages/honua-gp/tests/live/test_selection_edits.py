@@ -90,3 +90,12 @@ def test_an_empty_selection_edits_no_row(edit: str, rows: ScratchRows, pipes: st
         for _ in cursor:
             cursor.updateRow(["closed"]) if edit == "update" else cursor.deleteRow()
     assert rows.statuses() == dict.fromkeys(rows.ids, "active")
+
+
+def test_a_tool_applies_the_filter_of_its_layer_and_its_own_together(rows: ScratchRows) -> None:
+    MakeFeatureLayer("scratch", "pipes_too", f"name LIKE '{rows.marker} pipe%'")
+
+    result = honua_gp.analysis.Buffer("pipes_too", "buffered", "5 Meters", where_clause=f"objectid <> {rows.pipes[0]}")
+
+    assert result.outputs is not None
+    assert len(result.outputs["outputFeatureLayer"]["value"]["features"]) == len(rows.pipes) - 1

@@ -5,9 +5,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from honua_sdk._geoprocessing_filter import process_filter
+
 from ._errors import HonuaGpConfigurationError
 from ._layer_reads import layer_alias
-from ._projector_helpers import combine_where
 from ._session import HonuaSession
 
 _SERVER_WHERE_LIMIT = 4000
@@ -19,7 +20,10 @@ def input_filter(param: str, bound: Mapping[str, Any], *, session: HonuaSession)
 
     value = bound.get(param)
     alias = layer_alias(value, session=session)
-    where = combine_where(alias and alias.where, bound.get("where_clause"))
+    try:
+        where = process_filter(alias.where if alias is not None else None, bound.get("where_clause"))
+    except ValueError as exc:
+        raise HonuaGpConfigurationError(f"{param}={value!r}: {exc}") from exc
     if where and len(where) > _SERVER_WHERE_LIMIT:
         raise HonuaGpConfigurationError(
             f"{param}={value!r} has a filter of {len(where):,} characters, and the server accepts at most "

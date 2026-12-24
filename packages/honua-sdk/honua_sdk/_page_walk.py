@@ -15,6 +15,8 @@ from .errors import HonuaIncompleteResultError
 
 PageT = TypeVar("PageT")
 
+_LAST_OFFSET = 50_000
+
 
 @dataclass(frozen=True, slots=True)
 class PageWindow:
@@ -157,6 +159,8 @@ class PageWalk:
         return self._window.start_offset + self._rows_read
 
     def _has_more(self, reading: PageReading[Any], requested: PagePosition) -> bool:
+        if self._next_offset() >= _LAST_OFFSET:
+            return False
         if reading.continuation is not None or reading.more:
             return True
         if reading.total is not None:

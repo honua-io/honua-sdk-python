@@ -19,9 +19,8 @@ them.
 
 from __future__ import annotations
 
-import json
 import logging
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterator, Sequence
 from contextlib import AbstractContextManager
 from copy import deepcopy
 from types import TracebackType
@@ -36,13 +35,22 @@ from honua_gp._errors import (
     HonuaGpResolveError,
     HonuaGpUnsupportedError,
 )
-from honua_gp._geojson import geometry_centroid_xy
 from honua_gp._layer_reads import DEFAULT_OID_FIELD, LayerReader, attrs_for_feature, oid_from_feature
 from honua_gp._layer_reads import open_layer_source as _client_source
 from honua_gp._output_artifact import OUTPUT_READ_ONLY_REASON, OutputArtifactSource
 from honua_gp._session import get_session
 
-from ._edits import _check_apply_edits_result, _EditResponse, _geometry_for_write
+from ._columns import (
+    _SHAPE_TOKENS,
+    _named_columns,
+    _out_fields_for_cursor,
+    _payload_for_row,
+    _payload_for_update,
+    _return_geometry_for_cursor,
+    _value_tokens,
+    _values_for_row,
+)
+from ._edits import _check_apply_edits_result, _EditResponse
 
 
 def _wrap_source_error(qualified: str, exc: BaseException) -> ExecuteError:
@@ -67,98 +75,6 @@ def _wrap_source_error(qualified: str, exc: BaseException) -> ExecuteError:
 
 _SQL_CLAUSE_TUPLE_LEN = 2
 _LOGGER = logging.getLogger("honua_gp.da")
-_SHAPE_TOKENS = frozenset({"SHAPE@", "SHAPE@JSON", "SHAPE@X", "SHAPE@Y", "SHAPE@XY"})
-
-
-def _values_for_row(
-    feature: Any, fields: Sequence[str], *, oid_field: str = DEFAULT_OID_FIELD
-) -> tuple[Any, ...]:
-    attrs = attrs_for_feature(feature)
-
-    geometry = getattr(feature, "geometry", None)
-    if geometry is None and isinstance(feature, Mapping):
-        geometry = feature.get("geometry")
-
-    out: list[Any] = []
-    for field in fields:
-        upper = field.upper()
-        if upper in _SHAPE_TOKENS:
-            out.append(_shape_value(geometry, upper))
-        elif upper == "OID@":
-            out.append(oid_from_feature(feature, attrs, oid_field=oid_field))
-        else:
-            out.append(attrs.get(field))
-    return tuple(out)
-
-
-def _shape_value(geometry: Any, shape_field: str) -> Any:
-    if geometry is None:
-        return None
-    if shape_field == "SHAPE@JSON":
-        try:
-            return json.dumps(geometry)
-        except (TypeError, ValueError):
-            return None
-    if shape_field == "SHAPE@":
-        return geometry
-    xy = geometry_centroid_xy(geometry)
-    if xy is None:
-        return None
-    return xy[0] if shape_field == "SHAPE@X" else (xy[1] if shape_field == "SHAPE@Y" else xy)
-
-
-def _payload_for_row(
-    row: Sequence[Any], fields: Sequence[str], *, oid_field: str = DEFAULT_OID_FIELD
-) -> dict[str, Any]:
-    # Explicit length check so a short / long row surfaces as
-    # HonuaGpConfigurationError (which subclasses ExecuteError) instead of
-    # the bare ValueError that ``zip(..., strict=True)`` would otherwise raise
-    # past the documented ``except ExecuteError:`` catch surface.
-    if len(row) != len(fields):
-        raise HonuaGpConfigurationError(
-            f"cursor edit row has {len(row)} value(s) but field_names declares "
-            f"{len(fields)}; the row must match the cursor's field list."
-        )
-    attributes: dict[str, Any] = {}
-    tokens: dict[str, Any] = {}
-    for value, field in zip(row, fields, strict=True):
-        upper = field.upper()
-        if upper.startswith("SHAPE@"):
-            if upper in tokens:
-                raise HonuaGpConfigurationError(f"Duplicate geometry token {field}.")
-            tokens[upper] = value
-        elif upper == "OID@":
-            attributes[oid_field] = value
-        else:
-            attributes[field] = value
-    geometry = _geometry_for_write(tokens)
-    payload: dict[str, Any] = {"attributes": attributes}
-    if geometry is not None:
-        payload["geometry"] = geometry
-    return deepcopy(payload)
-
-
-def _out_fields_for_cursor(
-    fields: Sequence[str], *, oid_field: str = DEFAULT_OID_FIELD
-) -> tuple[str, ...] | None:
-    if any(field == "*" for field in fields):
-        return None
-    out_fields: list[str] = []
-    for field in fields:
-        upper = field.upper()
-        if upper == "OID@":
-            out_fields.append(oid_field)
-        elif upper in _SHAPE_TOKENS:
-            continue
-        else:
-            out_fields.append(field)
-    if not out_fields:
-        return None
-    return tuple(dict.fromkeys(out_fields))
-
-
-def _return_geometry_for_cursor(fields: Sequence[str]) -> bool:
-    return any(field.upper() in _SHAPE_TOKENS for field in fields)
 
 
 def _unsupported_search_cursor_option(option: str, detail: str) -> None:
@@ -216,6 +132,8 @@ class _BaseCursor:
             self.fields: tuple[str, ...] = (field_names,)
         else:
             self.fields = tuple(field_names)
+        self._requested_fields = self.fields
+        self._columns = self.fields
         self.in_table = str(in_table)
         self.where_clause = where_clause
         self.extra = extra
@@ -309,6 +227,18 @@ class _BaseCursor:
         if not self._closed and self._entered:
             self.__exit__(None, None, None)
 
+    def _open_layer(self) -> None:
+        self._layer = LayerReader(*_client_source(self.in_table))
+        self._oid_field = self._layer.oid_field
+        self.fields = _named_columns(self._requested_fields, self._layer)
+        self._columns = _value_tokens(self.fields, self._layer)
+
+    def _open_editable_layer(self) -> None:
+        self._open_layer()
+        self._source = self._layer.source
+        if isinstance(self._source, OutputArtifactSource):
+            raise self._source.refusal(self.qualified_name, OUTPUT_READ_ONLY_REASON)
+
     # subclasses implement these
     def _open(self) -> None: ...
     def _close(
@@ -355,15 +285,14 @@ class SearchCursor(_BaseCursor):
 
     def _open(self) -> None:
         self._reset()
-        self._layer = LayerReader(*_client_source(self.in_table))
-        self._oid_field = self._layer.oid_field
+        self._open_layer()
 
     def _query_kwargs(self) -> dict[str, Any]:
         kwargs: dict[str, Any] = {}
-        out_fields = _out_fields_for_cursor(self.fields, oid_field=self._oid_field)
+        out_fields = _out_fields_for_cursor(self._columns, oid_field=self._oid_field)
         if out_fields is not None:
             kwargs["fields"] = out_fields
-        kwargs["include_geometry"] = _return_geometry_for_cursor(self.fields)
+        kwargs["include_geometry"] = _return_geometry_for_cursor(self._columns)
         if self.extra.get("spatial_reference") is not None:
             kwargs["crs"] = self.extra["spatial_reference"]
         if self.extra.get("explode_to_points"):
@@ -406,7 +335,7 @@ class SearchCursor(_BaseCursor):
         except Exception as exc:
             raise _wrap_source_error(self.qualified_name, exc) from exc
         self._count += 1
-        return _values_for_row(feature, self.fields, oid_field=self._oid_field)
+        return _values_for_row(feature, self._columns, oid_field=self._oid_field)
 
     def _close(
         self,
@@ -433,6 +362,7 @@ class UpdateCursor(_BaseCursor):
         super().__init__(in_table, field_names, where_clause)
         self._iterator: Iterator[Any] | None = None
         self._current_feature: Any | None = None
+        self._current_shape: dict[str, Any] = {}
         self._updates: list[dict[str, Any]] = []
         self._deletes: list[Any] = []
         self._count = 0
@@ -441,11 +371,7 @@ class UpdateCursor(_BaseCursor):
         self._oid_field: str = DEFAULT_OID_FIELD
 
     def _open(self) -> None:
-        self._layer = LayerReader(*_client_source(self.in_table))
-        self._source = self._layer.source
-        if isinstance(self._source, OutputArtifactSource):
-            raise self._source.refusal(self.qualified_name, OUTPUT_READ_ONLY_REASON)
-        self._oid_field = self._layer.oid_field
+        self._open_editable_layer()
         self._reset()
         self._updated = 0
         self._deleted = 0
@@ -456,8 +382,8 @@ class UpdateCursor(_BaseCursor):
         self._count = 0
 
     def _selection(self) -> Iterator[Any]:
-        kwargs: dict[str, Any] = {"include_geometry": _return_geometry_for_cursor(self.fields)}
-        fields = _out_fields_for_cursor(self.fields, oid_field=self._oid_field)
+        kwargs: dict[str, Any] = {"include_geometry": _return_geometry_for_cursor(self._columns)}
+        fields = _out_fields_for_cursor(self._columns, oid_field=self._oid_field)
         if fields is not None:
             kwargs["fields"] = fields if self._oid_field in fields else (*fields, self._oid_field)
         return self._layer.editable_features(self.where_clause, **kwargs)
@@ -487,13 +413,21 @@ class UpdateCursor(_BaseCursor):
             raise _wrap_source_error(self.qualified_name, exc) from exc
         self._current_feature = feature
         self._count += 1
-        return list(_values_for_row(feature, self.fields, oid_field=self._oid_field))
+        row = _values_for_row(feature, self._columns, oid_field=self._oid_field)
+        shape = {
+            column.upper(): value
+            for column, value in zip(self._columns, row, strict=True)
+            if column.upper() in _SHAPE_TOKENS
+        }
+        # The script may change a shape in place, so the comparison in updateRow needs its own copy.
+        self._current_shape = deepcopy(shape)
+        return list(row)
 
     def updateRow(self, row: Sequence[Any]) -> None:
         self._ensure_open()
         if self._current_feature is None:
             raise HonuaGpConfigurationError("updateRow called before the cursor produced a row.")
-        payload = _payload_for_row(row, self.fields, oid_field=self._oid_field)
+        payload = _payload_for_update(row, self._columns, self._current_shape)
         oid = self._extract_oid(self._current_feature)
         if oid is None:
             raise HonuaGpConfigurationError("updateRow requires an OID-bearing row; include OID@ in field_names.")
@@ -572,11 +506,7 @@ class InsertCursor(_BaseCursor):
         self._oid_field: str = DEFAULT_OID_FIELD
 
     def _open(self) -> None:
-        self._layer = LayerReader(*_client_source(self.in_table))
-        self._source = self._layer.source
-        if isinstance(self._source, OutputArtifactSource):
-            raise self._source.refusal(self.qualified_name, OUTPUT_READ_ONLY_REASON)
-        self._oid_field = self._layer.oid_field
+        self._open_editable_layer()
         self._inserted = 0
 
     def reset(self) -> None:
@@ -593,7 +523,7 @@ class InsertCursor(_BaseCursor):
 
     def insertRow(self, row: Sequence[Any]) -> int:
         self._ensure_open()
-        payload = _payload_for_row(row, self.fields, oid_field=self._oid_field)
+        payload = _payload_for_row(row, self._columns, oid_field=self._oid_field)
         self._inserts.append(payload)
         self._inserted += 1
         return self._inserted  # The scripting API returns the new OID; this is a 1-based index before flush.

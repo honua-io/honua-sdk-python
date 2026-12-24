@@ -241,7 +241,7 @@ class ConflictTable:
     def record_overtaken_edits(
         self, replica_id: str, rows_before: Mapping[tuple[int, int], StoredRow | None]
     ) -> None:
-        """Open a conflict for each queued edit whose feature is no longer as it was in *rows_before*.
+        """Open a conflict for each queued edit whose feature differs from *rows_before*.
 
         The server does not find this conflict in a later upload, because it counts only the
         changes that it has not delivered yet.

@@ -6,7 +6,7 @@ import itertools
 from typing import Any
 
 import pytest
-from honua_sdk._polygon_rings import polygon_parts
+from honua_sdk._rings import group_rings
 from honua_sdk._source_grpc import _build_grpc_request
 from honua_sdk.grpc._proto_adapter import _convert_geometry, to_proto_request
 from honua_sdk.grpc._models import QueryFeaturesRequest, SpatialFilter, SpatialReference
@@ -130,15 +130,15 @@ def _from_each_vertex(ring: list[Any]) -> list[list[Any]]:
 def test_a_hole_that_touches_a_slanted_edge_stays_a_hole(hole: list[Any]) -> None:
     exterior = [[0, 0], [0.4, 10], [10, 10], [10, 0], [0, 0]]
 
-    assert polygon_parts([exterior, hole]) == [[exterior, hole]]
-    assert polygon_parts([hole[::-1], exterior]) == [[exterior, hole[::-1]]]
+    assert group_rings([exterior, hole]) == [[exterior, hole]]
+    assert group_rings([hole[::-1], exterior]) == [[exterior, hole[::-1]]]
 
 
 @pytest.mark.parametrize("island", _from_each_vertex([[2.3333333, 5], [5, 8], [7.6666667, 5], [5, 7], [2.3333333, 5]]))
 def test_a_part_that_touches_the_edge_of_a_notch_stays_a_part(island: list[Any]) -> None:
     notched = [[0, 0], [1, 9], [4, 0.9999999], [6, 0.9999999], [9, 9], [10, 0], [0, 0]]
 
-    assert polygon_parts([notched, island]) == [[notched], [island]]
+    assert group_rings([notched, island]) == [[notched], [island]]
 
 
 _OVERLAPPING = {
@@ -158,8 +158,8 @@ def test_parts_that_overlap_stay_two_parts(parts: tuple[Any, Any], step: int) ->
 
     which, area = _sent_area(spatial_filter={"geometry": shapely.MultiPolygon(parts)})
 
-    assert polygon_parts(rings) == [[rings[0]], [rings[1]]]
-    assert polygon_parts(rings[::-1]) == [[rings[1]], [rings[0]]]
+    assert group_rings(rings) == [[rings[0]], [rings[1]]]
+    assert group_rings(rings[::-1]) == [[rings[1]], [rings[0]]]
     assert which == "multi_polygon"
     assert sum(part.area for part in area.geoms) == pytest.approx(sum(part.area for part in parts))
 
@@ -200,7 +200,7 @@ def test_a_hole_with_a_rounded_vertex_at_the_edge_stays_a_hole(over: float, *, h
     for hole in (north, west):
         rings = [hole, _LEFT] if hole_first else [_LEFT, hole]
 
-        assert polygon_parts(rings) == [[_LEFT, hole]]
+        assert group_rings(rings) == [[_LEFT, hole]]
 
 
 @pytest.mark.parametrize("rings", list(itertools.permutations(range(3))))
@@ -208,7 +208,7 @@ def test_an_island_as_wide_as_its_hole_is_a_part_whatever_the_order(rings: tuple
     hole, island = _square(2, 2, 6)[::-1], [[2, 5], [5, 8], [8, 5], [5, 2], [2, 5]]
     ordered = [(_LEFT, hole, island)[index] for index in rings]
 
-    parts = polygon_parts(ordered)
+    parts = group_rings(ordered)
 
     assert sorted(parts, key=len) == [[island], [_LEFT, hole]]
 

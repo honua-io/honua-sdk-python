@@ -8,7 +8,13 @@ from dataclasses import dataclass
 from typing import Any
 
 from ._geoprocessing_lifecycle import ExecutionOptions
-from ._geoprocessing_models import ArtifactReference, CrsReference, LayerReference, encode_geojson_data_uri
+from ._geoprocessing_models import (
+    ArtifactReference,
+    CrsReference,
+    LayerReference,
+    encode_geojson_data_uri,
+    labelled_data_uri,
+)
 
 JsonObject = dict[str, Any]
 LayerInput = LayerReference | int | Mapping[str, Any]
@@ -63,7 +69,10 @@ def format_fields(fields: Sequence[str] | str | None) -> str | None:
 
 
 def coerce_layer_input(layer: LayerInput, crs: CrsReference | None = None) -> LayerReference:
-    """Coerce a catalog layer id, GeoJSON mapping, GP results dict, or handle to :class:`LayerReference`."""
+    """Coerce a catalog layer id, GeoJSON mapping, GP results dict, or handle to :class:`LayerReference`.
+
+    ``crs`` is the coordinate system the features are in, or the one a catalog layer's results are wanted in.
+    """
     if isinstance(layer, LayerReference):
         return layer
     if isinstance(layer, int) and not isinstance(layer, bool):
@@ -82,7 +91,7 @@ def coerce_overlay_input(overlay: OverlayInput) -> str:
     if isinstance(overlay, str):
         if not overlay.strip():
             raise ValueError("Overlay input string must not be blank.")
-        return overlay
+        return labelled_data_uri(overlay)
     if isinstance(overlay, ArtifactReference):
         return overlay.to_input_value()
     if isinstance(overlay, LayerReference):

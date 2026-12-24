@@ -7898,16 +7898,6 @@
               "name": "inline_geojson"
             },
             {
-              "annotation": "str | None",
-              "default": "None",
-              "name": "query_result_id"
-            },
-            {
-              "annotation": "str | None",
-              "default": "None",
-              "name": "where"
-            },
-            {
               "annotation": "int | None",
               "default": "None",
               "name": "layer_id"
@@ -7952,10 +7942,6 @@
               "kind": "classmethod",
               "signature": "(cls, feature_collection: 'Mapping[str, Any]', *, crs: 'CrsReference | None' = None) -> \"'LayerReference'\""
             },
-            "from_query_result": {
-              "kind": "classmethod",
-              "signature": "(cls, query_result_id: 'str', *, where: 'str | None' = None) -> \"'LayerReference'\""
-            },
             "from_result": {
               "kind": "classmethod",
               "signature": "(cls, results: 'Mapping[str, Any]', *, output_id: 'str | None' = None, crs: 'CrsReference | None' = None) -> \"'LayerReference'\""
@@ -7975,7 +7961,7 @@
           },
           "module": "honua_sdk._geoprocessing_models",
           "qualname": "LayerReference",
-          "signature": "(kind: 'LayerReferenceKind', inline_geojson: 'Mapping[str, Any] | None' = None, query_result_id: 'str | None' = None, where: 'str | None' = None, layer_id: 'int | None' = None, selection: 'LayerSelection | None' = None, crs: 'CrsReference | None' = None, output_crs: 'CrsReference | None' = None, artifact_ref: 'ArtifactReference | None' = None, input_key: 'str' = 'input') -> None"
+          "signature": "(kind: 'LayerReferenceKind', inline_geojson: 'Mapping[str, Any] | None' = None, layer_id: 'int | None' = None, selection: 'LayerSelection | None' = None, crs: 'CrsReference | None' = None, output_crs: 'CrsReference | None' = None, artifact_ref: 'ArtifactReference | None' = None, input_key: 'str' = 'input') -> None"
         },
         "ListFields": {
           "kind": "function",
@@ -14810,6 +14796,7 @@
         "GeoprocessingChain",
         "GeoprocessingJob",
         "GeoprocessingJobError",
+        "GeoprocessingPollError",
         "GeoprocessingTimeoutError",
         "HonuaGeoprocessing",
         "HotspotOptions",
@@ -14967,7 +14954,7 @@
           },
           "module": "honua_sdk._geoprocessing_chain",
           "qualname": "AsyncGeoprocessingChain",
-          "signature": "(gp: 'Any', state: '_ChainState') -> 'None'"
+          "signature": "(gp: 'Any', state: 'ChainState') -> 'None'"
         },
         "AsyncHonuaGeoprocessing": {
           "kind": "class",
@@ -15059,7 +15046,7 @@
             "execute_raster": {
               "async": true,
               "kind": "method",
-              "signature": "(self, process_id: 'str', layer: 'LayerReference', *, parameters: 'Mapping[str, Any] | None' = None, poll_interval: 'float' = 0.5, timeout: 'float | None' = 120.0) -> \"'xarray.DataArray'\""
+              "signature": "(self, process_id: 'str', layer: 'LayerReference | RasterReference', *, parameters: 'Mapping[str, Any] | None' = None, poll_interval: 'float' = 0.5, timeout: 'float | None' = 120.0) -> \"'xarray.DataArray'\""
             },
             "execute_raster_process": {
               "async": true,
@@ -15292,7 +15279,7 @@
             }
           ],
           "kind": "class",
-          "module": "honua_sdk._geoprocessing_chain",
+          "module": "honua_sdk._geoprocessing_chain_run",
           "qualname": "ChainOptions",
           "signature": "(crs: 'CrsReference | None' = None, wait: 'WaitOptions' = <factory>, idempotency_prefix: 'str | None' = None, execution: 'ExecutionOptions | None' = None) -> None"
         },
@@ -15321,7 +15308,7 @@
               "kind": "property"
             }
           },
-          "module": "honua_sdk._geoprocessing_chain",
+          "module": "honua_sdk._geoprocessing_chain_run",
           "qualname": "ChainRunResult",
           "signature": "(steps: 'tuple[ChainStepResult, ...]', results: 'JsonObject', sink_receipt: 'CommittedSinkReceipt | None' = None) -> None"
         },
@@ -15341,7 +15328,7 @@
             }
           ],
           "kind": "class",
-          "module": "honua_sdk._geoprocessing_chain",
+          "module": "honua_sdk._geoprocessing_chain_run",
           "qualname": "ChainStepResult",
           "signature": "(process_id: 'str', job: \"'GeoprocessingJob'\", results: 'JsonObject') -> None"
         },
@@ -15678,7 +15665,7 @@
           },
           "module": "honua_sdk._geoprocessing_chain",
           "qualname": "GeoprocessingChain",
-          "signature": "(gp: 'Any', state: '_ChainState') -> 'None'"
+          "signature": "(gp: 'Any', state: 'ChainState') -> 'None'"
         },
         "GeoprocessingJob": {
           "fields": [
@@ -15760,6 +15747,12 @@
           "qualname": "GeoprocessingJobError",
           "signature": "(job: \"'GeoprocessingJob'\", *, receipt: 'TerminalFailureReceipt | None' = None) -> 'None'"
         },
+        "GeoprocessingPollError": {
+          "kind": "class",
+          "module": "honua_sdk._geoprocessing_lifecycle",
+          "qualname": "GeoprocessingPollError",
+          "signature": "(job: \"'GeoprocessingJob'\", cause: 'Exception') -> 'None'"
+        },
         "GeoprocessingTimeoutError": {
           "kind": "class",
           "module": "honua_sdk._geoprocessing_lifecycle",
@@ -15839,7 +15832,7 @@
             },
             "execute_raster": {
               "kind": "method",
-              "signature": "(self, process_id: 'str', layer: 'LayerReference', *, parameters: 'Mapping[str, Any] | None' = None, poll_interval: 'float' = 0.5, timeout: 'float | None' = 120.0) -> \"'xarray.DataArray'\""
+              "signature": "(self, process_id: 'str', layer: 'LayerReference | RasterReference', *, parameters: 'Mapping[str, Any] | None' = None, poll_interval: 'float' = 0.5, timeout: 'float | None' = 120.0) -> \"'xarray.DataArray'\""
             },
             "execute_raster_process": {
               "kind": "method",
@@ -16011,7 +16004,7 @@
         "LAYER_SCOPE_PROCESS_IDS": {
           "kind": "constant",
           "type": "frozenset",
-          "value": "frozenset({'analytics.buffer-aggregate', 'analytics.cluster', 'analytics.density', 'analytics.spatial-join', 'conversion.feature-project', 'generalization.dissolve', 'generalization.simplify-layer', 'geometry.area', 'geometry.buffer', 'geometry.centroid', 'geometry.clip', 'geometry.convex-hull', 'geometry.difference', 'geometry.dissolve', 'geometry.intersect', 'geometry.length', 'geometry.make-valid', 'geometry.project', 'geometry.simplify', 'geometry.snap', 'geometry.union'})"
+          "value": "frozenset({'analytics.buffer-aggregate', 'analytics.spatial-join', 'conversion.feature-project', 'generalization.dissolve', 'generalization.simplify-layer', 'geometry.area', 'geometry.buffer', 'geometry.centroid', 'geometry.clip', 'geometry.convex-hull', 'geometry.difference', 'geometry.dissolve', 'geometry.intersect', 'geometry.length', 'geometry.make-valid', 'geometry.project', 'geometry.simplify', 'geometry.snap', 'geometry.union'})"
         },
         "LayerDestination": {
           "fields": [
@@ -16077,16 +16070,6 @@
               "name": "inline_geojson"
             },
             {
-              "annotation": "str | None",
-              "default": "None",
-              "name": "query_result_id"
-            },
-            {
-              "annotation": "str | None",
-              "default": "None",
-              "name": "where"
-            },
-            {
               "annotation": "int | None",
               "default": "None",
               "name": "layer_id"
@@ -16131,10 +16114,6 @@
               "kind": "classmethod",
               "signature": "(cls, feature_collection: 'Mapping[str, Any]', *, crs: 'CrsReference | None' = None) -> \"'LayerReference'\""
             },
-            "from_query_result": {
-              "kind": "classmethod",
-              "signature": "(cls, query_result_id: 'str', *, where: 'str | None' = None) -> \"'LayerReference'\""
-            },
             "from_result": {
               "kind": "classmethod",
               "signature": "(cls, results: 'Mapping[str, Any]', *, output_id: 'str | None' = None, crs: 'CrsReference | None' = None) -> \"'LayerReference'\""
@@ -16154,12 +16133,12 @@
           },
           "module": "honua_sdk._geoprocessing_models",
           "qualname": "LayerReference",
-          "signature": "(kind: 'LayerReferenceKind', inline_geojson: 'Mapping[str, Any] | None' = None, query_result_id: 'str | None' = None, where: 'str | None' = None, layer_id: 'int | None' = None, selection: 'LayerSelection | None' = None, crs: 'CrsReference | None' = None, output_crs: 'CrsReference | None' = None, artifact_ref: 'ArtifactReference | None' = None, input_key: 'str' = 'input') -> None"
+          "signature": "(kind: 'LayerReferenceKind', inline_geojson: 'Mapping[str, Any] | None' = None, layer_id: 'int | None' = None, selection: 'LayerSelection | None' = None, crs: 'CrsReference | None' = None, output_crs: 'CrsReference | None' = None, artifact_ref: 'ArtifactReference | None' = None, input_key: 'str' = 'input') -> None"
         },
         "LayerReferenceKind": {
           "kind": "constant",
           "type": "_LiteralGenericAlias",
-          "value": "typing.Literal['inlineGeoJson', 'queryResult', 'catalogLayer', 'artifactRef']"
+          "value": "typing.Literal['inlineGeoJson', 'catalogLayer', 'artifactRef']"
         },
         "LayerSelection": {
           "fields": [
@@ -16207,11 +16186,6 @@
               "annotation": "str | None",
               "default": "None",
               "name": "time_relation"
-            },
-            {
-              "annotation": "Sequence[str] | str | None",
-              "default": "None",
-              "name": "out_fields"
             }
           ],
           "kind": "class",
@@ -16223,7 +16197,7 @@
           },
           "module": "honua_sdk._geoprocessing_models",
           "qualname": "LayerSelection",
-          "signature": "(where: 'str | None' = None, object_ids: 'Sequence[int] | str | None' = None, bbox: 'Sequence[float] | str | None' = None, geometry: 'Mapping[str, Any] | str | None' = None, geometry_type: 'str | None' = None, in_sr: 'int | str | CrsReference | None' = None, spatial_rel: 'str | None' = None, time: 'str | None' = None, time_relation: 'str | None' = None, out_fields: 'Sequence[str] | str | None' = None) -> None"
+          "signature": "(where: 'str | None' = None, object_ids: 'Sequence[int] | str | None' = None, bbox: 'Sequence[float] | str | None' = None, geometry: 'Mapping[str, Any] | str | None' = None, geometry_type: 'str | None' = None, in_sr: 'int | str | CrsReference | None' = None, spatial_rel: 'str | None' = None, time: 'str | None' = None, time_relation: 'str | None' = None) -> None"
         },
         "LoadMode": {
           "kind": "constant",

@@ -27,13 +27,13 @@ import httpx
 import pytest
 
 from honua_sdk import AsyncHonuaClient, HonuaClient
+from honua_sdk._feature_crs import data_uri_bytes
 from honua_sdk.errors import HonuaError
 from honua_sdk.geoprocessing import (
     CANONICAL_PROCESS_ID,
     RASTER_SCOPE_PROCESS_IDS,
     LayerReference,
     RasterReference,
-    _data_uri_bytes,
     _feature_collection_from_output,
     _output_json_bytes,
     results_kind,
@@ -187,7 +187,7 @@ def test_execute_raster_process_wraps_source_bytes() -> None:
         result = client.geoprocessing().execute_raster_process(
             "surface.slope",
             raster,
-            parameters={"units": "degrees", "zFactor": 2, "invert": False},
+            parameters={"units": "degrees", "zFactor": 2},
             plan_id="plan-x",
             poll_interval=0.0,
         )
@@ -196,11 +196,9 @@ def test_execute_raster_process_wraps_source_bytes() -> None:
     step = captured[0]["inputs"]["plan"]["steps"][0]
     assert step["processId"] == "surface.slope"
     assert step["inputs"]["source"] == base64.b64encode(b"II*\x00dem").decode("ascii")
-    # Non-string parameters are canonicalized to strings, like the vector path
-    # (including the boolean true/false spelling, not Python's True/False).
+    # Parameters are written as text, like the vector path.
     assert step["inputs"]["units"] == "degrees"
     assert step["inputs"]["zFactor"] == "2"
-    assert step["inputs"]["invert"] == "false"
 
 
 def test_execute_raster_process_with_zones_base64_geojson() -> None:
@@ -236,10 +234,10 @@ def test_execute_raster_process_with_zones_base64_geojson() -> None:
 def test_zones_must_be_inline_geojson() -> None:
     _, transport = _capture_execution()
     raster = RasterReference.from_layer_id("dem-1")
-    zones = LayerReference.from_query_result("qr-1")
+    zones = LayerReference.from_catalog_layer(7)
 
     with HonuaClient("http://example.test", transport=transport) as client:
-        with pytest.raises(ValueError, match="inline-GeoJSON"):
+        with pytest.raises(ValueError, match="inline GeoJSON"):
             client.geoprocessing().execute_raster_process(
                 "raster.zonal-statistics", raster, zones=zones, poll_interval=0.0
             )
@@ -400,21 +398,21 @@ def test_consume_result_unknown_kind_sniffs_json() -> None:
 
 
 def test_data_uri_bytes_non_data_uri_is_none() -> None:
-    assert _data_uri_bytes("https://example.test/x.tif") is None
+    assert data_uri_bytes("https://example.test/x.tif") is None
 
 
 def test_data_uri_bytes_base64() -> None:
     encoded = base64.b64encode(b"hello").decode("ascii")
-    assert _data_uri_bytes(f"data:text/plain;base64,{encoded}") == b"hello"
+    assert data_uri_bytes(f"data:text/plain;base64,{encoded}") == b"hello"
 
 
 def test_data_uri_bytes_plain_percent_encoded() -> None:
-    assert _data_uri_bytes("data:text/plain,hello%20world") == b"hello world"
+    assert data_uri_bytes("data:text/plain,hello%20world") == b"hello world"
 
 
 def test_data_uri_bytes_invalid_base64_raises() -> None:
     with pytest.raises(HonuaError, match="not valid base64"):
-        _data_uri_bytes("data:text/plain;base64,not-base64!!!")
+        data_uri_bytes("data:text/plain;base64,not-base64!!!")
 
 
 def test_output_json_bytes_data_uri_value() -> None:

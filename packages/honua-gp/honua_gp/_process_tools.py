@@ -36,6 +36,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
+from honua_sdk._wkb import WkbEncodingError, geojson_to_base64_wkb, position_count
+
 from ._audit import _redact_value, _shape_of, record_call
 from ._compat import anchor_for, entry_for
 from ._distance import METRES, is_blank, parse_distance
@@ -70,7 +72,6 @@ from ._projector_helpers import (
 )
 from ._resolve import resolve_layer_id
 from ._session import HonuaSession, LayerAlias, get_session
-from ._wkb import WkbEncodingError, geojson_to_base64_wkb, position_count
 
 
 @dataclass(frozen=True)

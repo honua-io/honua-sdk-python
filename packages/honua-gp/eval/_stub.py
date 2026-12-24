@@ -1,7 +1,7 @@
 """Stub Honua transport used by eval scripts when no live server is available.
 
 The stub is intentionally minimal: it responds to ``OgcProcessesClient.execute``
-with a fake job acceptance and stubs ``Source.iter_features`` /
+with a fake job acceptance, refuses the inputs the pinned server refuses, and stubs ``Source.iter_features`` /
 ``Source.apply_edits`` against a tiny in-memory feature list. The goal is to
 exercise the shim's dispatch pipeline -- audit logging, parameter binding,
 client routing -- without depending on honua-server.
@@ -18,9 +18,19 @@ against a real Honua deployment).
 from __future__ import annotations
 
 import os
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
+
+from honua_sdk.errors import HonuaHttpError
+
+_REPOSITORY = str(Path(__file__).resolve().parents[3])
+if _REPOSITORY not in sys.path:
+    sys.path.append(_REPOSITORY)
+
+from scripts.process_contract import ProcessRejectedError, check_execution  # noqa: E402
 
 
 @dataclass
@@ -93,6 +103,15 @@ class _StubSource:
         )
 
 
+def refuse_undeclared_inputs(process_id: str, inputs: Mapping[str, Any]) -> None:
+    """Answer a request the way the pinned server would when it does not match the process description."""
+
+    try:
+        check_execution(process_id, inputs)
+    except ProcessRejectedError as rejected:
+        raise HonuaHttpError(int(rejected.status_code), rejected.title, body=rejected.problem) from rejected
+
+
 class _StubProcessesClient:
     """Stub OGC API Processes client that models the async job lifecycle.
 
@@ -116,6 +135,7 @@ class _StubProcessesClient:
         self._next_job = 0
 
     def execute(self, process_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        refuse_undeclared_inputs(process_id, payload["inputs"])
         self.calls.append((process_id, payload))
         self.raw_calls.append({"process_id": process_id, "payload": payload})
         self._next_job += 1

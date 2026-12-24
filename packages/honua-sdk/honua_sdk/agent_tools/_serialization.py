@@ -57,10 +57,14 @@ class UnconfirmedSubmissionError(HonuaError):
 
 @dataclass(frozen=True, slots=True)
 class DispatchOutcome:
-    """Internal result returned by a single tool handler before response budgeting."""
+    """Internal result returned by a single tool handler before response budgeting.
+
+    ``without_result`` is what a call that has already taken effect reports when its result is over the size limit.
+    """
 
     data: Any
     shortened_to: int | None = None
+    without_result: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -259,6 +263,17 @@ def serialize_unfinished_job(job: GeoprocessingJob, reason: str) -> DispatchOutc
     """Report a submitted job without its outputs, why they are missing, and how to get them."""
     data = {**serialize_job(job), "detail": redact_text(reason), "next_step": _advise_job_check(job.job_id)}
     return DispatchOutcome(data=data)
+
+
+def serialize_finished_job(job: GeoprocessingJob, results: Mapping[str, Any]) -> DispatchOutcome:
+    """Report a finished job with its outputs, or without them when they are over the size limit."""
+    omitted = {
+        "detail": "The job finished. Its results are over the size limit of this tool, so they are left out.",
+        "next_step": f"Do not submit the job again. Read the results of job {job.job_id!r} with the SDK, or pass its "
+        "output to another process.",
+    }
+    identity = serialize_job(job)
+    return DispatchOutcome(data={**identity, "results": results}, without_result={**identity, **omitted})
 
 
 def _iso_or_none(value: datetime | None) -> str | None:

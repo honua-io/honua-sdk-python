@@ -24,7 +24,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from honua_sdk._polygon_rings import polygon_parts, ring_signed_area
+from honua_sdk._rings import group_rings, signed_area
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from shapely.geometry.base import BaseGeometry
@@ -122,10 +122,8 @@ def _geoservices_rings_to_geo_interface(
     *,
     has_z: bool,
 ) -> dict[str, Any]:
-    """Convert the flat rings of a GeoServices REST polygon to Polygon/MultiPolygon GeoJSON coordinates."""
-    polygons = [
-        [[list(_coords(v, has_z=has_z)) for v in ring] for ring in part] for part in polygon_parts(rings)
-    ]
+    """Group flat GeoServices REST rings into Polygon/MultiPolygon GeoJSON coordinates."""
+    polygons = [[[list(_coords(v, has_z=has_z)) for v in ring] for ring in part] for part in group_rings(rings)]
     if len(polygons) == 1:
         return {"type": "Polygon", "coordinates": polygons[0]}
     return {"type": "MultiPolygon", "coordinates": polygons}
@@ -218,12 +216,12 @@ def _coords_have_z(value: Any) -> bool:
 
 def _orient_ring_cw(ring: Sequence[Any]) -> list[Any]:
     pts = _plain_coords(ring)
-    return list(reversed(pts)) if ring_signed_area(pts) > 0.0 else pts
+    return list(reversed(pts)) if signed_area(pts) > 0.0 else pts
 
 
 def _orient_ring_ccw(ring: Sequence[Any]) -> list[Any]:
     pts = _plain_coords(ring)
-    return list(reversed(pts)) if ring_signed_area(pts) < 0.0 else pts
+    return list(reversed(pts)) if signed_area(pts) < 0.0 else pts
 
 
 def orient_polygon_rings_geoservices(polygon_rings: Sequence[Any]) -> list[list[Any]]:

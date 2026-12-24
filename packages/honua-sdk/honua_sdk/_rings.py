@@ -18,37 +18,37 @@ _SCANLINE_SHARES = (0.19, 0.37, 0.53, 0.71, 0.89)
 _ROUNDING_SHARE = 1e-4
 
 
-def ring_signed_area(ring: Ring) -> float:
-    """Shoelace signed area in the X/Y plane (positive == counter-clockwise)."""
-    area = 0.0
-    count = len(ring)
-    for idx in range(count):
-        x1, y1 = float(ring[idx][0]), float(ring[idx][1])
-        x2, y2 = float(ring[(idx + 1) % count][0]), float(ring[(idx + 1) % count][1])
-        area += x1 * y2 - x2 * y1
-    return area / 2.0
+def signed_area(ring: Ring) -> float:
+    """The area of *ring*, positive when it runs counter-clockwise."""
+    if not ring:
+        return 0.0
+    west, south = float(ring[0][0]), float(ring[0][1])
+    points = [(float(vertex[0]) - west, float(vertex[1]) - south) for vertex in ring]
+    return sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in pairwise([*points, points[0]])) / 2.0
 
 
-def polygon_parts(rings: Sequence[Ring]) -> list[list[Ring]]:
+def group_rings(rings: Sequence[Ring]) -> list[list[Ring]]:
     """Return one list per polygon: its exterior ring, then its holes.
 
     A ring inside an exterior is a hole of it, and a ring inside a hole is an exterior
     again. The direction of these rings does not matter, because not every service and
-    caller keeps to clockwise exteriors. Of two rings that cross, the smaller one is a hole
-    only if it runs the other way. A hole in the area that two exteriors share goes to one
-    that runs the other way, and first to the one before it. Empty rings are left out.
+    caller keeps to clockwise exteriors. It matters only for a ring that runs like the
+    exterior around it, and that has its own hole or fills a hole of that exterior: such a
+    ring is a part. Of two rings that cross, the smaller one is a hole only if it runs the
+    other way. A hole in the area that two exteriors share goes to one that runs the other
+    way, and first to the one before it. Empty rings are left out.
     """
     if len(rings) == 1:
         return [list(rings)]
     outlines = [_Outline(ring) for ring in rings if len(ring) > 0]
     nesting = _Nesting(outlines)
+    around = [nesting.directly_around(index) for index in range(len(outlines))]
+    parts_by_direction = nesting.parts_by_direction(around)
     exterior_of: dict[int, int] = {}
     for index in sorted(range(len(outlines)), key=lambda index: outlines[index].area, reverse=True):
-        around = nesting.directly_around(index)
-        if around is not None and exterior_of[around] == around:
-            exterior_of[index] = around
-        else:
-            exterior_of[index] = index
+        outer = around[index]
+        is_hole = outer is not None and exterior_of[outer] == outer and index not in parts_by_direction
+        exterior_of[index] = outer if outer is not None and is_hole else index
     parts = {index: [outlines[index].ring] for index in range(len(outlines)) if exterior_of[index] == index}
     for index in range(len(outlines)):
         if exterior_of[index] != index:
@@ -69,7 +69,7 @@ class _Nesting:
             for other in reachable:
                 smaller, larger = sorted((index, other), key=lambda each: outlines[each].area)
                 if outlines[larger].surrounds(outlines[smaller]) and (
-                    self._are_opposite(smaller, larger) or not self._leaves(smaller, larger)
+                    self.are_opposite(smaller, larger) or not self._leaves(smaller, larger)
                 ):
                     self._around[smaller].append(larger)
             reachable.append(index)
@@ -79,7 +79,7 @@ class _Nesting:
         outwards = sorted(self._around[index], key=lambda other: self._outlines[other].area)
         if all(self._lies_whole_in(inner, outer) for inner, outer in pairwise(outwards)):
             return next(iter(outwards), None)
-        candidates = [other for other in outwards if self._are_opposite(index, other)] or outwards
+        candidates = [other for other in outwards if self.are_opposite(index, other)] or outwards
         further_out = {
             outer for other in candidates for outer in self._around[other] if self._lies_whole_in(other, outer)
         }
@@ -91,7 +91,23 @@ class _Nesting:
             ),
         )
 
-    def _are_opposite(self, one: int, other: int) -> bool:
+    def parts_by_direction(self, around: Sequence[int | None]) -> set[int]:
+        """Return the rings that run like the one *around* them and that hold or fill a ring of the other direction."""
+        nested = {index: outer for index, outer in enumerate(around) if outer is not None}
+        holes = {index: outer for index, outer in nested.items() if self.are_opposite(index, outer)}
+        with_a_hole, places_of_holes = set(holes.values()), {self._place(index) for index in holes}
+        return {
+            index
+            for index in nested.keys() - holes.keys()
+            if (index in with_a_hole or self._place(index) in places_of_holes)
+        }
+
+    def _place(self, index: int) -> tuple[float, ...]:
+        """What a ring shares with the same ring drawn in the other direction."""
+        ring = self._outlines[index]
+        return ring.west, ring.south, ring.east, ring.north, float(f"{ring.area:.9g}")
+
+    def are_opposite(self, one: int, other: int) -> bool:
         return self._outlines[one].is_clockwise != self._outlines[other].is_clockwise
 
     def _lies_whole_in(self, inner: int, outer: int) -> bool:
@@ -120,8 +136,8 @@ class _Outline:
     def __init__(self, ring: Ring) -> None:
         self.ring = ring
         self.vertices = [(float(vertex[0]), float(vertex[1])) for vertex in ring]
-        signed_area = ring_signed_area(ring)
-        self.area, self.is_clockwise = abs(signed_area), signed_area < 0
+        area = signed_area(ring)
+        self.area, self.is_clockwise = abs(area), area < 0
         xs, ys = [x for x, _ in self.vertices], [y for _, y in self.vertices]
         self.west, self.east, self.south, self.north = min(xs), max(xs), min(ys), max(ys)
         self._bands: list[list[_Edge]] = []
@@ -208,4 +224,4 @@ class _Outline:
         return max(0, min(int(position * len(self._bands)), len(self._bands) - 1))
 
 
-__all__ = ["polygon_parts", "ring_signed_area"]
+__all__ = ["Ring", "group_rings", "signed_area"]

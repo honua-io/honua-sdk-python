@@ -13,14 +13,12 @@ from ._geoprocessing_analytics_fluent import (
 )
 from ._geoprocessing_chain import (
     AsyncGeoprocessingChain,
-    ChainOptions,
-    ChainRunResult,
-    ChainStepResult,
     GeoprocessingChain,
     _AsyncGpRunner,
     _SyncGpRunner,
     initial_chain_state,
 )
+from ._geoprocessing_chain_run import ChainOptions, ChainRunResult, ChainStepResult
 from ._geoprocessing_inputs import (
     CLIP_PROCESS_ID,
     ERASE_PROCESS_ID,

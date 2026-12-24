@@ -2,7 +2,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import httpx
 import pytest
+
+from _process_requests import refused_execution
+from scripts.process_contract import contract
 
 INTEGRATION_DIR = (Path(__file__).resolve().parent / "integration").resolve()
 CONFORMANCE_DIR = (Path(__file__).resolve().parent / "conformance").resolve()
@@ -70,3 +74,29 @@ def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool:
             continue
         return not config.getoption("--run-integration")
     return False
+
+
+@pytest.fixture(autouse=True)
+def _process_contract(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Refuse a process execution that the pinned server refuses, whichever mock server a test uses."""
+    answer, answer_async = httpx.MockTransport.handle_request, httpx.MockTransport.handle_async_request
+
+    def handle(transport: httpx.MockTransport, request: httpx.Request) -> httpx.Response:
+        request.read()
+        return refused_execution(request) or answer(transport, request)
+
+    async def handle_async(transport: httpx.MockTransport, request: httpx.Request) -> httpx.Response:
+        await request.aread()
+        return refused_execution(request) or await answer_async(transport, request)
+
+    monkeypatch.setattr(httpx.MockTransport, "handle_request", handle)
+    monkeypatch.setattr(httpx.MockTransport, "handle_async_request", handle_async)
+
+
+@pytest.fixture
+def catalog_sink_offered(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let the offline server run ``sink.honua-layer`` for a client, which the pinned server does not."""
+    names = ("batchId", "geometryColumn", "input", "keyFields", "layer", "loadMode", "schema", "targetSrid")
+    inputs = {name: {"minOccurs": int(name in {"input", "layer"}), "schema": {"type": "string"}} for name in names}
+    offered = {"jobControlOptions": ["async-execute"], "inputs": inputs, "outputs": ["outputFeatureLayer"]}
+    monkeypatch.setitem(contract(), "sink.honua-layer", offered)

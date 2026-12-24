@@ -19,17 +19,20 @@ from unittest.mock import patch
 import httpx
 import pytest
 
+from _process_requests import AREA_INPUTS, BUFFER_INPUTS, raw_or_inputs
 from honua_sdk import AsyncHonuaClient, HonuaClient
 from honua_sdk.errors import HonuaError
 from honua_sdk.geoprocessing import (
     CANONICAL_PROCESS_ID,
     LAYER_SCOPE_PROCESS_IDS,
+    RASTER_SCOPE_PROCESS_IDS,
     AsyncHonuaGeoprocessing,
     GeoprocessingJob,
     GeoprocessingJobError,
     HonuaGeoprocessing,
     LayerReference,
 )
+from scripts.process_contract import contract
 
 # Fixtures
 
@@ -46,7 +49,7 @@ PROCESS_DESCRIPTION = {
     "title": "Buffer",
     "version": "1.0.0",
     "jobControlOptions": ["async-execute"],
-    "inputs": {"inputGeoJson": {"title": "Input"}, "distance": {"title": "Distance"}},
+    "inputs": {"wkb": {"title": "Geometry"}, "distance": {"title": "Distance"}},
     "outputs": {"outputFeatureLayer": {"title": "Output"}},
 }
 
@@ -59,6 +62,11 @@ FEATURE_COLLECTION = {
             "geometry": {"type": "Point", "coordinates": [1.0, 2.0]},
         }
     ],
+}
+
+PLAN = {
+    "planId": "p-1",
+    "steps": [{"stepId": "s1", "kind": "geoprocess", "processId": "geometry.buffer", "inputs": BUFFER_INPUTS}],
 }
 
 RESULTS_DOCUMENT = {
@@ -185,11 +193,7 @@ def test_execute_layer_submit_poll_results() -> None:
         result = gp.execute("geometry.buffer", layer, parameters={"distance": 100}, poll_interval=0.0)
 
     assert result == RESULTS_DOCUMENT
-    # Inline GeoJSON is serialized into the inputGeoJson string input.
-    assert "inputGeoJson" in captured_body["inputs"]
-    assert json.loads(captured_body["inputs"]["inputGeoJson"]) == FEATURE_COLLECTION
-    # Numeric parameters are stringified for the canonical input bag.
-    assert captured_body["inputs"]["distance"] == "100"
+    assert captured_body["inputs"] == BUFFER_INPUTS
     assert captured_body["response"] == "document"
     assert poll_count["n"] == 2
 
@@ -200,7 +204,7 @@ def test_submit_returns_pending_job() -> None:
 
     with HonuaClient("http://example.test", transport=httpx.MockTransport(handler)) as client:
         job = client.geoprocessing().submit(
-            "geometry.buffer", LayerReference.from_geojson(FEATURE_COLLECTION)
+            "geometry.buffer", LayerReference.from_geojson(FEATURE_COLLECTION), parameters={"distance": 1}
         )
 
     assert isinstance(job, GeoprocessingJob)
@@ -209,20 +213,9 @@ def test_submit_returns_pending_job() -> None:
     assert not job.is_terminal
 
 
-def test_query_result_reference_inputs() -> None:
-    ref = LayerReference.from_query_result("qr-9", where="status = 'open'")
-    inputs = ref.to_inputs()
-    assert inputs == {"queryResultId": "qr-9", "where": "status = 'open'"}
-
-
 def test_inline_geojson_reference_requires_collection() -> None:
     with pytest.raises(ValueError, match="inlineGeoJson"):
         LayerReference(kind="inlineGeoJson").to_inputs()
-
-
-def test_query_result_reference_requires_id() -> None:
-    with pytest.raises(ValueError, match="queryResult"):
-        LayerReference(kind="queryResult").to_inputs()
 
 
 # Single-geometry primitive
@@ -244,11 +237,11 @@ def test_execute_geometry_primitive() -> None:
 
     with HonuaClient("http://example.test", transport=httpx.MockTransport(handler)) as client:
         result = client.geoprocessing().execute_geometry(
-            "geometry.area", {"geometry": "AAAA", "srid": "4326"}, poll_interval=0.0
+            "geometry.area", AREA_INPUTS, poll_interval=0.0
         )
 
     assert result == {"outputScalar": 42.0}
-    assert captured["inputs"] == {"geometry": "AAAA", "srid": "4326"}
+    assert captured["inputs"] == AREA_INPUTS
 
 
 # Canonical multi-step plan
@@ -268,18 +261,11 @@ def test_execute_plan_targets_canonical_process() -> None:
             return httpx.Response(200, json={})
         raise AssertionError(f"unexpected {path}")
 
-    plan = {
-        "planId": "p-1",
-        "steps": [
-            {"stepId": "s1", "kind": "geoprocess", "processId": "geometry.buffer", "inputs": {"distance": "10"}},
-        ],
-    }
-
     with HonuaClient("http://example.test", transport=httpx.MockTransport(handler)) as client:
-        result = client.geoprocessing().execute_plan(plan, poll_interval=0.0)
+        result = client.geoprocessing().execute_plan(PLAN, poll_interval=0.0)
 
     assert result == {}
-    assert captured["inputs"]["plan"] == plan
+    assert captured["inputs"]["plan"] == PLAN
 
 
 # Error / lifecycle paths
@@ -297,30 +283,9 @@ def test_execute_raises_on_failed_job() -> None:
     with HonuaClient("http://example.test", transport=httpx.MockTransport(handler)) as client:
         with pytest.raises(GeoprocessingJobError, match="boom") as exc:
             client.geoprocessing().execute(
-                "geometry.buffer", LayerReference.from_geojson(FEATURE_COLLECTION), poll_interval=0.0
+                "geometry.area", LayerReference.from_geojson(FEATURE_COLLECTION), poll_interval=0.0
             )
     assert exc.value.job.status == "failed"
-
-
-def test_execute_no_raise_returns_results() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        path = request.url.path
-        if request.method == "POST":
-            return httpx.Response(201, json=_status("job-6", "accepted"))
-        if path == "/ogc/processes/jobs/job-6":
-            return httpx.Response(200, json=_status("job-6", "failed"))
-        if path == "/ogc/processes/jobs/job-6/results":
-            return httpx.Response(200, json={"error": "partial"})
-        raise AssertionError(f"unexpected {path}")
-
-    with HonuaClient("http://example.test", transport=httpx.MockTransport(handler)) as client:
-        result = client.geoprocessing().execute(
-            "geometry.buffer",
-            LayerReference.from_geojson(FEATURE_COLLECTION),
-            poll_interval=0.0,
-            raise_on_failure=False,
-        )
-    assert result == {"error": "partial"}
 
 
 def test_wait_times_out() -> None:
@@ -418,7 +383,7 @@ def test_submit_uses_location_header_when_body_lacks_job_id() -> None:
 
     with HonuaClient("http://example.test", transport=httpx.MockTransport(handler)) as client:
         job = client.geoprocessing().submit(
-            "geometry.buffer", LayerReference.from_geojson(FEATURE_COLLECTION)
+            "geometry.buffer", LayerReference.from_geojson(FEATURE_COLLECTION), parameters={"distance": 1}
         )
 
     assert job.job_id == "job-loc"
@@ -432,7 +397,7 @@ def test_submit_raw_uses_location_header_when_body_lacks_job_id() -> None:
             headers={"Location": "http://example.test/ogc/processes/jobs/job%20raw"},
         )
 
-    body = {"inputs": {"inputGeoJson": "{}"}}
+    body = {"inputs": BUFFER_INPUTS}
     with HonuaClient("http://example.test", transport=httpx.MockTransport(handler)) as client:
         job = client.geoprocessing().submit_raw("geometry.buffer", body)
 
@@ -469,7 +434,7 @@ def test_submit_raw_forwards_body_verbatim() -> None:
         captured.update(json.loads(request.content))
         return httpx.Response(201, json=_status("job-9", "accepted"))
 
-    body = {"inputs": {"inputGeoJson": "{}"}, "outputs": {}, "metadata": {"x": "y"}}
+    body = {"inputs": BUFFER_INPUTS, "outputs": {}, "metadata": {"x": "y"}}
     with HonuaClient("http://example.test", transport=httpx.MockTransport(handler)) as client:
         job = client.geoprocessing().submit_raw("geometry.buffer", body)
 
@@ -490,6 +455,7 @@ def test_status_info_parsing_alternate_keys() -> None:
 def test_layer_scope_ids_constant() -> None:
     assert "geometry.buffer" in LAYER_SCOPE_PROCESS_IDS
     assert "conversion.feature-project" in LAYER_SCOPE_PROCESS_IDS
+    assert contract().keys() >= LAYER_SCOPE_PROCESS_IDS | RASTER_SCOPE_PROCESS_IDS
 
 
 # GeoPandas integration
@@ -524,9 +490,7 @@ def test_execute_dataframe_roundtrip() -> None:
         )
 
     assert list(out["name"]) == ["a"]
-    sent = json.loads(captured["inputs"]["inputGeoJson"])
-    assert sent["type"] == "FeatureCollection"
-    assert sent["features"][0]["geometry"]["type"] == "Point"
+    assert captured["inputs"] == {**BUFFER_INPUTS, "distance": "5"}
 
 
 @pytest.mark.parametrize("shape", ["Feature", "FeatureCollection"])
@@ -556,7 +520,7 @@ def test_execute_dataframe_selects_value_wrapped_output(shape: str) -> None:
 
     with HonuaClient("http://example.test", transport=httpx.MockTransport(handler)) as client:
         out = client.geoprocessing().execute_dataframe(
-            "geometry.buffer", gdf, poll_interval=0.0
+            "geometry.buffer", gdf, parameters={"distance": 5}, poll_interval=0.0
         )
 
     assert list(out["name"]) == ["a"]
@@ -581,7 +545,7 @@ def test_execute_dataframe_passes_bare_feature_collection_through() -> None:
 
     with HonuaClient("http://example.test", transport=httpx.MockTransport(handler)) as client:
         out = client.geoprocessing().execute_dataframe(
-            "geometry.buffer", gdf, poll_interval=0.0
+            "geometry.buffer", gdf, parameters={"distance": 5}, poll_interval=0.0
         )
 
     assert list(out["name"]) == ["a"]
@@ -609,41 +573,6 @@ def test_execute_dataframe_raises_when_no_feature_collection_output() -> None:
     with HonuaClient("http://example.test", transport=httpx.MockTransport(handler)) as client:
         with pytest.raises(HonuaError, match="does not contain a FeatureCollection"):
             client.geoprocessing().execute_dataframe("geometry.area", gdf, poll_interval=0.0)
-
-
-def test_execute_dataframe_reprojects_input_and_reapplies_source_crs() -> None:
-    """A non-WGS84 frame is sent as WGS84 GeoJSON and returned in its source CRS."""
-    gpd = pytest.importorskip("geopandas")
-    from shapely.geometry import Point
-
-    captured: dict[str, Any] = {}
-    src = gpd.GeoDataFrame({"name": ["a"]}, geometry=[Point(-157.8583, 21.3069)], crs="EPSG:4326")
-    projected = src.to_crs("EPSG:3857")
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        path = request.url.path
-        if request.method == "POST":
-            captured.update(json.loads(request.content))
-            return httpx.Response(201, json=_status("job-crs", "accepted"))
-        if path == "/ogc/processes/jobs/job-crs":
-            return httpx.Response(200, json=_status("job-crs", "successful"))
-        if path == "/ogc/processes/jobs/job-crs/results":
-            return httpx.Response(200, json={"outputFeatureLayer": FEATURE_COLLECTION})
-        raise AssertionError(f"unexpected {path}")
-
-    with HonuaClient("http://example.test", transport=httpx.MockTransport(handler)) as client:
-        out = client.geoprocessing().execute_dataframe(
-            "geometry.buffer", projected, poll_interval=0.0
-        )
-
-    # Input GeoJSON was reprojected to lon/lat before submission.
-    sent = json.loads(captured["inputs"]["inputGeoJson"])
-    lon, lat = sent["features"][0]["geometry"]["coordinates"]
-    assert lon == pytest.approx(-157.8583, abs=1e-4)
-    assert lat == pytest.approx(21.3069, abs=1e-4)
-    # The returned frame carries the caller's source CRS, not the GeoJSON 4326.
-    assert out.crs is not None
-    assert out.crs.to_epsg() == 3857
 
 
 # Async parity
@@ -674,7 +603,7 @@ async def test_async_execute_submit_poll_results() -> None:
         gp = client.geoprocessing()
         assert isinstance(gp, AsyncHonuaGeoprocessing)
         result = await gp.execute(
-            "geometry.buffer", LayerReference.from_geojson(FEATURE_COLLECTION), poll_interval=0.0
+            "geometry.area", LayerReference.from_geojson(FEATURE_COLLECTION), poll_interval=0.0
         )
 
     assert result == RESULTS_DOCUMENT
@@ -701,8 +630,8 @@ async def test_async_discovery_and_plan_and_geometry() -> None:
         gp = client.geoprocessing()
         listing = await gp.processes()
         described = await gp.describe("geometry.buffer")
-        plan_result = await gp.execute_plan({"planId": "p", "steps": []}, poll_interval=0.0)
-        geom_result = await gp.execute_geometry("geometry.area", {"geometry": "AA"}, poll_interval=0.0)
+        plan_result = await gp.execute_plan(PLAN, poll_interval=0.0)
+        geom_result = await gp.execute_geometry("geometry.area", AREA_INPUTS, poll_interval=0.0)
 
     assert len(listing["processes"]) == 2
     assert described["id"] == "geometry.buffer"
@@ -730,7 +659,7 @@ async def test_async_error_path_and_lifecycle() -> None:
         await gp.dismiss("ajob-3")
         with pytest.raises(GeoprocessingJobError):
             await gp.execute(
-                "geometry.buffer", LayerReference.from_geojson(FEATURE_COLLECTION), poll_interval=0.0
+                "geometry.area", LayerReference.from_geojson(FEATURE_COLLECTION), poll_interval=0.0
             )
 
 
@@ -812,7 +741,7 @@ def test_synchronous_execution_retains_outputs_without_polling(method: str, loca
 
     with HonuaClient("http://example.test", transport=httpx.MockTransport(handler)) as client:
         gp = client.geoprocessing()
-        job = getattr(gp, method)("geometry.area", {}, respond_async=False)
+        job = getattr(gp, method)("geometry.area", raw_or_inputs(method, AREA_INPUTS), respond_async=False)
         assert job.succeeded
         assert job.job_id == ("sync-job" if location else "")
         assert gp.wait(job, timeout=0) is job
@@ -831,7 +760,7 @@ async def test_async_client_synchronous_execution_retains_outputs(method: str) -
 
     async with AsyncHonuaClient("http://example.test", transport=httpx.MockTransport(handler)) as client:
         gp = client.geoprocessing()
-        job = await getattr(gp, method)("geometry.area", {}, respond_async=False)
+        job = await getattr(gp, method)("geometry.area", raw_or_inputs(method, AREA_INPUTS), respond_async=False)
         assert job.succeeded
         assert await gp.wait(job, timeout=0) is job
         assert await gp.results(job) == outputs
@@ -845,7 +774,7 @@ def test_execution_rejects_unusable_response(body: Any) -> None:
         "http://example.test", transport=httpx.MockTransport(lambda _: httpx.Response(200, json=body))
     ) as client:
         with pytest.raises(HonuaError):
-            client.geoprocessing().submit_inputs("geometry.area", {}, respond_async=False)
+            client.geoprocessing().submit_inputs("geometry.area", AREA_INPUTS, respond_async=False)
 
 
 def test_synchronous_preference_can_fall_back_to_a_pollable_job() -> None:
@@ -853,7 +782,7 @@ def test_synchronous_preference_can_fall_back_to_a_pollable_job() -> None:
         "http://example.test",
         transport=httpx.MockTransport(lambda _: httpx.Response(201, json=_status("queued", "accepted"))),
     ) as client:
-        job = client.geoprocessing().submit_inputs("geometry.area", {}, respond_async=False)
+        job = client.geoprocessing().submit_inputs("geometry.area", AREA_INPUTS, respond_async=False)
     assert job.job_id == "queued"
     assert not job.is_terminal
     assert job.inline_results is None
@@ -885,7 +814,7 @@ def test_synchronous_execution_accepts_unqualified_geojson(envelope: str, method
 
     with HonuaClient("http://example.test", transport=httpx.MockTransport(handler)) as client:
         gp = client.geoprocessing()
-        job = getattr(gp, method)("geometry.buffer", {}, respond_async=False)
+        job = getattr(gp, method)("geometry.buffer", raw_or_inputs(method, BUFFER_INPUTS), respond_async=False)
         assert job.succeeded
         assert gp.wait(job, timeout=0) is job
         assert gp.results(job) == outputs
@@ -905,7 +834,7 @@ async def test_async_synchronous_execution_accepts_unqualified_geojson(envelope:
 
     async with AsyncHonuaClient("http://example.test", transport=httpx.MockTransport(handler)) as client:
         gp = client.geoprocessing()
-        job = await getattr(gp, method)("geometry.buffer", {}, respond_async=False)
+        job = await getattr(gp, method)("geometry.buffer", raw_or_inputs(method, BUFFER_INPUTS), respond_async=False)
         assert job.succeeded
         assert await gp.wait(job, timeout=0) is job
         assert await gp.results(job) == outputs

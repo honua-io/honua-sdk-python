@@ -9,15 +9,27 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from ._bbox import format_bbox
+from ._bbox import format_coordinate, parse_bbox
+from ._feature_crs import (
+    SPATIAL_REFERENCE_KEY,
+    WGS84_SRID,
+    as_feature_collection,
+    collection_in_data_uri,
+    is_unlabelled,
+    with_srid,
+)
 from .errors import HonuaError
 
 JsonObject = dict[str, Any]
-LayerReferenceKind = Literal["inlineGeoJson", "queryResult", "catalogLayer", "artifactRef"]
+LayerReferenceKind = Literal["inlineGeoJson", "catalogLayer", "artifactRef"]
 LoadMode = Literal["append", "replace", "upsert"]
 
 FEATURE_STREAM_PREFIX = "honua-feature-stream:"
 
+#: The one process that takes the coordinate system of a stored artifact as an input of its own.
+_SOURCE_CRS_PROCESS_ID = "analytics.buffer-aggregate-managed"
+
+_FLAT_BBOX_SIZE = 4
 _EPSG_CODE_RE = re.compile(r"^EPSG:(\d+)$", re.IGNORECASE)
 
 
@@ -26,9 +38,9 @@ def _is_strict_int(value: object) -> bool:
 
 
 def _validate_positive_srid(value: int, label: str) -> int:
-    if not _is_strict_int(value) or value <= 0:
-        raise ValueError(f"{label} must be a positive integer SRID; got {value!r}.")
-    return value
+    if _is_strict_int(value) and value > 0:
+        return value
+    raise ValueError(f"{label} must be a positive integer SRID; got {value!r}.")
 
 
 def is_feature_stream_uri(uri: str) -> bool:
@@ -37,13 +49,21 @@ def is_feature_stream_uri(uri: str) -> bool:
 
 
 def encode_geojson_data_uri(feature_collection: Mapping[str, Any]) -> str:
-    """Encode a GeoJSON FeatureCollection as a base64 ``data:`` URI."""
+    """Encode a GeoJSON FeatureCollection, with the coordinate system it names, as a base64 ``data:`` URI."""
     if feature_collection.get("type") != "FeatureCollection" or not isinstance(
         feature_collection.get("features"), list
     ):
         raise ValueError("Expected a GeoJSON FeatureCollection mapping with a features list.")
-    raw = json.dumps(feature_collection, separators=(",", ":")).encode("utf-8")
+    raw = json.dumps(with_srid(feature_collection), separators=(",", ":")).encode("utf-8")
     return f"data:application/geo+json;base64,{base64.b64encode(raw).decode('ascii')}"
+
+
+def labelled_data_uri(uri: str) -> str:
+    """Repeat the coordinate system that the collection in a ``data:`` URI names in the member the server reads."""
+    collection = collection_in_data_uri(uri)
+    if collection is None or SPATIAL_REFERENCE_KEY in collection or is_unlabelled(collection):
+        return uri
+    return encode_geojson_data_uri(collection)
 
 
 def _format_object_ids(value: Sequence[int] | str) -> str:
@@ -64,10 +84,11 @@ def _format_object_ids(value: Sequence[int] | str) -> str:
     return ",".join(str(item) for item in ids)
 
 
-def _format_out_fields(value: Sequence[str] | str) -> str:
-    if isinstance(value, str):
-        return value.strip()
-    return ",".join(str(item).strip() for item in value if str(item).strip())
+def _format_envelope(bbox: Sequence[float] | str) -> str:
+    """Write the ground extent of *bbox* the way the server reads an envelope."""
+    coordinates = parse_bbox(bbox)
+    corners = coordinates if len(coordinates) == _FLAT_BBOX_SIZE else (*coordinates[:2], *coordinates[3:5])
+    return ",".join(format_coordinate(value) for value in corners)
 
 
 @dataclass(frozen=True)
@@ -90,9 +111,7 @@ class CrsReference:
             if match is not None:
                 parsed = _validate_positive_srid(int(match.group(1)), "authority_code")
                 if self.srid is not None and self.srid != parsed:
-                    raise ValueError(
-                        f"srid {self.srid} conflicts with authority_code {self.authority_code!r}."
-                    )
+                    raise ValueError(f"srid {self.srid} conflicts with authority_code {self.authority_code!r}.")
 
     @classmethod
     def from_epsg(cls, code: int) -> "CrsReference":
@@ -118,7 +137,7 @@ class CrsReference:
         return self.authority_code.strip() if self.authority_code is not None else f"EPSG:{self.srid}"
 
     def to_srid_str(self) -> str:
-        """Return the integer SRID as a string for ``outSrid`` / ``targetSrid`` inputs."""
+        """Return the integer SRID as a string for ``toSrid`` / ``targetSrid`` inputs."""
         if self.srid is None:
             raise ValueError(f"CRS {self.code!r} does not declare an integer SRID.")
         return str(self.srid)
@@ -126,7 +145,11 @@ class CrsReference:
 
 @dataclass(frozen=True)
 class LayerSelection:
-    """Typed attribute, identifier, spatial, and temporal selection for catalog layers."""
+    """Typed attribute, identifier, spatial, and temporal selection for catalog layers.
+
+    ``bbox`` selects by its ground extent and is in longitude and latitude unless ``in_sr`` names another
+    coordinate system. A ``geometry`` needs ``in_sr`` or its own ``spatialReference``.
+    """
 
     where: str | None = None
     object_ids: Sequence[int] | str | None = None
@@ -137,28 +160,24 @@ class LayerSelection:
     spatial_rel: str | None = None
     time: str | None = None
     time_relation: str | None = None
-    out_fields: Sequence[str] | str | None = None
 
     def __post_init__(self) -> None:
         if self.bbox is not None and self.geometry is not None:
             raise ValueError("Supply either bbox or geometry in LayerSelection, not both.")
+        if self.bbox is None and self.geometry is None and (self.in_sr is not None or self.spatial_rel):
+            raise ValueError("in_sr and spatial_rel apply only with a bbox or a geometry in LayerSelection.")
+        if self.geometry_type and self.geometry is None:
+            raise ValueError("geometry_type applies only with a geometry in LayerSelection.")
+        if self.time_relation and not self.time:
+            raise ValueError("time_relation applies only with a time in LayerSelection.")
         if self.object_ids is not None:
             _format_object_ids(self.object_ids)
         if self.bbox is not None:
-            format_bbox(self.bbox)
+            parse_bbox(self.bbox)
 
     def to_inputs(self) -> JsonObject:
         """Project configured selection filters onto canonical server process input keys."""
         inputs: JsonObject = {}
-        self._apply_text_filters(inputs)
-        self._apply_spatial_filters(inputs)
-        if self.out_fields is not None:
-            fields = _format_out_fields(self.out_fields)
-            if fields:
-                inputs["outFields"] = fields
-        return inputs
-
-    def _apply_text_filters(self, inputs: JsonObject) -> None:
         if self.where:
             inputs["where"] = self.where
         if self.object_ids is not None:
@@ -167,27 +186,24 @@ class LayerSelection:
             inputs["time"] = self.time
             if self.time_relation:
                 inputs["timeRelation"] = self.time_relation
+        inputs.update(self._spatial_inputs())
+        return inputs
 
-    def _apply_spatial_filters(self, inputs: JsonObject) -> None:
+    def _spatial_inputs(self) -> JsonObject:
+        srid = self.in_sr.to_srid_str() if isinstance(self.in_sr, CrsReference) else self.in_sr
+        geometry_type = self.geometry_type
         if self.bbox is not None:
-            inputs["bbox"] = format_bbox(self.bbox)
-        if self.geometry is None:
-            return
-        inputs["geometry"] = (
-            self.geometry
-            if isinstance(self.geometry, str)
-            else json.dumps(self.geometry, separators=(",", ":"))
-        )
-        if self.geometry_type:
-            inputs["geometryType"] = self.geometry_type
-        if self.in_sr is not None:
-            inputs["inSR"] = (
-                self.in_sr.to_srid_str()
-                if isinstance(self.in_sr, CrsReference)
-                else str(self.in_sr)
-            )
-        if self.spatial_rel:
-            inputs["spatialRel"] = self.spatial_rel
+            geometry, geometry_type = _format_envelope(self.bbox), "esriGeometryEnvelope"
+            srid = WGS84_SRID if srid is None else srid
+        elif self.geometry is not None:
+            if srid is None and "spatialReference" not in self.geometry:
+                raise ValueError("geometry needs in_sr, or a spatialReference of its own.")
+            is_text = isinstance(self.geometry, str)
+            geometry = str(self.geometry) if is_text else json.dumps(self.geometry, separators=(",", ":"))
+        else:
+            return {}
+        named = {"geometry": geometry, "geometryType": geometry_type, "inSR": srid, "spatialRel": self.spatial_rel}
+        return {name: str(value) for name, value in named.items() if value not in (None, "")}
 
 
 @dataclass(frozen=True)
@@ -220,8 +236,8 @@ class ArtifactReference:
         return _artifact_from_member(_select_result_member(results, output_id=output_id))
 
     def to_input_value(self) -> str:
-        """Return the opaque artifact URI accepted by downstream processes."""
-        return self.uri
+        """Return the artifact URI accepted by downstream processes."""
+        return labelled_data_uri(self.uri)
 
 
 def _select_result_member(results: Mapping[str, Any], *, output_id: str | None) -> Mapping[str, Any]:
@@ -265,9 +281,10 @@ def _artifact_from_inline_value(member: Mapping[str, Any], media_type: object) -
     if isinstance(value, str) and (value.startswith("data:") or is_feature_stream_uri(value)):
         return _build_artifact(value, member, media_type)
     if isinstance(value, Mapping):
-        if value.get("type") == "FeatureCollection":
+        collection = as_feature_collection(value)
+        if collection is not None:
             return _build_artifact(
-                encode_geojson_data_uri(value),
+                encode_geojson_data_uri(collection),
                 {**member, "kind": member.get("kind") if isinstance(member.get("kind"), str) else "FeatureLayer"},
                 "application/geo+json",
             )
@@ -278,18 +295,26 @@ def _artifact_from_inline_value(member: Mapping[str, Any], media_type: object) -
 
 @dataclass(frozen=True)
 class LayerReference:
-    """A reference to the input feature collection a vector GP process runs on."""
+    """A reference to the input feature collection a vector GP process runs on.
+
+    ``crs`` says which coordinate system inline or stored features are in. ``output_crs`` asks for the results of a
+    catalog layer in another coordinate system; only a chain can honour it.
+    """
 
     kind: LayerReferenceKind
     inline_geojson: Mapping[str, Any] | None = None
-    query_result_id: str | None = None
-    where: str | None = None
     layer_id: int | None = None
     selection: LayerSelection | None = None
     crs: CrsReference | None = None
     output_crs: CrsReference | None = None
     artifact_ref: ArtifactReference | None = None
     input_key: str = "input"
+
+    def __post_init__(self) -> None:
+        if self.kind == "catalogLayer" and self.crs is not None:
+            raise ValueError("The server knows the coordinate system of a catalog layer; crs applies to other inputs.")
+        if self.kind != "catalogLayer" and (self.selection is not None or self.output_crs is not None):
+            raise ValueError("selection and output_crs apply only to a catalog layer.")
 
     @classmethod
     def from_geojson(
@@ -300,11 +325,6 @@ class LayerReference:
     ) -> "LayerReference":
         """Build a reference from an inline GeoJSON ``FeatureCollection``."""
         return cls(kind="inlineGeoJson", inline_geojson=feature_collection, crs=crs)
-
-    @classmethod
-    def from_query_result(cls, query_result_id: str, *, where: str | None = None) -> "LayerReference":
-        """Build a reference to a materialized query-result id."""
-        return cls(kind="queryResult", query_result_id=str(query_result_id), where=where)
 
     @classmethod
     def from_catalog_layer(
@@ -344,57 +364,53 @@ class LayerReference:
         """Build a downstream layer input directly from an upstream ``/results`` document."""
         return cls.from_artifact(ArtifactReference.from_results(results, output_id=output_id), crs=crs)
 
-    def _primary_inputs(self) -> JsonObject:
-        if self.kind == "inlineGeoJson":
-            if self.inline_geojson is None:
-                raise ValueError("inlineGeoJson layer reference requires a feature collection.")
-            return {"inputGeoJson": json.dumps(self.inline_geojson, separators=(",", ":"))}
-        if self.kind == "queryResult":
-            if not self.query_result_id:
-                raise ValueError("queryResult layer reference requires a query-result id.")
-            return {"queryResultId": self.query_result_id}
-        if self.kind == "catalogLayer":
-            if not _is_strict_int(self.layer_id) or self.layer_id is None or self.layer_id < 0:
-                raise ValueError("catalogLayer layer reference requires a non-negative layer_id.")
-            return {"layerId": str(self.layer_id)}
-        if self.kind == "artifactRef":
-            if self.artifact_ref is None:
-                raise ValueError("artifactRef layer reference requires an ArtifactReference.")
-            return {self.input_key: self.artifact_ref.to_input_value()}
-        raise ValueError(f"Unknown layer reference kind: {self.kind!r}")  # pragma: no cover
-
     def to_inputs(self) -> JsonObject:
         """Project this reference onto canonical OGC Processes ``inputs`` keys."""
-        inputs = self._primary_inputs()
-        if self.selection is not None:
-            inputs.update(self.selection.to_inputs())
-        if self.where:
-            inputs["where"] = self.where
-        if self.crs is not None:
-            inputs["sourceCrs"] = self.crs.code
+        if self.kind == "catalogLayer":
+            return self._catalog_inputs()
+        return {self.input_key: self.to_input_uri()}
+
+    def _catalog_inputs(self) -> JsonObject:
+        if self.layer_id is None or not _is_strict_int(self.layer_id) or self.layer_id < 0:
+            raise ValueError("catalogLayer layer reference requires a non-negative layer_id.")
         if self.output_crs is not None:
-            inputs["outSrid"] = self.output_crs.to_srid_str()
-        return inputs
+            raise ValueError(
+                f"A single process returns a catalog layer's features in the layer's own coordinate system, not in "
+                f"{self.output_crs.code}. Run it as gp.chain(layer), which reprojects its results."
+            )
+        selected = self.selection.to_inputs() if self.selection is not None else {}
+        return {"layerId": str(self.layer_id), **selected}
 
     def to_input_uri(self, *, process_id: str | None = None) -> str:
         """Encode an ``inlineGeoJson`` or ``artifactRef`` handle as a data/artifact URI."""
+        srid = int(self.crs.to_srid_str()) if self.crs is not None else None
         if self.kind == "inlineGeoJson":
             if self.inline_geojson is None:
                 raise ValueError("inlineGeoJson layer reference requires a feature collection.")
-            return encode_geojson_data_uri(self.inline_geojson)
+            return encode_geojson_data_uri(with_srid(self.inline_geojson, srid))
         if self.kind == "artifactRef":
             if self.artifact_ref is None:
                 raise ValueError("artifactRef layer reference requires an ArtifactReference.")
-            return self.artifact_ref.to_input_value()
+            return self.artifact_ref.to_input_value() if srid is None else self._labelled_artifact(srid)
         target = process_id or "managed/overlay geoprocessing"
         raise ValueError(
             f"{target} requires an inlineGeoJson or artifactRef input "
-            f"(honua-server only accepts an 'input' data/artifact URI); got {self.kind!r}."
+            f"(the server accepts only an 'input' data/artifact URI); got {self.kind!r}."
         )
+
+    def _labelled_artifact(self, srid: int) -> str:
+        uri = self.artifact_ref.to_input_value() if self.artifact_ref is not None else ""
+        collection = collection_in_data_uri(uri)
+        if collection is None:
+            raise ValueError(
+                "The server keeps the coordinate system of a stored artifact with it; leave crs out of this reference."
+            )
+        return encode_geojson_data_uri(with_srid(collection, srid))
 
     def to_managed_inputs(self, *, process_id: str | None = None) -> JsonObject:
         """Project an ``inlineGeoJson`` or ``artifactRef`` handle onto ``input``-URI wire inputs."""
-        inputs: JsonObject = {"input": self.to_input_uri(process_id=process_id)}
-        if self.crs is not None:
-            inputs["sourceCrs"] = self.crs.code
-        return inputs
+        artifact = self.artifact_ref
+        is_stored = artifact is not None and not artifact.is_data_uri
+        if self.crs is not None and artifact is not None and is_stored and process_id == _SOURCE_CRS_PROCESS_ID:
+            return {"input": artifact.to_input_value(), "sourceCrs": self.crs.code}
+        return {"input": self.to_input_uri(process_id=process_id)}

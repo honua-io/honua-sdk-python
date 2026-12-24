@@ -24,6 +24,11 @@ results to an LLM. A masked value reads `[REDACTED]`, and
 `result.metadata["redacted_fields"]` lists the fields that were masked. Feature
 attributes and geometry are your data and are returned unchanged.
 
+A call that has already taken effect, such as a finished geoprocessing job or an
+admin change, stays successful when its answer is over the byte budget. The
+answer is left out, `result.metadata["result_omitted"]` is `True`, and
+`result.data["next_step"]` tells the agent not to repeat the call.
+
 ```python
 from honua_sdk import HonuaClient
 from honua_sdk.agent_tools import HonuaAgentToolkit

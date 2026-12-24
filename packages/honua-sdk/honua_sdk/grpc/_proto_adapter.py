@@ -6,7 +6,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, cast
 
 from honua_sdk._geoservices_query import coerce_geometry
-from honua_sdk._polygon_rings import polygon_parts
+from honua_sdk._rings import group_rings
 from honua_sdk.models._geometry import orient_polygon_rings_geoservices
 
 if TYPE_CHECKING:
@@ -374,7 +374,7 @@ def _to_proto_geometry(
                 )
                 for ring in part
             ]
-            for part in polygon_parts(normalized["rings"])
+            for part in group_rings(normalized["rings"])
         ]
         _set_polygons(msg, parts, spatial)
 

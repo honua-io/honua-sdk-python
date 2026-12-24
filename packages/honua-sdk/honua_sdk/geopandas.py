@@ -21,8 +21,8 @@ from ._geopandas_arrow import (
     parquet_to_geodataframe,
     to_geodataframe,
 )
-from ._polygon_rings import polygon_parts
 from ._result_crs import _GEOJSON_DEFAULT_CRS, _crs_for_typed, _crs_from_spatial_reference, reference_from_crs
+from ._rings import group_rings
 from .errors import HonuaError
 
 __all__ = [
@@ -45,6 +45,7 @@ try:
     from shapely.geometry import (
         MultiLineString,
         MultiPoint,
+        MultiPolygon,
         Point,
         Polygon,
     )
@@ -193,14 +194,10 @@ def _geoservices_geometry_to_shapely(  # noqa: PLR0911 -- geometry type dispatch
             return None
         parts = [
             [[_normalize_geoservices_coord(c, has_z=has_z, has_m=has_m) for c in ring] for ring in part]
-            for part in polygon_parts(rings)
+            for part in group_rings(rings)
         ]
-        if len(parts) == 1:
-            return Polygon(parts[0][0], parts[0][1:])
-
-        from shapely.geometry import MultiPolygon
-
-        return MultiPolygon([(exterior, holes) for exterior, *holes in parts])
+        polygons = [Polygon(exterior, holes) for exterior, *holes in parts]
+        return polygons[0] if len(polygons) == 1 else MultiPolygon(polygons)
 
     return None
 
@@ -669,10 +666,13 @@ def geodataframe_to_geojson(
         mapping says that the system of the coordinates is unknown.
     """
     _ensure_deps()
+    return features_in_frame_crs(_reproject_to_wgs84(gdf))
 
+
+def features_in_frame_crs(gdf: gpd.GeoDataFrame) -> dict[str, Any]:
+    """Convert a GeoDataFrame to a GeoJSON ``FeatureCollection`` whose coordinates stay in the CRS of the frame."""
     from shapely.geometry import mapping as _mapping
 
-    gdf = _reproject_to_wgs84(gdf)
     attr_columns = [col for col in gdf.columns if col != gdf.geometry.name]
     # Columnar record extraction + a single geometry pass, avoiding a boxed
     # pandas Series per row (see ``geodataframe_to_features``).

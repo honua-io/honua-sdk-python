@@ -61,7 +61,8 @@ from ._geoprocessing_vector_analytics import (
 )
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
-    from ._geoprocessing_chain import _AsyncGpRunner, _PlannedStep, _SyncGpRunner
+    from ._geoprocessing_chain import _AsyncGpRunner, _SyncGpRunner
+    from ._geoprocessing_chain_run import PlannedStep
 
 
 @dataclass(frozen=True)
@@ -73,22 +74,18 @@ class _FluentCall:
 
 def _run_fluent_sync(gp: _SyncGpRunner, call: _FluentCall) -> JsonObject:
     opts = call.execution or ExecutionOptions()
-    job = gp.submit_request(call.process_id, call.inputs, opts.submission)
-    terminal = gp._ensure_succeeded(gp.wait_for_job(job, opts.wait), opts)
-    return gp.results(terminal)
+    return gp._finish(gp.submit_request(call.process_id, call.inputs, opts.submission), opts)
 
 
 async def _run_fluent_async(gp: _AsyncGpRunner, call: _FluentCall) -> JsonObject:
     opts = call.execution or ExecutionOptions()
-    job = await gp.submit_request(call.process_id, call.inputs, opts.submission)
-    terminal = gp._ensure_succeeded(await gp.wait_for_job(job, opts.wait), opts)
-    return await gp.results(terminal)
+    return await gp._finish(await gp.submit_request(call.process_id, call.inputs, opts.submission), opts)
 
 
 _MANAGED_ANALYTICS_STEP_KINDS = frozenset({"summarize", "near", "cluster", "density", "hotspot"})
 
 
-def resolve_analytics_chain_step(layer: LayerReference, step: _PlannedStep) -> tuple[str, JsonObject] | None:
+def resolve_analytics_chain_step(layer: LayerReference, step: PlannedStep) -> tuple[str, JsonObject] | None:
     """Resolve analytics chain steps, returning ``None`` for non-analytics step kinds."""
     if step.kind == "spatial_join":
         join_layer = step.params["__join_layer__"]

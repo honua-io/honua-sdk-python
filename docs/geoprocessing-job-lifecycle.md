@@ -1,7 +1,7 @@
 ---
 type: concept
 title: "How a geoprocessing job progresses"
-description: "The server contract a job follows from submission through polling, output chaining, governed persistence, and truthful cancellation."
+description: "The server contract a job follows from submission through polling, output chaining, and truthful cancellation."
 resource: "honua://capability/jobs.durable-runtime"
 tags: [geoprocessing, jobs, lifecycle]
 ---
@@ -36,21 +36,27 @@ strings manually:
 ```python
 # Fragment. Needs study_area_geojson: dict[str, Any]
 from honua_sdk import HonuaClient
-from honua_sdk.geoprocessing import ChainOptions, CrsReference, LayerDestination
+from honua_sdk.geoprocessing import ChainOptions, CrsReference
 
 with HonuaClient("https://demo.honua.io", api_key="...") as client:
     gp = client.geoprocessing()
     processes = gp.list_processes()  # list[ProcessSummary]
     result = (
-        gp.chain(1, ChainOptions(crs=CrsReference.from_epsg(3857), idempotency_prefix="parcels"))
+        gp.chain(1, ChainOptions(crs=CrsReference.from_epsg(3857)))
         .buffer(100.0, unit="meters")
         .clip(study_area_geojson)
         .dissolve(fields=["zone"])
-        .persist(LayerDestination(layer="parcels_out", target_srid=3857, load_mode="replace"))
         .run()
     )
-    print(result.sink_receipt)
+    zones = gp.result_feature_collection(result.results)  # in EPSG:3857
+    print(len(zones["features"]))
 ```
+
+`ChainOptions(crs=...)` on a catalog layer is the coordinate system the chain
+works in. A catalog process answers in the coordinate system of the layer, so
+the chain adds a `transform.reproject` step after the first one when they
+differ. For inline features, `crs` says which coordinate system they are in;
+without it they are taken as longitude and latitude.
 
 Single-step typed helpers (`gp.buffer(...)`, `gp.clip(...)`, `gp.dissolve(...)`,
 `gp.intersect(...)`, `gp.union(...)`, `gp.erase(...)`) accept catalog layer IDs,
@@ -66,20 +72,36 @@ prefer `HonuaAdminClient.job_diagnostics()` in `honua-admin` (or
 
 ## Typed handles and vector chaining
 
-Construct catalog-layer inputs, selections, CRS handles, result references, and
-governed destinations with the typed models in `honua_sdk.geoprocessing`:
+Construct catalog-layer inputs, selections, CRS handles, and result references
+with the typed models in `honua_sdk.geoprocessing`:
 
 - `LayerReference.from_catalog_layer(layer_id, selection=..., output_crs=...)`
   targets a catalog layer with `LayerSelection` (`where`, `object_ids`, `bbox`
-  or `geometry`/`geometry_type`/`in_sr`/`spatial_rel`, `time`/`time_relation`,
-  `out_fields`) and `CrsReference` (`outSrid`).
+  or `geometry`/`geometry_type`, with `in_sr`/`spatial_rel`, and
+  `time`/`time_relation`). A `bbox` is in longitude and latitude unless `in_sr`
+  names another coordinate system; a `geometry` needs `in_sr` or its own
+  `spatialReference`. Only `gp.chain(...)` honours `output_crs`; a
+  single process raises `ValueError` for it. A server without its native worker
+  reprojects between EPSG:4326 and EPSG:3857 only.
+- `LayerReference.from_geojson(features, crs=...)` says which coordinate system
+  inline features are in. It reaches the server with the features, so an overlay
+  of two inputs in different systems is computed correctly or refused.
 - `LayerReference.from_result(results, crs=...)` and
   `ArtifactReference.from_results(results)` extract inline `data:` URIs,
   spilled `honua-feature-stream:` references, or inline GeoJSON outputs so one
   process's output feeds straight into the next (`Buffer -> Clip -> Dissolve`).
-- `LayerDestination(layer=..., target_srid=..., load_mode=...)` targets
-  governed persistence via `sink.honua-layer` (`submit_persist_layer` /
-  `persist_layer`) and decodes its durable `CommittedSinkReceipt`.
+  Pass `crs` for a `geometry.*` job that you submitted with `submit(...)`, because
+  some of these processes return features without their coordinate system. A
+  result that the server stored has its own, and refuses `crs`.
+
+### Store a result in a catalog layer
+
+Honua Server offers `sink.honua-layer`, the process that writes a catalog layer,
+only inside its own workflows. On such a server `persist_layer(...)`,
+`submit_persist_layer(...)`, and a chain that ends with `.persist(...)` raise
+`HonuaCapabilityNotSupportedError`; the chain raises it before it submits any
+job. Read the features with `result_feature_collection(...)` and write them to
+an existing layer with [`apply_edits(...)`](protocol-examples.md).
 
 ## Sync and async examples
 
@@ -88,28 +110,25 @@ For a single registered process, run the focused lifecycle script:
 ```bash
 python examples/geoprocessing_job_lifecycle.py \
   --process-id geometry.buffer \
-  --inputs-json '{"inputGeoJson":"{}","distance":100}'
+  --inputs-json '{"wkb":{"type":"Point","coordinates":[-157.8583,21.3069]},"srid":4326,"distance":100}'
 ```
 
 For the full vector chain (discover/describe processes, authenticated submit
-with `Idempotency-Key`, bounded poll and reconnect by `job_id`,
-`analytics.buffer-aggregate -> overlay.clip -> analytics.buffer-aggregate-managed`,
-governed persistence via `sink.honua-layer`, and `Source` query read-back), run
-`examples/geoprocessing_vector_chain.py` in sync or async mode:
+with `Idempotency-Key`, bounded poll and reconnect by `job_id`, and
+`analytics.buffer-aggregate -> overlay.clip -> analytics.buffer-aggregate-managed`),
+run `examples/geoprocessing_vector_chain.py` in sync or async mode:
 
 ```bash
 python examples/geoprocessing_vector_chain.py \
   --source-layer-id 1 \
-  --clip-aoi-json '{"type":"FeatureCollection","features":[]}' \
-  --destination-layer buffered_output \
-  --reopen-service-id buffered_output
+  --group-by-field zone \
+  --clip-aoi-json '{"type":"FeatureCollection","features":[]}'
 
 python examples/geoprocessing_vector_chain.py \
   --async-mode \
   --source-layer-id 1 \
-  --clip-aoi-json '{"type":"FeatureCollection","features":[]}' \
-  --destination-layer buffered_output \
-  --reopen-service-id buffered_output
+  --group-by-field zone \
+  --clip-aoi-json '{"type":"FeatureCollection","features":[]}'
 ```
 
 These commands belong to the example scripts. The product `honua` CLI currently
@@ -135,6 +154,12 @@ read job diagnostics only).
   non-terminal status) and `state="confirmed"` only when the server confirms
   terminal `dismissed` status on HTTP `200 OK`. Continue polling `gp.job(job_id)`
   until a terminal state is confirmed.
+- **Failed jobs**: a failed job raises `GeoprocessingJobError`. With
+  `raise_on_failure=False` the call returns the status document of the job
+  instead of outputs, with its `jobID`, `status`, and `message`.
+- **Unreadable status or results**: when a request for the status or the results
+  of a job keeps failing, `GeoprocessingPollError` carries `job_id`, so that you
+  can continue with the job instead of submitting it again.
 - **Committed writes**: When cancellation races after a sink commit, the server
   preserves `status="successful"` and emits a `CommittedSinkReceipt`
   (`committed=True`, `features_written`, `batch_id`) rather than claiming a

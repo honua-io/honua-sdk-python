@@ -53,7 +53,7 @@ SENDERS: dict[str, Callable[[Any], str]] = {
     "map export": lambda bbox: build_export_map_request("roads", bbox).params["bbox"],  # type: ignore[index]
     "ogc features": lambda bbox: _items_params(bbox=bbox)["bbox"],
     "ogc records": lambda bbox: _ogc_records_params(bbox=bbox)["bbox"],
-    "geoprocessing": lambda bbox: LayerSelection(bbox=bbox).to_inputs()["bbox"],
+    "geoprocessing": lambda bbox: LayerSelection(bbox=bbox).to_inputs()["geometry"],
     "feature stream": lambda bbox: SubscriptionFilter(bbox=bbox).to_query_params()["bbox"],
     "admin export": _admin_export_bbox,
 }

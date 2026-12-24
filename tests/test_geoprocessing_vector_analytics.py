@@ -102,8 +102,6 @@ def test_spatial_join_validation_errors() -> None:
         resolve_spatial_join_call(FC_A, FC_B, SpatialJoinOptions(join_where="x = 1"))
     with pytest.raises(ValueError, match="FeatureCollection"):
         resolve_spatial_join_call(FC_A, 2)
-    with pytest.raises(ValueError, match="spatial_join"):
-        resolve_spatial_join_call(LayerReference.from_query_result("qr-1"), FC_B)
     assert resolve_spatial_join_call(1, 2, SpatialJoinOptions(out_statistics="  "))[1].get("outStatistics") is None
     assert resolve_spatial_join_call(1, 2, SpatialJoinOptions(out_statistics="[]"))[1]["outStatistics"] == "[]"
 

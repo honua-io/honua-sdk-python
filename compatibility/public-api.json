@@ -20284,12 +20284,17 @@
               "annotation": "bool",
               "default": "False",
               "name": "exceeded_transfer_limit"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "replica_sr"
             }
           ],
           "kind": "class",
           "module": "honua_sdk.protocols._replica_sync_models",
           "qualname": "CreateReplicaResult",
-          "signature": "(replica_id: 'str | None', replica_name: 'str', sync_model: 'str', server_gen: 'int | None' = None, creation_date: 'int' = 0, transport_type: 'str | None' = None, response_type: 'str | None' = None, layers: 'tuple[ReplicaLayerInfo, ...]' = (), layer_server_gens: 'tuple[ReplicaLayerServerGen, ...]' = (), exceeded_transfer_limit: 'bool' = False) -> None"
+          "signature": "(replica_id: 'str | None', replica_name: 'str', sync_model: 'str', server_gen: 'int | None' = None, creation_date: 'int' = 0, transport_type: 'str | None' = None, response_type: 'str | None' = None, layers: 'tuple[ReplicaLayerInfo, ...]' = (), layer_server_gens: 'tuple[ReplicaLayerServerGen, ...]' = (), exceeded_transfer_limit: 'bool' = False, replica_sr: 'int | None' = None) -> None"
         },
         "CreateVersionOptions": {
           "fields": [
@@ -22575,12 +22580,17 @@
               "annotation": "int",
               "default": "0",
               "name": "updated_at"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "replica_sr"
             }
           ],
           "kind": "class",
           "module": "honua_sdk.protocols._replica_sync_models",
           "qualname": "LocalReplicaState",
-          "signature": "(replica_id: 'str', service_id: 'str', replica_name: 'str', sync_model: 'str' = 'perReplica', server_gen: 'int | None' = None, checkpoint: 'str | None' = None, page_token: 'str | None' = None, layer_server_gens: 'Mapping[int, int]' = <factory>, updated_at: 'int' = 0) -> None"
+          "signature": "(replica_id: 'str', service_id: 'str', replica_name: 'str', sync_model: 'str' = 'perReplica', server_gen: 'int | None' = None, checkpoint: 'str | None' = None, page_token: 'str | None' = None, layer_server_gens: 'Mapping[int, int]' = <factory>, updated_at: 'int' = 0, replica_sr: 'int | None' = None) -> None"
         },
         "LocalReplicaStore": {
           "kind": "class",
@@ -25618,12 +25628,17 @@
               "annotation": "tuple[Mapping[str, Any], ...]",
               "default": "()",
               "name": "features"
+            },
+            {
+              "annotation": "Mapping[str, Any] | None",
+              "default": "None",
+              "name": "spatial_reference"
             }
           ],
           "kind": "class",
           "module": "honua_sdk.protocols._replica_sync_models",
           "qualname": "ReplicaLayerInfo",
-          "signature": "(layer_id: 'int', server_gen: 'int', features: 'tuple[Mapping[str, Any], ...]' = ()) -> None"
+          "signature": "(layer_id: 'int', server_gen: 'int', features: 'tuple[Mapping[str, Any], ...]' = (), spatial_reference: 'Mapping[str, Any] | None' = None) -> None"
         },
         "ReplicaLayerServerGen": {
           "fields": [

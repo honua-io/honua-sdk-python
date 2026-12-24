@@ -117,6 +117,11 @@ and sends smaller requests. Each request is applied completely or not at all, bu
 requests can stop between them. The edits that were not sent stay queued for the next push. Edits
 that you pass to `push_edits(edits=...)` are not split.
 
+A replica holds its geometries in `replica_sr`, or in the system of each layer when you do not set it.
+Each cached geometry states that system, and so does each queued one, so an edit stays in place when
+the replica and the layer use different systems. A queued geometry without a `spatialReference` is in
+the system of the feature that it changes, or of the replica. GeoJSON is longitude and latitude.
+
 The local rows change when the server has applied a queued edit. The server does not send your own
 edits back, so values that it computes itself, such as an edit date, arrive only with the next change
 that someone else makes to the feature. Edits that you pass to `push_edits(edits=...)` do not change

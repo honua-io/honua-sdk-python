@@ -14,7 +14,7 @@ from honua_sdk._http import encode_path_segment
 from honua_sdk._json_pages import JsonPageRequest, JsonPageSource, PageLayout, query_page_window
 from honua_sdk._page_walk import PageWindow
 from honua_sdk._page_walker import walk_json_pages, walk_rows
-from honua_sdk._responses import with_rows
+from honua_sdk._responses import check_content, with_rows
 
 from ._base import (
     BboxValue,
@@ -279,6 +279,13 @@ class OgcProcessesClient(_SyncProtocol):
     def execute(self, process_id: str, payload: Mapping[str, Any]) -> JsonObject:
         return self._json("POST", f"{self.root}/processes/{encode_path_segment(process_id)}/execution", json_body=payload)
 
+    def execute_bytes(self, process_id: str, payload: Mapping[str, Any]) -> bytes:
+        """Run a process and return its answer as the server sent it, for an output that is not JSON."""
+        path = f"{self.root}/processes/{encode_path_segment(process_id)}/execution"
+        response = self.client._request("POST", path, json_body=payload)
+        check_content(response)
+        return response.content
+
     def jobs(self) -> JsonObject:
         return with_rows(self._json("GET", f"{self.root}/jobs"), "jobs")
 
@@ -480,6 +487,13 @@ class AsyncOgcProcessesClient(_AsyncProtocol):
 
     async def execute(self, process_id: str, payload: Mapping[str, Any]) -> JsonObject:
         return await self._json("POST", f"{self.root}/processes/{encode_path_segment(process_id)}/execution", json_body=payload)
+
+    async def execute_bytes(self, process_id: str, payload: Mapping[str, Any]) -> bytes:
+        """Run a process and return its answer as the server sent it, for an output that is not JSON."""
+        path = f"{self.root}/processes/{encode_path_segment(process_id)}/execution"
+        response = await self.client._request("POST", path, json_body=payload)
+        check_content(response)
+        return response.content
 
     async def jobs(self) -> JsonObject:
         return with_rows(await self._json("GET", f"{self.root}/jobs"), "jobs")

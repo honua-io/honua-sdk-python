@@ -19201,6 +19201,11 @@
               "kind": "method",
               "signature": "(self, process_id: 'str', payload: 'Mapping[str, Any]') -> 'JsonObject'"
             },
+            "execute_bytes": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, process_id: 'str', payload: 'Mapping[str, Any]') -> 'bytes'"
+            },
             "job": {
               "async": true,
               "kind": "method",
@@ -23800,6 +23805,10 @@
             "execute": {
               "kind": "method",
               "signature": "(self, process_id: 'str', payload: 'Mapping[str, Any]') -> 'JsonObject'"
+            },
+            "execute_bytes": {
+              "kind": "method",
+              "signature": "(self, process_id: 'str', payload: 'Mapping[str, Any]') -> 'bytes'"
             },
             "job": {
               "kind": "method",

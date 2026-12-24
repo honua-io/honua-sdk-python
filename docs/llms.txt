@@ -130,7 +130,7 @@ Every public function, and every method and property of a public class, by modul
 - HonuaPortalClient: close, credential, generate_token, info, item, item_data, open_feature_service, portal_self, root_url, search, search_all, search_pages, sharing_rest_url, token
 - LocalReplicaStore: apply_create_replica, apply_replica_page, apply_sync_result, build_pending_layer_edits, clear_pending_edits, close, delete_features, delete_replica, get_feature, get_replica, list_conflicts, list_features, list_pending_edits, list_replicas, next_upload, object_id_field, queue_edit, record_conflicts, reject_upload, release_upload, replace_with_replica_pages, requeue_edits, resolve_conflict, save_replica, set_object_id_fields, settle_upload, upsert_features
 - ODataClient: create_entity, delete_entity, feature, feature_pages, features, features_all, features_pages, iter_features, iter_layers, layer, layer_pages, layers, layers_all, metadata, patch_entity, service_document, update_entity
-- OgcProcessesClient: conformance, dismiss_job, execute, job, job_result_bytes, job_results, jobs, landing, process, processes
+- OgcProcessesClient: conformance, dismiss_job, execute, execute_bytes, job, job_result_bytes, job_results, jobs, landing, process, processes
 - OgcRecordsClient: collection, collections, conformance, get_collection, item, items, iter_records, landing, openapi, queryables, record, record_pages, records, records_all, search
 - OgcRecordsCollectionClient: item, items, items_all, iter_items, iter_records, metadata, queryables, record, record_pages, records, records_all, search
 - OpenedScene: close, endpoint, fetch_asset, fetch_endpoint_json, fetch_tileset, is_protected, refresh_session, resolution, scene_id, session

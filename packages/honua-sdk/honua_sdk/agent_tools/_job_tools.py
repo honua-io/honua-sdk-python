@@ -7,7 +7,7 @@ from dataclasses import replace
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 
-from honua_sdk.errors import HonuaError, HonuaHttpError
+from honua_sdk.errors import HonuaError, HonuaHttpError, HonuaInvalidArgumentError
 from honua_sdk.geoprocessing import (
     GeoprocessingJob,
     GeoprocessingJobError,
@@ -57,16 +57,20 @@ def _submit(gp: Any, args: Mapping[str, Any]) -> Generator[Any, Any, tuple[Geopr
     try:
         submitted: GeoprocessingJob = yield gp.submit_request(process_id, inputs, options)
     except (HonuaError, OSError) as error:
-        if _is_refusal(error):
+        if isinstance(error, HonuaInvalidArgumentError) or _is_refusal(error):
             raise
         raise UnconfirmedSubmissionError(error, str(options.idempotency_key)) from error
     return (submitted if submitted.process_id else replace(submitted, process_id=process_id)), timeout
 
 
 def _is_refusal(error: Exception) -> bool:
-    """Return whether the server answered that it did not take the request."""
+    """Return whether the server answered that it did not take the request.
+
+    After a retry the answer is to the last attempt only, and an earlier one may have started the job.
+    """
     return (
         isinstance(error, HonuaHttpError)
+        and error.retries == 0
         and HTTPStatus.MULTIPLE_CHOICES <= error.status_code < HTTPStatus.INTERNAL_SERVER_ERROR
         and error.status_code != HTTPStatus.REQUEST_TIMEOUT
     )

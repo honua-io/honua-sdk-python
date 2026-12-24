@@ -679,7 +679,8 @@ def geodataframe_to_geojson(
         A GeoJSON ``FeatureCollection`` mapping with a ``features`` list.
         Geometries are reprojected to ``EPSG:4326`` (the GeoJSON default CRS)
         when the frame carries a non-WGS84 CRS. For a frame without a CRS, the
-        mapping says that the system of the coordinates is unknown.
+        mapping says that the system of the coordinates is unknown. A decimal
+        becomes the nearest floating-point number.
     """
     _ensure_deps()
     return features_in_frame_crs(_reproject_to_wgs84(gdf))
@@ -699,7 +700,7 @@ def features_in_frame_crs(gdf: gpd.GeoDataFrame) -> dict[str, Any]:
 
     features: list[dict[str, Any]] = []
     for raw_attrs, geom_obj in zip(attr_records, geometries, strict=True):
-        properties = {col: _json_safe_value(raw_attrs[col]) for col in attr_columns}
+        properties = {col: _geojson_value(raw_attrs[col]) for col in attr_columns}
         feature: dict[str, Any] = {
             "type": "Feature",
             "properties": properties,
@@ -709,6 +710,15 @@ def features_in_frame_crs(gdf: gpd.GeoDataFrame) -> dict[str, Any]:
 
     stated = {} if gdf.crs is not None else deepcopy(UNKNOWN_CRS_MEMBER)
     return {"type": "FeatureCollection", **stated, "features": features}
+
+
+def _geojson_value(value: Any) -> Any:
+    value = _json_safe_value(value)
+    if not isinstance(value, Decimal):
+        return value
+    if not value.is_finite():
+        raise ValueError(f"GeoJSON cannot hold the decimal {value}.")
+    return int(value) if value == value.to_integral_value() else float(value)
 
 
 def _json_safe_value(value: Any) -> Any:  # noqa: PLR0911 -- value type dispatch
@@ -725,8 +735,6 @@ def _json_safe_value(value: Any) -> Any:  # noqa: PLR0911 -- value type dispatch
         pass
     if isinstance(value, date):
         return value.isoformat()
-    if isinstance(value, Decimal):
-        return int(value) if value == value.to_integral_value() else float(value)
     if hasattr(value, "item"):
         try:
             return value.item()

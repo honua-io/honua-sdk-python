@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import math
 import sys
 from collections.abc import Iterable, Mapping, Sequence
 from copy import deepcopy
+from decimal import Decimal
 from numbers import Integral
 from typing import TYPE_CHECKING, Any, TypeAlias
 
@@ -25,6 +27,7 @@ EditFeature: TypeAlias = "Mapping[str, Any] | Feature | QueryFeature"
 EditFeatures: TypeAlias = "Iterable[EditFeature] | gpd.GeoDataFrame"
 
 _DEFAULT_OBJECT_ID_FIELD = "OBJECTID"
+_INT64_LIMIT = 2**63
 _WIRE_FEATURE_KEYS = frozenset({"attributes", "geometry", "id"})
 _WIRE_GEOMETRY_KEYS = frozenset({"x", "points", "paths", "rings", "curvePaths", "curveRings"})
 _GEOJSON_SPATIAL_REFERENCE = {"wkid": 4326}
@@ -56,6 +59,27 @@ def encode_adds(features: EditFeatures) -> list[dict[str, Any]]:
 def encode_updates(features: EditFeatures) -> list[dict[str, Any]]:
     """Encode the features of an update, each with its object ID among the attributes."""
     return [_with_object_id(feature, identity) for feature, identity in _encoded(features)]
+
+
+def with_json_numbers(features: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return encoded *features* with each decimal as the JSON number that every reader takes for the same value."""
+    return [
+        {**feature, "attributes": {name: _json_number(name, value) for name, value in feature["attributes"].items()}}
+        for feature in features
+    ]
+
+
+def _json_number(name: str, value: Any) -> Any:
+    if not isinstance(value, Decimal):
+        return value
+    if value.is_finite():
+        is_integer = value == value.to_integral_value() and value.copy_abs() < _INT64_LIMIT
+        number = int(value) if is_integer else float(value)
+        if isinstance(number, int) or Decimal(repr(number)) == value:
+            return number
+    raise HonuaInvalidFeatureError(
+        f"The decimal {value} of {name!r} does not fit a JSON number. Edit the layer over gRPC, or round the value."
+    )
 
 
 def encode_geometry(geometry: Any, row_reference: Mapping[str, Any] | None = None) -> dict[str, Any] | None:
@@ -283,6 +307,9 @@ def _encode_frame(frame: Any) -> list[tuple[dict[str, Any], _Identity]]:
 
 
 def _whole_number(value: Any) -> Any:
-    """Undo pandas' change of an integer column to floats, which it makes when a row has no value."""
-    is_whole = value.is_integer() if isinstance(value, float) else isinstance(value, Integral)
+    """Return a whole number as an integer, which pandas makes a float when another row has no value."""
+    if isinstance(value, float | Decimal):
+        is_whole = math.isfinite(value) and value == int(value)
+    else:
+        is_whole = isinstance(value, Integral)
     return int(value) if is_whole and not isinstance(value, bool) else value

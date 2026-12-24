@@ -60,8 +60,10 @@ rounding them, and gRPC is the protocol that carries them in full:
 | `DATE_TIME` | `int`, UTC milliseconds since 1970 |
 
 A layer published without exact types, which is the default, declares `DOUBLE`
-and `DATE_TIME` for the same columns. An edit writes a `Decimal` as an exact
-value. It cannot write a timestamp with an offset yet.
+and `DATE_TIME` for the same columns. An edit over gRPC writes a `Decimal` as an
+exact value, from a feature or a GeoDataFrame. An edit over HTTP sends a JSON number, and
+raises `HonuaInvalidFeatureError` for a `Decimal` with too many digits for one. No edit can
+write a timestamp with an offset yet.
 
 ## Native edits
 

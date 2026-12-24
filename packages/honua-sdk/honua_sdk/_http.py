@@ -39,7 +39,7 @@ from .errors import (
 #: Longest query URL sent as a GET. Servers and proxies refuse longer ones, from about 2,000 characters up.
 MAX_QUERY_URL_LENGTH = 2_000
 
-#: Marks a request whose credentials come from the call and not from the client.
+#: Holds the names of the sign-in headers that the call states itself.
 CALL_CREDENTIALS_EXTENSION = "honua_call_credentials"
 
 
@@ -395,9 +395,9 @@ def apply_sensitive_auth_headers(
 def _attach_credentials(request: httpx.Request, configured: Mapping[str, str]) -> None:
     """Attach the *configured* headers, except where the call states its own."""
     own = httpx.Headers(configured)
-    stated = {name: request.headers[name] for name in SENSITIVE_AUTH_HEADER_NAMES if name in request.headers}
-    if any(value != own.get(name) for name, value in stated.items()):
-        request.extensions = {**request.extensions, CALL_CREDENTIALS_EXTENSION: True}
+    stated = [name for name in SENSITIVE_AUTH_HEADER_NAMES if request.headers.get(name) not in (None, own.get(name))]
+    if stated:
+        request.extensions = {**request.extensions, CALL_CREDENTIALS_EXTENSION: tuple(stated)}
     for name, value in configured.items():
         request.headers.setdefault(name, value)
 

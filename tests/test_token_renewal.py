@@ -277,18 +277,23 @@ async def test_a_fault_does_not_end_the_wait_for_a_device_sign_in(form: int, fau
 
 
 @pytest.mark.parametrize("client_type", [HonuaClient, AsyncHonuaClient])
-@pytest.mark.parametrize("header", ["Authorization", "X-API-Key"])
-async def test_a_refused_credential_of_the_call_is_not_replaced(client_type: Any, header: str) -> None:
-    sent: list[str | None] = []
+@pytest.mark.parametrize(
+    ("header", "answered"),
+    [("Authorization", [("call", None)]), ("X-API-Key", [("Bearer old", "call"), ("Bearer new", "call")])],
+)
+async def test_a_credential_of_the_call_is_not_replaced(
+    client_type: Any, header: str, answered: list[tuple[str, str | None]]
+) -> None:
+    sent: list[tuple[str | None, str | None]] = []
 
     def server(request: httpx.Request) -> httpx.Response:
-        sent.append(request.headers.get(header))
+        sent.append((request.headers.get("Authorization"), request.headers.get("X-API-Key")))
         return httpx.Response(401)
 
-    provider = RefreshableBearerTokenProvider(lambda: "configured", initial_token="configured")
+    provider = RefreshableBearerTokenProvider(lambda: "new", initial_token="old")
     client = client_type("https://data.example.test", auth_provider=provider, transport=httpx.MockTransport(server))
 
     with pytest.raises(HonuaAuthError):
-        await _finish(client.list_services(extra_headers={header: "Bearer call"}))
+        await _finish(client.list_services(extra_headers={header: "call"}))
 
-    assert sent == ["Bearer call"]
+    assert sent == answered

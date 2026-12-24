@@ -26,11 +26,24 @@ __all__ = [
 def _replace_sensitive_auth_headers(request: httpx.Request, headers: Mapping[str, str]) -> bool:
     if not headers:
         return False
-    for name in SENSITIVE_AUTH_HEADER_NAMES:
+    stated = _stated_by_the_call(request)
+    for name in SENSITIVE_AUTH_HEADER_NAMES.difference(stated):
         request.headers.pop(name, None)
     for name, value in headers.items():
-        request.headers[name] = value
+        request.headers.setdefault(name, value)
     return True
+
+
+def _stated_by_the_call(request: httpx.Request) -> tuple[str, ...]:
+    return tuple(request.extensions.get(CALL_CREDENTIALS_EXTENSION, ()))
+
+
+def _can_renew(request: httpx.Request, trusted_authority: tuple[str, str, int | None]) -> bool:
+    """Whether *request* went to the trusted origin with a credential of the client."""
+    if (request.url.scheme, request.url.host, request.url.port) != trusted_authority:
+        return False
+    stated = _stated_by_the_call(request)
+    return not stated or any(name in request.headers for name in SENSITIVE_AUTH_HEADER_NAMES.difference(stated))
 
 
 def _renewal_of(auth_provider: AuthProvider, rejected: str | None) -> Callable[[], Any] | None:
@@ -75,8 +88,7 @@ def refresh_auth_headers(
     """Force-refresh credentials on a trusted origin after an auth challenge."""
     if trusted_authority is None or auth_provider is None:
         return False
-    request_authority = (request.url.scheme, request.url.host, request.url.port)
-    if request_authority != trusted_authority or request.extensions.get(CALL_CREDENTIALS_EXTENSION):
+    if not _can_renew(request, trusted_authority):
         return False
     if not _invoke_provider_refresh(auth_provider, request.headers.get("Authorization")):
         return False
@@ -92,8 +104,7 @@ async def refresh_auth_headers_async(
     """Async variant of :func:`refresh_auth_headers`."""
     if trusted_authority is None or auth_provider is None:
         return False
-    request_authority = (request.url.scheme, request.url.host, request.url.port)
-    if request_authority != trusted_authority or request.extensions.get(CALL_CREDENTIALS_EXTENSION):
+    if not _can_renew(request, trusted_authority):
         return False
     if not await _invoke_provider_refresh_async(auth_provider, request.headers.get("Authorization")):
         return False

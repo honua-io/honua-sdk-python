@@ -193,6 +193,52 @@ async def test_a_rotated_refresh_token_reaches_the_store_and_the_next_provider(f
 
 
 @pytest.mark.parametrize("form", [0, 1])
+async def test_a_new_sign_in_does_not_keep_the_refresh_token_of_the_one_before(form: int) -> None:
+    store = InMemoryTokenStore()
+    store.set(BearerToken("of-alice", refresh_token="refresh-of-alice"))
+    provider = _providers(_Issuer(httpx.Response(200, json={"access_token": "of-bob"})), store)["device"][form]
+
+    expires_at = datetime.now(UTC) + timedelta(minutes=1)
+    pending = DeviceAuthorization("code", "ABCD", f"{_ISSUER}/verify", 60, interval=0, expires_at=expires_at)
+
+    await _finish(provider.poll_for_token(pending))
+
+    assert store.get() == BearerToken("of-bob")
+    with pytest.raises(OAuthError, match="interaction_required"):
+        await _finish(provider.refresh())
+
+
+@pytest.mark.parametrize("base", [ClientCredentialsAuthProvider, AsyncClientCredentialsAuthProvider])
+async def test_a_provider_with_its_own_refresh_renews_with_it(base: Any) -> None:
+    renewed: list[str] = []
+
+    def refresh(self: Any) -> BearerToken:
+        renewed.append("own")
+        self._store.set(BearerToken("fresh"))
+        return BearerToken("fresh")
+
+    async def refresh_async(self: Any) -> BearerToken:
+        return refresh(self)
+
+    is_async = base is AsyncClientCredentialsAuthProvider
+    own = type("Own", (base,), {"refresh": refresh_async if is_async else refresh})
+    store = InMemoryTokenStore()
+    store.set(BearerToken("revoked"))
+    provider = own(ClientCredentialsConfig(token_endpoint=f"{_ISSUER}/token", client_id="app"), token_store=store)
+    client = (AsyncHonuaClient if is_async else HonuaClient)(
+        "https://gis.example.test",
+        auth_provider=provider,
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(401 if request.headers["Authorization"] == _REVOKED else 200, json={})
+        ),
+    )
+
+    await _finish(client.feature_server("roads").metadata())
+
+    assert renewed == ["own"]
+
+
+@pytest.mark.parametrize("form", [0, 1])
 async def test_a_refresh_token_that_is_not_rotated_stays_with_the_token(form: int) -> None:
     issuer, store = _Issuer(httpx.Response(200, json={"access_token": "new"})), InMemoryTokenStore()
 

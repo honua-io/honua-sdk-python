@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import replace
 from typing import Protocol
 
 import httpx
@@ -104,12 +103,15 @@ class _TokenStorageMixin:
     _refresh_token: str | None
 
     def _store_token_payload(self, payload: Mapping[str, object]) -> BearerToken:
+        """Store the token of a new sign-in in place of the one before it."""
         token = parse_token_response(payload).to_bearer_token()
-        if token.refresh_token is None:
-            token = replace(token, refresh_token=self._current_refresh_token())
         self._refresh_token = token.refresh_token
         self._store.set(token)
         return token
+
+    def _store_renewed_payload(self, payload: Mapping[str, object], refresh_token: str) -> BearerToken:
+        """Store the token that *refresh_token* was exchanged for, which stays valid when the reply names no other."""
+        return self._store_token_payload({**payload, "refresh_token": payload.get("refresh_token") or refresh_token})
 
     def _current_refresh_token(self) -> str | None:
         """Return the refresh token of the stored token, which is newer than the configured one."""
@@ -160,7 +162,7 @@ class RefreshTokenProviderBase(_TokenStorageMixin, TokenCache):
         if not refresh_token:
             raise OAuthError("interaction_required", self._interaction_hint)
         request = self._base_config.build_refresh_request(refresh_token)
-        return self._store_token_payload(post_oauth_form(request, client=self._client))
+        return self._store_renewed_payload(post_oauth_form(request, client=self._client), refresh_token)
 
 
 class AsyncRefreshTokenProviderBase(_TokenStorageMixin, AsyncTokenCache):
@@ -203,4 +205,4 @@ class AsyncRefreshTokenProviderBase(_TokenStorageMixin, AsyncTokenCache):
             raise OAuthError("interaction_required", self._interaction_hint)
         request = self._base_config.build_refresh_request(refresh_token)
         payload = await post_oauth_form_async(request, client=self._client)
-        return self._store_token_payload(payload)
+        return self._store_renewed_payload(payload, refresh_token)

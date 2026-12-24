@@ -12,6 +12,7 @@ from anyio import to_thread
 
 from ._http import _auth_provider_headers, _resolve_dynamic_auth_headers_async
 from ._retry_core import AsyncAuthRefreshHook, AuthRefreshHook
+from ._token_cache import AsyncTokenCache, TokenCache
 from .auth import SENSITIVE_AUTH_HEADER_NAMES, AuthProvider
 
 __all__ = [
@@ -35,9 +36,12 @@ def _replace_sensitive_auth_headers(request: httpx.Request, headers: Mapping[str
 def _renewal_of(auth_provider: AuthProvider, rejected: str | None) -> Callable[[], Any] | None:
     """Return the call that renews the credentials, once for all the requests that were *rejected*."""
     replace_rejected = getattr(auth_provider, "replace_rejected", None)
-    if callable(replace_rejected):
-        return partial(replace_rejected, rejected)
     refresh = getattr(auth_provider, "refresh", None)
+    has_own_refresh = isinstance(auth_provider, TokenCache | AsyncTokenCache) and (
+        type(auth_provider).refresh not in (TokenCache.refresh, AsyncTokenCache.refresh)
+    )
+    if callable(replace_rejected) and not has_own_refresh:
+        return partial(replace_rejected, rejected)
     return refresh if callable(refresh) else None
 
 

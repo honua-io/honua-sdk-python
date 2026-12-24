@@ -31,7 +31,6 @@ from ._events import (
     SnapshotEndEvent,
     SnapshotEvent,
     SnapshotFeatureEvent,
-    StreamErrorEvent,
     StreamResetEvent,
     StreamStatusEvent,
     parse_stream_frame,
@@ -84,7 +83,7 @@ class AsyncFeatureStreamClient:
         self._was_useful = False
         self._reset_head: str | None = None
         self._cursors_at_reset: Mapping[str | None, str | None] = {}
-        self._open_baselines: set[str] = set()
+        self._follows_reset = False
         self._dynamic_subscriptions: dict[str, SubscriptionFilter] = {}
         self._subscription_cursors: dict[str, str] = {}
 
@@ -134,7 +133,7 @@ class AsyncFeatureStreamClient:
         if self._connection is not None:
             return
         self._reset_head = None
-        self._open_baselines.clear()
+        self._follows_reset = False
         await self._open_connection()
         self._connected_at = time.monotonic()
         self._was_useful = False
@@ -425,11 +424,10 @@ class AsyncFeatureStreamClient:
         return params
 
     def _record_event_progress(self, event: FeatureStreamEvent) -> None:
-        if isinstance(event, SnapshotEndEvent):
-            self._open_baselines.discard(event.subscription_id)
+        follows_reset, self._follows_reset = self._follows_reset, isinstance(event, StreamResetEvent)
         if isinstance(event, StreamStatusEvent):
             self._session_id = event.session_id or self._session_id
-            if event.status == "error" and event.subscription_id not in self._open_baselines:
+            if event.status == "error" and follows_reset and not self._can_have_baseline(event.subscription_id):
                 self._skip_to_reset_head(event.subscription_id)
         elif isinstance(event, HeartbeatEvent):
             self._was_useful = True
@@ -437,9 +435,7 @@ class AsyncFeatureStreamClient:
             self._replace_plain_number_cursors(event.head)
             self._reset_head = event.head
             self._cursors_at_reset = self._current_cursors()
-        elif isinstance(event, StreamErrorEvent) and event.code == "invalid-subscription":
-            self._skip_to_reset_head(event.subscription_id)
-        elif isinstance(event, SnapshotEndEvent) and not event.complete:
+        elif isinstance(event, SnapshotEndEvent | SnapshotEvent) and not event.complete:
             self._last_sequence = event.sequence
             self._skip_to_reset_head(event.subscription_id)
         elif isinstance(event, FeatureChangeEvent | SnapshotEndEvent | SnapshotEvent):
@@ -449,7 +445,6 @@ class AsyncFeatureStreamClient:
             self._was_useful = self._was_useful or before != after
         elif isinstance(event, SnapshotBeginEvent | SnapshotFeatureEvent):
             self._last_sequence = event.sequence
-            self._open_baselines.add(event.subscription_id)
 
     def _current_cursors(self) -> dict[str | None, str | None]:
         """Return the cursor of each dynamic subscription, and under ``None`` that of the stream itself."""
@@ -457,14 +452,26 @@ class AsyncFeatureStreamClient:
         cursors.update(self._subscription_cursors)
         return cursors
 
+    def _own_id(self, subscription_id: str | None) -> str | None:
+        """Return the dynamic subscription that *subscription_id* names, or ``None`` for the stream itself."""
+        if self._active_transport == "sse" and len(self._dynamic_subscriptions) == 1:
+            return next(iter(self._dynamic_subscriptions))
+        return subscription_id if subscription_id in self._dynamic_subscriptions else None
+
+    def _can_have_baseline(self, subscription_id: str | None) -> bool:
+        """Whether the server gives a baseline to a subscription like this one: to named layers without a filter."""
+        own_id = self._own_id(subscription_id)
+        wanted = self._config.subscription if own_id is None else self._dynamic_subscriptions[own_id]
+        return wanted is not None and bool(wanted.layer_ids) and not (wanted.bbox or wanted.filter or wanted.datetime)
+
     def _skip_to_reset_head(self, subscription_id: str | None) -> None:
         """Continue a subscription at the head of the last reset, once the server cannot give it a baseline.
 
-        A subscription that has moved since the reset keeps its cursor.
+        A subscription that had no cursor at the reset, or has moved since, was not the one that was reset.
         """
-        own_id = subscription_id if subscription_id in self._dynamic_subscriptions else None
-        has_moved = self._current_cursors().get(own_id) != self._cursors_at_reset.get(own_id)
-        if subscription_id and self._reset_head and not has_moved:
+        own_id = self._own_id(subscription_id)
+        cursor = self._current_cursors().get(own_id)
+        if self._reset_head and cursor and cursor == self._cursors_at_reset.get(own_id):
             self._update_cursor_state(self._reset_head, None, subscription_id)
 
     def _replace_plain_number_cursors(self, head: str) -> None:

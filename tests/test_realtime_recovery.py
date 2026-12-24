@@ -125,7 +125,7 @@ def _baseline(kind: str, subscription_id: str) -> dict[str, Any]:
     return {**frame, "cursor": 90, "reason": "cursor-expired", "layerIds": [1], "complete": True, "timestamp": ""}
 
 
-async def _resumed_cursors(*frames: dict[str, Any], cursors: tuple[str, str]) -> list[str | None]:
+async def _resumed_cursors(*frames: dict[str, Any], cursors: tuple[str, str | None]) -> list[str | None]:
     second = _Socket([], close_code=1000)
     server = _Server(_Socket(frames), second)
     async with server.stream(subscription=SubscriptionFilter(layer_ids=(3,), cursor="features:1")) as stream:
@@ -162,9 +162,17 @@ def _cut_short(subscription_id: str) -> list[dict[str, Any]]:
     return [_baseline("begin", subscription_id), end]
 
 
+def _whole_baseline(subscription_id: str, *, complete: bool) -> dict[str, Any]:
+    """The single frame that a ``snapshot-then-delta`` subscription gets."""
+    frame = {**_baseline("end", subscription_id), "type": "snapshot", "featureCount": 0, "features": []}
+    return {**frame, "complete": complete}
+
+
 @pytest.mark.parametrize("subscription_id", ["a", "default"])
-@pytest.mark.parametrize("baseline", [lambda _: [], _cut_short], ids=["refused", "cut short"])
-async def test_a_subscription_that_cannot_have_a_baseline_starts_at_the_head(
+@pytest.mark.parametrize(
+    "baseline", [_cut_short, lambda name: [_whole_baseline(name, complete=False)]], ids=["streamed", "one frame"]
+)
+async def test_a_baseline_that_was_cut_short_starts_at_the_head(
     baseline: Callable[[str], list[dict[str, Any]]], subscription_id: str
 ) -> None:
     frames = [_reset(), *baseline(subscription_id), _failure(subscription_id)]
@@ -175,21 +183,20 @@ async def test_a_subscription_that_cannot_have_a_baseline_starts_at_the_head(
     assert resumed == list(expected.values())
 
 
-async def test_a_baseline_that_failed_is_asked_for_again() -> None:
-    resumed = await _resumed_cursors(
-        _reset(), _baseline("begin", "a"), _failure("a"), cursors=("features:2", "features:50")
-    )
+@pytest.mark.parametrize("begun", [[], [_baseline("begin", "a")]], ids=["before the first frame", "in the baseline"])
+async def test_a_baseline_that_failed_is_asked_for_again(begun: list[dict[str, Any]]) -> None:
+    resumed = await _resumed_cursors(_reset(), *begun, _failure("a"), cursors=("features:2", "features:50"))
 
     assert resumed == ["features:1", "features:2", "features:50"]
 
 
-async def test_a_baseline_that_is_refused_after_an_earlier_one_ended_starts_at_the_head() -> None:
-    end = {**_baseline("end", "a"), "resumeCursor": "features:90"}
-    frames = [_reset(), _baseline("begin", "a"), end, _reset(), _failure("a")]
+@pytest.mark.parametrize("failed", [[], [_whole_baseline("b", complete=False)]], ids=["failed", "cut short"])
+async def test_the_reset_of_another_subscription_does_not_skip_a_first_baseline(failed: list[dict[str, Any]]) -> None:
+    end = {**_whole_baseline("a", complete=True), "resumeCursor": "features:90"}
 
-    resumed = await _resumed_cursors(*frames, cursors=("features:2", "features:50"))
+    resumed = await _resumed_cursors(_reset(), end, *failed, _failure("b"), cursors=("features:2", None))
 
-    assert resumed == ["features:1", "features:100", "features:50"]
+    assert resumed == ["features:1", "features:90", None]
 
 
 async def test_a_later_error_does_not_move_a_cursor_back() -> None:
@@ -210,15 +217,19 @@ async def test_an_unrelated_error_does_not_move_a_cursor() -> None:
 
 
 @pytest.mark.parametrize("transport", ["websocket", "sse"])
-@pytest.mark.parametrize("baseline", [[], _cut_short("default")], ids=["refused", "cut short"])
+@pytest.mark.parametrize(
+    ("wanted", "baseline"),
+    [({}, []), ({"layer_ids": (1,), "filter": "a = 1"}, []), ({"layer_ids": (1,)}, _cut_short("default"))],
+    ids=["no layers", "filter", "cut short"],
+)
 async def test_a_subscription_without_a_baseline_is_not_asked_for_twice(
-    transport: Any, baseline: list[dict[str, Any]]
+    transport: Any, wanted: dict[str, Any], baseline: list[dict[str, Any]]
 ) -> None:
     frames = [_STATUS, _reset(), *baseline, _failure("default")]
     asked: list[str | None] = []
     body = "".join(f"event: {frame['type']}\ndata: {json.dumps(frame)}\n\n" for frame in frames).encode()
     server = _Server(_Socket(frames), _Socket([], close_code=1000))
-    subscription = SubscriptionFilter(layer_ids=(1,), cursor="features:1")
+    subscription = SubscriptionFilter(**wanted, cursor="features:1")
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(_sse_server([body], asked))) as http_client:
         stream = server.stream(transport=transport, http_client=http_client, subscription=subscription)

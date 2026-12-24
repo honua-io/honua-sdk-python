@@ -167,10 +167,11 @@ server then sends that subscription a new baseline, and the cursor moves when th
 complete. If the connection is lost before that, the client asks for the baseline again. The other
 subscriptions keep their cursors and lose nothing.
 
-If the server refuses that baseline, or ends it with `SnapshotEndEvent.complete=False` because it
-is too large, the next connection continues the subscription from `event.head`. It lacks the changes
-in between, so read the features again with a query. A subscription that the server refuses without a
-reset keeps its cursor, and each new connection asks for it again.
+The server gives no baseline to a subscription without `layer_ids`, or with a `bbox`, `filter` or
+`datetime`, and ends one that is too large with `complete=False` on the `SnapshotEndEvent` or
+`SnapshotEvent`. The next connection then continues the subscription from `event.head`. It lacks the
+changes in between, so read the features again with a query. After any other error the subscription
+keeps its cursor, and each new connection asks for the baseline again.
 
 You can also construct `AsyncFeatureStreamClient(FeatureStreamConfig(...))` directly when you
 want to inject a custom `connection_factory` (for example, in deterministic tests or offline

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from honua_sdk._polygon_rings import polygon_parts
 from honua_sdk._source_grpc import _build_grpc_request
 from honua_sdk.grpc._proto_adapter import _convert_geometry, to_proto_request
 from honua_sdk.models import Query, SourceDescriptor
@@ -106,6 +107,26 @@ def test_a_hole_is_a_hole_whatever_the_direction_of_the_rings(exterior_step: int
     assert area.is_valid
     assert area.equals(expected)
     assert shape(geometry_to_geo_interface({"rings": rings})).equals(expected)
+
+
+def _from_each_vertex(ring: list[Any]) -> list[list[Any]]:
+    corners = ring[:-1]
+    return [[*corners[start:], *corners[:start], corners[start]] for start in range(len(corners))]
+
+
+@pytest.mark.parametrize("hole", _from_each_vertex([[0.24, 6], [5, 5.5], [5, 6.5], [0.24, 6]]))
+def test_a_hole_that_touches_a_slanted_edge_stays_a_hole(hole: list[Any]) -> None:
+    exterior = [[0, 0], [0.4, 10], [10, 10], [10, 0], [0, 0]]
+
+    assert polygon_parts([exterior, hole]) == [[exterior, hole]]
+    assert polygon_parts([hole[::-1], exterior]) == [[exterior, hole[::-1]]]
+
+
+@pytest.mark.parametrize("island", _from_each_vertex([[2.3333333, 5], [5, 8], [7.6666667, 5], [5, 7], [2.3333333, 5]]))
+def test_a_part_that_touches_the_edge_of_a_notch_stays_a_part(island: list[Any]) -> None:
+    notched = [[0, 0], [1, 9], [4, 0.9999999], [6, 0.9999999], [9, 9], [10, 0], [0, 0]]
+
+    assert polygon_parts([notched, island]) == [[notched], [island]]
 
 
 def test_two_equal_rings_do_not_cancel_each_other() -> None:

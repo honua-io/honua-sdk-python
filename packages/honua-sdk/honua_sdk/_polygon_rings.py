@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from functools import cached_property
 from typing import Any
 
 Ring = Sequence[Sequence[Any]]
 _Vertex = tuple[float, float]
 
 _MAX_BANDS = 1024
+_SCANLINE_SHARES = (0.19, 0.37, 0.53, 0.71, 0.89)
 
 
 def ring_signed_area(ring: Ring) -> float:
@@ -54,6 +56,10 @@ def _larger_rings_around(outlines: Sequence[_Outline]) -> list[list[int]]:
     return around
 
 
+def _pairs(values: Sequence[float]) -> Iterator[tuple[float, float]]:
+    return zip(values[::2], values[1::2], strict=False)
+
+
 class _Outline:
     """A ring with its box, and with its edges by height once a point is looked up."""
 
@@ -69,22 +75,26 @@ class _Outline:
         """Whether *inner* is smaller and lies in this ring, where it may touch the ring."""
         if self.area <= inner.area or self.east < inner.east or self.south > inner.south or self.north < inner.north:
             return False
-        pairs = zip(inner.vertices, inner.vertices[1:] + inner.vertices[:1], strict=True)
-        midpoints = [((x1 + x2) / 2, (y1 + y2) / 2) for (x1, y1), (x2, y2) in pairs]
-        sides = (self._side_of(point) for point in inner.vertices + midpoints)
-        return next((side for side in sides if side is not None), True)
+        x, y = inner.point_within
+        return sum(crossing < x for crossing in self._crossings_at(y)) % 2 == 1
 
-    def _side_of(self, point: _Vertex) -> bool | None:
-        """Return whether *point* is inside the ring, or None when it lies on the ring itself."""
-        x, y = point
-        inside = False
-        for (x1, y1), (x2, y2) in self._edges_at(y):
-            cross = (x2 - x1) * (y - y1) - (x - x1) * (y2 - y1)
-            if cross == 0 and min(x1, x2) <= x <= max(x1, x2) and min(y1, y2) <= y <= max(y1, y2):
-                return None
-            if (y1 > y) != (y2 > y) and (cross > 0) == (y2 > y1):
-                inside = not inside
-        return inside
+    @cached_property
+    def point_within(self) -> _Vertex:
+        """A point well inside the ring, so that rounded vertices on another ring do not decide."""
+        height = self.north - self.south
+        spans = [
+            (right - left, (left + right) / 2, y)
+            for y in (self.south + height * share for share in _SCANLINE_SHARES)
+            for left, right in _pairs(sorted(self._crossings_at(y)))
+        ]
+        _, x, y = max(spans, default=(0.0, *self.vertices[0]))
+        return x, y
+
+    def _crossings_at(self, y: float) -> list[float]:
+        """Return where the ring crosses the height *y*."""
+        return [
+            x1 + (y - y1) / (y2 - y1) * (x2 - x1) for (x1, y1), (x2, y2) in self._edges_at(y) if (y1 > y) != (y2 > y)
+        ]
 
     def _edges_at(self, y: float) -> list[tuple[_Vertex, _Vertex]]:
         if not self._bands:

@@ -86,7 +86,7 @@ async def test_reported_ga_server_contract_at_client_boundary(
             result = client.check_compatibility()
     else:
         async with AsyncHonuaAdminClient(
-            "http://test.honua.io", transport=httpx.MockTransport(handler)
+            "https://test.honua.io", transport=httpx.MockTransport(handler)
         ) as async_client:
             result = await async_client.check_compatibility()
 

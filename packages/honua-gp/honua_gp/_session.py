@@ -18,11 +18,14 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
+from honua_sdk._masked_printing import print_without_credentials
+
 from ._audit import AuditWriter, default_writer
 from ._errors import HonuaGpConfigurationError
 from ._output_artifact import OutputArtifact
 
 
+@print_without_credentials
 @dataclass
 class LayerAlias:
     """In-process layer/table alias created by MakeFeatureLayer / MakeTableView."""
@@ -96,6 +99,7 @@ def server_key(url: str) -> tuple[str, str, int | None, str]:
     return scheme, (split.hostname or "").lower(), port, unquote(split.path).rstrip("/").lower()
 
 
+@print_without_credentials
 @dataclass
 class HonuaSession:
     """Session-scoped runtime state."""

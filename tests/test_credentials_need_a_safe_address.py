@@ -11,7 +11,7 @@ from urllib.parse import quote
 import httpx
 import pytest
 
-from honua_admin import AsyncHonuaAdminClient, HonuaAdminClient
+from honua_admin import AsyncHonuaAdminClient, CreateSecureConnectionRequest, HonuaAdminClient
 from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaError
 from honua_sdk.agent_tools.mcp_client import AsyncHonuaMcpClient, HonuaMcpClient, McpClientConfig
 from honua_sdk.async_geocoding import AsyncHonuaGeocodingClient
@@ -212,6 +212,21 @@ _PLAIN_CALLS: dict[str, tuple[Any, Any, Callable[[Any], Any]]] = {
     ),
     "key in the path": (HonuaClient, AsyncHonuaClient, lambda client: client._request("GET", "/items?api_key=secret")),
     "admin": (HonuaAdminClient, AsyncHonuaAdminClient, lambda client: client.get_version(extra_headers=_KEY)),
+    "password of a data connection": (
+        HonuaAdminClient,
+        AsyncHonuaAdminClient,
+        lambda client: client.create_connection(CreateSecureConnectionRequest(name="gis", password="secret")),
+    ),
+    "password in a JSON body": (
+        HonuaClient,
+        AsyncHonuaClient,
+        lambda client: client._request("POST", "/items", json_body={"steps": [{"login": {"password": "secret"}}]}),
+    ),
+    "secret in JSON text": (
+        HonuaClient,
+        AsyncHonuaClient,
+        lambda client: client._request("POST", "/items", content=b' {"clientSecrets": ["secret"]}'),
+    ),
     "geocoding": (
         HonuaGeocodingClient,
         AsyncHonuaGeocodingClient,
@@ -239,6 +254,31 @@ async def test_a_credential_of_the_call_needs_https(call: str, twin: int, *, opt
         await _finish(send(client))
 
     assert len(requests) == int(opted_in)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"json_body": {"secretReference": "env:GIS_PASSWORD", "credentialMode": "stored", "password": None}},
+        {"json_body": {"type": "Feature", "properties": {"password": "rosebud"}, "geometry": None}},
+        {"json_body": {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"token": "bus"}}]}},
+        {"json_body": {"collections": ["roads"], "token": "the next page"}},
+        {"content": b"password: not JSON"},
+        {"content": b"{password"},
+        {"content": b"[" * 200_000},
+    ],
+    ids=["reference to a secret", "feature", "features", "position in a list", "text", "broken JSON", "deep JSON"],
+)
+def test_a_body_without_a_credential_goes_over_plain_http(body: dict[str, Any]) -> None:
+    client = HonuaClient(_PLAIN, transport=httpx.MockTransport(lambda _: httpx.Response(200, json={})))
+
+    assert client._request("POST", "/items", **body).status_code == 200
+
+
+def test_a_password_in_a_body_goes_to_a_loopback_address() -> None:
+    client = HonuaClient("http://127.0.0.1:8080", transport=httpx.MockTransport(lambda _: httpx.Response(200, json={})))
+
+    assert client._request("POST", "/items", json_body={"password": "secret"}).status_code == 200
 
 
 @pytest.mark.parametrize("name", ["token", "$skiptoken"])

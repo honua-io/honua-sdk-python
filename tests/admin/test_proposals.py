@@ -71,7 +71,7 @@ def test_sync_proposal_calls() -> None:
 
 def test_sync_list_without_filters_sends_no_params() -> None:
     seen: list[httpx.Request] = []
-    with HonuaAdminClient("http://test.honua.io", transport=httpx.MockTransport(_handler(seen))) as c:
+    with HonuaAdminClient("https://test.honua.io", transport=httpx.MockTransport(_handler(seen))) as c:
         c.list_proposals()
     assert seen[0].url.query == b""
 
@@ -104,7 +104,7 @@ async def test_async_proposal_calls() -> None:
 @pytest.mark.anyio
 async def test_async_list_that_is_not_an_object_raises() -> None:
     async with AsyncHonuaAdminClient(
-        "http://test.honua.io", transport=httpx.MockTransport(lambda _r: httpx.Response(200, json=[]))
+        "https://test.honua.io", transport=httpx.MockTransport(lambda _r: httpx.Response(200, json=[]))
     ) as c:
         with pytest.raises(HonuaResponseError):
             await c.list_proposals()

@@ -38,7 +38,7 @@ _STYLES_LIST = {
             "title": "Parcels",
             "links": [
                 {
-                    "href": "http://test.honua.io/ogc/styles/parcels",
+                    "href": "https://test.honua.io/ogc/styles/parcels",
                     "rel": "stylesheet",
                     "type": "application/vnd.mapbox.style+json",
                     "title": "MapLibre/Mapbox stylesheet",
@@ -53,7 +53,7 @@ _STYLES_LIST = {
     ],
     "default": "parcels",
     "links": [
-        {"href": "http://test.honua.io/ogc/styles", "rel": "self", "type": "application/json"},
+        {"href": "https://test.honua.io/ogc/styles", "rel": "self", "type": "application/json"},
     ],
 }
 
@@ -177,7 +177,7 @@ def test_get_style_metadata(make_client) -> None:
         "version": "3",
         "links": [
             {
-                "href": "http://test.honua.io/ogc/styles/parcels",
+                "href": "https://test.honua.io/ogc/styles/parcels",
                 "rel": "stylesheet",
                 "type": "application/vnd.mapbox.style+json",
             },
@@ -278,6 +278,6 @@ def test_get_stylesheet_invalid_encoding_rejected_before_request() -> None:
         raise AssertionError("no request should be made")
 
     transport = httpx.MockTransport(handler)
-    with HonuaAdminClient("http://test.honua.io", transport=transport) as client:
+    with HonuaAdminClient("https://test.honua.io", transport=transport) as client:
         with pytest.raises(ValueError):
             client.get_stylesheet("parcels", encoding="geojson")  # type: ignore[arg-type]

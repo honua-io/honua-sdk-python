@@ -44,8 +44,13 @@ def is_credential_parameter(name: str, path: str) -> bool:
     A parameter called just ``token`` holds a position in a list of a STAC or OGC API service,
     unless :func:`noted_credentials` has noted its value. Anywhere else it is a credential.
     """
+    return authorizes_a_request(name) and not is_position_in_list(name, path)
+
+
+def is_position_in_list(name: str, path: str) -> bool:
+    """Whether *name* is the ``token`` with which *path*, a list of a STAC or OGC API service, goes on."""
     is_list = path.rstrip("/").rpartition("/")[2] in _LISTS_PAGED_BY_TOKEN and "/rest/" not in path
-    return authorizes_a_request(name) and not (name == "token" and is_list)
+    return name == "token" and is_list
 
 
 def noted_credentials(parameters: Iterable[tuple[str, str]]) -> frozenset[str]:

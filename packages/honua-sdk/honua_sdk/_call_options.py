@@ -7,13 +7,14 @@ from typing import Any
 
 import httpx
 
+from ._body_credentials import body_holds_credential
 from ._foreign_redirects import (
     ADDRESS_CREDENTIALS_EXTENSION,
     REQUESTS_WITHOUT_A_BODY,
     is_credential_parameter,
     noted_credentials,
 )
-from ._http import ensure_secure_credential_transport
+from ._http import _is_loopback_host, ensure_secure_credential_transport
 from ._redaction import authorizes_a_request, is_credential_header
 
 
@@ -52,8 +53,13 @@ def _keep_credentials_at_their_origin(
     kwargs: dict[str, Any], client: Any, http_client: httpx.Client | httpx.AsyncClient
 ) -> None:
     url = httpx.URL(kwargs["url"])
-    address = url if url.is_absolute_url else client._base_url
-    has_credentials = bool(httpx.URL(address).userinfo) or _has_credentials(kwargs, http_client)
+    address = httpx.URL(url if url.is_absolute_url else client._base_url)
+    is_readable_on_the_way = address.scheme == "http" and not _is_loopback_host(address.host)
+    has_credentials = (
+        bool(address.userinfo)
+        or _has_credentials(kwargs, http_client)
+        or (is_readable_on_the_way and body_holds_credential(kwargs, address.path))
+    )
     ensure_secure_credential_transport(
         address,
         has_credentials=has_credentials,

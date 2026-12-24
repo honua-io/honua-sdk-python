@@ -77,15 +77,15 @@ async def _read(catalog: str, async_client: bool, handler: Any) -> list[Any]:
     transport = httpx.MockTransport(handler)
     options = {"timeout": 1.5, "extra_headers": {"X-Trace-Id": "walk"}}
     if catalog == "services" and async_client:
-        async with AsyncHonuaAdminClient("http://test.honua.io", transport=transport) as client:
+        async with AsyncHonuaAdminClient("https://test.honua.io", transport=transport) as client:
             return await client.list_services(**options)
     if catalog == "services":
-        with HonuaAdminClient("http://test.honua.io", transport=transport) as client:
+        with HonuaAdminClient("https://test.honua.io", transport=transport) as client:
             return client.list_services(**options)
     if async_client:
-        async with AsyncHonuaAdminClient("http://test.honua.io", transport=transport) as client:
+        async with AsyncHonuaAdminClient("https://test.honua.io", transport=transport) as client:
             return await client.list_layers("conn-001", service_name="roads", **options)
-    with HonuaAdminClient("http://test.honua.io", transport=transport) as client:
+    with HonuaAdminClient("https://test.honua.io", transport=transport) as client:
         return client.list_layers("conn-001", service_name="roads", **options)
 
 

@@ -12,7 +12,7 @@ from honua_gp._geojson import geometry_centroid_xy
 from honua_gp._layer_reads import DEFAULT_OID_FIELD, LayerReader, attrs_for_feature, oid_from_feature
 from honua_gp._output_artifact import OutputArtifactSource
 
-from ._edits import _changed_geometry, _geometry_for_write
+from ._edits import _as_read, _changed_geometry, _geometry_for_write
 
 _SHAPE_TOKENS = frozenset({"SHAPE@", "SHAPE@JSON", "SHAPE@X", "SHAPE@Y", "SHAPE@XY"})
 
@@ -116,8 +116,8 @@ def _attributes_and_tokens(row: Sequence[Any], fields: Sequence[str]) -> tuple[d
     tokens: dict[str, Any] = {}
     for value, field in zip(row, fields, strict=True):
         upper = field.upper()
-        if upper.startswith("SHAPE@") and upper in tokens:
-            raise HonuaGpConfigurationError(f"Duplicate geometry token {field}.")
+        if upper.startswith("SHAPE@") and upper in tokens and _as_read(upper, tokens[upper]) != _as_read(upper, value):
+            raise HonuaGpConfigurationError(f"Two columns of the row give {field} differently.")
         if upper == "OID@" or upper.startswith("SHAPE@"):
             tokens[upper] = value
         else:

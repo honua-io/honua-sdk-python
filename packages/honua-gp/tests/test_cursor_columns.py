@@ -156,6 +156,26 @@ def test_a_coordinate_pair_given_back_as_a_list_is_not_a_change(roads: RoadSourc
     assert "geometry" not in roads.edits[0]["updates"][0]
 
 
+def test_a_star_beside_the_shape_token_keeps_an_attribute_edit_working(roads: RoadSource) -> None:
+    def rename(row: list[Any]) -> None:
+        row[1] = "renamed"
+
+    _update_first(["*", "SHAPE@XY"], rename)
+    assert roads.edits[0]["updates"][0]["attributes"]["name"] == "renamed"
+    assert "geometry" not in roads.edits[0]["updates"][0]
+
+
+def test_a_star_beside_the_shape_token_accepts_the_pair_as_a_list(roads: RoadSource) -> None:
+    _update_first(["*", "SHAPE@XY"], lambda row: [row[0], "renamed", *row[2:-1], list(row[-1])])
+    assert "geometry" not in roads.edits[0]["updates"][0]
+
+
+def test_two_columns_that_give_the_shape_differently_are_refused(roads: RoadSource) -> None:
+    with pytest.raises(honua_gp.HonuaGpConfigurationError, match="give SHAPE@XY differently"):
+        _update_first(["*", "SHAPE@XY"], lambda row: [*row[:-1], (8, 9)])
+    assert roads.edits == []
+
+
 def test_removing_a_shape_as_json_text_is_refused(roads: RoadSource) -> None:
     with pytest.raises(honua_gp.HonuaGpUnsupportedError, match="cannot remove the geometry"):
         _update_first(["SHAPE@JSON"], lambda _row: ["null"])

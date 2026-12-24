@@ -29,7 +29,7 @@ def _point(value: Any) -> dict[str, float]:
 def _changed_geometry(tokens: Mapping[str, Any], current: Mapping[str, Any]) -> Any:
     """The geometry to write over *current*, or ``None`` when the row keeps the one it was read with."""
 
-    changed = {token: value for token, value in tokens.items() if _comparable(token, value) != current.get(token)}
+    changed = {token: value for token, value in tokens.items() if _as_read(token, value) != current.get(token)}
     if changed.keys() <= _COORDINATE_TOKENS:
         changed = {token: tokens[token] for token in _COORDINATE_TOKENS & tokens.keys()} if changed else {}
     geometry = _geometry_for_write(changed)
@@ -45,7 +45,7 @@ def _changed_geometry(tokens: Mapping[str, Any], current: Mapping[str, Any]) -> 
     return geometry
 
 
-def _comparable(column: str, value: Any) -> Any:
+def _as_read(column: str, value: Any) -> Any:
     """The value as a cursor reads it, which gives a coordinate pair as a tuple."""
 
     return tuple(value) if column == "SHAPE@XY" and isinstance(value, list) else value

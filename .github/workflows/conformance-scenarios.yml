@@ -29,6 +29,14 @@ on:
         description: "sha256:<64 hex> of the published wheel."
         type: string
         default: ""
+      gp-package-version:
+        description: "Published honua-gp version to test. Needed with sdk-package-version."
+        type: string
+        default: ""
+      gp-package-digest:
+        description: "sha256:<64 hex> of the published honua-gp wheel."
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -63,11 +71,13 @@ jobs:
           conformance/install-built-wheel.sh "${RUNNER_TEMP}/honua-sdk-scenarios"
           .github/requirements/ci-geopandas.lock .github/requirements/conformance-extras.lock
 
-      - name: Install the published wheel
+      - name: Install the published wheels
         if: ${{ inputs.sdk-package-version != '' }}
         env:
           SDK_PACKAGE_VERSION: ${{ inputs.sdk-package-version }}
           SDK_PACKAGE_DIGEST: ${{ inputs.sdk-package-digest }}
+          GP_PACKAGE_VERSION: ${{ inputs.gp-package-version }}
+          GP_PACKAGE_DIGEST: ${{ inputs.gp-package-digest }}
         run: >-
           conformance/install-published-wheel.sh "${RUNNER_TEMP}/honua-sdk-scenarios"
           .github/requirements/ci-geopandas.lock .github/requirements/conformance-extras.lock
@@ -81,7 +91,7 @@ jobs:
 
       - name: Start the scenario environment
         id: environment
-        uses: honua-io/honua-server/.github/actions/sdk-conformance@b8f05a7917446c5f84dc93b290ea11d0cd479e7a
+        uses: honua-io/honua-server/.github/actions/sdk-conformance@803cdabc892a1dd9d72e10a1905b0348ec11d91a
         with:
           tier: ${{ inputs.tier || 'pr' }}
           server-image: ${{ inputs.server-image }}
@@ -105,7 +115,7 @@ jobs:
 
       - name: Verify the results
         if: ${{ always() && steps.environment.outcome == 'success' }}
-        uses: honua-io/honua-server/.github/actions/sdk-conformance/verify@b8f05a7917446c5f84dc93b290ea11d0cd479e7a
+        uses: honua-io/honua-server/.github/actions/sdk-conformance/verify@803cdabc892a1dd9d72e10a1905b0348ec11d91a
         with:
           sdk: python
           tier: ${{ steps.environment.outputs.tier }}

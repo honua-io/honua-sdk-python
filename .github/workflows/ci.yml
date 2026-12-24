@@ -69,7 +69,7 @@ jobs:
       contents: read
     steps:
       - name: Require a green nightly run
-        uses: honua-io/honua-server/.github/actions/sdk-conformance/nightly-gate@b8f05a7917446c5f84dc93b290ea11d0cd479e7a
+        uses: honua-io/honua-server/.github/actions/sdk-conformance/nightly-gate@803cdabc892a1dd9d72e10a1905b0348ec11d91a
         with:
           workflow: conformance-nightly.yml
 

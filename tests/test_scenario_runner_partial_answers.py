@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from conformance.scenario_runner import reads, writes
-from conformance.scenario_runner.environment import Environment, ScenarioRun
+from conformance.scenario_runner.environment import ControlPort, Environment, ScenarioRun
 
 from honua_sdk import HonuaCapabilityNotSupportedError, Query
 
@@ -64,3 +64,28 @@ def test_rows_are_reported_when_the_batch_is_refused(run: ScenarioRun, monkeypat
         "updatedDetails": {"a": 1},
         "deletedRowCount": 1,
     }
+
+
+@pytest.mark.parametrize(
+    ("error", "observed"),
+    [(None, {"readerLoaded": True}), (ImportError("no reader"), {"readerLoaded": False}), (ValueError("bad file"), {})],
+)
+def test_only_a_failed_import_says_that_a_reader_did_not_load(
+    run: ScenarioRun, error: Exception | None, observed: Mapping[str, bool]
+) -> None:
+    with nullcontext() if error is None else pytest.raises(type(error)), run.loading_the_reader():
+        if error is not None:
+            raise error
+    assert run.observations == observed
+
+
+def test_only_a_2xx_answer_of_the_server_counts_as_accepted(monkeypatch: pytest.MonkeyPatch) -> None:
+    def response(status: int | None, method: str = "POST", path: str = "/processes/buffer/execution") -> dict[str, Any]:
+        return {"event": "response", "method": method, "path": path, "upstreamStatus": status}
+
+    log = [
+        {"event": "request", "method": "POST", "path": "/processes/buffer/execution"},
+        response(201), response(200), response(400), response(None), response(200, method="GET"), response(200, path="/jobs"),
+    ]
+    monkeypatch.setattr(ControlPort, "log", lambda _self: log)
+    assert ControlPort("http://proxy").accepted("POST", r"/execution$") == 2

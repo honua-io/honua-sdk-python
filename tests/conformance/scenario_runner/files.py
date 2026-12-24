@@ -50,6 +50,8 @@ def _file_row_ids(result: Result[QueryFeature]) -> list[int]:
 def _rows_from_geoparquet(client: HonuaClient, run: ScenarioRun, combined: dict[str, Any]) -> list[int]:
     layer_id = run.environment.layer_id("points_900")
     file = client.query_parquet(run.environment.service, layer_id, as_table=False)
+    with run.loading_the_reader():
+        read_geoparquet(file)
     return _file_row_ids(read_geoparquet(file, options=GeoParquetReadOptions(**_in_file(combined))))
 
 
@@ -60,6 +62,8 @@ def _rows_from_flatgeobuf(_: HonuaClient, run: ScenarioRun, combined: dict[str, 
     address = f"{layer}/query?where=1%3D1&outFields=*&f=fgb"
     with urllib.request.urlopen(address, timeout=60) as response:
         path.write_bytes(response.read())
+    with run.loading_the_reader():
+        read_flatgeobuf(path)
     return _file_row_ids(read_flatgeobuf(path, options=FlatGeobufReadOptions(**_in_file(combined))))
 
 

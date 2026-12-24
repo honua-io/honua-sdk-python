@@ -165,8 +165,11 @@ keeps trying the WebSocket.
 A `StreamResetEvent` says that the server cannot continue a subscription from its cursor. The
 server then sends that subscription a new baseline, and the cursor moves when the baseline is
 complete. If the connection is lost before that, the client asks for the baseline again. The other
-subscriptions keep their cursors and lose nothing. A subscription for which the server refuses a
-baseline continues from `event.head`, without the changes in between.
+subscriptions keep their cursors and lose nothing.
+
+A subscription for which the server refuses the baseline, or ends it with
+`SnapshotEndEvent.complete=False` because it is too large, continues from `event.head`. It lacks the
+changes in between, so read the features again with a query.
 
 You can also construct `AsyncFeatureStreamClient(FeatureStreamConfig(...))` directly when you
 want to inject a custom `connection_factory` (for example, in deterministic tests or offline

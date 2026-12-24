@@ -83,6 +83,8 @@ class AsyncFeatureStreamClient:
         self._connected_at = 0.0
         self._was_useful = False
         self._reset_head: str | None = None
+        self._cursors_at_reset: Mapping[str | None, str | None] = {}
+        self._open_baselines: set[str] = set()
         self._dynamic_subscriptions: dict[str, SubscriptionFilter] = {}
         self._subscription_cursors: dict[str, str] = {}
 
@@ -131,6 +133,8 @@ class AsyncFeatureStreamClient:
         self._closed = False
         if self._connection is not None:
             return
+        self._reset_head = None
+        self._open_baselines.clear()
         await self._open_connection()
         self._connected_at = time.monotonic()
         self._was_useful = False
@@ -421,25 +425,46 @@ class AsyncFeatureStreamClient:
         return params
 
     def _record_event_progress(self, event: FeatureStreamEvent) -> None:
-        if isinstance(event, StreamStatusEvent) and event.session_id:
-            self._session_id = event.session_id
+        if isinstance(event, StreamStatusEvent):
+            self._session_id = event.session_id or self._session_id
+            if event.status == "error" and event.subscription_id not in self._open_baselines:
+                self._skip_to_reset_head(event.subscription_id)
         elif isinstance(event, HeartbeatEvent):
             self._was_useful = True
         elif isinstance(event, StreamResetEvent):
-            self._reset_head = event.head
             self._replace_plain_number_cursors(event.head)
+            self._reset_head = event.head
+            self._cursors_at_reset = self._current_cursors()
         elif isinstance(event, StreamErrorEvent):
-            if self._reset_head:
-                self._update_cursor_state(self._reset_head, None, event.subscription_id)
-            self._reset_head = None
+            self._skip_to_reset_head(event.subscription_id)
+        elif isinstance(event, SnapshotEndEvent) and not event.complete:
+            self._last_sequence = event.sequence
+            self._open_baselines.discard(event.subscription_id)
+            self._skip_to_reset_head(event.subscription_id)
         elif isinstance(event, FeatureChangeEvent | SnapshotEndEvent | SnapshotEvent):
-            before = (self._last_resume_cursor, dict(self._subscription_cursors), self._last_sequence)
+            before = (self._current_cursors(), self._last_sequence)
             self._update_cursor_state(event.resume_cursor, event.sequence, event.subscription_id)
-            after = (self._last_resume_cursor, self._subscription_cursors, self._last_sequence)
+            after = (self._current_cursors(), self._last_sequence)
             self._was_useful = self._was_useful or before != after
         elif isinstance(event, SnapshotBeginEvent | SnapshotFeatureEvent):
             self._last_sequence = event.sequence
-            self._reset_head = None
+            self._open_baselines.add(event.subscription_id)
+
+    def _current_cursors(self) -> dict[str | None, str | None]:
+        """Return the cursor of each dynamic subscription, and under ``None`` that of the stream itself."""
+        cursors: dict[str | None, str | None] = {None: self._last_resume_cursor}
+        cursors.update(self._subscription_cursors)
+        return cursors
+
+    def _skip_to_reset_head(self, subscription_id: str | None) -> None:
+        """Continue a subscription at the head of the last reset, once the server cannot give it a baseline.
+
+        A subscription that has moved since the reset keeps its cursor.
+        """
+        own_id = subscription_id if subscription_id in self._dynamic_subscriptions else None
+        has_moved = self._current_cursors().get(own_id) != self._cursors_at_reset.get(own_id)
+        if subscription_id and self._reset_head and not has_moved:
+            self._update_cursor_state(self._reset_head, None, subscription_id)
 
     def _replace_plain_number_cursors(self, head: str) -> None:
         """Start at *head* where the server cannot resume, because the cursor is a number without a family.

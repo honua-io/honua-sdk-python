@@ -153,14 +153,75 @@ async def test_the_end_of_the_baseline_moves_only_its_subscription() -> None:
     assert resumed == ["features:1", "features:90", "features:50"]
 
 
-@pytest.mark.parametrize("subscription_id", ["a", "default"])
-async def test_a_subscription_that_cannot_have_a_baseline_starts_at_the_head(subscription_id: str) -> None:
-    refusal = {"type": "error", "code": "invalid-subscription", "message": "", "subscriptionId": subscription_id}
+def _failure(subscription_id: str) -> dict[str, Any]:
+    return {**_STATUS, "status": "error", "message": "no baseline", "subscriptionId": subscription_id}
 
-    resumed = await _resumed_cursors(_reset(), refusal, cursors=("features:2", "features:50"))
+
+def _cut_short(subscription_id: str) -> list[dict[str, Any]]:
+    end = {**_baseline("end", subscription_id), "sequence": 2, "complete": False}
+    return [_baseline("begin", subscription_id), end]
+
+
+@pytest.mark.parametrize("subscription_id", ["a", "default"])
+@pytest.mark.parametrize("baseline", [lambda _: [], _cut_short], ids=["refused", "cut short"])
+async def test_a_subscription_that_cannot_have_a_baseline_starts_at_the_head(
+    baseline: Callable[[str], list[dict[str, Any]]], subscription_id: str
+) -> None:
+    frames = [_reset(), *baseline(subscription_id), _failure(subscription_id)]
+
+    resumed = await _resumed_cursors(*frames, cursors=("features:2", "features:50"))
 
     expected = {"default": "features:1", "a": "features:2", "b": "features:50", subscription_id: "features:100"}
     assert resumed == list(expected.values())
+
+
+async def test_a_baseline_that_failed_is_asked_for_again() -> None:
+    resumed = await _resumed_cursors(
+        _reset(), _baseline("begin", "a"), _failure("a"), cursors=("features:2", "features:50")
+    )
+
+    assert resumed == ["features:1", "features:2", "features:50"]
+
+
+async def test_a_later_error_does_not_move_a_cursor_back() -> None:
+    changes = [_change("features:500"), _change("features:600", "a")]
+    errors = [{"type": "error", "code": "invalid-message", "message": ""}, _failure("a"), _failure("default")]
+
+    resumed = await _resumed_cursors(_reset(), *changes, *errors, cursors=("features:2", "features:50"))
+
+    assert resumed == ["features:500", "features:600", "features:50"]
+
+
+@pytest.mark.parametrize("transport", ["websocket", "sse"])
+@pytest.mark.parametrize("baseline", [[], _cut_short("default")], ids=["refused", "cut short"])
+async def test_a_subscription_without_a_baseline_is_not_asked_for_twice(
+    transport: Any, baseline: list[dict[str, Any]]
+) -> None:
+    frames = [_STATUS, _reset(), *baseline, _failure("default")]
+    asked: list[str | None] = []
+    body = "".join(f"event: {frame['type']}\ndata: {json.dumps(frame)}\n\n" for frame in frames).encode()
+    server = _Server(_Socket(frames), _Socket([], close_code=1000))
+    subscription = SubscriptionFilter(layer_ids=(1,), cursor="features:1")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_sse_server([body], asked))) as http_client:
+        stream = server.stream(transport=transport, http_client=http_client, subscription=subscription)
+        if transport == "sse":
+            assert [cursor async for cursor in _until_the_server_refuses(stream)] == []
+        else:
+            await _cursors(stream)
+            asked = [parse_qs(urlsplit(request.url).query)["cursor"][0] for request in server.requests]
+
+    assert asked == ["features:1", "features:100"]
+
+
+async def test_a_baseline_that_is_always_cut_short_uses_up_the_attempts() -> None:
+    server = _Server(*(_Socket([_STATUS, *_cut_short("default")]) for _ in range(9)))
+
+    async with server.stream(subscription=SubscriptionFilter(layer_ids=(1,), cursor="features:1")) as stream:
+        with pytest.raises(FeatureStreamError) as failed:
+            await _cursors(stream)
+
+    assert (failed.value.code, len(server.requests)) == ("disconnected", 4)
 
 
 async def test_a_cursor_without_a_family_is_replaced_by_the_head() -> None:

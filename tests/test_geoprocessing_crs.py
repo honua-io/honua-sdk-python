@@ -9,6 +9,7 @@ import pytest
 from _gp_server import (
     AT_ONCE,
     FEATURES,
+    POINT,
     STREAM,
     UTM_4N,
     WEB_MERCATOR,
@@ -122,6 +123,35 @@ def test_features_of_an_ogc_response_keep_their_crs_and_become_x_first(run: Run)
     sent = collection_in_data_uri(latitude_first)
     assert sent is not None and "coordRefSys" not in sent
     assert sent["features"][0]["geometry"]["coordinates"] == [-157.8, 21.3]
+
+
+def test_features_of_ogc_item_responses_keep_the_crs_they_agree_on(run: Run) -> None:
+    def item(code: int) -> dict[str, Any]:
+        point = {"type": "Point", "coordinates": [21.3, -157.8]}
+        uri = f"http://www.opengis.net/def/crs/EPSG/0/{code}"
+        return {"type": "Feature", "properties": {}, "geometry": point, "coordRefSys": uri}
+
+    server = GpServer()
+    run(server, lambda gp: gp.clip({"type": "FeatureCollection", "features": [item(4326), item(4326)]}, FEATURES))
+    sent = collection_in_data_uri(server.sent[0][1]["input"])
+    assert sent is not None and srid_of(server.sent[0][1]["input"]) == 4326
+    assert [feature["geometry"]["coordinates"] for feature in sent["features"]] == [[-157.8, 21.3]] * 2
+    with pytest.raises(ValueError, match="not all in the same coordinate system"):
+        run(server, lambda gp: gp.clip({"type": "FeatureCollection", "features": [item(4326), item(3857)]}, FEATURES))
+
+
+def test_a_srid_that_contradicts_the_features_is_refused(run: Run) -> None:
+    server = GpServer()
+    parameters = {"distance": 1, "srid": 32604}
+    point = {"type": "FeatureCollection", "features": [POINT]}
+    labelled = LayerReference.from_geojson(point, crs=WEB_MERCATOR)
+    with pytest.raises(ValueError, match=r"EPSG:3857, but srid is 32604"):
+        run(server, lambda gp: gp.execute("geometry.buffer", labelled, parameters=parameters))
+    with pytest.raises(ValueError, match=r"EPSG:3857, but fromSrid is 4326"):
+        systems = {"fromSrid": 4326, "toSrid": 32604}
+        run(server, lambda gp: gp.execute("transform.reproject", labelled, parameters=systems))
+    run(server, lambda gp: gp.execute("geometry.buffer", LayerReference.from_geojson(point), parameters=parameters))
+    assert [inputs["srid"] for _process, inputs in server.sent] == ["32604"]
 
 
 def test_a_second_geometry_in_another_crs_is_refused(run: Run) -> None:

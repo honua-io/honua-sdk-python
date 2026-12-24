@@ -20,7 +20,9 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 
 
 def _frame_srid(gdf: gpd.GeoDataFrame) -> int:
-    srid = gdf.crs.to_epsg() if gdf.crs is not None else WGS84_SRID
+    if gdf.crs is None or gdf.crs.to_authority() == ("OGC", "CRS84"):
+        return WGS84_SRID
+    srid = gdf.crs.to_epsg()
     if srid is None:
         raise ValueError(
             "The coordinate system of the GeoDataFrame has no EPSG code, which the server needs. "

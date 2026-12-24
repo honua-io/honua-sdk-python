@@ -273,7 +273,7 @@ class _ChainRunner:
         terminal = yield from self._wait(job, execution)
         results = (yield self.gp._results_of(terminal)) if terminal.succeeded else {}
         is_committed = terminal.succeeded and step.destination is not None
-        receipt = (yield self.gp.result_committed_sink(results)) if is_committed else None
+        receipt = (yield self.gp._receipt_of(terminal, results)) if is_committed else None
         return _StepOutcome(ChainStepResult(process_id, terminal, results), inputs, receipt)
 
     def _wait(self, job: GeoprocessingJob, execution: ExecutionOptions) -> Generator[Any, Any, GeoprocessingJob]:

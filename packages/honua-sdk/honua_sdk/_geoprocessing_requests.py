@@ -104,12 +104,19 @@ def _boundary_inputs(boundary: Any, stated_srid: str | None) -> JsonObject:
 def _layer_inputs(process_id: str, layer: LayerReference, parameters: Mapping[str, Any] | None) -> JsonObject:
     """Build the inputs of a process that runs on the features of *layer*."""
     if not process_id.startswith("geometry."):
-        return {**layer.to_inputs(), **_parameter_inputs(parameters)}
-    inputs = _geometry_inputs(process_id, layer)
+        inputs = {**layer.to_inputs(), **_parameter_inputs(parameters)}
+        if "fromSrid" in inputs and layer.kind != "catalogLayer":
+            features = collection_in_data_uri(layer.to_input_uri(process_id=process_id)) or {}
+            _refuse_two_srids(declared_srid(features), "fromSrid", inputs["fromSrid"])
+        return inputs
+    srid_name = "fromSrid" if process_id == "geometry.project" else "srid"
     shapes = {name: value for name, value in (parameters or {}).items() if _is_shape(name, value)}
     others = {name: value for name, value in (parameters or {}).items() if name not in shapes}
-    inputs.update({name: _shape_wkb(name, value, inputs.get("srid")) for name, value in shapes.items()})
-    inputs.update(_parameter_inputs(others))
+    inputs = _parameter_inputs(others)
+    geometries_in, own_srid = _geometry_inputs(process_id, layer)
+    srid = inputs.setdefault(srid_name, str(own_srid or WGS84_SRID))
+    _refuse_two_srids(own_srid, srid_name, srid)
+    inputs = {**geometries_in, **inputs, **{name: _shape_wkb(name, value, srid) for name, value in shapes.items()}}
     keys, geometries = inputs.get(_GROUP_KEYS_INPUT), inputs.get(_GEOMETRY_LIST_INPUT, ())
     if isinstance(keys, list) and len(keys) != len(geometries):
         raise ValueError(
@@ -119,33 +126,36 @@ def _layer_inputs(process_id: str, layer: LayerReference, parameters: Mapping[st
     return inputs
 
 
-def _geometry_inputs(process_id: str, layer: LayerReference) -> JsonObject:
-    """Send the geometries of an inline layer to a ``geometry.*`` process, which takes no layer."""
+def _geometry_inputs(process_id: str, layer: LayerReference) -> tuple[JsonObject, int | None]:
+    """The geometries of an inline layer, as a ``geometry.*`` process takes them, and the system the layer names."""
     collection = collection_in_data_uri(layer.to_input_uri(process_id=process_id))
     if collection is None:
         raise ValueError(f"{process_id} takes geometries, so it needs inline features rather than a stored artifact.")
     geometries = [feature["geometry"] for feature in collection["features"] if feature.get("geometry") is not None]
     name = _GEOMETRY_INPUTS.get(process_id, "wkb")
-    srid_name = "fromSrid" if process_id == "geometry.project" else "srid"
     declared = declared_srid(collection)
     if declared is None and not is_unlabelled(collection):
         raise ValueError(f"The features say that their coordinate system is unknown, so {process_id} cannot use them.")
-    srid = {srid_name: str(declared or WGS84_SRID)}
     if name == _GEOMETRY_LIST_INPUT:
-        return {name: [geojson_to_base64_wkb(geometry) for geometry in geometries], **srid}
+        return {name: [geojson_to_base64_wkb(geometry) for geometry in geometries]}, declared
     if len(geometries) != 1:
         raise ValueError(
             f"{process_id} works on one geometry, but the layer has {len(geometries)}. Run it once for each feature, "
             "or use execute_dataframe(), which does that for each row."
         )
-    return {name: geojson_to_base64_wkb(geometries[0]), **srid}
+    return {name: geojson_to_base64_wkb(geometries[0])}, declared
+
+
+def _refuse_two_srids(own_srid: int | None, srid_name: str, stated_srid: str) -> None:
+    if own_srid is not None and str(own_srid) != stated_srid:
+        raise ValueError(f"The features are in EPSG:{own_srid}, but {srid_name} is {stated_srid}.")
 
 
 def _is_shape(name: str, value: Any) -> bool:
     return name.endswith("Wkb") and isinstance(value, (Mapping, LayerReference))
 
 
-def _shape_wkb(name: str, shape: Mapping[str, Any] | LayerReference, srid: str | None) -> str:
+def _shape_wkb(name: str, shape: Mapping[str, Any] | LayerReference, srid: str) -> str:
     """Encode the second geometry of a ``geometry.*`` process, which works in the one coordinate system *srid*."""
     geometry, own_srid = _shape_and_srid(name, shape)
     if own_srid not in (None, srid):

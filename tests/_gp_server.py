@@ -44,6 +44,7 @@ class GpServer:
     status_error: int | None = None
     storage_srid: int = 32604
     results_error: int | None = None
+    offers_sink: bool = False
     is_slow: bool = False
     """Whether the server gives up on a synchronous execution, as it does after 30 seconds."""
     sent: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
@@ -59,6 +60,8 @@ class GpServer:
         if parts[:3] == ["ogc", "features", "collections"]:
             crs = f"http://www.opengis.net/def/crs/EPSG/0/{self.storage_srid}"
             return httpx.Response(200, json={"id": parts[-1], "storageCrs": crs})
+        if parts[-2] == "processes" and self.offers_sink:
+            return httpx.Response(200, json={"id": parts[-1]})
         if parts[-2] == "processes":
             return httpx.Response(404, json={"title": "No such process", "status": 404})
         if parts[-1] == "results":

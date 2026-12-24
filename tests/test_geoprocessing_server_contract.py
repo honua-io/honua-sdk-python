@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from _gp_server import FEATURES, POINT, STREAM, UTM_4N, WEB_MERCATOR, GpServer, Run, in_crs, layer_output, runner
+from _gp_server import FEATURES, POINT, STREAM, UTM_4N, WEB_MERCATOR, GpServer, Run, in_crs, layer_output, runner, srid_of
 from honua_sdk.geoprocessing import LayerReference, LayerSelection, SpatialJoinOptions
 from scripts.process_contract import ProcessRejectedError, check_execution
 
@@ -26,7 +26,6 @@ def run(request: pytest.FixtureRequest) -> Run:
     [
         ("kind = 'park'", None, "kind = 'park'"),
         ("kind = 'park'", "acres > 5", "kind = 'park' AND acres > 5"),
-        ("kind = 'park' OR kind = 'lake'", "acres > 5", "(kind = 'park' OR kind = 'lake') AND acres > 5"),
         ("name = 'Hill OR Dale'", "acres > 5", "name = 'Hill OR Dale' AND acres > 5"),
         (None, "acres > 5", "acres > 5"),
     ],
@@ -146,6 +145,26 @@ def test_a_geodataframe_comes_back_in_the_requested_crs(run: Run, case: tuple[st
     result = run(server, lambda gp: gp.execute_dataframe(process, frame, parameters=parameters))
     assert result.crs.to_epsg() == 3857
     assert (result.geometry.iloc[0].x, result.geometry.iloc[0].y) == (1.0, 2.0)
+
+
+def test_a_spatial_join_refuses_a_join_filter_with_or(run: Run) -> None:
+    server = GpServer()
+    parks = LayerReference.from_catalog_layer(2, selection=LayerSelection(where="kind = 'park' OR kind = 'lake'"))
+    with pytest.raises(ValueError, match="joined by AND only"):
+        run(server, lambda gp: gp.spatial_join(1, parks, SpatialJoinOptions(join_where="acres > 5")))
+    assert server.sent == []
+
+
+def test_a_geodataframe_in_crs84_is_longitude_and_latitude(run: Run) -> None:
+    geopandas = pytest.importorskip("geopandas")
+    from shapely.geometry import Point
+
+    frame = geopandas.GeoDataFrame(geometry=[Point(-157.8, 21.3)], crs="OGC:CRS84")
+    server = GpServer(answers={"geometry.centroid": layer_output({"value": POINT})})
+    result = run(server, lambda gp: gp.execute_dataframe("geometry.centroid", frame))
+    run(server, lambda gp: gp.execute_dataframe("overlay.clip", frame, parameters={"clip": FEATURES}))
+    assert server.sent[0][1]["srid"] == "4326" and srid_of(server.sent[1][1]["input"]) == 4326
+    assert result.crs == frame.crs
 
 
 def test_a_geodataframe_needs_a_crs_with_an_epsg_code(run: Run) -> None:

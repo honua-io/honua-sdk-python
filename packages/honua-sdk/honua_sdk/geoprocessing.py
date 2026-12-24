@@ -487,6 +487,10 @@ class HonuaGeoprocessing(_SyncFluentGeoprocessingMixin):
         with reading_job(terminal):
             return self.results(terminal)
 
+    def _receipt_of(self, terminal: GeoprocessingJob, results: JsonObject) -> CommittedSinkReceipt:
+        with reading_job(terminal):
+            return self.result_committed_sink(results)
+
     def __init__(
         self,
         client: SupportsSyncRequest,
@@ -989,7 +993,7 @@ class HonuaGeoprocessing(_SyncFluentGeoprocessingMixin):
         terminal = self.wait_for_job(job, opts.wait)
         if not terminal.succeeded:
             raise GeoprocessingJobError(terminal)
-        return self.result_committed_sink(self._results_of(terminal))
+        return self._receipt_of(terminal, self._results_of(terminal))
 
     def execute_plan(
         self,
@@ -1121,6 +1125,10 @@ class AsyncHonuaGeoprocessing(_AsyncFluentGeoprocessingMixin):
     async def _results_of(self, terminal: GeoprocessingJob) -> JsonObject:
         with reading_job(terminal):
             return await self.results(terminal)
+
+    async def _receipt_of(self, terminal: GeoprocessingJob, results: JsonObject) -> CommittedSinkReceipt:
+        with reading_job(terminal):
+            return await self.result_committed_sink(results)
 
     def __init__(
         self,
@@ -1564,7 +1572,7 @@ class AsyncHonuaGeoprocessing(_AsyncFluentGeoprocessingMixin):
         terminal = await self.wait_for_job(job, opts.wait)
         if not terminal.succeeded:
             raise GeoprocessingJobError(terminal)
-        return await self.result_committed_sink(await self._results_of(terminal))
+        return await self._receipt_of(terminal, await self._results_of(terminal))
 
     async def execute_plan(
         self,

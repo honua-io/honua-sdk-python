@@ -216,14 +216,13 @@ def _join_filter(join_layer: LayerReference, join_where: str | None) -> str | No
             "from its selection. Use LayerSelection(where=...)."
         )
     clauses = [clause.strip() for clause in (selected.get("where"), join_where) if clause and clause.strip()]
-    if len(clauses) > 1:
-        return " AND ".join(_and_operand(clause) for clause in clauses)
-    return clauses[0] if clauses else None
-
-
-def _and_operand(clause: str) -> str:
-    """Bracket *clause* only when it contains OR, because the server reads no brackets in a join filter."""
-    return f"({clause})" if _OR_RE.search(_SQL_TEXT_RE.sub("", clause)) else clause
+    for clause in clauses:
+        if _OR_RE.search(_SQL_TEXT_RE.sub("", clause)):
+            raise ValueError(
+                f"The server filters the join layer of a spatial join by comparisons joined by AND only, so it cannot "
+                f"apply {clause!r}."
+            )
+    return " AND ".join(clauses) or None
 
 
 def _build_catalog_spatial_join(

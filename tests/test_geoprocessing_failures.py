@@ -96,6 +96,22 @@ def test_a_persist_whose_receipt_cannot_be_read_keeps_the_job_id(run: Run) -> No
     assert unread.value.job_id == "job-1"
 
 
+@pytest.mark.usefixtures("catalog_sink_offered")
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda gp: gp.persist_layer(LayerReference.from_geojson(FEATURES), _OUT),
+        lambda gp: gp.chain(FEATURES).persist(_OUT).run(),
+    ],
+)
+def test_a_stored_receipt_that_cannot_be_read_keeps_the_job_id(run: Run, call: Any) -> None:
+    receipt = {"receipt": {"href": "/missing/receipt.json"}}
+    server = GpServer(answers={"sink.honua-layer": receipt}, offers_sink=True)
+    with pytest.raises(GeoprocessingPollError, match="job-1") as unread:
+        run(server, call)
+    assert unread.value.job_id == "job-1" and unread.value.job.succeeded
+
+
 def test_a_chain_out_of_time_names_the_jobs_that_finished(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
     clock = iter([0.0, 1.0, 1.0])
     monkeypatch.setattr("honua_sdk._geoprocessing_chain_run.time.monotonic", lambda: next(clock, 100.0))
@@ -112,8 +128,6 @@ def test_a_committed_write_is_reported_after_the_deadline(run: Run, monkeypatch:
         now: float = 0.0
 
         def __call__(self, request: httpx.Request) -> httpx.Response:
-            if request.method == "GET" and request.url.path.endswith("/processes/sink.honua-layer"):
-                return httpx.Response(200, json={"id": "sink.honua-layer"})
             if request.url.path.endswith("/results") and self.last_process == "sink.honua-layer":
                 self.now = 100.0
             return super().__call__(request)
@@ -121,7 +135,7 @@ def test_a_committed_write_is_reported_after_the_deadline(run: Run, monkeypatch:
         def monotonic(self) -> float:
             return self.now
 
-    server = _PersistThatOutlastsTheDeadline(answers={"sink.honua-layer": {"receipt": {"value": receipt}}})
+    server = _PersistThatOutlastsTheDeadline(offers_sink=True, answers={"sink.honua-layer": {"receipt": {"value": receipt}}})
     monkeypatch.setattr("honua_sdk._geoprocessing_chain_run.time", server)
     outcome = run(server, lambda gp: gp.chain(1).buffer(5).persist(_OUT).run(timeout=10.0))
     assert outcome.sink_receipt.committed

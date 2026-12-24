@@ -21,6 +21,7 @@ from .errors import HonuaError
 SPATIAL_REFERENCE_KEY = "honua:spatialReference"
 WGS84_SRID = 4326
 
+_REFERENCE_KEYS = ("coordRefSys", "crs")
 _SCHEMA_VERSION = "honua.feature-crs/v1"
 _EPSG_NAME_RE = re.compile(r"(?:^|[:/])EPSG(?::[^:]*:|:|/[^/]*/)(\d+)$", re.IGNORECASE)
 _LONGITUDE_FIRST_RE = re.compile(r"CRS:?84$", re.IGNORECASE)
@@ -32,9 +33,10 @@ def declared_srid(collection: Mapping[str, Any]) -> int | None:
     if isinstance(reference, Mapping):
         srid = reference.get("srid")
         return srid if type(srid) is int and srid > 0 else None
-    if (reference := collection.get("coordRefSys")) is not None:
+    stated = _stated_references(collection)
+    if (reference := stated.get("coordRefSys")) is not None:
         return _named_srid(reference, reference)
-    crs = collection.get("crs")
+    crs = stated.get("crs")
     properties = crs.get("properties") if isinstance(crs, Mapping) else None
     return _named_srid(properties.get("name") if isinstance(properties, Mapping) else None, crs)
 
@@ -60,15 +62,39 @@ def with_srid(collection: Mapping[str, Any], srid: int | None = None) -> Mapping
     return {**in_order, SPATIAL_REFERENCE_KEY: {"schemaVersion": _SCHEMA_VERSION, "state": "known", "srid": known}}
 
 
+def _stated_references(collection: Mapping[str, Any]) -> dict[str, Any]:
+    """The ``coordRefSys`` and ``crs`` members of *collection* or, when it has none, those its features agree on."""
+    own = _references(collection)
+    if own:
+        return own
+    stated: list[dict[str, Any]] = []
+    for feature in collection.get("features") or ():
+        references = _references(feature)
+        if references not in stated:
+            stated.append(references)
+    if len(stated) > 1:
+        raise ValueError("The features of the collection are not all in the same coordinate system.")
+    return stated[0] if stated else {}
+
+
+def _references(member: Mapping[str, Any]) -> dict[str, Any]:
+    return {key: member[key] for key in _REFERENCE_KEYS if member.get(key) is not None}
+
+
 def _in_xy_order(collection: Mapping[str, Any]) -> dict[str, Any]:
-    ordered = dict(collection)
-    reference = ordered.pop("coordRefSys", None)
-    if reference is not None:
-        ordered["features"] = [
-            {**feature, "geometry": x_first(feature["geometry"], reference)} if feature.get("geometry") else feature
-            for feature in ordered["features"]
-        ]
+    reference = _stated_references(collection).get("coordRefSys")
+    if reference is None:
+        return dict(collection)
+    ordered = _without_reference(collection)
+    ordered["features"] = [_without_reference(feature) for feature in collection["features"]]
+    for feature in ordered["features"]:
+        if feature.get("geometry"):
+            feature["geometry"] = x_first(feature["geometry"], reference)
     return ordered
+
+
+def _without_reference(member: Mapping[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in member.items() if key != "coordRefSys"}
 
 
 def _named_srid(name: Any, member: Any) -> int | None:
@@ -97,7 +123,7 @@ def as_feature_collection(value: Any) -> dict[str, Any] | None:
         return dict(value)
     if value.get("type") != "Feature" or "geometry" not in value:
         return None
-    reference = {key: value[key] for key in ("crs", "coordRefSys", SPATIAL_REFERENCE_KEY) if key in value}
+    reference = {key: value[key] for key in (*_REFERENCE_KEYS, SPATIAL_REFERENCE_KEY) if key in value}
     return {**reference, "type": "FeatureCollection", "features": [dict(value)]}
 
 

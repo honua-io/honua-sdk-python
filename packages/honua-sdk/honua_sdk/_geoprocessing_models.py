@@ -185,8 +185,8 @@ class LayerSelection:
             geometry = str(self.geometry) if is_text else json.dumps(self.geometry, separators=(",", ":"))
         else:
             return {}
-        optional = {"geometryType": geometry_type, "inSR": srid, "spatialRel": self.spatial_rel}
-        return {"geometry": geometry, **{name: str(value) for name, value in optional.items() if value}}
+        named = {"geometry": geometry, "geometryType": geometry_type, "inSR": srid, "spatialRel": self.spatial_rel}
+        return {name: str(value) for name, value in named.items() if value not in (None, "")}
 
 
 @dataclass(frozen=True)

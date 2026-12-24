@@ -14,7 +14,7 @@ from ._errors import ExecuteError, HonuaGpConfigurationError, HonuaGpUnsupported
 from ._layer_fields import LayerField, fields_of_schema
 from ._output_artifact import output_source_for
 from ._projector_helpers import combine_where, layer_srid
-from ._resolve import confirm_layer, descriptor_mapping, is_layer_id, resolve
+from ._resolve import confirm_layer, descriptor_mapping, resolve
 from ._session import HonuaSession, LayerAlias, get_session
 
 DEFAULT_OID_FIELD = "OBJECTID"
@@ -52,9 +52,6 @@ def dataset_srid(name: Any, *, session: HonuaSession) -> int | None:
     alias = layer_alias(name, session=session)
     if alias is not None and alias.output is not None:
         return alias.output.srid or layer_srid(alias.output.origin, session=session)
-    if alias is None and is_layer_id(name):
-        # Its service, and so its spatial reference, is not known.
-        return None
     return layer_srid(confirm_layer(resolve(name, session=session), session=session).uri, session=session)
 
 

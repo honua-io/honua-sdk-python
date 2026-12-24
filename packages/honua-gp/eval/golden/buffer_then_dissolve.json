@@ -10,7 +10,7 @@
       "inputs": {
         "dissolve": true,
         "distance": 5.0,
-        "layerId": 0,
+        "layerId": "test_service/0",
         "unit": "meters"
       },
       "process_id": "analytics.buffer-aggregate"
@@ -18,14 +18,14 @@
     {
       "function": "management.Dissolve",
       "inputs": {
-        "groupByFields": "class",
-        "layerId": 0
+        "groupByFields": "status",
+        "layerId": "test_service/0"
       },
       "process_id": "generalization.dissolve"
     }
   ],
   "response": {
-    "feature_count": 1,
+    "feature_count": 2,
     "geometry_type": "MultiPoint",
     "output_keys": [
       "outputFeatureLayer"

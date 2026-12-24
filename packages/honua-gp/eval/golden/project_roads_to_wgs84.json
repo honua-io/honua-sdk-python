@@ -8,7 +8,7 @@
     {
       "function": "management.Project",
       "inputs": {
-        "layerId": 0,
+        "layerId": "test_service/0",
         "targetSrid": 4326
       },
       "process_id": "conversion.feature-project"

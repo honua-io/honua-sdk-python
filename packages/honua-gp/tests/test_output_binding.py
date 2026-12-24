@@ -185,7 +185,7 @@ def test_buffer_output_getcount_searchcursor_then_dissolve(_isolated_audit_dir: 
     assert honua_gp.management.GetCount("buffer_lyr") == 2
 
     dissolved = honua_gp.management.Dissolve(INPUT, "roads_dissolved")
-    assert processes.calls[1][1]["inputs"]["layerId"] == 0
+    assert processes.calls[1][1]["inputs"]["layerId"] == "roads/0"
     assert honua_gp.management.GetCount(dissolved[0]) == 1
     [(geometry, count)] = _rows("roads_dissolved", ["SHAPE@JSON", "COUNT"])
     assert json.loads(geometry) == DISSOLVE_FEATURES[0]["geometry"]

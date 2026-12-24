@@ -559,14 +559,12 @@ def test_bbox_envelope_filter_still_works() -> None:
     assert json.loads(params["geometry"])["xmin"] == 0
 
 
-def test_spatial_filter_takes_precedence_over_bbox() -> None:
+def test_two_spatial_filters_are_refused() -> None:
     captured: dict[str, Any] = {}
-    with _capture_client(captured) as client:
+    with _capture_client(captured) as client, pytest.raises(ValueError, match="either bbox or spatial_filter"):
         client.query(
             "default",
             bbox=(0, 0, 10, 10),
             spatial_filter={"geometry": {"x": 1, "y": 2}, "relationship": "within"},
         )
-    params = captured["query"]
-    assert params["geometryType"] == "esriGeometryPoint"
-    assert params["spatialRel"] == "esriSpatialRelWithin"
+    assert captured == {}

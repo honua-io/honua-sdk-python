@@ -70,7 +70,7 @@ def invoke(
                     transport, retry_methods=frozenset({"POST"}), max_retries=1, backoff_initial=0, jitter=False
                 ),
             ) as external:
-                async with AsyncHonuaAdminClient("https://ignored.invalid", client=external) as admin:
+                async with AsyncHonuaAdminClient("https://test.honua.io/prefix", client=external) as admin:
                     return await getattr(admin, method)(argument, **request_options)
         async with AsyncHonuaAdminClient("https://test.honua.io/prefix/", transport=transport, **options) as admin:
             clone = admin.with_options(**clone_options) if clone_options else admin
@@ -84,7 +84,7 @@ def invoke(
             transport=RetryTransport(
                 transport, retry_methods=frozenset({"POST"}), max_retries=1, backoff_initial=0, jitter=False
             ),
-        ) as external, HonuaAdminClient("https://ignored.invalid", client=external) as admin:
+        ) as external, HonuaAdminClient("https://test.honua.io/prefix", client=external) as admin:
             return getattr(admin, method)(argument, **request_options)
     with HonuaAdminClient("https://test.honua.io/prefix/", transport=transport, **options) as admin:
         clone = admin.with_options(**clone_options) if clone_options else admin

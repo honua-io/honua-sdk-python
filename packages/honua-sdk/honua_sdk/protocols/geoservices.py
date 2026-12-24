@@ -24,6 +24,7 @@ from honua_sdk._edit_features import EditFeatures
 from honua_sdk._http import encode_path_segment
 from honua_sdk._page_walk import PagePosition, PageReading
 from honua_sdk._page_walker import walk_pages, walk_rows
+from honua_sdk.errors import HonuaHttpError
 from honua_sdk.models import Feature, FeatureSet, LayerSchema, ServiceAddress
 
 from . import _geoservices_feature as _feature
@@ -146,17 +147,31 @@ class GeoServicesFeatureServerClient(_SyncProtocol):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> Iterator[FeatureSet]:
-        def fetch(position: PagePosition) -> PageReading[FeatureSet]:
-            payload = self.query(
+        def send(params: Params) -> JsonObject:
+            return self.query(
                 layer_id,
                 where=where,
                 out_fields=out_fields,
                 return_geometry=return_geometry,
-                extra_params=_feature.feature_page_params(extra_params, position),
+                extra_params=params,
                 timeout=timeout,
                 extra_headers=extra_headers,
             )
-            return _feature.read_feature_page(payload, extra_params)
+
+        def params_at(position: PagePosition) -> dict[str, Any]:
+            return _feature.feature_page_params(extra_params, position)
+
+        check = _feature.RepeatedPageCheck(extra_params, params_at)
+
+        def fetch(position: PagePosition) -> PageReading[FeatureSet]:
+            reading = _feature.read_feature_page(send(params_at(position)), extra_params)
+            if check.looks_repeated(reading):
+                past_the_end = check.past_the_end_params(send(check.count_params()))
+                try:
+                    check.require_none(send(past_the_end))
+                except HonuaHttpError as error:
+                    check.accept_refusal(error)
+            return reading
 
         return walk_pages(fetch, _feature.feature_page_window(page_size, limit, extra_params))
 
@@ -578,7 +593,11 @@ class GeoServicesGeometryServerClient(_SyncProtocol):
         response_format: str = "json",
     ) -> JsonObject:
         request_params = _params({"f": response_format}, params)
-        return self._json(method, f"{self.path}/{encode_path_segment(name)}", params=request_params, json_body=json_body)
+        path = f"{self.path}/{encode_path_segment(name)}"
+        if method.upper() != "GET" or json_body is not None:
+            return self._json(method, path, params=request_params, json_body=json_body)
+        read = _endpoints.read_request(path, request_params, str(client_base_url(self.client)))
+        return self._json(read.method, read.path, params=read.params, data=read.data)
 
     def project(
         self,
@@ -684,17 +703,31 @@ class AsyncGeoServicesFeatureServerClient(_AsyncProtocol):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> AsyncIterator[FeatureSet]:
-        async def fetch(position: PagePosition) -> PageReading[FeatureSet]:
-            payload = await self.query(
+        async def send(params: Params) -> JsonObject:
+            return await self.query(
                 layer_id,
                 where=where,
                 out_fields=out_fields,
                 return_geometry=return_geometry,
-                extra_params=_feature.feature_page_params(extra_params, position),
+                extra_params=params,
                 timeout=timeout,
                 extra_headers=extra_headers,
             )
-            return _feature.read_feature_page(payload, extra_params)
+
+        def params_at(position: PagePosition) -> dict[str, Any]:
+            return _feature.feature_page_params(extra_params, position)
+
+        check = _feature.RepeatedPageCheck(extra_params, params_at)
+
+        async def fetch(position: PagePosition) -> PageReading[FeatureSet]:
+            reading = _feature.read_feature_page(await send(params_at(position)), extra_params)
+            if check.looks_repeated(reading):
+                past_the_end = check.past_the_end_params(await send(check.count_params()))
+                try:
+                    check.require_none(await send(past_the_end))
+                except HonuaHttpError as error:
+                    check.accept_refusal(error)
+            return reading
 
         window = _feature.feature_page_window(page_size, limit, extra_params)
         async for page in walk_pages_async(fetch, window):
@@ -1125,7 +1158,11 @@ class AsyncGeoServicesGeometryServerClient(_AsyncProtocol):
         response_format: str = "json",
     ) -> JsonObject:
         request_params = _params({"f": response_format}, params)
-        return await self._json(method, f"{self.path}/{encode_path_segment(name)}", params=request_params, json_body=json_body)
+        path = f"{self.path}/{encode_path_segment(name)}"
+        if method.upper() != "GET" or json_body is not None:
+            return await self._json(method, path, params=request_params, json_body=json_body)
+        read = _endpoints.read_request(path, request_params, str(client_base_url(self.client)))
+        return await self._json(read.method, read.path, params=read.params, data=read.data)
 
     async def project(
         self,

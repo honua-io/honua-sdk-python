@@ -11,7 +11,7 @@ from collections.abc import Hashable, Iterable
 from dataclasses import dataclass
 from typing import Any, Generic, TypeVar
 
-from .errors import HonuaIncompleteResultError
+from .errors import HonuaHttpError, HonuaIncompleteResultError
 
 PageT = TypeVar("PageT")
 
@@ -32,6 +32,8 @@ class PageWindow:
     def __post_init__(self) -> None:
         if self.page_size <= 0:
             raise ValueError("page_size must be greater than zero.")
+        if self.limit is not None and self.limit < 0:
+            raise ValueError("limit must be non-negative. Leave it out to read every row.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +67,10 @@ class PageReading(Generic[PageT]):
     ``ends_if_repeated`` marks a page that linked to other pages but to none
     after it: it was the last if the next offset returns it again.
     ``offset_after_links`` allows an offset request to follow a linked page.
+    ``keys_may_repeat`` says that rows are only known by their content, so that
+    the next page may look the same. ``checkable_by_offset`` says that a request
+    for one row past the ``total`` then tells whether the server sent the same
+    page twice: only a server that ignores the offset returns a row.
     """
 
     page: PageT
@@ -75,6 +81,16 @@ class PageReading(Generic[PageT]):
     continuation: Continuation | None = None
     ends_if_repeated: bool = False
     offset_after_links: bool = False
+    keys_may_repeat: bool = False
+    checkable_by_offset: bool = False
+
+
+_REFUSED_PARAMETER_STATUSES = frozenset({400, 416, 422})
+
+
+def refuses_offset(error: HonuaHttpError) -> bool:
+    """Whether the server turned down the request for one row past the end, so that it does read the offset."""
+    return error.status_code in _REFUSED_PARAMETER_STATUSES
 
 
 def row_key_set(keys: Iterable[Hashable | None]) -> frozenset[Hashable]:
@@ -93,7 +109,7 @@ def row_key_set(keys: Iterable[Hashable | None]) -> frozenset[Hashable]:
     return frozenset(numbered)
 
 
-class PageWalk:
+class PageWalk(Generic[PageT]):
     """Track one paged read and raise when it cannot reach the last row."""
 
     def __init__(self, window: PageWindow) -> None:
@@ -102,6 +118,9 @@ class PageWalk:
         self._previous_row_keys: frozenset[Hashable] = frozenset()
         self._followed: set[Hashable] = set() if window.start_key is None else {window.start_key}
         self._ends_if_repeated = False
+        self._offset_is_honoured = False
+        #: A page that looks like the one before it, with its position, until a row past the end is asked for.
+        self._held: tuple[PageReading[PageT], PagePosition] | None = None
         self._position = self._position_after()
 
     @property
@@ -109,17 +128,41 @@ class PageWalk:
         """The next page to request, or ``None`` when the read is complete."""
         return self._position
 
-    def accept(self, reading: PageReading[Any]) -> bool:
-        """Check a page, and return whether it holds rows to hand to the caller."""
+    def accept(self, reading: PageReading[PageT]) -> PageReading[PageT] | None:
+        """Check a page, and return the one to hand to the caller and pass to :meth:`advance`, if any."""
+        if self._held is not None:
+            if reading.row_count > 0:
+                raise self._incomplete("the server returned the previous page again")
+            return self._release()
         if self._repeats_previous_page(reading):
-            if self._ends_if_repeated:
+            if reading.keys_may_repeat and self._may_look_alike(reading):
+                if reading.checkable_by_offset and reading.continuation is None and not self._offset_is_honoured:
+                    self._held = (reading, self._requested())
+                    self._position = PagePosition(reading.total or 0, 1)
+                    return None
+                return reading
+            if self._ends_if_repeated and not reading.keys_may_repeat:
                 self._position = None
-                return False
+                return None
             raise self._incomplete("the server returned the previous page again")
         self._previous_row_keys = reading.row_keys
-        return True
+        return reading
 
-    def advance(self, reading: PageReading[Any]) -> None:
+    def accept_refusal(self, error: HonuaHttpError) -> PageReading[PageT]:
+        """Return the page that waited for the row past the end that the server refused, and raise any other *error*."""
+        if self._held is None or not refuses_offset(error):
+            raise error
+        return self._release()
+
+    def _release(self) -> PageReading[PageT]:
+        if self._held is None:
+            raise RuntimeError("No page waits for a check.")
+        reading, self._position = self._held
+        self._held = None
+        self._offset_is_honoured = True
+        return reading
+
+    def advance(self, reading: PageReading[PageT]) -> None:
         """Move past an accepted page."""
         requested = self._requested()
         self._rows_read += reading.row_count
@@ -174,6 +217,12 @@ class PageWalk:
             and reading.row_keys <= self._previous_row_keys
         )
 
+    def _may_look_alike(self, reading: PageReading[Any]) -> bool:
+        """Whether the server's count or its links account for a page of rows like the ones before it."""
+        if reading.total is not None:
+            return self._next_offset() + reading.row_count <= reading.total
+        return reading.continuation is not None or self._requested().continuation is not None
+
     def _incomplete(self, reason: str) -> HonuaIncompleteResultError:
         return HonuaIncompleteResultError(reason, rows_read=self._rows_read, resume_offset=self._next_offset())
 
@@ -184,5 +233,6 @@ __all__ = [
     "PageReading",
     "PageWalk",
     "PageWindow",
+    "refuses_offset",
     "row_key_set",
 ]

@@ -508,12 +508,15 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def run_command(args: argparse.Namespace, out: TextIO) -> int:
-    """Run a parsed command; server and transport refusals exit ``1``."""
+    """Run a parsed command; server and transport refusals exit ``1``, unusable arguments exit ``2``."""
     try:
         return int(args.func(args, out))
     except HonuaError as exc:
         sys.stderr.write(f"error: {exc}\n")
         return 1
+    except ValueError as exc:
+        sys.stderr.write(f"error: {exc}\n")
+        return 2
 
 
 def main(argv: Sequence[str] | None = None) -> int:

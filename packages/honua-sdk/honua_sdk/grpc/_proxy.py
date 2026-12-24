@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from operator import itemgetter
+from urllib.parse import urlsplit
 
 import httpx
 from httpx._utils import URLPattern, get_environment_proxies
@@ -36,10 +37,20 @@ def proxy_channel_options(target: str, *, plaintext: bool) -> _ChannelArguments:
     return _DIRECT if proxy is None else (("grpc.http_proxy", proxy),)
 
 
+def _with_port(proxy: str) -> str:
+    """Return *proxy* with the port that the HTTP clients use for it. gRPC takes 443 for every proxy without one."""
+    parts = urlsplit(proxy)
+    if parts.scheme != "http" or parts.port is not None:
+        return proxy
+    return parts._replace(netloc=f"{parts.netloc.removesuffix(':')}:80").geturl()
+
+
 def _environment_proxy(url: httpx.URL) -> str | None:
     """Return the proxy that ``httpx`` uses for *url*, or None for a direct connection."""
     try:
-        routes = [(URLPattern(pattern), proxy) for pattern, proxy in get_environment_proxies().items()]
+        routes = [
+            (URLPattern(pattern), proxy and _with_port(proxy)) for pattern, proxy in get_environment_proxies().items()
+        ]
     except (ValueError, httpx.InvalidURL) as exc:
         raise HonuaTransportError(f"A proxy variable of the environment cannot be used: {exc}") from exc
     return next((proxy for pattern, proxy in sorted(routes, key=itemgetter(0)) if pattern.matches(url)), None)

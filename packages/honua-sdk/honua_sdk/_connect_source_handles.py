@@ -17,7 +17,6 @@ from .client import HonuaClient as _HonuaClient
 from .models import ServiceAddress
 
 if TYPE_CHECKING:
-    import httpx
 
     from .async_client import AsyncHonuaClient
     from .client import HonuaClient
@@ -42,20 +41,6 @@ def _filter_persistent_query_params(
     return {k: v for k, v in query_params.items() if k.lower() not in excluded}
 
 
-def _merge_default_params(
-    defaults: Mapping[str, str],
-    call_params: Mapping[str, Any] | None,
-) -> Mapping[str, Any] | None:
-    if not defaults:
-        return call_params
-    if call_params is None:
-        return dict(defaults)
-    existing_lower = {str(k).lower() for k in call_params}
-    merged: dict[str, Any] = {k: v for k, v in defaults.items() if k.lower() not in existing_lower}
-    merged.update(call_params)
-    return merged
-
-
 def _service_target(inspection: SourceInspection, service_id: str) -> str | ServiceAddress:
     if inspection.service_url is not None:
         return ServiceAddress(inspection.service_url)
@@ -67,11 +52,6 @@ class _StandaloneHonuaClient(_HonuaClient):
 
     _endpoint_root: str | None = None
     _default_params: Mapping[str, str] = {}
-
-    def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
-        if self._default_params:
-            kwargs["params"] = _merge_default_params(self._default_params, kwargs.get("params"))
-        return super()._request(method, path, **kwargs)
 
     def stac(self) -> StacClient:
         wrapper = super().stac()
@@ -104,11 +84,6 @@ class _StandaloneAsyncHonuaClient(_AsyncHonuaClient):
 
     _endpoint_root: str | None = None
     _default_params: Mapping[str, str] = {}
-
-    async def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
-        if self._default_params:
-            kwargs["params"] = _merge_default_params(self._default_params, kwargs.get("params"))
-        return await super()._request(method, path, **kwargs)
 
     def stac(self) -> AsyncStacClient:
         wrapper = super().stac()
@@ -190,7 +165,8 @@ class ConnectedSource:
                 self._inspection.layer_id,
             )
         if self._inspection.collection_id is not None:
-            return self._client.collection(self._inspection.collection_id)
+            protocol = "stac" if self._inspection.protocol == "stac" else "ogc-features"
+            return self._client.collection(self._inspection.collection_id, protocol=protocol)
         raise ValueError(
             f"Connected {self.protocol!r} URL does not identify a specific layer or collection."
         )
@@ -258,7 +234,8 @@ class AsyncConnectedSource:
                 self._inspection.layer_id,
             )
         if self._inspection.collection_id is not None:
-            return self._client.collection(self._inspection.collection_id)
+            protocol = "stac" if self._inspection.protocol == "stac" else "ogc-features"
+            return self._client.collection(self._inspection.collection_id, protocol=protocol)
         raise ValueError(
             f"Connected {self.protocol!r} URL does not identify a specific layer or collection."
         )

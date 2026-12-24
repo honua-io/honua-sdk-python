@@ -162,6 +162,7 @@ start() {
     echo "HONUA_SERVER_COMMIT=${revision}"
     echo "HONUA_CANDIDATE_CUT_AT=${cut_at}"
     echo "HONUA_SEED_PROFILE=client-compat"
+    echo "HONUA_DATABASE_CONTAINER=$("${compose[@]}" ps -q postgres)"
   } >> "${environment_file}"
   echo "Honua Server ${revision} (${digest}) is ready at ${base_url}"
   echo "Environment: ${environment_file}"

@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import inspect
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from functools import partial
+from typing import Any
 
 import httpx
 from anyio import to_thread
 
-from ._http import _auth_provider_headers, _resolve_dynamic_auth_headers_async
+from ._http import CALL_CREDENTIALS_EXTENSION, _auth_provider_headers, _resolve_dynamic_auth_headers_async
 from ._retry_core import AsyncAuthRefreshHook, AuthRefreshHook
+from ._token_cache import AsyncTokenCache, TokenCache
 from .auth import SENSITIVE_AUTH_HEADER_NAMES, AuthProvider
 
 __all__ = [
@@ -23,24 +26,49 @@ __all__ = [
 def _replace_sensitive_auth_headers(request: httpx.Request, headers: Mapping[str, str]) -> bool:
     if not headers:
         return False
-    for name in SENSITIVE_AUTH_HEADER_NAMES:
+    stated = _stated_by_the_call(request)
+    for name in SENSITIVE_AUTH_HEADER_NAMES.difference(stated):
         request.headers.pop(name, None)
     for name, value in headers.items():
-        request.headers[name] = value
+        request.headers.setdefault(name, value)
     return True
 
 
-def _invoke_provider_refresh(auth_provider: AuthProvider) -> bool:
-    refresh_fn = getattr(auth_provider, "refresh", None)
-    if not callable(refresh_fn):
+def _stated_by_the_call(request: httpx.Request) -> tuple[str, ...]:
+    return tuple(request.extensions.get(CALL_CREDENTIALS_EXTENSION, ()))
+
+
+def _can_renew(request: httpx.Request, trusted_authority: tuple[str, str, int | None]) -> bool:
+    """Whether *request* went to the trusted origin with a credential of the client."""
+    if (request.url.scheme, request.url.host, request.url.port) != trusted_authority:
+        return False
+    stated = _stated_by_the_call(request)
+    return not stated or any(name in request.headers for name in SENSITIVE_AUTH_HEADER_NAMES.difference(stated))
+
+
+def _renewal_of(auth_provider: AuthProvider, rejected: str | None) -> Callable[[], Any] | None:
+    """Return the call that renews the credentials, once for all the requests that were *rejected*."""
+    replace_rejected = getattr(auth_provider, "replace_rejected", None)
+    refresh = getattr(auth_provider, "refresh", None)
+    has_own_refresh = isinstance(auth_provider, TokenCache | AsyncTokenCache) and (
+        type(auth_provider).refresh not in (TokenCache.refresh, AsyncTokenCache.refresh)
+    )
+    if callable(replace_rejected) and not has_own_refresh:
+        return partial(replace_rejected, rejected)
+    return refresh if callable(refresh) else None
+
+
+def _invoke_provider_refresh(auth_provider: AuthProvider, rejected: str | None) -> bool:
+    refresh_fn = _renewal_of(auth_provider, rejected)
+    if refresh_fn is None:
         return False
     refresh_fn()
     return True
 
 
-async def _invoke_provider_refresh_async(auth_provider: AuthProvider) -> bool:
-    refresh_fn = getattr(auth_provider, "refresh", None)
-    if not callable(refresh_fn):
+async def _invoke_provider_refresh_async(auth_provider: AuthProvider, rejected: str | None) -> bool:
+    refresh_fn = _renewal_of(auth_provider, rejected)
+    if refresh_fn is None:
         return False
     if inspect.iscoroutinefunction(refresh_fn):
         await refresh_fn()
@@ -60,10 +88,9 @@ def refresh_auth_headers(
     """Force-refresh credentials on a trusted origin after an auth challenge."""
     if trusted_authority is None or auth_provider is None:
         return False
-    request_authority = (request.url.scheme, request.url.host, request.url.port)
-    if request_authority != trusted_authority:
+    if not _can_renew(request, trusted_authority):
         return False
-    if not _invoke_provider_refresh(auth_provider):
+    if not _invoke_provider_refresh(auth_provider, request.headers.get("Authorization")):
         return False
     return _replace_sensitive_auth_headers(request, _auth_provider_headers(auth_provider))
 
@@ -77,10 +104,9 @@ async def refresh_auth_headers_async(
     """Async variant of :func:`refresh_auth_headers`."""
     if trusted_authority is None or auth_provider is None:
         return False
-    request_authority = (request.url.scheme, request.url.host, request.url.port)
-    if request_authority != trusted_authority:
+    if not _can_renew(request, trusted_authority):
         return False
-    if not await _invoke_provider_refresh_async(auth_provider):
+    if not await _invoke_provider_refresh_async(auth_provider, request.headers.get("Authorization")):
         return False
     dynamic_headers = await _resolve_dynamic_auth_headers_async(auth_provider)
     return _replace_sensitive_auth_headers(request, dynamic_headers)

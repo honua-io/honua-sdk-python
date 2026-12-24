@@ -102,7 +102,11 @@ instead, and `stream()` and `iter_arrow()` process it incrementally.
 The stream starts at `offset`. The server chooses each page size. The SDK
 clips the final page to the remaining row `limit`. If the stream closes before
 its last page, the read raises `HonuaIncompleteResultError`.
-Omit `limit` to read all matching rows. Setting `limit=0` reads no rows.
+Omit `limit` to read all matching rows. Setting `limit=0` reads no rows, and a
+negative `limit` raises `ValueError`, over every protocol.
+
+Every table of `iter_arrow()` has the columns that the layer declares, with the same
+types, also when a table has no value or no row. A JSON field is a text column there.
 
 Count-only and statistics queries use the unary RPC. A count of zero is
 a valid total. If the server provides no total on a feature response,
@@ -145,6 +149,12 @@ previous page again, repeats a link to the next page, or stops sending rows
 while it still reports more. The error holds `rows_read` and `resume_offset`,
 the offset of the first row that was not read. Rows already yielded by
 `stream()` or `iter_features()` stay valid.
+
+Rows without an ID are compared by their content, so a page of equal rows can look
+like the page before it. The read then relies on the match count or on the links that
+the server sends, for as long as it sends them. A server that sends neither cannot show that it honours the offset,
+and the read raises. A server that refuses to count is read without a count. Page through such a layer with a filter or field list that keeps
+an ID or another distinct value in each row.
 
 ```python
 # Fragment. Needs source: Source

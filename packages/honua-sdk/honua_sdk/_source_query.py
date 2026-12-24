@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
+from ._grpc_calls import GrpcCallOptions
 from ._query import stac_items_refusal
 from ._result_crs import _ogc_crs_uri
 from .errors import HonuaCapabilityNotSupportedError
@@ -26,6 +27,15 @@ def _split_query_call(
     extra_headers: Mapping[str, str] | None = kw.pop("extra_headers", None)
     idempotency_key: str | None = kw.pop("idempotency_key", None)
     return _coerce_query(query, **kw), timeout, extra_headers, idempotency_key
+
+
+def split_grpc_call(
+    query: Query | Mapping[str, Any] | None,
+    options: Mapping[str, Any],
+) -> tuple[Query, GrpcCallOptions]:
+    """Separate the query of a call from the options that a gRPC call takes."""
+    query_model, timeout, extra_headers, idempotency_key = _split_query_call(query, options)
+    return query_model, GrpcCallOptions.for_read(timeout, extra_headers, idempotency_key)
 
 
 _QUERY_OPTION_KEYS = frozenset(

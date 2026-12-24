@@ -2008,10 +2008,18 @@
         "AsyncHonuaAdminClient": {
           "kind": "class",
           "methods": {
+            "alerts": {
+              "kind": "property"
+            },
             "approve_proposal": {
               "async": true,
               "kind": "method",
               "signature": "(self, id: 'str', *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'OperationProposalDetail'"
+            },
+            "cancel_import_job": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, job_id: 'str', *, request_options: 'TransferRequestOptions | None' = None) -> 'CancelImportJobResponse'"
             },
             "check_compatibility": {
               "async": true,
@@ -2022,6 +2030,9 @@
               "async": true,
               "kind": "method",
               "signature": "(self) -> 'None'"
+            },
+            "connections": {
+              "kind": "property"
             },
             "create_connection": {
               "async": true,
@@ -2048,6 +2059,19 @@
               "kind": "method",
               "signature": "(self, conn_id: 'str', *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'TableDiscoveryResponse'"
             },
+            "download_export": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, download_url: 'str', *, destination: 'Path | str | BinaryIO | None' = None, request_options: 'TransferRequestOptions | None' = None) -> 'LayerExportResult'"
+            },
+            "export_layer": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, request: 'LayerExportRequest', *, poll: 'TransferPollOptions | None' = None, request_options: 'TransferRequestOptions | None' = None) -> 'LayerExportResult'"
+            },
+            "folders": {
+              "kind": "property"
+            },
             "get_capabilities": {
               "async": true,
               "kind": "method",
@@ -2067,6 +2091,16 @@
               "async": true,
               "kind": "method",
               "signature": "(self, id: 'str', *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'SecureConnectionDetail'"
+            },
+            "get_export_job": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, operation_id: 'str', *, request_options: 'TransferRequestOptions | None' = None) -> 'ExportJobStatus'"
+            },
+            "get_import_job": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, job_id: 'str', *, request_options: 'TransferRequestOptions | None' = None) -> 'ImportJobStatus'"
             },
             "get_layer_style": {
               "async": true,
@@ -2098,9 +2132,17 @@
               "kind": "method",
               "signature": "(self, *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'AdminVersionResponse'"
             },
+            "import_dataset": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, request: 'DatasetImportRequest', *, poll: 'TransferPollOptions | None' = None, request_options: 'TransferRequestOptions | None' = None) -> 'DatasetImportOutcome'"
+            },
             "job_diagnostics": {
               "kind": "method",
               "signature": "(self) -> \"'AsyncAdminJobDiagnostics'\""
+            },
+            "layers": {
+              "kind": "property"
             },
             "list_connections": {
               "async": true,
@@ -2147,6 +2189,9 @@
               "kind": "method",
               "signature": "(self, service_name: 'str', folder_id: 'str | None', *, if_match: 'str', namespace: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'str | None'"
             },
+            "proposals": {
+              "kind": "property"
+            },
             "publish_layer": {
               "async": true,
               "kind": "method",
@@ -2170,6 +2215,12 @@
               "kind": "method",
               "signature": "(self, request: 'MigrationInventoryScanRequest', *, export_json: 'bool' = False, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'MigrationSourceInventoryArtifact'"
             },
+            "schedules": {
+              "kind": "property"
+            },
+            "services": {
+              "kind": "property"
+            },
             "set_layer_enabled": {
               "async": true,
               "kind": "method",
@@ -2179,6 +2230,9 @@
               "async": true,
               "kind": "method",
               "signature": "(self, conn_id: 'str', enabled: 'bool', service_name: 'str | None' = None, *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'list[PublishedLayerSummary]'"
+            },
+            "styles": {
+              "kind": "property"
             },
             "test_connection": {
               "async": true,
@@ -2239,6 +2293,19 @@
               "async": true,
               "kind": "method",
               "signature": "(self, manifest: 'ToolboxTranslationManifest', *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'ToolboxTranslationReport'"
+            },
+            "wait_for_export_job": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, operation_id: 'str', *, poll: 'TransferPollOptions | None' = None, request_options: 'TransferRequestOptions | None' = None) -> 'ExportJobStatus'"
+            },
+            "wait_for_import_job": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, job_id: 'str', *, poll: 'TransferPollOptions | None' = None, request_options: 'TransferRequestOptions | None' = None) -> 'ImportJobStatus'"
+            },
+            "webhooks": {
+              "kind": "property"
             },
             "with_options": {
               "kind": "method",
@@ -2943,9 +3010,16 @@
         "HonuaAdminClient": {
           "kind": "class",
           "methods": {
+            "alerts": {
+              "kind": "property"
+            },
             "approve_proposal": {
               "kind": "method",
               "signature": "(self, id: 'str', *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'OperationProposalDetail'"
+            },
+            "cancel_import_job": {
+              "kind": "method",
+              "signature": "(self, job_id: 'str', *, request_options: 'TransferRequestOptions | None' = None) -> 'CancelImportJobResponse'"
             },
             "check_compatibility": {
               "kind": "method",
@@ -2954,6 +3028,9 @@
             "close": {
               "kind": "method",
               "signature": "(self) -> 'None'"
+            },
+            "connections": {
+              "kind": "property"
             },
             "create_connection": {
               "kind": "method",
@@ -2975,6 +3052,17 @@
               "kind": "method",
               "signature": "(self, conn_id: 'str', *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'TableDiscoveryResponse'"
             },
+            "download_export": {
+              "kind": "method",
+              "signature": "(self, download_url: 'str', *, destination: 'Path | str | BinaryIO | None' = None, request_options: 'TransferRequestOptions | None' = None) -> 'LayerExportResult'"
+            },
+            "export_layer": {
+              "kind": "method",
+              "signature": "(self, request: 'LayerExportRequest', *, poll: 'TransferPollOptions | None' = None, request_options: 'TransferRequestOptions | None' = None) -> 'LayerExportResult'"
+            },
+            "folders": {
+              "kind": "property"
+            },
             "get_capabilities": {
               "kind": "method",
               "signature": "(self, *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'AdminCapabilitiesResponse'"
@@ -2990,6 +3078,14 @@
             "get_connection": {
               "kind": "method",
               "signature": "(self, id: 'str', *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'SecureConnectionDetail'"
+            },
+            "get_export_job": {
+              "kind": "method",
+              "signature": "(self, operation_id: 'str', *, request_options: 'TransferRequestOptions | None' = None) -> 'ExportJobStatus'"
+            },
+            "get_import_job": {
+              "kind": "method",
+              "signature": "(self, job_id: 'str', *, request_options: 'TransferRequestOptions | None' = None) -> 'ImportJobStatus'"
             },
             "get_layer_style": {
               "kind": "method",
@@ -3015,9 +3111,16 @@
               "kind": "method",
               "signature": "(self, *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'AdminVersionResponse'"
             },
+            "import_dataset": {
+              "kind": "method",
+              "signature": "(self, request: 'DatasetImportRequest', *, poll: 'TransferPollOptions | None' = None, request_options: 'TransferRequestOptions | None' = None) -> 'DatasetImportOutcome'"
+            },
             "job_diagnostics": {
               "kind": "method",
               "signature": "(self) -> \"'AdminJobDiagnostics'\""
+            },
+            "layers": {
+              "kind": "property"
             },
             "list_connections": {
               "kind": "method",
@@ -3055,6 +3158,9 @@
               "kind": "method",
               "signature": "(self, service_name: 'str', folder_id: 'str | None', *, if_match: 'str', namespace: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'str | None'"
             },
+            "proposals": {
+              "kind": "property"
+            },
             "publish_layer": {
               "kind": "method",
               "signature": "(self, conn_id: 'str', request: 'PublishLayerRequest', *, idempotency_key: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'PublishedLayerSummary'"
@@ -3074,6 +3180,12 @@
               "kind": "method",
               "signature": "(self, request: 'MigrationInventoryScanRequest', *, export_json: 'bool' = False, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'MigrationSourceInventoryArtifact'"
             },
+            "schedules": {
+              "kind": "property"
+            },
+            "services": {
+              "kind": "property"
+            },
             "set_layer_enabled": {
               "kind": "method",
               "signature": "(self, conn_id: 'str', layer_id: 'int', enabled: 'bool', service_name: 'str | None' = None, *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'PublishedLayerSummary'"
@@ -3081,6 +3193,9 @@
             "set_service_layers_enabled": {
               "kind": "method",
               "signature": "(self, conn_id: 'str', enabled: 'bool', service_name: 'str | None' = None, *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'list[PublishedLayerSummary]'"
+            },
+            "styles": {
+              "kind": "property"
             },
             "test_connection": {
               "kind": "method",
@@ -3129,6 +3244,17 @@
             "validate_toolbox_translation": {
               "kind": "method",
               "signature": "(self, manifest: 'ToolboxTranslationManifest', *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'ToolboxTranslationReport'"
+            },
+            "wait_for_export_job": {
+              "kind": "method",
+              "signature": "(self, operation_id: 'str', *, poll: 'TransferPollOptions | None' = None, request_options: 'TransferRequestOptions | None' = None) -> 'ExportJobStatus'"
+            },
+            "wait_for_import_job": {
+              "kind": "method",
+              "signature": "(self, job_id: 'str', *, poll: 'TransferPollOptions | None' = None, request_options: 'TransferRequestOptions | None' = None) -> 'ImportJobStatus'"
+            },
+            "webhooks": {
+              "kind": "property"
             },
             "with_options": {
               "kind": "method",
@@ -5755,7 +5881,7 @@
               "name": "page_size"
             },
             {
-              "annotation": "int",
+              "annotation": "int | None",
               "name": "total"
             }
           ],
@@ -5768,7 +5894,7 @@
           },
           "module": "honua_admin._catalog",
           "qualname": "PublishedLayerPage",
-          "signature": "(items: 'list[PublishedLayerSummary]', page: 'int', page_size: 'int', total: 'int') -> None"
+          "signature": "(items: 'list[PublishedLayerSummary]', page: 'int', page_size: 'int', total: 'int | None') -> None"
         },
         "PublishedLayerSummary": {
           "fields": [
@@ -6415,11 +6541,11 @@
               "name": "page_size"
             },
             {
-              "annotation": "int",
+              "annotation": "int | None",
               "name": "total"
             },
             {
-              "annotation": "int",
+              "annotation": "int | None",
               "name": "layer_total"
             }
           ],
@@ -6432,7 +6558,7 @@
           },
           "module": "honua_admin._catalog",
           "qualname": "ServiceListPage",
-          "signature": "(items: 'list[AdminServiceSummary]', page: 'int', page_size: 'int', total: 'int', layer_total: 'int') -> None"
+          "signature": "(items: 'list[AdminServiceSummary]', page: 'int', page_size: 'int', total: 'int | None', layer_total: 'int | None') -> None"
         },
         "ServiceListQuery": {
           "fields": [
@@ -7478,18 +7604,36 @@
         },
         "HonuaGpConfigurationError": {
           "kind": "class",
+          "methods": {
+            "to_dict": {
+              "kind": "method",
+              "signature": "(self) -> 'dict[str, Any]'"
+            }
+          },
           "module": "honua_gp._errors",
           "qualname": "HonuaGpConfigurationError",
           "signature": "(message: 'str') -> 'None'"
         },
         "HonuaGpResolveError": {
           "kind": "class",
+          "methods": {
+            "to_dict": {
+              "kind": "method",
+              "signature": "(self) -> 'dict[str, Any]'"
+            }
+          },
           "module": "honua_gp._errors",
           "qualname": "HonuaGpResolveError",
           "signature": "(path: 'str', *, hint: 'str | None' = None) -> 'None'"
         },
         "HonuaGpUnsupportedError": {
           "kind": "class",
+          "methods": {
+            "to_dict": {
+              "kind": "method",
+              "signature": "(self) -> 'dict[str, Any]'"
+            }
+          },
           "module": "honua_gp._errors",
           "qualname": "HonuaGpUnsupportedError",
           "signature": "(function: 'str', *, compat_anchor: 'str', replacement_hint: 'str | None' = None) -> 'None'"
@@ -8320,6 +8464,11 @@
               "kind": "method",
               "signature": "(self) -> 'BearerToken'"
             },
+            "replace_rejected": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, authorization: 'str | None') -> 'BearerToken'"
+            },
             "revoke": {
               "async": true,
               "kind": "method",
@@ -8403,6 +8552,10 @@
               "async": true,
               "kind": "method",
               "signature": "(self, request: '_cm.CogTileRequest') -> 'BinaryResponse'"
+            },
+            "transfer": {
+              "kind": "method",
+              "signature": "(self) -> 'CogTransferLedger'"
             }
           },
           "module": "honua_sdk._async_cog",
@@ -8412,10 +8565,35 @@
         "AsyncDeviceCodeAuthProvider": {
           "kind": "class",
           "methods": {
+            "auth_headers_async": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self) -> 'Mapping[str, str]'"
+            },
+            "get_token": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self) -> 'BearerToken'"
+            },
             "poll_for_token": {
               "async": true,
               "kind": "method",
               "signature": "(self, authorization: 'DeviceAuthorization', *, sleep: 'Callable[[float], Awaitable[None]] | None' = None, clock: 'Callable[[], datetime] | None' = None) -> 'BearerToken'"
+            },
+            "refresh": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self) -> 'BearerToken'"
+            },
+            "replace_rejected": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, authorization: 'str | None') -> 'BearerToken'"
+            },
+            "revoke": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self) -> 'None'"
             },
             "start_device_authorization": {
               "async": true,
@@ -8787,6 +8965,11 @@
         "AsyncOAuth2PkceAuthProvider": {
           "kind": "class",
           "methods": {
+            "auth_headers_async": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self) -> 'Mapping[str, str]'"
+            },
             "build_authorization_request": {
               "kind": "method",
               "signature": "(self, *, state: 'str | None' = None, extra_params: 'Mapping[str, str] | None' = None) -> 'PkceAuthorizationRequest'"
@@ -8800,6 +8983,26 @@
               "async": true,
               "kind": "method",
               "signature": "(self, code: 'str', auth_request: 'PkceAuthorizationRequest', *, received_state: 'str | None' = None) -> 'BearerToken'"
+            },
+            "get_token": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self) -> 'BearerToken'"
+            },
+            "refresh": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self) -> 'BearerToken'"
+            },
+            "replace_rejected": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, authorization: 'str | None') -> 'BearerToken'"
+            },
+            "revoke": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self) -> 'None'"
             }
           },
           "module": "honua_sdk._oauth_pkce",
@@ -8823,6 +9026,11 @@
               "async": true,
               "kind": "method",
               "signature": "(self) -> 'BearerToken'"
+            },
+            "replace_rejected": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, authorization: 'str | None') -> 'BearerToken'"
             },
             "revoke": {
               "async": true,
@@ -9115,6 +9323,11 @@
               "annotation": "str",
               "default": "'Bearer'",
               "name": "token_type"
+            },
+            {
+              "annotation": "str | None",
+              "default": "None",
+              "name": "refresh_token"
             }
           ],
           "kind": "class",
@@ -9133,7 +9346,7 @@
           },
           "module": "honua_sdk._auth_core",
           "qualname": "BearerToken",
-          "signature": "(access_token: 'str', expires_at: 'datetime | None' = None, token_type: 'str' = 'Bearer') -> None"
+          "signature": "(access_token: 'str', expires_at: 'datetime | None' = None, token_type: 'str' = 'Bearer', refresh_token: 'str | None' = None) -> None"
         },
         "CAPABILITIES": {
           "kind": "constant",
@@ -9171,6 +9384,10 @@
             "refresh": {
               "kind": "method",
               "signature": "(self) -> 'BearerToken'"
+            },
+            "replace_rejected": {
+              "kind": "method",
+              "signature": "(self, authorization: 'str | None') -> 'BearerToken'"
             },
             "revoke": {
               "kind": "method",
@@ -9316,6 +9533,10 @@
             "tile": {
               "kind": "method",
               "signature": "(self, request: '_cm.CogTileRequest') -> 'BinaryResponse'"
+            },
+            "transfer": {
+              "kind": "method",
+              "signature": "(self) -> 'CogTransferLedger'"
             }
           },
           "module": "honua_sdk._cog",
@@ -9440,9 +9661,29 @@
         "DeviceCodeAuthProvider": {
           "kind": "class",
           "methods": {
+            "auth_headers": {
+              "kind": "method",
+              "signature": "(self) -> 'Mapping[str, str]'"
+            },
+            "get_token": {
+              "kind": "method",
+              "signature": "(self) -> 'BearerToken'"
+            },
             "poll_for_token": {
               "kind": "method",
               "signature": "(self, authorization: 'DeviceAuthorization', *, sleep: 'Callable[[float], None] | None' = None, clock: 'Callable[[], datetime] | None' = None) -> 'BearerToken'"
+            },
+            "refresh": {
+              "kind": "method",
+              "signature": "(self) -> 'BearerToken'"
+            },
+            "replace_rejected": {
+              "kind": "method",
+              "signature": "(self, authorization: 'str | None') -> 'BearerToken'"
+            },
+            "revoke": {
+              "kind": "method",
+              "signature": "(self) -> 'None'"
             },
             "start_device_authorization": {
               "kind": "method",
@@ -10616,6 +10857,10 @@
         "OAuth2PkceAuthProvider": {
           "kind": "class",
           "methods": {
+            "auth_headers": {
+              "kind": "method",
+              "signature": "(self) -> 'Mapping[str, str]'"
+            },
             "build_authorization_request": {
               "kind": "method",
               "signature": "(self, *, state: 'str | None' = None, extra_params: 'Mapping[str, str] | None' = None) -> 'PkceAuthorizationRequest'"
@@ -10627,6 +10872,22 @@
             "exchange_code": {
               "kind": "method",
               "signature": "(self, code: 'str', auth_request: 'PkceAuthorizationRequest', *, received_state: 'str | None' = None) -> 'BearerToken'"
+            },
+            "get_token": {
+              "kind": "method",
+              "signature": "(self) -> 'BearerToken'"
+            },
+            "refresh": {
+              "kind": "method",
+              "signature": "(self) -> 'BearerToken'"
+            },
+            "replace_rejected": {
+              "kind": "method",
+              "signature": "(self, authorization: 'str | None') -> 'BearerToken'"
+            },
+            "revoke": {
+              "kind": "method",
+              "signature": "(self) -> 'None'"
             }
           },
           "module": "honua_sdk._oauth_pkce",
@@ -11169,6 +11430,10 @@
             "refresh": {
               "kind": "method",
               "signature": "(self) -> 'BearerToken'"
+            },
+            "replace_rejected": {
+              "kind": "method",
+              "signature": "(self, authorization: 'str | None') -> 'BearerToken'"
             },
             "revoke": {
               "kind": "method",
@@ -12620,6 +12885,10 @@
               "async": true,
               "kind": "method",
               "signature": "(self, request: '_cm.CogTileRequest') -> 'BinaryResponse'"
+            },
+            "transfer": {
+              "kind": "method",
+              "signature": "(self) -> 'CogTransferLedger'"
             }
           },
           "module": "honua_sdk._async_cog",
@@ -12936,6 +13205,10 @@
             "tile": {
               "kind": "method",
               "signature": "(self, request: '_cm.CogTileRequest') -> 'BinaryResponse'"
+            },
+            "transfer": {
+              "kind": "method",
+              "signature": "(self) -> 'CogTransferLedger'"
             }
           },
           "module": "honua_sdk._cog",
@@ -13457,6 +13730,9 @@
               "kind": "method",
               "signature": "(self) -> 'None'"
             },
+            "credential": {
+              "kind": "property"
+            },
             "generate_token": {
               "async": true,
               "kind": "method",
@@ -13487,6 +13763,9 @@
               "kind": "method",
               "signature": "(self, *, request: '_pm.PortalRequestOptions | None' = None) -> '_pm.PortalSelf'"
             },
+            "root_url": {
+              "kind": "property"
+            },
             "search": {
               "async": true,
               "kind": "method",
@@ -13499,6 +13778,12 @@
             "search_pages": {
               "kind": "method",
               "signature": "(self, query: 'str | _pm.PortalSearchOptions | None' = None, *, page_size: 'int' = 25) -> 'AsyncIterator[_pm.PortalSearchResult]'"
+            },
+            "sharing_rest_url": {
+              "kind": "property"
+            },
+            "token": {
+              "kind": "property"
             }
           },
           "module": "honua_sdk.async_portal",
@@ -13563,6 +13848,9 @@
               "kind": "method",
               "signature": "(self) -> 'None'"
             },
+            "credential": {
+              "kind": "property"
+            },
             "generate_token": {
               "kind": "method",
               "signature": "(self, username: 'str', password: 'str', *, options: '_pm.PortalTokenOptions | None' = None) -> '_pm.PortalTokenCredential'"
@@ -13587,6 +13875,9 @@
               "kind": "method",
               "signature": "(self, *, request: '_pm.PortalRequestOptions | None' = None) -> '_pm.PortalSelf'"
             },
+            "root_url": {
+              "kind": "property"
+            },
             "search": {
               "kind": "method",
               "signature": "(self, query: 'str | _pm.PortalSearchOptions | None' = None, *, start: 'int' = 1, num: 'int' = 25) -> '_pm.PortalSearchResult'"
@@ -13598,6 +13889,12 @@
             "search_pages": {
               "kind": "method",
               "signature": "(self, query: 'str | _pm.PortalSearchOptions | None' = None, *, page_size: 'int' = 25) -> 'Iterator[_pm.PortalSearchResult]'"
+            },
+            "sharing_rest_url": {
+              "kind": "property"
+            },
+            "token": {
+              "kind": "property"
             }
           },
           "module": "honua_sdk.portal",
@@ -14593,10 +14890,66 @@
         "AsyncGeoprocessingChain": {
           "kind": "class",
           "methods": {
+            "buffer": {
+              "kind": "method",
+              "signature": "(self, distance: 'float', *, unit: 'str | None' = None, options: 'BufferOptions | None' = None) -> 'Self'"
+            },
+            "clip": {
+              "kind": "method",
+              "signature": "(self, clip_layer: 'OverlayInput', *, options: 'ExecutionOptions | None' = None) -> 'Self'"
+            },
+            "cluster": {
+              "kind": "method",
+              "signature": "(self, options: 'ClusterOptions') -> 'Self'"
+            },
+            "density": {
+              "kind": "method",
+              "signature": "(self, options: 'DensityOptions') -> 'Self'"
+            },
+            "dissolve": {
+              "kind": "method",
+              "signature": "(self, *, fields: 'Sequence[str] | str | None' = None, options: 'DissolveOptions | None' = None) -> 'Self'"
+            },
+            "erase": {
+              "kind": "method",
+              "signature": "(self, erase_layer: 'OverlayInput', *, options: 'ExecutionOptions | None' = None) -> 'Self'"
+            },
+            "hotspot": {
+              "kind": "method",
+              "signature": "(self, options: 'HotspotOptions') -> 'Self'"
+            },
+            "intersect": {
+              "kind": "method",
+              "signature": "(self, overlay_layer: 'OverlayInput', *, options: 'ExecutionOptions | None' = None) -> 'Self'"
+            },
+            "near": {
+              "kind": "method",
+              "signature": "(self, near_layer: 'OverlayInput', options: 'NearOptions | None' = None) -> 'Self'"
+            },
+            "persist": {
+              "kind": "method",
+              "signature": "(self, destination: 'LayerDestination | None' = None, *, layer: 'str | None' = None, options: 'ExecutionOptions | None' = None) -> 'Self'"
+            },
             "run": {
               "async": true,
               "kind": "method",
               "signature": "(self, **options: 'Unpack[ChainRunOptions]') -> 'ChainRunResult'"
+            },
+            "spatial_join": {
+              "kind": "method",
+              "signature": "(self, join_layer: 'LayerInput | OverlayInput', options: 'SpatialJoinOptions | None' = None) -> 'Self'"
+            },
+            "step": {
+              "kind": "method",
+              "signature": "(self, process_id: 'str', inputs: 'Mapping[str, Any] | None' = None, options: 'ExecutionOptions | None' = None) -> 'Self'"
+            },
+            "summarize": {
+              "kind": "method",
+              "signature": "(self, options: 'SummarizeOptions | None' = None) -> 'Self'"
+            },
+            "union": {
+              "kind": "method",
+              "signature": "(self, overlay_layer: 'OverlayInput', *, options: 'ExecutionOptions | None' = None) -> 'Self'"
             }
           },
           "module": "honua_sdk._geoprocessing_chain",
@@ -14606,15 +14959,49 @@
         "AsyncHonuaGeoprocessing": {
           "kind": "class",
           "methods": {
+            "buffer": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self: '_AsyncGpRunner', input_layer: 'LayerInput', distance: 'float', options: 'BufferOptions | None' = None) -> 'JsonObject'"
+            },
+            "chain": {
+              "kind": "method",
+              "signature": "(self: '_AsyncGpRunner', input_layer: 'LayerInput', options: 'ChainOptions | None' = None) -> 'AsyncGeoprocessingChain'"
+            },
+            "clip": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self: '_AsyncGpRunner', input_layer: 'LayerInput', clip_layer: 'OverlayInput', options: 'ExecutionOptions | None' = None) -> 'JsonObject'"
+            },
+            "cluster": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self: '_AsyncGpRunner', input_layer: 'LayerInput', options: 'ClusterOptions') -> 'JsonObject'"
+            },
             "consume_result": {
               "async": true,
               "kind": "method",
               "signature": "(self, results: 'Mapping[str, Any]') -> 'Any'"
             },
+            "contour": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self: '_AsyncGpRunner', raster: 'RasterInput', options: 'ContourOptions') -> 'JsonObject'"
+            },
+            "density": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self: '_AsyncGpRunner', input_layer: 'LayerInput', options: 'DensityOptions') -> 'JsonObject'"
+            },
             "describe": {
               "async": true,
               "kind": "method",
               "signature": "(self, process_id: 'str') -> 'JsonObject'"
+            },
+            "describe_process": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self: '_AsyncGpRunner', process_id: 'str') -> 'ProcessDescription'"
             },
             "dismiss": {
               "async": true,
@@ -14625,6 +15012,16 @@
               "async": true,
               "kind": "method",
               "signature": "(self, job_id: 'str') -> 'DismissOutcome'"
+            },
+            "dissolve": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self: '_AsyncGpRunner', input_layer: 'LayerInput', *, fields: 'Sequence[str] | str | None' = None, options: 'DissolveOptions | None' = None) -> 'JsonObject'"
+            },
+            "erase": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self: '_AsyncGpRunner', input_layer: 'LayerInput', erase_layer: 'OverlayInput', options: 'ExecutionOptions | None' = None) -> 'JsonObject'"
             },
             "execute": {
               "async": true,
@@ -14656,6 +15053,16 @@
               "kind": "method",
               "signature": "(self, process_id: 'str', raster: 'RasterReference', *, zones: 'LayerReference | None' = None, parameters: 'Mapping[str, Any] | None' = None, plan_id: 'str | None' = None, poll_interval: 'float' = 0.5, timeout: 'float | None' = 120.0, raise_on_failure: 'bool' = True) -> 'JsonObject'"
             },
+            "hotspot": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self: '_AsyncGpRunner', input_layer: 'LayerInput', options: 'HotspotOptions') -> 'JsonObject'"
+            },
+            "intersect": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self: '_AsyncGpRunner', input_layer: 'LayerInput', overlay_layer: 'OverlayInput', options: 'ExecutionOptions | None' = None) -> 'JsonObject'"
+            },
             "job": {
               "async": true,
               "kind": "method",
@@ -14665,6 +15072,21 @@
               "async": true,
               "kind": "method",
               "signature": "(self) -> 'JsonObject'"
+            },
+            "list_processes": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self: '_AsyncGpRunner') -> 'list[ProcessSummary]'"
+            },
+            "map_algebra": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self: '_AsyncGpRunner', sources: 'Sequence[RasterBandInput]', expression: 'str', options: 'MapAlgebraOptions | None' = None) -> 'JsonObject'"
+            },
+            "near": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self: '_AsyncGpRunner', input_layer: 'LayerInput', near_layer: 'OverlayInput', options: 'NearOptions | None' = None) -> 'JsonObject'"
             },
             "persist_layer": {
               "async": true,
@@ -14706,6 +15128,21 @@
               "kind": "method",
               "signature": "(self, job_id: 'str | GeoprocessingJob') -> 'JsonObject'"
             },
+            "slope": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self: '_AsyncGpRunner', raster: 'RasterInput', options: 'SlopeOptions | None' = None) -> 'JsonObject'"
+            },
+            "spatial_join": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self: '_AsyncGpRunner', input_layer: 'LayerInput', join_layer: 'LayerInput | OverlayInput', options: 'SpatialJoinOptions | None' = None) -> 'JsonObject'"
+            },
+            "spectral_index": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self: '_AsyncGpRunner', index: 'SpectralIndexPreset', options: 'SpectralIndexOptions') -> 'JsonObject'"
+            },
             "submit": {
               "async": true,
               "kind": "method",
@@ -14746,6 +15183,21 @@
               "kind": "method",
               "signature": "(self, process_id: 'str', inputs: 'Mapping[str, Any]', options: 'SubmissionOptions | None' = None) -> 'GeoprocessingJob'"
             },
+            "summarize": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self: '_AsyncGpRunner', input_layer: 'LayerInput', options: 'SummarizeOptions | None' = None) -> 'JsonObject'"
+            },
+            "union": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self: '_AsyncGpRunner', input_layer: 'LayerInput', overlay_layer: 'OverlayInput', options: 'ExecutionOptions | None' = None) -> 'JsonObject'"
+            },
+            "viewshed": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self: '_AsyncGpRunner', raster: 'RasterInput', options: 'ViewshedOptions') -> 'JsonObject'"
+            },
             "wait": {
               "async": true,
               "kind": "method",
@@ -14759,6 +15211,11 @@
             "with_approved_artifact_origins": {
               "kind": "method",
               "signature": "(self, origins: 'Sequence[str]') -> \"'AsyncHonuaGeoprocessing'\""
+            },
+            "zonal_statistics": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self: '_AsyncGpRunner', raster: 'RasterInput', zones: 'ZonesInput', options: 'ZonalStatisticsOptions | None' = None) -> 'JsonObject'"
             }
           },
           "module": "honua_sdk.geoprocessing",
@@ -15145,9 +15602,65 @@
         "GeoprocessingChain": {
           "kind": "class",
           "methods": {
+            "buffer": {
+              "kind": "method",
+              "signature": "(self, distance: 'float', *, unit: 'str | None' = None, options: 'BufferOptions | None' = None) -> 'Self'"
+            },
+            "clip": {
+              "kind": "method",
+              "signature": "(self, clip_layer: 'OverlayInput', *, options: 'ExecutionOptions | None' = None) -> 'Self'"
+            },
+            "cluster": {
+              "kind": "method",
+              "signature": "(self, options: 'ClusterOptions') -> 'Self'"
+            },
+            "density": {
+              "kind": "method",
+              "signature": "(self, options: 'DensityOptions') -> 'Self'"
+            },
+            "dissolve": {
+              "kind": "method",
+              "signature": "(self, *, fields: 'Sequence[str] | str | None' = None, options: 'DissolveOptions | None' = None) -> 'Self'"
+            },
+            "erase": {
+              "kind": "method",
+              "signature": "(self, erase_layer: 'OverlayInput', *, options: 'ExecutionOptions | None' = None) -> 'Self'"
+            },
+            "hotspot": {
+              "kind": "method",
+              "signature": "(self, options: 'HotspotOptions') -> 'Self'"
+            },
+            "intersect": {
+              "kind": "method",
+              "signature": "(self, overlay_layer: 'OverlayInput', *, options: 'ExecutionOptions | None' = None) -> 'Self'"
+            },
+            "near": {
+              "kind": "method",
+              "signature": "(self, near_layer: 'OverlayInput', options: 'NearOptions | None' = None) -> 'Self'"
+            },
+            "persist": {
+              "kind": "method",
+              "signature": "(self, destination: 'LayerDestination | None' = None, *, layer: 'str | None' = None, options: 'ExecutionOptions | None' = None) -> 'Self'"
+            },
             "run": {
               "kind": "method",
               "signature": "(self, **options: 'Unpack[ChainRunOptions]') -> 'ChainRunResult'"
+            },
+            "spatial_join": {
+              "kind": "method",
+              "signature": "(self, join_layer: 'LayerInput | OverlayInput', options: 'SpatialJoinOptions | None' = None) -> 'Self'"
+            },
+            "step": {
+              "kind": "method",
+              "signature": "(self, process_id: 'str', inputs: 'Mapping[str, Any] | None' = None, options: 'ExecutionOptions | None' = None) -> 'Self'"
+            },
+            "summarize": {
+              "kind": "method",
+              "signature": "(self, options: 'SummarizeOptions | None' = None) -> 'Self'"
+            },
+            "union": {
+              "kind": "method",
+              "signature": "(self, overlay_layer: 'OverlayInput', *, options: 'ExecutionOptions | None' = None) -> 'Self'"
             }
           },
           "module": "honua_sdk._geoprocessing_chain",
@@ -15249,13 +15762,41 @@
         "HonuaGeoprocessing": {
           "kind": "class",
           "methods": {
+            "buffer": {
+              "kind": "method",
+              "signature": "(self: '_SyncGpRunner', input_layer: 'LayerInput', distance: 'float', options: 'BufferOptions | None' = None) -> 'JsonObject'"
+            },
+            "chain": {
+              "kind": "method",
+              "signature": "(self: '_SyncGpRunner', input_layer: 'LayerInput', options: 'ChainOptions | None' = None) -> 'GeoprocessingChain'"
+            },
+            "clip": {
+              "kind": "method",
+              "signature": "(self: '_SyncGpRunner', input_layer: 'LayerInput', clip_layer: 'OverlayInput', options: 'ExecutionOptions | None' = None) -> 'JsonObject'"
+            },
+            "cluster": {
+              "kind": "method",
+              "signature": "(self: '_SyncGpRunner', input_layer: 'LayerInput', options: 'ClusterOptions') -> 'JsonObject'"
+            },
             "consume_result": {
               "kind": "method",
               "signature": "(self, results: 'Mapping[str, Any]') -> 'Any'"
             },
+            "contour": {
+              "kind": "method",
+              "signature": "(self: '_SyncGpRunner', raster: 'RasterInput', options: 'ContourOptions') -> 'JsonObject'"
+            },
+            "density": {
+              "kind": "method",
+              "signature": "(self: '_SyncGpRunner', input_layer: 'LayerInput', options: 'DensityOptions') -> 'JsonObject'"
+            },
             "describe": {
               "kind": "method",
               "signature": "(self, process_id: 'str') -> 'JsonObject'"
+            },
+            "describe_process": {
+              "kind": "method",
+              "signature": "(self: '_SyncGpRunner', process_id: 'str') -> 'ProcessDescription'"
             },
             "dismiss": {
               "kind": "method",
@@ -15264,6 +15805,14 @@
             "dismiss_job": {
               "kind": "method",
               "signature": "(self, job_id: 'str') -> 'DismissOutcome'"
+            },
+            "dissolve": {
+              "kind": "method",
+              "signature": "(self: '_SyncGpRunner', input_layer: 'LayerInput', *, fields: 'Sequence[str] | str | None' = None, options: 'DissolveOptions | None' = None) -> 'JsonObject'"
+            },
+            "erase": {
+              "kind": "method",
+              "signature": "(self: '_SyncGpRunner', input_layer: 'LayerInput', erase_layer: 'OverlayInput', options: 'ExecutionOptions | None' = None) -> 'JsonObject'"
             },
             "execute": {
               "kind": "method",
@@ -15289,6 +15838,14 @@
               "kind": "method",
               "signature": "(self, process_id: 'str', raster: 'RasterReference', *, zones: 'LayerReference | None' = None, parameters: 'Mapping[str, Any] | None' = None, plan_id: 'str | None' = None, poll_interval: 'float' = 0.5, timeout: 'float | None' = 120.0, raise_on_failure: 'bool' = True) -> 'JsonObject'"
             },
+            "hotspot": {
+              "kind": "method",
+              "signature": "(self: '_SyncGpRunner', input_layer: 'LayerInput', options: 'HotspotOptions') -> 'JsonObject'"
+            },
+            "intersect": {
+              "kind": "method",
+              "signature": "(self: '_SyncGpRunner', input_layer: 'LayerInput', overlay_layer: 'OverlayInput', options: 'ExecutionOptions | None' = None) -> 'JsonObject'"
+            },
             "job": {
               "kind": "method",
               "signature": "(self, job_id: 'str') -> 'GeoprocessingJob'"
@@ -15296,6 +15853,18 @@
             "jobs": {
               "kind": "method",
               "signature": "(self) -> 'JsonObject'"
+            },
+            "list_processes": {
+              "kind": "method",
+              "signature": "(self: '_SyncGpRunner') -> 'list[ProcessSummary]'"
+            },
+            "map_algebra": {
+              "kind": "method",
+              "signature": "(self: '_SyncGpRunner', sources: 'Sequence[RasterBandInput]', expression: 'str', options: 'MapAlgebraOptions | None' = None) -> 'JsonObject'"
+            },
+            "near": {
+              "kind": "method",
+              "signature": "(self: '_SyncGpRunner', input_layer: 'LayerInput', near_layer: 'OverlayInput', options: 'NearOptions | None' = None) -> 'JsonObject'"
             },
             "persist_layer": {
               "kind": "method",
@@ -15329,6 +15898,18 @@
               "kind": "method",
               "signature": "(self, job_id: 'str | GeoprocessingJob') -> 'JsonObject'"
             },
+            "slope": {
+              "kind": "method",
+              "signature": "(self: '_SyncGpRunner', raster: 'RasterInput', options: 'SlopeOptions | None' = None) -> 'JsonObject'"
+            },
+            "spatial_join": {
+              "kind": "method",
+              "signature": "(self: '_SyncGpRunner', input_layer: 'LayerInput', join_layer: 'LayerInput | OverlayInput', options: 'SpatialJoinOptions | None' = None) -> 'JsonObject'"
+            },
+            "spectral_index": {
+              "kind": "method",
+              "signature": "(self: '_SyncGpRunner', index: 'SpectralIndexPreset', options: 'SpectralIndexOptions') -> 'JsonObject'"
+            },
             "submit": {
               "kind": "method",
               "signature": "(self, process_id: 'str', layer: 'LayerReference', *, parameters: 'Mapping[str, Any] | None' = None, respond_async: 'bool' = True) -> 'GeoprocessingJob'"
@@ -15361,6 +15942,18 @@
               "kind": "method",
               "signature": "(self, process_id: 'str', inputs: 'Mapping[str, Any]', options: 'SubmissionOptions | None' = None) -> 'GeoprocessingJob'"
             },
+            "summarize": {
+              "kind": "method",
+              "signature": "(self: '_SyncGpRunner', input_layer: 'LayerInput', options: 'SummarizeOptions | None' = None) -> 'JsonObject'"
+            },
+            "union": {
+              "kind": "method",
+              "signature": "(self: '_SyncGpRunner', input_layer: 'LayerInput', overlay_layer: 'OverlayInput', options: 'ExecutionOptions | None' = None) -> 'JsonObject'"
+            },
+            "viewshed": {
+              "kind": "method",
+              "signature": "(self: '_SyncGpRunner', raster: 'RasterInput', options: 'ViewshedOptions') -> 'JsonObject'"
+            },
             "wait": {
               "kind": "method",
               "signature": "(self, job: 'GeoprocessingJob | str', *, poll_interval: 'float' = 0.5, timeout: 'float | None' = 120.0) -> 'GeoprocessingJob'"
@@ -15372,6 +15965,10 @@
             "with_approved_artifact_origins": {
               "kind": "method",
               "signature": "(self, origins: 'Sequence[str]') -> \"'HonuaGeoprocessing'\""
+            },
+            "zonal_statistics": {
+              "kind": "method",
+              "signature": "(self: '_SyncGpRunner', raster: 'RasterInput', zones: 'ZonesInput', options: 'ZonalStatisticsOptions | None' = None) -> 'JsonObject'"
             }
           },
           "module": "honua_sdk.geoprocessing",
@@ -17063,6 +17660,14 @@
             }
           ],
           "kind": "class",
+          "methods": {
+            "boxes": {
+              "kind": "property"
+            },
+            "needs_every_row": {
+              "kind": "property"
+            }
+          },
           "module": "honua_sdk.io._flatgeobuf",
           "qualname": "FlatGeobufReadOptions",
           "signature": "(bbox: 'tuple[float, float, float, float] | None' = None, columns: 'tuple[str, ...] | None' = None, max_features: 'int | None' = None, where: 'str | None' = None, time_field: 'str | None' = None, time_range: 'tuple[TimeBound, TimeBound] | None' = None, order_by: 'str | Sequence[str] | None' = None, backend: \"Literal['auto', 'pyogrio', 'fiona']\" = 'auto') -> None"
@@ -17129,6 +17734,14 @@
             }
           ],
           "kind": "class",
+          "methods": {
+            "boxes": {
+              "kind": "property"
+            },
+            "needs_every_row": {
+              "kind": "property"
+            }
+          },
           "module": "honua_sdk.io._geoparquet",
           "qualname": "GeoParquetReadOptions",
           "signature": "(bbox: 'tuple[float, float, float, float] | None' = None, columns: 'tuple[str, ...] | None' = None, max_features: 'int | None' = None, where: 'str | None' = None, time_field: 'str | None' = None, time_range: 'tuple[TimeBound, TimeBound] | None' = None, order_by: 'str | Sequence[str] | None' = None) -> None"
@@ -17190,6 +17803,11 @@
               "kind": "method",
               "signature": "(self, feature_id: 'FeatureId', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'None'"
             },
+            "h3": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, resolution: 'int', *, extra_params: 'Mapping[str, Any] | None' = None) -> \"'H3AggregationResult'\""
+            },
             "item": {
               "async": true,
               "kind": "method",
@@ -17222,6 +17840,11 @@
               "async": true,
               "kind": "method",
               "signature": "(self, feature_id: 'FeatureId', patch: 'Mapping[str, Any]', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'JsonObject'"
+            },
+            "query_h3": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, resolution: 'int', *, extra_params: 'Mapping[str, Any] | None' = None) -> \"'H3AggregationResult'\""
             },
             "queryables": {
               "async": true,
@@ -17270,6 +17893,11 @@
               "kind": "method",
               "signature": "(self, collection_id: 'FeatureId', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None) -> 'JsonObject'"
             },
+            "h3": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, collection_id: 'FeatureId', resolution: 'int', *, extra_params: 'Mapping[str, Any] | None' = None) -> \"'H3AggregationResult'\""
+            },
             "item": {
               "async": true,
               "kind": "method",
@@ -17302,6 +17930,11 @@
               "async": true,
               "kind": "method",
               "signature": "(self, collection_id: 'FeatureId', feature_id: 'FeatureId', patch: 'Mapping[str, Any]', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'JsonObject'"
+            },
+            "query_h3": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, collection_id: 'FeatureId', resolution: 'int', *, extra_params: 'Mapping[str, Any] | None' = None) -> \"'H3AggregationResult'\""
             },
             "queryables": {
               "async": true,
@@ -17344,6 +17977,10 @@
               "kind": "method",
               "signature": "(self, feature_id: 'FeatureId', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'None'"
             },
+            "h3": {
+              "kind": "method",
+              "signature": "(self, resolution: 'int', *, extra_params: 'Mapping[str, Any] | None' = None) -> \"'H3AggregationResult'\""
+            },
             "item": {
               "kind": "method",
               "signature": "(self, feature_id: 'FeatureId', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, crs: 'str | None' = None) -> 'JsonObject'"
@@ -17371,6 +18008,10 @@
             "patch_item": {
               "kind": "method",
               "signature": "(self, feature_id: 'FeatureId', patch: 'Mapping[str, Any]', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'JsonObject'"
+            },
+            "query_h3": {
+              "kind": "method",
+              "signature": "(self, resolution: 'int', *, extra_params: 'Mapping[str, Any] | None' = None) -> \"'H3AggregationResult'\""
             },
             "queryables": {
               "kind": "method",
@@ -17412,6 +18053,10 @@
               "kind": "method",
               "signature": "(self, collection_id: 'FeatureId', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None) -> 'JsonObject'"
             },
+            "h3": {
+              "kind": "method",
+              "signature": "(self, collection_id: 'FeatureId', resolution: 'int', *, extra_params: 'Mapping[str, Any] | None' = None) -> \"'H3AggregationResult'\""
+            },
             "item": {
               "kind": "method",
               "signature": "(self, collection_id: 'FeatureId', feature_id: 'FeatureId', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, crs: 'str | None' = None) -> 'JsonObject'"
@@ -17439,6 +18084,10 @@
             "patch_item": {
               "kind": "method",
               "signature": "(self, collection_id: 'FeatureId', feature_id: 'FeatureId', patch: 'Mapping[str, Any]', *, response_format: 'str' = 'json', extra_params: 'Mapping[str, Any] | None' = None, crs: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None, idempotency_key: 'str | None' = None) -> 'JsonObject'"
+            },
+            "query_h3": {
+              "kind": "method",
+              "signature": "(self, collection_id: 'FeatureId', resolution: 'int', *, extra_params: 'Mapping[str, Any] | None' = None) -> \"'H3AggregationResult'\""
             },
             "queryables": {
               "kind": "method",
@@ -18236,6 +18885,9 @@
               "kind": "method",
               "signature": "(self) -> 'None'"
             },
+            "credential": {
+              "kind": "property"
+            },
             "generate_token": {
               "async": true,
               "kind": "method",
@@ -18266,6 +18918,9 @@
               "kind": "method",
               "signature": "(self, *, request: '_pm.PortalRequestOptions | None' = None) -> '_pm.PortalSelf'"
             },
+            "root_url": {
+              "kind": "property"
+            },
             "search": {
               "async": true,
               "kind": "method",
@@ -18278,6 +18933,12 @@
             "search_pages": {
               "kind": "method",
               "signature": "(self, query: 'str | _pm.PortalSearchOptions | None' = None, *, page_size: 'int' = 25) -> 'AsyncIterator[_pm.PortalSearchResult]'"
+            },
+            "sharing_rest_url": {
+              "kind": "property"
+            },
+            "token": {
+              "kind": "property"
             }
           },
           "module": "honua_sdk.async_portal",
@@ -18325,6 +18986,16 @@
         "AsyncODataClient": {
           "kind": "class",
           "methods": {
+            "create_entity": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, entity: 'Mapping[str, Any]', **options: 'Unpack[ODataCreateOptions]') -> 'JsonObject'"
+            },
+            "delete_entity": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, layer_id: 'int', object_id: 'int', **options: 'Unpack[ODataWriteOptions]') -> 'None'"
+            },
             "feature": {
               "async": true,
               "kind": "method",
@@ -18380,10 +19051,20 @@
               "kind": "method",
               "signature": "(self, *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'str'"
             },
+            "patch_entity": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, layer_id: 'int', object_id: 'int', patch: 'Mapping[str, Any]', **options: 'Unpack[ODataWriteOptions]') -> 'JsonObject'"
+            },
             "service_document": {
               "async": true,
               "kind": "method",
               "signature": "(self, *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'JsonObject'"
+            },
+            "update_entity": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, layer_id: 'int', object_id: 'int', entity: 'Mapping[str, Any]', **options: 'Unpack[ODataWriteOptions]') -> 'JsonObject'"
             }
           },
           "module": "honua_sdk.protocols.odata",
@@ -18509,10 +19190,20 @@
               "kind": "method",
               "signature": "(self, process_id: 'str', payload: 'Mapping[str, Any]') -> 'JsonObject'"
             },
+            "execute_bytes": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, process_id: 'str', payload: 'Mapping[str, Any]') -> 'bytes'"
+            },
             "job": {
               "async": true,
               "kind": "method",
               "signature": "(self, job_id: 'str') -> 'JsonObject'"
+            },
+            "job_result_bytes": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, job_id: 'str') -> 'bytes'"
             },
             "job_results": {
               "async": true,
@@ -18750,6 +19441,9 @@
               "kind": "method",
               "signature": "(self) -> 'None'"
             },
+            "endpoint": {
+              "kind": "property"
+            },
             "fetch_asset": {
               "async": true,
               "kind": "method",
@@ -18765,10 +19459,19 @@
               "kind": "method",
               "signature": "(self, fetch_options: 'SceneAccessFetchOptions | None' = None) -> 'TilesetDocument'"
             },
+            "is_protected": {
+              "kind": "property"
+            },
             "refresh_session": {
               "async": true,
               "kind": "method",
               "signature": "(self, timeout: 'float | httpx.Timeout | None' = None) -> 'None'"
+            },
+            "resolution": {
+              "kind": "property"
+            },
+            "scene_id": {
+              "kind": "property"
             },
             "session": {
               "kind": "property"
@@ -19018,10 +19721,30 @@
         "AsyncSceneAccessSession": {
           "kind": "class",
           "methods": {
+            "allowed_methods": {
+              "kind": "property"
+            },
+            "apply_to_request": {
+              "kind": "method",
+              "signature": "(self, request: 'httpx.Request', *, utc_now: 'datetime | None' = None) -> 'bool'"
+            },
+            "asset_scopes": {
+              "kind": "property"
+            },
+            "canonical_cache_key": {
+              "kind": "method",
+              "signature": "(self, url: 'str') -> 'str'"
+            },
             "close": {
               "async": true,
               "kind": "method",
               "signature": "(self) -> 'None'"
+            },
+            "contract_version": {
+              "kind": "property"
+            },
+            "expires_at": {
+              "kind": "property"
             },
             "fetch": {
               "async": true,
@@ -19038,12 +19761,36 @@
               "kind": "method",
               "signature": "(self, base_url: 'str', target_uri: 'str') -> 'BinaryResponse'"
             },
+            "is_expired": {
+              "kind": "method",
+              "signature": "(self, utc_now: 'datetime | None' = None) -> 'bool'"
+            },
+            "is_in_scope": {
+              "kind": "method",
+              "signature": "(self, url: 'str') -> 'bool'"
+            },
             "refresh": {
               "async": true,
               "kind": "method",
               "signature": "(self, timeout: 'float | httpx.Timeout | None' = None) -> 'None'"
             },
+            "refresh_after": {
+              "kind": "property"
+            },
             "request_hook": {
+              "kind": "property"
+            },
+            "scene_id": {
+              "kind": "property"
+            },
+            "selected_transport": {
+              "kind": "property"
+            },
+            "should_refresh": {
+              "kind": "method",
+              "signature": "(self, utc_now: 'datetime | None' = None) -> 'bool'"
+            },
+            "transports": {
               "kind": "property"
             }
           },
@@ -21351,6 +22098,9 @@
               "kind": "method",
               "signature": "(self) -> 'None'"
             },
+            "credential": {
+              "kind": "property"
+            },
             "generate_token": {
               "kind": "method",
               "signature": "(self, username: 'str', password: 'str', *, options: '_pm.PortalTokenOptions | None' = None) -> '_pm.PortalTokenCredential'"
@@ -21375,6 +22125,9 @@
               "kind": "method",
               "signature": "(self, *, request: '_pm.PortalRequestOptions | None' = None) -> '_pm.PortalSelf'"
             },
+            "root_url": {
+              "kind": "property"
+            },
             "search": {
               "kind": "method",
               "signature": "(self, query: 'str | _pm.PortalSearchOptions | None' = None, *, start: 'int' = 1, num: 'int' = 25) -> '_pm.PortalSearchResult'"
@@ -21386,6 +22139,12 @@
             "search_pages": {
               "kind": "method",
               "signature": "(self, query: 'str | _pm.PortalSearchOptions | None' = None, *, page_size: 'int' = 25) -> 'Iterator[_pm.PortalSearchResult]'"
+            },
+            "sharing_rest_url": {
+              "kind": "property"
+            },
+            "token": {
+              "kind": "property"
             }
           },
           "module": "honua_sdk.portal",
@@ -22729,6 +23488,14 @@
         "ODataClient": {
           "kind": "class",
           "methods": {
+            "create_entity": {
+              "kind": "method",
+              "signature": "(self, entity: 'Mapping[str, Any]', **options: 'Unpack[ODataCreateOptions]') -> 'JsonObject'"
+            },
+            "delete_entity": {
+              "kind": "method",
+              "signature": "(self, layer_id: 'int', object_id: 'int', **options: 'Unpack[ODataWriteOptions]') -> 'None'"
+            },
             "feature": {
               "kind": "method",
               "signature": "(self, layer_id: 'int', object_id: 'int', *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'JsonObject'"
@@ -22777,9 +23544,17 @@
               "kind": "method",
               "signature": "(self, *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'str'"
             },
+            "patch_entity": {
+              "kind": "method",
+              "signature": "(self, layer_id: 'int', object_id: 'int', patch: 'Mapping[str, Any]', **options: 'Unpack[ODataWriteOptions]') -> 'JsonObject'"
+            },
             "service_document": {
               "kind": "method",
               "signature": "(self, *, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'JsonObject'"
+            },
+            "update_entity": {
+              "kind": "method",
+              "signature": "(self, layer_id: 'int', object_id: 'int', entity: 'Mapping[str, Any]', **options: 'Unpack[ODataWriteOptions]') -> 'JsonObject'"
             }
           },
           "module": "honua_sdk.protocols.odata",
@@ -23039,9 +23814,17 @@
               "kind": "method",
               "signature": "(self, process_id: 'str', payload: 'Mapping[str, Any]') -> 'JsonObject'"
             },
+            "execute_bytes": {
+              "kind": "method",
+              "signature": "(self, process_id: 'str', payload: 'Mapping[str, Any]') -> 'bytes'"
+            },
             "job": {
               "kind": "method",
               "signature": "(self, job_id: 'str') -> 'JsonObject'"
+            },
+            "job_result_bytes": {
+              "kind": "method",
+              "signature": "(self, job_id: 'str') -> 'bytes'"
             },
             "job_results": {
               "kind": "method",
@@ -23286,6 +24069,9 @@
               "kind": "method",
               "signature": "(self) -> 'None'"
             },
+            "endpoint": {
+              "kind": "property"
+            },
             "fetch_asset": {
               "kind": "method",
               "signature": "(self, target_uri: 'str | None' = None, *, fetch_options: 'SceneAccessFetchOptions | None' = None) -> 'BinaryResponse'"
@@ -23298,9 +24084,18 @@
               "kind": "method",
               "signature": "(self, fetch_options: 'SceneAccessFetchOptions | None' = None) -> 'TilesetDocument'"
             },
+            "is_protected": {
+              "kind": "property"
+            },
             "refresh_session": {
               "kind": "method",
               "signature": "(self, timeout: 'float | httpx.Timeout | None' = None) -> 'None'"
+            },
+            "resolution": {
+              "kind": "property"
+            },
+            "scene_id": {
+              "kind": "property"
             },
             "session": {
               "kind": "property"
@@ -26136,9 +26931,29 @@
         "SceneAccessSession": {
           "kind": "class",
           "methods": {
+            "allowed_methods": {
+              "kind": "property"
+            },
+            "apply_to_request": {
+              "kind": "method",
+              "signature": "(self, request: 'httpx.Request', *, utc_now: 'datetime | None' = None) -> 'bool'"
+            },
+            "asset_scopes": {
+              "kind": "property"
+            },
+            "canonical_cache_key": {
+              "kind": "method",
+              "signature": "(self, url: 'str') -> 'str'"
+            },
             "close": {
               "kind": "method",
               "signature": "(self) -> 'None'"
+            },
+            "contract_version": {
+              "kind": "property"
+            },
+            "expires_at": {
+              "kind": "property"
             },
             "fetch": {
               "kind": "method",
@@ -26152,11 +26967,35 @@
               "kind": "method",
               "signature": "(self, base_url: 'str', target_uri: 'str') -> 'BinaryResponse'"
             },
+            "is_expired": {
+              "kind": "method",
+              "signature": "(self, utc_now: 'datetime | None' = None) -> 'bool'"
+            },
+            "is_in_scope": {
+              "kind": "method",
+              "signature": "(self, url: 'str') -> 'bool'"
+            },
             "refresh": {
               "kind": "method",
               "signature": "(self, timeout: 'float | httpx.Timeout | None' = None) -> 'None'"
             },
+            "refresh_after": {
+              "kind": "property"
+            },
             "request_hook": {
+              "kind": "property"
+            },
+            "scene_id": {
+              "kind": "property"
+            },
+            "selected_transport": {
+              "kind": "property"
+            },
+            "should_refresh": {
+              "kind": "method",
+              "signature": "(self, utc_now: 'datetime | None' = None) -> 'bool'"
+            },
+            "transports": {
               "kind": "property"
             }
           },

@@ -7,6 +7,7 @@ import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from http import HTTPStatus
 from typing import Any
 
 import anyio
@@ -37,6 +38,8 @@ from ._oauth_refresh_base import (
 DEVICE_CODE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code"
 DEFAULT_DEVICE_POLL_INTERVAL_SECONDS = 5.0
 RFC8628_SLOW_DOWN_INCREMENT_SECONDS = 5.0
+
+_SERVER_ERROR_MIN = 500
 
 
 @dataclass(frozen=True)
@@ -187,9 +190,14 @@ def _resolve_retry_wait(
 ) -> float:
     if exc.error_code == "authorization_pending":
         return current_interval
-    if exc.error_code == "slow_down":
+    if exc.error_code == "slow_down" or _is_temporary(exc):
         return current_interval + slow_down_increment
     raise exc
+
+
+def _is_temporary(exc: OAuthError) -> bool:
+    status = exc.status_code or 0
+    return exc.error_code == "transport_error" or status == HTTPStatus.TOO_MANY_REQUESTS or status >= _SERVER_ERROR_MIN
 
 
 def _remaining_or_expired(expires_at: datetime, now: datetime, cause: OAuthError | None = None) -> float:

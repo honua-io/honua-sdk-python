@@ -36,6 +36,7 @@ from ._retry_core import (
     is_stream_bounded_request,
     needs_envelope_inspection,
     normalize_retry_methods,
+    reads_whole_body,
     retry_trigger_label,
     should_retry_request,
     should_retry_response,
@@ -188,14 +189,12 @@ class RetryTransport(httpx.BaseTransport):
             request.extensions[RETRIES_EXTENSION] = state.attempt
             try:
                 response = self._wrapped.handle_request(request)
+                self._read_body(request, response)
             except _RETRIABLE_TRANSPORT_EXCEPTIONS as exc:
                 if state.remaining <= 0:
                     raise
                 self._wait_after_transport_error(exc, state)
                 continue
-
-            if not is_stream_bounded_request(request) and needs_envelope_inspection(response):
-                _read_envelope_bounded(response)
 
             if not state.auth_refreshed and self._try_auth_refresh(request, response):
                 state.auth_refreshed = True
@@ -209,9 +208,27 @@ class RetryTransport(httpx.BaseTransport):
             # underlying connection is returned to the pool during the backoff
             # window. Holding it across the sleep would tie up pooled capacity
             # under a 429/503 storm exactly when the server is already degraded.
-            _read_error_body(response)
-            response.close()
+            self._release(response)
             self._wait_after_answer(answer, state)
+
+    def _read_body(self, request: httpx.Request, response: httpx.Response) -> None:
+        try:
+            if response.is_success and reads_whole_body(request):
+                response.read()
+            elif not is_stream_bounded_request(request) and needs_envelope_inspection(response):
+                _read_envelope_bounded(response)
+        except BaseException:
+            response.close()
+            raise
+
+    def _release(self, response: httpx.Response) -> None:
+        """Keep the start of an error body and give the connection back, also when the body is lost."""
+        try:
+            _read_error_body(response)
+        except httpx.TransportError:
+            response._content = b""
+        finally:
+            response.close()
 
     def _resolve_retry_budget(self, request: httpx.Request) -> int:
         if not should_retry_request(request, self._retry_methods):
@@ -226,9 +243,13 @@ class RetryTransport(httpx.BaseTransport):
             return False
         # Release the challenge response before refreshing credentials so a failing
         # refresh callback never leaks a pooled connection or deadlocks a shared pool.
-        _read_error_body(response)
-        response.close()
-        if not self._auth_refresh(request):
+        self._release(response)
+        try:
+            if not self._auth_refresh(request):
+                return False
+        except Exception:
+            _LOGGER.warning("Could not renew the credentials that the server refused.")
+            _LOGGER.debug("Credential renewal failed.", exc_info=True)
             return False
         _LOGGER.debug("Retrying %s %s after reactive auth refresh", request.method, request.url.path)
         return True

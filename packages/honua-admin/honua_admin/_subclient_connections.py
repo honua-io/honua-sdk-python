@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Unpack
 
-from honua_sdk.http import decode_model_list, encode_path_segment
+from honua_sdk.http import check_content, decode_model_list, encode_path_segment
 
 from ._models import (
     ConnectionTestResult,
@@ -118,7 +118,7 @@ def _delete_spec(connection_id: str, options: AdminWriteOptions) -> RawEndpoint[
     return RawEndpoint(
         "DELETE",
         _connection_path(connection_id),
-        lambda _response: None,
+        check_content,
         timeout=options.get("timeout"),
         extra_headers=options.get("extra_headers"),
         idempotency_key=options.get("idempotency_key"),

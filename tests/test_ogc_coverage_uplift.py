@@ -72,13 +72,16 @@ class TestPrivateHelpers:
             ((None, 25, None), PageWindow(25, 25)),
             ((0, None, None), PageWindow(100)),
             ((-5, None, -3), PageWindow(100)),
-            ((None, -1, None), PageWindow(100, 0)),
             ((None, None, 12), PageWindow(100, None, 12)),
             ((None, None, "7"), PageWindow(100, None, 7)),
         ],
     )
     def test_page_window(self, requested: tuple[Any, Any, Any], window: PageWindow) -> None:
         assert json_page_window(*requested) == window
+
+    def test_a_negative_limit_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="limit must be non-negative"):
+            json_page_window(None, -1, None)
 
 
 # Sync HonuaOgcFeatures coverage

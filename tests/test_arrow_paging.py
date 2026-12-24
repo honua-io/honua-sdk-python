@@ -11,7 +11,7 @@ import pytest
 from _arrow_tables import arrow_table
 from _large_layer import LargeLayer
 
-from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaIncompleteResultError
+from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaHttpError, HonuaIncompleteResultError
 
 pytestmark = pytest.mark.anyio
 
@@ -156,6 +156,22 @@ async def test_equal_pages_from_a_server_that_honours_the_offset_are_all_read(mo
     expected = [1] * 25 + [26, 27, 28, 29, 30]
     assert await _read_both(monkeypatch, layer, page_size=10) == (expected, expected)
     assert layer.offsets == [0, 10, 30, 20] * 2
+
+
+class LayerWithHighestOffset(ZoneLayer):
+    def page(self, extra_params: dict[str, Any]) -> Any:
+        if int(extra_params["resultOffset"]) > 15:
+            raise HonuaHttpError(400, "The offset is too high.")
+        return super().page(extra_params)
+
+
+@pytest.mark.parametrize("read", [_read_sync, _read_async])
+async def test_a_server_with_a_highest_offset_still_answers_a_limited_read(
+    monkeypatch: pytest.MonkeyPatch, read: Any
+) -> None:
+    layer = LayerWithHighestOffset(row_count=30, max_record_count=5, honours_offset=True)
+
+    assert await read(monkeypatch, layer, page_size=5, limit=15) == [1] * 15
 
 
 @pytest.mark.parametrize("read", [_read_sync, _read_async])

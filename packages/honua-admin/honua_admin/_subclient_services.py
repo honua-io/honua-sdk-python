@@ -63,12 +63,8 @@ def _mapserver_settings_body(options: MapServerSettingsUpdateOptions) -> dict[st
         "default_transparent": options.get("default_transparent"),
         "max_features_per_layer": options.get("max_features_per_layer"),
     }
-    merged: dict[str, Any] = {k: v for k, v in explicit.items() if v is not None}
-    extra_settings = options.get("extra_settings")
-    if extra_settings:
-        for key, value in extra_settings.items():
-            merged.setdefault(key, value)
-    return {_to_camel(key): value for key, value in merged.items()}
+    extra = {_to_camel(key): value for key, value in (options.get("extra_settings") or {}).items()}
+    return {**extra, **{_to_camel(key): value for key, value in explicit.items() if value is not None}}
 
 
 def _list_page_spec(query: ServiceListQuery | None, options: AdminCallOptions) -> JsonEndpoint[ServiceListPage]:

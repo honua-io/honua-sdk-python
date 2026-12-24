@@ -21,6 +21,7 @@ from ._http import (
     merge_request_headers,
     normalize_base_url,
     sticky_timeout,
+    under_base_path,
     validate_external_client_auth_configuration,
 )
 from ._portal_models import (
@@ -95,7 +96,8 @@ def resolve_feature_service_url(url: str, *, portal_root_url: str | None = None)
     if candidate.startswith("/") and not candidate.startswith("//"):
         if not portal_root_url:
             raise ValueError("A root-relative Feature Service URL requires a portal_root_url.")
-        candidate = urljoin(portal_root_url.rstrip("/") + "/", candidate)
+        root = httpx.URL(normalize_base_url(portal_root_url))
+        candidate = urljoin(str(root), under_base_path(candidate, root))
 
     parts = urlsplit(candidate)
     if parts.scheme.lower() not in {"http", "https"} or not parts.hostname:

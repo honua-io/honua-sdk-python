@@ -4,12 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from threading import RLock
 
-import anyio
 import httpx
 
-from ._auth_core import BearerToken, InMemoryTokenStore, TokenStore
+from ._auth_core import BearerToken, TokenStore
 from ._oauth_common import (
     DEFAULT_OAUTH_TIMEOUT_SECONDS,
     DEFAULT_REFRESH_WINDOW_SECONDS,
@@ -26,6 +24,7 @@ from ._oauth_common import (
     validate_refresh_window,
 )
 from ._oauth_refresh_base import build_revocation_request
+from ._token_cache import AsyncTokenCache, TokenCache
 
 
 @dataclass(frozen=True)
@@ -91,7 +90,7 @@ class ClientCredentialsConfig:
         return build_revocation_request(self, token)
 
 
-class ClientCredentialsAuthProvider:
+class ClientCredentialsAuthProvider(TokenCache):
     """Thread-safe OAuth2 client-credentials auth provider (sync)."""
 
     def __init__(
@@ -101,32 +100,15 @@ class ClientCredentialsAuthProvider:
         token_store: TokenStore | None = None,
         client: httpx.Client | None = None,
     ) -> None:
+        super().__init__(token_store, validate_refresh_window(config.refresh_window_seconds))
         self._config = config
-        self._store = token_store or InMemoryTokenStore()
         self._client = client
-        self._refresh_window = validate_refresh_window(config.refresh_window_seconds)
-        self._lock = RLock()
 
     def __repr__(self) -> str:
         return (
             f"ClientCredentialsAuthProvider(token_endpoint={self._config.token_endpoint!r}, "
             f"client_id={self._config.client_id!r})"
         )
-
-    def auth_headers(self) -> Mapping[str, str]:
-        return {"Authorization": self.get_token().authorization_value}
-
-    def get_token(self) -> BearerToken:
-        with self._lock:
-            token = self._store.get()
-            if token is None or token.expires_within(self._refresh_window):
-                token = self._refresh_locked()
-            return token
-
-    def refresh(self) -> BearerToken:
-        """Force a fresh client-credentials token request and update the store."""
-        with self._lock:
-            return self._refresh_locked()
 
     def revoke(self) -> None:
         """Revoke the cached token when a revocation endpoint is configured and clear the cache."""
@@ -145,7 +127,7 @@ class ClientCredentialsAuthProvider:
         return token
 
 
-class AsyncClientCredentialsAuthProvider:
+class AsyncClientCredentialsAuthProvider(AsyncTokenCache):
     """Async OAuth2 client-credentials auth provider with single-flight ``anyio.Lock``."""
 
     def __init__(
@@ -155,33 +137,15 @@ class AsyncClientCredentialsAuthProvider:
         token_store: TokenStore | None = None,
         client: httpx.AsyncClient | None = None,
     ) -> None:
+        super().__init__(token_store, validate_refresh_window(config.refresh_window_seconds))
         self._config = config
-        self._store = token_store or InMemoryTokenStore()
         self._client = client
-        self._refresh_window = validate_refresh_window(config.refresh_window_seconds)
-        self._lock = anyio.Lock()
 
     def __repr__(self) -> str:
         return (
             f"AsyncClientCredentialsAuthProvider(token_endpoint={self._config.token_endpoint!r}, "
             f"client_id={self._config.client_id!r})"
         )
-
-    async def auth_headers_async(self) -> Mapping[str, str]:
-        token = await self.get_token()
-        return {"Authorization": token.authorization_value}
-
-    async def get_token(self) -> BearerToken:
-        async with self._lock:
-            token = self._store.get()
-            if token is None or token.expires_within(self._refresh_window):
-                token = await self._refresh_locked()
-            return token
-
-    async def refresh(self) -> BearerToken:
-        """Force a fresh client-credentials token request and update the store."""
-        async with self._lock:
-            return await self._refresh_locked()
 
     async def revoke(self) -> None:
         """Revoke the cached token when a revocation endpoint is configured and clear the cache."""

@@ -16,6 +16,8 @@ Transports / auth / error helpers:
   ``client=`` or ``transport=``: direct, or through the proxy that the environment names
 * :class:`AsyncClientRoutes`, :class:`ClientRoutes` — the connections of an existing ``httpx``
   client, with its proxies and certificates, without its credentials
+* :class:`AsyncRetryingClientRoutes`, :class:`RetryingClientRoutes` — the same with the retries of
+  the client, without its renewal of credentials
 * :class:`AuthProvider`
 
 HTTP helpers (no leading underscore):
@@ -31,6 +33,8 @@ HTTP helpers (no leading underscore):
 * :func:`apply_sensitive_auth_headers_async` — awaitable variant for async
   clients; resolves dynamic/async auth providers without blocking the loop
 * :func:`extract_trusted_authority`
+* :func:`supplied_client_base_url` — the base URL of requests over a supplied HTTP client
+* :func:`under_base_path`           — keep a root-relative link under the path of the base URL
 * :func:`supplied_client_base_url_error` — the error for a new base URL on a supplied HTTP client
 * :func:`sticky_timeout`            — timeout of a client after ``with_options``
 * :func:`ensure_secure_credential_transport` — refuse credentials over
@@ -44,6 +48,7 @@ HTTP helpers (no leading underscore):
   :func:`required_rows`, :func:`with_rows`, :func:`decode_model`,
   :func:`decode_model_list`          — decoders that raise :class:`HonuaResponseError`
   when a success response is not a usable answer
+* :func:`with_whole_body`           — ask for a new request when the body is lost on the way
 * :func:`parse_retry_after`         — accepts seconds-int or HTTP-date
 
 Paged reads:
@@ -91,9 +96,11 @@ from ._http import (
     normalize_base_url,
     parse_retry_after,
     sticky_timeout,
+    supplied_client_base_url,
     supplied_client_base_url_error,
     to_http_error,
     to_transport_error,
+    under_base_path,
     validate_auth_configuration,
     validate_external_client_auth_configuration,
 )
@@ -109,6 +116,7 @@ from ._responses import (
     with_rows,
 )
 from ._retry import NonClosingTransport, RetryTransport
+from ._retry_core import with_whole_body
 from .auth import AuthProvider
 from .errors import (
     HonuaAuthError,
@@ -166,12 +174,15 @@ __all__ = [
     "required_rows",
     "row_key_set",
     "sticky_timeout",
+    "supplied_client_base_url",
     "supplied_client_base_url_error",
     "to_http_error",
     "to_transport_error",
+    "under_base_path",
     "validate_auth_configuration",
     "validate_external_client_auth_configuration",
     "walk_pages",
     "walk_pages_async",
     "with_rows",
+    "with_whole_body",
 ]

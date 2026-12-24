@@ -73,14 +73,14 @@ class _CatalogPage(Protocol[_ItemT_co]):
     def page_size(self) -> int: ...
 
     @property
-    def total(self) -> int: ...
+    def total(self) -> int | None: ...
 
 
 _CatalogPageT = TypeVar("_CatalogPageT", bound=_CatalogPage[Any])
 
 
 def catalog_page_reading(page: _CatalogPageT, row_key: Callable[[Any], Hashable]) -> PageReading[_CatalogPageT]:
-    """Read one page of a catalog, whose total counts every match."""
+    """Read one page of a catalog, whose total counts every match when the server gives one."""
     return PageReading(
         page=page,
         row_count=len(page.items),

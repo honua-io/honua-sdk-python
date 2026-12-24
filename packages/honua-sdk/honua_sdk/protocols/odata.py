@@ -4,8 +4,9 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import AsyncIterator, Hashable, Iterator, Mapping
+from dataclasses import replace
+from functools import partial
 from typing import Any
 
 import httpx
@@ -45,7 +46,7 @@ __all__ = [
 
 
 def _entity_key(entity: Mapping[str, Any]) -> Hashable | None:
-    """Identify a row, by the whole row when the server gives it no identity of its own.
+    """Return the identity of a row, or ``None`` when the server gives it none.
 
     That is so for an object id without its layer, as object ids are unique
     per layer, and for a null ``@odata.id``, which marks a transient entity.
@@ -53,24 +54,26 @@ def _entity_key(entity: Mapping[str, Any]) -> Hashable | None:
     object_id = entity.get("ObjectId")
     if object_id is not None and entity.get("LayerId") is not None:
         return (entity["LayerId"], object_id)
-    if object_id is None:
-        link = entity.get("@odata.id")
-        key: Hashable | None = link if link is not None else entity.get("Id")
-        if key is not None or "@odata.id" not in entity:
-            return key
-    return json.dumps(entity, sort_keys=True, default=str)
+    if object_id is not None:
+        return None
+    link = entity.get("@odata.id")
+    return link if link is not None else entity.get("Id")
 
 
 _ENTITY_PAGES = PageLayout(
     _values_from_page,
     _entity_key,
     total_key="@odata.count",
+    total_params={"$count": "true"},
     count_param="$top",
     offset_param="$skip",
     count_spans_links=True,
     parse_page=parse_read,
-    send_as=in_batch_if_long,
 )
+
+
+def _entity_pages(service_root: str) -> PageLayout:
+    return replace(_ENTITY_PAGES, send_as=partial(in_batch_if_long, service_root))
 
 
 def _row_limit(limit: int | None, query: ODataQuery | None, extra_params: Params) -> int | None:
@@ -378,7 +381,7 @@ class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
         )
 
     def _read(self, path: str, params: Params, **per_call: Any) -> JsonObject:
-        request = in_batch_if_long(JsonPageRequest("GET", path, params), str(self.client._base_url))
+        request = in_batch_if_long(self.root, JsonPageRequest("GET", path, params), str(self.client._base_url))
         response = self.client._request(
             request.method, request.url, params=request.params, json_body=request.json_body, **per_call
         )
@@ -406,7 +409,7 @@ class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
             extra_params=extra_params,
         )
         source = JsonPageSource(
-            _ENTITY_PAGES,
+            _entity_pages(self.root),
             JsonPageRequest("GET", path, params),
             json_page_window(page_size, _row_limit(limit, query, extra_params), params.get("$skip")),
         )
@@ -717,7 +720,7 @@ class AsyncODataClient(_AsyncODataCrudMixin, _AsyncProtocol):
         )
 
     async def _read(self, path: str, params: Params, **per_call: Any) -> JsonObject:
-        request = in_batch_if_long(JsonPageRequest("GET", path, params), str(self.client._base_url))
+        request = in_batch_if_long(self.root, JsonPageRequest("GET", path, params), str(self.client._base_url))
         response = await self.client._request(
             request.method, request.url, params=request.params, json_body=request.json_body, **per_call
         )
@@ -745,7 +748,7 @@ class AsyncODataClient(_AsyncODataCrudMixin, _AsyncProtocol):
             extra_params=extra_params,
         )
         source = JsonPageSource(
-            _ENTITY_PAGES,
+            _entity_pages(self.root),
             JsonPageRequest("GET", path, params),
             json_page_window(page_size, _row_limit(limit, query, extra_params), params.get("$skip")),
         )

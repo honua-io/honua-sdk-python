@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import fields
+from dataclasses import MISSING, fields
 from typing import Any
 
 _MIN_VERSION_COMPONENTS = 3
@@ -60,9 +60,25 @@ def _camel_keys(d: dict[str, Any]) -> dict[str, Any]:
 
 
 def _extract_fields(cls: type, data: dict[str, Any]) -> dict[str, Any]:
-    """Extract only the fields that exist on *cls* from a snake-cased dict."""
-    valid = {f.name for f in fields(cls)}
-    return {k: v for k, v in data.items() if k in valid}
+    """Extract only the fields that exist on *cls* from a snake-cased dict.
+
+    A nullable field that the server left out of the object is ``None``, unless
+    the object has no field of the model at all. A null in place of a
+    list or an object is the empty one that the model starts with.
+    """
+    model_fields = fields(cls)
+    describes_model = any(item.name in data for item in model_fields)
+    extracted: dict[str, Any] = {}
+    for item in model_fields:
+        value = data.get(item.name)
+        if value is None and item.default_factory is not MISSING:
+            continue
+        if value is None and item.name in data and str(item.type).startswith("list["):
+            value = []
+        was_left_out = describes_model and item.default is MISSING and "None" in str(item.type)
+        if item.name in data or was_left_out:
+            extracted[item.name] = value
+    return extracted
 
 
 def _to_dict_value(value: Any) -> Any:

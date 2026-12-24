@@ -336,9 +336,7 @@ def _typed_features_frame(features: Any, system: CoordinateSystem) -> gpd.GeoDat
         geometries.append(_shape(system.x_first(feature, geo)) if geo else None)
 
     frame = pd.DataFrame(rows, dtype=object)
-    geometry_name = _available_geometry_column(frame.columns)
-    frame[geometry_name] = geometries
-    gdf = _labelled(gpd.GeoDataFrame(frame, geometry=geometry_name), _as_crs(system.crs))
+    gdf = _labelled(_with_geometry(frame, geometries), _as_crs(system.crs))
     if system.crs is None and any(map(states_reference, features)):
         gdf.attrs[_UNKNOWN_CRS_ATTR] = True
     if not has_id_field and "id" in gdf.columns:
@@ -346,6 +344,23 @@ def _typed_features_frame(features: Any, system: CoordinateSystem) -> gpd.GeoDat
     if object_id_field is not None:
         gdf.attrs[_OBJECT_ID_FIELD_ATTR] = object_id_field
     return gdf
+
+
+def _with_geometry(frame: pd.DataFrame, geometries: list[Any]) -> gpd.GeoDataFrame:
+    """Add the *geometries* of the features to *frame*, beside a field that is called geometry too."""
+    name = _available_geometry_column(frame.columns)
+    frame[name] = geometries
+    return gpd.GeoDataFrame(frame, geometry=name)
+
+
+def _exact_integers(frame: pd.DataFrame, rows: list[dict[str, Any]]) -> pd.DataFrame:
+    """Restore the integers of *rows* that pandas rounded because their column also holds nulls or decimals."""
+    for name in frame.select_dtypes("float").columns:
+        values = [row.get(name) for row in rows]
+        if any(isinstance(value, int) and int(float(value)) != value for value in values):
+            whole = all(value is None or (isinstance(value, int) and abs(value) < 2**63) for value in values)
+            frame[name] = pd.array(values, dtype="Int64") if whole else pd.Series(values, dtype=object)
+    return frame
 
 
 def _as_crs(crs: Any) -> Any:
@@ -413,7 +428,8 @@ def features_to_geodataframe(
         rows.append(attrs)
         geometries.append(geom)
 
-    return _labelled(gpd.GeoDataFrame(rows, geometry=geometries), stated_crs if crs is None else _as_crs(crs))
+    frame = _exact_integers(pd.DataFrame(rows, index=range(len(rows))), rows)
+    return _labelled(_with_geometry(frame, geometries), stated_crs if crs is None else _as_crs(crs))
 
 
 def ogc_features_to_geodataframe(
@@ -518,8 +534,7 @@ def _geojson_feature_collection_to_geodataframe(
         geometries.append(_shape(system.x_first(feature, geometry)) if geometry else None)
 
     frame = pd.DataFrame(rows, dtype=object)
-    gdf = gpd.GeoDataFrame(frame, geometry=geometries)
-    gdf = _labelled(gdf, _as_crs(system.crs))
+    gdf = _labelled(_with_geometry(frame, geometries), _as_crs(system.crs))
     added = [field for field in feature_fields if field in gdf.columns and field not in layer_fields]
     if added:
         gdf.attrs[_ADDED_COLUMNS_ATTR] = added

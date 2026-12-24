@@ -14,6 +14,11 @@ from honua_sdk import AsyncHonuaClient, HonuaClient, HonuaError
 from honua_sdk._async_retry import AsyncRetryTransport
 from honua_sdk._retry import RetryTransport
 from honua_sdk._geoprocessing_lifecycle import _fetch_approved_artifact_async, _fetch_approved_artifact_sync
+from honua_sdk._portal_models import PortalClientConfig, PortalItem
+from honua_sdk.async_geocoding import AsyncHonuaGeocodingClient
+from honua_sdk.async_portal import AsyncHonuaPortalClient
+from honua_sdk.geocoding import HonuaGeocodingClient
+from honua_sdk.portal import HonuaPortalClient
 from honua_sdk.protocols import SceneAccessFetchOptions
 from honua_sdk.protocols._scene_transport import _fetch_public_endpoint_async, _fetch_public_endpoint_sync
 
@@ -233,3 +238,93 @@ async def test_an_export_of_another_origin_is_retried_without_the_key(
 
     assert len(files.requests) == 3
     assert not any("x-api-key" in request.headers for request in files.requests)
+_CONSTRUCTORS = [
+    *_CLIENTS,
+    (HonuaGeocodingClient, httpx.Client),
+    (AsyncHonuaGeocodingClient, httpx.AsyncClient),
+]
+
+
+@pytest.mark.parametrize(("client_type", "http_type"), _CONSTRUCTORS)
+@pytest.mark.parametrize("bound_to", ["https://other.example.test", "https://gis.example.test/other"])
+def test_a_supplied_client_for_another_address_is_refused(client_type: Any, http_type: Any, bound_to: str) -> None:
+    with pytest.raises(ValueError, match=r"names https://gis\.example\.test/, .* bound to https://"):
+        client_type(_BASE_URL, client=http_type(base_url=bound_to))
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("client_type", "http_type"), _CONSTRUCTORS)
+async def test_a_supplied_client_without_an_address_uses_the_base_url(client_type: Any, http_type: Any) -> None:
+    server = _Server()
+    client = client_type(f"{_BASE_URL}/gis", client=http_type(transport=httpx.MockTransport(server)))
+    calls = {"Admin": lambda c: c.get_version(), "Geocoding": lambda c: c.forward_geocode("1 Main St")}
+    call = next((call for name, call in calls.items() if name in client_type.__name__), _DATA_CALLS["data"])
+
+    await _finish(call(client))
+
+    assert str(server.requests[0].url).startswith(f"{_BASE_URL}/gis/")
+
+
+_ITEM = {"id": "roads", "type": "Feature Service", "url": "/rest/services/roads/FeatureServer"}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("portal_type", "http_type"),
+    [(HonuaPortalClient, httpx.Client), (AsyncHonuaPortalClient, httpx.AsyncClient)],
+)
+@pytest.mark.parametrize("token", [None, "portal-token"])
+async def test_a_feature_service_of_a_portal_is_read_over_the_supplied_client(
+    portal_type: Any, http_type: Any, token: str | None
+) -> None:
+    server, unused = _Server(), _Server()
+    supplied = http_type(
+        timeout=7.0, transport=httpx.MockTransport(unused), mounts={"all://gis.example.test": httpx.MockTransport(server)}
+    )
+    portal = portal_type(f"{_BASE_URL}/portal", token=token, config=PortalClientConfig(client=supplied))
+
+    opened = await _finish(portal.open_feature_service(PortalItem.from_dict(_ITEM)))
+    await _finish(opened.feature_server.query(0))
+    await _finish(opened.close())
+
+    (request,) = server.requests
+    assert unused.requests == []
+    assert request.url.path == "/portal/rest/services/roads/FeatureServer/0/query"
+    assert request.headers.get("authorization") == (f"Bearer {token}" if token else None)
+    assert request.extensions["timeout"]["read"] == 7.0
+    assert not supplied.is_closed
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("client_type", "http_type"), _CLIENTS[:2])
+async def test_a_portal_of_a_client_reads_a_service_over_its_supplied_client(client_type: Any, http_type: Any) -> None:
+    server, unused = _Server(), _Server()
+    supplied = http_type(
+        transport=httpx.MockTransport(unused), mounts={"all://gis.example.test": httpx.MockTransport(server)}
+    )
+    portal = client_type(_BASE_URL, client=supplied).portal(token="portal-token")
+
+    opened = await _finish(portal.open_feature_service(PortalItem.from_dict(_ITEM)))
+    await _finish(opened.feature_server.query(0))
+
+    (request,) = server.requests
+    assert unused.requests == []
+    assert request.headers["authorization"] == "Bearer portal-token"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("portal_type", "http_type"), [(HonuaPortalClient, httpx.Client), (AsyncHonuaPortalClient, httpx.AsyncClient)]
+)
+async def test_the_geocoder_of_an_opened_service_uses_the_address_of_the_service(portal_type: Any, http_type: Any) -> None:
+    server = _Server()
+    supplied = http_type(base_url=_BASE_URL, transport=httpx.MockTransport(server))
+    portal = portal_type(f"{_BASE_URL}/portal", config=PortalClientConfig(client=supplied))
+    item = PortalItem.from_dict(
+        {"id": "a1", "type": "Feature Service", "url": f"{_BASE_URL}/portal/rest/services/parcels/FeatureServer"}
+    )
+
+    opened = await _finish(portal.open_feature_service(item))
+    await _finish(opened.client.geocoder().forward_geocode("1 Main St"))
+
+    assert server.requests[-1].url.path.startswith("/portal/rest/services/")

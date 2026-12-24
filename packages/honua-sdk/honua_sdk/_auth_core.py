@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from threading import RLock
 from typing import Any, Protocol, runtime_checkable
@@ -56,11 +56,16 @@ class TokenStore(Protocol):
 
 @dataclass(frozen=True)
 class BearerToken:
-    """Bearer token plus optional expiration metadata."""
+    """Bearer token with its expiry, and the refresh token that renews it if there is one.
+
+    An issuer may return a new ``refresh_token`` with each renewal and refuse
+    the one before it, so a :class:`TokenStore` that persists tokens must save both.
+    """
 
     access_token: str = field(repr=False)
     expires_at: datetime | None = None
     token_type: str = "Bearer"  # noqa: S105 -- OAuth2 token_type label, not a secret
+    refresh_token: str | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         if not self.access_token:
@@ -170,15 +175,21 @@ def _coerce_token(value: BearerToken | Mapping[str, Any] | str) -> BearerToken:
     if not isinstance(token_type, str):
         raise ValueError("Token mapping token_type must be a string.")
 
+    refresh_token = _first_present(value, "refresh_token", "refreshToken")
+    if refresh_token is not None and not isinstance(refresh_token, str):
+        raise ValueError("Token mapping refresh_token must be a string.")
+
     expires_at = _first_present(value, "expires_at", "expiresAt")
     if expires_at is None and value.get("expires_in") is not None:
         expires_in = _validate_finite_seconds(value["expires_in"], "Token mapping expires_in")
-        return BearerToken.from_expires_in(access_token, expires_in, token_type=token_type)
+        token = BearerToken.from_expires_in(access_token, expires_in, token_type=token_type)
+        return replace(token, refresh_token=refresh_token)
 
     return BearerToken(
         access_token=access_token,
         expires_at=_parse_expires_at(expires_at),
         token_type=token_type,
+        refresh_token=refresh_token,
     )
 
 

@@ -4,10 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import timedelta
-from threading import RLock
 from typing import Any
-
-import anyio
 
 from ._auth_core import (
     SENSITIVE_AUTH_HEADER_NAMES,
@@ -49,6 +46,7 @@ from ._oauth_pkce import (
     OAuth2PkceConfig,
     PkceAuthorizationRequest,
 )
+from ._token_cache import AsyncTokenCache, TokenCache
 
 
 class StaticAuthProvider:
@@ -71,7 +69,7 @@ class CallableAuthProvider:
         return normalize_auth_headers(self._callback())
 
 
-class RefreshableBearerTokenProvider:
+class RefreshableBearerTokenProvider(TokenCache):
     """Refresh bearer tokens before they expire and expose Authorization headers."""
 
     def __init__(
@@ -86,29 +84,11 @@ class RefreshableBearerTokenProvider:
         window_seconds = _validate_finite_seconds(refresh_window_seconds, "refresh_window_seconds")
         if window_seconds < 0:
             raise ValueError("refresh_window_seconds must be non-negative.")
+        super().__init__(token_store, timedelta(seconds=window_seconds))
+        if initial_token is not None:
+            self._store.set(_coerce_token(initial_token))
         self._refresh = refresh
-        self._store = token_store or InMemoryTokenStore(initial_token)
-        if token_store is not None and initial_token is not None:
-            token_store.set(_coerce_token(initial_token))
-        self._refresh_window = timedelta(seconds=window_seconds)
         self._revoke = revoke
-        self._lock = RLock()
-
-    def auth_headers(self) -> Mapping[str, str]:
-        token = self.get_token()
-        return {"Authorization": token.authorization_value}
-
-    def get_token(self) -> BearerToken:
-        with self._lock:
-            token = self._store.get()
-            if token is None or token.expires_within(self._refresh_window):
-                token = self._refresh_locked()
-            return token
-
-    def refresh(self) -> BearerToken:
-        """Force a token refresh and store the result."""
-        with self._lock:
-            return self._refresh_locked()
 
     def revoke(self) -> None:
         """Call the optional revocation hook and clear the cached token."""
@@ -124,7 +104,7 @@ class RefreshableBearerTokenProvider:
         return token
 
 
-class AsyncRefreshableBearerTokenProvider:
+class AsyncRefreshableBearerTokenProvider(AsyncTokenCache):
     """Async counterpart of :class:`RefreshableBearerTokenProvider`.
 
     Awaits an async ``refresh`` callback so the async client can renew an
@@ -146,29 +126,11 @@ class AsyncRefreshableBearerTokenProvider:
         window_seconds = _validate_finite_seconds(refresh_window_seconds, "refresh_window_seconds")
         if window_seconds < 0:
             raise ValueError("refresh_window_seconds must be non-negative.")
+        super().__init__(token_store, timedelta(seconds=window_seconds))
+        if initial_token is not None:
+            self._store.set(_coerce_token(initial_token))
         self._refresh = refresh
-        self._store = token_store or InMemoryTokenStore(initial_token)
-        if token_store is not None and initial_token is not None:
-            token_store.set(_coerce_token(initial_token))
-        self._refresh_window = timedelta(seconds=window_seconds)
         self._revoke = revoke
-        self._lock = anyio.Lock()
-
-    async def auth_headers_async(self) -> Mapping[str, str]:
-        token = await self.get_token()
-        return {"Authorization": token.authorization_value}
-
-    async def get_token(self) -> BearerToken:
-        async with self._lock:
-            token = self._store.get()
-            if token is None or token.expires_within(self._refresh_window):
-                token = await self._refresh_locked()
-            return token
-
-    async def refresh(self) -> BearerToken:
-        """Force a token refresh and store the result."""
-        async with self._lock:
-            return await self._refresh_locked()
 
     async def revoke(self) -> None:
         """Call the optional revocation hook and clear the cached token."""

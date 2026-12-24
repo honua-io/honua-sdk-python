@@ -74,6 +74,7 @@ class OAuthTokenResponse:
             access_token=self.access_token,
             expires_at=self.expires_at,
             token_type=self.token_type,
+            refresh_token=self.refresh_token,
         )
 
 

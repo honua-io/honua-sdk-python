@@ -16,8 +16,7 @@ when Shapely is absent. The pure-dict ``__geo_interface__`` path
 Both encodings preserve Z (and, for GeoServices JSON, drop the trailing M ordinate so the
 coordinate tuples stay 2-D/3-D rather than leaking an M value into the Z slot).
 GeoServices JSON polygon rings follow the GeoServices convention — clockwise exterior
-rings, counter-clockwise holes — and is mapped onto Shapely's exterior/interior
-ring model robustly even when a service emits inconsistent winding.
+rings, counter-clockwise holes — and a hole belongs to the exterior ring around it.
 """
 
 from __future__ import annotations
@@ -225,7 +224,7 @@ def _orient_ring_ccw(ring: Sequence[Any]) -> list[Any]:
     return list(reversed(pts)) if signed_area(pts) < 0.0 else pts
 
 
-def _orient_polygon_rings_geoservices(polygon_rings: Sequence[Any]) -> list[list[Any]]:
+def orient_polygon_rings_geoservices(polygon_rings: Sequence[Any]) -> list[list[Any]]:
     return [
         _orient_ring_cw(ring) if idx == 0 else _orient_ring_ccw(ring)
         for idx, ring in enumerate(polygon_rings)
@@ -266,7 +265,7 @@ def _multilinestring_to_geoservices(coords: Any) -> dict[str, Any]:
 
 
 def _polygon_to_geoservices(coords: Any) -> dict[str, Any]:
-    rings = _orient_polygon_rings_geoservices(coords or [])
+    rings = orient_polygon_rings_geoservices(coords or [])
     out: dict[str, Any] = {"rings": rings}
     if _coords_have_z(rings):
         out["hasZ"] = True
@@ -276,7 +275,7 @@ def _polygon_to_geoservices(coords: Any) -> dict[str, Any]:
 def _multipolygon_to_geoservices(coords: Any) -> dict[str, Any]:
     rings: list[list[Any]] = []
     for polygon in coords or []:
-        rings.extend(_orient_polygon_rings_geoservices(polygon))
+        rings.extend(orient_polygon_rings_geoservices(polygon))
     out: dict[str, Any] = {"rings": rings}
     if _coords_have_z(rings):
         out["hasZ"] = True

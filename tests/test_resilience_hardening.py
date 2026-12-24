@@ -375,7 +375,7 @@ def test_challenge_response_is_closed_before_refresh_callback_runs() -> None:
         transport=httpx.MockTransport(handler),
         max_retries=0,
     ) as client:
-        with pytest.raises(RuntimeError, match="refresh endpoint down"):
+        with pytest.raises(HonuaAuthError, match="Unauthorized"):
             client.readiness()
 
     assert closed_before_refresh is True

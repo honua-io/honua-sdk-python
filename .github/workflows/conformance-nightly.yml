@@ -1,8 +1,8 @@
 name: Python SDK Nightly Conformance
 
 # Runs every conformance scenario, the slow ones and those with a live stream included. The job "nightly" of
-# conformance-scenarios.yml reads the result of the last run. To repair a red one, dispatch this workflow on
-# the branch of the pull request.
+# ci.yml reads the result of the last run. To repair a red one, dispatch this workflow on the branch of the
+# pull request.
 
 on:
   schedule:

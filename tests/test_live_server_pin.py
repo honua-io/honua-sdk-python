@@ -52,9 +52,11 @@ def test_the_pin_file_alone_names_a_server_digest() -> None:
 
 def test_scenario_actions_run_the_pinned_suite_commit() -> None:
     pinned = {path.name: SUITE_ACTION.findall(path.read_text(encoding="utf-8")) for path in WORKFLOWS.glob("*.yml")}
-    actions = ("sdk-conformance/nightly-gate", "sdk-conformance", "sdk-conformance/verify")
+    actions = {
+        "ci.yml": ["sdk-conformance/nightly-gate"], SCENARIOS: ["sdk-conformance", "sdk-conformance/verify"]
+    }
     assert {name: uses for name, uses in pinned.items() if uses} == {
-        SCENARIOS: [(action, _pin()["suiteCommit"]) for action in actions]
+        name: [(action, _pin()["suiteCommit"]) for action in used] for name, used in actions.items()
     }
 
 
@@ -68,32 +70,41 @@ def test_the_later_tiers_run_the_same_scenario_job(name: str, event: str, tier: 
     assert (job["uses"], job["with"]["tier"]) == (f"./.github/workflows/{SCENARIOS}", tier)
 
 
-def test_a_candidate_names_its_server_image_and_its_published_wheel() -> None:
+def test_a_candidate_names_its_server_image_and_its_published_wheels() -> None:
     inputs = _workflow("conformance-candidate.yml")[True]["workflow_dispatch"]["inputs"]
     assert {name for name, value in inputs.items() if value["required"]} == {
-        "server_image", "sdk_package_version", "sdk_package_digest"
+        "server_image", "sdk_package_version", "sdk_package_digest", "gp_package_version", "gp_package_digest"
     }
     passed = _workflow("conformance-candidate.yml")["jobs"]["scenarios"]["with"]
-    assert passed.keys() - {"tier"} == {"server-image", "sdk-package-version", "sdk-package-digest"}
+    assert passed.keys() - {"tier"} == {
+        "server-image", "sdk-package-version", "sdk-package-digest", "gp-package-version", "gp-package-digest"
+    }
 
 
 def test_a_pull_request_reads_the_result_of_the_nightly_workflow() -> None:
-    (step,) = _workflow(SCENARIOS)["jobs"]["nightly"]["steps"]
+    (step,) = _workflow("ci.yml")["jobs"]["nightly"]["steps"]
     assert (WORKFLOWS / step["with"]["workflow"]).is_file()
 
 
+_EXACT_WHEELS = {
+    "SDK_PACKAGE_VERSION": "0.6.1", "SDK_PACKAGE_DIGEST": "sha256:" + "0" * 64,
+    "GP_PACKAGE_VERSION": "0.3.1", "GP_PACKAGE_DIGEST": "sha256:" + "0" * 64,
+}
+
+
 @pytest.mark.parametrize(
-    ("version", "digest"),
-    [("", "sha256:" + "0" * 64), ("0.6.1 --index-url=x", "sha256:" + "0" * 64), ("0.6.1", ""), ("0.6.1", "sha256:0")],
+    ("setting", "value"),
+    [(f"{package}_PACKAGE_{setting}", value) for package in ("SDK", "GP") for setting, value in (
+        ("VERSION", ""), ("VERSION", "0.6.1 --index-url=x"), ("DIGEST", ""), ("DIGEST", "sha256:0"))],
 )
-def test_a_published_wheel_needs_an_exact_version_and_digest(tmp_path: Path, version: str, digest: str) -> None:
+def test_a_published_wheel_needs_an_exact_version_and_digest(tmp_path: Path, setting: str, value: str) -> None:
     bash = shutil.which("bash")
     assert bash is not None
     result = subprocess.run(  # noqa: S603 -- maintained script that stops before it installs anything
         [bash, str(ROOT / "conformance" / "install-published-wheel.sh"), str(tmp_path / "environment")],
-        env={**os.environ, "SDK_PACKAGE_VERSION": version, "SDK_PACKAGE_DIGEST": digest}, capture_output=True, text=True, check=False)
+        env={**os.environ, **_EXACT_WHEELS, setting: value}, capture_output=True, text=True, check=False)
     assert result.returncode == 1
-    assert "::error::" in result.stdout
+    assert "::error::" in result.stdout and setting in result.stdout
     assert not (tmp_path / "environment").exists()
 
 

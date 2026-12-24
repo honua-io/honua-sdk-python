@@ -13,7 +13,7 @@ pyproj = pytest.importorskip("pyproj")
 shapely = pytest.importorskip("shapely")
 pytest.importorskip("geopandas")
 
-_LOCAL_EQUAL_AREA = "+proj=laea +lat_0=40 +lon_0=-120 +x_0=1000 +y_0=2000 +ellps=GRS80 +units=m +no_defs"
+_LOCAL_EQUAL_AREA = "+proj=laea +lat_0=40 +lon_0=-120 +x_0=1000 +y_0=2000 +datum=NAD83 +units=m +no_defs"
 
 
 @dataclass(frozen=True)

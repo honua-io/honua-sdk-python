@@ -31,7 +31,7 @@ _OGC_CRS84_URI = "http://www.opengis.net/def/crs/OGC/1.3/CRS84"
 _OGC_CRS_URI_PREFIX = "http://www.opengis.net/def/crs/"
 #: ``EPSG:4326`` and its URN and URL forms. Definition text and compound systems only contain such a code.
 _AUTHORITY_IDENTIFIER = re.compile(
-    r"(?:[^\s,?&\[\]]*[:/])?(EPSG|ESRI)[:/]+(?:[\w.]*[:/]+)*(\d+)/?", re.IGNORECASE
+    r"(?:[^\s,?&\[\]]*[:/])?(EPSG|ESRI)[:/](?:[\w.]*[:/])*(\d+)/?", re.IGNORECASE
 )
 _AUTHORITY_CODE = re.compile(r"(EPSG|ESRI):(\d+)")
 #: The reference of coordinates whose coordinate system was asked for or expected, but is not stated.
@@ -107,7 +107,15 @@ def _identifier_or_wkt(crs: Any) -> str:
     authority = ":".join(crs.to_authority(min_confidence=_EQUIVALENT_DEFINITION) or ())
     if _is_crs84(authority):
         return _GEOJSON_DEFAULT_CRS
-    return authority if _AUTHORITY_CODE.fullmatch(authority) else str(crs.to_wkt())
+    is_code = _AUTHORITY_CODE.fullmatch(authority) and _has_datum_of(crs, authority)
+    return authority if is_code else str(crs.to_wkt())
+
+
+def _has_datum_of(crs: Any, authority: str) -> bool:
+    """Whether *crs* has the datum of *authority*. A code can match a system with no named datum too."""
+    registered = type(crs).from_user_input(authority)
+    datums = (crs.geodetic_crs, registered.geodetic_crs)
+    return None in datums or bool(datums[0].equals(datums[1], ignore_axis_order=True))
 
 
 @lru_cache

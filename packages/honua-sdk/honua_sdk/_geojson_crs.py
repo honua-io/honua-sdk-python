@@ -20,6 +20,15 @@ UNKNOWN_CRS_MEMBER = {"honua:spatialReference": {"schemaVersion": "honua.feature
 _MAX_WKID_DIGITS = len(str(2**31 - 1))
 
 
+def with_page_crs_on_features(page: dict[str, Any]) -> dict[str, Any]:
+    """State the coordinate system of a GeoJSON *page* on each of its features that states none itself."""
+    stated = {member: page[member] for member in CRS_MEMBERS if member in page}
+    for feature in page["features"] if stated else ():
+        if isinstance(feature, dict) and not any(member in feature for member in CRS_MEMBERS):
+            feature.update(stated)
+    return page
+
+
 def crs_from_geojson(geojson: Mapping[str, Any]) -> str | None:
     """Return the CRS of the coordinates in *geojson*, or ``None`` when it states one that cannot be told."""
     if "crs" in geojson and geojson["crs"] is None and not geojson.get("coordRefSys"):

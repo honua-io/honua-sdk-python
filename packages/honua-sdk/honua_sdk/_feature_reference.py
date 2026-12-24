@@ -58,20 +58,26 @@ def feature_reference(feature: Any) -> Mapping[str, Any] | None:
     geometry = feature.get("geometry") if is_mapping else getattr(feature, "geometry", None)
     if isinstance(geometry, Mapping):
         if isinstance(geometry.get("spatialReference"), Mapping) and geometry["spatialReference"]:
-            return dict(geometry["spatialReference"])
+            reference: Mapping[str, Any] = geometry["spatialReference"]
+            return reference
         if "crs" in geometry:
             return geojson_2008_reference(geometry)
     stated = geojson_reference(feature) if is_mapping else getattr(feature, "spatial_reference", None)
     if stated:
-        return dict(stated)
+        return stated
     protocol = "" if is_mapping else getattr(feature, "protocol", None)
     is_geojson = isinstance(geometry, Mapping) and "type" in geometry and protocol in _GEOJSON_PROTOCOLS
     return _WGS84_REFERENCE if is_geojson else None
 
 
 def common_system(features: Iterable[Any]) -> CoordinateSystem | None:
-    """Return the one system that all *features* with a geometry are in. ``None`` means that none has a geometry."""
-    systems = {_crs_from_spatial_reference(feature_reference(item)) for item in features if _has_geometry(item)}
+    """Return the one system of all *features* that have a geometry or state a system. ``None`` means that none does."""
+    references = {
+        id(reference): reference
+        for item in features
+        if (reference := feature_reference(item)) is not None or _has_geometry(item)
+    }
+    systems = {_crs_from_spatial_reference(reference) for reference in references.values()}
     if len(systems) > 1:
         names = sorted(name or "an unknown system" for name in systems)
         raise ValueError(

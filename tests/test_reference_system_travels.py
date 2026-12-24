@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -11,6 +12,7 @@ import httpx
 import pytest
 
 from honua_sdk import HonuaClient, HonuaError, Result, SourceDescriptor
+from honua_sdk._geojson_crs import crs_from_geojson
 from honua_sdk.io import (
     CsvReadOptions,
     CsvWriteOptions,
@@ -351,3 +353,58 @@ def test_a_layer_card_names_the_authority_of_the_code(srid: int, name: str) -> N
 def test_a_stream_capability_without_a_system_has_none() -> None:
     assert FeatureStreamLayerCapability.from_dict({"layerId": 1}).crs is None
     assert FeatureStreamLayerCapability.from_dict({"layerId": 1, "crs": "EPSG:3857"}).crs == "EPSG:3857"
+
+
+@pytest.mark.parametrize("protocol", ["ogc-features", "stac"])
+@pytest.mark.parametrize("member", ["crs", "honua:spatialReference"])
+def test_the_system_that_a_page_states_counts_for_its_features(protocol: str, member: str, tmp_path: Path) -> None:
+    place = PLACES["false-easting"]
+    known = {"schemaVersion": "honua.feature-crs/v1", "state": "known", "srid": 32610}
+    page = _geojson_2008(tmp_path, place)
+    if member != "crs":
+        del page["crs"]
+        page[member] = known
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json=page))
+    descriptor = SourceDescriptor.from_dict(
+        {"id": "roads", "protocol": protocol, "locator": {"collection_id": "roads"}}
+    )
+    with HonuaClient("https://example.test", transport=transport) as client:
+        result = client.source(descriptor).query()
+        streamed = list(client.source(descriptor).stream())
+
+    for frame in (result.to_geodataframe(), typed_features_to_geodataframe(streamed)):
+        place.assert_is_at(frame.crs, frame.geometry[0])
+    write_flatgeobuf(result, tmp_path / "out.fgb")
+    place.assert_is_at(*read_with_gdal(tmp_path / "out.fgb"))
+
+
+def test_a_result_with_rows_in_different_systems_is_refused(tmp_path: Path) -> None:
+    names = [{"type": "name", "properties": {"name": name}} for name in ("EPSG:3857", "EPSG:4326")]
+    rows = [
+        {"ObjectId": index, "Geometry": {"type": "Point", "coordinates": [1.0, 2.0], "crs": crs}}
+        for index, crs in enumerate(names, start=1)
+    ]
+    result = _ask("odata", {"value": rows}, {})
+
+    with pytest.raises(ValueError, match="different coordinate systems"):
+        write_flatgeobuf(result, tmp_path / "out.fgb")
+
+
+def test_features_without_geometry_keep_the_system_that_they_state() -> None:
+    feature = QueryFeature(id=1, properties={}, geometry=None, spatial_reference={"wkid": 2193})
+    assert typed_features_to_geodataframe([feature]).crs == "EPSG:2193"
+
+
+def test_a_system_without_a_named_datum_is_not_given_the_code_of_a_similar_one(tmp_path: Path) -> None:
+    airy = "+proj=tmerc +lat_0=49 +lon_0=-2 +k=0.9996012717 +x_0=400000 +y_0=-100000 +ellps=airy +units=m +no_defs"
+    result = read_geoparquet(write_geoparquet_with_arrow(tmp_path / "in.parquet", Place(airy, -1.0, 52.0)))
+
+    assert result.to_geodataframe().crs.to_epsg(min_confidence=100) is None
+    assert result.to_geodataframe().crs.equals(pyproj.CRS(airy))
+
+
+@pytest.mark.parametrize("name", ["EPSG:" + ":" * 40 + "x", "a:" * 400 + "x", "EPSG:" + "1." * 400 + "x"])
+def test_a_strange_name_of_a_system_is_read_quickly(name: str) -> None:
+    started = time.perf_counter()
+    assert crs_from_geojson({"crs": {"type": "name", "properties": {"name": name}}}) == name
+    assert time.perf_counter() - started < 1

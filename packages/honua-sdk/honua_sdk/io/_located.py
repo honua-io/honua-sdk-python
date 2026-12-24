@@ -39,11 +39,12 @@ def xy_features(
         system = coordinate_system(features)
     else:
         system = CoordinateSystem(_crs_for_typed(crs), stated_axis_uri(features))
-    located = [
-        replace(feature, geometry=system.x_first(feature, feature.geometry)) if feature.geometry else feature
-        for feature in normalized
-    ]
-    return XYFeatures(located, system.crs)
+    return XYFeatures([_with_x_first(feature, system) for feature in normalized], system.crs)
+
+
+def _with_x_first(feature: QueryFeature, system: CoordinateSystem) -> QueryFeature:
+    geometry = system.x_first(feature, feature.geometry) if feature.geometry else feature.geometry
+    return feature if geometry is feature.geometry else replace(feature, geometry=geometry)
 
 
 __all__ = ["XYFeatures", "file_reference", "with_reference", "xy_features"]

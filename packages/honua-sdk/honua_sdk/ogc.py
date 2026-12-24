@@ -10,6 +10,7 @@ import httpx
 from ._async_page_walker import walk_json_pages_async, walk_rows_async
 from ._bbox import format_bbox
 from ._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
+from ._geojson_crs import with_page_crs_on_features
 from ._http import encode_path_segment
 from ._json_pages import JsonPageRequest, JsonPageSource, PageLayout, dict_rows, json_page_window
 from ._page_walk import PageWindow
@@ -134,11 +135,7 @@ def _json_with_crs(response: httpx.Response) -> JsonObject:
 
 def _page_with_crs(response: httpx.Response) -> JsonObject:
     """Return a JSON page of features, each of which keeps the CRS of its coordinates, as :meth:`item` returns them."""
-    page = with_rows(_json_with_crs(response), "features")
-    if page.get("coordRefSys"):
-        for feature in _features_from_collection(page):
-            feature.setdefault("coordRefSys", page["coordRefSys"])
-    return page
+    return with_page_crs_on_features(with_rows(_json_with_crs(response), "features"))
 
 
 _ITEM_PAGES = PageLayout(

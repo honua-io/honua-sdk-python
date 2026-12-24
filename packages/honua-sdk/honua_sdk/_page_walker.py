@@ -29,16 +29,17 @@ def walk_pages(
         HonuaIncompleteResultError: The server stopped advancing before the
             last row.
     """
-    walk = PageWalk(window)
+    walk: PageWalk[PageT] = PageWalk(window)
     while (position := walk.position) is not None:
         try:
             reading = fetch(position)
         except HonuaHttpError as error:
-            walk.accept_refusal(error)
-            continue
-        if walk.accept(reading):
-            yield reading.page
-            walk.advance(reading)
+            accepted: PageReading[PageT] | None = walk.accept_refusal(error)
+        else:
+            accepted = walk.accept(reading)
+        if accepted is not None:
+            yield accepted.page
+            walk.advance(accepted)
 
 
 def walk_rows(

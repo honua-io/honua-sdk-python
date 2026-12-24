@@ -95,8 +95,20 @@ class _ServerWithoutOffset(_Server):
 @pytest.mark.parametrize("client_type", [HonuaClient, AsyncHonuaClient])
 @pytest.mark.parametrize("rows", [4, 5, 9])
 async def test_a_server_that_counts_but_ignores_the_offset_is_refused(client_type: Any, rows: int) -> None:
-    with pytest.raises(HonuaIncompleteResultError, match="previous page again"):
-        await _read(client_type, _ServerWithoutOffset(rows, counts=True))
+    client = client_type("https://data.example.test", transport=httpx.MockTransport(_ServerWithoutOffset(rows, counts=True)))
+    read = client.odata().iter_features(select="Status", page_size=2)
+    received = []
+
+    with pytest.raises(HonuaIncompleteResultError, match="previous page again") as refused:
+        if inspect.isasyncgen(read):
+            async for row in read:
+                received.append(row["Status"])
+        else:
+            for row in read:
+                received.append(row["Status"])
+
+    assert received == ["s0", "s1"]
+    assert (refused.value.rows_read, refused.value.resume_offset) == (2, 2)
 
 
 _READS = {

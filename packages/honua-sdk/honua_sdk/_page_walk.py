@@ -109,7 +109,7 @@ def row_key_set(keys: Iterable[Hashable | None]) -> frozenset[Hashable]:
     return frozenset(numbered)
 
 
-class PageWalk:
+class PageWalk(Generic[PageT]):
     """Track one paged read and raise when it cannot reach the last row."""
 
     def __init__(self, window: PageWindow) -> None:
@@ -119,8 +119,8 @@ class PageWalk:
         self._followed: set[Hashable] = set() if window.start_key is None else {window.start_key}
         self._ends_if_repeated = False
         self._offset_is_honoured = False
-        self._checks_past_the_end = False
-        self._position_after_check: PagePosition | None = None
+        #: A page that looks like the one before it, with its position, until a row past the end is asked for.
+        self._held: tuple[PageReading[PageT], PagePosition] | None = None
         self._position = self._position_after()
 
     @property
@@ -128,45 +128,42 @@ class PageWalk:
         """The next page to request, or ``None`` when the read is complete."""
         return self._position
 
-    def accept(self, reading: PageReading[Any]) -> bool:
-        """Check a page, and return whether it holds rows to hand to the caller."""
-        if self._checks_past_the_end:
+    def accept(self, reading: PageReading[PageT]) -> PageReading[PageT] | None:
+        """Check a page, and return the one to hand to the caller and pass to :meth:`advance`, if any."""
+        if self._held is not None:
             if reading.row_count > 0:
                 raise self._incomplete("the server returned the previous page again")
-            self._leave_the_check()
-            return False
+            return self._release()
         if self._repeats_previous_page(reading):
             if reading.keys_may_repeat and self._may_look_alike(reading):
-                self._checks_past_the_end = (
-                    reading.checkable_by_offset and reading.continuation is None and not self._offset_is_honoured
-                )
-                return True
+                if reading.checkable_by_offset and reading.continuation is None and not self._offset_is_honoured:
+                    self._held = (reading, self._requested())
+                    self._position = PagePosition(reading.total or 0, 1)
+                    return None
+                return reading
             if self._ends_if_repeated and not reading.keys_may_repeat:
                 self._position = None
-                return False
+                return None
             raise self._incomplete("the server returned the previous page again")
         self._previous_row_keys = reading.row_keys
-        return True
+        return reading
 
-    def accept_refusal(self, error: HonuaHttpError) -> None:
-        """Go on after a refused check for a row past the end, and raise any other *error*."""
-        if not self._checks_past_the_end or not refuses_offset(error):
+    def accept_refusal(self, error: HonuaHttpError) -> PageReading[PageT]:
+        """Return the page that waited for the row past the end that the server refused, and raise any other *error*."""
+        if self._held is None or not refuses_offset(error):
             raise error
-        self._leave_the_check()
+        return self._release()
 
-    def _leave_the_check(self) -> None:
+    def _release(self) -> PageReading[PageT]:
+        if self._held is None:
+            raise RuntimeError("No page waits for a check.")
+        reading, self._position = self._held
+        self._held = None
         self._offset_is_honoured = True
-        self._checks_past_the_end = False
-        self._position = self._position_after_check
+        return reading
 
-    def advance(self, reading: PageReading[Any]) -> None:
+    def advance(self, reading: PageReading[PageT]) -> None:
         """Move past an accepted page."""
-        self._move_past(reading)
-        if self._checks_past_the_end and reading.total is not None:
-            self._position_after_check = self._position
-            self._position = PagePosition(reading.total, 1)
-
-    def _move_past(self, reading: PageReading[Any]) -> None:
         requested = self._requested()
         self._rows_read += reading.row_count
         if self._limit_reached() or not self._has_more(reading, requested):

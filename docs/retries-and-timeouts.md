@@ -78,8 +78,8 @@ A client that you create without `client=` or `transport=` reads the usual
 environment variables, as `httpx` does: `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`
 and `NO_PROXY`, in upper or lower case. This holds for `HonuaClient`,
 `HonuaAdminClient`, the portal and geocoding clients, their async forms, and the
-gRPC clients that they open. The variables are read when you create the client, or
-for gRPC when it opens its first connection. Native gRPC accepts only an `http://`
+gRPC clients that they open. The variables are read before the first request to
+a host that is not loopback. Native gRPC accepts only an `http://`
 proxy, and its own `grpc_proxy` variable comes first.
 
 - Credentials still go only to the host and port of `base_url`. For an `https://`
@@ -108,7 +108,7 @@ for an `https://` server, uses the same transport, or the connections of `client
 Native gRPC cannot use either: name its proxy in the `grpc_proxy` variable.
 
 The realtime client opens WebSockets with the `websockets` package, which reads the
-proxy variables from version 15 on.
+proxy variables from version 15 on. It also connects to loopback addresses directly.
 
 ## Transport-exception retries
 

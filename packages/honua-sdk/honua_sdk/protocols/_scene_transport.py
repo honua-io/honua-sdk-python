@@ -1,4 +1,4 @@
-"""Response sanitization, and public endpoint fetch helpers."""
+"""Response sanitization and public endpoint fetch helpers."""
 
 from __future__ import annotations
 

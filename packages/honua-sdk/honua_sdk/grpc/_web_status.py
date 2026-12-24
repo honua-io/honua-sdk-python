@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import grpc
+import grpc.aio
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,3 +36,13 @@ class GrpcWebRpcError(grpc.RpcError):  # type: ignore[misc]
 
     def trailing_metadata(self) -> tuple[tuple[str, str], ...]:
         return self._status.trailing_metadata
+
+
+def aio_error(error: GrpcWebRpcError) -> grpc.aio.AioRpcError:
+    """Return *error* as the error that a native asynchronous channel raises."""
+    return grpc.aio.AioRpcError(
+        error.code(),
+        grpc.aio.Metadata(*error.initial_metadata()),
+        grpc.aio.Metadata(*error.trailing_metadata()),
+        details=error.details(),
+    )

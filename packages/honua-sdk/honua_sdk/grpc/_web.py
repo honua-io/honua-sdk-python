@@ -18,7 +18,7 @@ from honua_sdk._default_transport import AsyncDefaultTransport, DefaultTransport
 from honua_sdk._grpc_address import grpc_addresses
 from honua_sdk._http import HTTP_LIBRARY_ERRORS
 
-from ._web_status import GrpcWebRpcError, GrpcWebStatus
+from ._web_status import GrpcWebRpcError, GrpcWebStatus, aio_error
 
 _CONTENT_TYPE = "application/grpc-web+proto"
 _FRAME_HEADER = struct.Struct(">BI")
@@ -292,15 +292,6 @@ class GrpcWebChannel:
         self.close()
 
 
-def _aio_error(error: GrpcWebRpcError) -> grpc.aio.AioRpcError:
-    return grpc.aio.AioRpcError(
-        error.code(),
-        grpc.aio.Metadata(*error.initial_metadata()),
-        grpc.aio.Metadata(*error.trailing_metadata()),
-        details=error.details(),
-    )
-
-
 class _AsyncUnaryUnary:
     def __init__(self, channel: AsyncGrpcWebChannel, method: _Method) -> None:
         self._channel = channel
@@ -313,7 +304,7 @@ class _AsyncUnaryUnary:
         messages = [message async for message in self._channel.stream(call)]
         if messages:
             return messages[0]
-        raise _aio_error(
+        raise aio_error(
             GrpcWebRpcError(_NO_MESSAGE)
         )
 
@@ -389,7 +380,7 @@ class AsyncGrpcWebChannel:
                             yield message
                     decoder.finish()
         except GrpcWebRpcError as error:
-            raise _aio_error(error) from error
+            raise aio_error(error) from error
 
     async def close(self) -> None:
         if self._owns_client:

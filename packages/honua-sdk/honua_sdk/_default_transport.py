@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from typing import Any
 
 import httpx
@@ -26,7 +27,7 @@ class DefaultTransport(httpx.BaseTransport):
     ``httpx`` reads ``HTTP_PROXY``, ``HTTPS_PROXY``, ``ALL_PROXY`` and ``NO_PROXY``
     only for a client that has no transport of its own, so this transport asks
     such a client for the route of each request. The variables are read once,
-    when the transport is created.
+    before the first request to a host that is not loopback.
 
     A request to ``localhost`` or a loopback address never uses a proxy.
     Credentials are allowed over plain HTTP to those hosts because the request
@@ -34,30 +35,49 @@ class DefaultTransport(httpx.BaseTransport):
     """
 
     def __init__(self) -> None:
-        self._routes = httpx.Client()
+        self._direct = httpx.HTTPTransport()
+        self._environment: httpx.Client | None = None
+        self._lock = threading.Lock()
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         if _is_loopback_host(request.url.host):
-            return self._routes._transport.handle_request(request)
-        return self._routes._transport_for_url(request.url).handle_request(request)
+            return self._direct.handle_request(request)
+        return self._routes()._transport_for_url(request.url).handle_request(request)
 
     def close(self) -> None:
-        self._routes.close()
+        self._direct.close()
+        with self._lock:
+            if self._environment is not None:
+                self._environment.close()
+
+    def _routes(self) -> httpx.Client:
+        with self._lock:
+            if self._environment is None:
+                self._environment = httpx.Client()
+            return self._environment
 
 
 class AsyncDefaultTransport(httpx.AsyncBaseTransport):
     """Asynchronous form of :class:`DefaultTransport`."""
 
     def __init__(self) -> None:
-        self._routes = httpx.AsyncClient()
+        self._direct = httpx.AsyncHTTPTransport()
+        self._environment: httpx.AsyncClient | None = None
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         if _is_loopback_host(request.url.host):
-            return await self._routes._transport.handle_async_request(request)
-        return await self._routes._transport_for_url(request.url).handle_async_request(request)
+            return await self._direct.handle_async_request(request)
+        return await self._routes()._transport_for_url(request.url).handle_async_request(request)
 
     async def aclose(self) -> None:
-        await self._routes.aclose()
+        await self._direct.aclose()
+        if self._environment is not None:
+            await self._environment.aclose()
+
+    def _routes(self) -> httpx.AsyncClient:
+        if self._environment is None:
+            self._environment = httpx.AsyncClient()
+        return self._environment
 
 
 class ClientRoutes(httpx.BaseTransport):

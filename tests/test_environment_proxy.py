@@ -27,6 +27,7 @@ from honua_sdk.grpc._proxy import proxy_channel_options
 from honua_sdk.portal import HonuaPortalClient
 from honua_sdk.protocols import SceneAccessFetchOptions
 from honua_sdk.protocols._scene_transport import _fetch_public_endpoint_async, _fetch_public_endpoint_sync
+from honua_sdk.realtime._transport import WebSocketConnectRequest, default_websocket_connect
 
 pytestmark = pytest.mark.anyio
 
@@ -305,6 +306,32 @@ async def test_a_loopback_token_endpoint_is_reached_directly(
     await _finish(post(OAuthEndpointRequest(f"{address}/token", {"grant_type": "client_credentials"})))
 
     assert [request_line for request_line, _ in handler.seen] == ["POST /token"]
+
+
+@pytest.mark.parametrize("client_type", [HonuaClient, AsyncHonuaClient])
+async def test_an_unusable_proxy_variable_does_not_disturb_a_loopback_server(
+    client_type: Any, http_server: tuple[type[_Proxy], str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    handler, address = http_server
+    monkeypatch.setenv("ALL_PROXY", "unknown://proxy.example.test:1")
+    client = client_type(address, **_options())
+
+    await _finish(client.list_services())
+    await _close(client)
+
+    assert len(handler.seen) == 1
+
+
+async def test_a_web_socket_to_a_loopback_server_never_reaches_the_proxy(proxy: type[_Proxy]) -> None:
+    pytest.importorskip("websockets")
+    request = WebSocketConnectRequest(
+        url=f"ws://localhost:{_closed_port()}/features", headers={"X-API-Key": _KEY}, max_message_bytes=1024
+    )
+
+    with pytest.raises(OSError):
+        await default_websocket_connect(request)
+
+    assert proxy.seen == []
 
 
 _SECURE_SERVER = "https://gis.example.test"

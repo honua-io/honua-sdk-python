@@ -35,6 +35,7 @@ from ._grpc_pool import (
     GrpcHostConfig,
     GrpcPoolBinding,
     get_or_create_grpc_pool,
+    grpc_call_seconds,
     grpc_target_from_base_url,
     pop_owned_grpc_pool,
     resolve_client_grpc_config,
@@ -862,7 +863,7 @@ class HonuaClient(_HonuaClientState):
         target: str | None = None,
         insecure: bool | None = None,
         credentials: Any = None,
-        timeout: float | None = 30.0,
+        timeout: float | httpx.Timeout | None = None,
         extra_metadata: Mapping[str, str] | None = None,
         **options: Unpack[ClientGrpcOptions],
     ) -> "HonuaGrpcClient":
@@ -896,7 +897,9 @@ class HonuaClient(_HonuaClientState):
                 non-``https`` base URL, ``False`` otherwise.
             credentials: Explicit channel credentials. Defaults to
                 :func:`grpc.ssl_channel_credentials` for a secure channel.
-            timeout: Per-call gRPC timeout in seconds.
+            timeout: Seconds that a unary call may take, and that a stream may
+                take for each message. A :class:`httpx.Timeout` counts by its
+                read limit. Defaults to the timeout of this client.
             extra_metadata: Additional metadata entries merged onto the
                 auth-derived metadata.
 
@@ -930,7 +933,7 @@ class HonuaClient(_HonuaClientState):
             channel=channel,
             metadata=metadata,
             auth_provider=self._init_auth_provider,
-            timeout=timeout,
+            timeout=grpc_call_seconds(self, timeout),
         )
 
     def query(

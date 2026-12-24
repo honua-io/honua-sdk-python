@@ -321,14 +321,13 @@ class TestQueryFeaturesStream:
         assert exc_info.value.code == grpc.StatusCode.INTERNAL
         client.close()
 
-    def test_applies_timeout_deadline(self) -> None:
+    def test_sets_no_deadline_for_the_whole_stream(self) -> None:
         client, mock_stub = self._make_client(timeout=12.0)
         mock_stub.QueryFeaturesStream.return_value = _PageStream([])
 
         list(client.query_features_stream(QueryFeaturesRequest(service_id="svc", layer_id=0)))
 
-        call_kwargs = mock_stub.QueryFeaturesStream.call_args[1]
-        assert call_kwargs["timeout"] == pytest.approx(12.0)
+        assert "timeout" not in mock_stub.QueryFeaturesStream.call_args[1]
         client.close()
 
 
@@ -491,7 +490,7 @@ class TestAsyncClient:
         feature_ids = asyncio.run(_run())
         assert feature_ids == [1, 2]
 
-    def test_query_features_stream_passes_timeout_deadline(self) -> None:
+    def test_query_features_stream_sets_no_deadline_for_the_whole_stream(self) -> None:
         channel = MagicMock()
         with patch(
             "honua_sdk.grpc._generated.geospatial.v1.feature_service_pb2_grpc.FeatureServiceStub"
@@ -509,8 +508,7 @@ class TestAsyncClient:
                 pass
 
         asyncio.run(_run())
-        call_kwargs = mock_stub.QueryFeaturesStream.call_args[1]
-        assert call_kwargs["timeout"] == pytest.approx(4.0)
+        assert "timeout" not in mock_stub.QueryFeaturesStream.call_args[1]
 
 
 # Per-call auth metadata resolution

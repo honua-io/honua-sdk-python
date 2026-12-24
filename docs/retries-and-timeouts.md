@@ -160,13 +160,22 @@ Every public client method accepts three per-call overrides:
 
 | Option | Effect |
 |--------|--------|
-| `timeout` | Forwarded to the underlying `httpx` request as a per-request timeout. |
+| `timeout` | Forwarded to the underlying `httpx` request as a per-request timeout. For gRPC, see [below](#timeouts-over-grpc). |
 | `extra_headers` | Merged onto the request headers (lower precedence than `idempotency_key`). |
 | `idempotency_key` | Sets the `Idempotency-Key` request header. |
 
 ```python
 result = client.list_services(timeout=5.0, extra_headers={"X-Trace": "abc"})
 ```
+
+### Timeouts over gRPC
+
+A gRPC source and `client.grpc()` use the timeout of the client, or the one that
+you pass to the call. A single query or edit must finish within it. A stream
+(`stream()`, `query_all()`, `iter_arrow()`) may last as long as it needs: the
+timeout limits the wait for each message, and the time that your own code spends
+between rows does not count. An `httpx.Timeout` counts by its `read` limit, and
+`httpx.Timeout(None)` sets no limit.
 
 ## `with_options()` — sticky overrides
 

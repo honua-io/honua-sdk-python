@@ -8,6 +8,8 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    import httpx
+
     from .source import AsyncSourceClientProtocol, SourceClientProtocol
 
 from ._async_page_walker import walk_pages_async
@@ -123,15 +125,15 @@ def open_grpc_client(
     client: SourceClientProtocol | AsyncSourceClientProtocol,
     descriptor: SourceDescriptor,
     *,
-    timeout: Any = None,
+    timeout: float | httpx.Timeout | None = None,
 ) -> Any:
     """Open a gRPC client from a bound :class:`SourceClientProtocol` / :class:`AsyncSourceClientProtocol`."""
     raw_target = descriptor.raw.get("grpc_target") or getattr(client, "default_grpc_target", None)
     kwargs: dict[str, Any] = {}
     if isinstance(raw_target, str) and raw_target.strip():
         kwargs["target"] = raw_target.strip()
-    if isinstance(timeout, (int, float)):
-        kwargs["timeout"] = float(timeout)
+    if timeout is not None:
+        kwargs["timeout"] = timeout
     return client.grpc(**kwargs)
 
 

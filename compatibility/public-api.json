@@ -8568,7 +8568,7 @@
             },
             "grpc": {
               "kind": "method",
-              "signature": "(self, *, target: 'str | None' = None, insecure: 'bool | None' = None, credentials: 'Any' = None, timeout: 'float | None' = 30.0, extra_metadata: 'Mapping[str, str] | None' = None, **options: 'Unpack[ClientGrpcOptions]') -> \"'HonuaGrpcAsyncClient'\""
+              "signature": "(self, *, target: 'str | None' = None, insecure: 'bool | None' = None, credentials: 'Any' = None, timeout: 'float | httpx.Timeout | None' = None, extra_metadata: 'Mapping[str, str] | None' = None, **options: 'Unpack[ClientGrpcOptions]') -> \"'HonuaGrpcAsyncClient'\""
             },
             "image_server": {
               "kind": "method",
@@ -10250,7 +10250,7 @@
             },
             "grpc": {
               "kind": "method",
-              "signature": "(self, *, target: 'str | None' = None, insecure: 'bool | None' = None, credentials: 'Any' = None, timeout: 'float | None' = 30.0, extra_metadata: 'Mapping[str, str] | None' = None, **options: 'Unpack[ClientGrpcOptions]') -> \"'HonuaGrpcClient'\""
+              "signature": "(self, *, target: 'str | None' = None, insecure: 'bool | None' = None, credentials: 'Any' = None, timeout: 'float | httpx.Timeout | None' = None, extra_metadata: 'Mapping[str, str] | None' = None, **options: 'Unpack[ClientGrpcOptions]') -> \"'HonuaGrpcClient'\""
             },
             "image_server": {
               "kind": "method",

@@ -205,6 +205,15 @@ def _encoded_path(base_url: httpx.URL) -> str:
     return base_url.raw_path.partition(b"?")[0].decode("ascii").rstrip("/")
 
 
+def grpc_call_seconds(client: Any, timeout: float | httpx.Timeout | None) -> float | None:
+    """Return how long a call may wait for the server: *timeout*, or else the timeout of *client*."""
+    if timeout is None:
+        timeout = client._options_timeout
+    if timeout is None:
+        timeout = client._client.timeout
+    return timeout.read if isinstance(timeout, httpx.Timeout) else timeout
+
+
 def _is_sdk_managed_http_client(http_client: Any) -> bool:
     transport = getattr(http_client, "_transport", None)
     return isinstance(transport, (RetryTransport, AsyncRetryTransport))

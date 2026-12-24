@@ -20,6 +20,7 @@ from honua_sdk.telemetry import get_telemetry
 from . import _models as models
 from . import _proto_adapter as adapter
 from ._edits import ApplyEditsRequest, ApplyEditsResponse, from_proto_edits, to_proto_edits
+from ._message_limit import messages_within, messages_within_async
 from ._web import AsyncGrpcWebChannel, GrpcWebChannel, grpc_web_base_url
 
 _GRPC_FEATURE_SERVICE = "geospatial.v1.FeatureService"
@@ -235,7 +236,12 @@ def _resolve_channel_credentials(options: _ChannelOptions) -> grpc.ChannelCreden
 
 
 class HonuaGrpcClient(_BaseGrpcClient):
-    """Synchronous gRPC client for Honua FeatureService."""
+    """Synchronous gRPC client for Honua FeatureService.
+
+    ``timeout`` is the number of seconds that a unary call may take. For a
+    stream it limits the wait for each message, not the length of the read.
+    ``None`` sets no limit.
+    """
 
     @staticmethod
     def _open_channel(target: str, options: _ChannelOptions) -> grpc.Channel | GrpcWebChannel:
@@ -349,12 +355,8 @@ class HonuaGrpcClient(_BaseGrpcClient):
             _GRPC_FEATURE_SERVICE, "QueryFeaturesStream", metadata=self._request_metadata()
         ) as observation:
             try:
-                stream = self._stub.QueryFeaturesStream(
-                    proto_request,
-                    metadata=observation.metadata,
-                    timeout=self._timeout,
-                )
-                for page in stream:
+                stream = self._stub.QueryFeaturesStream(proto_request, metadata=observation.metadata)
+                for page in messages_within(stream, self._timeout):
                     yield adapter.from_proto_page(page)
                     if page.is_last_page:
                         break
@@ -366,7 +368,12 @@ class HonuaGrpcClient(_BaseGrpcClient):
 
 
 class HonuaGrpcAsyncClient(_BaseGrpcClient):
-    """Async gRPC client for Honua FeatureService."""
+    """Async gRPC client for Honua FeatureService.
+
+    ``timeout`` is the number of seconds that a unary call may take. For a
+    stream it limits the wait for each message, not the length of the read.
+    ``None`` sets no limit.
+    """
 
     @staticmethod
     def _open_channel(target: str, options: _ChannelOptions) -> grpc.aio.Channel | AsyncGrpcWebChannel:
@@ -484,12 +491,8 @@ class HonuaGrpcAsyncClient(_BaseGrpcClient):
             _GRPC_FEATURE_SERVICE, "QueryFeaturesStream", metadata=metadata
         ) as observation:
             try:
-                stream = self._stub.QueryFeaturesStream(
-                    proto_request,
-                    metadata=observation.metadata,
-                    timeout=self._timeout,
-                )
-                messages = aiter(stream)
+                stream = self._stub.QueryFeaturesStream(proto_request, metadata=observation.metadata)
+                messages = messages_within_async(stream, self._timeout)
                 async for page in messages:
                     yield adapter.from_proto_page(page)
                     if page.is_last_page:

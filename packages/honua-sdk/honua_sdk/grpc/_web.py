@@ -6,7 +6,7 @@ import base64
 import struct
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 from urllib.parse import unquote
 
@@ -92,15 +92,15 @@ def _metadata_value(name: str, value: str | bytes) -> str:
 _PROTOCOL_HEADERS = frozenset({"content-type", "accept", "x-grpc-web", "grpc-timeout"})
 
 
-def _request_headers(metadata: Metadata | None, timeout: float | None) -> list[tuple[str, str]]:
+def _request_headers(metadata: Metadata | None, deadline: float | None) -> list[tuple[str, str]]:
     headers = [
         (name.lower(), _metadata_value(name.lower(), value))
         for name, value in metadata or ()
         if name.lower() not in _PROTOCOL_HEADERS
     ]
     headers += [("content-type", _CONTENT_TYPE), ("accept", _CONTENT_TYPE), ("x-grpc-web", "1")]
-    if timeout is not None:
-        headers.append(("grpc-timeout", _grpc_timeout(timeout)))
+    if deadline is not None:
+        headers.append(("grpc-timeout", _grpc_timeout(deadline)))
     return headers
 
 
@@ -208,7 +208,10 @@ class _Call:
     method: _Method
     request: Any
     metadata: Metadata | None
-    timeout: float | None
+    #: Seconds that the server has for the whole call.
+    deadline: float | None
+    #: Seconds that the connection may stay silent.
+    read_limit: float | None
 
 
 _NO_MESSAGE = GrpcWebStatus(grpc.StatusCode.UNAVAILABLE, "gRPC-Web response had no message.", (), ())
@@ -222,7 +225,7 @@ class _UnaryUnary:
     def __call__(
         self, request: Any, *, metadata: Metadata | None = None, timeout: float | None = None, **_: Any
     ) -> Any:
-        messages = list(self._channel.stream(_Call(self._method, request, metadata, timeout)))
+        messages = list(self._channel.stream(_Call(self._method, request, metadata, timeout, timeout)))
         if not messages:
             raise GrpcWebRpcError(_NO_MESSAGE)
         return messages[0]
@@ -235,13 +238,22 @@ class _UnaryStream:
 
     def __call__(
         self, request: Any, *, metadata: Metadata | None = None, timeout: float | None = None, **_: Any
-    ) -> _StreamCall:
-        return _StreamCall(self._channel.stream(_Call(self._method, request, metadata, timeout)))
+    ) -> GrpcWebStreamCall:
+        return GrpcWebStreamCall(self._channel, _Call(self._method, request, metadata, timeout, timeout))
 
 
-class _StreamCall:
-    def __init__(self, messages: Iterator[Any]) -> None:
-        self._messages = messages
+class GrpcWebStreamCall:
+    """One streaming call, which is sent when the first message is read."""
+
+    def __init__(self, channel: GrpcWebChannel, call: _Call) -> None:
+        self._channel = channel
+        self._call = call
+        self._messages = channel.stream(call)
+
+    def with_read_limit(self, seconds: float | None) -> Iterator[Any]:
+        """Return the messages and let the connection stay silent for at most *seconds*."""
+        self._messages = self._channel.stream(replace(self._call, read_limit=seconds))
+        return self._messages
 
     def __iter__(self) -> Iterator[Any]:
         return self._messages
@@ -281,8 +293,8 @@ class GrpcWebChannel:
                 "POST",
                 self._base_url + call.method.path,
                 content=_frame(call.method.serializer(call.request)),
-                headers=_request_headers(call.metadata, call.timeout),
-                timeout=call.timeout,
+                headers=_request_headers(call.metadata, call.deadline),
+                timeout=call.read_limit,
             ) as response,
         ):
             decoder = _CallDecoder(response, call.method.deserializer)
@@ -318,7 +330,8 @@ class _AsyncUnaryUnary:
     async def __call__(
         self, request: Any, *, metadata: Metadata | None = None, timeout: float | None = None, **_: Any
     ) -> Any:
-        messages = [message async for message in self._channel.stream(_Call(self._method, request, metadata, timeout))]
+        call = _Call(self._method, request, metadata, timeout, timeout)
+        messages = [message async for message in self._channel.stream(call)]
         if messages:
             return messages[0]
         raise _aio_error(
@@ -333,13 +346,22 @@ class _AsyncUnaryStream:
 
     def __call__(
         self, request: Any, *, metadata: Metadata | None = None, timeout: float | None = None, **_: Any
-    ) -> _AsyncStreamCall:
-        return _AsyncStreamCall(self._channel.stream(_Call(self._method, request, metadata, timeout)))
+    ) -> AsyncGrpcWebStreamCall:
+        return AsyncGrpcWebStreamCall(self._channel, _Call(self._method, request, metadata, timeout, timeout))
 
 
-class _AsyncStreamCall:
-    def __init__(self, messages: AsyncGenerator[Any, None]) -> None:
-        self._messages = messages
+class AsyncGrpcWebStreamCall:
+    """One streaming call, which is sent when the first message is read."""
+
+    def __init__(self, channel: AsyncGrpcWebChannel, call: _Call) -> None:
+        self._channel = channel
+        self._call = call
+        self._messages = channel.stream(call)
+
+    def with_read_limit(self, seconds: float | None) -> AsyncIterator[Any]:
+        """Return the messages and let the connection stay silent for at most *seconds*."""
+        self._messages = self._channel.stream(replace(self._call, read_limit=seconds))
+        return self._messages
 
     def __aiter__(self) -> AsyncIterator[Any]:
         return self._messages
@@ -373,8 +395,8 @@ class AsyncGrpcWebChannel:
                     "POST",
                     self._base_url + call.method.path,
                     content=_frame(call.method.serializer(call.request)),
-                    headers=_request_headers(call.metadata, call.timeout),
-                    timeout=call.timeout,
+                    headers=_request_headers(call.metadata, call.deadline),
+                    timeout=call.read_limit,
                 ) as response:
                     decoder = _CallDecoder(response, call.method.deserializer)
                     async for chunk in response.aiter_bytes():

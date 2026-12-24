@@ -1,0 +1,146 @@
+"""Spatial filters over gRPC cover the same area as over HTTP, and holes stay in their polygon."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from honua_sdk._source_grpc import _build_grpc_request
+from honua_sdk.grpc._proto_adapter import _convert_geometry, to_proto_request
+from honua_sdk.models import Query, SourceDescriptor
+from honua_sdk.models._geometry import geometry_to_geo_interface
+
+shapely = pytest.importorskip("shapely")
+shape = pytest.importorskip("shapely.geometry").shape
+
+from honua_sdk.geopandas import _geoservices_geometry_to_shapely
+
+_WEB_MERCATOR_EDGE = 20037508.342789244
+
+
+def _square(west: float, south: float, size: float) -> list[list[float]]:
+    """A clockwise ring."""
+    return [[west, south], [west, south + size], [west + size, south + size], [west + size, south], [west, south]]
+
+
+_LEFT, _RIGHT = _square(0, 0, 10), _square(20, 0, 10)
+_HOLE_IN_LEFT = _square(2, 2, 2)[::-1]
+_HOLE_IN_RIGHT = _square(22, 2, 2)[::-1]
+
+
+def _sent_area(**query: Any) -> Any:
+    """The area that a server reads from the request: the first ring of each polygon less its other rings."""
+    descriptor = SourceDescriptor(id="parcels", protocol="grpc")
+    geometry = to_proto_request(_build_grpc_request(descriptor, Query(**query), limit=1)).spatial_filter.geometry
+    which = geometry.WhichOneof("shape")
+    polygons = [geometry.polygon] if which == "polygon" else geometry.multi_polygon.polygons
+    rings = [[[(vertex.x, vertex.y) for vertex in ring.coords] for ring in polygon.rings] for polygon in polygons]
+    return which, shape({"type": "MultiPolygon", "coordinates": rings})
+
+
+def test_a_box_across_the_antimeridian_is_sent_as_the_box_on_each_side() -> None:
+    which, area = _sent_area(bbox=(170, -20, -170, 10))
+
+    assert which == "multi_polygon"
+    assert area.equals(shapely.union(shapely.box(170, -20, 180, 10), shapely.box(-180, -20, -170, 10)))
+
+
+def test_a_plain_box_is_sent_as_one_clockwise_ring() -> None:
+    which, area = _sent_area(bbox=(0, 0, 10, 10))
+
+    assert which == "polygon"
+    assert area.equals(shapely.box(0, 0, 10, 10))
+    assert not area.geoms[0].exterior.is_ccw
+
+
+@pytest.mark.parametrize(
+    ("envelope", "wkid", "edge"),
+    [((170, 0, -170, 10), 4326, 180), ((19_000_000, 0, -19_000_000, 10), 3857, _WEB_MERCATOR_EDGE)],
+)
+def test_an_envelope_filter_across_the_antimeridian_covers_both_sides(
+    envelope: tuple[float, ...], wkid: int, edge: float
+) -> None:
+    west, south, east, north = envelope
+    geometry = {"xmin": west, "ymin": south, "xmax": east, "ymax": north, "spatialReference": {"wkid": wkid}}
+
+    _, area = _sent_area(spatial_filter={"geometry": geometry})
+
+    assert area.equals(shapely.union(shapely.box(west, south, edge, north), shapely.box(-edge, south, east, north)))
+
+
+def test_an_envelope_with_swapped_sides_that_is_not_at_the_antimeridian_is_refused() -> None:
+    geometry = {"xmin": 500_000, "ymin": 0, "xmax": 400_000, "ymax": 10, "spatialReference": {"wkid": 26910}}
+
+    with pytest.raises(ValueError, match="exceeds xmax"):
+        _sent_area(spatial_filter={"geometry": geometry})
+
+
+@pytest.mark.parametrize(
+    "rings",
+    [
+        [_LEFT, _RIGHT, _HOLE_IN_LEFT, _HOLE_IN_RIGHT],
+        [_HOLE_IN_RIGHT, _RIGHT, _HOLE_IN_LEFT, _LEFT],
+        [_LEFT, _HOLE_IN_LEFT, _RIGHT, _HOLE_IN_RIGHT],
+    ],
+)
+def test_the_parts_of_a_polygon_filter_keep_their_own_holes(rings: list[Any]) -> None:
+    expected = shapely.MultiPolygon([(_LEFT, [_HOLE_IN_LEFT]), (_RIGHT, [_HOLE_IN_RIGHT])])
+
+    which, area = _sent_area(spatial_filter={"geometry": {"rings": rings}})
+
+    assert which == "multi_polygon"
+    assert area.is_valid
+    assert area.equals(expected)
+    assert shape(geometry_to_geo_interface({"rings": rings})).equals(expected)
+    assert _geoservices_geometry_to_shapely({"rings": rings}).equals(expected)
+
+
+def test_a_geojson_multipolygon_filter_is_sent_as_several_polygons() -> None:
+    expected = shapely.MultiPolygon([(_LEFT, [_HOLE_IN_LEFT]), (_RIGHT, [])])
+
+    which, area = _sent_area(spatial_filter={"geometry": expected})
+
+    assert which == "multi_polygon"
+    assert area.equals(expected)
+
+
+def test_an_island_in_a_lake_is_a_part_and_its_pond_a_hole_of_the_island() -> None:
+    land, lake = _square(0, 0, 100), _square(10, 10, 80)[::-1]
+    island, pond = _square(20, 20, 60), _square(30, 30, 10)[::-1]
+    expected = shapely.MultiPolygon([(land, [lake]), (island, [pond])])
+
+    assert shape(geometry_to_geo_interface({"rings": [land, lake, island, pond]})).equals(expected)
+
+
+def test_a_hole_that_touches_its_exterior_stays_a_hole() -> None:
+    triangle = [[0, 0], [4, 1], [4, 2], [0, 0]]
+    exterior = _square(0, 0, 10)
+
+    result = shape(geometry_to_geo_interface({"rings": [exterior, triangle]}))
+
+    assert result.geom_type == "Polygon"
+    assert len(result.interiors) == 1
+
+
+def test_parts_that_a_service_wound_the_wrong_way_stay_separate_polygons() -> None:
+    left, right = _LEFT[::-1], _RIGHT[::-1]
+
+    result = shape(geometry_to_geo_interface({"rings": [left, right]}))
+
+    assert result.area == 200
+
+
+def test_a_multipolygon_that_grpc_returns_keeps_its_holes_whatever_its_winding() -> None:
+    from honua_sdk.grpc._generated.geospatial.v1 import spatial_types_pb2 as spatial
+
+    def sequence(ring: list[list[float]]) -> Any:
+        return spatial.CoordinateSequence(coords=[spatial.Coordinate(x=x, y=y) for x, y in ring])
+
+    counter_clockwise_exteriors = [[_LEFT[::-1], _HOLE_IN_LEFT[::-1]], [_RIGHT[::-1], _HOLE_IN_RIGHT[::-1]]]
+    geometry = spatial.Geometry()
+    for rings in counter_clockwise_exteriors:
+        geometry.multi_polygon.polygons.add().rings.extend(sequence(ring) for ring in rings)
+
+    result = shape(geometry_to_geo_interface(_convert_geometry(geometry)))
+
+    assert result.equals(shapely.MultiPolygon([(_LEFT, [_HOLE_IN_LEFT]), (_RIGHT, [_HOLE_IN_RIGHT])]))

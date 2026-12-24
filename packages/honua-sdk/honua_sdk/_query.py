@@ -129,12 +129,15 @@ def field_text(value: str | Sequence[str] | None, *, wildcard: str | None = None
     return ",".join(fields)
 
 
+def require_one_spatial_filter(bbox: object, spatial_filter: object) -> None:
+    """Refuse two spatial filters, as a query request holds only one geometry."""
+    if bbox is not None and spatial_filter is not None:
+        raise ValueError("Pass either bbox or spatial_filter, not both.")
+
+
 def feature_server_extra_params(query: FeatureQuery) -> dict[str, Any]:
     params = dict(query.extra_params)
-    # An explicit spatial_filter (arbitrary geometry + relationship + SR +
-    # optional distance) takes precedence over the bbox envelope shorthand; the
-    # two are mutually exclusive request shapes for the FeatureServer ``query``
-    # endpoint, so we never emit both ``geometry`` sources.
+    require_one_spatial_filter(query.bbox, query.spatial_filter)
     if query.spatial_filter is not None:
         for key, value in spatial_filter_params(query.spatial_filter).items():
             params.setdefault(key, value)

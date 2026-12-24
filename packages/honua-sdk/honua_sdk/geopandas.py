@@ -19,6 +19,7 @@ from ._geopandas_arrow import (
     parquet_to_geodataframe,
     to_geodataframe,
 )
+from ._polygon_rings import polygon_parts
 from ._result_crs import (
     _GEOJSON_DEFAULT_CRS,
     _WKID_TO_EPSG,
@@ -48,7 +49,6 @@ try:
     from pyproj import CRS
     from pyproj.exceptions import CRSError
     from shapely.geometry import (
-        LinearRing,
         MultiLineString,
         MultiPoint,
         Point,
@@ -217,7 +217,7 @@ def _normalize_geoservices_coord(
     return (x, y, float(z))
 
 
-def _geoservices_geometry_to_shapely(  # noqa: PLR0911, PLR0912 -- geometry type dispatch
+def _geoservices_geometry_to_shapely(  # noqa: PLR0911 -- geometry type dispatch
     geom: dict[str, Any] | None,
     *,
     default_has_z: bool = False,
@@ -265,42 +265,16 @@ def _geoservices_geometry_to_shapely(  # noqa: PLR0911, PLR0912 -- geometry type
         rings = geom["rings"]
         if not rings:
             return None
-        # GeoServices JSON encodes polygons as a flat list of rings.  By spec,
-        # exterior rings are clockwise (not CCW) and holes are CCW, but
-        # many real-world services emit rings with inconsistent winding.
-        # We use a robust heuristic: a ring whose absolute area is large
-        # is exterior; a ring that is CCW (opposite of GeoServices REST's exterior
-        # convention) AND follows an exterior ring is a hole.  The first
-        # ring is always treated as an exterior.
-        exteriors: list[list[tuple[float, ...]]] = []
-        holes_for: list[list[list[tuple[float, ...]]]] = []
-
-        for idx, ring_coords in enumerate(rings):
-            coords = [_normalize_geoservices_coord(c, has_z=has_z, has_m=has_m) for c in ring_coords]
-            lr = LinearRing(coords)
-            # First ring is always exterior.  Subsequent rings:
-            # if CCW it's a hole (GeoServices convention), otherwise exterior.
-            if idx == 0 or not lr.is_ccw:
-                exteriors.append(coords)
-                holes_for.append([])
-            # Hole - attach to most recent exterior
-            elif holes_for:
-                holes_for[-1].append(coords)
-
-        if not exteriors:
-            return None
-
-        if len(exteriors) == 1:
-            return Polygon(exteriors[0], holes_for[0])
+        parts = [
+            [[_normalize_geoservices_coord(c, has_z=has_z, has_m=has_m) for c in ring] for ring in part]
+            for part in polygon_parts(rings)
+        ]
+        if len(parts) == 1:
+            return Polygon(parts[0][0], parts[0][1:])
 
         from shapely.geometry import MultiPolygon
 
-        return MultiPolygon(
-            [
-                (ext, holes)
-                for ext, holes in zip(exteriors, holes_for, strict=True)
-            ]
-        )
+        return MultiPolygon([(exterior, holes) for exterior, *holes in parts])
 
     return None
 

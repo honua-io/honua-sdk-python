@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, cast
 
 from honua_sdk._geoservices_query import coerce_geometry
+from honua_sdk._polygon_rings import polygon_parts
+from honua_sdk.models._geometry import orient_polygon_rings_geoservices
 
 if TYPE_CHECKING:
     from honua_sdk.grpc._generated.geospatial.v1 import (
@@ -16,6 +18,10 @@ if TYPE_CHECKING:
     )
 
 from . import _models as models
+
+_WEB_MERCATOR_WKIDS = frozenset({3857, 102100, 102113, 900913})
+_WEB_MERCATOR_EDGE = 20037508.342789244
+_LONGITUDE_EDGE = 180.0
 
 
 def _id_filter(request: models.QueryFeaturesRequest) -> list[int]:
@@ -82,7 +88,9 @@ def to_proto_request(request: models.QueryFeaturesRequest) -> pb2.QueryFeaturesR
             msg.spatial_filter.spatial_reference.latest_wkid = sf.spatial_reference.latest_wkid
             msg.spatial_filter.spatial_reference.wkt = sf.spatial_reference.wkt
         if sf.geometry is not None and not (isinstance(sf.geometry, Mapping) and not sf.geometry):
-            proto_geometry, geometry_spatial_reference = _to_proto_geometry(sf.geometry)
+            proto_geometry, geometry_spatial_reference = _to_proto_geometry(
+                sf.geometry, sf.spatial_reference.wkid if sf.spatial_reference else None
+            )
             msg.spatial_filter.geometry.CopyFrom(proto_geometry)
         if not sf.spatial_reference and geometry_spatial_reference:
             msg.spatial_filter.spatial_reference.CopyFrom(geometry_spatial_reference)
@@ -221,7 +229,24 @@ def _with_zm_flags(result: dict[str, Any], *, has_z: bool, has_m: bool) -> dict[
     return result
 
 
-def _convert_geometry(geom: Any) -> dict[str, Any] | None:  # noqa: PLR0912 -- proto oneof + per-shape conversion
+def _polygon_rings(polygons: Iterable[Any]) -> dict[str, Any]:
+    """Return the rings of all *polygons*, wound so that a reader can tell an exterior from a hole."""
+    vertices = [vertex for polygon in polygons for ring in polygon.rings for vertex in ring.coords]
+    rings = [
+        ring
+        for polygon in polygons
+        for ring in orient_polygon_rings_geoservices(
+            [[_array_vertex(vertex) for vertex in ring.coords] for ring in polygon.rings]
+        )
+    ]
+    return _with_zm_flags(
+        {"rings": rings},
+        has_z=any(vertex.HasField("z") for vertex in vertices),
+        has_m=any(vertex.HasField("m") for vertex in vertices),
+    )
+
+
+def _convert_geometry(geom: Any) -> dict[str, Any] | None:
     """Convert a proto Geometry to GeoServices JSON dict."""
     which = geom.WhichOneof("shape")
     if which == "point":
@@ -254,37 +279,43 @@ def _convert_geometry(geom: Any) -> dict[str, Any] | None:  # noqa: PLR0912 -- p
             paths.append(coords_list)
         return _with_zm_flags({"paths": paths}, has_z=has_z, has_m=has_m)
     elif which == "polygon":
-        pg = geom.polygon
-        rings = []
-        has_z = has_m = False
-        for ring in pg.rings:
-            coords_list = []
-            for c in ring.coords:
-                coords_list.append(_array_vertex(c))
-                has_z = has_z or c.HasField("z")
-                has_m = has_m or c.HasField("m")
-            rings.append(coords_list)
-        return _with_zm_flags({"rings": rings}, has_z=has_z, has_m=has_m)
+        return _polygon_rings([geom.polygon])
     elif which == "multi_polygon":
-        mpg = geom.multi_polygon
-        rings = []
-        has_z = has_m = False
-        for poly in mpg.polygons:
-            for ring in poly.rings:
-                coords_list = []
-                for c in ring.coords:
-                    coords_list.append(_array_vertex(c))
-                    has_z = has_z or c.HasField("z")
-                    has_m = has_m or c.HasField("m")
-                rings.append(coords_list)
-        return _with_zm_flags({"rings": rings}, has_z=has_z, has_m=has_m)
+        return _polygon_rings(geom.multi_polygon.polygons)
     return None
+
+
+def _set_polygons(geometry: Any, parts: list[list[Any]], spatial: Any) -> None:
+    """Write *parts*, each an exterior ring and its holes, as one polygon or as several."""
+    polygons = [spatial.PolygonGeometry(rings=rings) for rings in parts]
+    if len(polygons) == 1:
+        geometry.polygon.CopyFrom(polygons[0])
+    else:
+        geometry.multi_polygon.CopyFrom(spatial.MultiPolygonGeometry(polygons=polygons))
+
+
+def _boxes(envelope: Mapping[str, Any], wkid: int | None) -> list[tuple[float, float, float, float]]:
+    """Return the box of *envelope*, or the box on each side of the antimeridian that it crosses."""
+    west, south, east, north = (envelope[name] for name in ("xmin", "ymin", "xmax", "ymax"))
+    if west <= east:
+        return [(west, south, east, north)]
+    edge = _WEB_MERCATOR_EDGE if wkid in _WEB_MERCATOR_WKIDS else _LONGITUDE_EDGE
+    if west > edge or east < -edge:
+        raise ValueError(f"xmin {west} exceeds xmax {east}, and the envelope does not cross the antimeridian.")
+    return [(west, south, edge, north), (-edge, south, east, north)]
+
+
+def _clockwise_ring(box: tuple[float, float, float, float], spatial: Any) -> Any:
+    west, south, east, north = box
+    corners = [(west, south), (west, north), (east, north), (east, south), (west, south)]
+    return spatial.CoordinateSequence(coords=[spatial.Coordinate(x=x, y=y) for x, y in corners])
 
 
 def _to_proto_geometry(
     geom: Mapping[str, Any] | models._SupportsGeoInterface,
+    wkid: int | None = None,
 ) -> tuple[Any, common.SpatialReference | None]:
-    """Convert a GeoServices JSON, GeoJSON, or ``__geo_interface__`` geometry to proto."""
+    """Convert a GeoServices JSON, GeoJSON, or ``__geo_interface__`` geometry in *wkid* to proto."""
     from honua_sdk.grpc._generated.geospatial.v1 import (
         common_pb2 as common,
     )
@@ -295,6 +326,8 @@ def _to_proto_geometry(
     normalized, _ = coerce_geometry(geom, default_type="")
     msg = spatial.Geometry()
     spatial_reference = _extract_spatial_reference(normalized, common)
+    if wkid is None and spatial_reference is not None:
+        wkid = spatial_reference.latest_wkid or spatial_reference.wkid
     has_z_hint = bool(normalized.get("hasZ"))
     has_m_hint = bool(normalized.get("hasM"))
 
@@ -306,21 +339,8 @@ def _to_proto_geometry(
             point.m = normalized["m"]
         msg.point.CopyFrom(point)
     elif "xmin" in normalized and "ymin" in normalized and "xmax" in normalized and "ymax" in normalized:
-        # Emit the envelope ring clockwise so a GeoServices-winding-aware engine
-        # reads it as an exterior, not a hole. Per the GeoServices convention used
-        # elsewhere in the SDK (see ``geopandas`` ring decoding), an exterior
-        # ring is clockwise (negative shoelace area) and a CCW ring is a hole.
-        # Walking the corners (xmin,ymin)->(xmin,ymax)->(xmax,ymax)->(xmax,ymin)
-        # yields a clockwise ring; the reverse order is CCW and would be read
-        # as a hole, producing an inverted/empty bbox spatial filter over gRPC.
-        ring = spatial.CoordinateSequence(coords=[
-            spatial.Coordinate(x=normalized["xmin"], y=normalized["ymin"]),
-            spatial.Coordinate(x=normalized["xmin"], y=normalized["ymax"]),
-            spatial.Coordinate(x=normalized["xmax"], y=normalized["ymax"]),
-            spatial.Coordinate(x=normalized["xmax"], y=normalized["ymin"]),
-            spatial.Coordinate(x=normalized["xmin"], y=normalized["ymin"]),
-        ])
-        msg.polygon.CopyFrom(spatial.PolygonGeometry(rings=[ring]))
+        boxes = _boxes(normalized, wkid)
+        _set_polygons(msg, [[_clockwise_ring(box, spatial)] for box in boxes], spatial)
     elif "points" in normalized:
         points = []
         for pt in normalized["points"]:
@@ -343,21 +363,25 @@ def _to_proto_geometry(
             paths.append(spatial.CoordinateSequence(coords=coords))
         msg.polyline.CopyFrom(spatial.PolylineGeometry(paths=paths))
     elif "rings" in normalized:
-        rings = []
-        for ring in normalized["rings"]:
-            coords = [
-                _to_proto_coordinate(c, spatial, has_z_hint=has_z_hint, has_m_hint=has_m_hint)
-                for c in ring
+        parts = [
+            [
+                spatial.CoordinateSequence(
+                    coords=[
+                        _to_proto_coordinate(c, spatial, has_z_hint=has_z_hint, has_m_hint=has_m_hint) for c in ring
+                    ]
+                )
+                for ring in part
             ]
-            rings.append(spatial.CoordinateSequence(coords=coords))
-        msg.polygon.CopyFrom(spatial.PolygonGeometry(rings=rings))
+            for part in polygon_parts(normalized["rings"])
+        ]
+        _set_polygons(msg, parts, spatial)
 
     return msg, spatial_reference
 
 
 def _set_coordinate_ordinates(
     target: Any,
-    values: list[Any],
+    values: Sequence[Any],
     *,
     has_z_hint: bool,
     has_m_hint: bool,
@@ -385,7 +409,7 @@ def _set_coordinate_ordinates(
 
 
 def _to_proto_coordinate(
-    values: list[Any],
+    values: Sequence[Any],
     pb2_module: Any,
     *,
     has_z_hint: bool = False,

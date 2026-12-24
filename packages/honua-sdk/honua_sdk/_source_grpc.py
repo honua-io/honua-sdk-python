@@ -16,6 +16,7 @@ from ._async_page_walker import walk_pages_async
 from ._bbox import FLAT_RULE, parse_bbox
 from ._page_walk import PagePosition, PageReading
 from ._page_walker import walk_pages
+from ._query import require_one_spatial_filter
 from ._selection_batches import SelectionBatches
 from ._source_grpc_filters import build_grpc_spatial_filter, coerce_grpc_spatial_ref, extract_grpc_aggregation
 from ._source_grpc_pages import (
@@ -92,6 +93,7 @@ def _build_grpc_request(descriptor: SourceDescriptor, query: Query, *, limit: in
         raise HonuaCapabilityNotSupportedError(
             "query", descriptor.protocol, reason="extra_params are query-string parameters and apply to HTTP protocols."
         )
+    require_one_spatial_filter(query.bbox, query.spatial_filter)
     spatial_filter = None
     if query.spatial_filter is not None:
         spatial_filter = build_grpc_spatial_filter(query.spatial_filter)

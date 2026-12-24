@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Installs one published honua-sdk wheel and one published honua-gp wheel into an isolated environment for a live job.
 #
-# Usage: SDK_PACKAGE_VERSION=X.Y.Z SDK_PACKAGE_DIGEST=sha256:<64 hex> \
-#        GP_PACKAGE_VERSION=X.Y.Z GP_PACKAGE_DIGEST=sha256:<64 hex> \
-#          conformance/install-published-wheel.sh <environment directory> <lock file>...
+# Usage: conformance/install-published-wheel.sh <environment directory> <lock file>...
+#
+# The environment names both wheels: SDK_PACKAGE_VERSION and GP_PACKAGE_VERSION are exact versions, and
+# SDK_PACKAGE_DIGEST and GP_PACKAGE_DIGEST have the form sha256:<64 hex>.
 #
 # Appends the interpreter to $GITHUB_ENV.
 set -euo pipefail

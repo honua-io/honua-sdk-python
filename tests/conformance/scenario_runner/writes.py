@@ -165,6 +165,7 @@ def retry_keeps_order(run: ScenarioRun) -> None:
     _require_edit_queue(run)
     object_id = run.answer("layers.editable.firstRow.id")
     run.observations["pendingCount"] = replica.drain_two_updates(run, object_id)
+    run.observations["refusedEditCount"] = run.environment.proxy.fired("respond")
     run.observations["finalStatus"] = server_rows(run, "editable", f"objectid = {object_id}")[0]["status"]
 
 

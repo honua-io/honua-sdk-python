@@ -1,19 +1,18 @@
 name: Python SDK Conformance Scenarios
 
-# Runs the cross-SDK scenario suite published by honua-server. Pull requests and trunk pushes run the tier pr
-# on the wheel of this commit; conformance-nightly.yml and conformance-candidate.yml call this workflow for
-# the other tiers. The suite commit comes from conformance/server-pin.json, and so does the server image,
-# except for a candidate.
-#
-# Red until the gaps it reports are closed, so the required "package" check in ci.yml does not wait for it yet.
-# Add "scenarios" there once a trunk run is green, and "nightly" once a nightly run is.
+# Runs the cross-SDK scenario suite published by honua-server. Pull requests, through ci.yml, and trunk pushes
+# run the tier pr on the wheel of this commit; conformance-nightly.yml and conformance-candidate.yml call this
+# workflow for the other tiers. The suite commit comes from conformance/server-pin.json, and so does the server
+# image, except for a candidate.
 
 on:
   push:
     branches: [trunk]
-  pull_request:
-    branches: [trunk]
   workflow_call:
+    outputs:
+      verdict:
+        description: "passed when every scenario ran and is green or a known gap; empty otherwise."
+        value: ${{ jobs.scenarios.outputs.verdict }}
     inputs:
       tier:
         type: string
@@ -41,23 +40,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  nightly:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - name: Require a green nightly run
-        uses: honua-io/honua-server/.github/actions/sdk-conformance/nightly-gate@020082b257f7eec4b5d87ed24b9511d9cc719439
-        with:
-          workflow: conformance-nightly.yml
-
   scenarios:
     runs-on: ubuntu-24.04
     # The page-size scenario reads 50,000 rows five at a time over every transport.
     timeout-minutes: 90
+    outputs:
+      verdict: ${{ steps.verdict.outputs.verdict }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -93,7 +81,7 @@ jobs:
 
       - name: Start the scenario environment
         id: environment
-        uses: honua-io/honua-server/.github/actions/sdk-conformance@020082b257f7eec4b5d87ed24b9511d9cc719439
+        uses: honua-io/honua-server/.github/actions/sdk-conformance@b8f05a7917446c5f84dc93b290ea11d0cd479e7a
         with:
           tier: ${{ inputs.tier || 'pr' }}
           server-image: ${{ inputs.server-image }}
@@ -117,9 +105,13 @@ jobs:
 
       - name: Verify the results
         if: ${{ always() && steps.environment.outcome == 'success' }}
-        uses: honua-io/honua-server/.github/actions/sdk-conformance/verify@020082b257f7eec4b5d87ed24b9511d9cc719439
+        uses: honua-io/honua-server/.github/actions/sdk-conformance/verify@b8f05a7917446c5f84dc93b290ea11d0cd479e7a
         with:
           sdk: python
           tier: ${{ steps.environment.outputs.tier }}
           results-path: ${{ runner.temp }}/scenario-results.json
           expected-path: ${{ steps.environment.outputs.expected-path }}
+
+      - name: State the verdict
+        id: verdict
+        run: echo "verdict=passed" >> "${GITHUB_OUTPUT}"

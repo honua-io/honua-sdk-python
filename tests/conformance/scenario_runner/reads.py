@@ -97,8 +97,8 @@ def _slow_stream(run: ScenarioRun, page: dict[str, int], received: list[int]) ->
         source = open_layer(client, run, run.environment.layer_id("points_100k"))
         for row in source.stream(**page):
             received.append(row_id(row))
-    if time.monotonic() - started <= SHORT_TIMEOUT_SECONDS:
-        raise RuntimeError("the proxy did not slow the stream beyond the request timeout")
+    took_longer = time.monotonic() - started > SHORT_TIMEOUT_SECONDS
+    run.observations["outlastedTimeout"] = took_longer and run.environment.proxy.fired("delay") > 0
     return False
 
 
@@ -125,6 +125,7 @@ def read_past_one_hundred_pages(run: ScenarioRun) -> None:
     finished: list[int] = []
     partial = False
     error_kind = "none"
+    run.observations["outlastedTimeout"] = False
     try:
         partial = _read_past_one_hundred_pages(run, received)
         finished = received

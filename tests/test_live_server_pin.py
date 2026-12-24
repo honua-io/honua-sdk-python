@@ -52,9 +52,11 @@ def test_the_pin_file_alone_names_a_server_digest() -> None:
 
 def test_scenario_actions_run_the_pinned_suite_commit() -> None:
     pinned = {path.name: SUITE_ACTION.findall(path.read_text(encoding="utf-8")) for path in WORKFLOWS.glob("*.yml")}
-    actions = ("sdk-conformance/nightly-gate", "sdk-conformance", "sdk-conformance/verify")
+    actions = {
+        "ci.yml": ["sdk-conformance/nightly-gate"], SCENARIOS: ["sdk-conformance", "sdk-conformance/verify"]
+    }
     assert {name: uses for name, uses in pinned.items() if uses} == {
-        SCENARIOS: [(action, _pin()["suiteCommit"]) for action in actions]
+        name: [(action, _pin()["suiteCommit"]) for action in used] for name, used in actions.items()
     }
 
 
@@ -78,7 +80,7 @@ def test_a_candidate_names_its_server_image_and_its_published_wheel() -> None:
 
 
 def test_a_pull_request_reads_the_result_of_the_nightly_workflow() -> None:
-    (step,) = _workflow(SCENARIOS)["jobs"]["nightly"]["steps"]
+    (step,) = _workflow("ci.yml")["jobs"]["nightly"]["steps"]
     assert (WORKFLOWS / step["with"]["workflow"]).is_file()
 
 

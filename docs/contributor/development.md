@@ -176,10 +176,8 @@ wheel from the release manifest. The downloaded wheel must match the digest.
 The required check `package` waits for these jobs. It fails when one of them
 fails, is skipped or runs no test, so a red live job blocks the merge. A pull
 request from a fork therefore cannot pass it. On a pull request `ci.yml` calls
-the two workflows; on trunk they run on their own.
-
-`conformance-scenarios.yml` is not part of `package` yet, because the suite still
-reports gaps outside this repository. Treat a new red scenario as blocking.
+the three workflows; on trunk they run on their own. A scenario that fails without
+an entry in the suite's list of known gaps blocks the merge too.
 
 The fixture version is pinned in `conformance/FIXTURES_VERSION` (1:1 with a
 `geospatial.v1` schema release) and must equal the workflow's

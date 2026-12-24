@@ -37,6 +37,10 @@ class ControlPort:
     def arm(self, kind: str, *, times: int | str = 1, match: Mapping[str, str] | None = None, **options: Any) -> None:
         self._send("POST", "/faults", {"id": kind, "kind": kind, "times": times, "match": dict(match or {}), **options})
 
+    def fired(self, kind: str) -> int:
+        """Return how often the armed faults of one kind acted."""
+        return sum(fault["fired"] for fault in self._send("GET", "/faults") if fault["kind"] == kind)
+
     def clear_faults(self) -> None:
         self._send("DELETE", "/faults")
 

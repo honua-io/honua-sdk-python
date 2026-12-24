@@ -108,6 +108,25 @@ def test_a_crs_member_counts_wherever_the_collection_stands(run: Run, wrap: Any)
     assert srid_of(sent["input"]) == srid_of(sent["clip"]) == 3857
 
 
+def test_a_layer_given_as_a_parameter_keeps_its_crs(run: Run) -> None:
+    server = GpServer()
+    parcels = {**FEATURES, "crs": {"type": "name", "properties": {"name": "EPSG:3857"}}}
+    layer = LayerReference.from_geojson(parcels)
+    run(server, lambda gp: gp.execute("overlay.clip", layer, parameters={"clip": parcels}))
+    run(server, lambda gp: gp.execute("overlay.clip", layer, parameters={"clip": layer}))
+    run(server, lambda gp: gp.chain(parcels).step("overlay.clip", {"clip": parcels}).run())
+    collection, handle, step = (inputs["clip"] for _process, inputs in server.sent)
+    assert collection["honua:spatialReference"]["srid"] == step["honua:spatialReference"]["srid"] == 3857
+    assert srid_of(handle) == 3857
+
+
+def test_a_crs_given_as_a_parameter_is_sent_as_its_code(run: Run) -> None:
+    server = GpServer()
+    parameters = {"fromSrid": CrsReference.from_epsg(4326), "toSrid": WEB_MERCATOR}
+    run(server, lambda gp: gp.execute("transform.reproject", LayerReference.from_geojson(FEATURES), parameters=parameters))
+    assert (server.sent[0][1]["fromSrid"], server.sent[0][1]["toSrid"]) == ("4326", "3857")
+
+
 def test_zones_keep_their_crs(run: Run) -> None:
     server = GpServer(answers={"honua-geoprocessing": {"outputTable": {"value": []}}})
     zones = LayerReference.from_geojson(FEATURES, crs=UTM_4N)

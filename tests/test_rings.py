@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from honua_sdk._rings import Ring, group_rings
+from honua_sdk._rings import Ring, group_rings, signed_area
+from honua_sdk.models._geometry import geometry_to_shapely
 
 
 def _square(left: float, size: float) -> Ring:
@@ -46,6 +47,33 @@ TOUCHING = _hole(0, 0, 4)
 )
 def test_a_hole_belongs_to_the_smallest_part_around_it(rings: list[Ring], parts: list[list[Ring]]) -> None:
     assert group_rings(rings) == parts
+
+
+def _lerp(start: list[float], end: list[float], share: float) -> list[float]:
+    return [start[axis] + share * (end[axis] - start[axis]) for axis in (0, 1)]
+
+
+def test_a_hole_that_touches_a_sloping_edge_stays_a_hole() -> None:
+    for step in range(1, 200):
+        corners = [[-122.4 + step / 997, 37.7], [-122.1, 37.9 + step / 991], [-121.8 - step / 983, 37.71]]
+        middle = [sum(corner[axis] for corner in corners) / 3 for axis in (0, 1)]
+        first, second = _lerp(corners[0], corners[1], 0.31), _lerp(corners[0], corners[1], 0.62)
+        exterior, hole = [*corners, corners[0]], [first, second, middle, first]
+        exterior = exterior if signed_area(exterior) < 0 else exterior[::-1]
+        hole = hole if signed_area(hole) > 0 else hole[::-1]
+        assert group_rings([exterior, hole]) == [[exterior, hole]]
+
+
+def test_an_island_that_fills_a_hole_does_not_own_it() -> None:
+    lake = _hole(20, 20, 10)
+    island = [lake[2], lake[1], lake[0], lake[3], lake[2]]
+    assert group_rings([OUTER, island, lake]) == [[OUTER, lake], [island]]
+
+
+def test_every_shapely_conversion_keeps_a_hole_in_its_part() -> None:
+    pytest.importorskip("shapely")
+    shape = geometry_to_shapely({"rings": [FIRST, SECOND, HOLE_IN_FIRST]})
+    assert shape.is_valid and shape.area == 196
 
 
 def test_a_geodataframe_keeps_a_hole_in_its_part() -> None:

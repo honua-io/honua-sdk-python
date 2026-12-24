@@ -3,11 +3,23 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Sequence
-from functools import cached_property
+from itertools import pairwise
 from typing import Any
 
 Ring = Sequence[Sequence[Any]]
-_Edge = tuple[float, float, float, float]
+
+_LARGER = 1.0 + 1e-9
+"""How much more area an exterior needs than its hole. An island that fills a hole has the same area, give or take the
+rounding."""
+
+
+def signed_area(ring: Ring) -> float:
+    """The area of *ring*, positive when it runs counter-clockwise."""
+    if not ring:
+        return 0.0
+    west, south = float(ring[0][0]), float(ring[0][1])
+    points = [(float(vertex[0]) - west, float(vertex[1]) - south) for vertex in ring]
+    return sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in pairwise([*points, points[0]])) / 2.0
 
 
 def group_rings(rings: Sequence[Ring]) -> list[list[Ring]]:
@@ -39,44 +51,39 @@ class _Outline:
     """A closed ring, its direction and the area it covers."""
 
     def __init__(self, ring: Ring) -> None:
-        self.vertices = [(float(vertex[0]), float(vertex[1])) for vertex in ring]
-
-    @cached_property
-    def edges(self) -> list[_Edge]:
-        following = [*self.vertices[1:], *self.vertices[:1]]
-        return [(*start, *end) for start, end in zip(self.vertices, following, strict=True)]
-
-    @cached_property
-    def area(self) -> float:
-        """Positive when the ring runs counter-clockwise."""
-        return sum(x1 * y2 - x2 * y1 for x1, y1, x2, y2 in self.edges) / 2.0
-
-    @cached_property
-    def bounds(self) -> _Edge:
-        xs, ys = zip(*self.vertices, strict=True) if self.vertices else ((0.0,), (0.0,))
-        return min(xs), min(ys), max(xs), max(ys)
+        points = [(float(vertex[0]), float(vertex[1])) for vertex in ring]
+        self.edges = list(pairwise([*points, *points[:1]]))
+        self.area = signed_area(ring)
+        self.south = min((y for _x, y in points), default=0.0)
+        self.north = max((y for _x, y in points), default=0.0)
 
     def surrounds(self, other: _Outline) -> bool:
-        """Whether *other* lies in this ring, which it may touch."""
-        west, south, east, north = self.bounds
-        other_west, other_south, other_east, other_north = other.bounds
-        if other_west < west or other_south < south or other_east > east or other_north > north:
-            return False
-        sides = (self._side_of(x, y) for x, y in other.vertices)
-        return next((side for side in sides if side is not None), True)
+        """Whether *other* lies in this ring, which it may touch.
 
-    def _side_of(self, x: float, y: float) -> bool | None:
-        """Whether the point is inside the ring, or ``None`` when it is on the ring itself."""
-        is_inside = False
-        for x1, y1, x2, y2 in self.edges:
-            if (y1 > y and y2 > y) or (y1 < y and y2 < y):
-                continue
-            turn = (x2 - x1) * (y - y1) - (y2 - y1) * (x - x1)
-            if turn == 0 and min(x1, x2) <= x <= max(x1, x2):
-                return None
-            if (y1 > y) != (y2 > y) and (turn > 0) == (y2 > y1):
-                is_inside = not is_inside
-        return is_inside
+        One point well inside *other* decides. Its vertices cannot, because the coordinates of a vertex on a sloping
+        edge of this ring are rounded to one side of that edge.
+        """
+        point = other.inner_point()
+        if point is None or abs(self.area) <= abs(other.area) * _LARGER:
+            return False
+        x, y = point
+        return self.south <= y <= self.north and sum(crossing > x for crossing in self._crossings(y)) % 2 == 1
+
+    def inner_point(self) -> tuple[float, float] | None:
+        """The middle of the ring at half its height, or ``None`` when it covers nothing."""
+        y = (self.south + self.north) / 2.0
+        crossings = sorted(self._crossings(y))
+        spans = list(zip(crossings[::2], crossings[1::2], strict=False))
+        if not spans:
+            return None
+        start, end = max(spans, key=lambda span: span[1] - span[0])
+        return (start + end) / 2.0, y
+
+    def _crossings(self, y: float) -> list[float]:
+        """Where the ring crosses the horizontal line at *y*."""
+        return [
+            x1 + (y - y1) * (x2 - x1) / (y2 - y1) for (x1, y1), (x2, y2) in self.edges if (y1 > y) != (y2 > y)
+        ]
 
 
 def _smallest_around(index: int, outlines: Sequence[_Outline], exteriors: Collection[int]) -> int | None:

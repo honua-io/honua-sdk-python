@@ -89,6 +89,7 @@ from ._geoprocessing_lifecycle import (
     normalize_approved_origins,
     parse_dismiss_response,
     parse_job_failure_receipt,
+    reading_job,
     validate_idempotency_key,
 )
 from ._geoprocessing_models import (
@@ -435,15 +436,6 @@ def _job_from_response(response: Any) -> GeoprocessingJob:
 
 
 @contextmanager
-def _polled(last_seen: GeoprocessingJob) -> Iterator[None]:
-    """Keep the id of the job in the error when its status cannot be read."""
-    try:
-        yield
-    except HonuaError as exc:
-        raise GeoprocessingPollError(last_seen, exc) from exc
-
-
-@contextmanager
 def _catalog_sink() -> Iterator[None]:
     """Say what is missing when the server does not offer ``sink.honua-layer`` to clients."""
     try:
@@ -489,7 +481,11 @@ class HonuaGeoprocessing(_SyncFluentGeoprocessingMixin):
     def _finish(self, job: GeoprocessingJob, options: ExecutionOptions) -> JsonObject:
         """Wait for *job* and return its outputs, or its status document when a failure must not raise."""
         terminal = self._ensure_succeeded(self.wait_for_job(job, options.wait), options)
-        return self.results(terminal) if terminal.succeeded else dict(terminal.raw)
+        return self._results_of(terminal) if terminal.succeeded else dict(terminal.raw)
+
+    def _results_of(self, terminal: GeoprocessingJob) -> JsonObject:
+        with reading_job(terminal):
+            return self.results(terminal)
 
     def __init__(
         self,
@@ -1081,7 +1077,7 @@ class HonuaGeoprocessing(_SyncFluentGeoprocessingMixin):
                     raise GeoprocessingTimeoutError(current, opts, outcome)
                 sleep_delay = min(sleep_delay, remaining)
             time.sleep(sleep_delay)
-            with _polled(current):
+            with reading_job(current):
                 current = self.job(job_id)
             poll_delay = _next_poll_delay(poll_delay)
         return current
@@ -1119,7 +1115,11 @@ class AsyncHonuaGeoprocessing(_AsyncFluentGeoprocessingMixin):
     async def _finish(self, job: GeoprocessingJob, options: ExecutionOptions) -> JsonObject:
         """Wait for *job* and return its outputs, or its status document when a failure must not raise."""
         terminal = self._ensure_succeeded(await self.wait_for_job(job, options.wait), options)
-        return await self.results(terminal) if terminal.succeeded else dict(terminal.raw)
+        return await self._results_of(terminal) if terminal.succeeded else dict(terminal.raw)
+
+    async def _results_of(self, terminal: GeoprocessingJob) -> JsonObject:
+        with reading_job(terminal):
+            return await self.results(terminal)
 
     def __init__(
         self,
@@ -1653,7 +1653,7 @@ class AsyncHonuaGeoprocessing(_AsyncFluentGeoprocessingMixin):
                         raise GeoprocessingTimeoutError(current, opts, outcome)
                     sleep_delay = min(sleep_delay, remaining)
                 await asyncio.sleep(sleep_delay)
-                with _polled(current):
+                with reading_job(current):
                     current = await self.job(job_id)
                 poll_delay = _next_poll_delay(poll_delay)
         except asyncio.CancelledError:

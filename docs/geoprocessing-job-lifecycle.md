@@ -152,9 +152,9 @@ read job diagnostics only).
 - **Failed jobs**: a failed job raises `GeoprocessingJobError`. With
   `raise_on_failure=False` the call returns the status document of the job
   instead of outputs, with its `jobID`, `status`, and `message`.
-- **Unreadable status**: when a status request keeps failing while the SDK waits
-  for a job, `GeoprocessingPollError` carries `job_id`, so that you can continue
-  with the job instead of submitting it again.
+- **Unreadable status or results**: when a request for the status or the results
+  of a job keeps failing, `GeoprocessingPollError` carries `job_id`, so that you
+  can continue with the job instead of submitting it again.
 - **Committed writes**: When cancellation races after a sink commit, the server
   preserves `status="successful"` and emits a `CommittedSinkReceipt`
   (`committed=True`, `features_written`, `batch_id`) rather than claiming a

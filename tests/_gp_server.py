@@ -43,6 +43,7 @@ class GpServer:
     failing: str | None = None
     status_error: int | None = None
     storage_srid: int = 32604
+    results_error: int | None = None
     is_slow: bool = False
     """Whether the server gives up on a synchronous execution, as it does after 30 seconds."""
     sent: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
@@ -61,10 +62,14 @@ class GpServer:
         if parts[-2] == "processes":
             return httpx.Response(404, json={"title": "No such process", "status": 404})
         if parts[-1] == "results":
-            return self._results()
+            return self._refused(self.results_error) if self.results_error is not None else self._results()
         if self.status_error is not None:
-            return httpx.Response(self.status_error, json={"title": "Refused", "status": self.status_error})
+            return self._refused(self.status_error)
         return httpx.Response(200, json=self._status("failed" if self.last_process == self.failing else "successful"))
+
+    @staticmethod
+    def _refused(status: int) -> httpx.Response:
+        return httpx.Response(status, json={"title": "Refused", "status": status})
 
     @property
     def last_process(self) -> str:

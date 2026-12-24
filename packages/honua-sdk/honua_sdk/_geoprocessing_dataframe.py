@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from ._feature_crs import WGS84_SRID, is_unlabelled, with_srid
+from ._feature_crs import WGS84_SRID, declared_srid, is_unlabelled, with_srid
 from ._geoprocessing_models import CrsReference, JsonObject, LayerReference
 from ._geoprocessing_requests import (
     _layer_inputs,
@@ -71,6 +71,8 @@ class DataframeRequest:
         is_geometry_process = self._process_id.startswith("geometry.")
         if is_geometry_process and is_unlabelled(collection):
             collection = dict(with_srid(collection, geometry_output_srid(inputs)))
+        if not collection["features"] and declared_srid(collection) is None:
+            collection = dict(with_srid(collection, self._requested_srid or self._srid))
         return ogc_features_to_geodataframe(collection)
 
     def _rows_with_new_geometries(self, frames: Sequence[gpd.GeoDataFrame]) -> gpd.GeoDataFrame:

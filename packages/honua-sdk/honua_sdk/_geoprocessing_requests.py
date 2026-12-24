@@ -6,8 +6,8 @@ import uuid
 from collections.abc import Mapping
 from typing import Any
 
-from ._feature_crs import WGS84_SRID, collection_in_data_uri, declared_srid, is_unlabelled
-from ._geoprocessing_models import LayerReference
+from ._feature_crs import WGS84_SRID, collection_in_data_uri, declared_srid, is_unlabelled, with_srid
+from ._geoprocessing_models import ArtifactReference, CrsReference, LayerReference
 from ._geoprocessing_raster_analytics import encode_zones_base64
 from ._geoprocessing_results import RasterReference
 from ._http import encode_path_segment
@@ -53,14 +53,24 @@ def _parameter_value(name: str, value: Any) -> Any:
     """Write one process parameter the way the server reads it.
 
     The server takes a list of names or ids as comma-separated text. It reads a list of geometries or of their group
-    keys, and anything with an object in it, as JSON.
+    keys, and anything with an object in it, as JSON. A feature collection keeps the coordinate system it names.
     """
+    if isinstance(value, Mapping):
+        return with_srid(value) if value.get("type") == "FeatureCollection" else value
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, (list, tuple)):
         is_flat = not any(isinstance(item, (Mapping, list, tuple)) for item in value)
         return ",".join(str(item) for item in value) if is_flat and name not in _JSON_LIST_INPUTS else list(value)
-    return value if isinstance(value, Mapping) else str(value)
+    return _parameter_text(name, value)
+
+
+def _parameter_text(name: str, value: Any) -> str:
+    if isinstance(value, LayerReference):
+        return value.to_input_uri(process_id=name)
+    if isinstance(value, ArtifactReference):
+        return value.to_input_value()
+    return value.to_srid_str() if isinstance(value, CrsReference) else str(value)
 
 
 def _parameter_inputs(parameters: Mapping[str, Any] | None) -> JsonObject:

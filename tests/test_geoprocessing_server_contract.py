@@ -174,6 +174,18 @@ def test_a_geodataframe_without_result_geometries_has_the_requested_crs(run: Run
     assert result.geometry.isna().tolist() == [True] * len(points)
 
 
+def test_an_empty_answer_of_a_layer_process_keeps_the_crs_of_the_frame(run: Run) -> None:
+    geopandas = pytest.importorskip("geopandas")
+    from shapely.geometry import Point
+
+    frame = geopandas.GeoDataFrame(geometry=[Point(1, 2)], crs="EPSG:3857")
+    unknown = {"schemaVersion": "honua.feature-crs/v1", "state": "unknown"}
+    empty = {"type": "FeatureCollection", "features": [], "honua:spatialReference": unknown}
+    server = GpServer(answers={"overlay.clip": layer_output({"value": empty})})
+    result = run(server, lambda gp: gp.execute_dataframe("overlay.clip", frame, parameters={"clip": in_crs(3857)}))
+    assert len(result) == 0 and result.crs.to_epsg() == 3857
+
+
 @pytest.mark.parametrize(("timeout", "requests"), [(60.0, 2), (5.0, 1), (None, 2)])
 def test_a_long_row_becomes_a_job_that_the_timeout_applies_to(run: Run, timeout: float | None, requests: int) -> None:
     geopandas = pytest.importorskip("geopandas")

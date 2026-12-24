@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, Literal, TypeGuard, cast
@@ -425,16 +426,25 @@ class GeoprocessingTimeoutError(HonuaError, TimeoutError):
 
 
 class GeoprocessingPollError(HonuaError):
-    """The status of a submitted job could not be read, so nothing is known about its end.
+    """The status or the results of a submitted job could not be read.
 
-    The job may still be running or done. Continue with ``job_id`` instead of submitting it again; ``__cause__`` says
-    why the status request failed.
+    The job may still be running or done; ``job.status`` is the last known status. Continue with ``job_id`` instead of
+    submitting the job again. ``__cause__`` says why the request failed.
     """
 
     def __init__(self, job: "GeoprocessingJob", cause: Exception) -> None:
         self.job = job
         self.job_id = job.job_id
-        super().__init__(f"The status of geoprocessing job {job.job_id!r} could not be read: {cause}")
+        super().__init__(f"Geoprocessing job {job.job_id!r} could not be read (last status: {job.status!r}): {cause}")
+
+
+@contextmanager
+def reading_job(last_seen: "GeoprocessingJob") -> Iterator[None]:
+    """Keep the id of the job in the error when its status or its results cannot be read."""
+    try:
+        yield
+    except HonuaError as exc:
+        raise GeoprocessingPollError(last_seen, exc) from exc
 
 
 def parse_dismiss_response(

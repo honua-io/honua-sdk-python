@@ -82,6 +82,20 @@ def test_a_status_that_cannot_be_read_keeps_the_job_id(run: Run) -> None:
     assert unread.value.job_id == "job-1" and unread.value.job.status == "accepted"
 
 
+@pytest.mark.parametrize("call", [lambda gp: gp.buffer(1, 10), lambda gp: gp.chain(1).buffer(10).run()])
+def test_results_that_cannot_be_read_keep_the_job_id(run: Run, call: Any) -> None:
+    with pytest.raises(GeoprocessingPollError, match="job-1") as unread:
+        run(GpServer(results_error=503), call)
+    assert unread.value.job_id == "job-1" and unread.value.job.succeeded
+
+
+def test_a_chain_out_of_time_names_the_jobs_that_finished(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = iter([0.0, 1.0, 1.0])
+    monkeypatch.setattr("honua_sdk._geoprocessing_chain_run.time.monotonic", lambda: next(clock, 100.0))
+    with pytest.raises(TimeoutError, match=r"before it submitted overlay\.clip\. Finished jobs: job-1\."):
+        run(GpServer(), lambda gp: gp.chain(1).buffer(5).clip(FEATURES).run(timeout=10.0))
+
+
 @pytest.mark.usefixtures("catalog_sink_offered")
 def test_a_committed_write_is_reported_after_the_deadline(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
     receipt = {"processId": "sink.honua-layer", "committed": True, "featuresWritten": 1}

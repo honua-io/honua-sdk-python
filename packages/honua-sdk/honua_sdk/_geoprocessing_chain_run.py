@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Generator, Mapping
+from collections.abc import Generator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, TypedDict, cast
 
@@ -137,10 +137,13 @@ class ChainRunConfig:
         deadline = None if timeout is None else time.monotonic() + float(timeout)
         return cls(deadline=deadline, dismiss_on_cancel=options.get("dismiss_on_cancel"))
 
-    def require_time_for(self, process_id: str) -> None:
-        """Refuse to start a step after the deadline."""
+    def require_time_for(self, process_id: str, finished: Sequence[_StepOutcome]) -> None:
+        """Refuse to start a step after the deadline, and name the jobs whose results the server still has."""
         if self.deadline is not None and time.monotonic() >= self.deadline:
-            raise TimeoutError(f"Geoprocessing chain exceeded timeout before it submitted {process_id}.")
+            job_ids = ", ".join(outcome.result.job.job_id for outcome in finished) or "none"
+            raise TimeoutError(
+                f"Geoprocessing chain exceeded timeout before it submitted {process_id}. Finished jobs: {job_ids}."
+            )
 
     def wait_options(self, base: WaitOptions) -> WaitOptions:
         """Apply this run's deadline and cancellation choice to the wait for a submitted job."""
@@ -244,11 +247,13 @@ class _ChainRunner:
         for index, step in enumerate(self.state.steps, start=1):
             if outcomes:
                 layer = outcomes[-1].next_layer()
+            self.config.require_time_for(step.process_id, outcomes)
             outcomes.append((yield from self._run_step(layer, step, index)))
             if not outcomes[-1].result.job.succeeded:
                 break
             reprojection = (yield from self._reprojection(outcomes[-1])) if index == 1 else None
             if reprojection is not None:
+                self.config.require_time_for(reprojection.process_id, outcomes)
                 outcomes.append((yield from self._run_step(outcomes[-1].next_layer(), reprojection, index)))
                 if not outcomes[-1].result.job.succeeded:
                     break
@@ -257,7 +262,6 @@ class _ChainRunner:
 
     def _run_step(self, layer: LayerReference, step: PlannedStep, index: int) -> Generator[Any, Any, _StepOutcome]:
         execution = resolve_step_execution(step, self.state.options, index)
-        self.config.require_time_for(step.process_id)
         process_id: str = step.process_id
         inputs: JsonObject = {}
         if step.destination is not None:
@@ -266,7 +270,7 @@ class _ChainRunner:
             process_id, inputs = _resolve_chain_step(layer, step)
             job = yield self.gp.submit_request(process_id, inputs, execution.submission)
         terminal = yield from self._wait(job, execution)
-        results = (yield self.gp.results(terminal)) if terminal.succeeded else {}
+        results = (yield self.gp._results_of(terminal)) if terminal.succeeded else {}
         is_committed = terminal.succeeded and step.destination is not None
         receipt = (yield self.gp.result_committed_sink(results)) if is_committed else None
         return _StepOutcome(ChainStepResult(process_id, terminal, results), inputs, receipt)

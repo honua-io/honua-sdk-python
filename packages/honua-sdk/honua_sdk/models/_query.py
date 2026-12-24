@@ -105,7 +105,8 @@ class Query:
         pagination: :class:`Pagination` options (``limit``, ``page_size``, ...).
         aggregation: Protocol-neutral aggregation request mapping.
         include_geometry: Whether to include geometry in the response.
-        crs: Output coordinate reference system (EPSG code or WKID).
+        crs: Output coordinate reference system (EPSG code or WKID). An OData source accepts
+            only the one that its Layer is stored in.
         extra_params: Free-form per-protocol query parameter overrides.
 
     Running a query raises

@@ -97,17 +97,27 @@ def _single_row_outcomes(client: HonuaClient, run: ScenarioRun, name: str) -> li
 
 
 def edit_receipts(run: ScenarioRun) -> None:
-    updated_id = _updated_id(run)
     name = f"added {uuid.uuid4().hex}"
     apply = _single_row_outcomes if run.transport in (OGC, ODATA) else _batch_outcomes
-    with open_client(run) as client:
-        outcomes = apply(client, run, name)
+    try:
+        with open_client(run) as client:
+            _observe_outcomes(run, apply(client, run, name))
+    finally:
+        _observe_rows(run, name)
+
+
+def _observe_outcomes(run: ScenarioRun, outcomes: list[tuple[bool, int | None]]) -> None:
     failed = [object_id for success, object_id in outcomes if not success]
     run.observations.update(
         outcomeCount=len(outcomes), succeededCount=sum(success for success, _ in outcomes)
     )
     if failed and failed[0] is not None:
         run.observations["failedId"] = failed[0]
+
+
+def _observe_rows(run: ScenarioRun, name: str) -> None:
+    """Report the rows also after a batch without a receipt, so that a partly applied one is noticed."""
+    updated_id = _updated_id(run)
     rows = {row["objectid"]: row for row in server_rows(run, "editable")}
     updated = rows[updated_id]
     run.observations.update(

@@ -52,17 +52,25 @@ def geojson_reference(geojson: Mapping[str, Any]) -> Mapping[str, Any] | None:
     return reference_from_crs(crs_from_geojson(geojson)) or UNKNOWN_REFERENCE
 
 
+def _with_axis_order_of(
+    stated: Mapping[str, Any] | None, reference: Mapping[str, Any] | None
+) -> Mapping[str, Any] | None:
+    """Return *reference*, or *stated* when that names the same system together with its axis order."""
+    is_same = _crs_from_spatial_reference(stated) == _crs_from_spatial_reference(reference)
+    return stated if is_same and _axis_uri(stated) else reference
+
+
 def feature_reference(feature: Any) -> Mapping[str, Any] | None:
     """Return the reference of the coordinates of *feature*. ``None`` means that nothing states or implies one."""
     is_mapping = isinstance(feature, Mapping)
     geometry = feature.get("geometry") if is_mapping else getattr(feature, "geometry", None)
+    stated = geojson_reference(feature) if is_mapping else getattr(feature, "spatial_reference", None)
     if isinstance(geometry, Mapping):
         if isinstance(geometry.get("spatialReference"), Mapping) and geometry["spatialReference"]:
             reference: Mapping[str, Any] = geometry["spatialReference"]
             return reference
-        if "crs" in geometry:
-            return geojson_2008_reference(geometry)
-    stated = geojson_reference(feature) if is_mapping else getattr(feature, "spatial_reference", None)
+        if geometry.get("crs") is not None:
+            return _with_axis_order_of(stated, geojson_2008_reference(geometry))
     if stated:
         return stated
     protocol = "" if is_mapping else getattr(feature, "protocol", None)

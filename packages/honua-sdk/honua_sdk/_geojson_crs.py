@@ -21,12 +21,18 @@ UNKNOWN_CRS_MEMBER = {"honua:spatialReference": {"schemaVersion": "honua.feature
 
 
 def with_page_crs_on_features(page: dict[str, Any]) -> dict[str, Any]:
-    """State the coordinate system of a GeoJSON *page* on each of its features that states none itself."""
+    """State the coordinate system of a GeoJSON *page*, with its axis order, on each feature that names no other."""
     stated = {member: page[member] for member in CRS_MEMBERS if member in page}
+    system = crs_from_geojson(page) if stated else None
     for feature in page["features"] if stated else ():
-        if isinstance(feature, dict) and not any(member in feature for member in CRS_MEMBERS):
+        if isinstance(feature, dict) and not _names_another_system(feature, system):
             feature.update(stated)
     return page
+
+
+def _names_another_system(feature: Mapping[str, Any], system: str | None) -> bool:
+    named = [member for member in CRS_MEMBERS if feature.get(member) is not None]
+    return bool(named) and (system is None or crs_from_geojson(feature) != system)
 
 
 def crs_from_geojson(geojson: Mapping[str, Any]) -> str | None:

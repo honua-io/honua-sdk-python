@@ -192,6 +192,14 @@ async def test_a_later_error_does_not_move_a_cursor_back() -> None:
     assert resumed == ["features:500", "features:600", "features:50"]
 
 
+async def test_an_unrelated_error_does_not_move_a_cursor() -> None:
+    error = {"type": "error", "code": "session-closed", "message": "", "subscriptionId": "b"}
+
+    resumed = await _resumed_cursors(_reset(), error, cursors=("features:2", "features:50"))
+
+    assert resumed == ["features:1", "features:2", "features:50"]
+
+
 @pytest.mark.parametrize("transport", ["websocket", "sse"])
 @pytest.mark.parametrize("baseline", [[], _cut_short("default")], ids=["refused", "cut short"])
 async def test_a_subscription_without_a_baseline_is_not_asked_for_twice(

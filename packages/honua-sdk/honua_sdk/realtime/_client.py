@@ -435,7 +435,7 @@ class AsyncFeatureStreamClient:
             self._replace_plain_number_cursors(event.head)
             self._reset_head = event.head
             self._cursors_at_reset = self._current_cursors()
-        elif isinstance(event, StreamErrorEvent):
+        elif isinstance(event, StreamErrorEvent) and event.code == "invalid-subscription":
             self._skip_to_reset_head(event.subscription_id)
         elif isinstance(event, SnapshotEndEvent) and not event.complete:
             self._last_sequence = event.sequence

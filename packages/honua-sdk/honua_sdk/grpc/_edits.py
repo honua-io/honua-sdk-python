@@ -4,11 +4,13 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from decimal import Decimal
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 from honua_sdk._masked_printing import print_without_credentials
+from honua_sdk.errors import HonuaInvalidFeatureError
 
 from ._models import Feature
 from ._proto_adapter import _to_proto_geometry
@@ -107,6 +109,11 @@ def _attribute(value: object) -> common.AttributeValue:
         if not value.is_finite():
             raise ValueError(f"A native edit cannot write the decimal {value}.")
         return common.AttributeValue(decimal_value=f"{value:f}")
+    if isinstance(value, datetime) and value.tzinfo is not None:
+        raise HonuaInvalidFeatureError(
+            "Native gRPC edits cannot write a timestamp with an offset yet. "
+            "Use GeoServices HTTP or omit the field."
+        )
     for kind, case in _SCALAR_CASES:
         if isinstance(value, kind):
             attribute = common.AttributeValue()

@@ -43,10 +43,16 @@ class _Proxy(BaseHTTPRequestHandler):
     """Records what it is asked to forward and answers in place of the target."""
 
     seen: list[tuple[str, dict[str, str]]]
+    bodies: list[bytes]
     redirect_to: str | None
+
+    def _read_body(self) -> bytes:
+        length = int(self.headers.get("Content-Length") or "0")
+        return self.rfile.read(length) if length > 0 else b""
 
     def do_GET(self) -> None:
         cls = type(self)
+        cls.bodies.append(self._read_body())
         cls.seen.append((f"{self.command} {self.path}", {name.lower(): value for name, value in self.headers.items()}))
         if cls.redirect_to is not None and not self.path.startswith(cls.redirect_to):
             self.send_response(302)
@@ -74,7 +80,7 @@ _SECURE_SERVER = "https://gis.example.test"
 
 @pytest.fixture
 def http_server() -> Iterator[tuple[type[_Proxy], str]]:
-    handler = type("Handler", (_Proxy,), {"seen": [], "redirect_to": None})
+    handler = type("Handler", (_Proxy,), {"seen": [], "bodies": [], "redirect_to": None})
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     Thread(target=server.serve_forever, daemon=True).start()
     yield handler, f"http://127.0.0.1:{server.server_port}"
@@ -318,6 +324,7 @@ async def test_a_loopback_token_endpoint_is_reached_directly(
     await _finish(post(OAuthEndpointRequest(f"{address}/token", {"grant_type": "client_credentials"})))
 
     assert [request_line for request_line, _ in handler.seen] == ["POST /token"]
+    assert handler.bodies == [b"grant_type=client_credentials"]
 
 
 @pytest.mark.parametrize("client_type", [HonuaClient, AsyncHonuaClient])

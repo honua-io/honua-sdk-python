@@ -5853,6 +5853,11 @@
               "annotation": "str | None",
               "default": "None",
               "name": "public_name"
+            },
+            {
+              "annotation": "bool | None",
+              "default": "None",
+              "name": "exact_types"
             }
           ],
           "kind": "class",
@@ -5864,7 +5869,7 @@
           },
           "module": "honua_admin._models",
           "qualname": "PublishLayerRequest",
-          "signature": "(schema: 'str' = 'public', table: 'str' = '', layer_name: 'str | None' = None, description: 'str | None' = None, geometry_column: 'str | None' = None, geometry_type: 'str | None' = None, srid: 'int | None' = None, primary_key: 'str | None' = None, fields_list: 'list[str] | None' = None, service_name: 'str | None' = None, enabled: 'bool' = True, folder_id: 'str | EllipsisType | None' = Ellipsis, public_name: 'str | None' = None) -> None"
+          "signature": "(schema: 'str' = 'public', table: 'str' = '', layer_name: 'str | None' = None, description: 'str | None' = None, geometry_column: 'str | None' = None, geometry_type: 'str | None' = None, srid: 'int | None' = None, primary_key: 'str | None' = None, fields_list: 'list[str] | None' = None, service_name: 'str | None' = None, enabled: 'bool' = True, folder_id: 'str | EllipsisType | None' = Ellipsis, public_name: 'str | None' = None, exact_types: 'bool | None' = None) -> None"
         },
         "PublishedLayerPage": {
           "fields": [

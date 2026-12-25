@@ -96,6 +96,13 @@ def test_list_layers_page_sends_the_name_query(make_client) -> None:
     assert page.items[0].layer_name == "parcels"
 
 
+def test_publish_layer_request_exact_types() -> None:
+    omitted = PublishLayerRequest(table="parcels").to_dict()
+    assert "exactTypes" not in omitted
+    requested = PublishLayerRequest(table="parcels", exact_types=True).to_dict()
+    assert requested["exactTypes"] is True
+
+
 def test_publish_layer(make_client) -> None:
     seen: dict[str, Any] = {}
 

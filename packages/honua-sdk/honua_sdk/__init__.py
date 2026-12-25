@@ -96,6 +96,9 @@ from .auth import (
     StaticAuthProvider,
     TokenStore,
     create_pkce_challenge,
+    mark_credential_header,
+    marked_credential_headers,
+    unmark_credential_header,
 )
 from .client import HonuaClient
 from .cog import AsyncCogClient, AsyncCogSession, CogClient, CogSession
@@ -285,4 +288,7 @@ __all__ = [  # noqa: RUF022 -- grouped by category for human discoverability
     "FieldFailure",
     "ProtocolMetadata",
     "TerminalFailureReceipt",
+    "mark_credential_header",
+    "marked_credential_headers",
+    "unmark_credential_header",
 ]

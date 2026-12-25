@@ -14,6 +14,8 @@ from functools import reduce
 from typing import Any, NamedTuple
 from urllib.parse import quote, unquote, urlsplit
 
+from ._custom_credential_headers import is_marked_credential_header
+
 REDACTED = "[REDACTED]"
 
 _CREDENTIAL_PHRASE = re.compile(
@@ -26,9 +28,7 @@ _ORDINARY_TOKEN_USE = re.compile(
     r"|(?:change|continuation|cursor|delta|next|page|resume|resumption|skip|start|sync)tokens?)$"
 )
 _SIGN_IN_WORD = re.compile(r"auth(?!or(?!i[sz]))")
-_SIGN_IN_DESCRIPTION = re.compile(
-    r"(?:auth(?:entication)?(?:methods?|mode|schemes?|type)|authenticat(?:e|ed|ion))$"
-)
+_SIGN_IN_DESCRIPTION = re.compile(r"(?:auth(?:entication)?(?:methods?|mode|schemes?|type)|authenticat(?:e|ed|ion))$")
 _SIGNATURE_PARAMETERS = frozenset(
     {
         "sig",
@@ -89,7 +89,7 @@ def is_credential_name(name: str) -> bool:
     """
     words = [word.lower() for word in _NAME_WORD.findall(name)]
     joined = "".join(words)
-    if _CREDENTIAL_PHRASE.search(_ORDINARY_TOKEN_USE.sub("", joined)):
+    if is_marked_credential_header(name) or _CREDENTIAL_PHRASE.search(_ORDINARY_TOKEN_USE.sub("", joined)):
         return True
     if any(_CREDENTIAL_WORD.search(word) for word in words):
         return True

@@ -254,7 +254,7 @@ class HonuaPortalClient(_pu._PortalClientBase):
             allow_insecure_http=self._config.allow_insecure_http,
         )
         if self._config.client is not None and self._parent_client is None:
-            client._client.timeout = self._client.timeout
+            _pu.copy_supplied_client_defaults(self._client, client._client)
         return client
 
     def _service_transport(self) -> httpx.BaseTransport | None:

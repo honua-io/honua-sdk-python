@@ -231,6 +231,16 @@ class Result(Generic[T]):
         object.__setattr__(self, "degraded", tuple(self.degraded))
         object.__setattr__(self, "raw", dict(self.raw))
 
+    def __repr__(self) -> str:
+        return (
+            f"Result(features=<{len(self.features)} feature(s)>, "
+            f"exceeded_transfer_limit={self.exceeded_transfer_limit!r}, "
+            f"total_count={self.total_count!r}, "
+            f"aggregate_rows=<{len(self.aggregate_rows)}>, "
+            f"fields=<{len(self.fields)}>, "
+            f"protocol={self.protocol!r}, source_id={self.source_id!r})"
+        )
+
     def to_geodataframe(self, *, source: str | None = None) -> "gpd.GeoDataFrame":
         """Convert this result's features to a GeoPandas ``GeoDataFrame``.
 

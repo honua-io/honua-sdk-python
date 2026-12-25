@@ -61,13 +61,15 @@ class _Printout:
         """Mask the headers and parameters in *value*, which may be a mapping or name and value pairs."""
         if isinstance(value, httpx.URL):
             return self._text(str(value))
-        if isinstance(value, str | bytes):
-            return self._text(value)
+        if isinstance(value, (str, bytes, bytearray, memoryview)):
+            return self._text(value if isinstance(value, str) else bytes(value))
         if isinstance(value, Mapping):
             holds_credential = _is_header_or_parameter if field_name.endswith("headers") else authorizes_a_request
             return self._mapping(value, holds_credential)
-        if isinstance(value, list | tuple):
+        if isinstance(value, (list, tuple)):
             return self._list(value)
+        if isinstance(value, (set, frozenset)):
+            return type(value)(self._list(list(value)))
         return value
 
     def _text(self, value: str | bytes) -> Any:
@@ -86,12 +88,11 @@ class _Printout:
 
     def _list(self, value: list[Any] | tuple[Any, ...]) -> list[Any]:
         items = list(islice(value, self._room // _CHARACTERS_OF_AN_ITEM))
-        are_pairs = bool(items) and all(isinstance(item, tuple) and len(item) == _PAIR for item in items)
         printed: list[Any] = []
         for item in items:
             if not self._takes(_CHARACTERS_OF_AN_ITEM):
                 break
-            if are_pairs:
+            if isinstance(item, tuple) and len(item) == _PAIR:
                 name, member = item
                 printed.append((name, self._member(str(name), member, _is_header_or_parameter)))
             else:

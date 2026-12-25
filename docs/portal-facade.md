@@ -70,6 +70,7 @@ async with AsyncHonuaClient("https://honua.example") as client:
 - Protocol error envelopes (`{"error": {"code", "message", "details"}}`) returned with HTTP 200 or 4xx/5xx map onto `HonuaHttpError`, with auth/token codes (`401`, `403`, `498`, `499`) raising `HonuaAuthError` and `429` raising `HonuaRateLimitError`. An error without a numeric code raises `HonuaResponseError`.
 - Sending credentials (including `generate_token`, a pre-supplied `token=`, or per-request `PortalRequestOptions(token=...)` / `PortalSearchOptions(token=...)`) over plain `http://` to a non-loopback host is refused unless `PortalClientConfig(allow_insecure_http=True)` or `HONUA_ALLOW_INSECURE_HTTP=1` is set.
 - `open_feature_service` enforces same-origin validation against the configured Portal authority so tokens are never forwarded to an untrusted host.
+- When you supply your own `httpx.Client` or `httpx.AsyncClient` via `PortalClientConfig(client=...)`, the service client returned by `open_feature_service` carries over its transport, timeout, and non-credential default headers. Credential headers from the supplied client are not copied when `open_feature_service` attaches its own Portal token.
 
 ## Live proof against `portal-compat.yaml`
 

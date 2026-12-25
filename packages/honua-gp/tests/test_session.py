@@ -262,12 +262,11 @@ def test_configure_idempotent_does_not_invalidate_cache() -> None:
     honua_gp.configure(
         base_url="https://a.example.com",
         api_key="k",
-        bearer_token="b",
         client=sentinel,
     )
     assert session._client is sentinel  # noqa: SLF001
 
-    honua_gp.configure(base_url="https://a.example.com", api_key="k", bearer_token="b")
+    honua_gp.configure(base_url="https://a.example.com", api_key="k")
     assert session._client is sentinel, "Idempotent configure must not invalidate cache"  # noqa: SLF001
 
 

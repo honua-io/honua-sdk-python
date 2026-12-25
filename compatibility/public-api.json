@@ -7313,6 +7313,7 @@
         "Selection",
         "SpatialJoin_analysis",
         "SpatialReferenceInfo",
+        "StorageLayerId",
         "Union_analysis",
         "__version__",
         "analysis",
@@ -8192,6 +8193,18 @@
           "module": "honua_gp.management",
           "qualname": "SpatialReferenceInfo",
           "signature": "(factoryCode: 'int | None' = None, name: 'str | None' = None) -> None"
+        },
+        "StorageLayerId": {
+          "fields": [
+            {
+              "annotation": "int",
+              "name": "value"
+            }
+          ],
+          "kind": "class",
+          "module": "honua_sdk._geoprocessing_models",
+          "qualname": "StorageLayerId",
+          "signature": "(value: 'int') -> None"
         },
         "Union_analysis": {
           "kind": "function",

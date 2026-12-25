@@ -170,7 +170,6 @@ INSERT INTO pending_edits (replica_id, layer_id, operation, object_id, payload_j
 VALUES (?, ?, ?, ?, ?, ?, ?, 0)
 """
 
-_GLOBAL_ID_KEYS = ("globalid", "GlobalID", "GLOBALID")
 _BYTES_TAG = "__honua_bytes_b64__"
 
 
@@ -270,8 +269,14 @@ def extract_feature_parts(
     if object_id is None:
         raise HonuaReplicaSyncError(f"Cannot store a feature without an integer {object_id_field!r} attribute.")
     attributes = dict(feature["attributes"])
-    global_ids = (attributes.get(key) for key in _GLOBAL_ID_KEYS)
-    global_id = next((value for value in global_ids if isinstance(value, str) and value), None)
+    global_id = next(
+        (
+            value
+            for key, value in attributes.items()
+            if key.casefold() == "globalid" and isinstance(value, str) and value
+        ),
+        None,
+    )
     geometry = feature.get("geometry")
     return object_id, attributes, dict(geometry) if isinstance(geometry, Mapping) else None, global_id
 

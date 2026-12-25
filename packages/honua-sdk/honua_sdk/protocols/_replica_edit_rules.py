@@ -308,16 +308,41 @@ def _applied_all(edits: Sequence[ReplicaLayerEdits], result: SynchronizeReplicaR
     return not failed and all(applied is None or applied >= sent for sent, applied in sent_and_applied)
 
 
+def _matched_add_results(
+    edits: Sequence[PendingLocalEdit], result: SynchronizeReplicaResult, rejected: Container[int]
+) -> list[tuple[PendingLocalEdit, Mapping[str, Any]]]:
+    adds = _of_operation(edits, "add")
+    results = list(_operation_results(result, edits[0].layer_id, "add"))
+    if len(results) != len(adds):
+        return []
+    return [
+        (edit, item)
+        for edit, item in zip(adds, results, strict=True)
+        if edit.edit_id not in rejected and _is_server_id(item.get("objectId"))
+    ]
+
+
+def _reply_global_id(item: Mapping[str, Any]) -> str | None:
+    for key, value in item.items():
+        if key.casefold() == "globalid" and isinstance(value, str) and value:
+            return value
+    return None
+
+
 def object_ids_of_adds(
     edits: Sequence[PendingLocalEdit], result: SynchronizeReplicaResult, rejected: Container[int]
 ) -> dict[int, int]:
     """Map the edit ID of each applied add to the object ID that the server gave the feature."""
-    adds = _of_operation(edits, "add")
-    results = list(_operation_results(result, edits[0].layer_id, "add"))
-    if len(results) != len(adds):
-        return {}
-    return {
-        edit.edit_id: item["objectId"]
-        for edit, item in zip(adds, results, strict=True)
-        if edit.edit_id not in rejected and _is_server_id(item.get("objectId"))
-    }
+    return {edit.edit_id: item["objectId"] for edit, item in _matched_add_results(edits, result, rejected)}
+
+
+def global_ids_of_adds(
+    edits: Sequence[PendingLocalEdit], result: SynchronizeReplicaResult, rejected: Container[int]
+) -> dict[int, str]:
+    """Map the edit ID of each applied add to the Global ID that the server gave the feature."""
+    assigned: dict[int, str] = {}
+    for edit, item in _matched_add_results(edits, result, rejected):
+        global_id = _reply_global_id(item)
+        if global_id is not None:
+            assigned[edit.edit_id] = global_id
+    return assigned

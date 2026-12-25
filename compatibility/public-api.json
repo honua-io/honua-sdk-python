@@ -5946,6 +5946,11 @@
             {
               "annotation": "str | None",
               "name": "service_name"
+            },
+            {
+              "annotation": "int | None",
+              "default": "None",
+              "name": "service_layer_index"
             }
           ],
           "kind": "class",
@@ -5957,7 +5962,7 @@
           },
           "module": "honua_admin._models",
           "qualname": "PublishedLayerSummary",
-          "signature": "(storage_layer_id: 'int', layer_name: 'str', schema: 'str', table: 'str', description: 'str | None', geometry_type: 'str | None', srid: 'int | None', primary_key: 'str | None', field_count: 'int', enabled: 'bool', service_name: 'str | None') -> None"
+          "signature": "(storage_layer_id: 'int', layer_name: 'str', schema: 'str', table: 'str', description: 'str | None', geometry_type: 'str | None', srid: 'int | None', primary_key: 'str | None', field_count: 'int', enabled: 'bool', service_name: 'str | None', service_layer_index: 'int | None' = None) -> None"
         },
         "ResourceMetadata": {
           "fields": [

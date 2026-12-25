@@ -63,15 +63,17 @@ honua layer publish conn-1 \
 honua layer list conn-1 --service-name lifecycle --json
 ```
 
-`publish` prints the new layer's `storageLayerId`. You can also pass the whole
-request as JSON with `--body layer.json`, and flags override fields from the
-file.
+`publish` prints both the new layer's `storageLayerId` (for control-plane
+commands such as `disable` and `enable`) and its `serviceLayerIndex` (the layer
+number inside its service, starting from `0`, used by `honua query`). You can
+also pass the whole request as JSON with `--body layer.json`, and flags override
+fields from the file.
 
 ## 4. Query and count the features
 
 ```bash
-honua query lifecycle 1 --where "status = 'open'" --format geojson
-honua query lifecycle 1 --count --json
+honua query lifecycle 0 --where "status = 'open'" --format geojson
+honua query lifecycle 0 --count --json
 ```
 
 `query` makes one request and prints the server's page as GeoJSON (the
@@ -104,10 +106,11 @@ proposal down instead, run `honua proposal reject prop-123 --reason "..."`.
 
 ```bash
 honua layer disable conn-1 1 --service-name lifecycle --json
-honua query lifecycle 1   # exits 1: error: HTTP 404: ...
+honua query lifecycle 0   # exits 1: error: HTTP 404: ...
 ```
 
-`disable` turns the layer off but keeps its definition.
+`disable` takes the `storageLayerId` (`1`) and turns the layer off while
+keeping its definition. `honua query` takes the `serviceLayerIndex` (`0`).
 `honua layer enable conn-1 1` turns it back on.
 
 See the [command reference](reference.md) for every option.

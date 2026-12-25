@@ -24,12 +24,28 @@ def feature_after(edit: PendingLocalEdit, stored: LocalFeatureRecord | None, obj
     return {"attributes": attributes, "geometry": payload.get("geometry", unchanged)}
 
 
+def _with_global_id(edit: PendingLocalEdit, global_id: str | None) -> PendingLocalEdit:
+    if global_id is None:
+        return edit
+    payload = dict(edit.payload or {})
+    attributes = dict(payload.get("attributes") or {})
+    key = next((name for name in attributes if name.casefold() == "globalid"), "GlobalID")
+    attributes[key] = global_id
+    payload["attributes"] = attributes
+    return replace(edit, payload=payload)
+
+
 def with_server_ids(
-    applied: Sequence[PendingLocalEdit], created_ids: Mapping[int, int]
+    applied: Sequence[PendingLocalEdit],
+    created_ids: Mapping[int, int],
+    created_global_ids: Mapping[int, str] | None = None,
 ) -> tuple[PendingLocalEdit, ...]:
-    """Return *applied* with the object ID of each new feature, without the adds whose ID the server did not state."""
+    """Return *applied* with server object and Global IDs for each new feature."""
+    global_ids = created_global_ids or {}
     named = (
-        replace(edit, object_id=created_ids.get(edit.edit_id)) if edit.operation == "add" else edit
+        _with_global_id(replace(edit, object_id=created_ids.get(edit.edit_id)), global_ids.get(edit.edit_id))
+        if edit.operation == "add"
+        else edit
         for edit in applied
     )
     return tuple(edit for edit in named if edit.object_id is not None)

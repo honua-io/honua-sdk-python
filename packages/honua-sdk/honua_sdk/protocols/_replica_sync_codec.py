@@ -11,7 +11,8 @@ from honua_sdk.errors import HonuaResponseError
 from honua_sdk.models import ServiceAddress
 
 from ._base import _bool_text, _csv, _service_path
-from ._json_parsers import dict_tuple, int_tuple, opt_int, opt_str, req_int
+from ._json_parsers import dict_tuple, opt_int, opt_str, req_int
+from ._replica_change_codec import merge_layer_changes, opt_reference, parse_layer_changes
 from ._replica_sync_models import (
     CreateReplicaOptions,
     CreateReplicaResult,
@@ -22,7 +23,6 @@ from ._replica_sync_models import (
     ReplicaConflictRecord,
     ReplicaInfo,
     ReplicaInfoLayer,
-    ReplicaLayerChanges,
     ReplicaLayerEdits,
     ReplicaLayerInfo,
     ReplicaLayerServerGen,
@@ -180,32 +180,15 @@ def _parse_layer_server_gens(raw: Any) -> tuple[ReplicaLayerServerGen, ...]:
     )
 
 
-def _opt_reference(item: Mapping[str, Any]) -> dict[str, Any] | None:
-    reference = item.get("spatialReference")
-    return dict(reference) if isinstance(reference, Mapping) and reference else None
-
-
-def _parse_layer_changes(raw: Any) -> tuple[ReplicaLayerChanges, ...]:
-    if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
-        return ()
+def _server_gen(payload: Mapping[str, Any]) -> int | None:
     err = HonuaReplicaSyncError
-    results: list[ReplicaLayerChanges] = []
-    for item in raw:
-        if not isinstance(item, Mapping):
-            continue
-        results.append(
-            ReplicaLayerChanges(
-                layer_id=req_int(item, "id", err),
-                adds=req_int(item, "adds", err),
-                updates=req_int(item, "updates", err),
-                deletes=req_int(item, "deletes", err),
-                spatial_reference=_opt_reference(item),
-                add_features=dict_tuple(item.get("addFeatures")),
-                update_features=dict_tuple(item.get("updateFeatures")),
-                delete_ids=int_tuple(item.get("deleteIds")),
-            )
+    gen = opt_int(payload, "serverGen", err)
+    replica_gen = opt_int(payload, "replicaServerGen", err)
+    if gen is not None and replica_gen is not None and gen != replica_gen:
+        raise HonuaReplicaSyncError(
+            f"Conflicting generation values: serverGen={gen} and replicaServerGen={replica_gen}."
         )
-    return tuple(results)
+    return gen if gen is not None else replica_gen
 
 
 def parse_replica_summaries(payload: Any) -> tuple[ReplicaSummary, ...]:
@@ -264,7 +247,7 @@ def parse_create_replica(payload: Mapping[str, Any]) -> CreateReplicaResult:
             layer_id=req_int(item, "id", err),
             server_gen=req_int(item, "serverGen", err),
             features=dict_tuple(item.get("features")),
-            spatial_reference=_opt_reference(item),
+            spatial_reference=opt_reference(item),
         )
         for item in (raw_layers if isinstance(raw_layers, Sequence) else ())
         if isinstance(item, Mapping)
@@ -273,7 +256,7 @@ def parse_create_replica(payload: Mapping[str, Any]) -> CreateReplicaResult:
         replica_id=opt_str(payload, "replicaID"),
         replica_name=opt_str(payload, "replicaName") or "",
         sync_model=opt_str(payload, "syncModel") or "perReplica",
-        server_gen=opt_int(payload, "serverGen", err),
+        server_gen=_server_gen(payload),
         creation_date=req_int(payload, "creationDate", err),
         transport_type=opt_str(payload, "transportType"),
         response_type=opt_str(payload, "responseType"),
@@ -294,7 +277,9 @@ def parse_extract_changes(payload: Mapping[str, Any]) -> ExtractChangesResult:
         max_server_gen=req_int(payload, "maxServerGen", err),
         transport_type=opt_str(payload, "transportType"),
         response_type=opt_str(payload, "responseType"),
-        layer_changes=_parse_layer_changes(payload.get("layerChanges")),
+        layer_changes=merge_layer_changes(
+            (*parse_layer_changes(payload.get("layerChanges")), *parse_layer_changes(payload.get("edits")))
+        ),
         layer_server_gens=_parse_layer_server_gens(payload.get("layerServerGens")),
         exceeded_transfer_limit=bool(payload.get("exceededTransferLimit", False)),
         full_resync_required=bool(payload.get("fullResyncRequired", False)),
@@ -344,8 +329,8 @@ def parse_synchronize_replica(payload: Mapping[str, Any]) -> SynchronizeReplicaR
         success=bool(payload.get("success", False)),
         replica_id=opt_str(payload, "replicaID"),
         sync_direction=sync_direction,
-        server_gen=opt_int(payload, "serverGen", err),
-        edits=_parse_layer_changes(payload.get("edits")),
+        server_gen=_server_gen(payload),
+        edits=parse_layer_changes(payload.get("edits")),
         layer_server_gens=_parse_layer_server_gens(payload.get("layerServerGens")),
         applied_adds=opt_int(payload, "appliedAdds", err),
         applied_updates=opt_int(payload, "appliedUpdates", err),

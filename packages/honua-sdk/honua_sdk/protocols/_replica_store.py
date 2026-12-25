@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from ._replica_applied_edits import feature_after, state_at_most, with_server_ids
+from ._replica_change_codec import validate_layer_changes
 from ._replica_conflicts import ConflictTable
 from ._replica_downloads import DownloadMarks, download_position, is_complete_copy, moves_position, state_after
 from ._replica_edit_rules import (
@@ -19,6 +20,7 @@ from ._replica_edit_rules import (
     OUTCOME_UNKNOWN,
     checked_draft,
     edits_behind_unknown_outcomes,
+    global_ids_of_adds,
     object_ids_of_adds,
     payload_object_id,
     rejected_edits,
@@ -453,7 +455,8 @@ class LocalReplicaStore:
                 [(edit.edit_id,) for edit in applied],
             )
             new_ids = object_ids_of_adds(edits, result, reasons)
-            self._apply_to_local_copy(upload, with_server_ids(applied, new_ids))
+            new_global_ids = global_ids_of_adds(edits, result, reasons)
+            self._apply_to_local_copy(upload, with_server_ids(applied, new_ids, new_global_ids))
             self._conflicts.close_applied(upload.replica_id, {(edit.layer_id, edit.object_id) for edit in applied})
             rejected_ids = {edit.object_id for edit in edits if edit.edit_id in reasons}
             created_ids = {
@@ -701,6 +704,8 @@ class LocalReplicaStore:
         existing = self._require_replica(result.replica_id)
         if not result.success:
             return existing
+        for change in result.edits:
+            validate_layer_changes(change)
         next_state = replace(state_after(existing, result), updated_at=now_ms())
         downloaded = self._downloaded_features(result.replica_id, result)
         with self._download(result.replica_id, downloaded):

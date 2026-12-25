@@ -145,11 +145,14 @@ The password is never accepted as a flag value, and it is never printed.
 
 Layer responses use `storage_layer_id` in Python and `storageLayerId` in CLI output,
 matching the server contract. Update callers that previously read `layer_id` or
-`layerId`; those names are no longer exposed on layer summaries.
+`layerId`; those names are no longer exposed on layer summaries. Control-plane
+commands (`layer disable` and `layer enable`) take `storageLayerId`, while
+data-plane commands (`honua query`) take `serviceLayerIndex` (Python
+`service_layer_index`), which is numbered from `0` within each service.
 
-Each command prints a `PublishedLayerSummary`: `storageLayerId`, `layerName`,
-`schema`, `table`, `geometryType`, `srid`, `primaryKey`, `fieldCount`,
-`enabled` and `serviceName`.
+Each command prints a `PublishedLayerSummary`: `storageLayerId`,
+`serviceLayerIndex`, `layerName`, `schema`, `table`, `geometryType`, `srid`,
+`primaryKey`, `fieldCount`, `enabled` and `serviceName`.
 
 ## `proposal`
 

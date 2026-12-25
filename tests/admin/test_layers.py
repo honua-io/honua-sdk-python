@@ -22,6 +22,7 @@ from .conftest import layer_page, make_api_response
 
 _LAYER_SUMMARY = {
     "storageLayerId": 1,
+    "serviceLayerIndex": 0,
     "layerName": "parcels",
     "schema": "public",
     "table": "parcels",
@@ -53,6 +54,7 @@ def test_list_layers(make_client) -> None:
     assert len(result) == 1
     assert isinstance(result[0], PublishedLayerSummary)
     assert result[0].storage_layer_id == 1
+    assert result[0].service_layer_index == 0
     assert result[0].layer_name == "parcels"
     assert result[0].geometry_type == "Polygon"
     assert result[0].enabled is True
@@ -94,6 +96,13 @@ def test_list_layers_page_sends_the_name_query(make_client) -> None:
     assert isinstance(page, PublishedLayerPage)
     assert page.total == 1
     assert page.items[0].layer_name == "parcels"
+
+
+def test_published_layer_summary_omitted_service_layer_index() -> None:
+    payload = {key: value for key, value in _LAYER_SUMMARY.items() if key != "serviceLayerIndex"}
+    summary = PublishedLayerSummary.from_dict(payload)
+    assert summary.storage_layer_id == 1
+    assert summary.service_layer_index is None
 
 
 def test_publish_layer(make_client) -> None:

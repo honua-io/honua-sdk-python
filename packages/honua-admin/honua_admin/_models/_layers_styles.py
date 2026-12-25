@@ -71,6 +71,7 @@ class PublishedLayerSummary:
     field_count: int
     enabled: bool
     service_name: str | None
+    service_layer_index: int | None = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> PublishedLayerSummary:

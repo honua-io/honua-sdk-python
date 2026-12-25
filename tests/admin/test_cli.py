@@ -162,8 +162,10 @@ class FakeAdminServer:
 
     def _publish_layer(self, _key: Any, body: dict[str, Any], _request: Any, connection_id: str) -> httpx.Response:
         rows = self.layers.setdefault(connection_id, [])
+        service_name = body.get("serviceName")
         layer = {
             "storageLayerId": len(rows) + 1,
+            "serviceLayerIndex": sum(1 for row in rows if row["serviceName"] == service_name),
             "layerName": body.get("layerName") or body["table"],
             "schema": body["schema"],
             "table": body["table"],
@@ -283,8 +285,11 @@ def test_operator_workflow_end_to_end(
         "--layer-name", "lifecycle_sites", "--service-name", "lifecycle", "--geometry-column", "geom",
         "--primary-key", "gid",
     )  # fmt: skip
-    assert {k: published[k] for k in ("storageLayerId", "layerName", "serviceName", "enabled")} == {
+    assert {
+        k: published[k] for k in ("storageLayerId", "serviceLayerIndex", "layerName", "serviceName", "enabled")
+    } == {
         "storageLayerId": 1,
+        "serviceLayerIndex": 0,
         "layerName": "lifecycle_sites",
         "serviceName": "lifecycle",
         "enabled": True,
@@ -292,7 +297,9 @@ def test_operator_workflow_end_to_end(
     assert json.loads(server.requests[-1].content)["schema"] == "honua_data"
 
     listed = run_json(capsys, "layer", "list", "conn-1", "--service-name", "lifecycle")
-    assert [(row["storageLayerId"], row["enabled"]) for row in listed] == [(1, True)]
+    assert [
+        (row["storageLayerId"], row["serviceLayerIndex"], row["enabled"]) for row in listed
+    ] == [(1, 0, True)]
     assert server.requests[-1].url.params["serviceName"] == "lifecycle"
 
     disabled = run_json(capsys, "layer", "disable", "conn-1", "1", "--service-name", "lifecycle")
@@ -551,7 +558,14 @@ def test_layer_publish_fields_and_disabled(
 
     code, out, _ = run(capsys, "layer", "list", "conn-1")
     assert code == 0
-    assert out.splitlines()[0].split() == ["storageLayerId", "layerName", "serviceName", "table", "enabled"]
+    assert out.splitlines()[0].split() == [
+        "storageLayerId",
+        "serviceLayerIndex",
+        "layerName",
+        "serviceName",
+        "table",
+        "enabled",
+    ]
 
     code, _, err = run(capsys, "layer", "disable", "conn-1", "99")
     assert (code, "HTTP 404" in err) == (1, True)

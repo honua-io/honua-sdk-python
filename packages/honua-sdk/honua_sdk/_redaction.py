@@ -334,21 +334,8 @@ def _mask_scheme_token(match: re.Match[str]) -> str:
 
 
 _LOCAL_FILE_EXTENSIONS = (
-    ".csv",
-    ".dbf",
-    ".fgdb",
-    ".gdb",
-    ".geojson",
-    ".gpkg",
-    ".json",
-    ".lyr",
-    ".lyrx",
-    ".sde",
-    ".shp",
-    ".tif",
-    ".tiff",
-    ".xlsx",
-    ".zip",
+    ".csv", ".dbf", ".fgdb", ".gdb", ".geojson", ".gpkg", ".json", ".lyr",
+    ".lyrx", ".sde", ".shp", ".tif", ".tiff", ".xlsx", ".zip",
 )
 _URL_SCHEMES = frozenset({"http", "https", "ftp", "s3", "gs", "az", "file", "postgres", "postgresql"})
 _WINDOWS_ABSOLUTE_PATH = re.compile(r"^[a-zA-Z]:[\\/]")

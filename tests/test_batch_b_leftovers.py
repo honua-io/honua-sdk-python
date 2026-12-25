@@ -1,4 +1,4 @@
-"""Regression tests for Stage-1 leftovers (#701)."""
+"""Regression tests for printing, repr, session auth, portal headers, and gRPC pool."""
 
 from __future__ import annotations
 

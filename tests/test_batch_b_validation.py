@@ -1,4 +1,4 @@
-"""Regression tests for plain-HTTP body checks and SDK argument errors (#701)."""
+"""Regression tests for plain-HTTP body checks and SDK argument errors."""
 
 from __future__ import annotations
 

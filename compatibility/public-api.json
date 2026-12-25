@@ -16278,7 +16278,7 @@
           },
           "module": "honua_sdk._geoprocessing_models",
           "qualname": "LayerSelection",
-          "signature": "(where: 'str | None' = None, object_ids: 'Sequence[int] | str | None' = None, bbox: 'Sequence[float] | str | None' = None, geometry: 'Mapping[str, Any] | str | None' = None, geometry_type: 'str | None' = None, in_sr: 'int | str | CrsReference | None' = None, spatial_rel: 'str | None' = None, time: 'str | None' = None, time_relation: 'str | None' = None, **unexpected: 'Any') -> 'None'"
+          "signature": "(*args: 'Any', **kwargs: 'Any') -> 'LayerSelection'"
         },
         "LoadMode": {
           "kind": "constant",

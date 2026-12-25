@@ -1944,6 +1944,16 @@ a credential. A cookie with a domain goes to that domain only.</p>
 <p>A header counts as a credential when its name says so: <code>Authorization</code>, <code>Cookie</code>, a name
 with a word such as token, secret or session, or one that ends in <code>-Key</code>, apart from
 <code>Idempotency-Key</code> and the keys of caches.</p>
+<p>If a gateway expects a secret under a custom header name that does not match those rules,
+mark it so every transport refuses it over plain HTTP and redacts it when printed:</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">mark_credential_header</span><span class="p">,</span> <span class="n">marked_credential_headers</span>
+
+<span class="n">mark_credential_header</span><span class="p">(</span><span class="s2">"X-Internal-Badge"</span><span class="p">)</span>
+
+<span class="c1"># Or scope the mark to a single block:</span>
+<span class="k">with</span> <span class="n">marked_credential_headers</span><span class="p">(</span><span class="s2">"X-Internal-Pass"</span><span class="p">):</span>
+    <span class="o">...</span>
+</code></pre></div>
 <p>A credential goes over plain HTTP only to <code>localhost</code> and loopback addresses. This
 covers the arguments of the client, a header, a query or form parameter, a field such as
 <code>password</code> in a JSON body, a web address in one that holds a user name or a signature, a user name in the URL, the signature in the address of a scene asset, and the token of a protected scene. Any other plain HTTP address raises <code>ValueError</code> before the request, unless you pass <code>allow_insecure_http=True</code> or set <code>HONUA_ALLOW_INSECURE_HTTP=1</code>. For <code>HonuaGrpcClient</code> the argument is <code>insecure=True</code>. The attributes of the features that you write are your data and never count as credentials.</p>

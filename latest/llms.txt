@@ -114,7 +114,7 @@ To try it without a server of your own, set `HONUA_BASE_URL=https://demo.honua.i
 Every public function, and every method and property of a public class, by module.
 
 ### honua_sdk
-- Functions: async_connect, capability_set, connect, create_pkce_challenge, default_capabilities, normalize_capability, normalize_field_type, normalize_protocol
+- Functions: async_connect, capability_set, connect, create_pkce_challenge, default_capabilities, mark_credential_header, marked_credential_headers, normalize_capability, normalize_field_type, normalize_protocol, unmark_credential_header
 - AsyncFeatureStreamClient: active_subscriptions, active_transport, close, connect, get_capabilities, is_connected, last_resume_cursor, last_sequence, ping, session_id, subscribe, unsubscribe
 - AsyncHonuaClient: apply_edits, apply_edits_result, base_url, capabilities, close, cog, collection, default_grpc_target, discovered_capabilities, elevation, export_map, feature_server, feature_stream, geocoder, geometry_server, geoprocessing, grpc, image_server, iter_arrow, iter_query, job_diagnostics, layer, list_service_summaries, list_services, map_server, odata, ogc_coverages, ogc_features, ogc_maps, ogc_processes, ogc_records, ogc_tiles, pmtiles, portal, printing, query, query_arrow, query_feature_set, query_features, query_features_all, query_parquet, readiness, realtime, replica_sync, routing, scenes, source, stac, static_map, stream_request, supports, temporal, terrain, vector_tiles, version_management, wcs, wfs, with_options, wms, wmts, workflow, zarr
 - HonuaClient: apply_edits, apply_edits_result, base_url, capabilities, close, cog, collection, default_grpc_target, discovered_capabilities, elevation, export_map, feature_server, geocoder, geometry_server, geoprocessing, grpc, image_server, iter_arrow, iter_query, job_diagnostics, layer, list_service_summaries, list_services, map_server, odata, ogc_coverages, ogc_features, ogc_maps, ogc_processes, ogc_records, ogc_tiles, pmtiles, portal, printing, query, query_arrow, query_feature_set, query_features, query_features_all, query_parquet, readiness, replica_sync, routing, scenes, source, stac, static_map, stream_request, supports, temporal, terrain, vector_tiles, version_management, wcs, wfs, with_options, wms, wmts, workflow, zarr
@@ -158,7 +158,7 @@ Every public function, and every method and property of a public class, by modul
 - Functions: build_pydantic_ai_tool_definitions, create_mcp_tool_handlers, register_mcp_tools, to_langchain_tools, to_pydantic_ai_tools
 - Smaller classes: PydanticAiToolDefinition (to_pydantic_ai_tool)
 ### honua_sdk.geopandas
-- Functions: arrow_to_geodataframe, features_to_geodataframe, geodataframe_to_features, geodataframe_to_geojson, ogc_features_to_geodataframe, parquet_to_geodataframe, result_to_geodataframe, stac_items_to_geodataframe, to_geodataframe, typed_features_to_geodataframe
+- Functions: arrow_to_geodataframe, dissolve, features_to_geodataframe, geodataframe_to_features, geodataframe_to_geojson, ogc_features_to_geodataframe, parquet_to_geodataframe, result_to_geodataframe, sjoin, stac_items_to_geodataframe, to_geodataframe, typed_features_to_geodataframe
 ### honua_sdk.arrow
 - Functions: arrow_to_duckdb, arrow_to_polars, decode_arrow_ipc, decode_parquet, ensure_pyarrow, result_to_arrow
 ### honua_sdk.raster

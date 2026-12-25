@@ -1922,8 +1922,9 @@ rounding them, and gRPC is the protocol that carries them in full:</p>
 <p>A layer published without exact types, which is the default, declares <code>DOUBLE</code>
 and <code>DATE_TIME</code> for the same columns. An edit over gRPC writes a <code>Decimal</code> as an
 exact value, from a feature or a GeoDataFrame. An edit over HTTP sends a JSON number, and
-raises <code>HonuaInvalidFeatureError</code> for a <code>Decimal</code> with too many digits for one. No edit can
-write a timestamp with an offset yet.</p>
+raises <code>HonuaInvalidFeatureError</code> for a <code>Decimal</code> with too many digits for one. An edit
+over gRPC cannot write a timestamp with an offset yet, and passing an offset-aware
+<code>datetime</code> raises <code>HonuaInvalidFeatureError</code> before sending.</p>
 <h2 id="native-edits">Native edits<a class="headerlink" href="#native-edits" title="Permanent link">&para;</a></h2>
 <p>Use the same TLS client for adds, updates and deletes through the versioned
 native <code>ApplyEdits</code> RPC:</p>

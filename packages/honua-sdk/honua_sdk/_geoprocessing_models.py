@@ -19,7 +19,7 @@ from ._feature_crs import (
     with_srid,
 )
 from ._masked_printing import print_without_credentials
-from .errors import HonuaError
+from .errors import HonuaError, HonuaInvalidArgumentError
 
 JsonObject = dict[str, Any]
 LayerReferenceKind = Literal["inlineGeoJson", "catalogLayer", "artifactRef"]
@@ -160,6 +160,38 @@ class LayerSelection:
     spatial_rel: str | None = None
     time: str | None = None
     time_relation: str | None = None
+
+    def __init__(  # noqa: PLR0913, PLR0917 -- mirrors dataclass fields while rejecting removed out_fields clearly
+        self,
+        where: str | None = None,
+        object_ids: Sequence[int] | str | None = None,
+        bbox: Sequence[float] | str | None = None,
+        geometry: Mapping[str, Any] | str | None = None,
+        geometry_type: str | None = None,
+        in_sr: int | str | CrsReference | None = None,
+        spatial_rel: str | None = None,
+        time: str | None = None,
+        time_relation: str | None = None,
+        **unexpected: Any,
+    ) -> None:
+        if "out_fields" in unexpected:
+            raise HonuaInvalidArgumentError(
+                "LayerSelection does not accept out_fields because the server process does not take it. "
+                "Read specific fields with layer.query(out_fields=...) or filter the returned features."
+            )
+        if unexpected:
+            first = next(iter(unexpected))
+            raise TypeError(f"LayerSelection.__init__() got an unexpected keyword argument {first!r}")
+        object.__setattr__(self, "where", where)
+        object.__setattr__(self, "object_ids", object_ids)
+        object.__setattr__(self, "bbox", bbox)
+        object.__setattr__(self, "geometry", geometry)
+        object.__setattr__(self, "geometry_type", geometry_type)
+        object.__setattr__(self, "in_sr", in_sr)
+        object.__setattr__(self, "spatial_rel", spatial_rel)
+        object.__setattr__(self, "time", time)
+        object.__setattr__(self, "time_relation", time_relation)
+        self.__post_init__()
 
     def __post_init__(self) -> None:
         if self.bbox is not None and self.geometry is not None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import inspect
 import json
 import re
 from collections.abc import Mapping, Sequence
@@ -213,6 +214,10 @@ class LayerSelection:
             return {}
         named = {"geometry": geometry, "geometryType": geometry_type, "inSR": srid, "spatialRel": self.spatial_rel}
         return {name: str(value) for name, value in named.items() if value not in (None, "")}
+
+
+if not TYPE_CHECKING:
+    LayerSelection.__new__.__signature__ = inspect.signature(LayerSelection.__init__)  # type: ignore[attr-defined]
 
 
 @print_without_credentials

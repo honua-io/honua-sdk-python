@@ -18,6 +18,11 @@ from ._auth_core import (
     _validate_finite_seconds,
     normalize_auth_headers,
 )
+from ._custom_credential_headers import (
+    mark_credential_header,
+    marked_credential_headers,
+    unmark_credential_header,
+)
 from ._oauth_client_credentials import (
     AsyncClientCredentialsAuthProvider,
     ClientCredentialsAuthProvider,
@@ -183,5 +188,8 @@ __all__ = [
     "_coerce_token",
     "_parse_expires_at",
     "create_pkce_challenge",
+    "mark_credential_header",
+    "marked_credential_headers",
     "normalize_auth_headers",
+    "unmark_credential_header",
 ]

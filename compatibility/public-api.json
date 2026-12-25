@@ -8410,9 +8410,12 @@
         "connect",
         "create_pkce_challenge",
         "default_capabilities",
+        "mark_credential_header",
+        "marked_credential_headers",
         "normalize_capability",
         "normalize_field_type",
-        "normalize_protocol"
+        "normalize_protocol",
+        "unmark_credential_header"
       ],
       "symbols": {
         "ApplyEditsResult": {
@@ -11965,6 +11968,18 @@
           "qualname": "default_capabilities",
           "signature": "(protocol: 'Protocol | str') -> 'frozenset[str]'"
         },
+        "mark_credential_header": {
+          "kind": "function",
+          "module": "honua_sdk._custom_credential_headers",
+          "qualname": "mark_credential_header",
+          "signature": "(name: 'str') -> 'None'"
+        },
+        "marked_credential_headers": {
+          "kind": "function",
+          "module": "honua_sdk._custom_credential_headers",
+          "qualname": "marked_credential_headers",
+          "signature": "(*names: 'str') -> 'Iterator[None]'"
+        },
         "normalize_capability": {
           "kind": "function",
           "module": "honua_sdk.models",
@@ -11982,6 +11997,12 @@
           "module": "honua_sdk.models",
           "qualname": "normalize_protocol",
           "signature": "(value: 'Protocol | str') -> 'str'"
+        },
+        "unmark_credential_header": {
+          "kind": "function",
+          "module": "honua_sdk._custom_credential_headers",
+          "qualname": "unmark_credential_header",
+          "signature": "(name: 'str') -> 'None'"
         }
       }
     },
@@ -14743,12 +14764,14 @@
     "honua_sdk.geopandas": {
       "exports": [
         "arrow_to_geodataframe",
+        "dissolve",
         "features_to_geodataframe",
         "geodataframe_to_features",
         "geodataframe_to_geojson",
         "ogc_features_to_geodataframe",
         "parquet_to_geodataframe",
         "result_to_geodataframe",
+        "sjoin",
         "stac_items_to_geodataframe",
         "to_geodataframe",
         "typed_features_to_geodataframe"
@@ -14759,6 +14782,12 @@
           "module": "honua_sdk._geopandas_arrow",
           "qualname": "arrow_to_geodataframe",
           "signature": "(table: 'Any', *, geometry_column: 'str | None' = None, crs: 'Any' = None) -> 'gpd.GeoDataFrame'"
+        },
+        "dissolve": {
+          "kind": "function",
+          "module": "honua_sdk.geopandas",
+          "qualname": "dissolve",
+          "signature": "(gdf: 'gpd.GeoDataFrame', *args: 'Any', **kwargs: 'Any') -> 'gpd.GeoDataFrame'"
         },
         "features_to_geodataframe": {
           "kind": "function",
@@ -14795,6 +14824,12 @@
           "module": "honua_sdk.geopandas",
           "qualname": "result_to_geodataframe",
           "signature": "(result: 'Any', *, crs: 'Any' = None) -> 'gpd.GeoDataFrame'"
+        },
+        "sjoin": {
+          "kind": "function",
+          "module": "honua_sdk.geopandas",
+          "qualname": "sjoin",
+          "signature": "(left_df: 'gpd.GeoDataFrame', right_df: 'gpd.GeoDataFrame', *args: 'Any', **kwargs: 'Any') -> 'gpd.GeoDataFrame'"
         },
         "stac_items_to_geodataframe": {
           "kind": "function",

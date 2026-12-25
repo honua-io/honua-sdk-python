@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import base64
+import inspect
 import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from ._bbox import format_coordinate, parse_bbox
 from ._feature_crs import (
@@ -19,7 +20,7 @@ from ._feature_crs import (
     with_srid,
 )
 from ._masked_printing import print_without_credentials
-from .errors import HonuaError
+from .errors import HonuaError, HonuaInvalidArgumentError
 
 JsonObject = dict[str, Any]
 LayerReferenceKind = Literal["inlineGeoJson", "catalogLayer", "artifactRef"]
@@ -161,6 +162,15 @@ class LayerSelection:
     time: str | None = None
     time_relation: str | None = None
 
+    if not TYPE_CHECKING:
+        def __new__(cls, *args: Any, **kwargs: Any) -> LayerSelection:
+            if "out_fields" in kwargs:
+                raise HonuaInvalidArgumentError(
+                    "LayerSelection does not accept out_fields because the server process does not take it. "
+                    "Read specific fields with layer.query(out_fields=...) or filter the returned features."
+                )
+            return super().__new__(cls)
+
     def __post_init__(self) -> None:
         if self.bbox is not None and self.geometry is not None:
             raise ValueError("Supply either bbox or geometry in LayerSelection, not both.")
@@ -204,6 +214,10 @@ class LayerSelection:
             return {}
         named = {"geometry": geometry, "geometryType": geometry_type, "inSR": srid, "spatialRel": self.spatial_rel}
         return {name: str(value) for name, value in named.items() if value not in (None, "")}
+
+
+if not TYPE_CHECKING:
+    LayerSelection.__new__.__signature__ = inspect.signature(LayerSelection.__init__)  # type: ignore[attr-defined]
 
 
 @print_without_credentials

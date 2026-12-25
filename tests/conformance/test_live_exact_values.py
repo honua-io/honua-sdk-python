@@ -103,3 +103,45 @@ def test_the_schema_declares_the_exact_types(conformance_target: ConformanceTarg
     for schema in with_both_clients(conformance_target, lambda client: open_layer(client, GRPC, exact_layer).schema()):
         types = {field.name: field.type.value for field in schema.fields}
         assert (types["amount"], types["wide"], types["seen"]) == ("decimal", "decimal", "timestamp_offset")
+
+
+@pytest.fixture(scope="module")
+def editable_date_layer(conformance_target: ConformanceTarget) -> Iterator[LiveLayer]:
+    table = f"exact_date_write_{uuid.uuid4().hex[:12]}"
+    _sql(
+        f"CREATE TABLE {table} (objectid int PRIMARY KEY, day date, geom geometry(Point, 4326));"  # noqa: S608
+        f"INSERT INTO {table} VALUES (1, '2024-01-01', ST_SetSRID(ST_Point(0, 0), 4326));"
+    )
+    (connection, *_) = _admin(conformance_target, "")
+    layer = _admin(
+        conformance_target,
+        f"{connection['connectionId']}/layers",
+        {
+            "schema": "public", "table": table, "layerName": table, "serviceName": table, "geometryColumn": "geom",
+            "primaryKey": "objectid", "srid": 4326, "enabled": True, "exactTypes": True,
+            "storageMode": "managed", "capabilities": ["Query", "Create", "Update", "Delete"],
+        },
+    )
+    yield LiveLayer(table, layer["serviceLayerIndex"], layer["storageLayerId"])
+
+
+def test_iso_date_text_is_stored_in_a_date_column(
+    conformance_target: ConformanceTarget, editable_date_layer: LiveLayer
+) -> None:
+    from honua_sdk import HonuaClient
+    from live_layers import GEOSERVICES, client_options
+
+    add = {
+        "attributes": {"day": "2024-02-29"},
+        "geometry": {"x": 10.0, "y": 1.0, "spatialReference": {"wkid": 4326}},
+    }
+    with HonuaClient(conformance_target.base_url, **client_options(conformance_target)) as client:
+        layer = open_layer(client, GEOSERVICES, editable_date_layer)
+        added = layer.apply_edits(adds=[add])
+        assert added.all_succeeded, added
+        assigned_id = int(added.add_results[0].object_id)
+        try:
+            (row,) = open_layer(client, GRPC, editable_date_layer).query(ids=[assigned_id]).features
+            assert row.properties["day"] == "2024-02-29"
+        finally:
+            assert layer.apply_edits(deletes=[assigned_id]).all_succeeded

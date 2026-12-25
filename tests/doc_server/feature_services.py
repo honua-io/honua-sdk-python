@@ -8,7 +8,7 @@ from typing import Any
 from urllib.parse import parse_qs
 
 import httpx
-from shapely.geometry import mapping
+from shapely.geometry import Point, Polygon, mapping
 
 from .layers import LAYERS, SQUARES, Layer, arrow_stream, parquet_file
 from .routes import Answer, Routes, fixed
@@ -18,7 +18,7 @@ _COLUMNAR = {
     "parquet": (parquet_file, "application/vnd.apache.parquet"),
 }
 _WGS84 = 4326
-_POLYGON = "esriGeometryPolygon"
+_GEOMETRY_TYPES = {"Polygon": "esriGeometryPolygon", "Point": "esriGeometryPoint"}
 
 
 def _parameters(request: httpx.Request) -> dict[str, Any]:
@@ -64,20 +64,26 @@ def _statistics(parameters: dict[str, str]) -> httpx.Response:
     return httpx.Response(200, json={"features": [{"attributes": attributes}], "exceededTransferLimit": False})
 
 
+def _coordinates(geometry: Point | Polygon) -> dict[str, Any]:
+    if isinstance(geometry, Point):
+        return {"x": geometry.x, "y": geometry.y}
+    return {"rings": mapping(geometry)["coordinates"]}
+
+
 def _json_page(layer: Layer, parameters: dict[str, str], requested: list[str]) -> dict[str, Any]:
     start = int(parameters.get("resultOffset") or 0)
     stop = start + int(parameters.get("resultRecordCount") or len(SQUARES))
     shown = {name.casefold() for name in requested}
     features: list[dict[str, Any]] = []
-    for row, square in zip(layer.attributes()[start:stop], SQUARES[start:stop], strict=True):
+    for row, geometry in zip(layer.attributes()[start:stop], layer.geometries[start:stop], strict=True):
         kept = {name: value for name, value in row.items() if "*" in shown or name.casefold() in shown}
         feature: dict[str, Any] = {"attributes": kept}
         if parameters.get("returnGeometry", "true") == "true":
-            feature["geometry"] = {"rings": mapping(square)["coordinates"]}
+            feature["geometry"] = _coordinates(geometry)
         features.append(feature)
     return {
         "objectIdFieldName": layer.object_id_field,
-        "geometryType": _POLYGON,
+        "geometryType": _GEOMETRY_TYPES[layer.geometries[0].geom_type],
         "spatialReference": {"wkid": _spatial_reference(parameters)},
         "fields": layer.fields(),
         "features": features,
@@ -108,7 +114,7 @@ def _describe_layer(layer_id: int, name: str, layer: Layer) -> dict[str, Any]:
         "id": layer_id,
         "name": name,
         "type": "Feature Layer",
-        "geometryType": _POLYGON,
+        "geometryType": _GEOMETRY_TYPES[layer.geometries[0].geom_type],
         "objectIdField": layer.object_id_field,
         "fields": layer.fields(),
         "maxRecordCount": 2000,

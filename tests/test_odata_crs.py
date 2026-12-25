@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Callable
 from typing import Any
 
@@ -9,6 +10,7 @@ import httpx
 import pytest
 
 from honua_sdk import AsyncHonuaClient, HonuaCapabilityNotSupportedError, HonuaClient, Query
+from honua_sdk.connect import async_connect_source, connect_source
 from honua_sdk.models import SourceDescriptor, SourceLocator
 
 pytestmark = pytest.mark.anyio
@@ -155,3 +157,25 @@ async def test_the_crs_check_carries_the_headers_and_the_timeout_of_the_query() 
     assert server.paths == ["/odata/Layers(7)", "/odata/Layers(7)/Features"] * 2
     assert {request.headers["X-Trace"] for request in server.requests} == {"a"}
     assert {request.extensions["timeout"]["read"] for request in server.requests} == {7.0}
+
+
+@pytest.mark.parametrize("connect", [async_connect_source, connect_source])
+async def test_the_crs_of_a_layer_is_read_without_the_row_options_of_the_connected_address(connect: Any) -> None:
+    server = LayerServer(4326)
+
+    def strict(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith(")") and {"$top", "$select"} & set(request.url.params):
+            return httpx.Response(400, json={"error": {"code": "400", "message": "Not an option of one entity"}})
+        return server(request)
+
+    address = f"{BASE_URL}/odata/Features?$top=5&$select=ObjectId&$format=json&tenant=a"
+    connected = connect(address, transport=httpx.MockTransport(strict))
+    connected = await connected if inspect.isawaitable(connected) else connected
+
+    outcome = connected.client.source(_descriptor()).query(Query(crs=4326))
+    result = await outcome if inspect.isawaitable(outcome) else outcome
+
+    assert len(result.features) == 2
+    layer_read, *row_reads = [request.url for request in server.requests if "Layers(7)" in request.url.path]
+    assert dict(layer_read.params) == {"$format": "json", "tenant": "a"}
+    assert all(url.params["$select"] == "ObjectId" and url.params["tenant"] == "a" for url in row_reads)

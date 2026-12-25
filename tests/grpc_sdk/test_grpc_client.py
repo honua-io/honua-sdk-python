@@ -207,10 +207,8 @@ class TestQueryFeatures:
         client.close()
 
     def test_build_grpc_metadata_from_sdk_auth_options(self) -> None:
-        assert build_grpc_metadata(api_key="key123", bearer_token="token123") == [
-            ("x-api-key", "key123"),
-            ("authorization", "Bearer token123"),
-        ]
+        assert build_grpc_metadata(api_key="key123") == [("x-api-key", "key123")]
+        assert build_grpc_metadata(bearer_token="token123") == [("authorization", "Bearer token123")]
 
     def test_build_grpc_metadata_from_auth_provider(self) -> None:
         provider = CallableAuthProvider(lambda: {"Authorization": "Bearer dynamic"})

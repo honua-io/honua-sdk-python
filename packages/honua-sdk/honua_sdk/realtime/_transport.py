@@ -11,9 +11,9 @@ from urllib.parse import urlencode, urlsplit
 
 import httpx
 
+from honua_sdk._arguments import address
 from honua_sdk._http import (
     INSECURE_HTTP_OPT_IN_ENV,
-    _has_control_character,
     _insecure_http_opted_in_by_env,
     _is_loopback_host,
     ensure_secure_credential_transport,
@@ -110,13 +110,8 @@ def resolve_stream_endpoints(
     insecure_policy: InsecurePolicy = "forbid",
 ) -> ResolvedStreamEndpoints:
     """Normalize *base_url* into WebSocket + HTTP stream endpoints and enforce transport security."""
-    candidate = base_url.strip()
-    if not candidate or _has_control_character(candidate):
-        raise ValueError("base_url must be a non-empty URL without control characters.")
-    parsed = httpx.URL(candidate)
-    scheme = parsed.scheme.lower()
-    if scheme not in {"http", "https", "ws", "wss"} or not parsed.host:
-        raise ValueError("base_url must use http://, https://, ws://, or wss:// with a valid host.")
+    parsed = address("base_url", base_url, ("http", "https", "ws", "wss"))
+    scheme = parsed.scheme
     if parsed.username or parsed.password:
         raise ValueError("base_url must not embed userinfo credentials.")
 

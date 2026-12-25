@@ -13,6 +13,8 @@ import pytest
 
 from _process_requests import BUFFER_INPUTS
 from honua_sdk import AsyncHonuaClient, HonuaClient
+from honua_sdk._async_retry import AsyncRetryTransport
+from honua_sdk._retry import RetryTransport
 from honua_sdk.agent_tools import AgentSafetyPolicy, HonuaAgentToolkit, ToolkitOptions, ToolResult, serialize_error
 from honua_sdk.geoprocessing import GeoprocessingJob, GeoprocessingTimeoutError, WaitOptions
 
@@ -222,6 +224,45 @@ def test_a_job_whose_id_never_arrived_is_found_by_the_advised_call(
 
     found = invoke(_EXECUTE, {**_BUFFER, "idempotency_key": key})
     assert found.ok is True and found.data["job_id"] == "job-1"
+
+
+@pytest.mark.parametrize("client_type", [HonuaClient, AsyncHonuaClient])
+@pytest.mark.parametrize("lost", ["timeout", "gateway timeout"])
+@pytest.mark.parametrize("answer", [400, 409, 429])
+def test_an_answer_to_a_repeated_submission_is_no_refusal_of_the_first(client_type: Any, lost: str, answer: int) -> None:
+    keys: list[str | None] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        keys.append(request.headers.get("Idempotency-Key"))
+        return _LOST_REPLIES[lost](request) if len(keys) == 1 else httpx.Response(answer, json={"title": "In progress"})
+
+    wrapper = RetryTransport if client_type is HonuaClient else AsyncRetryTransport
+    transport = wrapper(
+        httpx.MockTransport(respond), max_retries=1, backoff_initial=0, retry_methods=frozenset({"POST"})
+    )
+    options = ToolkitOptions(policy=AgentSafetyPolicy(allow_mutations=True, require_confirmation_for_mutations=False))
+    toolkit = HonuaAgentToolkit(client_type(_URL, transport=transport, max_retries=0), options)
+    asynchronous = client_type is AsyncHonuaClient
+    result = asyncio.run(toolkit.ainvoke(_EXECUTE, _BUFFER)) if asynchronous else toolkit.invoke(_EXECUTE, _BUFFER)
+
+    assert len(keys) == 2 and keys[0] is not None and set(keys) == {keys[0]}
+    assert result.error is not None and result.error.retryable is True
+    assert "The job may be running" in result.error.guidance and repr(keys[0]) in result.error.guidance
+
+
+@pytest.mark.parametrize(
+    "arguments", [{"process_id": ".."}, {"idempotency_key": "k\u20ac"}], ids=["process_id", "idempotency_key"]
+)
+def test_a_submission_that_was_never_sent_is_no_running_job(arguments: dict[str, Any]) -> None:
+    def respond(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"{request.method} {request.url} was sent")
+
+    options = ToolkitOptions(policy=AgentSafetyPolicy(allow_mutations=True, require_confirmation_for_mutations=False))
+    toolkit = HonuaAgentToolkit(HonuaClient(_URL, transport=httpx.MockTransport(respond)), options)
+    result = toolkit.invoke(_EXECUTE, {**_BUFFER, **arguments})
+
+    assert result.error is not None and result.error.retryable is False
+    assert "may be running" not in result.error.guidance
 
 
 def test_a_repeated_server_error_never_leads_to_a_second_job(invoke: Invoke, server: _JobServer) -> None:

@@ -64,6 +64,7 @@ Error classes:
 
 from __future__ import annotations
 
+from ._arguments import time_limit
 from ._async_page_walker import walk_pages_async
 from ._async_retry import AsyncNonClosingTransport, AsyncRetryTransport
 from ._auth_refresh import (
@@ -178,6 +179,7 @@ __all__ = [
     "sticky_timeout",
     "supplied_client_base_url",
     "supplied_client_base_url_error",
+    "time_limit",
     "to_http_error",
     "to_transport_error",
     "under_base_path",

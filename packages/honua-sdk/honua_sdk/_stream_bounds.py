@@ -248,9 +248,19 @@ def _attach_request_body(kwargs: dict[str, Any], opts: Mapping[str, Any]) -> Non
         kwargs["json"] = opts["json_body"]
 
 
+def _names_one_odata_entity(url: httpx.URL) -> bool:
+    """Whether *url* ends in a key, as ``Layers(7)`` does.
+
+    The options of a connected address choose rows and columns of another collection, so only ``$format`` applies.
+    """
+    return url.path.endswith(")")
+
+
 def _with_default_params(client: Any, url: httpx.URL, params: Mapping[str, Any] | None) -> dict[str, Any]:
     """Return the ``url`` and ``params`` of a call, with the parameters that every request of *client* carries."""
     defaults: Mapping[str, str] = getattr(client, "_default_params", {})
+    if _names_one_odata_entity(url):
+        defaults = {name: value for name, value in defaults.items() if name == "$format" or not name.startswith("$")}
     named = {str(name).lower() for name in (*url.params, *(params or {}))}
     missing = {name: value for name, value in defaults.items() if name.lower() not in named}
     if missing and not params and url.query:

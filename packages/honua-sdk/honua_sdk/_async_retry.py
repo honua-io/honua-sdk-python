@@ -16,6 +16,7 @@ from dataclasses import dataclass
 
 import httpx
 
+from ._arguments import retry_count
 from ._http import ATTEMPTS_EXTENSION, RETRIES_EXTENSION
 from ._retry_core import (
     _DEFAULT_INITIAL_BACKOFF,
@@ -142,7 +143,7 @@ class AsyncRetryTransport(httpx.AsyncBaseTransport):
         retry_statuses: frozenset[int] = _DEFAULT_RETRY_STATUSES,
     ) -> None:
         self._wrapped = wrapped
-        self._max_retries = max_retries
+        self._max_retries = retry_count(max_retries)
         self._backoff_initial = backoff_initial
         self._backoff_max = backoff_max
         self._jitter = jitter

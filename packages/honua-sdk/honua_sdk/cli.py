@@ -89,7 +89,7 @@ from .diagnostics import (
     probe_capabilities,
     replay_diagnostic_bundle,
 )
-from .errors import HonuaError
+from .errors import HonuaError, HonuaInvalidArgumentError
 from .gp_diagnostics import run_gp_diagnostics_command
 
 if TYPE_CHECKING:
@@ -768,6 +768,9 @@ def _run(command: Callable[[argparse.Namespace, Any], int], args: argparse.Names
     except (DiagnosticError, _DoctorCliError):
         sys.stderr.write("error: doctor refused unsafe or invalid diagnostic input\n")
         return 1
+    except HonuaInvalidArgumentError as exc:
+        sys.stderr.write(f"error: {exc}\n")
+        return 2
     except (HonuaError, OSError) as exc:
         sys.stderr.write(f"error: {exc}\n")
         return 1

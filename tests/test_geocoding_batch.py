@@ -43,7 +43,7 @@ _CORRELATION_RESPONSE: dict[str, Any] = {
             "score": 100.0,
             "attributes": {"ResultID": "1", "Status": "M", "Match_addr": "1600 Pennsylvania Ave NW"},
         },
-        "malformed-entry",
+        {"resultId": 3},
     ],
 }
 

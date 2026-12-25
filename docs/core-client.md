@@ -360,6 +360,9 @@ was read in, and raise `ValueError` when it is unknown.
 An edit over gRPC carries no spatial reference. The SDK checks that stated references match the layer
 and raises `HonuaInvalidFeatureError` when they do not.
 
+A `datetime`, `date` or `time` attribute is sent as ISO 8601 text, a `UUID` as text and a missing
+time as null. Over HTTP, bytes, sets and NaN raise `HonuaInvalidFeatureError`, which names the field.
+
 The SDK adds columns such as `id` when it builds a GeoDataFrame from features. It does not send them
 back as attributes.
 

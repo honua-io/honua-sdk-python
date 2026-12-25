@@ -52,7 +52,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, TextIO
 
-from honua_sdk.errors import HonuaError
+from honua_sdk.errors import HonuaError, HonuaInvalidArgumentError
 
 from . import __version__
 from ._client import HonuaAdminClient
@@ -511,6 +511,9 @@ def run_command(args: argparse.Namespace, out: TextIO) -> int:
     """Run a parsed command; server and transport refusals exit ``1``, unusable arguments exit ``2``."""
     try:
         return int(args.func(args, out))
+    except HonuaInvalidArgumentError as exc:
+        sys.stderr.write(f"error: {exc}\n")
+        return 2
     except HonuaError as exc:
         sys.stderr.write(f"error: {exc}\n")
         return 1

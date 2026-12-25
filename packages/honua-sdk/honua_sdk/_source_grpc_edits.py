@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from ._arguments import whole_numbers
 from ._edit_features import encode_with_ids
 from ._grpc_calls import GrpcAttempts, GrpcCallOptions, call_async, call_sync, retry_budget
 from ._source_grpc import _grpc_layer_id, grpc_schema_async, grpc_schema_sync, open_grpc_client
@@ -76,9 +77,8 @@ def _grpc_feature(feature: Mapping[str, Any], object_id: int | None) -> Any:
 def _coerce_deletes(deletes: Sequence[int] | str | None) -> list[int]:
     if deletes is None:
         return []
-    if isinstance(deletes, str):
-        return [int(part.strip()) for part in deletes.split(",") if part.strip()]
-    return [int(value) for value in deletes]
+    ids = [part for part in deletes.split(",") if part.strip()] if isinstance(deletes, str) else deletes
+    return list(whole_numbers("deletes", ids))
 
 
 def _build_grpc_edits_request(

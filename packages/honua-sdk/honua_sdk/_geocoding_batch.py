@@ -15,8 +15,9 @@ from ._geocoding_models import (
     BatchGeocodeResult,
     _extract_location_xy,
 )
-from ._http import encode_path_segment, encode_request_path, join_base_path, to_http_error
+from ._http import build_response_error, encode_path_segment, encode_request_path, join_base_path, to_http_error
 from ._responses import parse_json_response_body, required_rows
+from .errors import HonuaInvalidArgumentError
 
 _HTTP_ERROR_STATUS = 400
 
@@ -92,6 +93,7 @@ def build_batch_geocode_form(
         seen_ids.add(object_id)
         records.append(record_obj)
         expected.append((object_id, display))
+    _refuse_ids_that_read_as_positions([object_id for object_id, _ in expected])
 
     form: dict[str, str] = {
         "f": "json",
@@ -100,6 +102,20 @@ def build_batch_geocode_form(
     }
     _apply_optional_batch_params(form, options)
     return form, tuple(expected)
+
+
+def _refuse_ids_that_read_as_positions(object_ids: list[int]) -> None:
+    """Refuse the positions 0, 1, 2 and so on in another order.
+
+    A server that numbers its results by position would answer with the same ids for other addresses.
+    """
+    positions = list(range(len(object_ids)))
+    if object_ids != positions and sorted(object_ids) == positions:
+        raise HonuaInvalidArgumentError(
+            "The object_id values of the records are the positions from 0 in another order, so a result cannot be "
+            "told apart from one that the server numbered by position. "
+            "Number the records from 1, or leave object_id out."
+        )
 
 
 def _apply_optional_batch_params(form: dict[str, str], options: BatchGeocodeOptions) -> None:
@@ -173,7 +189,18 @@ def parse_batch_response(
 ) -> BatchGeocodeResult:
     """Validate an HTTP response and parse its ``geocodeAddresses`` JSON body."""
     payload = parse_batch_http_response(response)
-    return parse_batch_geocode_response(expected_inputs, payload, default_wkid)
+    try:
+        locations = _locations_by_id(expected_inputs, required_rows(payload, "locations"))
+    except _UnknownInputError as unknown:
+        raise build_response_error(response, str(unknown), payload) from None
+    return BatchGeocodeResult(
+        locations=tuple(
+            locations.get(object_id) or _unmatched_location(object_id, input_address)
+            for object_id, input_address in expected_inputs
+        ),
+        spatial_reference_wkid=_extract_response_wkid(payload, default_wkid),
+        raw=payload,
+    )
 
 
 def _flatten_attributes(raw_attrs: Any) -> dict[str, str | None]:
@@ -195,11 +222,7 @@ def _coerce_int(value: Any) -> int | None:
     return None
 
 
-def _resolve_result_id(
-    item: Mapping[str, Any],
-    attrs: Mapping[str, str | None],
-    fallback_id: int,
-) -> int:
+def _stated_result_id(item: Mapping[str, Any], attrs: Mapping[str, str | None]) -> int | None:
     for candidate in (
         item.get("resultId"),
         item.get("ResultID"),
@@ -209,16 +232,11 @@ def _resolve_result_id(
         parsed = _coerce_int(candidate)
         if parsed is not None:
             return parsed
-    return fallback_id
+    return None
 
 
-def _parse_location_item(
-    item: Mapping[str, Any],
-    input_lookup: Mapping[int, str],
-    fallback_id: int,
-) -> BatchGeocodeLocation:
+def _parse_location_item(item: Mapping[str, Any], result_id: int, input_address: str) -> BatchGeocodeLocation:
     attrs = _flatten_attributes(item.get("attributes"))
-    result_id = _resolve_result_id(item, attrs, fallback_id)
     status = attrs.get("Status")
     coords = _extract_location_xy(item.get("location"))
     matched = coords is not None and (status is None or status.upper() != "U")
@@ -229,7 +247,7 @@ def _parse_location_item(
     address = str(raw_addr) if raw_addr is not None else ""
     return BatchGeocodeLocation(
         result_id=result_id,
-        input_address=input_lookup.get(result_id, ""),
+        input_address=input_address,
         matched=matched,
         address=address,
         latitude=latitude,
@@ -238,6 +256,55 @@ def _parse_location_item(
         status=status,
         attributes=attrs,
     )
+
+
+class _UnknownInputError(Exception):
+    """A result does not say which input it is for."""
+
+
+def _refuse_ids_that_may_be_positions(object_ids: list[int], rows: Sequence[Any]) -> None:
+    """Refuse an answer with missing results whose ids are inputs and also positions of other inputs."""
+    positions = range(len(object_ids))
+    stated = [
+        _stated_result_id(item, _flatten_attributes(item.get("attributes")))
+        for item in rows
+        if isinstance(item, Mapping)
+    ]
+    may_be_positions = bool(stated) and all(result_id in positions for result_id in stated)
+    if may_be_positions and any(object_ids[result_id] != result_id for result_id in stated if result_id is not None):
+        raise _UnknownInputError(
+            "Some batch geocoding results are missing, and the ids of the others may be positions, "
+            "so they cannot be matched to their inputs."
+        )
+
+
+def _locations_by_id(
+    expected_inputs: Sequence[tuple[int, str]], rows: Sequence[Any]
+) -> dict[int, BatchGeocodeLocation]:
+    """Return each result under the id of its input. Results without an id count by position when none is missing."""
+    input_lookup = dict(expected_inputs)
+    is_one_per_input = sum(isinstance(item, Mapping) for item in rows) == len(rows) == len(expected_inputs)
+    by_id: dict[int, BatchGeocodeLocation] = {}
+    if not is_one_per_input:
+        _refuse_ids_that_may_be_positions(list(input_lookup), rows)
+    for position, item in enumerate(rows):
+        if not isinstance(item, Mapping):
+            continue
+        result_id = _stated_result_id(item, _flatten_attributes(item.get("attributes")))
+        if result_id is None and is_one_per_input:
+            result_id = expected_inputs[position][0]
+        if result_id is None:
+            raise _UnknownInputError("A batch geocoding result has no id, and some results are missing.")
+        if result_id not in input_lookup:
+            raise _UnknownInputError(
+                f"A batch geocoding result has the id {result_id}, which no input was sent with. "
+                "The server may number its results by position; "
+                "use a server version that returns the OBJECTID it was sent."
+            )
+        if result_id in by_id:
+            raise _UnknownInputError(f"Two batch geocoding results have the id {result_id}.")
+        by_id[result_id] = _parse_location_item(item, result_id, input_lookup[result_id])
+    return by_id
 
 
 def _extract_response_wkid(payload: Mapping[str, Any], default_wkid: int) -> int | None:
@@ -261,29 +328,4 @@ def _unmatched_location(object_id: int, input_address: str) -> BatchGeocodeLocat
         score=0.0,
         status=None,
         attributes={},
-    )
-
-
-def parse_batch_geocode_response(
-    expected_inputs: Sequence[tuple[int, str]],
-    payload: Mapping[str, Any],
-    default_wkid: int,
-) -> BatchGeocodeResult:
-    """Parse ``GeocodeAddressesResponse`` into an input-ordered :class:`BatchGeocodeResult`."""
-    input_lookup = dict(expected_inputs)
-    by_id: dict[int, BatchGeocodeLocation] = {}
-    for pos, item in enumerate(required_rows(payload, "locations"), start=1):
-        if not isinstance(item, Mapping):
-            continue
-        parsed = _parse_location_item(item, input_lookup, pos)
-        by_id[parsed.result_id] = parsed
-
-    ordered = tuple(
-        by_id.get(object_id) or _unmatched_location(object_id, input_address)
-        for object_id, input_address in expected_inputs
-    )
-    return BatchGeocodeResult(
-        locations=ordered,
-        spatial_reference_wkid=_extract_response_wkid(payload, default_wkid),
-        raw=payload,
     )

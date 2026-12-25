@@ -6,13 +6,13 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, TypedDict
 
-import httpx
-
-from honua_sdk._http import ensure_secure_credential_transport
+from honua_sdk._arguments import address, time_limit
+from honua_sdk._credential_headers import carry_credential
+from honua_sdk._http import ensure_secure_credential_transport, validate_auth_configuration
 from honua_sdk._masked_printing import print_without_credentials
-from honua_sdk._redaction import authorizes_a_request, is_credential_header, redact_document, redact_text
+from honua_sdk._redaction import authorizes_a_request, redact_document, redact_text
 from honua_sdk.auth import AsyncAuthProvider, AuthProvider
-from honua_sdk.errors import HonuaError, TerminalFailureReceipt
+from honua_sdk.errors import HonuaError, HonuaInvalidArgumentError, TerminalFailureReceipt
 
 MCP_SESSION_HEADER = "Mcp-Session-Id"
 MCP_PROTOCOL_VERSION_HEADER = "MCP-Protocol-Version"
@@ -287,21 +287,21 @@ class McpClientConfig:
     extra_headers: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        cleaned = self.endpoint_url.strip()
-        if not cleaned:
-            raise ValueError("endpoint_url must be a non-empty HTTP or HTTPS URL.")
-        parsed = httpx.URL(cleaned)
-        if parsed.scheme.lower() not in {"http", "https"} or not parsed.host:
-            raise ValueError("endpoint_url must use http:// or https:// with a valid host.")
+        parsed = address("endpoint_url", self.endpoint_url)
         if parsed.username or parsed.password:
             raise ValueError("endpoint_url must not embed credentials.")
         if isinstance(self.max_response_bytes, bool) or self.max_response_bytes <= 0:
             raise ValueError("max_response_bytes must be a positive integer.")
-        if isinstance(self.timeout, bool) or self.timeout <= 0:
-            raise ValueError("timeout must be a positive number.")
+        seconds = time_limit(self.timeout)
+        if not isinstance(seconds, float) or seconds <= 0:
+            raise HonuaInvalidArgumentError("timeout must be a positive number.")
+        object.__setattr__(self, "timeout", seconds)
+        validate_auth_configuration(
+            api_key=self.api_key, bearer_token=self.bearer_token, auth_provider=self.auth_provider
+        )
         has_creds = (
             bool(self.api_key or self.bearer_token or self.auth_provider is not None)
-            or any(is_credential_header(name) for name in self.extra_headers or ())
+            or carry_credential(self.extra_headers)
             or any(authorizes_a_request(name) for name in parsed.params)
         )
         if has_creds and not self.allow_insecure_http:

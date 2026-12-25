@@ -11,8 +11,8 @@ from typing import Any
 import httpx
 
 from ._call_options import has_own_credentials
+from ._credential_headers import carry_credential
 from ._masked_printing import print_without_credentials
-from ._redaction import is_credential_header
 from .errors import HonuaCogError
 
 DEFAULT_PROMOTION_PROCESS_ID = "raster.resample"
@@ -228,7 +228,7 @@ class CogSessionOptions:
     @property
     def holds_credentials(self) -> bool:
         """Whether a Range request with these options carries a credential."""
-        if any(is_credential_header(name) for name in self.headers or ()):
+        if carry_credential(self.headers):
             return True
         return isinstance(self.client, httpx.Client | httpx.AsyncClient) and has_own_credentials(self.client)
 

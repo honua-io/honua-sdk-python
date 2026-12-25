@@ -15,11 +15,11 @@ import grpc.aio
 import httpx
 
 from honua_sdk._call_options import has_own_credentials
+from honua_sdk._credential_headers import carry_credential
 from honua_sdk._default_transport import AsyncDefaultTransport, DefaultTransport
 from honua_sdk._grpc_address import grpc_addresses
 from honua_sdk._http import HTTP_LIBRARY_ERRORS, ensure_secure_credential_transport
 from honua_sdk._masked_printing import print_without_credentials
-from honua_sdk._redaction import is_credential_header
 
 from ._web_status import GrpcWebRpcError, GrpcWebStatus, aio_error
 
@@ -246,7 +246,7 @@ def _request_options(channel: GrpcWebChannel | AsyncGrpcWebChannel, call: _Call)
     headers = _request_headers(call.metadata, call.deadline)
     ensure_secure_credential_transport(
         channel._base_url,
-        has_credentials=has_own_credentials(channel._http) or any(is_credential_header(name) for name, _ in headers),
+        has_credentials=has_own_credentials(channel._http) or carry_credential(headers),
         allow_insecure_http=channel.allow_insecure_http,
     )
     content = _frame(call.method.serializer(call.request))

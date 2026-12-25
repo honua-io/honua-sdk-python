@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Generic, TypeVar, cast
 
 from honua_sdk._arguments import field_names, whole_numbers
 from honua_sdk._masked_printing import print_without_credentials
+from honua_sdk.errors import HonuaInvalidArgumentError
 
 from ._helpers import _first_present, _mapping_value, _optional_int, _optional_str
 from ._protocols import (
@@ -128,6 +129,10 @@ class Query:
         object.__setattr__(self, "order_by", field_names("order_by", self.order_by))
         object.__setattr__(self, "spatial_filter", dict(self.spatial_filter) if self.spatial_filter else None)
         object.__setattr__(self, "aggregation", dict(self.aggregation) if self.aggregation else None)
+        if not isinstance(self.extra_params, Mapping):
+            raise HonuaInvalidArgumentError(
+                f"`extra_params` must be a mapping, not {type(self.extra_params).__name__}."
+            )
         object.__setattr__(self, "extra_params", dict(self.extra_params))
 
     @classmethod
@@ -230,6 +235,16 @@ class Result(Generic[T]):
         object.__setattr__(self, "extent", dict(self.extent) if self.extent is not None else None)
         object.__setattr__(self, "degraded", tuple(self.degraded))
         object.__setattr__(self, "raw", dict(self.raw))
+
+    def __repr__(self) -> str:
+        return (
+            f"Result(features=<{len(self.features)} feature(s)>, "
+            f"exceeded_transfer_limit={self.exceeded_transfer_limit!r}, "
+            f"total_count={self.total_count!r}, "
+            f"aggregate_rows=<{len(self.aggregate_rows)}>, "
+            f"fields=<{len(self.fields)}>, "
+            f"protocol={self.protocol!r}, source_id={self.source_id!r})"
+        )
 
     def to_geodataframe(self, *, source: str | None = None) -> "gpd.GeoDataFrame":
         """Convert this result's features to a GeoPandas ``GeoDataFrame``.

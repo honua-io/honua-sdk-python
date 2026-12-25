@@ -105,6 +105,13 @@ def test_published_layer_summary_omitted_service_layer_index() -> None:
     assert summary.service_layer_index is None
 
 
+def test_publish_layer_request_exact_types() -> None:
+    omitted = PublishLayerRequest(table="parcels").to_dict()
+    assert "exactTypes" not in omitted
+    requested = PublishLayerRequest(table="parcels", exact_types=True).to_dict()
+    assert requested["exactTypes"] is True
+
+
 def test_publish_layer(make_client) -> None:
     seen: dict[str, Any] = {}
 

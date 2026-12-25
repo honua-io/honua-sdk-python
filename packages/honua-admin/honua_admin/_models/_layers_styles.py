@@ -287,6 +287,7 @@ class PublishLayerRequest:
     enabled: bool = True
     folder_id: str | EllipsisType | None = Ellipsis
     public_name: str | None = None
+    exact_types: bool | None = None
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {}

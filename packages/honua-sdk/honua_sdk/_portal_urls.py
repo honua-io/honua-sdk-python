@@ -36,6 +36,7 @@ from ._portal_models import (
     PortalTokenCredential,
     PortalTokenOptions,
 )
+from ._redaction import is_credential_header
 from .auth import AuthProvider, StaticAuthProvider
 from .errors import HonuaInvalidArgumentError
 from .models import ServiceAddress
@@ -129,6 +130,23 @@ def resolve_feature_service_url(url: str, *, portal_root_url: str | None = None)
         service_address=ServiceAddress(service_url),
         layer_id=int(layer_text) if layer_text is not None else None,
     )
+
+
+_SKIPPED_DEFAULT_HEADERS = frozenset({"host", "content-length"})
+
+
+def copy_supplied_client_defaults(
+    source: httpx.Client | httpx.AsyncClient,
+    target: httpx.Client | httpx.AsyncClient,
+) -> None:
+    """Carry timeout and non-credential default headers from a supplied HTTP client onto *target*."""
+    target.timeout = source.timeout
+    existing = {name.lower() for name in target.headers}
+    for name, value in source.headers.items():
+        lowered = name.lower()
+        if lowered in _SKIPPED_DEFAULT_HEADERS or lowered in existing or is_credential_header(name):
+            continue
+        target.headers[name] = value
 
 
 def _build_token_form(

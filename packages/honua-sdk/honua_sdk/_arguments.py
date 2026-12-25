@@ -18,6 +18,8 @@ _TIMEOUT_TUPLE_SIZES = (2, 3, 4)
 
 def address(name: str, value: Any, schemes: Collection[str] = ("http", "https")) -> httpx.URL:
     """Return *value* as an address. The error does not repeat it, because it may hold a password."""
+    if isinstance(value, str) and ("\n" in value or "\r" in value):
+        raise HonuaInvalidArgumentError(f"`{name}` must not contain newline characters.")
     try:
         url = httpx.URL(value.strip() if isinstance(value, str) else value)
     except (TypeError, httpx.InvalidURL):

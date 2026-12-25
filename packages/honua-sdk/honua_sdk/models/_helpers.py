@@ -11,6 +11,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from honua_sdk.errors import HonuaInvalidArgumentError
+
 
 def _sequence_value(value: Any) -> Sequence[Any] | None:
     if isinstance(value, Sequence) and not isinstance(value, str):
@@ -29,7 +31,14 @@ def _optional_str(value: Any) -> str | None:
 
 
 def _optional_int(value: Any) -> int | None:
-    return int(value) if value is not None else None
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise HonuaInvalidArgumentError(f"Expected a whole number, not {value!r}.")
+    try:
+        return int(value)
+    except (TypeError, ValueError) as exc:
+        raise HonuaInvalidArgumentError(f"Expected a whole number, not {value!r}.") from exc
 
 
 def _first_present(payload: Mapping[str, Any], *keys: str) -> Any:

@@ -1979,10 +1979,13 @@ default to <code>HONUA_BASE_URL</code> and <code>HONUA_API_KEY</code>.</p>
 (repeatable), <code>--disabled</code>, <code>--body FILE</code>.</p>
 <p>Layer responses use <code>storage_layer_id</code> in Python and <code>storageLayerId</code> in CLI output,
 matching the server contract. Update callers that previously read <code>layer_id</code> or
-<code>layerId</code>; those names are no longer exposed on layer summaries.</p>
-<p>Each command prints a <code>PublishedLayerSummary</code>: <code>storageLayerId</code>, <code>layerName</code>,
-<code>schema</code>, <code>table</code>, <code>geometryType</code>, <code>srid</code>, <code>primaryKey</code>, <code>fieldCount</code>,
-<code>enabled</code> and <code>serviceName</code>.</p>
+<code>layerId</code>; those names are no longer exposed on layer summaries. Control-plane
+commands (<code>layer disable</code> and <code>layer enable</code>) take <code>storageLayerId</code>, while
+data-plane commands (<code>honua query</code>) take <code>serviceLayerIndex</code> (Python
+<code>service_layer_index</code>), which is numbered from <code>0</code> within each service.</p>
+<p>Each command prints a <code>PublishedLayerSummary</code>: <code>storageLayerId</code>,
+<code>serviceLayerIndex</code>, <code>layerName</code>, <code>schema</code>, <code>table</code>, <code>geometryType</code>, <code>srid</code>,
+<code>primaryKey</code>, <code>fieldCount</code>, <code>enabled</code> and <code>serviceName</code>.</p>
 <h2 id="proposal"><code>proposal</code><a class="headerlink" href="#proposal" title="Permanent link">&para;</a></h2>
 <table>
 <thead>

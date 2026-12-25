@@ -1775,12 +1775,14 @@ honua<span class="w"> </span>datasource<span class="w"> </span>create<span class
 <span class="w">  </span>--srid<span class="w"> </span><span class="m">4326</span><span class="w"> </span>--primary-key<span class="w"> </span>gid<span class="w"> </span>--json
 honua<span class="w"> </span>layer<span class="w"> </span>list<span class="w"> </span>conn-1<span class="w"> </span>--service-name<span class="w"> </span>lifecycle<span class="w"> </span>--json
 </code></pre></div>
-<p><code>publish</code> prints the new layer's <code>storageLayerId</code>. You can also pass the whole
-request as JSON with <code>--body layer.json</code>, and flags override fields from the
-file.</p>
+<p><code>publish</code> prints both the new layer's <code>storageLayerId</code> (for control-plane
+commands such as <code>disable</code> and <code>enable</code>) and its <code>serviceLayerIndex</code> (the layer
+number inside its service, starting from <code>0</code>, used by <code>honua query</code>). You can
+also pass the whole request as JSON with <code>--body layer.json</code>, and flags override
+fields from the file.</p>
 <h2 id="4-query-and-count-the-features">4. Query and count the features<a class="headerlink" href="#4-query-and-count-the-features" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code>honua<span class="w"> </span>query<span class="w"> </span>lifecycle<span class="w"> </span><span class="m">1</span><span class="w"> </span>--where<span class="w"> </span><span class="s2">"status = 'open'"</span><span class="w"> </span>--format<span class="w"> </span>geojson
-honua<span class="w"> </span>query<span class="w"> </span>lifecycle<span class="w"> </span><span class="m">1</span><span class="w"> </span>--count<span class="w"> </span>--json
+<div class="highlight"><pre><span></span><code>honua<span class="w"> </span>query<span class="w"> </span>lifecycle<span class="w"> </span><span class="m">0</span><span class="w"> </span>--where<span class="w"> </span><span class="s2">"status = 'open'"</span><span class="w"> </span>--format<span class="w"> </span>geojson
+honua<span class="w"> </span>query<span class="w"> </span>lifecycle<span class="w"> </span><span class="m">0</span><span class="w"> </span>--count<span class="w"> </span>--json
 </code></pre></div>
 <p><code>query</code> makes one request and prints the server's page as GeoJSON (the
 default) or as GeoServices REST JSON (<code>--format json</code>). If the server cut the page short,
@@ -1804,9 +1806,10 @@ doesn't happen within <code>--wait-timeout</code> seconds (default 120). To turn
 proposal down instead, run <code>honua proposal reject prop-123 --reason "..."</code>.</p>
 <h2 id="6-disable-the-layer">6. Disable the Layer<a class="headerlink" href="#6-disable-the-layer" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code>honua<span class="w"> </span>layer<span class="w"> </span>disable<span class="w"> </span>conn-1<span class="w"> </span><span class="m">1</span><span class="w"> </span>--service-name<span class="w"> </span>lifecycle<span class="w"> </span>--json
-honua<span class="w"> </span>query<span class="w"> </span>lifecycle<span class="w"> </span><span class="m">1</span><span class="w">   </span><span class="c1"># exits 1: error: HTTP 404: ...</span>
+honua<span class="w"> </span>query<span class="w"> </span>lifecycle<span class="w"> </span><span class="m">0</span><span class="w">   </span><span class="c1"># exits 1: error: HTTP 404: ...</span>
 </code></pre></div>
-<p><code>disable</code> turns the layer off but keeps its definition.
+<p><code>disable</code> takes the <code>storageLayerId</code> (<code>1</code>) and turns the layer off while
+keeping its definition. <code>honua query</code> takes the <code>serviceLayerIndex</code> (<code>0</code>).
 <code>honua layer enable conn-1 1</code> turns it back on.</p>
 <p>See the <a href="../reference/">command reference</a> for every option.</p>
 

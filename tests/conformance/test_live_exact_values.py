@@ -66,6 +66,7 @@ def exact_layer(conformance_target: ConformanceTarget) -> Iterator[LiveLayer]:
         {
             "schema": "public", "table": table, "layerName": table, "serviceName": table, "geometryColumn": "geom",
             "primaryKey": "objectid", "srid": 4326, "enabled": True, "exactTypes": True,
+            "capabilities": ["Query", "Create", "Update", "Delete"],
         },
     )
     yield LiveLayer(table, layer["serviceLayerIndex"], layer["storageLayerId"])

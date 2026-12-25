@@ -10,13 +10,28 @@ from urllib.parse import parse_qsl, urlsplit
 
 from ._foreign_redirects import is_position_in_list, takes_feature_data
 from ._json_parse_errors import JSON_PARSE_ERRORS
-from ._redaction import authorizes_a_request, is_credential_name
+from ._redaction import authorizes_a_request, is_credential_header, is_credential_name
 
 #: Names such as ``secretReference`` and ``credentialMode``, which say where a credential is kept or what kind it is.
 _DESCRIBES_A_CREDENTIAL = re.compile(
     r"(?:references?|refs?|ids?|names?|types?|modes?|kinds?|providers?|sources?|stores?|status|url|endpoint|at|utc)$"
 )
 _FEATURE_DATA = frozenset({"attributes", "properties"})
+_HEADER_PAIR_SIZE = 2
+_HEADER_NAME_KEYS = ("name", "key")
+
+
+def _mapping_holds_credential(value: Mapping[Any, Any], pending: list[Any]) -> bool:
+    if _is_credential_pair_mapping(value):
+        return True
+    is_feature = value.get("type") == "Feature"
+    for name, member in value.items():
+        if is_feature and name in _FEATURE_DATA:
+            continue
+        if _has_secret_value(member) and _holds_credential(str(name)):
+            return True
+        pending.append(member)
+    return False
 
 
 def body_holds_credential(request: Mapping[str, Any], path: str) -> bool:
@@ -33,14 +48,11 @@ def body_holds_credential(request: Mapping[str, Any], path: str) -> bool:
     while pending:
         value = pending.pop()
         if isinstance(value, Mapping):
-            is_feature = value.get("type") == "Feature"
-            for name, member in value.items():
-                if is_feature and name in _FEATURE_DATA:
-                    continue
-                if _has_text(member) and _holds_credential(str(name)):
-                    return True
-                pending.append(member)
-        elif isinstance(value, list | tuple):
+            if _mapping_holds_credential(value, pending):
+                return True
+        elif isinstance(value, (list, tuple)):
+            if _is_credential_pair_sequence(value):
+                return True
             pending.extend(value)
         elif isinstance(value, str) and _is_address_with_credential(value):
             return True
@@ -63,9 +75,34 @@ def _without_position(document: Any, path: str) -> Any:
     return {name: member for name, member in document.items() if not is_position_in_list(str(name), path)}
 
 
-def _has_text(value: Any) -> bool:
-    texts = value if isinstance(value, list | tuple) else [value]
-    return any(isinstance(text, str) and text for text in texts)
+def _has_secret_value(value: Any) -> bool:
+    items = value if isinstance(value, (list, tuple)) else [value]
+    return any(_is_non_empty_secret(item) for item in items)
+
+
+def _is_non_empty_secret(item: Any) -> bool:
+    if isinstance(item, bool):
+        return False
+    return (isinstance(item, str) and bool(item)) or isinstance(item, (int, float))
+
+
+def _is_credential_pair_mapping(value: Mapping[Any, Any]) -> bool:
+    if "value" not in value:
+        return False
+    for name_key in _HEADER_NAME_KEYS:
+        name = value.get(name_key)
+        if isinstance(name, str) and is_credential_header(name) and _has_secret_value(value["value"]):
+            return True
+    return False
+
+
+def _is_credential_pair_sequence(value: list[Any] | tuple[Any, ...]) -> bool:
+    return (
+        len(value) == _HEADER_PAIR_SIZE
+        and isinstance(value[0], str)
+        and is_credential_header(value[0])
+        and _has_secret_value(value[1])
+    )
 
 
 def _holds_credential(name: str) -> bool:

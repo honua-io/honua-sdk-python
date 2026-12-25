@@ -196,6 +196,12 @@ class HonuaSession:
             if value is not None and value != getattr(self, attr):
                 setattr(self, attr, value)
                 changed = True
+        if settings.get("api_key") is not None and self.bearer_token is not None:
+            self.bearer_token = None
+            changed = True
+        if settings.get("bearer_token") is not None and self.api_key is not None:
+            self.api_key = None
+            changed = True
         if client_kwargs:
             merged = {**self.extra_client_options, **client_kwargs}
             if merged != self.extra_client_options:
@@ -237,6 +243,8 @@ class HonuaSession:
         """
 
         with self._lock:
+            if api_key is not None and bearer_token is not None:
+                raise HonuaGpConfigurationError("configure() accepts api_key or bearer_token, not both.")
             address = _client_address(client) or base_url
             if base_url is not None and address is not None and server_key(base_url) != server_key(address):
                 raise HonuaGpConfigurationError(

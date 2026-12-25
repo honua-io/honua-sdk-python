@@ -14,7 +14,7 @@ from typing import Any
 # Re-export the raster input model from honua_sdk so callers can build raster
 # references (layer id / raster id / GeoTIFF bytes) without importing the SDK
 # module directly: ``honua_gp.RasterReference.from_layer_id(...)``.
-from honua_sdk.geoprocessing import LayerReference, RasterReference
+from honua_sdk.geoprocessing import LayerReference, RasterReference, StorageLayerId
 
 from . import analysis as analysis  # re-export sub-package
 from . import da as da
@@ -183,6 +183,7 @@ __all__ = [
     "Selection",
     "SpatialJoin_analysis",
     "SpatialReferenceInfo",
+    "StorageLayerId",
     "Union_analysis",
     "__version__",
     "analysis",

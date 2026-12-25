@@ -8,6 +8,7 @@ from types import EllipsisType
 from typing import TYPE_CHECKING, Any, BinaryIO
 
 import httpx
+from honua_sdk._arguments import retry_count
 from honua_sdk.http import (
     HTTP_LIBRARY_ERRORS,
     AsyncDefaultTransport,
@@ -209,7 +210,7 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
         self._init_auth_provider = auth_provider
         self._init_follow_redirects = follow_redirects
         self._init_transport = transport
-        self._init_max_retries = max_retries
+        self._init_max_retries = retry_count(max_retries)
         self._init_allow_insecure_http = allow_insecure_http
 
         self._owns_client = client is None
@@ -330,7 +331,7 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
                 allow_insecure_http=self._init_allow_insecure_http,
             )
         clone._options_timeout = time_limit(timeout) if timeout is not None else self._options_timeout
-        clone._options_max_retries = max_retries if max_retries is not None else self._options_max_retries
+        clone._options_max_retries = retry_count(max_retries) if max_retries is not None else self._options_max_retries
         return clone
 
     @property

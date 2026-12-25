@@ -67,19 +67,23 @@ class GrpcChannelPool:
     """Owner-scoped lazy pool of gRPC channels keyed by ``(target, insecure, credentials, transport)``."""
 
     def __init__(self, owner: Any) -> None:
-        # A client that the caller dropped without closing it has to be collected with its channels.
-        self._owner = weakref.ref(owner)
+        # Clients dropped without closing are collected automatically along with their channels.
+        self._owners: weakref.WeakSet[Any] = weakref.WeakSet([owner])
         self._channels: list[tuple[tuple[str, bool, Any, str], Any]] = []
         self._tracked_channels: list[Any] = []
 
     def is_owned_by(self, client: Any) -> bool:
-        """Return whether *client* closes this pool."""
-        return self._owner() is client
+        """Return whether *client* is currently registered as an owner of this pool."""
+        return client in self._owners
 
     def adopt(self, client: Any) -> None:
-        """Make *client* the owner if the former owner was collected."""
-        if self._owner() is None:
-            self._owner = weakref.ref(client)
+        """Register *client* as an active owner keeping this pool open."""
+        self._owners.add(client)
+
+    def release(self, client: Any) -> bool:
+        """Unregister *client* and return whether no active owners remain."""
+        self._owners.discard(client)
+        return not self._owners
 
     def acquire(
         self,
@@ -255,12 +259,11 @@ def _pop_pool(scope: Any) -> GrpcChannelPool | None:
 
 
 def pop_owned_grpc_pool(binding: GrpcPoolBinding) -> GrpcChannelPool | None:
-    """Pop and return the gRPC channel pool if *binding.owner* is responsible for closing it."""
-    if binding.scope is not None:
-        if binding.owns_scope:
-            return _pop_pool(binding.scope)
-        if _is_sdk_managed_http_client(binding.scope):
-            return None
+    """Pop and return the gRPC channel pool once no active client still uses it."""
     scope = binding.scope if binding.scope is not None else binding.owner
     pool = _pool_of(scope)
-    return _pop_pool(scope) if pool is not None and pool.is_owned_by(binding.owner) else None
+    if pool is None:
+        return None
+    if pool.release(binding.owner):
+        return _pop_pool(scope)
+    return None

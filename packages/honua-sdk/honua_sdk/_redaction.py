@@ -167,8 +167,10 @@ def text_leaf_masker(secrets: Sequence[str]) -> Callable[[Any], Any]:
     """Return a leaf masker for :func:`redact_document` that also masks caller-known *secrets*."""
 
     def mask_leaf(value: Any) -> Any:
-        if isinstance(value, bytes):
-            return redact_text(value.decode(errors="surrogateescape"), secrets).encode(errors="surrogateescape")
+        if isinstance(value, (bytes, bytearray, memoryview)):
+            decoded = bytes(value).decode(errors="surrogateescape")
+            encoded = redact_text(decoded, secrets).encode(errors="surrogateescape")
+            return bytearray(encoded) if isinstance(value, bytearray) else encoded
         return redact_text(value, secrets) if isinstance(value, str) else value
 
     return mask_leaf
@@ -210,10 +212,21 @@ class _DocumentWalk:
             return {redact_text(str(key)): self.visit_member(str(key), item, path) for key, item in value.items()}
         if isinstance(value, (list, tuple)):
             return [self.visit(item, f"{path}[]") for item in value]
+        if isinstance(value, (set, frozenset)):
+            return type(value)(self._visit_set_item(item, f"{path}[]") for item in value)
         masked = self._mask_leaf(value)
-        if isinstance(value, (str, bytes)) and masked != value:
+        if isinstance(value, (str, bytes, bytearray, memoryview)) and masked != value:
             self.masked_fields[path] = None
         return masked
+
+    def _visit_set_item(self, value: Any, path: str) -> Any:
+        if isinstance(value, tuple):
+            return tuple(self._visit_set_item(item, f"{path}[]") for item in value)
+        if isinstance(value, frozenset):
+            return frozenset(self._visit_set_item(item, f"{path}[]") for item in value)
+        if isinstance(value, (list, set)):
+            return tuple(self._visit_set_item(item, f"{path}[]") for item in value)
+        return self.visit(value, path)
 
     def visit_member(self, name: str, value: Any, parent: str) -> Any:
         safe_name = redact_text(name)
@@ -321,21 +334,8 @@ def _mask_scheme_token(match: re.Match[str]) -> str:
 
 
 _LOCAL_FILE_EXTENSIONS = (
-    ".csv",
-    ".dbf",
-    ".fgdb",
-    ".gdb",
-    ".geojson",
-    ".gpkg",
-    ".json",
-    ".lyr",
-    ".lyrx",
-    ".sde",
-    ".shp",
-    ".tif",
-    ".tiff",
-    ".xlsx",
-    ".zip",
+    ".csv", ".dbf", ".fgdb", ".gdb", ".geojson", ".gpkg", ".json", ".lyr",
+    ".lyrx", ".sde", ".shp", ".tif", ".tiff", ".xlsx", ".zip",
 )
 _URL_SCHEMES = frozenset({"http", "https", "ftp", "s3", "gs", "az", "file", "postgres", "postgresql"})
 _WINDOWS_ABSOLUTE_PATH = re.compile(r"^[a-zA-Z]:[\\/]")

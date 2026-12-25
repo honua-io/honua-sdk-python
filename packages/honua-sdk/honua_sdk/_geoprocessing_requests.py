@@ -27,7 +27,7 @@ from ._geoprocessing_raster_analytics import encode_zones_base64
 from ._geoprocessing_results import RasterReference
 from ._http import encode_path_segment
 from ._wkb import geojson_to_base64_wkb
-from .errors import HonuaError
+from .errors import HonuaError, HonuaInvalidArgumentError
 
 JsonObject = dict[str, Any]
 
@@ -134,6 +134,11 @@ def _boundary_inputs(boundary: Any, stated_srid: str | None) -> JsonObject:
 
 def _layer_inputs(process_id: str, layer: LayerReference, parameters: Mapping[str, Any] | None) -> JsonObject:
     """Build the inputs of a process that runs on the features of *layer*."""
+    if process_id == "conversion.feature-project" and layer.kind != "catalogLayer":
+        raise HonuaInvalidArgumentError(
+            "conversion.feature-project accepts catalog layers only; pass a StorageLayerId "
+            "or catalogLayer LayerReference."
+        )
     if not process_id.startswith("geometry."):
         selected, given = layer.to_inputs(), _parameter_inputs(parameters)
         twice = sorted(name for name in set(selected) & set(given) if selected[name] != given[name])

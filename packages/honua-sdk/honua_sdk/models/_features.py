@@ -20,6 +20,14 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 
 # Sentinel distinguishing "not yet computed" from a cached ``None`` geometry.
 _UNSET: Any = object()
+_MAX_REPR_KEYS = 5
+
+
+def _bounded_keys(mapping: Mapping[str, Any]) -> str:
+    keys = tuple(mapping.keys())
+    shown = ", ".join(repr(key) for key in keys[:_MAX_REPR_KEYS])
+    extra = len(keys) - _MAX_REPR_KEYS
+    return f"{{{shown}, ... +{extra} more}}" if extra > 0 else f"{{{shown}}}"
 
 
 @dataclass(frozen=True)
@@ -60,6 +68,9 @@ class Feature:
         key = _object_id_field(self.attributes, self.object_id_field or "OBJECTID")
         value = self.attributes.get(key) if key is not None else None
         return int(value) if value is not None else None
+
+    def __repr__(self) -> str:
+        return f"Feature(attributes={_bounded_keys(self.attributes)}, has_geometry={self.geometry is not None!r})"
 
     @property
     def __geo_interface__(self) -> dict[str, Any] | None:
@@ -229,6 +240,15 @@ class QueryFeature:
     source: str = ""
     raw: Mapping[str, Any] = field(default_factory=dict)
     spatial_reference: Mapping[str, Any] | None = None
+
+    def __repr__(self) -> str:
+        geometry_type = self.geometry.get("type") if isinstance(self.geometry, Mapping) else None
+        if geometry_type is None and isinstance(self.geometry, Mapping):
+            geometry_type = "shape"
+        return (
+            f"QueryFeature(id={self.id!r}, properties={_bounded_keys(self.properties)}, "
+            f"geometry={geometry_type!r}, protocol={self.protocol!r}, source={self.source!r})"
+        )
 
     @property
     def __geo_interface__(self) -> dict[str, Any] | None:

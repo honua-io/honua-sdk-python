@@ -28,12 +28,14 @@ from .errors import HonuaError
 
 __all__ = [
     "arrow_to_geodataframe",
+    "dissolve",
     "features_to_geodataframe",
     "geodataframe_to_features",
     "geodataframe_to_geojson",
     "ogc_features_to_geodataframe",
     "parquet_to_geodataframe",
     "result_to_geodataframe",
+    "sjoin",
     "stac_items_to_geodataframe",
     "to_geodataframe",
     "typed_features_to_geodataframe",
@@ -79,6 +81,27 @@ def _marked_unknown(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
 def _is_unknown(gdf: gpd.GeoDataFrame) -> bool:
     has_marked_shape = (shapely.get_srid(gdf.geometry.to_numpy()) == _UNKNOWN_CRS_SRID).any()
     return gdf.crs is None and bool(gdf.attrs.get(_UNKNOWN_CRS_ATTR) or has_marked_shape)
+
+
+def dissolve(gdf: gpd.GeoDataFrame, *args: Any, **kwargs: Any) -> gpd.GeoDataFrame:
+    """Dissolve *gdf* geometries while preserving the SDK's unknown-CRS mark."""
+    _ensure_deps()
+    unknown = _is_unknown(gdf)
+    result = gdf.dissolve(*args, **kwargs)
+    return _marked_unknown(result) if unknown and result.crs is None else result
+
+
+def sjoin(
+    left_df: gpd.GeoDataFrame,
+    right_df: gpd.GeoDataFrame,
+    *args: Any,
+    **kwargs: Any,
+) -> gpd.GeoDataFrame:
+    """Run ``geopandas.sjoin`` while preserving the unknown-CRS mark from either input frame."""
+    _ensure_deps()
+    unknown = _is_unknown(left_df) or _is_unknown(right_df)
+    result = gpd.sjoin(left_df, right_df, *args, **kwargs)
+    return _marked_unknown(result) if unknown and result.crs is None else result
 
 
 def sdk_added_columns(gdf: gpd.GeoDataFrame) -> list[str]:

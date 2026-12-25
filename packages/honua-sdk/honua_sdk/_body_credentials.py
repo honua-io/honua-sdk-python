@@ -21,6 +21,19 @@ _HEADER_PAIR_SIZE = 2
 _HEADER_NAME_KEYS = ("name", "key")
 
 
+def _mapping_holds_credential(value: Mapping[Any, Any], pending: list[Any]) -> bool:
+    if _is_credential_pair_mapping(value):
+        return True
+    is_feature = value.get("type") == "Feature"
+    for name, member in value.items():
+        if is_feature and name in _FEATURE_DATA:
+            continue
+        if _has_secret_value(member) and _holds_credential(str(name)):
+            return True
+        pending.append(member)
+    return False
+
+
 def body_holds_credential(request: Mapping[str, Any], path: str) -> bool:
     """Return whether the JSON document in *request*, the arguments of an HTTP call, holds a credential.
 
@@ -35,15 +48,8 @@ def body_holds_credential(request: Mapping[str, Any], path: str) -> bool:
     while pending:
         value = pending.pop()
         if isinstance(value, Mapping):
-            if _is_credential_pair_mapping(value):
+            if _mapping_holds_credential(value, pending):
                 return True
-            is_feature = value.get("type") == "Feature"
-            for name, member in value.items():
-                if is_feature and name in _FEATURE_DATA:
-                    continue
-                if _has_secret_value(member) and _holds_credential(str(name)):
-                    return True
-                pending.append(member)
         elif isinstance(value, (list, tuple)):
             if _is_credential_pair_sequence(value):
                 return True

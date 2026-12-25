@@ -60,7 +60,8 @@ _AUTH_ERROR_STATUSES = frozenset({401, 403})
 #: A connection that stays open this long has recovered, also when nothing changes at the server.
 _STABLE_CONNECTION_SECONDS = 30.0
 # How the server starts the reason why a subscription can have no baseline, or got only a part of it.
-_NO_BASELINE_MESSAGES = ("snapshot subscriptions ", "the baseline snapshot was incomplete")
+_INCOMPLETE_BASELINE_PREFIX = "the baseline snapshot was incomplete"
+_NO_BASELINE_MESSAGES = ("snapshot subscriptions ", _INCOMPLETE_BASELINE_PREFIX)
 ActiveStreamTransport = Literal["websocket", "sse"]
 
 
@@ -90,6 +91,8 @@ class AsyncFeatureStreamClient:
         self._dynamic_subscriptions: dict[str, SubscriptionFilter] = {}
         self._subscription_cursors: dict[str, str] = {}
         self._moved_to_head: set[str] = set()
+        self._baseline_retries: dict[str | None, int] = {}
+        self._reconnect_for_baseline = False
 
     def __repr__(self) -> str:
         return f"AsyncFeatureStreamClient(url={self._endpoints.websocket_base_url!r})"
@@ -213,6 +216,8 @@ class AsyncFeatureStreamClient:
     async def close(self) -> None:
         """Close the stream and suppress further reconnect attempts."""
         self._closed = True
+        self._baseline_retries.clear()
+        self._reconnect_for_baseline = False
         await self._drop_connection("client closed")
 
     async def ping(self) -> None:
@@ -232,6 +237,7 @@ class AsyncFeatureStreamClient:
         frame = subscription.to_subscribe_frame(subscription_id=resolved_id)
         await self._send_control(frame)
         self._moved_to_head.discard(resolved_id)
+        self._baseline_retries.pop(resolved_id, None)
         self._dynamic_subscriptions[resolved_id] = subscription
         if subscription.cursor:
             self._subscription_cursors[resolved_id] = subscription.cursor
@@ -245,6 +251,7 @@ class AsyncFeatureStreamClient:
         self._dynamic_subscriptions.pop(resolved_id, None)
         self._subscription_cursors.pop(resolved_id, None)
         self._moved_to_head.discard(resolved_id)
+        self._baseline_retries.pop(resolved_id, None)
         await self._send_control({"type": "unsubscribe", "subscriptionId": resolved_id})
 
     async def get_capabilities(self) -> FeatureStreamCapabilities:
@@ -285,6 +292,11 @@ class AsyncFeatureStreamClient:
                 self._record_event_progress(event)
                 await self._restore_dropped_subscription(event)
                 yield event
+                if self._reconnect_for_baseline and not self._closed:
+                    self._reconnect_for_baseline = False
+                    await self._drop_connection("baseline retry")
+                    await self._open_connection()
+                    self._connected_at = time.monotonic()
             except WebSocketClosedError as exc:
                 if self._closed or exc.code in _NON_RETRYABLE_CLOSE_CODES:
                     await self._drop_connection("closed")
@@ -454,6 +466,8 @@ class AsyncFeatureStreamClient:
             self._session_id = event.session_id or self._session_id
             if event.status == "error" and follows_reset and self._is_without_baseline(event):
                 self._skip_to_reset_head(event.subscription_id)
+            elif event.status == "error" and event.message.casefold().startswith(_INCOMPLETE_BASELINE_PREFIX):
+                self._retry_initial_baseline(event.subscription_id)
         elif isinstance(event, HeartbeatEvent):
             self._was_useful = True
         elif isinstance(event, StreamResetEvent):
@@ -464,6 +478,7 @@ class AsyncFeatureStreamClient:
             self._last_sequence = event.sequence
             self._skip_to_reset_head(event.subscription_id)
         elif isinstance(event, FeatureChangeEvent | SnapshotEndEvent | SnapshotEvent):
+            self._baseline_retries.pop(self._own_id(event.subscription_id), None)
             before = (self._current_cursors(), self._last_sequence)
             self._update_cursor_state(event.resume_cursor, event.sequence, event.subscription_id)
             after = (self._current_cursors(), self._last_sequence)
@@ -506,6 +521,22 @@ class AsyncFeatureStreamClient:
             self._update_cursor_state(self._reset_head, None, subscription_id)
             if own_id is not None:
                 self._moved_to_head.add(own_id)
+
+    def _retry_initial_baseline(self, subscription_id: str | None) -> None:
+        """Retry a subscription whose first baseline failed before any cursor was established."""
+        own_id = self._own_id(subscription_id)
+        is_initial = subscription_id is None or (
+            self._config.subscription is not None and subscription_id == "default"
+        )
+        if own_id is None and not is_initial:
+            return
+        if self._current_cursors().get(own_id) is not None or self._baseline_retries.get(own_id, 0) >= 1:
+            return
+        self._baseline_retries[own_id] = 1
+        if own_id is not None and self._active_transport == "websocket":
+            self._moved_to_head.add(own_id)
+        else:
+            self._reconnect_for_baseline = True
 
     def _replace_plain_number_cursors(self, head: str) -> None:
         """Start at *head* where the server cannot resume, because the cursor is a number without a family.

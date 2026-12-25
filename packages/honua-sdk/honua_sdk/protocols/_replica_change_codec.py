@@ -48,18 +48,14 @@ def validate_layer_changes(change: ReplicaLayerChanges) -> ReplicaLayerChanges:
     return change
 
 
-def _parse_entry(item: Mapping[str, Any]) -> ReplicaLayerChanges:
+def _read_entry(item: Mapping[str, Any]) -> tuple[ReplicaLayerChanges, bool]:
     err = HonuaReplicaSyncError
     layer_id = req_int(item, "id", err)
     nested = item.get("features")
     if nested is not None and not isinstance(nested, Mapping):
         raise HonuaReplicaSyncError(f"Layer {layer_id} change entry has a non-object 'features' field.")
-    has_flat = any(key in item for key in _FLAT_CHANGE_KEYS)
-    has_nested = isinstance(nested, Mapping)
-    if not has_flat and not has_nested:
-        raise HonuaReplicaSyncError(
-            f"Layer {layer_id} change entry has neither 'features' nor flat change arrays."
-        )
+    has_shape = any(key in item for key in _FLAT_CHANGE_KEYS) or isinstance(nested, Mapping)
+    explicit_counts = all(key in item for key in ("adds", "updates", "deletes"))
     nested_map = nested if isinstance(nested, Mapping) else {}
     change = ReplicaLayerChanges(
         layer_id=layer_id,
@@ -73,14 +69,32 @@ def _parse_entry(item: Mapping[str, Any]) -> ReplicaLayerChanges:
         ),
         delete_ids=_dedupe_ints((*int_tuple(item.get("deleteIds")), *int_tuple(nested_map.get("deleteIds")))),
     )
-    return validate_layer_changes(change)
+    explicit_zero = explicit_counts and not (change.adds or change.updates or change.deletes)
+    return change, has_shape or explicit_zero
 
 
 def parse_layer_changes(raw: Any) -> tuple[ReplicaLayerChanges, ...]:
-    """Parse layer change entries accepting both flat and nested ``features`` shapes."""
+    """Parse downloaded layer change entries accepting both flat and nested ``features`` shapes."""
     if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
         return ()
-    return tuple(_parse_entry(item) for item in raw if isinstance(item, Mapping))
+    results: list[ReplicaLayerChanges] = []
+    for item in raw:
+        if not isinstance(item, Mapping):
+            continue
+        change, valid_shape = _read_entry(item)
+        if not valid_shape:
+            raise HonuaReplicaSyncError(
+                f"Layer {change.layer_id} change entry has neither 'features' nor flat change arrays."
+            )
+        results.append(validate_layer_changes(change))
+    return tuple(results)
+
+
+def parse_upload_layer_summaries(raw: Any) -> tuple[ReplicaLayerChanges, ...]:
+    """Parse upload-only ``edits`` summaries where the server does not echo feature payloads."""
+    if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
+        return ()
+    return tuple(_read_entry(item)[0] for item in raw if isinstance(item, Mapping))
 
 
 def merge_layer_changes(changes: Sequence[ReplicaLayerChanges]) -> tuple[ReplicaLayerChanges, ...]:

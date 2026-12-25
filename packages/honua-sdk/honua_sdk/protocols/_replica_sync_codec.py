@@ -12,7 +12,12 @@ from honua_sdk.models import ServiceAddress
 
 from ._base import _bool_text, _csv, _service_path
 from ._json_parsers import dict_tuple, opt_int, opt_str, req_int
-from ._replica_change_codec import merge_layer_changes, opt_reference, parse_layer_changes
+from ._replica_change_codec import (
+    merge_layer_changes,
+    opt_reference,
+    parse_layer_changes,
+    parse_upload_layer_summaries,
+)
 from ._replica_sync_models import (
     CreateReplicaOptions,
     CreateReplicaResult,
@@ -330,7 +335,11 @@ def parse_synchronize_replica(payload: Mapping[str, Any]) -> SynchronizeReplicaR
         replica_id=opt_str(payload, "replicaID"),
         sync_direction=sync_direction,
         server_gen=_server_gen(payload),
-        edits=parse_layer_changes(payload.get("edits")),
+        edits=(
+            parse_upload_layer_summaries(payload.get("edits"))
+            if sync_direction == "upload"
+            else parse_layer_changes(payload.get("edits"))
+        ),
         layer_server_gens=_parse_layer_server_gens(payload.get("layerServerGens")),
         applied_adds=opt_int(payload, "appliedAdds", err),
         applied_updates=opt_int(payload, "appliedUpdates", err),

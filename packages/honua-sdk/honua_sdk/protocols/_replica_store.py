@@ -704,8 +704,9 @@ class LocalReplicaStore:
         existing = self._require_replica(result.replica_id)
         if not result.success:
             return existing
-        for change in result.edits:
-            validate_layer_changes(change)
+        if result.sync_direction != "upload":
+            for change in result.edits:
+                validate_layer_changes(change)
         next_state = replace(state_after(existing, result), updated_at=now_ms())
         downloaded = self._downloaded_features(result.replica_id, result)
         with self._download(result.replica_id, downloaded):

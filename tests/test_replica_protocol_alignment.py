@@ -217,6 +217,7 @@ def test_extract_changes_reads_edits_and_merges_with_layer_changes() -> None:
     "bad_entry",
     [
         {"id": 0, "adds": 1, "updates": 0, "deletes": 0},
+        {"id": 0, "inserted": [feature(3, "unknown-shape")]},
         {"id": 0, "adds": 2, "updates": 0, "deletes": 0, "addFeatures": [feature(3, "only-one")]},
         {"id": 0, "adds": 0, "updates": 2, "deletes": 0, "features": {"updates": [feature(1, "only-one")]}},
         {"id": 0, "adds": 0, "updates": 0, "deletes": 2, "features": {"deleteIds": [2]}},
@@ -303,6 +304,35 @@ def test_conflicting_server_gen_and_replica_server_gen_raises() -> None:
     with HonuaClient("https://example.test", transport=transport) as client:
         with pytest.raises(HonuaReplicaSyncError, match="Conflicting generation values"):
             client.replica_sync("field").synchronize(SynchronizeReplicaOptions(replica_id=REPLICA))
+
+
+def test_upload_summary_and_zero_change_download_entries_without_feature_arrays() -> None:
+    replies = [
+        {
+            "success": True,
+            "replicaID": REPLICA,
+            "syncDirection": "upload",
+            "serverGen": 11,
+            "edits": [{"id": 72007, "adds": 0, "updates": 1, "deletes": 0}],
+        },
+        {
+            "success": True,
+            "replicaID": REPLICA,
+            "syncDirection": "download",
+            "serverGen": 12,
+            "edits": [{"id": 72007, "adds": 0, "updates": 0, "deletes": 0}],
+        },
+    ]
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, json=replies.pop(0)))
+    with HonuaClient("https://example.test", transport=transport) as client:
+        sync = client.replica_sync("field")
+        uploaded = sync.synchronize(SynchronizeReplicaOptions(replica_id=REPLICA, sync_direction="upload"))
+        downloaded = sync.synchronize(SynchronizeReplicaOptions(replica_id=REPLICA, sync_direction="download"))
+
+    assert uploaded.edits[0].updates == 1
+    assert uploaded.edits[0].update_features == ()
+    assert downloaded.edits[0].adds == 0
+    assert downloaded.edits[0].add_features == ()
 
 
 def test_push_edits_stores_server_assigned_global_id_on_local_add(tmp_path: Path) -> None:

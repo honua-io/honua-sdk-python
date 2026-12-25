@@ -1632,6 +1632,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#honua_sdk.errors.HonuaInvalidArgumentError" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        HonuaInvalidArgumentError
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#honua_sdk.errors.HonuaInvalidFeatureError" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1961,6 +1972,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#honua_sdk.errors.HonuaInvalidArgumentError" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        HonuaInvalidArgumentError
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#honua_sdk.errors.HonuaInvalidFeatureError" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2012,7 +2034,10 @@ been applied all the same. A paged read that cannot reach its last row raises
 <a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaIncompleteResultError" href="#honua_sdk.errors.HonuaIncompleteResultError"><code>HonuaIncompleteResultError</code></a>.
 An edit with a value that is not a feature raises
 <a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaInvalidFeatureError" href="#honua_sdk.errors.HonuaInvalidFeatureError"><code>HonuaInvalidFeatureError</code></a> before a
-request is sent.</p>
+request is sent. It is a
+<a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaInvalidArgumentError" href="#honua_sdk.errors.HonuaInvalidArgumentError"><code>HonuaInvalidArgumentError</code></a>, which
+names any other argument that the SDK cannot use, such as a bounding box of three
+numbers, and is a <code>ValueError</code> too.</p>
 <p>The text of an HTTP error includes what the server explained, such as the name
 of an unknown field; <code>error.details</code> holds the same explanations as a tuple.
 The text of a request timeout names the request path, the limit that passed and
@@ -3051,6 +3076,54 @@ fires before the server returns a response.</p>
 
 
 
+<h2 id="honua_sdk.errors.HonuaInvalidArgumentError" class="doc doc-heading">
+            <code>honua_sdk.errors.HonuaInvalidArgumentError</code>
+
+
+<a href="#honua_sdk.errors.HonuaInvalidArgumentError" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaError" href="#honua_sdk.errors.HonuaError">HonuaError</a></code>, <code><span title="ValueError">ValueError</span></code></p>
+
+
+
+        <p>Raised before any request when an argument has a value that the SDK cannot use. The message names it.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
 <h2 id="honua_sdk.errors.HonuaInvalidFeatureError" class="doc doc-heading">
             <code>honua_sdk.errors.HonuaInvalidFeatureError</code>
 
@@ -3060,7 +3133,7 @@ fires before the server returns a response.</p>
 
     <div class="doc doc-contents first">
             <p class="doc doc-class-bases">
-              Bases: <code><a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaError" href="#honua_sdk.errors.HonuaError">HonuaError</a></code>, <code><span title="ValueError">ValueError</span></code></p>
+              Bases: <code><a class="autorefs autorefs-internal" title="honua_sdk.errors.HonuaInvalidArgumentError" href="#honua_sdk.errors.HonuaInvalidArgumentError">HonuaInvalidArgumentError</a></code></p>
 
 
 

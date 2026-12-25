@@ -1895,10 +1895,10 @@ window.</p>
 <li><code>HonuaAdminClient</code></li>
 <li><code>AsyncHonuaAdminClient</code></li>
 </ul>
-<p>Do not pass both <code>bearer_token</code> and <code>auth_provider</code>; the SDK rejects that
-combination so the source of the <code>Authorization</code> header stays unambiguous. A
-static <code>api_key</code> can be combined with a bearer-token provider only when the
-server expects both headers.</p>
+<p>Pass one of <code>api_key</code>, <code>bearer_token</code> and <code>auth_provider</code>. The SDK refuses two
+of them together with <code>HonuaInvalidArgumentError</code>, because the server would
+decide which one counts. If a gateway needs an API key and a bearer token on
+every request, use an <code>auth_provider</code> that returns both headers.</p>
 <h2 id="plain-http">Plain HTTP<a class="headerlink" href="#plain-http" title="Permanent link">&para;</a></h2>
 <p>Credentials are sent only over <code>https://</code>, or over <code>http://</code> to <code>localhost</code> or
 a loopback address (<code>127.0.0.0/8</code>, <code>::1</code>). Constructing a client with an

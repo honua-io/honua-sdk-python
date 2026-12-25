@@ -2216,6 +2216,8 @@ their response: add its <code>spatialReference</code> to each geometry.
 was read in, and raise <code>ValueError</code> when it is unknown.</p>
 <p>An edit over gRPC carries no spatial reference. The SDK checks that stated references match the layer
 and raises <code>HonuaInvalidFeatureError</code> when they do not.</p>
+<p>A <code>datetime</code>, <code>date</code> or <code>time</code> attribute is sent as ISO 8601 text, a <code>UUID</code> as text and a missing
+time as null. Over HTTP, bytes, sets and NaN raise <code>HonuaInvalidFeatureError</code>, which names the field.</p>
 <p>The SDK adds columns such as <code>id</code> when it builds a GeoDataFrame from features. It does not send them
 back as attributes.</p>
 <h2 id="errors-and-retries">Errors And Retries<a class="headerlink" href="#errors-and-retries" title="Permanent link">&para;</a></h2>

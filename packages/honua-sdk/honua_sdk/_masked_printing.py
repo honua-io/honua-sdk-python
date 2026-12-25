@@ -69,8 +69,16 @@ class _Printout:
         if isinstance(value, (list, tuple)):
             return self._list(value)
         if isinstance(value, (set, frozenset)):
-            return type(value)(self._list(list(value)))
+            return self._set(value)
         return value
+
+    def _set(self, value: set[Any] | frozenset[Any]) -> set[Any] | frozenset[Any]:
+        return type(value)(self._set_item(item) for item in self._list(list(value)))
+
+    def _set_item(self, item: Any) -> Any:
+        if isinstance(item, list):
+            return tuple(self._set_item(part) for part in item)
+        return item
 
     def _text(self, value: str | bytes) -> Any:
         if len(value) <= _ALWAYS_PRINTED_CHARACTERS or self._takes(len(value)):

@@ -12,6 +12,7 @@ import honua_gp
 from honua_gp import HonuaGpConfigurationError
 from honua_gp._session import HonuaSession
 from honua_sdk import HonuaClient, HonuaInvalidArgumentError
+from honua_sdk._retry import RetryTransport
 from honua_sdk._grpc_pool import GrpcPoolBinding, get_or_create_grpc_pool, pop_owned_grpc_pool
 from honua_sdk._masked_printing import print_without_credentials
 from honua_sdk._portal_models import PortalClientConfig
@@ -69,6 +70,27 @@ def test_printing_and_redaction_mask_sets_bytearrays_and_mixed_lists() -> None:
     doc = redact_document({"items": secret_set, "raw": secret_bytes})
     assert "abc123secret" not in repr(doc.value)
     assert "super-secret-token" not in repr(doc.value)
+
+
+def test_printing_and_redaction_handle_sets_of_tuples_frozensets_and_memoryview() -> None:
+    pair_set = {("Authorization", "Bearer set-tuple-secret")}
+    triple_set = frozenset({("a", "b", "c")})
+    mem = memoryview(b"Authorization: Bearer mem-secret")
+
+    printed_pairs = repr(_SecretHolder(pair_set))
+    printed_triples = repr(_SecretHolder(triple_set))
+    printed_mem = repr(_SecretHolder(mem))
+
+    assert "set-tuple-secret" not in printed_pairs
+    assert REDACTED in printed_pairs
+    assert "('a', 'b', 'c')" in printed_triples
+    assert "mem-secret" not in printed_mem
+    assert REDACTED in printed_mem
+
+    redacted = redact_document({"pairs": pair_set, "triples": triple_set, "mem": mem})
+    assert "set-tuple-secret" not in repr(redacted.value)
+    assert "mem-secret" not in repr(redacted.value)
+    assert redacted.value["triples"] == frozenset({("a", "b", "c")})
 
 
 def test_result_and_query_feature_repr_are_bounded() -> None:
@@ -143,3 +165,20 @@ def test_closing_one_client_keeps_shared_grpc_pool_open_for_other_client() -> No
     assert get_or_create_grpc_pool(second_binding) is pool
     assert pop_owned_grpc_pool(first_binding) is None
     assert pop_owned_grpc_pool(second_binding) is pool
+
+
+def test_sdk_managed_http_client_releases_shared_grpc_pool_when_last_client_closes() -> None:
+    class _Owner:
+        pass
+
+    first = _Owner()
+    second = _Owner()
+    transport = RetryTransport(httpx.MockTransport(lambda _: httpx.Response(200, json={})))
+    with httpx.Client(transport=transport) as scope:
+        first_binding = GrpcPoolBinding(owner=first, scope=scope, owns_scope=True)
+        second_binding = GrpcPoolBinding(owner=second, scope=scope, owns_scope=False)
+        pool = get_or_create_grpc_pool(first_binding)
+        assert get_or_create_grpc_pool(second_binding) is pool
+        assert pop_owned_grpc_pool(first_binding) is None
+        assert pop_owned_grpc_pool(second_binding) is pool
+        assert pop_owned_grpc_pool(second_binding) is None

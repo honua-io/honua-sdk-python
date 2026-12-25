@@ -45,7 +45,7 @@ def test_base_url_with_trailing_newline_raises_invalid_argument_error() -> None:
         normalize_base_url("https://honua.example\r\n")
 
 
-@pytest.mark.parametrize("bad_limit", ["ten", "1.5", True])
+@pytest.mark.parametrize("bad_limit", ["ten", "1.5", 1.5, True])
 def test_pagination_non_numeric_limit_raises_invalid_argument_error(bad_limit: object) -> None:
     with pytest.raises(HonuaInvalidArgumentError):
         Pagination.from_dict({"limit": bad_limit})

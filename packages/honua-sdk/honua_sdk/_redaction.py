@@ -213,11 +213,20 @@ class _DocumentWalk:
         if isinstance(value, (list, tuple)):
             return [self.visit(item, f"{path}[]") for item in value]
         if isinstance(value, (set, frozenset)):
-            return type(value)(self.visit(item, f"{path}[]") for item in value)
+            return type(value)(self._visit_set_item(item, f"{path}[]") for item in value)
         masked = self._mask_leaf(value)
         if isinstance(value, (str, bytes, bytearray, memoryview)) and masked != value:
             self.masked_fields[path] = None
         return masked
+
+    def _visit_set_item(self, value: Any, path: str) -> Any:
+        if isinstance(value, tuple):
+            return tuple(self._visit_set_item(item, f"{path}[]") for item in value)
+        if isinstance(value, frozenset):
+            return frozenset(self._visit_set_item(item, f"{path}[]") for item in value)
+        if isinstance(value, (list, set)):
+            return tuple(self._visit_set_item(item, f"{path}[]") for item in value)
+        return self.visit(value, path)
 
     def visit_member(self, name: str, value: Any, parent: str) -> Any:
         safe_name = redact_text(name)

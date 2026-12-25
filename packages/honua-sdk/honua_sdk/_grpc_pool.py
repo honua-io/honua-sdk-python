@@ -260,11 +260,6 @@ def _pop_pool(scope: Any) -> GrpcChannelPool | None:
 
 def pop_owned_grpc_pool(binding: GrpcPoolBinding) -> GrpcChannelPool | None:
     """Pop and return the gRPC channel pool once no active client still uses it."""
-    if binding.scope is not None and not binding.owns_scope and _is_sdk_managed_http_client(binding.scope):
-        scope_pool = _pool_of(binding.scope)
-        if scope_pool is not None:
-            scope_pool.release(binding.owner)
-        return None
     scope = binding.scope if binding.scope is not None else binding.owner
     pool = _pool_of(scope)
     if pool is None:

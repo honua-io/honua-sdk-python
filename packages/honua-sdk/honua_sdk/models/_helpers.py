@@ -33,7 +33,7 @@ def _optional_str(value: Any) -> str | None:
 def _optional_int(value: Any) -> int | None:
     if value is None:
         return None
-    if isinstance(value, bool):
+    if isinstance(value, (bool, float)):
         raise HonuaInvalidArgumentError(f"Expected a whole number, not {value!r}.")
     try:
         return int(value)

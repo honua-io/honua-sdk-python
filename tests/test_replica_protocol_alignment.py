@@ -223,11 +223,11 @@ def test_extract_changes_reads_edits_and_merges_with_layer_changes() -> None:
         {"id": 0, "adds": 0, "updates": 0, "deletes": 2, "features": {"deleteIds": [2]}},
     ],
 )
-@pytest.mark.parametrize("full_resync", [False, True])
+@pytest.mark.parametrize("resync_mode", ["delta", "full_resync"])
 def test_bad_or_short_layer_entry_raises_and_keeps_stored_state(
-    tmp_path: Path, bad_entry: dict[str, Any], full_resync: bool
+    tmp_path: Path, bad_entry: dict[str, Any], resync_mode: str
 ) -> None:
-    reply = _sync_reply([bad_entry], fullResyncRequired=full_resync)
+    reply = _sync_reply([bad_entry], fullResyncRequired=resync_mode == "full_resync")
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/0"):

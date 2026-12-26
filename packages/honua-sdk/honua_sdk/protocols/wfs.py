@@ -12,6 +12,7 @@ from ._base import (
     _params,
     _SyncProtocol,
 )
+from ._ows_capabilities import WfsCapabilities, parse_wfs_capabilities
 
 
 class WfsClient(_SyncProtocol):
@@ -24,6 +25,9 @@ class WfsClient(_SyncProtocol):
 
     def capabilities(self) -> str:
         return self.request("GetCapabilities")
+
+    def parsed_capabilities(self) -> WfsCapabilities:
+        return parse_wfs_capabilities(self.capabilities())
 
     def describe_feature_type(self, type_names: CsvValue | None = None) -> str:
         params = {"typeNames": _csv(type_names)} if type_names is not None else None
@@ -50,6 +54,9 @@ class AsyncWfsClient(_AsyncProtocol):
 
     async def capabilities(self) -> str:
         return await self.request("GetCapabilities")
+
+    async def parsed_capabilities(self) -> WfsCapabilities:
+        return parse_wfs_capabilities(await self.capabilities())
 
     async def describe_feature_type(self, type_names: CsvValue | None = None) -> str:
         params = {"typeNames": _csv(type_names)} if type_names is not None else None

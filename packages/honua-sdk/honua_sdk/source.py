@@ -32,7 +32,7 @@ from ._grpc_calls import GrpcCallOptions
 from ._odata_crs import layer_with_requested_crs, require_stored_crs
 from ._selection_batches import SelectionBatches
 from ._source_columnar import QueryOptions
-from ._source_protocol import AsyncSourceClientProtocol, SourceClientProtocol
+from ._source_protocol import AsyncSourceClientProtocol, QueryCallOptions, SourceClientProtocol
 from ._source_query import (
     _NORMALIZED_QUERY_PROTOCOLS,
     _feature_query_for_source,
@@ -40,6 +40,7 @@ from ._source_query import (
     _split_query_call,
     split_grpc_call,
 )
+from ._source_statistics import build_count_query, build_statistics_query, extract_count
 from .errors import HonuaCapabilityNotSupportedError
 from .models import (
     ApplyEditsResult,
@@ -51,6 +52,7 @@ from .models import (
     Result,
     ServiceAddress,
     SourceDescriptor,
+    StatisticSpec,
     normalize_capability,
     normalize_protocol,
 )
@@ -203,6 +205,21 @@ class Source:
         """Return all normalized features for a canonical source query."""
         result = self._collect(query, **options)
         return result.features
+
+    def count(self, where: str | None = None, **options: Unpack[QueryCallOptions]) -> int:
+        """Return the number of matching features using a count-only server request."""
+        return extract_count(self.id, self.query(build_count_query(where), **options))
+
+    def statistics(
+        self,
+        stats: Sequence[StatisticSpec],
+        *,
+        group_by: str | Sequence[str] | None = None,
+        where: str | None = None,
+        **options: Unpack[QueryCallOptions],
+    ) -> Result[QueryFeature]:
+        """Compute typed server-side summary statistics without downloading raw features."""
+        return self.query(build_statistics_query(stats, group_by=group_by, where=where), **options)
 
     def _collect(
         self,
@@ -509,6 +526,21 @@ class AsyncSource:
         """Return all normalized features for a canonical source query."""
         result = await self._collect(query, **options)
         return result.features
+
+    async def count(self, where: str | None = None, **options: Unpack[QueryCallOptions]) -> int:
+        """Async counterpart to :meth:`Source.count`."""
+        return extract_count(self.id, await self.query(build_count_query(where), **options))
+
+    async def statistics(
+        self,
+        stats: Sequence[StatisticSpec],
+        *,
+        group_by: str | Sequence[str] | None = None,
+        where: str | None = None,
+        **options: Unpack[QueryCallOptions],
+    ) -> Result[QueryFeature]:
+        """Async counterpart to :meth:`Source.statistics`."""
+        return await self.query(build_statistics_query(stats, group_by=group_by, where=where), **options)
 
     async def _collect(
         self,

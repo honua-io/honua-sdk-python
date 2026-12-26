@@ -40,7 +40,8 @@ from ._source_query import (
     _split_query_call,
     split_grpc_call,
 )
-from .errors import HonuaCapabilityNotSupportedError, HonuaResponseError
+from ._source_statistics import build_count_query, build_statistics_query, extract_count
+from .errors import HonuaCapabilityNotSupportedError
 from .models import (
     ApplyEditsResult,
     Capability,
@@ -205,17 +206,9 @@ class Source:
         result = self._collect(query, **options)
         return result.features
 
-    def count(
-        self,
-        where: str | None = None,
-        **options: Unpack[QueryCallOptions],
-    ) -> int:
+    def count(self, where: str | None = None, **options: Unpack[QueryCallOptions]) -> int:
         """Return the number of matching features using a count-only server request."""
-        query_model = Query(where=where, aggregation={"return_count_only": True})
-        result = self.query(query_model, **options)
-        if isinstance(result.total_count, int) and not isinstance(result.total_count, bool):
-            return result.total_count
-        raise HonuaResponseError(200, f"Source {self.id!r} count query returned no total_count.")
+        return extract_count(self.id, self.query(build_count_query(where), **options))
 
     def statistics(
         self,
@@ -226,12 +219,7 @@ class Source:
         **options: Unpack[QueryCallOptions],
     ) -> Result[QueryFeature]:
         """Compute typed server-side summary statistics without downloading raw features."""
-        if not stats:
-            raise ValueError("statistics() requires at least one StatisticSpec.")
-        aggregation: dict[str, Any] = {"out_statistics": [spec.to_dict() for spec in stats]}
-        if group_by is not None:
-            aggregation["group_by"] = group_by
-        return self.query(Query(where=where, aggregation=aggregation), **options)
+        return self.query(build_statistics_query(stats, group_by=group_by, where=where), **options)
 
     def _collect(
         self,
@@ -539,17 +527,9 @@ class AsyncSource:
         result = await self._collect(query, **options)
         return result.features
 
-    async def count(
-        self,
-        where: str | None = None,
-        **options: Unpack[QueryCallOptions],
-    ) -> int:
+    async def count(self, where: str | None = None, **options: Unpack[QueryCallOptions]) -> int:
         """Async counterpart to :meth:`Source.count`."""
-        query_model = Query(where=where, aggregation={"return_count_only": True})
-        result = await self.query(query_model, **options)
-        if isinstance(result.total_count, int) and not isinstance(result.total_count, bool):
-            return result.total_count
-        raise HonuaResponseError(200, f"Source {self.id!r} count query returned no total_count.")
+        return extract_count(self.id, await self.query(build_count_query(where), **options))
 
     async def statistics(
         self,
@@ -560,12 +540,7 @@ class AsyncSource:
         **options: Unpack[QueryCallOptions],
     ) -> Result[QueryFeature]:
         """Async counterpart to :meth:`Source.statistics`."""
-        if not stats:
-            raise ValueError("statistics() requires at least one StatisticSpec.")
-        aggregation: dict[str, Any] = {"out_statistics": [spec.to_dict() for spec in stats]}
-        if group_by is not None:
-            aggregation["group_by"] = group_by
-        return await self.query(Query(where=where, aggregation=aggregation), **options)
+        return await self.query(build_statistics_query(stats, group_by=group_by, where=where), **options)
 
     async def _collect(
         self,

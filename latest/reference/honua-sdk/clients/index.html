@@ -6407,7 +6407,7 @@ deterministically::</p>
     result = client.source(descriptor).query(Query(where="1=1"))
 </code></pre>
 <p>Per-call overrides (<code>timeout</code>, <code>extra_headers</code>,
-<code>idempotency_key</code>) are exposed on every method; use
+<code>idempotency_key</code>) are exposed on supported request methods; use
 :meth:<code>with_options</code> for sticky per-clone overrides (shared
 transport unless <code>base_url</code> is supplied).</p>
 <p>See also: :class:<code>honua_sdk.source.Source</code> and the Core Client guide
@@ -11142,7 +11142,7 @@ deterministically::</p>
     result = await client.source(descriptor).query(Query(where="1=1"))
 </code></pre>
 <p>Per-call overrides (<code>timeout</code>, <code>extra_headers</code>,
-<code>idempotency_key</code>) are exposed on every method; use
+<code>idempotency_key</code>) are exposed on supported request methods; use
 :meth:<code>with_options</code> for sticky per-clone overrides (shared
 transport unless <code>base_url</code> is supplied).</p>
 <p>See also: :class:<code>honua_sdk.source.Source</code> and the Core Client guide

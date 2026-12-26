@@ -4189,7 +4189,7 @@ deterministically::</p>
     services = admin.list_services()
 </code></pre>
 <p>Per-call overrides (<code>timeout</code>, <code>extra_headers</code>,
-<code>idempotency_key</code>) are exposed on every method; use
+<code>idempotency_key</code>) are exposed on supported request methods; use
 :meth:<code>with_options</code> for sticky per-clone overrides (shared
 transport unless <code>base_url</code> is supplied).</p>
 <p>All HTTP failures surface as :class:<code>HonuaHttpError</code> (or one of its
@@ -5979,7 +5979,7 @@ deterministically::</p>
     services = await admin.list_services()
 </code></pre>
 <p>Per-call overrides (<code>timeout</code>, <code>extra_headers</code>,
-<code>idempotency_key</code>) are exposed on every method; use
+<code>idempotency_key</code>) are exposed on supported request methods; use
 :meth:<code>with_options</code> for sticky per-clone overrides (shared
 transport unless <code>base_url</code> is supplied).</p>
 <p>All HTTP failures surface as :class:<code>HonuaHttpError</code> (or one of its

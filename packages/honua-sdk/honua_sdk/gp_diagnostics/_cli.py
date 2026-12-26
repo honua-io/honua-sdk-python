@@ -7,6 +7,7 @@ import json
 import os
 import sys
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any, cast
@@ -83,9 +84,12 @@ def run_gp_diagnostics_command(
         local = local_receipt_directory(parsed.job)
         if parsed.action == "inspect":
             page = _inspect_page(parsed, local, client_factory)
-            _write_inspect(page, as_json=parsed.json, secrets=secrets, stdout=out)
+            if parsed.json:
+                _write_inspect_json(page, secrets, out)
+            else:
+                _write_inspect_text(page, secrets, out)
             return EXIT_OK
-        return _stream_logs(parsed, local, client_factory, (out, err), secrets)
+        return _stream_logs(_LogStreamTarget(parsed, local, client_factory), (out, err), secrets)
     except Exception as exc:
         code, line = diagnostics_failure(exc, stream_started=False, secrets=secrets)
         err.write(line)
@@ -105,19 +109,24 @@ def _inspect_page(
         return cast(JobDiagnostics, page)
 
 
+@dataclass(frozen=True, slots=True)
+class _LogStreamTarget:
+    args: argparse.Namespace
+    local: Path | None
+    client_factory: ClientFactory
+
+
 def _stream_logs(
-    args: argparse.Namespace,
-    local: Path | None,
-    client_factory: ClientFactory,
+    target: _LogStreamTarget,
     streams: tuple[Any, Any],
     secrets: Sequence[str],
 ) -> int:
     stdout, stderr = streams
     pages: list[JobDiagnostics] = []
     try:
-        for page in _log_pages(args, local, client_factory):
+        for page in _log_pages(target.args, target.local, target.client_factory):
             pages.append(page)
-            if args.json:
+            if target.args.json:
                 _write_log_page(page, secrets, stdout)
             else:
                 for entry in page.events.items:
@@ -126,7 +135,7 @@ def _stream_logs(
         code, line = diagnostics_failure(exc, stream_started=bool(pages), secrets=secrets)
         stderr.write(line)
         return code
-    if not args.json:
+    if not target.args.json:
         for line in log_disclosure_lines(pages):
             stdout.write(redact_text(line, secrets) + "\n")
     return EXIT_OK
@@ -146,10 +155,11 @@ def _log_pages(
         yield from client.job_diagnostics().iter_event_pages(args.job, events=args.events, event_cursor=cursor)
 
 
-def _write_inspect(page: JobDiagnostics, *, as_json: bool, secrets: Sequence[str], stdout: Any) -> None:
-    if as_json:
-        _write_json(redact_document(page.document, text_leaf_masker(secrets)).value, stdout)
-        return
+def _write_inspect_json(page: JobDiagnostics, secrets: Sequence[str], stdout: Any) -> None:
+    _write_json(redact_document(page.document, text_leaf_masker(secrets)).value, stdout)
+
+
+def _write_inspect_text(page: JobDiagnostics, secrets: Sequence[str], stdout: Any) -> None:
     stdout.write(redact_text(format_job_diagnostics(page), secrets))
 
 

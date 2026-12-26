@@ -16,7 +16,15 @@ from ._errors import ExecuteError, HonuaGpConfigurationError
 from ._layer_inputs import input_filter, reject_limited_input
 from ._layer_reads import ID_BATCH_SIZE, dataset_srid
 from ._output_artifact import OutputArtifact
-from ._projector_helpers import layer_endpoint, layer_fields, layer_origin, reject_if_set, reject_token, reserve_output
+from ._projector_helpers import (
+    TokenRule,
+    layer_endpoint,
+    layer_fields,
+    layer_origin,
+    reject_if_set,
+    reject_token,
+    reserve_output,
+)
 from ._resolve import resolve_layer_id
 from ._session import HonuaSession
 
@@ -145,7 +153,7 @@ def _names_beside(names: Iterable[str], *, taken: set[str]) -> dict[str, str]:
 def _validate_spatial_join_options(bound: Mapping[str, Any]) -> None:
     reject_token(
         "analysis.SpatialJoin join_operation", bound.get("join_operation"),
-        spec=(
+        rule=TokenRule(
             ("JOIN_ONE_TO_ONE",),
             "honua-server's analytics.spatial-join always emits one output row per target feature; "
             "JOIN_ONE_TO_MANY cardinality is not modelled.",
@@ -153,7 +161,7 @@ def _validate_spatial_join_options(bound: Mapping[str, Any]) -> None:
     )
     reject_token(
         "analysis.SpatialJoin join_type", bound.get("join_type"),
-        spec=(
+        rule=TokenRule(
             ("KEEP_ALL",),
             "honua-server's analytics.spatial-join does not drop unmatched target features; "
             "KEEP_COMMON is not modelled.",

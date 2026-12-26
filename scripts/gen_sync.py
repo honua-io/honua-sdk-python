@@ -444,6 +444,8 @@ TWIN_TARGETS: tuple[Twin, ...] = (
         ),
     ),
     Twin(_SDK_ROOT / "protocols/coverages.py", (("AsyncWcsClient", "WcsClient"),)),
+    Twin(_SDK_ROOT / "protocols/edr.py", (("AsyncEdrClient", "EdrClient"),)),
+    Twin(_SDK_ROOT / "protocols/sensorthings.py", (("AsyncSensorThingsClient", "SensorThingsClient"),)),
     Twin(_SDK_ROOT / "protocols/_odata_crud.py", (("_AsyncODataCrudMixin", "_SyncODataCrudMixin"),)),
     Twin(_SDK_ROOT / "protocols/odata.py", (("AsyncODataClient", "ODataClient"),)),
     Twin(_SDK_ROOT / "protocols/ogc_styles.py", (("AsyncOgcStylesClient", "OgcStylesClient"),)),

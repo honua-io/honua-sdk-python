@@ -19,13 +19,20 @@ from ._routing_codec import (
     parse_service_info,
 )
 from ._routing_facility import build_closest_facility_form, parse_closest_facility
+from ._routing_location import build_location_allocation_form, parse_location_allocation
 from ._routing_models import (
+    AllocatedDemandPoint,
+    AllocatedFacility,
     ClosestFacilityDirection,
     ClosestFacilityOptions,
     ClosestFacilityResult,
     ClosestFacilityRoute,
+    DemandPoint,
     DirectionStep,
     HonuaRoutingError,
+    LocationAllocationOptions,
+    LocationAllocationProblemType,
+    LocationAllocationResult,
     OdCostMatrixEntry,
     OdCostMatrixOptions,
     OdCostMatrixResult,
@@ -46,13 +53,19 @@ from ._routing_models import (
 )
 
 __all__ = [
+    "AllocatedDemandPoint",
+    "AllocatedFacility",
     "AsyncRoutingClient",
     "ClosestFacilityDirection",
     "ClosestFacilityOptions",
     "ClosestFacilityResult",
     "ClosestFacilityRoute",
+    "DemandPoint",
     "DirectionStep",
     "HonuaRoutingError",
+    "LocationAllocationOptions",
+    "LocationAllocationProblemType",
+    "LocationAllocationResult",
     "OdCostMatrixEntry",
     "OdCostMatrixOptions",
     "OdCostMatrixResult",
@@ -139,6 +152,18 @@ class RoutingClient(_SyncProtocol):
         return parse_closest_facility(
             self._json("POST", f"{self.path}/ClosestFacility/solveClosestFacility", data=form)
         )
+
+    def location_allocation(
+        self,
+        facilities: Sequence[RouteStop | tuple[float, float]],
+        demand_points: Sequence[DemandPoint | tuple[float, float]],
+        options: LocationAllocationOptions | None = None,
+    ) -> LocationAllocationResult:
+        """Solve location-allocation via ``NAServer/LocationAllocation/solveLocationAllocation``."""
+        form = build_location_allocation_form(facilities, demand_points, options)
+        return parse_location_allocation(
+            self._json("POST", f"{self.path}/LocationAllocation/solveLocationAllocation", data=form)
+        )
 # gen_sync: end RoutingClient
 
 
@@ -198,4 +223,16 @@ class AsyncRoutingClient(_AsyncProtocol):
         form = build_closest_facility_form(incidents, facilities, options)
         return parse_closest_facility(
             await self._json("POST", f"{self.path}/ClosestFacility/solveClosestFacility", data=form)
+        )
+
+    async def location_allocation(
+        self,
+        facilities: Sequence[RouteStop | tuple[float, float]],
+        demand_points: Sequence[DemandPoint | tuple[float, float]],
+        options: LocationAllocationOptions | None = None,
+    ) -> LocationAllocationResult:
+        """Solve location-allocation via ``NAServer/LocationAllocation/solveLocationAllocation``."""
+        form = build_location_allocation_form(facilities, demand_points, options)
+        return parse_location_allocation(
+            await self._json("POST", f"{self.path}/LocationAllocation/solveLocationAllocation", data=form)
         )

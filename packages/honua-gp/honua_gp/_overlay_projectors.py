@@ -11,14 +11,28 @@ Covers:
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from ._distance import METRES, Distance, linear_unit, measures_degrees, parse_optional_distance
 from ._errors import HonuaGpConfigurationError
 from ._geojson import ensure_compatible_crs, materialize_feature_collection
 from ._layer_reads import dataset_srid
-from ._projector_helpers import reject_flag, reject_if_set, reject_token, reserve_output
+from ._projector_helpers import FlagRule, TokenRule, reject_flag, reject_if_set, reject_token, reserve_output
 from ._session import HonuaSession
+
+
+@dataclass(frozen=True)
+class _NamedInput:
+    key: str
+    ref: Any
+
+
+@dataclass(frozen=True)
+class _TwoCollectionSpec:
+    tool: str
+    first: _NamedInput
+    second: _NamedInput
 
 _BINARY_OVERLAY_INPUTS = 2
 
@@ -49,19 +63,18 @@ def extract_single_source(value: Any, *, tool: str) -> Any:
 
 
 def _bind_two_collections(
-    spec: tuple[str, tuple[str, Any], tuple[str, Any]],
+    spec: _TwoCollectionSpec,
     *,
     session: HonuaSession,
     projected: Any,
 ) -> None:
-    tool, (first_key, first_ref), (second_key, second_ref) = spec
-    first_layer = materialize_feature_collection(first_ref, session=session)
-    second_layer = materialize_feature_collection(second_ref, session=session)
-    common_srid = ensure_compatible_crs(first_layer, second_layer, tool=tool)
-    projected.inputs = {first_key: first_layer.collection, second_key: second_layer.collection}
+    first_layer = materialize_feature_collection(spec.first.ref, session=session)
+    second_layer = materialize_feature_collection(spec.second.ref, session=session)
+    common_srid = ensure_compatible_crs(first_layer, second_layer, tool=spec.tool)
+    projected.inputs = {spec.first.key: first_layer.collection, spec.second.key: second_layer.collection}
     projected.audit_inputs = {
-        first_key: first_layer.audit_tag,
-        second_key: second_layer.audit_tag,
+        spec.first.key: first_layer.audit_tag,
+        spec.second.key: second_layer.audit_tag,
     }
     projected.origin = first_layer.origin
     projected.srid = common_srid
@@ -74,7 +87,11 @@ def project_clip(bound: Mapping[str, Any], *, session: HonuaSession, projected: 
     )
     reserve_output(bound.get("out_feature_class"), session=session, projected=projected)
     _bind_two_collections(
-        ("analysis.Clip", ("input", bound.get("in_features")), ("clip", bound.get("clip_features"))),
+        _TwoCollectionSpec(
+            "analysis.Clip",
+            _NamedInput("input", bound.get("in_features")),
+            _NamedInput("clip", bound.get("clip_features")),
+        ),
         session=session,
         projected=projected,
     )
@@ -83,7 +100,7 @@ def project_clip(bound: Mapping[str, Any], *, session: HonuaSession, projected: 
 def project_intersect(bound: Mapping[str, Any], *, session: HonuaSession, projected: Any) -> None:
     reject_token(
         "analysis.Intersect join_attributes", bound.get("join_attributes"),
-        spec=(("ALL",), "overlay.intersect always merges all input and overlay attributes."),
+        rule=TokenRule(("ALL",), "overlay.intersect always merges all input and overlay attributes."),
     )
     reject_if_set(
         "analysis.Intersect cluster_tolerance", bound.get("cluster_tolerance"),
@@ -91,12 +108,12 @@ def project_intersect(bound: Mapping[str, Any], *, session: HonuaSession, projec
     )
     reject_token(
         "analysis.Intersect output_type", bound.get("output_type"),
-        spec=(("INPUT",), "overlay.intersect preserves the intersection geometry type."),
+        rule=TokenRule(("INPUT",), "overlay.intersect preserves the intersection geometry type."),
     )
     first, second = extract_two_layers(bound.get("in_features"), tool="analysis.Intersect")
     reserve_output(bound.get("out_feature_class"), session=session, projected=projected)
     _bind_two_collections(
-        ("analysis.Intersect", ("input", first), ("overlay", second)),
+        _TwoCollectionSpec("analysis.Intersect", _NamedInput("input", first), _NamedInput("overlay", second)),
         session=session,
         projected=projected,
     )
@@ -105,7 +122,7 @@ def project_intersect(bound: Mapping[str, Any], *, session: HonuaSession, projec
 def project_union(bound: Mapping[str, Any], *, session: HonuaSession, projected: Any) -> None:
     reject_token(
         "analysis.Union join_attributes", bound.get("join_attributes"),
-        spec=(("ALL",), "overlay.union always carries input and merged overlay attributes."),
+        rule=TokenRule(("ALL",), "overlay.union always carries input and merged overlay attributes."),
     )
     reject_if_set(
         "analysis.Union cluster_tolerance", bound.get("cluster_tolerance"),
@@ -114,12 +131,12 @@ def project_union(bound: Mapping[str, Any], *, session: HonuaSession, projected:
     reject_flag(
         "analysis.Union gaps",
         bound.get("gaps"),
-        expected=("true", "GAPS", "NO_GAPS", "overlay.union always preserves gap handling."),
+        rule=FlagRule("true", "GAPS", "NO_GAPS", "overlay.union always preserves gap handling."),
     )
     first, second = extract_two_layers(bound.get("in_features"), tool="analysis.Union")
     reserve_output(bound.get("out_feature_class"), session=session, projected=projected)
     _bind_two_collections(
-        ("analysis.Union", ("input", first), ("overlay", second)),
+        _TwoCollectionSpec("analysis.Union", _NamedInput("input", first), _NamedInput("overlay", second)),
         session=session,
         projected=projected,
     )
@@ -132,7 +149,11 @@ def project_erase(bound: Mapping[str, Any], *, session: HonuaSession, projected:
     )
     reserve_output(bound.get("out_feature_class"), session=session, projected=projected)
     _bind_two_collections(
-        ("analysis.Erase", ("input", bound.get("in_features")), ("erase", bound.get("erase_features"))),
+        _TwoCollectionSpec(
+            "analysis.Erase",
+            _NamedInput("input", bound.get("in_features")),
+            _NamedInput("erase", bound.get("erase_features")),
+        ),
         session=session,
         projected=projected,
     )
@@ -154,16 +175,16 @@ def project_near(bound: Mapping[str, Any], *, session: HonuaSession, projected: 
     reject_flag(
         "analysis.Near location",
         bound.get("location"),
-        expected=("false", "LOCATION", "NO_LOCATION", "proximity.near emits NEAR_FID and NEAR_DIST only."),
+        rule=FlagRule("false", "LOCATION", "NO_LOCATION", "proximity.near emits NEAR_FID and NEAR_DIST only."),
     )
     reject_flag(
         "analysis.Near angle",
         bound.get("angle"),
-        expected=("false", "ANGLE", "NO_ANGLE", "proximity.near emits NEAR_FID and NEAR_DIST only."),
+        rule=FlagRule("false", "ANGLE", "NO_ANGLE", "proximity.near emits NEAR_FID and NEAR_DIST only."),
     )
     reject_token(
         "analysis.Near method", bound.get("method"),
-        spec=(("PLANAR",), "proximity.near computes planar CRS-unit distances; GEODESIC is not modelled."),
+        rule=TokenRule(("PLANAR",), "proximity.near computes planar CRS-unit distances; GEODESIC is not modelled."),
     )
     reject_if_set(
         "analysis.Near field_names", bound.get("field_names"),
@@ -179,7 +200,7 @@ def project_near(bound: Mapping[str, Any], *, session: HonuaSession, projected: 
     )
     near_source = extract_single_source(bound.get("near_features"), tool="analysis.Near")
     _bind_two_collections(
-        ("analysis.Near", ("input", in_target), ("near", near_source)),
+        _TwoCollectionSpec("analysis.Near", _NamedInput("input", in_target), _NamedInput("near", near_source)),
         session=session,
         projected=projected,
     )

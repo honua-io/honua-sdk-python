@@ -14,12 +14,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from honua_sdk.errors import HonuaError
-
 from ._audit import _shape_of, record_call
 from ._compat import anchor_for
 from ._dispatch import raise_unsupported
-from ._errors import ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError
+from ._errors import BACKEND_ERRORS, ErrorWrapOptions, HonuaGpConfigurationError, wrap_execute_error
 from ._layer_reads import attrs_for_feature, open_layer
 from ._projector_helpers import bind_named_args
 from ._session import get_session
@@ -44,7 +42,6 @@ _STR_SCHEMA_TYPES = frozenset({
     "esriFieldTypeDate", "esriFieldTypeDateOnly", "esriFieldTypeTimeOnly", "esriFieldTypeTimestampOffset",
     "string", "guid", "global_id", "date", "date_only", "time_only", "timestamp_offset",
 })
-_BACKEND_ERRORS = (HonuaError, RuntimeError, ValueError, TypeError, KeyError, OSError)
 
 
 @dataclass(frozen=True)
@@ -147,17 +144,26 @@ def _null_replacement(field: str, null_value: Any) -> tuple[bool, Any]:
     return True, null_value
 
 
-def _prepare_rows(
-    features: Sequence[Any], spec: _ExportSpec, context: tuple[tuple[str, ...], str]
-) -> list[list[Any]]:
+@dataclass(frozen=True)
+class _RowContext:
+    fields: tuple[str, ...]
+    oid_field: str
+
+
+@dataclass(frozen=True)
+class _ArrayInput:
+    rows: list[list[Any]]
+    schema_types: Mapping[str, str]
+
+
+def _prepare_rows(features: Sequence[Any], spec: _ExportSpec, context: _RowContext) -> list[list[Any]]:
     from .da._columns import _values_for_row
 
-    fields, oid_field = context
     rows: list[list[Any]] = []
     for feature in features:
-        raw_row = _values_for_row(feature, fields, oid_field=oid_field)
+        raw_row = _values_for_row(feature, context.fields, oid_field=context.oid_field)
         cleaned: list[Any] = []
-        for field, val in zip(fields, raw_row, strict=True):
+        for field, val in zip(context.fields, raw_row, strict=True):
             if val is None:
                 has_rep, rep = _null_replacement(field, spec.null_value)
                 cleaned.append(rep if has_rep else None)
@@ -220,20 +226,21 @@ def _infer_column_spec(field: str, col_values: list[Any], schema_type: str | Non
     return _infer_value_column_spec(col_values, schema_type)
 
 
-def _build_structured_array(
-    np: Any, fields: tuple[str, ...], rows_and_types: tuple[list[list[Any]], Mapping[str, str]]
-) -> Any:
-    rows, schema_types = rows_and_types
+def _build_structured_array(np: Any, fields: tuple[str, ...], data: _ArrayInput) -> Any:
     dtypes: list[tuple[str, Any]] = []
     columns: list[list[Any]] = []
     for col_idx, field in enumerate(fields):
-        col_dtype, coerced_col = _infer_column_spec(field, [row[col_idx] for row in rows], schema_types.get(field))
+        col_dtype, coerced_col = _infer_column_spec(
+            field, [row[col_idx] for row in data.rows], data.schema_types.get(field)
+        )
         dtypes.append((field, col_dtype))
         columns.append(coerced_col)
     struct_dtype = np.dtype(dtypes)
-    if not rows:
+    if not data.rows:
         return np.empty(0, dtype=struct_dtype)
-    tuples = [tuple(columns[col_idx][row_idx] for col_idx in range(len(fields))) for row_idx in range(len(rows))]
+    tuples = [
+        tuple(columns[col_idx][row_idx] for col_idx in range(len(fields))) for row_idx in range(len(data.rows))
+    ]
     return np.array(tuples, dtype=struct_dtype)
 
 
@@ -276,20 +283,14 @@ def _export_to_numpy(qualified: str, args: Sequence[Any], kwargs: Mapping[str, A
     with record_call(qualified, args=args, kwargs=kwargs, writer=session.audit_writer()) as record:
         spec = _bind_export_args(qualified, args, kwargs)
         np = _require_numpy(qualified)
-        try:
+        with wrap_execute_error(
+            qualified,
+            compat_anchor=anchor_for(qualified),
+            options=ErrorWrapOptions(caught=BACKEND_ERRORS),
+        ):
             features, fields, oid_field, schema_types = _fetch_features(spec)
-            rows = _prepare_rows(features, spec, (fields, oid_field))
-            array = _build_structured_array(np, fields, (rows, schema_types))
-        except (ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError):
-            raise
-        except _BACKEND_ERRORS as exc:
-            raise ExecuteError(
-                f"{qualified} failed: {exc}",
-                function=qualified,
-                error_kind=exc.__class__.__name__,
-                compat_anchor=anchor_for(qualified),
-                cause=exc,
-            ) from exc
+            rows = _prepare_rows(features, spec, _RowContext(fields=fields, oid_field=oid_field))
+            array = _build_structured_array(np, fields, _ArrayInput(rows=rows, schema_types=schema_types))
         record["result_shape"] = _shape_of({"rows": len(array), "fields": len(fields)})
         return array
 

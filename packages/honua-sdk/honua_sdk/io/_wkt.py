@@ -88,6 +88,7 @@ def _parse_multipolygon_body(inner: str, max_ordinates: int) -> dict[str, Any]:
     polys = [
         _parse_polygon_body(_strip_outer_parens(part), max_ordinates=max_ordinates)
         for part in _split_top_level(inner)
+        if part.strip().upper() != "EMPTY"
     ]
     return {"type": "MultiPolygon", "coordinates": polys}
 
@@ -157,8 +158,12 @@ def _fmt_rings(rings: Sequence[Sequence[Sequence[Any]]]) -> str:
 
 
 def _format_collection_wkt(geo: Mapping[str, Any]) -> str:
-    items = [geojson_to_wkt(child) for child in geo.get("geometries", ()) if isinstance(child, Mapping)]
-    return f"GEOMETRYCOLLECTION ({', '.join(part for part in items if part)})"
+    items = [
+        part
+        for child in geo.get("geometries", ())
+        if isinstance(child, Mapping) and (part := geojson_to_wkt(child)) and not part.endswith(" EMPTY")
+    ]
+    return f"GEOMETRYCOLLECTION ({', '.join(items)})" if items else "GEOMETRYCOLLECTION EMPTY"
 
 
 _COORD_FORMATTERS: Mapping[str, Any] = {
@@ -184,6 +189,8 @@ def geojson_to_wkt(geometry: Mapping[str, Any] | None) -> str:
     formatter = _COORD_FORMATTERS.get(geom_type)
     coords = geo.get("coordinates")
     if formatter is not None and isinstance(coords, Sequence):
+        if len(coords) == 0:
+            return f"{geom_type.upper()} EMPTY"
         formatted: str = formatter(coords)
         return formatted
     raise ValueError(f"Unsupported GeoJSON geometry type: {geom_type!r}")
@@ -192,7 +199,7 @@ def geojson_to_wkt(geometry: Mapping[str, Any] | None) -> str:
 def _iter_positions(obj: Any) -> Iterable[tuple[float, float]]:
     if isinstance(obj, Sequence) and not isinstance(obj, str | bytes) and obj:
         first = obj[0]
-        if isinstance(first, int | float) and len(obj) >= _MIN_COORDS:
+        if isinstance(first, int | float) and not isinstance(first, bool) and len(obj) >= _MIN_COORDS:
             yield (float(obj[0]), float(obj[1]))
             return
         for item in obj:

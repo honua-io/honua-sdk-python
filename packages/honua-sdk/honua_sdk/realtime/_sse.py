@@ -316,9 +316,11 @@ async def open_sse_stream_connection(
 
     if response.status_code != _HTTP_OK:
         status_code = response.status_code
-        await stream_cm.__aexit__(None, None, None)
-        if owned_client is not None:
-            await owned_client.aclose()
+        try:
+            await stream_cm.__aexit__(None, None, None)
+        finally:
+            if owned_client is not None:
+                await owned_client.aclose()
         disposition: HandshakeDisposition = (
             "retryable" if status_code in _RETRYABLE_SSE_STATUSES else "terminal"
         )

@@ -41,7 +41,7 @@ def group_rings(rings: Sequence[Ring]) -> list[list[Ring]]:
     way, and first to the one before it. Empty rings are left out.
     """
     if len(rings) == 1:
-        return [list(rings)]
+        return [list(rings)] if len(rings[0]) > 0 else []
     outlines = [_Outline(ring) for ring in rings if len(ring) > 0]
     nesting = _Nesting(outlines)
     around = [nesting.directly_around(index) for index in range(len(outlines))]

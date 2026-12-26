@@ -10,13 +10,16 @@ from typing import Any, cast
 
 from honua_sdk._masked_printing import print_without_credentials
 from honua_sdk._redaction import redact_document_around_features
+from honua_sdk._source_statistics import build_statistics_query, extract_count
 from honua_sdk.async_client import AsyncHonuaClient
 from honua_sdk.client import HonuaClient
 from honua_sdk.errors import HonuaError
 from honua_sdk.geoprocessing import GeoprocessingTimeoutError
+from honua_sdk.models import Query, StatisticSpec
+from honua_sdk.protocols._typed_responses import FeatureServerMetadata
 
 from ._arguments import authorize_call
-from ._job_tools import check_job, execute_process, list_processes
+from ._job_tools import check_job, describe_process, execute_process, list_processes
 from ._safety import (
     AgentSafetyPolicy,
     AgentSafetyViolation,
@@ -30,6 +33,7 @@ from ._serialization import (
     ToolErrorDetail,
     ToolResult,
     build_source_query_args,
+    optional_bbox,
     optional_positive_int,
     optional_str_list,
     require_int,
@@ -114,7 +118,86 @@ def _handle_query_features(ctx: CallContext, args: Mapping[str, Any]) -> ToolGen
     service_id, layer_id, query, effective_limit = build_source_query_args(args, ctx.max_features)
     source = ctx.client.layer(service_id, layer_id)
     result = yield source.query(query)
-    return serialize_query_result(result, RowLimit(ctx.arguments_as_sent.get("limit"), effective_limit))
+    offset = query.pagination.offset or 0
+    return serialize_query_result(result, RowLimit(ctx.arguments_as_sent.get("limit"), effective_limit, offset))
+
+
+def _handle_list_layers(ctx: CallContext, args: Mapping[str, Any]) -> ToolGenerator:
+    service_id = require_str(args, "service_id")
+    raw_metadata = yield ctx.client.feature_server(service_id).metadata()
+    metadata = (
+        raw_metadata
+        if isinstance(raw_metadata, FeatureServerMetadata)
+        else FeatureServerMetadata.from_dict(raw_metadata)
+    )
+    layers = [
+        {"id": ref.id, "name": ref.name, "geometry_type": ref.geometry_type}
+        for ref in metadata.layers
+    ]
+    tables = [{"id": ref.id, "name": ref.name} for ref in metadata.tables]
+    return DispatchOutcome(data={"service_id": service_id, "layers": layers, "tables": tables})
+
+
+def _handle_layer_count(ctx: CallContext, args: Mapping[str, Any]) -> ToolGenerator:
+    service_id = require_str(args, "service_id")
+    layer_id = require_int(args, "layer_id")
+    where = str(args["where"]) if args.get("where") is not None else None
+    bbox = optional_bbox(args)
+    query = Query(where=where, bbox=bbox, aggregation={"return_count_only": True})
+    result = yield ctx.client.layer(service_id, layer_id).query(query)
+    count = extract_count(f"{service_id}/{layer_id}", result)
+    return DispatchOutcome(data={"service_id": service_id, "layer_id": layer_id, "count": count})
+
+
+def _handle_layer_extent(ctx: CallContext, args: Mapping[str, Any]) -> ToolGenerator:
+    service_id = require_str(args, "service_id")
+    layer_id = require_int(args, "layer_id")
+    schema = yield ctx.client.layer(service_id, layer_id).schema()
+    extent = (
+        {
+            "xmin": schema.extent.xmin,
+            "ymin": schema.extent.ymin,
+            "xmax": schema.extent.xmax,
+            "ymax": schema.extent.ymax,
+        }
+        if schema.extent is not None
+        else None
+    )
+    payload: dict[str, Any] = {
+        "service_id": service_id,
+        "layer_id": layer_id,
+        "srid": schema.srid,
+        "extent": extent,
+    }
+    if schema.spatial_reference is not None:
+        payload["spatialReference"] = dict(schema.spatial_reference)
+    return DispatchOutcome(data=payload)
+
+
+def _handle_layer_statistics(ctx: CallContext, args: Mapping[str, Any]) -> ToolGenerator:
+    service_id = require_str(args, "service_id")
+    layer_id = require_int(args, "layer_id")
+    raw_stats = args.get("stats")
+    if not isinstance(raw_stats, list) or not raw_stats:
+        raise ValueError("Argument 'stats' must be a non-empty list of statistic specs.")
+    specs = [
+        StatisticSpec(
+            field=str(item["field"]),
+            statistic_type=item["statistic_type"],
+            out_field=str(item["out_field"]) if item.get("out_field") is not None else None,
+        )
+        for item in raw_stats
+    ]
+    where = str(args["where"]) if args.get("where") is not None else None
+    group_by = optional_str_list(args, "group_by")
+    base_query = build_statistics_query(specs, group_by=group_by, where=where)
+    bbox = optional_bbox(args)
+    query = Query(where=base_query.where, bbox=bbox, aggregation=base_query.aggregation)
+    result = yield ctx.client.layer(service_id, layer_id).query(query)
+    rows = [dict(feature.properties) for feature in result.features]
+    return DispatchOutcome(
+        data={"service_id": service_id, "layer_id": layer_id, "rows": rows, "protocol": result.protocol}
+    )
 
 
 def _handle_describe_layer(ctx: CallContext, args: Mapping[str, Any]) -> ToolGenerator:
@@ -156,10 +239,15 @@ _CORE_HANDLERS: Mapping[str, _CoreHandler] = {
     "honua_query_features": _handle_query_features,
     "honua_describe_layer": _handle_describe_layer,
     "honua_list_services": _handle_list_services,
+    "honua_list_layers": _handle_list_layers,
+    "honua_layer_count": _handle_layer_count,
+    "honua_layer_extent": _handle_layer_extent,
+    "honua_layer_statistics": _handle_layer_statistics,
     "honua_list_scenes": _handle_list_scenes,
     "honua_resolve_scene": _handle_resolve_scene,
     "honua_portal_search": _handle_sharing_search,
     "honua_gp_list_processes": list_processes,
+    "honua_gp_describe_process": describe_process,
     "honua_gp_execute": execute_process,
     "honua_gp_get_job": check_job,
 }
@@ -168,10 +256,15 @@ _CORE_HANDLERS: Mapping[str, _CoreHandler] = {
 _NEEDED_CAPABILITIES: Mapping[str, tuple[str, ...]] = {
     "honua_query_features": ("query.features",),
     "honua_describe_layer": ("query.features",),
+    "honua_list_layers": ("query.features",),
+    "honua_layer_count": ("query.features",),
+    "honua_layer_extent": ("query.features",),
+    "honua_layer_statistics": ("query.features",),
     "honua_list_scenes": ("scene.catalog",),
     "honua_resolve_scene": ("scene.catalog",),
     "honua_portal_search": ("identity.portal-sharing",),
     "honua_gp_list_processes": ("process.ogc-api-processes",),
+    "honua_gp_describe_process": ("process.ogc-api-processes",),
     "honua_gp_execute": ("process.ogc-api-processes", "jobs.runner"),
     "honua_gp_get_job": ("process.ogc-api-processes", "jobs.runner"),
 }

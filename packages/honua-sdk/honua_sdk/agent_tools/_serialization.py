@@ -26,6 +26,9 @@ from honua_sdk.models import LayerSchema, Pagination, Query, QueryFeature, Resul
 from ._safety import AgentSafetyViolation
 
 DEFAULT_JOB_WAIT_SECONDS = 120.0
+DEFAULT_QUERY_LIMIT = 50
+_BBOX_LENGTH = 4
+_SUMMARY_MAX_CHARS = 160
 _GUIDANCE_BY_KIND: Mapping[FailureKind, str] = {
     FailureKind.AUTHENTICATION: "Provide valid credentials or refresh the authentication token before retrying.",
     FailureKind.AUTHORIZATION: "Verify the caller has permission for this service, layer, or admin operation.",
@@ -75,6 +78,7 @@ class RowLimit:
 
     requested: int | None
     applied: int
+    offset: int = 0
 
     def when_lowered(self) -> int | None:
         """Return the applied limit when it replaced a higher requested one."""
@@ -403,6 +407,41 @@ def optional_positive_finite_float(args: Mapping[str, Any], key: str, default: f
     return parsed
 
 
+def optional_bbox(args: Mapping[str, Any]) -> tuple[float, float, float, float] | None:
+    """Extract an optional 4-number finite bounding box ``[min_x, min_y, max_x, max_y]``."""
+    raw = args.get("bbox")
+    if raw is None:
+        return None
+    if not isinstance(raw, Sequence) or isinstance(raw, str | bytes) or len(raw) != _BBOX_LENGTH:
+        raise ValueError("Argument 'bbox' must be a list of 4 finite numbers.")
+    coords: list[float] = []
+    for item in raw:
+        if isinstance(item, bool) or not isinstance(item, int | float) or not math.isfinite(float(item)):
+            raise ValueError("Argument 'bbox' must be a list of 4 finite numbers.")
+        coords.append(float(item))
+    return (coords[0], coords[1], coords[2], coords[3])
+
+
+def compact_process_list(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """Summarize a process catalog to id, title, and one-line purpose."""
+    raw_items = payload.get("processes")
+    summaries: list[dict[str, Any]] = []
+    if isinstance(raw_items, Sequence) and not isinstance(raw_items, str | bytes):
+        for entry in raw_items:
+            if not isinstance(entry, Mapping):
+                continue
+            item: dict[str, Any] = {"id": entry.get("id")}
+            title = entry.get("title")
+            if isinstance(title, str) and title.strip():
+                item["title"] = title.strip()
+            description = entry.get("description")
+            if isinstance(description, str) and description.strip():
+                first_line = description.strip().splitlines()[0].strip()
+                item["summary"] = first_line[:_SUMMARY_MAX_CHARS]
+            summaries.append(item)
+    return {"processes": summaries, "count": len(summaries)}
+
+
 def build_source_query_args(args: Mapping[str, Any], max_features: int) -> tuple[str, int, Query, int]:
     """Parse ``honua_query_features`` arguments into a canonical :class:`Query` and cap."""
     service_id = require_str(args, "service_id")
@@ -411,13 +450,15 @@ def build_source_query_args(args: Mapping[str, Any], max_features: int) -> tuple
     where = "1=1" if raw_where is None else str(raw_where)
     fields = optional_str_list(args, "out_fields") or ["*"]
     include_geometry = bool(args.get("return_geometry", False))
-    requested_limit = optional_positive_int(args, "limit", max_features)
+    requested_limit = optional_positive_int(args, "limit", min(DEFAULT_QUERY_LIMIT, max_features))
     effective_limit = min(requested_limit, max_features)
     offset = require_int(args, "offset") if args.get("offset") is not None else None
     crs = require_int(args, "out_sr") if args.get("out_sr") is not None else None
     query = Query(
         where=where,
         fields=fields,
+        order_by=optional_str_list(args, "order_by"),
+        bbox=optional_bbox(args),
         include_geometry=include_geometry,
         crs=crs,
         pagination=Pagination(
@@ -439,14 +480,18 @@ def _serialize_query_feature(feature: QueryFeature) -> dict[str, Any]:
 
 
 def serialize_query_result(result: Result[QueryFeature], limit: RowLimit) -> DispatchOutcome:
-    """Serialize a canonical :class:`Result` and enforce the applied row limit."""
+    """Serialize a canonical :class:`Result` with returned count and next offset."""
     bounded = result.features[: limit.applied]
     has_more = len(result.features) > len(bounded) or bool(result.exceeded_transfer_limit)
     payload: dict[str, Any] = {
         "features": [_serialize_query_feature(feat) for feat in bounded],
         "protocol": result.protocol,
+        "returned_count": len(bounded),
         "exceededTransferLimit": has_more,
+        "next_offset": (limit.offset + len(bounded)) if has_more else None,
     }
+    if isinstance(result.total_count, int) and not isinstance(result.total_count, bool):
+        payload["total_count"] = result.total_count
     shortened_to = limit.when_more_rows_exist(len(bounded)) if has_more else limit.when_lowered()
     return DispatchOutcome(data=payload, shortened_to=shortened_to)
 

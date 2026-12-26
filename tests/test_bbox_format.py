@@ -18,7 +18,7 @@ from honua_sdk._endpoints import build_export_map_request
 from honua_sdk._geoprocessing_models import LayerSelection
 from honua_sdk._query import feature_server_extra_params
 from honua_sdk.models import FeatureQuery, Query, SourceDescriptor
-from honua_sdk.ogc import _items_params
+from honua_sdk._ogc_features_helpers import ogc_items_params as _items_params
 from honua_sdk.protocols import CoverageRequest, WcsGetCoverageRequest
 from honua_sdk.protocols._base import _ogc_records_params
 from honua_sdk.protocols._coverage_query import build_ogc_coverage_query, build_wcs_get_coverage_query

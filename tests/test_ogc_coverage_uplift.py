@@ -22,7 +22,8 @@ from honua_sdk.async_client import AsyncHonuaClient
 from honua_sdk._json_pages import json_page_window, next_link, resolve_continuation_href
 from honua_sdk._page_walk import PageWindow
 from honua_sdk.errors import HonuaIncompleteResultError
-from honua_sdk.ogc import _ITEM_PAGES, _features_from_collection
+from honua_sdk._ogc_features_helpers import _ITEM_PAGES
+from honua_sdk.protocols._base import _features_from_page as _features_from_collection
 
 
 @pytest.fixture

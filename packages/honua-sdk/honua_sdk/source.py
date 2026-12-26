@@ -41,6 +41,13 @@ from ._source_query import (
     split_grpc_call,
 )
 from ._source_statistics import build_count_query, build_statistics_query, extract_count
+from ._source_verify import (
+    call_opts,
+    iter_pages_async,
+    iter_pages_sync,
+    run_verified_query_async,
+    run_verified_query_sync,
+)
 from .errors import HonuaCapabilityNotSupportedError
 from .models import (
     ApplyEditsResult,
@@ -158,21 +165,21 @@ class Source:
     def query(
         self,
         query: Query | Mapping[str, Any] | None = None,
+        *,
+        verify: bool = False,
         **options: Unpack[QueryOptions],
     ) -> Result[QueryFeature]:
         """Run a canonical source query and collect normalized features.
 
         Accepts a :class:`Query` (or mapping) plus canonical keyword overrides
         from :class:`QueryOptions`. It reads every page of
-        the result up to ``limit``. Use :meth:`stream` to process a large
-        result without holding all of it.
-
-        Raises:
-            HonuaIncompleteResultError: The server stopped advancing before
-                the last row.
+        the result up to ``limit``. Use :meth:`stream` or :meth:`pages` to
+        process a large result without holding all of it.
         """
         query_model, timeout, extra_headers, idempotency_key = _split_query_call(query, options)
         self._require("query")
+        if verify:
+            return run_verified_query_sync(self, query_model, call_opts(timeout, extra_headers, idempotency_key))
         if self.descriptor.protocol == "grpc":
             return _grpc.grpc_query_sync(
                 self, query_model, GrpcCallOptions.for_read(timeout, extra_headers, idempotency_key)
@@ -186,6 +193,14 @@ class Source:
             )
             batches.add(_result_from_legacy(legacy_result, self.descriptor, batch))
         return batches.result()
+
+    def pages(
+        self, query: Query | Mapping[str, Any] | None = None, **options: Unpack[QueryOptions]
+    ) -> Iterator[Result[QueryFeature]]:
+        """Yield page-sized :class:`Result` batches without loading the whole layer into memory."""
+        query_model, timeout, extra_headers, idempotency_key = _split_query_call(query, options)
+        self._require("stream")
+        yield from iter_pages_sync(self, query_model, call_opts(timeout, extra_headers, idempotency_key))
 
     def _require_answerable_crs(
         self, query: Query, timeout: float | httpx.Timeout | None, extra_headers: Mapping[str, str] | None
@@ -489,11 +504,17 @@ class AsyncSource:
     async def query(
         self,
         query: Query | Mapping[str, Any] | None = None,
+        *,
+        verify: bool = False,
         **options: Unpack[QueryOptions],
     ) -> Result[QueryFeature]:
         """Async counterpart to :meth:`Source.query`."""
         query_model, timeout, extra_headers, idempotency_key = _split_query_call(query, options)
         self._require("query")
+        if verify:
+            return await run_verified_query_async(
+                self, query_model, call_opts(timeout, extra_headers, idempotency_key)
+            )
         if self.descriptor.protocol == "grpc":
             return await _grpc.grpc_query_async(
                 self, query_model, GrpcCallOptions.for_read(timeout, extra_headers, idempotency_key)
@@ -507,6 +528,15 @@ class AsyncSource:
             )
             batches.add(_result_from_legacy(legacy_result, self.descriptor, batch))
         return batches.result()
+
+    async def pages(
+        self, query: Query | Mapping[str, Any] | None = None, **options: Unpack[QueryOptions]
+    ) -> AsyncIterator[Result[QueryFeature]]:
+        """Async counterpart to :meth:`Source.pages`."""
+        query_model, timeout, extra_headers, idempotency_key = _split_query_call(query, options)
+        self._require("stream")
+        async for page in iter_pages_async(self, query_model, call_opts(timeout, extra_headers, idempotency_key)):
+            yield page
 
     async def _require_answerable_crs(
         self, query: Query, timeout: float | httpx.Timeout | None, extra_headers: Mapping[str, str] | None

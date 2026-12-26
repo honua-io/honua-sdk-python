@@ -47,7 +47,7 @@ from ._protocols import (
     normalize_capability,
     normalize_protocol,
 )
-from ._query import DegradedReason, Pagination, Query, Result
+from ._query import DegradedReason, Pagination, Query, ReadVerification, Result
 from ._schema import Extent, Field, FieldType, LayerSchema, normalize_field_type
 from ._sources import ServiceAddress, SourceDescriptor, SourceLocator
 from ._statistics import StatisticSpec, StatisticType
@@ -69,6 +69,7 @@ for _symbol in (
     SourceDescriptor,
     Pagination,
     Query,
+    ReadVerification,
     DegradedReason,
     Result,
     Feature,
@@ -114,6 +115,7 @@ __all__ = [
     "Query",
     "QueryFeature",
     "QueryProtocol",
+    "ReadVerification",
     "Result",
     "ServiceAddress",
     "ServiceSummary",

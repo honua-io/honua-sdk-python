@@ -17,8 +17,8 @@ _VERSION_RE = re.compile(
 _WFS_FT_RE = re.compile(r"<(?:[\w.-]+:)?FeatureType\b[^>]*>([\s\S]*?)</(?:[\w.-]+:)?FeatureType>", re.IGNORECASE)
 _WMS_LAYER_TOKEN_RE = re.compile(r"<(/?)(?:[\w.-]+:)?Layer\b[^>]*>", re.IGNORECASE)
 _WMTS_LAYER_RE = re.compile(r"<(?:[\w.-]+:)?Layer\b[^>]*>([\s\S]*?)</(?:[\w.-]+:)?Layer>", re.IGNORECASE)
-_STYLE_NAME_RE = re.compile(
-    r"<(?:[\w.-]+:)?Style\b[^>]*>[\s\S]*?<(?:[\w.-]+:)?(?:Name|Identifier)\b[^>]*>([\s\S]*?)</(?:[\w.-]+:)?(?:Name|Identifier)>",
+_STYLE_BLOCK_RE = re.compile(
+    r"<(?:[\w.-]+:)?Style\b[^>]*>([\s\S]*?)</(?:[\w.-]+:)?Style>",
     re.IGNORECASE,
 )
 _TIME_DIM_RE = re.compile(
@@ -220,13 +220,13 @@ def parse_wfs_capabilities(xml_text: str) -> WfsCapabilities:
 
 
 def _style_names(block: str) -> tuple[str, ...]:
-    return tuple(
-        dict.fromkeys(
-            unescape(strip_xml_tags(s).strip())
-            for s in _STYLE_NAME_RE.findall(block)
-            if s.strip()
-        )
-    )
+    names: list[str] = []
+    for match in _STYLE_BLOCK_RE.finditer(block):
+        inner = match.group(1)
+        name = _tag_text(inner, "Name") or _tag_text(inner, "Identifier")
+        if name:
+            names.append(name)
+    return tuple(dict.fromkeys(names))
 
 
 def _iter_wms_layer_blocks(xml_text: str) -> list[str]:

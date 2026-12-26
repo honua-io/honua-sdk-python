@@ -175,3 +175,45 @@ def test_protocol_clients_expose_parsed_capabilities() -> None:
         assert client.wmts("demo").parsed_capabilities().layer("basemap").title == "Basemap"
         # Unused import guard: verify Query stays importable.
         assert Query(where="1=1").where == "1=1"
+
+
+def test_layer_reader_count_propagates_auth_and_falls_back_on_unsupported() -> None:
+    from honua_gp._layer_reads import LayerReader
+    from honua_sdk.errors import HonuaAuthError, HonuaCapabilityNotSupportedError, HonuaResponseError
+
+    class _StubSource:
+        def __init__(self, exc: Exception) -> None:
+            self._exc = exc
+            self.query_calls = 0
+
+        def count(self, *, where: str | None = None) -> int:
+            del where
+            raise self._exc
+
+        def query(self, *, where: str | None = None) -> object:
+            del where
+            self.query_calls += 1
+            return type("_Result", (), {"total_count": 7, "features": ()})()
+
+    auth_source = _StubSource(HonuaAuthError(401, "unauthorized"))
+    auth_reader = LayerReader(source=auth_source)
+    with pytest.raises(HonuaAuthError):
+        auth_reader.count()
+    assert auth_source.query_calls == 0
+
+    for fallback_exc in (
+        HonuaCapabilityNotSupportedError("count", "wfs"),
+        HonuaResponseError(200, "missing total_count"),
+    ):
+        src = _StubSource(fallback_exc)
+        reader = LayerReader(source=src)
+        assert reader.count() == 7
+        assert src.query_calls == 1
+
+
+def test_empty_style_element_does_not_capture_sibling_name() -> None:
+    xml = """<WMS_Capabilities version="1.3.0"><Capability><Layer>
+      <Name>roads</Name><Style></Style><Style><Name>paved</Name></Style>
+    </Layer></Capability></WMS_Capabilities>"""
+    roads = parse_wms_capabilities(xml).layer("roads")
+    assert roads.styles == ("paved",)

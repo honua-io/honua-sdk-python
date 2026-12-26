@@ -8,7 +8,7 @@ from functools import cached_property
 from typing import Any
 
 from honua_sdk import Source
-from honua_sdk.errors import HonuaError
+from honua_sdk.errors import HonuaCapabilityNotSupportedError, HonuaError, HonuaResponseError
 
 from ._errors import ExecuteError, HonuaGpConfigurationError, HonuaGpUnsupportedError
 from ._layer_fields import LayerField, fields_of_schema
@@ -230,7 +230,7 @@ class LayerReader:
         if callable(count_fn):
             try:
                 counted = count_fn(where=self.filter) if self.filter else count_fn()
-            except HonuaError:
+            except (HonuaCapabilityNotSupportedError, HonuaResponseError):
                 pass
             else:
                 if isinstance(counted, int) and not isinstance(counted, bool):

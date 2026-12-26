@@ -27,8 +27,6 @@ from ._safety import AgentSafetyViolation
 
 DEFAULT_JOB_WAIT_SECONDS = 120.0
 DEFAULT_QUERY_LIMIT = 50
-_BBOX_LENGTH = 4
-_SUMMARY_MAX_CHARS = 160
 _GUIDANCE_BY_KIND: Mapping[FailureKind, str] = {
     FailureKind.AUTHENTICATION: "Provide valid credentials or refresh the authentication token before retrying.",
     FailureKind.AUTHORIZATION: "Verify the caller has permission for this service, layer, or admin operation.",
@@ -407,41 +405,6 @@ def optional_positive_finite_float(args: Mapping[str, Any], key: str, default: f
     return parsed
 
 
-def optional_bbox(args: Mapping[str, Any]) -> tuple[float, float, float, float] | None:
-    """Extract an optional 4-number finite bounding box ``[min_x, min_y, max_x, max_y]``."""
-    raw = args.get("bbox")
-    if raw is None:
-        return None
-    if not isinstance(raw, Sequence) or isinstance(raw, str | bytes) or len(raw) != _BBOX_LENGTH:
-        raise ValueError("Argument 'bbox' must be a list of 4 finite numbers.")
-    coords: list[float] = []
-    for item in raw:
-        if isinstance(item, bool) or not isinstance(item, int | float) or not math.isfinite(float(item)):
-            raise ValueError("Argument 'bbox' must be a list of 4 finite numbers.")
-        coords.append(float(item))
-    return (coords[0], coords[1], coords[2], coords[3])
-
-
-def compact_process_list(payload: Mapping[str, Any]) -> dict[str, Any]:
-    """Summarize a process catalog to id, title, and one-line purpose."""
-    raw_items = payload.get("processes")
-    summaries: list[dict[str, Any]] = []
-    if isinstance(raw_items, Sequence) and not isinstance(raw_items, str | bytes):
-        for entry in raw_items:
-            if not isinstance(entry, Mapping):
-                continue
-            item: dict[str, Any] = {"id": entry.get("id")}
-            title = entry.get("title")
-            if isinstance(title, str) and title.strip():
-                item["title"] = title.strip()
-            description = entry.get("description")
-            if isinstance(description, str) and description.strip():
-                first_line = description.strip().splitlines()[0].strip()
-                item["summary"] = first_line[:_SUMMARY_MAX_CHARS]
-            summaries.append(item)
-    return {"processes": summaries, "count": len(summaries)}
-
-
 def build_source_query_args(args: Mapping[str, Any], max_features: int) -> tuple[str, int, Query, int]:
     """Parse ``honua_query_features`` arguments into a canonical :class:`Query` and cap."""
     service_id = require_str(args, "service_id")
@@ -458,14 +421,9 @@ def build_source_query_args(args: Mapping[str, Any], max_features: int) -> tuple
         where=where,
         fields=fields,
         order_by=optional_str_list(args, "order_by"),
-        bbox=optional_bbox(args),
         include_geometry=include_geometry,
         crs=crs,
-        pagination=Pagination(
-            limit=effective_limit + 1,
-            page_size=effective_limit + 1,
-            offset=offset,
-        ),
+        pagination=Pagination(limit=effective_limit + 1, page_size=effective_limit + 1, offset=offset),
     )
     return service_id, layer_id, query, effective_limit
 
@@ -519,12 +477,8 @@ def serialize_layer_schema(schema: LayerSchema) -> dict[str, Any]:
     if schema.spatial_reference is not None:
         payload["spatialReference"] = dict(schema.spatial_reference)
     if schema.extent is not None:
-        payload["extent"] = {
-            "xmin": schema.extent.xmin,
-            "ymin": schema.extent.ymin,
-            "xmax": schema.extent.xmax,
-            "ymax": schema.extent.ymax,
-        }
+        ext = schema.extent
+        payload["extent"] = {"xmin": ext.xmin, "ymin": ext.ymin, "xmax": ext.xmax, "ymax": ext.ymax}
     return payload
 
 

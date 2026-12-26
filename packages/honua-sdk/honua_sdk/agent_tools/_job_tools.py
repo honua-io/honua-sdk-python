@@ -16,11 +16,11 @@ from honua_sdk.geoprocessing import (
     WaitOptions,
 )
 
+from ._layer_tools import compact_process_list
 from ._serialization import (
     DEFAULT_JOB_WAIT_SECONDS,
     DispatchOutcome,
     UnconfirmedSubmissionError,
-    compact_process_list,
     optional_positive_finite_float,
     parse_gp_execute_args,
     require_str,

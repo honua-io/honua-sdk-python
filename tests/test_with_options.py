@@ -361,7 +361,7 @@ def test_with_options_enables_retries_on_zero_built_async_client() -> None:
         )
         try:
             retrying = original.with_options(max_retries=5)
-            with patch("honua_sdk._async_retry.asyncio.sleep"):
+            with patch("honua_sdk._async_retry.anyio.sleep"):
                 return await retrying.readiness()
         finally:
             await original.close()
@@ -413,7 +413,7 @@ def test_with_options_enables_retries_on_zero_built_async_admin_client() -> None
         )
         try:
             retrying = original.with_options(max_retries=5)
-            with patch("honua_sdk._async_retry.asyncio.sleep"):
+            with patch("honua_sdk._async_retry.anyio.sleep"):
                 return await retrying.list_services()
         finally:
             await original.close()

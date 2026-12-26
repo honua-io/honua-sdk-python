@@ -155,7 +155,7 @@ def waits(monkeypatch: pytest.MonkeyPatch) -> list[float]:
 
     monkeypatch.setattr("honua_sdk._retry_core.random.uniform", lambda low, high: 0.0)
     monkeypatch.setattr("honua_sdk._retry.time.sleep", seconds.append)
-    monkeypatch.setattr("honua_sdk._async_retry.asyncio.sleep", wait)
+    monkeypatch.setattr("honua_sdk._async_retry.anyio.sleep", wait)
     return seconds
 
 

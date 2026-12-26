@@ -108,7 +108,7 @@ def test_async_geoservices_http_200_retryable_envelope_retries() -> None:
         return httpx.Response(200, json={"features": []})
 
     async def run() -> dict[str, object]:
-        with patch("honua_sdk._async_retry.asyncio.sleep") as mock_sleep:
+        with patch("honua_sdk._async_retry.anyio.sleep") as mock_sleep:
             async with AsyncHonuaClient(
                 "https://example.test", transport=httpx.MockTransport(handler), max_retries=2
             ) as client:

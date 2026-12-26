@@ -129,7 +129,7 @@ async def test_an_async_timeout_states_path_limit_and_attempts(monkeypatch: pyte
     async def no_wait(_seconds: float) -> None:
         return None
 
-    monkeypatch.setattr("honua_sdk._async_retry.asyncio.sleep", no_wait)
+    monkeypatch.setattr("honua_sdk._async_retry.anyio.sleep", no_wait)
     async with AsyncHonuaClient(_BASE_URL, transport=_AlwaysTimesOut(), max_retries=2) as client:
         with pytest.raises(HonuaTimeoutError) as raised:
             await client.with_options(timeout=0.5).query_features("parcels", 0)

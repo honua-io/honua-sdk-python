@@ -65,11 +65,11 @@ def whole_wkid(code: Any) -> int | None:
 def spatial_reference_wkid(spatial_ref: Mapping[str, Any] | None) -> int | None:
     """Return the preferred positive integer WKID from a ``spatialReference`` mapping.
 
-    Prefers ``latestWkid``, then ``wkid``, then ``latest_wkid``.
+    Prefers ``latestWkid``, then ``latest_wkid``, then ``wkid``.
     """
     if not isinstance(spatial_ref, Mapping):
         return None
-    for key in ("latestWkid", "wkid", "latest_wkid"):
+    for key in ("latestWkid", "latest_wkid", "wkid"):
         wkid = whole_wkid(spatial_ref.get(key))
         if wkid is not None:
             return wkid
@@ -92,34 +92,28 @@ def parse_srid(value: Any) -> int | None:
 
     Returns ``None`` for booleans, non-positive values, fractional floats, or unreadable input.
     """
-    result: int | None = None
-    if value is None or isinstance(value, bool):
-        return result
-    if isinstance(value, Mapping):
-        result = spatial_reference_wkid(value)
-    else:
-        candidate = getattr(value, "factoryCode", value)
-        if candidate is not value:
-            result = parse_srid(candidate)
-        elif (direct := whole_wkid(candidate)) is not None:
-            result = direct
-        elif isinstance(candidate, str) and (pair := _parse_authority_text(candidate)) is not None:
-            result = pair[1]
-    return result
+    candidate = getattr(value, "factoryCode", value)
+    if candidate is None or isinstance(candidate, bool):
+        return None
+    if isinstance(candidate, Mapping):
+        return spatial_reference_wkid(candidate)
+    if (direct := whole_wkid(candidate)) is not None:
+        return direct
+    if isinstance(candidate, str) and (pair := _parse_authority_text(candidate)) is not None:
+        return pair[1]
+    return None
 
 
 def require_authority_code(value: Any) -> str:
     """Parse *value* into an ``AUTHORITY:CODE`` string, keeping the authority, or raise ``ValueError``."""
-    if value is None or isinstance(value, bool):
+    candidate = getattr(value, "factoryCode", value)
+    if candidate is None or isinstance(candidate, bool):
         raise ValueError(f"Unreadable CRS value: {value!r}.")
-    if isinstance(value, Mapping):
-        wkid = spatial_reference_wkid(value)
+    if isinstance(candidate, Mapping):
+        wkid = spatial_reference_wkid(candidate)
         if wkid is not None:
             return _crs_for_wkid(wkid)
         raise ValueError(f"Unreadable CRS mapping: {value!r}.")
-    candidate = getattr(value, "factoryCode", value)
-    if candidate is not value:
-        return require_authority_code(candidate)
     if (direct := whole_wkid(candidate)) is not None:
         return _crs_for_wkid(direct)
     if isinstance(candidate, str) and (pair := _parse_authority_text(candidate)) is not None:

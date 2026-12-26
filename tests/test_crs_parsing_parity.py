@@ -50,10 +50,27 @@ def test_spatial_reference_mapping_prefers_latest_wkid_everywhere() -> None:
     sr = {"wkid": 102100, "latestWkid": 3857}
     payload = {"spatialReference": sr}
     assert spatial_reference_wkid(sr) == 3857
+    assert spatial_reference_wkid({"wkid": 102100, "latest_wkid": 3857}) == 3857
     assert _extract_response_wkid(payload, 4326) == 3857
     assert _sr_wkid(sr) == 3857
     assert _srid_from_spatial_reference(sr) == 3857
     assert _srid_from_mapping(payload) == 3857
+
+
+def test_factory_code_is_unwrapped_once_without_recursion() -> None:
+    class _LoopingSr:
+        @property
+        def factoryCode(self) -> _LoopingSr:
+            return self
+
+    class _SimpleSr:
+        factoryCode = 4326
+
+    assert parse_srid(_SimpleSr()) == 4326
+    assert require_authority_code(_SimpleSr()) == "EPSG:4326"
+    assert parse_srid(_LoopingSr()) is None
+    with pytest.raises(ValueError, match="Unreadable CRS"):
+        require_authority_code(_LoopingSr())
 
 
 def test_spatial_reference_mapping_rejects_bool_and_accepts_string_wkid() -> None:

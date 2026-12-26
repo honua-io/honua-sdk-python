@@ -444,8 +444,8 @@ def _coerce_srid(value: Any) -> int:
         return code
     raise HonuaGpConfigurationError(
         f"Project out_coor_system {value!r} must be a positive EPSG/WKID code "
-        "(integer, numeric string, EPSG code, or OGC CRS URI); SpatialReference objects are not "
-        "resolvable by the shim. Pass the WKID directly (e.g. 4326)."
+        "(integer, numeric string, EPSG/ESRI code, OGC CRS URI, or spatialReference mapping "
+        "with wkid/latestWkid). Pass the WKID directly (e.g. 4326)."
     )
 
 

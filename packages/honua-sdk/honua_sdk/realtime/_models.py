@@ -16,6 +16,8 @@ from honua_sdk._credential_headers import carry_credential
 from honua_sdk._http import validate_auth_configuration
 from honua_sdk._masked_printing import print_without_credentials
 from honua_sdk.auth import AsyncAuthProvider, AuthProvider
+from honua_sdk.models._helpers import _non_empty_str as _opt_str
+from honua_sdk.models._helpers import _str_tuple
 
 from ._events import DEFAULT_MAX_CONTROL_FRAME_BYTES, DEFAULT_MAX_MESSAGE_BYTES
 from ._transport import (
@@ -49,16 +51,6 @@ def _validate_positive_optional(value: float | None, field_name: str) -> None:
         return
     if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value) or value <= 0:
         raise ValueError(f"{field_name} must be a positive finite number or None.")
-
-
-def _str_tuple(value: Any) -> tuple[str, ...]:
-    if not isinstance(value, list):
-        return ()
-    return tuple(str(item) for item in value if isinstance(item, str))
-
-
-def _opt_str(value: Any) -> str | None:
-    return value if isinstance(value, str) and value else None
 
 
 @dataclass(frozen=True)

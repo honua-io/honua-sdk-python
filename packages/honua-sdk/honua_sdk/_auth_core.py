@@ -9,6 +9,8 @@ from datetime import UTC, datetime, timedelta
 from threading import RLock
 from typing import Any, Protocol, runtime_checkable
 
+from honua_sdk.models._helpers import _first_not_none as _first_present
+
 SENSITIVE_AUTH_HEADER_NAMES = frozenset({"authorization", "x-api-key"})
 
 
@@ -139,15 +141,6 @@ def normalize_auth_headers(headers: Mapping[str, str]) -> dict[str, str]:
         canonical_name = "Authorization" if lower_name == "authorization" else "X-API-Key"
         normalized[canonical_name] = value
     return normalized
-
-
-def _first_present(value: Mapping[str, Any], *keys: str) -> Any:
-    """Return the value for the first key that is present and not ``None``."""
-    for key in keys:
-        candidate = value.get(key)
-        if candidate is not None:
-            return candidate
-    return None
 
 
 def _validate_finite_seconds(value: Any, field_name: str) -> float:

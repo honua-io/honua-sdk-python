@@ -10,23 +10,14 @@ from typing import TYPE_CHECKING, Any
 from honua_sdk._masked_printing import print_without_credentials
 from honua_sdk._responses import decode_model, required_rows
 from honua_sdk.errors import HonuaError
+from honua_sdk.models._helpers import _non_empty_str as _opt_str
+from honua_sdk.models._helpers import _non_empty_str_tuple as _str_tuple
+from honua_sdk.models._helpers import _strict_int as _opt_int
 
 from ._base import JsonObject
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .scenes import HonuaTilesetContent
-
-
-def _opt_str(value: Any) -> str | None:
-    return value if isinstance(value, str) and value else None
-
-
-def _opt_int(value: Any) -> int | None:
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        return value
-    return None
 
 
 def _opt_float(value: Any) -> float | None:
@@ -39,12 +30,6 @@ def _opt_float(value: Any) -> float | None:
 
 def _opt_bool(value: Any) -> bool | None:
     return value if isinstance(value, bool) else None
-
-
-def _str_tuple(value: Any) -> tuple[str, ...]:
-    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
-        return ()
-    return tuple(item for item in value if isinstance(item, str) and item)
 
 
 def _parse_capabilities(value: Any) -> tuple[str, ...]:

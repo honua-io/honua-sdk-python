@@ -5,12 +5,13 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from honua_sdk.models._helpers import _non_empty_str as _optional_cursor
+from honua_sdk.models._helpers import _strict_int as _optional_int
+
 from ._coerce import (
     SCHEMA_ID,
     GpDiagnosticsContractError,
     JsonObject,
-    _optional_cursor,
-    _optional_int,
     _require_bool,
     _require_mapping,
     _require_strings,

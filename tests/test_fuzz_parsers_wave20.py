@@ -85,7 +85,8 @@ def test_bbox_rejects_extreme_decimal_exponents_and_normalizes_zero() -> None:
 
     with pytest.raises(HonuaInvalidArgumentError, match="bounded finite"):
         _bbox.format_coordinate(Decimal("1e-99999999"))
-    assert _bbox.format_coordinate(Decimal("0.000")) == "0"
+    assert _bbox.format_coordinate(Decimal("0.0")) == "0.0"
+    assert _bbox.format_coordinate(Decimal("0.000")) == "0.000"
     assert _bbox.parse_bbox("0.000,0,1,1") == (Decimal(0), Decimal(0), Decimal(1), Decimal(1))
 
 
@@ -190,9 +191,10 @@ def test_scene_manifest_printing_temporal_geofence_and_surrogates() -> None:
         with pytest.raises(HonuaPrintingError):
             _printing_codec.parse_layout_templates({"results": [{"paramName": "Output_JSON", "value": raw_val}]})
 
-    assert _printing_codec.parse_layout_templates(
-        {"results": [{"paramName": "Output_JSON", "value": "[" * 1000 + "]" * 1000}]}
-    ) == ()
+    with pytest.raises(HonuaPrintingError, match="valid JSON"):
+        _printing_codec.parse_layout_templates(
+            {"results": [{"paramName": "Output_JSON", "value": "[" * 10000 + "]" * 10000}]}
+        )
     with pytest.raises(HonuaPrintingError):
         _printing_codec.parse_layout_templates(
             {"results": [{"paramName": "Output_JSON", "value": "{bad"}]}

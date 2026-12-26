@@ -40,7 +40,7 @@ def format_coordinate(value: float | Decimal) -> str:
         bounded = False
     if not bounded:
         raise HonuaInvalidArgumentError(f"Coordinate must be a bounded finite number; got {value!r}.")
-    return format(Decimal(0) if coordinate.is_zero() else coordinate, "f")
+    return format(coordinate, "f")
 
 
 def parse_bbox(
@@ -97,7 +97,7 @@ def _finite_coordinate(value: object, label: str) -> Decimal:
     try:
         coordinate = _exact_decimal(value)
         if _is_bounded_decimal(coordinate):
-            return Decimal(0) if coordinate.is_zero() else coordinate
+            return coordinate
     except (TypeError, ValueError, OverflowError, InvalidOperation):
         pass
     raise HonuaInvalidArgumentError(f"{label} coordinates must be finite numbers; got {value!r}.")

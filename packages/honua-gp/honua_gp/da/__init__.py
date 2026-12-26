@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterator, Sequence
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, contextmanager
 from types import TracebackType
 from typing import Any, Self
 
@@ -50,6 +50,17 @@ from ._columns import (
     _values_for_row,
 )
 from ._edits import _check_apply_edits_result, _EditResponse, _reject_centroid_write
+
+
+@contextmanager
+def _wrap_da_errors(qualified: str) -> Iterator[None]:
+    """Wrap backend failures in ``ExecuteError`` while passing typed errors and ``StopIteration`` through."""
+    try:
+        yield
+    except (ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError, StopIteration):
+        raise
+    except Exception as exc:
+        raise _wrap_source_error(qualified, exc) from exc
 
 
 def _wrap_source_error(qualified: str, exc: BaseException) -> ExecuteError:
@@ -319,22 +330,15 @@ class SearchCursor(_BaseCursor):
         # ``_wrap_source_error`` then mislabels as a backend failure.
         self._ensure_open()
         if self._iterator is None:
-            try:
+            with _wrap_da_errors(self.qualified_name):
                 self._iterator = self._layer.features(self.where_clause, **self._query_kwargs())
-            except (ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError):
-                raise
-            except Exception as exc:
-                raise _wrap_source_error(self.qualified_name, exc) from exc
         try:
-            feature = next(self._iterator)
+            with _wrap_da_errors(self.qualified_name):
+                feature = next(self._iterator)
         except StopIteration:
             if self._record is not None:
                 self._record["result_shape"] = _shape_of({"rows": self._count})
             raise
-        except (ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError):
-            raise
-        except Exception as exc:
-            raise _wrap_source_error(self.qualified_name, exc) from exc
         self._count += 1
         return _values_for_row(feature, self._columns, oid_field=self._oid_field)
 
@@ -398,14 +402,11 @@ class UpdateCursor(_BaseCursor):
     def __next__(self) -> list[Any]:
         self._ensure_open()
         if self._iterator is None:
-            try:
+            with _wrap_da_errors(self.qualified_name):
                 self._iterator = self._selection()
-            except (ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError):
-                raise
-            except Exception as exc:
-                raise _wrap_source_error(self.qualified_name, exc) from exc
         try:
-            feature = next(self._iterator)
+            with _wrap_da_errors(self.qualified_name):
+                feature = next(self._iterator)
         except StopIteration:
             if self._record is not None:
                 self._record["result_shape"] = _shape_of({
@@ -414,10 +415,6 @@ class UpdateCursor(_BaseCursor):
                     "deletes": self._deleted,
                 })
             raise
-        except (ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError):
-            raise
-        except Exception as exc:
-            raise _wrap_source_error(self.qualified_name, exc) from exc
         self._current_feature = feature
         self._count += 1
         row = _values_for_row(feature, self._columns, oid_field=self._oid_field)
@@ -464,12 +461,8 @@ class UpdateCursor(_BaseCursor):
             kwargs["updates"], self._updates = self._updates, []
         if self._deletes:
             kwargs["deletes"], self._deletes = self._deletes, []
-        try:
+        with _wrap_da_errors(self.qualified_name):
             result = self._source.apply_edits(**kwargs)
-        except (ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError):
-            raise
-        except Exception as exc:
-            raise _wrap_source_error(self.qualified_name, exc) from exc
         return _check_apply_edits_result(result, expected, qualified_name=self.qualified_name)
 
     def _close(
@@ -541,12 +534,8 @@ class InsertCursor(_BaseCursor):
         for start in range(0, len(inserts), INSERT_BATCH_SIZE):
             batch = inserts[start : start + INSERT_BATCH_SIZE]
             expected = {"addResults": [None] * len(batch)}
-            try:
+            with _wrap_da_errors(self.qualified_name):
                 result = self._source.apply_edits(adds=batch)
-            except (ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError):
-                raise
-            except Exception as exc:
-                raise _wrap_source_error(self.qualified_name, exc) from exc
             last_response = _check_apply_edits_result(result, expected, qualified_name=self.qualified_name)
         return last_response
 

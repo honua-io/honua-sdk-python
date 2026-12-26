@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import builtins
 from collections.abc import Mapping
+from dataclasses import dataclass
 from itertools import count
 from operator import attrgetter
 from typing import Any, Unpack
@@ -90,17 +91,28 @@ def _list_page_spec(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _PublishTarget:
+    conn_id: str
+    request: PublishLayerRequest
+
+
+@dataclass(frozen=True, slots=True)
+class _LayerTarget:
+    conn_id: str
+    layer_id: int
+
+
 def _publish_spec(
     transport: SupportsAdminIdempotency,
-    target: tuple[str, PublishLayerRequest],
+    target: _PublishTarget,
     options: AdminWriteOptions,
 ) -> JsonEndpoint[PublishedLayerSummary]:
-    conn_id, request = target
     return JsonEndpoint(
         "POST",
-        _layers_path(conn_id),
+        _layers_path(target.conn_id),
         PublishedLayerSummary.from_dict,
-        json_body=request.to_dict(),
+        json_body=target.request.to_dict(),
         headers=transport._idempotency_headers(options.get("idempotency_key")),
         timeout=options.get("timeout"),
         extra_headers=options.get("extra_headers"),
@@ -108,12 +120,11 @@ def _publish_spec(
 
 
 def _layer_enabled_spec(
-    target: tuple[str, int], body: Mapping[str, bool], options: LayerToggleOptions
+    target: _LayerTarget, body: Mapping[str, bool], options: LayerToggleOptions
 ) -> JsonEndpoint[PublishedLayerSummary]:
-    conn_id, layer_id = target
     return JsonEndpoint(
         "PUT",
-        f"{_layers_path(conn_id)}/{layer_id}/enabled",
+        f"{_layers_path(target.conn_id)}/{target.layer_id}/enabled",
         PublishedLayerSummary.from_dict,
         json_body=body,
         params=_layer_toggle_params(options),
@@ -177,19 +188,23 @@ class AdminLayersClient:
         self, conn_id: str, request: PublishLayerRequest, **options: Unpack[AdminWriteOptions]
     ) -> PublishedLayerSummary:
         """Publish a table as a layer on *conn_id*."""
-        return dispatch_json_sync(self._client, _publish_spec(self._client, (conn_id, request), options))
+        return dispatch_json_sync(self._client, _publish_spec(self._client, _PublishTarget(conn_id, request), options))
 
     def enable(
         self, conn_id: str, layer_id: int, **options: Unpack[LayerToggleOptions]
     ) -> PublishedLayerSummary:
         """Enable *layer_id* on *conn_id*."""
-        return dispatch_json_sync(self._client, _layer_enabled_spec((conn_id, layer_id), {"enabled": True}, options))
+        return dispatch_json_sync(
+            self._client, _layer_enabled_spec(_LayerTarget(conn_id, layer_id), {"enabled": True}, options)
+        )
 
     def disable(
         self, conn_id: str, layer_id: int, **options: Unpack[LayerToggleOptions]
     ) -> PublishedLayerSummary:
         """Disable *layer_id* on *conn_id*."""
-        return dispatch_json_sync(self._client, _layer_enabled_spec((conn_id, layer_id), {"enabled": False}, options))
+        return dispatch_json_sync(
+            self._client, _layer_enabled_spec(_LayerTarget(conn_id, layer_id), {"enabled": False}, options)
+        )
 
     def enable_service(
         self, conn_id: str, **options: Unpack[LayerToggleOptions]
@@ -257,14 +272,16 @@ class AsyncAdminLayersClient:
         self, conn_id: str, request: PublishLayerRequest, **options: Unpack[AdminWriteOptions]
     ) -> PublishedLayerSummary:
         """Publish a table as a layer on *conn_id*."""
-        return await dispatch_json_async(self._client, _publish_spec(self._client, (conn_id, request), options))
+        return await dispatch_json_async(
+            self._client, _publish_spec(self._client, _PublishTarget(conn_id, request), options)
+        )
 
     async def enable(
         self, conn_id: str, layer_id: int, **options: Unpack[LayerToggleOptions]
     ) -> PublishedLayerSummary:
         """Enable *layer_id* on *conn_id*."""
         return await dispatch_json_async(
-            self._client, _layer_enabled_spec((conn_id, layer_id), {"enabled": True}, options)
+            self._client, _layer_enabled_spec(_LayerTarget(conn_id, layer_id), {"enabled": True}, options)
         )
 
     async def disable(
@@ -272,7 +289,7 @@ class AsyncAdminLayersClient:
     ) -> PublishedLayerSummary:
         """Disable *layer_id* on *conn_id*."""
         return await dispatch_json_async(
-            self._client, _layer_enabled_spec((conn_id, layer_id), {"enabled": False}, options)
+            self._client, _layer_enabled_spec(_LayerTarget(conn_id, layer_id), {"enabled": False}, options)
         )
 
     async def enable_service(

@@ -56,6 +56,7 @@ from ._output_artifact import OutputArtifact, read_output_artifact
 from ._overlay_projectors import ANALYSIS_OVERLAY_PROJECTORS
 from ._process_jobs import JobOutcome, submit_and_wait
 from ._projector_helpers import (
+    CallArgs,
     FlagRule,
     TokenRule,
     bind_named_args,
@@ -482,7 +483,7 @@ def run_layer_process(qualified: str, *args: Any, **kwargs: Any) -> Result:
     anchor = anchor_for(qualified)
 
     with record_call(qualified, args=args, kwargs=kwargs, writer=session.audit_writer()) as record:
-        bound = bind_named_args(qualified, entry.positional_params, (args, kwargs))
+        bound = bind_named_args(qualified, entry.positional_params, CallArgs(args, kwargs))
         _validate_where_clause(qualified, bound.get("where_clause"))
         projected = _ProjectedCall(inputs={})
         with wrap_execute_error(qualified, compat_anchor=anchor):

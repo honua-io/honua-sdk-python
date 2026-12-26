@@ -12,7 +12,7 @@ from typing import BinaryIO
 import httpx
 from honua_sdk.errors import HonuaError, HonuaTransportError
 
-from ._export_models import ExportAcceptedResponse, ExportJobStatus, LayerExportResult
+from ._export_models import ExportStreamMetadata, LayerExportResult
 from ._transfer_codec import parse_content_disposition_filename
 from ._transfer_models import DEFAULT_MAX_EXPORT_BYTES
 
@@ -96,10 +96,10 @@ class ExportStreamSink:
     def build_result(
         self,
         headers: Mapping[str, str],
-        metadata: tuple[ExportAcceptedResponse | None, ExportJobStatus | None, str | None] = (None, None, None),
+        metadata: ExportStreamMetadata | None = None,
     ) -> LayerExportResult:
         """Assemble the completed :class:`LayerExportResult`."""
-        accepted, job, download_url = metadata
+        meta = metadata if metadata is not None else ExportStreamMetadata()
         return LayerExportResult(
             status="completed",
             content=bytes(self._buffer) if self._buffer is not None else None,
@@ -107,8 +107,8 @@ class ExportStreamSink:
             bytes_written=self.bytes_written,
             content_type=headers.get("content-type"),
             filename=parse_content_disposition_filename(headers.get("content-disposition")),
-            accepted=accepted,
-            job=job,
-            download_url=download_url,
-            warnings=job.warnings if job is not None else (),
+            accepted=meta.accepted,
+            job=meta.job,
+            download_url=meta.download_url,
+            warnings=meta.job.warnings if meta.job is not None else (),
         )

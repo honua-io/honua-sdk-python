@@ -19,7 +19,7 @@ from ._compat import anchor_for
 from ._dispatch import raise_unsupported
 from ._errors import BACKEND_ERRORS, ErrorWrapOptions, HonuaGpConfigurationError, wrap_execute_error
 from ._layer_reads import attrs_for_feature, open_layer
-from ._projector_helpers import bind_named_args
+from ._projector_helpers import CallArgs, bind_named_args
 from ._session import get_session
 
 _FC_QUALIFIED = "da.FeatureClassToNumPyArray"
@@ -102,7 +102,7 @@ def _normalize_fields(
 def _bind_export_args(qualified: str, args: Sequence[Any], kwargs: Mapping[str, Any]) -> _ExportSpec:
     allow_geometry = qualified == _FC_QUALIFIED
     param_order = _FC_PARAMS if allow_geometry else _TABLE_PARAMS
-    bound = bind_named_args(qualified, param_order, (args, kwargs))
+    bound = bind_named_args(qualified, param_order, CallArgs(args, kwargs))
     if "in_table" not in bound or "field_names" not in bound:
         raise HonuaGpConfigurationError(f"{qualified} requires in_table and field_names arguments.")
     allowed_tokens = _SUPPORTED_SHAPE_TOKENS if allow_geometry else frozenset()

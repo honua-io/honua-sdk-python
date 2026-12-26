@@ -187,7 +187,7 @@ class AsyncHonuaClient(_HonuaClientState):
             result = await client.source(descriptor).query(Query(where="1=1"))
 
     Per-call overrides (``timeout``, ``extra_headers``,
-    ``idempotency_key``) are exposed on every method; use
+    ``idempotency_key``) are exposed on supported request methods; use
     :meth:`with_options` for sticky per-clone overrides (shared
     transport unless ``base_url`` is supplied).
 

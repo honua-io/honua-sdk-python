@@ -1,10 +1,9 @@
 """Pure request builders and response parsers for the data-plane clients.
 
 The sync and async :class:`HonuaClient` / :class:`AsyncHonuaClient`
-implementations historically duplicated every URL/payload/parse step
-across mirrored ``def`` and ``async def`` methods. Those steps don't
-involve any I/O, so they're factored out here as pure functions that
-both clients call. The remaining sync/async wrappers boil down to::
+implementations share every URL/payload/parse step through the pure
+functions here instead of repeating them across ``def`` and ``async def``
+methods. The remaining sync/async wrappers boil down to::
 
     prep = build_xxx(...)
     response = self._request(prep.method, prep.path, ...)

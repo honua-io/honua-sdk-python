@@ -115,7 +115,7 @@ class AsyncHonuaAdminClient(AsyncAdminSubclientsMixin, AsyncAdminTransferMixin):
             services = await admin.list_services()
 
     Per-call overrides (``timeout``, ``extra_headers``,
-    ``idempotency_key``) are exposed on every method; use
+    ``idempotency_key``) are exposed on supported request methods; use
     :meth:`with_options` for sticky per-clone overrides (shared
     transport unless ``base_url`` is supplied).
 

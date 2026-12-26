@@ -75,6 +75,7 @@ portal = Routes(
 _MCP_RESULTS: dict[str, Any] = {
     "initialize": {"protocolVersion": "2025-06-18", "capabilities": {}, "serverInfo": {"name": "honua", "version": "1"}},
     "tools/list": {"tools": [{"name": "find_parks", "annotations": {"readOnlyHint": True}}]},
+    "tools/call": {"content": [{"type": "text", "text": "[]"}], "structuredContent": {"services": []}},
 }
 
 

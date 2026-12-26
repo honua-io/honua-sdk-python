@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from typing import Any
 
 from honua_sdk._redaction import redact_text
@@ -23,7 +24,14 @@ BACKEND_ERRORS: tuple[type[BaseException], ...] = (
     AttributeError,
     OSError,
 )
-DEFAULT_PASSTHROUGH_ERRORS: tuple[type[BaseException], ...] = ()
+
+
+@dataclass(frozen=True)
+class ErrorWrapOptions:
+    """Optional message detail and caught exception types for :func:`wrap_execute_error`."""
+
+    detail: str | None = None
+    caught: tuple[type[BaseException], ...] = (Exception,)
 
 
 class ExecuteError(Exception):
@@ -113,16 +121,16 @@ def wrap_execute_error(
     qualified: str,
     *,
     compat_anchor: str | None = None,
-    detail: str | None = None,
-    caught: tuple[type[BaseException], ...] = (Exception,),
+    options: ErrorWrapOptions | None = None,
 ) -> Iterator[None]:
     """Wrap backend errors into ``ExecuteError`` while preserving the original cause."""
+    opts = options or ErrorWrapOptions()
     try:
         yield
     except (ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError):
         raise
-    except caught as exc:
-        prefix = f"{qualified} {detail}" if detail else f"{qualified} failed"
+    except opts.caught as exc:
+        prefix = f"{qualified} {opts.detail}" if opts.detail else f"{qualified} failed"
         raise ExecuteError(
             f"{prefix}: {exc}",
             function=qualified,
@@ -134,6 +142,7 @@ def wrap_execute_error(
 
 __all__ = [
     "BACKEND_ERRORS",
+    "ErrorWrapOptions",
     "ExecuteError",
     "ExecuteWarning",
     "HonuaGpConfigurationError",

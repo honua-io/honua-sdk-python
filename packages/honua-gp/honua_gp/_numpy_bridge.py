@@ -17,7 +17,7 @@ from typing import Any
 from ._audit import _shape_of, record_call
 from ._compat import anchor_for
 from ._dispatch import raise_unsupported
-from ._errors import BACKEND_ERRORS, HonuaGpConfigurationError, wrap_execute_error
+from ._errors import BACKEND_ERRORS, ErrorWrapOptions, HonuaGpConfigurationError, wrap_execute_error
 from ._layer_reads import attrs_for_feature, open_layer
 from ._projector_helpers import bind_named_args
 from ._session import get_session
@@ -283,7 +283,11 @@ def _export_to_numpy(qualified: str, args: Sequence[Any], kwargs: Mapping[str, A
     with record_call(qualified, args=args, kwargs=kwargs, writer=session.audit_writer()) as record:
         spec = _bind_export_args(qualified, args, kwargs)
         np = _require_numpy(qualified)
-        with wrap_execute_error(qualified, compat_anchor=anchor_for(qualified), caught=BACKEND_ERRORS):
+        with wrap_execute_error(
+            qualified,
+            compat_anchor=anchor_for(qualified),
+            options=ErrorWrapOptions(caught=BACKEND_ERRORS),
+        ):
             features, fields, oid_field, schema_types = _fetch_features(spec)
             rows = _prepare_rows(features, spec, _RowContext(fields=fields, oid_field=oid_field))
             array = _build_structured_array(np, fields, _ArrayInput(rows=rows, schema_types=schema_types))

@@ -51,6 +51,7 @@ from ._audit import _shape_of, record_call
 from ._compat import anchor_for, entry_for
 from ._environment import check_raster_environment
 from ._errors import (
+    ErrorWrapOptions,
     HonuaGpConfigurationError,
     wrap_execute_error,
 )
@@ -371,7 +372,7 @@ def _consume(
         with wrap_execute_error(
             qualified,
             compat_anchor=anchor,
-            detail=f"failed to read its {kind} output",
+            options=ErrorWrapOptions(detail=f"failed to read its {kind} output"),
         ):
             return _consume_json(results)
     return RasterResult(

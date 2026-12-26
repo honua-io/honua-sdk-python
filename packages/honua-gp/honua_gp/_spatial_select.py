@@ -15,7 +15,7 @@ from ._audit import _shape_of, record_call
 from ._compat import anchor_for, entry_for
 from ._dispatch import raise_unsupported
 from ._distance import Distance, parse_optional_distance
-from ._errors import BACKEND_ERRORS, HonuaGpConfigurationError, wrap_execute_error
+from ._errors import BACKEND_ERRORS, ErrorWrapOptions, HonuaGpConfigurationError, wrap_execute_error
 from ._geojson import geometry_to_geojson, materialize_feature_collection
 from ._layer_reads import LayerReader, dataset_srid, layer_alias
 from ._projector_helpers import bind_named_args
@@ -239,7 +239,11 @@ def select_layer_by_location(*args: Any, **kwargs: Any) -> Selection:
             raise HonuaGpConfigurationError(
                 f"SelectLayerByLocation requires a layer registered via MakeFeatureLayer; got {spec.in_layer!r}."
             )
-        with wrap_execute_error(_QUALIFIED, compat_anchor=anchor_for(_QUALIFIED), caught=BACKEND_ERRORS):
+        with wrap_execute_error(
+            _QUALIFIED,
+            compat_anchor=anchor_for(_QUALIFIED),
+            options=ErrorWrapOptions(caught=BACKEND_ERRORS),
+        ):
             selection = change_selection(alias, spec.selection_type, _match_finder(spec, session=session))
         record["result_shape"] = _shape_of({"layer": alias.name, "count": selection.count})
         return selection

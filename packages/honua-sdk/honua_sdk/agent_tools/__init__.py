@@ -4,12 +4,6 @@ from __future__ import annotations
 
 from honua_sdk._redaction import redact_text
 
-from ._admin_bridge import (
-    DEFAULT_ADMIN_TOOL_PREFIX,
-    AdminToolFilter,
-    admin_tool_name,
-    build_admin_raw_tool_schemas,
-)
 from ._executor import (
     HonuaAgentToolkit,
     ToolErrorDetail,
@@ -40,10 +34,8 @@ from ._schemas import (
 
 __all__ = [
     "CORE_TOOL_SPECS",
-    "DEFAULT_ADMIN_TOOL_PREFIX",
     "DEFAULT_MAX_FEATURES",
     "DEFAULT_MAX_RESPONSE_BYTES",
-    "AdminToolFilter",
     "AgentSafetyPolicy",
     "AgentSafetyViolation",
     "ConfirmationCallback",
@@ -58,8 +50,6 @@ __all__ = [
     "ToolResult",
     "ToolSpec",
     "ToolkitOptions",
-    "admin_tool_name",
-    "build_admin_raw_tool_schemas",
     "default_tool_registry",
     "measure_json_bytes",
     "redact_text",

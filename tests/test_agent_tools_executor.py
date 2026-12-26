@@ -5,12 +5,10 @@ from __future__ import annotations
 import asyncio
 import json
 import warnings
-from dataclasses import replace
 from typing import Any
 
 import httpx
 import pytest
-from honua_admin.raw import AsyncRawAdminClient, AsyncRawClientOptions, RawAdminClient, RawClientOptions
 
 from _process_requests import AREA_INPUTS, BUFFER_INPUTS
 from honua_sdk import (
@@ -24,7 +22,6 @@ from honua_sdk import (
     HonuaTransportError,
 )
 from honua_sdk.agent_tools import (
-    AdminToolFilter,
     AgentSafetyPolicy,
     HonuaAgentToolkit,
     SafetyViolationCode,
@@ -163,40 +160,12 @@ def test_sync_toolkit_gp_execute_confirmation_and_job_failure_receipt() -> None:
         assert "Traceback" not in failed.to_json()
 
 
-def test_sync_toolkit_admin_raw_bridge_and_missing_admin_client() -> None:
-    transport = httpx.MockTransport(_mock_handler)
-    admin_filter = AdminToolFilter(operation_ids=frozenset({"SearchCoordinateSystemsV1"}))
-    with (
-        HonuaClient(BASE_URL, transport=transport) as client,
-        RawAdminClient(BASE_URL, options=RawClientOptions(transport=transport)) as admin_client,
-    ):
-        toolkit = HonuaAgentToolkit(client, ToolkitOptions(admin_client=admin_client, admin_filter=admin_filter))
-        res = toolkit.invoke("honua_admin_search_coordinate_systems_v1", {"query_params": {"q": "4326"}})
-        assert res.ok is True
-        assert res.data["operation_id"] == "SearchCoordinateSystemsV1"
-        assert res.data["status_code"] == 200
-        assert res.data["data"]["items"][0]["wkid"] == 4326
-
-        no_admin = HonuaAgentToolkit(client, ToolkitOptions(admin_filter=admin_filter))
-        err = no_admin.invoke("honua_admin_search_coordinate_systems_v1", {})
-        assert err.ok is False
-        assert err.error is not None
-        assert err.error.code == "invalid_arguments"
-
-
 @pytest.mark.anyio
-async def test_async_toolkit_executes_core_gp_and_admin_tools() -> None:
+async def test_async_toolkit_executes_core_and_gp_tools() -> None:
     transport = httpx.MockTransport(_mock_handler)
     policy = AgentSafetyPolicy(allow_mutations=True, confirmation_token="async-ok")
-    admin_filter = AdminToolFilter(operation_ids=frozenset({"SearchCoordinateSystemsV1"}))
-    async with (
-        AsyncHonuaClient(BASE_URL, transport=transport) as client,
-        AsyncRawAdminClient(BASE_URL, options=AsyncRawClientOptions(transport=transport)) as admin_client,
-    ):
-        toolkit = HonuaAgentToolkit(
-            client,
-            ToolkitOptions(policy=policy, admin_client=admin_client, admin_filter=admin_filter),
-        )
+    async with AsyncHonuaClient(BASE_URL, transport=transport) as client:
+        toolkit = HonuaAgentToolkit(client, ToolkitOptions(policy=policy))
         assert (await toolkit.ainvoke("honua_list_services")).ok is True
         assert (await toolkit.ainvoke("honua_describe_layer", {"service_id": "maui-parcels", "layer_id": 1})).ok is True
         assert (await toolkit.ainvoke("honua_query_features", {"service_id": "maui-parcels", "layer_id": 1})).ok is True
@@ -209,38 +178,11 @@ async def test_async_toolkit_executes_core_gp_and_admin_tools() -> None:
             {"process_id": "geometry.buffer", "inputs": BUFFER_INPUTS, "confirmation_token": "async-ok"},
         )
         assert gp_res.ok is True
-        admin_res = await toolkit.ainvoke("honua_admin_search_coordinate_systems_v1", {})
-        assert admin_res.ok is True
-        assert admin_res.data["status_code"] == 200
 
         wrong_mode = toolkit.invoke("honua_list_services")
         assert wrong_mode.ok is False
         assert wrong_mode.error is not None
         assert wrong_mode.error.code == "invalid_arguments"
-
-
-@pytest.mark.parametrize(
-    ("operation_id", "advice"), [("SearchCoordinateSystemsV1", None), ("createAlertZone", "Do not repeat the call")]
-)
-def test_an_admin_change_is_reported_when_its_reply_is_over_the_size_limit(
-    operation_id: str, advice: str | None
-) -> None:
-    transport = httpx.MockTransport(lambda _request: httpx.Response(200, json={"rows": "x" * 2000}))
-    options = ToolkitOptions(
-        policy=AgentSafetyPolicy(
-            allow_mutations=True, require_confirmation_for_mutations=False, max_response_bytes=1000
-        ),
-        admin_filter=AdminToolFilter(operation_ids=frozenset({operation_id}), include_mutating=True),
-    )
-    admin_options = RawClientOptions(transport=transport)
-    with HonuaClient(BASE_URL, transport=transport) as client, RawAdminClient(BASE_URL, options=admin_options) as admin:
-        toolkit = HonuaAgentToolkit(client, replace(options, admin_client=admin))
-        (tool,) = [tool.name for tool in toolkit.list_tools() if tool.name.startswith("honua_admin_")]
-        result = toolkit.invoke(tool, {"body": {}} if advice else {})
-    assert result.ok is (advice is not None)
-    if advice is not None:
-        assert result.metadata["result_omitted"] is True
-        assert advice in result.data["next_step"]
 
 
 def test_error_receipt_serialization_and_safety_refusals() -> None:
@@ -292,9 +234,8 @@ def test_error_receipt_serialization_and_safety_refusals() -> None:
 async def test_toolkit_validation_edge_cases_and_client_mode_checks() -> None:
     transport = httpx.MockTransport(_mock_handler)
     policy = AgentSafetyPolicy(allow_mutations=True, confirmation_token="tok")
-    admin_filter = AdminToolFilter(operation_ids=frozenset({"SearchCoordinateSystemsV1"}))
     with HonuaClient(BASE_URL, transport=transport) as client:
-        toolkit = HonuaAgentToolkit(client, ToolkitOptions(policy=policy, admin_filter=admin_filter))
+        toolkit = HonuaAgentToolkit(client, ToolkitOptions(policy=policy))
         assert toolkit.policy == policy
         assert toolkit.registry.has("honua_list_services")
 
@@ -318,47 +259,6 @@ async def test_toolkit_validation_edge_cases_and_client_mode_checks() -> None:
         async_on_sync = await toolkit.ainvoke("honua_list_services")
         assert async_on_sync.ok is False and async_on_sync.error is not None
         assert async_on_sync.error.code == "invalid_arguments"
-
-        async_no_admin = await toolkit.ainvoke("honua_admin_search_coordinate_systems_v1")
-        assert async_no_admin.ok is False
-
-
-def test_admin_client_origin_validation_and_header_injection_blocks() -> None:
-    transport = httpx.MockTransport(_mock_handler)
-    admin_filter = AdminToolFilter(operation_ids=frozenset({"SearchCoordinateSystemsV1"}))
-    with (
-        HonuaClient(BASE_URL, transport=transport) as data_client,
-        RawAdminClient("http://127.0.0.1:9000", options=RawClientOptions(transport=transport)) as local_admin,
-        RawAdminClient(BASE_URL, options=RawClientOptions(transport=transport)) as public_admin,
-    ):
-        ssrf_toolkit = HonuaAgentToolkit(
-            data_client,
-            ToolkitOptions(admin_client=local_admin, admin_filter=admin_filter),
-        )
-        blocked = ssrf_toolkit.invoke("honua_admin_search_coordinate_systems_v1", {})
-        assert blocked.ok is False and blocked.error is not None
-        assert blocked.error.code == SafetyViolationCode.SSRF_BLOCKED.value
-
-        toolkit = HonuaAgentToolkit(
-            data_client,
-            ToolkitOptions(admin_client=public_admin, admin_filter=admin_filter),
-        )
-        for bad_headers in (
-            {"Authorization": "Bearer evil"},
-            {"X-API-Key": "evil"},
-            {"Cookie": "session=evil"},
-            {"Proxy-Authorization": "Basic evil"},
-            {"Host": "internal.service"},
-            {"X-HTTP-Method-Override": "DELETE"},
-            {"X-Forwarded-Proto": "https"},
-            {"Accept": "line1\r\nInjected: 1"},
-        ):
-            res = toolkit.invoke("honua_admin_search_coordinate_systems_v1", {"headers": bad_headers})
-            assert res.ok is False and res.error is not None
-            assert res.error.code == SafetyViolationCode.INVALID_ARGUMENT.value
-
-        ok_res = toolkit.invoke("honua_admin_search_coordinate_systems_v1", {"headers": {"accept-language": "haw", "If-Match": "1"}})
-        assert ok_res.ok is True
 
 
 def test_explicit_none_and_numeric_bounds_validation() -> None:
@@ -465,14 +365,8 @@ def test_toolkit_invoke_redacts_secrets_from_transport_errors() -> None:
 
 def test_toolkit_blocks_clients_with_follow_redirects_enabled() -> None:
     transport = httpx.MockTransport(_mock_handler)
-    admin_filter = AdminToolFilter(operation_ids=frozenset({"SearchCoordinateSystemsV1"}))
     with (
         HonuaClient(BASE_URL, transport=transport, follow_redirects=True) as redirecting_client,
-        HonuaClient(BASE_URL, transport=transport) as safe_client,
-        RawAdminClient(
-            BASE_URL,
-            options=RawClientOptions(transport=transport, follow_redirects=True),
-        ) as redirecting_admin,
         httpx.Client(base_url=BASE_URL, transport=transport, follow_redirects=True) as raw_http,
         HonuaClient(BASE_URL, client=raw_http) as wrapped_redirecting,
     ):
@@ -483,13 +377,6 @@ def test_toolkit_blocks_clients_with_follow_redirects_enabled() -> None:
         res_wrapped = HonuaAgentToolkit(wrapped_redirecting).invoke("honua_list_services")
         assert res_wrapped.ok is False and res_wrapped.error is not None
         assert res_wrapped.error.code == SafetyViolationCode.SSRF_BLOCKED.value
-
-        res_admin = HonuaAgentToolkit(
-            safe_client,
-            ToolkitOptions(admin_client=redirecting_admin, admin_filter=admin_filter),
-        ).invoke("honua_admin_search_coordinate_systems_v1", {})
-        assert res_admin.ok is False and res_admin.error is not None
-        assert res_admin.error.code == SafetyViolationCode.SSRF_BLOCKED.value
 
 
 

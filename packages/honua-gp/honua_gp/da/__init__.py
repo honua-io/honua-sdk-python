@@ -49,7 +49,7 @@ from ._columns import (
     _value_tokens,
     _values_for_row,
 )
-from ._edits import _check_apply_edits_result, _EditResponse
+from ._edits import _check_apply_edits_result, _EditResponse, _reject_centroid_write
 
 
 def _wrap_source_error(qualified: str, exc: BaseException) -> ExecuteError:
@@ -73,6 +73,7 @@ def _wrap_source_error(qualified: str, exc: BaseException) -> ExecuteError:
 
 
 _SQL_CLAUSE_TUPLE_LEN = 2
+INSERT_BATCH_SIZE = 500
 _LOGGER = logging.getLogger("honua_gp.da")
 
 
@@ -237,6 +238,7 @@ class _BaseCursor:
         self._source = self._layer.source
         if isinstance(self._source, OutputArtifactSource):
             raise self._source.refusal(self.qualified_name, OUTPUT_READ_ONLY_REASON)
+        _reject_centroid_write(self._columns, self._layer.geometry_type)
 
     # subclasses implement these
     def _open(self) -> None: ...
@@ -535,14 +537,18 @@ class InsertCursor(_BaseCursor):
         if not hasattr(self._source, "apply_edits"):
             raise HonuaGpConfigurationError("Configured source does not expose apply_edits.")
         inserts, self._inserts = self._inserts, []
-        expected = {"addResults": [None] * len(inserts)}
-        try:
-            result = self._source.apply_edits(adds=inserts)
-        except (ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError):
-            raise
-        except Exception as exc:
-            raise _wrap_source_error(self.qualified_name, exc) from exc
-        return _check_apply_edits_result(result, expected, qualified_name=self.qualified_name)
+        last_response: _EditResponse | None = None
+        for start in range(0, len(inserts), INSERT_BATCH_SIZE):
+            batch = inserts[start : start + INSERT_BATCH_SIZE]
+            expected = {"addResults": [None] * len(batch)}
+            try:
+                result = self._source.apply_edits(adds=batch)
+            except (ExecuteError, HonuaGpConfigurationError, HonuaGpResolveError):
+                raise
+            except Exception as exc:
+                raise _wrap_source_error(self.qualified_name, exc) from exc
+            last_response = _check_apply_edits_result(result, expected, qualified_name=self.qualified_name)
+        return last_response
 
     def _close(
         self,

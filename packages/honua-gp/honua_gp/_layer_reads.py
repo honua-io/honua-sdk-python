@@ -188,6 +188,20 @@ class LayerReader:
 
         return fields_of_schema(self._schema)
 
+    @cached_property
+    def geometry_type(self) -> str | None:
+        """Geometry type reported by the layer schema, if known."""
+
+        direct = getattr(self._schema, "geometry_type", None)
+        if isinstance(direct, str) and direct.strip():
+            return direct.strip()
+        raw = getattr(self._schema, "raw", None)
+        if isinstance(raw, Mapping):
+            candidate = raw.get("geometryType") or raw.get("geometry_type")
+            if isinstance(candidate, str) and candidate.strip():
+                return candidate.strip()
+        return None
+
     @property
     def filter(self) -> str | None:
         return self.alias.where if self.alias is not None else None

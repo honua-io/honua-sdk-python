@@ -29,7 +29,17 @@ class LayerServer:
         if path == _SERVICE:
             return httpx.Response(200, json={"layers": [{"id": 0, "name": "assets"}]})
         if path == f"{_SERVICE}/0":
-            return httpx.Response(200, json={"id": 0, "fields": [{"name": "OBJECTID", "type": "esriFieldTypeOID"}]})
+            return httpx.Response(
+                200,
+                json={
+                    "id": 0,
+                    "fields": [
+                        {"name": "OBJECTID", "type": "esriFieldTypeOID"},
+                        {"name": "kind", "type": "esriFieldTypeString"},
+                        {"name": "state", "type": "esriFieldTypeString"},
+                    ],
+                },
+            )
         if path == f"{_SERVICE}/0/query":
             encoded = request.content.decode() if request.method == "POST" else request.url.query.decode()
             return self._query(dict(parse_qsl(encoded)))

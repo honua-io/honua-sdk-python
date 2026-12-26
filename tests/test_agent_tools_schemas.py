@@ -3,18 +3,14 @@
 from __future__ import annotations
 
 import pytest
-from honua_admin.raw import ADMIN_API_OPERATION_COUNT, ADMIN_OPERATIONS
 
 import honua_sdk
 from honua_sdk.agent_tools import (
     CORE_TOOL_SPECS,
-    AdminToolFilter,
     AgentSafetyPolicy,
     ToolEffect,
     ToolRegistry,
     ToolSpec,
-    admin_tool_name,
-    build_admin_raw_tool_schemas,
     default_tool_registry,
 )
 
@@ -106,48 +102,6 @@ def test_registry_register_lookup_and_policy_filtering() -> None:
         )
 
 
-def test_admin_raw_tool_schemas_default_read_only_and_full_catalog() -> None:
-    read_only_specs = build_admin_raw_tool_schemas()
-    expected_read_count = sum(1 for op in ADMIN_OPERATIONS.values() if not op.mutating)
-    assert len(read_only_specs) == expected_read_count
-    assert all(not spec.mutating for spec in read_only_specs)
-    assert all(spec.effect is ToolEffect.READ for spec in read_only_specs)
-
-    all_specs = build_admin_raw_tool_schemas(AdminToolFilter(include_mutating=True))
-    assert len(all_specs) == ADMIN_API_OPERATION_COUNT
-
-
-def test_admin_raw_tool_schemas_extracts_path_params_and_filters() -> None:
-    specs = build_admin_raw_tool_schemas(
-        AdminToolFilter(
-            operation_ids=frozenset({"acknowledgeObservabilityAlert", "SearchCoordinateSystemsV1"}),
-            include_mutating=True,
-            tool_prefix="adm_",
-        )
-    )
-    by_name = {spec.name: spec for spec in specs}
-    assert set(by_name) == {
-        admin_tool_name("SearchCoordinateSystemsV1", "adm_"),
-        admin_tool_name("acknowledgeObservabilityAlert", "adm_"),
-    }
-
-    ack_spec = by_name["adm_acknowledge_observability_alert"]
-    assert ack_spec.mutating is True
-    assert ack_spec.effect is ToolEffect.MUTATION
-    assert "path_params" in ack_spec.input_schema["required"]
-    path_props = ack_spec.input_schema["properties"]["path_params"]
-    assert path_props["required"] == ["eventId"]
-    assert "body" in ack_spec.input_schema["properties"]
-    assert "confirmation_token" in ack_spec.input_schema["properties"]
-
-    search_spec = by_name["adm_search_coordinate_systems_v1"]
-    assert search_spec.mutating is False
-    assert "required" not in search_spec.input_schema
-    assert "confirmation_token" not in search_spec.input_schema["properties"]
-
-
-def test_admin_raw_tool_schemas_tag_filtering_is_case_insensitive() -> None:
-    specs = build_admin_raw_tool_schemas(AdminToolFilter(tags=frozenset({"import"})))
-    assert specs
-    for spec in specs:
-        assert "import" in {tag.lower() for tag in spec.tags}
+def test_default_registry_contains_no_admin_raw_operations() -> None:
+    names = [spec.name for spec in default_tool_registry().list_tools()]
+    assert not any(name.startswith("honua_admin_") for name in names)

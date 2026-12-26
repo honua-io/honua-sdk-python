@@ -12,7 +12,6 @@ import pytest
 
 from honua_sdk import HonuaClient, connect
 from honua_sdk.agent_tools import (
-    AdminToolFilter,
     AgentSafetyPolicy,
     HonuaAgentToolkit,
     ToolkitOptions,
@@ -189,7 +188,7 @@ def _listed_tools(group: str | None) -> set[str]:
         for name, capability in _SERVER_CAPABILITIES.items()
     ]
     with _connect_to_server_with(capabilities) as client:
-        options = ToolkitOptions(policy=_permit_all(), admin_filter=AdminToolFilter(include_mutating=True))
+        options = ToolkitOptions(policy=_permit_all())
         toolkit = HonuaAgentToolkit(client, options)
         listed = {spec.name for spec in toolkit.list_tools()}
         assert {tool["name"] for tool in toolkit.to_mcp_tools()} == listed

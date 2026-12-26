@@ -12008,13 +12008,11 @@
     },
     "honua_sdk.agent_tools": {
       "exports": [
-        "AdminToolFilter",
         "AgentSafetyPolicy",
         "AgentSafetyViolation",
         "CORE_TOOL_SPECS",
         "ConfirmationCallback",
         "ConfirmationRequest",
-        "DEFAULT_ADMIN_TOOL_PREFIX",
         "DEFAULT_MAX_FEATURES",
         "DEFAULT_MAX_RESPONSE_BYTES",
         "DnsResolver",
@@ -12027,8 +12025,6 @@
         "ToolResult",
         "ToolSpec",
         "ToolkitOptions",
-        "admin_tool_name",
-        "build_admin_raw_tool_schemas",
         "default_tool_registry",
         "measure_json_bytes",
         "redact_text",
@@ -12036,34 +12032,6 @@
         "serialize_error"
       ],
       "symbols": {
-        "AdminToolFilter": {
-          "fields": [
-            {
-              "annotation": "frozenset[str] | None",
-              "default": "None",
-              "name": "tags"
-            },
-            {
-              "annotation": "frozenset[str] | None",
-              "default": "None",
-              "name": "operation_ids"
-            },
-            {
-              "annotation": "bool",
-              "default": "False",
-              "name": "include_mutating"
-            },
-            {
-              "annotation": "str",
-              "default": "'honua_admin_'",
-              "name": "tool_prefix"
-            }
-          ],
-          "kind": "class",
-          "module": "honua_sdk.agent_tools._admin_bridge",
-          "qualname": "AdminToolFilter",
-          "signature": "(tags: 'frozenset[str] | None' = None, operation_ids: 'frozenset[str] | None' = None, include_mutating: 'bool' = False, tool_prefix: 'str' = 'honua_admin_') -> None"
-        },
         "AgentSafetyPolicy": {
           "fields": [
             {
@@ -12185,11 +12153,6 @@
           "module": "honua_sdk.agent_tools._safety",
           "qualname": "ConfirmationRequest",
           "signature": "(tool_name: 'str', effect: 'ToolEffect', arguments: 'Mapping[str, Any]', confirmation_token: 'str | None' = None) -> None"
-        },
-        "DEFAULT_ADMIN_TOOL_PREFIX": {
-          "kind": "constant",
-          "type": "str",
-          "value": "'honua_admin_'"
         },
         "DEFAULT_MAX_FEATURES": {
           "kind": "constant",
@@ -12512,34 +12475,12 @@
               "annotation": "ToolRegistry | None",
               "default": "None",
               "name": "registry"
-            },
-            {
-              "annotation": "Any | None",
-              "default": "None",
-              "name": "admin_client"
-            },
-            {
-              "annotation": "AdminToolFilter | None",
-              "default": "None",
-              "name": "admin_filter"
             }
           ],
           "kind": "class",
           "module": "honua_sdk.agent_tools._executor",
           "qualname": "ToolkitOptions",
-          "signature": "(policy: 'AgentSafetyPolicy' = <factory>, registry: 'ToolRegistry | None' = None, admin_client: 'Any | None' = None, admin_filter: 'AdminToolFilter | None' = None) -> None"
-        },
-        "admin_tool_name": {
-          "kind": "function",
-          "module": "honua_sdk.agent_tools._admin_bridge",
-          "qualname": "admin_tool_name",
-          "signature": "(operation_id: 'str', prefix: 'str' = 'honua_admin_') -> 'str'"
-        },
-        "build_admin_raw_tool_schemas": {
-          "kind": "function",
-          "module": "honua_sdk.agent_tools._admin_bridge",
-          "qualname": "build_admin_raw_tool_schemas",
-          "signature": "(tool_filter: 'AdminToolFilter | None' = None) -> 'tuple[ToolSpec, ...]'"
+          "signature": "(policy: 'AgentSafetyPolicy' = <factory>, registry: 'ToolRegistry | None' = None) -> None"
         },
         "default_tool_registry": {
           "kind": "function",

@@ -20,17 +20,31 @@ _SHAPE_TOKENS = frozenset({"SHAPE@", "SHAPE@JSON", "SHAPE@X", "SHAPE@Y", "SHAPE@
 def _named_columns(requested: Sequence[str], layer: LayerReader) -> tuple[str, ...]:
     """The requested columns with ``*`` replaced by every field of the layer, in the layer's order."""
 
-    if "*" not in requested:
-        return tuple(requested)
     is_job_result = isinstance(layer.source, OutputArtifactSource)
     names = layer.source.field_names() if is_job_result else tuple(field.name for field in layer.fields)
-    if not names and not is_job_result:
-        reason = f": {layer.schema_error}" if layer.schema_error is not None else ""
-        raise HonuaGpConfigurationError(
-            f"field_names='*' needs the layer's list of fields, which the source does not give{reason}. "
-            "Name the fields."
-        ) from layer.schema_error
-    return tuple(dict.fromkeys(column for name in requested for column in (names if name == "*" else (name,))))
+    if "*" in requested:
+        if not names and not is_job_result:
+            reason = f": {layer.schema_error}" if layer.schema_error is not None else ""
+            raise HonuaGpConfigurationError(
+                f"field_names='*' needs the layer's list of fields, which the source does not give{reason}. "
+                "Name the fields."
+            ) from layer.schema_error
+        expanded = tuple(dict.fromkeys(column for name in requested for column in (names if name == "*" else (name,))))
+    else:
+        expanded = tuple(requested)
+    if names:
+        canonical = {name.upper(): name for name in names}
+        for column in expanded:
+            upper = column.upper()
+            if upper in _SHAPE_TOKENS or upper == "OID@":
+                continue
+            if upper not in canonical:
+                valid = ", ".join(names)
+                label = layer.alias.name if layer.alias is not None else layer.source
+                raise HonuaGpConfigurationError(
+                    f"Unknown field {column!r} on {label!r}. Valid fields: {valid}."
+                )
+    return expanded
 
 
 def _value_tokens(columns: Sequence[str], layer: LayerReader) -> tuple[str, ...]:
@@ -44,6 +58,7 @@ def _values_for_row(
     feature: Any, fields: Sequence[str], *, oid_field: str = DEFAULT_OID_FIELD
 ) -> tuple[Any, ...]:
     attrs = attrs_for_feature(feature)
+    attrs_by_lower = {str(key).lower(): value for key, value in attrs.items()}
 
     geometry = getattr(feature, "geometry", None)
     if geometry is None and isinstance(feature, Mapping):
@@ -57,7 +72,7 @@ def _values_for_row(
         elif upper == "OID@":
             out.append(oid_from_feature(feature, attrs, oid_field=oid_field))
         else:
-            out.append(attrs.get(field))
+            out.append(attrs[field] if field in attrs else attrs_by_lower.get(field.lower()))
     return tuple(out)
 
 

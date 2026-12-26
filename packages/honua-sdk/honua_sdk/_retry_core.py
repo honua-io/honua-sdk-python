@@ -245,7 +245,7 @@ def batched_answer(response: httpx.Response) -> httpx.Response | None:
     if not isinstance(answers, list) or len(answers) != 1 or not isinstance(answers[0], Mapping):
         return None
     status, headers = answers[0].get("status"), answers[0].get("headers") or {}
-    if not isinstance(status, int) or not isinstance(headers, Mapping):
+    if not isinstance(status, int) or isinstance(status, bool) or not isinstance(headers, Mapping):
         return None
     kept = {name: str(value) for name, value in headers.items() if name.lower() in _HEADERS_ABOUT_RETRIES}
     return httpx.Response(status, json=answers[0].get("body"), headers=kept)

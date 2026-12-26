@@ -209,6 +209,7 @@ def raise_for_oauth_error(response: httpx.Response, payload: Mapping[str, Any] |
         return
     body = payload if payload is not None else _try_parse_json(response)
     error_code = read_optional_str(body, "error") or "token_request_failed"
+    error_code = redact_text(error_code)
     description = read_optional_str(body, "error_description")
     if description:
         description = redact_text(description)
@@ -248,7 +249,10 @@ def _parse_expires_in(value: Any, *, now: datetime | None = None) -> datetime | 
     if parsed is None or not math.isfinite(parsed) or parsed < 0:
         return None
     reference = now or datetime.now(UTC)
-    return reference + timedelta(seconds=parsed)
+    try:
+        return reference + timedelta(seconds=parsed)
+    except OverflowError:
+        return None
 
 
 def post_oauth_form(

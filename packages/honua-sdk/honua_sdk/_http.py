@@ -34,6 +34,7 @@ from .errors import (
     HonuaError,
     HonuaHttpError,
     HonuaInvalidArgumentError,
+    HonuaNotFoundError,
     HonuaRateLimitError,
     HonuaResponseError,
     HonuaTimeoutError,
@@ -514,6 +515,17 @@ def _dispatch_error_from_context(ctx: HttpErrorContext) -> HonuaHttpError:
     is_auth = (ctx.error_code in _GEOSERVICES_AUTH_CODES) if is_geoservices else (ctx.status_code in (401, 403))
     if is_auth:
         return HonuaAuthError(
+            ctx.status_code,
+            ctx.message,
+            body=ctx.body,
+            request_id=ctx.request_id,
+            headers=ctx.headers,
+            error_code=ctx.error_code,
+            receipt=ctx.receipt,
+        )
+    is_not_found = (ctx.error_code == 404) if is_geoservices else (ctx.status_code == 404)
+    if is_not_found:
+        return HonuaNotFoundError(
             ctx.status_code,
             ctx.message,
             body=ctx.body,

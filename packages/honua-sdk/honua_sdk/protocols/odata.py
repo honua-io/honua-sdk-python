@@ -83,12 +83,36 @@ def _row_limit(limit: int | None, query: ODataQuery | None, extra_params: Params
     return min(limits, default=None)
 
 
+def _validate_entity_set(entity_set: str) -> str:
+    cleaned = entity_set.strip()
+    if not cleaned or cleaned in {".", ".."} or any(ch in cleaned for ch in "/\\?#"):
+        raise ValueError(f"OData entity_set {entity_set!r} must be a single path segment.")
+    return cleaned
+
+
+def _entity_set_path(root: str, *, layer_id: int | None, entity_set: str | None) -> str:
+    if layer_id is not None:
+        return f"{root}/Layers({layer_id})/Features"
+    if entity_set is None:
+        return f"{root}/Features"
+    return f"{root}/{_validate_entity_set(entity_set)}"
+
+
 # gen_sync: begin ODataClient from AsyncODataClient
 # AUTO-GENERATED from AsyncODataClient by scripts/gen_sync.py — do not edit by hand.
 class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
     """Synchronous OData v4 wrapper."""
 
     root = "/odata"
+    _entity_set: str | None = None
+
+    def entity_set(self, name: str) -> ODataClient:
+        """Return a client view reading from the named OData entity set."""
+        validated = _validate_entity_set(name)
+        scoped = type(self)(self.client)
+        scoped.root = self.root
+        scoped._entity_set = validated
+        return scoped
 
     def service_document(
         self,
@@ -235,7 +259,7 @@ class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> JsonObject:
-        path = f"{self.root}/Features" if layer_id is None else f"{self.root}/Layers({layer_id})/Features"
+        path = _entity_set_path(self.root, layer_id=layer_id, entity_set=self._entity_set)
         payload = self._read(
             path,
             _odata_params(
@@ -267,7 +291,7 @@ class ODataClient(_SyncODataCrudMixin, _SyncProtocol):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> Iterator[JsonObject]:
-        path = f"{self.root}/Features" if layer_id is None else f"{self.root}/Layers({layer_id})/Features"
+        path = _entity_set_path(self.root, layer_id=layer_id, entity_set=self._entity_set)
         yield from self._odata_pages(
             path,
             query=query,
@@ -421,6 +445,15 @@ class AsyncODataClient(_AsyncODataCrudMixin, _AsyncProtocol):
     """Async OData v4 wrapper."""
 
     root = "/odata"
+    _entity_set: str | None = None
+
+    def entity_set(self, name: str) -> AsyncODataClient:
+        """Return a client view reading from the named OData entity set."""
+        validated = _validate_entity_set(name)
+        scoped = type(self)(self.client)
+        scoped.root = self.root
+        scoped._entity_set = validated
+        return scoped
 
     async def service_document(
         self,
@@ -570,7 +603,7 @@ class AsyncODataClient(_AsyncODataCrudMixin, _AsyncProtocol):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> JsonObject:
-        path = f"{self.root}/Features" if layer_id is None else f"{self.root}/Layers({layer_id})/Features"
+        path = _entity_set_path(self.root, layer_id=layer_id, entity_set=self._entity_set)
         payload = await self._read(
             path,
             _odata_params(
@@ -602,7 +635,7 @@ class AsyncODataClient(_AsyncODataCrudMixin, _AsyncProtocol):
         timeout: float | httpx.Timeout | None = None,
         extra_headers: Mapping[str, str] | None = None,
     ) -> AsyncIterator[JsonObject]:
-        path = f"{self.root}/Features" if layer_id is None else f"{self.root}/Layers({layer_id})/Features"
+        path = _entity_set_path(self.root, layer_id=layer_id, entity_set=self._entity_set)
         async for page in self._odata_pages(
             path,
             query=query,

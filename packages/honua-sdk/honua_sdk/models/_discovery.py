@@ -72,6 +72,42 @@ class DataPlaneCapabilities:
         )
 
     @classmethod
+    def from_manifest(cls, payload: Mapping[str, Any]) -> "DataPlaneCapabilities":
+        """Build :class:`DataPlaneCapabilities` from a ``/api/v1/capabilities/manifest`` payload."""
+        raw_caps = payload.get("capabilities")
+        protocols: list[str] = []
+        features: dict[str, bool] = {}
+        if isinstance(raw_caps, Sequence) and not isinstance(raw_caps, str):
+            for entry in raw_caps:
+                if isinstance(entry, str):
+                    protocols.append(entry)
+                elif isinstance(entry, Mapping):
+                    key = entry.get("key") or entry.get("name") or entry.get("id")
+                    enabled = all(bool(entry.get(state, True)) for state in ("supported", "enabled", "available"))
+                    if isinstance(key, str) and key:
+                        features[key] = enabled
+                        if enabled:
+                            protocols.append(key)
+        synthesized: dict[str, Any] = dict(payload)
+        if protocols and "protocols" not in synthesized:
+            synthesized["protocols"] = protocols
+        if features and "features" not in synthesized:
+            synthesized["features"] = features
+        return cls.from_dict(synthesized)
+
+    def with_ogc_landing(self, ogc_landing: Mapping[str, Any] | None) -> "DataPlaneCapabilities":
+        """Return a copy advertising ``ogc-features`` when *ogc_landing* is present."""
+        if not ogc_landing:
+            return self
+        return DataPlaneCapabilities(
+            server_version=self.server_version,
+            release_channel=self.release_channel,
+            protocols=frozenset((*self.protocols, "ogc-features")),
+            features={**dict(self.features), "ogc-features": True},
+            raw={**dict(self.raw), "ogc": dict(ogc_landing)},
+        )
+
+    @classmethod
     def from_discovery(
         cls,
         *,
@@ -103,4 +139,6 @@ class DataPlaneCapabilities:
     def supports(self, capability: str) -> bool:
         """Return whether a named protocol or feature is advertised."""
         keys = _normalized_surface_keys(capability)
+        if any(self.features.get(key) is False for key in keys):
+            return False
         return any(key in self.protocols or bool(self.features.get(key, False)) for key in keys)

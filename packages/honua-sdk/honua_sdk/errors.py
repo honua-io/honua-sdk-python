@@ -11,14 +11,19 @@ Hierarchy:
   * :class:`HonuaHttpError` — server returned a non-success HTTP response.
 
     * :class:`HonuaAuthError` — 401 / 403 (auth or authorization failure).
+    * :class:`HonuaNotFoundError` — 404 (resource not found).
     * :class:`HonuaRateLimitError` — 429 (with optional ``retry_after``).
     * :class:`HonuaResponseError` — the server answered with a success status,
       but the body is an error report, a web page or not the requested data.
   * :class:`HonuaTransportError` — request failed before any HTTP response
     (DNS, connect, TLS, read-on-broken-socket, etc.).
 
-    * :class:`HonuaTimeoutError` — the request exceeded its timeout.
+    * :class:`HonuaTimeoutError` — the request exceeded its timeout (shared base
+      for HTTP, gRPC, geoprocessing, and printing timeouts).
   * :class:`HonuaGrpcError` — gRPC call failed.
+  * :class:`HonuaGrpcAuthError` — gRPC ``UNAUTHENTICATED`` / ``PERMISSION_DENIED`` (also a :class:`HonuaAuthError`).
+  * :class:`HonuaGrpcNotFoundError` — gRPC ``NOT_FOUND`` (also a :class:`HonuaNotFoundError`).
+  * :class:`HonuaGrpcRateLimitError` — gRPC ``RESOURCE_EXHAUSTED`` (also a :class:`HonuaRateLimitError`).
   * :class:`HonuaGrpcTransportError` — no reply arrived, so the outcome of the call is unknown.
   * :class:`HonuaGrpcTimeoutError` — the time limit passed before a reply arrived.
 
@@ -56,12 +61,16 @@ __all__ = [
     "HonuaCogError",
     "HonuaCogUnsupportedError",
     "HonuaError",
+    "HonuaGrpcAuthError",
     "HonuaGrpcError",
+    "HonuaGrpcNotFoundError",
+    "HonuaGrpcRateLimitError",
     "HonuaGrpcTimeoutError",
     "HonuaGrpcTransportError",
     "HonuaHttpError",
     "HonuaIncompleteResultError",
     "HonuaInvalidFeatureError",
+    "HonuaNotFoundError",
     "HonuaRasterBudgetError",
     "HonuaRasterConcurrencyError",
     "HonuaRateLimitError",
@@ -471,6 +480,22 @@ class HonuaHttpError(HonuaError):
     #: Machine code of a failure that the server gave no code and no known kind.
     _unnamed_failure_code: str = _default_code(FailureKind.UNKNOWN)
 
+    status_code: int
+    message: str
+    details: tuple[str, ...]
+    body: Any | None
+    request_id: str | None
+    headers: Mapping[str, str]
+    error_code: int | None
+    receipt: TerminalFailureReceipt
+    failure_kind: FailureKind
+    machine_code: str
+    retryable: bool
+    retry_after: float | None
+    correlation_id: str | None
+    field_errors: tuple[FieldFailure, ...]
+    protocol_metadata: ProtocolMetadata
+
     def __init__(  # noqa: PLR0913 — kwarg-only fields surface server diagnostics
         self,
         status_code: int,
@@ -526,6 +551,14 @@ class HonuaAuthError(HonuaHttpError):
         headers: Response headers as a plain ``dict[str, str]`` with sensitive
             headers (``Authorization``, ``Cookie``, ``Proxy-Authorization``,
             ``Set-Cookie``, ``X-API-Key``) stripped.
+    """
+
+
+class HonuaNotFoundError(HonuaHttpError):
+    """HTTP 404 or gRPC ``NOT_FOUND`` — the requested resource does not exist.
+
+    Subclass of :class:`HonuaHttpError`; existing ``except HonuaHttpError``
+    handlers catch these unchanged.
     """
 
 
@@ -625,13 +658,12 @@ class HonuaTransportError(HonuaError):
         super().__init__(*(redact_text(arg) if isinstance(arg, str) else arg for arg in args))
 
 
-class HonuaTimeoutError(HonuaTransportError):
-    """Request exceeded the configured timeout.
+class HonuaTimeoutError(HonuaTransportError, TimeoutError):
+    """Request or operation exceeded the configured timeout.
 
-    Subclass of :class:`HonuaTransportError`; catch the parent class to
-    treat timeouts and other transport failures uniformly. Raised when
-    the underlying :class:`httpx.Timeout` (connect / read / write / pool)
-    fires before the server returns a response.
+    Shared base for HTTP, gRPC, geoprocessing, and printing timeouts.
+    Subclass of both :class:`HonuaTransportError` and builtin
+    :class:`TimeoutError`.
 
     Attributes:
         request_path: Path of the request, with credentials masked, or
@@ -649,6 +681,18 @@ class HonuaTimeoutError(HonuaTransportError):
 class HonuaGrpcError(HonuaError):
     """Raised when a gRPC call fails."""
 
+    code: Any
+    message: str
+    details: Any
+    receipt: TerminalFailureReceipt
+    failure_kind: FailureKind
+    machine_code: str
+    retryable: bool
+    retry_after: float | None
+    correlation_id: str | None
+    field_errors: tuple[FieldFailure, ...]
+    protocol_metadata: ProtocolMetadata
+
     def __init__(
         self,
         code: Any,
@@ -660,7 +704,7 @@ class HonuaGrpcError(HonuaError):
     ) -> None:
         code_display = getattr(code, "name", code)
         message = redact_text(message)
-        super().__init__(f"gRPC {code_display}: {message}")
+        HonuaError.__init__(self, f"gRPC {code_display}: {message}")
         self.code = code
         self.message = message
         self.details = redact_document(details).value
@@ -672,6 +716,38 @@ class HonuaGrpcError(HonuaError):
         self.correlation_id = self.receipt.correlation_id
         self.field_errors = self.receipt.field_errors
         self.protocol_metadata = self.receipt.protocol_metadata
+
+
+_GRPC_HTTP_STATUS = {
+    16: 401,  # UNAUTHENTICATED
+    7: 403,  # PERMISSION_DENIED
+    5: 404,  # NOT_FOUND
+    8: 429,  # RESOURCE_EXHAUSTED
+}
+
+
+class _HonuaGrpcHttpErrorMixin(HonuaGrpcError, HonuaHttpError):
+    """Populate both gRPC and HTTP error attributes for shared failure classes."""
+
+    def __init__(self, code: Any, message: str, *args: Any, **kwargs: Any) -> None:
+        HonuaGrpcError.__init__(self, code, message, *args, **kwargs)
+        self.status_code = _GRPC_HTTP_STATUS.get(_grpc_code_number(code), 500)
+        self.body = self.details
+        self.request_id = self.correlation_id
+        self.headers = {}
+        self.error_code = None
+
+
+class HonuaGrpcAuthError(_HonuaGrpcHttpErrorMixin, HonuaAuthError):
+    """gRPC ``UNAUTHENTICATED`` (401) or ``PERMISSION_DENIED`` (403)."""
+
+
+class HonuaGrpcNotFoundError(_HonuaGrpcHttpErrorMixin, HonuaNotFoundError):
+    """gRPC ``NOT_FOUND`` (404)."""
+
+
+class HonuaGrpcRateLimitError(_HonuaGrpcHttpErrorMixin, HonuaRateLimitError):
+    """gRPC ``RESOURCE_EXHAUSTED`` (429)."""
 
 
 class HonuaGrpcTransportError(HonuaGrpcError, HonuaTransportError):

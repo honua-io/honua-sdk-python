@@ -8360,13 +8360,17 @@
         "HonuaClient",
         "HonuaError",
         "HonuaGeocodingClient",
+        "HonuaGrpcAuthError",
         "HonuaGrpcError",
+        "HonuaGrpcNotFoundError",
+        "HonuaGrpcRateLimitError",
         "HonuaGrpcTimeoutError",
         "HonuaGrpcTransportError",
         "HonuaHttpError",
         "HonuaIncompleteResultError",
         "HonuaInvalidArgumentError",
         "HonuaInvalidFeatureError",
+        "HonuaNotFoundError",
         "HonuaRasterBudgetError",
         "HonuaRasterConcurrencyError",
         "HonuaRateLimitError",
@@ -9613,9 +9617,17 @@
               "kind": "classmethod",
               "signature": "(cls, *, readiness: 'Mapping[str, Any]', catalog: 'Mapping[str, Any]') -> \"'DataPlaneCapabilities'\""
             },
+            "from_manifest": {
+              "kind": "classmethod",
+              "signature": "(cls, payload: 'Mapping[str, Any]') -> \"'DataPlaneCapabilities'\""
+            },
             "supports": {
               "kind": "method",
               "signature": "(self, capability: 'str') -> 'bool'"
+            },
+            "with_ogc_landing": {
+              "kind": "method",
+              "signature": "(self, ogc_landing: 'Mapping[str, Any] | None') -> \"'DataPlaneCapabilities'\""
             }
           },
           "module": "honua_sdk.models",
@@ -10726,11 +10738,29 @@
           "qualname": "HonuaGeocodingClient",
           "signature": "(base_url: 'str', *, locator_name: 'str' = 'World', timeout: 'float' = 30.0, api_key: 'str | None' = None, bearer_token: 'str | None' = None, auth_provider: 'AuthProvider | None' = None, client: 'httpx.Client | None' = None, transport: 'httpx.BaseTransport | None' = None, max_retries: 'int' = 3, allow_insecure_http: 'bool' = False) -> 'None'"
         },
+        "HonuaGrpcAuthError": {
+          "kind": "class",
+          "module": "honua_sdk.errors",
+          "qualname": "HonuaGrpcAuthError",
+          "signature": "(code: 'Any', message: 'str', *args: 'Any', **kwargs: 'Any') -> 'None'"
+        },
         "HonuaGrpcError": {
           "kind": "class",
           "module": "honua_sdk.errors",
           "qualname": "HonuaGrpcError",
           "signature": "(code: 'Any', message: 'str', details: 'Any' = None, *, initial_metadata: 'Mapping[str, Any] | None' = None, trailing_metadata: 'Mapping[str, Any] | None' = None) -> 'None'"
+        },
+        "HonuaGrpcNotFoundError": {
+          "kind": "class",
+          "module": "honua_sdk.errors",
+          "qualname": "HonuaGrpcNotFoundError",
+          "signature": "(code: 'Any', message: 'str', *args: 'Any', **kwargs: 'Any') -> 'None'"
+        },
+        "HonuaGrpcRateLimitError": {
+          "kind": "class",
+          "module": "honua_sdk.errors",
+          "qualname": "HonuaGrpcRateLimitError",
+          "signature": "(code: 'Any', message: 'str', *args: 'Any', **kwargs: 'Any') -> 'None'"
         },
         "HonuaGrpcTimeoutError": {
           "kind": "class",
@@ -10765,6 +10795,12 @@
           "kind": "class",
           "module": "honua_sdk.errors",
           "qualname": "HonuaInvalidFeatureError"
+        },
+        "HonuaNotFoundError": {
+          "kind": "class",
+          "module": "honua_sdk.errors",
+          "qualname": "HonuaNotFoundError",
+          "signature": "(status_code: 'int', message: 'str', *, body: 'Any | None' = None, request_id: 'str | None' = None, headers: 'Mapping[str, str] | None' = None, error_code: 'int | None' = None, receipt: 'TerminalFailureReceipt | None' = None) -> 'None'"
         },
         "HonuaRasterBudgetError": {
           "kind": "class",
@@ -11942,7 +11978,7 @@
           "kind": "function",
           "module": "honua_sdk.connect",
           "qualname": "async_connect",
-          "signature": "(url: 'str', **options: 'Unpack[AsyncConnectOptions]') -> \"'_AsyncConnectHandle'\""
+          "signature": "(url: 'str', **options: 'Unpack[AsyncConnectOptions]') -> \"_DualAsyncHandle['_AsyncHonuaClient']\""
         },
         "capability_set": {
           "kind": "function",
@@ -19091,6 +19127,10 @@
               "kind": "method",
               "signature": "(self, layer_id: 'int', object_id: 'int', **options: 'Unpack[ODataWriteOptions]') -> 'None'"
             },
+            "entity_set": {
+              "kind": "method",
+              "signature": "(self, name: 'str') -> 'AsyncODataClient'"
+            },
             "feature": {
               "async": true,
               "kind": "method",
@@ -23590,6 +23630,10 @@
             "delete_entity": {
               "kind": "method",
               "signature": "(self, layer_id: 'int', object_id: 'int', **options: 'Unpack[ODataWriteOptions]') -> 'None'"
+            },
+            "entity_set": {
+              "kind": "method",
+              "signature": "(self, name: 'str') -> 'ODataClient'"
             },
             "feature": {
               "kind": "method",

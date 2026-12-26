@@ -407,8 +407,14 @@ NOT_STARTED_HINT = (
 )
 
 
-class GeoprocessingTimeoutError(HonuaError, TimeoutError):
+class GeoprocessingTimeoutError(HonuaTimeoutError):
     """Client-side wait expired before the server reported a terminal job state."""
+
+    job: "GeoprocessingJob"
+    job_id: str
+    timeout: float | None
+    dismiss_outcome: DismissOutcome | None
+    cancellation_requested: bool
 
     def __init__(
         self,
@@ -420,6 +426,7 @@ class GeoprocessingTimeoutError(HonuaError, TimeoutError):
         self.job = job
         self.job_id = job.job_id
         self.timeout = resolved.timeout
+        self.limit_seconds = resolved.timeout
         self.dismiss_outcome = dismiss_outcome
         self.cancellation_requested = resolved.dismiss_on_timeout or dismiss_outcome is not None
         detail = (

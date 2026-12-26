@@ -1,5 +1,75 @@
 # Changelog
 
+## [0.4.0](https://github.com/honua-io/honua-sdk-python/compare/python-gp-v0.3.1...python-gp-v0.4.0) (2026-12-26)
+
+
+### ⚠ BREAKING CHANGES
+
+* **sdk:** gp.chain, gp.buffer, the other layer calls and LayerReference.from_catalog_layer take StorageLayerId(12) instead of 12. LayerReference.layer_id is now storage_layer_id. The option of the vector chain example is now --storage-layer-id.
+* **sdk:** a request whose JSON body holds a credential, such as a data connection with a password, raises ValueError when its address is plain HTTP and not loopback, unless allow_insecure_http=True.
+* **gp:** UpdateCursor raises HonuaGpConfigurationError instead of HonuaGpUnsupportedError when a row sets an existing shape to None, and reset sends the buffered edits.
+* **gp:** SpatialJoin raises HonuaGpConfigurationError for a bare layer id without env.workspace, because the server does not list its fields.
+* **gp:** the tools under honua_gp.sa raise HonuaGpConfigurationError for env.extent, env.mask, env.cellSize, env.snapRaster and env.outputCoordinateSystem.
+* **gp:** UpdateCursor raises HonuaGpUnsupportedError when a row sets an existing shape to None.
+* **sdk:** LayerReference.from_query_result() and LayerSelection.out_fields are removed, because the server takes neither. output_crs works in a chain only; a single process raises ValueError for it.
+* **sdk:** a Service URL or a named layer that a protocol cannot address raises HonuaCapabilityNotSupportedError instead of ValueError or TypeError.
+* **gp:** refuse a field_info that MakeFeatureLayer would not apply ([#597](https://github.com/honua-io/honua-sdk-python/issues/597))
+* **gp:** make one buffer per feature unless asked to dissolve ([#596](https://github.com/honua-io/honua-sdk-python/issues/596))
+* **gp:** process tools raise HonuaGpConfigurationError for arguments they used to ignore, including a Buffer dissolve_field without dissolve_option='LIST' and a SpatialJoin search_radius without match_option='WITHIN_A_DISTANCE'.
+
+### Features
+
+* **gp,agents:** tighten cursor validation, preserve timed-out jobs, drop raw admin bridge ([557ea06](https://github.com/honua-io/honua-sdk-python/commit/557ea06fb542f910210501b1e8c2d93b0b7fd86d))
+* **gp,agents:** tighten cursor validation, preserve timed-out jobs, drop raw admin bridge ([dcb96fb](https://github.com/honua-io/honua-sdk-python/commit/dcb96fb1545d3f980e54da49782232478e9df419))
+* **sdk,gp:** add Source.count/statistics, typed WFS/WMS/WMTS capabilities ([b3973ef](https://github.com/honua-io/honua-sdk-python/commit/b3973ef87ab7ca79cd1b3584698711537663ee19))
+* **sdk,gp:** typed Source count/statistics and OWS capabilities (PY-059, PY-060, PY-061) ([604509a](https://github.com/honua-io/honua-sdk-python/commit/604509a2887988183ccf81379a2d03159146b66a))
+* **sdk:** name a catalog layer by a StorageLayerId and label its results ([#693](https://github.com/honua-io/honua-sdk-python/issues/693)) ([1903353](https://github.com/honua-io/honua-sdk-python/commit/19033539f8a8a5271066790159a0015bd85215ce))
+
+
+### Bug Fixes
+
+* **gp,ows:** narrow count fallback errors and scope Style name parsing ([9141bf0](https://github.com/honua-io/honua-sdk-python/commit/9141bf0ea8b7b0ab53549a8a23b54dea8eb89c2c))
+* **gp:** accept a shape column named beside * in an update cursor ([306e621](https://github.com/honua-io/honua-sdk-python/commit/306e621c399610d214040f93fe2e76d5d70ef9ba)), closes [#674](https://github.com/honua-io/honua-sdk-python/issues/674)
+* **gp:** avoid duplicate query when returnCountOnly is ignored ([f56841a](https://github.com/honua-io/honua-sdk-python/commit/f56841adad15bdd92cd720ffe0ba13ef8f6ac458))
+* **gp:** bring the columns of the join layer into a spatial join ([166bbfb](https://github.com/honua-io/honua-sdk-python/commit/166bbfb4ec8cab28c7ebd0dddf34791fa72f5adb)), closes [#672](https://github.com/honua-io/honua-sdk-python/issues/672)
+* **gp:** check a server address against the client in use, and read the unit of a layer named like a number ([#542](https://github.com/honua-io/honua-sdk-python/issues/542), [#544](https://github.com/honua-io/honua-sdk-python/issues/544)) ([c6bbbc8](https://github.com/honua-io/honua-sdk-python/commit/c6bbbc88a34bec76bff0c2e5a002d5391641609e))
+* **gp:** compare a repeated row update with the shape of the last one ([21b9768](https://github.com/honua-io/honua-sdk-python/commit/21b97681de33c48cdcfef52f96c04c0160c92267)), closes [#675](https://github.com/honua-io/honua-sdk-python/issues/675)
+* **gp:** confirm a layer before reading its unit, and run the evaluation on layers that exist ([#542](https://github.com/honua-io/honua-sdk-python/issues/542), [#544](https://github.com/honua-io/honua-sdk-python/issues/544)) ([6af5357](https://github.com/honua-io/honua-sdk-python/commit/6af5357491a1b252a5c1b783ef8d27a3029a408a))
+* **gp:** confirm the input layer of every process tool, and refuse any filter over the server's limit ([#542](https://github.com/honua-io/honua-sdk-python/issues/542), [#543](https://github.com/honua-io/honua-sdk-python/issues/543), [#545](https://github.com/honua-io/honua-sdk-python/issues/545)) ([8499940](https://github.com/honua-io/honua-sdk-python/commit/849994051278d9d33d20411b2924b99f08351c7c))
+* **gp:** correct cursor resets, join filters, labels and queued jobs ([#688](https://github.com/honua-io/honua-sdk-python/issues/688)) ([8204495](https://github.com/honua-io/honua-sdk-python/commit/82044956b82925045920c233cb2cb55af56abb29))
+* **gp:** drop the old sign-in for a client on another server, and treat blank options as unset ([#542](https://github.com/honua-io/honua-sdk-python/issues/542), [#544](https://github.com/honua-io/honua-sdk-python/issues/544), [#545](https://github.com/honua-io/honua-sdk-python/issues/545)) ([f7ffab9](https://github.com/honua-io/honua-sdk-python/commit/f7ffab9da52c2c2c044eb2df6e8176596187e81e))
+* **gp:** expand * in cursors and write a shape only when it changed ([09359dc](https://github.com/honua-io/honua-sdk-python/commit/09359dc0923f3127d72e053b4db3ca855aa167dc)), closes [#674](https://github.com/honua-io/honua-sdk-python/issues/674) [#675](https://github.com/honua-io/honua-sdk-python/issues/675)
+* **gp:** keep a layer on the server that its address names ([#598](https://github.com/honua-io/honua-sdk-python/issues/598)) ([61878ac](https://github.com/honua-io/honua-sdk-python/commit/61878ac681f8fcae912721793525e5125d2fc018))
+* **gp:** keep the values of the target layer in a spatial join as they are ([0fa1771](https://github.com/honua-io/honua-sdk-python/commit/0fa1771b21e9fe594fdf6570d5e7b1980a406651)), closes [#672](https://github.com/honua-io/honua-sdk-python/issues/672)
+* **gp:** make one buffer per feature unless asked to dissolve ([#596](https://github.com/honua-io/honua-sdk-python/issues/596)) ([0175fe6](https://github.com/honua-io/honua-sdk-python/commit/0175fe6e5e36400302624542f084a5f16d8cb3b4))
+* **gp:** open the exported layer through the shared reader ([#541](https://github.com/honua-io/honua-sdk-python/issues/541)) ([c19d3f4](https://github.com/honua-io/honua-sdk-python/commit/c19d3f40fb652c5dc5b5792e7d8c79fa42f34c1f))
+* **gp:** read * on a job result without features as no rows ([6e67899](https://github.com/honua-io/honua-sdk-python/commit/6e67899392e805e75c654d71f60c6afd726b5dbe)), closes [#674](https://github.com/honua-io/honua-sdk-python/issues/674)
+* **gp:** refuse a field_info that MakeFeatureLayer would not apply ([#597](https://github.com/honua-io/honua-sdk-python/issues/597)) ([84f7df4](https://github.com/honua-io/honua-sdk-python/commit/84f7df43b8e512c3677c89705a60694d23b65c18))
+* **gp:** refuse a spatial join that cannot tell the target rows apart ([2184c32](https://github.com/honua-io/honua-sdk-python/commit/2184c321b4159e608b02173d064a43bb30bea2e1)), closes [#672](https://github.com/honua-io/honua-sdk-python/issues/672)
+* **gp:** refuse every argument a tool cannot use before it runs ([#545](https://github.com/honua-io/honua-sdk-python/issues/545)) ([cca0231](https://github.com/honua-io/honua-sdk-python/commit/cca02313ae51aa0d72cfe5279bad7f36206383cf))
+* **gp:** refuse the environment settings that raster tools cannot apply ([3f5d49e](https://github.com/honua-io/honua-sdk-python/commit/3f5d49ed8cff50e1c9e06faa9e829c56d9a88065)), closes [#673](https://github.com/honua-io/honua-sdk-python/issues/673)
+* **gp:** refuse to make a layer from another server's address ([#542](https://github.com/honua-io/honua-sdk-python/issues/542)) ([289503b](https://github.com/honua-io/honua-sdk-python/commit/289503bf6bf2614e5908f0ac4dfdb9d84bb6b560))
+* **gp:** send the selected ids of a layer in the input the server declares for them ([#685](https://github.com/honua-io/honua-sdk-python/issues/685)) ([ed3f688](https://github.com/honua-io/honua-sdk-python/commit/ed3f6885204a8eb3e751b66baeef877641c046ef))
+* **gp:** tell a kept shape from a cleared one in an update cursor ([3e93e1a](https://github.com/honua-io/honua-sdk-python/commit/3e93e1a785ed26bba8e225e540755b81c6007779)), closes [#675](https://github.com/honua-io/honua-sdk-python/issues/675)
+* keep a hole in the polygon part that surrounds it, whatever the order of the rings ([#675](https://github.com/honua-io/honua-sdk-python/issues/675)) ([aa1a2e6](https://github.com/honua-io/honua-sdk-python/commit/aa1a2e692f5f7a11535af730bf3edb94a8955f49))
+* **sdk,admin,gp:** harden printing, repr, session auth, portal headers, gRPC pool and input checks ([fb6a1a1](https://github.com/honua-io/honua-sdk-python/commit/fb6a1a1dfcb66a7a38d5f3401550ca9c9d123424))
+* **sdk,gp:** fix printing, bounded repr, gp session auth, portal headers and grpc pool ([#701](https://github.com/honua-io/honua-sdk-python/issues/701)) ([cffbf69](https://github.com/honua-io/honua-sdk-python/commit/cffbf69e079e314159bb4e51f3b70252c1f25780))
+* **sdk,gp:** prefer latest_wkid over wkid and unwrap factoryCode once ([c47f40b](https://github.com/honua-io/honua-sdk-python/commit/c47f40b2f053e6f5c578a4599e961e82a9f507d7))
+* **sdk:** keep a password out of printed sessions and out of plain HTTP bodies ([#696](https://github.com/honua-io/honua-sdk-python/issues/696)) ([628cb56](https://github.com/honua-io/honua-sdk-python/commit/628cb563615a4d33362e2916af65cd8b3acacdcb))
+* **sdk:** make each live write once and only to the rows it names ([#554](https://github.com/honua-io/honua-sdk-python/issues/554)) ([90e92eb](https://github.com/honua-io/honua-sdk-python/commit/90e92ebb8fb659e43302dcc0f35eec699a9069eb))
+* **sdk:** read every row past the page limit of the server ([#553](https://github.com/honua-io/honua-sdk-python/issues/553)) ([e4bc9e8](https://github.com/honua-io/honua-sdk-python/commit/e4bc9e8c9fc34e171266f7ed37794220edac8d6f))
+* **sdk:** report deeply nested JSON, limit the root tileset, and keep FlatGeobuf values ([#684](https://github.com/honua-io/honua-sdk-python/issues/684)) ([cf08282](https://github.com/honua-io/honua-sdk-python/commit/cf082826f4f267a9b89fea7f9b180b739c8a9eca))
+* **sdk:** send geoprocessing requests that the server accepts, in the coordinate system they are in ([88bb855](https://github.com/honua-io/honua-sdk-python/commit/88bb8553d1f2a56f7ec90c4fe0ee4773af08b1eb))
+
+
+### Documentation
+
+* **gp:** name the tools that refuse an empty selection ([#685](https://github.com/honua-io/honua-sdk-python/issues/685)) ([9ddd26d](https://github.com/honua-io/honua-sdk-python/commit/9ddd26de856b3b33722856ed0be4865c2fc833dc))
+* **gp:** say that a spatial join gives one row per target feature ([1b68747](https://github.com/honua-io/honua-sdk-python/commit/1b687470ce441e95e72c34c7dba507be48e02fed)), closes [#672](https://github.com/honua-io/honua-sdk-python/issues/672)
+* **gp:** say which raster tools have their own argument for a setting ([82899e9](https://github.com/honua-io/honua-sdk-python/commit/82899e95a30c09bca3a7fd904deacf57f89d049c)), closes [#673](https://github.com/honua-io/honua-sdk-python/issues/673)
+* run every documented example against an offline server ([#560](https://github.com/honua-io/honua-sdk-python/issues/560)) ([10a1614](https://github.com/honua-io/honua-sdk-python/commit/10a161400ebda3977df5e5b1adff5ad6f3eeaef3))
+* type-check every Python example against the installed packages ([#560](https://github.com/honua-io/honua-sdk-python/issues/560)) ([a0f7269](https://github.com/honua-io/honua-sdk-python/commit/a0f7269b0f6db02ac4df64143b67cdf6a97cb5dd))
+
 ## [0.3.1](https://github.com/honua-io/honua-sdk-python/compare/python-gp-v0.3.0...python-gp-v0.3.1) (2026-12-18)
 
 

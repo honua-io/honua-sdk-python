@@ -55,7 +55,7 @@ def test_require_json_object_uses_supplied_status_code() -> None:
         (None, False),
     ],
 )
-def test_import_job_status_parses_reprojected_bool(raw: Any, expected: bool) -> None:
+def test_import_job_status_parses_reprojected_bool(raw: Any, expected: object) -> None:
     status = ImportJobStatus.from_dict(
         {"jobId": "job-1", "status": "completed", "tableName": "parcels", "reprojected": raw}
     )

@@ -8890,6 +8890,11 @@
               "kind": "method",
               "signature": "(self) -> \"'AsyncSceneClient'\""
             },
+            "services": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, *, folder_name: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[ServiceSummary]'"
+            },
             "source": {
               "kind": "method",
               "signature": "(self, descriptor: \"'SourceDescriptor | Mapping[str, Any]'\") -> \"'AsyncSource'\""
@@ -10645,6 +10650,10 @@
             "scenes": {
               "kind": "method",
               "signature": "(self) -> \"'SceneClient'\""
+            },
+            "services": {
+              "kind": "method",
+              "signature": "(self, *, folder_name: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'list[ServiceSummary]'"
             },
             "source": {
               "kind": "method",
@@ -21800,6 +21809,10 @@
             "layer": {
               "kind": "method",
               "signature": "(self, identifier: 'int | str') -> 'FeatureServerLayerRef | None'"
+            },
+            "require_layer": {
+              "kind": "method",
+              "signature": "(self, identifier: 'int | str | None' = None) -> 'FeatureServerLayerRef'"
             },
             "table": {
               "kind": "method",

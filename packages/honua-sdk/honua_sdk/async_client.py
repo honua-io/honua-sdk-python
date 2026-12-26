@@ -715,6 +715,18 @@ class AsyncHonuaClient(_HonuaClientState):
 
         return AsyncStacClient(self)
 
+    async def services(
+        self,
+        *,
+        folder_name: str | None = None,
+        timeout: float | httpx.Timeout | None = None,
+        extra_headers: Mapping[str, str] | None = None,
+    ) -> list[ServiceSummary]:
+        """List GeoServices catalog entries as typed :class:`ServiceSummary` objects."""
+        return await self.list_service_summaries(
+            folder_name=folder_name, timeout=timeout, extra_headers=extra_headers
+        )
+
     def scenes(self) -> "AsyncSceneClient":
         """Return an async 3D scene metadata + resolution wrapper.
 

@@ -183,9 +183,10 @@ def _normalize_geoservices_coord(
     return (x, y, float(z))
 
 
-def _geoservices_multipoint_to_shapely(pts: Any, *, has_z: bool, has_m: bool) -> Any:
+def _geoservices_multipoint_to_shapely(pts: Any, *, default_coords: tuple[bool, bool]) -> Any:
     if not pts:
         return None
+    has_z, has_m = default_coords
     points = [
         Point(*_normalize_geoservices_coord(p, has_z=has_z, has_m=has_m))
         for p in pts
@@ -222,7 +223,7 @@ def _geoservices_geometry_to_shapely(  # noqa: PLR0911 -- geometry type dispatch
         return Point(x, y)
 
     if "points" in geom:
-        return _geoservices_multipoint_to_shapely(geom["points"], has_z=has_z, has_m=has_m)
+        return _geoservices_multipoint_to_shapely(geom["points"], default_coords=(has_z, has_m))
 
     if "paths" in geom:
         paths = geom["paths"]

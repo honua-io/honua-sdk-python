@@ -24,6 +24,7 @@
 * [Run the operator workflow from a terminal](cli/operator-workflow.md)
 * [Develop and test the Python SDKs](contributor/development.md)
 * [Collect a support bundle](diagnostic-bundles.md)
+* [Connect to a Honua MCP endpoint with HonuaMcpClient](mcp-client.md)
 * [Import the geoprocessing package](migration/gp-import.md)
 * [Start with gRPC and cloud-native files](native-data-paths.md)
 * [OpenTelemetry tracing and metrics](observability.md)

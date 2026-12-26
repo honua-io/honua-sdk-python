@@ -26,6 +26,7 @@ from honua_sdk.models import LayerSchema, Pagination, Query, QueryFeature, Resul
 from ._safety import AgentSafetyViolation
 
 DEFAULT_JOB_WAIT_SECONDS = 120.0
+DEFAULT_QUERY_LIMIT = 50
 _GUIDANCE_BY_KIND: Mapping[FailureKind, str] = {
     FailureKind.AUTHENTICATION: "Provide valid credentials or refresh the authentication token before retrying.",
     FailureKind.AUTHORIZATION: "Verify the caller has permission for this service, layer, or admin operation.",
@@ -75,6 +76,7 @@ class RowLimit:
 
     requested: int | None
     applied: int
+    offset: int = 0
 
     def when_lowered(self) -> int | None:
         """Return the applied limit when it replaced a higher requested one."""
@@ -411,20 +413,17 @@ def build_source_query_args(args: Mapping[str, Any], max_features: int) -> tuple
     where = "1=1" if raw_where is None else str(raw_where)
     fields = optional_str_list(args, "out_fields") or ["*"]
     include_geometry = bool(args.get("return_geometry", False))
-    requested_limit = optional_positive_int(args, "limit", max_features)
+    requested_limit = optional_positive_int(args, "limit", min(DEFAULT_QUERY_LIMIT, max_features))
     effective_limit = min(requested_limit, max_features)
     offset = require_int(args, "offset") if args.get("offset") is not None else None
     crs = require_int(args, "out_sr") if args.get("out_sr") is not None else None
     query = Query(
         where=where,
         fields=fields,
+        order_by=optional_str_list(args, "order_by"),
         include_geometry=include_geometry,
         crs=crs,
-        pagination=Pagination(
-            limit=effective_limit + 1,
-            page_size=effective_limit + 1,
-            offset=offset,
-        ),
+        pagination=Pagination(limit=effective_limit + 1, page_size=effective_limit + 1, offset=offset),
     )
     return service_id, layer_id, query, effective_limit
 
@@ -439,14 +438,18 @@ def _serialize_query_feature(feature: QueryFeature) -> dict[str, Any]:
 
 
 def serialize_query_result(result: Result[QueryFeature], limit: RowLimit) -> DispatchOutcome:
-    """Serialize a canonical :class:`Result` and enforce the applied row limit."""
+    """Serialize a canonical :class:`Result` with returned count and next offset."""
     bounded = result.features[: limit.applied]
     has_more = len(result.features) > len(bounded) or bool(result.exceeded_transfer_limit)
     payload: dict[str, Any] = {
         "features": [_serialize_query_feature(feat) for feat in bounded],
         "protocol": result.protocol,
+        "returned_count": len(bounded),
         "exceededTransferLimit": has_more,
+        "next_offset": (limit.offset + len(bounded)) if has_more else None,
     }
+    if isinstance(result.total_count, int) and not isinstance(result.total_count, bool):
+        payload["total_count"] = result.total_count
     shortened_to = limit.when_more_rows_exist(len(bounded)) if has_more else limit.when_lowered()
     return DispatchOutcome(data=payload, shortened_to=shortened_to)
 
@@ -474,12 +477,8 @@ def serialize_layer_schema(schema: LayerSchema) -> dict[str, Any]:
     if schema.spatial_reference is not None:
         payload["spatialReference"] = dict(schema.spatial_reference)
     if schema.extent is not None:
-        payload["extent"] = {
-            "xmin": schema.extent.xmin,
-            "ymin": schema.extent.ymin,
-            "xmax": schema.extent.xmax,
-            "ymax": schema.extent.ymax,
-        }
+        ext = schema.extent
+        payload["extent"] = {"xmin": ext.xmin, "ymin": ext.ymin, "xmax": ext.xmax, "ymax": ext.ymax}
     return payload
 
 

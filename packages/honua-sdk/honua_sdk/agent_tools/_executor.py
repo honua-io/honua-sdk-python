@@ -5,7 +5,7 @@ from __future__ import annotations
 import inspect
 from collections.abc import Callable, Generator, Mapping
 from copy import copy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, cast
 
 from honua_sdk._masked_printing import print_without_credentials
@@ -16,7 +16,14 @@ from honua_sdk.errors import HonuaError
 from honua_sdk.geoprocessing import GeoprocessingTimeoutError
 
 from ._arguments import authorize_call
-from ._job_tools import check_job, execute_process, list_processes
+from ._job_tools import check_job, describe_process, execute_process, list_processes
+from ._layer_tools import (
+    handle_layer_count,
+    handle_layer_extent,
+    handle_layer_statistics,
+    handle_list_layers,
+    optional_bbox,
+)
 from ._safety import (
     AgentSafetyPolicy,
     AgentSafetyViolation,
@@ -112,9 +119,13 @@ async def _drive_async(gen: ToolGenerator, closers: list[Callable[[], Any]]) -> 
 
 def _handle_query_features(ctx: CallContext, args: Mapping[str, Any]) -> ToolGenerator:
     service_id, layer_id, query, effective_limit = build_source_query_args(args, ctx.max_features)
+    bbox = optional_bbox(args)
+    if bbox is not None:
+        query = replace(query, bbox=bbox)
     source = ctx.client.layer(service_id, layer_id)
     result = yield source.query(query)
-    return serialize_query_result(result, RowLimit(ctx.arguments_as_sent.get("limit"), effective_limit))
+    offset = query.pagination.offset or 0
+    return serialize_query_result(result, RowLimit(ctx.arguments_as_sent.get("limit"), effective_limit, offset))
 
 
 def _handle_describe_layer(ctx: CallContext, args: Mapping[str, Any]) -> ToolGenerator:
@@ -156,10 +167,15 @@ _CORE_HANDLERS: Mapping[str, _CoreHandler] = {
     "honua_query_features": _handle_query_features,
     "honua_describe_layer": _handle_describe_layer,
     "honua_list_services": _handle_list_services,
+    "honua_list_layers": handle_list_layers,
+    "honua_layer_count": handle_layer_count,
+    "honua_layer_extent": handle_layer_extent,
+    "honua_layer_statistics": handle_layer_statistics,
     "honua_list_scenes": _handle_list_scenes,
     "honua_resolve_scene": _handle_resolve_scene,
     "honua_portal_search": _handle_sharing_search,
     "honua_gp_list_processes": list_processes,
+    "honua_gp_describe_process": describe_process,
     "honua_gp_execute": execute_process,
     "honua_gp_get_job": check_job,
 }
@@ -168,10 +184,15 @@ _CORE_HANDLERS: Mapping[str, _CoreHandler] = {
 _NEEDED_CAPABILITIES: Mapping[str, tuple[str, ...]] = {
     "honua_query_features": ("query.features",),
     "honua_describe_layer": ("query.features",),
+    "honua_list_layers": ("query.features",),
+    "honua_layer_count": ("query.features",),
+    "honua_layer_extent": ("query.features",),
+    "honua_layer_statistics": ("query.features",),
     "honua_list_scenes": ("scene.catalog",),
     "honua_resolve_scene": ("scene.catalog",),
     "honua_portal_search": ("identity.portal-sharing",),
     "honua_gp_list_processes": ("process.ogc-api-processes",),
+    "honua_gp_describe_process": ("process.ogc-api-processes",),
     "honua_gp_execute": ("process.ogc-api-processes", "jobs.runner"),
     "honua_gp_get_job": ("process.ogc-api-processes", "jobs.runner"),
 }

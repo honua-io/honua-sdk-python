@@ -16,6 +16,7 @@ from honua_sdk.geoprocessing import (
     WaitOptions,
 )
 
+from ._layer_tools import compact_process_list
 from ._serialization import (
     DEFAULT_JOB_WAIT_SECONDS,
     DispatchOutcome,
@@ -34,7 +35,13 @@ if TYPE_CHECKING:
 def list_processes(ctx: CallContext, args: Mapping[str, Any]) -> ToolGenerator:
     del args
     processes = yield ctx.client.geoprocessing().processes()
-    return DispatchOutcome(data=processes)
+    return DispatchOutcome(data=compact_process_list(processes))
+
+
+def describe_process(ctx: CallContext, args: Mapping[str, Any]) -> ToolGenerator:
+    process_id = require_str(args, "process_id")
+    description = yield ctx.client.geoprocessing().describe(process_id)
+    return DispatchOutcome(data=description)
 
 
 def execute_process(ctx: CallContext, args: Mapping[str, Any]) -> ToolGenerator:

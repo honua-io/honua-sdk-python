@@ -148,8 +148,17 @@ CORE_TOOL_SPECS: tuple[ToolSpec, ...] = (
                 "where": _string_prop("SQL WHERE filter that rows must match (defaults to '1=1')."),
                 "out_fields": _string_list_prop("Field names to return (defaults to ['*'])."),
                 "return_geometry": _bool_prop("Include feature geometries in the response (defaults to false)."),
-                "limit": _int_prop("Maximum features to return; capped by policy max_features.", minimum=1),
+                "limit": _int_prop(
+                    "Maximum features to return; defaults to 50 and capped by policy max_features.",
+                    minimum=1,
+                ),
                 "offset": _int_prop("Zero-based record offset for pagination.", minimum=0),
+                "order_by": _string_list_prop("Optional sort fields such as ['acres DESC']."),
+                "bbox": {
+                    "type": "array",
+                    "description": "Optional bounding box [min_x, min_y, max_x, max_y] in WGS 84.",
+                    "items": {"type": "number"},
+                },
                 "out_sr": _int_prop("Optional output spatial reference WKID (for example 4326).", minimum=1),
             },
             required=("service_id", "layer_id"),
@@ -182,6 +191,86 @@ CORE_TOOL_SPECS: tuple[ToolSpec, ...] = (
             {
                 "folder_name": _string_prop("Optional catalog folder name."),
             },
+        ),
+    ),
+    ToolSpec(
+        name="honua_list_layers",
+        title="List layers",
+        description="List layers and tables published by a FeatureServer service with ids and geometry types.",
+        effect=ToolEffect.READ,
+        tags=("catalog", "geoservices", "metadata"),
+        input_schema=_object_schema(
+            {"service_id": _string_prop("FeatureServer service identifier.")},
+            required=("service_id",),
+        ),
+    ),
+    ToolSpec(
+        name="honua_layer_count",
+        title="Count layer features",
+        description="Count features matching an optional filter or bounding box without downloading rows.",
+        effect=ToolEffect.READ,
+        tags=("data", "geoservices"),
+        input_schema=_object_schema(
+            {
+                "service_id": _string_prop("FeatureServer service identifier."),
+                "layer_id": _int_prop("Zero-based numeric layer index within the service.", minimum=0),
+                "where": _string_prop("Optional SQL WHERE filter."),
+                "bbox": {
+                    "type": "array",
+                    "description": "Optional bounding box [min_x, min_y, max_x, max_y] in WGS 84.",
+                    "items": {"type": "number"},
+                },
+            },
+            required=("service_id", "layer_id"),
+        ),
+    ),
+    ToolSpec(
+        name="honua_layer_extent",
+        title="Get layer extent",
+        description="Return a FeatureServer layer's bounding extent and spatial reference.",
+        effect=ToolEffect.READ,
+        tags=("data", "geoservices", "metadata"),
+        input_schema=_object_schema(
+            {
+                "service_id": _string_prop("FeatureServer service identifier."),
+                "layer_id": _int_prop("Zero-based numeric layer index within the service.", minimum=0),
+            },
+            required=("service_id", "layer_id"),
+        ),
+    ),
+    ToolSpec(
+        name="honua_layer_statistics",
+        title="Compute layer statistics",
+        description="Compute server-side summary statistics (sum, avg, min, max, count) with optional group_by.",
+        effect=ToolEffect.READ,
+        tags=("data", "geoservices", "analytics"),
+        input_schema=_object_schema(
+            {
+                "service_id": _string_prop("FeatureServer service identifier."),
+                "layer_id": _int_prop("Zero-based numeric layer index within the service.", minimum=0),
+                "stats": {
+                    "type": "array",
+                    "description": "Statistic specs with field, statistic_type, and optional out_field.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "field": _string_prop("Attribute field to aggregate."),
+                            "statistic_type": _string_prop("One of count, sum, min, max, avg, stddev, var."),
+                            "out_field": _string_prop("Optional output column name."),
+                        },
+                        "required": ["field", "statistic_type"],
+                        "additionalProperties": False,
+                    },
+                },
+                "group_by": _string_list_prop("Optional attribute fields to group statistics by."),
+                "where": _string_prop("Optional SQL WHERE filter."),
+                "bbox": {
+                    "type": "array",
+                    "description": "Optional bounding box [min_x, min_y, max_x, max_y] in WGS 84.",
+                    "items": {"type": "number"},
+                },
+            },
+            required=("service_id", "layer_id", "stats"),
         ),
     ),
     ToolSpec(
@@ -233,6 +322,17 @@ CORE_TOOL_SPECS: tuple[ToolSpec, ...] = (
         effect=ToolEffect.READ,
         tags=("geoprocessing", "ogc"),
         input_schema=_object_schema({}),
+    ),
+    ToolSpec(
+        name="honua_gp_describe_process",
+        title="Describe geoprocessing process",
+        description="Inspect inputs and outputs for a single server-side OGC API Processes tool.",
+        effect=ToolEffect.READ,
+        tags=("geoprocessing", "ogc", "metadata"),
+        input_schema=_object_schema(
+            {"process_id": _string_prop("Namespaced server process identifier.")},
+            required=("process_id",),
+        ),
     ),
     ToolSpec(
         name="honua_gp_execute",

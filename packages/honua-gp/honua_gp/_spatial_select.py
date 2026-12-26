@@ -20,7 +20,7 @@ from ._distance import Distance, parse_optional_distance
 from ._errors import BACKEND_ERRORS, ErrorWrapOptions, HonuaGpConfigurationError, wrap_execute_error
 from ._geojson import geometry_to_geojson, materialize_feature_collection
 from ._layer_reads import LayerReader, dataset_srid, layer_alias
-from ._projector_helpers import bind_named_args
+from ._projector_helpers import CallArgs, bind_named_args
 from ._selection import SELECTION_TYPES, Selection, change_selection
 from ._session import HonuaSession, get_session
 
@@ -94,7 +94,7 @@ def _parse_invert_flag(value: Any) -> bool:
 
 
 def _bind_args(args: Sequence[Any], kwargs: Mapping[str, Any]) -> _SpatialSelectSpec:
-    bound = bind_named_args(_QUALIFIED, _PARAM_ORDER, (args, kwargs))
+    bound = bind_named_args(_QUALIFIED, _PARAM_ORDER, CallArgs(args, kwargs))
     if "in_layer" not in bound:
         raise HonuaGpConfigurationError("SelectLayerByLocation requires an in_layer argument.")
     raw_overlap = bound.get("overlap_type")

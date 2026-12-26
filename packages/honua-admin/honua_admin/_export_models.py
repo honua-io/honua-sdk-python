@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -160,16 +160,31 @@ class LayerExportResult:
 
 @print_without_credentials
 @dataclass(frozen=True, slots=True)
+class ExportStreamMetadata:
+    """Async job metadata attached to a streamed export result."""
+
+    accepted: ExportAcceptedResponse | None = None
+    job: ExportJobStatus | None = None
+    download_url: str | None = None
+
+
+@print_without_credentials
+@dataclass(frozen=True, slots=True)
+class StreamRequestConfig:
+    """Per-call options and owning admin client for a same-origin export stream."""
+
+    options: TransferRequestOptions | None
+    client: object
+
+
+@print_without_credentials
+@dataclass(frozen=True, slots=True)
 class StreamTarget:
     """Destination, byte ceiling, and async metadata for a streamed export."""
 
     destination: Path | str | BinaryIO | None = None
     max_bytes: int = DEFAULT_MAX_EXPORT_BYTES
-    metadata: tuple[ExportAcceptedResponse | None, ExportJobStatus | None, str | None] = (
-        None,
-        None,
-        None,
-    )
+    metadata: ExportStreamMetadata = field(default_factory=ExportStreamMetadata)
 
 
 def transfer_request_kwargs(options: TransferRequestOptions | None) -> dict[str, Any]:
@@ -190,10 +205,10 @@ def require_json_object(payload: Any, label: str) -> Mapping[str, Any]:
 def build_same_origin_stream_kwargs(
     url: httpx.URL,
     params: Mapping[str, str] | None,
-    config: tuple[TransferRequestOptions | None, object],
+    config: StreamRequestConfig,
 ) -> dict[str, Any]:
-    """Assemble ``httpx`` stream kwargs from the options of the call and of the client in *config*."""
-    options, client = config
+    """Assemble ``httpx`` stream kwargs from the call options and owning client in *config*."""
+    options = config.options
     extra_headers = options.extra_headers if options is not None else None
     timeout = options.timeout if options is not None else None
     kwargs: dict[str, Any] = {
@@ -203,5 +218,5 @@ def build_same_origin_stream_kwargs(
         "headers": merge_request_headers(None, extra_headers, None),
         "follow_redirects": False,
     }
-    apply_call_options(kwargs, client, timeout)
+    apply_call_options(kwargs, config.client, timeout)
     return kwargs

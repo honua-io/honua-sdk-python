@@ -142,14 +142,22 @@ def reject_flag(label: str, value: Any, *, rule: FlagRule) -> None:
         raise HonuaGpConfigurationError(f"{label}={value!r} is not supported by the shim; {rule.reason}")
 
 
+@dataclass(frozen=True, slots=True)
+class CallArgs:
+    """Positional and keyword arguments forwarded to ``bind_named_args``."""
+
+    args: Sequence[Any]
+    kwargs: Mapping[str, Any]
+
+
 def bind_named_args(
     qualified: str,
     param_order: tuple[str, ...],
-    call_args: tuple[Sequence[Any], Mapping[str, Any]],
+    call_args: CallArgs,
 ) -> dict[str, Any]:
     """Bind positional and keyword arguments against an ordered parameter signature."""
 
-    args, kwargs = call_args
+    args, kwargs = call_args.args, call_args.kwargs
     if len(args) > len(param_order):
         raise HonuaGpConfigurationError(
             f"{qualified} accepts at most {len(param_order)} positional arguments; got {len(args)}."
@@ -166,6 +174,7 @@ def bind_named_args(
 
 __all__ = [
     "HONUA_LAYER_URI_RE",
+    "CallArgs",
     "FlagRule",
     "TokenRule",
     "bind_named_args",

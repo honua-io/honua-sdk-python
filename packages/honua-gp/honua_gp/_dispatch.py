@@ -11,7 +11,7 @@ from ._errors import (
     HonuaGpConfigurationError,
     HonuaGpUnsupportedError,
 )
-from ._projector_helpers import bind_named_args
+from ._projector_helpers import CallArgs, bind_named_args
 from ._session import HonuaSession, get_session
 
 
@@ -79,7 +79,7 @@ def dispatch_session(
         )
     session = get_session()
     with record_call(qualified_name, args=args, kwargs=kwargs, writer=session.audit_writer()) as record:
-        bound = bind_named_args(qualified_name, tuple(entry.param_map), (args, kwargs))
+        bound = bind_named_args(qualified_name, tuple(entry.param_map), CallArgs(args, kwargs))
         result = handler(session, bound)
         record["result_shape"] = _shape_of(result)
         return result

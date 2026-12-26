@@ -28,8 +28,10 @@ from . import _endpoints
 from ._export_models import (
     ExportAcceptedResponse,
     ExportJobStatus,
+    ExportStreamMetadata,
     LayerExportRequest,
     LayerExportResult,
+    StreamRequestConfig,
     StreamTarget,
     build_same_origin_stream_kwargs,
     require_json_object,
@@ -233,7 +235,7 @@ class AdminTransferMixin:
             dl_target = StreamTarget(
                 destination=request.destination,
                 max_bytes=request.max_bytes,
-                metadata=(accepted, job, job.download_url),
+                metadata=ExportStreamMetadata(accepted=accepted, job=job, download_url=job.download_url),
             )
             return self._download_export_url(job.download_url, dl_target, request_options)
         return LayerExportResult(
@@ -257,7 +259,7 @@ class AdminTransferMixin:
         target = StreamTarget(
             destination=destination,
             max_bytes=max_bytes,
-            metadata=(None, None, download_url),
+            metadata=ExportStreamMetadata(download_url=download_url),
         )
         return self._download_export_url(download_url, target, request_options)
 
@@ -269,7 +271,7 @@ class AdminTransferMixin:
         path, params = build_layer_export_path_and_params(request)
         target = StreamTarget(destination=request.destination, max_bytes=request.max_bytes)
         url = self._base_url.copy_with(raw_path=encode_request_path(join_base_path(self._base_url, path)))
-        kwargs = build_same_origin_stream_kwargs(url, params, (options, self))
+        kwargs = build_same_origin_stream_kwargs(url, params, StreamRequestConfig(options, self))
         try:
             with self._client.stream(**kwargs) as response:
                 if response.status_code == HTTPStatus.ACCEPTED:
@@ -290,7 +292,7 @@ class AdminTransferMixin:
         approved = options.approved_download_origins if options is not None else None
         resolved, is_same_origin = resolve_export_download_url(download_url, self._base_url, approved)
         if is_same_origin:
-            kwargs = build_same_origin_stream_kwargs(resolved, None, (options, self))
+            kwargs = build_same_origin_stream_kwargs(resolved, None, StreamRequestConfig(options, self))
             try:
                 with self._client.stream(**kwargs) as response:
                     return self._consume_export_response(response, target)

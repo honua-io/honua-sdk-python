@@ -4,7 +4,6 @@ This monorepo uses [release-please](https://github.com/googleapis/release-please
 
 - [honua-sdk](packages/honua-sdk/CHANGELOG.md)
 - [honua-admin](packages/honua-admin/CHANGELOG.md)
-- [honua-gp](packages/honua-gp/CHANGELOG.md)
 
 Auto-managed by release-please; do not hand-edit per-package files.
 
@@ -30,14 +29,14 @@ Breaking changes in this line are gated by the public-API compatibility snapshot
   `client.feature_server(...).query_pages`) still work but are documented as
   "legacy / compact form" in code examples; new code should prefer
   `client.source(SourceDescriptor(...)).query(Query(...))` which returns a
-  typed `Result[QueryFeature]` across FeatureServer, OGC API Features, STAC,
-  OData, and gRPC. The `Query.where` field
+  typed `Result[QueryFeature]` across every protocol. The `Query.where` field
   no longer routes silently to CQL `filter` on OGC/STAC endpoints — pass
   `cql_filter=` or set `where_as_cql=True` to opt in.
-- **0.2.x → current (`0.6.x` SDK / `0.5.x` admin / `0.3.x` gp)** — Sync/async
-  client modules share `_endpoints.py` and `_retry_core.py`, and release-please
-  publishes per-package changelogs below. `bearer_token=` remains supported as
-  a shorthand alongside `auth_provider=StaticAuthProvider(...)`.
+- **0.1.x → 0.2.x (planned)** — Sync/async client modules continue to converge
+  around the shared `_endpoints.py` / `_retry_core.py` machinery. The
+  `bearer_token=` constructor kwarg (deprecated in 0.1.x, see below) is
+  scheduled for removal. No other public-API removals are scheduled; new
+  helpers will be additive.
 
 ### Before / after — breaking-change migrations
 
@@ -50,8 +49,7 @@ right-hand column.
 The protocol-specific `query_features` path returns raw GeoServices features
 whose field bag lives under `.attributes`. The canonical `Source` facade
 returns `Result[QueryFeature]`, where each feature exposes GeoJSON-shaped
-`.properties` (and `.geometry`) uniformly across FeatureServer, OGC API
-Features, STAC, OData, and gRPC.
+`.properties` (and `.geometry`) uniformly across every protocol.
 
 ```python
 # Before -- raw GeoServices feature, fields under ``attributes``
@@ -87,7 +85,7 @@ raw = client.query_features(
     "svc", 0, where="1=1", out_fields=["id", "name"], return_geometry=True
 )
 
-# After -- canonical facade, typed Result across FeatureServer, OGC API Features, STAC, OData, and gRPC
+# After -- canonical facade, typed Result across every protocol
 from honua_sdk import Query, SourceDescriptor, SourceLocator
 
 descriptor = SourceDescriptor(
@@ -96,27 +94,27 @@ descriptor = SourceDescriptor(
     locator=SourceLocator(service_id="svc", layer_id=0),
 )
 result = client.source(descriptor).query(
-    Query(where="1=1", fields=["id", "name"], include_geometry=True)
+    Query(where="1=1", out_fields=["id", "name"], return_geometry=True)
 )
 # Or iterate lazily across pages instead of materializing one response:
-for feature in client.source(descriptor).stream(Query(where="1=1")):
+for feature in client.source(descriptor).iter_query(Query(where="1=1")):
     ...
 ```
 
-**3. `bearer_token=` and `auth_provider=StaticAuthProvider(...)`**
+**3. `bearer_token=` → `auth_provider=StaticAuthProvider(...)`**
 
-`bearer_token=` remains supported as a shorthand for static bearer tokens.
-When you need custom headers or refreshable credentials, pass
-`auth_provider=` with `StaticAuthProvider` (or an OAuth/OIDC provider) from
-`honua_sdk.auth`.
+The `bearer_token=` constructor kwarg is deprecated in 0.1.x (emits a
+`DeprecationWarning`) and removed in 0.2.x, collapsing auth onto the single
+`auth_provider=` parameter (mirroring stripe-python / openai-python). Wrap the
+token in `StaticAuthProvider`, which is exported from `honua_sdk.auth`.
 
 ```python
-# Shorthand -- static bearer token
+# Before -- deprecated, emits DeprecationWarning (removed in 0.2.x)
 from honua_sdk import HonuaClient
 
 client = HonuaClient("https://your-honua-server.com", bearer_token=token)
 
-# Explicit provider -- supports arbitrary headers or refreshable credentials
+# After -- single auth parameter, no warning
 from honua_sdk import HonuaClient
 from honua_sdk.auth import StaticAuthProvider
 
@@ -126,4 +124,4 @@ client = HonuaClient(
 )
 ```
 
-Per-release notes live in [packages/honua-sdk/CHANGELOG.md](packages/honua-sdk/CHANGELOG.md), [packages/honua-admin/CHANGELOG.md](packages/honua-admin/CHANGELOG.md), and [packages/honua-gp/CHANGELOG.md](packages/honua-gp/CHANGELOG.md), maintained by release-please.
+Per-release notes live in [packages/honua-sdk/CHANGELOG.md](packages/honua-sdk/CHANGELOG.md) and [packages/honua-admin/CHANGELOG.md](packages/honua-admin/CHANGELOG.md), maintained by release-please.

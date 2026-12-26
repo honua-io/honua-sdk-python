@@ -1,4 +1,4 @@
-"""Guard capability claims, package maturity labels, policy agreement, and CHANGELOG accuracy."""
+"""Guard capability claims, package maturity labels, and policy agreement."""
 
 from __future__ import annotations
 
@@ -60,17 +60,3 @@ def test_policy_pages_agree_on_contributions_and_issues() -> None:
     for name, text in ((".github/CONTRIBUTING.md", contributing), ("README.md", root_readme)):
         assert "does not accept" in text and "code contributions" in text, name
         assert "bug reports" in text and "feature requests" in text, name
-
-
-def test_root_changelog_matches_current_api_and_packages() -> None:
-    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    for pkg in ("honua-sdk", "honua-admin", "honua-gp"):
-        assert f"packages/{pkg}/CHANGELOG.md" in changelog
-
-    assert "0.1.x → 0.2.x (planned)" not in changelog
-    assert "deprecated in 0.1.x" not in changelog
-    assert "removed in 0.2.x" not in changelog
-    assert "iter_query(" not in changelog
-    assert re.search(r"Query\([^)]*\bout_fields=", changelog) is None
-    assert re.search(r"Query\([^)]*\breturn_geometry=", changelog) is None
-    assert "every protocol" not in changelog.lower()

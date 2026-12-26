@@ -7,6 +7,7 @@ from typing import Any
 from urllib.parse import urljoin, urlsplit
 
 from honua_sdk._client_protocol import client_base_url
+from honua_sdk._http import encode_path_segment
 
 from ._base import JsonObject, _AsyncProtocol, _SyncProtocol
 
@@ -15,15 +16,25 @@ _VALUE_KEY = "value"
 _MAX_PAGES_DEFAULT = 1000
 
 
+_DISALLOWED_ID_CHARS = ("/", "\\", "?", "#")
+
+
 def _entity_id_text(entity_id: int | str) -> str:
     if isinstance(entity_id, bool):
         raise ValueError("SensorThings entity id cannot be a bool.")
     if isinstance(entity_id, int):
         return str(entity_id)
     cleaned = str(entity_id).strip()
-    if not cleaned:
-        raise ValueError("SensorThings entity id must be non-empty.")
-    return cleaned
+    if not cleaned or cleaned in (".", "..") or any(ch in cleaned for ch in _DISALLOWED_ID_CHARS):
+        raise ValueError(f"Invalid SensorThings entity id: {entity_id!r}.")
+    return encode_path_segment(cleaned)
+
+
+def _entity_set_segment(entity_set: str) -> str:
+    cleaned = str(entity_set).strip()
+    if not cleaned or cleaned in (".", "..") or any(ch in cleaned for ch in _DISALLOWED_ID_CHARS):
+        raise ValueError(f"Invalid SensorThings entity set: {entity_set!r}.")
+    return encode_path_segment(cleaned)
 
 
 def _query_params(options: Mapping[str, Any]) -> dict[str, str]:
@@ -76,11 +87,13 @@ class SensorThingsClient(_SyncProtocol):
         return self._json("GET", self.root)
 
     def collection(self, entity_set: str, **options: Any) -> JsonObject:
-        return self._json("GET", f"{self.root}/{entity_set}", params=_query_params(options))
+        return self._json("GET", f"{self.root}/{_entity_set_segment(entity_set)}", params=_query_params(options))
 
     def entity(self, entity_set: str, entity_id: int | str, **options: Any) -> JsonObject:
         eid = _entity_id_text(entity_id)
-        return self._json("GET", f"{self.root}/{entity_set}({eid})", params=_query_params(options))
+        return self._json(
+            "GET", f"{self.root}/{_entity_set_segment(entity_set)}({eid})", params=_query_params(options)
+        )
 
     def things(self, **options: Any) -> JsonObject:
         return self.collection("Things", **options)
@@ -161,11 +174,13 @@ class AsyncSensorThingsClient(_AsyncProtocol):
         return await self._json("GET", self.root)
 
     async def collection(self, entity_set: str, **options: Any) -> JsonObject:
-        return await self._json("GET", f"{self.root}/{entity_set}", params=_query_params(options))
+        return await self._json("GET", f"{self.root}/{_entity_set_segment(entity_set)}", params=_query_params(options))
 
     async def entity(self, entity_set: str, entity_id: int | str, **options: Any) -> JsonObject:
         eid = _entity_id_text(entity_id)
-        return await self._json("GET", f"{self.root}/{entity_set}({eid})", params=_query_params(options))
+        return await self._json(
+            "GET", f"{self.root}/{_entity_set_segment(entity_set)}({eid})", params=_query_params(options)
+        )
 
     async def things(self, **options: Any) -> JsonObject:
         return await self.collection("Things", **options)

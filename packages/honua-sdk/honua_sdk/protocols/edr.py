@@ -7,12 +7,13 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from honua_sdk._http import encode_path_segment
+from honua_sdk._http import encode_path_segment, to_http_error
 from honua_sdk._responses import parse_json_response_body
 
 from ._base import JsonObject, Params, _AsyncProtocol, _SyncProtocol
 
 _HTTP_NO_CONTENT = 204
+_HTTP_ERROR_MIN = 400
 _BBOX_LEN = 4
 _COORD_PAIR_LEN = 2
 
@@ -88,7 +89,8 @@ def _cube_params(
 def _parse_coverage_response(response: Any) -> JsonObject | None:
     if response.status_code == _HTTP_NO_CONTENT:
         return None
-    response.raise_for_status()
+    if response.status_code >= _HTTP_ERROR_MIN:
+        raise to_http_error(response)
     return parse_json_response_body(response)
 
 

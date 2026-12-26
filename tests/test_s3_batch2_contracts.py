@@ -100,3 +100,29 @@ async def test_sensorthings_async_pagination() -> None:
         sta = AsyncSensorThingsClient(client)
         items = [item async for item in sta.iter_datastream_observations(3)]
         assert [item["@iot.id"] for item in items] == [1, 2]
+
+
+def test_edr_typed_http_errors_and_sensorthings_path_validation(monkeypatch: pytest.MonkeyPatch) -> None:
+    import sys
+
+    from honua_sdk.errors import HonuaAuthError
+    from honua_sdk.protocols.edr import coverage_to_xarray
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, json={"detail": "unauthorized"})
+
+    with HonuaClient("https://demo.honua.io", transport=httpx.MockTransport(handler)) as client:
+        edr = EdrClient(client)
+        with pytest.raises(HonuaAuthError):
+            edr.position("weather", (-156.5, 20.8))
+
+        sta = SensorThingsClient(client)
+        for bad in ("../secret", "Things/1", "Things?x=1", "Things#frag", ".."):
+            with pytest.raises(ValueError, match="Invalid SensorThings entity"):
+                sta.collection(bad)
+            with pytest.raises(ValueError, match="Invalid SensorThings entity"):
+                sta.entity("Things", bad)
+
+    monkeypatch.setitem(sys.modules, "xarray", None)
+    with pytest.raises(ImportError, match='honua-sdk\\[raster\\]'):
+        coverage_to_xarray(COVJSON_SERIES)

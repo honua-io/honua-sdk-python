@@ -32,7 +32,7 @@ with `pip install honua-gp` and import it as `honua_gp`.
 
 ## Status
 
-Alpha (`0.x`). APIs may change before 1.0; upgrade rules, the post-1.0
+Beta (`0.x`) for `honua-sdk` and `honua-admin`; Alpha (`0.x`) for `honua-gp`. APIs may change before 1.0; upgrade rules, the post-1.0
 2-minor deprecation window, and breaking-change guardrails are documented in
 [COMPATIBILITY.md](COMPATIBILITY.md) and enforced by the
 [compatibility snapshot](docs/compatibility.md) and per-capability
@@ -274,7 +274,7 @@ with HonuaAdminClient("https://your-honua-server.com", api_key=os.environ["HONUA
 | | |
 |---|---|
 | Typed, canonical query surface | `connect()`, `client.layer()`, `client.collection()`, and `Source` / `Query` / `Result` with normalized `QueryFeature` across FeatureServer, OGC Features, STAC, OData, and gRPC |
-| Modern Python data stack | Zero-copy GeoArrow IPC (`to_arrow()`, `iter_arrow()`, `query_arrow()`), GeoParquet (`query_parquet()`), `to_geodataframe(format="auto"|"arrow"|"parquet"|"json")`, `to_polars()`, and `to_duckdb()` (`[analytics]` / `[arrow]` extras) |
+| Modern Python data stack | GeoArrow IPC (`to_arrow()`, `iter_arrow()`, `query_arrow()`), GeoParquet (`query_parquet()`), `to_geodataframe(format="auto"|"arrow"|"parquet"|"json")`, `to_polars()`, and `to_duckdb()` (`[analytics]` / `[arrow]` extras) |
 | Notebook & viz DX | XSS-escaped `_repr_html_()` cards on `Source`, `Result`, and `LayerSchema`, plus one-call `.explore()` delegating to `lonboard` or `geopandas.explore()` (`[viz]` extra) |
 | Protocol clients | GeoServices (Feature/Map/Image/Geocode/Geometry/Scene/Elevation servers), Portal facade (`opened.layer(...)`), OGC API Features/Maps/Tiles/Coverages/Processes/Records, STAC, OData, WFS, WMS, WMTS, geoprocessing + workflow wrappers — see [protocol parity](docs/protocol-parity.md) |
 | gRPC streaming | Native `client.layer(..., protocol="grpc")` and `honua_sdk.grpc.HonuaGrpcClient` / `HonuaGrpcAsyncClient` for unary, streaming, and edit RPCs (`[grpc]` extra) |

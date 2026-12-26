@@ -37,7 +37,7 @@ with HonuaClient("https://your-honua-server.com") as client:
 ```
 
 The same shape -- `client.source(descriptor).query(Query(...))` -- works across
-FeatureServer, OGC API Features, STAC, OData, and WFS protocols.
+FeatureServer, OGC API Features, STAC, OData, and gRPC protocols.
 
 ## Install
 

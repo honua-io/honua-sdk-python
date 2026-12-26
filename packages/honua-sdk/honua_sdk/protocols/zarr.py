@@ -73,7 +73,7 @@ def _append_bounded_zarr(buf: bytearray, chunk: bytes, limit: int) -> None:
     buf.extend(chunk)
 
 class ZarrClient(_SyncProtocol):
-    """Synchronous data-plane Zarr datacube tile, metadata, and chunk client.
+    """Synchronous data-plane Zarr datacube tile client.
 
     Control-plane store registration (``/api/v1/admin/zarr-stores``) lives in
     ``honua-admin`` (``honua_admin.raw``).
@@ -133,7 +133,7 @@ class ZarrClient(_SyncProtocol):
         return ZarrTileResult(content=body, content_type=ctype, status_code=code, request_url=url)
 
 class AsyncZarrClient(_AsyncProtocol):
-    """Asynchronous data-plane Zarr datacube tile, metadata, and chunk client.
+    """Asynchronous data-plane Zarr datacube tile client.
 
     Control-plane store registration (``/api/v1/admin/zarr-stores``) lives in
     ``honua-admin`` (``honua_admin.raw``).

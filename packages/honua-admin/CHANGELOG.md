@@ -10,6 +10,52 @@
 
 - Replace `layer unpublish` with `layer disable` in `honua-admin` and in `honua` when this admin package is installed. The command disables serving and retains the Layer definition; `layer enable` restores serving. Update scripts to use `disable`. The `datasource` command path remains unchanged and manages Connections.
 
+## [0.6.0](https://github.com/honua-io/honua-sdk-python/compare/python-admin-v0.5.0...python-admin-v0.6.0) (2026-12-26)
+
+
+### ⚠ BREAKING CHANGES
+
+* **sdk:** a client refuses api_key together with bearer_token or auth_provider, and a portal client refuses its token together with either. Use an auth_provider that returns both headers if a gateway needs both. The same holds for a honua_gp session that is configured with both. A wrong type that raised TypeError now raises HonuaInvalidArgumentError, and max_retries must be a whole number.
+* **sdk:** CogSession.from_stac_asset() with credentials needs the origin of the asset in CogSessionOptions.approved_origins.
+* **sdk:** ServiceListPage.total, ServiceListPage.layer_total and PublishedLayerPage.total are None when the server gives no count. They were 0 before.
+* **sdk:** a client whose base_url differs from the base_url of the HTTP client passed as client= raises ValueError. The base_url was ignored before.
+* **sdk:** calls that returned an empty list, an empty object or {"raw": ...} for such a response raise HonuaResponseError, a subclass of HonuaHttpError. Admin calls that returned the response text for a body that is not JSON raise it too.
+
+### Features
+
+* **admin:** add exact_types option to PublishLayerRequest ([#701](https://github.com/honua-io/honua-sdk-python/issues/701)) ([efc422b](https://github.com/honua-io/honua-sdk-python/commit/efc422bcc5726d528a08dffd0b51833a427bf94a))
+* **admin:** expose serviceLayerIndex on PublishedLayerSummary and CLI ([#706](https://github.com/honua-io/honua-sdk-python/issues/706)) ([14bb076](https://github.com/honua-io/honua-sdk-python/commit/14bb076c7b466315837a7bd1df18895e6c61e2b3))
+
+
+### Bug Fixes
+
+* **admin:** redact credentials when printing ExportStreamMetadata and StreamRequestConfig ([c836db4](https://github.com/honua-io/honua-sdk-python/commit/c836db4984f0e172fa9b903ebbc15ee508b09552))
+* **sdk,admin,gp:** harden printing, repr, session auth, portal headers, gRPC pool and input checks ([fb6a1a1](https://github.com/honua-io/honua-sdk-python/commit/fb6a1a1dfcb66a7a38d5f3401550ca9c9d123424))
+* **sdk,admin:** align replica reply shapes, expose serviceLayerIndex, drain loopback POST body ([9325eb1](https://github.com/honua-io/honua-sdk-python/commit/9325eb168f869b31ea77272674b441c5c1b2df07))
+* **sdk,admin:** check numeric passwords and header lists, raise SDK errors on bad inputs ([#701](https://github.com/honua-io/honua-sdk-python/issues/701)) ([298cbdd](https://github.com/honua-io/honua-sdk-python/commit/298cbdd31c8070c33ee52688490eb71ecf4ee539))
+* **sdk:** check streamed content for error reports ([e7bf4a9](https://github.com/honua-io/honua-sdk-python/commit/e7bf4a995a5d0a22950e32d93187da620d13ec4f)), closes [#562](https://github.com/honua-io/honua-sdk-python/issues/562)
+* **sdk:** export under_base_path, which the module documents ([#656](https://github.com/honua-io/honua-sdk-python/issues/656)) ([d3a066a](https://github.com/honua-io/honua-sdk-python/commit/d3a066a1782f62e0d6f03c5f9127a6d04a632882))
+* **sdk:** follow the proxy variables over gRPC and the routes of a supplied client ([#646](https://github.com/honua-io/honua-sdk-python/issues/646)) ([f688c4c](https://github.com/honua-io/honua-sdk-python/commit/f688c4cae12aec6ac92fba672799951df40f89a7))
+* **sdk:** keep object IDs and references exact at the edges of an edit ([3328fbb](https://github.com/honua-io/honua-sdk-python/commit/3328fbb37ffc9b6ebf464acd32c3c063333209df))
+* **sdk:** keep reads, tokens and source addresses intact when a server or network misbehaves ([#647](https://github.com/honua-io/honua-sdk-python/issues/647)) ([4b28bc0](https://github.com/honua-io/honua-sdk-python/commit/4b28bc00aa6c2ed6589d839a9e718595b2ec460a))
+* **sdk:** keep the export limit while checking for an error report ([2d3f5bd](https://github.com/honua-io/honua-sdk-python/commit/2d3f5bd332ed873aa0528c55f867c8424b71e7ab)), closes [#562](https://github.com/honua-io/honua-sdk-python/issues/562)
+* **sdk:** mask addresses in notebook cards and take the plain HTTP opt-in of a client to its rasters ([#676](https://github.com/honua-io/honua-sdk-python/issues/676)) ([2954923](https://github.com/honua-io/honua-sdk-python/commit/29549233afe90efb56ad4125939a60360f1b4af2))
+* **sdk:** open a feature service of a portal over the HTTP client of the caller ([#655](https://github.com/honua-io/honua-sdk-python/issues/655)) ([9bbaad1](https://github.com/honua-io/honua-sdk-python/commit/9bbaad1075d76fc7b69d9bf4f69e32f879634792)), closes [#647](https://github.com/honua-io/honua-sdk-python/issues/647) [#656](https://github.com/honua-io/honua-sdk-python/issues/656)
+* **sdk:** raise when a success response is not a usable answer ([82ec6d4](https://github.com/honua-io/honua-sdk-python/commit/82ec6d4016d7002800075f96b6d8fe7c9405bbfa)), closes [#562](https://github.com/honua-io/honua-sdk-python/issues/562)
+* **sdk:** read a null list of any admin model as empty ([#656](https://github.com/honua-io/honua-sdk-python/issues/656)) ([a0dcbed](https://github.com/honua-io/honua-sdk-python/commit/a0dcbed31aef9ae594939285c0130207dd977ed6))
+* **sdk:** refuse unusable arguments and two ways to sign in with an SDK error ([#654](https://github.com/honua-io/honua-sdk-python/issues/654)) ([1e57dfe](https://github.com/honua-io/honua-sdk-python/commit/1e57dfe7e677936f2b16168d66eb5e7df3a3f7c9))
+* **sdk:** report deeply nested JSON, limit the root tileset, and keep FlatGeobuf values ([#684](https://github.com/honua-io/honua-sdk-python/issues/684)) ([cf08282](https://github.com/honua-io/honua-sdk-python/commit/cf082826f4f267a9b89fea7f9b180b739c8a9eca))
+* **sdk:** report what the server answered in admin, style, record and process calls ([#656](https://github.com/honua-io/honua-sdk-python/issues/656)) ([c7564ad](https://github.com/honua-io/honua-sdk-python/commit/c7564ad7f6741538b3160a57f796a4348c91c22f))
+* **sdk:** retry export downloads from another origin over the caller's routes ([#646](https://github.com/honua-io/honua-sdk-python/issues/646)) ([01b99a9](https://github.com/honua-io/honua-sdk-python/commit/01b99a9b9a5c70b8442f03b39e6d235fcd3df153))
+* **sdk:** send credentials only to the configured origin and over https, and print none ([#676](https://github.com/honua-io/honua-sdk-python/issues/676)) ([f521aa5](https://github.com/honua-io/honua-sdk-python/commit/f521aa5eb6a0b5f933ab8870490b237ba3de082f))
+* **sdk:** use the proxy that the environment names ([#646](https://github.com/honua-io/honua-sdk-python/issues/646)) ([2f73cf0](https://github.com/honua-io/honua-sdk-python/commit/2f73cf0ca29c088ca93fedff13f5eb86b06e0479))
+
+
+### Documentation
+
+* **sdk:** correct inaccurate per-call claims and historical docstring wording ([3b4ebfa](https://github.com/honua-io/honua-sdk-python/commit/3b4ebfa58a50237c852c1a1042aec8a9141bb5cc))
+* **sdk:** correct inaccurate per-call claims and historical docstring wording ([8a24127](https://github.com/honua-io/honua-sdk-python/commit/8a24127df09a98f26b8604ca2c67d1203fca264b))
+
 ## [0.5.0](https://github.com/honua-io/honua-sdk-python/compare/python-admin-v0.4.3...python-admin-v0.5.0) (2026-12-07)
 
 

@@ -15,6 +15,7 @@ import httpx
 from ._call_options import apply_call_options
 from ._client_protocol import SupportsAsyncRequest, SupportsSyncRequest
 from ._default_transport import anonymous_async_transport, anonymous_transport
+from ._error_receipts import _http_failure_receipt
 from ._geoprocessing_models import _is_strict_int, is_feature_stream_uri
 from ._http import (
     HTTP_LIBRARY_ERRORS,
@@ -36,7 +37,7 @@ from ._stream_bounds import (
     _read_error_body,
     _read_error_body_async,
 )
-from .errors import HonuaError, HonuaHttpError, HonuaTimeoutError, TerminalFailureReceipt, _http_failure_receipt
+from .errors import HonuaError, HonuaHttpError, HonuaTimeoutError, TerminalFailureReceipt
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .geoprocessing import GeoprocessingJob

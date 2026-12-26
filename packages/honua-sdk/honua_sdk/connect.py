@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Coroutine, Generator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Generic, TypedDict, TypeVar, Unpack
 from urllib.parse import urlsplit, urlunsplit
 
@@ -151,6 +151,7 @@ def _extract_grpc_target(capabilities: DataPlaneCapabilities) -> str | None:
 class _ProbeOptions:
     """Per-call HTTP options and policy shared by capability probes."""
 
+    params: Mapping[str, Any] | None = None
     timeout: float | httpx.Timeout | None = None
     extra_headers: Mapping[str, str] | None = None
     require_honua: bool = True
@@ -159,13 +160,12 @@ class _ProbeOptions:
 def _get_json_or_none_sync(
     client: HonuaClient,
     path: str,
-    params: Mapping[str, Any] | None = None,
     options: _ProbeOptions | None = None,
 ) -> dict[str, Any] | None:
     opts = options or _ProbeOptions()
     try:
         return client._request_json(
-            "GET", path, params=params, timeout=opts.timeout, extra_headers=opts.extra_headers
+            "GET", path, params=opts.params, timeout=opts.timeout, extra_headers=opts.extra_headers
         )
     except HonuaHttpError as exc:
         if exc.status_code == _HTTP_NOT_FOUND:
@@ -176,13 +176,12 @@ def _get_json_or_none_sync(
 async def _get_json_or_none_async(
     client: AsyncHonuaClient,
     path: str,
-    params: Mapping[str, Any] | None = None,
     options: _ProbeOptions | None = None,
 ) -> dict[str, Any] | None:
     opts = options or _ProbeOptions()
     try:
         return await client._request_json(
-            "GET", path, params=params, timeout=opts.timeout, extra_headers=opts.extra_headers
+            "GET", path, params=opts.params, timeout=opts.timeout, extra_headers=opts.extra_headers
         )
     except HonuaHttpError as exc:
         if exc.status_code == _HTTP_NOT_FOUND:
@@ -260,8 +259,9 @@ def _probe_capabilities_sync(client: HonuaClient, options: _ProbeOptions | None 
     if manifest is not None:
         return _capabilities_from_manifest(manifest)
     readiness = _readiness_or_empty_sync(client, options=opts)
-    catalog = _get_json_or_none_sync(client, "/rest/services", {"f": "json"}, options=opts) or {}
-    ogc_landing = _get_json_or_none_sync(client, _OGC_FEATURES_LANDING_PATH, {"f": "json"}, options=opts)
+    json_opts = replace(opts, params={"f": "json"})
+    catalog = _get_json_or_none_sync(client, "/rest/services", json_opts) or {}
+    ogc_landing = _get_json_or_none_sync(client, _OGC_FEATURES_LANDING_PATH, json_opts)
     if opts.require_honua and not _is_honua_discovery(readiness, catalog, ogc_landing):
         raise _not_a_honua_server(client._base_url)
     caps = DataPlaneCapabilities.from_discovery(readiness=readiness, catalog=catalog)
@@ -280,8 +280,9 @@ async def _probe_capabilities_async(
     if manifest is not None:
         return _capabilities_from_manifest(manifest)
     readiness = await _readiness_or_empty_async(client, options=opts)
-    catalog = await _get_json_or_none_async(client, "/rest/services", {"f": "json"}, options=opts) or {}
-    ogc_landing = await _get_json_or_none_async(client, _OGC_FEATURES_LANDING_PATH, {"f": "json"}, options=opts)
+    json_opts = replace(opts, params={"f": "json"})
+    catalog = await _get_json_or_none_async(client, "/rest/services", json_opts) or {}
+    ogc_landing = await _get_json_or_none_async(client, _OGC_FEATURES_LANDING_PATH, json_opts)
     if opts.require_honua and not _is_honua_discovery(readiness, catalog, ogc_landing):
         raise _not_a_honua_server(client._base_url)
     caps = DataPlaneCapabilities.from_discovery(readiness=readiness, catalog=catalog)

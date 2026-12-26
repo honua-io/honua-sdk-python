@@ -229,7 +229,7 @@ def test_connect_rejects_plain_404_web_server_with_actionable_error() -> None:
         connect("https://not-honua.example", transport=httpx.MockTransport(lambda _r: httpx.Response(404)))
 
     msg = str(exc_info.value)
-    assert "https://not-honua.example" in msg
+    assert msg.startswith("HTTP 404: https://not-honua.example/ did not answer")
     assert "/api/v1/capabilities" in msg
     assert "404" in msg
     assert "Check" in msg

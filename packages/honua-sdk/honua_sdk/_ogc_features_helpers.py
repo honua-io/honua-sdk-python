@@ -18,8 +18,6 @@ from ._page_walk import PageWindow
 from ._responses import parse_json_response_body, with_rows
 from ._result_crs import _GEOJSON_DEFAULT_CRS, _crs_from_spatial_reference, _is_crs84, crs_uri
 from .protocols._base import (
-    BboxValue,
-    CsvValue,
     FeatureId,
     JsonObject,
     _features_from_page,
@@ -44,33 +42,10 @@ def ogc_item_path(collection_id: FeatureId, feature_id: FeatureId) -> str:
     return f"{ogc_collection_path(collection_id)}/items/{encode_path_segment(str(feature_id))}"
 
 
-def ogc_items_params(  # noqa: PLR0913
-    *,
-    response_format: str = "json",
-    extra_params: Mapping[str, Any] | None = None,
-    limit: int | None = None,
-    offset: int | None = None,
-    bbox: BboxValue | None = None,
-    datetime: str | None = None,
-    filter: str | None = None,
-    ids: CsvValue | None = None,
-    properties: CsvValue | None = None,
-    sortby: str | None = None,
-    crs: str | None = None,
-) -> dict[str, Any]:
+def ogc_items_params(**options: Any) -> dict[str, Any]:
     """Build OGC API Features ``/items`` query parameters using the shared base helper."""
-    params = _ogc_records_params(
-        response_format=response_format,
-        extra_params=extra_params,
-        limit=limit,
-        offset=offset,
-        bbox=bbox,
-        datetime=datetime,
-        filter=filter,
-        ids=ids,
-        properties=properties,
-        sortby=sortby,
-    )
+    crs = options.pop("crs", None)
+    params = _ogc_records_params(**options)
     if crs is not None:
         params["crs"] = crs
     return params

@@ -40,8 +40,9 @@ def _named_columns(requested: Sequence[str], layer: LayerReader) -> tuple[str, .
                 continue
             if upper not in canonical:
                 valid = ", ".join(names)
+                label = layer.alias.name if layer.alias is not None else layer.source
                 raise HonuaGpConfigurationError(
-                    f"Unknown field {column!r} on {layer.source!r}. Valid fields: {valid}."
+                    f"Unknown field {column!r} on {label!r}. Valid fields: {valid}."
                 )
     return expanded
 

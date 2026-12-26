@@ -107,7 +107,11 @@ def _target_rows(
             extra_params={"f": "geojson", **selected},
         )
         yield from (
-        row.properties if getattr(row, "properties", None) is not None else row.raw.get("properties") or row.raw.get("attributes") or {}
+        (
+            row.properties
+            if getattr(row, "properties", None) is not None
+            else row.raw.get("properties") or row.raw.get("attributes") or {}
+        )
         for row in rows
     )
 

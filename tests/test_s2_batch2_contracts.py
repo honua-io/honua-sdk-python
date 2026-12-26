@@ -82,6 +82,8 @@ def test_cursor_refuses_centroid_write_to_line_or_polygon_layer() -> None:
             }
         )
         honua_gp.configure(client=_FakeClient(_SchemaSource(schema)))
+        with honua_gp.da.SearchCursor("honua://services/shapes/0", ["OID@", "SHAPE@XY"]) as cursor:
+            assert list(cursor) == []
         with pytest.raises(HonuaGpConfigurationError, match="Cannot write centroid token"):
             with honua_gp.da.UpdateCursor("honua://services/shapes/0", ["OID@", "SHAPE@XY"]):
                 pass

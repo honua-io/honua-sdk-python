@@ -130,7 +130,14 @@ def build_url_import_payload(request: DatasetImportRequest) -> dict[str, Any]:
         ("targetSrid", request.target_srid),
     )
     for key, value in optional_pairs:
-        if value is not None:
+        if value is None:
+            continue
+        if isinstance(value, str):
+            trimmed = value.strip()
+            if not trimmed:
+                continue
+            payload[key] = trimmed
+        else:
             payload[key] = value
     if request.overwrite_existing:
         payload["loadMode"] = "Replace"
@@ -242,8 +249,9 @@ def parse_content_disposition_filename(header: str | None) -> str | None:
     filename = msg.get_filename()
     if not filename:
         return None
-    name = Path(filename).name.strip()
-    return name or None
+    cleaned = filename.replace("\r", "").replace("\n", "").replace("\\", "/")
+    name = Path(cleaned).name.strip()
+    return None if not name or name in {".", ".."} else name
 
 
 def resolve_export_download_url(

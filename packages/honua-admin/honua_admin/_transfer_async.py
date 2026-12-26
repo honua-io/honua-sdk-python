@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import asyncio
 from http import HTTPStatus
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO
 
+import anyio
 import httpx
 from honua_sdk._stream_bounds import _read_bounded_async, _read_error_body_async
 from honua_sdk.errors import HonuaError
@@ -159,7 +159,7 @@ class AsyncAdminTransferMixin:
             status = await self.get_import_job(job_id, request_options=request_options)
             if status.is_terminal:
                 return status
-            await asyncio.sleep(next_poll_delay(deadline, opts.poll_interval, f"import job {job_id!r}"))
+            await anyio.sleep(next_poll_delay(deadline, opts.poll_interval, f"import job {job_id!r}"))
 
     async def cancel_import_job(
         self,
@@ -208,7 +208,7 @@ class AsyncAdminTransferMixin:
             if status.is_terminal:
                 return status
             delay = next_poll_delay(deadline, opts.poll_interval, f"export operation {operation_id!r}")
-            await asyncio.sleep(delay)
+            await anyio.sleep(delay)
 
     async def export_layer(
         self,
@@ -274,7 +274,9 @@ class AsyncAdminTransferMixin:
             async with self._client.stream(**kwargs) as response:
                 if response.status_code == HTTPStatus.ACCEPTED:
                     await _read_bounded_async(response, MAX_ACCEPTED_BODY_BYTES)
-                    payload = require_json_object(_endpoints.unwrap_envelope(response), "export accepted")
+                    payload = require_json_object(
+                        _endpoints.unwrap_envelope(response), "export accepted", status_code=HTTPStatus.ACCEPTED
+                    )
                     accepted = decode_model(ExportAcceptedResponse.from_dict, payload)
                     return LayerExportResult(status="queued", accepted=accepted)
                 return await self._consume_export_response(response, target)
@@ -335,6 +337,8 @@ class AsyncAdminTransferMixin:
         head = bytearray()
         head_limit = min(MAX_ERROR_REPORT_BYTES, target.max_bytes)
         async for chunk in chunks:
+            if len(head) + len(chunk) > target.max_bytes:
+                raise HonuaError(f"Export exceeded {target.max_bytes}-byte limit.")
             head += chunk
             if len(head) >= head_limit:
                 break

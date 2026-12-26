@@ -688,8 +688,9 @@ def _delegate_control_plane(argv: Sequence[str], runner: Any = None) -> int:
         # Name the command from the constant set, never echo raw argv.
         command_name = next((name for name in sorted(JS_CLI_COMMANDS) if argv and name == argv[0]), "admin")
         sys.stderr.write(
-            f"error: `honua {command_name}` is provided by the @honua/sdk-js CLI, which was not found. "
-            "Install it with `npm install -g @honua/sdk-js`, or set HONUA_JS_CLI to its bin.js. "
+            f"error: `honua {command_name}` is provided by the legacy @honua/sdk-js (0.x) CLI, which was not found "
+            "(note: @honua/sdk 1.x ships only `honua-skills`, not the `honua` CLI). "
+            "Install the legacy CLI with `npm install -g @honua/sdk-js`, or set HONUA_JS_CLI to its bin.js. "
             "The Python operator commands are `honua datasource|layer|proposal` "
             "(or the `honua-admin` script from honua-admin).\n"
         )

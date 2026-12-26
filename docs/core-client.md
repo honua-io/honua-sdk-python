@@ -53,15 +53,10 @@ with HonuaClient("https://honua.example") as client:
         services = client.list_service_summaries()
 ```
 
-> **Today this always takes the fallback path.** `capabilities()` requests
-> `/api/v1/capabilities`, which no Honua server exposes - the server maps only
-> `/api/v1/capabilities/manifest` - so the call 404s and degrades to readiness plus
-> GeoServices catalog discovery. You still get a `DataPlaneCapabilities`, but its
-> `features` are inferred rather than declared, and `supports()` answers from what the
-> catalog implies. Tracked in
-> [honua-sdk-python#237](https://github.com/honua-io/honua-sdk-python/issues/237); until
-> it lands, read `GET /api/v1/capabilities/manifest` directly when you need the
-> declared manifest.
+> **Fallback probe note:** `capabilities()` probes `/api/v1/capabilities` first;
+> when a server returns `404`, it requests `/api/v1/capabilities/manifest` and
+> merges the declared manifest with readiness and GeoServices catalog discovery
+> (falling back to discovery alone if the manifest also returns `404`).
 
 ## Front Door (`connect`, `layer`, `collection`)
 
@@ -374,8 +369,9 @@ Non-2xx HTTP responses raise `HonuaHttpError`. The exception includes:
 - `message`
 - `body`, when the server response body can be parsed or decoded
 
-Transport failures such as DNS, TLS, or connection errors are normalized to
-`HonuaHttpError` with `status_code == 0`.
+Transport failures such as DNS, TLS, or connection errors raise
+`HonuaTransportError`, and request timeouts raise `HonuaTimeoutError` (a
+subclass of `HonuaTransportError`). Neither is a `HonuaHttpError`.
 
 Clients retry transient responses through the shared retry transport. Retry is
 limited to `429`, `502`, and `503`, with `Retry-After` support when the server

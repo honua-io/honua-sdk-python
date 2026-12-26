@@ -56,7 +56,7 @@ LAYERS: dict[tuple[str, int], Layer] = {
     ("parcels", 0): _PARCELS,
     ("Survey/Parcels", 0): Layer({"NAME": ("North", "East", "South"), "POP": (1200, 1900, 4100), "STATUS": ("stale",) * 3}),
     ("svc", 0): _PARCELS,
-    ("transport", 0): Layer({"name": ("Harbor", "Center", "Airport")}, "OBJECTID"),
+    ("transport", 0): Layer({"name": ("Harbor", "Center", "Airport")}, "OBJECTID", geometries=POINTS),
     ("transport", 1): Layer({"name": ("First St", "Main St", "Hill Rd"), "STATUS": ("OPEN",) * 3}, "OBJECTID"),
     ("stations", 0): Layer({"name": ("North", "East", "South")}),
     ("parks", 0): Layer({"name": ("Hill", "Shore", "Garden")}),

@@ -5,7 +5,6 @@ from __future__ import annotations
 import base64
 import inspect
 import json
-import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
@@ -20,6 +19,7 @@ from ._feature_crs import (
     with_srid,
 )
 from ._masked_printing import print_without_credentials
+from ._result_crs import _is_crs84, require_authority_code
 from .errors import HonuaError, HonuaInvalidArgumentError
 
 JsonObject = dict[str, Any]
@@ -32,7 +32,6 @@ FEATURE_STREAM_PREFIX = "honua-feature-stream:"
 _SOURCE_CRS_PROCESS_ID = "analytics.buffer-aggregate-managed"
 
 _FLAT_BBOX_SIZE = 4
-_EPSG_CODE_RE = re.compile(r"^EPSG:(\d+)$", re.IGNORECASE)
 
 
 def _is_strict_int(value: object) -> bool:
@@ -109,13 +108,17 @@ class CrsReference:
             stripped = self.authority_code.strip()
             if not stripped:
                 raise ValueError("authority_code must not be blank.")
-            match = _EPSG_CODE_RE.match(stripped)
-            if match is not None:
-                parsed = _validate_positive_srid(int(match.group(1)), "authority_code")
-                if self.srid is not None and self.srid != parsed:
-                    raise ValueError(f"srid {self.srid} conflicts with authority_code {self.authority_code!r}.")
-                object.__setattr__(self, "srid", parsed)
-                object.__setattr__(self, "authority_code", f"EPSG:{parsed}")
+            if _is_crs84(stripped):
+                object.__setattr__(self, "authority_code", "OGC:CRS84")
+            else:
+                canonical = require_authority_code(stripped)
+                authority, raw_code = canonical.split(":", 1)
+                if authority == "EPSG":
+                    parsed = _validate_positive_srid(int(raw_code), "authority_code")
+                    if self.srid is not None and self.srid != parsed:
+                        raise ValueError(f"srid {self.srid} conflicts with authority_code {self.authority_code!r}.")
+                    object.__setattr__(self, "srid", parsed)
+                object.__setattr__(self, "authority_code", canonical)
         elif self.srid is not None:
             object.__setattr__(self, "authority_code", f"EPSG:{self.srid}")
 

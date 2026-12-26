@@ -37,6 +37,7 @@ from dataclasses import dataclass, replace
 from functools import partial
 from typing import Any
 
+from honua_sdk._result_crs import parse_srid
 from honua_sdk._wkb import WkbEncodingError, geojson_to_base64_wkb, position_count
 
 from ._audit import _redact_value, _shape_of, record_call
@@ -434,22 +435,17 @@ def _project_project(bound: Mapping[str, Any], *, session: HonuaSession, project
 def _coerce_srid(value: Any) -> int:
     """Coerce a scripting-API spatial-reference argument into a positive integer SRID.
 
-    The scripting API's ``out_coor_system`` is usually an EPSG/WKID int (``4326``) or a
-    numeric string. honua-server's ``conversion.feature-project`` takes a
-    plain ``targetSrid`` integer, so the shim accepts the int / numeric-string
-    forms and rejects opaque ``SpatialReference`` objects with a clear
-    message instead of POSTing an unparseable value.
+    Accepts positive ints, numeric strings, authority codes (``EPSG:4326``),
+    OGC URNs/URLs, ``CRS84``, ``spatialReference`` mappings, or objects with
+    a ``factoryCode`` attribute.
     """
-
-    code = getattr(value, "factoryCode", value)
-    if isinstance(code, str) and code.strip().isdigit():
-        code = int(code)
-    if isinstance(code, int) and not isinstance(code, bool) and code > 0:
+    code = parse_srid(value)
+    if code is not None:
         return code
     raise HonuaGpConfigurationError(
         f"Project out_coor_system {value!r} must be a positive EPSG/WKID code "
-        "(integer or numeric string); SpatialReference objects are not "
-        "resolvable by the shim. Pass the WKID directly (e.g. 4326)."
+        "(integer, numeric string, EPSG/ESRI code, OGC CRS URI, or spatialReference mapping "
+        "with wkid/latestWkid). Pass the WKID directly (e.g. 4326)."
     )
 
 

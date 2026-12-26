@@ -173,7 +173,7 @@ def test_a_feature_is_a_spatial_filter_in_its_system() -> None:
         with pytest.raises(ValueError, match="in_sr"):
             layer.query(spatial_filter={"geometry": {**POINT, "crs": None}})
         layer.query(spatial_filter={"geometry": unknown, "in_sr": 2227})
-    assert [params["inSR"] for params in asked[1:]] == ["102100", "2227"]
+    assert [params["inSR"] for params in asked[1:]] == ["3857", "2227"]
     assert json.loads(asked[-1]["geometry"]) == {"x": 1.0, "y": 2.0}
 
 

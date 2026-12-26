@@ -21,6 +21,7 @@ from enum import StrEnum
 from typing import Any
 
 from honua_sdk._masked_printing import print_without_credentials
+from honua_sdk._result_crs import spatial_reference_wkid
 
 from ._helpers import _optional_int, _optional_str
 from ._json_schema import field_facts, geometry_type
@@ -140,15 +141,7 @@ def _normalize_geometry_type(value: Any) -> str | None:
 
 def _srid_from_spatial_reference(spatial_reference: Mapping[str, Any] | None) -> int | None:
     """Resolve an EPSG/WKID integer from a GeoServices REST ``spatialReference`` mapping."""
-    if not spatial_reference:
-        return None
-    for key in ("latestWkid", "wkid"):
-        wkid = spatial_reference.get(key)
-        if isinstance(wkid, int):
-            return wkid
-        if isinstance(wkid, str) and wkid.isdigit():
-            return int(wkid)
-    return None
+    return spatial_reference_wkid(spatial_reference)
 
 
 @dataclass(frozen=True)

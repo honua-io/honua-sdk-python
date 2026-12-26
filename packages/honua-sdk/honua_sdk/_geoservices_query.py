@@ -22,7 +22,7 @@ from typing import Any
 
 from ._axis_order import x_first
 from ._feature_reference import UNKNOWN_REFERENCE, axis_uri, feature_reference, geometry_reference, geoservices_label
-from ._result_crs import WGS84_WKID
+from ._result_crs import WGS84_WKID, spatial_reference_wkid
 from .models._geometry import geojson_to_geoservices_geometry
 
 # Spatial relationships
@@ -192,9 +192,9 @@ def _sr_wkid(value: Any) -> int | str | None:
     if value is None:
         return None
     if isinstance(value, Mapping):
-        wkid = _first(value, "wkid", "latestWkid", "latest_wkid")
+        wkid = spatial_reference_wkid(value)
         if wkid is not None:
-            return int(wkid) if not isinstance(wkid, bool) else None
+            return wkid
         wkt = value.get("wkt")
         return str(wkt) if wkt else None
     if isinstance(value, bool):

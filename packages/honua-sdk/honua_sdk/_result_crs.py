@@ -62,6 +62,65 @@ def whole_wkid(code: Any) -> int | None:
     return code if type(code) is int and code > 0 else None
 
 
+def spatial_reference_wkid(spatial_ref: Mapping[str, Any] | None) -> int | None:
+    """Return the preferred positive integer WKID from a ``spatialReference`` mapping.
+
+    Prefers ``latestWkid``, then ``latest_wkid``, then ``wkid``.
+    """
+    if not isinstance(spatial_ref, Mapping):
+        return None
+    for key in ("latestWkid", "latest_wkid", "wkid"):
+        wkid = whole_wkid(spatial_ref.get(key))
+        if wkid is not None:
+            return wkid
+    return None
+
+
+def _parse_authority_text(text: str) -> tuple[str, int] | None:
+    cleaned = text.strip()
+    if not cleaned or len(cleaned) > _LONGEST_IDENTIFIER:
+        return None
+    if _is_crs84(cleaned):
+        return ("EPSG", WGS84_WKID)
+    match = _AUTHORITY_IDENTIFIER.fullmatch(cleaned)
+    code = whole_wkid(match[2]) if match is not None else None
+    return (match[1].upper(), code) if match is not None and code is not None else None
+
+
+def parse_srid(value: Any) -> int | None:
+    """Parse a positive integer SRID from an int, numeric text, authority code, URN, URL, or mapping.
+
+    Returns ``None`` for booleans, non-positive values, fractional floats, or unreadable input.
+    """
+    candidate = getattr(value, "factoryCode", value)
+    if candidate is None or isinstance(candidate, bool):
+        return None
+    if isinstance(candidate, Mapping):
+        return spatial_reference_wkid(candidate)
+    if (direct := whole_wkid(candidate)) is not None:
+        return direct
+    if isinstance(candidate, str) and (pair := _parse_authority_text(candidate)) is not None:
+        return pair[1]
+    return None
+
+
+def require_authority_code(value: Any) -> str:
+    """Parse *value* into an ``AUTHORITY:CODE`` string, keeping the authority, or raise ``ValueError``."""
+    candidate = getattr(value, "factoryCode", value)
+    if candidate is None or isinstance(candidate, bool):
+        raise ValueError(f"Unreadable CRS value: {value!r}.")
+    if isinstance(candidate, Mapping):
+        wkid = spatial_reference_wkid(candidate)
+        if wkid is not None:
+            return _crs_for_wkid(wkid)
+        raise ValueError(f"Unreadable CRS mapping: {value!r}.")
+    if (direct := whole_wkid(candidate)) is not None:
+        return _crs_for_wkid(direct)
+    if isinstance(candidate, str) and (pair := _parse_authority_text(candidate)) is not None:
+        return f"{pair[0]}:{pair[1]}"
+    raise ValueError(f"Unreadable CRS value: {value!r}.")
+
+
 def _crs_from_spatial_reference(spatial_ref: Mapping[str, Any] | None) -> str | None:
     """Derive a CRS string from a ``spatialReference`` with a WKID, a CRS ``uri`` or a definition as ``wkt``.
 

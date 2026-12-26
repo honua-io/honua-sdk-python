@@ -7,7 +7,7 @@ the multi-protocol geospatial server behind [Honua](https://honua.io) --
 query geospatial features, geocode addresses, stream data over gRPC, and
 convert results to GeoDataFrames. Sync and async clients included.
 
-> **Status: Alpha (`0.x`).** APIs may change before 1.0. Breaking changes to
+> **Status: Beta (`0.x`).** APIs may change before 1.0. Breaking changes to
 > the public API are gated by a
 > [compatibility snapshot](https://github.com/honua-io/honua-sdk-python/blob/trunk/docs/compatibility.md)
 > and a per-capability

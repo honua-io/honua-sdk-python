@@ -1,7 +1,7 @@
 ---
 type: guide
 title: "Use Zarr, Routing, and PMTiles protocol clients"
-description: "Work with Honua Server Zarr datacube stores and chunks, NAServer network routing solvers, and bounded PMTiles v3 archives plus TileJSON discovery."
+description: "Work with Honua Server Zarr datacube tiles, NAServer network routing solvers, and bounded PMTiles v3 archives plus TileJSON discovery."
 tags: [zarr, routing, pmtiles, tilejson, protocols]
 ---
 # Zarr, Routing, and PMTiles Clients
@@ -26,7 +26,7 @@ are tracked in `compatibility/sdk-coverage.v1.json` without raising the base
 server capability floor in `release/sdk-capability-baseline.json`. Inspect
 `client.capabilities()` to check availability at runtime.
 
-## Zarr datacubes and chunks
+## Zarr datacube tiles
 
 `ZarrClient` is strictly data-plane: it reads datacube PNG tiles
 (`/api/v1/datacubes/{layerId}/tiles/{tileMatrixSetId}/{z}/{x}/{y}`) and offers

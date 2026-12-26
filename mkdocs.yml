@@ -56,6 +56,7 @@ nav:
       - Admin Alerts, Webhooks, and Schedules: admin-alerts-webhooks-schedules.md
       - AI Adapters and Local I/O: ai-adapters-and-local-io.md
       - Agent Tools: agent-tools.md
+      - MCP Client: mcp-client.md
       - Zarr, Routing, and PMTiles: zarr-routing-pmtiles.md
       - Geoprocessing job lifecycle: geoprocessing-job-lifecycle.md
       - Compatibility: compatibility.md

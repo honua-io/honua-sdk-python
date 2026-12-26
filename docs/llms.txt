@@ -80,6 +80,7 @@ To try it without a server of your own, set `HONUA_BASE_URL=https://demo.honua.i
 - [Manage branch versions with VersionManagementClient](https://raw.githubusercontent.com/honua-io/honua-sdk-python/trunk/docs/branch-versioning.md)
 - [Run the operator workflow from a terminal](https://raw.githubusercontent.com/honua-io/honua-sdk-python/trunk/docs/cli/operator-workflow.md)
 - [Collect a support bundle](https://raw.githubusercontent.com/honua-io/honua-sdk-python/trunk/docs/diagnostic-bundles.md)
+- [Connect to a Honua MCP endpoint with HonuaMcpClient](https://raw.githubusercontent.com/honua-io/honua-sdk-python/trunk/docs/mcp-client.md)
 - [Import the geoprocessing package](https://raw.githubusercontent.com/honua-io/honua-sdk-python/trunk/docs/migration/gp-import.md)
 - [Start with gRPC and cloud-native files](https://raw.githubusercontent.com/honua-io/honua-sdk-python/trunk/docs/native-data-paths.md)
 - [OpenTelemetry tracing and metrics](https://raw.githubusercontent.com/honua-io/honua-sdk-python/trunk/docs/observability.md)

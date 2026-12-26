@@ -998,10 +998,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#admin-raw-operation-schemas" class="md-nav__link">
+  <a href="#administrative-operations" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Admin raw operation schemas
+        Administrative operations
       
     </span>
   </a>
@@ -1863,10 +1863,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#admin-raw-operation-schemas" class="md-nav__link">
+  <a href="#administrative-operations" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Admin raw operation schemas
+        Administrative operations
       
     </span>
   </a>
@@ -2109,30 +2109,11 @@ origins, row/byte limits, and explicit confirmation for mutating operations:</p>
 <p>Alternatively, set <code>confirmation_token="..."</code> on <code>AgentSafetyPolicy</code> and pass a
 matching <code>confirmation_token</code> argument from your host approval flow. The token
 is verified in constant time and stripped before arguments are forwarded.</p>
-<h2 id="admin-raw-operation-schemas">Admin raw operation schemas<a class="headerlink" href="#admin-raw-operation-schemas" title="Permanent link">&para;</a></h2>
-<p><code>build_admin_raw_tool_schemas()</code> generates JSON-Schema <code>ToolSpec</code> definitions
-directly from <code>honua_admin.raw.ADMIN_OPERATIONS</code>. Mutating operations are
-excluded unless <code>AdminToolFilter(include_mutating=True)</code> is explicitly set:</p>
-<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">honua_admin.raw</span><span class="w"> </span><span class="kn">import</span> <span class="n">RawAdminClient</span><span class="p">,</span> <span class="n">RawClientOptions</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">HonuaClient</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">honua_sdk.agent_tools</span><span class="w"> </span><span class="kn">import</span> <span class="n">AdminToolFilter</span><span class="p">,</span> <span class="n">HonuaAgentToolkit</span><span class="p">,</span> <span class="n">ToolkitOptions</span>
-
-<span class="k">with</span> <span class="p">(</span>
-    <span class="n">HonuaClient</span><span class="p">(</span><span class="s2">"https://demo.honua.io"</span><span class="p">)</span> <span class="k">as</span> <span class="n">data_client</span><span class="p">,</span>
-    <span class="n">RawAdminClient</span><span class="p">(</span>
-        <span class="s2">"https://demo.honua.io"</span><span class="p">,</span>
-        <span class="n">options</span><span class="o">=</span><span class="n">RawClientOptions</span><span class="p">(</span><span class="n">api_key</span><span class="o">=</span><span class="s2">"&lt;admin-key&gt;"</span><span class="p">),</span>
-    <span class="p">)</span> <span class="k">as</span> <span class="n">admin_client</span><span class="p">,</span>
-<span class="p">):</span>
-    <span class="n">toolkit</span> <span class="o">=</span> <span class="n">HonuaAgentToolkit</span><span class="p">(</span>
-        <span class="n">data_client</span><span class="p">,</span>
-        <span class="n">ToolkitOptions</span><span class="p">(</span>
-            <span class="n">admin_client</span><span class="o">=</span><span class="n">admin_client</span><span class="p">,</span>
-            <span class="n">admin_filter</span><span class="o">=</span><span class="n">AdminToolFilter</span><span class="p">(</span><span class="n">tags</span><span class="o">=</span><span class="nb">frozenset</span><span class="p">({</span><span class="s2">"Services"</span><span class="p">}),</span> <span class="n">include_mutating</span><span class="o">=</span><span class="kc">False</span><span class="p">),</span>
-        <span class="p">),</span>
-    <span class="p">)</span>
-    <span class="n">tools</span> <span class="o">=</span> <span class="n">toolkit</span><span class="o">.</span><span class="n">list_tools</span><span class="p">()</span>
-</code></pre></div>
+<h2 id="administrative-operations">Administrative operations<a class="headerlink" href="#administrative-operations" title="Permanent link">&para;</a></h2>
+<p>Raw <code>honua_admin.raw</code> operations are no longer exposed through <code>HonuaAgentToolkit</code>.
+Use <code>HonuaMcpClient</code> (shown below) to call the server's typed MCP endpoint for
+administrative and control-plane operations, or call <code>honua_admin</code> directly from
+application code.</p>
 <h2 id="deterministic-error-envelopes">Deterministic error envelopes<a class="headerlink" href="#deterministic-error-envelopes" title="Permanent link">&para;</a></h2>
 <p><code>invoke()</code> and <code>ainvoke()</code> never return raw Python tracebacks. Safety refusals
 (<code>AgentSafetyViolation</code>), transport timeouts, validation errors, and

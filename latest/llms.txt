@@ -152,7 +152,7 @@ Every public function, and every method and property of a public class, by modul
 - Functions: read_csv_features, read_flatgeobuf, read_geoparquet, write_csv_features, write_flatgeobuf
 - Smaller classes: FlatGeobufReadOptions (boxes, needs_every_row); GeoParquetReadOptions (boxes, needs_every_row)
 ### honua_sdk.agent_tools
-- Functions: admin_tool_name, build_admin_raw_tool_schemas, default_tool_registry, measure_json_bytes, redact_text, sanitize_data, serialize_error
+- Functions: default_tool_registry, measure_json_bytes, redact_text, sanitize_data, serialize_error
 - Smaller classes: AgentSafetyPolicy (authorize, enforce_response_budget, is_tool_permitted, validate_origin); HonuaAgentToolkit (ainvoke, invoke, list_tools, policy, registry, to_anthropic_tools, to_mcp_tools, to_openai_tools); ToolErrorDetail (to_dict); ToolRegistry (get, has, list_tools, register, register_many, to_anthropic_tools, to_mcp_tools, to_openai_tools); ToolResult (to_dict, to_json); ToolSpec (from_mcp, to_anthropic, to_mcp, to_openai)
 ### honua_sdk.agent_tools.adapters
 - Functions: build_pydantic_ai_tool_definitions, create_mcp_tool_handlers, register_mcp_tools, to_langchain_tools, to_pydantic_ai_tools

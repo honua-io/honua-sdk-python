@@ -106,7 +106,10 @@ def _target_rows(
             layer_id, where=target_filter.get("where", "1=1"), out_fields=columns, return_geometry=False,
             extra_params={"f": "geojson", **selected},
         )
-        yield from (row.raw["properties"] for row in rows)
+        yield from (
+        row.properties if getattr(row, "properties", None) is not None else row.raw.get("properties") or row.raw.get("attributes") or {}
+        for row in rows
+    )
 
 
 def _id_batches(object_ids: str | None) -> Iterator[dict[str, str]]:

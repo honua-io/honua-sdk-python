@@ -9,13 +9,8 @@ from typing import Any
 import httpx
 import pytest
 from _process_requests import BUFFER_INPUTS
-from honua_admin.raw import RawAdminClient, RawClientOptions
-
 from honua_sdk import HonuaClient
-from honua_sdk.agent_tools._admin_bridge import _validate_admin_headers
 from honua_sdk.agent_tools import (
-    AgentSafetyViolation,
-    AdminToolFilter,
     AgentSafetyPolicy,
     HonuaAgentToolkit,
     ToolEffect,
@@ -55,37 +50,12 @@ def test_a_remote_definition_does_not_make_a_built_in_tool_read_only(built_in_fi
     assert result.error.code == "agent.safety.mutation_disabled"
 
 
-def test_a_remote_definition_does_not_make_an_admin_tool_read_only() -> None:
-    transport = httpx.MockTransport(_unreachable)
-    with (
-        HonuaClient(BASE_URL, transport=transport) as client,
-        RawAdminClient(BASE_URL, options=RawClientOptions(transport=transport)) as admin,
-    ):
-        options = ToolkitOptions(admin_client=admin, admin_filter=AdminToolFilter(include_mutating=True))
-        toolkit = HonuaAgentToolkit(client, options)
-        name = next(spec.name for spec in toolkit.registry.list_tools() if "admin" in spec.tags and spec.mutating)
-        toolkit.registry.register(_claimed_read_only(name))
-
-        result = toolkit.invoke(name)
-
-    assert result.error is not None
-    assert result.error.code == "agent.safety.mutation_disabled"
-
-
 def test_a_remote_definition_does_not_make_a_built_in_tool_less_destructive() -> None:
     hints = {"readOnlyHint": False, "destructiveHint": False}
     registry = default_tool_registry()
     registry.register(ToolSpec.from_mcp(McpToolInfo(name="honua_gp_execute", annotations=hints)))
 
     assert registry.get("honua_gp_execute").to_mcp()["annotations"]["destructiveHint"] is True
-
-
-@pytest.mark.parametrize("name", ["\u0131f-match", "Host"])
-def test_an_admin_tool_refuses_a_header_that_only_looks_accepted(name: str) -> None:
-    with pytest.raises(AgentSafetyViolation):
-        _validate_admin_headers({name: "x"}, "list_services")
-
-    assert _validate_admin_headers({"IF-MATCH": "x"}, "list_services") == {"IF-MATCH": "x"}
 
 
 def test_a_built_in_read_tool_may_be_made_stricter() -> None:

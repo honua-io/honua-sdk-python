@@ -148,33 +148,12 @@ Alternatively, set `confirmation_token="..."` on `AgentSafetyPolicy` and pass a
 matching `confirmation_token` argument from your host approval flow. The token
 is verified in constant time and stripped before arguments are forwarded.
 
-## Admin raw operation schemas
+## Administrative operations
 
-`build_admin_raw_tool_schemas()` generates JSON-Schema `ToolSpec` definitions
-directly from `honua_admin.raw.ADMIN_OPERATIONS`. Mutating operations are
-excluded unless `AdminToolFilter(include_mutating=True)` is explicitly set:
-
-```python
-from honua_admin.raw import RawAdminClient, RawClientOptions
-from honua_sdk import HonuaClient
-from honua_sdk.agent_tools import AdminToolFilter, HonuaAgentToolkit, ToolkitOptions
-
-with (
-    HonuaClient("https://demo.honua.io") as data_client,
-    RawAdminClient(
-        "https://demo.honua.io",
-        options=RawClientOptions(api_key="<admin-key>"),
-    ) as admin_client,
-):
-    toolkit = HonuaAgentToolkit(
-        data_client,
-        ToolkitOptions(
-            admin_client=admin_client,
-            admin_filter=AdminToolFilter(tags=frozenset({"Services"}), include_mutating=False),
-        ),
-    )
-    tools = toolkit.list_tools()
-```
+Raw `honua_admin.raw` operations are no longer exposed through `HonuaAgentToolkit`.
+Use `HonuaMcpClient` (shown below) to call the server's typed MCP endpoint for
+administrative and control-plane operations, or call `honua_admin` directly from
+application code.
 
 ## Deterministic error envelopes
 

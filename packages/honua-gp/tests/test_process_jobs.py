@@ -80,15 +80,16 @@ def test_submit_and_wait_dismissed_raises_execute_error() -> None:
     assert info.value.error_kind == "dismissed"
 
 
-def test_submit_and_wait_timeout_dismisses_and_raises() -> None:
+def test_submit_and_wait_timeout_keeps_job_running_and_returns_id() -> None:
     transport = _Transport(["accepted", "running"])
     with pytest.raises(ExecuteError) as info:
         submit_and_wait(
             transport, "p.test", {}, function="test.tool", timeout=0.0, sleep=_no_sleep
         )
     assert info.value.error_kind == "timeout"
-    # Best-effort cleanup dismissed the lingering job.
-    assert transport.dismissed == ["j-1"]
+    assert transport.dismissed == []
+    assert info.value.job_id == "j-1"  # type: ignore[attr-defined]
+    assert "resume" in str(info.value)
 
 
 class _HttpError(Exception):

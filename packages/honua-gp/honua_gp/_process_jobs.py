@@ -27,7 +27,6 @@ OGC job status vocabulary (from honua-server's
 
 from __future__ import annotations
 
-import contextlib
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -147,16 +146,17 @@ def submit_and_wait(
     status_info: Mapping[str, Any] = response
     while True:
         if time.monotonic() >= deadline:
-            # Best-effort cleanup so a timed-out job does not linger; never let
-            # a dismiss failure mask the timeout itself.
-            _try_dismiss(processes, job_id)
-            raise ExecuteError(
+            # Never cancel a server-side job on client timeout: keep its id so callers can resume polling.
+            timeout_error = ExecuteError(
                 f"{function} timed out after {timeout:g}s waiting for process "
-                f"{process_id} job {job_id} {_unfinished_state(status, status_info)}",
+                f"{process_id} job {job_id} {_unfinished_state(status, status_info)} "
+                f"The job is still running on the server; resume with client.geoprocessing().job({job_id!r}).",
                 function=function,
                 error_kind="timeout",
                 compat_anchor=compat_anchor,
             )
+            timeout_error.job_id = job_id  # type: ignore[attr-defined]
+            raise timeout_error
         sleep(poll_interval)
         polled = processes.job(job_id)
         if not isinstance(polled, Mapping):
@@ -223,14 +223,6 @@ def _finalize(
         status_info=status_info,
         results=results,
     )
-
-
-def _try_dismiss(processes: Any, job_id: str) -> None:
-    dismiss = getattr(processes, "dismiss_job", None)
-    if dismiss is None:
-        return
-    with contextlib.suppress(Exception):  # cleanup is best-effort.
-        dismiss(job_id)
 
 
 __all__ = [

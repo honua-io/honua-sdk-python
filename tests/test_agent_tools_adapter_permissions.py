@@ -10,10 +10,8 @@ import httpx
 import pytest
 
 from _process_requests import BUFFER_INPUTS
-from honua_admin.raw import RawAdminClient, RawClientOptions
 from honua_sdk import HonuaClient
 from honua_sdk.agent_tools import (
-    AdminToolFilter,
     AgentSafetyPolicy,
     ConfirmationRequest,
     HonuaAgentToolkit,
@@ -32,7 +30,6 @@ from honua_sdk.agent_tools.adapters import (
 from honua_sdk.agent_tools.adapters._common import resolve_tool_source
 
 _BASE_URL = "https://gis.example.com"
-_ALLOWED_TOOL = "honua_admin_search_coordinate_systems_v1"
 _ToolCall = Callable[..., dict[str, Any]]
 _Converter = Callable[[HonuaAgentToolkit, AgentSafetyPolicy | None], dict[str, _ToolCall]]
 
@@ -82,23 +79,16 @@ def server() -> _Server:
 @pytest.fixture
 def make_toolkit(server: _Server) -> Iterator[Callable[..., HonuaAgentToolkit]]:
     transport = httpx.MockTransport(server.respond)
-    with (
-        HonuaClient(_BASE_URL, transport=transport) as client,
-        RawAdminClient(_BASE_URL, options=RawClientOptions(transport=transport)) as admin_client,
-    ):
+    with HonuaClient(_BASE_URL, transport=transport) as client:
 
         def _make(
             policy: AgentSafetyPolicy | None = None,
             *,
             registry: ToolRegistry | None = None,
-            admin_filter: AdminToolFilter | None = None,
         ) -> HonuaAgentToolkit:
-            scope = admin_filter or AdminToolFilter(operation_ids=frozenset({"SearchCoordinateSystemsV1"}))
             return HonuaAgentToolkit(
                 client,
-                ToolkitOptions(
-                    policy=policy or AgentSafetyPolicy(), registry=registry, admin_client=admin_client, admin_filter=scope
-                ),
+                ToolkitOptions(policy=policy or AgentSafetyPolicy(), registry=registry),
             )
 
         yield _make
@@ -114,21 +104,11 @@ def test_repeated_conversions_keep_the_toolkit_scope(
 
     for policy in (None, AgentSafetyPolicy(), permissive, permissive):
         assert list(convert(toolkit, policy)) == allowed
-    assert [spec.name for spec in toolkit.registry.list_tools()] == [*_core_tool_names(), _ALLOWED_TOOL]
+    assert [spec.name for spec in toolkit.registry.list_tools()] == _core_tool_names()
 
 
 def _core_tool_names() -> list[str]:
     return [spec.name for spec in default_tool_registry().list_tools()]
-
-
-@_every_adapter
-@pytest.mark.parametrize("prefix", ["honua_admin_", "gis_ops_"])
-def test_admin_tool_runs_after_conversion(
-    convert: _Converter, prefix: str, make_toolkit: Callable[..., HonuaAgentToolkit]
-) -> None:
-    scope = AdminToolFilter(operation_ids=frozenset({"SearchCoordinateSystemsV1"}), tool_prefix=prefix)
-    tools = convert(make_toolkit(admin_filter=scope), AgentSafetyPolicy(max_features=5))
-    assert tools[f"{prefix}search_coordinate_systems_v1"]()["ok"] is True
 
 
 def test_operation_outside_the_scope_is_an_unknown_tool(
@@ -144,14 +124,6 @@ def test_operation_outside_the_scope_is_an_unknown_tool(
     assert server.requests == []
 
 
-def test_admin_tools_are_not_added_to_the_callers_registry(make_toolkit: Callable[..., HonuaAgentToolkit]) -> None:
-    registry = default_tool_registry()
-    toolkit = make_toolkit(registry=registry)
-    resolve_tool_source(toolkit, policy=AgentSafetyPolicy())
-    assert [spec.name for spec in registry.list_tools()] == _core_tool_names()
-    assert toolkit.registry.has(_ALLOWED_TOOL)
-
-
 @pytest.mark.parametrize(
     ("operator", "adapter"),
     [
@@ -160,7 +132,7 @@ def test_admin_tools_are_not_added_to_the_callers_registry(make_toolkit: Callabl
             AgentSafetyPolicy(allowed_tools=frozenset({"honua_list_services", "honua_query_features"})),
         ),
         (
-            AgentSafetyPolicy(denied_tools=frozenset(set(_core_tool_names()) - {"honua_list_services"} | {_ALLOWED_TOOL})),
+            AgentSafetyPolicy(denied_tools=frozenset(set(_core_tool_names()) - {"honua_list_services"})),
             AgentSafetyPolicy(allow_mutations=True),
         ),
         (AgentSafetyPolicy(), AgentSafetyPolicy(allowed_tools=frozenset({"honua_list_services"}))),

@@ -154,7 +154,10 @@ def test_da_cursors_use_layer_object_id_field_name_from_schema() -> None:
                     "id": 0,
                     "name": "Custom",
                     "objectIdField": "fid_pk",
-                    "fields": [{"name": "fid_pk", "type": "esriFieldTypeOID"}],
+                    "fields": [
+                        {"name": "fid_pk", "type": "esriFieldTypeOID"},
+                        {"name": "STATUS", "type": "esriFieldTypeString"},
+                    ],
                 }
             )
 

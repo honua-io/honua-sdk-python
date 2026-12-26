@@ -9077,6 +9077,11 @@
               "kind": "method",
               "signature": "(self, *, adds: 'EditFeatures | None' = None, updates: 'EditFeatures | None' = None, deletes: 'Sequence[int] | str | None' = None, rollback_on_failure: 'bool' = True, idempotency_key: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'ApplyEditsResult'"
             },
+            "count": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, where: 'str | None' = None, **options: 'Unpack[QueryCallOptions]') -> 'int'"
+            },
             "explore": {
               "async": true,
               "kind": "method",
@@ -9126,6 +9131,11 @@
             "search_cursor": {
               "kind": "method",
               "signature": "(self, fields: 'Sequence[str] | None' = None, *, where: 'str | None' = None, geometry_filter: 'Mapping[str, Any] | None' = None, **query_kwargs: 'Any') -> \"'AsyncSearchCursor'\""
+            },
+            "statistics": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self, stats: 'Sequence[StatisticSpec]', *, group_by: 'str | Sequence[str] | None' = None, where: 'str | None' = None, **options: 'Unpack[QueryCallOptions]') -> 'Result[QueryFeature]'"
             },
             "stream": {
               "kind": "method",
@@ -11631,6 +11641,10 @@
               "kind": "method",
               "signature": "(self, *, adds: 'EditFeatures | None' = None, updates: 'EditFeatures | None' = None, deletes: 'Sequence[int] | str | None' = None, rollback_on_failure: 'bool' = True, idempotency_key: 'str | None' = None, timeout: 'float | httpx.Timeout | None' = None, extra_headers: 'Mapping[str, str] | None' = None) -> 'ApplyEditsResult'"
             },
+            "count": {
+              "kind": "method",
+              "signature": "(self, where: 'str | None' = None, **options: 'Unpack[QueryCallOptions]') -> 'int'"
+            },
             "explore": {
               "kind": "method",
               "signature": "(self, query: 'Query | Mapping[str, Any] | None' = None, **kwargs: 'Any') -> 'Any'"
@@ -11676,6 +11690,10 @@
             "search_cursor": {
               "kind": "method",
               "signature": "(self, fields: 'Sequence[str] | None' = None, *, where: 'str | None' = None, geometry_filter: 'Mapping[str, Any] | None' = None, **query_kwargs: 'Any') -> \"'SearchCursor'\""
+            },
+            "statistics": {
+              "kind": "method",
+              "signature": "(self, stats: 'Sequence[StatisticSpec]', *, group_by: 'str | Sequence[str] | None' = None, where: 'str | None' = None, **options: 'Unpack[QueryCallOptions]') -> 'Result[QueryFeature]'"
             },
             "stream": {
               "kind": "method",
@@ -20260,6 +20278,11 @@
               "kind": "method",
               "signature": "(self, *, type_names: 'CsvValue | None' = None, extra_params: 'Params' = None) -> 'str'"
             },
+            "parsed_capabilities": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self) -> 'WfsCapabilities'"
+            },
             "request": {
               "async": true,
               "kind": "method",
@@ -20303,6 +20326,11 @@
               "kind": "method",
               "signature": "(self, *, layers: 'CsvValue', bbox: 'BboxValue', width: 'int', height: 'int', crs: 'str' = 'EPSG:4326', styles: 'str' = '', image_format: 'OgcImageFormat' = 'image/png', extra_params: 'Params' = None) -> 'BinaryResponse'"
             },
+            "parsed_capabilities": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self) -> 'WmsCapabilities'"
+            },
             "request": {
               "async": true,
               "kind": "method",
@@ -20325,6 +20353,11 @@
               "async": true,
               "kind": "method",
               "signature": "(self) -> 'str'"
+            },
+            "parsed_capabilities": {
+              "async": true,
+              "kind": "method",
+              "signature": "(self) -> 'WmtsCapabilities'"
             },
             "request": {
               "async": true,
@@ -29977,6 +30010,10 @@
               "kind": "method",
               "signature": "(self, *, type_names: 'CsvValue | None' = None, extra_params: 'Params' = None) -> 'str'"
             },
+            "parsed_capabilities": {
+              "kind": "method",
+              "signature": "(self) -> 'WfsCapabilities'"
+            },
             "request": {
               "kind": "method",
               "signature": "(self, operation: 'str', *, params: 'Params' = None) -> 'str'"
@@ -30018,6 +30055,10 @@
               "kind": "method",
               "signature": "(self, *, layers: 'CsvValue', bbox: 'BboxValue', width: 'int', height: 'int', crs: 'str' = 'EPSG:4326', styles: 'str' = '', image_format: 'OgcImageFormat' = 'image/png', extra_params: 'Params' = None) -> 'BinaryResponse'"
             },
+            "parsed_capabilities": {
+              "kind": "method",
+              "signature": "(self) -> 'WmsCapabilities'"
+            },
             "request": {
               "kind": "method",
               "signature": "(self, operation: 'str', *, params: 'Params' = None) -> 'bytes'"
@@ -30042,6 +30083,10 @@
             "capabilities": {
               "kind": "method",
               "signature": "(self) -> 'str'"
+            },
+            "parsed_capabilities": {
+              "kind": "method",
+              "signature": "(self) -> 'WmtsCapabilities'"
             },
             "request": {
               "kind": "method",

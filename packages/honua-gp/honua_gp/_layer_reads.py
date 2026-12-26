@@ -226,6 +226,15 @@ class LayerReader:
     def count(self) -> int:
         if self.object_ids is not None:
             return sum(1 for _ in self.features(fields=(self.oid_field,), include_geometry=False))
+        count_fn = getattr(self.source, "count", None)
+        if callable(count_fn):
+            try:
+                counted = count_fn(where=self.filter) if self.filter else count_fn()
+            except HonuaError:
+                pass
+            else:
+                if isinstance(counted, int) and not isinstance(counted, bool):
+                    return counted
         result = self.source.query(where=self.filter) if self.filter else self.source.query()
         total = getattr(result, "total_count", None)
         if isinstance(total, int):

@@ -50,6 +50,7 @@ from ._protocols import (
 from ._query import DegradedReason, Pagination, Query, Result
 from ._schema import Extent, Field, FieldType, LayerSchema, normalize_field_type
 from ._sources import ServiceAddress, SourceDescriptor, SourceLocator
+from ._statistics import StatisticSpec, StatisticType
 
 #: Result element type variable.
 T = TypeVar("T")
@@ -63,6 +64,8 @@ for _symbol in (
     DataPlaneCapabilities,
     ServiceAddress,
     SourceLocator,
+    StatisticSpec,
+    StatisticType,
     SourceDescriptor,
     Pagination,
     Query,
@@ -116,6 +119,8 @@ __all__ = [
     "ServiceSummary",
     "SourceDescriptor",
     "SourceLocator",
+    "StatisticSpec",
+    "StatisticType",
     "T",
     "capability_set",
     "default_capabilities",
